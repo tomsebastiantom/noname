@@ -45,7 +45,7 @@ describe("API proxy optional authentication", () => {
     expect(headers.has("Authorization")).toBe(false);
   });
 
-  it("validates optional JWT and HMAC-signs its identity without forwarding the token", async () => {
+  it("validates optional JWT and forwards the token only where the projection needs it", async () => {
     const fetchMock = mockOrigin();
     vi.mocked(tryParseJwt).mockResolvedValue({
       orgId: "org-1",
@@ -71,7 +71,11 @@ describe("API proxy optional authentication", () => {
     expect(headers.get("x-user-id")).toBe("account-1");
     expect(headers.get("x-auth-hmac")).toBeTruthy();
     expect(headers.get("x-session-id")).toBe("7f9ecf82-e3be-4fca-a3e7-4ccae491a530");
-    expect(headers.has("Authorization")).toBe(false);
+    // The schema response is permission-projected (docs/2026-11-16/PERMISSION-PROJECTION-RFC.md), so the origin
+    // needs the caller's own token to resolve their capability set; the HMAC identity carries only the primary
+    // role. Same origin, same token it already sees on every protected route. The checkout route, which is also
+    // optional-auth, still strips it — asserted in the capability test below.
+    expect(headers.get("Authorization")).toBe("Bearer raw-header-token");
     expect(target).toBe("http://origin.test/api/edge/schema/site-1?locale=fr");
   });
 
