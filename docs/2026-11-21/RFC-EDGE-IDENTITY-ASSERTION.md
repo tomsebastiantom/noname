@@ -198,7 +198,70 @@ Backout at any step: the assertion is additive, so reverting step 4 restores tod
 
 ---
 
-## 10. Sources
+## 10. Long-term target — what "built right from the ground" means here
+
+The permanent decision is the **envelope**, not the algorithm. Claims, audience, expiry, key id, and
+"origin decides permissions" are the parts that are expensive to change later; the signature primitive is a
+one-line swap if the envelope carries a `kid`. So build the envelope once and let the primitive improve.
+
+### 10.1 The three stages
+
+| Stage | Signing | Who can verify | Shared secret? | When |
+|---|---|---|---|---|
+| **1 — now** | HMAC-SHA256 (existing `WORKER_SERVER_SECRET`) | only the origin | yes | with this RFC |
+| **2 — next** | Ed25519, `kid` in the header, JWKS published by the edge | any service, using a public key | **no** | after stage 1 proves parity |
+| **3 — end state** | workload identity (mTLS / SPIFFE SVID) where the transport supports it; assertion only on hops that cannot | the peer, cryptographically | no | when the origin runs somewhere with a control plane (k8s + SPIRE) |
+
+**Stage 2 is the sane end state for today's topology.** It removes the shared secret entirely — which also
+retires the problem in [SHARED-SECRET-STRATEGY](../2026-08-23/SHARED-SECRET-STRATEGY.md) — and it means a
+compromised origin can no longer *mint* identities, only consume them. That is a real security boundary, not a
+theoretical one: with HMAC, every verifier is also a forger.
+
+**Stage 3 is where this belongs eventually.** The textbook answer for hop-to-hop trust is not a bearer assertion
+at all — it is mutual TLS with a short-lived workload certificate (SPIFFE/SPIRE), which is automatic rotation, no
+secret distribution, and per-workload identity rather than per-deployment. We do not adopt it yet because
+Cloudflare Workers bind client certificates at deploy time (not per request), and SPIRE needs a control plane we
+do not operate. Adopting it prematurely would be a worse engineering decision than an Ed25519 assertion verified
+against a cached JWKS.
+
+### 10.2 Non-negotiables (true at every stage)
+
+1. **Stateless verification on the hot path.** Cached public keys, no network call per request, no database read.
+   This is what makes it scale — the check is a signature verification, not a lookup.
+2. **Fail closed, and remove the fallback.** A missing or invalid assertion is `401`. The transition fallback in
+   §6 has an end date, or it is a downgrade path.
+3. **Audience and expiry are part of identity**, not optional metadata.
+4. **One policy decision point.** The assertion carries facts (`org`, `sub`, `roles`); the origin maps facts to
+   permissions. Never ship permissions in an assertion — it makes every capability change a worker deploy and
+   moves the policy table into the blast radius.
+5. **Least content.** Only what the origin needs. Not the raw token, not the full claim blob. A smaller assertion
+   is a smaller leak.
+6. **Defence in depth by layer:** network path (private link / mTLS) → signed assertion → server-side permission
+   check. No single layer is trusted alone.
+7. **Audit the decision, not just the failure.** The tamper-evident chain from
+   [INTEGRITY-RECORD-DESIGN](../2026-11-20/INTEGRITY-RECORD-DESIGN.md) can record assertion rejections (wrong
+   `aud`, expired, unknown `kid`) as chained events — so "who tried to become whom" is evidence, not a log line
+   that scrolls away.
+
+### 10.3 What we would regret skipping
+
+- **`kid` in stage 1.** Without it, rotation means a flag day. With it, two secrets can be valid during a roll,
+  which is the same overlap Cloudflare Access uses (6-week rotation, 7-day overlap).
+- **`aud`/`iss` in stage 1.** Retrofitting them means an outage window where old and new edges disagree.
+- **A version field (`v`).** The payload will change; a version makes "unknown format" a clean rejection rather
+  than a parse error.
+- **Per-environment keys.** A staging edge must never mint something production accepts. That is an `iss`/key
+  separation, not a config convention.
+
+### 10.4 Replay, honestly
+
+At 60 seconds with no replay store, a captured assertion is usable for at most a minute, and only against the
+audience it names. Mitigations exist in increasing cost: `jti` uniqueness checks in Redis (a lookup on the hot
+path, which contradicts §10.2.1), request binding (hash of method + path + body inside the assertion — strong, and
+it breaks caching), or mTLS channel binding (stage 3). For a single internal hop, expiry plus audience is the
+right cost/benefit; a replay store belongs only if a future requirement says otherwise.
+
+## 11. Sources
 
 - Google IAP signed headers — <https://cloud.google.com/iap/docs/signed-headers-howto>
 - Cloudflare Access JWT validation — <https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/>
