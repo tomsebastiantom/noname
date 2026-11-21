@@ -22,8 +22,11 @@
  */
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { generateKeyPairSync, randomUUID } from "node:crypto";
+import { generateKeyPairSync } from "node:crypto";
 import { join } from "node:path";
+// Relative import on purpose: this script runs from the repo root, where workspace package links do not exist.
+// Sharing the id format keeps one `kid` convention rather than a second one that drifts.
+import { createKeyId } from "../packages/signing/src/keys";
 
 const args = process.argv.slice(2);
 const flag = (name: string) => args.includes(name);
@@ -38,7 +41,7 @@ const workerName = value("--name") ?? "noname-edge";
 const environment = value("--env");
 
 const { privateKey, publicKey } = generateKeyPairSync("ed25519");
-const kid = `ed25519:${new Date().toISOString().slice(0, 10)}-${randomUUID().slice(0, 8)}`;
+const kid = createKeyId();
 const privateKeyB64 = privateKey.export({ type: "pkcs8", format: "der" }).toString("base64");
 const publicKeyB64 = publicKey.export({ type: "spki", format: "der" }).toString("base64");
 

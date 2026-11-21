@@ -253,9 +253,10 @@ printed, with an explicit warning, because a manual path still has to exist.
   deploy. Asserting *roles* keeps one interpretation point (the origin).
 - **Keep forwarding (status quo).** Defensible today, but it means the defence-in-depth argument is permanently tied
   to moving the user's credential around, and it is the only reason the schema lane is a special case.
-- **Asymmetric keys instead of HMAC.** Ed25519 would let the origin verify without holding a minting secret — strictly
-  better if the origin is ever operated by someone else. Worth it when the API is sold as a separate deployable;
-  not needed for one deployment, and it adds key distribution to a system that already has Vault.
+- **Asymmetric keys instead of HMAC.** Ed25519 lets the origin verify without holding a minting secret — strictly
+  better if the origin is ever operated by someone else. This is now implemented (stage 2): the edge holds the only
+  private key, and the origin verifies through `@noname/signing`. Key separation between this family and release
+  attestations is recorded in [KEY-MANAGEMENT](KEY-MANAGEMENT.md).
 
 ---
 

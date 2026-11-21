@@ -1,3 +1,15 @@
+import {
+  exportPublicJwk,
+  fromBase64,
+  importPrivateKeyPkcs8,
+  importPublicKeyJwk,
+  importPublicKeySpki,
+  signBytes,
+  textToBase64Url,
+  toBase64Url,
+  verifyBytes,
+} from "@noname/signing";
+
 /**
  * Edge identity assertion — a compact JWS the edge mints and any service can verify with a public key.
  *
@@ -13,8 +25,8 @@
  * - **Facts, not permissions.** The assertion says who the caller is (`org`, `sub`, `roles`); the origin alone
  *   maps those to permissions, so a capability change never requires a worker deploy.
  *
- * Runtime note: uses only `globalThis.crypto.subtle`, `btoa`/`atob` and `TextEncoder`, all present in both the
- * Workers runtime and Node ≥ 20. Ed25519 is supported by Workers (Secure Curves) and Node's WebCrypto.
+ * Crypto lives in `@noname/signing` so this and release attestations share one Ed25519 implementation. The *keys*
+ * stay separate — see docs/2026-11-21/KEY-MANAGEMENT.md.
  */
 
 export const EDGE_ASSERTION_HEADER = "x-noname-assertion";
@@ -56,64 +68,19 @@ export type EdgeAssertionVerification =
   | { ok: true; claims: EdgeAssertionClaims }
   | { ok: false; reason: EdgeAssertionFailure };
 
-function toBase64Url(bytes: Uint8Array): string {
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-
-function fromBase64Url(value: string): Uint8Array {
-  const padded = value.replace(/-/g, "+").replace(/_/g, "/");
-  const binary = atob(padded + "=".repeat((4 - (padded.length % 4)) % 4));
-  const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index += 1) {
-    bytes[index] = binary.charCodeAt(index);
-  }
-  return bytes;
-}
-
-/**
- * A real `ArrayBuffer` copy.
- *
- * WebCrypto's `BufferSource` requires an `ArrayBuffer`-backed view, while `Uint8Array` is generic over
- * `ArrayBufferLike`; passing the view directly fails type-checking in a lib that is strict about this. Copying is
- * also safer: the caller cannot mutate the bytes while the runtime is signing them.
- */
-function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
-  const copy = new ArrayBuffer(bytes.byteLength);
-  new Uint8Array(copy).set(bytes);
-  return copy;
-}
-
-function encode(text: string): ArrayBuffer {
-  return toArrayBuffer(new TextEncoder().encode(text));
-}
-
 /** PKCS#8 DER, base64 — the format Vault and Wrangler secrets carry. */
 export async function importEdgePrivateKey(pkcs8Base64: string): Promise<CryptoKey> {
-  return crypto.subtle.importKey(
-    "pkcs8",
-    toArrayBuffer(fromBase64Url(pkcs8Base64.replace(/\+/g, "-").replace(/\//g, "_"))),
-    { name: EDGE_ASSERTION_ALG },
-    false,
-    ["sign"],
-  );
+  return importPrivateKeyPkcs8(pkcs8Base64);
 }
 
 /** SPKI DER, base64. Public by definition; safe to ship in env or serve over JWKS. */
 export async function importEdgePublicKey(spkiBase64: string): Promise<CryptoKey> {
-  return crypto.subtle.importKey(
-    "spki",
-    toArrayBuffer(fromBase64Url(spkiBase64.replace(/\+/g, "-").replace(/\//g, "_"))),
-    { name: EDGE_ASSERTION_ALG },
-    true,
-    ["verify"],
-  );
+  return importPublicKeySpki(spkiBase64);
 }
 
 /** Same key, from a JWKS document entry. The wire format the origin actually consumes. */
 export async function importEdgePublicKeyJwk(jwk: JsonWebKey): Promise<CryptoKey> {
-  return crypto.subtle.importKey("jwk", jwk, { name: EDGE_ASSERTION_ALG }, true, ["verify"]);
+  return importPublicKeyJwk(jwk);
 }
 
 export async function signEdgeAssertion(
@@ -121,17 +88,14 @@ export async function signEdgeAssertion(
   privateKey: CryptoKey,
   keyId: string,
 ): Promise<string> {
-  const header = toBase64Url(
-    new TextEncoder().encode(JSON.stringify({ alg: EDGE_ASSERTION_ALG, typ: "JWT", kid: keyId })),
+  const header = textToBase64Url(
+    JSON.stringify({ alg: EDGE_ASSERTION_ALG, typ: "JWT", kid: keyId }),
   );
-  const payload = toBase64Url(new TextEncoder().encode(JSON.stringify(claims)));
+  const payload = textToBase64Url(JSON.stringify(claims));
   const signingInput = `${header}.${payload}`;
-  const signature = await crypto.subtle.sign(
-    { name: EDGE_ASSERTION_ALG },
-    privateKey,
-    encode(signingInput),
-  );
-  return `${signingInput}.${toBase64Url(new Uint8Array(signature))}`;
+
+  const signature = await signBytes(privateKey, new TextEncoder().encode(signingInput));
+  return `${signingInput}.${toBase64Url(signature)}`;
 }
 
 /**
@@ -157,8 +121,8 @@ export async function verifyEdgeAssertion(
   let header: { alg?: unknown; typ?: unknown; kid?: unknown };
   let claims: EdgeAssertionClaims;
   try {
-    header = JSON.parse(new TextDecoder().decode(fromBase64Url(headerPart)));
-    claims = JSON.parse(new TextDecoder().decode(fromBase64Url(payloadPart)));
+    header = JSON.parse(new TextDecoder().decode(fromBase64(headerPart)));
+    claims = JSON.parse(new TextDecoder().decode(fromBase64(payloadPart)));
   } catch {
     return { ok: false, reason: "bad_header" };
   }
@@ -166,13 +130,12 @@ export async function verifyEdgeAssertion(
   if (header.alg !== EDGE_ASSERTION_ALG) return { ok: false, reason: "unsupported_alg" };
   if (options.keyId && header.kid !== options.keyId) return { ok: false, reason: "wrong_key_id" };
 
-  const valid = await crypto.subtle.verify(
-    { name: EDGE_ASSERTION_ALG },
-    publicKey,
-    toArrayBuffer(fromBase64Url(signaturePart)),
-    encode(`${headerPart}.${payloadPart}`),
-  );
   // Signature first: nothing in the payload may be trusted before this passes.
+  const valid = await verifyBytes(
+    publicKey,
+    new TextEncoder().encode(`${headerPart}.${payloadPart}`),
+    fromBase64(signaturePart),
+  );
   if (!valid) return { ok: false, reason: "bad_signature" };
 
   if (claims.v !== EDGE_ASSERTION_VERSION) return { ok: false, reason: "bad_version" };
@@ -200,12 +163,7 @@ export async function edgeAssertionJwk(
   publicKey: CryptoKey,
   keyId: string,
 ): Promise<Record<string, unknown>> {
-  // `exportKey` is typed as `ArrayBuffer | JsonWebKey` for any format; "jwk" is always the object form.
-  const jwk = (await crypto.subtle.exportKey("jwk", publicKey)) as unknown as Record<
-    string,
-    unknown
-  >;
-  return { ...jwk, kid: keyId, use: "sig", alg: EDGE_ASSERTION_ALG };
+  return exportPublicJwk(publicKey, keyId);
 }
 
 export function assertionClaimsExpiry(nowSeconds: number, lifetimeSeconds = 60): number {

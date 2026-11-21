@@ -290,8 +290,8 @@ describe("tamper detection primitive", () => {
 });
 
 describe("signed attestations (P6)", () => {
-  function signedService() {
-    const key = createOrgSigningKey(new Date("2026-11-20T00:00:00Z"));
+  async function signedService() {
+    const key = await createOrgSigningKey(new Date("2026-11-20T00:00:00Z"));
     const store = createMemoryStore();
     const service = createReleaseAttestationService(
       store,
@@ -302,7 +302,7 @@ describe("signed attestations (P6)", () => {
   }
 
   it("signs the exact canonical bytes and records the key id and public key", async () => {
-    const { key, service } = signedService();
+    const { key, service } = await signedService();
 
     const build = await service.recordBuild({
       orgId: "org-a",
@@ -319,7 +319,7 @@ describe("signed attestations (P6)", () => {
 
     // The signature covers statementBytes(payload) — the same function the export uses for the bundle.
     expect(
-      verifyPayloadSignature({
+      await verifyPayloadSignature({
         payload: statementBytes(build.payload),
         signature: build.signature ?? "",
         publicKeySpki: build.signingPublicKey ?? "",
@@ -328,7 +328,7 @@ describe("signed attestations (P6)", () => {
   });
 
   it("signs approvals too, so both records carry provenance", async () => {
-    const { service } = signedService();
+    const { service } = await signedService();
 
     const build = await service.recordBuild({
       orgId: "org-a",
@@ -347,7 +347,7 @@ describe("signed attestations (P6)", () => {
 
     expect(approval.subjectOfDigest).toBe(build.payloadDigest);
     expect(
-      verifyPayloadSignature({
+      await verifyPayloadSignature({
         payload: statementBytes(approval.payload),
         signature: approval.signature ?? "",
         publicKeySpki: approval.signingPublicKey ?? "",
@@ -374,7 +374,7 @@ describe("signed attestations (P6)", () => {
   });
 
   it("does not sign a retried build twice (idempotency keeps the original signature)", async () => {
-    const { service } = signedService();
+    const { service } = await signedService();
     const input = {
       orgId: "org-a",
       releaseId: RELEASE,

@@ -5,6 +5,7 @@ import {
   createVaultSigner,
   DSSE_PAYLOAD_TYPE,
   dssePae,
+  type OrgSigningKey,
   signPayload,
   verifyPayloadSignature,
 } from "./signing";
@@ -14,82 +15,89 @@ const PAYLOAD = new TextEncoder().encode('{"a":1}');
 describe("DSSE PAE", () => {
   it("matches the specified encoding exactly", () => {
     // "DSSEv1" SP len(type) SP type SP len(payload) SP payload
-    expect(dssePae(DSSE_PAYLOAD_TYPE, Buffer.from("hello")).toString()).toBe(
-      "DSSEv1 28 application/vnd.in-toto+json 5 hello",
-    );
+    expect(
+      new TextDecoder().decode(dssePae(DSSE_PAYLOAD_TYPE, new TextEncoder().encode("hello"))),
+    ).toBe("DSSEv1 28 application/vnd.in-toto+json 5 hello");
   });
 
   it("distinguishes payloads that would concatenate identically without length prefixes", () => {
-    const a = dssePae("x", Buffer.from("ab"));
-    const b = dssePae("xa", Buffer.from("b"));
-    expect(a.equals(b)).toBe(false);
+    const a = dssePae("x", new TextEncoder().encode("ab"));
+    const b = dssePae("xa", new TextEncoder().encode("b"));
+    expect(Array.from(a)).not.toEqual(Array.from(b));
   });
 });
 
 describe("per-org Ed25519 keys", () => {
-  it("generates a key pair that signs and verifies", () => {
-    const key = createOrgSigningKey(new Date("2026-11-20T00:00:00Z"));
+  it("generates a key pair that signs and verifies", async () => {
+    const key = await createOrgSigningKey(new Date("2026-11-20T00:00:00Z"));
 
-    expect(key.keyId).toMatch(/^ed25519:/);
+    expect(key.keyId).toMatch(/^ed25519:2026-11-20-[0-9a-f]{8}$/);
     expect(key.algorithm).toBe("ed25519");
 
-    const signed = signPayload(key, PAYLOAD);
-    expect(
-      verifyPayloadSignature({
-        payload: PAYLOAD,
-        signature: signed.signature,
-        publicKeySpki: signed.publicKey,
-      }),
-    ).toBe(true);
+    const signed = await signPayload(key, PAYLOAD);
+    const valid = await verifyPayloadSignature({
+      payload: PAYLOAD,
+      signature: signed.signature,
+      publicKeySpki: signed.publicKey,
+    });
+
+    expect(valid).toBe(true);
   });
 
-  it("rejects a tampered payload", () => {
-    const key = createOrgSigningKey();
-    const signed = signPayload(key, PAYLOAD);
+  it("rejects a tampered payload", async () => {
+    const key = await createOrgSigningKey();
+    const signed = await signPayload(key, PAYLOAD);
 
-    expect(
-      verifyPayloadSignature({
-        payload: new TextEncoder().encode('{"a":2}'),
-        signature: signed.signature,
-        publicKeySpki: signed.publicKey,
-      }),
-    ).toBe(false);
+    const valid = await verifyPayloadSignature({
+      payload: new TextEncoder().encode('{"a":2}'),
+      signature: signed.signature,
+      publicKeySpki: signed.publicKey,
+    });
+
+    expect(valid).toBe(false);
   });
 
-  it("rejects a signature from a different org key", () => {
-    const alice = createOrgSigningKey();
-    const bob = createOrgSigningKey();
-    const signed = signPayload(alice, PAYLOAD);
+  it("rejects a signature from a different org key", async () => {
+    const alice = await createOrgSigningKey();
+    const bob = await createOrgSigningKey();
+    const signed = await signPayload(alice, PAYLOAD);
 
-    expect(
-      verifyPayloadSignature({
-        payload: PAYLOAD,
-        signature: signed.signature,
-        publicKeySpki: bob.publicKeySpki,
-      }),
-    ).toBe(false);
+    const valid = await verifyPayloadSignature({
+      payload: PAYLOAD,
+      signature: signed.signature,
+      publicKeySpki: bob.publicKeySpki,
+    });
+
+    expect(valid).toBe(false);
   });
 
-  it("rejects a malformed public key instead of throwing", () => {
-    expect(
-      verifyPayloadSignature({ payload: PAYLOAD, signature: "AAAA", publicKeySpki: "not-base64" }),
-    ).toBe(false);
+  it("rejects a malformed public key instead of throwing", async () => {
+    const valid = await verifyPayloadSignature({
+      payload: PAYLOAD,
+      signature: "AAAA",
+      publicKeySpki: "not-base64",
+    });
+
+    expect(valid).toBe(false);
   });
 
   it("static signer signs through the same path as the service uses", async () => {
-    const key = createOrgSigningKey();
+    const key = await createOrgSigningKey();
     const signer = createStaticSigner(key);
 
     const signed = await signer.sign({ orgId: "org-a", payload: PAYLOAD });
+    const direct = await signPayload(key, PAYLOAD);
+
     expect(signed?.keyId).toBe(key.keyId);
-    expect(signed?.signature).toBe(signPayload(key, PAYLOAD).signature);
+    // Ed25519 is deterministic: the same key and bytes must produce the same signature.
+    expect(signed?.signature).toBe(direct.signature);
   });
 });
 
 describe("Vault signer", () => {
   const config = { addr: "http://vault:8200", token: "t", mount: "secret", pathPrefix: "noname" };
 
-  function vaultResponse(key: ReturnType<typeof createOrgSigningKey>) {
+  function vaultResponse(key: OrgSigningKey) {
     return {
       ok: true,
       async json() {
@@ -108,7 +116,7 @@ describe("Vault signer", () => {
   }
 
   it("loads the org key from its own Vault path and caches it", async () => {
-    const key = createOrgSigningKey();
+    const key = await createOrgSigningKey();
     const mockFetch = vi.fn(async () => vaultResponse(key));
     const signer = createVaultSigner(config, {
       fetchImpl: mockFetch as unknown as typeof fetch,

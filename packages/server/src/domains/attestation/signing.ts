@@ -1,22 +1,28 @@
 import {
-  createPrivateKey,
-  createPublicKey,
-  sign as cryptoSign,
-  verify as cryptoVerify,
-  generateKeyPairSync,
-  randomUUID,
-} from "node:crypto";
+  createKeyId,
+  fromBase64,
+  generateKeyPair,
+  importPrivateKeyPkcs8,
+  importPublicKeySpki,
+  signBytes,
+  toBase64Url,
+  verifyBytes,
+} from "@noname/signing";
 
 /**
  * Per-org Ed25519 signing for release attestations.
  *
- * Why per-org rather than one platform key: a departing client can be handed their own public key and the
- * private key destroyed, which is a stronger statement than "we signed it with the key that also signs
- * everyone else". The operational cost is one Vault entry and one provisioning step per tenant.
+ * Why per-org rather than one platform key: a departing client can be handed their own public key and the private
+ * key destroyed, which is a stronger statement than "we signed it with the key that also signs everyone else".
+ * The operational cost is one Vault entry and one provisioning step per tenant.
  *
- * What a signature proves, and what it does not: it proves *these exact bytes* were signed by the holder of
- * this key. It does not prove the artifacts are safe or reproducible, and a bundle that carries its own
- * public key proves internal consistency only — a verifier needs a trust anchor from outside (see
+ * Crypto lives in `@noname/signing` so this and the edge identity assertion share one Ed25519 implementation. The
+ * *keys* stay separate: different purpose, different cryptoperiod, different verifier — see
+ * docs/2026-11-21/KEY-MANAGEMENT.md.
+ *
+ * What a signature proves, and what it does not: it proves *these exact bytes* were signed by the holder of this
+ * key. It does not prove the artifacts are safe or reproducible, and a bundle that carries its own public key
+ * proves internal consistency only — a verifier needs a trust anchor from outside (see
  * docs/2026-11-20/RFC-RELEASE-RECORD-VERIFIER.md §4).
  */
 
@@ -35,7 +41,7 @@ export type OrgSigningKey = {
 
 export type AttestationSignature = {
   keyId: string;
-  /** Base64 Ed25519 signature over the DSSE PAE of the payload. */
+  /** Base64url Ed25519 signature over the DSSE PAE of the payload. */
   signature: string;
   publicKey: string;
 };
@@ -54,69 +60,57 @@ export interface AttestationSigner {
 /**
  * DSSE pre-authentication encoding:
  *   "DSSEv1 " + len(type) + " " + type + " " + len(payload) + " " + payload
- * Lengths are byte lengths in ASCII decimal. Signing this instead of the raw payload prevents
- * type-confusion attacks where a payload is reinterpreted under another media type.
+ * Lengths are byte lengths in ASCII decimal. Signing this instead of the raw payload prevents type-confusion
+ * attacks where a payload is reinterpreted under another media type.
  */
-export function dssePae(payloadType: string, payload: Uint8Array): Buffer {
-  const type = Buffer.from(payloadType, "utf8");
-  return Buffer.concat([
-    Buffer.from("DSSEv1 ", "utf8"),
-    Buffer.from(String(type.length), "ascii"),
-    Buffer.from(" ", "ascii"),
-    type,
-    Buffer.from(" ", "ascii"),
-    Buffer.from(String(payload.length), "ascii"),
-    Buffer.from(" ", "ascii"),
-    Buffer.from(payload),
-  ]);
+export function dssePae(payloadType: string, payload: Uint8Array): Uint8Array {
+  const prefix = new TextEncoder().encode(
+    `DSSEv1 ${new TextEncoder().encode(payloadType).length} ${payloadType} ${payload.length} `,
+  );
+  const encoded = new Uint8Array(prefix.length + payload.length);
+  encoded.set(prefix, 0);
+  encoded.set(payload, prefix.length);
+  return encoded;
 }
 
 /** Generates a fresh per-org key. Call once at provisioning; store the result in Vault. */
-export function createOrgSigningKey(now: Date = new Date()): OrgSigningKey {
-  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+export async function createOrgSigningKey(now: Date = new Date()): Promise<OrgSigningKey> {
+  const pair = await generateKeyPair();
   return {
-    keyId: `ed25519:${randomUUID()}`,
-    privateKeyPkcs8: privateKey.export({ type: "pkcs8", format: "der" }).toString("base64"),
-    publicKeySpki: publicKey.export({ type: "spki", format: "der" }).toString("base64"),
+    keyId: createKeyId(now),
+    privateKeyPkcs8: pair.privateKeyPkcs8,
+    publicKeySpki: pair.publicKeySpki,
     validFrom: now.toISOString(),
     algorithm: SIGNING_ALGORITHM,
   };
 }
 
-export function signPayload(
+export async function signPayload(
   key: Pick<OrgSigningKey, "keyId" | "privateKeyPkcs8" | "publicKeySpki">,
   payload: Uint8Array,
-): AttestationSignature {
-  const privateKey = createPrivateKey({
-    key: Buffer.from(key.privateKeyPkcs8, "base64"),
-    format: "der",
-    type: "pkcs8",
-  });
+): Promise<AttestationSignature> {
+  const privateKey = await importPrivateKeyPkcs8(key.privateKeyPkcs8);
+  const signature = await signBytes(privateKey, dssePae(DSSE_PAYLOAD_TYPE, payload));
 
   return {
     keyId: key.keyId,
-    signature: cryptoSign(null, dssePae(DSSE_PAYLOAD_TYPE, payload), privateKey).toString("base64"),
+    signature: toBase64Url(signature),
     publicKey: key.publicKeySpki,
   };
 }
 
 /** Verification half — shared with tests now and with `@noname/verify` later. */
-export function verifyPayloadSignature(input: {
+export async function verifyPayloadSignature(input: {
   payload: Uint8Array;
   signature: string;
   publicKeySpki: string;
-}): boolean {
+}): Promise<boolean> {
   try {
-    const publicKey = createPublicKey({
-      key: Buffer.from(input.publicKeySpki, "base64"),
-      format: "der",
-      type: "spki",
-    });
-    return cryptoVerify(
-      null,
-      dssePae(DSSE_PAYLOAD_TYPE, input.payload),
+    const publicKey = await importPublicKeySpki(input.publicKeySpki);
+    return await verifyBytes(
       publicKey,
-      Buffer.from(input.signature, "base64"),
+      dssePae(DSSE_PAYLOAD_TYPE, input.payload),
+      fromBase64(input.signature),
     );
   } catch {
     return false;
