@@ -1,4 +1,4 @@
-import { DEFAULT_LOGIN_FORM_VIEWS } from "../../../../client/src/core/login-form-labels";
+import { DEFAULT_LOGIN_FORM_VIEWS } from "@noname/catalog/login-form-labels";
 
 export const loginViewLabels = DEFAULT_LOGIN_FORM_VIEWS;
 
@@ -420,10 +420,12 @@ export const ordersAdminLabels = {
 
 export const loginBrandingLabels = {
   ...draftPublishLabels,
+  saveLabel: "Save appearance",
+  savingLabel: "Saving…",
   previewLoginLabel: "Preview login",
-  draftSavedMessage: "Login appearance saved as draft.",
-  publishedMessage: "Login appearance published.",
-  loadingLabel: "Loading login layout…",
+  draftSavedMessage: "Login appearance saved.",
+  publishedMessage: "Login appearance saved.",
+  loadingLabel: "Loading login settings…",
   forbiddenLabel: "Login appearance requires the store admin role.",
 };
 

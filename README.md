@@ -157,14 +157,21 @@ pnpm --filter @noname/server db:generate # generate migrations
 | Route | Domain |
 |-------|--------|
 | `/api/documents/:type` | Content + layout CRUD |
+| `/api/storefront/content` | Public content projection |
 | `/api/machines/:id/:event` | State machine engine |
+| `/api/capabilities/*` | Generic server execution + commerce checkout |
 | `/api/flags` | Feature flags + evaluation |
-| `/api/context` | Visitor context resolution |
+| `/api/audiences` | Audience definitions, experiences, attribution |
 | `/api/agents/tasks` | AI agent task manager |
-| `/api/ai/generate/*` | AI generation pipeline |
 | `/api/analytics/*` | Event tracking + queries |
 | `/api/edge/*` | Edge worker bridge |
+| `/api/eval/*` | Verification runs and gate verdicts |
+| `/api/releases/*` | Release records, channels, tenant pointers |
 | `/api/tenants/*` | Tenant catalog manifests + component publishing |
+| `/api/platform/*` | Operators, tenants, schedules, credentials, audit (platform org only) |
+
+The full mount list is `packages/server/src/bootstrap.ts`; the API is not exhaustively documented here. This table is
+a map, not a contract.
 
 ## Edge Worker (`packages/workers`)
 
@@ -189,6 +196,11 @@ pnpm check        # Biome — lint + format check
 pnpm typecheck    # TypeScript — typecheck all packages
 pnpm test         # Vitest — run all tests
 pnpm test:watch   # Vitest — watch mode
+
+# Documentation site (apps/docs)
+pnpm docs:dev     # Docusaurus dev server
+pnpm docs:build   # production build; broken links fail the build
+pnpm docs:check   # metadata, staleness, drift against cited code, dead links, orphans
 ```
 
 ## Architecture

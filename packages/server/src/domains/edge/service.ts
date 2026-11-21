@@ -11,16 +11,104 @@ import type {
   LayoutDocumentService,
   PageTreeService,
   TenantSettingsService,
+  TenantSettingsView,
 } from "../documents/ports";
 import { normalizeRoutePath } from "../documents/services/pages.service";
 import type { FlagService } from "../flags/ports";
+import { filterSpecForPermissions } from "./filter-spec";
 import { evaluationsToFlagMap } from "./flags-map";
 import type { EdgeService, ExperienceAttribution, GetSchemaOptions } from "./ports";
 import { parseContentRef, resolveSpecWithState } from "./resolve-spec";
 
 const VISUAL_EDITOR_SHELL_REF = "visual_editor";
+const NO_ACCESS_TEMPLATE = "no_access";
 const DEFAULT_LAYOUT_VARIANT = "default";
 const SESSION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+/** Which catalogue surface this org serves. The platform org is the only platform-surface org. */
+function surfaceFor(siteId: string): "tenant" | "platform" {
+  const platformOrgId = process.env.PLATFORM_ORG_ID?.trim();
+  return platformOrgId && siteId === platformOrgId ? "platform" : "tenant";
+}
+
+/**
+ * Overlay tenant branding onto the shared login spec.
+ *
+ * `undefined` leaves the product default; `null` clears it; a string sets it. The spec is cloned only
+ * when a value actually changes.
+ */
+function applyLoginBranding(
+  spec: Record<string, unknown>,
+  settings: TenantSettingsView,
+): Record<string, unknown> {
+  const branding = settings.branding ?? {};
+  const login = settings.auth?.login ?? {};
+  const elements = spec.elements;
+  if (!elements || typeof elements !== "object" || Array.isArray(elements)) return spec;
+
+  const set = (target: Record<string, unknown>, key: string, value: unknown) => {
+    if (value === undefined) return;
+    target[key] = value;
+  };
+
+  let changed = false;
+  const nextElements: Record<string, unknown> = { ...(elements as Record<string, unknown>) };
+  for (const [id, element] of Object.entries(nextElements)) {
+    if (!element || typeof element !== "object" || Array.isArray(element)) continue;
+    const node = element as { type?: unknown; props?: unknown };
+    const props =
+      node.props && typeof node.props === "object" && !Array.isArray(node.props)
+        ? (node.props as Record<string, unknown>)
+        : null;
+    if (!props) continue;
+
+    if (node.type === "AuthLayout") {
+      const next = { ...props };
+      set(next, "layout", login.layout);
+      set(next, "brandTitle", branding.displayName);
+      set(next, "brandSubtitle", branding.brandSubtitle);
+      nextElements[id] = { ...node, props: next };
+      changed = true;
+    }
+
+    if (node.type === "LoginForm") {
+      const next = { ...props };
+      set(next, "logoUrl", branding.logoUrl);
+      set(next, "footerText", branding.footerText);
+      const hasTitle = typeof login.title === "string" && login.title.trim() !== "";
+      const hasSubtitle = typeof login.subtitle === "string" && login.subtitle.trim() !== "";
+      if (hasTitle || hasSubtitle) {
+        const views = {
+          ...(props.views && typeof props.views === "object" && !Array.isArray(props.views)
+            ? (props.views as Record<string, unknown>)
+            : {}),
+        };
+        const currentLogin =
+          views.login && typeof views.login === "object" && !Array.isArray(views.login)
+            ? (views.login as Record<string, unknown>)
+            : {};
+        views.login = {
+          ...currentLogin,
+          ...(hasTitle ? { title: login.title } : {}),
+          ...(hasSubtitle ? { description: login.subtitle } : {}),
+        };
+        next.views = views;
+      }
+      nextElements[id] = { ...node, props: next };
+      changed = true;
+    }
+  }
+
+  return changed ? { ...spec, elements: nextElements } : spec;
+}
+
+function rootChildCount(spec: Record<string, unknown> | null): number {
+  if (!spec) return 0;
+  const root = typeof spec.root === "string" ? spec.root : null;
+  const elements = spec.elements as Record<string, { children?: unknown }> | undefined;
+  const children = root && elements ? elements[root]?.children : undefined;
+  return Array.isArray(children) ? children.length : 0;
+}
 
 export function createEdgeService(
   layout: LayoutDocumentService,
@@ -33,6 +121,7 @@ export function createEdgeService(
 ): EdgeService {
   return {
     async getSchema(siteId, options: GetSchemaOptions = {}) {
+      const surface = surfaceFor(siteId);
       let template = options.template ?? "home";
       let contentRef = options.contentRef ?? null;
       let locale: string | null = options.locale ?? null;
@@ -69,11 +158,11 @@ export function createEdgeService(
       // A binding selects only a published layout variant and an attributable request.
       // Missing decision context or a stale/misconfigured binding falls back to default.
       let layoutVariant = experienceMatch?.binding.variantId ?? DEFAULT_LAYOUT_VARIANT;
-      let resolved = await layout.resolve(siteId, template, layoutVariant);
+      let resolved = await layout.resolve(siteId, template, layoutVariant, { surface });
       if (experienceMatch && (!resolved || !verifiedUserId || !sessionId)) {
         experienceMatch = null;
         layoutVariant = DEFAULT_LAYOUT_VARIANT;
-        resolved = await layout.resolve(siteId, template, layoutVariant);
+        resolved = await layout.resolve(siteId, template, layoutVariant, { surface });
       }
 
       let experience: ExperienceAttribution | null = null;
@@ -89,7 +178,7 @@ export function createEdgeService(
         } catch {
           experienceMatch = null;
           layoutVariant = DEFAULT_LAYOUT_VARIANT;
-          resolved = await layout.resolve(siteId, template, layoutVariant);
+          resolved = await layout.resolve(siteId, template, layoutVariant, { surface });
         }
       }
 
@@ -117,13 +206,13 @@ export function createEdgeService(
       });
       const flagMap = evaluationsToFlagMap(flags);
 
-      const renderAs = resolved?.renderAs ?? "standalone";
-      const shellRef = resolved?.shellRef ?? null;
+      let renderAs = resolved?.renderAs ?? "standalone";
+      let shellRef = resolved?.shellRef ?? null;
       let layoutSpec = resolved?.spec ?? null;
       let shellSpec: Record<string, unknown> | null = null;
 
       if (renderAs === "panel" && shellRef) {
-        const shellResolved = await layout.resolve(siteId, shellRef, layoutVariant);
+        const shellResolved = await layout.resolve(siteId, shellRef, layoutVariant, { surface });
         shellSpec = shellResolved?.spec ?? null;
       }
 
@@ -136,11 +225,18 @@ export function createEdgeService(
         });
       }
 
+      // Login is shared product UI; its tenant-specific branding is data, injected before the response
+      // (never fetched after render). This is what lets the platform and every tenant share one spec.
+      if (template === "login" && layoutSpec) {
+        layoutSpec = applyLoginBranding(layoutSpec, await tenantSettings.get(siteId));
+      }
+
       if (options.edit) {
         const editorShellResolved = await layout.resolve(
           siteId,
           VISUAL_EDITOR_SHELL_REF,
           DEFAULT_LAYOUT_VARIANT,
+          { surface },
         );
         const editorShellSpec = editorShellResolved?.spec ?? null;
         if (!editorShellSpec) {
@@ -158,7 +254,62 @@ export function createEdgeService(
           requestContext: { pageKey, locale },
           experience: null,
           contentRef: effectiveContentRef,
+          dropped: [],
         };
+      }
+
+      // Permission projection (RFC decisions 1-2, 20-21). Runs after the audience variant and flags and before the
+      // response is built, so the client can only render what this session may see. The editor's authoring branch
+      // returned above and is deliberately exempt (decision 15).
+      const permissions = options.permissions;
+      const dropped: { component: string; reason: "permission" }[] = [];
+      if (permissions) {
+        const rootChildrenBefore = rootChildCount(layoutSpec);
+        if (layoutSpec) {
+          const projected = filterSpecForPermissions(layoutSpec, permissions);
+          layoutSpec = projected.spec;
+          dropped.push(...projected.dropped);
+        }
+        if (shellSpec) {
+          const projectedShell = filterSpecForPermissions(shellSpec, permissions);
+          shellSpec = projectedShell.spec ?? shellSpec;
+          dropped.push(...projectedShell.dropped);
+        }
+
+        const emptyAfterProjection =
+          !layoutSpec || (rootChildrenBefore > 0 && rootChildCount(layoutSpec) === 0);
+        if (emptyAfterProjection) {
+          // Nothing this caller may see: send the honest fallback layout instead of an empty shell (decision 19).
+          const fallback = await layout.resolve(
+            siteId,
+            NO_ACCESS_TEMPLATE,
+            DEFAULT_LAYOUT_VARIANT,
+            { surface },
+          );
+          if (fallback?.spec) {
+            const fallbackShell = fallback.shellRef
+              ? await layout.resolve(siteId, fallback.shellRef, DEFAULT_LAYOUT_VARIANT, { surface })
+              : null;
+            layoutSpec = fallback.spec;
+            renderAs = fallback.renderAs;
+            shellRef = fallback.shellRef;
+            shellSpec = fallbackShell?.spec ?? shellSpec;
+            if (shellSpec) {
+              // The fallback shell is resolved fresh, so it must be projected too — otherwise the caller gets the
+              // unfiltered nav back with the no-access panel.
+              shellSpec = filterSpecForPermissions(shellSpec, permissions).spec ?? shellSpec;
+            }
+          }
+        }
+
+        for (const entry of dropped) {
+          console.info("[edge] schema.block.dropped", {
+            orgId: siteId,
+            template,
+            component: entry.component,
+            reason: entry.reason,
+          });
+        }
       }
 
       if (experience) {
@@ -188,6 +339,7 @@ export function createEdgeService(
         requestContext: { pageKey, locale },
         experience,
         contentRef: effectiveContentRef,
+        dropped,
       };
     },
 

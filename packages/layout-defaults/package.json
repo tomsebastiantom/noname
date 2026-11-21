@@ -1,0 +1,23 @@
+{
+  "name": "@noname/layout-defaults",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./specs": "./src/specs.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "biome lint",
+    "format": "biome format --write"
+  },
+  "dependencies": {
+    "@noname/catalog": "workspace:*",
+    "@noname/documents": "workspace:*",
+    "@noname/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.0"
+  }
+}

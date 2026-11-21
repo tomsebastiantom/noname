@@ -4,6 +4,7 @@ import { error, notFound, ok } from "../../shared/respond";
 import { resolveSiteIdToOrgId } from "../../shared/site-id";
 import type { TenantSettingsService } from "../documents/ports";
 import type { EdgeService } from "./ports";
+import { resolveSchemaPermissions } from "./schema-permissions";
 
 const EDGE_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -23,6 +24,7 @@ export function createEdgeRoutes(service: EdgeService, tenantSettings: TenantSet
       verifiedUserId: getUserId(c) || null,
       sessionId: c.req.header("x-session-id") ?? null,
       edit: c.req.query("edit") === "true",
+      permissions: await resolveSchemaPermissions(c, orgId),
     });
     return ok(c, schema);
   });

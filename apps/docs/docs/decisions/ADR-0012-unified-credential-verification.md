@@ -12,14 +12,25 @@ implementation_evidence:
   - packages/auth/src/jwt/verify.ts
   - packages/server/src/domains/auth/verified-token.ts
   - packages/server/src/domains/auth/adapters/zitadel/jwks.ts
-  - packages/server/src/shared/agent-token.ts
+  - packages/server/src/shared/agent-jwt.ts
+  - packages/server/src/shared/zitadel-token.ts
+amended: 2026-11-14
 ---
 
 # ADR-0012: Unified credential verification and the signed session token
 
-- **Status:** proposed
+- **Status:** proposed (amended 2026-11-14)
 - **Date:** 2026-10-10
 - **Supersedes/extends:** [ADR-0004](ADR-0004-identity-and-tenant-boundary)
+
+> **Amendment (2026-11-14).** The `nag.` HMAC agent token described below was retired after this ADR: agents now
+> authenticate through ZITADEL OAuth token exchange and per-agent service accounts
+> ([AGENT-IDENTITY-MIGRATION.md](https://github.com/tomsebastiantom/noname/blob/main/docs/2026-11-07/AGENT-IDENTITY-MIGRATION.md),
+> [EVAL-IDENTITY-RETIREMENT.md](https://github.com/tomsebastiantom/noname/blob/main/docs/2026-11-07/EVAL-IDENTITY-RETIREMENT.md)).
+> The decisions here still stand — one verifier per credential class, and a server-minted session token — but
+> `shared/agent-token.ts` is now history, and agent verification lives in `shared/agent-jwt.ts`,
+> `shared/zitadel-token.ts` and `shared/agent-grant-resolver.ts`. Read the `agent-token.ts` citations as the
+> state of the code on 2026-10-10.
 
 ## Context
 
@@ -231,7 +242,7 @@ Accept this ADR only when steps 1–4 are implemented and verified, and when the
 ## Evidence
 
 - Incident and interim fix: commit `646b90e`; `packages/auth/src/jwt/verify.ts`, `packages/server/src/domains/auth/verified-token.ts`, `packages/server/src/domains/auth/verified-token.test.ts`
-- Precedent for the target model: `packages/server/src/shared/agent-token.ts:6-66`
+- Precedent for the target model: `shared/agent-token.ts:6-66` (removed 2026-11-07; see the amendment above)
 - Secret reuse sites: `workers/src/hmac.ts:28`; `shared/org.ts:21,24`; `notifications/stream-ticket.ts:13`; `flags/routes/stream.ts:6,21`; `collab/collab-ticket.ts:21`; `collab/richtext-collab-ticket.ts:18`
 - Unused signed claim: `workers/src/hmac.ts:27,38`; `getRole` referenced only in `shared/hmac.contract.test.ts`
 - Audit findings: `docs/2026-10-10/architecture-audit/05-SCALABILITY-SECURITY-RUNTIME.md` §7–§8

@@ -112,4 +112,73 @@ describe("tenant provisioning", () => {
     expect(row?.lastError).toBe("slug already taken");
     expect(row?.steps.directory).toMatchObject({ status: "failed", error: "slug already taken" });
   });
+
+  it("materializes tenant-owned layouts and records the report", async () => {
+    const store = memoryStore();
+    const directory = { upsert: vi.fn(async () => {}) };
+    const ensureLayouts = vi.fn(async () => ({
+      created: ["home"],
+      present: [],
+      conflicts: [],
+      missing: [],
+      productDocs: [],
+    }));
+
+    const service = createTenantProvisioningService(
+      store,
+      directory,
+      undefined,
+      undefined,
+      undefined,
+      ensureLayouts,
+    );
+
+    await store.create(input);
+    const done = await service.run("org-new");
+
+    expect(done.state).toBe("ready");
+    expect(done.steps.layouts).toMatchObject({ status: "done" });
+    expect(done.steps.layouts?.detail).toMatchObject({ created: ["home"], missing: [] });
+    expect(ensureLayouts).toHaveBeenCalledWith("org-new");
+  });
+
+  it("fails the run when a required tenant layout is missing", async () => {
+    const store = memoryStore();
+    const directory = { upsert: vi.fn(async () => {}) };
+    const ensureLayouts = vi.fn(async () => ({
+      created: [],
+      present: [],
+      conflicts: [],
+      missing: ["home"],
+      productDocs: [],
+    }));
+    const service = createTenantProvisioningService(
+      store,
+      directory,
+      undefined,
+      undefined,
+      undefined,
+      ensureLayouts,
+    );
+
+    await store.create(input);
+    await expect(service.run("org-new")).rejects.toThrow("layout defaults incomplete");
+
+    const row = await store.get("org-new");
+    expect(row?.state).toBe("failed");
+    expect(row?.steps.layouts).toMatchObject({ status: "failed" });
+    expect(row?.steps.layouts?.error).toContain("home");
+  });
+
+  it("marks the layouts step unknown when no materializer is configured, and still finishes", async () => {
+    const store = memoryStore();
+    const directory = { upsert: vi.fn(async () => {}) };
+    const service = createTenantProvisioningService(store, directory);
+
+    await store.create(input);
+    const done = await service.run("org-new");
+
+    expect(done.state).toBe("ready");
+    expect(done.steps.layouts?.status).toBe("unknown");
+  });
 });

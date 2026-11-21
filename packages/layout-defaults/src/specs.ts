@@ -1,5 +1,5 @@
-import { DEFAULT_LOGIN_FORM_MESSAGES } from "../../../../client/src/core/login-form-labels";
-import { specProps } from "../../../../documents/src/catalog-props";
+import { DEFAULT_LOGIN_FORM_MESSAGES } from "@noname/catalog/login-form-labels";
+import { specProps } from "@noname/documents";
 import {
   accountCommunicationPrefsLabels,
   accountNotificationsLabels,
@@ -30,7 +30,7 @@ import {
   sessionReplayAdminLabels,
   tracesAdminLabels,
   usersAdminLabels,
-} from "./demo-labels";
+} from "./labels";
 
 export const loginSpec = {
   root: "page",
@@ -101,6 +101,29 @@ export const demoSpec = {
     cta: {
       type: "ButtonBase",
       props: specProps({ variant: "primary", action: null }, { label: "Get started" }),
+    },
+  },
+};
+
+/** Neutral storefront starter — no demo flag, promo or "platform demo" copy. */
+export const homeDefaultSpec = {
+  root: "main",
+  elements: {
+    main: {
+      type: "StackBase",
+      props: specProps({ direction: "column", gap: 24, align: "stretch" }, {}),
+      children: ["header", "intro"],
+    },
+    header: {
+      type: "TextBase",
+      props: specProps({ variant: "h1", align: "center" }, { content: "Welcome" }),
+    },
+    intro: {
+      type: "TextBase",
+      props: specProps(
+        { variant: "body", align: "center" },
+        { content: "Your site is ready. Use the visual editor to make it yours." },
+      ),
     },
   },
 };
@@ -821,5 +844,26 @@ export const adminPlatformSpec = adminPanelSpec(["platformTenants", "schedules"]
   schedules: {
     type: "SchedulesAdmin",
     props: {},
+  },
+});
+
+/**
+ * Fallback layout for the permission projection (RFC decision 19).
+ *
+ * The server resolves this template when every element of the requested layout was projected out, so the caller sees
+ * an honest "no access" panel inside the normal shell instead of an empty page. Copy lives here, not in the component.
+ */
+export const noAccessSpec = adminPanelSpec(["noAccess"], {
+  noAccess: {
+    type: "NoAccessPanel",
+    props: specProps(
+      {},
+      {
+        title: "You do not have access to this panel",
+        description:
+          "Your account is signed in, but it does not hold the permission this panel requires.",
+        hint: "Ask an administrator for access, or go back to your dashboard.",
+      },
+    ),
   },
 });

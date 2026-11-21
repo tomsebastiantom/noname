@@ -1,6 +1,5 @@
-import { PERMISSIONS } from "@noname/auth";
+import { ADMIN_ROUTE_PERMISSIONS, matchesPermissionRule, PERMISSIONS } from "@noname/auth";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { canAccessAdminRoute } from "../auth/admin-routes";
 import { platformTemplateFromPath } from "../platform-routes";
 import {
   audienceListViewState,
@@ -40,10 +39,13 @@ describe("Audience admin surface", () => {
       requireMfaForAdmin: false,
       mfaEnrolled: true,
     };
-    expect(canAccessAdminRoute(tenantManager, "audiences")).toBe(true);
-    expect(canAccessAdminRoute(analyst, "audiences")).toBe(false);
-    expect(canAccessAdminRoute(tenantManager, "analytics")).toBe(false);
-    expect(canAccessAdminRoute(analyst, "analytics")).toBe(true);
+    // Rules come from the shared capability table (the server uses the same one to project the layout).
+    const can = (perms: string[], routeId: "audiences" | "analytics") =>
+      matchesPermissionRule(ADMIN_ROUTE_PERMISSIONS[routeId], new Set(perms));
+    expect(can(tenantManager.permissions, "audiences")).toBe(true);
+    expect(can(analyst.permissions, "audiences")).toBe(false);
+    expect(can(tenantManager.permissions, "analytics")).toBe(false);
+    expect(can(analyst.permissions, "analytics")).toBe(true);
     expect(platformTemplateFromPath("/admin/settings/audiences")).toBe("admin_audiences");
   });
 

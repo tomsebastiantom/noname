@@ -70,12 +70,21 @@ templateFromPath(pathname)
 
 | Concept | Where it lives | Not the same as |
 |---|---|---|
-| **Layout document** | `documents` domain, one row per template | A `Spec` — becomes one once resolved, not the wire format itself |
+| **Layout document** | `documents` domain, one row per **tenant-owned** template (`home`, tenant pages) | A `Spec` — becomes one once resolved, not the wire format itself |
+| **Product layout** | `@noname/layout-defaults`, one shared definition per product key | A tenant document — it is never copied into an org |
 | **Content type / entry** | `documents` domain, schema-validated CMS rows | A catalog component prop schema — describes data, not UI |
 | **Refs** | `@noname/documents` | A `$state` path — refs resolve server-side before reaching `$state` |
 | **Draft vs. published** | A flag on the document; edge schema is draft-aware for editor sessions | Not a renderer concept — the renderer always gets one resolved `Spec` |
 
 Adding a content type, admin panel, or domain touches this layer, not the rendering engine — expect multiple registries/files to stay in sync by hand (nothing currently checks this automatically).
+
+### Layout ownership (2026-11-16)
+
+- **Product-owned keys** (`admin_shell`, `admin_*` panels, `no_access`, `visual_editor`, `login`, account pages) resolve from `@noname/layout-defaults`. They are **not** seeded or copied into an org; editing one is a catalogue change + deploy.
+- **Tenant-owned keys** (`home`, tenant-created pages) are documents, materialized from the catalogue. Tenants edit/publish these normally.
+- **New template key:** add a `LayoutDefault` entry (`owner`, `surfaces`, spec, `renderAs`/`shellRef`) and run `pnpm layouts:reconcile`. Never add a seed-only layout for a product key.
+- **Login branding** is settings data (`branding`, `auth.login`), injected into the shared login spec — do not put tenant branding back into a login layout.
+- **Reset:** `pnpm layouts:reset` deletes every layout document; `pnpm layouts:reconcile` rebuilds tenant-owned keys. This is a pre-launch reset, not a migration.
 
 ---
 

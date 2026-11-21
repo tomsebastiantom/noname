@@ -1,0 +1,176 @@
+import { PERMISSIONS, type PermissionKey, ROLE_PERMISSIONS, STAFF_ROLES } from "./permissions";
+
+/**
+ * Capability declarations for the spec projection (see docs/2026-11-16/PERMISSION-PROJECTION-RFC.md).
+ *
+ * One table per axis — component, route, action — and every rule is expressed in the same permission keys the server
+ * guards already use. The vocabulary is code-owned: a rule may only reference a `PERMISSIONS` value, so a typo is a
+ * type error and an invented key cannot exist.
+ *
+ * Rules are optional. The default depends on the surface (RFC decision 17):
+ *   - an unlisted component in `adminComponentSchemas` is **hidden** (operator tools fail closed, and the catalog
+ *     completeness test requires every one of them to be classified here, even as `{}` for public);
+ *   - an unlisted component in `coreComponentSchemas` (login, storefront) is **public**.
+ *
+ * An empty rule (`{}`) is a legal, deliberate "public" classification.
+ */
+export type PermissionRule = {
+  /** Every permission listed must be held. */
+  all?: readonly PermissionKey[];
+  /** At least one permission listed must be held. */
+  any?: readonly PermissionKey[];
+};
+
+/**
+ * Any staff permission — the `home` rule. Derived from the role bundles so it cannot drift when a role changes:
+ * "may use any admin surface" means "holds at least one permission a staff role grants".
+ *
+ * The customer bundle is subtracted: a staff role also carries `storefront:view`, so a plain union would let a
+ * storefront-only customer satisfy the admin home rule. Subtracting what `customer` grants keeps the rule equivalent to
+ * "any permission that only staff can hold".
+ */
+const CUSTOMER_PERMISSIONS = new Set<PermissionKey>(ROLE_PERMISSIONS.customer);
+
+export const STAFF_PERMISSION_ANY: readonly PermissionKey[] = Array.from(
+  new Set(STAFF_ROLES.flatMap((role) => ROLE_PERMISSIONS[role])),
+).filter((permission) => !CUSTOMER_PERMISSIONS.has(permission));
+
+const READ_PLATFORM: PermissionRule = { all: [PERMISSIONS.RELEASES_PLATFORM_READ] };
+const WRITE_PLATFORM: PermissionRule = { all: [PERMISSIONS.RELEASES_PLATFORM_WRITE] };
+const MANAGE_SCOPE_OR_AUTH: PermissionRule = {
+  any: [PERMISSIONS.AUTH_MANAGE, PERMISSIONS.SCOPE_MANAGE],
+};
+
+/**
+ * Admin catalog components → the capability a session needs to receive them in a spec.
+ *
+ * Every entry of `adminComponentSchemas` must appear here (enforced by the catalog completeness test). Structural
+ * components (`AdminShell`, `AdminCollapsibleSection`) and self-service surfaces (`AccountSecurityForm`) are classified
+ * as public because they carry no cross-tenant data of their own — their data calls are still guarded server-side.
+ */
+export const COMPONENT_PERMISSIONS: Record<string, PermissionRule> = {
+  // structural / self-service
+  AdminShell: {},
+  AdminCollapsibleSection: {},
+  AccountSecurityForm: {},
+  NoAccessPanel: {},
+
+  // dashboard
+  AdminHome: { any: STAFF_PERMISSION_ANY },
+
+  // content, pages, layouts
+  PageTreeAdmin: { all: [PERMISSIONS.PAGE_DRAFT_WRITE] },
+  PageEntryAdmin: { all: [PERMISSIONS.PAGE_DRAFT_WRITE] },
+  ContentEntryAdmin: { all: [PERMISSIONS.CONTENT_DRAFT_WRITE] },
+  LayoutEntryAdmin: { all: [PERMISSIONS.LAYOUT_DRAFT_WRITE] },
+
+  // commerce
+  OrdersAdmin: { all: [PERMISSIONS.COMMERCE_ORDERS_VIEW] },
+
+  // auth / team / scope
+  AuthSettingsForm: { all: [PERMISSIONS.AUTH_MANAGE] },
+  LoginBrandingForm: { all: [PERMISSIONS.AUTH_MANAGE] },
+  UsersAdminForm: MANAGE_SCOPE_OR_AUTH,
+  ScopeAdminForm: MANAGE_SCOPE_OR_AUTH,
+
+  // integrations
+  IntegrationsCommsForm: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
+  CommsDeliveriesAdmin: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
+  CommsInboxAdmin: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
+  WebhookSubscriptionsAdmin: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
+  IntegrationsLlmForm: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
+  IntegrationsOAuthForm: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
+
+  // agents
+  AgentsAdminForm: { any: [PERMISSIONS.CONTENT_DRAFT_WRITE, PERMISSIONS.AGENT_MANAGE] },
+
+  // observability
+  AnalyticsEventsAdmin: { all: [PERMISSIONS.ANALYTICS_VIEW] },
+  FeatureFlagsAdmin: { all: [PERMISSIONS.FLAGS_WRITE] },
+  SessionReplayAdmin: { all: [PERMISSIONS.SESSION_REPLAY] },
+  TracesAdmin: { all: [PERMISSIONS.TRACES_VIEW] },
+  AudiencesAdmin: { all: [PERMISSIONS.TENANT_MANAGE] },
+
+  // platform console
+  PlatformTenantsAdmin: READ_PLATFORM,
+  SchedulesAdmin: READ_PLATFORM,
+};
+
+/**
+ * Admin nav ids → capability (RFC decisions 17 and 21). Keyed by the nav `id` the layout seeds carry, because the
+ * rendered hrefs differ per shell while the id is stable. A nav item whose id is unlisted keeps its default:
+ * visible when the surrounding shell is public, filtered with the rest otherwise.
+ */
+export const ADMIN_ROUTE_PERMISSIONS: Record<string, PermissionRule> = {
+  home: { any: STAFF_PERMISSION_ANY },
+  pages: { all: [PERMISSIONS.PAGE_DRAFT_WRITE] },
+  content: { all: [PERMISSIONS.CONTENT_DRAFT_WRITE] },
+  layout: { all: [PERMISSIONS.LAYOUT_DRAFT_WRITE] },
+  orders: { all: [PERMISSIONS.COMMERCE_ORDERS_VIEW] },
+  auth: { all: [PERMISSIONS.AUTH_MANAGE] },
+  login: { all: [PERMISSIONS.AUTH_MANAGE] },
+  integrations: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
+  users: MANAGE_SCOPE_OR_AUTH,
+  scope: MANAGE_SCOPE_OR_AUTH,
+  agents: { any: [PERMISSIONS.CONTENT_DRAFT_WRITE, PERMISSIONS.AGENT_MANAGE] },
+  audiences: { all: [PERMISSIONS.TENANT_MANAGE] },
+  analytics: { all: [PERMISSIONS.ANALYTICS_VIEW] },
+  flags: { all: [PERMISSIONS.FLAGS_WRITE] },
+  replay: { all: [PERMISSIONS.SESSION_REPLAY] },
+  traces: { all: [PERMISSIONS.TRACES_VIEW] },
+  platform: READ_PLATFORM,
+  security: {},
+};
+
+/**
+ * Mutating catalog actions → capability. Read/load actions are intentionally absent: they are reachable only from a
+ * component the projection already withheld, and the API guard remains the authority.
+ */
+export const ACTION_PERMISSIONS: Record<string, PermissionRule> = {
+  // platform console writes
+  createPlatformTenant: WRITE_PLATFORM,
+  backfillPlatformTenants: WRITE_PLATFORM,
+  invitePlatformTenant: WRITE_PLATFORM,
+  ackPlatformTenant: WRITE_PLATFORM,
+  promotePlatformTenant: WRITE_PLATFORM,
+  rollbackPlatformTenant: WRITE_PLATFORM,
+  deletePlatformTenant: WRITE_PLATFORM,
+  purgePlatformTenant: WRITE_PLATFORM,
+  createSchedule: WRITE_PLATFORM,
+  runSchedule: WRITE_PLATFORM,
+  pauseSchedule: WRITE_PLATFORM,
+  setSchedulePattern: WRITE_PLATFORM,
+  setScheduleDryRun: WRITE_PLATFORM,
+  deleteSchedule: WRITE_PLATFORM,
+
+  // publishing
+  publishLayoutEntry: { all: [PERMISSIONS.LAYOUT_PUBLISH] },
+  publishContentEntry: { all: [PERMISSIONS.CONTENT_PUBLISH] },
+
+  // drafts
+  saveLayoutEntry: { all: [PERMISSIONS.LAYOUT_DRAFT_WRITE] },
+  saveContentEntry: { all: [PERMISSIONS.CONTENT_DRAFT_WRITE] },
+  saveRoutingPage: { all: [PERMISSIONS.PAGE_DRAFT_WRITE] },
+  saveMainTree: { all: [PERMISSIONS.PAGE_DRAFT_WRITE] },
+
+  // flags and team
+  toggleBooleanFlag: { all: [PERMISSIONS.FLAGS_WRITE] },
+  inviteTeamUser: { all: [PERMISSIONS.AUTH_MANAGE] },
+  updateTeamUserRole: { all: [PERMISSIONS.AUTH_MANAGE] },
+};
+
+/**
+ * Whether a granted permission set satisfies a rule.
+ *
+ * `undefined` and `{}` are both "no requirement" — the caller uses the surface default (decision 17) to decide what an
+ * *unclassified* component means; this function only answers the rule itself.
+ */
+export function matchesPermissionRule(
+  rule: PermissionRule | undefined,
+  granted: ReadonlySet<string>,
+): boolean {
+  if (!rule) return true;
+  if (rule.all && !rule.all.every((permission) => granted.has(permission))) return false;
+  if (rule.any && rule.any.length > 0 && !rule.any.some((permission) => granted.has(permission))) return false;
+  return true;
+}

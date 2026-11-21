@@ -5,6 +5,7 @@ node_modules/
 .tools
 .playwright-mcp
 .repro
+.pnpm-store/
 # Build outputs
 dist/
 build/

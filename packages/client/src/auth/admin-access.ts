@@ -1,23 +1,21 @@
+import { ADMIN_ROUTE_PERMISSIONS, matchesPermissionRule } from "@noname/auth";
 import { useEffect, useState } from "react";
-import {
-  ADMIN_ROUTE_PATHS,
-  type AdminRouteId,
-  adminNavItemVisible,
-  canAccessAdminRoute,
-} from "./admin-routes";
+import { ADMIN_ROUTE_PATHS, type AdminRouteId } from "./admin-routes";
 import { isLoggedIn } from "./session";
-import type { AuthSessionStatus } from "./team-users";
-import { fetchAuthSessionStatus } from "./team-users";
+import { type AuthSessionStatus, fetchAuthSessionStatus } from "./team-users";
 
+/**
+ * Admin session and **affordance** helpers.
+ *
+ * Authorization lives on the server: the edge projects every layout per session
+ * (docs/2026-11-16/PERMISSION-PROJECTION-RFC.md), so a panel a caller may not use is not in the document at all.
+ * What remains here decides whether a panel the caller *can* open should be editable — read-only vs. write controls —
+ * by evaluating the same capability table the server uses. The client owns no rules of its own.
+ */
 export type { AdminRouteId } from "./admin-routes";
 export {
-  ADMIN_ROUTE_ACCESS,
   ADMIN_ROUTE_PATHS,
-  adminNavItemVisible,
   adminRouteIdFromHref,
-  adminRouteVisibleWhileLoading,
-  canAccessAdminRoute,
-  hasStaffAdminAccess,
   isAdminRouteId,
   OBSERVABILITY_ROUTE_IDS,
 } from "./admin-routes";
@@ -26,7 +24,7 @@ export const ANALYTICS_ADMIN_PATH = ADMIN_ROUTE_PATHS.analytics;
 export const REPLAY_ADMIN_PATH = ADMIN_ROUTE_PATHS.replay;
 export const FLAGS_ADMIN_PATH = ADMIN_ROUTE_PATHS.flags;
 
-/** Session + permissions for admin route checks. */
+/** Session for admin affordances. */
 export function useAdminSession(): {
   loading: boolean;
   session: AuthSessionStatus | null;
@@ -77,48 +75,19 @@ export function useAdminSession(): {
   return { loading, session };
 }
 
-/** null while loading session permissions. */
+/**
+ * Whether the session may *use* a route's controls — `null` while the session is still loading.
+ *
+ * This is an affordance, not a gate: reaching a panel already required the projection to include it. A route with no
+ * rule in the shared table is treated as public (the server's default for core surfaces).
+ */
 export function useAdminRouteAccess(routeId: AdminRouteId): boolean | null {
   const { loading, session } = useAdminSession();
   if (loading) return null;
-  return canAccessAdminRoute(session, routeId);
-}
-
-/** Filter sidebar nav items (top + settings) from admin-routes. */
-export function useAdminNavVisibility(): {
-  loading: boolean;
-  canAccessNavItem: (routeId: string) => boolean;
-} {
-  const { loading, session } = useAdminSession();
-  return {
-    loading,
-    canAccessNavItem: (routeId: string) => adminNavItemVisible(routeId, session, loading),
-  };
-}
-
-/** @deprecated Prefer useAdminRouteAccess("analytics") */
-export function useAnalyticsViewPermission(): boolean | null {
-  return useAdminRouteAccess("analytics");
-}
-
-/** @deprecated Prefer useAdminRouteAccess("replay") */
-export function useSessionReplayPermission(): boolean | null {
-  return useAdminRouteAccess("replay");
-}
-
-/** @deprecated Prefer useAdminRouteAccess("flags") */
-export function useFlagsWritePermission(): boolean | null {
-  return useAdminRouteAccess("flags");
-}
-
-/** @deprecated Prefer useAdminRouteAccess("auth") */
-export function useAuthManagePermission(): boolean | null {
-  return useAdminRouteAccess("auth");
-}
-
-/** @deprecated Prefer useAdminRouteAccess("scope") or useAdminRouteAccess("users") */
-export function useScopeAdminPermission(): boolean | null {
-  return useAdminRouteAccess("scope");
+  return matchesPermissionRule(
+    ADMIN_ROUTE_PERMISSIONS[routeId],
+    new Set(session?.permissions ?? []),
+  );
 }
 
 export function isAnalyticsAdminLink(href: string): boolean {

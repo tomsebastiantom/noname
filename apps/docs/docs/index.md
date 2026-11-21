@@ -3,7 +3,7 @@ sidebar_position: 1
 title: Noname documentation
 status: current
 owner: platform
-last_verified: 2026-09-14
+last_verified: 2026-11-14
 ---
 
 # Build with Noname
@@ -32,4 +32,12 @@ Historical implementation records and audit reports are kept under [History](his
 
 ## Current implementation authority
 
-For current status and roadmap decisions, use [`AUTHORITATIVE-ROADMAP-CURRENT.md`](https://github.com/tomsebastiantom/noname/blob/main/docs/2026-09-14/AUTHORITATIVE-ROADMAP-CURRENT.md). The source repository and tests remain the implementation truth.
+This site explains the platform as it is designed and how to work with it. It is not the day-by-day record. For
+current status use [`CODE-VERIFIED-STATUS.md`](https://github.com/tomsebastiantom/noname/blob/main/docs/2026-10-23/CODE-VERIFIED-STATUS.md);
+for what is being built next use [`IMPLEMENTATION-ROADMAP.md`](https://github.com/tomsebastiantom/noname/blob/main/docs/2026-11-07/IMPLEMENTATION-ROADMAP.md).
+The repository's dated [`docs/`](https://github.com/tomsebastiantom/noname/tree/main/docs) tree holds the evidence
+behind both, and the source and tests remain the implementation truth.
+
+> **Scope note.** Pages on this site carry a `last_verified` date. A page older than the code it describes is a bug
+> in the page, not a description of the platform. `pnpm docs:check` reports both stale pages and cited paths that
+> no longer exist.

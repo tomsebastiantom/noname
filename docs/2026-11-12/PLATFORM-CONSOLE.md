@@ -124,8 +124,13 @@ The negative case still holds: a tenant editor receives `403` and “Platform op
 The console's token is issued by the **platform** client, so its `aud` lists the platform client and project rather than
 the tenant client. The edge verified against `env.ZITADEL_CLIENT_ID` alone, treated the token as anonymous, and the API
 answered 401 — which made the app clear the session and bounce back to `/login`. The edge now selects whichever of our
-identifiers the token actually carries (`ZITADEL_CLIENT_ID`, `ZITADEL_PROJECT_ID`, `ZITADEL_PLATFORM_PROJECT_ID`,
-`ZITADEL_PLATFORM_CLIENT_ID`), and still fails closed when none match.
+identifiers the token actually carries (`ZITADEL_CLIENT_ID`, `ZITADEL_PROJECT_ID`, `ZITADEL_PLATFORM_PROJECT_ID`), and
+still fails closed when none match.
+
+> **Corrected 2026-11-16:** `ZITADEL_PLATFORM_CLIENT_ID` was removed from the accepted audiences and from
+> `wrangler.toml`. The platform project has **no OIDC application**, so that identifier could never appear in a real
+> token — a stale value that made the accepted-audience list look broader than the platform actually is. A platform token
+> today carries the platform **project** id, which is still accepted.
 
 A second, quieter defect: the platform org's copies of `login`, `admin_shell` and `admin_platform` were stale, so the
 page loaded the shell with an empty panel. Refreshing them from the seeded demo org made the console render.
@@ -135,14 +140,21 @@ seeding and workers.
 
 ## 5. Limits
 
+- **Operator login works (updated 2026-11-16).** `op2@noname.local` is `USER_STATE_ACTIVE` and holds
+  `platform_operator` on the platform project; its password is set, so `platform.localhost:5173/login` signs a human in
+  and the console renders Tenants + Schedules with every `/api/platform/*` call at 200. Local credential:
+  `op2@noname.local / NonamePlatform1!` (dev only).
 
-- **Platform-org humans cannot log in yet.** `POST /api/auth/platform/login` answers `401 Errors.User.NotFound`
-  because the login adapter resolves the user through the **demo project's** org. The operator exists, holds
-  `platform_operator`, and has a password — the OIDC client is simply bound to another project. Fix is architectural:
-  a second login client in the platform project, or an explicit project grant for the platform org.
+  > **Gotcha, measured:** ZITADEL's v2 `SetPassword` answered `200` on this instance but the password never verified
+  > (`Password is invalid`). The v1 management call `POST /management/v1/users/{id}/password` with
+  > `{ password, noChangeRequired: true }` and header `x-zitadel-orgid: <platform-org>` is what actually set it, and a
+  > direct `POST /v2/sessions` + `PATCH /v2/sessions/{id}` verified the credential before trying the UI.
+
+- **The other operator accounts are still fixtures.** `op@`, `operator2@` and `operator@` are `USER_STATE_INITIAL`
+  (invited, never activated) and cannot log in — ZITADEL refuses `SetPassword` on an uninitialised user
+  (`User is not yet initialized`). Delete them, or activate one deliberately through the invite + code flow.
 
 - **Create/invite from the UI are thin wrappers.** They surface the API's `202` and errors verbatim; there is no
   optimistic state or progress poller yet — refresh shows the steps.
 - **No key rotation or offboarding controls.** Offboarding is still RFC-only.
-- **Local operator account** was created with a password (`operator2@noname.local`), not by invite: ZITADEL refuses to
-  set a password on an uninitialised invited user. Production flow should use the invite + activation link.
+- **Production flow** should use the invite + activation link, not a hand-set password.

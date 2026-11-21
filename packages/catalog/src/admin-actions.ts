@@ -94,7 +94,21 @@ export const adminActionSchemas = {
         segment: z.string().optional(),
       })
       .optional(),
-    description: "Load login layout branding fields for admin editor",
+    description: "Load login branding settings for admin editor",
+  },
+  saveLoginBranding: {
+    params: z.object({
+      values: z.object({
+        layout: z.enum(["centered", "split"]),
+        brandTitle: z.string(),
+        brandSubtitle: z.string(),
+        title: z.string(),
+        subtitle: z.string(),
+        logoUrl: z.string(),
+        footerText: z.string(),
+      }),
+    }),
+    description: "Save login branding settings",
   },
   saveAuthConfig: {
     params: z.object({

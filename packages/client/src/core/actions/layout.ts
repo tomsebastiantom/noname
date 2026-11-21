@@ -1,5 +1,9 @@
 import { formatCollectionId } from "../../admin/document-folder";
-import { extractLoginBranding, type LoginBrandingValues } from "../../admin/login-branding";
+import {
+  type LoginBrandingValues,
+  loadLoginBrandingSettings,
+  saveLoginBrandingSettings,
+} from "../../admin/login-branding";
 import { fetchAuthSessionStatus, PERMISSIONS, sessionHasPermission } from "../../auth/team-users";
 import {
   getLayoutForTemplate,
@@ -38,8 +42,6 @@ export type LayoutAdminLoaded =
 export type LoginBrandingLoaded = {
   loadedAt: number;
   segment: string;
-  layoutId: string;
-  baseSpec: Record<string, unknown>;
   values: LoginBrandingValues;
   canPublish: boolean;
 };
@@ -53,17 +55,13 @@ export const layoutActions = {
 
     try {
       const session = await fetchAuthSessionStatus().catch(() => null);
-      const canPublish = sessionHasPermission(session, PERMISSIONS.LAYOUT_PUBLISH);
-      const row = await getLayoutForTemplate("login", segment);
-      if (!row) throw new Error('Login layout "login" not found — run pnpm seed:demo');
+      const canPublish = sessionHasPermission(session, PERMISSIONS.AUTH_MANAGE);
+      const values = await loadLoginBrandingSettings();
 
-      const baseSpec = row.data.spec ?? { root: "", elements: {} };
       const loaded: LoginBrandingLoaded = {
         loadedAt: Date.now(),
         segment,
-        layoutId: row.id,
-        baseSpec,
-        values: extractLoginBranding(baseSpec),
+        values,
         canPublish,
       };
       setState(ADMIN_STATE.loginBranding.loaded, loaded);
@@ -73,6 +71,12 @@ export const layoutActions = {
     } finally {
       setState(ADMIN_STATE.loginBranding.loading, false);
     }
+  }) satisfies CatalogActionHandler,
+
+  saveLoginBranding: (async (params) => {
+    const { values } = (params ?? {}) as { values?: LoginBrandingValues };
+    if (!values) throw new Error("Missing login branding values");
+    await saveLoginBrandingSettings(values);
   }) satisfies CatalogActionHandler,
 
   loadLayoutAdmin: (async (params, setState) => {

@@ -1,4 +1,5 @@
-/** Read/write LoginForm + AuthLayout props inside a login layout spec. */
+/** Read/write login branding — settings data, not a layout copy. */
+import { apiFetch, apiFetchVoid } from "../lib/api";
 
 export interface LoginBrandingValues {
   layout: "centered" | "split";
@@ -70,6 +71,63 @@ export function extractLoginBranding(spec: Record<string, unknown>): LoginBrandi
     logoUrl: str(formProps.logoUrl),
     footerText: str(formProps.footerText),
   };
+}
+
+interface LoginBrandingSettingsBody {
+  data?: {
+    branding?: {
+      displayName?: string | null;
+      brandSubtitle?: string | null;
+      logoUrl?: string | null;
+      footerText?: string | null;
+    };
+    auth?: {
+      login?: {
+        layout?: "centered" | "split";
+        title?: string | null;
+        subtitle?: string | null;
+      };
+    };
+  };
+}
+
+export async function loadLoginBrandingSettings(): Promise<LoginBrandingValues> {
+  const body = await apiFetch<LoginBrandingSettingsBody>(
+    "/api/documents/tenant_settings/default",
+  ).catch(() => ({}) as LoginBrandingSettingsBody);
+  const branding = body.data?.branding ?? {};
+  const login = body.data?.auth?.login ?? {};
+  return {
+    layout: login.layout === "split" ? "split" : "centered",
+    brandTitle: branding.displayName ?? "",
+    brandSubtitle: branding.brandSubtitle ?? "",
+    title: login.title ?? DEFAULTS.title,
+    subtitle: login.subtitle ?? "",
+    logoUrl: branding.logoUrl ?? "",
+    footerText: branding.footerText ?? "",
+  };
+}
+
+export async function saveLoginBrandingSettings(values: LoginBrandingValues): Promise<void> {
+  await apiFetchVoid("/api/documents/tenant_settings/default", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      branding: {
+        displayName: values.brandTitle.trim() || null,
+        brandSubtitle: values.brandSubtitle.trim() || null,
+        logoUrl: values.logoUrl.trim() || null,
+        footerText: values.footerText.trim() || null,
+      },
+      auth: {
+        login: {
+          layout: values.layout,
+          title: values.title.trim() || null,
+          subtitle: values.subtitle.trim() || null,
+        },
+      },
+    }),
+  });
 }
 
 export function applyLoginBranding(

@@ -3,8 +3,11 @@ title: Build your first Noname store
 sidebar_position: 1
 status: current
 owner: platform
-last_verified: 2026-09-14
+last_verified: 2026-11-14
 audience: [new-developer]
+source_paths:
+  - packages/seeding/src/profiles/platform/demo-users.ts
+  - packages/seeding/src/cli.ts
 ---
 
 # Build your first Noname store
@@ -15,11 +18,17 @@ You will start Noname, seed a demo tenant, and open a storefront with Commerce e
 
 ## 1. Start the local stack
 
-From the repository root:
+Follow [Run the local stack](../operations/local-stack) first: infrastructure up, `.env` written, identity bootstrapped.
+
+Then start the three application processes, each in its own terminal:
 
 ```bash
-pnpm dev
+pnpm dev                              # API on :3000
+pnpm --filter @noname/client dev      # client on :5173
+pnpm --filter @noname/workers dev     # edge on :8787
 ```
+
+`pnpm dev` alone starts only the API. The storefront will not answer until the client and edge are running.
 
 ## 2. Seed the demo environment
 
@@ -49,7 +58,8 @@ Open:
 http://yogastore.localhost:5173/admin
 ```
 
-Use the local seeded admin credentials.
+Sign in through `/login` with the seeded administrator, `admin@zitadel.localhost` (override with
+`ZITADEL_DEMO_ADMIN_EMAIL` before seeding). The password is set by the identity bootstrap, not by the seed.
 
 ## What happened
 
@@ -60,3 +70,4 @@ The platform profile created the tenant, layouts, pages, users, and authorizatio
 - [Seed a Commerce environment](../operations/seed-a-commerce-demo)
 - [Understand the system](../concepts/system-overview)
 - [Verify checkout](../operations/verify-a-checkout)
+

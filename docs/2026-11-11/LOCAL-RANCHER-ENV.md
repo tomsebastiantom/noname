@@ -107,6 +107,20 @@ http://nango.localhost
 >
 > 8. **`/admin/agents` is not a route.** The page is `/admin/settings/agents`
 >    (`packages/client/src/platform-routes.ts`); unknown `/admin/*` falls back to `AdminHome`.
+>
+> 9. **Port 3000 can become unbindable after a reboot.** Windows reserves dynamic port ranges for WinNAT/Hyper-V, and
+>    they move: `netsh int ipv4 show excludedportrange protocol=tcp` listed `2964–3063` on 2026-11-16, which covers 3000
+>    and makes the API fail with `listen EACCES: permission denied 0.0.0.0:3000`. Do not fight it — run the API on a
+>    port outside the ranges (`$env:PORT='3100'; pnpm --filter @noname/server dev`) and keep
+>    `packages/workers/wrangler.toml → API_ORIGIN` pointed at the same port (`http://127.0.0.1:3100`).
+>    The client is unaffected: it proxies `/api` to the edge, which proxies to `API_ORIGIN`.
+>
+> 10. **Creating a tenant from the console needs `ZITADEL_ADMIN_PAT`.** Provisioning builds the ZITADEL org with an
+>    instance-level admin token, and without it `POST /api/platform/tenants` answers `500`
+>    (`ZITADEL_ADMIN_PAT is required for tenant provisioning`). Mint one for the backend service account
+>    (`POST /management/v1/users/<noname-backend-sa userId>/pats`, using the machine-key token with
+>    scope `urn:zitadel:iam:org:project:id:zitadel:aud`) and add `ZITADEL_ADMIN_PAT=<token>` to the repository `.env`,
+>    then restart the API. Rotate/delete the PAT when it is no longer needed.
 
 ## 4a. After a restart — see [RESTART-CHECKLIST.md](./RESTART-CHECKLIST.md)
 

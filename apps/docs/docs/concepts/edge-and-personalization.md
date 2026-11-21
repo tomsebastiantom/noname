@@ -31,7 +31,7 @@ packages/workers/src/renderer.ts
 packages/workers/src/routes/storefront.ts
 packages/workers/src/routes/public-routes.ts
 packages/workers/src/routes/resolve-proxy-org.ts
-packages/server/src/domains/context
+packages/server/src/domains/audiences
 packages/server/src/domains/edge
 packages/client/src/platform/browser-observability.ts
 ```

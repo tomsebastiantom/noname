@@ -1,3 +1,4 @@
+import { LAYOUT_CATALOGUE_VERSION, type LayoutDefault, layoutEntry } from "@noname/layout-defaults";
 import { flushEvents } from "../../../shared/aggregate-root";
 import { recordDocumentOp } from "../../../shared/document-audit";
 import { ConflictError, ValidationError } from "../../../shared/domain-error";
@@ -8,7 +9,13 @@ import {
 } from "../document-op-payload";
 import { LayoutDocument } from "../entity";
 import { applyOverrides, deepClone } from "../merge";
-import type { DocumentStorage, LayoutDocumentService, LayoutDTO } from "../ports";
+import type {
+  DocumentDTO,
+  DocumentStorage,
+  LayoutDocumentService,
+  LayoutDTO,
+  ResolvedLayout,
+} from "../ports";
 import { isPublished } from "../shared/document-status";
 import { requireLayoutDocument, requirePublishedLayout } from "./document-guards";
 import {
@@ -52,6 +59,7 @@ export function createLayoutService(storage: DocumentStorage): LayoutDocumentSer
         key: entity.templateName,
         segment: entity.segment,
         data,
+        meta: input.meta,
         baseVersion: null,
         status: "draft",
         collectionId: input.collectionId ?? null,
@@ -231,21 +239,52 @@ export function createLayoutService(storage: DocumentStorage): LayoutDocumentSer
       return archived as unknown as LayoutDTO;
     },
 
-    async resolve(orgId, templateName, segment) {
-      const row = await storage.findDocument(orgId, "layout", templateName, segment || "default");
-      if (!row) return null;
-      const rawSpec = row.data?.spec;
-      if (!rawSpec || typeof rawSpec !== "object") return null;
-      return {
-        templateName: row.key,
-        segment: row.segment,
-        version: row.version,
-        spec: rawSpec as Record<string, unknown>,
-        renderAs: readRenderAs(row.data),
-        contentRef: readContentRef(row.data),
-        shellRef: readShellRef(row.data),
-        conflicts: [],
-      };
+    async resolve(orgId, templateName, segment, options) {
+      const effectiveSegment = segment || "default";
+      const entry = layoutEntry(templateName);
+      const row = await storage.findDocument(orgId, "layout", templateName, effectiveSegment);
+
+      // Product-owned keys: an explicit published override wins; otherwise the shared core serves.
+      // There is no org document for a product key in the new model.
+      if (entry?.owner === "product") {
+        const surface = options?.surface ?? "tenant";
+        const override = row?.status === "published" ? toResolved(row) : null;
+        if (override) return override;
+        if (!entry.surfaces.includes(surface)) return null;
+        return resolvedFromCore(entry, effectiveSegment);
+      }
+
+      // Tenant-owned and tenant-created keys: the org document is the only source.
+      return row ? toResolved(row) : null;
     },
+  };
+}
+
+function toResolved(row: DocumentDTO): ResolvedLayout | null {
+  const rawSpec = row.data?.spec;
+  if (!rawSpec || typeof rawSpec !== "object") return null;
+  return {
+    templateName: row.key,
+    segment: row.segment,
+    version: row.version,
+    spec: rawSpec as Record<string, unknown>,
+    renderAs: readRenderAs(row.data),
+    contentRef: readContentRef(row.data),
+    shellRef: readShellRef(row.data),
+    conflicts: [],
+  };
+}
+
+function resolvedFromCore(entry: LayoutDefault, segment: string): ResolvedLayout {
+  return {
+    templateName: entry.key,
+    // Product keys do not support variants in v1; a variant lookup falls back to the base core.
+    segment,
+    version: LAYOUT_CATALOGUE_VERSION,
+    spec: entry.spec,
+    renderAs: entry.renderAs,
+    contentRef: null,
+    shellRef: entry.shellRef ?? null,
+    conflicts: [],
   };
 }

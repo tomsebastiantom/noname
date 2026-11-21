@@ -32,7 +32,7 @@ function audiencesOf(token: string): string[] {
  */
 function matchedAudience(token: string, env: Env): string {
   const present = audiencesOf(token);
-  const ours = [env.ZITADEL_CLIENT_ID, env.ZITADEL_PROJECT_ID, env.ZITADEL_PLATFORM_PROJECT_ID, env.ZITADEL_PLATFORM_CLIENT_ID]
+  const ours = [env.ZITADEL_CLIENT_ID, env.ZITADEL_PROJECT_ID, env.ZITADEL_PLATFORM_PROJECT_ID]
     .map((value) => value?.trim())
     .filter((value): value is string => Boolean(value));
   return ours.find((id) => present.includes(id)) ?? env.ZITADEL_CLIENT_ID;
@@ -43,7 +43,6 @@ function acceptableAudiences(env: Env): string[] {
     env.ZITADEL_CLIENT_ID,
     env.ZITADEL_PROJECT_ID,
     env.ZITADEL_PLATFORM_PROJECT_ID,
-    env.ZITADEL_PLATFORM_CLIENT_ID,
   ]
     .map((value) => value?.trim())
     .filter((value): value is string => Boolean(value));

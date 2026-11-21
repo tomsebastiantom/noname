@@ -1,0 +1,123 @@
+import { layoutEntry } from "@noname/layout-defaults";
+import { describe, expect, it } from "vitest";
+import type { CreateLayoutInput, LayoutDTO } from "../ports";
+import { documentRow, ORG } from "../test-helpers";
+import { canonicalHash, ensureLayoutDefaults } from "./layout-defaults";
+
+function fakeLayouts(initial: LayoutDTO[] = []) {
+  const rows = [...initial];
+  return {
+    rows,
+    async list() {
+      return rows;
+    },
+    async create(_orgId: string, input: CreateLayoutInput) {
+      const row = {
+        ...documentRow(`layout-${rows.length + 1}`, "layout"),
+        key: input.templateName,
+        segment: input.segment ?? "default",
+        status: "draft" as const,
+        data: {
+          spec: input.spec,
+          ...(input.renderAs ? { renderAs: input.renderAs } : {}),
+          ...(input.shellRef ? { shellRef: input.shellRef } : {}),
+        },
+        meta: input.meta ?? {},
+      } as LayoutDTO;
+      rows.push(row);
+      return row;
+    },
+    async publish(_orgId: string, id: string) {
+      const row = rows.find((candidate) => candidate.id === id);
+      if (row) row.status = "published";
+      return row as LayoutDTO;
+    },
+  };
+}
+
+describe("ensureLayoutDefaults", () => {
+  it("materializes home only and records seed provenance", async () => {
+    const layouts = fakeLayouts();
+    const report = await ensureLayoutDefaults(layouts, ORG, "tenant");
+
+    expect(report.created).toEqual(["home"]);
+    expect(report.missing).toEqual([]);
+    expect(layouts.rows.map((row) => row.key)).toEqual(["home"]);
+    const home = layouts.rows[0];
+    if (!home) throw new Error("expected home to be created");
+    expect(home.status).toBe("published");
+    const seed = home.meta.seed as { catalogueVersion: number; hash: string };
+    expect(seed.catalogueVersion).toBe(1);
+    expect(seed.hash).toBe(canonicalHash(home.data.spec));
+  });
+
+  it("is idempotent for an already-published home", async () => {
+    const existing = {
+      ...documentRow("layout-1", "layout"),
+      key: "home",
+      status: "published" as const,
+      data: { spec: { root: "main", elements: {} } },
+    };
+    const layouts = fakeLayouts([existing]);
+    const report = await ensureLayoutDefaults(layouts, ORG, "tenant");
+
+    expect(report.present).toEqual(["home"]);
+    expect(report.created).toEqual([]);
+    expect(layouts.rows).toHaveLength(1);
+  });
+
+  it("reports a draft without seed provenance as a conflict", async () => {
+    const draft = {
+      ...documentRow("layout-1", "layout"),
+      key: "home",
+      status: "draft" as const,
+      data: { spec: { root: "draft", elements: {} } },
+    };
+    const layouts = fakeLayouts([draft]);
+    const report = await ensureLayoutDefaults(layouts, ORG, "tenant");
+
+    expect(report.conflicts).toEqual([{ key: "home", status: "draft" }]);
+    expect(layouts.rows[0]?.status).toBe("draft");
+  });
+
+  it("resumes a draft created by a previous materialization", async () => {
+    const homeSpec = layoutEntry("home")?.spec ?? {};
+    const seed = {
+      catalogueVersion: 1,
+      hash: canonicalHash(homeSpec),
+    };
+    const draft = {
+      ...documentRow("layout-1", "layout"),
+      key: "home",
+      status: "draft" as const,
+      data: { spec: homeSpec },
+      meta: { seed },
+    };
+    const layouts = fakeLayouts([draft]);
+    const report = await ensureLayoutDefaults(layouts, ORG, "tenant");
+
+    expect(report.created).toEqual(["home"]);
+    expect(layouts.rows[0]?.status).toBe("published");
+  });
+
+  it("reports product documents as an invariant violation", async () => {
+    const product = {
+      ...documentRow("layout-1", "layout"),
+      key: "admin_shell",
+      status: "published" as const,
+      data: { spec: { root: "shell", elements: {} } },
+    };
+    const layouts = fakeLayouts([product]);
+    const report = await ensureLayoutDefaults(layouts, ORG, "tenant");
+
+    expect(report.productDocs).toEqual(["admin_shell"]);
+  });
+
+  it("writes nothing in dry-run", async () => {
+    const layouts = fakeLayouts();
+    const report = await ensureLayoutDefaults(layouts, ORG, "tenant", { dryRun: true });
+
+    expect(report.created).toEqual(["home"]);
+    expect(layouts.rows).toHaveLength(0);
+  });
+});

@@ -1,10 +1,4 @@
 import type { MouseEvent } from "react";
-import {
-  adminRouteIdFromHref,
-  adminRouteVisibleWhileLoading,
-  canAccessAdminRoute,
-  useAdminSession,
-} from "../../../auth/admin-access";
 import type { ComponentCtx } from "../../../core/components/types";
 import { navigateApp } from "../../../platform/app-navigation";
 import { isPlatformPath } from "../../../platform-routes";
@@ -25,17 +19,6 @@ function adminHomeLinkProps(href: string): { href: string; onClick?: (e: MouseEv
   };
 }
 
-function adminHomeLinkVisible(
-  href: string,
-  loading: boolean,
-  session: Parameters<typeof canAccessAdminRoute>[0],
-): boolean {
-  const routeId = adminRouteIdFromHref(href);
-  if (!routeId) return true;
-  if (loading) return adminRouteVisibleWhileLoading(routeId);
-  return canAccessAdminRoute(session, routeId);
-}
-
 type AdminHomeProps = {
   title: string;
   description: string | null;
@@ -45,15 +28,14 @@ type AdminHomeProps = {
 
 export function AdminHome({ props }: ComponentCtx<AdminHomeProps>) {
   const labels = props;
-  const { loading, session } = useAdminSession();
 
-  const links = props.links
-    .map((link) => ({
-      href: link.href,
-      label: props.linksConfig[link.id]?.label ?? link.id,
-      description: props.linksConfig[link.id]?.description ?? "",
-    }))
-    .filter((link) => adminHomeLinkVisible(link.href, loading, session));
+  // `links` arrives already filtered by the permission projection (the server applies the same route rules as the nav),
+  // so the component renders what it was given and holds no rules of its own.
+  const links = props.links.map((link) => ({
+    href: link.href,
+    label: props.linksConfig[link.id]?.label ?? link.id,
+    description: props.linksConfig[link.id]?.description ?? "",
+  }));
 
   return (
     <div className="max-w-2xl">

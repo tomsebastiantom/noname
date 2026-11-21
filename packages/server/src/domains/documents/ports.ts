@@ -122,6 +122,12 @@ export interface TenantIntegrations {
 
 export type TeamMemberRole = "admin" | "editor";
 
+export interface TenantLoginConfig {
+  layout?: "centered" | "split";
+  title?: string | null;
+  subtitle?: string | null;
+}
+
 export interface TenantAuthConfig {
   providers: string[];
   idpIds: Record<string, string>;
@@ -132,6 +138,15 @@ export interface TenantAuthConfig {
   providerLabels?: Record<string, string>;
   /** Media refs — same shape as content `icon` / SEO `ogImage` fields. URLs resolved at read time. */
   providerIconAssets?: Record<string, MediaRef>;
+  /** Login-page copy/layout; branding values are separate (see `TenantBrandingConfig`). */
+  login?: TenantLoginConfig;
+}
+
+export interface TenantBrandingConfig {
+  displayName?: string | null;
+  brandSubtitle?: string | null;
+  logoUrl?: string | null;
+  footerText?: string | null;
 }
 
 export interface TenantSettingsDTO {
@@ -143,6 +158,7 @@ export interface TenantSettingsDTO {
   seo: TenantSeoConfig;
   integrations: TenantIntegrations;
   auth: TenantAuthConfig;
+  branding: TenantBrandingConfig;
   /**
    * Publishable key (`pk_test_*` / `pk_live_*`) for anonymous storefront
    * access. Public by design (sent by browsers) — capability is limited
@@ -191,6 +207,8 @@ export interface CreateLayoutInput {
   baseVersion?: number | null;
   renderAs?: LayoutRenderAs;
   shellRef?: string | null;
+  /** Server-owned provenance (catalogue seed / override origin). Not accepted from the public API. */
+  meta?: Record<string, unknown>;
   collectionId?: string | null;
   audit?: WriteAudit;
   clientId?: string;
@@ -403,8 +421,13 @@ export interface ContentTypeDocumentService {
  * (auth, integrations, seed) never need key-awareness — omit it to leave
  * the stored key untouched.
  */
-export type TenantSettingsUpsert = Omit<TenantSettingsDTO, "id" | "orgId" | "publishableKey"> & {
+export type TenantSettingsUpsert = Omit<
+  TenantSettingsDTO,
+  "id" | "orgId" | "publishableKey" | "branding"
+> & {
   publishableKey?: string | null;
+  /** Omitted by unrelated writers (auth, integrations) so branding is preserved. */
+  branding?: TenantBrandingConfig;
 };
 
 /**
@@ -485,7 +508,12 @@ export interface LayoutDocumentService {
     filters?: { templateName?: string; segment?: string; status?: LayoutStatus },
   ): Promise<LayoutDTO[]>;
   get(orgId: string, id: string): Promise<LayoutDTO | null>;
-  resolve(orgId: string, templateName: string, segment: string): Promise<ResolvedLayout | null>;
+  resolve(
+    orgId: string,
+    templateName: string,
+    segment: string,
+    options?: { surface?: "tenant" | "platform" },
+  ): Promise<ResolvedLayout | null>;
 }
 
 export interface AssetDocumentService {

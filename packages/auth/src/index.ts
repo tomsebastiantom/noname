@@ -10,6 +10,14 @@ export {
 } from "./actors";
 export { EDIT_MODE_FORBIDDEN_ERROR, isEditModeUrl } from "./edit-mode";
 export {
+  ACTION_PERMISSIONS,
+  ADMIN_ROUTE_PERMISSIONS,
+  COMPONENT_PERMISSIONS,
+  matchesPermissionRule,
+  type PermissionRule,
+  STAFF_PERMISSION_ANY,
+} from "./capabilities";
+export {
   DEFAULT_FETCH_TIMEOUT_MS,
   fetchWithTimeout,
 } from "./fetch-with-timeout";

@@ -1,13 +1,25 @@
-import type { CreateProvisioningInput, ProvisioningRecord, ProvisioningService, ProvisioningStore } from "./ports";
+import type {
+  CreateProvisioningInput,
+  ProvisioningRecord,
+  ProvisioningService,
+  ProvisioningStore,
+} from "./ports";
 import type { ProvisioningSteps } from "./schema";
 
 export type ProvisionerPort = {
   ensureOrg(name: string): Promise<{ orgId: string }>;
   ensureHumanAdmin(input: { orgId: string; email: string }): Promise<{ userId: string }>;
   ensurePlatformOperator(input: { orgId: string; email: string }): Promise<{ userId: string }>;
-  deactivateEvalAccount(input: { orgId: string; accountName: string }): Promise<{ deactivated: boolean }>;
+  deactivateEvalAccount(input: {
+    orgId: string;
+    accountName: string;
+  }): Promise<{ deactivated: boolean }>;
   ensureProjectGrant(orgId: string, roleKeys: string[]): Promise<void>;
-  ensureEvalAccount(input: { orgId: string; roleKey: string; accountName: string }): Promise<{ userId: string }>;
+  ensureEvalAccount(input: {
+    orgId: string;
+    roleKey: string;
+    accountName: string;
+  }): Promise<{ userId: string }>;
 };
 
 export type DirectoryPort = {
@@ -20,6 +32,20 @@ export type DirectoryPort = {
     slug: string;
     provisioningState: "in_progress" | "ready";
   }): Promise<void>;
+};
+
+/**
+ * Result of materializing the tenant-owned catalogue keys for an org.
+ *
+ * A tenant with no `home` cannot render the storefront, so provisioning fails when a required key is
+ * missing. Product keys are never materialized: they resolve from the shared core.
+ */
+export type LayoutDefaultsResult = {
+  created: string[];
+  present: string[];
+  conflicts: { key: string; status: string }[];
+  missing: string[];
+  productDocs: string[];
 };
 
 const now = () => new Date().toISOString();
@@ -62,6 +88,11 @@ export function createTenantProvisioningService(
     roleKey: string;
     action?: "created" | "revoked";
   }) => Promise<void>,
+  /**
+   * Materializes the tenant-owned catalogue keys (`home`) for a new org. Without it the layouts step is
+   * recorded as `unknown` — the same honest treatment `eval_account` gets for rows written before this step.
+   */
+  ensureLayouts?: (orgId: string) => Promise<LayoutDefaultsResult>,
 ): ProvisioningService {
   async function markSteps(record: ProvisioningRecord, steps: ProvisioningSteps) {
     return store.update(record.orgId, { steps });
@@ -72,12 +103,14 @@ export function createTenantProvisioningService(
       // A tenant id only exists once the IdP has one: when the caller supplies a slug, the org comes first.
       let resolvedOrgId = input.orgId?.trim();
       if (!resolvedOrgId) {
-        if (!provisioner) throw new Error("no provisioner configured; cannot create the tenant org");
+        if (!provisioner)
+          throw new Error("no provisioner configured; cannot create the tenant org");
         resolvedOrgId = (await provisioner.ensureOrg(input.slug)).orgId;
       }
       const request: CreateProvisioningInput = { ...input, orgId: resolvedOrgId };
       const existing =
-        (await store.findByIdempotencyKey(input.idempotencyKey)) ?? (await store.get(resolvedOrgId));
+        (await store.findByIdempotencyKey(input.idempotencyKey)) ??
+        (await store.get(resolvedOrgId));
       const record = await store.create(request);
       if (record.state === "pending") {
         if (enqueue) {
@@ -105,7 +138,8 @@ export function createTenantProvisioningService(
      * so there is no window where the credential is gone but the tenant still looks promotable.
      */
     async offboard(orgId) {
-      if (!provisioner) throw new Error("no provisioner configured; cannot revoke tenant credentials");
+      if (!provisioner)
+        throw new Error("no provisioner configured; cannot revoke tenant credentials");
       const record = await store.get(orgId);
       if (!record) throw new Error(`no provisioning row for ${orgId}`);
 
@@ -269,6 +303,37 @@ export function createTenantProvisioningService(
         });
         throw cause;
       }
+    }
+
+    // Step: tenant-owned layouts --------------------------------------------
+    // Only tenant-owned keys are materialized (`home`). Product keys — admin shell/panels, login,
+    // no_access — resolve from the shared core and are never written into a new org.
+    if (ensureLayouts) {
+      try {
+        const report = await ensureLayouts(orgId);
+        const problem = report.missing.length > 0 || report.conflicts.length > 0;
+        const error = problem
+          ? `layout defaults incomplete: missing=[${report.missing.join(", ")}] conflicts=[${report.conflicts
+              .map((conflict) => `${conflict.key}:${conflict.status}`)
+              .join(", ")}]`
+          : undefined;
+        record = await markSteps(record, {
+          ...record.steps,
+          layouts: { status: problem ? "failed" : "done", at: now(), error, detail: report },
+        });
+        if (problem) throw new Error(error);
+      } catch (cause) {
+        const message = describeError(cause);
+        await store.update(orgId, {
+          state: "failed",
+          lastError: message,
+          steps: { ...record.steps, layouts: { status: "failed", error: message, at: now() } },
+          finishedAt: new Date(),
+        });
+        throw cause;
+      }
+    } else {
+      record = await markSteps(record, { ...record.steps, layouts: { status: "unknown" } });
     }
 
     // Step: done ------------------------------------------------------------

@@ -2,16 +2,19 @@ import type { Database } from "../../../drizzle";
 import { createTenantProvisioningStore } from "./adapters/postgres";
 import { createPlatformOperatorRoutes, createTenantProvisioningRoutes } from "./api";
 import type { ProvisioningService } from "./ports";
-import type { DirectoryPort } from "./service";
+import type { DirectoryPort, LayoutDefaultsResult } from "./service";
 import { createTenantProvisioningService } from "./service";
 
 export type { ProvisioningRecord, ProvisioningStore } from "./ports";
 export { PROVISIONING_STATES, type ProvisioningState } from "./schema";
+export type { LayoutDefaultsResult } from "./service";
 
 export function createTenantProvisioningDomain(deps: {
   db: Database;
   directory: DirectoryPort;
   provisioner?: import("./service").ProvisionerPort;
+  /** Materializes tenant-owned catalogue keys for a new org; omit only in tests. */
+  ensureLayouts?: (orgId: string) => Promise<LayoutDefaultsResult>;
   audit?: (input: {
     action: string;
     actorId: string;
@@ -34,6 +37,7 @@ export function createTenantProvisioningDomain(deps: {
     deps.provisioner,
     deps.enqueue,
     deps.recordCredential,
+    deps.ensureLayouts,
   );
   return {
     store,

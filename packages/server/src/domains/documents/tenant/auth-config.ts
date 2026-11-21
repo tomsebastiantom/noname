@@ -13,6 +13,7 @@ export const DEFAULT_TENANT_AUTH: TenantAuthConfig = {
   requireMfaForAdmin: false,
   providerLabels: {},
   providerIconAssets: {},
+  login: { layout: "centered", title: null, subtitle: null },
 };
 
 /** Normalize tenant settings `auth` JSON — icons use the same MediaRef shape as content fields. */
@@ -59,6 +60,15 @@ export function normalizeAuthConfig(raw: unknown): TenantAuthConfig {
       if (ref) providerIconAssets[key] = ref;
     }
   }
+  const loginRaw =
+    record.login && typeof record.login === "object" && !Array.isArray(record.login)
+      ? (record.login as Record<string, unknown>)
+      : {};
+  const login = {
+    layout: loginRaw.layout === "split" ? ("split" as const) : ("centered" as const),
+    title: typeof loginRaw.title === "string" ? loginRaw.title : null,
+    subtitle: typeof loginRaw.subtitle === "string" ? loginRaw.subtitle : null,
+  };
   return {
     providers,
     idpIds,
@@ -68,6 +78,7 @@ export function normalizeAuthConfig(raw: unknown): TenantAuthConfig {
     requireMfaForAdmin: record.requireMfaForAdmin === true,
     providerLabels,
     providerIconAssets,
+    login,
   };
 }
 
@@ -97,5 +108,6 @@ export function mergeAuthConfig(
     idpIds: { ...(patch.idpIds ?? current.idpIds) },
     providerLabels: { ...(patch.providerLabels ?? current.providerLabels ?? {}) },
     providerIconAssets: { ...(patch.providerIconAssets ?? current.providerIconAssets ?? {}) },
+    login: { ...(current.login ?? {}), ...(patch.login ?? {}) },
   };
 }

@@ -19,6 +19,7 @@
     "@noname/fixtures": "workspace:*",
     "@noname/client": "workspace:*",
     "@noname/documents": "workspace:*",
+    "@noname/layout-defaults": "workspace:*",
     "@noname/server": "workspace:*",
     "@noname/verticals": "workspace:*"
   },

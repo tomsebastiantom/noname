@@ -57,6 +57,7 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
+    "@noname/layout-defaults": "workspace:*",
     "@rspack/cli": "^2.1.0",
     "@rspack/core": "^2.1.0",
     "@rspack/dev-server": "^2.1.0",

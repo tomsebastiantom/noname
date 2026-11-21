@@ -25,12 +25,23 @@ export function registerTenantSettingsRoutes(routes: Hono, deps: DocumentsRouteD
       defaultLocale?: string;
       seo?: Record<string, unknown>;
       integrations?: Record<string, string | null>;
+      branding?: {
+        displayName?: string | null;
+        brandSubtitle?: string | null;
+        logoUrl?: string | null;
+        footerText?: string | null;
+      };
       auth?: {
         providers?: string[];
         idpIds?: Record<string, string>;
         allowPassword?: boolean;
         providerLabels?: Record<string, string>;
         providerIconAssets?: Record<string, { documentId: string }>;
+        login?: {
+          layout?: "centered" | "split";
+          title?: string | null;
+          subtitle?: string | null;
+        };
       };
     }>();
     const current = await tenantSettings.get(orgId);
@@ -40,6 +51,7 @@ export function registerTenantSettingsRoutes(routes: Hono, deps: DocumentsRouteD
       defaultLocale: body.defaultLocale ?? current.defaultLocale,
       seo: (body.seo ?? current.seo) as never,
       integrations: (body.integrations ?? current.integrations) as never,
+      branding: body.branding ? { ...current.branding, ...body.branding } : current.branding,
       auth: body.auth
         ? mergeAuthConfig(normalizeAuthConfig(current.auth), body.auth as Partial<TenantAuthConfig>)
         : current.auth,

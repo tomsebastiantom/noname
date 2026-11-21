@@ -575,6 +575,14 @@ export const adminComponentSchemas = {
     }),
     description: "Layout template list and JSON spec editor with publish",
   },
+  NoAccessPanel: {
+    props: z.object({
+      title: z.string(),
+      description: z.string(),
+      hint: z.string().optional(),
+    }),
+    description: "Fallback shown instead of a panel the session may not see (permission projection)",
+  },
   AdminHome: {
     props: z.object({
       ...panelLabels,

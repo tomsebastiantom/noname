@@ -18,6 +18,7 @@ import { PlatformTenantsAdmin } from "./components/platform/PlatformTenantsAdmin
 import { SchedulesAdmin } from "./components/schedules/SchedulesAdmin";
 import { SessionReplayAdmin } from "./components/replay/SessionReplayAdmin";
 import { AdminCollapsibleSection } from "./components/shared/AdminCollapsibleSection";
+import { NoAccessPanel } from "./components/shared/NoAccessPanel";
 import { AdminHome } from "./components/shell/AdminHome";
 import { AdminShell } from "./components/shell/AdminShell";
 import { AccountSecurityForm } from "./components/team/AccountSecurityForm";
@@ -56,6 +57,7 @@ export { TracesAdmin } from "./components/traces/TracesAdmin";
 export const adminComponents = {
   AdminShell,
   AdminCollapsibleSection,
+  NoAccessPanel,
   AuthSettingsForm,
   IntegrationsCommsForm,
   CommsDeliveriesAdmin,

@@ -10,6 +10,7 @@ export function defaultTenantSettings(): Omit<TenantSettingsDTO, "id" | "orgId">
     seo: {},
     integrations: {},
     auth: { ...DEFAULT_TENANT_AUTH },
+    branding: {},
     publishableKey: null,
   };
 }

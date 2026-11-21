@@ -50,7 +50,7 @@ Source areas:
 
 ```text
 packages/server/src/domains/agent
-packages/server/src/domains/ai-pipeline
+packages/server/src/domains/ai-generation
 packages/client/src/editor/agent
 ```
 

@@ -10,8 +10,7 @@ import { ADMIN_STATE } from "../../../core/admin-state";
 import { useMountAction } from "../../../core/components/MountAction";
 import type { ComponentCtx } from "../../../core/components/types";
 import { mergeCatalogError, useCatalogSubmit } from "../../../core/use-catalog-submit";
-import { specToJson } from "../../layout-entries";
-import { applyLoginBranding, type LoginBrandingValues } from "../../login-branding";
+import type { LoginBrandingValues } from "../../login-branding";
 
 type LoginBrandingConfig = {
   segment: string;
@@ -44,24 +43,16 @@ function LoginBrandingFields({
 }) {
   const { run, executeAction, error, success } = useCatalogSubmit();
   const [saving, setSaving] = useState(false);
-  const [publishing, setPublishing] = useState(false);
-  const [layoutId] = useState(loaded.layoutId);
-  const [baseSpec, setBaseSpec] = useState(loaded.baseSpec);
   const [values, setValues] = useState<LoginBrandingValues>(loaded.values);
 
-  async function save(publish: boolean) {
+  async function save() {
     await run(
       async () => {
-        const spec = applyLoginBranding(baseSpec, values);
-        await executeAction("saveLayoutEntry", { id: layoutId, specJson: specToJson(spec) });
-        setBaseSpec(spec);
-        if (publish) {
-          await executeAction("publishLayoutEntry", { id: layoutId });
-        }
+        await executeAction("saveLoginBranding", { values });
       },
       {
-        successMessage: publish ? labels.publishedMessage : labels.draftSavedMessage,
-        onPendingChange: publish ? setPublishing : setSaving,
+        successMessage: labels.draftSavedMessage,
+        onPendingChange: setSaving,
       },
     );
   }
@@ -73,7 +64,7 @@ function LoginBrandingFields({
       className="flex flex-col gap-4"
       onSubmit={(e) => {
         e.preventDefault();
-        void save(false);
+        void save();
       }}
     >
       <div className="flex flex-col gap-1.5">
@@ -165,19 +156,9 @@ function LoginBrandingFields({
       )}
 
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" disabled={saving || publishing}>
+        <Button type="submit" disabled={saving}>
           {saving ? labels.savingLabel : labels.saveLabel}
         </Button>
-        {loaded.canPublish && (
-          <Button
-            type="button"
-            variant="outline"
-            disabled={saving || publishing}
-            onClick={() => void save(true)}
-          >
-            {publishing ? labels.publishingLabel : labels.publishLabel}
-          </Button>
-        )}
         <Button type="button" variant="ghost" asChild>
           <a href="/login" target="_blank" rel="noreferrer">
             {labels.previewLoginLabel}

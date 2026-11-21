@@ -1,0 +1,134 @@
+import { createHash } from "node:crypto";
+import {
+  LAYOUT_CATALOGUE_VERSION,
+  type LayoutSurface,
+  layoutEntry,
+  tenantEntriesForSurface,
+} from "@noname/layout-defaults";
+import type { CreateLayoutInput, LayoutDTO } from "../ports";
+
+export interface LayoutDefaultsReport {
+  created: string[];
+  present: string[];
+  conflicts: { key: string; status: "draft" | "archived" }[];
+  missing: string[];
+  /** Product-key documents found in the org. Must be empty in the new model. */
+  productDocs: string[];
+}
+
+export type LayoutDefaultsStore = {
+  list(orgId: string): Promise<LayoutDTO[]>;
+  create(orgId: string, input: CreateLayoutInput): Promise<LayoutDTO>;
+  publish(orgId: string, id: string): Promise<LayoutDTO>;
+};
+
+/**
+ * Materialize every tenant-owned catalogue key for an org.
+ *
+ * Product-owned keys are never written: they resolve from the shared core. An existing product-key
+ * document is reported as `productDocs` (an invariant violation), not deleted here.
+ */
+export async function ensureLayoutDefaults(
+  layouts: LayoutDefaultsStore,
+  orgId: string,
+  surface: LayoutSurface,
+  options: { dryRun?: boolean } = {},
+): Promise<LayoutDefaultsReport> {
+  const required = tenantEntriesForSurface(surface);
+  const rows = await layouts.list(orgId);
+  const index = new Map(rows.map((row) => [`${row.key}\u0000${row.segment}`, row]));
+
+  const report: LayoutDefaultsReport = {
+    created: [],
+    present: [],
+    conflicts: [],
+    missing: [],
+    productDocs: rows
+      .filter((row) => layoutEntry(row.key)?.owner === "product")
+      .map((row) => row.key),
+  };
+
+  for (const entry of required) {
+    const row = index.get(`${entry.key}\u0000default`);
+
+    if (!row) {
+      if (options.dryRun) {
+        report.created.push(entry.key);
+        continue;
+      }
+      const created = await layouts.create(orgId, {
+        templateName: entry.key,
+        segment: "default",
+        spec: entry.spec,
+        renderAs: entry.renderAs,
+        shellRef: entry.shellRef ?? null,
+        meta: {
+          seed: {
+            catalogueVersion: LAYOUT_CATALOGUE_VERSION,
+            hash: canonicalHash(entry.spec),
+          },
+        },
+      });
+      await layouts.publish(orgId, created.id);
+      report.created.push(entry.key);
+      continue;
+    }
+
+    if (row.status === "published") {
+      report.present.push(entry.key);
+      continue;
+    }
+
+    if (row.status === "draft" && seedHash(row) === canonicalHash(entry.spec)) {
+      if (!options.dryRun) await layouts.publish(orgId, row.id);
+      report.created.push(entry.key);
+      continue;
+    }
+
+    report.conflicts.push({
+      key: entry.key,
+      status: row.status === "archived" ? "archived" : "draft",
+    });
+  }
+
+  if (!options.dryRun) {
+    const after = await layouts.list(orgId);
+    const published = new Set(
+      after
+        .filter((row) => row.status === "published")
+        .map((row) => `${row.key}\u0000${row.segment}`),
+    );
+    report.missing = required
+      .filter((entry) => !published.has(`${entry.key}\u0000default`))
+      .map((entry) => entry.key);
+  }
+
+  return report;
+}
+
+function seedHash(row: LayoutDTO): string | null {
+  const seed = row.meta?.seed;
+  if (!seed || typeof seed !== "object" || Array.isArray(seed)) return null;
+  const hash = (seed as Record<string, unknown>).hash;
+  return typeof hash === "string" ? hash : null;
+}
+
+/** SHA-256 over canonical JSON (sorted object keys) — `jsonb` does not preserve key order. */
+export function canonicalHash(value: unknown): string {
+  return createHash("sha256").update(canonicalJson(value)).digest("hex");
+}
+
+export function canonicalJson(value: unknown): string {
+  if (value === null || value === undefined) return "null";
+  if (typeof value === "number" || typeof value === "boolean") return JSON.stringify(value);
+  if (typeof value === "string") return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  if (typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    return `{${Object.keys(record)
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`)
+      .join(",")}}`;
+  }
+  return JSON.stringify(String(value));
+}

@@ -1,0 +1,172 @@
+import {
+  ACTION_PERMISSIONS,
+  ADMIN_ROUTE_PERMISSIONS,
+  COMPONENT_PERMISSIONS,
+  matchesPermissionRule,
+} from "@noname/auth";
+
+/**
+ * Permission projection for layout documents (docs/2026-11-16/PERMISSION-PROJECTION-RFC.md).
+ *
+ * Pure: the same spec and the same permission set always produce the same result, with no I/O. Called from the edge
+ * schema resolver after the layout (and its audience variant) has been resolved, so the client only ever receives what
+ * the session may see.
+ *
+ * Unclassified components are public here. That is safe because the catalog completeness test (RFC decision 17)
+ * requires every admin component to be classified before a build can pass — so "not in COMPONENT_PERMISSIONS" means
+ * "core/public", not "someone forgot".
+ */
+type SpecElement = {
+  type?: unknown;
+  props?: Record<string, unknown>;
+  children?: unknown;
+  visible?: unknown;
+  [key: string]: unknown;
+};
+
+export type Spec = {
+  root?: unknown;
+  elements?: Record<string, SpecElement>;
+  state?: unknown;
+  [key: string]: unknown;
+};
+
+export type DroppedBlock = { component: string; reason: "permission" };
+
+export type ProjectionResult = {
+  /** `null` when the root itself was withheld — the caller renders the no-access layout (decision 19). */
+  spec: Spec | null;
+  dropped: DroppedBlock[];
+  /** Action names removed from surviving elements because the caller lacks the write capability. */
+  strippedActions: string[];
+  /** Nav ids removed from the shell because the caller lacks the route capability. */
+  removedNav: string[];
+};
+
+const NAV_PROP_NAMES = ["navItems", "settingsItems", "observabilityItems", "accountItems"] as const;
+
+function asStringArray(value: unknown): string[] | null {
+  if (!Array.isArray(value)) return null;
+  return value.every((entry) => typeof entry === "string") ? (value as string[]) : null;
+}
+
+function componentRequirement(type: string) {
+  return Object.hasOwn(COMPONENT_PERMISSIONS, type) ? COMPONENT_PERMISSIONS[type] : undefined;
+}
+
+function filterNavItems(
+  items: unknown,
+  permissions: ReadonlySet<string>,
+  removedNav: string[],
+): unknown {
+  if (!Array.isArray(items)) return items;
+  return items.filter((item) => {
+    if (!item || typeof item !== "object") return true;
+    const id = (item as { id?: unknown }).id;
+    if (typeof id !== "string") return true;
+    if (!Object.hasOwn(ADMIN_ROUTE_PERMISSIONS, id)) return true; // unlisted = public (decision 17)
+    if (matchesPermissionRule(ADMIN_ROUTE_PERMISSIONS[id], permissions)) return true;
+    removedNav.push(id);
+    return false;
+  });
+}
+
+function filterAction(
+  props: Record<string, unknown> | undefined,
+  permissions: ReadonlySet<string>,
+  strippedActions: string[],
+): Record<string, unknown> | undefined {
+  if (!props) return props;
+  const action = props.action;
+  if (typeof action !== "string" || !Object.hasOwn(ACTION_PERMISSIONS, action)) return props;
+  if (matchesPermissionRule(ACTION_PERMISSIONS[action], permissions)) return props;
+
+  const rest = { ...props };
+  delete rest.action;
+  delete rest.actionParams;
+  strippedActions.push(action);
+  return rest;
+}
+
+export function filterSpecForPermissions(
+  spec: Spec,
+  permissions: ReadonlySet<string>,
+): ProjectionResult {
+  const result: ProjectionResult = { spec, dropped: [], strippedActions: [], removedNav: [] };
+  const elements = spec.elements;
+  if (!elements || typeof elements !== "object") return result;
+
+  const rootId = typeof spec.root === "string" ? spec.root : null;
+  const kept = new Set<string>();
+
+  for (const [id, element] of Object.entries(elements)) {
+    const type = element?.type;
+    if (typeof type !== "string") {
+      kept.add(id);
+      continue;
+    }
+    const rule = componentRequirement(type);
+    if (!matchesPermissionRule(rule, permissions)) {
+      result.dropped.push({ component: type, reason: "permission" });
+      continue;
+    }
+    kept.add(id);
+  }
+
+  if (rootId && !kept.has(rootId)) {
+    result.spec = null;
+    return result;
+  }
+
+  // Prune nodes that are no longer reachable from the root — dropping a container can orphan a whole subtree.
+  const reachable = new Set<string>();
+  const queue: string[] = rootId ? [rootId] : [...kept];
+  while (queue.length > 0) {
+    const id = queue.shift() as string;
+    if (reachable.has(id) || !kept.has(id)) continue;
+    reachable.add(id);
+    const children = elements[id]?.children;
+    if (Array.isArray(children)) {
+      for (const child of children) if (typeof child === "string") queue.push(child);
+    }
+  }
+
+  const nextElements: Record<string, SpecElement> = {};
+  for (const id of reachable) {
+    const element = elements[id];
+    if (!element) continue;
+    const next: SpecElement = { ...element };
+    if (Array.isArray(element.children)) {
+      next.children = element.children.filter(
+        (child) => typeof child === "string" && reachable.has(child),
+      );
+    }
+    if (element.type === "AdminShell" && element.props) {
+      const props: Record<string, unknown> = { ...element.props };
+      for (const propName of NAV_PROP_NAMES) {
+        if (props[propName] !== undefined) {
+          props[propName] = filterNavItems(props[propName], permissions, result.removedNav);
+        }
+      }
+      next.props = props;
+    }
+    // Dashboard shortcut lists (e.g. AdminHome `links`) are data in the document, not shell nav, so they need the same
+    // route-permission filter — otherwise removing the client rule table would hand a user links they cannot open.
+    if (next.props?.links !== undefined) {
+      next.props = {
+        ...next.props,
+        links: filterNavItems(next.props.links, permissions, result.removedNav),
+      };
+    }
+    const propsWithoutActions = filterAction(
+      next.props as Record<string, unknown> | undefined,
+      permissions,
+      result.strippedActions,
+    );
+    if (propsWithoutActions) next.props = propsWithoutActions;
+    nextElements[id] = next;
+  }
+
+  result.spec = { ...spec, elements: nextElements };
+  return result;
+}

@@ -9,6 +9,7 @@ import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { agentTaskCompleteEmailSpec, welcomeEmailSpec } from "@noname/fixtures/notifications";
+import { demoSpec } from "@noname/layout-defaults/specs";
 import { config as loadEnv } from "dotenv";
 import {
   findUserIdByEmail,
@@ -21,34 +22,6 @@ import {
   notificationEmailContentType,
   pageContentType,
 } from "./demo-content-types";
-import {
-  accountCommunicationPrefsSpec,
-  accountNotificationsSpec,
-  accountSecuritySpec,
-  adminAccountSecuritySpec,
-  adminAgentsSpec,
-  adminAnalyticsSpec,
-  adminPlatformSpec,
-  adminAudiencesSpec,
-  adminContentSpec,
-  adminDashboardSpec,
-  adminFlagsSpec,
-  adminHomeSpec,
-  adminIntegrationsSpec,
-  adminLayoutSpec,
-  adminLoginBrandingSpec,
-  adminOrdersSpec,
-  adminPagesSpec,
-  adminPagesTreeSpec,
-  adminReplaySpec,
-  adminScopeSpec,
-  adminShellSpec,
-  adminTracesSpec,
-  adminUsersSpec,
-  demoSpec,
-  loginSpec,
-  visualEditorShellSpec,
-} from "./demo-specs";
 import { seedDemoTeamAndScope, subFromAccessToken } from "./demo-users";
 import { seedOrgEditorAccess } from "./keto-tuples";
 
@@ -285,75 +258,20 @@ async function runPlatformSeed() {
     extensions: [],
   });
 
-  await upsertLayout("admin_shell", adminShellSpec, { renderAs: "shell" });
-  await upsertLayout("visual_editor", visualEditorShellSpec, { renderAs: "shell" });
+  // Only tenant-owned layouts are seeded. Product chrome (admin shell/panels, login, no_access)
+  // resolves from @noname/layout-defaults and must never be written into an org — a re-seed would
+  // otherwise recreate the copies the reset removed.
   await upsertLayout("home", demoSpec, { renderAs: "standalone" });
-  await upsertLayout("login", loginSpec, { renderAs: "standalone" });
-  await upsertLayout("admin_dashboard", adminDashboardSpec, {
-    renderAs: "panel",
-    shellRef: "admin_shell",
-  });
-  await upsertLayout("admin_integrations", adminIntegrationsSpec, {
-    renderAs: "panel",
-    shellRef: "admin_shell",
-  });
-  await upsertLayout("admin_flags", adminFlagsSpec, { renderAs: "panel", shellRef: "admin_shell" });
-  await upsertLayout("admin_audiences", adminAudiencesSpec, {
-    renderAs: "panel",
-    shellRef: "admin_shell",
-  });
-  await upsertLayout("admin_traces", adminTracesSpec, {
-    renderAs: "panel",
-    shellRef: "admin_shell",
-  });
-  await upsertLayout("admin_replay", adminReplaySpec, {
-    renderAs: "panel",
-    shellRef: "admin_shell",
-  });
-  await upsertLayout("admin_platform", adminPlatformSpec, {
-    renderAs: "panel",
-    shellRef: "admin_shell",
-  });
-  await upsertLayout("admin_analytics", adminAnalyticsSpec, {
-    renderAs: "panel",
-    shellRef: "admin_shell",
-  });
-  await upsertLayout("admin_orders", adminOrdersSpec, {
-    renderAs: "panel",
-    shellRef: "admin_shell",
-  });
-  await upsertLayout("admin_users", adminUsersSpec, { renderAs: "panel", shellRef: "admin_shell" });
-  await upsertLayout("admin_scope", adminScopeSpec, { renderAs: "panel", shellRef: "admin_shell" });
-  await upsertLayout("admin_agents", adminAgentsSpec, {
-    renderAs: "panel",
-    shellRef: "admin_shell",
-  });
-  await upsertLayout("admin_login", adminLoginBrandingSpec, {
-    renderAs: "panel",
-    shellRef: "admin_shell",
-  });
-  await upsertLayout("admin_content", adminContentSpec, {
-    renderAs: "panel",
-    shellRef: "admin_shell",
-  });
-  await upsertLayout("admin_layout", adminLayoutSpec, {
-    renderAs: "panel",
-    shellRef: "admin_shell",
-  });
-  await upsertLayout("admin_home", adminHomeSpec, { renderAs: "panel", shellRef: "admin_shell" });
-  await upsertLayout("admin_pages", adminPagesSpec, { renderAs: "panel", shellRef: "admin_shell" });
-  await upsertLayout("admin_pages_tree", adminPagesTreeSpec, {
-    renderAs: "panel",
-    shellRef: "admin_shell",
-  });
-  await upsertLayout("admin_account_security", adminAccountSecuritySpec, {
-    renderAs: "panel",
-    shellRef: "admin_shell",
-  });
-  await upsertLayout("account_security", accountSecuritySpec, { renderAs: "standalone" });
-  await upsertLayout("account_notifications", accountNotificationsSpec, { renderAs: "standalone" });
-  await upsertLayout("account_communication_preferences", accountCommunicationPrefsSpec, {
-    renderAs: "standalone",
+
+  // Login is shared product UI; the demo's branding is settings data, not a layout copy.
+  await api("PUT", "/api/documents/tenant_settings/default", {
+    branding: {
+      displayName: "Noname",
+      brandSubtitle: "Platform demo",
+      logoUrl: null,
+      footerText: null,
+    },
+    auth: { login: { layout: "centered", title: "Welcome back", subtitle: null } },
   });
 
   await ensurePageContentType();
@@ -406,7 +324,7 @@ async function runPlatformSeed() {
   console.log(`  Org:     ${demoOrgId}`);
   console.log(`  Slug:    yogastore`);
   console.log(
-    `  Layout:  home + login + admin_home + admin_content + admin_layout + admin_pages + admin_pages_tree + admin_dashboard + admin_analytics + admin_replay + admin_traces`,
+    "  Layout:  home (tenant-owned); admin chrome, login and no_access resolve from @noname/layout-defaults",
   );
   console.log(`  Client:  http://yogastore.localhost:5173`);
   console.log(`  Login:   http://yogastore.localhost:5173/login`);

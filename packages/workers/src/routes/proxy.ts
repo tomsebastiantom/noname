@@ -15,6 +15,9 @@ import {
   proxyWebSocketToOrigin,
 } from "./proxy-websocket";
 import { routeIsPublic } from "./public-routes";
+
+/** `/api/edge/schema/:siteId` — the schema response is permission-projected and needs the caller's token. */
+const EDGE_SCHEMA_PATH = /^\/api\/edge\/schema\/[^/]+$/;
 import { resolveProxyOrgId } from "./resolve-proxy-org";
 import {
   shouldStripBodyOrg,
@@ -177,7 +180,14 @@ export function createApiProxyRoutes() {
       // need the caller's own token, so it is forwarded on public routes too.
       // Only the optional-identity routes skip it: there the edge-signed HMAC pair
       // is the entire identity contract.
-      if (!optionalAuth) {
+      //
+      // Exception: the edge schema route. Its response is projected per permission
+      // (docs/2026-11-16/PERMISSION-PROJECTION-RFC.md), so the origin needs the real
+      // token to resolve the caller's permission set — the HMAC identity alone carries
+      // only the primary role. Same origin, same token it already sees on every
+      // protected route, so this adds no exposure.
+      const forwardsToken = !optionalAuth || EDGE_SCHEMA_PATH.test(pathname);
+      if (forwardsToken) {
         const authorization = c.req.header("Authorization");
         if (authorization) {
           headers.set("Authorization", authorization);

@@ -1,7 +1,6 @@
 import { useActions } from "@json-render/react";
 import { storeSlugFromHost } from "@noname/shared";
 import type { MouseEvent, ReactNode } from "react";
-import { useAdminNavVisibility } from "../../../auth/admin-access";
 import { isLoggedIn } from "../../../auth/session";
 import { Button } from "../../../components/ui/button";
 import { Separator } from "../../../components/ui/separator";
@@ -85,7 +84,6 @@ function AdminNavLink({
 export function AdminNav(props: AdminNavProps) {
   const { execute } = useActions();
   const loggedIn = isLoggedIn();
-  const { canAccessNavItem } = useAdminNavVisibility();
   const storeSlug = storeSlugFromHost(globalThis.location.hostname);
 
   const prefetch = (href: string) => {
@@ -93,14 +91,11 @@ export function AdminNav(props: AdminNavProps) {
     prefetchAdminPanel(storeSlug, href);
   };
 
-  const navItems = props.navItems.filter((item) => canAccessNavItem(item.id));
-  const observabilityItems = (props.observabilityItems ?? []).filter((item) =>
-    canAccessNavItem(item.id),
-  );
+  // Items arrive already filtered: the server projects the shell per permission (RFC 2026-11-16).
+  const navItems = props.navItems;
+  const observabilityItems = props.observabilityItems ?? [];
   const observabilityIds = new Set(observabilityItems.map((item) => item.id));
-  const settingsItems = props.settingsItems
-    .filter((item) => canAccessNavItem(item.id))
-    .filter((item) => !observabilityIds.has(item.id));
+  const settingsItems = props.settingsItems.filter((item) => !observabilityIds.has(item.id));
 
   return (
     <aside className="flex h-full w-56 shrink-0 flex-col overflow-y-auto border-r bg-muted/30">

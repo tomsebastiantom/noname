@@ -25,6 +25,8 @@ export interface EdgeSchemaResponse {
   experience: ExperienceAttribution | null;
   /** Content entry merged into layout for this URL (e.g. product:uuid). */
   contentRef: string | null;
+  /** Blocks the permission projection withheld for this session (decision 18 telemetry). */
+  dropped: { component: string; reason: "permission" }[];
 }
 
 export interface GetSchemaOptions {
@@ -38,6 +40,12 @@ export interface GetSchemaOptions {
   sessionId?: string | null;
   /** Storefront visual editor — returns page layout + visual_editor shell. */
   edit?: boolean;
+  /**
+   * The caller's granted permissions (RFC decision 1). When present, the resolved layout and shell are projected so the
+   * response only contains what this session may see (`null` layout → the no-access template). Omitted only by callers
+   * that deliberately want the unprojected document (tests, editor authoring).
+   */
+  permissions?: ReadonlySet<string>;
 }
 
 export interface EdgeService {

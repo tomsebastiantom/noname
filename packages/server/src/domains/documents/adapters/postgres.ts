@@ -112,6 +112,7 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
         seo: data.seo,
         integrations: data.integrations,
         auth: data.auth,
+        branding: data.branding ?? existingData.branding ?? {},
         // Omitted key preserves the stored one — unrelated writers (auth,
         // integrations) must never rotate or wipe it by accident.
         publishableKey: data.publishableKey ?? existingKey,
@@ -545,6 +546,10 @@ function toTenantSettings(row: DocumentRow): TenantSettingsDTO {
     },
     integrations: integrations as TenantSettingsDTO["integrations"],
     auth: normalizeAuthConfig(data.auth),
+    branding:
+      data.branding && typeof data.branding === "object" && !Array.isArray(data.branding)
+        ? (data.branding as TenantSettingsDTO["branding"])
+        : {},
     publishableKey:
       typeof data.publishableKey === "string" && data.publishableKey.trim() !== ""
         ? data.publishableKey.trim()

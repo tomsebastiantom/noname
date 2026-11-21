@@ -5,12 +5,16 @@ export type ProvisioningStepState = {
   status: "pending" | "done" | "failed" | "unknown";
   error?: string;
   at?: string;
+  /** Step-specific result (e.g. layout counts). JSONB — additive, no migration. */
+  detail?: unknown;
 };
 
 export type ProvisioningSteps = {
   directory?: ProvisioningStepState;
   identity?: ProvisioningStepState;
   eval_account?: ProvisioningStepState;
+  /** Tenant-owned catalogue keys materialized into the new org (RFC 2026-11-16). */
+  layouts?: ProvisioningStepState;
   invite?: ProvisioningStepState;
   offboard?: ProvisioningStepState;
   audit?: ProvisioningStepState;
