@@ -18,6 +18,7 @@ import { routeIsPublic } from "./public-routes";
 
 /** `/api/edge/schema/:siteId` — the schema response is permission-projected and needs the caller's token. */
 const EDGE_SCHEMA_PATH = /^\/api\/edge\/schema\/[^/]+$/;
+
 import { resolveProxyOrgId } from "./resolve-proxy-org";
 import {
   shouldStripBodyOrg,
@@ -38,9 +39,29 @@ function hasCollabTicket(url: URL): boolean {
   return isCollabWsWithTicket(url);
 }
 
-function isOptionalAuthRoute(method: string, pathname: string): boolean {
-  if (method === "GET" && /^\/api\/edge\/schema\/[^/]+$/.test(pathname)) return true;
-  return method === "POST" && pathname.toLowerCase() === "/api/capabilities/commerce.checkout";
+/**
+ * Identity contract for a proxied route. Three distinct modes were previously collapsed into one boolean
+ * (`optionalAuth` plus an inline regex exception), which is how the schema route ended up forwarding a token
+ * while being classified as "optional auth" — two different promises in one variable.
+ *
+ * - `optional-forwarded` — a credential may be absent; when present the origin **must** see it. The schema
+ *   response is projected from the caller's verified permissions (docs/2026-11-16/PERMISSION-PROJECTION-RFC.md),
+ *   and the edge's HMAC identity carries only the primary role, so the origin re-verifies the token itself.
+ *   Same origin the token was always destined for: the browser sent it to the edge, the edge forwards it to
+ *   the API — no third party sees it.
+ * - `optional-hmac` — a credential may be absent; when present the edge verifies it and signs the identity,
+ *   but the token is **never** forwarded. This is the checkout lane: the origin must treat the call as
+ *   anonymous-or-attributed by HMAC only, and forwarding would silently make an anonymous checkout user-scoped.
+ * - `required` — the edge authenticates, then forwards the credential unchanged.
+ */
+type ProxyIdentity = "optional-forwarded" | "optional-hmac" | "required";
+
+function proxyIdentity(method: string, pathname: string): ProxyIdentity {
+  if (method === "GET" && EDGE_SCHEMA_PATH.test(pathname)) return "optional-forwarded";
+  if (method === "POST" && pathname.toLowerCase() === "/api/capabilities/commerce.checkout") {
+    return "optional-hmac";
+  }
+  return "required";
 }
 
 function forwardsSessionId(method: string, pathname: string): boolean {
@@ -84,7 +105,8 @@ export function createApiProxyRoutes() {
     try {
       const incoming = new URL(c.req.url);
       const pathname = incoming.pathname;
-      const optionalAuth = isOptionalAuthRoute(c.req.method, pathname);
+      const identity = proxyIdentity(c.req.method, pathname);
+      const optionalAuth = identity !== "required";
       const search = optionalAuth
         ? stripAccessToken(stripOrgFromSearch(pathname, incoming.search))
         : stripOrgFromSearch(pathname, incoming.search);
@@ -175,18 +197,10 @@ export function createApiProxyRoutes() {
       if (sessionId && forwardsSessionId(c.req.method, pathname)) {
         headers.set("x-session-id", sessionId);
       }
-      // The origin verifies whatever credential it uses (`verifiedTokenPayload` ->
-      // JWKS), and actor-authenticated capabilities (every commerce.orders.* call)
-      // need the caller's own token, so it is forwarded on public routes too.
-      // Only the optional-identity routes skip it: there the edge-signed HMAC pair
-      // is the entire identity contract.
-      //
-      // Exception: the edge schema route. Its response is projected per permission
-      // (docs/2026-11-16/PERMISSION-PROJECTION-RFC.md), so the origin needs the real
-      // token to resolve the caller's permission set — the HMAC identity alone carries
-      // only the primary role. Same origin, same token it already sees on every
-      // protected route, so this adds no exposure.
-      const forwardsToken = !optionalAuth || EDGE_SCHEMA_PATH.test(pathname);
+      // The origin verifies whatever credential it uses (`verifiedTokenPayload` -> JWKS), and actor-authenticated
+      // capabilities (every commerce.orders.* call) need the caller's own token, so it is forwarded on public
+      // routes too. Only the HMAC-only lane skips it: there the edge-signed identity pair is the entire contract.
+      const forwardsToken = identity !== "optional-hmac";
       if (forwardsToken) {
         const authorization = c.req.header("Authorization");
         if (authorization) {
