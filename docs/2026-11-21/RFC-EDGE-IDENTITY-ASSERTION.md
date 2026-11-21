@@ -212,13 +212,39 @@ Backout at any step: the assertion is additive, so reverting step 4 restores tod
    workers; a missing assertion means "old edge", not "attack". A *present but invalid* assertion is always `401`,
    which is the case that matters.
 
-**Operating it:** `pnpm tsx scripts/edge-assertion-keys.ts` emits the three values and where each belongs
-(worker secret, worker var, server key set). Rotation is additive: publish the new `kid` alongside the old one,
-deploy, then remove the old entry.
+**Operating it:** `pnpm tsx scripts/edge-assertion-keys.ts --wrangler --name noname-edge` generates the pair and
+stores the private key without it ever reaching stdout (§7.2). Rotation is additive: publish the new `kid`
+alongside the old one, deploy, then remove the old entry.
 
 **Key distribution:** the server needs only `EDGE_ASSERTION_JWKS_URL`, `EDGE_ASSERTION_ISSUER` and
 `EDGE_ASSERTION_AUDIENCE`. Publishing a key is a worker deploy, and every consumer picks it up on the next refresh
 or `kid` miss — no API redeploy, and no place for a stale copy to survive.
+
+### 7.2 Why a key-generation script exists
+
+Generating an Ed25519 pair looks trivial, which is exactly why it gets done from memory each time — and why the
+mistakes are only discovered at runtime. The script (`scripts/edge-assertion-keys.ts`) encodes three traps:
+
+1. **Format.** Workers import PKCS#8 and SPKI, and explicitly *do not support raw private-key import*. The common
+   `openssl` recipes emit PEM, or a raw 32-byte seed, and fail at runtime — on the first authenticated request in
+   production, not at generation time. The script emits what the runtime accepts, by construction.
+2. **Routing.** One key pair, three destinations with different sensitivity: private → worker secret, public →
+   worker var (served on the JWKS), `kid` → configuration. Swapping two of them is silent until every request 401s.
+3. **`kid` convention.** The verifier and the JWKS both key off the id; hand-written ids drift (`edge-key`,
+   `prod-2`), and then a rotation script assumes a shape that no longer holds.
+
+A script also makes rotation a **procedure** rather than folklore: run the same command again, publish the new
+`kid`, let the origin refetch. A doc describing the steps rots; a command that runs does not.
+
+**What it deliberately is not:** a secret store (writes nothing, contacts nothing), part of CI (a key in a build log
+is a leak), or the attestation key generator — attestation keys are a different family, per-org, held in Vault, with
+a cryptoperiod measured in years rather than one measured in weeks. One script for both would be the key-separation
+mistake.
+
+**Hazard and mitigation.** Printing a private key exposes it to terminal scrollback, screen shares and shell
+history. `--wrangler` pipes it straight into `wrangler secret put` on stdin — never argv (visible in process lists),
+never a temp file, never stdout. `--dry-run` shows the command without running it. Without the flag the key is
+printed, with an explicit warning, because a manual path still has to exist.
 
 ## 8. Rejected alternatives
 
