@@ -182,7 +182,7 @@ Backout at any step: the assertion is additive, so reverting step 4 restores tod
 | Envelope primitives: sign, verify (signature → version → issuer → audience → lifetime), PKCS#8/SPKI import, public JWK | `packages/auth/src/edge-assertion.ts` | 13 |
 | Edge minting, 60s lifetime, per-request `jti`, JWKS document, key cache | `packages/workers/src/assertion.ts`, `wrangler.toml` docs | 6 |
 | `GET /.well-known/jwks.json` | `packages/workers/src/index.ts` | 2 |
-| Origin verification against a key **set**, org-mismatch rejection, no downgrade to HMAC when an assertion is present | `packages/server/src/domains/auth/edge-assertion.ts`, `shared/org.ts` | 8 + 4 |
+| Origin verification against the fetched JWKS (TTL cache, `kid`-miss refetch, staleness bound), org-mismatch rejection, no downgrade to HMAC when an assertion is present | `packages/server/src/domains/auth/edge-assertion.ts`, `shared/org.ts` | 14 + 4 |
 | Projection from asserted roles (with the token path kept for rolling deploys) | `packages/server/src/domains/edge/schema-permissions.ts` | via §7 parity |
 | Inbound assertion stripped; two identity lanes collapsed into one rule | `packages/workers/src/routes/proxy.ts`, `proxy-identity.test.ts` | 7 |
 
@@ -190,9 +190,24 @@ Backout at any step: the assertion is additive, so reverting step 4 restores tod
 
 1. **No separate HMAC stage.** The envelope shipped with `v`, `kid`, `aud` and `iss` on the first pass, so the
    Ed25519 swap needed no payload change. Shipping a deliberate intermediate would have been churn.
-2. **The origin reads a key set from env; it does not fetch the JWKS yet.** One deployment means env is the
-   distribution channel, and a `kid` map already gives additive rotation. Fetching `/.well-known/jwks.json` is the
-   right step when a *separate* service consumes assertions — the endpoint exists for exactly that.
+2. **The origin fetches the JWKS; nothing is configured as a key.** The first pass read a `kid → spki` map from
+   env. That was replaced before shipping, because a second source of truth is a security problem: a stale env
+   entry keeps accepting a key that was meant to be revoked, and drift between config and reality is silent. The
+   origin now treats `/.well-known/jwks.json` as the only authority, with the three guards from §10:
+
+   - **staleness bound** (`EDGE_ASSERTION_JWKS_MAX_STALE_MS`, default 1h) — an old set fails closed rather than
+     extending trust indefinitely;
+   - **`kid`-miss refetch**, rate limited (`MIN_FETCH_INTERVAL_MS`, default 5s) so random kids cannot become a
+     fetch flood, and single-flighted so concurrent misses share one request;
+   - **boot warm-up** (`warmEdgeAssertionKeys` in `bootstrap.ts`) so the first request does not pay for the fetch.
+
+   One consequence worth stating: **a well-formed but empty key set is authoritative**, not a fetch failure. It
+   means "no key is valid right now" — a revoked deployment, or every key rotated out. Treating it as an error
+   would keep the previous set alive and reverse the revocation, which is precisely the hole this exists to close.
+   A malformed body, a non-2xx response, a redirect, or an oversized document are still failures.
+
+   The fetch is deliberately narrow: `redirect: "error"` (a redirect would move us off the pinned host), 5s
+   timeout, 100 KB cap, `https` required except on loopback, and only `OKP`/`Ed25519` entries imported.
 3. **The token path remains as a fallback when no assertion is present.** A rolling deploy mixes old and new
    workers; a missing assertion means "old edge", not "attack". A *present but invalid* assertion is always `401`,
    which is the case that matters.
@@ -200,6 +215,10 @@ Backout at any step: the assertion is additive, so reverting step 4 restores tod
 **Operating it:** `pnpm tsx scripts/edge-assertion-keys.ts` emits the three values and where each belongs
 (worker secret, worker var, server key set). Rotation is additive: publish the new `kid` alongside the old one,
 deploy, then remove the old entry.
+
+**Key distribution:** the server needs only `EDGE_ASSERTION_JWKS_URL`, `EDGE_ASSERTION_ISSUER` and
+`EDGE_ASSERTION_AUDIENCE`. Publishing a key is a worker deploy, and every consumer picks it up on the next refresh
+or `kid` miss — no API redeploy, and no place for a stale copy to survive.
 
 ## 8. Rejected alternatives
 

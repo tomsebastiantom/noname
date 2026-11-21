@@ -26,6 +26,7 @@ import { createAudienceDomain } from "./domains/audiences";
 import { createAuthDomain, createAuthorization } from "./domains/auth";
 import { listProjectAuthorizations } from "./domains/auth/adapters/zitadel/authorizations";
 import { zitadelProjectIdOrNull } from "./domains/auth/adapters/zitadel/project-id";
+import { warmEdgeAssertionKeys } from "./domains/auth/edge-assertion";
 import { createPlatformAccessDomain } from "./domains/auth/platform-access";
 import { CREDENTIAL_ACTIONS } from "./domains/auth/platform-access/actions";
 import {
@@ -562,6 +563,16 @@ export async function createApp(): Promise<Hono> {
   const attestation = createAttestationDomain({
     db,
     ...(signingConfig ? { signer: createVaultSigner(signingConfig) } : {}),
+  });
+  // Warm the assertion key set at boot so the first authenticated request does not pay for a fetch, and a bad
+  // JWKS URL fails visibly here instead of as a 401 on every request. Verification still fails closed if this
+  // never succeeds; the cache is simply populated eagerly when it can be.
+  void warmEdgeAssertionKeys().then((ok) => {
+    if (!ok) {
+      console.warn(
+        "[edge-assertion] JWKS unreachable at boot — assertion verification fails closed until it is",
+      );
+    }
   });
   const releaseDomain = createReleaseDomain({
     db,

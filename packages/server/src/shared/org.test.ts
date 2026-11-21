@@ -1,14 +1,14 @@
 import { type EdgeAssertionClaims, importEdgePrivateKey, signEdgeAssertion } from "@noname/auth";
 import { Hono } from "hono";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { getAssertedIdentity } from "../domains/auth/edge-assertion";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { getAssertedIdentity, resetAssertionKeyCache } from "../domains/auth/edge-assertion";
 import { orgMiddleware } from "./org";
 
 /**
  * Integration of the stage 2 assertion with the middleware every request passes through.
  *
- * The interesting cases are not "valid token works" but the three that a real deployment hits: a token for another
- * org, a token we cannot verify, and no token at all (rolling deploy / local dev).
+ * The interesting cases are not "valid token works" but the three a real deployment hits: a token for another org,
+ * a token we cannot verify, and no token at all (rolling deploy / local dev).
  */
 
 const KID = "ed25519:org-test";
@@ -16,6 +16,7 @@ const ISSUER = "https://edge.test";
 const AUDIENCE = "https://api.test";
 
 let privateKey: CryptoKey;
+let publicJwk: Record<string, unknown>;
 
 beforeAll(async () => {
   const pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, [
@@ -25,16 +26,24 @@ beforeAll(async () => {
   privateKey = await importEdgePrivateKey(
     Buffer.from(await crypto.subtle.exportKey("pkcs8", pair.privateKey)).toString("base64"),
   );
-  process.env.EDGE_ASSERTION_PUBLIC_KEYS = JSON.stringify({
-    [KID]: Buffer.from(await crypto.subtle.exportKey("spki", pair.publicKey)).toString("base64"),
-  });
+  publicJwk = (await crypto.subtle.exportKey("jwk", pair.publicKey)) as Record<string, unknown>;
+
+  // The origin reads keys from the edge's public JWKS; one stub covers every case in this file.
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () =>
+      Response.json({ keys: [{ ...publicJwk, kid: KID, use: "sig", alg: "Ed25519" }] }),
+    ),
+  );
+
+  process.env.EDGE_ASSERTION_JWKS_URL = "https://edge.test/.well-known/jwks.json";
   process.env.EDGE_ASSERTION_ISSUER = ISSUER;
   process.env.EDGE_ASSERTION_AUDIENCE = AUDIENCE;
   delete process.env.WORKER_SERVER_SECRET;
 });
 
 beforeEach(() => {
-  // The middleware captures the HMAC secret at module load; nothing to reset per case beyond the header.
+  resetAssertionKeyCache();
 });
 
 function app() {

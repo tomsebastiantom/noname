@@ -111,6 +111,11 @@ export async function importEdgePublicKey(spkiBase64: string): Promise<CryptoKey
   );
 }
 
+/** Same key, from a JWKS document entry. The wire format the origin actually consumes. */
+export async function importEdgePublicKeyJwk(jwk: JsonWebKey): Promise<CryptoKey> {
+  return crypto.subtle.importKey("jwk", jwk, { name: EDGE_ASSERTION_ALG }, true, ["verify"]);
+}
+
 export async function signEdgeAssertion(
   claims: EdgeAssertionClaims,
   privateKey: CryptoKey,

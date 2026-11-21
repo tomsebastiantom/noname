@@ -1,7 +1,7 @@
 import {
   EDGE_ASSERTION_HEADER,
   type EdgeAssertionClaims,
-  importEdgePublicKey,
+  importEdgePublicKeyJwk,
   verifyEdgeAssertion,
 } from "@noname/auth";
 import type { Context } from "hono";
@@ -9,48 +9,86 @@ import type { Context } from "hono";
 /**
  * Origin side of the edge identity assertion (docs/2026-11-21/RFC-EDGE-IDENTITY-ASSERTION.md, stage 2).
  *
- * The origin holds only public keys, so a compromised API server can consume identities but cannot mint one.
- * Verification is stateless: keys are imported once and cached, no network call and no database read per
- * request — the check is a signature verification.
+ * **Keys come from the edge's public JWKS, not from configuration.** A second source of truth is a security
+ * problem, not a convenience: a stale `kid` in env keeps accepting a key that was meant to be revoked, and drift
+ * between the two is silent until traffic fails. So there is exactly one authority — `/.well-known/jwks.json` —
+ * and the origin caches it.
  *
- * Configuration is a **key set**, not one key, so rotation is additive: publish the new `kid` alongside the old
- * one, deploy, then drop the old entry. A single key would make rotation a flag day.
+ * Three properties make "one source" safe rather than merely simple:
+ *
+ * 1. **A staleness bound.** A cache entry older than `maxStaleMs` is not trusted, even if the network is down.
+ *    Without this, "edge unreachable" silently means "old keys valid forever", which reverses revocation.
+ * 2. **Refetch on an unknown `kid`, rate limited.** Rotation publishes a new key; the first request carrying it
+ *    triggers one refetch. The rate limit stops a stream of random `kid`s from turning cache misses into a flood.
+ * 3. **Single flight.** Concurrent misses share one fetch rather than stampeding the edge.
  */
 
 export const ASSERTED_IDENTITY_KEY = "assertedIdentity" as const;
 
 export type EdgeAssertionConfig = {
-  /** kid → SPKI DER base64. More than one entry is a rotation in progress. */
-  keys: ReadonlyMap<string, string>;
+  jwksUrl: string;
   issuer: string;
   audience: string;
+  /** How long a fetched key set is considered fresh. */
+  ttlMs: number;
+  /** How old a key set may be before verification fails, even if the last refresh failed. */
+  maxStaleMs: number;
+  /** Floor between two fetches, so a `kid`-miss storm cannot amplify into request volume. */
+  minFetchIntervalMs: number;
 };
 
-const importedKeys = new Map<string, CryptoKey>();
+const DEFAULT_TTL_MS = 5 * 60_000;
+const DEFAULT_MAX_STALE_MS = 60 * 60_000;
+const DEFAULT_MIN_FETCH_INTERVAL_MS = 5_000;
+const FETCH_TIMEOUT_MS = 5_000;
+const MAX_JWKS_BYTES = 100_000;
 
+type CachedKeySet = {
+  keys: ReadonlyMap<string, CryptoKey>;
+  fetchedAt: number;
+};
+
+let cached: CachedKeySet | null = null;
+let inflight: Promise<CachedKeySet | null> | null = null;
+let lastFetchAttemptAt = 0;
+
+function positiveInt(value: string | undefined, fallback: number): number {
+  const parsed = Number.parseInt(value ?? "", 10);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+/**
+ * Configuration is a URL, not a key set. The URL is operator-supplied and must be HTTPS except for a loopback
+ * development origin — a plaintext JWKS would let anyone on the path substitute keys.
+ */
 export function edgeAssertionConfigFromEnv(
   env: NodeJS.ProcessEnv = process.env,
 ): EdgeAssertionConfig | null {
-  const keysJson = env.EDGE_ASSERTION_PUBLIC_KEYS?.trim();
+  const jwksUrl = env.EDGE_ASSERTION_JWKS_URL?.trim();
   const issuer = env.EDGE_ASSERTION_ISSUER?.trim();
   const audience = env.EDGE_ASSERTION_AUDIENCE?.trim();
-  if (!keysJson || !issuer || !audience) return null;
+  if (!jwksUrl || !issuer || !audience) return null;
 
-  let parsed: unknown;
+  let url: URL;
   try {
-    parsed = JSON.parse(keysJson);
+    url = new URL(jwksUrl);
   } catch {
     return null;
   }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+  const loopback = url.hostname === "localhost" || url.hostname === "127.0.0.1";
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && loopback)) return null;
 
-  const keys = new Map<string, string>();
-  for (const [kid, spki] of Object.entries(parsed as Record<string, unknown>)) {
-    if (typeof spki === "string" && spki.trim()) keys.set(kid, spki.trim());
-  }
-  if (keys.size === 0) return null;
-
-  return { keys, issuer, audience };
+  return {
+    jwksUrl: url.toString(),
+    issuer,
+    audience,
+    ttlMs: positiveInt(env.EDGE_ASSERTION_JWKS_TTL_MS, DEFAULT_TTL_MS),
+    maxStaleMs: positiveInt(env.EDGE_ASSERTION_JWKS_MAX_STALE_MS, DEFAULT_MAX_STALE_MS),
+    minFetchIntervalMs: positiveInt(
+      env.EDGE_ASSERTION_JWKS_MIN_FETCH_INTERVAL_MS,
+      DEFAULT_MIN_FETCH_INTERVAL_MS,
+    ),
+  };
 }
 
 function keyIdFromToken(token: string): string | null {
@@ -66,23 +104,83 @@ function keyIdFromToken(token: string): string | null {
   }
 }
 
-async function publicKeyFor(kid: string, spkiBase64: string): Promise<CryptoKey> {
-  const cached = importedKeys.get(kid);
-  if (cached) return cached;
-  const key = await importEdgePublicKey(spkiBase64);
-  importedKeys.set(kid, key);
-  return key;
+/** Fetches and parses a JWKS document. Returns `null` on any failure — callers decide what staleness allows. */
+async function fetchKeySet(config: EdgeAssertionConfig): Promise<CachedKeySet | null> {
+  try {
+    const response = await fetch(config.jwksUrl, {
+      // A redirect could move us to a host we did not pin; refuse rather than follow.
+      redirect: "error",
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      headers: { accept: "application/json" },
+    });
+    if (!response.ok) return null;
+
+    const body = await response.text();
+    if (body.length > MAX_JWKS_BYTES) return null;
+
+    const parsed = JSON.parse(body) as { keys?: unknown };
+    if (!Array.isArray(parsed.keys)) return null;
+
+    const keys = new Map<string, CryptoKey>();
+    for (const entry of parsed.keys) {
+      if (!entry || typeof entry !== "object") continue;
+      const jwk = entry as JsonWebKey & { kid?: unknown };
+      if (typeof jwk.kid !== "string" || !jwk.kid) continue;
+      // Only Ed25519 is accepted; a weaker or unexpected algorithm in the set is ignored, not trusted.
+      if (jwk.kty !== "OKP" || jwk.crv !== "Ed25519") continue;
+      try {
+        keys.set(jwk.kid, await importEdgePublicKeyJwk(jwk));
+      } catch {
+        // A malformed entry must not take the whole set down.
+      }
+    }
+
+    // An empty or fully-unsupported set is **authoritative**, not a failure: it means "no key is currently
+    // valid". Returning null here would keep the previous set alive past a revocation, which is the exact hole
+    // this design closes. A malformed body is still a failure (handled above).
+    return { keys, fetchedAt: Date.now() };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Returns a key set to work with, refreshing when freshness or `force` requires it.
+ *
+ * On failure the previous set is returned unchanged: the caller decides whether it is still within the staleness
+ * bound. That separation is what lets "network down" degrade to "bounded old keys" instead of "reject everything
+ * instantly" or "trust forever".
+ */
+async function loadKeySet(
+  config: EdgeAssertionConfig,
+  options: { force?: boolean } = {},
+): Promise<CachedKeySet | null> {
+  const now = Date.now();
+  const fresh = cached !== null && now - cached.fetchedAt <= config.ttlMs;
+  if (fresh && !options.force) return cached;
+  if (inflight) return inflight;
+
+  // Rate limit both TTL refreshes and `kid`-miss refetches.
+  if (now - lastFetchAttemptAt < config.minFetchIntervalMs) return cached;
+
+  lastFetchAttemptAt = now;
+  inflight = fetchKeySet(config)
+    .then((set) => {
+      if (set) cached = set;
+      return cached;
+    })
+    .catch(() => cached)
+    .finally(() => {
+      inflight = null;
+    });
+
+  return inflight;
 }
 
 export type AssertionCheck =
   | { ok: true; claims: EdgeAssertionClaims }
   | { ok: false; reason: string };
 
-/**
- * Verifies a presented assertion against the configured key set.
- *
- * Unknown `kid` is a rejection, not a fallback: accepting a key we do not know would defeat the point.
- */
 export async function verifyAssertionHeader(
   token: string,
   config: EdgeAssertionConfig,
@@ -91,10 +189,27 @@ export async function verifyAssertionHeader(
   const kid = keyIdFromToken(token);
   if (!kid) return { ok: false, reason: "bad_header" };
 
-  const spki = config.keys.get(kid);
-  if (!spki) return { ok: false, reason: "unknown_key_id" };
+  let set = await loadKeySet(config);
+  if (!set) return { ok: false, reason: "keys_unavailable" };
 
-  const key = await publicKeyFor(kid, spki);
+  // Staleness is checked before use: an unbounded old set is the failure mode this design exists to avoid.
+  if (Date.now() - set.fetchedAt > config.maxStaleMs) {
+    const refreshed = await loadKeySet(config, { force: true });
+    if (refreshed) set = refreshed;
+    if (Date.now() - set.fetchedAt > config.maxStaleMs) {
+      return { ok: false, reason: "keys_stale" };
+    }
+  }
+
+  let key = set.keys.get(kid);
+  if (!key) {
+    // Rotation: an unknown `kid` is the signal to refresh once, not to reject immediately.
+    const refreshed = await loadKeySet(config, { force: true });
+    if (refreshed) set = refreshed;
+    key = set.keys.get(kid);
+  }
+  if (!key) return { ok: false, reason: "unknown_key_id" };
+
   const result = await verifyEdgeAssertion(token, key, {
     issuer: config.issuer,
     audience: config.audience,
@@ -105,14 +220,29 @@ export async function verifyAssertionHeader(
   return result.ok ? { ok: true, claims: result.claims } : { ok: false, reason: result.reason };
 }
 
+/**
+ * Warm the cache at boot so the first authenticated request does not pay for a fetch, and so a deployment fails
+ * visibly (in logs) rather than per-request. Verification still fails closed if this never succeeds.
+ */
+export async function warmEdgeAssertionKeys(
+  config: EdgeAssertionConfig | null = edgeAssertionConfigFromEnv(),
+): Promise<boolean> {
+  if (!config) return false;
+  lastFetchAttemptAt = 0;
+  const set = await loadKeySet(config, { force: true });
+  return set !== null;
+}
+
 /** The asserted identity attached to this request, if the edge provided a valid one. */
 export function getAssertedIdentity(c: Context): EdgeAssertionClaims | null {
   return (c.get(ASSERTED_IDENTITY_KEY) as EdgeAssertionClaims | undefined) ?? null;
 }
 
-/** Test seam: imported keys are cached for the process. */
+/** Test seam: the key cache is module state. */
 export function resetAssertionKeyCache(): void {
-  importedKeys.clear();
+  cached = null;
+  inflight = null;
+  lastFetchAttemptAt = 0;
 }
 
 export { EDGE_ASSERTION_HEADER };

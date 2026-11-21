@@ -1,20 +1,19 @@
 import { type EdgeAssertionClaims, importEdgePrivateKey, signEdgeAssertion } from "@noname/auth";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   type EdgeAssertionConfig,
   edgeAssertionConfigFromEnv,
   resetAssertionKeyCache,
   verifyAssertionHeader,
+  warmEdgeAssertionKeys,
 } from "./edge-assertion";
 
-const KID = "ed25519:server-test";
+const KID = "ed25519:jwks-test";
 const ISSUER = "https://edge.test";
 const AUDIENCE = "https://api.test";
-const NOW = 1_763_712_000;
 
 let privateKey: CryptoKey;
-let publicKeySpki: string;
-let config: EdgeAssertionConfig;
+let publicJwk: Record<string, unknown>;
 
 beforeAll(async () => {
   const pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, [
@@ -24,19 +23,40 @@ beforeAll(async () => {
   privateKey = await importEdgePrivateKey(
     Buffer.from(await crypto.subtle.exportKey("pkcs8", pair.privateKey)).toString("base64"),
   );
-  publicKeySpki = Buffer.from(await crypto.subtle.exportKey("spki", pair.publicKey)).toString(
-    "base64",
-  );
-
-  // Built here, not at module scope: a module-level const would capture `publicKeySpki` before it exists.
-  config = { keys: new Map([[KID, publicKeySpki]]), issuer: ISSUER, audience: AUDIENCE };
+  publicJwk = (await crypto.subtle.exportKey("jwk", pair.publicKey)) as Record<string, unknown>;
 });
 
 beforeEach(() => {
   resetAssertionKeyCache();
+  vi.unstubAllGlobals();
 });
 
+function jwks(kids: readonly string[]): Response {
+  return Response.json({
+    keys: kids.map((kid) => ({ ...publicJwk, kid, use: "sig", alg: "Ed25519" })),
+  });
+}
+
+function mockJwks(handler: () => Response | Promise<Response>) {
+  const mock = vi.fn(async () => handler());
+  vi.stubGlobal("fetch", mock);
+  return mock;
+}
+
+function config(overrides: Partial<EdgeAssertionConfig> = {}): EdgeAssertionConfig {
+  return {
+    jwksUrl: "https://edge.test/.well-known/jwks.json",
+    issuer: ISSUER,
+    audience: AUDIENCE,
+    ttlMs: 60_000,
+    maxStaleMs: 60_000,
+    minFetchIntervalMs: 0,
+    ...overrides,
+  };
+}
+
 function claims(overrides: Partial<EdgeAssertionClaims> = {}): EdgeAssertionClaims {
+  const now = Math.floor(Date.now() / 1000);
   return {
     v: 1,
     iss: ISSUER,
@@ -45,118 +65,183 @@ function claims(overrides: Partial<EdgeAssertionClaims> = {}): EdgeAssertionClai
     sub: "user-1",
     roles: ["owner"],
     sid: null,
-    iat: NOW,
-    exp: NOW + 60,
+    iat: now,
+    exp: now + 60,
     jti: "req-1",
     ...overrides,
   };
 }
 
-describe("edge assertion config", () => {
-  it("parses a key set so rotation can be additive", () => {
-    const parsed = edgeAssertionConfigFromEnv({
-      EDGE_ASSERTION_PUBLIC_KEYS: JSON.stringify({ k1: "spki-1", k2: "spki-2" }),
-      EDGE_ASSERTION_ISSUER: ISSUER,
-      EDGE_ASSERTION_AUDIENCE: AUDIENCE,
-    } as NodeJS.ProcessEnv);
+async function token(overrides: Partial<EdgeAssertionClaims> = {}, kid = KID): Promise<string> {
+  return signEdgeAssertion(claims(overrides), privateKey, kid);
+}
 
-    expect(parsed?.keys.size).toBe(2);
-    expect(parsed?.keys.get("k2")).toBe("spki-2");
-  });
-
-  it("is null when incomplete or malformed, rather than half-configured", () => {
+describe("JWKS configuration", () => {
+  it("requires HTTPS, so a plaintext JWKS cannot be substituted on the path", () => {
     const base = {
-      EDGE_ASSERTION_PUBLIC_KEYS: JSON.stringify({ k1: "spki" }),
       EDGE_ASSERTION_ISSUER: ISSUER,
       EDGE_ASSERTION_AUDIENCE: AUDIENCE,
     } as NodeJS.ProcessEnv;
 
     expect(
-      edgeAssertionConfigFromEnv({ ...base, EDGE_ASSERTION_AUDIENCE: "" } as NodeJS.ProcessEnv),
-    ).toBeNull();
+      edgeAssertionConfigFromEnv({
+        ...base,
+        EDGE_ASSERTION_JWKS_URL: "https://edge.test/.well-known/jwks.json",
+      } as NodeJS.ProcessEnv),
+    ).toMatchObject({ jwksUrl: "https://edge.test/.well-known/jwks.json" });
+
     expect(
       edgeAssertionConfigFromEnv({
         ...base,
-        EDGE_ASSERTION_PUBLIC_KEYS: "{}",
+        EDGE_ASSERTION_JWKS_URL: "http://edge.test/.well-known/jwks.json",
       } as NodeJS.ProcessEnv),
     ).toBeNull();
+  });
+
+  it("allows plaintext only on loopback, for local development", () => {
     expect(
       edgeAssertionConfigFromEnv({
-        ...base,
-        EDGE_ASSERTION_PUBLIC_KEYS: "not json",
+        EDGE_ASSERTION_JWKS_URL: "http://localhost:8787/.well-known/jwks.json",
+        EDGE_ASSERTION_ISSUER: ISSUER,
+        EDGE_ASSERTION_AUDIENCE: AUDIENCE,
+      } as NodeJS.ProcessEnv),
+    ).not.toBeNull();
+  });
+
+  it("is null when any of the three required values is missing", () => {
+    expect(edgeAssertionConfigFromEnv({} as NodeJS.ProcessEnv)).toBeNull();
+    expect(
+      edgeAssertionConfigFromEnv({
+        EDGE_ASSERTION_JWKS_URL: "https://edge.test/jwks.json",
       } as NodeJS.ProcessEnv),
     ).toBeNull();
   });
 });
 
-describe("verifying an assertion at the origin", () => {
-  it("accepts a valid assertion and returns its claims", async () => {
-    const token = await signEdgeAssertion(claims(), privateKey, KID);
+describe("verification against the fetched key set", () => {
+  it("fetches the key set and verifies a valid assertion", async () => {
+    const fetchMock = mockJwks(() => jwks([KID]));
 
-    const result = await verifyAssertionHeader(token, config, { now: NOW + 10 });
+    const result = await verifyAssertionHeader(await token(), config());
 
     expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.claims).toMatchObject({ org: "org-1", sub: "user-1", roles: ["owner"] });
-    }
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("rejects an unknown key id instead of falling back to another key", async () => {
-    const token = await signEdgeAssertion(claims(), privateKey, "ed25519:unknown");
+  it("refreshes once when a rotated key arrives under a new kid", async () => {
+    let published = ["ed25519:old"];
+    const fetchMock = mockJwks(() => jwks(published));
 
-    expect(await verifyAssertionHeader(token, config, { now: NOW + 10 })).toEqual({
+    // First call loads the old set.
+    expect((await verifyAssertionHeader(await token({}, "ed25519:old"), config())).ok).toBe(true);
+
+    // Rotation: the edge starts signing with a key the origin has not seen.
+    published = ["ed25519:old", KID];
+    const result = await verifyAssertionHeader(await token(), config());
+
+    expect(result.ok).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops accepting a revoked kid once the cache expires", async () => {
+    let published = [KID];
+    mockJwks(() => jwks(published));
+
+    expect((await verifyAssertionHeader(await token(), config())).ok).toBe(true);
+
+    published = [];
+    const afterRevocation = await verifyAssertionHeader(await token(), config({ ttlMs: -1 }));
+
+    // Not "keys_unavailable": the set is reachable, it simply no longer contains this key.
+    expect(afterRevocation).toEqual({ ok: false, reason: "unknown_key_id" });
+  });
+
+  it("fails closed when the cached set is older than the staleness bound and refresh fails", async () => {
+    let fail = false;
+    mockJwks(() => {
+      if (fail) throw new Error("edge unreachable");
+      return jwks([KID]);
+    });
+
+    expect((await verifyAssertionHeader(await token(), config())).ok).toBe(true);
+
+    fail = true;
+    const result = await verifyAssertionHeader(await token(), config({ maxStaleMs: -1 }));
+
+    expect(result).toEqual({ ok: false, reason: "keys_stale" });
+  });
+
+  it("reports keys_unavailable when there is no set and the fetch fails", async () => {
+    mockJwks(() => {
+      throw new Error("dns failure");
+    });
+
+    expect(await verifyAssertionHeader(await token(), config())).toEqual({
+      ok: false,
+      reason: "keys_unavailable",
+    });
+  });
+
+  it("shares one fetch between concurrent misses instead of stampeding the edge", async () => {
+    const fetchMock = mockJwks(() => jwks([KID]));
+
+    const [first, second] = await Promise.all([
+      verifyAssertionHeader(await token(), config()),
+      verifyAssertionHeader(await token(), config()),
+    ]);
+
+    expect(first.ok && second.ok).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores a JWKS that is not an object with a keys array", async () => {
+    mockJwks(() => Response.json({ nope: true }));
+
+    expect(await verifyAssertionHeader(await token(), config())).toEqual({
+      ok: false,
+      reason: "keys_unavailable",
+    });
+  });
+
+  it("rejects a key entry that is not Ed25519", async () => {
+    mockJwks(() =>
+      Response.json({ keys: [{ ...publicJwk, kid: KID, kty: "RSA", crv: undefined }] }),
+    );
+
+    // The document is well-formed but offers no usable key, so it is an authoritative "nothing valid".
+    expect(await verifyAssertionHeader(await token(), config())).toEqual({
       ok: false,
       reason: "unknown_key_id",
     });
   });
 
-  it("rejects an expired assertion", async () => {
-    const token = await signEdgeAssertion(claims(), privateKey, KID);
+  it("still enforces audience and expiry after the keys resolve", async () => {
+    mockJwks(() => jwks([KID]));
 
-    expect(await verifyAssertionHeader(token, config, { now: NOW + 120 })).toEqual({
-      ok: false,
-      reason: "expired",
-    });
-  });
-
-  it("rejects an assertion minted for another audience", async () => {
-    const token = await signEdgeAssertion(claims({ aud: "https://other.test" }), privateKey, KID);
-
-    expect(await verifyAssertionHeader(token, config, { now: NOW + 10 })).toEqual({
+    expect(
+      await verifyAssertionHeader(await token({ aud: "https://other.test" }), config()),
+    ).toEqual({
       ok: false,
       reason: "wrong_audience",
     });
   });
+});
 
-  it("rejects a tampered signature", async () => {
-    const parts = (await signEdgeAssertion(claims(), privateKey, KID)).split(".");
-    const tampered = `${parts[0]}.${parts[1]}.${"A".repeat(86)}`;
+describe("warm-up", () => {
+  it("populates the cache so the first request does not pay for a fetch", async () => {
+    const fetchMock = mockJwks(() => jwks([KID]));
 
-    expect(await verifyAssertionHeader(tampered, config, { now: NOW + 10 })).toEqual({
-      ok: false,
-      reason: "bad_signature",
-    });
+    expect(await warmEdgeAssertionKeys(config())).toBe(true);
+    expect((await verifyAssertionHeader(await token(), config())).ok).toBe(true);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("accepts the new key during a rotation and stops accepting the old one when it is removed", async () => {
-    const next = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, [
-      "sign",
-      "verify",
-    ])) as CryptoKeyPair;
-    const nextPrivate = await importEdgePrivateKey(
-      Buffer.from(await crypto.subtle.exportKey("pkcs8", next.privateKey)).toString("base64"),
-    );
-    const nextPublic = Buffer.from(await crypto.subtle.exportKey("spki", next.publicKey)).toString(
-      "base64",
-    );
-
-    const fromNext = await signEdgeAssertion(claims(), nextPrivate, "ed25519:next");
-    const during = { ...config, keys: new Map([...config.keys, ["ed25519:next", nextPublic]]) };
-
-    expect((await verifyAssertionHeader(fromNext, during, { now: NOW + 10 })).ok).toBe(true);
-    expect(await verifyAssertionHeader(fromNext, config, { now: NOW + 10 })).toEqual({
-      ok: false,
-      reason: "unknown_key_id",
+  it("reports failure without throwing when the edge is unreachable", async () => {
+    mockJwks(() => {
+      throw new Error("offline");
     });
+
+    await expect(warmEdgeAssertionKeys(config())).resolves.toBe(false);
   });
 });

@@ -27,6 +27,7 @@ export {
   edgeAssertionJwk,
   importEdgePrivateKey,
   importEdgePublicKey,
+  importEdgePublicKeyJwk,
   signEdgeAssertion,
   verifyEdgeAssertion,
 } from "./edge-assertion";
