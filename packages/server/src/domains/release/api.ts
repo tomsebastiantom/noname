@@ -205,7 +205,10 @@ export function createReleaseRoutes(
       // Real promotion. `pointer.promote` writes the pointer and one audit row per org; a throw here is that
       // org's failure only, so the rest of the wave still runs.
       try {
-        await pointer.promote(orgId, release.id, operator.userId, { platformOrgId: platformOrg, actorType: "service" });
+        await pointer.promote(orgId, release.id, operator.userId, {
+          platformOrgId: platformOrg,
+          actorType: "service",
+        });
       } catch (cause) {
         const last = results.at(-1);
         if (last) {

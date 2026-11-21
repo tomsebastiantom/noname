@@ -9,10 +9,12 @@ import {
 import { createReleaseRoutes } from "./api";
 import { createChannelService } from "./channel-service";
 import { createEnvironmentService } from "./environment-service";
+import type { ApprovalHook } from "./pointer-service";
 import { createReleasePointerService } from "./pointer-service";
 import type {
   ChannelService,
   EnvironmentService,
+  ReleaseDTO,
   ReleasePointerService,
   ReleaseRetention,
   ReleaseService,
@@ -23,6 +25,7 @@ import { createReleaseService } from "./service";
 
 export { createChannelService } from "./channel-service";
 export { createEnvironmentService } from "./environment-service";
+export type { ApprovalHook } from "./pointer-service";
 export { createReleasePointerService } from "./pointer-service";
 export type {
   ChannelService,
@@ -52,8 +55,17 @@ export function createReleaseDomain(deps: {
   db: Database;
   evidence?: EvidenceService;
   storage?: ReleaseStore;
+  /**
+   * Writes the build attestation for a release as it becomes `ready`. Supplying it is what makes
+   * "a ready release always has a record" enforceable rather than aspirational.
+   */
+  attest?: (release: ReleaseDTO) => Promise<unknown>;
+  /** Writes the approval attestation for a promotion or ring move, before the pointer changes. */
+  approve?: ApprovalHook;
   /** Tenant inventory lookup: a wave may only name a tenant the directory knows and does not exclude. */
-  selectability?: (orgId: string) => Promise<import("../tenant-registry/ports").TenantSelectability>;
+  selectability?: (
+    orgId: string,
+  ) => Promise<import("../tenant-registry/ports").TenantSelectability>;
   /** Per-tenant gate verdict: a tenant whose own verification did not pass is never eligible. */
   verdict?: (input: { orgId: string; checksVersion?: string | null }) => Promise<{
     status: "pass" | "block" | "unverified" | "missing";
@@ -61,9 +73,16 @@ export function createReleaseDomain(deps: {
   }>;
 }) {
   const storage = deps.storage ?? createPostgresReleaseStore(deps.db);
-  const service: ReleaseService = createReleaseService(storage);
+  const service: ReleaseService = createReleaseService(storage, {
+    ...(deps.attest ? { attest: deps.attest } : {}),
+  });
   const channelStore = createPostgresChannelStore(deps.db);
-  const channels: ChannelService = createChannelService(channelStore, service, deps.evidence);
+  const channels: ChannelService = createChannelService(
+    channelStore,
+    service,
+    deps.evidence,
+    deps.approve,
+  );
   const environments: EnvironmentService = createEnvironmentService(
     createPostgresEnvironmentStore(deps.db),
     service,
@@ -74,6 +93,7 @@ export function createReleaseDomain(deps: {
     channelStore,
     service,
     deps.evidence,
+    deps.approve,
   );
   const retention: ReleaseRetention = createReleaseRetention(
     storage,

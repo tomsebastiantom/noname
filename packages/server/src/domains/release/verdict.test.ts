@@ -71,8 +71,8 @@ describe("gate verdict", () => {
   });
 
   it("is missing when evidence is not wired", async () => {
-    await expect(createGateVerdictService(undefined).lookup({ orgId: "org-1" })).resolves.toMatchObject(
-      { status: "missing" },
-    );
+    await expect(
+      createGateVerdictService(undefined).lookup({ orgId: "org-1" }),
+    ).resolves.toMatchObject({ status: "missing" });
   });
 });

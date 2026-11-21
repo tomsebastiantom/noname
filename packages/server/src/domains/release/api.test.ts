@@ -25,8 +25,8 @@ vi.mock("./migration-policy", () => ({
   assertMigrationsPromotable: vi.fn(),
 }));
 
-import { requirePlatformOperator } from "./platform-guard";
 import { createReleaseRoutes } from "./api";
+import { requirePlatformOperator } from "./platform-guard";
 
 const PLATFORM_ORG = "platform-org";
 const RELEASE = {

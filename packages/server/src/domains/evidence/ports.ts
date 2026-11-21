@@ -67,6 +67,10 @@ export type EvidenceLink = EvidenceLinkInput & {
 export type EvidenceAuditEvent = EvidenceAuditInput & {
   id: string;
   recordedAt: Date;
+  /** Position in the org's tamper-evident chain; null for rows written before the chain existed. */
+  sequence?: number | null;
+  prevHash?: string | null;
+  hash?: string | null;
 };
 
 export type EvidenceAuditQuery = {

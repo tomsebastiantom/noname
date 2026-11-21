@@ -10,8 +10,6 @@ import {
 import { eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { createAgentDomain } from "./domains/agent";
-import { setAgentIdentityResolver } from "./shared/agent-registry-resolver";
-import { setAgentGrantResolver } from "./shared/agent-grant-resolver";
 import { createCompositeAgentExecutor } from "./domains/agent/composite-executor";
 import { createLegacyAgentExecutor } from "./domains/agent/legacy-executor";
 import { createMastraExecutor } from "./domains/agent/mastra/executor";
@@ -19,10 +17,17 @@ import { parseTaskNotify, taskNotifyVariables } from "./domains/agent/task-notif
 import { createAIPipelineDomain } from "./domains/ai-generation";
 import { createAnalyticsDomain } from "./domains/analytics";
 import { getClickHouseReadiness } from "./domains/analytics/adapters/clickhouse";
+import {
+  createAttestationDomain,
+  createVaultSigner,
+  vaultSigningConfigFromEnv,
+} from "./domains/attestation";
 import { createAudienceDomain } from "./domains/audiences";
 import { createAuthDomain, createAuthorization } from "./domains/auth";
 import { listProjectAuthorizations } from "./domains/auth/adapters/zitadel/authorizations";
 import { zitadelProjectIdOrNull } from "./domains/auth/adapters/zitadel/project-id";
+import { createPlatformAccessDomain } from "./domains/auth/platform-access";
+import { CREDENTIAL_ACTIONS } from "./domains/auth/platform-access/actions";
 import {
   createCapabilityIdempotencyStore,
   createCapabilityRegistry,
@@ -32,9 +37,11 @@ import { createCollabDomain } from "./domains/collab";
 import { createDocumentsDomain } from "./domains/documents";
 import { createPostgresDocumentStorage } from "./domains/documents/adapters/postgres";
 import { createStorefrontContentRoutes } from "./domains/documents/routes/storefront-content";
+import { ensureLayoutDefaults } from "./domains/documents/services/layout-defaults";
 import { createEdgeDomain } from "./domains/edge";
 import { createEvalDomain } from "./domains/eval";
 import { createEvidenceDomain } from "./domains/evidence";
+import { createPlatformAuditRoutes } from "./domains/evidence/platform-audit";
 import { createFlagDomain } from "./domains/flags";
 import {
   createIntegrationsDomain,
@@ -45,21 +52,23 @@ import { createMachineDomain } from "./domains/machines";
 import { createNotificationsDomain, parseTransitionNotify } from "./domains/notifications";
 import { createReleaseDomain } from "./domains/release";
 import { createGateVerdictService } from "./domains/release/verdict";
-import { createPlatformAuditRoutes } from "./domains/evidence/platform-audit";
-import { createPlatformAccessDomain } from "./domains/auth/platform-access";
-import { createTenantProvisioningDomain } from "./domains/tenant-registry/provisioning";
-import { enqueueProvisioning, startProvisioningWorker } from "./domains/tenant-registry/provisioning/queue";
-import { tenantProvisioning as tenantProvisioningTable } from "./domains/tenant-registry/provisioning/schema";
-import { tenantDirectory as tenantDirectoryTable } from "./domains/tenant-registry/schema";
-import { createZitadelProvisioner } from "./domains/tenant-registry/provisioning/adapters/zitadel";
-import { CREDENTIAL_ACTIONS } from "./domains/auth/platform-access/actions";
+import { createSchedulesDomain } from "./domains/schedules";
+import type { ScheduleHandler } from "./domains/schedules/definitions";
 import { createSecretsDomain } from "./domains/secrets";
 import { createTenantDomain } from "./domains/tenant";
 import { createTenantDirectoryDomain } from "./domains/tenant-registry";
-import { createSchedulesDomain } from "./domains/schedules";
-import type { ScheduleHandler } from "./domains/schedules/definitions";
+import { createTenantProvisioningDomain } from "./domains/tenant-registry/provisioning";
+import { createZitadelProvisioner } from "./domains/tenant-registry/provisioning/adapters/zitadel";
+import {
+  enqueueProvisioning,
+  startProvisioningWorker,
+} from "./domains/tenant-registry/provisioning/queue";
+import { tenantProvisioning as tenantProvisioningTable } from "./domains/tenant-registry/provisioning/schema";
+import { tenantDirectory as tenantDirectoryTable } from "./domains/tenant-registry/schema";
 import { createWebhooksDomain, registerWebhookOutboundRouter } from "./domains/webhooks";
 import { createDatabase } from "./drizzle";
+import { setAgentGrantResolver } from "./shared/agent-grant-resolver";
+import { setAgentIdentityResolver } from "./shared/agent-registry-resolver";
 import { getBullmqQueue } from "./shared/bullmq-queue";
 import { BULLMQ_QUEUES } from "./shared/bullmq-queues";
 import { ConflictError, ServiceUnavailableError } from "./shared/domain-error";
@@ -76,8 +85,8 @@ import {
 import { buildReadiness, type ObservabilityInput } from "./shared/observability";
 import { orgMiddleware } from "./shared/org";
 import { orgTracingMiddleware } from "./shared/org-tracing";
-import { requestIdMiddleware } from "./shared/request-id";
 import { getRedisFanoutStatus } from "./shared/redis-fanout-status";
+import { requestIdMiddleware } from "./shared/request-id";
 import { workersEnabled } from "./shared/worker-runtime";
 
 /**
@@ -527,7 +536,10 @@ export async function createApp(): Promise<Hono> {
       if (!entry) throw new Error(`no directory row for ${orgId}`);
       // Offboarding revokes, delete hides. Requiring the earlier step keeps the two from being confused.
       if (entry.status !== "offboarding") {
-        throw new ConflictError(`Tenant ${orgId} must be offboarding before it can be deleted (is ${entry.status})`, { orgId });
+        throw new ConflictError(
+          `Tenant ${orgId} must be offboarding before it can be deleted (is ${entry.status})`,
+          { orgId },
+        );
       }
       await tenantDirectory.service.upsert({ orgId, slug: entry.slug, status: "deleted" });
       return { status: "deleted" };
@@ -540,9 +552,50 @@ export async function createApp(): Promise<Hono> {
         limit: input.limit ?? 50,
       }),
   });
+  const signingConfig = vaultSigningConfigFromEnv();
+  if (!signingConfig) {
+    // Loud on purpose: an unsigned record must be a deliberate local-dev state, never a surprise in production.
+    console.warn(
+      "[attestation] VAULT_ADDR/VAULT_TOKEN not set — release records will be exported unsigned",
+    );
+  }
+  const attestation = createAttestationDomain({
+    db,
+    ...(signingConfig ? { signer: createVaultSigner(signingConfig) } : {}),
+  });
   const releaseDomain = createReleaseDomain({
     db,
     evidence: evidence.service,
+    // A release that becomes `ready` gets its build attestation first; see domains/release/service.ts.
+    attest: (release) =>
+      attestation.service.recordBuild({
+        orgId: release.orgId,
+        releaseId: release.id,
+        platformVersion: release.platformVersion,
+        checksVersion: release.checksVersion,
+        artifacts: release.artifacts,
+        createdBy: release.createdBy,
+      }),
+    // Promotions and ring moves record who approved what, with the verdict that applied at the time.
+    approve: async ({ releaseOrgId, releaseId, checksVersion, tenantOrgId, actorId, target }) => {
+      const verdict = await verdictService.lookup({
+        orgId: tenantOrgId ?? releaseOrgId,
+        checksVersion,
+      });
+      await attestation.service.recordApproval({
+        orgId: releaseOrgId,
+        releaseId,
+        ...(tenantOrgId ? { tenantOrgId } : {}),
+        verdict: {
+          status: verdict.status,
+          ...(verdict.runId ? { runId: verdict.runId } : {}),
+          ...(verdict.checksVersion ? { checksVersion: verdict.checksVersion } : {}),
+          ...(verdict.reason ? { reason: verdict.reason } : {}),
+        },
+        actorId,
+        target,
+      });
+    },
     selectability: (orgId) => tenantDirectory.service.selectability(orgId),
     verdict: (input) => verdictService.lookup(input),
   });
@@ -557,6 +610,9 @@ export async function createApp(): Promise<Hono> {
     // The queue owns the run; the request only records intent and returns 202.
     enqueue: enqueueProvisioning,
     provisioner: createZitadelProvisioner(),
+    // A new org must receive the tenant-owned catalogue keys (`home`) to render a page. Product keys
+    // resolve from the shared core.
+    ensureLayouts: (orgId) => ensureLayoutDefaults(docs.service.layout, orgId, "tenant"),
     audit: async (input) => {
       const orgId = process.env.PLATFORM_ORG_ID?.trim();
       if (!orgId) return;
@@ -703,6 +759,7 @@ export async function createApp(): Promise<Hono> {
   app.route("/api/eval", evalDomain.routes);
 
   app.route("/api/releases", releaseDomain.routes);
+  app.route("/api/releases", attestation.routes);
 
   app.route("/api/auth", auth.routes);
   app.route("/api/integrations", integrations.routes);
@@ -710,10 +767,7 @@ export async function createApp(): Promise<Hono> {
   app.route("/api/webhooks", webhooks.routes);
   app.route("/api/evidence", evidence.routes);
   app.route("/api/platform/audit", createPlatformAuditRoutes(evidence.service));
-  app.route(
-    "/api/platform/credentials",
-    platformCredentials.routes,
-  );
+  app.route("/api/platform/credentials", platformCredentials.routes);
 
   // Provisioning jobs run beside the schedule worker: same gate, separate queue, separate failure domain.
   startProvisioningWorker(tenantProvisioning.service);

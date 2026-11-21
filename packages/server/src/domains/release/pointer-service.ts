@@ -20,11 +20,26 @@ import type {
  * Promotion is one row, and rollback swaps active/previous. D3 adds a nullable channel: when set it wins over the
  * pinned release, so moving a ring is one channel write.
  */
+/**
+ * Records the approval decision for a promotion. Receives the *owning* org (where the build attestation
+ * lives) plus the tenant, when the two differ.
+ */
+export type ApprovalHook = (input: {
+  releaseOrgId: string;
+  releaseId: string;
+  /** The release's checks catalogue, so the hook can resolve the verdict that applied. */
+  checksVersion: string;
+  tenantOrgId?: string;
+  actorId: string;
+  target: { kind: "channel" | "tenant" | "environment"; name: string };
+}) => Promise<unknown>;
+
 export function createReleasePointerService(
   store: PointerStore,
   channels: ChannelStore,
   releases: ReleaseService,
   evidence?: EvidenceService,
+  approve?: ApprovalHook,
 ): ReleasePointerService {
   const promote = async (
     orgId: string,
@@ -53,6 +68,20 @@ export function createReleasePointerService(
     if (current?.releaseId === releaseId) return current;
 
     assertMigrationsPromotable(release);
+
+    // Approval before the move: the record states the decision and the verdict that was seen. The pointer
+    // row states the outcome. If the approval cannot be written, the promotion does not happen — fail
+    // closed, because a live release with no attributable approval is the gap this work exists to close.
+    if (approve) {
+      await approve({
+        releaseOrgId: release.orgId,
+        releaseId,
+        checksVersion: release.checksVersion,
+        ...(release.orgId !== orgId ? { tenantOrgId: orgId } : {}),
+        actorId: actor,
+        target: { kind: "tenant", name: orgId },
+      });
+    }
 
     const updated = await store.set(orgId, releaseId, current?.releaseId ?? null, actor, null);
     await recordPointer(evidence, {

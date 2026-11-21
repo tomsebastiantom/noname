@@ -106,6 +106,14 @@ export const evidenceAuditEvents = pgTable(
   {
     id: uuid("id").defaultRandom().primaryKey(),
     orgId: text("org_id").notNull(),
+    /**
+     * Position in the org's hash chain, and the chain itself. Nullable because rows written before the
+     * chain existed are backfilled by `scripts/backfill-audit-chain.ts`; a null sequence means "not yet
+     * chained", which verification must treat as a gap rather than silently skipping.
+     */
+    sequence: integer("sequence"),
+    prevHash: text("prev_hash"),
+    hash: text("hash"),
     action: text("action").notNull(),
     actorType: text("actor_type").notNull(),
     actorId: text("actor_id"),
@@ -121,6 +129,8 @@ export const evidenceAuditEvents = pgTable(
   (table) => [
     index("evidence_audit_org_subject_idx").on(table.orgId, table.subjectType, table.subjectId),
     index("evidence_audit_org_recorded_idx").on(table.orgId, table.recordedAt),
+    // The chain is read and verified in sequence order; this is also what makes the head lookup O(1).
+    index("evidence_audit_org_sequence_idx").on(table.orgId, table.sequence),
     uniqueIndex("evidence_audit_org_action_idempotency_idx")
       .on(table.orgId, table.action, table.idempotencyKey)
       .where(sql`${table.idempotencyKey} IS NOT NULL`),

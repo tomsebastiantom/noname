@@ -3,6 +3,7 @@ import { currentRequestId } from "../../shared/request-context";
 import type { EvidenceService } from "../evidence/ports";
 import { auditActorType } from "./audit-actor";
 import { assertMigrationsPromotable } from "./migration-policy";
+import type { ApprovalHook } from "./pointer-service";
 import type { ChannelService, ChannelStore, ReleaseChannelDTO, ReleaseService } from "./ports";
 
 /**
@@ -15,6 +16,7 @@ export function createChannelService(
   store: ChannelStore,
   releases: ReleaseService,
   evidence?: EvidenceService,
+  approve?: ApprovalHook,
 ): ChannelService {
   const get = async (orgId: string, channel: string): Promise<ReleaseChannelDTO> => {
     const existing = await store.get(orgId, channel);
@@ -39,6 +41,18 @@ export function createChannelService(
       if (current?.releaseId === releaseId) return current;
 
       assertMigrationsPromotable(release);
+
+      // A ring move is an approval for every tenant following that ring; it is recorded against the
+      // release, so the question "who moved the early ring to 1.4.1?" has an answer independent of logs.
+      if (approve) {
+        await approve({
+          releaseOrgId: release.orgId,
+          releaseId,
+          checksVersion: release.checksVersion,
+          actorId: actor,
+          target: { kind: "channel", name: channel },
+        });
+      }
 
       const updated = await store.set(orgId, channel, releaseId, current?.releaseId ?? null, actor);
       await recordChannel(evidence, {

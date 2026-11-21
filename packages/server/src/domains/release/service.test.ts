@@ -158,3 +158,62 @@ describe("release service", () => {
     expect(await service.list("org-1")).toHaveLength(1);
   });
 });
+
+describe("release attestation hook", () => {
+  it("attests the release, with its artifacts, before the state transition", async () => {
+    const store = memoryStore();
+    const seen: Array<{ state: ReleaseState; artifactKinds: string[] }> = [];
+    const service = createReleaseService(store, {
+      attest: async (release) => {
+        seen.push({
+          state: release.state,
+          artifactKinds: release.artifacts.map((artifact) => artifact.kind),
+        });
+      },
+    });
+
+    const release = await service.create("org-1", validInput, "tom");
+    await service.markReady("org-1", release.id);
+
+    // "building" at call time is the point: the record is written before the flag flips.
+    expect(seen).toEqual([
+      {
+        state: "building",
+        artifactKinds: ["client_bundle", "server_image", "migration_set"],
+      },
+    ]);
+    expect(store.rows.get(release.id)?.state).toBe("ready");
+  });
+
+  it("leaves the release building when attestation fails", async () => {
+    const store = memoryStore();
+    const service = createReleaseService(store, {
+      attest: async () => {
+        throw new Error("attestation write failed");
+      },
+    });
+
+    const release = await service.create("org-1", validInput, "tom");
+
+    await expect(service.markReady("org-1", release.id)).rejects.toThrow(
+      /attestation write failed/,
+    );
+    // No silent promotion without a record.
+    expect(store.rows.get(release.id)?.state).toBe("building");
+  });
+
+  it("does not attest a release that cannot transition", async () => {
+    let calls = 0;
+    const service = createReleaseService(memoryStore(), {
+      attest: async () => {
+        calls += 1;
+      },
+    });
+
+    const release = await service.create("org-1", validInput, "tom");
+    await service.markReady("org-1", release.id);
+
+    await expect(service.markReady("org-1", release.id)).rejects.toBeInstanceOf(ConflictError);
+    expect(calls).toBe(1);
+  });
+});

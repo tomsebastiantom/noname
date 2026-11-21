@@ -1,5 +1,6 @@
-import { and, desc, eq, gte, like, lt } from "drizzle-orm";
+import { and, desc, eq, gte, isNotNull, like, lt, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
+import { nextAuditLink } from "../chain";
 import type {
   EvidenceActivity,
   EvidenceActivityInput,
@@ -118,30 +119,72 @@ export function createEvidencePostgresService(db: Database): EvidenceService {
     },
 
     async audit(input) {
-      const [inserted] = await db
-        .insert(evidenceAuditEvents)
-        .values({
-          ...input,
-          metadata: input.metadata ?? {},
-          occurredAt: input.occurredAt ?? new Date(),
-        })
-        .onConflictDoNothing()
-        .returning();
-      if (inserted) return mapAudit(inserted);
-      if (!input.idempotencyKey) throw new Error("evidence audit insert conflict");
-      const [existing] = await db
-        .select()
-        .from(evidenceAuditEvents)
-        .where(
-          and(
-            eq(evidenceAuditEvents.orgId, input.orgId),
-            eq(evidenceAuditEvents.action, input.action),
-            eq(evidenceAuditEvents.idempotencyKey, input.idempotencyKey),
-          ),
-        )
-        .limit(1);
-      if (!existing) throw new Error("evidence audit insert conflict");
-      return mapAudit(existing);
+      const occurredAt = input.occurredAt ?? new Date();
+      const metadata = input.metadata ?? {};
+
+      return db.transaction(async (tx) => {
+        // One writer per org: the read of the chain head and the insert of the next link must not interleave.
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${input.orgId}))`);
+
+        const [head] = await tx
+          .select({ sequence: evidenceAuditEvents.sequence, hash: evidenceAuditEvents.hash })
+          .from(evidenceAuditEvents)
+          .where(
+            and(
+              eq(evidenceAuditEvents.orgId, input.orgId),
+              isNotNull(evidenceAuditEvents.sequence),
+            ),
+          )
+          .orderBy(desc(evidenceAuditEvents.sequence))
+          .limit(1);
+
+        const link = nextAuditLink(
+          head?.sequence != null && head.hash ? { sequence: head.sequence, hash: head.hash } : null,
+          {
+            orgId: input.orgId,
+            action: input.action,
+            actorType: input.actorType,
+            actorId: input.actorId ?? null,
+            subjectType: input.subjectType,
+            subjectId: input.subjectId,
+            reason: input.reason ?? null,
+            metadata,
+            occurredAt,
+            correlationId: input.correlationId ?? null,
+            idempotencyKey: input.idempotencyKey ?? null,
+          },
+        );
+
+        const [inserted] = await tx
+          .insert(evidenceAuditEvents)
+          .values({
+            ...input,
+            metadata,
+            occurredAt,
+            sequence: link.sequence,
+            prevHash: link.prevHash,
+            hash: link.hash,
+          })
+          .onConflictDoNothing()
+          .returning();
+
+        if (inserted) return mapAudit(inserted);
+        if (!input.idempotencyKey) throw new Error("evidence audit insert conflict");
+
+        const [existing] = await tx
+          .select()
+          .from(evidenceAuditEvents)
+          .where(
+            and(
+              eq(evidenceAuditEvents.orgId, input.orgId),
+              eq(evidenceAuditEvents.action, input.action),
+              eq(evidenceAuditEvents.idempotencyKey, input.idempotencyKey),
+            ),
+          )
+          .limit(1);
+        if (!existing) throw new Error("evidence audit insert conflict");
+        return mapAudit(existing);
+      });
     },
 
     async listRecords(query) {
@@ -214,10 +257,12 @@ export function createEvidencePostgresService(db: Database): EvidenceService {
       const conditions = [];
       if (query.orgId) conditions.push(eq(evidenceAuditEvents.orgId, query.orgId));
       if (query.action) conditions.push(eq(evidenceAuditEvents.action, query.action));
-      if (query.actionPrefix) conditions.push(like(evidenceAuditEvents.action, `${query.actionPrefix}%`));
+      if (query.actionPrefix)
+        conditions.push(like(evidenceAuditEvents.action, `${query.actionPrefix}%`));
       if (query.actorType) conditions.push(eq(evidenceAuditEvents.actorType, query.actorType));
       if (query.actorId) conditions.push(eq(evidenceAuditEvents.actorId, query.actorId));
-      if (query.subjectType) conditions.push(eq(evidenceAuditEvents.subjectType, query.subjectType));
+      if (query.subjectType)
+        conditions.push(eq(evidenceAuditEvents.subjectType, query.subjectType));
       if (query.subjectId) conditions.push(eq(evidenceAuditEvents.subjectId, query.subjectId));
       if (query.from) conditions.push(gte(evidenceAuditEvents.recordedAt, query.from));
       if (query.to) conditions.push(lt(evidenceAuditEvents.recordedAt, query.to));

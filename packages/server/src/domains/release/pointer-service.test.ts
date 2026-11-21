@@ -247,14 +247,14 @@ describe("platform-owned release promotion", () => {
   });
 
   it("keeps the tenant-scoped rule when no platform org is named", async () => {
-    const { store, releases, evidence } = fixtures(
-      new Map([["r_platform", platformRelease()]]),
-    );
+    const { store, releases, evidence } = fixtures(new Map([["r_platform", platformRelease()]]));
     const pointer = createReleasePointerService(store, emptyChannels, releases, evidence);
 
     // The fixture's `get` is org-scoped, so this only passes if `promote` really used the tenant-scoped lookup:
     // the release exists, but not for `tenant-a`.
-    await expect(pointer.promote("tenant-a", "r_platform", "tom")).rejects.toBeInstanceOf(NotFoundError);
+    await expect(pointer.promote("tenant-a", "r_platform", "tom")).rejects.toBeInstanceOf(
+      NotFoundError,
+    );
     expect(await store.get("tenant-a")).toBeNull();
   });
 });

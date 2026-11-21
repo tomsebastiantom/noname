@@ -39,7 +39,9 @@ beforeEach(() => {
 describe("platform audit", () => {
   it("returns JSON with the applied filters", async () => {
     const { instance, listAuditAcross } = app();
-    const response = await instance.request("/audit?orgId=org-a&action=platform.release.tenant_promoted");
+    const response = await instance.request(
+      "/audit?orgId=org-a&action=platform.release.tenant_promoted",
+    );
 
     expect(response.status).toBe(200);
     expect(listAuditAcross).toHaveBeenCalledWith({

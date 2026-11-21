@@ -7,6 +7,7 @@ export default defineConfig({
     "./src/domains/collab/schema.ts",
     "./src/domains/machines/schema.ts",
     "./src/domains/release/schema.ts",
+    "./src/domains/attestation/schema.ts",
     "./src/domains/tenant-registry/provisioning/schema.ts",
     "./src/domains/schedules/schema.ts",
     "./src/domains/tenant-registry/schema.ts",
