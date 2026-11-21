@@ -16,4 +16,14 @@ export interface Env {
   /** Local dev only. Never set in deployed vars — see RoleLookupOptions. */
   ZITADEL_ALLOW_PROJECT_ID_FALLBACK?: string;
   WORKER_SERVER_SECRET: string;
+  /**
+   * Stage 2 identity assertion (docs/2026-11-21/RFC-EDGE-IDENTITY-ASSERTION.md). When all five are present the
+   * edge mints a 60-second Ed25519 assertion per request and publishes the public key at `/.well-known/jwks.json`.
+   * Absent → the edge falls back to the HMAC identity headers (local dev).
+   */
+  EDGE_ASSERTION_PRIVATE_KEY?: string;
+  EDGE_ASSERTION_PUBLIC_KEY?: string;
+  EDGE_ASSERTION_KID?: string;
+  EDGE_ASSERTION_ISSUER?: string;
+  EDGE_ASSERTION_AUDIENCE?: string;
 }

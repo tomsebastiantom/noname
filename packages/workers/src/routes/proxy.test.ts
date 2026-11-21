@@ -45,7 +45,7 @@ describe("API proxy optional authentication", () => {
     expect(headers.has("Authorization")).toBe(false);
   });
 
-  it("validates optional JWT and forwards the token only where the projection needs it", async () => {
+  it("validates optional JWT, signs an assertion, and forwards no bearer token", async () => {
     const fetchMock = mockOrigin();
     vi.mocked(tryParseJwt).mockResolvedValue({
       orgId: "org-1",
@@ -71,11 +71,10 @@ describe("API proxy optional authentication", () => {
     expect(headers.get("x-user-id")).toBe("account-1");
     expect(headers.get("x-auth-hmac")).toBeTruthy();
     expect(headers.get("x-session-id")).toBe("7f9ecf82-e3be-4fca-a3e7-4ccae491a530");
-    // The schema response is permission-projected (docs/2026-11-16/PERMISSION-PROJECTION-RFC.md), so the origin
-    // needs the caller's own token to resolve their capability set; the HMAC identity carries only the primary
-    // role. Same origin, same token it already sees on every protected route. The checkout route, which is also
-    // optional-auth, still strips it — asserted in the capability test below.
-    expect(headers.get("Authorization")).toBe("Bearer raw-header-token");
+    // The schema response is permission-projected, but the origin now resolves permissions from the edge-signed
+    // identity assertion (docs/2026-11-21/RFC-EDGE-IDENTITY-ASSERTION.md), so the caller's bearer token no longer
+    // crosses this hop. The assertion is additive here and absent when the deployment has not configured it.
+    expect(headers.has("Authorization")).toBe(false);
     expect(target).toBe("http://origin.test/api/edge/schema/site-1?locale=fr");
   });
 

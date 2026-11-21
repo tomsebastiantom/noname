@@ -1,3 +1,4 @@
+import { EDGE_ASSERTION_HEADER } from "@noname/auth";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { tryParseJwt } from "../auth";
 import { createApiProxyRoutes } from "./proxy";
@@ -10,9 +11,14 @@ vi.mock("../auth", () => ({
   tryParseJwt: vi.fn(),
   validateJwt: vi.fn(),
 }));
+vi.mock("../assertion", () => ({
+  mintEdgeAssertion: vi.fn(async () => null),
+}));
 vi.mock("./resolve-proxy-org", () => ({
   resolveProxyOrgId: vi.fn(async () => "org-1"),
 }));
+
+import { mintEdgeAssertion } from "../assertion";
 
 const env = {
   API_ORIGIN: "http://origin.test",
@@ -58,10 +64,11 @@ describe("proxy identity contract", () => {
     });
   });
 
-  it("forwards the credential on the projected schema read, because the origin re-verifies it", async () => {
+  it("strips the credential on the projected schema read, which is now assertion-only", async () => {
     const headers = await forwardedHeaders("GET", "/api/edge/schema/site-1", "schema-token");
 
-    expect(headers.get("Authorization")).toBe("Bearer schema-token");
+    // Stage 2 removed the exception: the origin projects from the signed assertion instead of re-reading a token.
+    expect(headers.has("Authorization")).toBe(false);
     expect(headers.get("x-user-id")).toBe("account-1");
     expect(headers.get("x-auth-hmac")).toBeTruthy();
   });
@@ -89,5 +96,55 @@ describe("proxy identity contract", () => {
 
     expect(headers.has("Authorization")).toBe(false);
     expect(headers.get("x-user-id")).toBe("");
+  });
+});
+
+describe("edge identity assertion forwarding", () => {
+  beforeEach(() => {
+    vi.mocked(tryParseJwt).mockResolvedValue({
+      orgId: "org-1",
+      userId: "account-1",
+      role: "shopper",
+      roles: ["shopper"],
+    });
+  });
+
+  async function forwarded(headers: Record<string, string>): Promise<Headers> {
+    const fetchMock = mockOrigin();
+    const app = createApiProxyRoutes();
+    await app.request("http://store.test/api/documents/page", { headers }, env);
+    const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
+    return new Headers(init.headers);
+  }
+
+  it("attaches the edge-minted assertion", async () => {
+    vi.mocked(mintEdgeAssertion).mockResolvedValue("edge.minted.token");
+
+    const sent = await forwarded({ Authorization: "Bearer user-token" });
+
+    expect(sent.get(EDGE_ASSERTION_HEADER)).toBe("edge.minted.token");
+  });
+
+  it("replaces a client-supplied assertion instead of forwarding it", async () => {
+    vi.mocked(mintEdgeAssertion).mockResolvedValue("edge.minted.token");
+
+    const sent = await forwarded({
+      Authorization: "Bearer user-token",
+      [EDGE_ASSERTION_HEADER]: "forged.by.client",
+    });
+
+    expect(sent.get(EDGE_ASSERTION_HEADER)).toBe("edge.minted.token");
+  });
+
+  it("forwards no assertion at all when the deployment is not configured", async () => {
+    vi.mocked(mintEdgeAssertion).mockResolvedValue(null);
+
+    const sent = await forwarded({
+      Authorization: "Bearer user-token",
+      [EDGE_ASSERTION_HEADER]: "forged.by.client",
+    });
+
+    // The forged value must not survive either: an unconfigured edge has no identity to assert.
+    expect(sent.has(EDGE_ASSERTION_HEADER)).toBe(false);
   });
 });

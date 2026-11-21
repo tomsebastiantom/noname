@@ -1,6 +1,7 @@
 # RFC — Edge Identity Assertion
 
-**Status:** proposed — no code written
+**Status:** **stage 2 implemented 2026-11-21** (Ed25519 + JWKS; the schema lane no longer forwards a bearer token).
+Stage 1 (HMAC) was never needed as a separate release — the envelope shipped with `v`/`kid`/`aud`/`iss` from the start.
 **Date:** 2026-11-21
 **Supersedes:** the "token forwarding for `/api/edge/schema/:site`" decision in
 [PERMISSION-PROJECTION-RFC](../2026-11-16/PERMISSION-PROJECTION-RFC.md)
@@ -173,6 +174,32 @@ Backout at any step: the assertion is additive, so reverting step 4 restores tod
   v1 — documented, since the window is 60s and the assertion is not a bearer credential for anything else).
 
 ---
+
+### 7.1 What shipped (2026-11-21)
+
+| Piece | Where | Tests |
+|---|---|---|
+| Envelope primitives: sign, verify (signature → version → issuer → audience → lifetime), PKCS#8/SPKI import, public JWK | `packages/auth/src/edge-assertion.ts` | 13 |
+| Edge minting, 60s lifetime, per-request `jti`, JWKS document, key cache | `packages/workers/src/assertion.ts`, `wrangler.toml` docs | 6 |
+| `GET /.well-known/jwks.json` | `packages/workers/src/index.ts` | 2 |
+| Origin verification against a key **set**, org-mismatch rejection, no downgrade to HMAC when an assertion is present | `packages/server/src/domains/auth/edge-assertion.ts`, `shared/org.ts` | 8 + 4 |
+| Projection from asserted roles (with the token path kept for rolling deploys) | `packages/server/src/domains/edge/schema-permissions.ts` | via §7 parity |
+| Inbound assertion stripped; two identity lanes collapsed into one rule | `packages/workers/src/routes/proxy.ts`, `proxy-identity.test.ts` | 7 |
+
+**Deviations from the proposal above, and why:**
+
+1. **No separate HMAC stage.** The envelope shipped with `v`, `kid`, `aud` and `iss` on the first pass, so the
+   Ed25519 swap needed no payload change. Shipping a deliberate intermediate would have been churn.
+2. **The origin reads a key set from env; it does not fetch the JWKS yet.** One deployment means env is the
+   distribution channel, and a `kid` map already gives additive rotation. Fetching `/.well-known/jwks.json` is the
+   right step when a *separate* service consumes assertions — the endpoint exists for exactly that.
+3. **The token path remains as a fallback when no assertion is present.** A rolling deploy mixes old and new
+   workers; a missing assertion means "old edge", not "attack". A *present but invalid* assertion is always `401`,
+   which is the case that matters.
+
+**Operating it:** `pnpm tsx scripts/edge-assertion-keys.ts` emits the three values and where each belongs
+(worker secret, worker var, server key set). Rotation is additive: publish the new `kid` alongside the old one,
+deploy, then remove the old entry.
 
 ## 8. Rejected alternatives
 

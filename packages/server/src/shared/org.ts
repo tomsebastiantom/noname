@@ -1,5 +1,12 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import type { EdgeAssertionClaims } from "@noname/auth";
 import type { Context, MiddlewareHandler } from "hono";
+import {
+  ASSERTED_IDENTITY_KEY,
+  EDGE_ASSERTION_HEADER,
+  edgeAssertionConfigFromEnv,
+  verifyAssertionHeader,
+} from "../domains/auth/edge-assertion";
 
 export const ORG_ID_KEY = "orgId";
 export const USER_ID_KEY = "userId";
@@ -15,6 +22,7 @@ declare module "hono" {
     orgId: string;
     userId: string;
     role: string;
+    assertedIdentity?: EdgeAssertionClaims;
   }
 }
 
@@ -65,6 +73,29 @@ export const orgMiddleware: MiddlewareHandler = async (c, next) => {
     }
   } else if (configuredSecret) {
     return c.json({ error: "Request must come through edge worker" }, 401);
+  }
+
+  /**
+   * Stage 2 identity assertion (docs/2026-11-21/RFC-EDGE-IDENTITY-ASSERTION.md).
+   *
+   * Present → it must verify, and it must agree with the org the request claims. Absent → the HMAC identity above
+   * is the whole contract, which is what a rolling deploy and local dev rely on. A present-but-invalid assertion
+   * is never downgraded to the HMAC path: that would be a downgrade attack, not a fallback.
+   */
+  const assertion = c.req.header(EDGE_ASSERTION_HEADER);
+  if (assertion) {
+    const config = edgeAssertionConfigFromEnv();
+    if (!config) {
+      return c.json({ error: "Identity assertion is not configured" }, 401);
+    }
+    const verified = await verifyAssertionHeader(assertion, config);
+    if (!verified.ok) {
+      return c.json({ error: "Invalid identity assertion", reason: verified.reason }, 401);
+    }
+    if (verified.claims.org && orgId && verified.claims.org !== orgId) {
+      return c.json({ error: "Identity assertion is for a different organization" }, 401);
+    }
+    c.set(ASSERTED_IDENTITY_KEY, verified.claims);
   }
 
   c.set(ORG_ID_KEY, orgId);

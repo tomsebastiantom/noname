@@ -1,11 +1,13 @@
 import {
   accessTokenFromRequest,
   canDraft,
+  EDGE_ASSERTION_HEADER,
   EDIT_MODE_FORBIDDEN_ERROR,
   fetchWithTimeout,
   isEditModeUrl,
 } from "@noname/auth";
 import { Hono } from "hono";
+import { mintEdgeAssertion } from "../assertion";
 import { tryParseJwt, validateJwt } from "../auth";
 import { hmacHeaders } from "../hmac";
 import type { Env } from "../types";
@@ -40,28 +42,16 @@ function hasCollabTicket(url: URL): boolean {
 }
 
 /**
- * Identity contract for a proxied route. Three distinct modes were previously collapsed into one boolean
- * (`optionalAuth` plus an inline regex exception), which is how the schema route ended up forwarding a token
- * while being classified as "optional auth" — two different promises in one variable.
+ * Routes that accept a caller without a credential.
  *
- * - `optional-forwarded` — a credential may be absent; when present the origin **must** see it. The schema
- *   response is projected from the caller's verified permissions (docs/2026-11-16/PERMISSION-PROJECTION-RFC.md),
- *   and the edge's HMAC identity carries only the primary role, so the origin re-verifies the token itself.
- *   Same origin the token was always destined for: the browser sent it to the edge, the edge forwards it to
- *   the API — no third party sees it.
- * - `optional-hmac` — a credential may be absent; when present the edge verifies it and signs the identity,
- *   but the token is **never** forwarded. This is the checkout lane: the origin must treat the call as
- *   anonymous-or-attributed by HMAC only, and forwarding would silently make an anonymous checkout user-scoped.
- * - `required` — the edge authenticates, then forwards the credential unchanged.
+ * After stage 2 of docs/2026-11-21/RFC-EDGE-IDENTITY-ASSERTION.md both lanes have the *same* contract: the edge
+ * verifies whatever credential is present, signs an identity assertion, and forwards **no** bearer token. The
+ * schema read used to be the exception because the origin needed the token to resolve permissions; it now resolves
+ * them from the asserted role set, so the exception is gone rather than merely hidden in a boolean.
  */
-type ProxyIdentity = "optional-forwarded" | "optional-hmac" | "required";
-
-function proxyIdentity(method: string, pathname: string): ProxyIdentity {
-  if (method === "GET" && EDGE_SCHEMA_PATH.test(pathname)) return "optional-forwarded";
-  if (method === "POST" && pathname.toLowerCase() === "/api/capabilities/commerce.checkout") {
-    return "optional-hmac";
-  }
-  return "required";
+function acceptsAnonymousCaller(method: string, pathname: string): boolean {
+  if (method === "GET" && EDGE_SCHEMA_PATH.test(pathname)) return true;
+  return method === "POST" && pathname.toLowerCase() === "/api/capabilities/commerce.checkout";
 }
 
 function forwardsSessionId(method: string, pathname: string): boolean {
@@ -105,8 +95,7 @@ export function createApiProxyRoutes() {
     try {
       const incoming = new URL(c.req.url);
       const pathname = incoming.pathname;
-      const identity = proxyIdentity(c.req.method, pathname);
-      const optionalAuth = identity !== "required";
+      const optionalAuth = acceptsAnonymousCaller(c.req.method, pathname);
       const search = optionalAuth
         ? stripAccessToken(stripOrgFromSearch(pathname, incoming.search))
         : stripOrgFromSearch(pathname, incoming.search);
@@ -179,14 +168,26 @@ export function createApiProxyRoutes() {
 
       const signed = await hmacHeaders(orgId, jwt?.userId ?? "", jwt?.role ?? "", c.env);
 
+      // Stage 2: a per-request assertion the origin can verify with a public key, so it never needs the
+      // caller's token to know who they are. Only the edge may mint it: the forwarded identity is built from
+      // `signed` and this value alone, never by copying the inbound request's headers.
+      const assertion = await mintEdgeAssertion(c.env, {
+        orgId,
+        userId: jwt?.userId ?? "",
+        roles: jwt?.roles ?? (jwt?.role ? [jwt.role] : []),
+        sessionId: c.req.header("x-session-id") ?? null,
+      });
+
       if (webSocketUpgrade) {
-        return proxyWebSocketToOrigin(target, c.req.raw.headers, signed);
+        const wsIdentity = assertion ? { ...signed, [EDGE_ASSERTION_HEADER]: assertion } : signed;
+        return proxyWebSocketToOrigin(target, c.req.raw.headers, wsIdentity);
       }
 
       const headers = new Headers();
       for (const [key, value] of Object.entries(signed)) {
         headers.set(key, value);
       }
+      if (assertion) headers.set(EDGE_ASSERTION_HEADER, assertion);
       const contentType = c.req.header("Content-Type");
       if (contentType) headers.set("Content-Type", contentType);
       const traceparent = c.req.header("traceparent");
@@ -198,9 +199,10 @@ export function createApiProxyRoutes() {
         headers.set("x-session-id", sessionId);
       }
       // The origin verifies whatever credential it uses (`verifiedTokenPayload` -> JWKS), and actor-authenticated
-      // capabilities (every commerce.orders.* call) need the caller's own token, so it is forwarded on public
-      // routes too. Only the HMAC-only lane skips it: there the edge-signed identity pair is the entire contract.
-      const forwardsToken = identity !== "optional-hmac";
+      // capabilities (every commerce.orders.* call) need the caller's own token, so it is forwarded on
+      // authenticated routes. Anonymous-capable routes never forward it: the edge-signed assertion is the identity
+      // contract there, which is what keeps a bearer token out of the projection path entirely.
+      const forwardsToken = !optionalAuth;
       if (forwardsToken) {
         const authorization = c.req.header("Authorization");
         if (authorization) {

@@ -8,7 +8,6 @@ export {
   intersectAgentPermissions,
   type MachineActor,
 } from "./actors";
-export { EDIT_MODE_FORBIDDEN_ERROR, isEditModeUrl } from "./edit-mode";
 export {
   ACTION_PERMISSIONS,
   ADMIN_ROUTE_PERMISSIONS,
@@ -17,6 +16,21 @@ export {
   type PermissionRule,
   STAFF_PERMISSION_ANY,
 } from "./capabilities";
+export {
+  assertionClaimsExpiry,
+  EDGE_ASSERTION_ALG,
+  EDGE_ASSERTION_HEADER,
+  EDGE_ASSERTION_VERSION,
+  type EdgeAssertionClaims,
+  type EdgeAssertionFailure,
+  type EdgeAssertionVerification,
+  edgeAssertionJwk,
+  importEdgePrivateKey,
+  importEdgePublicKey,
+  signEdgeAssertion,
+  verifyEdgeAssertion,
+} from "./edge-assertion";
+export { EDIT_MODE_FORBIDDEN_ERROR, isEditModeUrl } from "./edit-mode";
 export {
   DEFAULT_FETCH_TIMEOUT_MS,
   fetchWithTimeout,

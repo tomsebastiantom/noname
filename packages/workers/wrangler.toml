@@ -16,6 +16,12 @@ ZITADEL_ISSUER = "http://localhost:8080"
 ZITADEL_CLIENT_ID = "399159788279169070"
 ZITADEL_PLATFORM_PROJECT_ID = "399364357034606658"
 ZITADEL_PROJECT_ID = "399159787020877870"
+# Stage 2 identity assertion — generate with pnpm tsx scripts/edge-assertion-keys.ts.
+# EDGE_ASSERTION_PRIVATE_KEY is a secret: wrangler secret put EDGE_ASSERTION_PRIVATE_KEY, never a var.
+# EDGE_ASSERTION_PUBLIC_KEY is public and served at /.well-known/jwks.json.
+# EDGE_ASSERTION_KID = "ed25519:2026-11-21-xxxxxxxx"
+# EDGE_ASSERTION_ISSUER = "https://edge.noname.dev"
+# EDGE_ASSERTION_AUDIENCE = "https://api.noname.dev"
 
 [[kv_namespaces]]
 binding = "KV"
