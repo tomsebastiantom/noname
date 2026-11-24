@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { startAgentWorker } from "./agent/worker";
 import { startAnalyticsWorker } from "./analytics/worker";
-import { startEmailOutboundWorker } from "./notifications/worker";
+import { startCommsWorker } from "./notifications/worker";
 import { startCatalogBuildWorker } from "./tenant/worker";
 import { startWebhookOutboundWorker } from "./webhooks/outbound-worker";
 
@@ -22,8 +22,10 @@ describe("background workers respect RUN_WORKERS=false", () => {
     expect(startWebhookOutboundWorker({ storage: {} as never, secrets: {} as never })).toBeNull();
   });
 
-  it("startEmailOutboundWorker returns null", () => {
-    expect(startEmailOutboundWorker({ storage: {} as never, secrets: {} as never })).toBeNull();
+  it("startCommsWorker returns null on both lanes", () => {
+    const deps = { storage: {} as never, secrets: {} as never };
+    expect(startCommsWorker(deps, "tx")).toBeNull();
+    expect(startCommsWorker(deps, "bulk")).toBeNull();
   });
 
   it("startCatalogBuildWorker returns null", () => {
