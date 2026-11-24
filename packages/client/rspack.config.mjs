@@ -65,6 +65,9 @@ export default {
           join(dir, "../shared/src"),
           join(dir, "../documents/src"),
           join(dir, "../catalog/src"),
+          // `@noname/auth` re-exports the edge assertion, which imports `@noname/signing`.
+          // Without this the signing sources are parsed as plain JavaScript and the build fails.
+          join(dir, "../signing/src"),
         ],
         use: {
           loader: "builtin:swc-loader",
