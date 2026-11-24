@@ -1,6 +1,7 @@
 import { ServiceUnavailableError, ValidationError } from "../../../../shared/domain-error";
 import type { CommsCredentials } from "../../../secrets/ports";
 import type { EmailSenderPort, SendEmailInput } from "../../ports";
+import { sendViaProvider } from "../http";
 
 export function createResendEmailSender(): EmailSenderPort {
   return {
@@ -18,28 +19,25 @@ export function createResendEmailSender(): EmailSenderPort {
         throw new ValidationError("from", "address required — set comms fromEmail in integrations");
       }
 
-      const response = await fetch("https://api.resend.com/emails", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${credentials.apiKey}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          from,
-          to: [input.to],
-          subject: input.subject,
-          html: input.html,
-          text: input.text,
-          ...(input.headers && Object.keys(input.headers).length > 0
-            ? { headers: input.headers }
-            : {}),
+      const response = await sendViaProvider("resend", "Resend", () =>
+        fetch("https://api.resend.com/emails", {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${credentials.apiKey}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            from,
+            to: [input.to],
+            subject: input.subject,
+            html: input.html,
+            text: input.text,
+            ...(input.headers && Object.keys(input.headers).length > 0
+              ? { headers: input.headers }
+              : {}),
+          }),
         }),
-      });
-
-      if (!response.ok) {
-        const detail = await response.text();
-        throw new ServiceUnavailableError(`Resend send failed (${response.status}): ${detail}`);
-      }
+      );
 
       const body = (await response.json()) as { id?: string };
       return {

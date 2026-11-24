@@ -1,26 +1,36 @@
 import { describe, expect, it } from "vitest";
+import { ProviderSendError } from "./adapters/provider-error";
 import { isRetryableProviderError, providerCandidates } from "./delivery";
 
 describe("isRetryableProviderError", () => {
-  it("treats 5xx and 429 as retryable", () => {
-    expect(isRetryableProviderError(new Error("Resend send failed (503): upstream"))).toBe(true);
-    expect(isRetryableProviderError(new Error("Postmark send failed (500): oops"))).toBe(true);
-    expect(isRetryableProviderError(new Error("SES send failed (429): slow down"))).toBe(true);
+  it("retries 5xx, 429 and transport failures", () => {
+    expect(isRetryableProviderError(new ProviderSendError("resend", 503, "upstream"))).toBe(true);
+    expect(isRetryableProviderError(new ProviderSendError("ses", 429, "throttled"))).toBe(true);
+    expect(isRetryableProviderError(new ProviderSendError("mailgun", null, "ECONNRESET"))).toBe(
+      true,
+    );
   });
 
-  it("treats 4xx as permanent — a bad address fails the same way everywhere", () => {
-    expect(isRetryableProviderError(new Error("Sendgrid send failed (400): invalid to"))).toBe(
+  it("does not retry a 4xx — a bad address fails the same way everywhere", () => {
+    expect(isRetryableProviderError(new ProviderSendError("sendgrid", 400, "invalid to"))).toBe(
       false,
     );
-    expect(isRetryableProviderError(new Error("Mailgun send failed (422): rejected"))).toBe(false);
-    expect(isRetryableProviderError(new Error("domain not verified"))).toBe(false);
+    expect(isRetryableProviderError(new ProviderSendError("postmark", 422, "rejected"))).toBe(
+      false,
+    );
   });
 
-  it("recognises network-class failures", () => {
+  it("does not parse the status out of a typed error's message", () => {
+    // The status is a field now; a message that happens to contain "(503)" must not change the verdict.
+    expect(isRetryableProviderError(new ProviderSendError("brevo", 400, "bad (503) gateway"))).toBe(
+      false,
+    );
+  });
+
+  it("still recognises transport failures from code that has not adopted the type", () => {
     expect(isRetryableProviderError(new Error("fetch failed"))).toBe(true);
-    expect(isRetryableProviderError(new Error("socket hang up"))).toBe(true);
-    expect(isRetryableProviderError(new Error("connect ECONNRESET 1.2.3.4:443"))).toBe(true);
     expect(isRetryableProviderError(new Error("The operation timed out"))).toBe(true);
+    expect(isRetryableProviderError(new Error("domain not verified"))).toBe(false);
   });
 });
 

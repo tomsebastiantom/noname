@@ -1,4 +1,5 @@
 import { ServiceUnavailableError } from "../../../../shared/domain-error";
+import { sendViaProvider } from "../http";
 import type { SmsSenderPort } from "./ports";
 
 export function createTwilioSmsSender(): SmsSenderPort {
@@ -31,22 +32,19 @@ export function createTwilioSmsSender(): SmsSenderPort {
         body.set("StatusCallback", statusCallback);
       }
 
-      const response = await fetch(
-        `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(accountSid)}/Messages.json`,
-        {
-          method: "POST",
-          headers: {
-            Authorization: `Basic ${auth}`,
-            "Content-Type": "application/x-www-form-urlencoded",
+      const response = await sendViaProvider("twilio", "Twilio", () =>
+        fetch(
+          `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(accountSid)}/Messages.json`,
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Basic ${auth}`,
+              "Content-Type": "application/x-www-form-urlencoded",
+            },
+            body,
           },
-          body,
-        },
+        ),
       );
-
-      if (!response.ok) {
-        const detail = await response.text();
-        throw new ServiceUnavailableError(`Twilio send failed (${response.status}): ${detail}`);
-      }
 
       const payload = (await response.json()) as { sid?: string };
       return {

@@ -1,23 +1,20 @@
+import { isProviderSendError } from "./adapters/provider-error";
+
 /**
  * Provider failover classification (RFC-COMMS-001 §5.4).
  *
- * Only *retryable* failures move to the next provider: a 5xx, a timeout or a 429. A 4xx validation
- * error (bad address, rejected payload) would fail the same way everywhere, and retrying it on a
- * second provider is how one message becomes two attempts and, with some providers, two sends.
- */
-
-/**
- * Adapters surface the provider's status inside the error message (`Resend send failed (503): …`).
- * Parsing it keeps the failover decision in one place; a typed `ProviderSendError` is the follow-up
- * once the six adapters share an error type.
+ * Only *retryable* failures move to the next provider: a 5xx, a 429 or a transport failure. A 4xx
+ * validation error (bad address, rejected payload) would fail the same way everywhere, and retrying
+ * it on a second provider is how one message becomes two attempts and, with some providers, two
+ * sends.
+ *
+ * `ProviderSendError` carries the fact; the fallback below only covers errors thrown by code that
+ * has not adopted the type yet (third-party SDKs), and is deliberately narrow.
  */
 export function isRetryableProviderError(err: unknown): boolean {
+  if (isProviderSendError(err)) return err.retryable;
+
   const message = err instanceof Error ? err.message : String(err);
-  const status = /\((\d{3})\)/.exec(message)?.[1];
-  if (status) {
-    const code = Number(status);
-    return code === 429 || code >= 500;
-  }
   return /timeout|timed out|ECONNRESET|ECONNREFUSED|EAI_AGAIN|socket hang up|fetch failed|network/i.test(
     message,
   );

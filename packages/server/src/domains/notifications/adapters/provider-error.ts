@@ -1,0 +1,31 @@
+/**
+ * A provider rejected the send, or the transport to it failed.
+ *
+ * This exists so failover is a decision about a typed fact, not about parsing a message string.
+ * `status === null` means the request never produced an HTTP response (DNS, timeout, socket), which
+ * is retryable on another provider; an HTTP status is retryable only for 429 and 5xx.
+ */
+export class ProviderSendError extends Error {
+  readonly provider: string;
+  readonly status: number | null;
+
+  constructor(
+    provider: string,
+    status: number | null,
+    message: string,
+    options?: { cause?: unknown },
+  ) {
+    super(message, options);
+    this.name = "ProviderSendError";
+    this.provider = provider;
+    this.status = status;
+  }
+
+  get retryable(): boolean {
+    return this.status === null ? true : this.status === 429 || this.status >= 500;
+  }
+}
+
+export function isProviderSendError(err: unknown): err is ProviderSendError {
+  return err instanceof ProviderSendError;
+}

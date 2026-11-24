@@ -1,6 +1,7 @@
 import { ServiceUnavailableError, ValidationError } from "../../../../shared/domain-error";
 import type { CommsCredentials } from "../../../secrets/ports";
 import type { EmailSenderPort, SendEmailInput } from "../../ports";
+import { sendViaProvider } from "../http";
 
 export function createMailgunEmailSender(): EmailSenderPort {
   return {
@@ -14,6 +15,8 @@ export function createMailgunEmailSender(): EmailSenderPort {
           "Mailgun requires sending domain — set it in Integrations → Email",
         );
       }
+      // Narrowed to a string for the closure below.
+      const domain = credentials.domain;
 
       const from =
         input.from ??
@@ -36,22 +39,16 @@ export function createMailgunEmailSender(): EmailSenderPort {
 
       const auth = Buffer.from(`api:${credentials.apiKey}`, "utf8").toString("base64");
       const baseUrl = process.env.MAILGUN_API_BASE_URL?.trim() || "https://api.mailgun.net";
-      const response = await fetch(
-        `${baseUrl}/v3/${encodeURIComponent(credentials.domain)}/messages`,
-        {
+      const response = await sendViaProvider("mailgun", "Mailgun", () =>
+        fetch(`${baseUrl}/v3/${encodeURIComponent(domain)}/messages`, {
           method: "POST",
           headers: {
             Authorization: `Basic ${auth}`,
             "Content-Type": "application/x-www-form-urlencoded",
           },
           body,
-        },
+        }),
       );
-
-      if (!response.ok) {
-        const detail = await response.text();
-        throw new ServiceUnavailableError(`Mailgun send failed (${response.status}): ${detail}`);
-      }
 
       const payload = (await response.json()) as { id?: string };
       const messageId = payload.id?.replace(/^<|>$/g, "") ?? "";

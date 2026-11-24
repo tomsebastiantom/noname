@@ -1,7 +1,8 @@
-import { SESClient, SendEmailCommand } from "@aws-sdk/client-ses";
+import { SESClient, SendEmailCommand, type SendEmailCommandOutput } from "@aws-sdk/client-ses";
 import { ServiceUnavailableError, ValidationError } from "../../../../shared/domain-error";
 import type { CommsCredentials } from "../../../secrets/ports";
 import type { EmailSenderPort, SendEmailInput } from "../../ports";
+import { ProviderSendError } from "../provider-error";
 
 export function createSesEmailSender(): EmailSenderPort {
   return {
@@ -31,19 +32,38 @@ export function createSesEmailSender(): EmailSenderPort {
         },
       });
 
-      const result = await client.send(
-        new SendEmailCommand({
-          Source: from,
-          Destination: { ToAddresses: [input.to] },
-          Message: {
-            Subject: { Data: input.subject, Charset: "UTF-8" },
-            Body: {
-              Html: { Data: input.html, Charset: "UTF-8" },
-              ...(input.text ? { Text: { Data: input.text, Charset: "UTF-8" } } : {}),
+      let result: SendEmailCommandOutput;
+      try {
+        result = await client.send(
+          new SendEmailCommand({
+            Source: from,
+            Destination: { ToAddresses: [input.to] },
+            Message: {
+              Subject: { Data: input.subject, Charset: "UTF-8" },
+              Body: {
+                Html: { Data: input.html, Charset: "UTF-8" },
+                ...(input.text ? { Text: { Data: input.text, Charset: "UTF-8" } } : {}),
+              },
             },
-          },
-        }),
-      );
+          }),
+        );
+      } catch (err) {
+        const awsError = err as {
+          $metadata?: { httpStatusCode?: number };
+          name?: string;
+          message?: string;
+        };
+        // SES reports throttling as a 400 with a `Throttling*` name; it is retryable like a 429.
+        const status = /throttl/i.test(awsError.name ?? "")
+          ? 429
+          : (awsError.$metadata?.httpStatusCode ?? null);
+        throw new ProviderSendError(
+          "ses",
+          status,
+          `SES send failed${status ? ` (${status})` : ""}: ${awsError.message ?? String(err)}`,
+          { cause: err },
+        );
+      }
 
       return {
         provider: "ses",
