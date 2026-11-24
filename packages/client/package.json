@@ -2,6 +2,7 @@
   "name": "@noname/client",
   "version": "0.0.1",
   "private": true,
+  "license": "Apache-2.0",
   "type": "module",
   "scripts": {
     "dev": "pnpm --filter @noname/browser-sdk build && rspack serve",

@@ -1,6 +1,6 @@
 # noname
 
-Open source AI-native platform. One server replaces CMS, analytics, A/B testing, personalization, and AI content generation. UI is JSON. AI generates it.
+Open source (Apache-2.0) AI-native platform. One server replaces CMS, analytics, A/B testing, personalization, and AI content generation. UI is JSON. AI generates it.
 
 ## Prerequisites
 
@@ -223,3 +223,14 @@ Visitor → Cloudflare Edge Worker (JWT, cache, SEO prerender)
 All 17 domains follow Domain-Driven Design: `ports.ts` → `entity.ts` → `service.ts` → `adapters/postgres.ts` → `api.ts` → `index.ts`.
 
 Auth is handled at the edge (ZITADEL JWT validation + HMAC signing). See `docs/2026-07-13/AUTH.md`.
+
+## Licence
+
+**Apache License 2.0** — see [LICENSE](LICENSE) and [NOTICE](NOTICE). You may use, modify, and
+distribute this software, including commercially, under the terms of that licence.
+
+Two things the licence deliberately does not give you:
+
+- **The name.** [TRADEMARK.md](TRADEMARK.md) explains what you may call your deployment and your fork.
+- **The right to relicense it.** The project owner keeps that option for future releases, which is what
+  the [CLA](CLA.md) preserves for outside contributions — see [CONTRIBUTING.md](CONTRIBUTING.md).

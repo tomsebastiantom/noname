@@ -2,6 +2,7 @@
   "name": "@noname/docs",
   "version": "0.0.1",
   "private": true,
+  "license": "Apache-2.0",
   "description": "Noname documentation website: Docusaurus with Diátaxis content architecture.",
   "scripts": {
     "start": "docusaurus start",
