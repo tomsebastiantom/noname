@@ -53,7 +53,12 @@ export interface SecretsService {
     orgId: string,
     requestedProvider?: "openai" | "anthropic",
   ): Promise<ResolvedLlmApiKey | null>;
-  resolveCommsCredentials(orgId: string): Promise<CommsCredentials | null>;
+  resolveCommsCredentials(
+    orgId: string,
+    requestedProvider?: CommsProviderName,
+  ): Promise<CommsCredentials | null>;
+  /** Primary first, then the tenant's configured failover order (RFC-COMMS-001 §5.4). */
+  resolveCommsProviderChain?(orgId: string): Promise<CommsProviderName[]>;
   putOrgSecret(input: PutOrgSecretInput): Promise<void>;
   hasOrgSecret(orgId: string, kind: OrgSecretKind, provider: string): Promise<boolean>;
   getOrgSecret(

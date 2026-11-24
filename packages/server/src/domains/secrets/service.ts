@@ -75,6 +75,7 @@ function isCommsProviderNameLocal(value: string): value is CommsProviderName {
 
 function readCommsConfig(integrations: Record<string, unknown>): {
   provider: CommsProviderName;
+  providers?: CommsProviderName[];
   fromEmail?: string;
   fromName?: string;
   mailgunDomain?: string;
@@ -85,6 +86,7 @@ function readCommsConfig(integrations: Record<string, unknown>): {
   }
   const row = comms as {
     emailProvider?: unknown;
+    providers?: unknown;
     fromEmail?: unknown;
     fromName?: unknown;
     mailgunDomain?: unknown;
@@ -93,8 +95,17 @@ function readCommsConfig(integrations: Record<string, unknown>): {
     typeof row.emailProvider === "string" && isCommsProviderNameLocal(row.emailProvider)
       ? row.emailProvider
       : "resend";
+  // Optional failover order (RFC-COMMS-001 §5.4). Invalid names are ignored rather than failing the
+  // tenant: a typo must not stop all mail.
+  const providers = Array.isArray(row.providers)
+    ? row.providers.filter(
+        (value): value is CommsProviderName =>
+          typeof value === "string" && isCommsProviderNameLocal(value),
+      )
+    : undefined;
   return {
     provider,
+    providers,
     fromEmail: typeof row.fromEmail === "string" ? row.fromEmail : undefined,
     fromName: typeof row.fromName === "string" ? row.fromName : undefined,
     mailgunDomain: typeof row.mailgunDomain === "string" ? row.mailgunDomain : undefined,
@@ -160,20 +171,26 @@ export function createSecretsService(deps: {
     return createProvider();
   }
 
-  async function resolveCommsCredentials(orgId: string): Promise<CommsCredentials | null> {
+  async function resolveCommsCredentials(
+    orgId: string,
+    requestedProvider?: CommsProviderName,
+  ): Promise<CommsCredentials | null> {
     const config = tenantSettings
       ? readCommsConfig((await tenantSettings.get(orgId)).integrations as Record<string, unknown>)
       : { provider: "resend" as CommsProviderName };
 
+    // Failover asks for a specific provider; a normal send uses the configured primary.
+    const provider = requestedProvider ?? config.provider;
+
     const orgSecret = await store.getOrgSecret({
       orgId,
       kind: "comms",
-      provider: config.provider,
+      provider,
     });
     const orgKey = orgSecret?.apiKey;
     if (orgKey) {
       return {
-        provider: config.provider,
+        provider,
         apiKey: orgKey,
         secretKey: orgSecret.secretKey,
         region: orgSecret.region,
@@ -183,12 +200,12 @@ export function createSecretsService(deps: {
       };
     }
 
-    const platformKey = await store.getPlatformSecret(`${config.provider}_api_key`);
+    const platformKey = await store.getPlatformSecret(`${provider}_api_key`);
     if (platformKey) {
-      const platformSecret = await store.getPlatformSecret(`${config.provider}_secret_key`);
-      const platformRegion = await store.getPlatformSecret(`${config.provider}_region`);
+      const platformSecret = await store.getPlatformSecret(`${provider}_secret_key`);
+      const platformRegion = await store.getPlatformSecret(`${provider}_region`);
       return {
-        provider: config.provider,
+        provider,
         apiKey: platformKey,
         secretKey: platformSecret ?? undefined,
         region: platformRegion ?? undefined,
@@ -201,10 +218,23 @@ export function createSecretsService(deps: {
     return null;
   }
 
+  /** Primary first, then the tenant's failover list, de-duplicated. */
+  async function resolveCommsProviderChain(orgId: string): Promise<CommsProviderName[]> {
+    const config = tenantSettings
+      ? readCommsConfig((await tenantSettings.get(orgId)).integrations as Record<string, unknown>)
+      : { provider: "resend" as CommsProviderName };
+    const chain: CommsProviderName[] = [];
+    for (const provider of [config.provider, ...(config.providers ?? [])]) {
+      if (!chain.includes(provider)) chain.push(provider);
+    }
+    return chain;
+  }
+
   return {
     resolveLLMProvider,
     resolveLlmApiKey,
     resolveCommsCredentials,
+    resolveCommsProviderChain,
 
     async putOrgSecret(input: PutOrgSecretInput): Promise<void> {
       await store.putOrgSecret(input);

@@ -3,8 +3,9 @@ import type { ContentDocumentService, TenantSettingsService } from "../documents
 import type { SecretsService } from "../secrets/ports";
 import { createNotificationsStorage } from "./adapters/postgres";
 import { createAdmission } from "./admission";
-import { redisCounter } from "./admission-redis";
+import { redisBreakerStore, redisCounter } from "./admission-redis";
 import { createNotificationsRoutes } from "./api";
+import { createBreaker } from "./breaker";
 import { createCommsGate } from "./gate";
 import { getCommsQueue } from "./queue";
 import { createNotificationsService } from "./service";
@@ -24,7 +25,8 @@ export { parseTransitionNotify } from "./transition-notify";
 
 export interface NotificationsDomainDeps {
   db: Database;
-  secrets: Pick<SecretsService, "resolveCommsCredentials">;
+  secrets: Pick<SecretsService, "resolveCommsCredentials"> &
+    Partial<Pick<SecretsService, "resolveCommsProviderChain">>;
   content: Pick<ContentDocumentService, "findById" | "findByType" | "resolve">;
   tenantSettings?: Pick<TenantSettingsService, "get">;
   service?: ReturnType<typeof createNotificationsService>;
@@ -43,6 +45,11 @@ export function createNotificationsDomain(deps: NotificationsDomainDeps) {
   // RFC-COMMS-001 §5.2: fairness per tenant, in Redis, outside the worker (BullMQ's rate limit is
   // per worker, which cannot keep one tenant from consuming the platform).
   const admit = createAdmission({ counter: redisCounter });
+  // RFC-COMMS-001 §5.4: a dead provider costs one failed attempt per tenant, not one per message.
+  const breaker = createBreaker({ store: redisBreakerStore });
+  const resolveChain = deps.secrets.resolveCommsProviderChain
+    ? (orgId: string) => deps.secrets.resolveCommsProviderChain!(orgId)
+    : undefined;
   const service =
     deps.service ??
     createNotificationsService({
@@ -56,8 +63,8 @@ export function createNotificationsDomain(deps: NotificationsDomainDeps) {
       admit,
     });
   const workers = [
-    startCommsWorker({ storage, secrets: deps.secrets }, "tx"),
-    startCommsWorker({ storage, secrets: deps.secrets }, "bulk"),
+    startCommsWorker({ storage, secrets: deps.secrets, resolveChain, breaker }, "tx"),
+    startCommsWorker({ storage, secrets: deps.secrets, resolveChain, breaker }, "bulk"),
   ].filter((worker) => worker !== null);
   const routes = createNotificationsRoutes(service);
 

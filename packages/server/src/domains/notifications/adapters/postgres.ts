@@ -110,7 +110,10 @@ export interface NotificationsStorage extends CommsContactStorage {
   updateDelivery(
     id: string,
     patch: Partial<
-      Pick<CommsDeliveryRow, "status" | "providerMessageId" | "error" | "sentAt" | "attemptCount">
+      Pick<
+        CommsDeliveryRow,
+        "status" | "provider" | "providerMessageId" | "error" | "sentAt" | "attemptCount"
+      >
     >,
   ): Promise<void>;
   findDelivery(orgId: string, id: string): Promise<CommsDeliveryRow | null>;
@@ -209,6 +212,7 @@ export function createNotificationsStorage(db: Database): NotificationsStorage {
     async updateDelivery(id, patch) {
       const set: Record<string, unknown> = {};
       if (patch.status !== undefined) set.status = patch.status;
+      if (patch.provider !== undefined) set.provider = patch.provider;
       if (patch.providerMessageId !== undefined) set.providerMessageId = patch.providerMessageId;
       if (patch.error !== undefined) set.error = patch.error;
       if (patch.sentAt !== undefined) set.sentAt = patch.sentAt;

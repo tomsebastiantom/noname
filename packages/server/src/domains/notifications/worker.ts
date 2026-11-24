@@ -6,13 +6,42 @@ import { NotFoundError, ServiceUnavailableError } from "../../shared/domain-erro
 import { eventBus } from "../../shared/event-bus";
 import { getRedisConnection } from "../../shared/redis";
 import { workerConcurrency, workersEnabled } from "../../shared/worker-runtime";
-import type { SecretsService } from "../secrets/ports";
+import type { CommsCredentials, CommsProviderName, SecretsService } from "../secrets/ports";
 import { getEmailSender } from "./adapters/email";
-import type { NotificationsStorage } from "./adapters/postgres";
+import type { CommsDeliveryRow, NotificationsStorage } from "./adapters/postgres";
+import type { Breaker } from "./breaker";
+import { isRetryableProviderError } from "./delivery";
 import { CommsEvents } from "./events";
 import { type CommsJobData, type CommsLane, queueNameFor } from "./queue";
 
 const tracer = trace.getTracer("notifications-worker");
+
+type SendResult = { provider: string; messageId: string };
+
+/**
+ * One attempt with one provider. Kept separate from the failover loop so the loop reads as policy
+ * rather than as a nest of ifs: SMS has a single adapter, email picks by provider.
+ */
+async function sendOnce(credentials: CommsCredentials, row: CommsDeliveryRow): Promise<SendResult> {
+  if (row.channel === "sms") {
+    if (credentials.provider !== "twilio") {
+      throw new ServiceUnavailableError("SMS delivery requires Twilio credentials");
+    }
+    const { getSmsSender } = await import("./adapters/sms");
+    return getSmsSender("twilio").send(credentials, {
+      to: row.toAddress,
+      body: row.bodyText ?? "",
+    });
+  }
+
+  return getEmailSender(credentials.provider).send(credentials, {
+    to: row.toAddress,
+    subject: row.subject ?? "",
+    html: row.bodyHtml ?? "",
+    text: row.bodyText ?? undefined,
+    headers: row.headers ?? undefined,
+  });
+}
 
 /**
  * One worker pool per lane (RFC-COMMS-001 §5.1). The bulk pool can be scaled down or paused while
@@ -22,6 +51,9 @@ export function startCommsWorker(
   deps: {
     storage: NotificationsStorage;
     secrets: Pick<SecretsService, "resolveCommsCredentials">;
+    /** Primary → failover order for the tenant (RFC-COMMS-001 §5.4). Absent = single provider. */
+    resolveChain?: (orgId: string) => Promise<CommsProviderName[]>;
+    breaker?: Breaker;
   },
   lane: CommsLane,
 ): Worker<CommsJobData> | null {
@@ -48,48 +80,53 @@ export function startCommsWorker(
             throw new NotFoundError("Delivery", deliveryId);
           }
 
-          const credentials = await deps.secrets.resolveCommsCredentials(orgId);
-          if (!credentials) {
-            throw new ServiceUnavailableError("No comms credentials configured for org");
-          }
+          const chain = (await deps.resolveChain?.(orgId)) ?? [];
+          const candidates: Array<CommsProviderName | undefined> =
+            chain.length > 0 ? chain : [undefined];
 
-          if (row.channel === "sms") {
-            if (credentials.provider !== "twilio") {
-              throw new ServiceUnavailableError("SMS delivery requires Twilio credentials");
+          let sent: SendResult | null = null;
+          let lastError: unknown = null;
+
+          for (const provider of candidates) {
+            if (provider && (await deps.breaker?.isOpen(orgId, provider))) {
+              // The breaker is open: this provider failed recently, go straight to the fallback.
+              continue;
             }
-            const { getSmsSender } = await import("./adapters/sms");
-            const smsSender = getSmsSender("twilio");
-            const result = await smsSender.send(credentials, {
-              to: row.toAddress,
-              body: row.bodyText ?? "",
-            });
-            await deps.storage.updateDelivery(deliveryId, {
-              status: "sent",
-              providerMessageId: result.messageId,
-              sentAt: new Date(),
-              error: null,
-            });
-            await eventBus.publish(CommsEvents.SENT, {
-              orgId,
-              deliveryId,
-              provider: result.provider,
-              messageId: result.messageId,
-            });
-            return;
+
+            const credentials = await deps.secrets.resolveCommsCredentials(orgId, provider);
+            if (!credentials) {
+              lastError ??= new ServiceUnavailableError(
+                `No comms credentials configured for org (${provider ?? "default"})`,
+              );
+              continue;
+            }
+
+            span.setAttribute("notifications.provider", credentials.provider);
+            try {
+              sent = await sendOnce(credentials, row);
+              if (provider) await deps.breaker?.reset(orgId, provider);
+              break;
+            } catch (err) {
+              lastError = err;
+              if (isRetryableProviderError(err)) {
+                // Retry the same message on the next provider, not just the next attempt.
+                if (provider) await deps.breaker?.recordFailure(orgId, provider);
+                continue;
+              }
+              // Permanent (a 4xx): a second provider would reject it the same way.
+              throw err;
+            }
           }
 
-          const emailSender = getEmailSender(credentials.provider);
-          const result = await emailSender.send(credentials, {
-            to: row.toAddress,
-            subject: row.subject ?? "",
-            html: row.bodyHtml ?? "",
-            text: row.bodyText ?? undefined,
-            headers: row.headers ?? undefined,
-          });
+          if (!sent) {
+            throw lastError ?? new ServiceUnavailableError("No provider could deliver the message");
+          }
 
           await deps.storage.updateDelivery(deliveryId, {
             status: "sent",
-            providerMessageId: result.messageId,
+            // The row records the provider that actually delivered, not the one we hoped for.
+            provider: sent.provider,
+            providerMessageId: sent.messageId,
             sentAt: new Date(),
             error: null,
           });
@@ -97,8 +134,8 @@ export function startCommsWorker(
           await eventBus.publish(CommsEvents.SENT, {
             orgId,
             deliveryId,
-            provider: result.provider,
-            messageId: result.messageId,
+            provider: sent.provider,
+            messageId: sent.messageId,
           });
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err);
