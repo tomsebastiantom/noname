@@ -6,7 +6,11 @@ export const adminActionSchemas = {
     description: "Load schedules and the definitions available to create one from",
   },
   createSchedule: {
-    params: z.object({ definition: z.string().min(1), pattern: z.string().min(1), label: z.string().optional() }),
+    params: z.object({
+      definition: z.string().min(1),
+      pattern: z.string().min(1),
+      label: z.string().optional(),
+    }),
     description: "Create a schedule for an existing definition",
   },
   runSchedule: {
@@ -390,6 +394,22 @@ export const adminActionSchemas = {
       })
       .optional(),
     description: "Load recent email delivery log for this org",
+  },
+  loadCommsContacts: {
+    params: z
+      .object({
+        limit: z.number().int().min(1).max(200).optional(),
+      })
+      .optional(),
+    description: "Load people this org can message, with consent and suppression state",
+  },
+  explainCommsContact: {
+    params: z.object({
+      contactId: z.string(),
+      channel: z.enum(["email", "sms", "push", "in_app"]),
+      purpose: z.enum(["transactional", "service", "marketing"]),
+    }),
+    description: "Ask the gate why a message to this person would or would not send",
   },
   loadCommsInbox: {
     params: z

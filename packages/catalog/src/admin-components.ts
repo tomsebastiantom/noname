@@ -132,6 +132,28 @@ export const adminComponentSchemas = {
     }),
     description: "Email delivery log with retry for failed sends",
   },
+  CommsContactsAdmin: {
+    props: z.object({
+      ...panelLabels,
+      loadingLabel: z.string(),
+      forbiddenLabel: z.string(),
+      emptyLabel: z.string(),
+      refreshLabel: z.string(),
+      explainLabel: z.string(),
+      explainingLabel: z.string(),
+      decisionAllowedLabel: z.string(),
+      decisionBlockedLabel: z.string(),
+      columns: z.object({
+        person: z.string(),
+        channels: z.string(),
+        marketing: z.string(),
+        suppressed: z.string(),
+        when: z.string(),
+        actions: z.string(),
+      }),
+    }),
+    description: "People this org can message: addresses, consent state and suppression",
+  },
   CommsInboxAdmin: {
     props: z.object({
       ...panelLabels,
@@ -581,7 +603,8 @@ export const adminComponentSchemas = {
       description: z.string(),
       hint: z.string().optional(),
     }),
-    description: "Fallback shown instead of a panel the session may not see (permission projection)",
+    description:
+      "Fallback shown instead of a panel the session may not see (permission projection)",
   },
   AdminHome: {
     props: z.object({
@@ -686,7 +709,8 @@ export const adminComponentSchemas = {
       title: z.string().optional(),
       description: z.string().nullable().optional(),
     }),
-    description: "Scheduled work: definitions from code, schedules as data, run history and controls",
+    description:
+      "Scheduled work: definitions from code, schedules as data, run history and controls",
   },
   PlatformTenantsAdmin: {
     // Flat props: the panel takes its copy from the layout document, per `spec-driven-ui`.
@@ -694,7 +718,8 @@ export const adminComponentSchemas = {
       title: z.string().optional(),
       description: z.string().nullable().optional(),
     }),
-    description: "Platform operator console: tenant inventory, provisioning, invite and verdict acknowledgement",
+    description:
+      "Platform operator console: tenant inventory, provisioning, invite and verdict acknowledgement",
   },
 };
 

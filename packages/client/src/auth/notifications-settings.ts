@@ -140,3 +140,48 @@ export async function markCommsInboxRead(itemId: string): Promise<CommsInboxItem
   }
   return body.data;
 }
+
+/** RFC-COMMS-001 §4.6 — the People page row. */
+export interface CommsContactRow {
+  id: string;
+  userId: string | null;
+  email: string | null;
+  phone: string | null;
+  locale: string;
+  marketingConsent: "granted" | "withdrawn" | "unknown";
+  emailSuppressed: boolean;
+  phoneSuppressed: boolean;
+  createdAt: string;
+}
+
+export async function loadCommsContacts(query?: { limit?: number }): Promise<CommsContactRow[]> {
+  const params = new URLSearchParams();
+  if (query?.limit) params.set("limit", String(query.limit));
+  const qs = params.toString();
+  const body = await apiFetch<{ data?: CommsContactRow[] }>(
+    `/api/notifications/contacts${qs ? `?${qs}` : ""}`,
+  );
+  return body.data ?? [];
+}
+
+export interface CommsContactDecision {
+  ok: boolean;
+  reason: string | null;
+  channel: string;
+  purpose: string;
+}
+
+export async function explainCommsContact(input: {
+  contactId: string;
+  channel: string;
+  purpose: string;
+}): Promise<CommsContactDecision> {
+  const params = new URLSearchParams({ channel: input.channel, purpose: input.purpose });
+  const body = await apiFetch<{ data?: CommsContactDecision }>(
+    `/api/notifications/contacts/${encodeURIComponent(input.contactId)}/decision?${params.toString()}`,
+  );
+  if (!body.data) {
+    throw new Error("Decision unavailable");
+  }
+  return body.data;
+}

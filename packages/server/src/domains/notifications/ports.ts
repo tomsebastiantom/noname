@@ -1,5 +1,5 @@
 import type { CommsCredentials } from "../secrets/ports";
-import type { ConsentPurpose } from "./contacts";
+import type { CommsChannel, ConsentPurpose, ConsentState } from "./contacts";
 import type {
   NotificationCategoryPrefs,
   NotificationChannelPrefs,
@@ -120,6 +120,27 @@ export interface ListInboxQuery {
   offset?: number;
 }
 
+/** RFC-COMMS-001 §4.6 — the People page row. */
+export interface CommsContactDTO {
+  id: string;
+  userId: string | null;
+  email: string | null;
+  phone: string | null;
+  locale: string;
+  marketingConsent: ConsentState;
+  emailSuppressed: boolean;
+  phoneSuppressed: boolean;
+  createdAt: Date;
+}
+
+/** The gate's answer, in the shape the operator needs: allowed, or why not. */
+export interface ContactDecisionDTO {
+  ok: boolean;
+  reason: string | null;
+  channel: string;
+  purpose: string;
+}
+
 export interface EmailSenderPort {
   send(
     credentials: CommsCredentials,
@@ -150,6 +171,12 @@ export interface NotificationsService {
   ): Promise<{ received: boolean; matched: boolean; duplicate?: boolean }>;
   listInbox(orgId: string, userId: string, query?: ListInboxQuery): Promise<CommsInboxItemDTO[]>;
   markInboxRead(orgId: string, userId: string, itemId: string): Promise<CommsInboxItemDTO | null>;
+  listContacts(orgId: string, query?: { limit?: number }): Promise<CommsContactDTO[]>;
+  explainContact(
+    orgId: string,
+    contactId: string,
+    query: { channel: CommsChannel; purpose: ConsentPurpose },
+  ): Promise<ContactDecisionDTO>;
   getPreferences(orgId: string, userId: string): Promise<NotificationPreferencesDTO>;
   updatePreferences(
     orgId: string,

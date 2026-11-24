@@ -11,6 +11,8 @@ import {
   startOAuthConnect,
 } from "../../auth/integrations-settings";
 import {
+  explainCommsContact,
+  loadCommsContacts,
   loadCommsDeliveries,
   loadCommsInbox,
   markCommsInboxRead,
@@ -132,6 +134,52 @@ export const integrationsActions = {
       setState(ADMIN_STATE.integrations.commsDeliveries.loaded, null);
     } finally {
       setState(ADMIN_STATE.integrations.commsDeliveries.loading, false);
+    }
+  }) satisfies CatalogActionHandler,
+
+  loadCommsContacts: (async (_params, setState) => {
+    setState(ADMIN_STATE.integrations.commsContacts.loading, true);
+    setState(ADMIN_STATE.integrations.commsContacts.error, null);
+    try {
+      const rows = await loadCommsContacts({ limit: 50 });
+      setState(ADMIN_STATE.integrations.commsContacts.loaded, rows);
+    } catch (err) {
+      setState(
+        ADMIN_STATE.integrations.commsContacts.error,
+        err instanceof Error ? err.message : String(err),
+      );
+      setState(ADMIN_STATE.integrations.commsContacts.loaded, null);
+    } finally {
+      setState(ADMIN_STATE.integrations.commsContacts.loading, false);
+    }
+  }) satisfies CatalogActionHandler,
+
+  explainCommsContact: (async (params, setState) => {
+    const { contactId, channel, purpose } = params as {
+      contactId: string;
+      channel: string;
+      purpose: string;
+    };
+    setState(ADMIN_STATE.integrations.commsContacts.decisionLoading, true);
+    try {
+      const decision = await explainCommsContact({ contactId, channel, purpose });
+      // `contactId` is kept so the panel can show the answer on the row it belongs to.
+      setState(ADMIN_STATE.integrations.commsContacts.decision, {
+        ...decision,
+        contactId,
+        checkedAt: Date.now(),
+      });
+    } catch (err) {
+      setState(ADMIN_STATE.integrations.commsContacts.decision, {
+        contactId,
+        ok: false,
+        reason: err instanceof Error ? err.message : String(err),
+        channel,
+        purpose,
+        checkedAt: Date.now(),
+      });
+    } finally {
+      setState(ADMIN_STATE.integrations.commsContacts.decisionLoading, false);
     }
   }) satisfies CatalogActionHandler,
 

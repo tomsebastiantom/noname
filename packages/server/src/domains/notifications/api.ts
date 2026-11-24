@@ -29,6 +29,15 @@ const listInboxSchema = z.object({
   offset: z.coerce.number().int().min(0).optional(),
 });
 
+const listContactsSchema = z.object({
+  limit: z.coerce.number().int().min(1).max(200).optional(),
+});
+
+const contactDecisionSchema = z.object({
+  channel: z.enum(["email", "sms", "push", "in_app"]),
+  purpose: z.enum(["transactional", "service", "marketing"]),
+});
+
 export function createNotificationsRoutes(service: NotificationsService) {
   const routes = new Hono();
 
@@ -93,6 +102,41 @@ export function createNotificationsRoutes(service: NotificationsService) {
       const message = err instanceof Error ? err.message : "retry failed";
       return c.json({ error: message }, 400);
     }
+  });
+
+  routes.get("/contacts", async (c) => {
+    const auth = await requireHumanPermission(c, PERMISSIONS.INTEGRATIONS_MANAGE);
+    if (auth instanceof Response) return auth;
+    const orgId = getOrgId(c);
+    if (!orgId) {
+      return c.json({ error: "org required" }, 400);
+    }
+
+    const query = listContactsSchema.safeParse({ limit: c.req.query("limit") });
+    if (!query.success) {
+      return c.json({ error: "Invalid query" }, 400);
+    }
+
+    return ok(c, await service.listContacts(orgId, query.data));
+  });
+
+  routes.get("/contacts/:contactId/decision", async (c) => {
+    const auth = await requireHumanPermission(c, PERMISSIONS.INTEGRATIONS_MANAGE);
+    if (auth instanceof Response) return auth;
+    const orgId = getOrgId(c);
+    if (!orgId) {
+      return c.json({ error: "org required" }, 400);
+    }
+
+    const query = contactDecisionSchema.safeParse({
+      channel: c.req.query("channel"),
+      purpose: c.req.query("purpose"),
+    });
+    if (!query.success) {
+      return c.json({ error: "Invalid query" }, 400);
+    }
+
+    return ok(c, await service.explainContact(orgId, c.req.param("contactId"), query.data));
   });
 
   routes.get("/inbox", async (c) => {

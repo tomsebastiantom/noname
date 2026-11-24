@@ -14,6 +14,7 @@ import {
   authSettingsLabels,
   contentAdminLabels,
   featureFlagsAdminLabels,
+  integrationsCommsContactsLabels,
   integrationsCommsDeliveriesLabels,
   integrationsCommsInboxLabels,
   integrationsCommsLabels,
@@ -414,6 +415,8 @@ export const adminIntegrationsSpec = adminPanelSpec(
         "integrationsComms",
         "loadCommsDeliveries",
         "commsDeliveries",
+        "loadCommsContacts",
+        "commsContacts",
       ],
     },
     sectionInbox: {
@@ -488,6 +491,19 @@ export const adminIntegrationsSpec = adminPanelSpec(
         "Recent outbound email for this organization. Retry failed deliveries after fixing provider credentials.",
         integrationsCommsDeliveriesLabels,
       ),
+    },
+    commsContacts: {
+      type: "CommsContactsAdmin",
+      props: panelProps(
+        {},
+        "People",
+        "Everyone this organization can message, with consent and suppression state. Use “Why send?” to ask the gate.",
+        integrationsCommsContactsLabels,
+      ),
+    },
+    loadCommsContacts: {
+      type: "MountAction",
+      props: specProps({ action: "loadCommsContacts" }, {}),
     },
     loadCommsInbox: {
       type: "MountAction",

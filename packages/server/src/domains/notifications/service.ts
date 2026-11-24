@@ -346,6 +346,51 @@ export function createNotificationsService(deps: {
       return row ? toInboxItemDTO(row) : null;
     },
 
+    /** People page (RFC-COMMS-001 §4.6): the row answers "can we reach them, and are we allowed?" */
+    async listContacts(orgId, query) {
+      const rows = await storage.listContacts(orgId, query?.limit ?? 50);
+      return Promise.all(
+        rows.map(async (contact) => ({
+          id: contact.id,
+          userId: contact.userId,
+          email: contact.email,
+          phone: contact.phone,
+          locale: contact.locale,
+          marketingConsent: await storage.getConsentState(orgId, contact.id, "marketing"),
+          emailSuppressed: contact.email
+            ? await storage.isSuppressed(orgId, "email", contact.email)
+            : false,
+          phoneSuppressed: contact.phone
+            ? await storage.isSuppressed(orgId, "sms", contact.phone)
+            : false,
+          createdAt: contact.createdAt,
+        })),
+      );
+    },
+
+    /** "Why can't I send to this person?" — the gate's answer, not a second opinion. */
+    async explainContact(orgId, contactId, query) {
+      if (!deps.gate) {
+        return {
+          ok: true,
+          reason: null,
+          channel: query.channel,
+          purpose: query.purpose,
+        };
+      }
+      const decision = await deps.gate(orgId, {
+        channel: query.channel,
+        purpose: query.purpose,
+        contactId,
+      });
+      return {
+        ok: decision.ok,
+        reason: decision.ok ? null : decision.reason,
+        channel: query.channel,
+        purpose: query.purpose,
+      };
+    },
+
     async getPreferences(orgId, userId) {
       const row = await storage.getPreferences(orgId, userId);
       return row.preferences;

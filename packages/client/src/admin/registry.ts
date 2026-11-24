@@ -4,6 +4,7 @@ import { AudiencesAdmin } from "./components/audiences/AudiencesAdmin";
 import { AuthSettingsForm } from "./components/auth-settings/AuthSettingsForm";
 import { ContentEntryAdmin } from "./components/content/ContentEntryAdmin";
 import { FeatureFlagsAdmin } from "./components/flags/FeatureFlagsAdmin";
+import { CommsContactsAdmin } from "./components/integrations/CommsContactsAdmin";
 import { CommsDeliveriesAdmin } from "./components/integrations/CommsDeliveriesAdmin";
 import { CommsInboxAdmin } from "./components/integrations/CommsInboxAdmin";
 import { IntegrationsCommsForm } from "./components/integrations/IntegrationsCommsForm";
@@ -15,8 +16,8 @@ import { LoginBrandingForm } from "./components/layout/LoginBrandingForm";
 import { PageEntryAdmin } from "./components/pages/PageEntryAdmin";
 import { PageTreeAdmin } from "./components/pages/PageTreeAdmin";
 import { PlatformTenantsAdmin } from "./components/platform/PlatformTenantsAdmin";
-import { SchedulesAdmin } from "./components/schedules/SchedulesAdmin";
 import { SessionReplayAdmin } from "./components/replay/SessionReplayAdmin";
+import { SchedulesAdmin } from "./components/schedules/SchedulesAdmin";
 import { AdminCollapsibleSection } from "./components/shared/AdminCollapsibleSection";
 import { NoAccessPanel } from "./components/shared/NoAccessPanel";
 import { AdminHome } from "./components/shell/AdminHome";
@@ -32,6 +33,7 @@ export { AudiencesAdmin } from "./components/audiences/AudiencesAdmin";
 export { AuthSettingsForm } from "./components/auth-settings/AuthSettingsForm";
 export { ContentEntryAdmin } from "./components/content/ContentEntryAdmin";
 export { FeatureFlagsAdmin } from "./components/flags/FeatureFlagsAdmin";
+export { CommsContactsAdmin } from "./components/integrations/CommsContactsAdmin";
 export { CommsDeliveriesAdmin } from "./components/integrations/CommsDeliveriesAdmin";
 export { CommsInboxAdmin } from "./components/integrations/CommsInboxAdmin";
 export { IntegrationsCommsForm } from "./components/integrations/IntegrationsCommsForm";
@@ -61,6 +63,7 @@ export const adminComponents = {
   AuthSettingsForm,
   IntegrationsCommsForm,
   CommsDeliveriesAdmin,
+  CommsContactsAdmin,
   CommsInboxAdmin,
   WebhookSubscriptionsAdmin,
   IntegrationsLlmForm,

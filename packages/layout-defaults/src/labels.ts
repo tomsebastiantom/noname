@@ -197,6 +197,25 @@ export const integrationsCommsDeliveriesLabels = {
   },
 };
 
+export const integrationsCommsContactsLabels = {
+  loadingLabel: "Loading people…",
+  forbiddenLabel: "Integrations settings require the store admin role.",
+  emptyLabel: "No people yet.",
+  refreshLabel: "Refresh",
+  explainLabel: "Why send?",
+  explainingLabel: "Checking…",
+  decisionAllowedLabel: "The gate allows this message.",
+  decisionBlockedLabel: "Blocked",
+  columns: {
+    person: "Person",
+    channels: "Channels",
+    marketing: "Marketing consent",
+    suppressed: "Suppressed",
+    when: "Added",
+    actions: "Actions",
+  },
+};
+
 export const integrationsCommsInboxLabels = {
   loadingLabel: "Loading inbox…",
   forbiddenLabel: "Integrations settings require the store admin role.",

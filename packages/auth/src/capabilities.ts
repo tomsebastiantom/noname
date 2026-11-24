@@ -76,6 +76,7 @@ export const COMPONENT_PERMISSIONS: Record<string, PermissionRule> = {
   // integrations
   IntegrationsCommsForm: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
   CommsDeliveriesAdmin: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
+  CommsContactsAdmin: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
   CommsInboxAdmin: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
   WebhookSubscriptionsAdmin: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
   IntegrationsLlmForm: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
@@ -171,6 +172,7 @@ export function matchesPermissionRule(
 ): boolean {
   if (!rule) return true;
   if (rule.all && !rule.all.every((permission) => granted.has(permission))) return false;
-  if (rule.any && rule.any.length > 0 && !rule.any.some((permission) => granted.has(permission))) return false;
+  if (rule.any && rule.any.length > 0 && !rule.any.some((permission) => granted.has(permission)))
+    return false;
   return true;
 }

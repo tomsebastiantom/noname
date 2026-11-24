@@ -124,6 +124,13 @@ export const ADMIN_STATE = {
       loading: "/admin/integrations/comms-inbox/loading",
       error: "/admin/integrations/comms-inbox/error",
     },
+    commsContacts: {
+      loaded: "/admin/integrations/comms-contacts/loaded",
+      loading: "/admin/integrations/comms-contacts/loading",
+      error: "/admin/integrations/comms-contacts/error",
+      decision: "/admin/integrations/comms-contacts/decision",
+      decisionLoading: "/admin/integrations/comms-contacts/decision-loading",
+    },
     webhooks: {
       loaded: "/admin/integrations/webhooks/loaded",
       loading: "/admin/integrations/webhooks/loading",
