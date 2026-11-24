@@ -2,7 +2,6 @@ import { agentTaskCompleteEmailSpec } from "@noname/fixtures/notifications";
 import { describe, expect, it, vi } from "vitest";
 import type { NotificationsStorage } from "./adapters/postgres";
 import { DEFAULT_NOTIFICATION_PREFERENCES } from "./preferences";
-import type { EmailOutboundJobData } from "./queue";
 import { createNotificationsService } from "./service";
 
 const mockContent = {
@@ -52,7 +51,8 @@ function buildService(storage: Partial<NotificationsStorage>) {
         })),
       },
       storage: { ...defaults, ...storage } as NotificationsStorage,
-      queue: queue as never,
+      // RFC-COMMS-001: the service resolves a lane per purpose and then adds to that queue.
+      queue: (() => queue) as never,
       content: mockContent,
     }),
     add,
@@ -90,10 +90,7 @@ describe("createNotificationsService", () => {
     );
     expect(add).toHaveBeenCalledWith(
       "send",
-      expect.objectContaining({
-        orgId: "org-1",
-        to: "user@example.com",
-      } satisfies Partial<EmailOutboundJobData>),
+      { deliveryId: expect.any(String), orgId: "org-1" },
       undefined,
     );
     expect(result.jobId).toBe("job-1");
@@ -143,11 +140,12 @@ describe("createNotificationsService", () => {
 
     expect(add).toHaveBeenCalledWith(
       "send",
-      expect.objectContaining({
-        subject: "Agent task complete",
-        html: expect.stringContaining("Alex"),
-      }),
+      { deliveryId: expect.any(String), orgId: "org-1" },
       undefined,
+    );
+    // The body lives on the delivery row, not in the job (RFC-COMMS-001 §5.3).
+    expect(insertDelivery).toHaveBeenCalledWith(
+      expect.objectContaining({ bodyHtml: expect.stringContaining("Alex") }),
     );
     expect(result.skipped).toBeUndefined();
   });

@@ -5,6 +5,7 @@ import type { ContentDocumentService, TenantSettingsService } from "../documents
 import type { SecretsService } from "../secrets/ports";
 import type { NotificationsStorage } from "./adapters/postgres";
 import { toDeliveryDTO, toDeliveryEventDTO, toInboxItemDTO } from "./adapters/postgres";
+import type { Admission } from "./admission";
 import type { CommsChannel, CommsContactStorage, ConsentPurpose } from "./contacts";
 import { normalizeEmail, normalizePhone } from "./contacts";
 import { loadPublishedNotificationEmail, renderNotificationEmail } from "./email-template";
@@ -31,21 +32,24 @@ import type {
 } from "./ports";
 import { DEFAULT_NOTIFICATION_PREFERENCES, shouldDeliverNotification } from "./preferences";
 import { handleProviderWebhook, handleResendWebhook } from "./provider-webhooks";
-import type { EmailOutboundJobData } from "./queue";
+import type { CommsJobData, CommsLane } from "./queue";
+import { laneForPurpose } from "./queue";
 
 export function createNotificationsService(deps: {
   secrets: Pick<SecretsService, "resolveCommsCredentials">;
   storage: NotificationsStorage;
-  queue: Queue<EmailOutboundJobData>;
+  queue: (lane: CommsLane) => Queue<CommsJobData>;
   content: Pick<ContentDocumentService, "findById" | "findByType" | "resolve">;
   tenantSettings?: Pick<TenantSettingsService, "get">;
   /** RFC-COMMS-001 §4.1 — absent means the gate is off (feature flag until backfill lands). */
   contacts?: CommsContactStorage;
   /** RFC-COMMS-001 §4.4 — the single choke point. */
   gate?: CommsGate;
+  /** RFC-COMMS-001 §5.2 — per-tenant fairness; absent in unit tests. */
+  admit?: Admission;
 }): NotificationsService {
   const { secrets, storage, queue, content, tenantSettings } = deps;
-  const queueDeps = { secrets, storage, queue };
+  const queueDeps = { secrets, storage, queue, admit: deps.admit };
 
   return {
     async enqueueEmail(orgId: string, input: SendEmailInput) {
@@ -323,14 +327,10 @@ export function createNotificationsService(deps: {
         attemptCount: 0,
       });
 
-      const job = await queue.add("send", {
+      // Retry returns to the lane the message belongs to, not to a default queue.
+      const job = await queue(laneForPurpose(row.purpose)).add("send", {
         deliveryId: row.id,
         orgId,
-        to: row.toAddress,
-        subject: row.subject ?? "",
-        html: row.bodyHtml ?? "",
-        text: row.bodyText ?? undefined,
-        userId: row.userId ?? undefined,
       });
 
       return { deliveryId: row.id, jobId: job.id ?? row.id };

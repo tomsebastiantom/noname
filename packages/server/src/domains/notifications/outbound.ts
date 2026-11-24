@@ -4,13 +4,42 @@ import { eventBus } from "../../shared/event-bus";
 import type { TenantSettingsService } from "../documents/ports";
 import type { SecretsService } from "../secrets/ports";
 import type { NotificationsStorage } from "./adapters/postgres";
+import type { Admission } from "./admission";
 import { CommsEvents } from "./events";
 import type { SendEmailInput, SendEmailResult } from "./ports";
 import type { NotificationPreferences } from "./preferences";
-import type { EmailOutboundJobData } from "./queue";
+import type { CommsJobData, CommsLane } from "./queue";
+import { laneForPurpose } from "./queue";
 
 export type CommsChannel = "email" | "sms" | "in_app";
 type CommsTriggerMap = Record<string, { templateId?: string; channels?: CommsChannel[] }>;
+
+/** Everything an enqueue needs. `admit` is optional so unit tests do not need Redis. */
+type EnqueueDeps = {
+  secrets: Pick<SecretsService, "resolveCommsCredentials">;
+  storage: NotificationsStorage;
+  queue: (lane: CommsLane) => Queue<CommsJobData>;
+  admit?: Admission;
+};
+
+/**
+ * Adds the job to the lane it belongs to, delayed when the tenant is over budget. A delayed job is
+ * still a job that sends — dropping it because the tenant is busy would lose a receipt.
+ */
+async function enqueueSend(
+  deps: EnqueueDeps,
+  orgId: string,
+  lane: CommsLane,
+  deliveryId: string,
+  idempotencyKey?: string,
+) {
+  const decision = deps.admit ? await deps.admit(orgId, lane) : { ok: true as const };
+  const base = idempotencyKey ? { jobId: `comms:${orgId}:${idempotencyKey}` } : {};
+  const options = decision.ok ? base : { ...base, delay: decision.retryAfterMs };
+  return deps
+    .queue(lane)
+    .add("send", { deliveryId, orgId }, Object.keys(options).length > 0 ? options : undefined);
+}
 
 export function readTriggerMap(integrations: Record<string, unknown>): CommsTriggerMap {
   const comms = integrations.comms;
@@ -53,11 +82,7 @@ export async function loadUserPreferences(
 }
 
 export async function queueRenderedSms(
-  deps: {
-    secrets: Pick<SecretsService, "resolveCommsCredentials">;
-    storage: NotificationsStorage;
-    queue: Queue<EmailOutboundJobData>;
-  },
+  deps: EnqueueDeps,
   orgId: string,
   input: {
     to: string;
@@ -70,7 +95,7 @@ export async function queueRenderedSms(
     purpose?: string;
   },
 ): Promise<SendEmailResult> {
-  const { secrets, storage, queue } = deps;
+  const { secrets, storage } = deps;
 
   if (input.idempotencyKey) {
     const existing = await storage.findDeliveryByIdempotency(orgId, input.idempotencyKey);
@@ -103,18 +128,12 @@ export async function queueRenderedSms(
     bodyText: input.body,
   });
 
-  const job = await queue.add(
-    "send",
-    {
-      deliveryId,
-      orgId,
-      to: input.to,
-      subject: "",
-      html: "",
-      text: input.body,
-      userId: input.userId,
-    },
-    input.idempotencyKey ? { jobId: `comms:${orgId}:${input.idempotencyKey}` } : undefined,
+  const job = await enqueueSend(
+    deps,
+    orgId,
+    laneForPurpose(input.purpose),
+    deliveryId,
+    input.idempotencyKey,
   );
 
   await eventBus.publish(CommsEvents.ENQUEUED, {
@@ -129,15 +148,11 @@ export async function queueRenderedSms(
 }
 
 export async function queueRenderedEmail(
-  deps: {
-    secrets: Pick<SecretsService, "resolveCommsCredentials">;
-    storage: NotificationsStorage;
-    queue: Queue<EmailOutboundJobData>;
-  },
+  deps: EnqueueDeps,
   orgId: string,
   input: SendEmailInput,
 ): Promise<SendEmailResult> {
-  const { secrets, storage, queue } = deps;
+  const { secrets, storage } = deps;
 
   if (input.idempotencyKey) {
     const existing = await storage.findDeliveryByIdempotency(orgId, input.idempotencyKey);
@@ -164,23 +179,17 @@ export async function queueRenderedEmail(
     idempotencyKey: input.idempotencyKey ?? null,
     contactId: input.contactId ?? null,
     purpose: input.purpose ?? null,
+    headers: input.headers ?? null,
     bodyHtml: input.html,
     bodyText: input.text ?? null,
   });
 
-  const job = await queue.add(
-    "send",
-    {
-      deliveryId,
-      orgId,
-      to: input.to,
-      subject: input.subject,
-      html: input.html,
-      text: input.text,
-      userId: input.userId,
-      headers: input.headers,
-    },
-    input.idempotencyKey ? { jobId: `comms:${orgId}:${input.idempotencyKey}` } : undefined,
+  const job = await enqueueSend(
+    deps,
+    orgId,
+    laneForPurpose(input.purpose),
+    deliveryId,
+    input.idempotencyKey,
   );
 
   await eventBus.publish(CommsEvents.ENQUEUED, {

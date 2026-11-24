@@ -2,11 +2,13 @@ import type { Database } from "../../drizzle";
 import type { ContentDocumentService, TenantSettingsService } from "../documents/ports";
 import type { SecretsService } from "../secrets/ports";
 import { createNotificationsStorage } from "./adapters/postgres";
+import { createAdmission } from "./admission";
+import { redisCounter } from "./admission-redis";
 import { createNotificationsRoutes } from "./api";
 import { createCommsGate } from "./gate";
-import { getEmailOutboundQueue } from "./queue";
+import { getCommsQueue } from "./queue";
 import { createNotificationsService } from "./service";
-import { startEmailOutboundWorker } from "./worker";
+import { startCommsWorker } from "./worker";
 
 export { CommsEvents } from "./events";
 export type {
@@ -30,13 +32,17 @@ export interface NotificationsDomainDeps {
 
 export function createNotificationsDomain(deps: NotificationsDomainDeps) {
   const storage = createNotificationsStorage(deps.db);
-  const queue = getEmailOutboundQueue();
+  // RFC-COMMS-001 §5.1: two lanes, two pools. A broadcast cannot starve a receipt.
+  const queue = (lane: "tx" | "bulk") => getCommsQueue(lane);
   // RFC-COMMS-001: the gate is enabled with the contact store; `COMMS_TEST_MODE=1` redirects every
   // send to the tenant allowlist so staging and the E2E suite cannot reach a real inbox.
   const gate = createCommsGate({
     storage,
     testMode: () => process.env.COMMS_TEST_MODE === "1",
   });
+  // RFC-COMMS-001 §5.2: fairness per tenant, in Redis, outside the worker (BullMQ's rate limit is
+  // per worker, which cannot keep one tenant from consuming the platform).
+  const admit = createAdmission({ counter: redisCounter });
   const service =
     deps.service ??
     createNotificationsService({
@@ -47,12 +53,13 @@ export function createNotificationsDomain(deps: NotificationsDomainDeps) {
       tenantSettings: deps.tenantSettings,
       contacts: storage,
       gate,
+      admit,
     });
-  const worker = startEmailOutboundWorker({
-    storage,
-    secrets: deps.secrets,
-  });
+  const workers = [
+    startCommsWorker({ storage, secrets: deps.secrets }, "tx"),
+    startCommsWorker({ storage, secrets: deps.secrets }, "bulk"),
+  ].filter((worker) => worker !== null);
   const routes = createNotificationsRoutes(service);
 
-  return { service, storage, routes, worker, queue };
+  return { service, storage, routes, workers, queue };
 }

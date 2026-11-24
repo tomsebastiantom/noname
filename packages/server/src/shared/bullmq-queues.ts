@@ -4,6 +4,9 @@ export const BULLMQ_QUEUES = {
   AGENT: "{agent-tasks}",
   CATALOG: "{catalog-builds}",
   EMAIL_OUTBOUND: "{email-outbound}",
+  /** RFC-COMMS-001 §5.1 — transactional/service and marketing never share a queue. */
+  COMMS_TX: "{comms-tx}",
+  COMMS_BULK: "{comms-bulk}",
   WEBHOOK_OUTBOUND: "{webhook-outbound}",
   EXTENSION_DELIVERY: "{extension-delivery}",
   PROVIDER_EVENTS: "{provider-events}",

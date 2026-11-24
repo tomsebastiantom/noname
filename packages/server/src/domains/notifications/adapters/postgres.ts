@@ -40,6 +40,7 @@ export interface CommsDeliveryRow {
   attemptCount: number;
   bodyHtml: string | null;
   bodyText: string | null;
+  headers: Record<string, string> | null;
   contactId: string | null;
   purpose: string | null;
   sandbox: boolean;
@@ -91,6 +92,7 @@ export interface NotificationsStorage extends CommsContactStorage {
       | "purpose"
       | "sandbox"
       | "sandboxTo"
+      | "headers"
     > & {
       providerMessageId?: string | null;
       error?: string | null;
@@ -102,6 +104,7 @@ export interface NotificationsStorage extends CommsContactStorage {
       purpose?: string | null;
       sandbox?: boolean;
       sandboxTo?: string | null;
+      headers?: Record<string, string> | null;
     },
   ): Promise<CommsDeliveryRow>;
   updateDelivery(
@@ -159,6 +162,7 @@ function mapRow(row: typeof commsDeliveries.$inferSelect): CommsDeliveryRow {
     attemptCount: row.attemptCount,
     bodyHtml: row.bodyHtml,
     bodyText: row.bodyText,
+    headers: row.headers ?? null,
     contactId: row.contactId,
     purpose: row.purpose,
     sandbox: row.sandbox,
@@ -190,6 +194,7 @@ export function createNotificationsStorage(db: Database): NotificationsStorage {
           attemptCount: input.attemptCount ?? 0,
           bodyHtml: input.bodyHtml ?? null,
           bodyText: input.bodyText ?? null,
+          headers: input.headers ?? null,
           contactId: input.contactId ?? null,
           purpose: input.purpose ?? null,
           sandbox: input.sandbox ?? false,

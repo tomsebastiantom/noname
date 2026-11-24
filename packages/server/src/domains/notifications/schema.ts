@@ -32,6 +32,8 @@ export const commsDeliveries = pgTable(
     attemptCount: integer("attempt_count").notNull().default(0),
     bodyHtml: text("body_html"),
     bodyText: text("body_text"),
+    /** Provider headers that are part of the message (e.g. List-Unsubscribe), not part of the job. */
+    headers: jsonb("headers").$type<Record<string, string>>(),
     /** Who the message was for (RFC-COMMS-001). Null for legacy rows written before contacts existed. */
     contactId: uuid("contact_id"),
     /** transactional | service | marketing — the purpose the gate evaluated. */

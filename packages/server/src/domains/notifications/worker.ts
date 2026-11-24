@@ -10,28 +10,37 @@ import type { SecretsService } from "../secrets/ports";
 import { getEmailSender } from "./adapters/email";
 import type { NotificationsStorage } from "./adapters/postgres";
 import { CommsEvents } from "./events";
-import type { EmailOutboundJobData } from "./queue";
+import { type CommsJobData, type CommsLane, queueNameFor } from "./queue";
 
 const tracer = trace.getTracer("notifications-worker");
 
-export function startEmailOutboundWorker(deps: {
-  storage: NotificationsStorage;
-  secrets: Pick<SecretsService, "resolveCommsCredentials">;
-}): Worker<EmailOutboundJobData> | null {
+/**
+ * One worker pool per lane (RFC-COMMS-001 §5.1). The bulk pool can be scaled down or paused while
+ * transactional mail keeps moving; that is the whole point of not sharing a queue.
+ */
+export function startCommsWorker(
+  deps: {
+    storage: NotificationsStorage;
+    secrets: Pick<SecretsService, "resolveCommsCredentials">;
+  },
+  lane: CommsLane,
+): Worker<CommsJobData> | null {
   if (!workersEnabled()) return null;
 
-  const worker = new Worker<EmailOutboundJobData>(
-    BULLMQ_QUEUES.EMAIL_OUTBOUND,
+  const worker = new Worker<CommsJobData>(
+    queueNameFor(lane),
     async (job) => {
-      const { deliveryId, orgId, to, subject, html, text } = job.data;
+      // The job carries an id, not a body (§5.3): everything we send is read from the delivery row.
+      const { deliveryId, orgId } = job.data;
       const attemptCount = job.attemptsMade + 1;
 
       await deps.storage.updateDelivery(deliveryId, { attemptCount });
 
-      await tracer.startActiveSpan("notifications.email.send", async (span) => {
+      await tracer.startActiveSpan("notifications.send", async (span) => {
         span.setAttribute("notifications.org_id", orgId);
         span.setAttribute("notifications.delivery_id", deliveryId);
         span.setAttribute("notifications.attempt", attemptCount);
+        span.setAttribute("notifications.lane", lane);
 
         try {
           const row = await deps.storage.findDelivery(orgId, deliveryId);
@@ -51,8 +60,8 @@ export function startEmailOutboundWorker(deps: {
             const { getSmsSender } = await import("./adapters/sms");
             const smsSender = getSmsSender("twilio");
             const result = await smsSender.send(credentials, {
-              to,
-              body: text ?? row.bodyText ?? "",
+              to: row.toAddress,
+              body: row.bodyText ?? "",
             });
             await deps.storage.updateDelivery(deliveryId, {
               status: "sent",
@@ -71,11 +80,11 @@ export function startEmailOutboundWorker(deps: {
 
           const emailSender = getEmailSender(credentials.provider);
           const result = await emailSender.send(credentials, {
-            to,
-            subject,
-            html,
-            text,
-            headers: job.data.headers,
+            to: row.toAddress,
+            subject: row.subject ?? "",
+            html: row.bodyHtml ?? "",
+            text: row.bodyText ?? undefined,
+            headers: row.headers ?? undefined,
           });
 
           await deps.storage.updateDelivery(deliveryId, {
@@ -117,7 +126,10 @@ export function startEmailOutboundWorker(deps: {
     },
     {
       connection: getRedisConnection(),
-      concurrency: workerConcurrency("EMAIL_OUTBOUND_WORKER_CONCURRENCY", 4),
+      concurrency: workerConcurrency(
+        lane === "tx" ? "COMMS_TX_WORKER_CONCURRENCY" : "COMMS_BULK_WORKER_CONCURRENCY",
+        lane === "tx" ? 8 : 4,
+      ),
       removeOnComplete: { count: 500 },
       removeOnFail: { count: 200 },
     },
@@ -126,3 +138,6 @@ export function startEmailOutboundWorker(deps: {
   registerBullmqWorker(worker);
   return worker;
 }
+
+/** Kept for the queue-depth collector: both lanes are comms queues. */
+export const COMMS_QUEUE_NAMES = [BULLMQ_QUEUES.COMMS_TX, BULLMQ_QUEUES.COMMS_BULK] as const;
