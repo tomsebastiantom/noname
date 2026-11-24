@@ -1,6 +1,7 @@
 import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import { StorageError } from "../../../shared/domain-error";
+import type { CommsContactStorage } from "../contacts";
 import type {
   CommsDeliveryDTO,
   CommsDeliveryEventDTO,
@@ -20,6 +21,7 @@ import {
   commsInboxItems,
   notificationPreferences,
 } from "../schema";
+import { createCommsContactStorage } from "./postgres-contacts";
 
 export interface CommsDeliveryRow {
   id: string;
@@ -38,6 +40,10 @@ export interface CommsDeliveryRow {
   attemptCount: number;
   bodyHtml: string | null;
   bodyText: string | null;
+  contactId: string | null;
+  purpose: string | null;
+  sandbox: boolean;
+  sandboxTo: string | null;
   createdAt: Date;
   sentAt: Date | null;
 }
@@ -72,11 +78,19 @@ export interface CommsDeliveryEventRow {
   createdAt: Date;
 }
 
-export interface NotificationsStorage {
+export interface NotificationsStorage extends CommsContactStorage {
   insertDelivery(
     input: Omit<
       CommsDeliveryRow,
-      "createdAt" | "sentAt" | "providerMessageId" | "error" | "attemptCount"
+      | "createdAt"
+      | "sentAt"
+      | "providerMessageId"
+      | "error"
+      | "attemptCount"
+      | "contactId"
+      | "purpose"
+      | "sandbox"
+      | "sandboxTo"
     > & {
       providerMessageId?: string | null;
       error?: string | null;
@@ -84,6 +98,10 @@ export interface NotificationsStorage {
       attemptCount?: number;
       bodyHtml?: string | null;
       bodyText?: string | null;
+      contactId?: string | null;
+      purpose?: string | null;
+      sandbox?: boolean;
+      sandboxTo?: string | null;
     },
   ): Promise<CommsDeliveryRow>;
   updateDelivery(
@@ -141,13 +159,17 @@ function mapRow(row: typeof commsDeliveries.$inferSelect): CommsDeliveryRow {
     attemptCount: row.attemptCount,
     bodyHtml: row.bodyHtml,
     bodyText: row.bodyText,
+    contactId: row.contactId,
+    purpose: row.purpose,
+    sandbox: row.sandbox,
+    sandboxTo: row.sandboxTo,
     createdAt: row.createdAt,
     sentAt: row.sentAt,
   };
 }
 
 export function createNotificationsStorage(db: Database): NotificationsStorage {
-  return {
+  const store: Omit<NotificationsStorage, keyof CommsContactStorage> = {
     async insertDelivery(input) {
       const [row] = await db
         .insert(commsDeliveries)
@@ -168,6 +190,10 @@ export function createNotificationsStorage(db: Database): NotificationsStorage {
           attemptCount: input.attemptCount ?? 0,
           bodyHtml: input.bodyHtml ?? null,
           bodyText: input.bodyText ?? null,
+          contactId: input.contactId ?? null,
+          purpose: input.purpose ?? null,
+          sandbox: input.sandbox ?? false,
+          sandboxTo: input.sandboxTo ?? null,
           sentAt: input.sentAt ?? null,
         })
         .returning();
@@ -449,6 +475,8 @@ export function createNotificationsStorage(db: Database): NotificationsStorage {
       };
     },
   };
+
+  return { ...createCommsContactStorage(db), ...store };
 }
 
 export function toInboxItemDTO(row: CommsInboxItemRow) {

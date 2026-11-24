@@ -66,6 +66,8 @@ export async function queueRenderedSms(
     trigger?: string;
     templateId?: string;
     idempotencyKey?: string;
+    contactId?: string;
+    purpose?: string;
   },
 ): Promise<SendEmailResult> {
   const { secrets, storage, queue } = deps;
@@ -95,6 +97,8 @@ export async function queueRenderedSms(
     trigger: input.trigger ?? null,
     templateId: input.templateId ?? null,
     idempotencyKey: input.idempotencyKey ?? null,
+    contactId: input.contactId ?? null,
+    purpose: input.purpose ?? null,
     bodyHtml: null,
     bodyText: input.body,
   });
@@ -158,6 +162,8 @@ export async function queueRenderedEmail(
     trigger: input.trigger ?? null,
     templateId: input.templateId ?? null,
     idempotencyKey: input.idempotencyKey ?? null,
+    contactId: input.contactId ?? null,
+    purpose: input.purpose ?? null,
     bodyHtml: input.html,
     bodyText: input.text ?? null,
   });

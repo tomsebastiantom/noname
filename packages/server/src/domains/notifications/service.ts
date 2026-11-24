@@ -1,11 +1,14 @@
 import type { Queue } from "bullmq";
-import { ConflictError, NotFoundError } from "../../shared/domain-error";
+import { ConflictError, NotFoundError, ValidationError } from "../../shared/domain-error";
 import { broadcast, userTopic } from "../../shared/sse-manager";
 import type { ContentDocumentService, TenantSettingsService } from "../documents/ports";
 import type { SecretsService } from "../secrets/ports";
 import type { NotificationsStorage } from "./adapters/postgres";
 import { toDeliveryDTO, toDeliveryEventDTO, toInboxItemDTO } from "./adapters/postgres";
+import type { CommsChannel, CommsContactStorage, ConsentPurpose } from "./contacts";
+import { normalizeEmail, normalizePhone } from "./contacts";
 import { loadPublishedNotificationEmail, renderNotificationEmail } from "./email-template";
+import type { CommsGate, Deliverability as GateDecision } from "./gate";
 import {
   applyMarketingEmailCompliance,
   resolveCommunicationPreferencesUrl,
@@ -19,6 +22,7 @@ import {
 } from "./outbound";
 import type {
   ListDeliveriesQuery,
+  NotificationCategory,
   NotificationsService,
   NotifyInput,
   SendEmailInput,
@@ -35,6 +39,10 @@ export function createNotificationsService(deps: {
   queue: Queue<EmailOutboundJobData>;
   content: Pick<ContentDocumentService, "findById" | "findByType" | "resolve">;
   tenantSettings?: Pick<TenantSettingsService, "get">;
+  /** RFC-COMMS-001 §4.1 — absent means the gate is off (feature flag until backfill lands). */
+  contacts?: CommsContactStorage;
+  /** RFC-COMMS-001 §4.4 — the single choke point. */
+  gate?: CommsGate;
 }): NotificationsService {
   const { secrets, storage, queue, content, tenantSettings } = deps;
   const queueDeps = { secrets, storage, queue };
@@ -85,8 +93,18 @@ export function createNotificationsService(deps: {
         emailHeaders = compliant.headers;
       }
 
+      // `to` may come from the caller, or from the contact the caller identified by user id.
+      const contact =
+        input.userId && deps.contacts
+          ? await deps.contacts.findContactByUserId(orgId, input.userId)
+          : null;
+      const to = input.to ?? contact?.email ?? undefined;
+      if (!to) {
+        throw new ValidationError("to", "Notification email requires an address");
+      }
+
       return queueRenderedEmail(queueDeps, orgId, {
-        to: input.to,
+        to,
         subject: emailPayload.subject,
         html: emailPayload.html,
         text: emailPayload.text,
@@ -95,6 +113,8 @@ export function createNotificationsService(deps: {
         templateId: input.templateId,
         idempotencyKey: input.idempotencyKey,
         headers: emailHeaders,
+        contactId: input.contactId ?? contact?.id,
+        purpose: input.purpose ?? purposeForCategory(template.category),
       });
     },
 
@@ -121,9 +141,52 @@ export function createNotificationsService(deps: {
       const rendered = await renderNotificationEmail(template, input.variables ?? {});
       let last: SendEmailResult = { deliveryId: "", jobId: "", skipped: true };
 
+      // RFC-COMMS-001 §4.1: one contact per person per tenant, created on the first send. ZITADEL
+      // stays the identity source; this row is the delivery projection.
+      const contact = deps.contacts
+        ? await deps.contacts.upsertContact({
+            orgId,
+            userId: input.userId ?? null,
+            email: normalizeEmail(input.to),
+            phone: normalizePhone(input.phone ?? input.variables?.phone),
+            source: "send",
+          })
+        : null;
+
+      const purpose = purposeForCategory(template.category);
+      const decide = (channel: CommsChannel, address?: string | null): Promise<GateDecision> =>
+        deps.gate
+          ? deps.gate(orgId, {
+              channel,
+              purpose,
+              contactId: contact?.id ?? null,
+              userId: input.userId ?? null,
+              address: address ?? null,
+            })
+          : Promise.resolve({
+              ok: true,
+              to: address ?? "",
+              contactId: contact?.id ?? null,
+              sandbox: false,
+            });
+
+      /** A policy skip is a normal outcome; record why so "why didn't Jane get it?" has an answer. */
+      const recordSkip = async (channel: CommsChannel, decision: GateDecision) => {
+        if (!decision.ok && contact && deps.contacts) {
+          await deps.contacts.recordContactEvent({
+            orgId,
+            contactId: contact.id,
+            type: "skipped",
+            reason: `${channel}:${decision.reason}`,
+          });
+        }
+        return decision;
+      };
+
+      const emailDecision = await recordSkip("email", await decide("email", input.to));
       if (
         channels.includes("email") &&
-        input.to &&
+        emailDecision.ok &&
         shouldDeliverNotification({
           channel: "email",
           category: template.category,
@@ -132,19 +195,23 @@ export function createNotificationsService(deps: {
         })
       ) {
         last = await this.enqueueTemplatedEmail(orgId, {
-          to: input.to,
+          to: emailDecision.to,
           templateId,
           variables: input.variables,
           userId: input.userId,
           locale: input.locale,
           trigger: input.trigger,
           idempotencyKey: input.idempotencyKey,
+          contactId: contact?.id,
+          purpose,
         });
       }
 
+      const inAppDecision = await recordSkip("in_app", await decide("in_app", input.userId));
       if (
         channels.includes("in_app") &&
         input.userId &&
+        inAppDecision.ok &&
         shouldDeliverNotification({
           channel: "in_app",
           category: template.category,
@@ -175,9 +242,10 @@ export function createNotificationsService(deps: {
       }
 
       const phone = input.phone ?? input.variables?.phone;
+      const smsDecision = await recordSkip("sms", await decide("sms", phone));
       if (
         channels.includes("sms") &&
-        phone &&
+        smsDecision.ok &&
         shouldDeliverNotification({
           channel: "sms",
           category: template.category,
@@ -187,12 +255,14 @@ export function createNotificationsService(deps: {
       ) {
         const smsKey = input.idempotencyKey ? `${input.idempotencyKey}:sms` : undefined;
         last = await queueRenderedSms(queueDeps, orgId, {
-          to: phone,
+          to: smsDecision.to,
           body: rendered.text ?? rendered.subject,
           userId: input.userId,
           trigger: input.trigger,
           templateId,
           idempotencyKey: smsKey,
+          contactId: contact?.id,
+          purpose,
         });
       }
 
@@ -286,4 +356,14 @@ export function createNotificationsService(deps: {
       return row.preferences;
     },
   };
+}
+
+/**
+ * Template category → consent purpose. They are the same idea with different names: a receipt is
+ * `transactional`, an invoice reminder is `service`, an offer is `marketing`.
+ */
+function purposeForCategory(category: NotificationCategory): ConsentPurpose {
+  if (category === "marketing") return "marketing";
+  if (category === "operational") return "service";
+  return "transactional";
 }

@@ -120,6 +120,13 @@
       "when": 1795233068588,
       "tag": "0016_loud_ezekiel_stane",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1795537048736,
+      "tag": "0017_light_dreadnoughts",
+      "breakpoints": true
     }
   ]
 }

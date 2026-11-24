@@ -1,4 +1,5 @@
 import type { CommsCredentials } from "../secrets/ports";
+import type { ConsentPurpose } from "./contacts";
 import type {
   NotificationCategoryPrefs,
   NotificationChannelPrefs,
@@ -16,16 +17,21 @@ export interface SendEmailInput {
   templateId?: string;
   idempotencyKey?: string;
   headers?: Record<string, string>;
+  /** RFC-COMMS-001: who this is for, and why we are allowed to send it. */
+  contactId?: string;
+  purpose?: ConsentPurpose;
 }
 
 export interface SendTemplatedEmailInput {
-  to: string;
+  to?: string;
   templateId: string;
   variables?: Record<string, string>;
   userId?: string;
   locale?: string;
   trigger?: string;
   idempotencyKey?: string;
+  contactId?: string;
+  purpose?: ConsentPurpose;
 }
 
 export interface NotifyInput {
@@ -60,6 +66,9 @@ export interface CommsDeliveryDTO {
   templateId: string | null;
   idempotencyKey: string | null;
   attemptCount: number;
+  contactId: string | null;
+  purpose: string | null;
+  sandbox: boolean;
   createdAt: Date;
   sentAt: Date | null;
   events?: CommsDeliveryEventDTO[];

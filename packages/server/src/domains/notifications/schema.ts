@@ -1,13 +1,16 @@
 import {
+  boolean,
   index,
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import type { ConsentPurpose, ConsentState, SuppressionReason } from "./contacts";
 import { DEFAULT_NOTIFICATION_PREFERENCES, type NotificationPreferences } from "./preferences";
 
 export const commsDeliveries = pgTable(
@@ -29,6 +32,13 @@ export const commsDeliveries = pgTable(
     attemptCount: integer("attempt_count").notNull().default(0),
     bodyHtml: text("body_html"),
     bodyText: text("body_text"),
+    /** Who the message was for (RFC-COMMS-001). Null for legacy rows written before contacts existed. */
+    contactId: uuid("contact_id"),
+    /** transactional | service | marketing — the purpose the gate evaluated. */
+    purpose: text("purpose"),
+    /** Test-mode redirect: the real recipient is in `to_address`, the allowlist copy is here. */
+    sandbox: boolean("sandbox").notNull().default(false),
+    sandboxTo: text("sandbox_to"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     sentAt: timestamp("sent_at"),
   },
@@ -37,6 +47,7 @@ export const commsDeliveries = pgTable(
     index("comms_deliveries_user_id_idx").on(table.userId),
     index("comms_deliveries_status_idx").on(table.status),
     index("comms_deliveries_created_at_idx").on(table.createdAt),
+    index("comms_deliveries_contact_id_idx").on(table.contactId),
     uniqueIndex("comms_deliveries_org_idempotency_idx").on(table.orgId, table.idempotencyKey),
   ],
 );
@@ -93,5 +104,138 @@ export const commsDeliveryEvents = pgTable(
     index("comms_delivery_events_delivery_id_idx").on(table.deliveryId),
     index("comms_delivery_events_org_id_idx").on(table.orgId),
     uniqueIndex("comms_delivery_events_provider_event_id_idx").on(table.providerEventId),
+  ],
+);
+
+/**
+ * One row per person per tenant (RFC-COMMS-001 §4.1). ZITADEL stays the identity source; this is the
+ * delivery projection. Soft delete nulls `email`/`phone` so the unique keys are freed — the address
+ * must not outlive the deletion, but the id and its history do.
+ */
+export const commsContacts = pgTable(
+  "comms_contacts",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    orgId: text("org_id").notNull(),
+    userId: text("user_id"),
+    email: text("email"),
+    phone: text("phone"),
+    displayName: text("display_name"),
+    locale: text("locale").notNull().default("en-US"),
+    timezone: text("timezone"),
+    source: text("source").notNull(),
+    externalRef: text("external_ref"),
+    verifiedAt: timestamp("verified_at"),
+    deletedAt: timestamp("deleted_at"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("comms_contacts_org_user_idx").on(table.orgId, table.userId),
+    uniqueIndex("comms_contacts_org_email_idx").on(table.orgId, table.email),
+    uniqueIndex("comms_contacts_org_phone_idx").on(table.orgId, table.phone),
+    index("comms_contacts_org_created_idx").on(table.orgId, table.createdAt),
+  ],
+);
+
+/** Append-only consent history (§4.2). Never UPDATE — the history is the compliance answer. */
+export const commsConsents = pgTable(
+  "comms_consents",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    orgId: text("org_id").notNull(),
+    contactId: uuid("contact_id").notNull(),
+    purpose: text("purpose").$type<ConsentPurpose>().notNull(),
+    state: text("state").$type<ConsentState>().notNull(),
+    textVersion: text("text_version").notNull(),
+    source: text("source").notNull(),
+    evidence: jsonb("evidence").$type<Record<string, unknown>>().notNull().default({}),
+    recordedAt: timestamp("recorded_at").notNull().defaultNow(),
+  },
+  (table) => [
+    index("comms_consents_contact_purpose_idx").on(
+      table.contactId,
+      table.purpose,
+      table.recordedAt,
+    ),
+    index("comms_consents_org_purpose_state_idx").on(table.orgId, table.purpose, table.state),
+  ],
+);
+
+/** The read projection the gate uses: latest state per contact per purpose. */
+export const commsConsentState = pgTable(
+  "comms_consent_state",
+  {
+    contactId: uuid("contact_id").notNull(),
+    purpose: text("purpose").$type<ConsentPurpose>().notNull(),
+    state: text("state").$type<ConsentState>().notNull(),
+    textVersion: text("text_version").notNull(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.contactId, table.purpose] })],
+);
+
+/** "Never again, any purpose" (§4.3). Distinct from a consent withdrawal, which is re-grantable. */
+export const commsSuppressions = pgTable(
+  "comms_suppressions",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    orgId: text("org_id").notNull(),
+    channel: text("channel").notNull(),
+    address: text("address").notNull(),
+    reason: text("reason").$type<SuppressionReason>().notNull(),
+    provider: text("provider"),
+    providerEventId: text("provider_event_id"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("comms_suppressions_org_channel_address_idx").on(
+      table.orgId,
+      table.channel,
+      table.address,
+    ),
+    index("comms_suppressions_org_channel_created_idx").on(
+      table.orgId,
+      table.channel,
+      table.createdAt,
+    ),
+  ],
+);
+
+/** The answer to "why didn't Jane get it?" (§6). */
+export const commsContactEvents = pgTable(
+  "comms_contact_events",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    orgId: text("org_id").notNull(),
+    contactId: uuid("contact_id").notNull(),
+    type: text("type").notNull(),
+    reason: text("reason"),
+    actorId: text("actor_id"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    index("comms_contact_events_contact_created_idx").on(table.contactId, table.createdAt),
+    index("comms_contact_events_org_created_idx").on(table.orgId, table.createdAt),
+  ],
+);
+
+/** Test-mode allowlist (§4.5): staging and the E2E suite never reach a real inbox. */
+export const commsTestAllowlist = pgTable(
+  "comms_test_allowlist",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    orgId: text("org_id").notNull(),
+    channel: text("channel").notNull(),
+    address: text("address").notNull(),
+    createdBy: text("created_by"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("comms_test_allowlist_org_channel_address_idx").on(
+      table.orgId,
+      table.channel,
+      table.address,
+    ),
   ],
 );
