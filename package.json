@@ -20,6 +20,7 @@
     "seed:demo:full": "tsx packages/seeding/src/cli.ts full",
     "layouts:reset": "tsx scripts/layouts.ts reset --yes",
     "layouts:reconcile": "tsx scripts/layouts.ts reconcile",
+    "comms:backfill": "tsx scripts/comms-backfill.ts",
     "migrations:classify": "tsx scripts/classify-migrations.ts",
     "deploy:client-r2": "tsx scripts/deploy/client-r2.ts",
     "init:zitadel": "tsx scripts/init/zitadel-oidc.ts",
