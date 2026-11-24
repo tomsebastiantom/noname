@@ -441,6 +441,40 @@ export function createNotificationsService(deps: {
       };
     },
 
+    /** Operator action: withdraw marketing consent. Transactional and service mail keep flowing. */
+    async withdrawMarketingConsent(orgId, contactId) {
+      const contact = await storage.findContactById(orgId, contactId);
+      if (!contact) {
+        throw new NotFoundError("Contact", contactId);
+      }
+      await storage.appendConsent({
+        orgId,
+        contactId,
+        purpose: "marketing",
+        state: "withdrawn",
+        textVersion: "operator",
+        source: "operator",
+      });
+      await storage.recordContactEvent({
+        orgId,
+        contactId,
+        type: "consent_withdrawn",
+        reason: "operator",
+      });
+      return { ok: true as const, contactId };
+    },
+
+    /** Soft delete: the address is nulled, the id and its history stay for the audit trail. */
+    async deleteContact(orgId, contactId) {
+      const contact = await storage.findContactById(orgId, contactId);
+      if (!contact) {
+        throw new NotFoundError("Contact", contactId);
+      }
+      await storage.softDeleteContact(orgId, contactId);
+      await storage.recordContactEvent({ orgId, contactId, type: "deleted", reason: "operator" });
+      return { ok: true as const, contactId };
+    },
+
     async getPreferences(orgId, userId) {
       const row = await storage.getPreferences(orgId, userId);
       return row.preferences;

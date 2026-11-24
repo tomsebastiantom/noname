@@ -11,12 +11,14 @@ import {
   startOAuthConnect,
 } from "../../auth/integrations-settings";
 import {
+  deleteCommsContact,
   explainCommsContact,
   loadCommsContacts,
   loadCommsDeliveries,
   loadCommsInbox,
   loadCommsObserveReport,
   markCommsInboxRead,
+  withdrawCommsConsent,
 } from "../../auth/notifications-settings";
 import {
   loadWebhookOutboundDeliveries,
@@ -153,6 +155,21 @@ export const integrationsActions = {
     } finally {
       setState(ADMIN_STATE.integrations.commsContacts.loading, false);
     }
+  }) satisfies CatalogActionHandler,
+
+  withdrawCommsConsent: (async (params, setState) => {
+    const { contactId } = params as { contactId: string };
+    await withdrawCommsConsent(contactId);
+    // Reload so the row shows the new consent state without a manual refresh.
+    const rows = await loadCommsContacts({ limit: 50 });
+    setState(ADMIN_STATE.integrations.commsContacts.loaded, rows);
+  }) satisfies CatalogActionHandler,
+
+  deleteCommsContact: (async (params, setState) => {
+    const { contactId } = params as { contactId: string };
+    await deleteCommsContact(contactId);
+    const rows = await loadCommsContacts({ limit: 50 });
+    setState(ADMIN_STATE.integrations.commsContacts.loaded, rows);
   }) satisfies CatalogActionHandler,
 
   loadCommsObserveReport: (async (_params, setState) => {

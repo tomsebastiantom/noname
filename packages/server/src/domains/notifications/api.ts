@@ -149,6 +149,26 @@ export function createNotificationsRoutes(service: NotificationsService) {
     return ok(c, await service.explainContact(orgId, c.req.param("contactId"), query.data));
   });
 
+  routes.post("/contacts/:contactId/withdraw-marketing", async (c) => {
+    const auth = await requireHumanPermission(c, PERMISSIONS.INTEGRATIONS_MANAGE);
+    if (auth instanceof Response) return auth;
+    const orgId = getOrgId(c);
+    if (!orgId) {
+      return c.json({ error: "org required" }, 400);
+    }
+    return ok(c, await service.withdrawMarketingConsent(orgId, c.req.param("contactId")));
+  });
+
+  routes.delete("/contacts/:contactId", async (c) => {
+    const auth = await requireHumanPermission(c, PERMISSIONS.INTEGRATIONS_MANAGE);
+    if (auth instanceof Response) return auth;
+    const orgId = getOrgId(c);
+    if (!orgId) {
+      return c.json({ error: "org required" }, 400);
+    }
+    return ok(c, await service.deleteContact(orgId, c.req.param("contactId")));
+  });
+
   routes.get("/inbox", async (c) => {
     const auth = await requireAuthenticatedUser(c);
     if (auth instanceof Response) return auth;

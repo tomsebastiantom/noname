@@ -180,6 +180,19 @@ export async function loadCommsObserveReport(): Promise<CommsObserveReport> {
   return body.data;
 }
 
+export async function withdrawCommsConsent(contactId: string): Promise<void> {
+  await apiFetch(
+    `/api/notifications/contacts/${encodeURIComponent(contactId)}/withdraw-marketing`,
+    { method: "POST" },
+  );
+}
+
+export async function deleteCommsContact(contactId: string): Promise<void> {
+  await apiFetch(`/api/notifications/contacts/${encodeURIComponent(contactId)}`, {
+    method: "DELETE",
+  });
+}
+
 export interface CommsContactDecision {
   ok: boolean;
   reason: string | null;

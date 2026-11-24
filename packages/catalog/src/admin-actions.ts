@@ -406,6 +406,14 @@ export const adminActionSchemas = {
   loadCommsObserveReport: {
     description: "Load what observe mode would have blocked, grouped by reason",
   },
+  withdrawCommsConsent: {
+    params: z.object({ contactId: z.string() }),
+    description: "Withdraw marketing consent for one person",
+  },
+  deleteCommsContact: {
+    params: z.object({ contactId: z.string() }),
+    description: "Soft-delete a person: address removed, history kept",
+  },
   explainCommsContact: {
     params: z.object({
       contactId: z.string(),

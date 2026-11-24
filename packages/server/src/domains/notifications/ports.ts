@@ -185,6 +185,11 @@ export interface NotificationsService {
     query: { channel: CommsChannel; purpose: ConsentPurpose },
   ): Promise<ContactDecisionDTO>;
   observeReport(orgId: string): Promise<GateObserveReportDTO>;
+  withdrawMarketingConsent(
+    orgId: string,
+    contactId: string,
+  ): Promise<{ ok: true; contactId: string }>;
+  deleteContact(orgId: string, contactId: string): Promise<{ ok: true; contactId: string }>;
   getPreferences(orgId: string, userId: string): Promise<NotificationPreferencesDTO>;
   updatePreferences(
     orgId: string,

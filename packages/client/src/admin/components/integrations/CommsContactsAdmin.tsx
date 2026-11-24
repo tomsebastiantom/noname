@@ -29,6 +29,8 @@ type CommsContactsLabels = {
   observeTitle: string;
   observeEmptyLabel: string;
   observeBlockedLabel: string;
+  unsubscribeLabel: string;
+  deleteLabel: string;
   columns: {
     person: string;
     channels: string;
@@ -212,6 +214,30 @@ export function CommsContactsAdmin({ props }: ComponentCtx<CommsContactsLabels>)
                               : `${labels.decisionBlockedLabel}: ${rowDecision.reason ?? "—"}`}
                           </p>
                         ) : null}
+                        <div className="mt-2 flex gap-2">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            disabled={loading}
+                            onClick={() =>
+                              void executeAction("withdrawCommsConsent", { contactId: row.id })
+                            }
+                          >
+                            {labels.unsubscribeLabel}
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            disabled={loading}
+                            onClick={() =>
+                              void executeAction("deleteCommsContact", { contactId: row.id })
+                            }
+                          >
+                            {labels.deleteLabel}
+                          </Button>
+                        </div>
                       </td>
                     </tr>
                   );

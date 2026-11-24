@@ -179,4 +179,42 @@ describe.skipIf(!databaseUrl)("comms contacts against a real database", () => {
       ]),
     );
   });
+
+  it("withdrawing marketing consent blocks marketing, and deleting removes the contact", async () => {
+    const contact = await storage.upsertContact({
+      orgId: ORG,
+      userId: "user-withdraw",
+      email: "withdraw.e2e@example.com",
+      source: "e2e",
+    });
+    await storage.appendConsent({
+      orgId: ORG,
+      contactId: contact.id,
+      purpose: "marketing",
+      state: "granted",
+      textVersion: "marketing-v1",
+      source: "e2e",
+    });
+
+    const gate = createCommsGate({ storage });
+    await expect(
+      gate(ORG, { channel: "email", purpose: "marketing", contactId: contact.id }),
+    ).resolves.toMatchObject({ ok: true });
+
+    // What the panel's "Unsubscribe" action writes.
+    await storage.appendConsent({
+      orgId: ORG,
+      contactId: contact.id,
+      purpose: "marketing",
+      state: "withdrawn",
+      textVersion: "operator",
+      source: "operator",
+    });
+    await expect(
+      gate(ORG, { channel: "email", purpose: "marketing", contactId: contact.id }),
+    ).resolves.toMatchObject({ ok: false, reason: "no_consent" });
+
+    await storage.softDeleteContact(ORG, contact.id);
+    await expect(storage.findContactById(ORG, contact.id)).resolves.toBeNull();
+  });
 });

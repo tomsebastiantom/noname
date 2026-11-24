@@ -209,6 +209,8 @@ export const integrationsCommsContactsLabels = {
   observeTitle: "Observe mode — these would have been blocked in the last 7 days",
   observeEmptyLabel: "Nothing would have been blocked.",
   observeBlockedLabel: "would have been blocked",
+  unsubscribeLabel: "Unsubscribe",
+  deleteLabel: "Delete",
   columns: {
     person: "Person",
     channels: "Channels",

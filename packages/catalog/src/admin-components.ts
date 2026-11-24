@@ -146,6 +146,8 @@ export const adminComponentSchemas = {
       observeTitle: z.string(),
       observeEmptyLabel: z.string(),
       observeBlockedLabel: z.string(),
+      unsubscribeLabel: z.string(),
+      deleteLabel: z.string(),
       columns: z.object({
         person: z.string(),
         channels: z.string(),
