@@ -1,6 +1,6 @@
 import { useStateValue } from "@json-render/react";
 import { useAdminRouteAccess } from "../../../auth/admin-access";
-import type { CommsContactRow } from "../../../auth/notifications-settings";
+import type { CommsContactRow, CommsObserveReport } from "../../../auth/notifications-settings";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Button } from "../../../components/ui/button";
 import {
@@ -26,6 +26,9 @@ type CommsContactsLabels = {
   explainingLabel: string;
   decisionAllowedLabel: string;
   decisionBlockedLabel: string;
+  observeTitle: string;
+  observeEmptyLabel: string;
+  observeBlockedLabel: string;
   columns: {
     person: string;
     channels: string;
@@ -84,6 +87,10 @@ export function CommsContactsAdmin({ props }: ComponentCtx<CommsContactsLabels>)
     | DecisionRow
     | null
     | undefined;
+  const observe = useStateValue(ADMIN_STATE.integrations.commsContacts.observe) as
+    | CommsObserveReport
+    | null
+    | undefined;
 
   if (canAccess === false) {
     return (
@@ -125,6 +132,23 @@ export function CommsContactsAdmin({ props }: ComponentCtx<CommsContactsLabels>)
           <Alert variant="destructive">
             <AlertDescription>{loadError}</AlertDescription>
           </Alert>
+        ) : null}
+
+        {observe?.mode === "observe" ? (
+          <div className="rounded-md border bg-muted/30 p-3 text-sm">
+            <p className="font-medium">{labels.observeTitle}</p>
+            {observe.wouldSkip.length === 0 ? (
+              <p className="text-muted-foreground">{labels.observeEmptyLabel}</p>
+            ) : (
+              <ul className="mt-1 space-y-1 text-muted-foreground">
+                {observe.wouldSkip.map((row) => (
+                  <li key={row.reason}>
+                    {row.reason}: {row.count} {labels.observeBlockedLabel}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         ) : null}
 
         {loading ? (

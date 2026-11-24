@@ -130,6 +130,7 @@ export const ADMIN_STATE = {
       error: "/admin/integrations/comms-contacts/error",
       decision: "/admin/integrations/comms-contacts/decision",
       decisionLoading: "/admin/integrations/comms-contacts/decision-loading",
+      observe: "/admin/integrations/comms-contacts/observe",
     },
     webhooks: {
       loaded: "/admin/integrations/webhooks/loaded",

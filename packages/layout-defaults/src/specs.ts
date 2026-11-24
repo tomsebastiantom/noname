@@ -417,6 +417,7 @@ export const adminIntegrationsSpec = adminPanelSpec(
         "commsDeliveries",
         "loadCommsContacts",
         "commsContacts",
+        "loadCommsObserveReport",
       ],
     },
     sectionInbox: {
@@ -504,6 +505,10 @@ export const adminIntegrationsSpec = adminPanelSpec(
     loadCommsContacts: {
       type: "MountAction",
       props: specProps({ action: "loadCommsContacts" }, {}),
+    },
+    loadCommsObserveReport: {
+      type: "MountAction",
+      props: specProps({ action: "loadCommsObserveReport" }, {}),
     },
     loadCommsInbox: {
       type: "MountAction",

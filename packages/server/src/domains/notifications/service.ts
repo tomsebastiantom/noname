@@ -10,6 +10,8 @@ import type { CommsChannel, CommsContactStorage, ConsentPurpose } from "./contac
 import { normalizeEmail, normalizePhone } from "./contacts";
 import { loadPublishedNotificationEmail, renderNotificationEmail } from "./email-template";
 import type { CommsGate, Deliverability as GateDecision } from "./gate";
+import type { CommsGateMode } from "./gate-mode";
+import { overridesInObserve, resolveGateMode } from "./gate-mode";
 import {
   applyMarketingEmailCompliance,
   resolveCommunicationPreferencesUrl,
@@ -22,6 +24,7 @@ import {
   resolveTemplateId,
 } from "./outbound";
 import type {
+  GateObserveReportDTO,
   ListDeliveriesQuery,
   NotificationCategory,
   NotificationsService,
@@ -158,6 +161,8 @@ export function createNotificationsService(deps: {
         : null;
 
       const purpose = purposeForCategory(template.category);
+      // RFC-COMMS-001 §6.5: `observe` records what enforce would block, then sends anyway.
+      const gateMode = readGateMode(settings);
       const decide = (channel: CommsChannel, address?: string | null): Promise<GateDecision> =>
         deps.gate
           ? deps.gate(orgId, {
@@ -174,20 +179,44 @@ export function createNotificationsService(deps: {
               sandbox: false,
             });
 
-      /** A policy skip is a normal outcome; record why so "why didn't Jane get it?" has an answer. */
-      const recordSkip = async (channel: CommsChannel, decision: GateDecision) => {
-        if (!decision.ok && contact && deps.contacts) {
+      /**
+       * A policy skip is a normal outcome; record why so "why didn't Jane get it?" has an answer.
+       * In observe mode a blocked decision is recorded as `would_skip` and the send continues —
+       * except for the two reasons that are safety controls rather than policy (`test_mode_blocked`,
+       * `no_address`), which still block.
+       */
+      const applyGateMode = async (
+        channel: CommsChannel,
+        decision: GateDecision,
+        fallbackAddress: string | null,
+      ): Promise<GateDecision> => {
+        if (decision.ok || !contact || !deps.contacts) return decision;
+
+        const reason = `${channel}:${decision.reason}`;
+        if (overridesInObserve(gateMode, decision.reason) && fallbackAddress) {
           await deps.contacts.recordContactEvent({
             orgId,
             contactId: contact.id,
-            type: "skipped",
-            reason: `${channel}:${decision.reason}`,
+            type: "would_skip",
+            reason,
           });
+          return { ok: true, to: fallbackAddress, contactId: contact.id, sandbox: false };
         }
+
+        await deps.contacts.recordContactEvent({
+          orgId,
+          contactId: contact.id,
+          type: "skipped",
+          reason,
+        });
         return decision;
       };
 
-      const emailDecision = await recordSkip("email", await decide("email", input.to));
+      const emailDecision = await applyGateMode(
+        "email",
+        await decide("email", input.to),
+        contact?.email ?? normalizeEmail(input.to),
+      );
       if (
         channels.includes("email") &&
         emailDecision.ok &&
@@ -211,7 +240,11 @@ export function createNotificationsService(deps: {
         });
       }
 
-      const inAppDecision = await recordSkip("in_app", await decide("in_app", input.userId));
+      const inAppDecision = await applyGateMode(
+        "in_app",
+        await decide("in_app", input.userId),
+        input.userId ?? null,
+      );
       if (
         channels.includes("in_app") &&
         input.userId &&
@@ -246,7 +279,11 @@ export function createNotificationsService(deps: {
       }
 
       const phone = input.phone ?? input.variables?.phone;
-      const smsDecision = await recordSkip("sms", await decide("sms", phone));
+      const smsDecision = await applyGateMode(
+        "sms",
+        await decide("sms", phone),
+        contact?.phone ?? normalizePhone(phone),
+      );
       if (
         channels.includes("sms") &&
         smsDecision.ok &&
@@ -391,6 +428,19 @@ export function createNotificationsService(deps: {
       };
     },
 
+    /** Observe-mode rollout report: what enforce would have blocked, by reason. */
+    async observeReport(orgId): Promise<GateObserveReportDTO> {
+      const settings = tenantSettings ? await tenantSettings.get(orgId) : null;
+      const mode = readGateMode(settings);
+      const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+      const wouldSkip = await storage.countContactEvents(orgId, "would_skip", since);
+      return {
+        mode,
+        since: since.toISOString(),
+        wouldSkip: wouldSkip.sort((a, b) => b.count - a.count),
+      };
+    },
+
     async getPreferences(orgId, userId) {
       const row = await storage.getPreferences(orgId, userId);
       return row.preferences;
@@ -411,4 +461,13 @@ function purposeForCategory(category: NotificationCategory): ConsentPurpose {
   if (category === "marketing") return "marketing";
   if (category === "operational") return "service";
   return "transactional";
+}
+
+/** Tenant setting wins; `COMMS_GATE_MODE` is the platform default; enforce is the fallback. */
+function readGateMode(settings: { integrations?: unknown } | null): CommsGateMode {
+  const integrations = settings?.integrations;
+  if (!integrations || typeof integrations !== "object") return resolveGateMode(undefined);
+  const comms = (integrations as Record<string, unknown>).comms;
+  if (!comms || typeof comms !== "object") return resolveGateMode(undefined);
+  return resolveGateMode((comms as Record<string, unknown>).gateMode);
 }

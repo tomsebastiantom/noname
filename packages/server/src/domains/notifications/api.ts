@@ -120,6 +120,16 @@ export function createNotificationsRoutes(service: NotificationsService) {
     return ok(c, await service.listContacts(orgId, query.data));
   });
 
+  routes.get("/contacts/observe-report", async (c) => {
+    const auth = await requireHumanPermission(c, PERMISSIONS.INTEGRATIONS_MANAGE);
+    if (auth instanceof Response) return auth;
+    const orgId = getOrgId(c);
+    if (!orgId) {
+      return c.json({ error: "org required" }, 400);
+    }
+    return ok(c, await service.observeReport(orgId));
+  });
+
   routes.get("/contacts/:contactId/decision", async (c) => {
     const auth = await requireHumanPermission(c, PERMISSIONS.INTEGRATIONS_MANAGE);
     if (auth instanceof Response) return auth;

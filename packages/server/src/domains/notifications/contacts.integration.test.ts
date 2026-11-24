@@ -148,4 +148,35 @@ describe.skipIf(!databaseUrl)("comms contacts against a real database", () => {
       sandbox: false,
     });
   });
+
+  it("groups would-skip observations by reason for the observe report", async () => {
+    const contact = await storage.upsertContact({
+      orgId: ORG,
+      userId: "user-observe",
+      email: "observe.e2e@example.com",
+      source: "e2e",
+    });
+
+    for (const reason of ["email:suppressed", "email:suppressed", "email:no_consent"]) {
+      await storage.recordContactEvent({
+        orgId: ORG,
+        contactId: contact.id,
+        type: "would_skip",
+        reason,
+      });
+    }
+
+    const counts = await storage.countContactEvents(
+      ORG,
+      "would_skip",
+      new Date(Date.now() - 60_000),
+    );
+
+    expect(counts).toEqual(
+      expect.arrayContaining([
+        { reason: "email:suppressed", count: 2 },
+        { reason: "email:no_consent", count: 1 },
+      ]),
+    );
+  });
 });

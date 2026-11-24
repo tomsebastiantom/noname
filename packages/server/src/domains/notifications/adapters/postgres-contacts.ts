@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, gte, isNull, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import { StorageError } from "../../../shared/domain-error";
 import type {
@@ -246,6 +246,24 @@ export function createCommsContactStorage(db: Database): CommsContactStorage {
         reason: input.reason ?? null,
         actorId: input.actorId ?? null,
       });
+    },
+
+    async countContactEvents(orgId, type, since) {
+      const rows = await db
+        .select({
+          reason: commsContactEvents.reason,
+          count: sql<number>`count(*)::int`,
+        })
+        .from(commsContactEvents)
+        .where(
+          and(
+            eq(commsContactEvents.orgId, orgId),
+            eq(commsContactEvents.type, type),
+            gte(commsContactEvents.createdAt, since),
+          ),
+        )
+        .groupBy(commsContactEvents.reason);
+      return rows.map((row) => ({ reason: row.reason ?? "unknown", count: row.count }));
     },
 
     async listTestAllowlist(orgId, channel): Promise<TestAllowlistEntry[]> {

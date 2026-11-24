@@ -164,6 +164,22 @@ export async function loadCommsContacts(query?: { limit?: number }): Promise<Com
   return body.data ?? [];
 }
 
+export interface CommsObserveReport {
+  mode: "observe" | "enforce";
+  since: string;
+  wouldSkip: Array<{ reason: string; count: number }>;
+}
+
+export async function loadCommsObserveReport(): Promise<CommsObserveReport> {
+  const body = await apiFetch<{ data?: CommsObserveReport }>(
+    "/api/notifications/contacts/observe-report",
+  );
+  if (!body.data) {
+    throw new Error("Observe report unavailable");
+  }
+  return body.data;
+}
+
 export interface CommsContactDecision {
   ok: boolean;
   reason: string | null;

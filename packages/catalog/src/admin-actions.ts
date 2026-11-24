@@ -403,6 +403,9 @@ export const adminActionSchemas = {
       .optional(),
     description: "Load people this org can message, with consent and suppression state",
   },
+  loadCommsObserveReport: {
+    description: "Load what observe mode would have blocked, grouped by reason",
+  },
   explainCommsContact: {
     params: z.object({
       contactId: z.string(),

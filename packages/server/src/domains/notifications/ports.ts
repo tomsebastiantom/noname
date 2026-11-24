@@ -141,6 +141,13 @@ export interface ContactDecisionDTO {
   purpose: string;
 }
 
+/** Observe-mode rollout report (RFC-COMMS-001 §6.5): what enforce would have blocked. */
+export interface GateObserveReportDTO {
+  mode: "observe" | "enforce";
+  since: string;
+  wouldSkip: Array<{ reason: string; count: number }>;
+}
+
 export interface EmailSenderPort {
   send(
     credentials: CommsCredentials,
@@ -177,6 +184,7 @@ export interface NotificationsService {
     contactId: string,
     query: { channel: CommsChannel; purpose: ConsentPurpose },
   ): Promise<ContactDecisionDTO>;
+  observeReport(orgId: string): Promise<GateObserveReportDTO>;
   getPreferences(orgId: string, userId: string): Promise<NotificationPreferencesDTO>;
   updatePreferences(
     orgId: string,

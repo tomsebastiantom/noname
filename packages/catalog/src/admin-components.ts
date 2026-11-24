@@ -143,6 +143,9 @@ export const adminComponentSchemas = {
       explainingLabel: z.string(),
       decisionAllowedLabel: z.string(),
       decisionBlockedLabel: z.string(),
+      observeTitle: z.string(),
+      observeEmptyLabel: z.string(),
+      observeBlockedLabel: z.string(),
       columns: z.object({
         person: z.string(),
         channels: z.string(),

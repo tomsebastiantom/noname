@@ -78,7 +78,9 @@ export interface RecordContactEventInput {
     | "suppressed"
     | "suppression_removed"
     | "deleted"
-    | "skipped";
+    | "skipped"
+    /** Observe mode: the gate would have skipped this, but the send continued. */
+    | "would_skip";
   reason?: string | null;
   actorId?: string | null;
 }
@@ -102,6 +104,12 @@ export interface CommsContactStorage {
   addSuppression(input: AddSuppressionInput): Promise<boolean>;
   isSuppressed(orgId: string, channel: CommsChannel, address: string): Promise<boolean>;
   recordContactEvent(input: RecordContactEventInput): Promise<void>;
+  /** Grouped by reason — the observe-mode report (RFC-COMMS-001 §6.5). */
+  countContactEvents(
+    orgId: string,
+    type: string,
+    since: Date,
+  ): Promise<Array<{ reason: string; count: number }>>;
   listTestAllowlist(orgId: string, channel: CommsChannel): Promise<TestAllowlistEntry[]>;
   /** People admin page (RFC-COMMS-001 §4.6). */
   listContacts(orgId: string, limit?: number): Promise<CommsContact[]>;

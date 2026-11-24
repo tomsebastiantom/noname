@@ -206,6 +206,9 @@ export const integrationsCommsContactsLabels = {
   explainingLabel: "Checking…",
   decisionAllowedLabel: "The gate allows this message.",
   decisionBlockedLabel: "Blocked",
+  observeTitle: "Observe mode — these would have been blocked in the last 7 days",
+  observeEmptyLabel: "Nothing would have been blocked.",
+  observeBlockedLabel: "would have been blocked",
   columns: {
     person: "Person",
     channels: "Channels",

@@ -15,6 +15,7 @@ import {
   loadCommsContacts,
   loadCommsDeliveries,
   loadCommsInbox,
+  loadCommsObserveReport,
   markCommsInboxRead,
 } from "../../auth/notifications-settings";
 import {
@@ -151,6 +152,16 @@ export const integrationsActions = {
       setState(ADMIN_STATE.integrations.commsContacts.loaded, null);
     } finally {
       setState(ADMIN_STATE.integrations.commsContacts.loading, false);
+    }
+  }) satisfies CatalogActionHandler,
+
+  loadCommsObserveReport: (async (_params, setState) => {
+    try {
+      const report = await loadCommsObserveReport();
+      setState(ADMIN_STATE.integrations.commsContacts.observe, report);
+    } catch {
+      // The report is advisory; a failed load must not hide the People table.
+      setState(ADMIN_STATE.integrations.commsContacts.observe, null);
     }
   }) satisfies CatalogActionHandler,
 
