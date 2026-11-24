@@ -5,6 +5,7 @@ import type {
   DocumentStorage,
   TenantSettingsService,
 } from "../documents/ports";
+import type { CommsContactStorage } from "../notifications/contacts";
 import type { NotificationsService } from "../notifications/ports";
 import { teamRoleAssignments } from "./adapters/zitadel/authorizations";
 import { zitadelProjectId } from "./adapters/zitadel/project-id";
@@ -21,6 +22,8 @@ export function createAuthDomain(deps: {
   content: Pick<ContentDocumentService, "findByType">;
   storage: DocumentStorage;
   notifications?: Pick<NotificationsService, "notify">;
+  /** RFC-COMMS-001: user creation writes through to the comms contact. */
+  contacts?: Pick<CommsContactStorage, "upsertContact">;
   audit?: (input: {
     orgId: string;
     action: string;

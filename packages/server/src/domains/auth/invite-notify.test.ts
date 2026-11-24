@@ -21,8 +21,9 @@ vi.mock("./adapters/zitadel/project-id", () => ({
 }));
 
 describe("inviteTeamUser welcome notification", () => {
-  it("calls notify with welcome trigger after invite", async () => {
+  it("calls notify with welcome trigger after invite, and writes through the contact", async () => {
     const notify = vi.fn(async () => ({ deliveryId: "d1", jobId: "j1" }));
+    const upsertContact = vi.fn(async () => ({ id: "contact-1" }));
     const service = createAuthService({
       tenantSettings: {
         get: vi.fn(async () => ({
@@ -41,6 +42,7 @@ describe("inviteTeamUser welcome notification", () => {
       assets: {} as never,
       content: { findByType: vi.fn() },
       notifications: { notify },
+      contacts: { upsertContact } as never,
     });
 
     const result = await service.inviteTeamUser("org-1", {
@@ -57,6 +59,13 @@ describe("inviteTeamUser welcome notification", () => {
       userId: "user-new-1",
       variables: { name: "Sam Lee", storeName: "yogastore" },
       idempotencyKey: "welcome:user-new-1",
+    });
+    expect(upsertContact).toHaveBeenCalledWith({
+      orgId: "org-1",
+      userId: "user-new-1",
+      email: "new@example.com",
+      displayName: "Sam Lee",
+      source: "invite",
     });
   });
 });

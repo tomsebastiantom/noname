@@ -45,6 +45,15 @@ import { createEvidenceDomain } from "./domains/evidence";
 import { createPlatformAuditRoutes } from "./domains/evidence/platform-audit";
 import { createFlagDomain } from "./domains/flags";
 import {
+  createFormSubmissionsService,
+  createFormsRoutes,
+  createFormsService,
+  registerFormActivityTypes,
+  registerFormCapabilities,
+  registerFormOutboundRouter,
+} from "./domains/forms";
+import { createPostgresFormSubmissionsRepository } from "./domains/forms/adapters/postgres";
+import {
   createIntegrationsDomain,
   createProviderEventReceiptStore,
   registerExtensionDispatcher,
@@ -67,6 +76,7 @@ import {
 import { tenantProvisioning as tenantProvisioningTable } from "./domains/tenant-registry/provisioning/schema";
 import { tenantDirectory as tenantDirectoryTable } from "./domains/tenant-registry/schema";
 import { createWebhooksDomain, registerWebhookOutboundRouter } from "./domains/webhooks";
+import type { DomainEventName } from "./domain-events";
 import { createDatabase } from "./drizzle";
 import { setAgentGrantResolver } from "./shared/agent-grant-resolver";
 import { setAgentIdentityResolver } from "./shared/agent-registry-resolver";
@@ -75,6 +85,7 @@ import { BULLMQ_QUEUES } from "./shared/bullmq-queues";
 import { ConflictError, ServiceUnavailableError } from "./shared/domain-error";
 import { handleDomainError } from "./shared/error-handler";
 import { eventBus } from "./shared/event-bus";
+import { redisCounter } from "./shared/redis-counter";
 import { isDraining, registerShutdownTask } from "./shared/lifecycle";
 import {
   observeHttpRequest,
@@ -276,6 +287,9 @@ export async function createApp(): Promise<Hono> {
     content: docs.service.content,
     storage,
     notifications: notifications.service,
+    // RFC-COMMS-001: creating a user also creates their contact, so the record exists before the
+    // first message rather than being conjured by it.
+    contacts: notifications.storage,
   });
   onAuthProviderPublished = auth.onAuthProviderPublished;
 
@@ -676,6 +690,17 @@ export async function createApp(): Promise<Hono> {
     },
   });
   // POST first: creation lives on the same prefix as the inventory, different verbs.
+  // ---- Forms (RFC-FORM-001) -------------------------------------------------
+  // A form is a `documents` row (type "form") with a frozen `form_version` snapshot per publish; a submission is a
+  // `form_submissions` row. Built here (before the schedules) so the retention sweep can purge expired submissions;
+  // the public capabilities and the fan-out are registered after the other domains exist.
+  const formsService = createFormsService({ storage });
+  const formSubmissions = createFormSubmissionsService({
+    forms: formsService,
+    submissions: createPostgresFormSubmissionsRepository(db),
+    counter: redisCounter,
+  });
+
   /**
    * Retention sweep: everything soft-deleted longer than RETENTION_DAYS.
    *
@@ -703,7 +728,14 @@ export async function createApp(): Promise<Hono> {
   const schedules = createSchedulesDomain({
     db,
     evidence: evidence.service,
-    handlers: { "tenant-retention-purge": retentionHandler },
+    handlers: {
+      "tenant-retention-purge": retentionHandler,
+      // Bounded per run: a large backlog is drained across ticks rather than holding one long transaction.
+      "forms-retention-purge": async ({ dryRun }) => ({
+        items: dryRun ? 0 : await formSubmissions.purgeExpired(500),
+        dryRun,
+      }),
+    },
   });
 
   app.route("/api/platform/operators", tenantProvisioning.operatorRoutes);
@@ -737,6 +769,29 @@ export async function createApp(): Promise<Hono> {
   );
 
   app.route("/api/capabilities", capabilityRoutes);
+
+  // ---- Forms (RFC-FORM-001) -------------------------------------------------
+  // The services are built earlier (next to the retention sweep); this registers the public capabilities, the admin
+  // routes and the fan-out. Both capabilities ride the generic publishable-key lane, so there is no new edge route
+  // and no new credential type.
+  registerFormCapabilities(capabilities, {
+    submissions: formSubmissions,
+    emit: (event, payload) => {
+      void eventBus.publish(event as DomainEventName, payload);
+    },
+  });
+  registerFormActivityTypes(audiences.service.activityTypes);
+  registerFormOutboundRouter({
+    subscribe: (event, handler) => {
+      eventBus.subscribe(event, handler);
+    },
+    submissions: formSubmissions,
+    forms: formsService,
+    notify: (orgId, input) => notifications.service.notify(orgId, input),
+    webhooks: webhooks.service,
+    audiences: audiences.service,
+  });
+  app.route("/api/forms", createFormsRoutes(formsService, formSubmissions));
 
   // Machine-only context for the eval service: capability descriptors + installed extensions. It is a
   // read-only projection of the registry, not a second source of truth.

@@ -14,6 +14,7 @@ import type {
   MediaRef,
   TenantSettingsService,
 } from "../documents/ports";
+import type { CommsContactStorage } from "../notifications/contacts";
 import type { NotificationsService } from "../notifications/ports";
 import { teamRoleAssignments, upsertUserTeamRole } from "./adapters/zitadel/authorizations";
 import {
@@ -55,8 +56,38 @@ export function createAuthService(deps: {
   assets: AssetDocumentService;
   content: Pick<ContentDocumentService, "findByType">;
   notifications?: Pick<NotificationsService, "notify">;
+  /**
+   * Write-through (RFC-COMMS-001 §4.1): creating a ZITADEL user also creates the comms contact.
+   * The contact row is a projection for sending; it must not wait for the first message.
+   */
+  contacts?: Pick<CommsContactStorage, "upsertContact">;
 }): AuthService {
-  const { tenantSettings, assets, content, notifications } = deps;
+  const { tenantSettings, assets, content, notifications, contacts } = deps;
+
+  async function ensureContact(
+    orgId: string,
+    input: { userId: string; email: string; givenName?: string; familyName?: string },
+    source: string,
+  ): Promise<void> {
+    if (!contacts) return;
+    const displayName = [input.givenName, input.familyName]
+      .map((part) => part?.trim())
+      .filter(Boolean)
+      .join(" ");
+    try {
+      await contacts.upsertContact({
+        orgId,
+        userId: input.userId,
+        email: input.email.trim().toLowerCase(),
+        displayName: displayName || null,
+        source,
+      });
+    } catch (err) {
+      // A contact is a projection: failing to write it must not fail account creation, and the
+      // send path would create it on first send anyway.
+      console.warn(`[auth.${source}] contact write-through failed:`, err);
+    }
+  }
 
   async function loadAuth(orgId: string) {
     const settings = await tenantSettings.get(orgId);
@@ -155,7 +186,18 @@ export function createAuthService(deps: {
           "Password sign-up requires email/password login to be enabled",
         );
       }
-      return registerHumanUser(input.orgId, input);
+      const created = await registerHumanUser(input.orgId, input);
+      await ensureContact(
+        input.orgId,
+        {
+          userId: created.userId,
+          email: input.email,
+          givenName: input.givenName,
+          familyName: input.familyName,
+        },
+        "register",
+      );
+      return created;
     },
 
     getConfig: publicConfig,
@@ -283,6 +325,11 @@ export function createAuthService(deps: {
       }
 
       const { userId } = await inviteHumanUser(orgId, slug, input);
+      await ensureContact(
+        orgId,
+        { userId, email: input.email, givenName: input.givenName, familyName: input.familyName },
+        "invite",
+      );
       const projectId = zitadelProjectId();
       await upsertUserTeamRole(orgId, projectId, userId, input.role);
 
