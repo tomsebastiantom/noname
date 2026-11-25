@@ -11,7 +11,27 @@ export type ConsentPurpose = "transactional" | "service" | "marketing";
 
 export type ConsentState = "granted" | "withdrawn" | "unknown";
 
-export type SuppressionReason = "hard_bounce" | "complaint" | "unsubscribe" | "manual" | "legal";
+export type SuppressionReason =
+  | "hard_bounce"
+  | "complaint"
+  | "unsubscribe"
+  | "manual"
+  | "legal"
+  /** The device is gone (APNs 410 / FCM UNREGISTERED). */
+  | "unregistered";
+
+/** RFC-COMMS-002 §4. */
+export type PushPlatform = "ios" | "android" | "web";
+
+export interface DeviceTokenRow {
+  id: string;
+  orgId: string;
+  userId: string;
+  platform: PushPlatform;
+  token: string;
+  lastSeenAt: Date;
+  createdAt: Date;
+}
 
 export interface CommsContact {
   id: string;
@@ -113,6 +133,18 @@ export interface CommsContactStorage {
   listTestAllowlist(orgId: string, channel: CommsChannel): Promise<TestAllowlistEntry[]>;
   /** People admin page (RFC-COMMS-001 §4.6). */
   listContacts(orgId: string, limit?: number): Promise<CommsContact[]>;
+
+  /** Devices (RFC-COMMS-002 §4). A token is an address; registration is idempotent and rebinds. */
+  listDeviceTokens(orgId: string, userId: string): Promise<DeviceTokenRow[]>;
+  upsertDeviceToken(input: {
+    orgId: string;
+    userId: string;
+    platform: PushPlatform;
+    token: string;
+  }): Promise<DeviceTokenRow>;
+  deleteDeviceToken(orgId: string, userId: string, id: string): Promise<boolean>;
+  /** Prune on APNs 410 / FCM UNREGISTERED, by token value. */
+  deleteDeviceTokenByToken(orgId: string, token: string): Promise<void>;
 }
 
 /** Lowercase + trim. The stored address is the address we index and send to. */

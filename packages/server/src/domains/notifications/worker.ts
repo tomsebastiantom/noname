@@ -9,6 +9,7 @@ import { workerConcurrency, workersEnabled } from "../../shared/worker-runtime";
 import type { CommsCredentials, CommsProviderName, SecretsService } from "../secrets/ports";
 import { getEmailSender } from "./adapters/email";
 import type { CommsDeliveryRow, NotificationsStorage } from "./adapters/postgres";
+import { getPushSender } from "./adapters/push";
 import type { Breaker } from "./breaker";
 import { isRetryableProviderError } from "./delivery";
 import { CommsEvents } from "./events";
@@ -17,6 +18,25 @@ import { type CommsJobData, type CommsLane, queueNameFor } from "./queue";
 const tracer = trace.getTracer("notifications-worker");
 
 type SendResult = { provider: string; messageId: string };
+
+/** The push payload is JSON in `body_text` (RFC-COMMS-002 §6); a malformed row sends an empty body. */
+function parsePushPayload(raw: string | null): {
+  title?: string;
+  body?: string;
+  deepLink?: string;
+} {
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw) as { title?: unknown; body?: unknown; deepLink?: unknown };
+    return {
+      ...(typeof parsed.title === "string" ? { title: parsed.title } : {}),
+      ...(typeof parsed.body === "string" ? { body: parsed.body } : {}),
+      ...(typeof parsed.deepLink === "string" ? { deepLink: parsed.deepLink } : {}),
+    };
+  } catch {
+    return {};
+  }
+}
 
 /**
  * One attempt with one provider. Kept separate from the failover loop so the loop reads as policy
@@ -78,6 +98,53 @@ export function startCommsWorker(
           const row = await deps.storage.findDelivery(orgId, deliveryId);
           if (!row) {
             throw new NotFoundError("Delivery", deliveryId);
+          }
+
+          // Push does not use Vault comms credentials: the transport is chosen by platform and
+          // configured from the environment (RFC-COMMS-002 §7). A dead device is terminal.
+          if (row.channel === "push") {
+            const payload = parsePushPayload(row.bodyText);
+            const result = await getPushSender(row.provider).send({
+              token: row.toAddress,
+              title: payload.title ?? row.subject ?? "",
+              body: payload.body ?? "",
+              deepLink: payload.deepLink,
+            });
+
+            if (result.unregistered) {
+              await deps.storage.deleteDeviceTokenByToken(orgId, row.toAddress);
+              await deps.storage.addSuppression({
+                orgId,
+                channel: "push",
+                address: row.toAddress,
+                reason: "unregistered",
+              });
+              await deps.storage.updateDelivery(deliveryId, {
+                status: "failed",
+                error: "device unregistered",
+              });
+              await eventBus.publish(CommsEvents.FAILED, {
+                orgId,
+                deliveryId,
+                error: "device unregistered",
+              });
+              return;
+            }
+
+            await deps.storage.updateDelivery(deliveryId, {
+              status: "sent",
+              provider: result.provider,
+              providerMessageId: result.messageId,
+              sentAt: new Date(),
+              error: null,
+            });
+            await eventBus.publish(CommsEvents.SENT, {
+              orgId,
+              deliveryId,
+              provider: result.provider,
+              messageId: result.messageId,
+            });
+            return;
           }
 
           const chain = (await deps.resolveChain?.(orgId)) ?? [];

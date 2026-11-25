@@ -1,11 +1,12 @@
 import { z } from "zod";
 
-export type CommsChannel = "email" | "sms" | "in_app";
+export type CommsChannel = "email" | "sms" | "push" | "in_app";
 export type NotificationCategory = "transactional" | "operational" | "marketing";
 
 export type NotificationChannelPrefs = {
   email: boolean;
   sms: boolean;
+  push: boolean;
   in_app: boolean;
 };
 
@@ -25,7 +26,7 @@ export type NotificationPreferences = {
 };
 
 export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
-  channels: { email: true, sms: false, in_app: true },
+  channels: { email: true, sms: false, push: true, in_app: true },
   categories: { marketing: false, operational: true },
 };
 
@@ -50,6 +51,7 @@ export function normalizeNotificationPreferences(value: unknown): NotificationPr
     channels: {
       email: readBool(channelsRaw.email, DEFAULT_NOTIFICATION_PREFERENCES.channels.email),
       sms: readBool(channelsRaw.sms, DEFAULT_NOTIFICATION_PREFERENCES.channels.sms),
+      push: readBool(channelsRaw.push, DEFAULT_NOTIFICATION_PREFERENCES.channels.push),
       in_app: readBool(channelsRaw.in_app, DEFAULT_NOTIFICATION_PREFERENCES.channels.in_app),
     },
     categories: {
@@ -115,6 +117,7 @@ export function shouldDeliverNotification(params: {
 
   if (channel === "email" && !preferences.channels.email) return false;
   if (channel === "sms" && !preferences.channels.sms) return false;
+  if (channel === "push" && !preferences.channels.push) return false;
   if (channel === "in_app" && !preferences.channels.in_app) return false;
 
   return true;
@@ -123,6 +126,7 @@ export function shouldDeliverNotification(params: {
 export const notificationChannelPrefsSchema = z.object({
   email: z.boolean().optional(),
   sms: z.boolean().optional(),
+  push: z.boolean().optional(),
   in_app: z.boolean().optional(),
 });
 

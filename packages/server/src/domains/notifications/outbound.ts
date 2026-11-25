@@ -5,13 +5,14 @@ import type { TenantSettingsService } from "../documents/ports";
 import type { SecretsService } from "../secrets/ports";
 import type { NotificationsStorage } from "./adapters/postgres";
 import type { Admission } from "./admission";
+import type { ConsentPurpose } from "./contacts";
 import { CommsEvents } from "./events";
 import type { SendEmailInput, SendEmailResult } from "./ports";
 import type { NotificationPreferences } from "./preferences";
 import type { CommsJobData, CommsLane } from "./queue";
 import { laneForPurpose } from "./queue";
 
-export type CommsChannel = "email" | "sms" | "in_app";
+export type CommsChannel = "email" | "sms" | "push" | "in_app";
 type CommsTriggerMap = Record<string, { templateId?: string; channels?: CommsChannel[] }>;
 
 /**
@@ -205,6 +206,77 @@ export async function queueRenderedEmail(
     orgId,
     deliveryId,
     channel: "email",
+    trigger: input.trigger,
+    templateId: input.templateId,
+  });
+
+  return { deliveryId, jobId: job.id ?? deliveryId };
+}
+
+/**
+ * Push (RFC-COMMS-002 §6): one delivery row per device. The payload travels in `body_text` as JSON
+ * so the worker does not need to re-render, and so "what was sent to this device" is auditable.
+ */
+export async function queueRenderedPush(
+  deps: EnqueueDeps,
+  orgId: string,
+  input: {
+    token: string;
+    platform: "ios" | "android" | "web";
+    title: string;
+    body: string;
+    deepLink?: string;
+    userId?: string;
+    trigger?: string;
+    templateId?: string;
+    idempotencyKey?: string;
+    contactId?: string;
+    purpose?: ConsentPurpose;
+  },
+): Promise<SendEmailResult> {
+  const { storage, queue: queueOfLane } = deps;
+  // Per-device idempotency: the same trigger to the same device must not send twice.
+  const deviceKey = input.idempotencyKey
+    ? `${input.idempotencyKey}:push:${input.token}`
+    : undefined;
+
+  if (deviceKey) {
+    const existing = await storage.findDeliveryByIdempotency(orgId, deviceKey);
+    if (existing) {
+      return { deliveryId: existing.id, jobId: existing.id, duplicate: true };
+    }
+  }
+
+  const deliveryId = crypto.randomUUID();
+  await storage.insertDelivery({
+    id: deliveryId,
+    orgId,
+    userId: input.userId ?? null,
+    channel: "push",
+    // The platform is the provider: the worker picks the transport from it.
+    provider: input.platform,
+    toAddress: input.token,
+    subject: input.title,
+    status: "queued",
+    trigger: input.trigger ?? null,
+    templateId: input.templateId ?? null,
+    idempotencyKey: deviceKey ?? null,
+    contactId: input.contactId ?? null,
+    purpose: input.purpose ?? null,
+    bodyHtml: null,
+    bodyText: JSON.stringify({
+      title: input.title,
+      body: input.body,
+      ...(input.deepLink ? { deepLink: input.deepLink } : {}),
+    }),
+  });
+
+  const job = await enqueueSend(deps, orgId, laneForPurpose(input.purpose), deliveryId, deviceKey);
+
+  await eventBus.publish(CommsEvents.ENQUEUED, {
+    orgId,
+    deliveryId,
+    channel: "push",
     trigger: input.trigger,
     templateId: input.templateId,
   });

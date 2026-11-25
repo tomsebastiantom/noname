@@ -222,22 +222,45 @@ export const commsContactEvents = pgTable(
   ],
 );
 
-/** Test-mode allowlist (§4.5): staging and the E2E suite never reach a real inbox. */
-export const commsTestAllowlist = pgTable(
-  "comms_test_allowlist",
+/** Test-mode allowlist (§4.5): staging and the E2E suite never reach a real inbox. */ export const commsTestAllowlist =
+  pgTable(
+    "comms_test_allowlist",
+    {
+      id: uuid("id").defaultRandom().primaryKey(),
+      orgId: text("org_id").notNull(),
+      channel: text("channel").notNull(),
+      address: text("address").notNull(),
+      createdBy: text("created_by"),
+      createdAt: timestamp("created_at").notNull().defaultNow(),
+    },
+    (table) => [
+      uniqueIndex("comms_test_allowlist_org_channel_address_idx").on(
+        table.orgId,
+        table.channel,
+        table.address,
+      ),
+    ],
+  );
+
+/**
+ * One row per device (RFC-COMMS-002 §4). A token is an address, not an identity: it can move
+ * between users when a device changes hands, so the unique key is (org, token) and registration
+ * rebinds it.
+ */
+export const commsDeviceTokens = pgTable(
+  "comms_device_tokens",
   {
     id: uuid("id").defaultRandom().primaryKey(),
     orgId: text("org_id").notNull(),
-    channel: text("channel").notNull(),
-    address: text("address").notNull(),
-    createdBy: text("created_by"),
+    userId: text("user_id").notNull(),
+    /** ios | android | web */
+    platform: text("platform").notNull(),
+    token: text("token").notNull(),
+    lastSeenAt: timestamp("last_seen_at").notNull().defaultNow(),
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },
   (table) => [
-    uniqueIndex("comms_test_allowlist_org_channel_address_idx").on(
-      table.orgId,
-      table.channel,
-      table.address,
-    ),
+    uniqueIndex("comms_device_tokens_org_token_idx").on(table.orgId, table.token),
+    index("comms_device_tokens_org_user_idx").on(table.orgId, table.userId),
   ],
 );

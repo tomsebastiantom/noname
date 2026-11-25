@@ -38,6 +38,11 @@ const contactDecisionSchema = z.object({
   purpose: z.enum(["transactional", "service", "marketing"]),
 });
 
+const registerDeviceSchema = z.object({
+  platform: z.enum(["ios", "android", "web"]),
+  token: z.string().trim().min(16).max(4096),
+});
+
 export function createNotificationsRoutes(service: NotificationsService) {
   const routes = new Hono();
 
@@ -167,6 +172,30 @@ export function createNotificationsRoutes(service: NotificationsService) {
       return c.json({ error: "org required" }, 400);
     }
     return ok(c, await service.deleteContact(orgId, c.req.param("contactId")));
+  });
+
+  routes.post("/devices", async (c) => {
+    const auth = await requireAuthenticatedUser(c);
+    if (auth instanceof Response) return auth;
+    const orgId = getOrgId(c);
+    const userId = getUserId(c) || auth.userId;
+    if (!orgId || !userId) {
+      return c.json({ error: "org and user required" }, 400);
+    }
+    const body = parseBody(registerDeviceSchema.safeParse(await c.req.json()), "device");
+    return ok(c, await service.registerDevice(orgId, userId, body));
+  });
+
+  routes.delete("/devices/:deviceId", async (c) => {
+    const auth = await requireAuthenticatedUser(c);
+    if (auth instanceof Response) return auth;
+    const orgId = getOrgId(c);
+    const userId = getUserId(c) || auth.userId;
+    if (!orgId || !userId) {
+      return c.json({ error: "org and user required" }, 400);
+    }
+    const removed = await service.removeDevice(orgId, userId, c.req.param("deviceId"));
+    return removed ? ok(c, { removed: true }) : c.json({ error: "Not found" }, 404);
   });
 
   routes.get("/inbox", async (c) => {

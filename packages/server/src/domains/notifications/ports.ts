@@ -185,6 +185,13 @@ export interface NotificationsService {
     query: { channel: CommsChannel; purpose: ConsentPurpose },
   ): Promise<ContactDecisionDTO>;
   observeReport(orgId: string): Promise<GateObserveReportDTO>;
+  /** RFC-COMMS-002 §4 — device registration for push. */
+  registerDevice(
+    orgId: string,
+    userId: string,
+    input: { platform: "ios" | "android" | "web"; token: string },
+  ): Promise<{ id: string; platform: string; token: string }>;
+  removeDevice(orgId: string, userId: string, deviceId: string): Promise<boolean>;
   withdrawMarketingConsent(
     orgId: string,
     contactId: string,

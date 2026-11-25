@@ -8,6 +8,8 @@ import type {
   CommsContact,
   CommsContactStorage,
   ConsentState,
+  DeviceTokenRow,
+  PushPlatform,
   RecordContactEventInput,
   TestAllowlistEntry,
   UpsertContactInput,
@@ -17,6 +19,7 @@ import {
   commsConsents,
   commsContactEvents,
   commsContacts,
+  commsDeviceTokens,
   commsSuppressions,
   commsTestAllowlist,
 } from "../schema";
@@ -292,5 +295,66 @@ export function createCommsContactStorage(db: Database): CommsContactStorage {
         .limit(Math.min(Math.max(limit, 1), 200));
       return rows.map(mapContact);
     },
+
+    async listDeviceTokens(orgId, userId): Promise<DeviceTokenRow[]> {
+      const rows = await db
+        .select()
+        .from(commsDeviceTokens)
+        .where(and(eq(commsDeviceTokens.orgId, orgId), eq(commsDeviceTokens.userId, userId)))
+        .orderBy(desc(commsDeviceTokens.lastSeenAt));
+      return rows.map(mapDeviceToken);
+    },
+
+    async upsertDeviceToken(input) {
+      // The token is the key, not the user: a device can change hands, and the newest registration
+      // is the one that should receive. Rebinding is intentional.
+      const [row] = await db
+        .insert(commsDeviceTokens)
+        .values({
+          orgId: input.orgId,
+          userId: input.userId,
+          platform: input.platform,
+          token: input.token,
+        })
+        .onConflictDoUpdate({
+          target: [commsDeviceTokens.orgId, commsDeviceTokens.token],
+          set: { userId: input.userId, platform: input.platform, lastSeenAt: new Date() },
+        })
+        .returning();
+      if (!row) throw new StorageError("Failed to register comms device token");
+      return mapDeviceToken(row);
+    },
+
+    async deleteDeviceToken(orgId, userId, id) {
+      const rows = await db
+        .delete(commsDeviceTokens)
+        .where(
+          and(
+            eq(commsDeviceTokens.orgId, orgId),
+            eq(commsDeviceTokens.userId, userId),
+            eq(commsDeviceTokens.id, id),
+          ),
+        )
+        .returning({ id: commsDeviceTokens.id });
+      return rows.length > 0;
+    },
+
+    async deleteDeviceTokenByToken(orgId, token) {
+      await db
+        .delete(commsDeviceTokens)
+        .where(and(eq(commsDeviceTokens.orgId, orgId), eq(commsDeviceTokens.token, token)));
+    },
+  };
+}
+
+function mapDeviceToken(row: typeof commsDeviceTokens.$inferSelect): DeviceTokenRow {
+  return {
+    id: row.id,
+    orgId: row.orgId,
+    userId: row.userId,
+    platform: row.platform as PushPlatform,
+    token: row.token,
+    lastSeenAt: row.lastSeenAt,
+    createdAt: row.createdAt,
   };
 }

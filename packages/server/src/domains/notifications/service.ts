@@ -5,6 +5,8 @@ import type { ContentDocumentService, TenantSettingsService } from "../documents
 import type { SecretsService } from "../secrets/ports";
 import type { NotificationsStorage } from "./adapters/postgres";
 import { toDeliveryDTO, toDeliveryEventDTO, toInboxItemDTO } from "./adapters/postgres";
+import { supportsPushPlatform } from "./adapters/push";
+import { PUSH_MAX_BODY_CHARS, truncatePushText } from "./adapters/push/ports";
 import type { Admission } from "./admission";
 import type { CommsChannel, CommsContactStorage, ConsentPurpose } from "./contacts";
 import { normalizeEmail, normalizePhone } from "./contacts";
@@ -19,6 +21,7 @@ import {
 import {
   loadUserPreferences,
   queueRenderedEmail,
+  queueRenderedPush,
   queueRenderedSms,
   resolveChannels,
   resolveTemplateId,
@@ -307,6 +310,51 @@ export function createNotificationsService(deps: {
         });
       }
 
+      // Push (RFC-COMMS-002 §6): one delivery per device. A platform without a transport is skipped
+      // and recorded, rather than written as a delivery that can only fail.
+      if (channels.includes("push") && input.userId && contact && deps.contacts) {
+        const devices = await storage.listDeviceTokens(orgId, input.userId);
+        const pushAllowed = shouldDeliverNotification({
+          channel: "push",
+          category: template.category,
+          trigger: input.trigger,
+          preferences,
+        });
+
+        for (const device of devices) {
+          if (!pushAllowed) break;
+          const decision = await applyGateMode(
+            "push",
+            await decide("push", device.token),
+            device.token,
+          );
+          if (!decision.ok) continue;
+
+          if (!supportsPushPlatform(device.platform)) {
+            await deps.contacts.recordContactEvent({
+              orgId,
+              contactId: contact.id,
+              type: "skipped",
+              reason: `push:no_provider:${device.platform}`,
+            });
+            continue;
+          }
+
+          last = await queueRenderedPush(queueDeps, orgId, {
+            token: decision.to,
+            platform: device.platform,
+            title: rendered.subject,
+            body: truncatePushText(rendered.text ?? rendered.subject, PUSH_MAX_BODY_CHARS),
+            userId: input.userId,
+            trigger: input.trigger,
+            templateId,
+            idempotencyKey: input.idempotencyKey,
+            contactId: contact.id,
+            purpose,
+          });
+        }
+      }
+
       return last;
     },
 
@@ -473,6 +521,21 @@ export function createNotificationsService(deps: {
       await storage.softDeleteContact(orgId, contactId);
       await storage.recordContactEvent({ orgId, contactId, type: "deleted", reason: "operator" });
       return { ok: true as const, contactId };
+    },
+
+    /** Device registration (RFC-COMMS-002 §4). Idempotent; a token moves to whichever user last claimed it. */
+    async registerDevice(orgId, userId, input) {
+      const row = await storage.upsertDeviceToken({
+        orgId,
+        userId,
+        platform: input.platform,
+        token: input.token,
+      });
+      return { id: row.id, platform: row.platform, token: row.token };
+    },
+
+    removeDevice(orgId, userId, deviceId) {
+      return storage.deleteDeviceToken(orgId, userId, deviceId);
     },
 
     async getPreferences(orgId, userId) {
