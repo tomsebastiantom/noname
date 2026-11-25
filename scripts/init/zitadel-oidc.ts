@@ -306,11 +306,23 @@ async function ensureOidcAppConfig(
         redirectUris: [REDIRECT_URI],
         postLogoutRedirectUris: [POST_LOGOUT_URI],
         accessTokenType: ACCESS_TOKEN_TYPE,
+        /**
+         * Roles must be asserted into the **access** token, not only the ID token.
+         *
+         * The server verifies the access token at the edge and projects the admin UI from its roles claim
+         * (`urn:zitadel:iam:org:project:roles`). ZITADEL's `projectRoleAssertion` (set on the project below) only
+         * covers the ID token; the access token needs this application-level switch, which defaults to false. Without
+         * it every token arrives with the project in `aud` and no roles, and the projection (correctly, fail-closed)
+         * drops every admin panel.
+         */
+        accessTokenRoleAssertion: true,
+        idTokenRoleAssertion: true,
       },
     },
   );
   console.log(`OIDC redirect URI → ${REDIRECT_URI}`);
   console.log(`OIDC access token type → ${ACCESS_TOKEN_TYPE}`);
+  console.log("OIDC roles asserted into access + ID tokens");
 }
 
 async function createOidcApp(token: string, projectId: string): Promise<string> {
@@ -330,6 +342,9 @@ async function createOidcApp(token: string, projectId: string): Promise<string> 
         version: "OIDC_VERSION_1_0",
         developmentMode: true,
         accessTokenType: ACCESS_TOKEN_TYPE,
+        // See ensureOidcAppConfig: the server projects permissions from the access token's roles claim.
+        accessTokenRoleAssertion: true,
+        idTokenRoleAssertion: true,
       },
     },
   );

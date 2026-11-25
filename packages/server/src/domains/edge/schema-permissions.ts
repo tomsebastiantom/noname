@@ -1,5 +1,6 @@
 import {
   allowProjectIdFallbackFromEnv,
+  expandPermissionsFromKeys,
   permissionsForServiceRoles,
   resolveAuthContextFromVerifiedPayload,
 } from "@noname/auth";
@@ -42,7 +43,11 @@ export async function resolveSchemaPermissions(
 
   const asserted = getAssertedIdentity(c);
   if (asserted) {
-    const granted = new Set<string>(permissionsForServiceRoles(asserted.roles));
+    // The edge asserts whatever role keys the token carried, which can be **staff** roles (`admin`, `editor`, …) or
+    // **service** roles (`eval_runner`, agent roles). They live in two different tables, so both are expanded: mapping
+    // an asserted staff role through the service table alone yields nothing, and the projection then drops every admin
+    // panel for a perfectly authorized operator.
+    const granted = new Set<string>(permissionsForAssertedRoles(asserted.roles));
     if (isPlatformOrg) {
       await addPlatformPermissions(granted, platformOrg, platformProject, asserted.sub ?? "");
     }
@@ -88,6 +93,20 @@ export async function resolveSchemaPermissions(
   return granted;
 }
 
+/**
+ * Permissions for a set of role keys that may mix the two role families.
+ *
+ * Staff roles (`admin`, `editor`, …) are expanded by the platform role table; service roles (`eval_runner`, agent
+ * roles) by the service table. Expanding both is what keeps one resolver correct for a human operator and a machine
+ * caller — using only the service table silently grants a human nothing.
+ */
+export function permissionsForAssertedRoles(roles: Iterable<string>): string[] {
+  const out = new Set<string>();
+  for (const permission of expandPermissionsFromKeys(roles)) out.add(permission);
+  for (const permission of permissionsForServiceRoles(roles)) out.add(permission);
+  return [...out];
+}
+
 async function addPlatformPermissions(
   granted: Set<string>,
   platformOrg: string | undefined,
@@ -100,7 +119,7 @@ async function addPlatformPermissions(
     const roles = (rows.find((row) => row.user?.id === subjectId)?.roles ?? [])
       .map((role) => role.key?.trim())
       .filter((role): role is string => Boolean(role));
-    for (const permission of permissionsForServiceRoles(roles)) granted.add(permission);
+    for (const permission of permissionsForAssertedRoles(roles)) granted.add(permission);
   } catch (error) {
     console.warn("[edge] schema platform role lookup failed", {
       platformOrg,

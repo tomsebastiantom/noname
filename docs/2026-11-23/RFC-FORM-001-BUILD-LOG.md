@@ -197,11 +197,40 @@ labels of the exact revision each row was validated against — and the panel la
 `How can we help?`, publish rev 2, submit again. The rev-1 label stays `Message`, the rev-2 label is the new one, and
 both rows resolve their own snapshot.
 
+## Why the admin panel was blank — two root causes, both fixed (2026-11-25)
+
+The browser pass for the admin panel was blocked for a while. It turned out to be **two independent defects**, neither of
+them in forms:
+
+**1. The OIDC app never asserted roles into the access token.** `projectRoleAssertion` was on (roles go into the *ID*
+token), but ZITADEL's *application* setting `accessTokenRoleAssertion` — default **false** — was never set by any of our
+provisioning paths. The server verifies the **access token** and projects permissions from its roles claim, so every
+token arrived with the project in `aud` and `urn:zitadel:iam:org:project:roles` missing.
+Fixed in `scripts/init/zitadel-oidc.ts` (`createOidcApp` + `ensureOidcAppConfig`), so `pnpm init:zitadel` repairs an
+existing app instead of only new ones. Verified: the token now carries `roles: { admin: {…} }`.
+
+**2. The edge-assertion path mapped staff roles through the service-role table.** With stage 2 identity (the edge mints
+a signed assertion instead of forwarding the bearer token), `resolveSchemaPermissions` expanded the asserted roles with
+`permissionsForServiceRoles` — which only knows `platform_operator`, `eval_operator`, `eval_reader`. A human `admin`
+expanded to **zero permissions**, so the projection dropped every panel. This is why enabling the assertion made the
+blank panel *worse*, and why `/admin`, `/admin/content` and `/admin/forms` failed identically.
+Fixed in `domains/edge/schema-permissions.ts`: asserted role keys are expanded through **both** tables (staff roles via
+`expandPermissionsFromKeys`, service roles via `permissionsForServiceRoles`), in the org branch and the platform
+branch. Regression test: `schema-permissions.test.ts` (staff role grants write permissions, read-only role does not,
+service role still expands, unknown keys ignored).
+
+**Environment side (not committed — gitignored):** stage 2 also needed a key pair locally. `.tools/forms-edge-assertion-setup.mts`
+generates one and writes the edge half into `packages/workers/.dev.vars` and the verification half
+(`EDGE_ASSERTION_JWKS_URL/ISSUER/AUDIENCE`) into `.env`; the edge then serves `/.well-known/jwks.json` (verified 200).
+
+**Result:** with both fixes, `GET /api/edge/schema/yogastore?template=admin_forms` returns the panel
+(`elements: StackBase, MountAction, FormsAdmin`), and the browser pass covers render → create → publish → submissions.
+
 ## Open items
 
-- **Admin panel browser pass** — the projection drops every admin panel because the session token has no project-roles
-  claim (see above). `/admin` and `/admin/content` are refused for the same reason, so this is an identity/env problem:
-  re-establish the demo users' ZITADEL grants, then re-run `.tools/forms-browser.mjs` (client on :5173).
+- **Admin panel browser pass** — unblocked (see above): the panel renders and create → publish → submissions all pass.
+  The remaining browser gap is the public-page submit check, which needs a quiet API window — concurrent edits restart
+  the dev server and produce 502s mid-flow.
 - **Delivery of the queued emails** — the fan-out creates `queued` delivery rows (provider `resend`) and contacts; whether
   the mail actually leaves depends on the tenant's comms credentials and the outbound worker, which belongs to the comms
   program.
