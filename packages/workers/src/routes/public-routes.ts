@@ -35,6 +35,9 @@ export const PUBLIC_ROUTES: PublicRoute[] = [
   { method: "POST", pattern: /^\/api\/webhooks\/inbound\/[^/]+$/ },
   /** Comms provider lifecycle webhooks (Resend / SES / Twilio). */
   { method: "POST", pattern: /^\/api\/notifications\/webhooks\/[^/]+$/ },
+  /** RFC 8058 one-click unsubscribe — reached from an email client, never with a session. */
+  { method: "GET", pattern: /^\/api\/notifications\/unsubscribe\/[^/]+$/ },
+  { method: "POST", pattern: /^\/api\/notifications\/unsubscribe\/[^/]+$/ },
   /** Nango OAuth connect callback. */
   { method: "POST", pattern: /^\/api\/integrations\/nango\/webhook$/ },
   /** Nango-forwarded provider events (verified by Nango signature server-side). */

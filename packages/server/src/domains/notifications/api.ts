@@ -9,6 +9,8 @@ import type { NotificationsService } from "./ports";
 import { notificationPreferencesUpdateSchema } from "./preferences";
 import { registerNotificationsStreamRoutes } from "./routes/stream";
 import { registerCommsWebhookRoutes } from "./routes/webhooks";
+import { renderUnsubscribePage } from "./unsubscribe";
+import { verifyUnsubscribeToken } from "./unsubscribe-token";
 
 const listDeliveriesSchema = z.object({
   status: z.string().optional(),
@@ -203,6 +205,27 @@ export function createNotificationsRoutes(service: NotificationsService) {
     }
     const removed = await service.removeDevice(orgId, userId, c.req.param("deviceId"));
     return removed ? ok(c, { removed: true }) : c.json({ error: "Not found" }, 404);
+  });
+
+  // RFC 8058. Public on purpose: an email client must reach these without a session. GET asks
+  // (link scanners prefetch), POST acts (that is the whole point of the two-method design).
+  routes.get("/unsubscribe/:token", async (c) => {
+    const token = c.req.param("token");
+    const valid = verifyUnsubscribeToken(token) !== null;
+    return c.html(
+      renderUnsubscribePage({ outcome: valid ? "confirm" : "invalid", token }),
+      valid ? 200 : 400,
+    );
+  });
+
+  routes.post("/unsubscribe/:token", async (c) => {
+    const token = c.req.param("token");
+    const result = await service.unsubscribeByToken(token);
+    const status = result.outcome === "done" ? 200 : 400;
+    return c.html(
+      renderUnsubscribePage({ outcome: result.outcome, token, email: result.email }),
+      status,
+    );
   });
 
   routes.get("/scheduled", async (c) => {

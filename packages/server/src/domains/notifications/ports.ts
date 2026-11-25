@@ -227,6 +227,11 @@ export interface NotificationsService {
   listScheduled(orgId: string): Promise<Array<{ id: string; deliverAt: string; payload: unknown }>>;
   /** RFC-COMMS-004 §3 — "message everyone in this audience". */
   broadcast(orgId: string, input: BroadcastInput): Promise<BroadcastResultDTO>;
+  /** RFC 8058 one-click unsubscribe; no session, the token is the credential. */
+  unsubscribeByToken(token: string): Promise<{
+    outcome: "done" | "invalid" | "unknown";
+    email: string | null;
+  }>;
   countUnreadInbox(orgId: string, userId: string): Promise<number>;
   markAllInboxRead(orgId: string, userId: string): Promise<number>;
   withdrawMarketingConsent(

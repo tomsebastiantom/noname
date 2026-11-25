@@ -27,7 +27,8 @@ import type { CommsGateMode } from "./gate-mode";
 import { overridesInObserve, resolveGateMode } from "./gate-mode";
 import {
   applyMarketingEmailCompliance,
-  resolveCommunicationPreferencesUrl,
+  buildUnsubscribeUrl,
+  resolvePublicOrigin,
 } from "./marketing-compliance";
 import {
   loadUserPreferences,
@@ -53,6 +54,8 @@ import type { CommsJobData, CommsLane } from "./queue";
 import { laneForPurpose } from "./queue";
 import { applyQuietHours, localHourIn } from "./quiet-hours";
 import type { ScheduledPayload } from "./scheduled";
+import { unsubscribeByToken as applyUnsubscribeByToken } from "./unsubscribe";
+import { signUnsubscribeToken } from "./unsubscribe-token";
 
 export function createNotificationsService(deps: {
   secrets: Pick<SecretsService, "resolveCommsCredentials">;
@@ -125,20 +128,6 @@ export function createNotificationsService(deps: {
 
       const rendered = await renderNotificationEmail(template, input.variables ?? {});
 
-      let emailPayload = rendered;
-      let emailHeaders: Record<string, string> | undefined;
-      if (template.category === "marketing") {
-        const settings = tenantSettings ? await tenantSettings.get(orgId) : null;
-        const prefsUrl = resolveCommunicationPreferencesUrl(settings?.slug ?? null);
-        const compliant = applyMarketingEmailCompliance(rendered, prefsUrl);
-        emailPayload = {
-          subject: compliant.subject,
-          html: compliant.html,
-          text: compliant.text,
-        };
-        emailHeaders = compliant.headers;
-      }
-
       // `to` may come from the caller, or from the contact the caller identified by user id.
       const contact =
         input.userId && deps.contacts
@@ -147,6 +136,33 @@ export function createNotificationsService(deps: {
       const to = input.to ?? contact?.email ?? undefined;
       if (!to) {
         throw new ValidationError("to", "Notification email requires an address");
+      }
+
+      let emailPayload = rendered;
+      let emailHeaders: Record<string, string> | undefined;
+      if (template.category === "marketing") {
+        const settings = tenantSettings ? await tenantSettings.get(orgId) : null;
+        const origin = resolvePublicOrigin(settings?.slug ?? null);
+        const prefsUrl = `${origin}/account/communication-preferences`;
+        // RFC 8058: the unsubscribe URL must identify this recipient, so it is signed per contact.
+        // Without a contact we fall back to the account page and drop the one-click promise.
+        const recipient =
+          contact ??
+          (deps.contacts ? await deps.contacts.findContactByAddress(orgId, "email", to) : null);
+        const unsubscribeUrl = recipient
+          ? buildUnsubscribeUrl(origin, signUnsubscribeToken({ orgId, contactId: recipient.id }))
+          : undefined;
+
+        const compliant = applyMarketingEmailCompliance(rendered, {
+          prefsUrl,
+          ...(unsubscribeUrl ? { unsubscribeUrl } : {}),
+        });
+        emailPayload = {
+          subject: compliant.subject,
+          html: compliant.html,
+          text: compliant.text,
+        };
+        emailHeaders = compliant.headers;
       }
 
       return queueRenderedEmail(queueDeps, orgId, {
@@ -687,6 +703,11 @@ export function createNotificationsService(deps: {
 
     removeDevice(orgId, userId, deviceId) {
       return storage.deleteDeviceToken(orgId, userId, deviceId);
+    },
+
+    /** RFC 8058: the public, login-free unsubscribe the email header points at. */
+    unsubscribeByToken(token) {
+      return applyUnsubscribeByToken(storage, token);
     },
 
     /** Operator actions for scheduled sends (RFC-COMMS-003 §4). */
