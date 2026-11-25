@@ -1,0 +1,114 @@
+# RFC — COMMS-004: the control surface (broadcast, inbox depth)
+
+**Status:** **Implemented — broadcast and inbox depth** (preference centre deferred)
+**Date:** 2026-11-24
+**Baseline:** `a486e35` (RFC-003 closed)
+**Part of:** [RFC-COMMS-000](RFC-COMMS-000-PROGRAM.md)
+**Depends on:** [RFC-COMMS-001](RFC-COMMS-001-FOUNDATION.md) (gate, contacts) · `domains/audiences` (definitions, membership)
+
+---
+
+## 1. The decision
+
+The layer can already message one person well. This RFC adds the two things an operator does that a
+developer never would: **"message everyone in this audience"** and **"what needs my attention?"**.
+
+Both are compositions of what exists — a membership query and an inbox query — not new subsystems.
+
+---
+
+## 2. Scope
+
+| In | Out (and where) |
+|---|---|
+| audience → recipients reverse index | scheduling a broadcast (003 exists; the endpoint takes no `sendAt` yet) |
+| `POST /notifications/broadcast` | a broadcast composer UI (a json-render panel, later) |
+| per-recipient idempotency + counts | per-recipient **frequency cap** (003b with digest) |
+| `GET /inbox/unread-count`, `POST /inbox/read-all` | inbox tabs/archive (a UI concern) |
+| — | preference centre + timezone capture (below) |
+
+---
+
+## 3. Broadcast
+
+```
+POST /notifications/broadcast { audienceKey, trigger, variables?, limit? }
+  → listActiveMemberUserIds(orgId, audienceKey, now, limit)     // the reverse index
+  → for each member: contact → notify({ userId, to, phone, idempotencyKey })
+  → { broadcastId, recipients, sent, skipped, failed }
+```
+
+Design decisions, and why:
+
+| Decision | Reason |
+|---|---|
+| **One `notify()` per member**, not a bulk insert | every recipient gets the same gate, preferences, suppression and quiet-hours treatment as a single send. A bulk path would be a second, weaker gate. |
+| **Per-recipient idempotency** `broadcast:{id}:{userId}` | a retried request cannot double-send; the delivery row's unique `(org_id, idempotency_key)` enforces it. |
+| **Counts, not rows, in the response** | 500 delivery rows are not an API response. The operator gets `sent/skipped/failed`; the detail is the delivery log, filterable by trigger. |
+| **A member with no address is `skipped`**, not `failed` | "no email yet" is a data fact, not an error. |
+| **A failure does not stop the loop** | one broken recipient must not abandon the other 499. |
+| **`limit` defaults to 500, caps at 5,000** | a synchronous request must not fan out 50k sends; larger audiences belong to a queued broadcast (below). |
+
+**Synchronous and bounded.** The request loops in-process. That is honest for hundreds of recipients
+and wrong for tens of thousands; when a tenant needs more, the fix is a `comms_broadcasts` row plus a
+worker that processes recipients in batches — the same shape as `comms_scheduled`. That is deferred,
+with the trigger written here: **a broadcast that takes longer than a request timeout**.
+
+The reverse index is `listActiveMemberUserIds(orgId, key, asOf, limit)`: active, not revoked, not
+expired, de-duplicated. It is the audience side of the "segment once, use it for content, message and
+measurement" argument.
+
+---
+
+## 4. Inbox depth
+
+| Endpoint | Returns |
+|---|---|
+| `GET /inbox/unread-count` | `{ unread }` — one indexed count, for the bell badge |
+| `POST /inbox/read-all` | `{ marked }` — the "archive everything" the inbox panel lacked |
+
+Both are scoped to the signed-in user; neither can see another user's inbox.
+
+---
+
+## 5. Acceptance
+
+1. Broadcast to a 2-person audience with known addresses → `sent: 2`, two jobs.
+2. A member with no email or phone → `skipped: 1`, the rest still send.
+3. Retrying the same broadcast request does not double-send (idempotency key per recipient).
+4. Unread count reflects the inbox; `read-all` returns how many it marked and the count becomes 0.
+5. A broadcast to an unknown audience key → `recipients: 0`, not an error.
+6. Audiences not wired (a deployment without the domain) → `ServiceUnavailable`, not a silent zero.
+
+---
+
+## 6. Deferred
+
+- **Preference centre + timezone capture.** Quiet hours (003) read `contact.timezone`; nothing in the
+  product sets it yet. That is the next small piece: a self-service route that writes the timezone
+  and the channel toggles on one page — and it is what makes quiet hours actually fire.
+- **Queued broadcast** for audiences beyond a request budget (trigger above).
+- **Per-recipient frequency cap** ("no more than 3 marketing messages a day") — pairs with 003b.
+- **Broadcast in the UI** — a json-render panel over this endpoint.
+
+---
+
+## 7. Risks
+
+| Risk | Mitigation |
+|---|---|
+| Slow request on a large audience | bounded `limit`, per-recipient isolation, and the queued-broadcast trigger written down |
+| Partial failure looks like success | the response splits `sent/skipped/failed`; a non-zero `failed` is the signal |
+| Retry storm doubles sends | idempotency per recipient; the delivery row is the arbiter |
+| Audience index drift (membership changed mid-loop) | the member list is resolved once, at request time — a broadcast is a point-in-time action, and the counts say how many it saw |
+
+---
+
+## 8. Open questions
+
+1. **Should a broadcast be blocked while a previous one to the same audience is running?** (Recommendation:
+   no — the idempotency key makes a retry harmless, and an operator may legitimately send twice.)
+2. **Where does `broadcastId` live?** Today only in the response and the idempotency key; grouping rows
+   by it needs a column (or a prefix filter). (Recommendation: add the column when the UI needs it.)
+3. **Should skipped-with-no-address members be reported per person?** (Recommendation: yes, in the
+   People panel — "unreachable" is already visible there.)
