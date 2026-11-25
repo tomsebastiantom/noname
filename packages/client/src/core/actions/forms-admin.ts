@@ -38,11 +38,20 @@ export interface FormAdminField {
 
 export interface FormSubmissionRow {
   id: string;
+  formId: string;
+  formVersion: number;
   status: string;
   createdAt: string;
   data: Record<string, unknown>;
   consentVersion: string | null;
   clientKey: string | null;
+}
+
+export interface FormSubmissionPage {
+  items: FormSubmissionRow[];
+  nextBefore: string | null;
+  /** Field labels per form revision, keyed `${formId}:${formVersion}` — the contract each row was checked against. */
+  definitions: Record<string, { title: string; fields: { key: string; label: string; type: string }[] }>;
 }
 
 async function loadForms(setState: (path: string, value: unknown) => void): Promise<void> {
@@ -68,7 +77,7 @@ async function loadSubmissions(
   setState(STATE.submissionsError, null);
   try {
     const query = status ? `?status=${encodeURIComponent(status)}` : "";
-    const page = await apiFetchData<{ items: FormSubmissionRow[]; nextBefore: string | null }>(
+    const page = await apiFetchData<FormSubmissionPage>(
       `/api/forms/${encodeURIComponent(formId)}/submissions${query}`,
     );
     setState(STATE.submissions, page);
@@ -77,7 +86,7 @@ async function loadSubmissions(
       STATE.submissionsError,
       cause instanceof Error ? cause.message : "Failed to load submissions",
     );
-    setState(STATE.submissions, { items: [], nextBefore: null });
+    setState(STATE.submissions, { items: [], nextBefore: null, definitions: {} });
   } finally {
     setState(STATE.submissionsLoading, false);
   }

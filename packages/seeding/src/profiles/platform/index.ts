@@ -8,7 +8,12 @@ import { createHmac, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { agentTaskCompleteEmailSpec, welcomeEmailSpec } from "@noname/fixtures/notifications";
+import {
+  agentTaskCompleteEmailSpec,
+  formConfirmationEmailSpec,
+  formSubmittedEmailSpec,
+  welcomeEmailSpec,
+} from "@noname/fixtures/notifications";
 import { demoSpec } from "@noname/layout-defaults/specs";
 import { config as loadEnv } from "dotenv";
 import {
@@ -233,8 +238,13 @@ async function runPlatformSeed() {
   let health: Response;
   try {
     health = await fetch(`${API_BASE}/health`);
-  } catch {
-    throw new Error(`API server not reachable at ${API_BASE} — start with: pnpm dev`);
+  } catch (cause) {
+    // Surface the underlying cause: "not reachable" alone sends the reader looking at the wrong thing when the
+    // real failure is a timeout or a refused connection on a host they did not expect.
+    const detail = (cause as { cause?: unknown })?.cause ?? cause;
+    throw new Error(
+      `API server not reachable at ${API_BASE} — start with: pnpm dev (${String(detail)})`,
+    );
   }
   if (!health.ok) {
     throw new Error(`API server not healthy at ${API_BASE} — start with: pnpm dev`);
@@ -383,6 +393,21 @@ async function ensureNotificationEmailTemplates(): Promise<void> {
       template_key: "welcome",
       subject: "Welcome",
       spec: welcomeEmailSpec,
+      category: "transactional",
+    },
+    {
+      // The forms fan-out alerts the operator with `notify({ trigger: "form.submitted" })`; the trigger resolves to
+      // the template whose key matches, so the key must be the trigger.
+      template_key: "form-submitted",
+      subject: "New form submission",
+      spec: formSubmittedEmailSpec,
+      category: "operational",
+    },
+    {
+      // A form opts into this by setting settings.confirmationTrigger = "form-confirmation".
+      template_key: "form-confirmation",
+      subject: "Thanks for your answer",
+      spec: formConfirmationEmailSpec,
       category: "transactional",
     },
   ] as const;
@@ -674,7 +699,11 @@ async function ensureDemoForm(): Promise<void> {
       title: "Contact us",
       description: "Tell us what you need and we will get back to you.",
       fields,
-      settings: { successMessage: "Thanks — we will be in touch." },
+      settings: {
+        successMessage: "Thanks — we will be in touch.",
+        confirmationTrigger: "form-confirmation",
+        notifyEmails: ["ops@example.com"],
+      },
     });
   } else {
     const created = await api<{ data: { id: string } }>("POST", "/api/forms", {
@@ -682,13 +711,17 @@ async function ensureDemoForm(): Promise<void> {
       description: "Tell us what you need and we will get back to you.",
       slug: DEMO_FORM_SLUG,
       fields,
-      settings: { successMessage: "Thanks — we will be in touch." },
+      settings: {
+        successMessage: "Thanks — we will be in touch.",
+        confirmationTrigger: "form-confirmation",
+        notifyEmails: ["ops@example.com"],
+      },
     });
     formId = created.data.id;
   }
 
-  if (existing?.status !== "published") {
-    await api("POST", `/api/forms/${formId}/publish`);
-  }
+  // Always publish after the upsert: the fan-out reads the *frozen* revision, so a seed that only updates the draft
+  // would leave the published contract with the old settings (no confirmation trigger, no operator recipients).
+  await api("POST", `/api/forms/${formId}/publish`);
   console.log(`Demo form ready at /f/${DEMO_FORM_SLUG}`);
 }

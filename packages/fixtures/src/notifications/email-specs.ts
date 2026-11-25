@@ -48,3 +48,65 @@ export const agentTaskCompleteEmailSpec = {
     },
   },
 } as const;
+
+/**
+ * Operator alert: "someone submitted your form". Trigger `form.submitted` resolves to this template by key.
+ * Variables come from the forms fan-out: `form_title`, `respondent`.
+ */
+export const formSubmittedEmailSpec = {
+  root: "html",
+  elements: {
+    html: { type: "Html", props: {}, children: ["head", "body"] },
+    head: { type: "Head", props: {}, children: ["preview"] },
+    preview: { type: "Preview", props: { text: "New form submission" }, children: [] },
+    body: { type: "Body", props: {}, children: ["container"] },
+    container: { type: "Container", props: {}, children: ["heading", "who", "hint"] },
+    heading: {
+      type: "Heading",
+      props: {
+        as: "h2",
+        text: { $state: "/form_title", $fallback: "A form was submitted" },
+      },
+      children: [],
+    },
+    who: {
+      type: "Text",
+      props: { text: { $state: "/respondent", $fallback: "Someone" } },
+      children: [],
+    },
+    hint: {
+      type: "Text",
+      props: { text: "Open Forms → Submissions to read the answer." },
+      children: [],
+    },
+  },
+} as const;
+
+/**
+ * Respondent confirmation. A form opts in by setting `settings.confirmationTrigger = "form.confirmation"`.
+ * Variables: `name`, `form_title`.
+ */
+export const formConfirmationEmailSpec = {
+  root: "html",
+  elements: {
+    html: { type: "Html", props: {}, children: ["head", "body"] },
+    head: { type: "Head", props: {}, children: ["preview"] },
+    preview: { type: "Preview", props: { text: "Thanks — we have your answer" }, children: [] },
+    body: { type: "Body", props: {}, children: ["container"] },
+    container: { type: "Container", props: {}, children: ["greeting", "thanks"] },
+    greeting: {
+      type: "Text",
+      props: { text: { $state: "/name", $fallback: "Hi" } },
+      children: [],
+    },
+    thanks: {
+      type: "Text",
+      props: {
+        text: {
+          $template: "Thanks for your answer to ${/form_title}. We will be in touch.",
+        },
+      },
+      children: [],
+    },
+  },
+} as const;

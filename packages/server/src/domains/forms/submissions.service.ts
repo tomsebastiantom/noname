@@ -72,6 +72,11 @@ export interface SubmissionPage {
   items: SubmissionDTO[];
   /** Pass back as `before` for the next page. */
   nextBefore: string | null;
+  /**
+   * Field labels per form revision, for the submissions on this page, keyed `${formId}:${formVersion}`. A submission
+   * is labelled with the definition it was validated against, so renaming a field later does not relabel old answers.
+   */
+  definitions: Record<string, { title: string; fields: { key: string; label: string; type: string }[] }>;
 }
 
 export interface FormSubmissionsService {
@@ -232,10 +237,34 @@ export function createFormSubmissionsService(deps: {
       const limit = Math.min(filters.limit ?? 50, 200);
       const rows = await submissions.list(orgId, { ...filters, limit: limit + 1 });
       const page = rows.slice(0, limit);
+
+      // Resolve the definition each page row was validated against. One lookup per (form, revision), not per row.
+      const definitions: SubmissionPage["definitions"] = {};
+      const versions = new Map<string, { formId: string; version: number }>();
+      for (const row of page) {
+        versions.set(`${row.formId}:${row.formVersion}`, {
+          formId: row.formId,
+          version: row.formVersion,
+        });
+      }
+      for (const [key, target] of versions) {
+        const snapshot = await forms.resolveVersion(orgId, target.formId, target.version);
+        if (!snapshot) continue;
+        definitions[key] = {
+          title: snapshot.definition.title,
+          fields: snapshot.definition.fields.map((field) => ({
+            key: field.key,
+            label: field.label,
+            type: field.type,
+          })),
+        };
+      }
+
       return {
         items: page,
         nextBefore:
           rows.length > limit ? (page[page.length - 1]?.createdAt.toISOString() ?? null) : null,
+        definitions,
       };
     },
 

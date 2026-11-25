@@ -1,1 +1,6 @@
-export { agentTaskCompleteEmailSpec, welcomeEmailSpec } from "./email-specs";
+export {
+  agentTaskCompleteEmailSpec,
+  formConfirmationEmailSpec,
+  formSubmittedEmailSpec,
+  welcomeEmailSpec,
+} from "./email-specs";

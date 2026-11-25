@@ -96,7 +96,7 @@ export function registerFormOutboundRouter(deps: {
     for (const [index, address] of notifyEmails.entries()) {
       try {
         await deps.notify(payload.orgId, {
-          trigger: "form.submitted",
+          trigger: "form-submitted",
           to: address,
           locale: typeof row.meta.locale === "string" ? row.meta.locale : undefined,
           variables: {

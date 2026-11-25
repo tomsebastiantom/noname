@@ -4,7 +4,12 @@ import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
 import { Label } from "../../../components/ui/label";
 import { ADMIN_STATE } from "../../../core/admin-state";
-import type { FormAdminField, FormAdminRow, FormSubmissionRow } from "../../../core/actions/forms-admin";
+import type {
+  FormAdminField,
+  FormAdminRow,
+  FormSubmissionPage,
+  FormSubmissionRow,
+} from "../../../core/actions/forms-admin";
 import { useMountAction } from "../../../core/components/MountAction";
 import type { ComponentCtx } from "../../../core/components/types";
 
@@ -89,9 +94,7 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
   const loading = useStateValue<boolean>(ADMIN_STATE.forms.loading) ?? false;
   const error = useStateValue<string | null>(ADMIN_STATE.forms.error);
   const notice = useStateValue<string | null>(ADMIN_STATE.forms.notice);
-  const page = useStateValue<{ items: FormSubmissionRow[]; nextBefore: string | null } | null>(
-    ADMIN_STATE.forms.submissions,
-  );
+  const page = useStateValue<FormSubmissionPage | null>(ADMIN_STATE.forms.submissions);
   const submissionsLoading =
     useStateValue<boolean>(ADMIN_STATE.forms.submissionsLoading) ?? false;
   const submissionsError = useStateValue<string | null>(ADMIN_STATE.forms.submissionsError);
@@ -641,7 +644,7 @@ function SubmissionsView({
 }: {
   props: FormsAdminProps;
   form: FormAdminRow;
-  page: { items: FormSubmissionRow[]; nextBefore: string | null } | null;
+  page: FormSubmissionPage | null;
   loading: boolean;
   error: string | null;
   status: string;
@@ -652,7 +655,13 @@ function SubmissionsView({
   onExport: () => void;
 }) {
   const items = page?.items ?? [];
-  const byKey = new Map(form.definition.fields.map((field) => [field.key, field.label]));
+  // Label each row with the revision it was validated against; fall back to the current definition only when the
+  // snapshot could not be resolved (e.g. a row from outside this form's history).
+  const labelsFor = (row: FormSubmissionRow): Map<string, string> => {
+    const pinned = page?.definitions?.[`${row.formId}:${row.formVersion}`];
+    const fields = pinned?.fields ?? form.definition.fields;
+    return new Map(fields.map((field) => [field.key, field.label]));
+  };
 
   return (
     <div className="space-y-4">
@@ -714,12 +723,15 @@ function SubmissionsView({
                     >
                       {new Date(row.createdAt).toLocaleString()}
                     </button>
+                    <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                      rev {row.formVersion}
+                    </span>
                     {expanded === row.id ? (
                       <dl className="mt-2 space-y-1">
                         {Object.entries(row.data).map(([key, value]) => (
                           <div key={key} className="grid grid-cols-[minmax(8rem,auto)_1fr] gap-2">
                             <dt className="text-xs text-muted-foreground">
-                              {byKey.get(key) ?? key}
+                              {labelsFor(row).get(key) ?? key}
                             </dt>
                             <dd className="break-words text-sm">{formatAnswer(value)}</dd>
                           </div>

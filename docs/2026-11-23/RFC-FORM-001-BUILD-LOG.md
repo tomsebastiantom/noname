@@ -163,14 +163,46 @@ panel" for the demo admin as well, while `/admin/forms` renders the shell with n
 11 restarts), not a forms regression. Fixing it needs the demo users' project grants re-established (re-run
 `init:zitadel` + seed, or re-grant the admin role), after which the same browser script should be re-run.
 
+## Fan-out templates and pinned-revision labels (2026-11-25)
+
+**Notification templates.** The fan-out was failing to find its templates for a subtle reason: `template_key` must match
+`^[a-z0-9]+(?:-[a-z0-9]+)*$` ([email-template.ts](../../packages/server/src/domains/notifications/email-template.ts)),
+so dotted keys like `form.submitted` are rejected and the lookup falls through to "not found". The platform convention
+is kebab-case (`agent-task-complete`, `welcome`), so the forms notifications now follow it:
+
+| Trigger | Template (seeded) | Category |
+|---|---|---|
+| `form-submitted` | `form-submitted` — "New form submission" | operational |
+| `form-confirmation` (a form opts in via `settings.confirmationTrigger`) | `form-confirmation` — "Thanks for your answer" | transactional |
+
+The **event** stays `forms.submitted` (analytics, webhooks, audiences), only the notification trigger is kebab-case.
+`resolveTemplateId` falls back to the trigger name when no trigger map is configured, so no tenant-settings mapping is
+needed. The demo seed publishes the `contact` form with `notifyEmails` and that confirmation trigger, and now
+**republishes after every upsert** — the fan-out reads the frozen revision, so updating only the draft left the
+published contract with the old settings (which is exactly what the first test run hit).
+
+Verified on the running stack, after a browser submission:
+
+```
+comms_deliveries: form-submitted    → ops@example.com     queued (resend)
+                  form-confirmation → visitor@example.com queued (resend)
+comms_contacts:   ops@example.com, visitor@example.com     source "send"
+```
+
+So the submission → contact join the comms program needed is exercised by the forms path.
+
+**Pinned-revision labels.** The submissions page now returns `definitions` keyed `${formId}:${formVersion}` — the field
+labels of the exact revision each row was validated against — and the panel labels each expanded answer from that, with
+`rev N` shown next to the timestamp. Proven with a purpose-built form: publish rev 1, submit, rename `Message` →
+`How can we help?`, publish rev 2, submit again. The rev-1 label stays `Message`, the rev-2 label is the new one, and
+both rows resolve their own snapshot.
+
 ## Open items
 
 - **Admin panel browser pass** — the projection drops every admin panel because the session token has no project-roles
   claim (see above). `/admin` and `/admin/content` are refused for the same reason, so this is an identity/env problem:
   re-establish the demo users' ZITADEL grants, then re-run `.tools/forms-browser.mjs` (client on :5173).
-- **Notification templates** — seed a `notification_email` entry for the `form.submitted` trigger (operator alert),
-  and a confirmation template for the form's `confirmationTrigger`. Until then the fan-out's email half fails quietly
-  (the error is caught and logged; the submission still succeeds).
-- **Submission detail after an edit** — the admin labels answers using the form's **current** definition. A submission
-  from an older revision shows raw keys for fields the operator has since renamed or removed. The server can resolve
-  the pinned snapshot (`resolveVersion`); the panel does not call it yet.
+- **Delivery of the queued emails** — the fan-out creates `queued` delivery rows (provider `resend`) and contacts; whether
+  the mail actually leaves depends on the tenant's comms credentials and the outbound worker, which belongs to the comms
+  program.
+- **Plan-localized form labels** — still single-locale; the locale maps belong with the field-catalogue RFC (003).

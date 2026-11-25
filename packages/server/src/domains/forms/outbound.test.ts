@@ -103,7 +103,7 @@ describe("forms outbound fan-out", () => {
   it("sends the confirmation to the respondent and the alert to the operator", async () => {
     await dispatch();
     const triggers = notify.mock.calls.map((call) => (call[1] as { trigger: string }).trigger);
-    expect(triggers).toEqual(["form.confirm", "form.submitted"]);
+    expect(triggers).toEqual(["form.confirm", "form-submitted"]);
     expect((notify.mock.calls[0]?.[1] as { to?: string } | undefined)?.to).toBe("ada@example.com");
     expect((notify.mock.calls[1]?.[1] as { to?: string } | undefined)?.to).toBe("ops@example.com");
   });
