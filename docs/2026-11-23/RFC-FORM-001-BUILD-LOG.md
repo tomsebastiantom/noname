@@ -1,0 +1,103 @@
+# RFC-FORM-001 — build log
+
+**Baseline:** `43d4a6e`. **Started:** 2026-11-24. **Plan:** [RFC-FORM-001](RFC-FORM-001-BASE.md) §8.
+
+This is the implementation record: what exists now, what was verified, and where the code deviates from the RFC (with
+the reason). The RFC remains the design; this file is the state.
+
+---
+
+## Status
+
+| # | Workstream | State |
+|---|---|---|
+| — | Spike: `$bindState` / field primitives | **done** — see RFC §2.1 (B2 cut from 4–5 d to 2–3 d) |
+| B0 | `form` lifecycle: create / update / publish / archive / revisions | **done** |
+| B1 | Form contract: field types, publish gate, submission validator, client checks | **done** |
+| B2 | Field blocks + `FormBlock` + catalog wiring | **done** (client side; see deviations) |
+| B3 | `form_submissions` table + repository | **done** (schema + adapter; DB push pending — stack was down) |
+| B4 | `forms.render` / `forms.submit` capabilities + spam gate + rate limits | **done** |
+| B5 | `forms.submitted` fan-out (webhooks, notifications, audience activity) | **done** |
+| B6 | Admin surfaces (`FormsAdmin` panel: list / editor / submissions, actions, layout, route) | **done** |
+| B7 | Retention: `retention_until`, purge schedule, soft-delete filters | **done** |
+| — | Live pass bar (8 cases) | **blocked on the local stack** (podman socket + API were down; not restarted) |
+
+**Verified:** `pnpm typecheck` clean (all packages) · `pnpm test` **1398 passed / 8 skipped**, no regressions ·
+`biome lint` clean on every touched path (repo-wide lint has 12 pre-existing errors in unrelated files).
+
+---
+
+## What was built, by file
+
+| File | What it is |
+|---|---|
+| `packages/documents/src/forms.ts` | The contract: 12 field types, `validateFormDefinition`, `validatePublishableForm`, `validateFormSubmission`, `fieldChecks`, `identifyingAnswer`, `consentAnswers`, `defaultFormPresentation`, `blockForFieldType`. Pure — imported by server and client. |
+| `packages/documents/src/forms.test.ts` | 23 tests: authoring, publish gate, submission validation (unknown key, required, email/phone/url/date/options/ranges), consent versioning, derived checks, spec generation. |
+| `packages/server/src/domains/forms/service.ts` | Form lifecycle over `documents` (type `form`) + frozen `form_version` snapshots. |
+| `packages/server/src/domains/forms/service.test.ts` | 13 tests: slug, duplicate slug, publish snapshot, revision pinning after edit, publish gate, archive, tenant isolation. |
+| `packages/server/src/domains/forms/submissions.service.ts` | `render`, `submit` (rate limit → spam signals → pin revision → validate → idempotent insert), `list` (keyset), `get`, `softDelete`, `exportCsv`, `purgeExpired`. |
+| `packages/server/src/domains/forms/submissions.service.test.ts` | 14 tests: happy path, unknown/required, honeypot, too-fast, idempotency, version pinning after republish, unknown revision, tenant rate limit, fail-open, pagination, CSV quoting, soft delete. |
+| `packages/server/src/domains/forms/schema.ts` | `form_submissions` (drizzle): `form_version`, `status`, `data`, `meta`, `consent_at`, `consent_version`, `client_key` (partial unique), `retention_until`, `deleted_at`; indexes for form/org time and retention. |
+| `packages/server/src/domains/forms/adapters/postgres.ts` | Repository; insert is idempotent on `(org, form, client_key)`; bounded purge. |
+| `packages/server/src/domains/forms/capabilities.ts` | `forms.render` (query) + `forms.submit` (command), both `publicAccess: "publishable-key"`; input zod; per-org address hashing. |
+| `packages/server/src/domains/forms/outbound.ts` | Subscriber: webhook delivery, confirmation `notify()`, operator alerts, `forms.submitted` audience activity — isolated effects, ids-only event. |
+| `packages/server/src/domains/forms/outbound.test.ts` | 7 tests: subscription, webhook, both notifications, activity for signed-in only, failure isolation, missing row. |
+| `packages/server/src/domains/forms/activity.ts` | `forms.submitted` v1 activity type (`form_id`, `form_version`, `consent_granted`). |
+| `packages/server/src/domains/forms/routes.ts` | Admin API: forms CRUD, publish/archive, submissions list/detail/delete, CSV export (permission-gated). |
+| `packages/server/src/domains/forms/routes.test.ts` | 7 tests: org scoping, create validation, 404, publish/archive, submission filters, soft delete, CSV content type. |
+| `packages/server/src/domains/forms/events.ts` · `index.ts` | Event names, public exports. |
+| `packages/server/src/domains/forms/test-storage.ts` | In-memory `DocumentStorage` for the lifecycle tests. |
+| `packages/catalog/src/core.ts` | Catalog schemas: `FieldPhone`, `FieldUrl`, `FieldDate`, `FieldRating`, `FieldConsent`, `FieldChoiceGroup`, `FieldHoneypot`, `FormBlock`; actions `loadPublicForm`, `submitForm`. |
+| `packages/client/src/core/components/forms/field-controls.tsx` | Presentational controls (text, long text, select, checkbox, phone, url, date, rating, consent, choice group, honeypot). |
+| `packages/client/src/core/components/forms/field-blocks.tsx` | Catalog blocks for the 7 types shadcn does not ship, bound with `useBoundProp`. |
+| `packages/client/src/core/components/FormBlock.tsx` | The session: loads by slug, renders from the definition, validates with the **same** validator, submits via the catalog action, success/error states. |
+| `packages/client/src/core/forms-state.ts` · `forms-api.ts` · `actions/forms.ts` | State paths, capability transport (publishable key + `Idempotency-Key`), action handlers. |
+| `packages/workers/src/routes/proxy.ts` | Forwards the client address as `x-client-address` (rate limiting only, never identity). |
+| `packages/server/src/domains/capabilities/{registry,routes}.ts` | `CapabilityContext.clientAddress`. |
+| `packages/server/src/shared/redis-counter.ts` | Fixed-window counter (fail-open at the call site). |
+| `packages/server/src/domains/schedules/definitions.ts` | `forms-retention-purge` schedule (dry-run by default, 500 rows/run). |
+| `packages/server/src/bootstrap.ts` · `drizzle.ts` · `drizzle.config.ts` · `domain-events.ts` | Wiring, schema registration, `FormEvents` in the analytics event sources. |
+| `packages/client/src/admin/components/forms/FormsAdmin.tsx` | The operator surface: **list** (create, publish, archive, submissions), **editor** (title/description/settings + a field table with type, required, options, reorder, remove), **submissions** (filter, expand to label→answer, CSV, delete). |
+| `packages/client/src/core/actions/forms-admin.ts` | Panel actions: load/create/save/publish/archive forms, load/delete/export submissions. Publish saves the supplied draft first, so "Publish" never ships a stale revision. |
+| `packages/catalog/src/{admin-components,admin-actions}.ts` | `FormsAdmin` panel schema (flat props, 34 labels) and the eight admin action schemas. |
+| `packages/layout-defaults/src/{labels,specs,index}.ts` | `formsAdminLabels`, `adminFormsSpec`, the `admin_forms` catalogue entry, and the sidebar item. |
+| `packages/client/src/{platform-routes,auth/admin-routes}.ts` | `/admin/forms` → template `admin_forms`, route id `forms`. |
+| `packages/auth/src/capabilities.ts` | `FormsAdmin` classified: visible with `CONTENT_DRAFT_WRITE`; the publish call itself needs `CONTENT_PUBLISH` at the route. |
+
+---
+
+## Deviations from the RFC (and why)
+
+1. **Forms are written directly through `DocumentStorage`, not the `content` service.** The content service requires a
+   registered `content_type` row, which would make "can this tenant have forms" depend on a seed step. Forms carry
+   their own validator, so the row is created with `storage.createDocument` and the contract lives in one place.
+2. **Versioning is `data.revision` + `form_version` snapshot rows** (`type: "form_version"`, `key: formId`,
+   `segment: r{n}`) rather than successive `documents.version` rows. Content updates are in-place and do not bump
+   `version`, so the RFC's "publish creates version N+1" needed an explicit snapshot; the snapshot is also what
+   `resolveVersion` reads when a submission arrives against an older revision.
+3. **`forms.render` is a POST capability, not a new public GET route.** It keeps the "no new edge route" property;
+   a GET would have meant a new `PUBLIC_ROUTES` pattern (a worker change) for the same result.
+4. **A slug is stable across renames.** Renaming a form keeps the URL already shared; changing it is explicit.
+5. **A consent field is implicitly required.** A consent checkbox a visitor can skip does not record a decision.
+6. **Public capabilities also declare `permission: STOREFRONT_VIEW`.** The capability route refuses an authenticated
+   caller when a descriptor has `publicAccess` but no `permission`; without it a signed-in visitor submitting a form
+   would get a 403.
+7. **The client address is forwarded by the edge** as `x-client-address`. The origin hashes it with the org as salt
+   before storing; it is used only for the per-address rate limit.
+8. **`FormBlock` renders from the form definition**, not from a stored `presentation` spec. The spec is what the
+   operator will customise later ([RFC-FORM-002](RFC-FORM-002-LOGIC-AND-COMPUTE.md)); for the base, one source of
+   truth (the fields) is the safer default, and the catalog field blocks remain available for composed pages.
+
+---
+
+## Open items
+
+- **DB push** — `pnpm --filter @noname/server db:push` to create `form_submissions`. The local stack was down during
+  this build; the schema is registered in `drizzle.config.ts` and `drizzle.ts`, and `pnpm typecheck` covers the
+  module, but the table has not been created in a live database yet.
+- **Live pass bar** — the eight acceptance cases in RFC §8 have not been exercised against a running stack.
+- **Form layout/route** — a page still has to embed `<FormBlock formSlug="…">`; the canonical `/f/{slug}` route from
+  [RFC-FORM-003](RFC-FORM-003-FIELDS-CAPTURE-OPS.md) §5.1 is not built (003 scope).
+- **Submission detail after an edit** — the admin labels answers using the form's **current** definition. A submission
+  from an older revision shows raw keys for fields the operator has since renamed or removed. The server can resolve
+  the pinned snapshot (`resolveVersion`); the panel does not call it yet.
