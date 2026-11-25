@@ -4,14 +4,16 @@ import { audienceActions } from "./audiences";
 import { authActions } from "./auth";
 import { contentActions } from "./content";
 import { flagActions } from "./flags";
+import { formsActions } from "./forms";
+import { formsAdminActions } from "./forms-admin";
 import { integrationsActions } from "./integrations";
 import { layoutActions } from "./layout";
 import { navigationActions } from "./navigation";
 import { notificationActions } from "./notifications";
 import { platformActions } from "./platform";
-import { scheduleActions, scheduleCreateActions } from "./schedules";
 import { replayActions } from "./replay";
 import { routingActions } from "./routing";
+import { scheduleActions, scheduleCreateActions } from "./schedules";
 import { scopeActions } from "./scope";
 import { teamActions } from "./team";
 import { tracesActions } from "./traces";
@@ -36,6 +38,8 @@ export const coreActionHandlers = {
   ...flagActions,
   ...integrationsActions,
   ...notificationActions,
+  ...formsActions,
+  ...formsAdminActions,
 } satisfies CatalogActionMap;
 
 export type CoreActionName = keyof typeof coreActionHandlers;

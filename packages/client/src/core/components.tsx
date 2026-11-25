@@ -1,6 +1,16 @@
 import { AccountNotificationPrefsForm } from "./components/AccountNotificationPrefsForm";
 import { AccountNotificationsInbox } from "./components/AccountNotificationsInbox";
 import { AuthLayout } from "./components/AuthLayout";
+import { FormBlock } from "./components/FormBlock";
+import {
+  FieldChoiceGroup,
+  FieldConsent,
+  FieldDate,
+  FieldHoneypot,
+  FieldPhone,
+  FieldRating,
+  FieldUrl,
+} from "./components/forms/field-blocks";
 import { LoginForm } from "./components/LoginForm";
 import { MountAction } from "./components/MountAction";
 import type { ComponentCtx } from "./components/types";
@@ -8,6 +18,16 @@ import type { ComponentCtx } from "./components/types";
 export { AccountNotificationPrefsForm } from "./components/AccountNotificationPrefsForm";
 export { AccountNotificationsInbox } from "./components/AccountNotificationsInbox";
 export { AuthLayout } from "./components/AuthLayout";
+export { FormBlock } from "./components/FormBlock";
+export {
+  FieldChoiceGroup,
+  FieldConsent,
+  FieldDate,
+  FieldHoneypot,
+  FieldPhone,
+  FieldRating,
+  FieldUrl,
+} from "./components/forms/field-blocks";
 export { LoginForm } from "./components/LoginForm";
 export { MountAction } from "./components/MountAction";
 export type { ComponentCtx } from "./components/types";
@@ -148,4 +168,12 @@ export const coreComponents = {
   AccountNotificationsInbox,
   AccountNotificationPrefsForm,
   MountAction,
+  FormBlock,
+  FieldPhone,
+  FieldUrl,
+  FieldDate,
+  FieldRating,
+  FieldConsent,
+  FieldChoiceGroup,
+  FieldHoneypot,
 };

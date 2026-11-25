@@ -1,6 +1,21 @@
 import { z } from "zod";
 import { loginFormMessagesSchema, loginViewFieldsSchema } from "./login-form-labels";
 
+/**
+ * json-render's field-validation vocabulary (`@json-render/core` `check`) — required / email / url / minLength /
+ * maxLength / pattern / min / max / numeric / matches / requiredIf. Kept structural here so the catalog does not
+ * depend on the renderer.
+ */
+export const formChecksSchema = z
+  .array(
+    z.object({
+      type: z.string(),
+      message: z.string(),
+      args: z.record(z.string(), z.unknown()).optional(),
+    }),
+  )
+  .nullable();
+
 /** Platform core — layout, auth shell, and mount hooks. Every extension uses these. */
 export const coreComponentSchemas = {
   GridBase: {
@@ -122,6 +137,117 @@ export const coreComponentSchemas = {
     }),
     description: "Per-user communication channel preferences at /account/communication-preferences",
   },
+  // ---------------------------------------------------------------------------
+  // Forms — field blocks + the form session.
+  //
+  // Field blocks are flat props: copy (`label`, `placeholder`, `helper`) comes from the form document / layout spec,
+  // and `value` is bound with `{ $bindState: "/form/<key>" }`. `checks` is the json-render validation vocabulary
+  // (required / email / url / minLength / …) derived from the same field definition the server enforces.
+  // Blocks that already ship in @json-render/shadcn (Input, Textarea, Select, Checkbox, Radio) are used directly.
+  // ---------------------------------------------------------------------------
+  FieldPhone: {
+    props: z.object({
+      name: z.string().min(1),
+      label: z.string(),
+      required: z.boolean().nullable(),
+      placeholder: z.string().nullable(),
+      helper: z.string().nullable(),
+      autocomplete: z.string().nullable(),
+      value: z.string().nullable(),
+      checks: formChecksSchema,
+    }),
+    description: "Phone number input (tel). Bind value with $bindState.",
+  },
+  FieldUrl: {
+    props: z.object({
+      name: z.string().min(1),
+      label: z.string(),
+      required: z.boolean().nullable(),
+      placeholder: z.string().nullable(),
+      helper: z.string().nullable(),
+      value: z.string().nullable(),
+      checks: formChecksSchema,
+    }),
+    description: "URL input (type=url). Bind value with $bindState.",
+  },
+  FieldDate: {
+    props: z.object({
+      name: z.string().min(1),
+      label: z.string(),
+      required: z.boolean().nullable(),
+      helper: z.string().nullable(),
+      min: z.string().nullable(),
+      max: z.string().nullable(),
+      value: z.string().nullable(),
+      checks: formChecksSchema,
+    }),
+    description: "Date input (ISO value). Bind value with $bindState.",
+  },
+  FieldRating: {
+    props: z.object({
+      name: z.string().min(1),
+      label: z.string(),
+      required: z.boolean().nullable(),
+      helper: z.string().nullable(),
+      max: z.number().min(3).max(10),
+      value: z.number().nullable(),
+    }),
+    description: "1..max rating control. Bind value with $bindState.",
+  },
+  FieldConsent: {
+    props: z.object({
+      name: z.string().min(1),
+      label: z.string(),
+      consentVersion: z.string().min(1),
+      consentPurpose: z.string().min(1),
+      policyHref: z.string().nullable(),
+      helper: z.string().nullable(),
+      value: z
+        .object({ granted: z.boolean(), version: z.string(), at: z.string().optional() })
+        .nullable(),
+    }),
+    description:
+      "Consent checkbox that records { granted, version, at }. Bind value with $bindState; never pre-ticked.",
+  },
+  FieldChoiceGroup: {
+    props: z.object({
+      name: z.string().min(1),
+      label: z.string(),
+      required: z.boolean().nullable(),
+      helper: z.string().nullable(),
+      options: z.array(z.string()).min(2),
+      optionValues: z.array(z.string()).nullable(),
+      multiple: z.boolean(),
+      value: z.union([z.string(), z.array(z.string())]).nullable(),
+      checks: formChecksSchema,
+    }),
+    description:
+      "Radio group (multiple=false) or checkbox group (multiple=true). Bind value with $bindState.",
+  },
+  FieldHoneypot: {
+    props: z.object({
+      name: z.string().min(1),
+      value: z.string().nullable(),
+    }),
+    description:
+      "Invisible anti-spam field. Rendered off-screen and aria-hidden; a filled value marks the submission as spam.",
+  },
+  FormBlock: {
+    props: z.object({
+      formSlug: z.string().min(1),
+      submitLabel: z.string(),
+      submittingLabel: z.string(),
+      successMessage: z.string(),
+      errorMessage: z.string(),
+      loadingLabel: z.string(),
+      unavailableMessage: z.string(),
+      closedMessage: z.string(),
+      honeypotName: z.string().nullable(),
+    }),
+    slots: ["default"],
+    description:
+      "Loads a published form by slug and renders its fields as a real form; submits through the forms.submit capability.",
+  },
 };
 
 export const coreActionSchemas = {
@@ -225,5 +351,27 @@ export const coreActionSchemas = {
       }),
     }),
     description: "Update signed-in user communication preferences",
+  },
+  loadPublicForm: {
+    params: z.object({
+      slug: z.string().min(1),
+    }),
+    description:
+      "Load a published form definition + presentation for rendering (anonymous, publishable key)",
+  },
+  submitForm: {
+    params: z.object({
+      formId: z.string().min(1),
+      formVersion: z.number().int().min(1),
+      slug: z.string().min(1).optional(),
+      control: z
+        .object({
+          honeypot: z.string(),
+          elapsedMs: z.number().nonnegative(),
+          clientKey: z.string().min(1),
+        })
+        .optional(),
+    }),
+    description: "Submit the bound form answers (anonymous, publishable key)",
   },
 };

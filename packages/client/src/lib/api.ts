@@ -149,3 +149,17 @@ export async function apiFetchDataOptional<T>(
 export async function apiFetchVoid(url: string, init: RequestInit = {}): Promise<void> {
   await apiFetch<void>(url, init);
 }
+
+/** Authenticated fetch that returns the raw response text (CSV exports, downloads). */
+export async function apiFetchText(url: string, init: RequestInit = {}): Promise<string> {
+  let res: Response;
+  try {
+    res = await fetch(url, { ...init, headers: mergeHeaders(init) });
+  } catch (err) {
+    throw new Error(formatApiError(err));
+  }
+  if (!res.ok) {
+    await readApiError(res);
+  }
+  return await res.text();
+}
