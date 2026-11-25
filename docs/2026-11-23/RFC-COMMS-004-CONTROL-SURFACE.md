@@ -49,10 +49,20 @@ Design decisions, and why:
 | **A failure does not stop the loop** | one broken recipient must not abandon the other 499. |
 | **`limit` defaults to 500, caps at 5,000** | a synchronous request must not fan out 50k sends; larger audiences belong to a queued broadcast (below). |
 
-**Synchronous and bounded.** The request loops in-process. That is honest for hundreds of recipients
-and wrong for tens of thousands; when a tenant needs more, the fix is a `comms_broadcasts` row plus a
-worker that processes recipients in batches — the same shape as `comms_scheduled`. That is deferred,
-with the trigger written here: **a broadcast that takes longer than a request timeout**.
+**Synchronous and bounded — with a queued path above the bound.** Up to **200 recipients** the request
+loops in-process and answers with real counts. Above that it snapshots the member list into
+`comms_broadcasts`, enqueues a job, and answers `{ status: "queued", broadcastId }`; `GET
+/broadcasts/:id` reports progress.
+
+The queued path is what makes tens of thousands possible without a request timeout:
+
+| Decision | Reason |
+|---|---|
+| **Snapshot the recipients at creation** | a broadcast is a point-in-time action; growing the list mid-run would make the counts meaningless |
+| **Cursor, not offsets** | resumable after a crash; the worker continues where it stopped |
+| **Per-recipient idempotency** `broadcast:{id}:{user}` | re-processing the current batch after a crash cannot double-send |
+| **Batches of 200, at most 100 batches per job** | one huge broadcast cannot monopolise a worker; it finishes across jobs |
+| **Counts accumulate on the row** | `sent/skipped/failed` is the operator's answer; the delivery log is the detail |
 
 The reverse index is `listActiveMemberUserIds(orgId, key, asOf, limit)`: active, not revoked, not
 expired, de-duplicated. It is the audience side of the "segment once, use it for content, message and
@@ -144,8 +154,7 @@ fire.
 
 ## 7. Deferred (with the trigger written down)
 
-- **Queued broadcast** for audiences beyond a request budget (trigger above).
-- **Broadcast in the UI** — a json-render panel over this endpoint.
+- **Broadcast in the UI** — a json-render panel over the endpoint and `GET /broadcasts/:id`.
 - **"Stop all email"** — a deliberate suppression action, distinct from the one-click marketing
   opt-out above.
 - **Checkout wiring for 6.2** — the endpoint exists; the native cart still has to call it.
