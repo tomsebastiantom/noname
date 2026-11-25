@@ -288,6 +288,17 @@ export function createNotificationsRoutes(
     return ok(c, await service.broadcast(orgId, body));
   });
 
+  routes.get("/broadcasts/:id", async (c) => {
+    const auth = await requireHumanPermission(c, PERMISSIONS.INTEGRATIONS_MANAGE);
+    if (auth instanceof Response) return auth;
+    const orgId = getOrgId(c);
+    if (!orgId) {
+      return c.json({ error: "org required" }, 400);
+    }
+    const status = await service.getBroadcastStatus(orgId, c.req.param("id"));
+    return status ? ok(c, status) : c.json({ error: "Not found" }, 404);
+  });
+
   routes.get("/inbox/unread-count", async (c) => {
     const auth = await requireAuthenticatedUser(c);
     if (auth instanceof Response) return auth;

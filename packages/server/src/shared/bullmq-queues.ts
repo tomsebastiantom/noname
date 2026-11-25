@@ -7,6 +7,8 @@ export const BULLMQ_QUEUES = {
   /** RFC-COMMS-001 §5.1 — transactional/service and marketing never share a queue. */
   COMMS_TX: "{comms-tx}",
   COMMS_BULK: "{comms-bulk}",
+  /** RFC-COMMS-004: a broadcast too large to finish in one request. */
+  COMMS_BROADCAST: "{comms-broadcast}",
   WEBHOOK_OUTBOUND: "{webhook-outbound}",
   EXTENSION_DELIVERY: "{extension-delivery}",
   PROVIDER_EVENTS: "{provider-events}",

@@ -1,0 +1,41 @@
+import { Worker } from "bullmq";
+import { BULLMQ_QUEUES } from "../../shared/bullmq-queues";
+import { registerBullmqWorker } from "../../shared/bullmq-workers";
+import { getRedisConnection } from "../../shared/redis";
+import { workersEnabled } from "../../shared/worker-runtime";
+import type { BroadcastJobData } from "./broadcast-queue";
+import type { NotificationsService } from "./ports";
+
+const BATCH_SIZE = 200;
+const MAX_BATCHES_PER_JOB = 100;
+
+/**
+ * Drains a queued broadcast in bounded batches. Bounded on purpose: one enormous broadcast must not
+ * monopolise the worker for an hour — it finishes across jobs, and the cursor makes that safe.
+ */
+export function startCommsBroadcastWorker(deps: {
+  runBatch: NotificationsService["runBroadcastBatch"];
+}): Worker<BroadcastJobData> | null {
+  if (!workersEnabled()) return null;
+
+  const worker = new Worker<BroadcastJobData>(
+    BULLMQ_QUEUES.COMMS_BROADCAST,
+    async (job) => {
+      for (let batch = 0; batch < MAX_BATCHES_PER_JOB; batch += 1) {
+        const progress = await deps.runBatch(job.data.broadcastId, BATCH_SIZE);
+        if (!progress || progress.done) return progress;
+      }
+      // More work remains; the job completes and a later tick continues from the cursor.
+      return { done: false };
+    },
+    {
+      connection: getRedisConnection(),
+      concurrency: 2,
+      removeOnComplete: { count: 50 },
+      removeOnFail: { count: 50 },
+    },
+  );
+
+  registerBullmqWorker(worker);
+  return worker;
+}

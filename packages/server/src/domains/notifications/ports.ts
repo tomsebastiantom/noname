@@ -176,6 +176,18 @@ export interface BroadcastResultDTO {
   sent: number;
   skipped: number;
   failed: number;
+  /** `done` for a synchronous broadcast; `queued` when a worker will finish it. */
+  status: "done" | "queued";
+}
+
+export interface BroadcastStatusDTO {
+  id: string;
+  status: string;
+  total: number;
+  sent: number;
+  skipped: number;
+  failed: number;
+  error: string | null;
 }
 
 export interface EmailSenderPort {
@@ -227,6 +239,13 @@ export interface NotificationsService {
   listScheduled(orgId: string): Promise<Array<{ id: string; deliverAt: string; payload: unknown }>>;
   /** RFC-COMMS-004 §3 — "message everyone in this audience". */
   broadcast(orgId: string, input: BroadcastInput): Promise<BroadcastResultDTO>;
+  /** RFC-COMMS-004 §3: progress of a queued broadcast, or null when it is not one of ours. */
+  getBroadcastStatus(orgId: string, id: string): Promise<BroadcastStatusDTO | null>;
+  /** Processes one batch; the worker calls it until `done`. */
+  runBroadcastBatch(
+    id: string,
+    batchSize?: number,
+  ): Promise<{ done: boolean; sent: number; skipped: number; failed: number } | null>;
   /** RFC 8058 one-click unsubscribe; no session, the token is the credential. */
   unsubscribeByToken(token: string): Promise<{
     outcome: "done" | "invalid" | "unknown";

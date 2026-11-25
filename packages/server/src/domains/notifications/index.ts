@@ -6,6 +6,14 @@ import { createAdmission } from "./admission";
 import { redisBreakerStore, redisCounter } from "./admission-redis";
 import { createNotificationsRoutes } from "./api";
 import { createBreaker } from "./breaker";
+import { getCommsBroadcastQueue } from "./broadcast-queue";
+import {
+  claimBroadcastBatch,
+  createBroadcast,
+  getBroadcast,
+  recordBroadcastProgress,
+} from "./broadcast-store";
+import { startCommsBroadcastWorker } from "./broadcast-worker";
 import { appendDigestItem } from "./digest";
 import { createFatigueCap } from "./fatigue";
 import { createCommsGate } from "./gate";
@@ -63,6 +71,21 @@ export function createNotificationsDomain(deps: NotificationsDomainDeps) {
   const digest = {
     append: (input: Parameters<typeof appendDigestItem>[1]) => appendDigestItem(deps.db, input),
   };
+  // RFC-COMMS-004 §3: broadcasts bigger than one request become rows plus a worker job.
+  const broadcasts = {
+    create: (input: Parameters<typeof createBroadcast>[1]) => createBroadcast(deps.db, input),
+    get: (orgId: string, id: string) => getBroadcast(deps.db, orgId, id),
+    claim: (id: string, batchSize: number) => claimBroadcastBatch(deps.db, id, batchSize),
+    record: (
+      id: string,
+      delta: { sent: number; skipped: number; failed: number },
+      options?: { done?: boolean; error?: string | null },
+    ) => recordBroadcastProgress(deps.db, id, delta, options),
+  };
+  const broadcastQueue = getCommsBroadcastQueue();
+  const enqueueBroadcast = async (id: string) => {
+    await broadcastQueue.add("broadcast", { broadcastId: id }, { jobId: `broadcast_${id}` });
+  };
   // RFC-COMMS-001 §5.4: a dead provider costs one failed attempt per tenant, not one per message.
   const breaker = createBreaker({ store: redisBreakerStore });
   const resolveChain = deps.secrets.resolveCommsProviderChain
@@ -82,11 +105,14 @@ export function createNotificationsDomain(deps: NotificationsDomainDeps) {
       fatigue,
       schedule,
       digest,
+      broadcasts,
+      enqueueBroadcast,
       listAudienceMembers: deps.listAudienceMembers,
     });
   const workers = [
     startCommsWorker({ storage, secrets: deps.secrets, resolveChain, breaker }, "tx"),
     startCommsWorker({ storage, secrets: deps.secrets, resolveChain, breaker }, "bulk"),
+    startCommsBroadcastWorker({ runBatch: service.runBroadcastBatch.bind(service) }),
   ].filter((worker) => worker !== null);
   const routes = createNotificationsRoutes(service, { tenantSettings: deps.tenantSettings });
 

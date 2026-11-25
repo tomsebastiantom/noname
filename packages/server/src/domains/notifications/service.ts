@@ -95,6 +95,44 @@ export function createNotificationsService(deps: {
   fatigue?: FatigueCap;
   /** RFC-COMMS-004 §3 — the reverse index from an audience to the people to message. */
   listAudienceMembers?: (orgId: string, audienceKey: string, limit: number) => Promise<string[]>;
+  /** RFC-COMMS-004 §3 — persistence for broadcasts too large to finish in one request. */
+  broadcasts?: {
+    create(input: {
+      orgId: string;
+      audienceKey: string;
+      trigger: string;
+      variables: Record<string, string>;
+      recipients: string[];
+    }): Promise<{ id: string }>;
+    get(
+      orgId: string,
+      id: string,
+    ): Promise<{
+      id: string;
+      status: string;
+      total: number;
+      sent: number;
+      skipped: number;
+      failed: number;
+      error: string | null;
+    } | null>;
+    claim(
+      id: string,
+      batchSize: number,
+    ): Promise<{
+      recipients: string[];
+      done: boolean;
+      orgId: string;
+      trigger: string;
+      variables: Record<string, string>;
+    } | null>;
+    record(
+      id: string,
+      delta: { sent: number; skipped: number; failed: number },
+      options?: { done?: boolean; error?: string | null },
+    ): Promise<void>;
+  };
+  enqueueBroadcast?: (id: string) => Promise<void>;
 }): NotificationsService {
   const { secrets, storage, queue, content, tenantSettings } = deps;
   const queueDeps = { secrets, storage, queue, admit: deps.admit };
@@ -597,37 +635,98 @@ export function createNotificationsService(deps: {
       if (!deps.listAudienceMembers) {
         throw new ServiceUnavailableError("Audiences are not available in this deployment");
       }
-      const limit = Math.min(Math.max(input.limit ?? 500, 1), 5_000);
-      const broadcastId = crypto.randomUUID();
+      const limit = Math.min(Math.max(input.limit ?? 500, 1), 50_000);
       const userIds = await deps.listAudienceMembers(orgId, input.audienceKey, limit);
+
+      // Small enough to finish in the request: answer with the real counts.
+      if (userIds.length <= SYNC_BROADCAST_LIMIT || !deps.broadcasts || !deps.enqueueBroadcast) {
+        const broadcastId = crypto.randomUUID();
+        let sent = 0;
+        let skipped = 0;
+        let failed = 0;
+
+        for (const userId of userIds) {
+          const outcome = await deliverBroadcastRecipient(
+            { storage, notify: this.notify.bind(this) },
+            broadcastId,
+            { orgId, userId, trigger: input.trigger, variables: input.variables ?? {} },
+          );
+          if (outcome === "sent") sent += 1;
+          else if (outcome === "skipped") skipped += 1;
+          else failed += 1;
+        }
+
+        return {
+          broadcastId,
+          recipients: userIds.length,
+          sent,
+          skipped,
+          failed,
+          status: "done" as const,
+        };
+      }
+
+      // Too big for one request: snapshot the members, queue it, tell the operator it is running.
+      const row = await deps.broadcasts.create({
+        orgId,
+        audienceKey: input.audienceKey,
+        trigger: input.trigger,
+        variables: input.variables ?? {},
+        recipients: userIds,
+      });
+      await deps.enqueueBroadcast(row.id);
+      return {
+        broadcastId: row.id,
+        recipients: userIds.length,
+        sent: 0,
+        skipped: 0,
+        failed: 0,
+        status: "queued" as const,
+      };
+    },
+
+    async getBroadcastStatus(orgId, id) {
+      if (!deps.broadcasts) return null;
+      const row = await deps.broadcasts.get(orgId, id);
+      return row
+        ? {
+            id: row.id,
+            status: row.status,
+            total: row.total,
+            sent: row.sent,
+            skipped: row.skipped,
+            failed: row.failed,
+            error: row.error,
+          }
+        : null;
+    },
+
+    /** One batch of a queued broadcast; the worker calls this until `done`. */
+    async runBroadcastBatch(id, batchSize = SYNC_BROADCAST_LIMIT) {
+      if (!deps.broadcasts) return null;
+      const claimed = await deps.broadcasts.claim(id, batchSize);
+      if (!claimed) return null;
 
       let sent = 0;
       let skipped = 0;
       let failed = 0;
-
-      for (const userId of userIds) {
-        const contact = await storage.findContactByUserId(orgId, userId);
-        if (!contact || (!contact.email && !contact.phone)) {
-          skipped += 1;
-          continue;
-        }
-        try {
-          const result = await this.notify(orgId, {
-            trigger: input.trigger,
-            to: contact.email ?? "",
-            phone: contact.phone ?? undefined,
-            userId,
-            variables: input.variables,
-            idempotencyKey: `broadcast:${broadcastId}:${userId}`,
-          });
-          if (result.skipped) skipped += 1;
-          else sent += 1;
-        } catch {
-          failed += 1;
-        }
+      for (const userId of claimed.recipients) {
+        const outcome = await deliverBroadcastRecipient(
+        { storage, notify: this.notify.bind(this) },
+        id,
+        {
+          orgId: claimed.orgId,
+          userId,
+          trigger: claimed.trigger,
+          variables: claimed.variables,
+        });
+        if (outcome === "sent") sent += 1;
+        else if (outcome === "skipped") skipped += 1;
+        else failed += 1;
       }
 
-      return { broadcastId, recipients: userIds.length, sent, skipped, failed };
+      await deps.broadcasts.record(id, { sent, skipped, failed }, { done: claimed.done });
+      return { done: claimed.done, sent, skipped, failed };
     },
 
     /** People page (RFC-COMMS-001 §4.6): the row answers "can we reach them, and are we allowed?" */
@@ -820,4 +919,38 @@ function readGateMode(settings: { integrations?: unknown } | null): CommsGateMod
   const comms = (integrations as Record<string, unknown>).comms;
   if (!comms || typeof comms !== "object") return resolveGateMode(undefined);
   return resolveGateMode((comms as Record<string, unknown>).gateMode);
+}
+
+/** A broadcast stops being synchronous above this many recipients. */
+export const SYNC_BROADCAST_LIMIT = 200;
+
+/**
+ * One recipient of one broadcast. Idempotency is per (broadcast, person), so a worker crash that
+ * re-processes the current batch cannot double-send; a person with no address is `skipped`, and one
+ * failure is not allowed to abandon the rest.
+ */
+async function deliverBroadcastRecipient(
+  deps: {
+    storage: NotificationsStorage;
+    notify: (orgId: string, input: NotifyInput) => Promise<SendEmailResult>;
+  },
+  broadcastId: string,
+  input: { orgId: string; userId: string; trigger: string; variables: Record<string, string> },
+): Promise<"sent" | "skipped" | "failed"> {
+  const contact = await deps.storage.findContactByUserId(input.orgId, input.userId);
+  if (!contact || (!contact.email && !contact.phone)) return "skipped";
+
+  try {
+    const result = await deps.notify(input.orgId, {
+      trigger: input.trigger,
+      to: contact.email ?? "",
+      phone: contact.phone ?? undefined,
+      userId: input.userId,
+      variables: input.variables,
+      idempotencyKey: `broadcast:${broadcastId}:${input.userId}`,
+    });
+    return result.skipped ? "skipped" : "sent";
+  } catch {
+    return "failed";
+  }
 }

@@ -293,6 +293,41 @@ export const commsDigestBuffer = pgTable(
 );
 
 /**
+ * A broadcast bigger than one request (RFC-COMMS-004 §3). The member list is snapshotted at
+ * creation — a broadcast is a point-in-time action — and `cursor` makes it resumable: a crash
+ * re-processes the current batch, and the per-recipient idempotency key absorbs the repeat.
+ */
+export const commsBroadcasts = pgTable(
+  "comms_broadcasts",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    orgId: text("org_id").notNull(),
+    audienceKey: text("audience_key").notNull(),
+    trigger: text("trigger").notNull(),
+    variables: jsonb("variables").$type<Record<string, string>>().notNull().default({}),
+    /** Snapshot of the audience members at creation. */
+    recipients: jsonb("recipients").$type<string[]>().notNull().default([]),
+    /** How many of `recipients` have been processed. */
+    cursor: integer("cursor").notNull().default(0),
+    /** queued | running | done | failed */
+    status: text("status").notNull().default("queued"),
+    total: integer("total").notNull().default(0),
+    sent: integer("sent").notNull().default(0),
+    skipped: integer("skipped").notNull().default(0),
+    failed: integer("failed").notNull().default(0),
+    error: text("error"),
+    createdBy: text("created_by"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    startedAt: timestamp("started_at"),
+    finishedAt: timestamp("finished_at"),
+  },
+  (table) => [
+    index("comms_broadcasts_org_created_idx").on(table.orgId, table.createdAt),
+    index("comms_broadcasts_status_idx").on(table.status),
+  ],
+);
+
+/**
  * One row per device (RFC-COMMS-002 §4). A token is an address, not an identity: it can move
  * between users when a device changes hands, so the unique key is (org, token) and registration
  * rebinds it.
