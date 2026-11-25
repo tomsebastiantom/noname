@@ -154,8 +154,11 @@ The distinction that matters more than any table:
 - **Suppression = "never again, any purpose."** Hard bounce, complaint, one-click unsubscribe, legal. Permanent; a human
   may lift it with a recorded reason (mailboxes get fixed).
 - **Consent withdrawal = "not this purpose."** Re-grantable, and it does not stop transactional mail.
-- **One-click `List-Unsubscribe` writes both** — the footer already sends `List-Unsubscribe-Post`, and a person clicking
-  it means "stop", not "stop marketing".
+- **One-click `List-Unsubscribe` withdraws marketing consent, and only that.** *(Corrected 2026-11-25:
+  this RFC first said it should also write a suppression. That was wrong — a suppression is "never
+  again, any purpose", so a marketing opt-out would have stopped receipts the person still expects.
+  "Stop all email" is a separate, deliberate action.)* The link is per recipient and no-login, per
+  RFC 8058; see [RFC-COMMS-004 §6.1](RFC-COMMS-004-CONTROL-SURFACE.md#61-unsubscribe-rfc-8058).
 - **Soft bounce is not suppression.** Three in a window is a rate limit (Part B).
 
 ### 4.4 The gate

@@ -89,13 +89,37 @@ switch beside email, SMS and in-app. `PUT /notifications/preferences` accepts an
 clear) and validates it against the runtime's own list, so the UI cannot offer a value the API
 rejects; `GET` returns it with the rest of the preferences.
 
+### 6.1 Unsubscribe (RFC 8058)
+
+The previous implementation was **not compliant**, for every recipient, not only guests: the
+`List-Unsubscribe` header pointed at the account page (login-walled), there was no endpoint that
+accepted the `POST` that `List-Unsubscribe-Post: One-Click` promises, and the URL was shared across
+recipients. Gmail/Yahoo bulk-sender rules (since February 2024) require a per-recipient URL that
+unsubscribes on POST without login.
+
+Now:
+
+| Piece | Behaviour |
+|---|---|
+| Token | HMAC-SHA256 over `{org, contact, exp}`, one year, self-contained; the token **is** the recipient identity |
+| `GET /api/notifications/unsubscribe/:token` | a small HTML page that **asks** with a POST form — a link-prefetching scanner must never unsubscribe someone |
+| `POST /api/notifications/unsubscribe/:token` | performs the unsubscribe and returns a page; reached from Gmail's one-click with no session |
+| What it writes | **marketing consent withdrawal** only, recorded in the ledger with source `email-unsubscribe` |
+| What it does **not** write | a channel suppression — that means "never again, any purpose" and would stop receipts. "Stop all email" is a separate action |
+| Headers | `List-Unsubscribe` + `List-Unsubscribe-Post` only when a per-recipient URL exists; without a contact we omit the one-click promise rather than break it |
+| Edge | both methods added to `PUBLIC_ROUTES` — an email client never carries a session |
+
 ## 7. Deferred (with the trigger written down)
 
 - **Queued broadcast** for audiences beyond a request budget (trigger above).
 - **Per-recipient frequency cap** ("no more than 3 marketing messages a day") — pairs with 003b.
 - **Broadcast in the UI** — a json-render panel over this endpoint.
 - **Timezone default for guests.** A person who never signs in never picks a zone, so their quiet
-  hours do not apply; the caller can pass `sendAt` explicitly in the meantime.
+  hours do not apply. Detect it instead of asking: the browser's `Intl.DateTimeFormat().resolvedOptions().timeZone`
+  at checkout/form submission, or Cloudflare's `request.cf.timezone` at the edge, written to the
+  contact. Until then the caller can pass `sendAt` explicitly.
+- **"Stop all email"** — a deliberate suppression action, distinct from the one-click marketing
+  opt-out above.
 
 ---
 
