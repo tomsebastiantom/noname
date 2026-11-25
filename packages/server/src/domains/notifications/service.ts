@@ -45,6 +45,8 @@ import { DEFAULT_NOTIFICATION_PREFERENCES, shouldDeliverNotification } from "./p
 import { handleProviderWebhook, handleResendWebhook } from "./provider-webhooks";
 import type { CommsJobData, CommsLane } from "./queue";
 import { laneForPurpose } from "./queue";
+import { applyQuietHours } from "./quiet-hours";
+import type { ScheduledPayload } from "./scheduled";
 
 export function createNotificationsService(deps: {
   secrets: Pick<SecretsService, "resolveCommsCredentials">;
@@ -58,6 +60,17 @@ export function createNotificationsService(deps: {
   gate?: CommsGate;
   /** RFC-COMMS-001 §5.2 — per-tenant fairness; absent in unit tests. */
   admit?: Admission;
+  /** RFC-COMMS-003 §4 — scheduling; absent means `sendAt`/`delayMs` are unsupported. */
+  schedule?: {
+    schedule(input: {
+      orgId: string;
+      deliverAt: Date;
+      payload: ScheduledPayload;
+      cancellationKey?: string;
+    }): Promise<{ id: string; deliverAt: Date }>;
+    cancel(orgId: string, cancellationKey: string): Promise<number>;
+    list?(orgId: string): Promise<Array<{ id: string; deliverAt: Date; payload: unknown }>>;
+  };
 }): NotificationsService {
   const { secrets, storage, queue, content, tenantSettings } = deps;
   const queueDeps = { secrets, storage, queue, admit: deps.admit };
@@ -170,6 +183,37 @@ export function createNotificationsService(deps: {
         : null;
 
       const purpose = purposeForCategory(template.category);
+
+      // RFC-COMMS-003: schedule instead of sending. Quiet hours defer non-transactional mail to the
+      // next window in the recipient's timezone; transactional mail ignores the window.
+      if ((input.sendAt || input.delayMs) && deps.schedule) {
+        const requested = input.sendAt
+          ? new Date(input.sendAt)
+          : new Date(Date.now() + Math.max(0, input.delayMs ?? 0));
+        if (Number.isNaN(requested.getTime())) {
+          throw new ValidationError("sendAt", "sendAt must be an ISO timestamp");
+        }
+        const deliverAt = applyQuietHours({
+          requestedAt: requested,
+          timezone: contact?.timezone ?? null,
+          transactional: template.category === "transactional",
+        });
+        const scheduled = await deps.schedule.schedule({
+          orgId,
+          deliverAt,
+          cancellationKey: input.cancellationKey,
+          payload: {
+            trigger: input.trigger,
+            to: input.to,
+            phone: input.phone,
+            variables: input.variables,
+            userId: input.userId,
+            locale: input.locale,
+            idempotencyKey: input.idempotencyKey,
+          } satisfies ScheduledPayload,
+        });
+        return { deliveryId: scheduled.id, jobId: scheduled.id, scheduled: true };
+      }
       // RFC-COMMS-001 §6.5: `observe` records what enforce would block, then sends anyway.
       const gateMode = readGateMode(settings);
       const decide = (channel: CommsChannel, address?: string | null): Promise<GateDecision> =>
@@ -556,6 +600,22 @@ export function createNotificationsService(deps: {
 
     removeDevice(orgId, userId, deviceId) {
       return storage.deleteDeviceToken(orgId, userId, deviceId);
+    },
+
+    /** Operator actions for scheduled sends (RFC-COMMS-003 §4). */
+    async cancelScheduled(orgId, cancellationKey) {
+      if (!deps.schedule) return 0;
+      return deps.schedule.cancel(orgId, cancellationKey);
+    },
+
+    async listScheduled(orgId) {
+      if (!deps.schedule?.list) return [];
+      const rows = await deps.schedule.list(orgId);
+      return rows.map((row) => ({
+        id: row.id,
+        deliverAt: row.deliverAt.toISOString(),
+        payload: row.payload,
+      }));
     },
 
     async getPreferences(orgId, userId) {

@@ -9,6 +9,7 @@ import {
 } from "@noname/verticals/commerce";
 import { eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
+import type { DomainEventName } from "./domain-events";
 import { createAgentDomain } from "./domains/agent";
 import { createCompositeAgentExecutor } from "./domains/agent/composite-executor";
 import { createLegacyAgentExecutor } from "./domains/agent/legacy-executor";
@@ -60,6 +61,7 @@ import {
 } from "./domains/integrations";
 import { createMachineDomain } from "./domains/machines";
 import { createNotificationsDomain, parseTransitionNotify } from "./domains/notifications";
+import { listDueScheduled, markScheduledProcessed } from "./domains/notifications/scheduled";
 import { createReleaseDomain } from "./domains/release";
 import { createGateVerdictService } from "./domains/release/verdict";
 import { createSchedulesDomain } from "./domains/schedules";
@@ -76,7 +78,6 @@ import {
 import { tenantProvisioning as tenantProvisioningTable } from "./domains/tenant-registry/provisioning/schema";
 import { tenantDirectory as tenantDirectoryTable } from "./domains/tenant-registry/schema";
 import { createWebhooksDomain, registerWebhookOutboundRouter } from "./domains/webhooks";
-import type { DomainEventName } from "./domain-events";
 import { createDatabase } from "./drizzle";
 import { setAgentGrantResolver } from "./shared/agent-grant-resolver";
 import { setAgentIdentityResolver } from "./shared/agent-registry-resolver";
@@ -85,7 +86,6 @@ import { BULLMQ_QUEUES } from "./shared/bullmq-queues";
 import { ConflictError, ServiceUnavailableError } from "./shared/domain-error";
 import { handleDomainError } from "./shared/error-handler";
 import { eventBus } from "./shared/event-bus";
-import { redisCounter } from "./shared/redis-counter";
 import { isDraining, registerShutdownTask } from "./shared/lifecycle";
 import {
   observeHttpRequest,
@@ -97,6 +97,7 @@ import {
 import { buildReadiness, type ObservabilityInput } from "./shared/observability";
 import { orgMiddleware } from "./shared/org";
 import { orgTracingMiddleware } from "./shared/org-tracing";
+import { redisCounter } from "./shared/redis-counter";
 import { getRedisFanoutStatus } from "./shared/redis-fanout-status";
 import { requestIdMiddleware } from "./shared/request-id";
 import { workersEnabled } from "./shared/worker-runtime";
@@ -735,6 +736,20 @@ export async function createApp(): Promise<Hono> {
         items: dryRun ? 0 : await formSubmissions.purgeExpired(500),
         dryRun,
       }),
+      // RFC-COMMS-003: replay due scheduled sends. At-least-once — a crash between notify and the
+      // processed mark re-sends rather than drops, which is the right direction for reminders.
+      "comms-scheduled-scan": async ({ dryRun }) => {
+        const due = await listDueScheduled(db, new Date(), 50);
+        let sent = 0;
+        if (!dryRun) {
+          for (const row of due) {
+            await notifications.service.notify(row.orgId, row.payload);
+            await markScheduledProcessed(db, row.id);
+            sent += 1;
+          }
+        }
+        return { items: dryRun ? due.length : sent, dryRun };
+      },
     },
   });
 

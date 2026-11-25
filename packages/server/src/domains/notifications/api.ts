@@ -198,6 +198,27 @@ export function createNotificationsRoutes(service: NotificationsService) {
     return removed ? ok(c, { removed: true }) : c.json({ error: "Not found" }, 404);
   });
 
+  routes.get("/scheduled", async (c) => {
+    const auth = await requireHumanPermission(c, PERMISSIONS.INTEGRATIONS_MANAGE);
+    if (auth instanceof Response) return auth;
+    const orgId = getOrgId(c);
+    if (!orgId) {
+      return c.json({ error: "org required" }, 400);
+    }
+    return ok(c, await service.listScheduled(orgId));
+  });
+
+  routes.post("/scheduled/:key/cancel", async (c) => {
+    const auth = await requireHumanPermission(c, PERMISSIONS.INTEGRATIONS_MANAGE);
+    if (auth instanceof Response) return auth;
+    const orgId = getOrgId(c);
+    if (!orgId) {
+      return c.json({ error: "org required" }, 400);
+    }
+    const cancelled = await service.cancelScheduled(orgId, c.req.param("key"));
+    return ok(c, { cancelled });
+  });
+
   routes.get("/inbox", async (c) => {
     const auth = await requireAuthenticatedUser(c);
     if (auth instanceof Response) return auth;

@@ -42,6 +42,11 @@ export interface NotifyInput {
   userId?: string;
   locale?: string;
   idempotencyKey?: string;
+  /** RFC-COMMS-003: send later instead of now. Exactly one of the two. */
+  sendAt?: string;
+  delayMs?: number;
+  /** Cancels a scheduled send by business key, before it is processed. */
+  cancellationKey?: string;
 }
 
 export interface SendEmailResult {
@@ -49,6 +54,8 @@ export interface SendEmailResult {
   jobId: string;
   skipped?: boolean;
   duplicate?: boolean;
+  /** RFC-COMMS-003: the message was queued in `comms_scheduled` rather than sent. */
+  scheduled?: boolean;
 }
 
 export interface CommsDeliveryDTO {
@@ -192,6 +199,9 @@ export interface NotificationsService {
     input: { platform: "ios" | "android" | "web"; token: string },
   ): Promise<{ id: string; platform: string; token: string }>;
   removeDevice(orgId: string, userId: string, deviceId: string): Promise<boolean>;
+  /** RFC-COMMS-003: cancels a scheduled send by business key; zero means nothing was queued. */
+  cancelScheduled(orgId: string, cancellationKey: string): Promise<number>;
+  listScheduled(orgId: string): Promise<Array<{ id: string; deliverAt: string; payload: unknown }>>;
   withdrawMarketingConsent(
     orgId: string,
     contactId: string,

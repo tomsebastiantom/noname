@@ -8,6 +8,7 @@ import { createNotificationsRoutes } from "./api";
 import { createBreaker } from "./breaker";
 import { createCommsGate } from "./gate";
 import { getCommsQueue } from "./queue";
+import { cancelScheduled, listScheduled, scheduleSend } from "./scheduled";
 import { createNotificationsService } from "./service";
 import { startCommsWorker } from "./worker";
 
@@ -45,6 +46,13 @@ export function createNotificationsDomain(deps: NotificationsDomainDeps) {
   // RFC-COMMS-001 §5.2: fairness per tenant, in Redis, outside the worker (BullMQ's rate limit is
   // per worker, which cannot keep one tenant from consuming the platform).
   const admit = createAdmission({ counter: redisCounter });
+  // RFC-COMMS-003 §4: a send that must happen later is a row, not a delayed job.
+  const schedule = {
+    schedule: (input: Parameters<typeof scheduleSend>[1]) => scheduleSend(deps.db, input),
+    cancel: (orgId: string, cancellationKey: string) =>
+      cancelScheduled(deps.db, orgId, cancellationKey),
+    list: (orgId: string) => listScheduled(deps.db, orgId),
+  };
   // RFC-COMMS-001 §5.4: a dead provider costs one failed attempt per tenant, not one per message.
   const breaker = createBreaker({ store: redisBreakerStore });
   const resolveChain = deps.secrets.resolveCommsProviderChain
@@ -61,6 +69,7 @@ export function createNotificationsDomain(deps: NotificationsDomainDeps) {
       contacts: storage,
       gate,
       admit,
+      schedule,
     });
   const workers = [
     startCommsWorker({ storage, secrets: deps.secrets, resolveChain, breaker }, "tx"),

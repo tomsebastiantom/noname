@@ -243,6 +243,32 @@ export const commsContactEvents = pgTable(
   );
 
 /**
+ * A send that must happen later (RFC-COMMS-003 §4). A row, not a delayed BullMQ job: the row is
+ * queryable ("what is queued for this tenant?"), cancellable by key, and survives a Redis flush.
+ */
+export const commsScheduled = pgTable(
+  "comms_scheduled",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    orgId: text("org_id").notNull(),
+    deliverAt: timestamp("deliver_at").notNull(),
+    /** Set by the caller's key; a cancelled row is never processed. */
+    cancelledAt: timestamp("cancelled_at"),
+    /** At-least-once: the scanner marks a row after it has enqueued it. */
+    processedAt: timestamp("processed_at"),
+    cancellationKey: text("cancellation_key"),
+    /** The NotifyInput to replay, without scheduling fields. */
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    index("comms_scheduled_due_idx").on(table.deliverAt),
+    index("comms_scheduled_org_cancel_idx").on(table.orgId, table.cancellationKey),
+    index("comms_scheduled_org_created_idx").on(table.orgId, table.createdAt),
+  ],
+);
+
+/**
  * One row per device (RFC-COMMS-002 §4). A token is an address, not an identity: it can move
  * between users when a device changes hands, so the unique key is (org, token) and registration
  * rebinds it.

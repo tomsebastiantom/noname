@@ -35,6 +35,15 @@ export const SCHEDULE_DEFINITIONS: ScheduleDefinition[] = [
     defaultPattern: "30 3 * * *",
     dryRunDefault: true,
   },
+  {
+    name: "comms-scheduled-scan",
+    description:
+      "Replay comms sends whose deliverAt has passed (RFC-COMMS-003): one minute of granularity, bounded per tick so a backlog drains across ticks.",
+    defaultPattern: "* * * * *",
+    // Platform policy: a new schedule must not act merely by being deployed. The operator enables
+    // it once, and until then scheduled sends queue up instead of firing.
+    dryRunDefault: true,
+  },
 ];
 
 /** What a handler receives: the switch an operator controls, plus nothing else. */
