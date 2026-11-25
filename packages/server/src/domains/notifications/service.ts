@@ -15,6 +15,7 @@ import { PUSH_MAX_BODY_CHARS, truncatePushText } from "./adapters/push/ports";
 import type { Admission } from "./admission";
 import type { CommsChannel, CommsContactStorage, ConsentPurpose } from "./contacts";
 import { normalizeEmail, normalizePhone } from "./contacts";
+import type { DigestItem } from "./digest";
 import {
   loadPublishedNotificationEmail,
   renderChannelText,
@@ -75,6 +76,16 @@ export function createNotificationsService(deps: {
     }): Promise<{ id: string; deliverAt: Date }>;
     cancel(orgId: string, cancellationKey: string): Promise<number>;
     list?(orgId: string): Promise<Array<{ id: string; deliverAt: Date; payload: unknown }>>;
+  };
+  /** RFC-COMMS-003b — digest buffering; absent means `digestKey` is unsupported. */
+  digest?: {
+    append(input: {
+      orgId: string;
+      userId: string;
+      digestKey: string;
+      windowMs: number;
+      item: DigestItem;
+    }): Promise<{ id: string; dueAt: Date }>;
   };
   /** RFC-COMMS-004 §3 — the reverse index from an audience to the people to message. */
   listAudienceMembers?: (orgId: string, audienceKey: string, limit: number) => Promise<string[]>;
@@ -190,6 +201,25 @@ export function createNotificationsService(deps: {
         : null;
 
       const purpose = purposeForCategory(template.category);
+
+      // RFC-COMMS-003b: buffer into a digest instead of sending. A flush groups the items and sends
+      // one message; the item keeps everything the eventual send needs.
+      if (input.digestKey && deps.digest && input.userId) {
+        const buffered = await deps.digest.append({
+          orgId,
+          userId: input.userId,
+          digestKey: input.digestKey,
+          windowMs: input.digestWindowMs ?? 15 * 60 * 1000,
+          item: {
+            trigger: input.trigger,
+            to: input.to,
+            phone: input.phone,
+            variables: input.variables,
+            locale: input.locale,
+          },
+        });
+        return { deliveryId: buffered.id, jobId: buffered.id, buffered: true };
+      }
 
       // RFC-COMMS-003: schedule instead of sending. Quiet hours defer non-transactional mail to the
       // next window in the recipient's timezone; transactional mail ignores the window.

@@ -47,6 +47,9 @@ export interface NotifyInput {
   delayMs?: number;
   /** Cancels a scheduled send by business key, before it is processed. */
   cancellationKey?: string;
+  /** RFC-COMMS-003b: append to a digest instead of sending now. */
+  digestKey?: string;
+  digestWindowMs?: number;
 }
 
 export interface SendEmailResult {
@@ -56,6 +59,8 @@ export interface SendEmailResult {
   duplicate?: boolean;
   /** RFC-COMMS-003: the message was queued in `comms_scheduled` rather than sent. */
   scheduled?: boolean;
+  /** RFC-COMMS-003b: the message was appended to a digest rather than sent. */
+  buffered?: boolean;
 }
 
 export interface CommsDeliveryDTO {

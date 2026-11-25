@@ -269,6 +269,30 @@ export const commsScheduled = pgTable(
 );
 
 /**
+ * Items waiting to become one message (RFC-COMMS-003b). A row per event, not per digest: the flush
+ * groups them, so the window can change without rewriting anything already buffered.
+ */
+export const commsDigestBuffer = pgTable(
+  "comms_digest_buffer",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    orgId: text("org_id").notNull(),
+    userId: text("user_id").notNull(),
+    /** A caller-chosen bucket, e.g. "orders" or "mentions". */
+    digestKey: text("digest_key").notNull(),
+    /** When this item's window closes; the flush takes rows whose dueAt has passed. */
+    dueAt: timestamp("due_at").notNull(),
+    item: jsonb("item").$type<Record<string, unknown>>().notNull(),
+    flushedAt: timestamp("flushed_at"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    index("comms_digest_buffer_due_idx").on(table.flushedAt, table.dueAt),
+    index("comms_digest_buffer_org_user_idx").on(table.orgId, table.userId),
+  ],
+);
+
+/**
  * One row per device (RFC-COMMS-002 §4). A token is an address, not an identity: it can move
  * between users when a device changes hands, so the unique key is (org, token) and registration
  * rebinds it.

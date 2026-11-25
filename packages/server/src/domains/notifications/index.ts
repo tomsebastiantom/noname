@@ -6,6 +6,7 @@ import { createAdmission } from "./admission";
 import { redisBreakerStore, redisCounter } from "./admission-redis";
 import { createNotificationsRoutes } from "./api";
 import { createBreaker } from "./breaker";
+import { appendDigestItem } from "./digest";
 import { createCommsGate } from "./gate";
 import { getCommsQueue } from "./queue";
 import { cancelScheduled, listScheduled, scheduleSend } from "./scheduled";
@@ -55,6 +56,10 @@ export function createNotificationsDomain(deps: NotificationsDomainDeps) {
       cancelScheduled(deps.db, orgId, cancellationKey),
     list: (orgId: string) => listScheduled(deps.db, orgId),
   };
+  // RFC-COMMS-003b: a digest item is a row; the flush groups rows whose window closed.
+  const digest = {
+    append: (input: Parameters<typeof appendDigestItem>[1]) => appendDigestItem(deps.db, input),
+  };
   // RFC-COMMS-001 §5.4: a dead provider costs one failed attempt per tenant, not one per message.
   const breaker = createBreaker({ store: redisBreakerStore });
   const resolveChain = deps.secrets.resolveCommsProviderChain
@@ -72,6 +77,7 @@ export function createNotificationsDomain(deps: NotificationsDomainDeps) {
       gate,
       admit,
       schedule,
+      digest,
       listAudienceMembers: deps.listAudienceMembers,
     });
   const workers = [

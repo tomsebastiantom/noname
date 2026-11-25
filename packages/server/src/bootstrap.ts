@@ -61,6 +61,11 @@ import {
 } from "./domains/integrations";
 import { createMachineDomain } from "./domains/machines";
 import { createNotificationsDomain, parseTransitionNotify } from "./domains/notifications";
+import {
+  digestVariables,
+  listDueDigestGroups,
+  markDigestFlushed,
+} from "./domains/notifications/digest";
 import { listDueScheduled, markScheduledProcessed } from "./domains/notifications/scheduled";
 import { createReleaseDomain } from "./domains/release";
 import { createGateVerdictService } from "./domains/release/verdict";
@@ -752,6 +757,28 @@ export async function createApp(): Promise<Hono> {
           }
         }
         return { items: dryRun ? due.length : sent, dryRun };
+      },
+      // RFC-COMMS-003b: one message per (tenant, person, digest key) whose window closed.
+      "comms-digest-flush": async ({ dryRun }) => {
+        const groups = await listDueDigestGroups(db, new Date(), 50);
+        let sent = 0;
+        if (!dryRun) {
+          for (const group of groups) {
+            const first = group.items[0];
+            if (!first) continue;
+            await notifications.service.notify(group.orgId, {
+              trigger: first.trigger,
+              to: first.to,
+              phone: first.phone,
+              userId: group.userId,
+              variables: { ...(first.variables ?? {}), ...digestVariables(group.items) },
+              idempotencyKey: `digest:${group.digestKey}:${group.itemIds[0]}`,
+            });
+            await markDigestFlushed(db, group.itemIds);
+            sent += 1;
+          }
+        }
+        return { items: dryRun ? groups.length : sent, dryRun };
       },
     },
   });

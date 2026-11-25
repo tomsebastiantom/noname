@@ -44,6 +44,13 @@ export const SCHEDULE_DEFINITIONS: ScheduleDefinition[] = [
     // it once, and until then scheduled sends queue up instead of firing.
     dryRunDefault: true,
   },
+  {
+    name: "comms-digest-flush",
+    description:
+      "Group buffered digest items whose window has closed and send one message per group (RFC-COMMS-003b). Bounded per tick; dry-run by default like every schedule.",
+    defaultPattern: "* * * * *",
+    dryRunDefault: true,
+  },
 ];
 
 /** What a handler receives: the switch an operator controls, plus nothing else. */
