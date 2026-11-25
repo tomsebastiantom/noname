@@ -1,6 +1,6 @@
 # RFC — COMMS-003: time (delay, cancel, quiet hours)
 
-**Status:** **Implemented — delay, cancel, quiet hours** (digest deferred to 003b)
+**Status:** **Implemented — delay, cancel, quiet hours, digest**
 **Date:** 2026-11-24
 **Baseline:** `f933e76` (RFC-002 closed)
 **Part of:** [RFC-COMMS-000](RFC-COMMS-000-PROGRAM.md)
@@ -90,22 +90,37 @@ schedule must not act merely by being deployed.
 
 ---
 
-## 6. Deferred: digest and batching (003b)
+## 6. Digest and batching (003b, implemented)
 
-Deliberately not built here, because it needs a decision this RFC should not smuggle in:
-**what does a digest look like when the template has one body?**
+`notify({ digestKey, digestWindowMs })` appends a **row per event** instead of sending; a flush groups
+the rows whose window has closed and sends **one** message per `(tenant, person, key)`.
 
-Sketch, for the next RFC:
+The four questions this section used to leave open, now decided:
+
+| Question | Decision |
+|---|---|
+| Which template? | The **first item's trigger** — a digest is "more of the same message", not a second template to maintain. A dedicated digest template is a later option, not a v1 need. |
+| What does the template receive? | `count` and `itemsText` (newline-joined titles), plus the first item's variables. Strings only, so no template-language change. |
+| Who owns the window? | The **caller** (`digestWindowMs`, default 15 min). The row's `dueAt` is set at insert, so changing the window later does not rewrite buffered items. |
+| Transactional or marketing? | Whatever the trigger's template says. A digest of receipts is still transactional; a digest of mentions is operational. |
+
+Shape:
 
 ```
-comms_digest_buffer(orgId, userId, category, windowStart, items jsonb[])
-notify({ digestKey, windowMs })  → append instead of send
-window flush (same scanner)      → one send whose template receives items[]
+comms_digest_buffer(org, user, digest_key, due_at, item jsonb, flushed_at)
+notify({ digestKey, digestWindowMs })      → append row, return { buffered: true }
+comms-digest-flush (once a minute, dry-run by default, 50 groups/tick)
+  → group by (org, user, key) where flushed_at is null and due_at <= now
+  → notify once with count + itemsText
+  → mark the rows flushed        (at-least-once: a crash re-sends)
 ```
 
-Open questions for 003b: does the digest use a dedicated template or the first item's? What happens
-to the quiet-hours window when a digest flood lands at 19:59? Is a digest transactional or
-marketing for consent purposes?
+The group query is one SQL statement per tick, not one per person; a count in Redis would lose the
+items on restart and could not answer "what is in this digest?".
+
+**Still deferred:** a per-recipient frequency cap ("no more than 3 marketing messages a day"). It
+belongs with digest because both answer "how often", but it needs a policy decision — cap per
+category, per channel, or both — that should not be guessed here.
 
 ---
 
