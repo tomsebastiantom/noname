@@ -20,7 +20,7 @@ the reason). The RFC remains the design; this file is the state.
 | B5 | `forms.submitted` fan-out (webhooks, notifications, audience activity) | **done** |
 | B6 | Admin surfaces (`FormsAdmin` panel: list / editor / submissions, actions, layout, route) | **done** |
 | B7 | Retention: `retention_until`, purge schedule, soft-delete filters | **done** |
-| — | Live pass bar (8 cases) | **blocked on the local stack** (podman socket + API were down; not restarted) |
+| — | Live pass bar | **API level verified** (21 checks, Rancher k3s + host API); browser UI and email delivery outstanding — see §"Live verification" |
 
 **Verified:** `pnpm typecheck` clean (all packages) · `pnpm test` **1398 passed / 8 skipped**, no regressions ·
 `biome lint` clean on every touched path (repo-wide lint has 12 pre-existing errors in unrelated files).
@@ -90,12 +90,54 @@ the reason). The RFC remains the design; this file is the state.
 
 ---
 
+## Live verification (2026-11-25, Rancher k3s + host API)
+
+The local stack is **infra in Rancher k3s, app on the host** (`docs/2026-11-11/LOCAL-RANCHER-ENV.md`), not podman.
+Port 3000 is unbindable on this machine (Windows excluded range), so the API runs on **3100** — the port
+`packages/workers/wrangler.toml → API_ORIGIN` expects.
+
+```
+k8s: postgres/redis/clickhouse/zitadel/vault/keto/nango/s3 (namespace noname)
+host: PORT=3100 pnpm --filter @noname/server dev · pnpm --filter @noname/workers dev (:8787)
+db:   pnpm --filter @noname/server db:push  → form_submissions + 4 indexes created
+```
+
+Path exercised: `edge :8787 → API :3100 → k3s Postgres`, org resolved from `x-org-id` (the edge's fallback when the
+host does not resolve). Two harnesses, 21 checks, all passing:
+
+| Check | Result |
+|---|---|
+| catalog → publishable key · operator login (PKCE body) | PASS |
+| create form → publish rev 1 | PASS |
+| `forms.render` anonymous | PASS (version 1, 4 fields) |
+| `forms.submit` anonymous | PASS |
+| replay with the **same** `Idempotency-Key` | PASS — same submission id |
+| replay with a **new** transport key, same `clientKey` | PASS — same submission id (repository dedupe) |
+| unknown field (`isAdmin`) | PASS — 400 with both field errors |
+| honeypot filled | PASS — 200, row stored as `spam`, 30-day retention |
+| list submissions | PASS — one row, `consent_version = v1` |
+| CSV export | PASS — labels as headers (`Name,Email,Topic,I agree to be contacted`) |
+| edit → publish rev 2 | PASS |
+| old client still on rev 1 | PASS — accepted against v1 |
+| rev-2 client sending a v1-only field | PASS — 400 |
+| old submission keeps `form_version = 1` | PASS (versions `1,1`) |
+| soft delete | PASS — hidden from the list, the other row remains |
+
+Database evidence (`form_submissions`): submitted rows carry `consent_version = v1`, `meta.locale = en-US`,
+`retention_until = +365 days`; spam rows carry no consent and `retention_until = +30 days`.
+
+**One failure, by design and now proven:** the operator alert fails with
+`Notification template not found: form.submitted` — caught and logged, the submission still succeeds. There is no
+seeded template for that trigger yet, so the email half of the fan-out is silent. Seeding one (and a confirmation
+trigger on the form) is the next piece of work.
+
 ## Open items
 
-- **DB push** — `pnpm --filter @noname/server db:push` to create `form_submissions`. The local stack was down during
-  this build; the schema is registered in `drizzle.config.ts` and `drizzle.ts`, and `pnpm typecheck` covers the
-  module, but the table has not been created in a live database yet.
-- **Live pass bar** — the eight acceptance cases in RFC §8 have not been exercised against a running stack.
+- **Notification templates** — seed a `notification_email` entry for the `form.submitted` trigger (operator alert),
+  and a confirmation template for the form's `confirmationTrigger`. Until then the fan-out's email half fails quietly
+  (the error is caught and logged; the submission still succeeds).
+- **Browser pass** — the admin panel and `FormBlock` are API-verified only. Exercising them needs the client dev
+  server on :5173 and a hosts entry for `yogastore.localhost`.
 - **Form layout/route** — a page still has to embed `<FormBlock formSlug="…">`; the canonical `/f/{slug}` route from
   [RFC-FORM-003](RFC-FORM-003-FIELDS-CAPTURE-OPS.md) §5.1 is not built (003 scope).
 - **Submission detail after an edit** — the admin labels answers using the form's **current** definition. A submission
