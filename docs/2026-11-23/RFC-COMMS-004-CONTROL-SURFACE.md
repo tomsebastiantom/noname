@@ -126,10 +126,25 @@ exists, so the guest's checkout page must post the zone it can read. Server-rend
 other natural integration point. Until either calls the endpoint, a guest's quiet hours do not apply
 and the caller should pass `sendAt` explicitly.
 
+### 6.3 Frequency cap (per person, per day)
+
+Admission control (RFC-001 §5.2) protects the **platform** from one busy tenant. This protects a
+**person** from one busy tenant: no more than **3 marketing messages a day**, however many triggers
+fire.
+
+| Decision | Reason |
+|---|---|
+| Enforced in `notify()`, once per message, before channels fan out | a message using email + SMS + push must count **once**, not three times |
+| Marketing only | a receipt is not marketing; capping it would be a bug, not a courtesy |
+| Per `(org, contact, category, UTC day)` in Redis, 48h TTL | a key dated at UTC keeps counting across the day boundary without a cron |
+| Default 3, `COMMS_MARKETING_DAILY_CAP` | a number, not a policy debate; per-tenant override is a settings change when someone asks |
+| Observe mode records `would_skip` and sends | the same rollout rule as suppression and consent — `fatigued` was added to the override list |
+| Fails open | a Redis outage must not silently stop marketing for everyone |
+| A digest counts once | it is one message, which is the point of batching |
+
 ## 7. Deferred (with the trigger written down)
 
 - **Queued broadcast** for audiences beyond a request budget (trigger above).
-- **Per-recipient frequency cap** ("no more than 3 marketing messages a day") — pairs with 003b.
 - **Broadcast in the UI** — a json-render panel over this endpoint.
 - **"Stop all email"** — a deliberate suppression action, distinct from the one-click marketing
   opt-out above.
