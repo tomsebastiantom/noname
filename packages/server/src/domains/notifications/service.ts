@@ -1,5 +1,10 @@
 import type { Queue } from "bullmq";
-import { ConflictError, NotFoundError, ServiceUnavailableError, ValidationError } from "../../shared/domain-error";
+import {
+  ConflictError,
+  NotFoundError,
+  ServiceUnavailableError,
+  ValidationError,
+} from "../../shared/domain-error";
 import { broadcast, userTopic } from "../../shared/sse-manager";
 import type { ContentDocumentService, TenantSettingsService } from "../documents/ports";
 import type { SecretsService } from "../secrets/ports";
@@ -45,7 +50,7 @@ import { DEFAULT_NOTIFICATION_PREFERENCES, shouldDeliverNotification } from "./p
 import { handleProviderWebhook, handleResendWebhook } from "./provider-webhooks";
 import type { CommsJobData, CommsLane } from "./queue";
 import { laneForPurpose } from "./queue";
-import { applyQuietHours } from "./quiet-hours";
+import { applyQuietHours, localHourIn } from "./quiet-hours";
 import type { ScheduledPayload } from "./scheduled";
 
 export function createNotificationsService(deps: {
@@ -672,12 +677,28 @@ export function createNotificationsService(deps: {
 
     async getPreferences(orgId, userId) {
       const row = await storage.getPreferences(orgId, userId);
-      return row.preferences;
+      const contact = deps.contacts ? await deps.contacts.findContactByUserId(orgId, userId) : null;
+      return { ...row.preferences, timezone: contact?.timezone ?? null };
     },
 
     async updatePreferences(orgId, userId, patch) {
-      const row = await storage.upsertPreferences(orgId, userId, patch);
-      return row.preferences;
+      const { timezone, ...preferencesPatch } = patch;
+
+      if (timezone !== undefined && deps.contacts) {
+        if (timezone !== null && localHourIn(timezone, new Date()) === null) {
+          throw new ValidationError("timezone", "timezone must be an IANA zone name");
+        }
+        const contact = await deps.contacts.upsertContact({
+          orgId,
+          userId,
+          source: "preferences",
+        });
+        await deps.contacts.updateContactTimeZone(orgId, contact.id, timezone);
+      }
+
+      const row = await storage.upsertPreferences(orgId, userId, preferencesPatch);
+      const contact = deps.contacts ? await deps.contacts.findContactByUserId(orgId, userId) : null;
+      return { ...row.preferences, timezone: contact?.timezone ?? null };
     },
   };
 }

@@ -344,6 +344,13 @@ export function createCommsContactStorage(db: Database): CommsContactStorage {
         .delete(commsDeviceTokens)
         .where(and(eq(commsDeviceTokens.orgId, orgId), eq(commsDeviceTokens.token, token)));
     },
+
+    async updateContactTimeZone(orgId, contactId, timezone) {
+      await db
+        .update(commsContacts)
+        .set({ timezone, updatedAt: new Date() })
+        .where(and(eq(commsContacts.orgId, orgId), eq(commsContacts.id, contactId)));
+    },
   };
 }
 

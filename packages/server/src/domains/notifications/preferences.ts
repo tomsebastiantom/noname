@@ -139,6 +139,11 @@ export const notificationPreferencesUpdateSchema = z.object({
   channels: notificationChannelPrefsSchema.optional(),
   categories: notificationCategoryPrefsSchema.optional(),
   triggers: z.record(z.string(), z.object({ enabled: z.boolean() })).optional(),
+  /**
+   * IANA zone, written to the contact (RFC-COMMS-004 §6). Quiet hours cannot fire without it, so the
+   * preference centre is where a person finally states it.
+   */
+  timezone: z.string().trim().max(64).nullable().optional(),
 });
 
 export type NotificationPreferencesUpdate = z.infer<typeof notificationPreferencesUpdateSchema>;

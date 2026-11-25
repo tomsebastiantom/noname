@@ -124,10 +124,14 @@ export const coreComponentSchemas = {
       inboxLinkLabel: z.string(),
       channelsSectionTitle: z.string(),
       categoriesSectionTitle: z.string(),
+      timezoneSectionTitle: z.string(),
+      timezoneLabel: z.string(),
+      timezoneHelper: z.string(),
       transactionalNote: z.string(),
       channels: z.object({
         email: z.object({ label: z.string(), helper: z.string() }),
         sms: z.object({ label: z.string(), helper: z.string() }),
+        push: z.object({ label: z.string(), helper: z.string() }),
         in_app: z.object({ label: z.string(), helper: z.string() }),
       }),
       categories: z.object({

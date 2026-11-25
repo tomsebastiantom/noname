@@ -25,6 +25,24 @@ type PrefFieldLabels = {
   helper: string;
 };
 
+/**
+ * The zone list comes from the runtime, not a baked-in table: it is the same list the server
+ * validates against, so the UI cannot offer a value the API rejects.
+ */
+const TIME_ZONES: string[] = (() => {
+  const supported = (
+    Intl as unknown as { supportedValuesOf?: (key: string) => string[] }
+  ).supportedValuesOf?.("timeZone");
+  if (supported && supported.length > 0) return supported;
+  const resolved = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return resolved ? [resolved] : ["UTC"];
+})();
+
+function timezoneOptions(current: string): string[] {
+  if (current && !TIME_ZONES.includes(current)) return [current, ...TIME_ZONES];
+  return TIME_ZONES;
+}
+
 type AccountNotificationPrefsLabels = {
   title: string;
   description: string | null;
@@ -37,10 +55,14 @@ type AccountNotificationPrefsLabels = {
   inboxLinkLabel: string;
   channelsSectionTitle: string;
   categoriesSectionTitle: string;
+  timezoneSectionTitle: string;
+  timezoneLabel: string;
+  timezoneHelper: string;
   transactionalNote: string;
   channels: {
     email: PrefFieldLabels;
     sms: PrefFieldLabels;
+    push: PrefFieldLabels;
     in_app: PrefFieldLabels;
   };
   categories: {
@@ -94,6 +116,7 @@ export function AccountNotificationPrefsForm({
   const channelFields = labels.channels ?? {
     email: { label: "", helper: "" },
     sms: { label: "", helper: "" },
+    push: { label: "", helper: "" },
     in_app: { label: "", helper: "" },
   };
   const categoryFields = labels.categories ?? {
@@ -117,18 +140,22 @@ export function AccountNotificationPrefsForm({
   const [channels, setChannels] = useState<NotificationPreferences["channels"]>({
     email: true,
     sms: false,
+    push: true,
     in_app: true,
   });
   const [categories, setCategories] = useState<NotificationPreferences["categories"]>({
     marketing: false,
     operational: true,
   });
+  const [timezone, setTimezone] = useState<string>("");
 
   useEffect(() => {
     if (!loaded) return;
     const next = applyLoadedPrefs(loaded);
     setChannels(next.channels);
     setCategories(next.categories);
+    // Default to the browser's zone when the contact has none: better than an empty select.
+    setTimezone(loaded.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? "");
   }, [loaded]);
 
   if (!loggedIn) {
@@ -180,7 +207,7 @@ export function AccountNotificationPrefsForm({
               clearSuccess();
               void submit({
                 action: "saveNotificationPreferences",
-                params: { channels, categories },
+                params: { channels, categories, timezone: timezone || null },
               });
             }}
           >
@@ -199,11 +226,37 @@ export function AccountNotificationPrefsForm({
                 field={channelFields.sms}
               />
               <PrefToggle
+                id="pref-channel-push"
+                checked={channels.push}
+                onChange={(push) => setChannels((prev) => ({ ...prev, push }))}
+                field={channelFields.push}
+              />
+              <PrefToggle
                 id="pref-channel-in-app"
                 checked={channels.in_app}
                 onChange={(in_app) => setChannels((prev) => ({ ...prev, in_app }))}
                 field={channelFields.in_app}
               />
+            </div>
+
+            <div className="space-y-3">
+              <h3 className="text-sm font-medium">{labels.timezoneSectionTitle}</h3>
+              <div className="space-y-1">
+                <Label htmlFor="pref-timezone">{labels.timezoneLabel}</Label>
+                <select
+                  id="pref-timezone"
+                  className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm"
+                  value={timezone}
+                  onChange={(e) => setTimezone(e.target.value)}
+                >
+                  {timezoneOptions(timezone).map((zone) => (
+                    <option key={zone} value={zone}>
+                      {zone}
+                    </option>
+                  ))}
+                </select>
+                <p className="text-sm text-muted-foreground">{labels.timezoneHelper}</p>
+              </div>
             </div>
 
             <div className="space-y-3">

@@ -3,6 +3,7 @@ import { apiFetch } from "../lib/api";
 export type NotificationChannelPrefs = {
   email: boolean;
   sms: boolean;
+  push: boolean;
   in_app: boolean;
 };
 
@@ -19,6 +20,8 @@ export type NotificationPreferences = {
   channels: NotificationChannelPrefs;
   categories: NotificationCategoryPrefs;
   triggers?: Record<string, NotificationTriggerPref>;
+  /** IANA zone; drives quiet hours (RFC-COMMS-003). Null until the person sets one. */
+  timezone?: string | null;
 };
 
 export async function loadNotificationPreferences(): Promise<NotificationPreferences> {

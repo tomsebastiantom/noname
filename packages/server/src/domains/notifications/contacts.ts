@@ -145,6 +145,8 @@ export interface CommsContactStorage {
   deleteDeviceToken(orgId: string, userId: string, id: string): Promise<boolean>;
   /** Prune on APNs 410 / FCM UNREGISTERED, by token value. */
   deleteDeviceTokenByToken(orgId: string, token: string): Promise<void>;
+  /** RFC-COMMS-004 §6: the preference centre writes the zone quiet hours need. */
+  updateContactTimeZone(orgId: string, contactId: string, timezone: string | null): Promise<void>;
 }
 
 /** Lowercase + trim. The stored address is the address we index and send to. */

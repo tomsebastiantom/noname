@@ -107,6 +107,8 @@ export interface NotificationPreferencesDTO {
   channels: NotificationChannelPrefs;
   categories: NotificationCategoryPrefs;
   triggers?: Record<string, NotificationTriggerPref>;
+  /** IANA zone from the contact; null until the person sets it. */
+  timezone?: string | null;
 }
 
 export interface CommsInboxItemDTO {

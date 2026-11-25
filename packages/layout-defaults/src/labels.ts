@@ -829,6 +829,9 @@ export const accountCommunicationPrefsLabels = {
   inboxLinkLabel: "View notification inbox →",
   channelsSectionTitle: "Channels",
   categoriesSectionTitle: "Message types",
+  timezoneSectionTitle: "Time zone",
+  timezoneLabel: "Your time zone",
+  timezoneHelper: "Used to avoid sending non-urgent messages in the middle of your night.",
   transactionalNote: "Order confirmations and security alerts are always delivered.",
   channels: {
     email: {
@@ -838,6 +841,10 @@ export const accountCommunicationPrefsLabels = {
     sms: {
       label: "SMS",
       helper: "Text messages when the store enables SMS on a notification.",
+    },
+    push: {
+      label: "Push notifications",
+      helper: "On your phone, when you have installed the app.",
     },
     in_app: {
       label: "In-app inbox",
