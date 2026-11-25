@@ -14,6 +14,15 @@ import { laneForPurpose } from "./queue";
 export type CommsChannel = "email" | "sms" | "in_app";
 type CommsTriggerMap = Record<string, { templateId?: string; channels?: CommsChannel[] }>;
 
+/**
+ * BullMQ refuses custom job ids containing `:` (version 5 raises "Custom Id cannot contain :"), and
+ * an idempotency key or org id may contain one. Sanitise rather than fail: the id is an
+ * optimisation on top of the delivery row's unique `(org_id, idempotency_key)`.
+ */
+export function commsJobId(orgId: string, idempotencyKey: string): string {
+  return `comms_${orgId}_${idempotencyKey}`.replaceAll(":", "_");
+}
+
 /** Everything an enqueue needs. `admit` is optional so unit tests do not need Redis. */
 type EnqueueDeps = {
   secrets: Pick<SecretsService, "resolveCommsCredentials">;
@@ -34,7 +43,7 @@ async function enqueueSend(
   idempotencyKey?: string,
 ) {
   const decision = deps.admit ? await deps.admit(orgId, lane) : { ok: true as const };
-  const base = idempotencyKey ? { jobId: `comms:${orgId}:${idempotencyKey}` } : {};
+  const base = idempotencyKey ? { jobId: commsJobId(orgId, idempotencyKey) } : {};
   const options = decision.ok ? base : { ...base, delay: decision.retryAfterMs };
   return deps
     .queue(lane)
