@@ -234,7 +234,7 @@ export async function queueRenderedPush(
     purpose?: ConsentPurpose;
   },
 ): Promise<SendEmailResult> {
-  const { storage, queue: queueOfLane } = deps;
+  const { storage } = deps;
   // Per-device idempotency: the same trigger to the same device must not send twice.
   const deviceKey = input.idempotencyKey
     ? `${input.idempotencyKey}:push:${input.token}`

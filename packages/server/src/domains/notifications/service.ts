@@ -10,7 +10,12 @@ import { PUSH_MAX_BODY_CHARS, truncatePushText } from "./adapters/push/ports";
 import type { Admission } from "./admission";
 import type { CommsChannel, CommsContactStorage, ConsentPurpose } from "./contacts";
 import { normalizeEmail, normalizePhone } from "./contacts";
-import { loadPublishedNotificationEmail, renderNotificationEmail } from "./email-template";
+import {
+  loadPublishedNotificationEmail,
+  renderChannelText,
+  renderNotificationEmail,
+  truncateSms,
+} from "./email-template";
 import type { CommsGate, Deliverability as GateDecision } from "./gate";
 import type { CommsGateMode } from "./gate-mode";
 import { overridesInObserve, resolveGateMode } from "./gate-mode";
@@ -149,6 +154,7 @@ export function createNotificationsService(deps: {
         : DEFAULT_NOTIFICATION_PREFERENCES;
 
       const rendered = await renderNotificationEmail(template, input.variables ?? {});
+      const vars = input.variables ?? {};
       let last: SendEmailResult = { deliveryId: "", jobId: "", skipped: true };
 
       // RFC-COMMS-001 §4.1: one contact per person per tenant, created on the first send. ZITADEL
@@ -260,14 +266,21 @@ export function createNotificationsService(deps: {
         })
       ) {
         const itemId = crypto.randomUUID();
+        const inAppContent = template.channels?.in_app;
         const item = await storage.insertInboxItem({
           id: itemId,
           orgId,
           userId: input.userId,
-          title: rendered.subject,
-          body: rendered.text ?? rendered.subject,
+          title: inAppContent ? renderChannelText(inAppContent.title, vars) : rendered.subject,
+          body: inAppContent
+            ? renderChannelText(inAppContent.body, vars)
+            : (rendered.text ?? rendered.subject),
           trigger: input.trigger,
-          metadata: { templateId, variables: input.variables ?? {} },
+          metadata: {
+            templateId,
+            variables: input.variables ?? {},
+            ...(inAppContent?.deepLink ? { deepLink: inAppContent.deepLink } : {}),
+          },
         });
         // Published to that user's topic only. Previously this was an org-wide broadcast carrying a
         // `userId` in the payload, which an anonymous storefront stream also received.
@@ -298,9 +311,12 @@ export function createNotificationsService(deps: {
         })
       ) {
         const smsKey = input.idempotencyKey ? `${input.idempotencyKey}:sms` : undefined;
+        const smsContent = template.channels?.sms;
         last = await queueRenderedSms(queueDeps, orgId, {
           to: smsDecision.to,
-          body: rendered.text ?? rendered.subject,
+          body: smsContent
+            ? truncateSms(renderChannelText(smsContent.body, vars))
+            : (rendered.text ?? rendered.subject),
           userId: input.userId,
           trigger: input.trigger,
           templateId,
@@ -340,11 +356,15 @@ export function createNotificationsService(deps: {
             continue;
           }
 
+          const pushContent = template.channels?.push;
           last = await queueRenderedPush(queueDeps, orgId, {
             token: decision.to,
             platform: device.platform,
-            title: rendered.subject,
-            body: truncatePushText(rendered.text ?? rendered.subject, PUSH_MAX_BODY_CHARS),
+            title: pushContent ? renderChannelText(pushContent.title, vars) : rendered.subject,
+            body: pushContent
+              ? renderChannelText(pushContent.body, vars)
+              : truncatePushText(rendered.text ?? rendered.subject, PUSH_MAX_BODY_CHARS),
+            ...(pushContent?.deepLink ? { deepLink: pushContent.deepLink } : {}),
             userId: input.userId,
             trigger: input.trigger,
             templateId,

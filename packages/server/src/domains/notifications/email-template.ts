@@ -13,7 +13,18 @@ export interface LoadedNotificationEmail {
   subject: string;
   spec: Spec;
   category: NotificationEmailCategory;
+  /** RFC-COMMS-002 §5 — optional per-channel content; absent means the email body is reused. */
+  channels?: NotificationChannelContent;
 }
+
+export interface NotificationChannelContent {
+  sms?: { body: string };
+  in_app?: { title: string; body: string; deepLink?: string };
+  push?: { title: string; body: string; deepLink?: string };
+}
+
+/** Beyond this an SMS is several segments; the rendered body is truncated at a word boundary. */
+export const NOTIFICATION_SMS_MAX_CHARS = 320;
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -50,7 +61,76 @@ export function parseNotificationEmailEntry(
         ? "operational"
         : "transactional";
 
-  return { templateKey, subject, spec: data.spec, category };
+  return {
+    templateKey,
+    subject,
+    spec: data.spec,
+    category,
+    channels: parseChannelContent(data.channels),
+  };
+}
+
+/**
+ * Per-channel copy (RFC-COMMS-002 §5). Invalid entries are dropped rather than failing the whole
+ * template: a bad deep link or an empty body disables that channel and the send falls back to the
+ * email body, which is the pre-002 behaviour. Dropping is logged by the caller's tests, not at send
+ * time — a template must not make a message silently un-sendable.
+ */
+export function parseChannelContent(raw: unknown): NotificationChannelContent | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const record = raw as Record<string, unknown>;
+  const content: NotificationChannelContent = {};
+
+  const sms = record.sms;
+  if (sms && typeof sms === "object") {
+    const body = (sms as { body?: unknown }).body;
+    if (typeof body === "string" && body.trim()) content.sms = { body: body.trim() };
+  }
+
+  for (const key of ["in_app", "push"] as const) {
+    const entry = record[key];
+    if (!entry || typeof entry !== "object") continue;
+    const { title, body, deepLink } = entry as {
+      title?: unknown;
+      body?: unknown;
+      deepLink?: unknown;
+    };
+    if (typeof title !== "string" || !title.trim()) continue;
+    if (typeof body !== "string" || !body.trim()) continue;
+    if (deepLink !== undefined && (typeof deepLink !== "string" || !isSafeDeepLink(deepLink))) {
+      continue;
+    }
+    content[key] = {
+      title: title.trim(),
+      body: body.trim(),
+      ...(typeof deepLink === "string" ? { deepLink } : {}),
+    };
+  }
+
+  return Object.keys(content).length > 0 ? content : undefined;
+}
+
+/** Deep links are paths the app resolves; an absolute URL in a notification is a phishing vector. */
+export function isSafeDeepLink(value: string): boolean {
+  return value.startsWith("/") && !value.startsWith("//");
+}
+
+/** Same `{{var}}` syntax as the email subject; no second template language. */
+export function renderChannelText(template: string, variables: Record<string, string>): string {
+  return template.replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (_match, key: string) => {
+    const value = variables[key];
+    return value === undefined ? "" : value;
+  });
+}
+
+/** Truncates at a word boundary when one is near, so an SMS does not end mid-word. */
+export function truncateSms(text: string, max = NOTIFICATION_SMS_MAX_CHARS): string {
+  const trimmed = text.trim();
+  if (trimmed.length <= max) return trimmed;
+  const cut = trimmed.slice(0, max - 1);
+  const boundary = cut.lastIndexOf(" ");
+  const kept = boundary > max * 0.6 ? cut.slice(0, boundary) : cut;
+  return `${kept.trimEnd()}…`;
 }
 
 export async function loadPublishedNotificationEmail(
