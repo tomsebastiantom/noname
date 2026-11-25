@@ -19,6 +19,7 @@ import {
   adminContentSpec,
   adminDashboardSpec,
   adminFlagsSpec,
+  adminFormsSpec,
   adminHomeSpec,
   adminIntegrationsSpec,
   adminLayoutSpec,
@@ -126,6 +127,13 @@ export const LAYOUT_CATALOGUE: readonly LayoutDefault[] = [
     surfaces: ["tenant"],
   },
   {
+    key: "admin_forms",
+    owner: "product",
+    spec: adminFormsSpec,
+    renderAs: "panel",
+    shellRef,
+    surfaces: ["tenant"],
+  },  {
     key: "admin_audiences",
     owner: "product",
     spec: adminAudiencesSpec,

@@ -4,6 +4,7 @@ import { AudiencesAdmin } from "./components/audiences/AudiencesAdmin";
 import { AuthSettingsForm } from "./components/auth-settings/AuthSettingsForm";
 import { ContentEntryAdmin } from "./components/content/ContentEntryAdmin";
 import { FeatureFlagsAdmin } from "./components/flags/FeatureFlagsAdmin";
+import { FormsAdmin } from "./components/forms/FormsAdmin";
 import { CommsContactsAdmin } from "./components/integrations/CommsContactsAdmin";
 import { CommsDeliveriesAdmin } from "./components/integrations/CommsDeliveriesAdmin";
 import { CommsInboxAdmin } from "./components/integrations/CommsInboxAdmin";
@@ -33,6 +34,7 @@ export { AudiencesAdmin } from "./components/audiences/AudiencesAdmin";
 export { AuthSettingsForm } from "./components/auth-settings/AuthSettingsForm";
 export { ContentEntryAdmin } from "./components/content/ContentEntryAdmin";
 export { FeatureFlagsAdmin } from "./components/flags/FeatureFlagsAdmin";
+export { FormsAdmin } from "./components/forms/FormsAdmin";
 export { CommsContactsAdmin } from "./components/integrations/CommsContactsAdmin";
 export { CommsDeliveriesAdmin } from "./components/integrations/CommsDeliveriesAdmin";
 export { CommsInboxAdmin } from "./components/integrations/CommsInboxAdmin";
@@ -85,4 +87,5 @@ export const adminComponents = {
   TracesAdmin,
   PlatformTenantsAdmin,
   SchedulesAdmin,
+  FormsAdmin,
 };

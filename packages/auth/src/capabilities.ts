@@ -91,6 +91,9 @@ export const COMPONENT_PERMISSIONS: Record<string, PermissionRule> = {
   SessionReplayAdmin: { all: [PERMISSIONS.SESSION_REPLAY] },
   TracesAdmin: { all: [PERMISSIONS.TRACES_VIEW] },
   AudiencesAdmin: { all: [PERMISSIONS.TENANT_MANAGE] },
+  // Forms are content-shaped: whoever may draft content may author a form; publishing needs CONTENT_PUBLISH at
+  // the route (the panel is visible to drafters so they can prepare, and the publish call is rejected without it).
+  FormsAdmin: { all: [PERMISSIONS.CONTENT_DRAFT_WRITE] },
 
   // platform console
   PlatformTenantsAdmin: READ_PLATFORM,

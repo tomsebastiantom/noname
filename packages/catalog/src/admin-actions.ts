@@ -472,4 +472,56 @@ export const adminActionSchemas = {
   loadAgentsAdmin: {
     description: "Load registered agents and their access grants",
   },
+  loadFormsAdmin: {
+    description: "Load this org's forms (draft/published revision, slug)",
+  },
+  createFormAdmin: {
+    params: z.object({
+      title: z.string().trim().min(1).max(200),
+    }),
+    description: "Create a form draft from a title",
+  },
+  saveFormAdmin: {
+    params: z.object({
+      id: z.string().uuid(),
+      title: z.string().trim().min(1).max(200),
+      description: z.string().max(2000).nullable(),
+      fields: z.array(z.record(z.string(), z.unknown())).min(1).max(100),
+      settings: z.record(z.string(), z.unknown()),
+    }),
+    description: "Save a form draft (fields + settings)",
+  },
+  publishFormAdmin: {
+    // Optional draft fields: "Publish" from the editor saves first, so the operator never publishes a stale draft.
+    params: z.object({
+      id: z.string().uuid(),
+      title: z.string().trim().min(1).max(200).optional(),
+      description: z.string().max(2000).nullable().optional(),
+      fields: z.array(z.record(z.string(), z.unknown())).min(1).max(100).optional(),
+      settings: z.record(z.string(), z.unknown()).optional(),
+    }),
+    description: "Publish a form (saves the supplied draft first, then freezes a new revision)",
+  },
+  archiveFormAdmin: {
+    params: z.object({ id: z.string().uuid() }),
+    description: "Archive a form so it stops accepting submissions",
+  },
+  loadFormSubmissionsAdmin: {
+    params: z.object({
+      formId: z.string().uuid(),
+      status: z.enum(["submitted", "partial", "spam", "deleted"]).optional(),
+    }),
+    description: "Load submissions for one form",
+  },
+  deleteFormSubmissionAdmin: {
+    params: z.object({
+      formId: z.string().uuid(),
+      submissionId: z.string().uuid(),
+    }),
+    description: "Soft delete one submission",
+  },
+  exportFormSubmissionsAdmin: {
+    params: z.object({ formId: z.string().uuid() }),
+    description: "Fetch a form's submissions as CSV",
+  },
 };

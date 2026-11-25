@@ -13,6 +13,7 @@ export type AdminRouteId =
   | "home"
   | "pages"
   | "content"
+  | "forms"
   | "orders"
   | "layout"
   | "auth"

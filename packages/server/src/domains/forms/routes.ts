@@ -1,0 +1,198 @@
+import { PERMISSIONS } from "@noname/auth";
+import { Hono } from "hono";
+import { z } from "zod";
+import { getOrgId } from "../../shared/org";
+import { parseBody } from "../../shared/parse-body";
+import { created, notFound, ok } from "../../shared/respond";
+import { requireHumanPermission } from "../auth/guards";
+import type { FormsService, SubmissionStatus } from "./ports";
+import type { FormSubmissionsService } from "./submissions.service";
+
+const formFieldSchema = z.object({
+  key: z
+    .string()
+    .min(1)
+    .max(64)
+    .regex(/^[a-z][a-zA-Z0-9_]*$/, "field key must be camelCase or snake_case"),
+  type: z.enum([
+    "text",
+    "longText",
+    "email",
+    "phone",
+    "url",
+    "number",
+    "date",
+    "select",
+    "multiselect",
+    "checkbox",
+    "consent",
+    "rating",
+  ]),
+  label: z.string().min(1).max(200),
+  required: z.boolean().optional(),
+  helper: z.string().max(500).optional(),
+  placeholder: z.string().max(200).optional(),
+  options: z
+    .array(z.object({ value: z.string().min(1).max(100), label: z.string().min(1).max(200) }))
+    .optional(),
+  constraints: z
+    .object({
+      minLength: z.number().int().min(0).max(10_000).optional(),
+      maxLength: z.number().int().min(1).max(10_000).optional(),
+      min: z.number().optional(),
+      max: z.number().optional(),
+      pattern: z.string().max(500).optional(),
+      rows: z.number().int().min(1).max(30).optional(),
+      maxRating: z.number().int().min(3).max(10).optional(),
+    })
+    .optional(),
+  consent: z
+    .object({
+      purpose: z.string().min(1).max(64),
+      version: z.string().min(1).max(64),
+      policyHref: z.string().max(500).optional(),
+    })
+    .optional(),
+});
+
+const formWriteSchema = z.object({
+  title: z.string().min(1).max(200),
+  description: z.string().max(2000).nullable().optional(),
+  fields: z.array(formFieldSchema).min(1).max(100),
+  presentation: z.unknown().optional(),
+  settings: z
+    .object({
+      notifyEmails: z.array(z.string().email()).max(10).optional(),
+      confirmationTrigger: z.string().max(100).nullable().optional(),
+      successMessage: z.string().max(1000).nullable().optional(),
+      successRedirect: z.string().max(1000).nullable().optional(),
+      closeAfter: z.number().int().min(1).nullable().optional(),
+      closedMessage: z.string().max(1000).nullable().optional(),
+      marketing: z.boolean().optional(),
+    })
+    .optional(),
+  slug: z
+    .string()
+    .min(1)
+    .max(80)
+    .regex(/^[a-z0-9][a-z0-9-]*$/)
+    .optional(),
+});
+
+const submissionQuerySchema = z.object({
+  status: z.enum(["submitted", "partial", "spam", "deleted"]).optional(),
+  before: z.string().datetime().optional(),
+  limit: z.coerce.number().int().min(1).max(200).optional(),
+});
+
+/**
+ * Admin routes for forms and their submissions.
+ *
+ * Form CRUD goes through the forms service (not the generic content API) because publishing has a gate and freezes a
+ * revision — the operator's "Publish" must mean the same thing in the admin, in the API and at submit time.
+ */
+export function createFormsRoutes(forms: FormsService, submissions: FormSubmissionsService): Hono {
+  const routes = new Hono();
+
+  routes.get("/", async (c) => {
+    const auth = await requireHumanPermission(c, PERMISSIONS.CONTENT_DRAFT_WRITE);
+    if (auth instanceof Response) return auth;
+    const orgId = getOrgId(c);
+    if (!orgId) return c.json({ error: "org required" }, 400);
+    return ok(c, await forms.list(orgId));
+  });
+
+  routes.post("/", async (c) => {
+    const auth = await requireHumanPermission(c, PERMISSIONS.CONTENT_DRAFT_WRITE);
+    if (auth instanceof Response) return auth;
+    const body = parseBody(formWriteSchema.safeParse(await c.req.json()), "form");
+    const orgId = getOrgId(c);
+    if (!orgId) return c.json({ error: "org required" }, 400);
+    return created(c, await forms.create(orgId, body));
+  });
+
+  routes.get("/submissions/:submissionId", async (c) => {
+    const auth = await requireHumanPermission(c, PERMISSIONS.CONTENT_DRAFT_WRITE);
+    if (auth instanceof Response) return auth;
+    const orgId = getOrgId(c);
+    if (!orgId) return c.json({ error: "org required" }, 400);
+    const found = await submissions.get(orgId, c.req.param("submissionId"));
+    return found ? ok(c, found) : notFound(c);
+  });
+
+  routes.delete("/submissions/:submissionId", async (c) => {
+    const auth = await requireHumanPermission(c, PERMISSIONS.CONTENT_DRAFT_WRITE);
+    if (auth instanceof Response) return auth;
+    const orgId = getOrgId(c);
+    if (!orgId) return c.json({ error: "org required" }, 400);
+    const deleted = await submissions.softDelete(orgId, c.req.param("submissionId"));
+    return deleted ? ok(c, deleted) : notFound(c);
+  });
+
+  routes.get("/:formId", async (c) => {
+    const auth = await requireHumanPermission(c, PERMISSIONS.CONTENT_DRAFT_WRITE);
+    if (auth instanceof Response) return auth;
+    const orgId = getOrgId(c);
+    if (!orgId) return c.json({ error: "org required" }, 400);
+    const found = await forms.get(orgId, c.req.param("formId"));
+    return found ? ok(c, found) : notFound(c);
+  });
+
+  routes.put("/:formId", async (c) => {
+    const auth = await requireHumanPermission(c, PERMISSIONS.CONTENT_DRAFT_WRITE);
+    if (auth instanceof Response) return auth;
+    const body = parseBody(formWriteSchema.partial().safeParse(await c.req.json()), "form");
+    const orgId = getOrgId(c);
+    if (!orgId) return c.json({ error: "org required" }, 400);
+    return ok(c, await forms.update(orgId, c.req.param("formId"), body));
+  });
+
+  routes.post("/:formId/publish", async (c) => {
+    const auth = await requireHumanPermission(c, PERMISSIONS.CONTENT_PUBLISH);
+    if (auth instanceof Response) return auth;
+    const orgId = getOrgId(c);
+    if (!orgId) return c.json({ error: "org required" }, 400);
+    return ok(c, await forms.publish(orgId, c.req.param("formId")));
+  });
+
+  routes.post("/:formId/archive", async (c) => {
+    const auth = await requireHumanPermission(c, PERMISSIONS.CONTENT_PUBLISH);
+    if (auth instanceof Response) return auth;
+    const orgId = getOrgId(c);
+    if (!orgId) return c.json({ error: "org required" }, 400);
+    return ok(c, await forms.archive(orgId, c.req.param("formId")));
+  });
+
+  routes.get("/:formId/submissions", async (c) => {
+    const auth = await requireHumanPermission(c, PERMISSIONS.CONTENT_DRAFT_WRITE);
+    if (auth instanceof Response) return auth;
+    const query = submissionQuerySchema.parse({
+      status: c.req.query("status") ?? undefined,
+      before: c.req.query("before") ?? undefined,
+      limit: c.req.query("limit") ?? undefined,
+    });
+    const orgId = getOrgId(c);
+    if (!orgId) return c.json({ error: "org required" }, 400);
+    const page = await submissions.list(orgId, {
+      formId: c.req.param("formId"),
+      status: query.status as SubmissionStatus | undefined,
+      before: query.before ? new Date(query.before) : undefined,
+      limit: query.limit,
+    });
+    return ok(c, page);
+  });
+
+  routes.get("/:formId/submissions.csv", async (c) => {
+    const auth = await requireHumanPermission(c, PERMISSIONS.CONTENT_DRAFT_WRITE);
+    if (auth instanceof Response) return auth;
+    const orgId = getOrgId(c);
+    if (!orgId) return c.json({ error: "org required" }, 400);
+    const { csv } = await submissions.exportCsv(orgId, c.req.param("formId"));
+    return c.body(csv, 200, {
+      "Content-Type": "text/csv; charset=utf-8",
+      "Content-Disposition": `attachment; filename="form-${c.req.param("formId")}.csv"`,
+    });
+  });
+
+  return routes;
+}

@@ -1,0 +1,765 @@
+import { useActions, useStateStore, useStateValue } from "@json-render/react";
+import { useEffect, useMemo, useState } from "react";
+import { Button } from "../../../components/ui/button";
+import { Input } from "../../../components/ui/input";
+import { Label } from "../../../components/ui/label";
+import { ADMIN_STATE } from "../../../core/admin-state";
+import type { FormAdminField, FormAdminRow, FormSubmissionRow } from "../../../core/actions/forms-admin";
+import { useMountAction } from "../../../core/components/MountAction";
+import type { ComponentCtx } from "../../../core/components/types";
+
+/**
+ * Form builder panel — one surface, three views.
+ *
+ * 1. **list** — every form with its slug, status and published revision, plus the create box.
+ * 2. **edit** — the field contract (the thing that validates every submission) and the publish gate.
+ * 3. **submissions** — what came back, with export and delete.
+ *
+ * It renders `$state` written by the action handlers and never calls `fetch` itself (spec-driven-ui checklist).
+ * The one exception — a CSV download — is also an action: the handler puts the text in state, this component turns
+ * it into a file.
+ */
+export type FormsAdminProps = {
+  title?: string;
+  description?: string | null;
+  empty: string;
+  newFormLabel: string;
+  newFormTitleLabel: string;
+  createLabel: string;
+  saveLabel: string;
+  savingLabel: string;
+  publishLabel: string;
+  publishingLabel: string;
+  archiveLabel: string;
+  submissionsLabel: string;
+  exportLabel: string;
+  deleteLabel: string;
+  backLabel: string;
+  addFieldLabel: string;
+  removeLabel: string;
+  moveUpLabel: string;
+  moveDownLabel: string;
+  fieldLabelLabel: string;
+  fieldKeyLabel: string;
+  fieldTypeLabel: string;
+  fieldRequiredLabel: string;
+  optionsLabel: string;
+  fieldOptionsPlaceholder: string;
+  noSubmissionsLabel: string;
+  statusLabel: string;
+  receivedLabel: string;
+  answerLabel: string;
+  questionLabel: string;
+  publishedMessage: string;
+  savedMessage: string;
+  archivedMessage: string;
+  deletedMessage: string;
+  notFoundLabel: string;
+};
+
+type View = "list" | "edit" | "submissions";
+
+type Draft = {
+  id: string;
+  title: string;
+  description: string;
+  fields: FormAdminField[];
+  settings: Record<string, unknown>;
+};
+
+const FIELD_TYPES = [
+  "text",
+  "longText",
+  "email",
+  "phone",
+  "url",
+  "number",
+  "date",
+  "select",
+  "multiselect",
+  "checkbox",
+  "consent",
+  "rating",
+] as const;
+
+export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
+  const { execute } = useActions();
+  const { set } = useStateStore();
+  const forms = useStateValue<FormAdminRow[]>(ADMIN_STATE.forms.list) ?? [];
+  const loading = useStateValue<boolean>(ADMIN_STATE.forms.loading) ?? false;
+  const error = useStateValue<string | null>(ADMIN_STATE.forms.error);
+  const notice = useStateValue<string | null>(ADMIN_STATE.forms.notice);
+  const page = useStateValue<{ items: FormSubmissionRow[]; nextBefore: string | null } | null>(
+    ADMIN_STATE.forms.submissions,
+  );
+  const submissionsLoading =
+    useStateValue<boolean>(ADMIN_STATE.forms.submissionsLoading) ?? false;
+  const submissionsError = useStateValue<string | null>(ADMIN_STATE.forms.submissionsError);
+  const csv = useStateValue<{ formId: string; text: string } | null>(ADMIN_STATE.forms.csv);
+
+  const [view, setView] = useState<View>("list");
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [activeForm, setActiveForm] = useState<FormAdminRow | null>(null);
+  const [newTitle, setNewTitle] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+  const [expanded, setExpanded] = useState<string | null>(null);
+
+  useMountAction("loadFormsAdmin");
+
+  // The CSV arrives as state (an action fetched it); turn it into a file and clear it.
+  useEffect(() => {
+    if (!csv) return;
+    const blob = new Blob([csv.text], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `form-${csv.formId}.csv`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+    set(ADMIN_STATE.forms.csv, null);
+  }, [csv, set]);
+
+  const noticeText = useMemo(() => {
+    switch (notice) {
+      case "published":
+        return props.publishedMessage;
+      case "saved":
+        return props.savedMessage;
+      case "archived":
+        return props.archivedMessage;
+      case "deleted":
+        return props.deletedMessage;
+      default:
+        return null;
+    }
+  }, [notice, props]);
+
+  const run = (action: string, params?: Record<string, unknown>) =>
+    void execute({ action, ...(params ? { params } : {}) });
+
+  function openEditor(form: FormAdminRow) {
+    setActiveForm(form);
+    setDraft({
+      id: form.id,
+      title: form.definition.title,
+      description: form.definition.description ?? "",
+      fields: form.definition.fields.map((field) => ({ ...field })),
+      settings: { ...(form.definition.settings ?? {}) },
+    });
+    setView("edit");
+  }
+
+  function openSubmissions(form: FormAdminRow) {
+    setActiveForm(form);
+    setExpanded(null);
+    setStatusFilter("");
+    setView("submissions");
+    run("loadFormSubmissionsAdmin", { formId: form.id });
+  }
+
+  function updateField(index: number, patch: Partial<FormAdminField>) {
+    setDraft((current) => {
+      if (!current) return current;
+      const fields = current.fields.map((field, position) =>
+        position === index ? { ...field, ...patch } : field,
+      );
+      return { ...current, fields };
+    });
+  }
+
+  function moveField(index: number, direction: -1 | 1) {
+    setDraft((current) => {
+      if (!current) return current;
+      const target = index + direction;
+      if (target < 0 || target >= current.fields.length) return current;
+      const fields = [...current.fields];
+      const [moved] = fields.splice(index, 1);
+      if (!moved) return current;
+      fields.splice(target, 0, moved);
+      return { ...current, fields };
+    });
+  }
+
+  function addField() {
+    setDraft((current) => {
+      if (!current) return current;
+      const key = `question_${current.fields.length + 1}`;
+      return {
+        ...current,
+        fields: [...current.fields, { key, type: "text", label: "New question" }],
+      };
+    });
+  }
+
+  function removeField(index: number) {
+    setDraft((current) => {
+      if (!current) return current;
+      return { ...current, fields: current.fields.filter((_, position) => position !== index) };
+    });
+  }
+
+  function save() {
+    if (!draft) return;
+    run("saveFormAdmin", {
+      id: draft.id,
+      title: draft.title,
+      description: draft.description.trim() ? draft.description : null,
+      fields: draft.fields,
+      settings: draft.settings,
+    });
+  }
+
+  function saveAndPublish() {
+    if (!draft) return;
+    // Publish saves the supplied draft first (the handler does both), so this never ships a stale revision.
+    run("publishFormAdmin", {
+      id: draft.id,
+      title: draft.title,
+      description: draft.description.trim() ? draft.description : null,
+      fields: draft.fields,
+      settings: draft.settings,
+    });
+  }
+
+  return (
+    <section className="space-y-5">
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-lg font-semibold">{props.title ?? "Forms"}</h1>
+          <p className="text-sm text-muted-foreground">
+            {props.description ??
+              "Author a form, publish it, and read what came back. A published form keeps its own field contract."}
+          </p>
+        </div>
+        {view !== "list" ? (
+          <Button variant="outline" onClick={() => setView("list")}>
+            {props.backLabel}
+          </Button>
+        ) : null}
+      </header>
+
+      {noticeText ? (
+        <p className="rounded-md border border-border bg-muted px-3 py-2 text-sm" role="status">
+          {noticeText}
+        </p>
+      ) : null}
+      {error ? (
+        <p className="rounded-md border border-destructive/40 px-3 py-2 text-sm text-destructive" role="alert">
+          {error}
+        </p>
+      ) : null}
+
+      {view === "list" ? (
+        <Listview
+          props={props}
+          forms={forms}
+          loading={loading}
+          newTitle={newTitle}
+          onNewTitle={setNewTitle}
+          onCreate={() => {
+            if (!newTitle.trim()) return;
+            run("createFormAdmin", { title: newTitle.trim() });
+            setNewTitle("");
+          }}
+          onEdit={openEditor}
+          onPublish={(form) => run("publishFormAdmin", { id: form.id })}
+          onArchive={(form) => run("archiveFormAdmin", { id: form.id })}
+          onSubmissions={openSubmissions}
+        />
+      ) : null}
+
+      {view === "edit" && draft ? (
+        <EditorView
+          props={props}
+          draft={draft}
+          onDraft={setDraft}
+          onField={updateField}
+          onMove={moveField}
+          onRemove={removeField}
+          onAdd={addField}
+          onSave={save}
+          onPublish={saveAndPublish}
+        />
+      ) : null}
+
+      {view === "submissions" && activeForm ? (
+        <SubmissionsView
+          props={props}
+          form={activeForm}
+          page={page ?? null}
+          loading={submissionsLoading}
+          error={submissionsError ?? null}
+          status={statusFilter}
+          expanded={expanded}
+          onStatus={(status) => {
+            setStatusFilter(status);
+            setExpanded(null);
+            run("loadFormSubmissionsAdmin", {
+              formId: activeForm.id,
+              ...(status ? { status } : {}),
+            });
+          }}
+          onExpand={(id) => setExpanded((current) => (current === id ? null : id))}
+          onDelete={(id) => run("deleteFormSubmissionAdmin", { formId: activeForm.id, submissionId: id })}
+          onExport={() => run("exportFormSubmissionsAdmin", { formId: activeForm.id })}
+        />
+      ) : null}
+
+      {view !== "list" && !activeForm ? <p className="text-sm">{props.notFoundLabel}</p> : null}
+    </section>
+  );
+}
+
+function Listview({
+  props,
+  forms,
+  loading,
+  newTitle,
+  onNewTitle,
+  onCreate,
+  onEdit,
+  onPublish,
+  onArchive,
+  onSubmissions,
+}: {
+  props: FormsAdminProps;
+  forms: FormAdminRow[];
+  loading: boolean;
+  newTitle: string;
+  onNewTitle: (value: string) => void;
+  onCreate: () => void;
+  onEdit: (form: FormAdminRow) => void;
+  onPublish: (form: FormAdminRow) => void;
+  onArchive: (form: FormAdminRow) => void;
+  onSubmissions: (form: FormAdminRow) => void;
+}) {
+  return (
+    <div className="space-y-4">
+      <form
+        className="flex flex-wrap items-end gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          onCreate();
+        }}
+      >
+        <div className="space-y-2">
+          <Label htmlFor="new-form-title">{props.newFormTitleLabel}</Label>
+          <Input
+            id="new-form-title"
+            value={newTitle}
+            placeholder={props.newFormLabel}
+            onChange={(event) => onNewTitle(event.target.value)}
+          />
+        </div>
+        <Button type="submit" disabled={!newTitle.trim()}>
+          {props.createLabel}
+        </Button>
+      </form>
+
+      {loading ? <p className="text-sm text-muted-foreground">…</p> : null}
+      {!loading && forms.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{props.empty}</p>
+      ) : null}
+
+      {forms.length > 0 ? (
+        <div className="overflow-x-auto rounded-md border border-border">
+          <table className="w-full text-sm">
+            <thead className="bg-muted/50 text-left">
+              <tr>
+                <th className="px-3 py-2 font-medium">Title</th>
+                <th className="px-3 py-2 font-medium">Slug</th>
+                <th className="px-3 py-2 font-medium">{props.statusLabel}</th>
+                <th className="px-3 py-2 font-medium">Rev</th>
+                <th className="px-3 py-2 font-medium" />
+              </tr>
+            </thead>
+            <tbody>
+              {forms.map((form) => (
+                <tr key={form.id} className="border-t border-border align-middle">
+                  <td className="px-3 py-2">{form.definition.title}</td>
+                  <td className="px-3 py-2 font-mono text-xs text-muted-foreground">{form.slug}</td>
+                  <td className="px-3 py-2">
+                    <span className="rounded bg-muted px-1.5 py-0.5 text-xs">{form.status}</span>
+                  </td>
+                  <td className="px-3 py-2">{form.revision}</td>
+                  <td className="px-3 py-2">
+                    <div className="flex flex-wrap justify-end gap-1.5">
+                      <Button size="sm" variant="outline" onClick={() => onEdit(form)}>
+                        Edit
+                      </Button>
+                      <Button size="sm" variant="outline" onClick={() => onPublish(form)}>
+                        {props.publishLabel}
+                      </Button>
+                      <Button size="sm" variant="outline" onClick={() => onSubmissions(form)}>
+                        {props.submissionsLabel}
+                      </Button>
+                      {form.status === "published" ? (
+                        <Button size="sm" variant="ghost" onClick={() => onArchive(form)}>
+                          {props.archiveLabel}
+                        </Button>
+                      ) : null}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function EditorView({
+  props,
+  draft,
+  onDraft,
+  onField,
+  onMove,
+  onRemove,
+  onAdd,
+  onSave,
+  onPublish,
+}: {
+  props: FormsAdminProps;
+  draft: Draft;
+  onDraft: (draft: Draft) => void;
+  onField: (index: number, patch: Partial<FormAdminField>) => void;
+  onMove: (index: number, direction: -1 | 1) => void;
+  onRemove: (index: number) => void;
+  onAdd: () => void;
+  onSave: () => void;
+  onPublish: () => void;
+}) {
+  const notifyEmails = Array.isArray(draft.settings.notifyEmails)
+    ? (draft.settings.notifyEmails as string[]).join(", ")
+    : "";
+  const confirmationTrigger =
+    typeof draft.settings.confirmationTrigger === "string" ? draft.settings.confirmationTrigger : "";
+  const successMessage =
+    typeof draft.settings.successMessage === "string" ? draft.settings.successMessage : "";
+
+  return (
+    <div className="space-y-5">
+      <div className="grid gap-3 md:grid-cols-2">
+        <div className="space-y-2">
+          <Label htmlFor="form-title">Title</Label>
+          <Input
+            id="form-title"
+            value={draft.title}
+            onChange={(event) => onDraft({ ...draft, title: event.target.value })}
+          />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="form-description">Description</Label>
+          <Input
+            id="form-description"
+            value={draft.description}
+            onChange={(event) => onDraft({ ...draft, description: event.target.value })}
+          />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="form-notify">Notify (comma separated)</Label>
+          <Input
+            id="form-notify"
+            value={notifyEmails}
+            placeholder="ops@example.com"
+            onChange={(event) =>
+              onDraft({
+                ...draft,
+                settings: {
+                  ...draft.settings,
+                  notifyEmails: event.target.value
+                    .split(",")
+                    .map((address) => address.trim())
+                    .filter(Boolean),
+                },
+              })
+            }
+          />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="form-confirm">Confirmation trigger</Label>
+          <Input
+            id="form-confirm"
+            value={confirmationTrigger}
+            placeholder="form.confirm"
+            onChange={(event) =>
+              onDraft({
+                ...draft,
+                settings: { ...draft.settings, confirmationTrigger: event.target.value || null },
+              })
+            }
+          />
+        </div>
+        <div className="space-y-2 md:col-span-2">
+          <Label htmlFor="form-success">Success message</Label>
+          <Input
+            id="form-success"
+            value={successMessage}
+            placeholder={props.savedMessage}
+            onChange={(event) =>
+              onDraft({
+                ...draft,
+                settings: { ...draft.settings, successMessage: event.target.value || null },
+              })
+            }
+          />
+        </div>
+      </div>
+
+      <div className="space-y-3">
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-semibold">Fields</h2>
+          <Button size="sm" variant="outline" onClick={onAdd}>
+            {props.addFieldLabel}
+          </Button>
+        </div>
+
+        <div className="space-y-3">
+          {draft.fields.map((field, index) => (
+            // Rows are addressed by position (move/remove), and the key changes as the operator types it, so there is
+            // no stable identity to use here that would be better than the index.
+            // biome-ignore lint/suspicious/noArrayIndexKey: positional editor rows
+            <div key={`${field.key}-${index}`} className="rounded-md border border-border p-3">
+              <div className="grid gap-2 md:grid-cols-12">
+                <div className="space-y-1 md:col-span-4">
+                  <Label htmlFor={`label-${index}`}>{props.fieldLabelLabel}</Label>
+                  <Input
+                    id={`label-${index}`}
+                    value={field.label}
+                    onChange={(event) => onField(index, { label: event.target.value })}
+                  />
+                </div>
+                <div className="space-y-1 md:col-span-3">
+                  <Label htmlFor={`key-${index}`}>{props.fieldKeyLabel}</Label>
+                  <Input
+                    id={`key-${index}`}
+                    className="font-mono text-xs"
+                    value={field.key}
+                    onChange={(event) => onField(index, { key: event.target.value })}
+                  />
+                </div>
+                <div className="space-y-1 md:col-span-3">
+                  <Label htmlFor={`type-${index}`}>{props.fieldTypeLabel}</Label>
+                  <select
+                    id={`type-${index}`}
+                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                    value={field.type}
+                    onChange={(event) => onField(index, { type: event.target.value })}
+                  >
+                    {FIELD_TYPES.map((type) => (
+                      <option key={type} value={type}>
+                        {type}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="flex items-end gap-2 md:col-span-2">
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={field.required === true || field.type === "consent"}
+                      disabled={field.type === "consent"}
+                      onChange={(event) => onField(index, { required: event.target.checked })}
+                    />
+                    {props.fieldRequiredLabel}
+                  </label>
+                </div>
+              </div>
+
+              {field.type === "select" || field.type === "multiselect" ? (
+                <div className="mt-2 space-y-1">
+                  <Label htmlFor={`options-${index}`}>{props.optionsLabel}</Label>
+                  <textarea
+                    id={`options-${index}`}
+                    rows={3}
+                    className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                    placeholder={props.fieldOptionsPlaceholder}
+                    value={(field.options ?? []).map((option) => option.label).join("\n")}
+                    onChange={(event) =>
+                      onField(index, {
+                        options: event.target.value
+                          .split("\n")
+                          .map((line) => line.trim())
+                          .filter(Boolean)
+                          .map((label) => ({
+                            value: label.toLowerCase().replace(/[^a-z0-9]+/g, "_"),
+                            label,
+                          })),
+                      })
+                    }
+                  />
+                </div>
+              ) : null}
+
+              {field.type === "consent" ? (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  Consent records <code>{"{ granted, version, at }"}</code> — version{" "}
+                  <code>{field.consent?.version ?? "v1"}</code>. Editing the text means a new version.
+                </p>
+              ) : null}
+
+              <div className="mt-2 flex flex-wrap justify-end gap-1.5">
+                <Button size="sm" variant="ghost" onClick={() => onMove(index, -1)}>
+                  {props.moveUpLabel}
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => onMove(index, 1)}>
+                  {props.moveDownLabel}
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => onRemove(index)}>
+                  {props.removeLabel}
+                </Button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        <Button onClick={onSave}>{props.saveLabel}</Button>
+        <Button variant="outline" onClick={onPublish}>
+          {props.publishLabel}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function SubmissionsView({
+  props,
+  form,
+  page,
+  loading,
+  error,
+  status,
+  expanded,
+  onStatus,
+  onExpand,
+  onDelete,
+  onExport,
+}: {
+  props: FormsAdminProps;
+  form: FormAdminRow;
+  page: { items: FormSubmissionRow[]; nextBefore: string | null } | null;
+  loading: boolean;
+  error: string | null;
+  status: string;
+  expanded: string | null;
+  onStatus: (status: string) => void;
+  onExpand: (id: string) => void;
+  onDelete: (id: string) => void;
+  onExport: () => void;
+}) {
+  const items = page?.items ?? [];
+  const byKey = new Map(form.definition.fields.map((field) => [field.key, field.label]));
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <div className="space-y-1">
+          <h2 className="text-sm font-semibold">{form.definition.title}</h2>
+          <p className="font-mono text-xs text-muted-foreground">
+            /{form.slug} · rev {form.revision} · {form.status}
+          </p>
+        </div>
+        <div className="flex items-end gap-2">
+          <div className="space-y-1">
+            <Label htmlFor="submission-status">{props.statusLabel}</Label>
+            <select
+              id="submission-status"
+              className="h-10 rounded-md border border-input bg-background px-3 py-2 text-sm"
+              value={status}
+              onChange={(event) => onStatus(event.target.value)}
+            >
+              <option value="">All</option>
+              <option value="submitted">submitted</option>
+              <option value="spam">spam</option>
+            </select>
+          </div>
+          <Button variant="outline" onClick={onExport}>
+            {props.exportLabel}
+          </Button>
+        </div>
+      </div>
+
+      {error ? (
+        <p className="rounded-md border border-destructive/40 px-3 py-2 text-sm text-destructive" role="alert">
+          {error}
+        </p>
+      ) : null}
+      {loading ? <p className="text-sm text-muted-foreground">…</p> : null}
+      {!loading && items.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{props.noSubmissionsLabel}</p>
+      ) : null}
+
+      {items.length > 0 ? (
+        <div className="overflow-x-auto rounded-md border border-border">
+          <table className="w-full text-sm">
+            <thead className="bg-muted/50 text-left">
+              <tr>
+                <th className="px-3 py-2 font-medium">{props.receivedLabel}</th>
+                <th className="px-3 py-2 font-medium">{props.statusLabel}</th>
+                <th className="px-3 py-2 font-medium" />
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((row) => (
+                <tr key={row.id} className="border-t border-border align-top">
+                  <td className="px-3 py-2">
+                    <button
+                      type="button"
+                      className="text-left underline-offset-2 hover:underline"
+                      onClick={() => onExpand(row.id)}
+                    >
+                      {new Date(row.createdAt).toLocaleString()}
+                    </button>
+                    {expanded === row.id ? (
+                      <dl className="mt-2 space-y-1">
+                        {Object.entries(row.data).map(([key, value]) => (
+                          <div key={key} className="grid grid-cols-[minmax(8rem,auto)_1fr] gap-2">
+                            <dt className="text-xs text-muted-foreground">
+                              {byKey.get(key) ?? key}
+                            </dt>
+                            <dd className="break-words text-sm">{formatAnswer(value)}</dd>
+                          </div>
+                        ))}
+                        {row.consentVersion ? (
+                          <div className="grid grid-cols-[minmax(8rem,auto)_1fr] gap-2">
+                            <dt className="text-xs text-muted-foreground">Consent</dt>
+                            <dd className="text-sm">{row.consentVersion}</dd>
+                          </div>
+                        ) : null}
+                      </dl>
+                    ) : null}
+                  </td>
+                  <td className="px-3 py-2">
+                    <span className="rounded bg-muted px-1.5 py-0.5 text-xs">{row.status}</span>
+                  </td>
+                  <td className="px-3 py-2 text-right">
+                    <Button size="sm" variant="ghost" onClick={() => onDelete(row.id)}>
+                      {props.deleteLabel}
+                    </Button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function formatAnswer(value: unknown): string {
+  if (value === null || value === undefined) return "—";
+  if (Array.isArray(value)) return value.join(", ");
+  if (typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    if (typeof record.granted === "boolean") {
+      return record.granted ? `granted (${String(record.version ?? "")})` : "not granted";
+    }
+    return JSON.stringify(record);
+  }
+  return String(value);
+}

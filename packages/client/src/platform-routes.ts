@@ -149,6 +149,11 @@ export const ROUTE_TABLE: readonly PlatformRouteEntry[] = [
     adminRouteId: "flags",
   },
   {
+    path: "/admin/forms",
+    template: "admin_forms",
+    requiresAuth: true,
+    adminRouteId: "forms",
+  },  {
     path: "/admin/settings/audiences",
     template: "admin_audiences",
     requiresAuth: true,

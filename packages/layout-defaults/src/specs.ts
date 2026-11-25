@@ -14,6 +14,7 @@ import {
   authSettingsLabels,
   contentAdminLabels,
   featureFlagsAdminLabels,
+  formsAdminLabels,
   integrationsCommsContactsLabels,
   integrationsCommsDeliveriesLabels,
   integrationsCommsInboxLabels,
@@ -885,6 +886,22 @@ export const noAccessSpec = adminPanelSpec(["noAccess"], {
           "Your account is signed in, but it does not hold the permission this panel requires.",
         hint: "Ask an administrator for access, or go back to your dashboard.",
       },
+    ),
+  },
+});
+
+export const adminFormsSpec = adminPanelSpec(["loadForms", "formsAdmin"], {
+  loadForms: {
+    type: "MountAction",
+    props: specProps({ action: "loadFormsAdmin" }, {}),
+  },
+  formsAdmin: {
+    type: "FormsAdmin",
+    props: panelProps(
+      {},
+      "Forms",
+      "Author a form, publish it, and read what came back. A published form keeps its own field contract, so editing it never reinterprets an answer that was already given.",
+      formsAdminLabels,
     ),
   },
 });

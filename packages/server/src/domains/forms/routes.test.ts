@@ -1,0 +1,148 @@
+import { Hono } from "hono";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * Route wiring for the forms admin API.
+ *
+ * Authorization itself is covered by the guards' own tests; here `requireHumanPermission` is stubbed to an
+ * authenticated operator so these tests stay about the surface the panel calls: shapes, status codes, and which
+ * org/target each handler receives.
+ */
+vi.mock("../auth/guards", () => ({
+  requireHumanPermission: async () => ({ userId: "user-1", orgId: "org-1" }),
+}));
+
+const { createFormsRoutes } = await import("./routes");
+
+const FORM_ID = "11111111-1111-4111-8111-111111111111";
+const SUBMISSION_ID = "22222222-2222-4222-8222-222222222222";
+
+type FormRow = {
+  id: string;
+  orgId: string;
+  slug: string;
+  status: "draft" | "published" | "archived";
+  revision: number;
+  definition: {
+    title: string;
+    description: string | null;
+    fields: { key: string; type: string; label: string; required?: boolean }[];
+  };
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+const form: FormRow = {
+  id: FORM_ID,
+  orgId: "org-1",
+  slug: "spring-intake",
+  status: "draft",
+  revision: 0,
+  definition: {
+    title: "Spring intake",
+    description: null,
+    fields: [{ key: "email", type: "email", label: "Email", required: true }],
+  },
+  createdAt: new Date(),
+  updatedAt: new Date(),
+};
+
+function createApp(overrides: Record<string, unknown> = {}) {
+  const forms = {
+    list: vi.fn(async () => [form]),
+    get: vi.fn(async () => form),
+    create: vi.fn(async (_orgId: string, input: unknown) => ({ ...form, definition: { ...form.definition, ...(input as object) } })),
+    update: vi.fn(async () => ({ ...form, revision: 1 })),
+    publish: vi.fn(async () => ({ form: { ...form, status: "published", revision: 1 }, revision: 1 })),
+    archive: vi.fn(async () => ({ ...form, status: "archived" })),
+    ...overrides,
+  };
+  const submissions = {
+    list: vi.fn(async () => ({ items: [], nextBefore: null })),
+    get: vi.fn(async () => null),
+    softDelete: vi.fn(async () => ({ id: SUBMISSION_ID, status: "deleted" })),
+    exportCsv: vi.fn(async () => ({ csv: "id,created_at\r\n1,x", truncated: false })),
+  };
+  const app = new Hono();
+  app.onError((_error, c) => c.json({ error: "failed" }, 400));
+  app.use("*", async (c, next) => {
+    c.set("orgId", "org-1");
+    await next();
+  });
+  app.route("/", createFormsRoutes(forms as never, submissions as never));
+  return { app, forms, submissions };
+}
+
+const json = (body: unknown) => ({
+  method: "POST" as const,
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+describe("forms admin routes", () => {
+  let harness: ReturnType<typeof createApp>;
+
+  beforeEach(() => {
+    harness = createApp();
+  });
+
+  it("lists forms for the org", async () => {
+    const res = await harness.app.request("/");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { data: FormRow[] };
+    expect(body.data[0]?.slug).toBe("spring-intake");
+    expect(harness.forms.list).toHaveBeenCalledWith("org-1");
+  });
+
+  it("creates a form and validates the body", async () => {
+    const res = await harness.app.request(
+      "/",
+      json({ title: "Spring intake", fields: [{ key: "email", type: "email", label: "Email" }] }),
+    );
+    expect(res.status).toBe(201);
+    expect(harness.forms.create).toHaveBeenCalledWith(
+      "org-1",
+      expect.objectContaining({ title: "Spring intake" }),
+    );
+
+    const invalid = await harness.app.request("/", json({ title: "No fields" }));
+    expect(invalid.status).toBe(400);
+  });
+
+  it("returns 404 for a missing form", async () => {
+    harness = createApp({ get: vi.fn(async () => null) });
+    const res = await harness.app.request(`/${FORM_ID}`);
+    expect(res.status).toBe(404);
+  });
+
+  it("publishes and archives", async () => {
+    const published = await harness.app.request(`/${FORM_ID}/publish`, { method: "POST" });
+    expect(published.status).toBe(200);
+    expect(harness.forms.publish).toHaveBeenCalledWith("org-1", FORM_ID);
+
+    const archived = await harness.app.request(`/${FORM_ID}/archive`, { method: "POST" });
+    expect(archived.status).toBe(200);
+  });
+
+  it("lists submissions with filters", async () => {
+    const res = await harness.app.request(`/${FORM_ID}/submissions?status=spam&limit=10`);
+    expect(res.status).toBe(200);
+    expect(harness.submissions.list).toHaveBeenCalledWith(
+      "org-1",
+      expect.objectContaining({ formId: FORM_ID, status: "spam", limit: 10 }),
+    );
+  });
+
+  it("soft deletes a submission", async () => {
+    const res = await harness.app.request(`/submissions/${SUBMISSION_ID}`, { method: "DELETE" });
+    expect(res.status).toBe(200);
+    expect(harness.submissions.softDelete).toHaveBeenCalledWith("org-1", SUBMISSION_ID);
+  });
+
+  it("exports CSV with a download content type", async () => {
+    const res = await harness.app.request(`/${FORM_ID}/submissions.csv`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/csv");
+    expect(await res.text()).toContain("id,created_at");
+  });
+});

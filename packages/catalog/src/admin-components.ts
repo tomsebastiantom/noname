@@ -726,6 +726,49 @@ export const adminComponentSchemas = {
     description:
       "Platform operator console: tenant inventory, provisioning, invite and verdict acknowledgement",
   },
+  FormsAdmin: {
+    // Flat props: the panel takes its copy from the layout document, per `spec-driven-ui`.
+    // One panel, three views (list / editor / submissions) — a form builder is one surface, not three screens.
+    props: z.object({
+      title: z.string().optional(),
+      description: z.string().nullable().optional(),
+      empty: z.string(),
+      newFormLabel: z.string(),
+      newFormTitleLabel: z.string(),
+      createLabel: z.string(),
+      saveLabel: z.string(),
+      savingLabel: z.string(),
+      publishLabel: z.string(),
+      publishingLabel: z.string(),
+      archiveLabel: z.string(),
+      submissionsLabel: z.string(),
+      exportLabel: z.string(),
+      deleteLabel: z.string(),
+      backLabel: z.string(),
+      addFieldLabel: z.string(),
+      removeLabel: z.string(),
+      moveUpLabel: z.string(),
+      moveDownLabel: z.string(),
+      fieldLabelLabel: z.string(),
+      fieldKeyLabel: z.string(),
+      fieldTypeLabel: z.string(),
+      fieldRequiredLabel: z.string(),
+      optionsLabel: z.string(),
+      fieldOptionsPlaceholder: z.string(),
+      noSubmissionsLabel: z.string(),
+      statusLabel: z.string(),
+      receivedLabel: z.string(),
+      answerLabel: z.string(),
+      questionLabel: z.string(),
+      publishedMessage: z.string(),
+      savedMessage: z.string(),
+      archivedMessage: z.string(),
+      deletedMessage: z.string(),
+      notFoundLabel: z.string(),
+    }),
+    description:
+      "Form builder: list/create/publish forms, edit the field contract, and read or export submissions",
+  },
 };
 
 export {
