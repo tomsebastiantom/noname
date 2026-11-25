@@ -1,6 +1,6 @@
 # RFC — COMMS-004: the control surface (broadcast, inbox depth)
 
-**Status:** **Implemented — broadcast and inbox depth** (preference centre deferred)
+**Status:** **Implemented — broadcast, inbox depth and the preference centre**
 **Date:** 2026-11-24
 **Baseline:** `a486e35` (RFC-003 closed)
 **Part of:** [RFC-COMMS-000](RFC-COMMS-000-PROGRAM.md)
@@ -82,18 +82,24 @@ Both are scoped to the signed-in user; neither can see another user's inbox.
 
 ---
 
-## 6. Deferred
+## 6. Preference centre (implemented after all)
 
-- **Preference centre + timezone capture.** Quiet hours (003) read `contact.timezone`; nothing in the
-  product sets it yet. That is the next small piece: a self-service route that writes the timezone
-  and the channel toggles on one page — and it is what makes quiet hours actually fire.
+The account preferences page now writes the **timezone** quiet hours reads, and offers a **push**
+switch beside email, SMS and in-app. `PUT /notifications/preferences` accepts an IANA zone (or null to
+clear) and validates it against the runtime's own list, so the UI cannot offer a value the API
+rejects; `GET` returns it with the rest of the preferences.
+
+## 7. Deferred (with the trigger written down)
+
 - **Queued broadcast** for audiences beyond a request budget (trigger above).
 - **Per-recipient frequency cap** ("no more than 3 marketing messages a day") — pairs with 003b.
 - **Broadcast in the UI** — a json-render panel over this endpoint.
+- **Timezone default for guests.** A person who never signs in never picks a zone, so their quiet
+  hours do not apply; the caller can pass `sendAt` explicitly in the meantime.
 
 ---
 
-## 7. Risks
+## 8. Risks
 
 | Risk | Mitigation |
 |---|---|
@@ -104,7 +110,7 @@ Both are scoped to the signed-in user; neither can see another user's inbox.
 
 ---
 
-## 8. Open questions
+## 9. Open questions
 
 1. **Should a broadcast be blocked while a previous one to the same audience is running?** (Recommendation:
    no — the idempotency key makes a retry harmless, and an operator may legitimately send twice.)
