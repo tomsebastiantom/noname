@@ -895,3 +895,14 @@ export const formsAdminLabels = {
   deletedMessage: "Submission deleted.",
   notFoundLabel: "That form is no longer available.",
 };
+
+/** Public form page (`/f/<slug>`) — the canonical shareable URL for a published form. */
+export const formPageLabels = {
+  submitLabel: "Send",
+  submittingLabel: "Sending…",
+  successMessage: "Thanks — we have your answer.",
+  errorMessage: "Something went wrong. Please check the highlighted fields and try again.",
+  loadingLabel: "Loading form…",
+  unavailableMessage: "This form is not available.",
+  closedMessage: "This form is no longer accepting responses.",
+};

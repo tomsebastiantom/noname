@@ -33,6 +33,13 @@ export interface PlatformRouteEntry {
  * PATHS records derive from this table.
  */
 export const ROUTE_TABLE: readonly PlatformRouteEntry[] = [
+  {
+    // Canonical shareable URL for a published form: /f/<slug>. Public, standalone (no admin shell).
+    path: "/f",
+    prefix: true,
+    template: "form_page",
+    requiresAuth: false,
+  },
   { path: "/login", template: "login", requiresAuth: false },
   { path: "/auth/callback", template: "login", requiresAuth: false },
   {

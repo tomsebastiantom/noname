@@ -20,7 +20,8 @@ the reason). The RFC remains the design; this file is the state.
 | B5 | `forms.submitted` fan-out (webhooks, notifications, audience activity) | **done** |
 | B6 | Admin surfaces (`FormsAdmin` panel: list / editor / submissions, actions, layout, route) | **done** |
 | B7 | Retention: `retention_until`, purge schedule, soft-delete filters | **done** |
-| — | Live pass bar | **API level verified** (21 checks, Rancher k3s + host API); browser UI and email delivery outstanding — see §"Live verification" |
+| — | Public page `/f/<slug>` + seeded demo form | **done** — browser pass 5/5 |
+| — | Live pass bar | **API level verified** (21 checks); public browser path verified; **admin panel browser pass blocked by missing ZITADEL roles** — see "Open items" |
 
 **Verified:** `pnpm typecheck` clean (all packages) · `pnpm test` **1398 passed / 8 skipped**, no regressions ·
 `biome lint` clean on every touched path (repo-wide lint has 12 pre-existing errors in unrelated files).
@@ -131,15 +132,45 @@ Database evidence (`form_submissions`): submitted rows carry `consent_version = 
 seeded template for that trigger yet, so the email half of the fan-out is silent. Seeding one (and a confirmation
 trigger on the form) is the next piece of work.
 
+## Public form page and browser verification (2026-11-25)
+
+**`/f/<slug>` now exists.** `FormBlock` takes `slugFromPath`, so the last path segment is the form slug; `form_page` is
+a product-owned standalone layout, and `ROUTE_TABLE` maps `/f` (prefix) to it with `requiresAuth: false`. The demo
+seed publishes a `contact` form, so a fresh install has a working public URL instead of an empty panel.
+
+**Browser pass (headless Chrome, Playwright vendored in the workspace, store host mapped by a resolver rule — no hosts
+edit):**
+
+```
+PASS  public form page renders              /f/contact
+PASS  fields come from the definition       Name * · Email * · What is about? · Message * · consent · honeypot
+PASS  anonymous submission succeeds
+PASS  success message shown                 "Thanks — we will be in touch."
+PASS  no console errors
+```
+
+Database row from the browser: `status=submitted`, `form_version=1`, `consent_version=v1`,
+`meta.page=/f/contact`, `meta.locale=en-US`, `data.email=visitor@example.com`.
+
+The client now sends `page`, `locale`, `referrer` and `utm_*` with every submission (previously `meta` was empty from
+the browser), which is what makes the admin's attribution columns meaningful.
+
+**Admin panel browser pass: blocked by the environment, not by forms.** The session token from
+`/api/auth/yogastore/login` carries **no project-roles claim** (`urn:zitadel:iam:org:project:roles` is absent), so the
+permission projection drops every panel. Evidence: `/admin` and `/admin/content` show "You do not have access to this
+panel" for the demo admin as well, while `/admin/forms` renders the shell with no panel body. `/admin` and
+`/admin/content` are pre-existing surfaces, so this is an identity/env issue (grants or scope after the ZITADEL pod's
+11 restarts), not a forms regression. Fixing it needs the demo users' project grants re-established (re-run
+`init:zitadel` + seed, or re-grant the admin role), after which the same browser script should be re-run.
+
 ## Open items
 
+- **Admin panel browser pass** — the projection drops every admin panel because the session token has no project-roles
+  claim (see above). `/admin` and `/admin/content` are refused for the same reason, so this is an identity/env problem:
+  re-establish the demo users' ZITADEL grants, then re-run `.tools/forms-browser.mjs` (client on :5173).
 - **Notification templates** — seed a `notification_email` entry for the `form.submitted` trigger (operator alert),
   and a confirmation template for the form's `confirmationTrigger`. Until then the fan-out's email half fails quietly
   (the error is caught and logged; the submission still succeeds).
-- **Browser pass** — the admin panel and `FormBlock` are API-verified only. Exercising them needs the client dev
-  server on :5173 and a hosts entry for `yogastore.localhost`.
-- **Form layout/route** — a page still has to embed `<FormBlock formSlug="…">`; the canonical `/f/{slug}` route from
-  [RFC-FORM-003](RFC-FORM-003-FIELDS-CAPTURE-OPS.md) §5.1 is not built (003 scope).
 - **Submission detail after an edit** — the admin labels answers using the form's **current** definition. A submission
   from an older revision shows raw keys for fields the operator has since renamed or removed. The server can resolve
   the pinned snapshot (`resolveVersion`); the panel does not call it yet.

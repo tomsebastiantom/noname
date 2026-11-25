@@ -291,6 +291,7 @@ async function runPlatformSeed() {
   }
   const pageContentId = await ensureDemoPageEntry();
   await ensurePageRouting(pageContentId);
+  await ensureDemoForm();
 
   const { data: schema } = await api<{ data: { layout: unknown } }>(
     "GET",
@@ -630,3 +631,64 @@ async function ensurePageRouting(pageContentId: string): Promise<void> {
 }
 
 export { runPlatformSeed };
+
+/**
+ * One published form, so `/admin/forms` is not an empty room and `/f/<slug>` has something to render.
+ *
+ * Idempotent: it looks for the slug first, so re-seeding does not create copies. Publishing is what makes the form
+ * reachable at the canonical URL — the revision snapshot it freezes is what submissions are checked against.
+ */
+const DEMO_FORM_SLUG = "contact";
+
+async function ensureDemoForm(): Promise<void> {
+  const fields = [
+    { key: "name", type: "text", label: "Name", required: true },
+    { key: "email", type: "email", label: "Email", required: true },
+    {
+      key: "topic",
+      type: "select",
+      label: "What is this about?",
+      options: [
+        { value: "classes", label: "Classes" },
+        { value: "orders", label: "Orders" },
+        { value: "other", label: "Something else" },
+      ],
+    },
+    { key: "message", type: "longText", label: "Message", required: true },
+    {
+      key: "consent",
+      type: "consent",
+      label: "I agree to be contacted about this enquiry.",
+      consent: { purpose: "enquiry", version: "v1" },
+    },
+  ];
+
+  const { data: forms } = await api<{
+    data: { id: string; slug: string; status: string }[];
+  }>("GET", "/api/forms");
+  const existing = forms.find((form) => form.slug === DEMO_FORM_SLUG);
+
+  let formId = existing?.id;
+  if (formId) {
+    await api("PUT", `/api/forms/${formId}`, {
+      title: "Contact us",
+      description: "Tell us what you need and we will get back to you.",
+      fields,
+      settings: { successMessage: "Thanks — we will be in touch." },
+    });
+  } else {
+    const created = await api<{ data: { id: string } }>("POST", "/api/forms", {
+      title: "Contact us",
+      description: "Tell us what you need and we will get back to you.",
+      slug: DEMO_FORM_SLUG,
+      fields,
+      settings: { successMessage: "Thanks — we will be in touch." },
+    });
+    formId = created.data.id;
+  }
+
+  if (existing?.status !== "published") {
+    await api("POST", `/api/forms/${formId}/publish`);
+  }
+  console.log(`Demo form ready at /f/${DEMO_FORM_SLUG}`);
+}

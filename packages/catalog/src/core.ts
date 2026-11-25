@@ -234,7 +234,9 @@ export const coreComponentSchemas = {
   },
   FormBlock: {
     props: z.object({
-      formSlug: z.string().min(1),
+      formSlug: z.string().nullable(),
+      /** When true and no slug is given, the page slug is the form slug (`/f/<slug>`). */
+      slugFromPath: z.boolean().nullable(),
       submitLabel: z.string(),
       submittingLabel: z.string(),
       successMessage: z.string(),

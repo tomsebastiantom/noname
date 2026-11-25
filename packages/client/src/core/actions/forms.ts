@@ -75,6 +75,7 @@ const submitForm: CatalogActionHandler = async (params, setState, state) => {
       answers,
       slug,
       control: { ...control, clientKey },
+      meta: submissionMeta(),
     });
     setState(FORM_STATE.status, {
       status: "success",
@@ -87,5 +88,30 @@ const submitForm: CatalogActionHandler = async (params, setState, state) => {
     } satisfies FormSubmitState);
   }
 };
+
+/**
+ * Attribution for the submission row: where it was sent from, in what language, and which campaign brought the
+ * visitor. It is deliberately small — no answers, no identity — and it is what makes the admin's "page, locale, UTM"
+ * columns mean something.
+ */
+function submissionMeta(): {
+  page?: string;
+  locale?: string;
+  referrer?: string;
+  utm?: Record<string, string>;
+} {
+  if (typeof window === "undefined") return {};
+  const params = new URLSearchParams(window.location.search);
+  const utm: Record<string, string> = {};
+  for (const [key, value] of params) {
+    if (key.startsWith("utm_") && value) utm[key.slice(4)] = value.slice(0, 200);
+  }
+  return {
+    page: window.location.pathname,
+    locale: navigator.language,
+    referrer: document.referrer || undefined,
+    utm: Object.keys(utm).length > 0 ? utm : undefined,
+  };
+}
 
 export const formsActions = { loadPublicForm, submitForm };

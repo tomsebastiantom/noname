@@ -69,6 +69,13 @@ export interface SubmitFormInput {
   answers: Record<string, unknown>;
   control: { honeypot: string; elapsedMs: number; clientKey: string };
   slug?: string;
+  /** Attribution: page, locale, referrer, utm. Never answers, never identity. */
+  meta?: {
+    page?: string;
+    locale?: string;
+    referrer?: string;
+    utm?: Record<string, string>;
+  };
 }
 
 export interface SubmitFormResult {

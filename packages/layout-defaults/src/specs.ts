@@ -15,6 +15,7 @@ import {
   contentAdminLabels,
   featureFlagsAdminLabels,
   formsAdminLabels,
+  formPageLabels,
   integrationsCommsContactsLabels,
   integrationsCommsDeliveriesLabels,
   integrationsCommsInboxLabels,
@@ -905,3 +906,22 @@ export const adminFormsSpec = adminPanelSpec(["loadForms", "formsAdmin"], {
     ),
   },
 });
+
+/**
+ * Public form page — the canonical `/f/<slug>` URL. A standalone surface (no admin shell): the operator shares this
+ * link, embeds it, or points a QR at it, and `FormBlock` resolves the form from the last path segment.
+ */
+export const formPageSpec = {
+  root: "page",
+  elements: {
+    page: {
+      type: "StackBase",
+      props: specProps({ direction: "column", gap: 24, align: "stretch" }, {}),
+      children: ["form"],
+    },
+    form: {
+      type: "FormBlock",
+      props: specProps({ slugFromPath: true, formSlug: null }, formPageLabels),
+    },
+  },
+};

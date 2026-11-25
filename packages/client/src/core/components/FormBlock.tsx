@@ -26,7 +26,10 @@ import { useMountAction } from "./MountAction";
 import type { ComponentCtx } from "./types";
 
 export interface FormBlockProps {
-  formSlug: string;
+  /** Explicit form slug. Omit (null) when `slugFromPath` is set. */
+  formSlug?: string | null;
+  /** Derive the slug from the page URL: `/f/spring-intake` ? `spring-intake`. */
+  slugFromPath?: boolean | null;
   submitLabel: string;
   submittingLabel: string;
   successMessage: string;
@@ -55,10 +58,14 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
   const mountedAt = useRef(Date.now());
   const clientKey = useRef<string>(createClientKey());
 
-  useMountAction(
-    "loadPublicForm",
-    useMemo(() => ({ slug: props.formSlug }), [props.formSlug]),
-  );
+  const slug = useMemo(() => {
+    if (props.formSlug) return props.formSlug;
+    if (!props.slugFromPath || typeof window === "undefined") return "";
+    const segments = window.location.pathname.split("/").filter(Boolean);
+    return segments[segments.length - 1] ?? "";
+  }, [props.formSlug, props.slugFromPath]);
+
+  useMountAction("loadPublicForm", useMemo(() => ({ slug }), [slug]));
 
   const definition = render?.definition;
   const honeypotName = props.honeypotName ?? "__hp";
@@ -94,7 +101,7 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
         params: {
           formId: render.formId,
           formVersion: render.version,
-          slug: props.formSlug,
+          slug,
           control: {
             honeypot:
               typeof answers[FORM_CONTROL_KEYS.honeypot] === "string"
@@ -141,7 +148,7 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
       className="space-y-4"
       onSubmit={(event) => void onSubmit(event)}
       noValidate
-      data-form-slug={props.formSlug}
+      data-form-slug={slug}
     >
       {definition.title ? <h2 className="text-lg font-semibold">{definition.title}</h2> : null}
       {definition.description ? (
