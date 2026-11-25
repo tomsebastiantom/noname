@@ -28,6 +28,13 @@ export const SCHEDULE_DEFINITIONS: ScheduleDefinition[] = [
     defaultPattern: "0 3 * * *",
     dryRunDefault: true,
   },
+  {
+    name: "forms-retention-purge",
+    description:
+      "Delete form submissions past their retention window (and soft-deleted submissions past the grace period). Bounded per run; a submission's retention_until is set when it is written.",
+    defaultPattern: "30 3 * * *",
+    dryRunDefault: true,
+  },
 ];
 
 /** What a handler receives: the switch an operator controls, plus nothing else. */

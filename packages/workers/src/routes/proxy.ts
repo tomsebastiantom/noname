@@ -224,6 +224,18 @@ export function createApiProxyRoutes() {
       if (nangoSignature) headers.set("x-nango-hmac-sha256", nangoSignature);
       const idempotencyKey = c.req.header("idempotency-key");
       if (idempotencyKey) headers.set("idempotency-key", idempotencyKey);
+      /**
+       * Client address for anonymous rate limiting (forms submit, etc.).
+       *
+       * Not trusted as identity — the origin only hashes it into a rate-limit bucket. The value is taken from the
+       * platform source header (Cloudflare sets `cf-connecting-ip`; the local dev server sets `x-real-ip`) and written
+       * under a name the origin reads, so a client-supplied `x-client-address` is never copied through.
+       */
+      const clientAddress =
+        c.req.header("cf-connecting-ip") ??
+        c.req.header("x-real-ip") ??
+        c.req.header("x-forwarded-for")?.split(",")[0]?.trim();
+      if (clientAddress) headers.set("x-client-address", clientAddress);
 
       const init: RequestInit = {
         method: c.req.method,

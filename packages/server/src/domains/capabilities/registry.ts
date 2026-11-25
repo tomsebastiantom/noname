@@ -6,6 +6,13 @@ export interface CapabilityContext {
   actorId?: string;
   requestId: string;
   idempotencyKey: string;
+  /**
+   * Client address as asserted by the edge (`x-client-address`), when the caller is anonymous.
+   *
+   * Used for rate limiting and spam correlation only — never as identity. Handlers must hash it (with the org as
+   * salt) before storing anything; the raw value must not reach a row.
+   */
+  clientAddress?: string;
 }
 
 export type CapabilityHandler = (input: unknown, context: CapabilityContext) => Promise<unknown>;

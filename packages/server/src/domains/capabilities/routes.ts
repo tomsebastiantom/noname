@@ -80,7 +80,13 @@ export function registerCapabilityRoutes(
       if (!installed) return error(c, "Capability is unavailable", 403);
     }
 
-    const context: CapabilityContext = { orgId, actorId, requestId, idempotencyKey };
+    const context: CapabilityContext = {
+      orgId,
+      actorId,
+      requestId,
+      idempotencyKey,
+      clientAddress: c.req.header("x-client-address")?.trim() || undefined,
+    };
     if (definition.authorize) {
       let allowed = false;
       try {
