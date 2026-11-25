@@ -1,3 +1,4 @@
+import "./test-timeout";
 import { describe, expect, it } from "vitest";
 import { evaluateChecks } from "../index";
 import type { CheckContext, EvalClient } from "../types";

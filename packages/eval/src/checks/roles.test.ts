@@ -1,3 +1,4 @@
+import "./test-timeout";
 import { expandPermissionsFromKeys } from "@noname/auth";
 import { describe, expect, it } from "vitest";
 import { evaluateChecks } from "../index";

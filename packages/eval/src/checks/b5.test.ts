@@ -1,3 +1,4 @@
+import "./test-timeout";
 import { describe, expect, it } from "vitest";
 import type { BrowserObserver, CartFlow, CheckContext, EvalClient } from "../types";
 import { browserChecks } from "./browser";
