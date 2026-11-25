@@ -38,6 +38,8 @@ export const PUBLIC_ROUTES: PublicRoute[] = [
   /** RFC 8058 one-click unsubscribe — reached from an email client, never with a session. */
   { method: "GET", pattern: /^\/api\/notifications\/unsubscribe\/[^/]+$/ },
   { method: "POST", pattern: /^\/api\/notifications\/unsubscribe\/[^/]+$/ },
+  /** Guest timezone capture at checkout (publishable key; RFC-COMMS-003 quiet hours). */
+  { method: "POST", pattern: /^\/api\/notifications\/contact\/timezone$/ },
   /** Nango OAuth connect callback. */
   { method: "POST", pattern: /^\/api\/integrations\/nango\/webhook$/ },
   /** Nango-forwarded provider events (verified by Nango signature server-side). */

@@ -232,6 +232,11 @@ export interface NotificationsService {
     outcome: "done" | "invalid" | "unknown";
     email: string | null;
   }>;
+  /** Guest timezone capture at checkout — no account, publishable key only. */
+  rememberContactTimeZone(
+    orgId: string,
+    input: { email: string; timezone: string },
+  ): Promise<{ ok: true }>;
   countUnreadInbox(orgId: string, userId: string): Promise<number>;
   markAllInboxRead(orgId: string, userId: string): Promise<number>;
   withdrawMarketingConsent(

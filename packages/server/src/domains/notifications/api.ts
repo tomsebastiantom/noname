@@ -3,8 +3,10 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { getOrgId, getUserId } from "../../shared/org";
 import { parseBody } from "../../shared/parse-body";
+import { requirePublicActor } from "../../shared/public-actor";
 import { ok } from "../../shared/respond";
 import { requireAuthenticatedUser, requireHumanPermission } from "../auth/guards";
+import type { TenantSettingsService } from "../documents/ports";
 import type { NotificationsService } from "./ports";
 import { notificationPreferencesUpdateSchema } from "./preferences";
 import { registerNotificationsStreamRoutes } from "./routes/stream";
@@ -52,7 +54,15 @@ const broadcastSchema = z.object({
   limit: z.number().int().min(1).max(5000).optional(),
 });
 
-export function createNotificationsRoutes(service: NotificationsService) {
+const contactTimezoneSchema = z.object({
+  email: z.email(),
+  timezone: z.string().trim().min(1).max(64),
+});
+
+export function createNotificationsRoutes(
+  service: NotificationsService,
+  deps: { tenantSettings?: Pick<TenantSettingsService, "get"> } = {},
+) {
   const routes = new Hono();
 
   routes.get("/preferences", async (c) => {
@@ -205,6 +215,24 @@ export function createNotificationsRoutes(service: NotificationsService) {
     }
     const removed = await service.removeDevice(orgId, userId, c.req.param("deviceId"));
     return removed ? ok(c, { removed: true }) : c.json({ error: "Not found" }, 404);
+  });
+
+  // Guest timezone capture at checkout (RFC-COMMS-003). Public with a publishable key: the whole
+  // point is a person who has no account and no session.
+  routes.post("/contact/timezone", async (c) => {
+    const orgId = getOrgId(c);
+    if (!orgId) {
+      return c.json({ error: "org required" }, 400);
+    }
+    if (!deps.tenantSettings) {
+      return c.json({ error: "public contact capture is not configured" }, 503);
+    }
+    const actor = await requirePublicActor(c, orgId, deps.tenantSettings);
+    if (!actor) {
+      return c.json({ error: "Valid publishable key required" }, 401);
+    }
+    const body = parseBody(contactTimezoneSchema.safeParse(await c.req.json()), "contact timezone");
+    return ok(c, await service.rememberContactTimeZone(actor.orgId, body));
   });
 
   // RFC 8058. Public on purpose: an email client must reach these without a session. GET asks

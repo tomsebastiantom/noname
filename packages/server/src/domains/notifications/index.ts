@@ -84,7 +84,7 @@ export function createNotificationsDomain(deps: NotificationsDomainDeps) {
     startCommsWorker({ storage, secrets: deps.secrets, resolveChain, breaker }, "tx"),
     startCommsWorker({ storage, secrets: deps.secrets, resolveChain, breaker }, "bulk"),
   ].filter((worker) => worker !== null);
-  const routes = createNotificationsRoutes(service);
+  const routes = createNotificationsRoutes(service, { tenantSettings: deps.tenantSettings });
 
   return { service, storage, routes, workers, queue };
 }

@@ -237,6 +237,14 @@ export function createApiProxyRoutes() {
         c.req.header("x-forwarded-for")?.split(",")[0]?.trim();
       if (clientAddress) headers.set("x-client-address", clientAddress);
 
+      /**
+       * Viewer timezone for quiet hours (RFC-COMMS-003). Taken from Cloudflare's request metadata,
+       * never from the client — the same rule as x-client-address. It is a scheduling hint, not
+       * identity, and the origin validates it against the IANA list before storing it.
+       */
+      const timezone = (c.req.raw as { cf?: { timezone?: string } }).cf?.timezone;
+      if (timezone) headers.set("x-timezone", timezone);
+
       const init: RequestInit = {
         method: c.req.method,
         headers,

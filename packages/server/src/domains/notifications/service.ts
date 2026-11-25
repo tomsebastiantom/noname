@@ -705,6 +705,23 @@ export function createNotificationsService(deps: {
       return storage.deleteDeviceToken(orgId, userId, deviceId);
     },
 
+    /** Guest timezone capture (RFC-COMMS-003 quiet hours): no account, discovered at checkout. */
+    async rememberContactTimeZone(orgId, input) {
+      if (!deps.contacts) {
+        throw new ServiceUnavailableError("Contacts are not available in this deployment");
+      }
+      const timezone = input.timezone.trim();
+      if (!timezone || localHourIn(timezone, new Date()) === null) {
+        throw new ValidationError("timezone", "timezone must be an IANA zone name");
+      }
+      const email = normalizeEmail(input.email);
+      if (!email) {
+        throw new ValidationError("email", "a valid email address is required");
+      }
+      await deps.contacts.upsertContact({ orgId, email, timezone, source: "storefront" });
+      return { ok: true as const };
+    },
+
     /** RFC 8058: the public, login-free unsubscribe the email header points at. */
     unsubscribeByToken(token) {
       return applyUnsubscribeByToken(storage, token);
