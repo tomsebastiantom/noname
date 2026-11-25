@@ -8,6 +8,7 @@ import * as collabSchema from "./domains/collab/schema";
 import * as documentSchema from "./domains/documents/schema";
 import * as evidenceSchema from "./domains/evidence/schema";
 import * as flagsSchema from "./domains/flags/schema";
+import * as formsSchema from "./domains/forms/schema";
 import * as providerEventSchema from "./domains/integrations/provider-event-schema";
 import * as machineSchema from "./domains/machines/schema";
 import * as notificationsSchema from "./domains/notifications/schema";
@@ -25,6 +26,7 @@ export function createDatabase(connectionString: string) {
       ...collabSchema,
       ...machineSchema,
       ...flagsSchema,
+      ...formsSchema,
       ...agentSchema,
       ...aiPipelineSchema,
       ...audienceSchema,

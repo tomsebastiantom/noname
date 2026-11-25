@@ -21,6 +21,7 @@ export default defineConfig({
     "./src/domains/integrations/provider-event-schema.ts",
     "./src/domains/webhooks/schema.ts",
     "./src/domains/webhooks/inbound-schema.ts",
+    "./src/domains/forms/schema.ts",
   ],
   out: "./drizzle",
   dialect: "postgresql",

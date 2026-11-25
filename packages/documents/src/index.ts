@@ -66,6 +66,29 @@ export {
   resolvedEmbedMeta,
 } from "./richtext-resolve";
 export type { ContentFieldSchema, ContentTypeSchema, FieldType } from "./schema";
+export type {
+  FormConsentAnswer,
+  FormDefinition,
+  FormField,
+  FormFieldCheck,
+  FormFieldConstraints,
+  FormFieldError,
+  FormFieldOption,
+  FormFieldType,
+  FormSettings,
+  FormValidation,
+} from "./forms";
+export {
+  blockForFieldType,
+  consentAnswers,
+  defaultFormPresentation,
+  fieldChecks,
+  FORM_FIELD_TYPES,
+  identifyingAnswer,
+  validateFormDefinition,
+  validateFormSubmission,
+  validatePublishableForm,
+} from "./forms";
 export {
   richTextToTipTapJson,
   type TipTapJsonContent,

@@ -1,0 +1,129 @@
+import type { FormDefinition } from "@noname/documents";
+import type { DocumentStatus } from "../documents/ports";
+
+/**
+ * Forms domain — the authoring + lifecycle half of the form builder.
+ *
+ * A form is a `documents` row of type `form`; each publish freezes the field contract into a `form_version`
+ * snapshot row (same `key` = form id, `segment` = `r{revision}`) so a submission stays interpretable after the
+ * operator edits the form. Submissions live in `form_submissions` (see `schema.ts`) — deliberately a table, not
+ * documents, because they are an append-only time series.
+ *
+ * @see docs/2026-11-23/RFC-FORM-001-BASE.md
+ */
+
+export const FORM_DOCUMENT_TYPE = "form";
+export const FORM_VERSION_DOCUMENT_TYPE = "form_version";
+
+/** A form as the admin sees it: current definition + the revision that is currently published. */
+export interface FormDTO {
+  id: string;
+  orgId: string;
+  slug: string;
+  status: DocumentStatus;
+  /** Last published revision. 0 = never published; drafts can differ from this snapshot. */
+  revision: number;
+  definition: FormDefinition;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+/** The frozen field contract a submission was validated against. */
+export interface FormSnapshot {
+  formId: string;
+  revision: number;
+  definition: FormDefinition;
+  frozenAt: Date;
+}
+
+export interface CreateFormInput {
+  title: string;
+  description?: string | null;
+  fields: FormDefinition["fields"];
+  presentation?: unknown;
+  settings?: FormDefinition["settings"];
+  /** URL slug for the public form. Derived from the title when omitted. */
+  slug?: string;
+}
+
+export type UpdateFormInput = Partial<CreateFormInput>;
+
+export interface PublishedForm {
+  form: FormDTO;
+  definition: FormDefinition;
+}
+
+export interface PublishFormResult {
+  form: FormDTO;
+  revision: number;
+}
+
+export interface FormsService {
+  list(orgId: string): Promise<FormDTO[]>;
+  get(orgId: string, formId: string): Promise<FormDTO | null>;
+  create(orgId: string, input: CreateFormInput): Promise<FormDTO>;
+  update(orgId: string, formId: string, patch: UpdateFormInput): Promise<FormDTO>;
+  /** Validates, freezes a new revision, and makes it the published version. Idempotent per revision. */
+  publish(orgId: string, formId: string): Promise<PublishFormResult>;
+  archive(orgId: string, formId: string): Promise<FormDTO>;
+  /** The published form by id (uuid) or slug, with its pinned definition. */
+  resolvePublished(orgId: string, idOrSlug: string): Promise<PublishedForm | null>;
+  /** The frozen contract for a submission's `form_version`. */
+  resolveVersion(orgId: string, formId: string, revision: number): Promise<FormSnapshot | null>;
+}
+
+// ---------------------------------------------------------------------------
+// SUBMISSIONS — append-only rows (form_submissions), not documents.
+// ---------------------------------------------------------------------------
+
+export type SubmissionStatus = "submitted" | "partial" | "spam" | "deleted";
+
+export interface SubmissionDTO {
+  id: string;
+  orgId: string;
+  formId: string;
+  formVersion: number;
+  status: SubmissionStatus;
+  data: Record<string, unknown>;
+  meta: Record<string, unknown>;
+  consentAt: Date | null;
+  consentVersion: string | null;
+  clientKey: string | null;
+  retentionUntil: Date | null;
+  createdAt: Date;
+  deletedAt: Date | null;
+}
+
+export interface NewSubmissionInput {
+  orgId: string;
+  formId: string;
+  formVersion: number;
+  status: SubmissionStatus;
+  data: Record<string, unknown>;
+  meta?: Record<string, unknown>;
+  consentAt?: Date | null;
+  consentVersion?: string | null;
+  clientKey?: string | null;
+  retentionUntil?: Date | null;
+}
+
+export interface SubmissionListFilters {
+  formId?: string;
+  status?: SubmissionStatus;
+  /** Keyset pagination: return rows created strictly before this instant. */
+  before?: Date;
+  limit?: number;
+}
+
+export interface FormSubmissionsRepository {
+  /** Inserts, or returns the existing row when `clientKey` already exists for this form (one visitor, one submit). */
+  insert(input: NewSubmissionInput): Promise<SubmissionDTO>;
+  findByClientKey(orgId: string, formId: string, clientKey: string): Promise<SubmissionDTO | null>;
+  findById(orgId: string, id: string): Promise<SubmissionDTO | null>;
+  list(orgId: string, filters?: SubmissionListFilters): Promise<SubmissionDTO[]>;
+  /** Soft delete; the row stays for the retention sweep and for audit. */
+  softDelete(orgId: string, id: string): Promise<SubmissionDTO | null>;
+  countSubmitted(orgId: string, formId: string): Promise<number>;
+  /** Hard-deletes rows past `retentionUntil` (or soft-deleted older than the window). Returns the row count. */
+  purgeExpired(now: Date, limit: number): Promise<number>;
+}
