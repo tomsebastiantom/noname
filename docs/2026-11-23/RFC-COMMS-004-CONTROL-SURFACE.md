@@ -109,17 +109,31 @@ Now:
 | Headers | `List-Unsubscribe` + `List-Unsubscribe-Post` only when a per-recipient URL exists; without a contact we omit the one-click promise rather than break it |
 | Edge | both methods added to `PUBLIC_ROUTES` — an email client never carries a session |
 
+### 6.2 Guest timezone (captured, not asked)
+
+A guest has no account to visit, so the zone is **detected** instead of requested:
+
+| Source | Where | Notes |
+|---|---|---|
+| Cloudflare request metadata | edge sets `x-timezone` from `request.cf.timezone` | never copied from the client, same rule as `x-client-address`; a scheduling hint, not identity |
+| The checkout page | `POST /api/notifications/contact/timezone` with the publishable key | body `{ email, timezone }`; no account, no session; the zone comes from `Intl.DateTimeFormat().resolvedOptions().timeZone` |
+
+The endpoint validates the zone against the runtime's IANA list and the address before upserting a
+contact with `source: "storefront"`. The **last write wins**: a person who moves is allowed to move.
+
+Known limit, stated plainly: in the **Stripe Checkout** flow the browser leaves us before the email
+exists, so the guest's checkout page must post the zone it can read. Server-rendered forms are the
+other natural integration point. Until either calls the endpoint, a guest's quiet hours do not apply
+and the caller should pass `sendAt` explicitly.
+
 ## 7. Deferred (with the trigger written down)
 
 - **Queued broadcast** for audiences beyond a request budget (trigger above).
 - **Per-recipient frequency cap** ("no more than 3 marketing messages a day") — pairs with 003b.
 - **Broadcast in the UI** — a json-render panel over this endpoint.
-- **Timezone default for guests.** A person who never signs in never picks a zone, so their quiet
-  hours do not apply. Detect it instead of asking: the browser's `Intl.DateTimeFormat().resolvedOptions().timeZone`
-  at checkout/form submission, or Cloudflare's `request.cf.timezone` at the edge, written to the
-  contact. Until then the caller can pass `sendAt` explicitly.
 - **"Stop all email"** — a deliberate suppression action, distinct from the one-click marketing
   opt-out above.
+- **Checkout wiring for 6.2** — the endpoint exists; the native cart still has to call it.
 
 ---
 
