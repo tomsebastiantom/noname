@@ -7,6 +7,7 @@ import { redisBreakerStore, redisCounter } from "./admission-redis";
 import { createNotificationsRoutes } from "./api";
 import { createBreaker } from "./breaker";
 import { appendDigestItem } from "./digest";
+import { createFatigueCap } from "./fatigue";
 import { createCommsGate } from "./gate";
 import { getCommsQueue } from "./queue";
 import { cancelScheduled, listScheduled, scheduleSend } from "./scheduled";
@@ -49,6 +50,8 @@ export function createNotificationsDomain(deps: NotificationsDomainDeps) {
   // RFC-COMMS-001 §5.2: fairness per tenant, in Redis, outside the worker (BullMQ's rate limit is
   // per worker, which cannot keep one tenant from consuming the platform).
   const admit = createAdmission({ counter: redisCounter });
+  // RFC-COMMS-004 §6.3: protects a person from one busy tenant.
+  const fatigue = createFatigueCap({ counter: redisCounter });
   // RFC-COMMS-003 §4: a send that must happen later is a row, not a delayed job.
   const schedule = {
     schedule: (input: Parameters<typeof scheduleSend>[1]) => scheduleSend(deps.db, input),
@@ -76,6 +79,7 @@ export function createNotificationsDomain(deps: NotificationsDomainDeps) {
       contacts: storage,
       gate,
       admit,
+      fatigue,
       schedule,
       digest,
       listAudienceMembers: deps.listAudienceMembers,

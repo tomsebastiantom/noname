@@ -38,32 +38,36 @@ describe.skipIf(!databaseUrl)("comms digest buffer", () => {
       orgId: ORG,
       userId: "u1",
       digestKey: "orders",
-      windowMs: 1_000,
+      windowMs: 60_000,
       item: item("Order A"),
     });
     await appendDigestItem(db, {
       orgId: ORG,
       userId: "u1",
       digestKey: "orders",
-      windowMs: 1_000,
+      windowMs: 60_000,
       item: item("Order B"),
     });
     await appendDigestItem(db, {
       orgId: ORG,
       userId: "u1",
       digestKey: "mentions",
-      windowMs: 1_000,
+      windowMs: 60_000,
       item: item("Mention"),
     });
 
-    // Nothing is due yet: the windows are a second long and were just opened.
-    expect((await listDueDigestGroups(db, new Date(), 100)).filter((g) => g.orgId === ORG)).toEqual(
-      [],
+    // `now` is a parameter, so "not due yet" is deterministic instead of a race against insert
+    // latency: minutes before the window closes, nothing is due.
+    expect(
+      (await listDueDigestGroups(db, new Date(Date.now() - 60_000), 100)).filter(
+        (g) => g.orgId === ORG,
+      ),
+    ).toEqual([]);
+
+    // And everything is due once the window has passed — no sleeping in the test.
+    const groups = (await listDueDigestGroups(db, new Date(Date.now() + 120_000), 100)).filter(
+      (g) => g.orgId === ORG,
     );
-
-    await new Promise((resolve) => setTimeout(resolve, 1_200));
-
-    const groups = (await listDueDigestGroups(db, new Date(), 100)).filter((g) => g.orgId === ORG);
     expect(groups).toHaveLength(2);
     const orders = groups.find((g) => g.digestKey === "orders");
     expect(orders?.items).toHaveLength(2);
@@ -73,7 +77,9 @@ describe.skipIf(!databaseUrl)("comms digest buffer", () => {
     });
 
     await markDigestFlushed(db, orders?.itemIds ?? []);
-    const after = (await listDueDigestGroups(db, new Date(), 100)).filter((g) => g.orgId === ORG);
+    const after = (await listDueDigestGroups(db, new Date(Date.now() + 120_000), 100)).filter(
+      (g) => g.orgId === ORG,
+    );
     expect(after.map((g) => g.digestKey)).toEqual(["mentions"]);
   });
 });

@@ -25,5 +25,5 @@ export function resolveGateMode(
 /** Reasons an observe-mode gate records and then sends past. */
 export function overridesInObserve(mode: CommsGateMode, reason: string): boolean {
   if (mode !== "observe") return false;
-  return reason === "suppressed" || reason === "no_consent";
+  return reason === "suppressed" || reason === "no_consent" || reason === "fatigued";
 }

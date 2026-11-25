@@ -20,9 +20,10 @@ describe("resolveGateMode", () => {
 });
 
 describe("overridesInObserve", () => {
-  it("records and sends past suppression and consent, but nothing else", () => {
+  it("records and sends past suppression, consent and the frequency cap, but nothing else", () => {
     expect(overridesInObserve("observe", "suppressed")).toBe(true);
     expect(overridesInObserve("observe", "no_consent")).toBe(true);
+    expect(overridesInObserve("observe", "fatigued")).toBe(true);
     expect(overridesInObserve("observe", "test_mode_blocked")).toBe(false);
     expect(overridesInObserve("observe", "no_address")).toBe(false);
   });

@@ -22,6 +22,7 @@ import {
   renderNotificationEmail,
   truncateSms,
 } from "./email-template";
+import type { FatigueCap } from "./fatigue";
 import type { CommsGate, Deliverability as GateDecision } from "./gate";
 import type { CommsGateMode } from "./gate-mode";
 import { overridesInObserve, resolveGateMode } from "./gate-mode";
@@ -90,6 +91,8 @@ export function createNotificationsService(deps: {
       item: DigestItem;
     }): Promise<{ id: string; dueAt: Date }>;
   };
+  /** RFC-COMMS-004 §6.3 — per-person daily cap; absent means no cap. */
+  fatigue?: FatigueCap;
   /** RFC-COMMS-004 §3 — the reverse index from an audience to the people to message. */
   listAudienceMembers?: (orgId: string, audienceKey: string, limit: number) => Promise<string[]>;
 }): NotificationsService {
@@ -269,6 +272,35 @@ export function createNotificationsService(deps: {
       }
       // RFC-COMMS-001 §6.5: `observe` records what enforce would block, then sends anyway.
       const gateMode = readGateMode(settings);
+
+      // RFC-COMMS-004 §6.3: the per-person cap runs once per message, before any channel fans out,
+      // so a message that uses email + SMS + push still counts once. Marketing only.
+      if (purpose === "marketing" && contact && deps.fatigue) {
+        const cap = await deps.fatigue({
+          orgId,
+          contactId: contact.id,
+          category: purpose,
+        });
+        if (!cap.allowed) {
+          const reason = `marketing:fatigued:${cap.count}/${cap.limit}`;
+          if (overridesInObserve(gateMode, "fatigued")) {
+            await deps.contacts?.recordContactEvent({
+              orgId,
+              contactId: contact.id,
+              type: "would_skip",
+              reason,
+            });
+          } else {
+            await deps.contacts?.recordContactEvent({
+              orgId,
+              contactId: contact.id,
+              type: "skipped",
+              reason,
+            });
+            return { deliveryId: "", jobId: "", skipped: true };
+          }
+        }
+      }
       const decide = (channel: CommsChannel, address?: string | null): Promise<GateDecision> =>
         deps.gate
           ? deps.gate(orgId, {
