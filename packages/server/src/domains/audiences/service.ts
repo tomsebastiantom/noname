@@ -189,6 +189,9 @@ export function createAudienceService(
     getActiveMemberships(orgId, userId, asOf = new Date()) {
       return storage.getActiveMemberships(orgId, userId, asOf);
     },
+    listActiveMemberUserIds(orgId, audienceKey, asOf = new Date(), limit) {
+      return storage.listActiveMemberUserIds(orgId, audienceKey, asOf, limit);
+    },
     getExperiencePerformance(filters) {
       return storage.getExperiencePerformance(filters);
     },

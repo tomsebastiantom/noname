@@ -268,6 +268,9 @@ export async function createApp(): Promise<Hono> {
     secrets: secrets.service,
     content: docs.service.content,
     tenantSettings: docs.service.tenantSettings,
+    // Late-bound: audiences is created below, and this closure only runs on a broadcast request.
+    listAudienceMembers: (orgId, audienceKey, limit) =>
+      audiences.service.listActiveMemberUserIds(orgId, audienceKey, new Date(), limit),
   });
 
   const auth = createAuthDomain({

@@ -43,6 +43,13 @@ const registerDeviceSchema = z.object({
   token: z.string().trim().min(16).max(4096),
 });
 
+const broadcastSchema = z.object({
+  audienceKey: z.string().trim().min(1).max(64),
+  trigger: z.string().trim().min(1).max(100),
+  variables: z.record(z.string(), z.string()).optional(),
+  limit: z.number().int().min(1).max(5000).optional(),
+});
+
 export function createNotificationsRoutes(service: NotificationsService) {
   const routes = new Hono();
 
@@ -217,6 +224,39 @@ export function createNotificationsRoutes(service: NotificationsService) {
     }
     const cancelled = await service.cancelScheduled(orgId, c.req.param("key"));
     return ok(c, { cancelled });
+  });
+
+  routes.post("/broadcast", async (c) => {
+    const auth = await requireHumanPermission(c, PERMISSIONS.INTEGRATIONS_MANAGE);
+    if (auth instanceof Response) return auth;
+    const orgId = getOrgId(c);
+    if (!orgId) {
+      return c.json({ error: "org required" }, 400);
+    }
+    const body = parseBody(broadcastSchema.safeParse(await c.req.json()), "broadcast");
+    return ok(c, await service.broadcast(orgId, body));
+  });
+
+  routes.get("/inbox/unread-count", async (c) => {
+    const auth = await requireAuthenticatedUser(c);
+    if (auth instanceof Response) return auth;
+    const orgId = getOrgId(c);
+    const userId = getUserId(c) || auth.userId;
+    if (!orgId || !userId) {
+      return c.json({ error: "org and user required" }, 400);
+    }
+    return ok(c, { unread: await service.countUnreadInbox(orgId, userId) });
+  });
+
+  routes.post("/inbox/read-all", async (c) => {
+    const auth = await requireAuthenticatedUser(c);
+    if (auth instanceof Response) return auth;
+    const orgId = getOrgId(c);
+    const userId = getUserId(c) || auth.userId;
+    if (!orgId || !userId) {
+      return c.json({ error: "org and user required" }, 400);
+    }
+    return ok(c, { marked: await service.markAllInboxRead(orgId, userId) });
   });
 
   routes.get("/inbox", async (c) => {

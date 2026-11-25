@@ -155,6 +155,22 @@ export interface GateObserveReportDTO {
   wouldSkip: Array<{ reason: string; count: number }>;
 }
 
+/** RFC-COMMS-004 §3 — "message everyone in this audience". */
+export interface BroadcastInput {
+  audienceKey: string;
+  trigger: string;
+  variables?: Record<string, string>;
+  limit?: number;
+}
+
+export interface BroadcastResultDTO {
+  broadcastId: string;
+  recipients: number;
+  sent: number;
+  skipped: number;
+  failed: number;
+}
+
 export interface EmailSenderPort {
   send(
     credentials: CommsCredentials,
@@ -202,6 +218,10 @@ export interface NotificationsService {
   /** RFC-COMMS-003: cancels a scheduled send by business key; zero means nothing was queued. */
   cancelScheduled(orgId: string, cancellationKey: string): Promise<number>;
   listScheduled(orgId: string): Promise<Array<{ id: string; deliverAt: string; payload: unknown }>>;
+  /** RFC-COMMS-004 §3 — "message everyone in this audience". */
+  broadcast(orgId: string, input: BroadcastInput): Promise<BroadcastResultDTO>;
+  countUnreadInbox(orgId: string, userId: string): Promise<number>;
+  markAllInboxRead(orgId: string, userId: string): Promise<number>;
   withdrawMarketingConsent(
     orgId: string,
     contactId: string,

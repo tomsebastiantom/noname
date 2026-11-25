@@ -30,6 +30,8 @@ export interface NotificationsDomainDeps {
     Partial<Pick<SecretsService, "resolveCommsProviderChain">>;
   content: Pick<ContentDocumentService, "findById" | "findByType" | "resolve">;
   tenantSettings?: Pick<TenantSettingsService, "get">;
+  /** RFC-COMMS-004: the audience → recipients reverse index, injected by the composition root. */
+  listAudienceMembers?: (orgId: string, audienceKey: string, limit: number) => Promise<string[]>;
   service?: ReturnType<typeof createNotificationsService>;
 }
 
@@ -70,6 +72,7 @@ export function createNotificationsDomain(deps: NotificationsDomainDeps) {
       gate,
       admit,
       schedule,
+      listAudienceMembers: deps.listAudienceMembers,
     });
   const workers = [
     startCommsWorker({ storage, secrets: deps.secrets, resolveChain, breaker }, "tx"),

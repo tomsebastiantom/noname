@@ -34,6 +34,13 @@ export interface AudienceMembershipStorage {
     at: Date,
   ): Promise<void>;
   getActiveMemberships(orgId: string, userId: string, asOf: Date): Promise<AudienceAssignment[]>;
+  /** The reverse index broadcast needs: who is in this audience right now? */
+  listActiveMemberUserIds(
+    orgId: string,
+    audienceKey: string,
+    asOf: Date,
+    limit?: number,
+  ): Promise<string[]>;
 }
 
 /** Activity-to-membership processing and request-time membership lookup. */
@@ -42,4 +49,10 @@ export interface AudienceMembershipService {
     activity: DomainActivity,
   ): Promise<{ duplicate: boolean; changes: AssignmentChange[] }>;
   getActiveMemberships(orgId: string, userId: string, asOf?: Date): Promise<AudienceAssignment[]>;
+  listActiveMemberUserIds(
+    orgId: string,
+    audienceKey: string,
+    asOf?: Date,
+    limit?: number,
+  ): Promise<string[]>;
 }

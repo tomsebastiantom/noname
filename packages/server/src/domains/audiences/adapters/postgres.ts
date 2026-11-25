@@ -378,6 +378,23 @@ export function createPostgresAudienceStorage(db: Database): AudienceStorage {
           );
       });
     },
+    async listActiveMemberUserIds(orgId, audienceKey, asOf, limit = 500) {
+      const rows = await db
+        .selectDistinct({ userId: audienceAssignments.userId })
+        .from(audienceAssignments)
+        .where(
+          and(
+            eq(audienceAssignments.orgId, orgId),
+            eq(audienceAssignments.audienceKey, audienceKey),
+            lte(audienceAssignments.assignedAt, asOf),
+            isNull(audienceAssignments.revokedAt),
+            or(isNull(audienceAssignments.expiresAt), gt(audienceAssignments.expiresAt, asOf)),
+          ),
+        )
+        .limit(Math.min(Math.max(limit, 1), 5_000));
+      return rows.map((row) => row.userId);
+    },
+
     async getActiveMemberships(orgId, userId, asOf) {
       const rows = await db
         .select()

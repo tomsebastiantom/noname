@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import { StorageError } from "../../../shared/domain-error";
 import type { CommsContactStorage } from "../contacts";
@@ -145,6 +145,8 @@ export interface NotificationsStorage extends CommsContactStorage {
     query?: ListInboxQuery,
   ): Promise<CommsInboxItemRow[]>;
   markInboxRead(orgId: string, userId: string, itemId: string): Promise<CommsInboxItemRow | null>;
+  countUnreadInboxItems(orgId: string, userId: string): Promise<number>;
+  markAllInboxRead(orgId: string, userId: string): Promise<number>;
 }
 
 function mapRow(row: typeof commsDeliveries.$inferSelect): CommsDeliveryRow {
@@ -456,6 +458,35 @@ export function createNotificationsStorage(db: Database): NotificationsStorage {
         readAt: row.readAt,
         createdAt: row.createdAt,
       }));
+    },
+
+    async countUnreadInboxItems(orgId, userId) {
+      const [row] = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(commsInboxItems)
+        .where(
+          and(
+            eq(commsInboxItems.orgId, orgId),
+            eq(commsInboxItems.userId, userId),
+            isNull(commsInboxItems.readAt),
+          ),
+        );
+      return row?.count ?? 0;
+    },
+
+    async markAllInboxRead(orgId, userId) {
+      const rows = await db
+        .update(commsInboxItems)
+        .set({ readAt: new Date() })
+        .where(
+          and(
+            eq(commsInboxItems.orgId, orgId),
+            eq(commsInboxItems.userId, userId),
+            isNull(commsInboxItems.readAt),
+          ),
+        )
+        .returning({ id: commsInboxItems.id });
+      return rows.length;
     },
 
     async markInboxRead(orgId, userId, itemId) {

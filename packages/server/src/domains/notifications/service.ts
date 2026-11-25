@@ -1,5 +1,5 @@
 import type { Queue } from "bullmq";
-import { ConflictError, NotFoundError, ValidationError } from "../../shared/domain-error";
+import { ConflictError, NotFoundError, ServiceUnavailableError, ValidationError } from "../../shared/domain-error";
 import { broadcast, userTopic } from "../../shared/sse-manager";
 import type { ContentDocumentService, TenantSettingsService } from "../documents/ports";
 import type { SecretsService } from "../secrets/ports";
@@ -71,6 +71,8 @@ export function createNotificationsService(deps: {
     cancel(orgId: string, cancellationKey: string): Promise<number>;
     list?(orgId: string): Promise<Array<{ id: string; deliverAt: Date; payload: unknown }>>;
   };
+  /** RFC-COMMS-004 §3 — the reverse index from an audience to the people to message. */
+  listAudienceMembers?: (orgId: string, audienceKey: string, limit: number) => Promise<string[]>;
 }): NotificationsService {
   const { secrets, storage, queue, content, tenantSettings } = deps;
   const queueDeps = { secrets, storage, queue, admit: deps.admit };
@@ -493,6 +495,56 @@ export function createNotificationsService(deps: {
     async markInboxRead(orgId, userId, itemId) {
       const row = await storage.markInboxRead(orgId, userId, itemId);
       return row ? toInboxItemDTO(row) : null;
+    },
+
+    countUnreadInbox(orgId, userId) {
+      return storage.countUnreadInboxItems(orgId, userId);
+    },
+
+    markAllInboxRead(orgId, userId) {
+      return storage.markAllInboxRead(orgId, userId);
+    },
+
+    /**
+     * "Message everyone in this audience" (RFC-COMMS-004 §3). One notify per member, each with its
+     * own idempotency key, so a retried broadcast cannot double-send and a failure on one person
+     * does not stop the rest. The counts are the answer the operator needs; the rows are the detail.
+     */
+    async broadcast(orgId, input) {
+      if (!deps.listAudienceMembers) {
+        throw new ServiceUnavailableError("Audiences are not available in this deployment");
+      }
+      const limit = Math.min(Math.max(input.limit ?? 500, 1), 5_000);
+      const broadcastId = crypto.randomUUID();
+      const userIds = await deps.listAudienceMembers(orgId, input.audienceKey, limit);
+
+      let sent = 0;
+      let skipped = 0;
+      let failed = 0;
+
+      for (const userId of userIds) {
+        const contact = await storage.findContactByUserId(orgId, userId);
+        if (!contact || (!contact.email && !contact.phone)) {
+          skipped += 1;
+          continue;
+        }
+        try {
+          const result = await this.notify(orgId, {
+            trigger: input.trigger,
+            to: contact.email ?? "",
+            phone: contact.phone ?? undefined,
+            userId,
+            variables: input.variables,
+            idempotencyKey: `broadcast:${broadcastId}:${userId}`,
+          });
+          if (result.skipped) skipped += 1;
+          else sent += 1;
+        } catch {
+          failed += 1;
+        }
+      }
+
+      return { broadcastId, recipients: userIds.length, sent, skipped, failed };
     },
 
     /** People page (RFC-COMMS-001 §4.6): the row answers "can we reach them, and are we allowed?" */
