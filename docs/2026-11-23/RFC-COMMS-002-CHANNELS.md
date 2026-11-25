@@ -1,6 +1,6 @@
 # RFC — COMMS-002: channels (push first)
 
-**Status:** **Draft — approve the push scope**
+**Status:** **Implemented — 002a and 002b** (device registry, push preference, FCM, APNs, per-channel content)
 **Date:** 2026-11-24
 **Baseline:** `c4087f5` (RFC-001 closed)
 **Part of:** [RFC-COMMS-000](RFC-COMMS-000-PROGRAM.md)
