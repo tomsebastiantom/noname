@@ -223,6 +223,52 @@ Reopen this decision if any of these becomes true:
 
 Until then the constraint is not "we lack durability" — it is "we have not shipped the runner".
 
+## 11. Two authoring surfaces: JSON now, code as an external action
+
+The product question is "should a tenant be able to bring code, the way FaaS allows?" The answer is
+**yes to the capability, no to hosting it** — and the reason is not ideology, it is what each surface
+buys.
+
+### Why agents are faster in JSON (this part is true)
+
+| | JSON definition | Code (FaaS / SDK) |
+|---|---|---|
+| Generation | constrained to 6 step types; a bad plan **fails validation** | any syntax; a bad plan **fails at runtime** |
+| Feedback loop | validate endpoint → fix → validate, seconds | install deps, compile, mock, run, read a stack trace |
+| Verification | deterministic replay against a test tenant | unit tests the agent must also write |
+| Review | a diff of steps an operator can approve | a code review by a developer |
+| Failure blast radius | a rejected draft | arbitrary code with credentials |
+
+So yes: for this domain, an agent produces a correct workflow **faster in JSON than in code**, and the
+result is reviewable by the person accountable rather than only by an engineer. That is the strongest
+argument for making JSON the *native* authoring surface — not a limitation to apologise for.
+
+### But flexibility has to exist somewhere
+
+Real tenants will hit a case the vocabulary lacks (a pricing lookup, a warehouse call, a bespoke
+approval). The question is only **who runs that code**. Three options:
+
+| Option | Who runs it | Verdict |
+|---|---|---|
+| **A. `call` step → tenant's own HTTPS endpoint** (signed request, retries, timeout) | the tenant, on their infrastructure | **recommended v1 escape hatch** |
+| **B. `call` step → Nango action** (their credential store, hosted actions) | Nango | **recommended**, zero new trust surface |
+| C. Host tenant code in our workers (FaaS inside the platform) | **we do** | later, only with a sandbox and a business reason |
+
+A and B give unlimited reach without us becoming a code host: we send a signed HTTP request and read a
+typed response. The workflow stays data; the arbitrary part stays outside.
+
+### What hosting tenant code would cost (so the decision is informed)
+
+If C is ever wanted, it is a different product: per-tenant sandboxes (e.g. Workers-for-Platforms
+style), egress control, secret scoping, CPU/memory limits, cold-start budget, version pinning,
+per-execution billing, and an incident story where *their* code hangs our worker. Every one of those is
+a platform team, not a feature. It also breaks the audit promise: "what did this workflow do" becomes
+"read their code".
+
+**Decision:** JSON is the native surface; `call` to Nango or the tenant's endpoint is the escape hatch;
+hosting tenant code is explicitly out of scope until a customer with that requirement pays for the
+sandbox story.
+
 ---
 
 ## Appendix — evidence
