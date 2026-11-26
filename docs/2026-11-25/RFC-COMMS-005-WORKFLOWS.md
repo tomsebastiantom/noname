@@ -195,6 +195,40 @@ the definition to suit a UI would couple the runtime to the editor.
 
 **Effort:** 3 weeks of runtime before any screen; 4–5 with the step-list builder.
 
+## 9. What to borrow, from whom, and what copying is legal
+
+We are **not** adopting any of these runtimes. The question is what to take from them. Patterns are
+free; **code is not**, and the licences differ sharply:
+
+| Project | Licence | May we copy code? |
+|---|---|---|
+| **Temporal** | MIT ([LICENSE](https://github.com/temporalio/temporal/blob/main/LICENSE)) | yes, with notice |
+| **Trigger.dev** | Apache-2.0 ([trigger.dev](https://trigger.dev/)) | yes, with notice |
+| **XState** (already a dependency) | MIT | yes |
+| **BullMQ** (already a dependency) | MIT | yes |
+| **Inngest** | server + CLI under **SSPL**, delayed Apache-2.0 publication | **no** — SSPL is not a permissive licence for a hosted product |
+| **Restate** | **BSL 1.1**, converts to Apache-2.0 after four years | **no** (until the conversion date) |
+| **Windmill** | AGPL-3.0 | **no** — copyleft would reach our service |
+| **n8n** | Sustainable Use License | **no** |
+
+Recommendation: **copy no code, copy four designs.** Each is small in our stack, and vendoring a
+runtime would drag a second execution model in beside ours.
+
+| Pattern | Where it comes from | What it becomes here |
+|---|---|---|
+| **Durable timers stored with the workflow state** | Temporal | Gap 1: `comms_scheduled` gains `kind`; the scanner resumes the instance. The timer is a row, so it survives a restart and a Redis flush |
+| **Step-result memoization** (`step.run` stores its result; a retry skips it) | Inngest | A resumed workflow must not re-send. We already have per-recipient idempotency; the missing piece is a per-step marker in `context.steps` |
+| **History compaction** (`continue-as-new`) | Temporal | Instances accumulate a transition row per step. After N transitions, compact to a snapshot row and keep the timeline for display, not replay |
+| **Run metadata + concurrency limits** | Trigger.dev | A per-workflow concurrency cap via the existing admission counter, so one workflow cannot drain a lane |
+| **Run history as a first-class screen** | Windmill / n8n | Phase 4 UI: a list of runs and a per-instance timeline. Operators trust what they can inspect |
+
+**On "strengthen XState":** don't. Its docs are explicit that guards are pure and synchronous and
+that `after` timers live in the actor ([guards](https://stately.ai/docs/xstate/v5/guards),
+[delayed transitions](https://stately.ai/docs/xstate/v5/delayed-transitions)). Making it durable means
+building a supervisor and a timer store — i.e. rebuilding what Postgres + the scanner already do.
+Keep XState as the pure transition function, and strengthen **our** durable layer instead: scheduler
+dispatch, step memo, compaction, run history.
+
 ---
 
 ## Appendix — evidence index
