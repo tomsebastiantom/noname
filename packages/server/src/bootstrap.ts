@@ -83,6 +83,7 @@ import {
 import { tenantProvisioning as tenantProvisioningTable } from "./domains/tenant-registry/provisioning/schema";
 import { tenantDirectory as tenantDirectoryTable } from "./domains/tenant-registry/schema";
 import { createWebhooksDomain, registerWebhookOutboundRouter } from "./domains/webhooks";
+import { createWorkflowsDomain } from "./domains/workflows";
 import { createDatabase } from "./drizzle";
 import { setAgentGrantResolver } from "./shared/agent-grant-resolver";
 import { setAgentIdentityResolver } from "./shared/agent-registry-resolver";
@@ -448,6 +449,11 @@ export async function createApp(): Promise<Hono> {
   registerShutdownTask("collab-flush", async () => {
     await Promise.allSettled([collab.rooms.flushAllRooms(), collab.richtextRooms.flushAllRooms()]);
   });
+
+  // WORKFLOW P0: the published contract (capabilities + validate) only. P1 adds the tables and
+  // `advance()` behind this same mount; nothing else reads the path yet.
+  const workflows = createWorkflowsDomain();
+  app.route("/api/workflows", workflows.routes);
 
   app.route("/api/machines", machines.routes);
 
