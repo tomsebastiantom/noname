@@ -450,9 +450,26 @@ export async function createApp(): Promise<Hono> {
     await Promise.allSettled([collab.rooms.flushAllRooms(), collab.richtextRooms.flushAllRooms()]);
   });
 
-  // WORKFLOW P0: the published contract (capabilities + validate) only. P1 adds the tables and
-  // `advance()` behind this same mount; nothing else reads the path yet.
-  const workflows = createWorkflowsDomain();
+  // WORKFLOW P0+P1: the published contract (capabilities + validate) and the run record. The two
+  // effects a step may have are injected here — the runner never imports comms or audiences.
+  const workflows = createWorkflowsDomain({
+    db,
+    ports: {
+      notify: (orgId, input) =>
+        notifications.service.notify(orgId, {
+          trigger: input.trigger,
+          to: input.to,
+          idempotencyKey: input.idempotencyKey,
+          ...(input.userId ? { userId: input.userId } : {}),
+          ...(input.variables ? { variables: input.variables } : {}),
+          ...(input.locale ? { locale: input.locale } : {}),
+        }),
+      audienceMemberships: async (orgId, userId) => {
+        const memberships = await audiences.service.getActiveMemberships(orgId, userId);
+        return memberships.map((membership) => membership.audienceKey);
+      },
+    },
+  });
   app.route("/api/workflows", workflows.routes);
 
   app.route("/api/machines", machines.routes);
@@ -785,6 +802,14 @@ export async function createApp(): Promise<Hono> {
           }
         }
         return { items: dryRun ? groups.length : sent, dryRun };
+      },
+      // RFC-WORKFLOW-002 §5: advance parked runs whose deadline passed. Bounded per tick, oldest
+      // deadline first, and dry-run by default like every schedule.
+      "workflows-resume": async ({ dryRun }) => {
+        const due = await workflows.store.listDueRuns(new Date(), 50);
+        if (dryRun) return { items: due.length, dryRun };
+        const result = await workflows.service.resumeDue(50);
+        return { items: result.resumed + result.failed, dryRun };
       },
     },
   });

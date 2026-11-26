@@ -1,0 +1,128 @@
+import type { WorkflowDocument, WorkflowDriver } from "./document";
+
+/** RFC-WORKFLOW-002 §2. `waiting` is the only state the scanner looks at. */
+export type WorkflowRunStatus = "pending" | "running" | "waiting" | "done" | "failed" | "cancelled";
+
+export type WorkflowDefinitionStatus = "draft" | "published" | "archived";
+
+export interface WorkflowDefinitionRow {
+  id: string;
+  orgId: string;
+  name: string;
+  version: number;
+  status: WorkflowDefinitionStatus;
+  document: WorkflowDocument;
+  createdBy: string;
+  createdAt: Date;
+  publishedAt: Date | null;
+}
+
+export interface AwaitedEvent {
+  event: string;
+  /** When the wait stops being a wait and becomes a timeout branch. */
+  timeoutAt: string;
+}
+
+export interface WorkflowRunRow {
+  id: string;
+  orgId: string;
+  definitionId: string;
+  name: string;
+  version: number;
+  driver: WorkflowDriver;
+  status: WorkflowRunStatus;
+  currentStep: string | null;
+  facts: Record<string, unknown>;
+  input: Record<string, unknown>;
+  nextStepAt: Date | null;
+  awaitedEvent: AwaitedEvent | null;
+  attempt: number;
+  stepCount: number;
+  startedAt: Date;
+  finishedAt: Date | null;
+  error: string | null;
+}
+
+export type WorkflowRunEventType =
+  | "run_started"
+  | "step_started"
+  | "step_completed"
+  | "send_skipped"
+  | "parked"
+  | "resumed"
+  | "finished"
+  | "failed"
+  | "budget_exhausted"
+  | "cancelled";
+
+export interface WorkflowRunEventRow {
+  id: string;
+  runId: string;
+  seq: number;
+  stepId: string | null;
+  type: WorkflowRunEventType;
+  payload: Record<string, unknown>;
+  createdAt: Date;
+}
+
+export interface CreateDefinitionInput {
+  orgId: string;
+  name: string;
+  version: number;
+  document: WorkflowDocument;
+  createdBy: string;
+}
+
+export interface CreateRunInput {
+  orgId: string;
+  definitionId: string;
+  name: string;
+  version: number;
+  driver: WorkflowDriver;
+  currentStep: string | null;
+  input: Record<string, unknown>;
+}
+
+export interface WorkflowRunStore {
+  nextVersion(orgId: string, name: string): Promise<number>;
+  createDefinition(input: CreateDefinitionInput): Promise<WorkflowDefinitionRow>;
+  getDefinition(orgId: string, id: string): Promise<WorkflowDefinitionRow | null>;
+  listDefinitions(orgId: string): Promise<WorkflowDefinitionRow[]>;
+  markPublished(orgId: string, id: string, at: Date): Promise<WorkflowDefinitionRow | null>;
+  findPublishedByName(orgId: string, name: string): Promise<WorkflowDefinitionRow | null>;
+
+  createRun(input: CreateRunInput): Promise<WorkflowRunRow>;
+  getRun(orgId: string, id: string): Promise<WorkflowRunRow | null>;
+  saveRun(run: WorkflowRunRow): Promise<void>;
+  listDueRuns(now: Date, limit: number): Promise<WorkflowRunRow[]>;
+
+  /** Appends one event, assigning the next sequence number for the run inside the store. */
+  appendEvent(
+    runId: string,
+    event: Omit<WorkflowRunEventRow, "id" | "createdAt" | "seq" | "runId">,
+  ): Promise<void>;
+  listEvents(orgId: string, runId: string): Promise<WorkflowRunEventRow[]>;
+}
+
+/**
+ * The two effects a step can have, injected rather than imported.
+ *
+ * The runner must not import the comms layer or the audiences domain: it is the engine, and P1's
+ * acceptance is that it can be reasoned about without either. Bootstrap supplies the real ports; a
+ * missing port is a recorded failure (`port not configured`), never a silent skip.
+ */
+export interface WorkflowRunnerPorts {
+  notify?: (
+    orgId: string,
+    input: {
+      trigger: string;
+      to: string;
+      userId?: string;
+      variables?: Record<string, string>;
+      locale?: string;
+      idempotencyKey: string;
+    },
+  ) => Promise<{ deliveryId?: string; skipped?: boolean; duplicate?: boolean }>;
+  /** Audience keys the user currently belongs to. */
+  audienceMemberships?: (orgId: string, userId: string) => Promise<string[]>;
+}

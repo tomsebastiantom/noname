@@ -197,6 +197,22 @@ export function stepIsBlocking(type: WorkflowStepType): boolean {
   return type === "wait" || type === "await";
 }
 
+export interface WorkflowDuration {
+  seconds?: number;
+  minutes?: number;
+  hours?: number;
+  days?: number;
+}
+
+/** A validated duration is exactly one unit; this is the one place that knows the multipliers. */
+export function durationToMs(duration: WorkflowDuration): number {
+  if (typeof duration.seconds === "number") return duration.seconds * 1_000;
+  if (typeof duration.minutes === "number") return duration.minutes * 60_000;
+  if (typeof duration.hours === "number") return duration.hours * 3_600_000;
+  if (typeof duration.days === "number") return duration.days * 86_400_000;
+  return 0;
+}
+
 export type WorkflowIssueCode =
   | "invalid_document"
   | "unknown_step_type"

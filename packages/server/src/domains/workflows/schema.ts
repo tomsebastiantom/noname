@@ -1,0 +1,89 @@
+import {
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+
+/**
+ * WORKFLOW P1 — the run record (RFC-WORKFLOW-002 §2).
+ *
+ * Three tables, and the split is the design:
+ *
+ * - `workflow_definitions` is what a tenant authored. One row per version; only `published` runs.
+ * - `workflow_runs` is the durable state. It pins the definition version, so a later publish cannot
+ *   change a run in flight (a pinned version is the whole point of an audit trail).
+ * - `workflow_run_events` is append-only and is the explanation: which step, since when, which facts,
+ *   which branch, why a send was skipped. No other table needs to be read to answer those.
+ */
+export const workflowDefinitions = pgTable(
+  "workflow_definitions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: text("org_id").notNull(),
+    name: text("name").notNull(),
+    version: integer("version").notNull(),
+    /** draft | published | archived */
+    status: text("status").notNull().default("draft"),
+    document: jsonb("document").notNull(),
+    createdBy: text("created_by").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    publishedAt: timestamp("published_at", { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex("workflow_definitions_org_name_version").on(table.orgId, table.name, table.version),
+    index("workflow_definitions_org_name_status").on(table.orgId, table.name, table.status),
+  ],
+);
+
+export const workflowRuns = pgTable(
+  "workflow_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: text("org_id").notNull(),
+    definitionId: uuid("definition_id").notNull(),
+    name: text("name").notNull(),
+    version: integer("version").notNull(),
+    /** inline | durable */
+    driver: text("driver").notNull(),
+    /** pending | running | waiting | done | failed | cancelled */
+    status: text("status").notNull().default("pending"),
+    currentStep: text("current_step"),
+    facts: jsonb("facts").notNull().default({}),
+    input: jsonb("input").notNull().default({}),
+    /** Set while waiting: the only state the resume scanner looks at. */
+    nextStepAt: timestamp("next_step_at", { withTimezone: true }),
+    /** `await` stores what it is waiting for, so an event can resolve the run by that pair. */
+    awaitedEvent: jsonb("awaited_event"),
+    attempt: integer("attempt").notNull().default(0),
+    stepCount: integer("step_count").notNull().default(0),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    error: text("error"),
+  },
+  (table) => [
+    index("workflow_runs_org_status").on(table.orgId, table.status),
+    index("workflow_runs_due").on(table.status, table.nextStepAt),
+  ],
+);
+
+export const workflowRunEvents = pgTable(
+  "workflow_run_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    runId: uuid("run_id").notNull(),
+    seq: integer("seq").notNull(),
+    stepId: text("step_id"),
+    type: text("type").notNull(),
+    payload: jsonb("payload").notNull().default({}),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("workflow_run_events_run_seq").on(table.runId, table.seq),
+    index("workflow_run_events_run").on(table.runId),
+  ],
+);

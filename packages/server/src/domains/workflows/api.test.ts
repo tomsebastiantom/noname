@@ -1,14 +1,25 @@
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createWorkflowsRoutes } from "./api";
+import type { WorkflowService } from "./service";
 
-const { requireAuthMock } = vi.hoisted(() => ({ requireAuthMock: vi.fn() }));
+const { requireAuthMock, requirePermissionMock } = vi.hoisted(() => ({
+  requireAuthMock: vi.fn(),
+  requirePermissionMock: vi.fn(),
+}));
 
-vi.mock("../auth/guards", () => ({ requireAuthenticatedUser: requireAuthMock }));
+vi.mock("../auth/guards", () => ({
+  requireAuthenticatedUser: requireAuthMock,
+  requirePermission: requirePermissionMock,
+}));
 
-function app() {
+function app(service?: WorkflowService) {
   const routes = new Hono();
-  routes.route("/api/workflows", createWorkflowsRoutes());
+  routes.use("*", async (c, next) => {
+    c.set("orgId", "org-1");
+    await next();
+  });
+  routes.route("/api/workflows", createWorkflowsRoutes(service));
   return routes;
 }
 
@@ -122,5 +133,102 @@ describe("workflow contract routes (P0)", () => {
     });
 
     expect(response.status).toBe(400);
+  });
+});
+
+describe("workflow definitions and runs (P1)", () => {
+  const service = {
+    createDraft: vi.fn(async () => ({ ok: true, value: { id: "def-1", status: "draft" } })),
+    publish: vi.fn(async () => ({ ok: true, value: { id: "def-1", status: "published" } })),
+    listDefinitions: vi.fn(async () => []),
+    startRun: vi.fn(async () => ({
+      ok: true,
+      value: { run: { id: "run-1", status: "done" }, events: [] },
+    })),
+    getRun: vi.fn(async () => ({ run: { id: "run-1", status: "done" }, events: [] })),
+    resumeRun: vi.fn(async () => ({
+      ok: true,
+      value: { run: { id: "run-1", status: "done" }, events: [] },
+    })),
+    cancelRun: vi.fn(async () => ({
+      ok: true,
+      value: { run: { id: "run-1", status: "cancelled" }, events: [] },
+    })),
+  } as unknown as WorkflowService;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    requirePermissionMock.mockResolvedValue({
+      userId: "admin-1",
+      userToken: "t",
+      permissions: [],
+    });
+  });
+
+  it("creates a draft with the authenticated org and actor", async () => {
+    const response = await app(service).request("/api/workflows/definitions", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ document: validDocument }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(service.createDraft).toHaveBeenCalledWith("org-1", "admin-1", validDocument);
+  });
+
+  it("starts a run and reads it back", async () => {
+    const start = await app(service).request("/api/workflows/runs", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "order-thanks", input: { to: "buyer@example.com" } }),
+    });
+    expect(start.status).toBe(200);
+    expect(service.startRun).toHaveBeenCalledWith(
+      "org-1",
+      "admin-1",
+      expect.objectContaining({ name: "order-thanks" }),
+    );
+
+    const view = await app(service).request("/api/workflows/runs/run-1");
+    expect(view.status).toBe(200);
+    expect(service.getRun).toHaveBeenCalledWith("org-1", "run-1");
+  });
+
+  it("propagates a denied permission without calling the service", async () => {
+    requirePermissionMock.mockResolvedValue(
+      new Response(JSON.stringify({ error: "Forbidden" }), { status: 403 }),
+    );
+    const response = await app(service).request("/api/workflows/definitions", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    });
+
+    expect(response.status).toBe(403);
+    expect(service.createDraft).not.toHaveBeenCalled();
+  });
+
+  it("returns 503 when the deployment has no runner", async () => {
+    const response = await app().request("/api/workflows/definitions");
+    expect(response.status).toBe(503);
+  });
+
+  it("maps a refusal to its status and keeps the issues", async () => {
+    (service.createDraft as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      ok: false,
+      status: 422,
+      error: "Workflow document is not publishable",
+      issues: [{ code: "unknown_step_type", path: "steps[0]", message: "x" }],
+    });
+
+    const response = await app(service).request("/api/workflows/definitions", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ document: {} }),
+    });
+
+    expect(response.status).toBe(422);
+    const body = (await response.json()) as { issues: unknown[] };
+    expect(body.issues).toHaveLength(1);
   });
 });

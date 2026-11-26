@@ -51,6 +51,13 @@ export const SCHEDULE_DEFINITIONS: ScheduleDefinition[] = [
     defaultPattern: "* * * * *",
     dryRunDefault: true,
   },
+  {
+    name: "workflows-resume",
+    description:
+      "Advance workflow runs whose `next_step_at` has passed (RFC-WORKFLOW-002 §5): bounded per tick, oldest deadline first. Dry-run by default, like every schedule — a deployed runner does not start moving runs until an operator enables it.",
+    defaultPattern: "* * * * *",
+    dryRunDefault: true,
+  },
 ];
 
 /** What a handler receives: the switch an operator controls, plus nothing else. */

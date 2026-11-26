@@ -1,0 +1,493 @@
+import { durationToMs, END_TARGET, WORKFLOW_LIMITS, type WorkflowStep } from "./document";
+import type {
+  AwaitedEvent,
+  WorkflowDefinitionRow,
+  WorkflowRunEventType,
+  WorkflowRunnerPorts,
+  WorkflowRunRow,
+  WorkflowRunStore,
+} from "./ports";
+
+/**
+ * WORKFLOW P1 — `advance(run, definition)`.
+ *
+ * One function moves a run forward until it blocks, finishes or fails. Everything else exists to make
+ * it safe to call twice:
+ *
+ * - the run pins a definition version, so a later publish cannot change a run in flight;
+ * - every effect carries an idempotency key, so re-executing the current step after a crash is safe;
+ * - `currentStep` advances only after the step's effect and event are recorded, so the retry window is
+ *   exactly one step;
+ * - the per-tick budget means a looping definition parks instead of spinning a worker.
+ */
+
+const MAX_STEPS_PER_ADVANCE = 20;
+/** When a tick's budget is spent, the run asks to continue shortly rather than parking on a deadline. */
+const BUDGET_CONTINUATION_MS = 1_000;
+
+export interface AdvanceDeps {
+  store: WorkflowRunStore;
+  ports: WorkflowRunnerPorts;
+  now?: () => Date;
+  budget?: number;
+}
+
+type StepResult =
+  | {
+      kind: "next";
+      next: string | null;
+      facts?: Record<string, unknown>;
+      /** Extra fields recorded on the `step_completed` event (e.g. the branch taken). */
+      details?: Record<string, unknown>;
+      event?: { type: WorkflowRunEventType; payload: Record<string, unknown> };
+    }
+  | {
+      kind: "park";
+      nextStepAt: Date;
+      awaitedEvent: AwaitedEvent | null;
+      /** The step the run continues with once the deadline fires — a wait completes by elapsing. */
+      nextStepId: string | null;
+    }
+  | { kind: "finish"; reason?: string }
+  | { kind: "fail"; error: string };
+
+interface StepContext {
+  orgId: string;
+  runId: string;
+  attempt: number;
+  /** Steps completed so far — the stable half of the send idempotency key (see executeSend). */
+  stepCount: number;
+  input: Record<string, unknown>;
+  facts: Record<string, unknown>;
+  ports: WorkflowRunnerPorts;
+  now: Date;
+  followingStepId: string | null;
+}
+
+export async function advance(
+  run: WorkflowRunRow,
+  definition: WorkflowDefinitionRow,
+  deps: AdvanceDeps,
+): Promise<WorkflowRunRow> {
+  const now = deps.now?.() ?? new Date();
+  const budget = deps.budget ?? MAX_STEPS_PER_ADVANCE;
+  const document = definition.document;
+  const steps = document.steps;
+  const byId = new Map(steps.map((step) => [step.id, step]));
+
+  if (run.status === "done" || run.status === "failed" || run.status === "cancelled") return run;
+
+  const started = run.status === "pending" || run.status === "waiting";
+  run = {
+    ...run,
+    status: "running",
+    attempt: run.attempt + 1,
+    nextStepAt: null,
+    awaitedEvent: null,
+  };
+  await deps.store.saveRun(run);
+  await deps.store.appendEvent(run.id, {
+    type: started && run.attempt === 1 ? "run_started" : "resumed",
+    stepId: run.currentStep,
+    payload: { attempt: run.attempt, driver: run.driver },
+  });
+
+  let current = run.currentStep ?? steps[0]?.id ?? null;
+
+  for (let executed = 0; executed < budget; executed += 1) {
+    if (current === null) {
+      return finish(run, deps, "no more steps");
+    }
+    const step = byId.get(current);
+    if (!step) {
+      // The pinned version is immutable, so this means corrupt data, not an edit.
+      return fail(run, deps, `step "${current}" is not in the pinned definition`);
+    }
+
+    run = { ...run, currentStep: current };
+    await deps.store.appendEvent(run.id, { type: "step_started", stepId: current, payload: {} });
+
+    const result = await executeStep(step, {
+      orgId: run.orgId,
+      runId: run.id,
+      attempt: run.attempt,
+      stepCount: run.stepCount,
+      input: run.input,
+      facts: run.facts,
+      ports: deps.ports,
+      now,
+      followingStepId: followingStepId(steps, step),
+    });
+
+    if (result.kind === "fail") return fail(run, deps, result.error);
+
+    if (result.kind === "finish") {
+      const done: WorkflowRunRow = {
+        ...run,
+        status: "done",
+        currentStep: null,
+        finishedAt: now,
+      };
+      await deps.store.appendEvent(done.id, {
+        type: "finished",
+        stepId: step.id,
+        payload: { ...(result.reason ? { reason: result.reason } : {}) },
+      });
+      await deps.store.saveRun(done);
+      return done;
+    }
+
+    if (result.kind === "park") {
+      const waiting: WorkflowRunRow = {
+        ...run,
+        status: "waiting",
+        // The wait's effect is the delay itself: once parked it is done, and the run resumes at the
+        // following step. Leaving `currentStep` on the wait would make every resume re-park.
+        currentStep: result.nextStepId,
+        nextStepAt: result.nextStepAt,
+        awaitedEvent: result.awaitedEvent,
+      };
+      await deps.store.appendEvent(waiting.id, {
+        type: "parked",
+        stepId: step.id,
+        payload: {
+          nextStepAt: result.nextStepAt.toISOString(),
+          nextStepId: result.nextStepId,
+          ...(result.awaitedEvent ? { await: result.awaitedEvent } : {}),
+        },
+      });
+      await deps.store.saveRun(waiting);
+      return waiting;
+    }
+
+    // `next`: the effect completed, so it may be recorded.
+    run = {
+      ...run,
+      facts: { ...run.facts, ...(result.facts ?? {}) },
+      stepCount: run.stepCount + 1,
+    };
+    if (result.event) {
+      await deps.store.appendEvent(run.id, { ...result.event, stepId: step.id });
+    }
+    await deps.store.appendEvent(run.id, {
+      type: "step_completed",
+      stepId: step.id,
+      payload: {
+        next: result.next,
+        ...(result.details ?? {}),
+        ...(result.facts ? { facts: result.facts } : {}),
+      },
+    });
+
+    if (run.stepCount >= WORKFLOW_LIMITS.maxSteps) {
+      return fail(run, deps, `step budget of ${WORKFLOW_LIMITS.maxSteps} exceeded`);
+    }
+
+    if (result.next === null || result.next === END_TARGET) {
+      const done: WorkflowRunRow = {
+        ...run,
+        status: "done",
+        currentStep: null,
+        finishedAt: now,
+      };
+      await deps.store.appendEvent(done.id, {
+        type: "finished",
+        stepId: step.id,
+        payload: { reason: "workflow ended" },
+      });
+      await deps.store.saveRun(done);
+      return done;
+    }
+
+    run = { ...run, currentStep: result.next };
+    await deps.store.saveRun(run);
+    current = result.next;
+  }
+
+  // The budget is spent: park for a moment instead of spinning, and let the scanner continue.
+  const parked: WorkflowRunRow = {
+    ...run,
+    status: "waiting",
+    nextStepAt: new Date(now.getTime() + BUDGET_CONTINUATION_MS),
+  };
+  await deps.store.appendEvent(parked.id, {
+    type: "budget_exhausted",
+    stepId: parked.currentStep,
+    payload: { budget, continuationAt: parked.nextStepAt?.toISOString() ?? null },
+  });
+  await deps.store.saveRun(parked);
+  return parked;
+}
+
+async function finish(
+  run: WorkflowRunRow,
+  deps: AdvanceDeps,
+  reason: string,
+): Promise<WorkflowRunRow> {
+  const now = deps.now?.() ?? new Date();
+  const done: WorkflowRunRow = { ...run, status: "done", currentStep: null, finishedAt: now };
+  await deps.store.appendEvent(done.id, { type: "finished", stepId: null, payload: { reason } });
+  await deps.store.saveRun(done);
+  return done;
+}
+
+async function fail(
+  run: WorkflowRunRow,
+  deps: AdvanceDeps,
+  error: string,
+): Promise<WorkflowRunRow> {
+  const now = deps.now?.() ?? new Date();
+  const failed: WorkflowRunRow = {
+    ...run,
+    status: "failed",
+    error,
+    finishedAt: now,
+  };
+  await deps.store.appendEvent(failed.id, {
+    type: "failed",
+    stepId: run.currentStep,
+    payload: { error },
+  });
+  await deps.store.saveRun(failed);
+  return failed;
+}
+
+function followingStepId(steps: WorkflowStep[], step: WorkflowStep): string | null {
+  const index = steps.indexOf(step);
+  return index >= 0 ? (steps[index + 1]?.id ?? null) : null;
+}
+
+async function executeStep(step: WorkflowStep, context: StepContext): Promise<StepResult> {
+  if ("send" in step) return executeSend(step, context);
+  if ("resolve" in step) return executeResolve(step, context);
+  if ("switch" in step) return executeSwitch(step, context);
+  if ("wait" in step) {
+    return {
+      kind: "park",
+      nextStepAt: new Date(context.now.getTime() + durationToMs(step.wait)),
+      awaitedEvent: null,
+      nextStepId: nextAfter(step, context),
+    };
+  }
+  if ("await" in step) {
+    const timeoutAt = new Date(
+      context.now.getTime() + durationToMs(step.await.timeout),
+    ).toISOString();
+    return {
+      kind: "park",
+      nextStepAt: new Date(timeoutAt),
+      awaitedEvent: { event: step.await.event, timeoutAt },
+      nextStepId: nextAfter(step, context),
+    };
+  }
+  if ("end" in step) return { kind: "finish", reason: step.end.reason };
+  return { kind: "fail", error: "unknown step" };
+}
+
+async function executeSend(
+  step: Extract<WorkflowStep, { send: unknown }>,
+  context: StepContext,
+): Promise<StepResult> {
+  if (!context.ports.notify) {
+    return {
+      kind: "fail",
+      error: "send: the comms notify port is not configured",
+    };
+  }
+
+  const recipient = firstString(context.facts.to, context.input.to, context.input.email);
+  if (!recipient) {
+    return {
+      kind: "fail",
+      error:
+        "send: no recipient — supply input.to (a contact lookup lands with the comms consumer, P3)",
+    };
+  }
+
+  const userId = firstString(context.input.userId, context.facts.userId);
+  const variables = toStringVariables(step.send.variables);
+  try {
+    const result = await context.ports.notify(context.orgId, {
+      trigger: step.send.trigger,
+      to: recipient,
+      // The key is stable across a crash-retry of the *same* step (stepCount is unchanged), yet a
+      // legitimate re-entry through a back-edge gets a new one. The run's `attempt` is a tick counter,
+      // not a step key — using it here would make crash-retries re-send.
+      idempotencyKey: `${context.runId}:${step.id}:${context.stepCount}`,
+      ...(userId ? { userId } : {}),
+      ...(variables ? { variables } : {}),
+      ...(step.send.locale ? { locale: step.send.locale } : {}),
+    });
+
+    if (result.skipped) {
+      // COMMS-005 §3: a gate skip is recorded and the run continues. It is not a failure.
+      return {
+        kind: "next",
+        next: nextAfter(step, context),
+        facts: { [step.id]: result },
+        event: { type: "send_skipped", payload: { trigger: step.send.trigger, ...result } },
+      };
+    }
+    return { kind: "next", next: nextAfter(step, context), facts: { [step.id]: result } };
+  } catch (cause) {
+    return { kind: "fail", error: `send: ${messageOf(cause)}` };
+  }
+}
+
+async function executeResolve(
+  step: Extract<WorkflowStep, { resolve: unknown }>,
+  context: StepContext,
+): Promise<StepResult> {
+  const { fact, from, key } = step.resolve;
+
+  if (from === "audience") {
+    if (!context.ports.audienceMemberships) {
+      return { kind: "fail", error: "resolve: the audience membership port is not configured" };
+    }
+    if (!key) {
+      return { kind: "fail", error: "resolve: from audience requires key (the audience key)" };
+    }
+    const userId = firstString(context.input.userId, context.facts.userId);
+    if (!userId) {
+      return { kind: "fail", error: "resolve: from audience requires input.userId" };
+    }
+    try {
+      const memberships = await context.ports.audienceMemberships(context.orgId, userId);
+      return {
+        kind: "next",
+        next: nextAfter(step, context),
+        facts: { [fact]: { audienceKey: key, member: memberships.includes(key) } },
+      };
+    } catch (cause) {
+      return { kind: "fail", error: `resolve: ${messageOf(cause)}` };
+    }
+  }
+
+  // Recorded rather than silently returning false, which would send the wrong branch.
+  return {
+    kind: "fail",
+    error: `resolve: source "${from}" is not wired yet (lands with the comms consumer, P3)`,
+  };
+}
+
+function executeSwitch(
+  step: Extract<WorkflowStep, { switch: unknown }>,
+  context: StepContext,
+): StepResult {
+  const scope = { ...context.input, ...context.facts };
+  for (const branch of step.switch) {
+    if (branch.when === undefined || matchesCondition(branch.when, scope)) {
+      const target = branch.goto;
+      return {
+        kind: "next",
+        next: target === END_TARGET ? null : target,
+        // Recorded on the step_completed event: the run shows the facts and the branch taken.
+        details: { branch: branch.when ?? "default" },
+      };
+    }
+  }
+  // The validator requires a default, so reaching this means a hand-written definition slipped in.
+  return { kind: "fail", error: "switch: no case matched and no default" };
+}
+
+function nextAfter(step: WorkflowStep, context: StepContext): string | null {
+  return step.next ?? context.followingStepId;
+}
+
+/* -------------------------------------------------------------------------------------------------
+ * Conditions
+ * ---------------------------------------------------------------------------------------------- */
+
+type ConditionValue =
+  | string
+  | number
+  | boolean
+  | (string | number | boolean)[]
+  | Record<string, unknown>;
+
+/** Every entry must hold; a missing path makes its entry false unless the operator is `exists`. */
+export function matchesCondition(
+  condition: Record<string, ConditionValue>,
+  scope: Record<string, unknown>,
+): boolean {
+  return Object.entries(condition).every(([path, expected]) =>
+    matchesValue(resolvePath(scope, path), expected),
+  );
+}
+
+function matchesValue(actual: unknown, expected: ConditionValue): boolean {
+  if (Array.isArray(expected)) {
+    return expected.some((candidate) => equalValue(actual, candidate));
+  }
+  if (isOperator(expected)) {
+    return matchesOperator(actual, expected);
+  }
+  return equalValue(actual, expected);
+}
+
+function isOperator(value: ConditionValue): value is Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  return Object.keys(value).some((key) =>
+    ["equals", "notEquals", "in", "exists", "gt", "gte", "lt", "lte"].includes(key),
+  );
+}
+
+function matchesOperator(actual: unknown, operator: Record<string, unknown>): boolean {
+  if ("exists" in operator) {
+    const shouldExist = operator.exists === true;
+    if (shouldExist !== (actual !== undefined)) return false;
+  }
+  if ("equals" in operator && !equalValue(actual, operator.equals)) return false;
+  if ("notEquals" in operator && equalValue(actual, operator.notEquals)) return false;
+  if (Array.isArray(operator.in)) {
+    if (!operator.in.some((candidate) => equalValue(actual, candidate))) return false;
+  }
+  if (typeof actual === "number") {
+    if (typeof operator.gt === "number" && !(actual > operator.gt)) return false;
+    if (typeof operator.gte === "number" && !(actual >= operator.gte)) return false;
+    if (typeof operator.lt === "number" && !(actual < operator.lt)) return false;
+    if (typeof operator.lte === "number" && !(actual <= operator.lte)) return false;
+  } else if (["gt", "gte", "lt", "lte"].some((key) => key in operator)) {
+    return false;
+  }
+  return true;
+}
+
+function resolvePath(scope: Record<string, unknown>, path: string): unknown {
+  let current: unknown = scope;
+  for (const segment of path.split(".")) {
+    if (typeof current !== "object" || current === null) return undefined;
+    current = (current as Record<string, unknown>)[segment];
+  }
+  return current;
+}
+
+function equalValue(actual: unknown, expected: unknown): boolean {
+  if (actual === expected) return true;
+  if (typeof actual === "object" && actual !== null && typeof expected === "object") {
+    try {
+      return JSON.stringify(actual) === JSON.stringify(expected);
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+function firstString(...values: unknown[]): string | null {
+  for (const value of values) {
+    if (typeof value === "string" && value.trim()) return value.trim();
+  }
+  return null;
+}
+
+function toStringVariables(
+  variables: Record<string, string | number | boolean> | undefined,
+): Record<string, string> | null {
+  if (!variables) return null;
+  return Object.fromEntries(Object.entries(variables).map(([key, value]) => [key, String(value)]));
+}
+
+function messageOf(cause: unknown): string {
+  return cause instanceof Error ? cause.message : String(cause);
+}

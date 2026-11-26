@@ -1,26 +1,54 @@
+import { PERMISSIONS } from "@noname/auth";
+import type { Context } from "hono";
 import { Hono } from "hono";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
-import { ok } from "../../shared/respond";
-import { requireAuthenticatedUser } from "../auth/guards";
+import { getOrgId } from "../../shared/org";
+import { notFound, ok } from "../../shared/respond";
+import { requireAuthenticatedUser, requirePermission } from "../auth/guards";
 import { workflowCapabilities } from "./capabilities";
 import { validateWorkflowDocument, WORKFLOW_DRIVERS } from "./document";
+import type { WorkflowOperation, WorkflowService } from "./service";
 
 /**
- * `/api/workflows` — P0 is the published contract, not execution:
+ * `/api/workflows`.
  *
- * - `GET /capabilities` is what the builder and the agent both read. One endpoint, one answer, so the
- *   palette cannot offer a step the validator rejects.
- * - `POST /validate` is the publish gate's engine, available while editing. It returns **200 with a
- *   verdict**, because it is a query: a builder asks, an agent retries on the issue list. The publish
- *   route (P1, with the definitions table) turns `valid: false` into a 422 with the same issues.
+ * - P0 (always): `GET /capabilities` — the contract the builder and the agent both read; `POST /validate`
+ *   — the publish gate as a query.
+ * - P1 (when the service is wired): definitions and runs. Writes require `machines:define` (the
+ *   definition permission RFC-001 §7.3 names, until RFC-005 introduces a workflow-specific one); reads
+ *   require `machines:read`.
  *
- * Both require an authenticated caller. No tenant data is read or written — a definition is data the
- * caller already holds — so the permission that will guard *publishing* (`machines:define`, until
- * RFC-005 names one) is deliberately not required here: an agent drafts and validates, a human
- * publishes.
+ * Authorization for a *run* is authorization to send: a `send` step calls the comms gate, so starting a
+ * run is a write, not a read.
  */
-export function createWorkflowsRoutes() {
+export function createWorkflowsRoutes(service?: WorkflowService) {
   const routes = new Hono();
+
+  const requireReader = async (c: Context) => {
+    const auth = await requirePermission(c, PERMISSIONS.MACHINES_READ);
+    return auth instanceof Response ? auth : null;
+  };
+  /** Writes need the definition permission and an org; the actor id goes into the definition row. */
+  const authorizeWriter = async (
+    c: Context,
+  ): Promise<{ orgId: string; userId: string } | Response> => {
+    const auth = await requirePermission(c, PERMISSIONS.MACHINES_DEFINE);
+    if (auth instanceof Response) return auth;
+    const orgId = getOrgId(c);
+    if (!orgId) return c.json({ error: "org id required" }, 400);
+    return { orgId, userId: auth.userId };
+  };
+  const unavailable = (c: Context) =>
+    c.json({ error: "The workflow runner is not configured on this deployment" }, 503);
+
+  function respond<T>(c: Context, result: WorkflowOperation<T>) {
+    if (result.ok) return ok(c, result.value);
+    return c.json(
+      { error: result.error, ...(result.issues ? { issues: result.issues } : {}) },
+      result.status as ContentfulStatusCode,
+    );
+  }
 
   routes.get("/capabilities", async (c) => {
     const auth = await requireAuthenticatedUser(c);
@@ -51,6 +79,72 @@ export function createWorkflowsRoutes() {
       issues: result.issues,
       document: result.valid ? result.document : null,
     });
+  });
+
+  routes.post("/definitions", async (c) => {
+    if (!service) return unavailable(c);
+    const actor = await authorizeWriter(c);
+    if (actor instanceof Response) return actor;
+    const body = await c.req.json().catch(() => null);
+    const document = (body as { document?: unknown } | null)?.document;
+    return respond(c, await service.createDraft(actor.orgId, actor.userId, document));
+  });
+
+  routes.get("/definitions", async (c) => {
+    if (!service) return unavailable(c);
+    const denied = await requireReader(c);
+    if (denied) return denied;
+    const orgId = getOrgId(c);
+    if (!orgId) return c.json({ error: "org id required" }, 400);
+    return ok(c, { definitions: await service.listDefinitions(orgId) });
+  });
+
+  routes.post("/definitions/:id/publish", async (c) => {
+    if (!service) return unavailable(c);
+    const actor = await authorizeWriter(c);
+    if (actor instanceof Response) return actor;
+    return respond(c, await service.publish(actor.orgId, actor.userId, c.req.param("id")));
+  });
+
+  routes.post("/runs", async (c) => {
+    if (!service) return unavailable(c);
+    const actor = await authorizeWriter(c);
+    if (actor instanceof Response) return actor;
+    const parsed = z
+      .strictObject({
+        name: z.string().min(1).max(64),
+        input: z.record(z.string(), z.unknown()).optional(),
+        driver: z.enum(WORKFLOW_DRIVERS).optional(),
+      })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) {
+      return c.json({ error: "Invalid run request", details: parsed.error.flatten() }, 400);
+    }
+    return respond(c, await service.startRun(actor.orgId, actor.userId, parsed.data));
+  });
+
+  routes.get("/runs/:id", async (c) => {
+    if (!service) return unavailable(c);
+    const denied = await requireReader(c);
+    if (denied) return denied;
+    const orgId = getOrgId(c);
+    if (!orgId) return c.json({ error: "org id required" }, 400);
+    const view = await service.getRun(orgId, c.req.param("id"));
+    return view ? ok(c, view) : notFound(c, "Workflow run not found");
+  });
+
+  routes.post("/runs/:id/resume", async (c) => {
+    if (!service) return unavailable(c);
+    const actor = await authorizeWriter(c);
+    if (actor instanceof Response) return actor;
+    return respond(c, await service.resumeRun(actor.orgId, c.req.param("id")));
+  });
+
+  routes.post("/runs/:id/cancel", async (c) => {
+    if (!service) return unavailable(c);
+    const actor = await authorizeWriter(c);
+    if (actor instanceof Response) return actor;
+    return respond(c, await service.cancelRun(actor.orgId, actor.userId, c.req.param("id")));
   });
 
   return routes;

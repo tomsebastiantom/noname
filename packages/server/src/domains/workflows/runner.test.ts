@@ -1,0 +1,291 @@
+import { describe, expect, it, vi } from "vitest";
+import type { WorkflowDocument } from "./document";
+import { createMemoryWorkflowStore } from "./memory-store";
+import type { WorkflowDefinitionRow, WorkflowRunnerPorts, WorkflowRunRow } from "./ports";
+import { advance, matchesCondition } from "./runner";
+
+const ORG = "org-1";
+const T0 = new Date("2026-11-26T12:00:00.000Z");
+
+function definition(document: WorkflowDocument): WorkflowDefinitionRow {
+  return {
+    id: "11111111-1111-4111-8111-111111111111",
+    orgId: ORG,
+    name: document.name,
+    version: 1,
+    status: "published",
+    document,
+    createdBy: "admin",
+    createdAt: T0,
+    publishedAt: T0,
+  };
+}
+
+/** Runs must exist in the store: the runner appends events and saves state against a real row. */
+async function start(
+  store: ReturnType<typeof createMemoryWorkflowStore>,
+  document: WorkflowDocument,
+  input: Record<string, unknown> = {},
+): Promise<WorkflowRunRow> {
+  return store.createRun({
+    orgId: ORG,
+    definitionId: "11111111-1111-4111-8111-111111111111",
+    name: document.name,
+    version: 1,
+    driver: "durable",
+    currentStep: document.steps[0]?.id ?? null,
+    input,
+  });
+}
+
+function ports(overrides: Partial<WorkflowRunnerPorts> = {}): WorkflowRunnerPorts {
+  return {
+    notify: vi.fn(async () => ({ deliveryId: "delivery-1" })),
+    audienceMemberships: vi.fn(async () => []),
+    ...overrides,
+  };
+}
+
+describe("workflow runner (P1)", () => {
+  it("runs send -> switch -> end, records facts and the branch, and finishes", async () => {
+    const document: WorkflowDocument = {
+      name: "review-flow",
+      trigger: { event: "order.paid" },
+      steps: [
+        { id: "send", send: { trigger: "review.request" } },
+        {
+          id: "branch",
+          switch: [
+            { when: { "send.deliveryId": { exists: true } }, goto: "done" },
+            { goto: "end" },
+          ],
+        },
+        { id: "done", end: { reason: "review requested" } },
+      ],
+    };
+    const store = createMemoryWorkflowStore();
+    const runner = ports();
+    const run = await start(store, document, { to: "buyer@example.com" });
+
+    const result = await advance(run, definition(document), {
+      store,
+      ports: runner,
+      now: () => T0,
+    });
+
+    expect(result.status).toBe("done");
+    expect(result.facts.send).toEqual({ deliveryId: "delivery-1" });
+    expect(runner.notify).toHaveBeenCalledWith(
+      ORG,
+      expect.objectContaining({ trigger: "review.request", to: "buyer@example.com" }),
+    );
+
+    const events = await store.listEvents(ORG, result.id);
+    expect(events.map((event) => event.type)).toContain("finished");
+    const branch = events.find(
+      (event) => event.stepId === "branch" && event.type === "step_completed",
+    );
+    expect(branch?.payload.branch).toEqual({ "send.deliveryId": { exists: true } });
+  });
+
+  it("keeps the send idempotency key stable across a retry of the same step", async () => {
+    const document: WorkflowDocument = {
+      name: "idempotent",
+      trigger: { event: "order.paid" },
+      steps: [
+        { id: "send", send: { trigger: "review.request" } },
+        { id: "done", end: {} },
+      ],
+    };
+    const store = createMemoryWorkflowStore();
+    const runner = ports();
+    const run = await start(store, document, { to: "buyer@example.com" });
+
+    await advance(run, definition(document), { store, ports: runner, now: () => T0 });
+
+    const key = (runner.notify as ReturnType<typeof vi.fn>).mock.calls[0]?.[1]
+      ?.idempotencyKey as string;
+    expect(key).toBe(`${run.id}:send:0`);
+  });
+
+  it("records a gate skip and keeps going (a skipped send is not a failure)", async () => {
+    const document: WorkflowDocument = {
+      name: "skipped",
+      trigger: { event: "order.paid" },
+      steps: [
+        { id: "send", send: { trigger: "review.request" } },
+        { id: "done", end: {} },
+      ],
+    };
+    const store = createMemoryWorkflowStore();
+    const runner = ports({ notify: vi.fn(async () => ({ skipped: true })) });
+    const run = await start(store, document, { to: "buyer@example.com" });
+
+    const result = await advance(run, definition(document), {
+      store,
+      ports: runner,
+      now: () => T0,
+    });
+
+    expect(result.status).toBe("done");
+    const events = await store.listEvents(ORG, result.id);
+    expect(events.map((event) => event.type)).toContain("send_skipped");
+  });
+
+  it("fails explicitly when a send has no recipient, rather than skipping silently", async () => {
+    const document: WorkflowDocument = {
+      name: "no-recipient",
+      trigger: { event: "order.paid" },
+      steps: [{ id: "send", send: { trigger: "review.request" } }],
+    };
+    const store = createMemoryWorkflowStore();
+    const run = await start(store, document);
+
+    const result = await advance(run, definition(document), {
+      store,
+      ports: ports(),
+      now: () => T0,
+    });
+
+    expect(result.status).toBe("failed");
+    expect(result.error).toContain("no recipient");
+  });
+
+  it("parks on a wait and resumes at the following step, not the wait again", async () => {
+    const document: WorkflowDocument = {
+      name: "waiting",
+      trigger: { event: "order.paid" },
+      steps: [
+        { id: "pause", wait: { hours: 2 } },
+        { id: "done", end: {} },
+      ],
+    };
+    const store = createMemoryWorkflowStore();
+    const run = await start(store, document);
+
+    const parked = await advance(run, definition(document), {
+      store,
+      ports: ports(),
+      now: () => T0,
+    });
+
+    expect(parked.status).toBe("waiting");
+    expect(parked.currentStep).toBe("done");
+    expect(parked.nextStepAt?.toISOString()).toBe("2026-11-26T14:00:00.000Z");
+
+    const later = new Date("2026-11-26T14:00:01.000Z");
+    const resumed = await advance(parked, definition(document), {
+      store,
+      ports: ports(),
+      now: () => later,
+    });
+
+    expect(resumed.status).toBe("done");
+    const events = await store.listEvents(ORG, resumed.id);
+    expect(events.map((event) => event.type)).toEqual(
+      expect.arrayContaining(["parked", "resumed", "finished"]),
+    );
+  });
+
+  it("records what an await is waiting for", async () => {
+    const document: WorkflowDocument = {
+      name: "awaiting",
+      trigger: { event: "order.paid" },
+      steps: [
+        { id: "pay", await: { event: "payment.succeeded", timeout: { days: 1 } } },
+        { id: "done", end: {} },
+      ],
+    };
+    const store = createMemoryWorkflowStore();
+    const run = await start(store, document);
+
+    const parked = await advance(run, definition(document), {
+      store,
+      ports: ports(),
+      now: () => T0,
+    });
+
+    expect(parked.status).toBe("waiting");
+    expect(parked.awaitedEvent).toEqual({
+      event: "payment.succeeded",
+      timeoutAt: "2026-11-27T12:00:00.000Z",
+    });
+  });
+
+  it("resolves an audience fact and branches on it", async () => {
+    const document: WorkflowDocument = {
+      name: "audience-branch",
+      trigger: { event: "order.paid" },
+      steps: [
+        { id: "who", resolve: { fact: "audience", from: "audience", key: "vip" } },
+        {
+          id: "branch",
+          switch: [{ when: { "audience.member": true }, goto: "vip-end" }, { goto: "plain-end" }],
+        },
+        { id: "vip-end", end: { reason: "vip" } },
+        { id: "plain-end", end: { reason: "plain" } },
+      ],
+    };
+    const store = createMemoryWorkflowStore();
+    const runner = ports({ audienceMemberships: vi.fn(async () => ["vip"]) });
+    const run = await start(store, document, { userId: "user-1" });
+
+    const result = await advance(run, definition(document), {
+      store,
+      ports: runner,
+      now: () => T0,
+    });
+
+    expect(result.status).toBe("done");
+    expect(result.facts.audience).toEqual({ audienceKey: "vip", member: true });
+    const finished = (await store.listEvents(ORG, result.id)).find(
+      (event) => event.type === "finished",
+    );
+    expect(finished?.payload.reason).toBe("vip");
+  });
+
+  it("parks when a tick's step budget is spent instead of spinning", async () => {
+    const document: WorkflowDocument = {
+      name: "loop",
+      trigger: { event: "order.paid" },
+      steps: [{ id: "again", switch: [{ goto: "again" }] }],
+    };
+    const store = createMemoryWorkflowStore();
+    const run = await start(store, document);
+
+    const result = await advance(run, definition(document), {
+      store,
+      ports: ports(),
+      now: () => T0,
+      budget: 3,
+    });
+
+    expect(result.status).toBe("waiting");
+    expect(result.nextStepAt?.getTime()).toBeGreaterThan(T0.getTime());
+    const events = await store.listEvents(ORG, result.id);
+    expect(events.map((event) => event.type)).toContain("budget_exhausted");
+  });
+});
+
+describe("condition matching", () => {
+  const scope = { cart: { exists: true, total: 120 }, country: "US", tags: ["a", "b"] };
+
+  it("matches equality, arrays-as-membership, operators and exists", () => {
+    expect(matchesCondition({ country: "US" }, scope)).toBe(true);
+    expect(matchesCondition({ country: "CA" }, scope)).toBe(false);
+    expect(matchesCondition({ country: ["US", "CA"] }, scope)).toBe(true);
+    expect(matchesCondition({ "cart.total": { gte: 100 } }, scope)).toBe(true);
+    expect(matchesCondition({ "cart.total": { lt: 100 } }, scope)).toBe(false);
+    expect(matchesCondition({ "cart.exists": true }, scope)).toBe(true);
+    expect(matchesCondition({ "cart.missing": { exists: false } }, scope)).toBe(true);
+    expect(matchesCondition({ "cart.missing": { exists: true } }, scope)).toBe(false);
+    expect(matchesCondition({ "cart.total": { notEquals: 120 } }, scope)).toBe(false);
+    expect(matchesCondition({ "cart.total": { in: [100, 120] } }, scope)).toBe(true);
+    expect(matchesCondition({ tags: { exists: true } }, scope)).toBe(true);
+  });
+
+  it("requires every entry to hold", () => {
+    expect(matchesCondition({ country: "US", "cart.total": { gt: 100 } }, scope)).toBe(true);
+    expect(matchesCondition({ country: "US", "cart.total": { gt: 200 } }, scope)).toBe(false);
+  });
+});
