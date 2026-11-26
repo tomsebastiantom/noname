@@ -124,6 +124,67 @@ A run must answer, without querying anything else:
 
 A workflow system that cannot explain a missed message will not be trusted with anything that matters.
 
+## 9. Why not Temporal (and what the middle ground is)
+
+**Temporal is code-first.** A workflow is a deterministic function; activities are functions; the server
+persists history and timers. That is excellent when *developers* write and deploy workflows. It answers
+a different question than ours: "how does my team's code survive a crash", not "how does a tenant's
+authored process run safely".
+
+| | Temporal / Inngest / Trigger.dev | Us |
+|---|---|---|
+| Unit of authoring | code | JSON definition |
+| Who deploys | developer, CI | nobody — it is data |
+| Review by an operator | not possible | diff of steps |
+| Agent output | arbitrary code (needs sandboxing) | bounded, validated JSON |
+| Tenant isolation | per-namespace workers, or run their code | one runner, tenant-scoped by permission |
+| Ops cost | cluster + SDK versioning | Postgres rows + a worker |
+
+So the answer to "does it take things from JSON to code": **yes, that is exactly what it does**, and
+that is the direction we must not go.
+
+### The middle ground, which is where we already are
+
+The split that works is **data for the plan, code for the steps** — the Step Functions / Logic Apps
+shape:
+
+- **Plan** = typed JSON, authored by a tenant or an agent, validated and diffed.
+- **Steps** = platform code we own (`send` → `notify`, `resolve` → audiences, `call` → Nango).
+- Adding a capability means adding a step *type* to the schema, not teaching an agent a language.
+
+Keep the door open cheaply: the runner sits behind a `WorkflowDriver` port (advance, park, resume). A
+Temporal-backed driver could be added later without changing a single definition — but only if a real
+constraint appears (see §10). Paying for a cluster today buys nothing we lack.
+
+### Why typed JSON is the AI advantage
+
+The agent story is not "the model writes code". It is:
+
+1. **Bounded vocabulary.** Six step types with schemas. An invalid plan is *rejected at publish*, not
+   discovered in production.
+2. **Reviewable by the person accountable.** A diff of `wait 2 days → send sms` is reviewable by an
+   operator; a TypeScript diff is not.
+3. **Deterministic execution.** The same plan and facts produce the same path, so an agent's proposal
+   can be replayed in a test tenant before it sends anything.
+4. **Composability with the rest of the platform.** A plan references audiences and templates by key —
+   the same keys the operator sees everywhere else.
+
+That is the strongest argument against Temporal for this layer: it would trade all four for execution
+guarantees we can build on infrastructure we already operate.
+
+## 10. When we would revisit
+
+Reopen this decision if any of these becomes true:
+
+- runs grow past ~10 k concurrent parked instances, where a Postgres scanner stops being the right
+  timer store;
+- timers must be accurate to seconds rather than the scanner's minute;
+- cross-region execution with data residency per tenant;
+- compensating transactions (sagas) become a product requirement, where Temporal's ergonomics beat a
+  hand-rolled `switch` + undo steps.
+
+Until then the constraint is not "we lack durability" — it is "we have not shipped the runner".
+
 ---
 
 ## Appendix — evidence
