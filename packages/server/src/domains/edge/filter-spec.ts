@@ -45,11 +45,6 @@ export type ProjectionResult = {
 
 const NAV_PROP_NAMES = ["navItems", "settingsItems", "observabilityItems", "accountItems"] as const;
 
-function asStringArray(value: unknown): string[] | null {
-  if (!Array.isArray(value)) return null;
-  return value.every((entry) => typeof entry === "string") ? (value as string[]) : null;
-}
-
 function componentRequirement(type: string) {
   return Object.hasOwn(COMPONENT_PERMISSIONS, type) ? COMPONENT_PERMISSIONS[type] : undefined;
 }

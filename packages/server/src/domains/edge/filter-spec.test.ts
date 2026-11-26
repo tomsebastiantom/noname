@@ -109,7 +109,11 @@ describe("filterSpecForPermissions", () => {
       elements: {
         promote: {
           type: "PlatformTenantsAdmin",
-          props: { title: "Tenants", action: "promotePlatformTenant", actionParams: { orgId: "x" } },
+          props: {
+            title: "Tenants",
+            action: "promotePlatformTenant",
+            actionParams: { orgId: "x" },
+          },
         },
       },
     };
@@ -122,9 +126,8 @@ describe("filterSpecForPermissions", () => {
 
     const kept = filterSpecForPermissions(spec, OPERATOR);
     expect(kept.strippedActions).toEqual([]);
-    expect((kept.spec?.elements?.promote?.props as Record<string, unknown>).action).toBe(
-      "promotePlatformTenant",
-    );
+    const promoteProps = kept.spec?.elements?.promote?.props as Record<string, unknown> | undefined;
+    expect(promoteProps?.action).toBe("promotePlatformTenant");
   });
 
   it("filters dashboard shortcut links with the same route rules", () => {
