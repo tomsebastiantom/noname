@@ -29,10 +29,14 @@ Every phase below produces something a user can touch, and its gate is a test or
 | **P7** | **Compute** — only on a named job | bought sandbox (microsandbox / E2B / Containers), egress proxy, metering | one paying tenant, one named job, a price; vendor spike passed the same record/port tests | 3–5 d + vendor |
 
 **P0 — built 2026-11-26.** Evidence in [RFC-WORKFLOW-004](RFC-WORKFLOW-004-VOCABULARY.md) §6: the grammar, the
-**derived** manifest and the publish gate exist, with 29 tests including the schema↔manifest drift test. One deviation,
-recorded rather than hidden: the **executor↔manifest** drift test is deferred to P1, because no executor exists yet
-and a test over an empty registry would assert nothing. P1 adds it in the same PR as the first executor. **P1 is the
-phase in progress.**
+**derived** manifest and the publish gate exist, with 29 tests including the schema↔manifest drift test.
+
+**P1 — core built 2026-11-26, gate not fully met.** Tables + migration, `advance()`, both drivers, the resume
+sweep, the timeline and an inline-driver rejection are live (50 tests + a Postgres smoke; RFC-002 §10). Four of
+the seven acceptance items remain: restart-survival proof, exactly-once through the real `notify()`, the `await`
+timeout branch, and a tested step-budget failure. **P1b is the phase in progress** — it closes those, and its
+gate is RFC-002 §7 items 1–4 on a real stack. The executor↔manifest drift test lands in the same PR as the first
+executor (part of P1b's exactly-once work).
 
 ## 3. Why this order and not another
 

@@ -149,7 +149,7 @@ routes to the default channel.
 | D3 | `resolve` is one fact per step with a closed `from` enum | readable timeline; adding a source is a versioned contract change |
 | D4 | Conditions are declarative only in v1; `expr` is refused | a half-evaluated expression is worse than a rejection |
 | D5 | Validation returns 200 + verdict (query); publish returns 422 | builder/agent loop vs. a refusal to store |
-| D6 | Both P0 endpoints require an authenticated caller, not `machines:define` | no tenant data is touched; an agent drafts and validates, a human publishes. Publish will require the definition permission (RFC-001 §7.3; `machines:define` until RFC-005 names one) |
+| D6 | Both P0 endpoints require an authenticated caller; stored drafts, publishing and runs require `machines:define` (`machines:read` for reads) | no tenant data is touched by capabilities/validate, so an agent can draft-and-validate there. A *stored* draft is a definition write and uses the definition permission; agent-authored proposals (draft → human publish) are RFC-005's path, and `AGENT_ALLOWED_PERMISSIONS` deliberately excludes `machines:define` today |
 | D7 | `end` is a reserved target **and** an explicit step | `goto: "end"` works without a ceremony step; the explicit step carries a reason |
 | D8 | `call` is refused in v1 and the RFC-001/COMMS-005 contradiction is written down | shipping a step with an unresolved trust story is worse than a missing escape hatch |
 | D9 | `switch` routes with `goto`, not `then` | `then` makes literals thenable; the lint gate proved it on the first commit |

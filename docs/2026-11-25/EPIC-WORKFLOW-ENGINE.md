@@ -1,8 +1,10 @@
 # EPIC — WORKFLOW ENGINE
 
-**Status:** **Active — P0 (the published contract) built; nothing executes yet.** `domains/workflows` holds the
-grammar, the derived capability manifest and the publish gate; there is still no `workflow_*` table and no `advance()`.
-[BUILD-STATUS](../2026-11-26/BUILD-STATUS.md) carries the row; **P1 (the runner) is next**. Corrected 2026-11-26.
+**Status:** **Active — P0 (the published contract) and P1 core (the runner) are built; four gate items open.**
+`domains/workflows` holds the grammar, the derived manifest, the publish gate, the three run tables, `advance()`
+with both drivers, and the resume sweep. Open: restart-survival proof, exactly-once through the real `notify()`,
+the `await` timeout branch, and a tested step-budget failure — RFC-WORKFLOW-002 §10.
+[BUILD-STATUS](../2026-11-26/BUILD-STATUS.md) carries the row; **P1b is next**. Corrected 2026-11-26.
 **Design of record:** [RFC-WORKFLOW-001](RFC-WORKFLOW-001-EXECUTION-MODEL.md)
 **First consumer:** [RFC-COMMS-005](RFC-COMMS-005-WORKFLOWS.md) (comms workflows)
 

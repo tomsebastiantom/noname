@@ -1,6 +1,8 @@
 # RFC — WORKFLOW-002: the runner
 
-**Status:** **Proposed**
+**Status:** **Partially implemented — P1 core shipped 2026-11-26.** Tables, `advance()`, both drivers, the
+resume sweep and the timeline exist; **four acceptance items are open** (see §10). The register carries the
+exact split: [`BUILD-STATUS`](../2026-11-26/BUILD-STATUS.md).
 **Date:** 2026-11-25
 **Depends on:** [RFC-WORKFLOW-001](RFC-WORKFLOW-001-EXECUTION-MODEL.md) (vocabulary, drivers)
 **Epic:** [EPIC-WORKFLOW-ENGINE](EPIC-WORKFLOW-ENGINE.md)
@@ -125,3 +127,55 @@ entry — `runner.ts` and the document schema do not change.
    mid-request.
 3. **Per-tenant run concurrency** — reuse the admission counter or a separate one? Recommend separate,
    so a busy workflow tenant cannot starve comms sends.
+
+---
+
+## 10. Implementation record (P1, 2026-11-26)
+
+**Shipped.** `domains/workflows/{schema,ports,store,memory-store,runner,service,api}.ts`; migration
+`0023_workflow_runs.sql`; the `workflows-resume` schedule definition; 50 domain tests plus a live Postgres
+smoke ([`scripts/workflow-smoke.ts`](../../scripts/workflow-smoke.ts)).
+
+Live evidence, against the dev database:
+
+```
+linear:  run done, events 1:run_started 2:step_started:send 3:step_completed:send
+         4:step_started:branch 5:step_completed:branch 6:step_started:done 7:finished:done
+durable: waiting → done via the sweep, events parked:pause → resumed:done → finished:done
+second sweep: resumed 0 (terminal runs are immutable)
+idempotency key: <runId>:send:0
+```
+
+**Deviation 1 — the idempotency key uses `step_count`, not `attempt`.** §4 specifies
+`{run.id}:{step.id}:{run.attempt}`. `attempt` increments on every advance tick, so a crash between the
+effect and the record would make the retry present a *new* key and re-send — the opposite of the intent. The
+shipped key is `{runId}:{stepId}:{stepCount}`: unchanged across a retry of the same step (nothing was
+recorded), and different on a legitimate re-entry through a back-edge (a completed step incremented the count).
+
+**Deviation 2 — a park advances `current_step` past the wait.** §3 parks with `current_step` still on the
+`wait`; the first live resume then re-executed the wait and re-parked, forever. The parked row now records
+the *following* step, so a wait completes by elapsing. The `parked` event names the wait step and the
+next one.
+
+**Deviation 3 — `resolve` ships with the audience source only.** `cart`, `order` and `contact` fail the run
+with an explicit `not wired yet (P3)` instead of returning a falsey fact that would silently take the wrong
+branch. `send` takes its recipient from `input.to`; the contact lookup arrives with the comms consumer.
+
+**Deviation 4 — budget exhaustion parks for one second.** "Return parked" without a deadline would need an
+external nudge; the run parks at `now + 1s` so the sweep continues it, which is the same mechanism as any
+other deadline.
+
+**Open acceptance items (from §7) — this is why the RFC is "partially implemented":**
+
+| # | Item | State |
+|---|---|---|
+| 1 | send → wait → send survives an API restart and fires within 60 s, once | DB-backed and swept, but **not proven across a real process restart** |
+| 2 | a resumed run does not send twice | key is stable; **real `notify()` dedupe not exercised** |
+| 3 | an `await` timeout takes the timeout branch | **not implemented** — intake has no event resolver, so a timeout simply resumes to the next step |
+| 4 | a looping definition stops at the step budget and reports `failed` | implemented (100-step cap); only the per-tick budget parking is tested |
+| 5 | a cancelled run sends nothing further | implemented (terminal status) |
+| 6 | the timeline answers with one query | implemented (`GET /runs/:id` returns run + ordered events) |
+| 7 | an inline run that hits `wait` is rejected at validation | implemented (tested at document and service level) |
+
+**Still open from §9:** retention/compaction, awaited-event intake, per-tenant concurrency, and an
+operator-visible "why skipped" projection beyond the raw event payload.

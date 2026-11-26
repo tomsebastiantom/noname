@@ -47,12 +47,12 @@ So this file is the one place that answers "is it built?". Three rules keep it t
 |---|---|---|---|
 | [RFC-WORKFLOW-004](../2026-11-25/RFC-WORKFLOW-004-VOCABULARY.md) | **BUILT — P0** | `domains/workflows/{document,capabilities,api}.ts`; `/api/workflows/capabilities` + `/validate` mounted in `bootstrap.ts`; 29 tests incl. the schema↔manifest drift test | the executor↔manifest drift test lands with P1's first executor (stated in RFC-004 §7) |
 | [RFC-WORKFLOW-001](../2026-11-25/RFC-WORKFLOW-001-EXECUTION-MODEL.md) | **PARTIAL** | its §4 vocabulary is the implemented grammar (RFC-004); no driver, no executor, no `jsonata` | six executors, inline + durable drivers, `machine → workflow` translator |
-| [RFC-WORKFLOW-002](../2026-11-25/RFC-WORKFLOW-002-RUNNER.md) | **SPEC-ONLY** | no `workflow_runs` / `workflow_run_events`, no `advance()` | three tables, `advance()`, scanner query, step budget, idempotency keys |
+| [RFC-WORKFLOW-002](../2026-11-25/RFC-WORKFLOW-002-RUNNER.md) | **PARTIAL — P1 core** | `workflow_{definitions,runs,run_events}` + `0023_workflow_runs.sql`; `advance()` with inline + durable drivers; resume sweep (`workflows-resume`); 50 domain tests; live Postgres smoke (`scripts/workflow-smoke.ts`): linear run done, wait → park → sweep → done, second sweep resumes 0 | restart-survival proof, exactly-once through the real `notify()`, the `await` **timeout branch**, a tested step-budget failure, retention. RFC-002 §10 is the split |
 | [RFC-WORKFLOW-003](../2026-11-25/RFC-WORKFLOW-003-LANDSCAPE.md) | reference | no code commitments | `transform`, `foreach`, `retry`/`catch`, sub-workflows, `fork`/`join` |
 | [RFC-WORKFLOW-007](../2026-11-25/RFC-WORKFLOW-007-TENANT-CODE-SANDBOX.md) | **GATED** | decision recorded, no `executors/`; `task` is refused by the manifest and listed in `notYet` | ten acceptance tests, the swappability kit, the trigger |
-| [RFC-COMMS-005](../2026-11-25/RFC-COMMS-005-WORKFLOWS.md) | **SPEC-ONLY** | reuse claims true (`notify()`, scheduler, `listActiveMemberUserIds`); its phase 1 is the runner above | every phase; blocked on 002 |
-| [EPIC-WORKFLOW-ENGINE](../2026-11-25/EPIC-WORKFLOW-ENGINE.md) | **PARTIAL** | P0 of the build sequence shipped; header corrected from "Active" and updated | DoD 1–4, 6; DoD 5's executor half needs P1; **P1 next** |
-| [WORKFLOW-BUILD-SEQUENCE](../2026-11-25/WORKFLOW-BUILD-SEQUENCE.md) | plan — **P0 done** | gate evidence in RFC-004 §6; executor-drift half explicitly deferred to P1 | P1 → P7, one gate each |
+| [RFC-COMMS-005](../2026-11-25/RFC-COMMS-005-WORKFLOWS.md) | **SPEC-ONLY** | reuse claims true (`notify()`, scheduler, `listActiveMemberUserIds`); the runner it needs now exists | its phase 1 (comms steps) is unblocked; P3 |
+| [EPIC-WORKFLOW-ENGINE](../2026-11-25/EPIC-WORKFLOW-ENGINE.md) | **PARTIAL** | P0 and P1's core shipped; header corrected twice | DoD 1–4, 6; DoD 5's executor half needs P1b; **P1b next** |
+| [WORKFLOW-BUILD-SEQUENCE](../2026-11-25/WORKFLOW-BUILD-SEQUENCE.md) | plan — **P0 done, P1 core** | gates recorded per phase | P1b (closes RFC-002 §7 1–4) → P2 |
 | [ANALYSIS-XSTATE-DEPENDENCY-MAP](./ANALYSIS-XSTATE-DEPENDENCY-MAP.md) | analysis | nine consumer sites listed and true | the CI import rule, the translator test, the load harness |
 
 ### 3.2 Comms — built, with one stale header
@@ -116,9 +116,10 @@ So this file is the one place that answers "is it built?". Three rules keep it t
 
 ## 4. What is left — the literal order
 
-1. **Workflow P1 — the runner** — tables, `advance()`, inline + durable drivers, the resume scanner, and **the
-   executor↔manifest drift test in the same PR as the first executor** (RFC-004 §7 records why P0 left that half
-   undone: a test over an empty registry is theatre). P0's contract is fixed; this is the next phase.
+1. **Workflow P1b — close the runner's open gate**, not a new phase: proof of restart survival (kill the API between
+   the two steps, assert exactly one send within 60 s), exactly-once through the real `notify()` (needs the comms
+   gate wired to a run), the `await` **timeout branch** with event intake, a tested 100-step failure, and the
+   **executor↔manifest drift test** in the same PR as the first executor. RFC-002 §10 is the checklist.
 2. **Preview P0 seam** — `documents.environment` + `content_snapshots` (PREVIEW-IMPLEMENTATION-PLAN §3). The
    audience preview that shipped is the *variant* half only.
 3. **Preview follow-ups** — RFC-PREVIEW-002 S1–S4 (one event tag, one client field, one button, five checks). S5
