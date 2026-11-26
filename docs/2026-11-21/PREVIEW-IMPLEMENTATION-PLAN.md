@@ -1,8 +1,11 @@
 # Preview & Review — Implementation Plan
 
-**Status:** proposed (discussion) — **0% built** as of 2026-11-26: no `content_snapshots`, no `documents.snapshot_id`,
-no `environment` column on documents. The *variant* half of admin preview shipped separately as
-[`RFC-PREVIEW-001`](../2026-11-26/RFC-PREVIEW-001-AUDIENCE-PREVIEW.md); it does not replace this plan's P0.
+**Status:** proposed — **P0 partially built (2026-11-26): the `environment` axis exists.** Documents carry
+`environment` (`live` | `preview`, default `live`), `resolve(...)` accepts it, and the public content list is
+live-only — verified against Postgres: a preview row is invisible to a live read. **Still missing:** the
+`content_snapshots` changeset, publish-to-preview, promote, and environment-aware reference resolution (§2.1). The
+*variant* half of admin preview shipped separately as [`RFC-PREVIEW-001`](../2026-11-26/RFC-PREVIEW-001-AUDIENCE-PREVIEW.md);
+it does not replace this plan's P0.
 **Date:** 2026-11-21 · **Design:** [`REVIEW-LINK-OPTIONS.md`](REVIEW-LINK-OPTIONS.md)
 **Goal in one sentence:** a client opens a link, sees the real site with an unpublished change, comments on a section
 and approves — and the same seam serves admin preview, a staging host, and a "why did this user see this" trace.
@@ -38,6 +41,22 @@ unique (org_id, type, key, segment, environment) where status = 'published'
 ```
 
 Default behaviour for every existing caller is unchanged — that is the safety property this plan depends on.
+
+### 2.2 What exists today (P0 progress, 2026-11-26)
+
+| Piece | State |
+|---|---|
+| `documents.environment` | **built** — `live` \| `preview`, default `live`; both unique keys include it (`0026`) |
+| `resolve(org, …, environment)` | **built** — default `live`, so no existing caller changes behaviour (the plan's safety property) |
+| Storefront content list | **built** — filters `environment = 'live'`; a preview snapshot cannot leak to a public read |
+| `content_snapshots` + `documents.snapshot_id` | not built — the changeset is the next slice |
+| Publish-to-preview / promote | not built — both need the snapshot group |
+| `resolveDocumentRefs` environment-aware | not built — a preview page still resolves its references from live |
+
+**Deliberate gaps, recorded rather than implied:** `findDocumentById` is an internal/editor read keyed by id and is
+**not** environment-filtered — no storefront path reaches it; `page` / `page_tree` documents are live-only until the
+snapshot group exists; and a preview read is explicit (`environment: "preview"`), never inferred, so a caller that
+forgets it fails closed to live.
 
 ### 2.1 Content is documents too — so a preview is a *changeset*, not a page
 
