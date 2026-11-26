@@ -9,22 +9,45 @@ the reason). The RFC remains the design; this file is the state.
 
 ## Status
 
-| # | Workstream | State |
-|---|---|---|
-| — | Spike: `$bindState` / field primitives | **done** — see RFC §2.1 (B2 cut from 4–5 d to 2–3 d) |
-| B0 | `form` lifecycle: create / update / publish / archive / revisions | **done** |
-| B1 | Form contract: field types, publish gate, submission validator, client checks | **done** |
-| B2 | Field blocks + `FormBlock` + catalog wiring | **done** (client side; see deviations) |
-| B3 | `form_submissions` table + repository | **done** (schema + adapter; DB push pending — stack was down) |
-| B4 | `forms.render` / `forms.submit` capabilities + spam gate + rate limits | **done** |
-| B5 | `forms.submitted` fan-out (webhooks, notifications, audience activity) | **done** |
-| B6 | Admin surfaces (`FormsAdmin` panel: list / editor / submissions, actions, layout, route) | **done** |
-| B7 | Retention: `retention_until`, purge schedule, soft-delete filters | **done** |
-| — | Public page `/f/<slug>` + seeded demo form | **done** — browser pass 5/5 |
-| — | Live pass bar | **API level verified** (21 checks); public browser path verified; **admin panel browser pass blocked by missing ZITADEL roles** — see "Open items" |
+**Overall:** the base is **implemented and running**. Seven of the eight acceptance cases in
+[RFC-FORM-001 §8](RFC-FORM-001-BASE.md) pass against the live stack; the eighth (confirmation + operator email) is
+**blocked on a comms provider credential**, not on forms code. Feature RFCs 002–004 are **not started** — they were
+gated on a separate decision.
 
-**Verified:** `pnpm typecheck` clean (all packages) · `pnpm test` **1398 passed / 8 skipped**, no regressions ·
-`biome lint` clean on every touched path (repo-wide lint has 12 pre-existing errors in unrelated files).
+| # | Workstream | State | Evidence |
+|---|---|---|---|
+| — | Spike: `$bindState` / field primitives | **done** | RFC §2.1 — B2 cut from 4–5 d to 2–3 d |
+| B0 | `form` lifecycle: create / update / publish / archive / revisions | **done** | 13 tests · live publish rev 1–5 |
+| B1 | Form contract: field types, publish gate, submission validator, client checks | **done** | 28 tests incl. localization |
+| B2 | Field blocks + `FormBlock` + catalog wiring | **done** | browser: public page renders + submits |
+| B3 | `form_submissions` table + repository | **done** | table + 4 indexes created in the k3s DB; 14 tests |
+| B4 | `forms.render` / `forms.submit` + spam gate + rate limits | **done** | 21 live API checks incl. both idempotency layers |
+| B5 | `forms.submitted` fan-out (webhooks, notifications, audience) | **done** (email needs a provider) | 7 tests; deliveries + contacts created live |
+| B6 | Admin surfaces: list / editor / submissions, actions, layout, route | **done** | browser 8/8: render → create → publish → submissions |
+| B7 | Retention: `retention_until`, purge schedule, soft-delete filters | **done** (purge not exercised live) | rows carry +365 d / +30 d; schedule defined |
+| — | Public page `/f/<slug>` + seeded demo form | **done** | `/f/contact` on the tenant domain |
+| — | Localized field labels | **done** | `fr` labels via API and browser; `de` falls back |
+| — | Pinned-revision labels in the admin | **done** | rev-1 row keeps "Message", rev-2 shows the new label |
+| — | **Pass bar case 5** — confirmation + operator email | **blocked** | `failed: No comms credentials configured` — connect a provider |
+
+**Verified:** `pnpm typecheck` clean (all packages) · `pnpm test` **1479 passed / 13 skipped** ·
+`biome lint` clean on every touched path (repo-wide lint has pre-existing errors in unrelated files).
+
+**Host/identity fixes made along the way** (they blocked the browser pass, none were forms bugs):
+`accessTokenRoleAssertion` on the OIDC app, and the assertion-path staff-role expansion. Both are described below.
+
+---
+
+## Remaining work
+
+| Item | Why it is not done | Where it goes | Size |
+|---|---|---|---|
+| **A comms provider for the demo tenant** | Delivery rows fail with `No comms credentials configured (resend)`; the fan-out, templates and contacts are correct | Integrations → Comms (a Resend/Postmark/etc. key), or the comms program | minutes, no code |
+| **Scheduled retention purge run** | Soft delete verified; the sweep is dry-run by default and no one has executed it | `forms-retention-purge` schedule (flip dry-run) | minutes, ops |
+| **RFC-FORM-002 — logic & computation** | gated on a decision; not started | conditional visibility, steps, computed values, endings | 9–13 d |
+| **RFC-FORM-003 — fields, capture, distribution, ops** | gated on a decision; not started | file uploads, payments, signatures, embeds, partial capture, drop-off | 14–20 d |
+| **RFC-FORM-004 — AI authoring** | gated on a decision; not started | prompt → validated draft | 3–5 d |
+| **Rotate `WORKER_SERVER_SECRET`** | the old value is still in git history (`147b900`); the file is now untracked | ops; rotate if this history is shared | minutes, ops |
 
 ---
 
@@ -256,8 +279,9 @@ fails makes exactly one.
 `.dev.vars.example` template. **The committed secret remains in git history** — rotate `WORKER_SERVER_SECRET` if that
 history is shared.
 
+**Browser harness.** The combined pass now fills every control and covers login → admin panel → create → publish →
+submissions → public page → submit (8/8, no console errors). The earlier failures on the public step were the harness
+leaving a required field empty (the form correctly rejected it) plus dev-server restarts surfacing as 502s — neither was
+a form defect.
+
 - **Admin panel browser pass** — unblocked (see above): the panel renders and create → publish → submissions all pass.
-  The remaining browser gap is the public-page submit check, which needs a quiet API window — concurrent edits restart
-  the dev server and produce 502s mid-flow.
-- **Delivery needs a provider** — the worker records `failed: No comms credentials configured` until the tenant
-  connects one (Integrations → Comms). No local fake: a `sent` row must mean the message left.

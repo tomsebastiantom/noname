@@ -66,14 +66,14 @@ So this file is the one place that answers "is it built?". Three rules keep it t
 | [RFC-COMMS-004](../2026-11-23/RFC-COMMS-004-CONTROL-SURFACE.md) | **BUILT** | `broadcast-*`, `comms_broadcasts`, inbox, preference centre | broadcast UI panel |
 | [RFC-COMMUNICATION-LAYER](../2026-11-23/RFC-COMMUNICATION-LAYER.md) | **SUPERSEDED** | inventory exact; planning replaced by COMMS-000 | gap table stale by one week |
 
-### 3.3 Forms — 001 built, the rest specified
+### 3.3 Forms — 001 built and verified, the rest specified
 
 | Document | Status | Evidence | What is left |
 |---|---|---|---|
 | [RFC-FORM-000](../2026-11-23/RFC-FORM-000-PROGRAM.md) | **PARTIAL** | 001 shipped | 002/003/004 |
-| [RFC-FORM-001](../2026-11-23/RFC-FORM-001-BASE.md) | **BUILT** | 12 field types, publish gate, `form_submissions`, `forms.render`/`forms.submit` — header said "Draft", corrected today | browser pass re-run |
+| [RFC-FORM-001](../2026-11-23/RFC-FORM-001-BASE.md) | **BUILT** | 12 field types, publish gate, `form_submissions` (+4 indexes), `forms.render`/`forms.submit`, `/f/<slug>` page, localized labels, admin panel — **browser pass 8/8** (login → panel → create → publish → submissions → public submit) | no code. One acceptance case is blocked by a **comms provider credential**: confirmation/operator mail fails with `No comms credentials configured`. Retention sweep verified as a schedule, never executed live. Detail: [build log](../2026-11-23/RFC-FORM-001-BUILD-LOG.md) |
 | [RFC-FORM-002](../2026-11-23/RFC-FORM-002-LOGIC-AND-COMPUTE.md) | **SPEC-ONLY** | visibility is explicitly deferred in `documents/src/forms.ts` | `evaluateForm`, closed AST, server re-derivation |
-| [RFC-FORM-003](../2026-11-23/RFC-FORM-003-FIELDS-CAPTURE-OPS.md) | **PARTIAL** | honeypot, `closeAfter`, rate limits | signed uploads, `FieldPayment`, iframe/QR/popup, export presets |
+| [RFC-FORM-003](../2026-11-23/RFC-FORM-003-FIELDS-CAPTURE-OPS.md) | **SPEC-ONLY** | honeypot + tenant/address rate limits live in 001; `closeAfter` is **stored but never enforced** (`render` always returns `closed: false`) | signed uploads, `FieldPayment`, iframe/QR/popup, partial capture, close rules, export presets |
 | [RFC-FORM-004](../2026-11-23/RFC-FORM-004-AI-AUTHORING.md) | **SPEC-ONLY** | only 3 AI targets exist | `generateForm`, draft validation + retry, field-level diff |
 | [RFC-FORMS-LAYER](../2026-11-23/RFC-FORMS-LAYER.md) | **SUPERSEDED** | re-cut into FORM-000…004 | — |
 

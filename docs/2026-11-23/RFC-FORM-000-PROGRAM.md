@@ -1,6 +1,17 @@
 # RFC-FORM-000 — The form-builder program: one base, three feature RFCs, one at a time
 
 **Status:** Draft — program definition. Each RFC below carries its own decisions.
+**Implementation status (2026-11-26):**
+
+| RFC | State | Evidence | Left |
+|---|---|---|---|
+| 001 base | **built and verified** | 1479 tests; 21 live API checks; browser 8/8; `/f/contact` on the tenant domain | one acceptance case blocked by a comms **provider credential** (mail fails `No comms credentials configured`); retention sweep defined but never executed live |
+| 002 logic | **not started** | — | `evaluateForm`, visibility re-derivation, steps, computed AST, endings |
+| 003 fields/capture/ops | **not started** (honeypot + rate limits landed in 001) | `closeAfter` is stored but **not enforced** | files, payments, signatures, embeds, partial capture, close rules, export presets |
+| 004 AI authoring | **not started** | 3 AI targets exist, no `form` target | `generateForm`, validation + retry, diff |
+
+State, deviations and the remaining-work table live in [RFC-FORM-001-BUILD-LOG](RFC-FORM-001-BUILD-LOG.md); the
+program-level register is [BUILD-STATUS](../2026-11-26/BUILD-STATUS.md) §3.3.
 **Date:** 2026-11-23
 **Baseline:** `43d4a6e` — all repo claims were read in source at this commit.
 **Predecessors:** [RFC-FORMS-LAYER](RFC-FORMS-LAYER.md) (the commercial/architectural case) ·
