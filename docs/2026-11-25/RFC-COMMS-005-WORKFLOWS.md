@@ -276,6 +276,69 @@ used for anything that matters.
 boundary), and draft/publish versions (governance). Everything else — the engine, the gate, the
 audiences, the transition log, the relay — is reused as-is.
 
+## 11. Reversal: the model should be a workflow DSL, not a statechart
+
+Sections 3–10 assumed we compile workflows into XState machines. That assumption is the source of
+both "gaps" — and on inspection it is the wrong model. This section records the correction.
+
+**What the engines that do this look like:**
+
+| Engine | Wait | Branch | Time lives in |
+|---|---|---|---|
+| AWS Step Functions (ASL) | `Wait` is a **state type**, relative or absolute ([docs](https://docs.aws.amazon.com/step-functions/latest/dg/state-wait.html)) | `Choice` evaluates **the state input** (JSONPath/JSONata), not a callback ([docs](https://docs.aws.amazon.com/step-functions/latest/dg/state-choice.html)) | the engine's execution record |
+| Azure Logic Apps | `Delay`/`Until` actions | `Switch`/conditions over run data | the engine |
+| CNCF Serverless Workflow / Open Workflow DSL | `wait: { seconds }` is a task ([DSL ref](https://github.com/open-workflow-specification/specification/blob/main/dsl-reference.md#wait)) | `switch: case → when → then` | the runtime |
+| Camunda 8 | timer events, durable jobs | expressions over variables | job/timer store |
+| **XState** | `after` timer in the actor; lost on rehydration | guard = function, therefore **sync only** | the process |
+
+The pattern is consistent: **workflow engines model steps and time; statechart libraries model states
+of a system.** We chose the second for a job that needs the first. That is why "wait" and "audience
+branch" arrived as *gaps* instead of as ordinary features.
+
+**Proposed model** — a small workflow document with first-class steps, close to ASL's semantics but
+narrower:
+
+```json
+{
+  "name": "order-followup",
+  "trigger": { "event": "order.paid" },
+  "steps": [
+    { "id": "receipt", "send": { "trigger": "order.receipt" } },
+    { "id": "pause",   "wait": { "days": 2 } },
+    { "id": "segment", "resolve": { "audience": "repeat-buyers" } },
+    { "id": "branch",  "switch": [
+        { "when": { "audience": "repeat-buyers" }, "then": "sms" },
+        { "then": "end" }
+    ]},
+    { "id": "sms", "send": { "trigger": "order.followup", "channel": "sms" } }
+  ]
+}
+```
+
+Run state is a row: current step, `facts` (resolved segments), `runKey`, `next_step_at`. A worker
+advances it. Consequences, compared with §3:
+
+| Gap | Under the statechart model | Under the workflow model |
+|---|---|---|
+| Durable wait | new `kind` on a scheduler table, scanner dispatches a transition | `wait` sets `next_step_at`; the worker picks it up. **No gap** — it is a normal step |
+| Async fact (audience) | forbidden in a guard; needs an enricher + pure lookup | `resolve` is a **step**; `switch` reads `facts`. **No gap** |
+| Agent drafting | generate a machine definition | generate the same JSON a human edits |
+| Visual editor | canvas over states that do not match the mental model | nodes = steps, edges = order — 1:1 |
+
+**What we keep.** The decorative layer is unchanged and still reused: `notify()` with its gate, consent,
+frequency cap and quiet hours; the scheduler/scanner; the audience store; the event relay; idempotency
+keys; the run history. Nothing in COMMS-001..004 is thrown away.
+
+**What changes.** `domains/machines` stays for what it is good at — cart/checkout, where the states are
+legitimate and in-process. Workflows get their own small runner (`domains/workflows`), not a compiler
+into XState.
+
+**Effort.** ~2 weeks for the runner + steps (send / wait / resolve / switch / end) with tests, versus
+~3 weeks for the statechart detour — and the result has fewer concepts, not more.
+
+**Open decision.** Own schema (recommended now) or the Open Workflow DSL subset for portability. Own
+schema first; an exporter is a later, one-way convenience.
+
 ---
 
 ## Appendix — evidence index
