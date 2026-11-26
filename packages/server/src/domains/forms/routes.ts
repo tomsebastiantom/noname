@@ -28,7 +28,11 @@ const formFieldSchema = z.object({
     "consent",
     "rating",
   ]),
-  label: z.string().min(1).max(200),
+  // A plain string, or a locale map (`{ "en": "Email", "fr": "Courriel" }`). The form validator rejects empty maps.
+  label: z.union([
+    z.string().min(1).max(200),
+    z.record(z.string().min(2).max(35), z.string().min(1).max(200)),
+  ]),
   required: z.boolean().optional(),
   helper: z.string().max(500).optional(),
   placeholder: z.string().max(200).optional(),

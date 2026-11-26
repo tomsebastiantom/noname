@@ -1,5 +1,5 @@
 import { useActions, useStateStore, useStateValue } from "@json-render/react";
-import { type FormField, type FormFieldError, validateFormSubmission } from "@noname/documents";
+import { type FormField, type FormFieldError, labelOf, validateFormSubmission } from "@noname/documents";
 import { useMemo, useRef, useState } from "react";
 import { Button } from "../../components/ui/button";
 import {
@@ -211,7 +211,7 @@ function BoundField({ field, error }: { field: FormField; error?: string }) {
   const onChange = (next: unknown) => set(`${FORM_STATE.answers}/${field.key}`, next);
   const chrome = {
     id: field.key,
-    label: field.label,
+    label: labelOf(field),
     helper: field.helper,
     required: field.required ?? field.type === "consent",
     error,

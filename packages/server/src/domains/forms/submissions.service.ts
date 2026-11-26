@@ -2,6 +2,8 @@ import {
   consentAnswers,
   type FormDefinition,
   type FormFieldError,
+  labelOf,
+  resolveFieldLabel,
   validateFormSubmission,
 } from "@noname/documents";
 import { NotFoundError, ValidationError } from "../../shared/domain-error";
@@ -80,7 +82,7 @@ export interface SubmissionPage {
 }
 
 export interface FormSubmissionsService {
-  render(orgId: string, slug: string): Promise<RenderFormResult>;
+  render(orgId: string, slug: string, locale?: string): Promise<RenderFormResult>;
   submit(
     orgId: string,
     payload: SubmitFormPayload,
@@ -147,16 +149,24 @@ export function createFormSubmissionsService(deps: {
   }
 
   return {
-    async render(orgId, slug) {
+    async render(orgId, slug, locale) {
       const published = await forms.resolvePublished(orgId, slug);
       if (!published) throw new NotFoundError("Form", slug);
+      // Labels are resolved here, once: the renderer never has to know which locale it is serving.
+      const definition: FormDefinition = {
+        ...published.definition,
+        fields: published.definition.fields.map((field) => ({
+          ...field,
+          label: resolveFieldLabel(field.label, locale),
+        })),
+      };
       return {
         closed: false,
         form: {
           formId: published.form.id,
           version: published.form.revision,
-          definition: published.definition,
-          presentation: published.definition.presentation ?? null,
+          definition,
+          presentation: definition.presentation ?? null,
         },
       };
     },
@@ -254,7 +264,7 @@ export function createFormSubmissionsService(deps: {
           title: snapshot.definition.title,
           fields: snapshot.definition.fields.map((field) => ({
             key: field.key,
-            label: field.label,
+            label: labelOf(field),
             type: field.type,
           })),
         };
@@ -277,7 +287,7 @@ export function createFormSubmissionsService(deps: {
       if (!form) throw new NotFoundError("Form", formId);
       const rows = await submissions.list(orgId, { formId, limit });
       const fields = form.definition.fields;
-      const header = ["id", "created_at", "status", ...fields.map((field) => field.label)];
+      const header = ["id", "created_at", "status", ...fields.map((field) => labelOf(field))];
       const lines = [header.map(csvCell).join(",")];
       for (const row of rows) {
         const line = [

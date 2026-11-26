@@ -85,6 +85,8 @@ export {
   fieldChecks,
   FORM_FIELD_TYPES,
   identifyingAnswer,
+  labelOf,
+  resolveFieldLabel,
   validateFormDefinition,
   validateFormSubmission,
   validatePublishableForm,

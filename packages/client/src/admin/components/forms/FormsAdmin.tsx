@@ -1,4 +1,5 @@
 import { useActions, useStateStore, useStateValue } from "@json-render/react";
+import { labelOf, resolveFieldLabel } from "@noname/documents";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
@@ -99,6 +100,7 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
     useStateValue<boolean>(ADMIN_STATE.forms.submissionsLoading) ?? false;
   const submissionsError = useStateValue<string | null>(ADMIN_STATE.forms.submissionsError);
   const csv = useStateValue<{ formId: string; text: string } | null>(ADMIN_STATE.forms.csv);
+  const locales = useStateValue<string[]>(ADMIN_STATE.forms.locales) ?? [];
 
   const [view, setView] = useState<View>("list");
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -274,6 +276,7 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
       {view === "edit" && draft ? (
         <EditorView
           props={props}
+          locales={locales}
           draft={draft}
           onDraft={setDraft}
           onField={updateField}
@@ -415,6 +418,7 @@ function Listview({
 
 function EditorView({
   props,
+  locales,
   draft,
   onDraft,
   onField,
@@ -425,6 +429,8 @@ function EditorView({
   onPublish,
 }: {
   props: FormsAdminProps;
+  /** Tenant locales; the first is the default the primary label input edits. */
+  locales: string[];
   draft: Draft;
   onDraft: (draft: Draft) => void;
   onField: (index: number, patch: Partial<FormAdminField>) => void;
@@ -434,6 +440,7 @@ function EditorView({
   onSave: () => void;
   onPublish: () => void;
 }) {
+  const defaultLocale = locales[0] ?? "en";
   const notifyEmails = Array.isArray(draft.settings.notifyEmails)
     ? (draft.settings.notifyEmails as string[]).join(", ")
     : "";
@@ -530,8 +537,17 @@ function EditorView({
                   <Label htmlFor={`label-${index}`}>{props.fieldLabelLabel}</Label>
                   <Input
                     id={`label-${index}`}
-                    value={field.label}
-                    onChange={(event) => onField(index, { label: event.target.value })}
+                    value={resolveFieldLabel(field.label, defaultLocale)}
+                    onChange={(event) =>
+                      onField(index, {
+                        label: withLocaleLabel(
+                          field.label,
+                          defaultLocale,
+                          defaultLocale,
+                          event.target.value,
+                        ),
+                      })
+                    }
                   />
                 </div>
                 <div className="space-y-1 md:col-span-3">
@@ -594,6 +610,35 @@ function EditorView({
                     }
                   />
                 </div>
+              ) : null}
+
+              {locales.length > 1 ? (
+                <details className="mt-2">
+                  <summary className="cursor-pointer text-xs text-muted-foreground">
+                    Translations ({locales.slice(1).join(", ")})
+                  </summary>
+                  <div className="mt-2 grid gap-2 md:grid-cols-2">
+                    {locales.slice(1).map((locale) => (
+                      <div key={locale} className="space-y-1">
+                        <Label htmlFor={`label-${index}-${locale}`}>{locale}</Label>
+                        <Input
+                          id={`label-${index}-${locale}`}
+                          value={resolveFieldLabel(field.label, locale)}
+                          onChange={(event) =>
+                            onField(index, {
+                              label: withLocaleLabel(
+                                field.label,
+                                defaultLocale,
+                                locale,
+                                event.target.value,
+                              ),
+                            })
+                          }
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </details>
               ) : null}
 
               {field.type === "consent" ? (
@@ -660,7 +705,7 @@ function SubmissionsView({
   const labelsFor = (row: FormSubmissionRow): Map<string, string> => {
     const pinned = page?.definitions?.[`${row.formId}:${row.formVersion}`];
     const fields = pinned?.fields ?? form.definition.fields;
-    return new Map(fields.map((field) => [field.key, field.label]));
+    return new Map(fields.map((field) => [field.key, labelOf(field)]));
   };
 
   return (
@@ -763,8 +808,19 @@ function SubmissionsView({
   );
 }
 
-function formatAnswer(value: unknown): string {
-  if (value === null || value === undefined) return "—";
+/** Set one locale's label, promoting a plain string to a locale map when a translation is added. */
+function withLocaleLabel(
+  label: string | Record<string, string> | undefined,
+  defaultLocale: string,
+  locale: string,
+  value: string,
+): Record<string, string> {
+  const map = typeof label === "string" ? { [defaultLocale]: label } : { ...(label ?? {}) };
+  map[locale] = value;
+  return map;
+}
+
+function formatAnswer(value: unknown): string {  if (value === null || value === undefined) return "—";
   if (Array.isArray(value)) return value.join(", ");
   if (typeof value === "object") {
     const record = value as Record<string, unknown>;

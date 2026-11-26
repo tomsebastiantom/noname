@@ -27,7 +27,8 @@ export interface FormAdminRow {
 export interface FormAdminField {
   key: string;
   type: string;
-  label: string;
+  /** A plain string, or a locale map (`{ "en": "Email", "fr": "Courriel" }`). */
+  label: string | Record<string, string>;
   required?: boolean;
   helper?: string;
   placeholder?: string;
@@ -50,7 +51,7 @@ export interface FormSubmissionRow {
 export interface FormSubmissionPage {
   items: FormSubmissionRow[];
   nextBefore: string | null;
-  /** Field labels per form revision, keyed `${formId}:${formVersion}` — the contract each row was checked against. */
+  /** Field labels per form revision, keyed `${formId}:${formVersion}` - the contract each row was checked against. */
   definitions: Record<string, { title: string; fields: { key: string; label: string; type: string }[] }>;
 }
 
@@ -92,9 +93,21 @@ async function loadSubmissions(
   }
 }
 
+/** Locales enabled for this tenant, so the editor can offer a translation input per language. */
+async function loadLocales(setState: (path: string, value: unknown) => void): Promise<void> {
+  try {
+    const settings = await apiFetchData<{ locales?: string[] }>(
+      "/api/documents/tenant_settings/default",
+    );
+    setState(STATE.locales, settings?.locales ?? []);
+  } catch {
+    setState(STATE.locales, []);
+  }
+}
+
 export const formsAdminActions = {
   loadFormsAdmin: (async (_params, setState) => {
-    await loadForms(setState);
+    await Promise.all([loadForms(setState), loadLocales(setState)]);
   }) satisfies CatalogActionHandler,
 
   createFormAdmin: (async (params, setState) => {

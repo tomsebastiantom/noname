@@ -9,6 +9,7 @@ export const ADMIN_STATE = {
     submissionsLoading: "/admin/forms/submissionsLoading",
     submissionsError: "/admin/forms/submissionsError",
     csv: "/admin/forms/csv",
+    locales: "/admin/forms/locales",
   },
   schedules: {
     list: "/admin/schedules/list",

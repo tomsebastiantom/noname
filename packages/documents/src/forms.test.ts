@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   consentAnswers,
+  resolveFieldLabel,
   defaultFormPresentation,
   fieldChecks,
   identifyingAnswer,
@@ -290,6 +291,56 @@ describe("validateFormSubmission", () => {
     if (!result.valid) return;
     const answer = result.data.consent as { at: string };
     expect(Number.isNaN(Date.parse(answer.at))).toBe(false);
+  });
+});
+
+describe("resolveFieldLabel", () => {
+  const label = { en: "Email", fr: "Courriel", "pt-BR": "E-mail" };
+
+  it("returns a plain string for every locale", () => {
+    expect(resolveFieldLabel("Email", "fr")).toBe("Email");
+  });
+
+  it("picks the exact locale, then the base language, then the fallback", () => {
+    expect(resolveFieldLabel(label, "fr")).toBe("Courriel");
+    expect(resolveFieldLabel(label, "pt-BR")).toBe("E-mail");
+    expect(resolveFieldLabel(label, "pt-PT")).toBe("Email");
+    expect(resolveFieldLabel(label, "de")).toBe("Email");
+  });
+
+  it("falls back to any non-empty label when the fallback locale is absent", () => {
+    expect(resolveFieldLabel({ fr: "Courriel" }, "de", "en")).toBe("Courriel");
+  });
+});
+
+describe("localized field labels in a form definition", () => {
+  it("accepts a locale map and rejects an empty one", () => {
+    const withMap = {
+      title: "Localized",
+      fields: [{ key: "email", type: "email", label: { en: "Email", fr: "Courriel" } }],
+    };
+    expect(validateFormDefinition(withMap)).toEqual({ valid: true });
+    expect(
+      validateFormDefinition({
+        title: "Empty map",
+        fields: [{ key: "email", type: "email", label: {} }],
+      }).valid,
+    ).toBe(false);
+  });
+
+  it("uses the default label in validation messages, not [object Object]", () => {
+    const result = validateFormSubmission(
+      {
+        title: "Localized",
+        fields: [
+          { key: "email", type: "email", label: { en: "Email address", fr: "Adresse" }, required: true },
+        ],
+      },
+      {},
+    );
+    expect(result.valid).toBe(false);
+    if (result.valid) return;
+    expect(result.errors[0]?.message).toBe("Email address is required");
   });
 });
 

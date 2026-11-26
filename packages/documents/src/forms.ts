@@ -62,11 +62,38 @@ export interface FormFieldConstraints {
   maxRating?: number;
 }
 
+/**
+ * Copy that may be localized: a plain string is the same in every locale, a map is keyed by locale
+ * (`{ "en": "Email", "fr": "Courriel" }`). Answers are never localized — this is about the questions.
+ */
+export type LocalizedText = string | Record<string, string>;
+
+/** The label for a locale, falling back to the base language, then any locale that has text. */
+export function resolveFieldLabel(
+  label: LocalizedText | undefined,
+  locale: string | undefined,
+  fallbackLocale = "en",
+): string {
+  if (!label) return "";
+  if (typeof label === "string") return label;
+  const wanted = locale?.trim();
+  if (wanted && label[wanted]) return label[wanted] as string;
+  const base = wanted?.split("-")[0];
+  if (base && label[base]) return label[base] as string;
+  if (label[fallbackLocale]) return label[fallbackLocale] as string;
+  return Object.values(label).find((value) => value.trim().length > 0) ?? "";
+}
+
+/** The default-locale label, for messages, exports and generated specs. */
+export function labelOf(field: { label: LocalizedText }): string {
+  return resolveFieldLabel(field.label, undefined);
+}
+
 export interface FormField {
   /** Stable answer key. Unique within the form; referenced by submissions, audiences and exports. */
   key: string;
   type: FormFieldType;
-  label: string;
+  label: LocalizedText;
   required?: boolean;
   helper?: string;
   placeholder?: string;
@@ -188,8 +215,11 @@ export function validateFormDefinition(input: unknown): FormValidation {
       );
       return;
     }
-    if (typeof raw.label !== "string" || raw.label.trim().length === 0) {
-      errors.push(err(stringKey(raw, path), "required", "field label is required"));
+    const label = raw.label;
+    if (!isValidLabel(label)) {
+      errors.push(
+        err(stringKey(raw, path), "required", "field label is required (a string or a locale map)"),
+      );
     }
     if ((type === "select" || type === "multiselect") && !hasOptions(raw.options)) {
       errors.push(
@@ -252,8 +282,19 @@ function stringKey(raw: Record<string, unknown>, path: string): string {
   return typeof raw.key === "string" && raw.key.length > 0 ? raw.key : path;
 }
 
-function hasOptions(value: unknown): boolean {
+/** A label is a non-empty string, or a locale map with at least one non-empty entry. */
+function isValidLabel(value: unknown): boolean {
+  if (typeof value === "string") return value.trim().length > 0;
+  if (!isRecord(value)) return false;
+  const entries = Object.values(value);
   return (
+    entries.length > 0 &&
+    entries.every((entry) => typeof entry === "string") &&
+    entries.some((entry) => (entry as string).trim().length > 0)
+  );
+}
+
+function hasOptions(value: unknown): boolean {  return (
     Array.isArray(value) &&
     value.length >= 2 &&
     value.every(
@@ -321,7 +362,7 @@ export function validateFormSubmission(
     // A consent field is always decisive: a checkbox a visitor can skip does not record a decision.
     const required = field.required === true || field.type === "consent";
     if (absent) {
-      if (required) errors.push(err(field.key, "required", `${field.label} is required`));
+      if (required) errors.push(err(field.key, "required", `${labelOf(field)} is required`));
       continue;
     }
     const result = validateFieldValue(field, raw);
@@ -349,16 +390,16 @@ function validateFieldValue(field: FormField, raw: unknown): FieldResult {
       return validateStringLike(field, raw);
     case "email": {
       const text = typeof raw === "string" ? raw.trim() : "";
-      if (!text) return { ok: false, code: "invalid_type", message: `${field.label} must be text` };
+      if (!text) return { ok: false, code: "invalid_type", message: `${labelOf(field)} must be text` };
       if (!EMAIL_RE.test(text)) {
         return {
           ok: false,
           code: "invalid_email",
-          message: `${field.label} must be a valid email address`,
+          message: `${labelOf(field)} must be a valid email address`,
         };
       }
       if (c.maxLength !== undefined && text.length > c.maxLength) {
-        return { ok: false, code: "too_long", message: `${field.label} is too long` };
+        return { ok: false, code: "too_long", message: `${labelOf(field)} is too long` };
       }
       return { ok: true, value: text };
     }
@@ -366,20 +407,20 @@ function validateFieldValue(field: FormField, raw: unknown): FieldResult {
       const value =
         typeof raw === "number" ? raw : typeof raw === "string" ? Number(raw) : Number.NaN;
       if (!Number.isFinite(value)) {
-        return { ok: false, code: "invalid_number", message: `${field.label} must be a number` };
+        return { ok: false, code: "invalid_number", message: `${labelOf(field)} must be a number` };
       }
       if (c.min !== undefined && value < c.min) {
         return {
           ok: false,
           code: "out_of_range",
-          message: `${field.label} must be at least ${c.min}`,
+          message: `${labelOf(field)} must be at least ${c.min}`,
         };
       }
       if (c.max !== undefined && value > c.max) {
         return {
           ok: false,
           code: "out_of_range",
-          message: `${field.label} must be at most ${c.max}`,
+          message: `${labelOf(field)} must be at most ${c.max}`,
         };
       }
       return { ok: true, value };
@@ -391,20 +432,20 @@ function validateFieldValue(field: FormField, raw: unknown): FieldResult {
         return {
           ok: false,
           code: "out_of_range",
-          message: `${field.label} must be between 1 and ${max}`,
+          message: `${labelOf(field)} must be between 1 and ${max}`,
         };
       }
       return { ok: true, value };
     }
     case "checkbox": {
       if (typeof raw !== "boolean") {
-        return { ok: false, code: "invalid_type", message: `${field.label} must be true or false` };
+        return { ok: false, code: "invalid_type", message: `${labelOf(field)} must be true or false` };
       }
       return { ok: true, value: raw };
     }
     case "multiselect": {
       if (!Array.isArray(raw)) {
-        return { ok: false, code: "invalid_type", message: `${field.label} must be a list` };
+        return { ok: false, code: "invalid_type", message: `${labelOf(field)} must be a list` };
       }
       const options = field.options ?? [];
       const allowed = new Set(options.map((option) => option.value));
@@ -414,7 +455,7 @@ function validateFieldValue(field: FormField, raw: unknown): FieldResult {
           return {
             ok: false,
             code: "invalid_option",
-            message: `${field.label} contains a value that is not an option`,
+            message: `${labelOf(field)} contains a value that is not an option`,
           };
         }
         if (!values.includes(item)) values.push(item);
@@ -425,7 +466,7 @@ function validateFieldValue(field: FormField, raw: unknown): FieldResult {
       return validateConsent(field, raw);
     }
     default:
-      return { ok: false, code: "invalid_type", message: `${field.label} has an unsupported type` };
+      return { ok: false, code: "invalid_type", message: `${labelOf(field)} has an unsupported type` };
   }
 }
 
@@ -434,7 +475,7 @@ function validateConsent(field: FormField, raw: unknown): FieldResult {
     return {
       ok: false,
       code: "consent_required",
-      message: `${field.label} must be accepted to continue`,
+      message: `${labelOf(field)} must be accepted to continue`,
     };
   }
   const expected = field.consent?.version;
@@ -442,7 +483,7 @@ function validateConsent(field: FormField, raw: unknown): FieldResult {
     return {
       ok: false,
       code: "consent_version_mismatch",
-      message: `${field.label} was accepted against a different text version`,
+      message: `${labelOf(field)} was accepted against a different text version`,
     };
   }
   const at =
@@ -455,24 +496,24 @@ function validateConsent(field: FormField, raw: unknown): FieldResult {
 function validateStringLike(field: FormField, raw: unknown): FieldResult {
   const c = field.constraints ?? {};
   if (typeof raw !== "string") {
-    return { ok: false, code: "invalid_type", message: `${field.label} must be text` };
+    return { ok: false, code: "invalid_type", message: `${labelOf(field)} must be text` };
   }
   const value = raw.trim();
   if (value.length === 0) {
-    return { ok: false, code: "invalid_type", message: `${field.label} must not be empty` };
+    return { ok: false, code: "invalid_type", message: `${labelOf(field)} must not be empty` };
   }
   if (c.minLength !== undefined && value.length < c.minLength) {
     return {
       ok: false,
       code: "too_short",
-      message: `${field.label} must be at least ${c.minLength} characters`,
+      message: `${labelOf(field)} must be at least ${c.minLength} characters`,
     };
   }
   if (c.maxLength !== undefined && value.length > c.maxLength) {
     return {
       ok: false,
       code: "too_long",
-      message: `${field.label} must be at most ${c.maxLength} characters`,
+      message: `${labelOf(field)} must be at most ${c.maxLength} characters`,
     };
   }
   if (c.pattern) {
@@ -483,25 +524,25 @@ function validateStringLike(field: FormField, raw: unknown): FieldResult {
       return {
         ok: false,
         code: "invalid_constraints",
-        message: `${field.label} has an invalid pattern`,
+        message: `${labelOf(field)} has an invalid pattern`,
       };
     }
     if (!re.test(value)) {
-      return { ok: false, code: "pattern", message: `${field.label} has an invalid format` };
+      return { ok: false, code: "pattern", message: `${labelOf(field)} has an invalid format` };
     }
   }
   if (field.type === "phone" && !PHONE_RE.test(value)) {
     return {
       ok: false,
       code: "invalid_phone",
-      message: `${field.label} must be a valid phone number`,
+      message: `${labelOf(field)} must be a valid phone number`,
     };
   }
   if (field.type === "url" && !URL_RE.test(value)) {
-    return { ok: false, code: "invalid_url", message: `${field.label} must be a valid URL` };
+    return { ok: false, code: "invalid_url", message: `${labelOf(field)} must be a valid URL` };
   }
   if (field.type === "date" && Number.isNaN(Date.parse(value))) {
-    return { ok: false, code: "invalid_date", message: `${field.label} must be a valid date` };
+    return { ok: false, code: "invalid_date", message: `${labelOf(field)} must be a valid date` };
   }
   if (field.type === "select") {
     const allowed = new Set((field.options ?? []).map((option) => option.value));
@@ -509,7 +550,7 @@ function validateStringLike(field: FormField, raw: unknown): FieldResult {
       return {
         ok: false,
         code: "invalid_option",
-        message: `${field.label} is not one of the options`,
+        message: `${labelOf(field)} is not one of the options`,
       };
     }
   }
@@ -531,7 +572,7 @@ export interface FormFieldCheck {
 export function fieldChecks(field: FormField): FormFieldCheck[] {
   const checks: FormFieldCheck[] = [];
   const c = field.constraints ?? {};
-  if (field.required) checks.push({ type: "required", message: `${field.label} is required` });
+  if (field.required) checks.push({ type: "required", message: `${labelOf(field)} is required` });
   if (field.type === "email")
     checks.push({ type: "email", message: "Enter a valid email address" });
   if (field.type === "url") checks.push({ type: "url", message: "Enter a valid URL" });
@@ -618,7 +659,7 @@ export function defaultFormPresentation(
     const id = `field-${index}-${field.key}`;
     const props: Record<string, unknown> = {
       name: field.key,
-      label: field.label,
+      label: labelOf(field),
       required: field.required === true,
       checks: fieldChecks(field),
       value: { $bindState: `/form/${field.key}` },

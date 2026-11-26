@@ -18,7 +18,11 @@ import type { FormSubmissionsService } from "./submissions.service";
  * `clientKey` as that value, so a re-rendered form cannot create a second row.
  */
 
-const renderInput = z.object({ slug: z.string().min(1).max(200) });
+const renderInput = z.object({
+  slug: z.string().min(1).max(200),
+  /** Preferred label locale; the render resolves labels once, before the browser sees them. */
+  locale: z.string().max(35).optional(),
+});
 
 const submitInput = z.object({
   formId: z.string().uuid(),
@@ -62,7 +66,7 @@ export function registerFormCapabilities(
     handler: async (input, context) => {
       const parsed = renderInput.safeParse(input);
       if (!parsed.success) throw new ValidationError("slug", "a form slug is required");
-      return deps.submissions.render(context.orgId, parsed.data.slug);
+      return deps.submissions.render(context.orgId, parsed.data.slug, parsed.data.locale);
     },
   });
 

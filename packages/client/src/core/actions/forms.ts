@@ -17,7 +17,8 @@ const loadPublicForm: CatalogActionHandler = async (params, setState) => {
 
   setState(FORM_STATE.render, { status: "loading" } satisfies FormRenderState);
   try {
-    const result = await renderPublicForm(slug);
+    // Labels are localized server-side; the browser only says which locale it wants.
+    const result = await renderPublicForm(slug, pageLocale());
     if (result.closed) {
       setState(FORM_STATE.render, {
         status: "closed",
@@ -94,6 +95,14 @@ const submitForm: CatalogActionHandler = async (params, setState, state) => {
  * visitor. It is deliberately small — no answers, no identity — and it is what makes the admin's "page, locale, UTM"
  * columns mean something.
  */
+/** The visitor's preferred locale: an explicit `?lang=` wins, then the browser language. */
+export function pageLocale(): string {
+  if (typeof window === "undefined") return "en";
+  const requested = new URLSearchParams(window.location.search).get("lang")?.trim();
+  if (requested) return requested;
+  return navigator.language || "en";
+}
+
 function submissionMeta(): {
   page?: string;
   locale?: string;

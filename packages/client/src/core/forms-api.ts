@@ -59,8 +59,8 @@ export type RenderFormResult =
   | { closed: true; message: string | null };
 
 /** Loads the published form a block should render. */
-export async function renderPublicForm(slug: string): Promise<RenderFormResult> {
-  return postCapability<RenderFormResult>("forms.render", { slug });
+export async function renderPublicForm(slug: string, locale?: string): Promise<RenderFormResult> {
+  return postCapability<RenderFormResult>("forms.render", { slug, ...(locale ? { locale } : {}) });
 }
 
 export interface SubmitFormInput {
