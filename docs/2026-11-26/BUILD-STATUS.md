@@ -116,10 +116,11 @@ So this file is the one place that answers "is it built?". Three rules keep it t
 
 ## 4. What is left — the literal order
 
-1. **Workflow P0** — `document.ts` + `GET /api/workflows/capabilities` + publish-time rejection + the
-   manifest/executor drift test. Everything in §3.1 hangs off it.
+1. **Workflow P1 — the runner** — tables, `advance()`, inline + durable drivers, the resume scanner, and **the
+   executor↔manifest drift test in the same PR as the first executor** (RFC-004 §7 records why P0 left that half
+   undone: a test over an empty registry is theatre). P0's contract is fixed; this is the next phase.
 2. **Preview P0 seam** — `documents.environment` + `content_snapshots` (PREVIEW-IMPLEMENTATION-PLAN §3). The
-   audience preview that shipped today is the *variant* half only.
+   audience preview that shipped is the *variant* half only.
 3. **Preview follow-ups** — RFC-PREVIEW-002 S1–S4 (one event tag, one client field, one button, five checks). S5
    (report filtering by default) is gated on a trigger, not on tidiness.
 4. **Duplicates cleanup** — [RFC-CLEANUP-001](./RFC-CLEANUP-001-DUPLICATES.md): dead component set,

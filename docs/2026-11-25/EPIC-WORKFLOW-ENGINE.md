@@ -1,8 +1,8 @@
 # EPIC — WORKFLOW ENGINE
 
-**Status:** **Active — design approved, 0% built.** No `domains/workflows`, no `workflow_*` table, no
-`/api/workflows/*` route exists; P0 of the [build sequence](WORKFLOW-BUILD-SEQUENCE.md) is the first line of code.
-Corrected 2026-11-26 against [`BUILD-STATUS`](../2026-11-26/BUILD-STATUS.md).
+**Status:** **Active — P0 (the published contract) built; nothing executes yet.** `domains/workflows` holds the
+grammar, the derived capability manifest and the publish gate; there is still no `workflow_*` table and no `advance()`.
+[BUILD-STATUS](../2026-11-26/BUILD-STATUS.md) carries the row; **P1 (the runner) is next**. Corrected 2026-11-26.
 **Design of record:** [RFC-WORKFLOW-001](RFC-WORKFLOW-001-EXECUTION-MODEL.md)
 **First consumer:** [RFC-COMMS-005](RFC-COMMS-005-WORKFLOWS.md) (comms workflows)
 
@@ -47,7 +47,7 @@ agreed.
 | [001](RFC-WORKFLOW-001-EXECUTION-MODEL.md) | Execution model: vocabulary, drivers, migration, authoring split | — | **proposed** | — |
 | [002](RFC-WORKFLOW-002-RUNNER.md) | Runner: tables, `advance()`, inline + durable drivers, resume, budget | 001 | **proposed** | 1 wk |
 | [003](RFC-WORKFLOW-003-LANDSCAPE.md) | Cloud landscape and the derived feature set (workflow + comms) | — | **reference** | — |
-| 004 | Vocabulary surface: validation, capability manifest, expressions (JSONata), `transform`, `foreach`, sub-workflows | 001, 002 | not written | 1 wk |
+| [004](RFC-WORKFLOW-004-VOCABULARY.md) | Vocabulary surface v1: the six-step grammar, the derived capability manifest, publish-time validation. v1.1 (`transform`, `foreach`, `retry`/`catch`, sub-workflows, JSONata `expr`) is deferred **with reasons** in the manifest's `notYet` | 001, 002 | **implemented — v1 (P0)** | 1 wk |
 | 005 | Governance: draft → publish, agent drafts, version pinning, retention | 002 | not written | 1 wk |
 | 006 | Migration: cart's synchronous rules to the inline driver, `machine → workflow` translator, delete `domains/machines` | 002, 004 | not written | 1 wk |
 | [COMMS-005](RFC-COMMS-005-WORKFLOWS.md) | First consumer: comms steps, gate interaction, acceptance | 004 | **design** | 1 wk |

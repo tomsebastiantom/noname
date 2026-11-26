@@ -28,6 +28,12 @@ Every phase below produces something a user can touch, and its gate is a test or
 | **P6** | **Code step** — only on trigger | `task` step (`js@1`), workerd host, SDK surface, `ctx.call`, limits | [007 §11](RFC-WORKFLOW-007-TENANT-CODE-SANDBOX.md) tests 1–10 pass **and** the trigger is recorded (three flows in a quarter that no composition gap explains) | ~1.5 wk |
 | **P7** | **Compute** — only on a named job | bought sandbox (microsandbox / E2B / Containers), egress proxy, metering | one paying tenant, one named job, a price; vendor spike passed the same record/port tests | 3–5 d + vendor |
 
+**P0 — built 2026-11-26.** Evidence in [RFC-WORKFLOW-004](RFC-WORKFLOW-004-VOCABULARY.md) §6: the grammar, the
+**derived** manifest and the publish gate exist, with 29 tests including the schema↔manifest drift test. One deviation,
+recorded rather than hidden: the **executor↔manifest** drift test is deferred to P1, because no executor exists yet
+and a test over an empty registry would assert nothing. P1 adds it in the same PR as the first executor. **P1 is the
+phase in progress.**
+
 ## 3. Why this order and not another
 
 - **P0 before P1.** The manifest is the contract every other surface reads. If it lands after the builder, the
@@ -63,9 +69,10 @@ and move only the *independent* work inside it (e.g., manifest text, docs).
 
 ## 6. First three tasks (so "one by one" has a literal start)
 
-1. `packages/server/src/domains/workflows/document.ts` — the zod schema for the six steps, plus
-   `capabilities` as a derived route. The `task` step is **not** added here; P6 owns it.
-2. `advance()` with the **inline** driver only: `send` (calling `notify`), `resolve`, `switch`, `end` — no
+1. ✅ **Done (2026-11-26).** `packages/server/src/domains/workflows/document.ts` — the zod grammar for the six steps,
+   plus `capabilities` as a derived route and `POST /validate` as the publish gate. The `task` step is **not** in the
+   grammar; P6 owns it. See [RFC-WORKFLOW-004](RFC-WORKFLOW-004-VOCABULARY.md).
+2. **Next.** `advance()` with the **inline** driver only: `send` (calling `notify`), `resolve`, `switch`, `end` — no
    parking, no scheduler.
 3. `workflow_runs` + `workflow_run_events` tables and the idempotency key from [002 §4](RFC-WORKFLOW-002-RUNNER.md);
    then the durable driver and the resume scanner.
