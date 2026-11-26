@@ -45,7 +45,7 @@ So this file is the one place that answers "is it built?". Three rules keep it t
 
 | Document | Status | Evidence | What is left |
 |---|---|---|---|
-| [RFC-WORKFLOW-004](../2026-11-25/RFC-WORKFLOW-004-VOCABULARY.md) | **BUILT — P0 + three v1.1 features** | eight step types (incl. `transform`, `foreach`), `retry`/`catch` modifiers, `send.to` paths, the derived manifest with `modifiers`, JSONata determinism denylist, executor↔manifest drift; 19 grammar + 10 manifest + 22 runner + 13 route + 2 store tests | **sub-workflows** — a pinned callee plus a parent/child link, and an answer for a child that parks (RFC-004 §7) |
+| [RFC-WORKFLOW-004](../2026-11-25/RFC-WORKFLOW-004-VOCABULARY.md) | **BUILT — P0 + all four v1.1 features** | nine step types (incl. `transform`, `foreach`, `workflow`), `retry`/`catch` modifiers, `send.to` paths, the derived manifest with `modifiers`, JSONata determinism denylist, executor↔manifest drift; 81 domain tests | the two deliberate follow-ups in RFC-004 §7 (a wait inside `foreach`; a sub-workflow that parks) |
 | [RFC-WORKFLOW-001](../2026-11-25/RFC-WORKFLOW-001-EXECUTION-MODEL.md) | **PARTIAL** | its §4 vocabulary is the implemented grammar (RFC-004); no driver, no executor, no `jsonata` | six executors, inline + durable drivers, `machine → workflow` translator |
 | [RFC-WORKFLOW-002](../2026-11-25/RFC-WORKFLOW-002-RUNNER.md) | **BUILT — P1 + hardening** | tables + `0023`; `advance()` with both drivers; event intake with a **correlation key**; `await` deadline branch; **claim/lease** (`0024`) with CAS writes; **claim-based parallel sweep** with a **per-tenant cap** and a **30 s per-run timeout**; **retention** schedule (`workflows-retention`, 90 d, dry-run); 73 domain tests; executor↔manifest drift; live smoke closes and reopens the DB between two sends | delivery-layer dedupe (real `notify()`) is COMMS-005/P3's; **backlog alarm** not exposed (RFC-002 §11) |
 | [RFC-WORKFLOW-003](../2026-11-25/RFC-WORKFLOW-003-LANDSCAPE.md) | reference | no code commitments | `transform`, `foreach`, `retry`/`catch`, sub-workflows, `fork`/`join` |
@@ -125,20 +125,20 @@ default until an operator enables it.
    retention and the per-run timeout shipped ([RFC-002 §11](../2026-11-25/RFC-WORKFLOW-002-RUNNER.md)). Remaining:
    expose the **backlog** (waiting-run age/count) as a metric and alarm, and the delivery-layer dedupe that is
    COMMS-005/P3's. "Add workers" is now a real answer; the alarm is what tells an operator to add them.
-2. **Workflow P2 remainder — sub-workflows only.** `foreach` shipped as the bounded, non-blocking form. Sub-workflows
-   need the callee's version pinned at call time, a parent/child run link, and an answer for a child that parks on a
-   `wait` — a run-state design, not grammar. It lands with its manifest entry, publish-time test and drift-green
-   executor in the same PR.
-3. **Preview P0 seam** — `documents.environment` + `content_snapshots` (PREVIEW-IMPLEMENTATION-PLAN §3). The
+2. **Preview P0 seam** — `documents.environment` + `content_snapshots` (PREVIEW-IMPLEMENTATION-PLAN §3). The
    audience preview that shipped is the *variant* half only.
-4. **Preview follow-ups** — RFC-PREVIEW-002 S1–S4 (one event tag, one client field, one button, five checks). S5
+3. **Preview follow-ups** — RFC-PREVIEW-002 S1–S4 (one event tag, one client field, one button, five checks). S5
    (report filtering by default) is gated on a trigger, not on tidiness.
-5. **Duplicates cleanup** — [RFC-CLEANUP-001](./RFC-CLEANUP-001-DUPLICATES.md): dead component set,
+4. **Duplicates cleanup** — [RFC-CLEANUP-001](./RFC-CLEANUP-001-DUPLICATES.md): dead component set,
    hand-duplicated types, the stray `packages/e2e` directory.
-6. **Reports** — RFC-REPORTS-001; the workflow `export` step is one consumer of it, not the blocker.
-7. **Forms 002/003/004** — logic, capture/ops, AI authoring.
-8. **Comms 005** — only after the runner exists (§3.1).
-9. **Gated** — 007 code step, pack G1, compute: each on its named trigger, not on enthusiasm.
+5. **Reports** — RFC-REPORTS-001; the workflow `export` step is one consumer of it, not the blocker.
+6. **Forms 002/003/004** — logic, capture/ops, AI authoring.
+7. **Comms 005** — now fully unblocked: the runner and all four v1.1 features exist (§3.1). P3.
+8. **Gated** — 007 code step, pack G1, compute: each on its named trigger, not on enthusiasm.
+
+**Workflow P2 is complete** (all four v1.1 features: transform, retry/catch, foreach, sub-workflows). The two gaps
+those features deliberately leave — a wait inside a foreach, a sub-workflow that parks — are recorded in
+[RFC-004 §7](../2026-11-25/RFC-WORKFLOW-004-VOCABULARY.md) as follow-ups on the existing run-state model.
 
 ## 5. Header corrections applied today
 

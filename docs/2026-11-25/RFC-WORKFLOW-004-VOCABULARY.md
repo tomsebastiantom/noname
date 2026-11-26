@@ -1,11 +1,12 @@
 # RFC — WORKFLOW-004: the vocabulary surface (v1)
 
-**Status:** **Implemented — P0 (grammar + manifest + publish gate) and three of the four v1.1 features (`transform`,
-`retry`/`catch`, `foreach`); sub-workflows remain.** Execution is RFC-WORKFLOW-002 / P1.
+**Status:** **Implemented — P0 (grammar + manifest + publish gate) and all four v1.1 features (`transform`,
+`retry`/`catch`, `foreach`, sub-workflows).** Execution is RFC-WORKFLOW-002 / P1. The next phase is P3 (first
+consumer).
 **Date:** 2026-11-26
 **Depends on:** [RFC-WORKFLOW-001](RFC-WORKFLOW-001-EXECUTION-MODEL.md) (the model) ·
 [RFC-WORKFLOW-002](RFC-WORKFLOW-002-RUNNER.md) (the runner it feeds)
-**Phase:** P0 done; P2 in progress in [WORKFLOW-BUILD-SEQUENCE](WORKFLOW-BUILD-SEQUENCE.md)
+**Phase:** P0, P2 done in [WORKFLOW-BUILD-SEQUENCE](WORKFLOW-BUILD-SEQUENCE.md)
 **Register:** [BUILD-STATUS](../2026-11-26/BUILD-STATUS.md)
 
 ---
@@ -71,6 +72,7 @@ rewritten when the contract moved.
 | `switch` | array of `{ when?, goto }`, 1–20 | `when` is **declarative only**: `{ "<fact.path>": value }` (equality), `value[]` (membership), or `{ equals/notEquals/in/exists/gt/gte/lt/lte }`. Every entry must hold. Exactly one default (`when` absent), and it must be last. |
 | `foreach` | `over` (dot path into `{ input, facts }`), `as?` (default `item`), `max?` (≤ 100), `steps` (1–10, linear) | Runs the nested sequence once per item, in order, **inside one step**. Nested steps are `send`/`resolve`/`transform` only (no waits, no nesting, no `next`/`catch`); `index` is bound alongside the item. The run fails rather than truncating: over `max`, not a list, or a failing item. Validation refuses a worst case above 200 executions (items × nested steps) — the tick budget in disguise. |
 | `end` | `reason?` | Terminates; the run log keeps the reason. |
+| `workflow` | `name` (a published workflow), `input?` (static object) | Calls another workflow as a **linked child run**, with the callee's published version pinned at call time. v1 refuses a callee that parks (a parent waiting on a child is a run-state design) and refuses self-calls; nesting is capped at depth 5. |
 
 ### Modifiers (any step)
 
@@ -175,29 +177,32 @@ routes to the default channel.
 | D14 | `await` takes an optional **`correlationKey`**, resolved from `{ input, facts }` at park time | the scaling analysis found that event-name matching resolves every waiting run in the org from one event. A keyed wait is resolved only by a keyed event with the same value; an unkeyed event never resolves a keyed wait. If the key resolves to nothing the run **fails** rather than parking with a null key — a null key would fan out |
 | D15 | `send` takes an optional **`to`** dot path | a loop over people is the first real use of `foreach`, and the recipient is per item. A path (not an expression) keeps the send free of the expression language; absent, the old `input.to` rule applies |
 | D16 | `foreach` is **one step, non-blocking, bounded**; waits inside are refused at publish | a wait inside a loop needs a per-item cursor on the run (which item, which iteration), which is a run-state design. Refusing at publish is honest; a run that silently executed the first item and parked would be the Logic Apps failure the epic exists to prevent. The 200-execution ceiling keeps one foreach from becoming an unbounded tick |
+| D17 | A sub-workflow is a **linked child run with the callee's version pinned at call time**; a callee that parks is refused, and depth is capped at 5 | pinning is what keeps a parent's audit trail stable across a callee publish. The blocking case is refused rather than half-built: a parent that must wait on a child needs a parent-resume-on-child-finish mechanism, which is the next design. Depth and self-call checks are the two ways a composition turns into an unbounded recursion |
 
 ## 6. Acceptance and evidence
 
 | Test | Covers |
 |---|---|
-| `workflows/document.test.ts` (19) | cart-recovery accepted (now incl. `transform` and a bounded `foreach`); minimal doc; unknown step with `closest`; misspelled parameter with allowed list; duplicate/reserved ids; unknown target; switch default ordering; inline rejects wait/await while durable accepts; duration units and max; `expr` refused; step cap; two verbs on one step; `next` misuse; `await.onTimeout` accepted and dangling rejected; **pure transform accepted, `$now()` and an unparsable expression rejected**; retry bounds and a dangling `catch`; **foreach accepted, a nested wait rejected, duplicate nested ids and a 300-execution worst case rejected** |
-| `workflows/capabilities.test.ts` (10) | manifest lists exactly the schema's **eight** types (drift); **every manifest step has an executor and every executor is published**; JSON Schema generated per step; empty params rejected except `end`; only wait/await blocking; inline forbids exactly those; limits echoed; modifiers published with generated schema; `notYet` no longer names `transform`/`retry`/`foreach`; stable across calls |
-| `workflows/runner.test.ts` (22) | transform evaluates and branches; a throwing transform fails; retry re-attempts with the same key; exhausted retry routes to `catch` with the error fact; `catch: "end"` terminates; **foreach binds each item, sends to `facts.item.email`, keeps per-item idempotency keys distinct, and fails on a non-list or over `max`**; send/resolve/switch/await/event/timeout/budget cases |
-| `workflows/api.test.ts` (13) | anonymous 401; manifest (incl. transform/foreach); valid verdict; unknown step with `closest`; driver honoured; malformed request; definitions/runs/events authorization and status mapping |
+| `workflows/document.test.ts` (20) | cart-recovery accepted (now incl. `transform`, a bounded `foreach` and a sub-workflow call); minimal doc; unknown step with `closest`; misspelled parameter with allowed list; duplicate/reserved ids; unknown target; switch default ordering; inline rejects wait/await while durable accepts; duration units and max; `expr` refused; step cap; two verbs on one step; `next` misuse; `await.onTimeout` accepted and dangling rejected; **pure transform accepted, `$now()` and an unparsable expression rejected**; retry bounds and a dangling `catch`; **foreach accepted, a nested wait rejected, duplicate nested ids and a 300-execution worst case rejected**; **sub-workflow accepted and a self-call rejected** |
+| `workflows/capabilities.test.ts` (10) | manifest lists exactly the schema's **nine** types (drift); **every manifest step has an executor and every executor is published**; JSON Schema generated per step; empty params rejected except `end`; only wait/await blocking; inline forbids exactly those; limits echoed; modifiers published with generated schema; `notYet` no longer names any shipped v1.1 feature; stable across calls |
+| `workflows/runner.test.ts` (24) | transform evaluates and branches; a throwing transform fails; retry re-attempts with the same key; exhausted retry routes to `catch` with the error fact; `catch: "end"` terminates; **foreach binds each item, sends to `facts.item.email`, keeps per-item idempotency keys distinct, and fails on a non-list or over `max`**; **sub-workflow records the child result and refuses an unconfigured or parking callee**; send/resolve/switch/await/event/timeout/budget cases |
+| `workflows/service.test.ts` (12) | draft validation, versioning and pinning; inline rejection; keyed event isolation; one-winner claim; lease reclaim; **a published callee runs as a linked child with its version pinned, and a parking or missing callee fails the parent**; cancel semantics |
+| `workflows/api.test.ts` (13) | anonymous 401; manifest (incl. all nine types); valid verdict; unknown step with `closest`; driver honoured; malformed request; definitions/runs/events authorization and status mapping |
 | `workflows/store.test.ts` (2) | per-tenant claim cap; retention purge leaves live runs alone |
 
-## 7. What is left of v1.1
+## 7. What v1.1 leaves out, and why
 
-The executor↔manifest drift test that P0 deferred is **closed** (P1b): executors are a registry keyed by step type and
-the test compares the sets in both directions.
+All four v1.1 features shipped: `transform`, `retry`/`catch`, `foreach`, sub-workflows. The executor↔manifest drift test
+that P0 deferred is closed (P1b).
 
-`foreach` shipped as the **bounded, non-blocking** form (D16): linear nested steps, a 200-execution ceiling, and waits
-inside refused at publish. It is a real loop for the operator flows that need one — "send each line to its own
-address" — without pretending to be a general iterator.
+Two deliberate gaps were created **by** these features, and they are the honest cost of shipping the non-blocking
+forms:
 
-**One feature remains: sub-workflows.** The callee's version must be pinned at call time, a parent/child run link is
-needed, and the hard question is what a parent does while a child parks on a `wait`. That is a durability design, not a
-vocabulary one — the next slice.
+- **A `foreach` cannot contain a wait.** The loop runs inside one tick; a per-item cursor on the run is the missing
+  piece, and it is the same piece a blocking `await` inside a loop would need.
+- **A sub-workflow cannot park.** A parent that must wait on a child needs "resume the parent when the child finishes",
+  which is a parent-link query on the child's terminal transition. The child link exists (`parent_run_id`,
+  `parent_step_id`), so this is a follow-up on the same data model, not a redesign.
 
 `call`, `fork`, schedule/manual triggers, and `switch.expr` stay in `notYet` with their reasons.
 
