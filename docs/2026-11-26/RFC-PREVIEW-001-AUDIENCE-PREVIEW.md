@@ -119,6 +119,9 @@ would be invisible: preview would keep rendering a variant visitors no longer ge
 
 ## 9. Follow-ups, in order
 
+Items 1–2 are specified as a step-by-step build sequence in
+[RFC-PREVIEW-002](./RFC-PREVIEW-002-PICKER-AND-ATTRIBUTION.md), including what was verified before proposing them.
+
 1. **Picker in the audiences panel** — a "Preview storefront" action per audience row, opening
    `/?previewAudience=<key>` in a new tab. Needs the panel spec plus one catalog action; no new endpoint.
 2. **Interaction-event tagging** — add `preview` to the browser SDK context so every event in a preview session is

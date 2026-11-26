@@ -17,8 +17,9 @@ this week came from trusting a header instead of a grep:
 1. `docs/2026-07-30/ADMIN-PREVIEW-AND-FLAGS-SCOPE.md` was read as the current "segment preview" design. It is a
    July note whose primitive — visitor **segments** — was replaced by **audiences/experiences**; the flags layer
    now *rejects* segment rules outright.
-2. `EPIC-WORKFLOW-ENGINE` says **Active** and carries a definition of done, for a subsystem with **zero tables,
-   zero routes and zero files**.
+2. `EPIC-WORKFLOW-ENGINE` said **Active** and carried a definition of done, for a subsystem with **zero tables,
+   zero routes and zero files**. It still has no execution, but P0 (the grammar and the gate) now exists — the
+   header and the row below were corrected first, and then updated when P0 shipped.
 
 So this file is the one place that answers "is it built?". Three rules keep it true:
 
@@ -40,17 +41,18 @@ So this file is the one place that answers "is it built?". Three rules keep it t
 
 ## 3. Status by document
 
-### 3.1 Workflow engine — all SPEC-ONLY, in build order
+### 3.1 Workflow engine — contract built (P0), execution not
 
 | Document | Status | Evidence | What is left |
 |---|---|---|---|
-| [RFC-WORKFLOW-001](../2026-11-25/RFC-WORKFLOW-001-EXECUTION-MODEL.md) | **SPEC-ONLY** | no `domains/workflows`, no `WorkflowDriver`, no `jsonata` anywhere in `packages/` | all six executors, inline + durable drivers, `machine → workflow` translator |
-| [RFC-WORKFLOW-002](../2026-11-25/RFC-WORKFLOW-002-RUNNER.md) | **SPEC-ONLY** | no `workflow_runs` / `workflow_run_events`, no `advance()`, no `/api/workflows/*` | three tables, `advance()`, scanner query, step budget, idempotency keys |
+| [RFC-WORKFLOW-004](../2026-11-25/RFC-WORKFLOW-004-VOCABULARY.md) | **BUILT — P0** | `domains/workflows/{document,capabilities,api}.ts`; `/api/workflows/capabilities` + `/validate` mounted in `bootstrap.ts`; 29 tests incl. the schema↔manifest drift test | the executor↔manifest drift test lands with P1's first executor (stated in RFC-004 §7) |
+| [RFC-WORKFLOW-001](../2026-11-25/RFC-WORKFLOW-001-EXECUTION-MODEL.md) | **PARTIAL** | its §4 vocabulary is the implemented grammar (RFC-004); no driver, no executor, no `jsonata` | six executors, inline + durable drivers, `machine → workflow` translator |
+| [RFC-WORKFLOW-002](../2026-11-25/RFC-WORKFLOW-002-RUNNER.md) | **SPEC-ONLY** | no `workflow_runs` / `workflow_run_events`, no `advance()` | three tables, `advance()`, scanner query, step budget, idempotency keys |
 | [RFC-WORKFLOW-003](../2026-11-25/RFC-WORKFLOW-003-LANDSCAPE.md) | reference | no code commitments | `transform`, `foreach`, `retry`/`catch`, sub-workflows, `fork`/`join` |
-| [RFC-WORKFLOW-007](../2026-11-25/RFC-WORKFLOW-007-TENANT-CODE-SANDBOX.md) | **GATED** | decision recorded, no `executors/` | ten acceptance tests, the swappability kit, the trigger |
+| [RFC-WORKFLOW-007](../2026-11-25/RFC-WORKFLOW-007-TENANT-CODE-SANDBOX.md) | **GATED** | decision recorded, no `executors/`; `task` is refused by the manifest and listed in `notYet` | ten acceptance tests, the swappability kit, the trigger |
 | [RFC-COMMS-005](../2026-11-25/RFC-COMMS-005-WORKFLOWS.md) | **SPEC-ONLY** | reuse claims true (`notify()`, scheduler, `listActiveMemberUserIds`); its phase 1 is the runner above | every phase; blocked on 002 |
-| [EPIC-WORKFLOW-ENGINE](../2026-11-25/EPIC-WORKFLOW-ENGINE.md) | **SPEC-ONLY** | header said "Active" — corrected today | all six DoD items; **P0 first** |
-| [WORKFLOW-BUILD-SEQUENCE](../2026-11-25/WORKFLOW-BUILD-SEQUENCE.md) | plan | — | P0 → P7, one gate each |
+| [EPIC-WORKFLOW-ENGINE](../2026-11-25/EPIC-WORKFLOW-ENGINE.md) | **PARTIAL** | P0 of the build sequence shipped; header corrected from "Active" and updated | DoD 1–4, 6; DoD 5's executor half needs P1; **P1 next** |
+| [WORKFLOW-BUILD-SEQUENCE](../2026-11-25/WORKFLOW-BUILD-SEQUENCE.md) | plan — **P0 done** | gate evidence in RFC-004 §6; executor-drift half explicitly deferred to P1 | P1 → P7, one gate each |
 | [ANALYSIS-XSTATE-DEPENDENCY-MAP](./ANALYSIS-XSTATE-DEPENDENCY-MAP.md) | analysis | nine consumer sites listed and true | the CI import rule, the translator test, the load harness |
 
 ### 3.2 Comms — built, with one stale header
@@ -83,6 +85,7 @@ So this file is the one place that answers "is it built?". Three rules keep it t
 | [PREVIEW-IMPLEMENTATION-PLAN](../2026-11-21/PREVIEW-IMPLEMENTATION-PLAN.md) | **SPEC-ONLY** | no `content_snapshots`, no `documents.snapshot_id`, no `environment` on documents | P0 seam (≈1.5 wk) → P2 host → P1 toolbar → P3 share → P4 comments → P5 trace |
 | [REVIEW-LINK-OPTIONS](../2026-11-21/REVIEW-LINK-OPTIONS.md) | **SPEC-ONLY** | design for the above | — |
 | [RFC-PREVIEW-001](./RFC-PREVIEW-001-AUDIENCE-PREVIEW.md) | **BUILT** (this change) | server-side `previewAudience` on `/api/edge/schema`, permission-gated, no attribution writes | the `environment` seam (unpublished content) remains PREVIEW-IMPLEMENTATION-PLAN P0 |
+| [RFC-PREVIEW-002](./RFC-PREVIEW-002-PICKER-AND-ATTRIBUTION.md) | **SPEC-ONLY** | none — two gaps, a step sequence, and the pre-checks that shrink it | S1 SDK event tag → S2 client context → S3 picker button → S4 five acceptance checks → (gated) S5 report filtering |
 | [RFC-CLEANUP-001](./RFC-CLEANUP-001-DUPLICATES.md) | **SPEC-ONLY** | none yet; the three duplicates were re-verified today | delete the dead component file and the stray `packages/e2e`; unify `CapabilityContext` + `CatalogManifestRemote` in `@noname/shared` |
 
 ### 3.5 Reports, pack, integrity
@@ -117,18 +120,20 @@ So this file is the one place that answers "is it built?". Three rules keep it t
    manifest/executor drift test. Everything in §3.1 hangs off it.
 2. **Preview P0 seam** — `documents.environment` + `content_snapshots` (PREVIEW-IMPLEMENTATION-PLAN §3). The
    audience preview that shipped today is the *variant* half only.
-3. **Duplicates cleanup** — [RFC-CLEANUP-001](./RFC-CLEANUP-001-DUPLICATES.md): dead component set,
+3. **Preview follow-ups** — RFC-PREVIEW-002 S1–S4 (one event tag, one client field, one button, five checks). S5
+   (report filtering by default) is gated on a trigger, not on tidiness.
+4. **Duplicates cleanup** — [RFC-CLEANUP-001](./RFC-CLEANUP-001-DUPLICATES.md): dead component set,
    hand-duplicated types, the stray `packages/e2e` directory.
-4. **Reports** — RFC-REPORTS-001; the workflow `export` step is one consumer of it, not the blocker.
-5. **Forms 002/003/004** — logic, capture/ops, AI authoring.
-6. **Comms 005** — only after the runner exists (§3.1).
-7. **Gated** — 007 code step, pack G1, compute: each on its named trigger, not on enthusiasm.
+5. **Reports** — RFC-REPORTS-001; the workflow `export` step is one consumer of it, not the blocker.
+6. **Forms 002/003/004** — logic, capture/ops, AI authoring.
+7. **Comms 005** — only after the runner exists (§3.1).
+8. **Gated** — 007 code step, pack G1, compute: each on its named trigger, not on enthusiasm.
 
 ## 5. Header corrections applied today
 
 | Document | Was | Now | Why |
 |---|---|---|---|
-| EPIC-WORKFLOW-ENGINE | "Active" | "Active — 0% built; P0 next" | zero code exists |
+| EPIC-WORKFLOW-ENGINE | "Active" | "Active — P0 (contract) built; execution not" | the header now says which half exists |
 | RFC-COMMS-001 | "Draft — approve before 002" | "Implemented" | gate, lanes and tables shipped |
 | RFC-FORM-001 | "Draft" | "Implemented — base" | 12 field types, publish gate, submissions |
 | SCHEDULES-RFC | "proposal" | "Implemented" | tables, API, worker, console |
