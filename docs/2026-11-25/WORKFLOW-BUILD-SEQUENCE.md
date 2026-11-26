@@ -31,12 +31,11 @@ Every phase below produces something a user can touch, and its gate is a test or
 **P0 — built 2026-11-26.** Evidence in [RFC-WORKFLOW-004](RFC-WORKFLOW-004-VOCABULARY.md) §6: the grammar, the
 **derived** manifest and the publish gate exist, with 29 tests including the schema↔manifest drift test.
 
-**P1 — core built 2026-11-26, gate not fully met.** Tables + migration, `advance()`, both drivers, the resume
-sweep, the timeline and an inline-driver rejection are live (50 tests + a Postgres smoke; RFC-002 §10). Four of
-the seven acceptance items remain: restart-survival proof, exactly-once through the real `notify()`, the `await`
-timeout branch, and a tested step-budget failure. **P1b is the phase in progress** — it closes those, and its
-gate is RFC-002 §7 items 1–4 on a real stack. The executor↔manifest drift test lands in the same PR as the first
-executor (part of P1b's exactly-once work).
+**P1 — built 2026-11-26; gate met at the runner level.** Tables + migration, `advance()`, both drivers, event intake,
+the `await` deadline branch, the resume sweep, the timeline, the executor↔manifest drift test, and a restart-survival
+proof that closes and reopens the database between the two sends. 57 domain tests plus a live Postgres smoke
+(RFC-002 §10). One guarantee is explicitly the consumer's: delivery-layer dedupe through the real `notify()` is
+COMMS-005/P3, not the runner. **P2 (vocabulary v1.1) is the phase in progress.**
 
 ## 3. Why this order and not another
 
@@ -76,10 +75,10 @@ and move only the *independent* work inside it (e.g., manifest text, docs).
 1. ✅ **Done (2026-11-26).** `packages/server/src/domains/workflows/document.ts` — the zod grammar for the six steps,
    plus `capabilities` as a derived route and `POST /validate` as the publish gate. The `task` step is **not** in the
    grammar; P6 owns it. See [RFC-WORKFLOW-004](RFC-WORKFLOW-004-VOCABULARY.md).
-2. **Next.** `advance()` with the **inline** driver only: `send` (calling `notify`), `resolve`, `switch`, `end` — no
-   parking, no scheduler.
-3. `workflow_runs` + `workflow_run_events` tables and the idempotency key from [002 §4](RFC-WORKFLOW-002-RUNNER.md);
-   then the durable driver and the resume scanner.
+2. ✅ **Done (2026-11-26).** `advance()` with both drivers: `send` (calling `notify`), `resolve`, `switch`, `wait`,
+   `await`, `end`; parking, event intake, and the `await` deadline branch included.
+3. ✅ **Done (2026-11-26).** `workflow_runs` + `workflow_run_events` (+ `workflow_definitions`), the idempotency key
+   from [002 §4](RFC-WORKFLOW-002-RUNNER.md), the durable driver and the resume sweep (`workflows-resume`).
 
 ## 7. What runs in parallel and never blocks
 

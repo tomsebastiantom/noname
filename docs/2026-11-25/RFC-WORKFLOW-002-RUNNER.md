@@ -1,7 +1,8 @@
 # RFC — WORKFLOW-002: the runner
 
-**Status:** **Partially implemented — P1 core shipped 2026-11-26.** Tables, `advance()`, both drivers, the
-resume sweep and the timeline exist; **four acceptance items are open** (see §10). The register carries the
+**Status:** **Implemented — P1 (gate met at the runner level), 2026-11-26.** Tables, `advance()`, both drivers, event
+intake, the `await` deadline branch, the resume sweep and the timeline exist; §10 records the evidence, the five
+deviations, and the one guarantee that belongs to the consumer (delivery-layer dedupe). The register carries the
 exact split: [`BUILD-STATUS`](../2026-11-26/BUILD-STATUS.md).
 **Date:** 2026-11-25
 **Depends on:** [RFC-WORKFLOW-001](RFC-WORKFLOW-001-EXECUTION-MODEL.md) (vocabulary, drivers)
@@ -133,17 +134,26 @@ entry — `runner.ts` and the document schema do not change.
 ## 10. Implementation record (P1, 2026-11-26)
 
 **Shipped.** `domains/workflows/{schema,ports,store,memory-store,runner,service,api}.ts`; migration
-`0023_workflow_runs.sql`; the `workflows-resume` schedule definition; 50 domain tests plus a live Postgres
-smoke ([`scripts/workflow-smoke.ts`](../../scripts/workflow-smoke.ts)).
+`0023_workflow_runs.sql`; the `workflows-resume` schedule definition; **event intake** (`POST /api/workflows/events`
+→ `deliverEvent`, matching waiting runs by event name); the **`await` deadline branch** (`onTimeout` in the grammar,
+`timed_out` on the timeline); an **executor registry** whose keys the drift test compares against the manifest;
+**57 domain tests** plus a live Postgres smoke ([`scripts/workflow-smoke.ts`](../../scripts/workflow-smoke.ts)).
 
-Live evidence, against the dev database:
+Live evidence, against the dev database — note the restart line, where the script closes its connection:
 
 ```
-linear:  run done, events 1:run_started 2:step_started:send 3:step_completed:send
-         4:step_started:branch 5:step_completed:branch 6:step_started:done 7:finished:done
-durable: waiting → done via the sweep, events parked:pause → resumed:done → finished:done
-second sweep: resumed 0 (terminal runs are immutable)
-idempotency key: <runId>:send:0
+linear:  done — 1:run_started 2:step_started:send 3:step_completed:send 4:step_started:branch
+         5:step_completed:branch 6:step_started:done 7:finished:done
+
+restart: 1 send before → [connection closed, reopened] → sweep → 1 send after, run done
+         key <runId>:second:1 · second sweep resumed 0
+         events 1:run_started 2:step_started:first 3:step_completed:first 4:step_started:pause
+                5:parked:pause 6:resumed:second 7:step_started:second 8:step_completed:second
+                9:finished:second
+
+await:   park → deliverEvent(payment.succeeded) → event_received → paid → done
+         redelivery delivered 0
+timeout: park → deadline → timed_out → late → finished(late)
 ```
 
 **Deviation 1 — the idempotency key uses `step_count`, not `attempt`.** §4 specifies
@@ -165,17 +175,28 @@ branch. `send` takes its recipient from `input.to`; the contact lookup arrives w
 external nudge; the run parks at `now + 1s` so the sweep continues it, which is the same mechanism as any
 other deadline.
 
-**Open acceptance items (from §7) — this is why the RFC is "partially implemented":**
+**P1b closed the four open items the same day.** Event intake (`POST /api/workflows/events`), the `await` deadline
+branch (`onTimeout` in the grammar plus a `timed_out` event), the executor ↔ manifest drift test, a tested runaway
+loop, and a restart-survival proof: the live smoke **closes its database connection, reconnects, and then sweeps**, so
+the second send can only happen because the run state is in Postgres.
+
+**Acceptance (from §7), now met at the runner level:**
 
 | # | Item | State |
 |---|---|---|
-| 1 | send → wait → send survives an API restart and fires within 60 s, once | DB-backed and swept, but **not proven across a real process restart** |
-| 2 | a resumed run does not send twice | key is stable; **real `notify()` dedupe not exercised** |
-| 3 | an `await` timeout takes the timeout branch | **not implemented** — intake has no event resolver, so a timeout simply resumes to the next step |
-| 4 | a looping definition stops at the step budget and reports `failed` | implemented (100-step cap); only the per-tick budget parking is tested |
-| 5 | a cancelled run sends nothing further | implemented (terminal status) |
-| 6 | the timeline answers with one query | implemented (`GET /runs/:id` returns run + ordered events) |
-| 7 | an inline run that hits `wait` is rejected at validation | implemented (tested at document and service level) |
+| 1 | send → wait → send survives a restart and fires within 60 s, once | **met** — connection closed and reopened in the live smoke; exactly one send after the restart, second sweep sends zero |
+| 2 | a resumed run does not send twice | **met at the runner** — `current_step` advances only after the effect, and the key is stable across a retry. The *delivery-layer* dedupe (real `notify()` idempotency) is COMMS-005/P3's to prove |
+| 3 | an `await` timeout takes the timeout branch | **met** — event intake resolves a waiting run (`event_received`), a deadline takes `onTimeout` (`timed_out`); both live |
+| 4 | a looping definition stops at the step budget and reports `failed` | **met** — unit test drives the loop to the 100-step cap; the run fails with `step budget … exceeded` |
+| 5 | a cancelled run sends nothing further | met (terminal status) |
+| 6 | the timeline answers with one query | met (`GET /runs/:id` returns run + ordered events) |
+| 7 | an inline run that hits `wait` is rejected at validation | met (document and service level) |
 
-**Still open from §9:** retention/compaction, awaited-event intake, per-tenant concurrency, and an
-operator-visible "why skipped" projection beyond the raw event payload.
+**Deviation 5 — the event wins over the deadline when both are pending.** Intake matches waiting runs by event name
+and resolves them even if `next_step_at` has already passed but the sweep has not run. Wall-clock intent is "the
+event arrived before we acted on the deadline", and the alternative would silently discard a real payment event in
+the minute between the deadline and the tick.
+
+**Still open from §9, and deliberately not P1:** retention/compaction, per-tenant run concurrency, and an
+operator-visible "why skipped" projection beyond the raw event payload (the comms gate's reason is recorded on the
+`send_skipped` event, but no view renders it yet).

@@ -64,7 +64,7 @@ rewritten when the contract moved.
 |---|---|---|
 | `send` | `trigger` (required), `channel?` ∈ email/sms/push/inbox, `userId?`, `variables?`, `locale?` | The comms **gate** applies at execution, not at publish. A skipped send does not fail the run (COMMS-005 §3). |
 | `wait` | exactly one of `seconds`/`minutes`/`hours`/`days` | Max 30 days. Parks a durable run; **rejected on the inline driver**. |
-| `await` | `event` (required), `timeout` (duration, required) | Parks like `wait`; the timeout is a branch, not an error. Inline-rejected. |
+| `await` | `event` (required), `timeout` (duration, required), `onTimeout?` (target) | Parks like `wait`. An event completes the step and follows the normal continuation; a deadline goes to `onTimeout` (or the following step), recorded as `timed_out`. Inline-rejected. |
 | `resolve` | `fact` (required), `from` ∈ audience/cart/order/contact, `key?` | Stores one fact. `from` is a closed set: adding a source is a contract change, which is the point of a manifest version. |
 | `switch` | array of `{ when?, goto }`, 1–20 | `when` is **declarative only**: `{ "<fact.path>": value }` (equality), `value[]` (membership), or `{ equals/notEquals/in/exists/gt/gte/lt/lte }`. Every entry must hold. Exactly one default (`when` absent), and it must be last. |
 | `end` | `reason?` | Terminates; the run log keeps the reason. |
@@ -153,6 +153,7 @@ routes to the default channel.
 | D7 | `end` is a reserved target **and** an explicit step | `goto: "end"` works without a ceremony step; the explicit step carries a reason |
 | D8 | `call` is refused in v1 and the RFC-001/COMMS-005 contradiction is written down | shipping a step with an unresolved trust story is worse than a missing escape hatch |
 | D9 | `switch` routes with `goto`, not `then` | `then` makes literals thenable; the lint gate proved it on the first commit |
+| D10 | `await` carries `onTimeout` as a target, added in P1b | "the timeout is itself a branch" (001 §4) needs somewhere to branch *to*; a duration alone could only fall through, which is not a branch. Additive and optional, so no existing definition changes |
 
 ## 6. Acceptance and evidence
 
