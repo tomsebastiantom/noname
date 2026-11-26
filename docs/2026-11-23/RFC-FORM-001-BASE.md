@@ -1,8 +1,8 @@
 # RFC-FORM-001 — The base: a form you can author, publish, submit and read
 
-**Status:** Draft — **three decisions requested** (D1 the form is a document *and* a field schema, not a new
-subsystem; D2 submissions are a table, not documents; D3 the public path reuses `capabilities` + `requirePublicActor`
-with no new credential type).
+**Status:** **Implemented — the base (L0/L1) shipped**; the three decisions below were taken as proposed. Corrected
+2026-11-26 against [`BUILD-STATUS`](../2026-11-26/BUILD-STATUS.md). The browser pass is recorded in
+[the build log](RFC-FORM-001-BUILD-LOG.md) rather than re-run here.
 **Date:** 2026-11-23
 **Baseline:** `43d4a6e` — every "we have" claim below was read in source at this commit.
 **Series:** [RFC-FORM-000](RFC-FORM-000-PROGRAM.md) · **this is L0/L1** · [RFC-FORM-002](RFC-FORM-002-LOGIC-AND-COMPUTE.md) ·

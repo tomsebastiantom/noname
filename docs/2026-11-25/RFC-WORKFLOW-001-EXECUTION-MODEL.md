@@ -267,7 +267,9 @@ a platform team, not a feature. It also breaks the audit promise: "what did this
 
 **Decision:** JSON is the native surface; `call` to Nango or the tenant's endpoint is the escape hatch;
 hosting tenant code is explicitly out of scope until a customer with that requirement pays for the
-sandbox story.
+sandbox story. That story is now priced — the sandbox choice (one host, workerd; one unit in v1, JS in
+an isolate; compute named but not a value, bought not built) is
+[RFC-WORKFLOW-007](RFC-WORKFLOW-007-TENANT-CODE-SANDBOX.md), and it does not schedule the feature.
 
 ### 11.1 Worked examples
 

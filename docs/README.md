@@ -9,6 +9,7 @@ only changes when a month starts or the orientation below changes.
 > **Evidence index:** [RESEARCH-INDEX.md](RESEARCH-INDEX.md) — all 24 research tracks grouped by question (buyers, competitors, funding, platforms, synthesis), with the seven things that are still unverified.
 
 - [WHAT-ARE-WE](2026-11-23/WHAT-ARE-WE.md) — what the product is, on one page, so it stops moving.
+- [BUILD-STATUS](2026-11-26/BUILD-STATUS.md) — **what is built vs only written**, with a code anchor per RFC; the register to check before planning or building.
 - [DECISIONS-AND-SCOPE](2026-11-21/DECISIONS-AND-SCOPE.md) — the standing decisions and their triggers.
 - [PLATFORM-PLAY](2026-11-21/PLATFORM-PLAY.md) — what we sell, to whom, at what price.
 - [RFC-WORKFLOW-001](2026-11-25/RFC-WORKFLOW-001-EXECUTION-MODEL.md) — the execution model for long-running processes.
@@ -77,6 +78,13 @@ Selections kept together because they read as a set. They are not duplicated in 
 
 ## Convention
 
+- **Before building from a document, read its status header — not its title.** A header is a claim; the register
+  is the check. [`2026-11-26/BUILD-STATUS.md`](2026-11-26/BUILD-STATUS.md) says which RFCs are built, partial or
+  spec-only, with a code anchor per row. If a document has no row there, verify its claims yourself and add one.
+- A **superseded** document gets a two-line banner at its top naming the replacement, and stays in place. Example:
+  [`2026-07-30/ADMIN-PREVIEW-AND-FLAGS-SCOPE.md`](2026-07-30/ADMIN-PREVIEW-AND-FLAGS-SCOPE.md), whose `segments`
+  primitive no longer exists.
+- When code ships, change the RFC's status header **and** its `BUILD-STATUS` row in the same commit.
 - A new document gets **one bullet** in the current month's index, at the top.
 - A new month starts a new README-YYYY-MM.md and one row in the table above.
 - The root file changes only when a month starts or the orientation list changes.

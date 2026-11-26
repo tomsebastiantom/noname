@@ -1,6 +1,8 @@
 # EPIC — WORKFLOW ENGINE
 
-**Status:** **Active** — 2026-11-25
+**Status:** **Active — design approved, 0% built.** No `domains/workflows`, no `workflow_*` table, no
+`/api/workflows/*` route exists; P0 of the [build sequence](WORKFLOW-BUILD-SEQUENCE.md) is the first line of code.
+Corrected 2026-11-26 against [`BUILD-STATUS`](../2026-11-26/BUILD-STATUS.md).
 **Design of record:** [RFC-WORKFLOW-001](RFC-WORKFLOW-001-EXECUTION-MODEL.md)
 **First consumer:** [RFC-COMMS-005](RFC-COMMS-005-WORKFLOWS.md) (comms workflows)
 

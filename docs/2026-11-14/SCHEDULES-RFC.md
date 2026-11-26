@@ -1,6 +1,7 @@
 # RFC — Schedules (timers, job status, operator control)
 
-> **Status:** **proposal** · **Date:** 2026-11-14
+> **Status:** **Implemented** (corrected 2026-11-26 — the header said "proposal" after tables, API, worker and console
+> shipped; see [`BUILD-STATUS`](../2026-11-26/BUILD-STATUS.md)) · **Date:** 2026-11-14
 > **Owner:** platform
 > **Related:** [`IMPLEMENTATION-ROADMAP.md`](../2026-11-07/IMPLEMENTATION-ROADMAP.md) ·
 > [`TENANT-PROVISIONING-RFC.md`](./TENANT-PROVISIONING-RFC.md) · [`PLATFORM-CONSOLE.md`](./PLATFORM-CONSOLE.md)

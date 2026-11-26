@@ -46,6 +46,10 @@ advance(run, { now, budget = 20 }):
                  awaited_event = { name, correlationId }; RETURN parked
       call:      response = http(step) with retry + idempotency key; facts[step.id] = response
                  next(run, ...)
+      task:      exec = executors[step.task.unit]          # js@1 only; unknown units rejected at publish
+                 if exec is missing: fail("unit not implemented")   # publish already rejected it
+                 facts = exec.execute(step.task, facts)          # same record shape for every unit
+                 next(run, ...)
       end:       status = done; RETURN finished
 
   RETURN parked   # budget exhausted: a run cannot spin forever in one tick
@@ -105,10 +109,14 @@ domains/workflows/
   document.ts        # zod schema + capability manifest (shared with 003)
   runner.ts          # advance(), drivers, budget
   steps/             # send.ts, resolve.ts, transform.ts, switch.ts, call.ts
+  executors/         # task units: js.ts (js@1); oci.ts added when compute is adopted
   adapters/postgres.ts
   index.ts
   api.ts             # /workflows/definitions, /runs/:id, /capabilities
 ```
+
+`executors` is a registry keyed by `unit` (007 §10.4): adding a unit is one file plus one manifest
+entry — `runner.ts` and the document schema do not change.
 
 ## 9. Open questions
 

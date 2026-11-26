@@ -1,5 +1,14 @@
 # Admin preview, segments, and flags — scope decision
 
+> **SUPERSEDED (2026-11-26):** **Do not build from this document.** Its primitive — a per-visitor **segment**
+> (`segments` table, context engine, `?previewSegment=`) — no longer exists. Visitor bucketing is
+> `domains/audiences` (definitions, versions, membership, **experiences**), variant selection is server-side in
+> `edge/service.ts`, flags reject `segment`/`segment_group` rules outright, and the storefront never sent a
+> `segment` parameter to begin with. The current design is
+> [`RFC-PREVIEW-001`](../2026-11-26/RFC-PREVIEW-001-AUDIENCE-PREVIEW.md) (audience preview, built) and
+> [`PREVIEW-IMPLEMENTATION-PLAN`](../2026-11-21/PREVIEW-IMPLEMENTATION-PLAN.md) (the content seam, not built).
+> Status as recorded in [`BUILD-STATUS`](../2026-11-26/BUILD-STATUS.md).
+
 > **Design/reference (2026-09-14):** This document is design/reference material, not implementation proof. See [`AUTHORITATIVE-ROADMAP-CURRENT.md`](../2026-09-14/AUTHORITATIVE-ROADMAP-CURRENT.md).
 
 > **Status:** **Decision recorded** — not implemented yet (preview / impersonation)  

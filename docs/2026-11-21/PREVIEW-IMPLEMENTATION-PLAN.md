@@ -1,6 +1,9 @@
 # Preview & Review — Implementation Plan
 
-**Status:** proposed (discussion) · **Date:** 2026-11-21 · **Design:** [`REVIEW-LINK-OPTIONS.md`](REVIEW-LINK-OPTIONS.md)
+**Status:** proposed (discussion) — **0% built** as of 2026-11-26: no `content_snapshots`, no `documents.snapshot_id`,
+no `environment` column on documents. The *variant* half of admin preview shipped separately as
+[`RFC-PREVIEW-001`](../2026-11-26/RFC-PREVIEW-001-AUDIENCE-PREVIEW.md); it does not replace this plan's P0.
+**Date:** 2026-11-21 · **Design:** [`REVIEW-LINK-OPTIONS.md`](REVIEW-LINK-OPTIONS.md)
 **Goal in one sentence:** a client opens a link, sees the real site with an unpublished change, comments on a section
 and approves — and the same seam serves admin preview, a staging host, and a "why did this user see this" trace.
 

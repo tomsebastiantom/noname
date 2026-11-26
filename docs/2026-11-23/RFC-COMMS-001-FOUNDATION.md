@@ -1,6 +1,7 @@
 # RFC — COMMS-001: the foundation (the record and the pipe)
 
-**Status:** **Draft — approve before 002 is written**
+**Status:** **Implemented** — the decisions below were approved and shipped with 002–004. Corrected 2026-11-26
+against [`BUILD-STATUS`](../2026-11-26/BUILD-STATUS.md); the only open item is the operator-level pass bar.
 **Date:** 2026-11-23
 **Baseline:** `43d4a6e` — code claims below were read in source at this commit.
 **Part of:** [RFC-COMMS-000 — the program](RFC-COMMS-000-PROGRAM.md)

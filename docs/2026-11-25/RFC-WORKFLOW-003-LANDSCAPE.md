@@ -92,7 +92,7 @@ broadcast worker.
 
 **Later**
 
-`fork`/`join`, canvas editor, tenant code (006, on demand).
+`fork`/`join`, canvas editor, tenant code ([007](RFC-WORKFLOW-007-TENANT-CODE-SANDBOX.md), on demand).
 
 ## 7. Comms workflows specifically
 
