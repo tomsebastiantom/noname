@@ -44,6 +44,9 @@ export interface WorkflowRunRow {
   awaitedEvent: AwaitedEvent | null;
   attempt: number;
   stepCount: number;
+  /** Set when this run was started by a `workflow` step; used for the depth guard. */
+  parentRunId: string | null;
+  parentStepId: string | null;
   /** Whoever claimed the run for this advance. A save from another token is ignored. */
   leaseToken: string | null;
   leaseExpiresAt: Date | null;
@@ -93,6 +96,9 @@ export interface CreateRunInput {
   driver: WorkflowDriver;
   currentStep: string | null;
   input: Record<string, unknown>;
+  /** Set when a `workflow` step started this run. */
+  parentRunId?: string | null;
+  parentStepId?: string | null;
 }
 
 export interface WorkflowRunStore {
@@ -162,3 +168,21 @@ export interface WorkflowRunnerPorts {
   /** Audience keys the user currently belongs to. */
   audienceMemberships?: (orgId: string, userId: string) => Promise<string[]>;
 }
+
+/** What a `workflow` step asks the service for — the runner never touches the store for this. */
+export interface SubWorkflowRequest {
+  orgId: string;
+  name: string;
+  input: Record<string, unknown>;
+  parentRunId: string;
+  parentStepId: string;
+}
+
+export interface SubWorkflowResult {
+  runId: string;
+  status: WorkflowRunStatus;
+  facts: Record<string, unknown>;
+  error?: string;
+}
+
+export type SubWorkflowHandler = (request: SubWorkflowRequest) => Promise<SubWorkflowResult>;

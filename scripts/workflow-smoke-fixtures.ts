@@ -104,3 +104,25 @@ export const foreachFeature: WorkflowDraft = {
     { id: "done", end: { reason: "all sent" } },
   ],
 };
+
+/** The callee: a small non-blocking sequence a parent can compose. */
+export const childFeature: WorkflowDraft = {
+  name: "smoke-child",
+  description: "transform then end — safe to call as a sub-workflow",
+  trigger: { event: "smoke.request" },
+  steps: [
+    { id: "mark", transform: { expr: "'child-ok'" } },
+    { id: "done", end: { reason: "child done" } },
+  ],
+};
+
+/** The parent: one `workflow` step that runs the callee as a linked child run. */
+export const parentFeature: WorkflowDraft = {
+  name: "smoke-parent",
+  description: "call smoke-child and record the child result",
+  trigger: { event: "smoke.request" },
+  steps: [
+    { id: "child", workflow: { name: "smoke-child", input: { source: "smoke" } } },
+    { id: "done", end: { reason: "parent done" } },
+  ],
+};

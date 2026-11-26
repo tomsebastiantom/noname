@@ -5,6 +5,8 @@ import {
   type WorkflowIssue,
 } from "./document";
 import type {
+  SubWorkflowRequest,
+  SubWorkflowResult,
   WorkflowDefinitionRow,
   WorkflowRunEventRow,
   WorkflowRunnerPorts,
@@ -129,11 +131,64 @@ async function mapWithConcurrency<T, R>(
   return results;
 }
 
+/** How deep a sub-workflow chain may go before it is refused. */
+const MAX_SUB_WORKFLOW_DEPTH = 5;
+
 export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowService {
   const now = () => deps.now?.() ?? new Date();
 
   async function runView(orgId: string, run: WorkflowRunRow): Promise<WorkflowRunView> {
     return { run, events: await deps.store.listEvents(orgId, run.id) };
+  }
+
+  /**
+   * A `workflow` step calls this: resolve the callee's latest **published** version, pin it onto a
+   * child run linked to the parent, and advance it inline. v1 refuses a callee that parks — a parent
+   * waiting on a child is a run-state design, and a half-built one would strand runs.
+   */
+  async function runSubWorkflow(request: SubWorkflowRequest): Promise<SubWorkflowResult> {
+    let depth = 0;
+    let cursor = await deps.store.getRun(request.orgId, request.parentRunId);
+    while (cursor?.parentRunId && depth <= MAX_SUB_WORKFLOW_DEPTH) {
+      depth += 1;
+      cursor = await deps.store.getRun(request.orgId, cursor.parentRunId);
+    }
+    if (depth >= MAX_SUB_WORKFLOW_DEPTH) {
+      throw new Error(`sub-workflow depth limit ${MAX_SUB_WORKFLOW_DEPTH} reached`);
+    }
+
+    const callee = await deps.store.findPublishedByName(request.orgId, request.name);
+    if (!callee) throw new Error(`no published workflow named "${request.name}"`);
+
+    // The inline driver excludes parking steps, which is exactly the v1 restriction.
+    const validated = validateWorkflowDocument(callee.document, { driver: "inline" });
+    if (!validated.valid) {
+      const first = validated.issues[0];
+      throw new Error(
+        `"${request.name}" cannot run as a sub-workflow: ${first?.message ?? "invalid definition"}`,
+      );
+    }
+    const first = validated.document.steps[0];
+    if (!first) throw new Error(`"${request.name}" has no steps`);
+
+    const child = await deps.store.createRun({
+      orgId: request.orgId,
+      definitionId: callee.id,
+      name: callee.name,
+      version: callee.version,
+      driver: "inline",
+      currentStep: first.id,
+      input: request.input,
+      parentRunId: request.parentRunId,
+      parentStepId: request.parentStepId,
+    });
+    const view = await advanceAndView(request.orgId, child);
+    return {
+      runId: child.id,
+      status: view.run.status,
+      facts: view.run.facts,
+      ...(view.run.error ? { error: view.run.error } : {}),
+    };
   }
 
   async function advanceAndView(
@@ -156,6 +211,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       store: deps.store,
       ports: deps.ports,
       now,
+      subWorkflow: runSubWorkflow,
       ...(resume ? { resume } : {}),
     });
     return runView(orgId, advanced);

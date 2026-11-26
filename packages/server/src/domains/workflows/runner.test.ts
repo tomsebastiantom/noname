@@ -586,6 +586,76 @@ describe("workflow runner (P1)", () => {
     expect(overCap.error).toContain("exceeds max 2");
   });
 
+  it("runs a sub-workflow through the injected handler and records the child result", async () => {
+    const document: WorkflowDocument = {
+      name: "parent",
+      trigger: { event: "order.paid" },
+      steps: [
+        { id: "child", workflow: { name: "order-followup", input: { source: "parent" } } },
+        { id: "done", end: {} },
+      ],
+    };
+    const store = createMemoryWorkflowStore();
+    const subWorkflow = vi.fn(async () => ({
+      runId: "child-run",
+      status: "done" as const,
+      facts: { result: 7 },
+    }));
+    const run = await start(store, document);
+
+    const result = await advance(run, definition(document), {
+      store,
+      ports: ports(),
+      now: () => T0,
+      subWorkflow,
+    });
+
+    expect(result.status).toBe("done");
+    expect(result.facts.child).toEqual({
+      runId: "child-run",
+      status: "done",
+      facts: { result: 7 },
+    });
+    expect(subWorkflow).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: "order-followup",
+        input: { source: "parent" },
+        parentRunId: run.id,
+        parentStepId: "child",
+      }),
+    );
+  });
+
+  it("refuses a sub-workflow that parks or is not configured", async () => {
+    const document: WorkflowDocument = {
+      name: "parent",
+      trigger: { event: "order.paid" },
+      steps: [{ id: "child", workflow: { name: "parking-child" } }],
+    };
+    const store = createMemoryWorkflowStore();
+
+    const notConfigured = await advance(await start(store, document), definition(document), {
+      store,
+      ports: ports(),
+      now: () => T0,
+    });
+    expect(notConfigured.status).toBe("failed");
+    expect(notConfigured.error).toContain("not configured");
+
+    const parks = await advance(await start(store, document), definition(document), {
+      store,
+      ports: ports(),
+      now: () => T0,
+      subWorkflow: async () => ({
+        runId: "child-run",
+        status: "waiting" as const,
+        facts: {},
+      }),
+    });
+    expect(parks.status).toBe("failed");
+    expect(parks.error).toContain("parks");
+  });
+
   it("resolves an audience fact and branches on it", async () => {
     const document: WorkflowDocument = {
       name: "audience-branch",

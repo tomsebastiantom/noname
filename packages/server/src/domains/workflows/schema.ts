@@ -61,6 +61,9 @@ export const workflowRuns = pgTable(
     awaitedEvent: jsonb("awaited_event"),
     attempt: integer("attempt").notNull().default(0),
     stepCount: integer("step_count").notNull().default(0),
+    /** A `workflow` step's child run: the parent link is also the depth guard for nesting. */
+    parentRunId: uuid("parent_run_id"),
+    parentStepId: text("parent_step_id"),
     /**
      * Claim/lease: a worker that takes a run owns it until its lease expires. `save_run` checks the
      * token, so a stale worker cannot overwrite a run another worker reclaimed.
@@ -75,6 +78,7 @@ export const workflowRuns = pgTable(
     index("workflow_runs_org_status").on(table.orgId, table.status),
     index("workflow_runs_due").on(table.status, table.nextStepAt),
     index("workflow_runs_lease").on(table.status, table.leaseExpiresAt),
+    index("workflow_runs_parent").on(table.parentRunId),
   ],
 );
 

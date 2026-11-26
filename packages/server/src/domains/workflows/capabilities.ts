@@ -76,11 +76,6 @@ const NOT_YET: WorkflowNotYet[] = [
     unlock: "When an operator flow needs a comparison the declarative operators cannot express.",
   },
   {
-    feature: "sub-workflow",
-    reason: "Calling one workflow from another needs version pinning of the callee.",
-    unlock: "P2.",
-  },
-  {
     feature: "fork",
     reason:
       "Parallel branches and joins are later; most operator flows are linear with one branch.",

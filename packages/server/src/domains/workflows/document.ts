@@ -29,6 +29,7 @@ export const WORKFLOW_STEP_TYPES = [
   "transform",
   "switch",
   "foreach",
+  "workflow",
   "end",
 ] as const;
 export type WorkflowStepType = (typeof WORKFLOW_STEP_TYPES)[number];
@@ -208,6 +209,18 @@ const foreachParameters = z.strictObject({
   steps: z.array(nestedStepSchema).min(1).max(WORKFLOW_LIMITS.maxForeachSteps),
 });
 
+/**
+ * A sub-workflow call. The callee's **published version is pinned onto the child run** at call time,
+ * so a later publish cannot change a parent in flight. Blocking callees (anything that parks) are
+ * refused at call time in v1 — see the runner's explicit failure — because a parent that must wait
+ * on a child is a run-state design this phase does not claim.
+ */
+const workflowParameters = z.strictObject({
+  name: z.string().regex(DOC_NAME_RE),
+  /** Static input for the callee; it receives nothing else from the parent's facts in v1. */
+  input: z.record(z.string().min(1).max(128), z.unknown()).optional(),
+});
+
 const stepModifiers = {
   retry: workflowRetrySchema.optional(),
   catch: targetSchema.optional(),
@@ -228,6 +241,7 @@ const stepSchemas = {
   transform: z.strictObject({ ...stepBase, transform: transformParameters }),
   switch: z.strictObject({ ...stepBase, switch: switchParameters }),
   foreach: z.strictObject({ ...stepBase, foreach: foreachParameters }),
+  workflow: z.strictObject({ ...stepBase, workflow: workflowParameters }),
   end: z.strictObject({ ...stepBase, end: endParameters }),
 } satisfies Record<WorkflowStepType, z.ZodType>;
 
@@ -241,6 +255,7 @@ export const workflowStepSchema = z.union([
   stepSchemas.transform,
   stepSchemas.switch,
   stepSchemas.foreach,
+  stepSchemas.workflow,
   stepSchemas.end,
 ]);
 
@@ -271,6 +286,8 @@ export function stepParametersSchema(type: WorkflowStepType): z.ZodType {
       return switchParameters;
     case "foreach":
       return foreachParameters;
+    case "workflow":
+      return workflowParameters;
     case "end":
       return endParameters;
   }
@@ -288,6 +305,8 @@ export const WORKFLOW_STEP_SUMMARIES: Record<WorkflowStepType, string> = {
   switch: "Branch on facts. Pure and recorded: the run shows the facts it decided on.",
   foreach:
     "Run a short linear sequence once per item in a bounded list. One step, no waits inside; the item is bound in facts.",
+  workflow:
+    "Call another published workflow; its version is pinned onto a child run. v1 requires a callee that does not wait.",
   end: "Terminate the run, optionally recording why.",
 };
 
@@ -721,6 +740,16 @@ export function validateWorkflowDocument(
           code: "limit_exceeded",
           path: `steps[${index}].foreach`,
           message: `Worst case is ${maxItems} items × ${step.foreach.steps.length} nested steps = ${worstCase} executions; the ceiling is ${WORKFLOW_LIMITS.maxForeachExecutions}. Lower \`max\` or shorten the sequence.`,
+        });
+      }
+    }
+
+    if ("workflow" in step) {
+      if (step.workflow.name === document.name) {
+        issues.push({
+          code: "invalid_value",
+          path: `steps[${index}].workflow.name`,
+          message: `A workflow cannot call itself ("${document.name}"); there is no recursion guard in grammar, so it is refused here.`,
         });
       }
     }

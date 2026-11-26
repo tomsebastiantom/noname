@@ -44,6 +44,7 @@ const cartRecovery = {
       },
     },
     { id: "wait2", wait: { hours: 24 } },
+    { id: "followup", workflow: { name: "order-followup", input: { source: "cart" } } },
     {
       id: "pay",
       await: { event: "payment.succeeded", timeout: { days: 5 } },
@@ -66,6 +67,7 @@ describe("workflow document grammar (P0)", () => {
       "branch",
       "email",
       "wait2",
+      "followup",
       "pay",
     ]);
   });
@@ -280,7 +282,7 @@ describe("workflow document grammar (P0)", () => {
   });
 
   it("covers every step type with at least one accepted example", () => {
-    // The manifest promises these eight; a type with no accepted shape would be a phantom capability.
+    // The manifest promises these nine; a type with no accepted shape would be a phantom capability.
     expect(WORKFLOW_STEP_TYPES).toEqual([
       "send",
       "wait",
@@ -289,11 +291,36 @@ describe("workflow document grammar (P0)", () => {
       "transform",
       "switch",
       "foreach",
+      "workflow",
       "end",
     ]);
     for (const type of WORKFLOW_STEP_TYPES) {
       expect(cartRecovery.steps.some((step) => type in step) || type === "end").toBe(true);
     }
+  });
+
+  it("accepts a sub-workflow call and refuses one that calls its own document", () => {
+    const valid = validateWorkflowDocument({
+      name: "parent",
+      trigger: { event: "order.paid" },
+      steps: [
+        { id: "child", workflow: { name: "order-followup", input: { source: "parent" } } },
+        { id: "done", end: {} },
+      ],
+    });
+    expect(valid.valid).toBe(true);
+
+    const recursive = validateWorkflowDocument({
+      name: "parent",
+      trigger: { event: "order.paid" },
+      steps: [{ id: "self", workflow: { name: "parent" } }],
+    });
+    expect(recursive.valid).toBe(false);
+    expect(
+      issuesOf(recursive)
+        .map((issue) => issue.message)
+        .join(" "),
+    ).toContain("cannot call itself");
   });
 
   it("accepts a bounded foreach and rejects the shapes v1 refuses", () => {

@@ -240,6 +240,75 @@ describe("workflow service (P1)", () => {
     expect(after?.leaseToken).toBeNull();
   });
 
+  it("runs a published callee as a linked child run with its version pinned", async () => {
+    const { service, store } = setup();
+    await publish(service, {
+      name: "child-flow",
+      trigger: { event: "order.paid" },
+      steps: [
+        { id: "mark", transform: { expr: "'ok'" } },
+        { id: "done", end: {} },
+      ],
+    });
+    await publish(service, {
+      name: "parent-flow",
+      trigger: { event: "order.paid" },
+      steps: [
+        { id: "call", workflow: { name: "child-flow" } },
+        { id: "done", end: {} },
+      ],
+    });
+
+    const started = await service.startRun("org-1", "admin-1", { name: "parent-flow" });
+    if (!started.ok) throw new Error(started.error);
+    expect(started.value.run.status).toBe("done");
+
+    const childRef = started.value.run.facts.call as {
+      runId: string;
+      status: string;
+      facts: Record<string, unknown>;
+    };
+    expect(childRef.status).toBe("done");
+    expect(childRef.facts.mark).toBe("ok");
+
+    const child = await store.getRun("org-1", childRef.runId);
+    expect(child?.parentRunId).toBe(started.value.run.id);
+    expect(child?.parentStepId).toBe("call");
+    expect(child?.version).toBe(1);
+  });
+
+  it("refuses a callee that parks, and one that does not exist", async () => {
+    const { service } = setup();
+    await publish(service, {
+      name: "parking-child",
+      trigger: { event: "order.paid" },
+      steps: [
+        { id: "pause", wait: { hours: 1 } },
+        { id: "done", end: {} },
+      ],
+    });
+    await publish(service, {
+      name: "parent-parks",
+      trigger: { event: "order.paid" },
+      steps: [{ id: "call", workflow: { name: "parking-child" } }],
+    });
+
+    const parks = await service.startRun("org-1", "admin-1", { name: "parent-parks" });
+    if (!parks.ok) throw new Error(parks.error);
+    expect(parks.value.run.status).toBe("failed");
+    expect(parks.value.run.error).toContain("sub-workflow");
+
+    await publish(service, {
+      name: "parent-missing",
+      trigger: { event: "order.paid" },
+      steps: [{ id: "call", workflow: { name: "does-not-exist" } }],
+    });
+    const missing = await service.startRun("org-1", "admin-1", { name: "parent-missing" });
+    if (!missing.ok) throw new Error(missing.error);
+    expect(missing.value.run.status).toBe("failed");
+    expect(missing.value.run.error).toContain("no published workflow");
+  });
+
   it("cancels a run and refuses further resumption", async () => {
     const { service } = setup();
     await publish(service, waiting);

@@ -67,13 +67,14 @@ describe("workflow capability manifest (P0 drift gate)", () => {
 
   it("names the deferred vocabulary with a reason and an unlock, so a rejection can point at it", () => {
     const features = manifest.notYet.map((entry) => entry.feature);
-    for (const expected of ["task", "expr", "sub-workflow", "call"]) {
+    for (const expected of ["task", "expr", "call"]) {
       expect(features).toContain(expected);
     }
     // Built in v1.1: a deferred list that still names them would tell a builder the opposite of the truth.
     expect(features).not.toContain("transform");
     expect(features).not.toContain("retry");
     expect(features).not.toContain("foreach");
+    expect(features).not.toContain("sub-workflow");
     for (const entry of manifest.notYet) {
       expect(entry.reason.length).toBeGreaterThan(0);
       expect(entry.unlock.length).toBeGreaterThan(0);

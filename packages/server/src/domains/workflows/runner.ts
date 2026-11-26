@@ -9,6 +9,7 @@ import {
 } from "./document";
 import type {
   AwaitedEvent,
+  SubWorkflowHandler,
   WorkflowDefinitionRow,
   WorkflowRunEventType,
   WorkflowRunnerPorts,
@@ -38,6 +39,8 @@ export interface AdvanceDeps {
   ports: WorkflowRunnerPorts;
   now?: () => Date;
   budget?: number;
+  /** Set by the service: how a `workflow` step starts and runs a child run. */
+  subWorkflow?: SubWorkflowHandler;
   /**
    * Why a parked run is advancing. `event` completes the `await` with an external fact and follows its
    * normal continuation; `deadline` (the default, and what a manual resume means) takes `onTimeout`.
@@ -79,6 +82,7 @@ interface StepContext {
   ports: WorkflowRunnerPorts;
   now: Date;
   followingStepId: string | null;
+  subWorkflow?: SubWorkflowHandler;
 }
 
 export async function advance(
@@ -181,6 +185,7 @@ export async function advance(
       ports: deps.ports,
       now,
       followingStepId: followingStepId(steps, step),
+      ...(deps.subWorkflow ? { subWorkflow: deps.subWorkflow } : {}),
     };
 
     // Retry runs immediately inside this tick; `catch` routes an exhausted step instead of failing
@@ -400,6 +405,47 @@ const EXECUTORS: Record<WorkflowStepType, StepExecutor> = {
   foreach: (step, context) => {
     if (!("foreach" in step)) return unknownStep();
     return executeForeach(step, context);
+  },
+  workflow: async (step, context) => {
+    if (!("workflow" in step)) return unknownStep();
+    if (!context.subWorkflow) {
+      return {
+        kind: "fail",
+        error: "workflow: sub-workflows are not configured on this deployment",
+      };
+    }
+    try {
+      const result = await context.subWorkflow({
+        orgId: context.orgId,
+        name: step.workflow.name,
+        input: step.workflow.input ?? {},
+        parentRunId: context.runId,
+        parentStepId: step.id,
+      });
+      if (result.status === "done") {
+        return {
+          kind: "next",
+          next: nextAfter(step, context),
+          facts: {
+            [step.id]: { runId: result.runId, status: result.status, facts: result.facts },
+          },
+          details: { childRunId: result.runId, childStatus: result.status },
+        };
+      }
+      if (result.status === "waiting") {
+        // Honest refusal: a parent that must wait on a child is a run-state design not in v1.
+        return {
+          kind: "fail",
+          error: `workflow: "${step.workflow.name}" parks; a blocking sub-workflow is not supported yet`,
+        };
+      }
+      return {
+        kind: "fail",
+        error: `workflow: "${step.workflow.name}" ${result.status}${result.error ? `: ${result.error}` : ""}`,
+      };
+    } catch (cause) {
+      return { kind: "fail", error: `workflow: ${messageOf(cause)}` };
+    }
   },
   switch: (step, context) => {
     if (!("switch" in step)) return unknownStep();

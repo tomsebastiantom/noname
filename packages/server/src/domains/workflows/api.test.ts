@@ -70,6 +70,7 @@ describe("workflow contract routes (P0)", () => {
       "transform",
       "switch",
       "foreach",
+      "workflow",
       "end",
     ]);
     expect(body.data.notYet.some((entry) => entry.feature === "task")).toBe(true);

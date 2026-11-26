@@ -7,9 +7,11 @@ import type { WorkflowDraft } from "./workflow-smoke-fixtures";
 import {
   awaitEventFeature,
   awaitTimeoutFeature,
+  childFeature,
   durableFeature,
   foreachFeature,
   linearFeature,
+  parentFeature,
   retryFeature,
   transformFeature,
 } from "./workflow-smoke-fixtures";
@@ -259,6 +261,32 @@ async function main() {
       sends: loopSends,
       facts: looped.value.run.facts,
       events: looped.value.events.map(
+        (event) => `${event.seq}:${event.type}:${event.stepId ?? "-"}`,
+      ),
+    };
+
+    // 8. Sub-workflow: the parent calls a published callee as a linked child run.
+    await publish(connection.service, childFeature);
+    await publish(connection.service, parentFeature);
+    const composed = await connection.service.startRun(ORG, "smoke", {
+      name: parentFeature.name,
+    });
+    assert(composed.ok, "startRun parent");
+    assert(composed.value.run.status === "done", `parent status ${composed.value.run.status}`);
+    const childRef = composed.value.run.facts.child as
+      | { runId?: string; status?: string; facts?: Record<string, unknown> }
+      | undefined;
+    assert(childRef?.status === "done", `child status ${String(childRef?.status)}`);
+    assert(childRef?.facts?.mark === "child-ok", "child facts were not recorded on the parent");
+    const childRun = childRef?.runId
+      ? await connection.store.getRun(ORG, childRef.runId)
+      : null;
+    assert(childRun?.parentRunId === composed.value.run.id, "child run has no parent link");
+    results.subWorkflow = {
+      parentStatus: composed.value.run.status,
+      child: { runId: childRef?.runId, status: childRef?.status, version: childRun?.version },
+      childParentStep: childRun?.parentStepId,
+      events: composed.value.events.map(
         (event) => `${event.seq}:${event.type}:${event.stepId ?? "-"}`,
       ),
     };
