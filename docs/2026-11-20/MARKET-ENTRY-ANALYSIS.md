@@ -67,16 +67,21 @@ Docs are claims; code is truth. Checked in the checkout rather than inherited fr
 | Release control (records, per-tenant pointers, channels/rings, migration policy, rollback) | **real code with tests** | `domains/release/` |
 | Eval gate + three-valued verdict (`pass`/`block`/`unverified`/`missing`), rollout refuses blocked tenants | implemented 2026-11-12 | [GATE-VERDICT](../2026-11-12/GATE-VERDICT.md) |
 | Platform audit + NDJSON export | implemented 2026-11-12 | [PLATFORM-AUDIT](../2026-11-12/PLATFORM-AUDIT.md) |
-| **Audit integrity binding (`integrityHash`)** | **NOT BUILT** — a column and an optional port field; nothing computes it; no `domains/audit/` | `domains/evidence/schema.ts:29`, `ports.ts:13` |
+| **Release attestation record** | **BUILT 2026-11-20** — `domains/attestation`: in-toto/SLSA build + approval statements, DSSE signing via Vault, per-org hash chain (advisory-lock sequencing), JSONL export, `GET /api/releases/:id/record`; wired in `bootstrap.ts`; 45 tests pass | `packages/server/src/domains/attestation/`, [INTEGRITY-RECORD-DESIGN](INTEGRITY-RECORD-DESIGN.md), [RFC-RELEASE-RECORD-VERIFIER](RFC-RELEASE-RECORD-VERIFIER.md) |
+| **Independent verifier tool** | **NOT BUILT** — the verifier is specified in the RFC; no CLI/script implements it, so a third party cannot yet check a bundle without our code | [RFC-RELEASE-RECORD-VERIFIER](RFC-RELEASE-RECORD-VERIFIER.md) |
+| `integrityHash` (evidence column) | **Legacy / superseded** — still a column nothing writes; the attestation record uses `payload_digest` + chain instead | `domains/evidence/schema.ts:29` |
 | **Billing / metering / subscription** | **NOT BUILT** — no billing domain exists | domain list |
 | Production deploy (custom domains, SSL, real webhooks) | open P0 items | [roadmap P0](../2026-09-14/AUTHORITATIVE-ROADMAP-CURRENT.md) |
 | Commerce, collab editor, analytics/personalization | implemented for current scope — **not** the entry (see §6) | roadmap |
 
-**The finding that should change our roadmap:** the built half (release, tenants, permissions, gate) is the half
-that Vercel and Cloudflare now ship with hosting. The unbuilt half (integrity binding + export) is the only
-defensible half. **Our moat claim and our code are anti-correlated** — we describe a provable record and we cannot
-produce one. That is the best possible argument for spending the next quarter on the unbuilt half, and the worst
-possible argument for pitching the built half as a platform.
+**Correction (2026-11-21, after re-checking the checkout):** the first version of this section said the integrity record was
+unbuilt. That was accurate when written and is **now false** — `domains/attestation` landed on 2026-11-20 with the whole
+chain of custody (build statement, approval statement bound to the build digest, DSSE signature, per-org hash chain,
+export bundle, tenant-scoped endpoint) and 45 passing tests. The moat claim and the code are no longer anti-correlated.
+
+**What is still missing is the verifier.** The RFC specifies how a third party checks a bundle out-of-band; nothing
+implements it. Until that exists, a record can be *produced* but not independently *checked*, which is exactly the
+distinction an auditor will press on. That is now the first build item, not the record itself.
 
 ---
 
@@ -213,8 +218,9 @@ not clone repositories, access application code in customer environments, requir
 agents into customer production. That gap is structural and permanent. Our job is to own the accountability layer for
 an estate the builder will never see.
 
-**What we must not claim until it is true:** "provable", "audit-ready", "integrity-bound". The hash is a column
-nothing writes.
+**What we may claim, precisely:** the record is real and exportable today. What we may **not** claim is that a third
+party can *verify* it without our code — the verifier is specified, not built. And an unsigned deployment exports
+honestly as `signed: false`; only a deployment with signing configured can claim signature-level assurance.
 
 ### 6.2 Hedge — OEM / vertical with a non-delegable obligation
 
@@ -279,8 +285,10 @@ researched yet.
 
 ## 7. What to build next (in this order, nothing else)
 
-1. **Integrity binding + export** — compute and store the hash, make the record exportable and verifiable. This is
-   days-to-weeks of work and it is the only defensible half of the pitch. Nothing customer-facing ships before it.
+1. **Independent verifier + signed export** — the record, the chain and the export already exist and are wired; what is
+   missing is a standalone verifier (specified in [RFC-RELEASE-RECORD-VERIFIER](RFC-RELEASE-RECORD-VERIFIER.md)) so a
+   third party can check a bundle without importing our code, plus signing configured everywhere we claim assurance.
+   Nothing customer-facing ships before an export can be checked by someone who does not trust us.
 2. **One live client domain with an observed rollback** — closes the four open P0s (custom domains, SSL, deployment
    verification, real external webhook). If this cannot be done in a week, every date in this document is fiction.
 3. **Packaging for someone else's cluster** (if we sell model (iii) — see §6.4) — Helm chart or operator, documented
