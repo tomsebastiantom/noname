@@ -44,11 +44,12 @@ agreed.
 |---|---|---|---|---|
 | [001](RFC-WORKFLOW-001-EXECUTION-MODEL.md) | Execution model: vocabulary, drivers, migration, authoring split | — | **proposed** | — |
 | [002](RFC-WORKFLOW-002-RUNNER.md) | Runner: tables, `advance()`, inline + durable drivers, resume, budget | 001 | **proposed** | 1 wk |
-| 003 | Vocabulary surface: validation, capability manifest, expressions (JSONata), `transform`, `foreach` | 001, 002 | not written | 1 wk |
-| 004 | Governance: draft → publish, agent drafts, version pinning, retention | 002 | not written | 1 wk |
-| 005 | Migration: cart's synchronous rules to the inline driver, `machine → workflow` translator, delete `domains/machines` | 002, 003 | not written | 1 wk |
-| [COMMS-005](RFC-COMMS-005-WORKFLOWS.md) | First consumer: comms steps, gate interaction, acceptance | 003 | **design** | 1 wk |
-| 006 | Tenant code execution (sandboxed functions) — **only if a paying requirement appears** | 002–004 | **deliberately not written** | — |
+| [003](RFC-WORKFLOW-003-LANDSCAPE.md) | Cloud landscape and the derived feature set (workflow + comms) | — | **reference** | — |
+| 004 | Vocabulary surface: validation, capability manifest, expressions (JSONata), `transform`, `foreach`, sub-workflows | 001, 002 | not written | 1 wk |
+| 005 | Governance: draft → publish, agent drafts, version pinning, retention | 002 | not written | 1 wk |
+| 006 | Migration: cart's synchronous rules to the inline driver, `machine → workflow` translator, delete `domains/machines` | 002, 004 | not written | 1 wk |
+| [COMMS-005](RFC-COMMS-005-WORKFLOWS.md) | First consumer: comms steps, gate interaction, acceptance | 004 | **design** | 1 wk |
+| 007 | Tenant code execution (sandboxed functions) — **only if a paying requirement appears** | 002–005 | **deliberately not written** | — |
 
 **Parallel starts.** 002 (runner) and 003 (vocabulary surface) touch different files: the runner owns
 execution, the vocabulary owns schema/validation. They can be built side by side against 001's document.
