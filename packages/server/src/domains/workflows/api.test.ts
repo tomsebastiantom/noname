@@ -67,6 +67,7 @@ describe("workflow contract routes (P0)", () => {
       "wait",
       "await",
       "resolve",
+      "transform",
       "switch",
       "end",
     ]);

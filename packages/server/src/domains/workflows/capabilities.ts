@@ -8,6 +8,7 @@ import {
   WORKFLOW_STEP_TYPES,
   type WorkflowDriver,
   type WorkflowStepType,
+  workflowRetrySchema,
 } from "./document";
 
 /**
@@ -44,10 +45,19 @@ export interface WorkflowNotYet {
   unlock: string;
 }
 
+export interface WorkflowModifierCapability {
+  name: "retry" | "catch";
+  summary: string;
+  /** JSON Schema (input) for the modifier's value, generated from the validator's schema. */
+  parameters: Record<string, unknown>;
+}
+
 export interface WorkflowCapabilities {
   version: string;
   drivers: WorkflowDriverCapability[];
   steps: WorkflowStepCapability[];
+  /** Fields every step may carry; not step types, and validated by the same grammar. */
+  modifiers: WorkflowModifierCapability[];
   limits: typeof WORKFLOW_LIMITS;
   notYet: WorkflowNotYet[];
 }
@@ -62,23 +72,12 @@ const NOT_YET: WorkflowNotYet[] = [
   {
     feature: "expr",
     reason:
-      "JSONata conditions are the v1.1 vocabulary surface. Accepting one in v1 would publish a condition the runner cannot evaluate.",
-    unlock: "RFC-WORKFLOW-004 vocabulary v1.1 (build sequence P2).",
-  },
-  {
-    feature: "transform",
-    reason:
-      "Reshaping data is a vocabulary step in v1.1; today that would have to be an external action.",
-    unlock: "P2, with `expr`.",
+      "JSONata conditions on a `switch` are not accepted yet: `transform` evaluates expressions, but a condition is a different surface and a half-evaluated guard is worse than a rejection.",
+    unlock: "When an operator flow needs a comparison the declarative operators cannot express.",
   },
   {
     feature: "foreach",
     reason: "Loops need a concurrency cap and a per-item budget that the runner does not have yet.",
-    unlock: "P2.",
-  },
-  {
-    feature: "retry",
-    reason: "Retry/catch needs per-step failure semantics and a recorded attempt timeline.",
     unlock: "P2.",
   },
   {
@@ -135,6 +134,20 @@ export function workflowCapabilities(): WorkflowCapabilities {
         io: "input",
       }) as Record<string, unknown>,
     })),
+    modifiers: [
+      {
+        name: "retry",
+        summary:
+          "Total attempts including the first (1–5, default 1). Retries run immediately within the same tick; durable backoff is not claimed yet.",
+        parameters: z.toJSONSchema(workflowRetrySchema, { io: "input" }) as Record<string, unknown>,
+      },
+      {
+        name: "catch",
+        summary:
+          "Target taken when the attempts are exhausted, instead of failing the run. The error is stored as a fact under the step id.",
+        parameters: { type: "string", description: "A step id or the literal `end`." },
+      },
+    ],
     limits: WORKFLOW_LIMITS,
     notYet: NOT_YET,
   };

@@ -51,6 +51,7 @@ export type WorkflowRunEventType =
   | "run_started"
   | "step_started"
   | "step_completed"
+  | "step_failed"
   | "send_skipped"
   | "parked"
   | "resumed"

@@ -9,6 +9,8 @@ import {
   awaitTimeoutFeature,
   durableFeature,
   linearFeature,
+  retryFeature,
+  transformFeature,
 } from "./workflow-smoke-fixtures";
 
 /**
@@ -39,6 +41,8 @@ interface Connection {
   store: ReturnType<typeof createWorkflowPostgresStore>;
   service: ReturnType<typeof createWorkflowService>;
   deliveries: string[];
+  /** Attempts against the deliberately flaky trigger, so the retry path is observable. */
+  flaky: { attempts: number };
   close: () => Promise<void>;
 }
 
@@ -46,10 +50,16 @@ function connect(url: string): Connection {
   const db = createDatabase(url);
   const store = createWorkflowPostgresStore(db);
   const deliveries: string[] = [];
+  const flaky = { attempts: 0 };
   const service = createWorkflowService({
     store,
     ports: {
       notify: async (_orgId, input) => {
+        // One controlled failure so the retry path is exercised for real, not just in a mock.
+        if (input.trigger === "smoke.flaky") {
+          flaky.attempts += 1;
+          if (flaky.attempts === 1) throw new Error("flaky provider");
+        }
         deliveries.push(input.idempotencyKey);
         return { deliveryId: `smoke-delivery-${deliveries.length}` };
       },
@@ -61,6 +71,7 @@ function connect(url: string): Connection {
     store,
     service,
     deliveries,
+    flaky,
     close: async () => {
       await (db as unknown as { $client: { end: () => Promise<void> } }).$client.end();
     },
@@ -194,6 +205,42 @@ async function main() {
     results.awaitTimeout = {
       status: timedOutView?.run.status,
       events: timedOutView?.events.map((event) => `${event.seq}:${event.type}:${event.stepId ?? "-"}`),
+    };
+
+    // 5. Transform: a pure JSONata mapping, then a branch on the mapped fact.
+    await publish(connection.service, transformFeature);
+    const transformed = await connection.service.startRun(ORG, "smoke", {
+      name: transformFeature.name,
+      input: { items: [{ price: 32 }, { price: 10 }] },
+    });
+    assert(transformed.ok, "startRun transform");
+    assert(
+      transformed.value.run.status === "done",
+      `transform status ${transformed.value.run.status}`,
+    );
+    assert(transformed.value.run.facts.total === 42, "transform did not sum the items");
+    results.transform = {
+      facts: transformed.value.run.facts,
+      events: transformed.value.events.map(
+        (event) => `${event.seq}:${event.type}:${event.stepId ?? "-"}`,
+      ),
+    };
+
+    // 6. Retry: the stub fails the first call; the step's second attempt succeeds.
+    await publish(connection.service, retryFeature);
+    const retried = await connection.service.startRun(ORG, "smoke", {
+      name: retryFeature.name,
+      input: { to: "smoke@example.com" },
+    });
+    assert(retried.ok, "startRun retry");
+    assert(connection.flaky.attempts === 2, `flaky attempts ${connection.flaky.attempts}`);
+    assert(retried.value.run.status === "done", `retry status ${retried.value.run.status}`);
+    results.retry = {
+      attempts: connection.flaky.attempts,
+      status: retried.value.run.status,
+      events: retried.value.events.map(
+        (event) => `${event.seq}:${event.type}:${event.stepId ?? "-"}`,
+      ),
     };
 
     console.log(JSON.stringify(results, null, 2));

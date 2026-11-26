@@ -1,3 +1,4 @@
+import jsonata from "jsonata";
 import { z } from "zod";
 
 /**
@@ -20,7 +21,15 @@ import { z } from "zod";
  *    because "the workflow quietly did nothing" is the failure mode the epic exists to prevent.
  */
 
-export const WORKFLOW_STEP_TYPES = ["send", "wait", "await", "resolve", "switch", "end"] as const;
+export const WORKFLOW_STEP_TYPES = [
+  "send",
+  "wait",
+  "await",
+  "resolve",
+  "transform",
+  "switch",
+  "end",
+] as const;
 export type WorkflowStepType = (typeof WORKFLOW_STEP_TYPES)[number];
 
 export const WORKFLOW_DRIVERS = ["inline", "durable"] as const;
@@ -37,6 +46,10 @@ export const WORKFLOW_LIMITS = {
   maxConditionEntries: 20,
   maxVariables: 20,
   maxDescriptionLength: 500,
+  /** A transform is a mapping, not a program. */
+  maxExpressionLength: 2_000,
+  /** Total attempts for a step, including the first (1 = no retry). */
+  maxStepAttempts: 5,
 } as const;
 
 /** The reserved target that terminates a run without needing an `end` step. */
@@ -118,6 +131,11 @@ const awaitParameters = z.strictObject({
   onTimeout: targetSchema.optional(),
 });
 
+const transformParameters = z.strictObject({
+  /** A pure JSONata expression over `{ facts, input }`; the result is stored as a fact under the step id. */
+  expr: z.string().min(1).max(WORKFLOW_LIMITS.maxExpressionLength),
+});
+
 const switchCaseSchema = z.strictObject({
   when: conditionSchema.optional(),
   // `then` would make every literal switch case a thenable object in JS (and the repo's lint gate
@@ -131,10 +149,25 @@ const endParameters = z.strictObject({
   reason: z.string().min(1).max(200).optional(),
 });
 
+/**
+ * Step modifiers, not step types. `retry` is a total-attempt count (1 = no retry) and retries run
+ * immediately inside the tick — durable backoff is deliberately not claimed until it exists.
+ * `catch` is a target taken when the attempts are exhausted; without it the run fails.
+ */
+export const workflowRetrySchema = z.strictObject({
+  attempts: z.number().int().min(1).max(WORKFLOW_LIMITS.maxStepAttempts),
+});
+
+const stepModifiers = {
+  retry: workflowRetrySchema.optional(),
+  catch: targetSchema.optional(),
+};
+
 const stepBase = {
   id: z.string().regex(STEP_ID_RE),
   /** Explicit successor. Absent means "the next step in order, or finish". */
   next: targetSchema.optional(),
+  ...stepModifiers,
 };
 
 const stepSchemas = {
@@ -142,6 +175,7 @@ const stepSchemas = {
   wait: z.strictObject({ ...stepBase, wait: waitParameters }),
   await: z.strictObject({ ...stepBase, await: awaitParameters }),
   resolve: z.strictObject({ ...stepBase, resolve: resolveParameters }),
+  transform: z.strictObject({ ...stepBase, transform: transformParameters }),
   switch: z.strictObject({ ...stepBase, switch: switchParameters }),
   end: z.strictObject({ ...stepBase, end: endParameters }),
 } satisfies Record<WorkflowStepType, z.ZodType>;
@@ -153,6 +187,7 @@ export const workflowStepSchema = z.union([
   stepSchemas.wait,
   stepSchemas.await,
   stepSchemas.resolve,
+  stepSchemas.transform,
   stepSchemas.switch,
   stepSchemas.end,
 ]);
@@ -178,6 +213,8 @@ export function stepParametersSchema(type: WorkflowStepType): z.ZodType {
       return awaitParameters;
     case "resolve":
       return resolveParameters;
+    case "transform":
+      return transformParameters;
     case "switch":
       return switchParameters;
     case "end":
@@ -192,6 +229,8 @@ export const WORKFLOW_STEP_SUMMARIES: Record<WorkflowStepType, string> = {
   await:
     "Let time pass until an external event arrives, or until the timeout — the timeout is itself a branch.",
   resolve: "Fetch one fact into facts (audience membership, cart, order, contact).",
+  transform:
+    "Evaluate a pure JSONata expression over facts and input; the result becomes a fact. A mapping, not a program.",
   switch: "Branch on facts. Pure and recorded: the run shows the facts it decided on.",
   end: "Terminate the run, optionally recording why.",
 };
@@ -215,6 +254,30 @@ export function durationToMs(duration: WorkflowDuration): number {
   if (typeof duration.hours === "number") return duration.hours * 3_600_000;
   if (typeof duration.days === "number") return duration.days * 86_400_000;
   return 0;
+}
+
+/**
+ * Transform expressions are JSONata — pure, total, no I/O (RFC-001 §12). The determinism denylist is
+ * deliberate: an audit record replays facts, so a transform that reads the clock or a random source
+ * would make the same run unreproducible. `$eval` is refused outright rather than sandboxed.
+ */
+const NON_DETERMINISTIC = /\$(now|millis|random|eval|env)\s*\(/;
+
+export function validateTransformExpression(expr: string): string | null {
+  if (NON_DETERMINISTIC.test(expr)) {
+    return "The expression calls $now/$millis/$random/$eval/$env; a transform must be a pure mapping.";
+  }
+  try {
+    jsonata(expr);
+    return null;
+  } catch (cause) {
+    return `The JSONata expression does not parse: ${cause instanceof Error ? cause.message : String(cause)}`;
+  }
+}
+
+/** Compile once per execution site; the validator uses the same parser. */
+export function compileTransformExpression(expr: string) {
+  return jsonata(expr);
 }
 
 export type WorkflowIssueCode =
@@ -318,7 +381,9 @@ function detectStepKind(step: Record<string, unknown>): {
   unknownKeys: string[];
   candidates: string[];
 } {
-  const candidates = Object.keys(step).filter((key) => key !== "id" && key !== "next");
+  // Modifiers are legal on every step, so they are not "verbs" when deciding what the step is.
+  const MODIFIER_KEYS = new Set(["id", "next", "retry", "catch"]);
+  const candidates = Object.keys(step).filter((key) => !MODIFIER_KEYS.has(key));
   const known = candidates.filter(isStepType);
   const unknownKeys = candidates.filter((key) => !isStepType(key));
   if (known.length === 1) return { type: known[0] ?? null, unknownKeys, candidates };
@@ -400,6 +465,7 @@ function mapZodIssue(
 function collectTargets(step: WorkflowStep): string[] {
   const targets: string[] = [];
   if (step.next) targets.push(step.next);
+  if (step.catch) targets.push(step.catch);
   if ("switch" in step) {
     for (const entry of step.switch) targets.push(entry.goto);
   }
@@ -552,6 +618,17 @@ export function validateWorkflowDocument(
           path: `steps[${index}]`,
           message: `Target "${target}" does not exist. Known targets: ${[...targets].join(", ")}.`,
           ...(suggestion ? { closest: suggestion } : {}),
+        });
+      }
+    }
+
+    if ("transform" in step) {
+      const problem = validateTransformExpression(step.transform.expr);
+      if (problem) {
+        issues.push({
+          code: "invalid_value",
+          path: `steps[${index}].transform.expr`,
+          message: problem,
         });
       }
     }

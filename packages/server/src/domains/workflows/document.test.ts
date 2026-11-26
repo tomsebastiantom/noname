@@ -22,6 +22,7 @@ const cartRecovery = {
   steps: [
     { id: "wait1", wait: { hours: 1 } },
     { id: "alive", resolve: { fact: "cart", from: "cart", key: "$.cartId" } },
+    { id: "summary", transform: { expr: "$string(facts.cart)" } },
     {
       id: "branch",
       switch: [{ when: { "cart.exists": true }, goto: "email" }, { goto: "end" }],
@@ -52,6 +53,7 @@ describe("workflow document grammar (P0)", () => {
     expect(result.document.steps.map((step) => step.id)).toEqual([
       "wait1",
       "alive",
+      "summary",
       "branch",
       "email",
       "wait2",
@@ -269,10 +271,86 @@ describe("workflow document grammar (P0)", () => {
   });
 
   it("covers every step type with at least one accepted example", () => {
-    // The manifest promises these six; a type with no accepted shape would be a phantom capability.
-    expect(WORKFLOW_STEP_TYPES).toEqual(["send", "wait", "await", "resolve", "switch", "end"]);
+    // The manifest promises these seven; a type with no accepted shape would be a phantom capability.
+    expect(WORKFLOW_STEP_TYPES).toEqual([
+      "send",
+      "wait",
+      "await",
+      "resolve",
+      "transform",
+      "switch",
+      "end",
+    ]);
     for (const type of WORKFLOW_STEP_TYPES) {
       expect(cartRecovery.steps.some((step) => type in step) || type === "end").toBe(true);
     }
+  });
+
+  it("accepts a pure transform and rejects a non-deterministic or unparsable one", () => {
+    const valid = validateWorkflowDocument({
+      name: "transform",
+      trigger: { event: "order.paid" },
+      steps: [
+        { id: "total", transform: { expr: "$sum(input.items.price)" } },
+        { id: "done", end: {} },
+      ],
+    });
+    expect(valid.valid).toBe(true);
+
+    const nondeterministic = validateWorkflowDocument({
+      name: "transform-clock",
+      trigger: { event: "order.paid" },
+      steps: [{ id: "clock", transform: { expr: "$now()" } }],
+    });
+    expect(nondeterministic.valid).toBe(false);
+    expect(
+      issuesOf(nondeterministic)
+        .map((issue) => issue.message)
+        .join(" "),
+    ).toContain("pure mapping");
+
+    const unparsable = validateWorkflowDocument({
+      name: "transform-broken",
+      trigger: { event: "order.paid" },
+      steps: [{ id: "broken", transform: { expr: "$sum(" } }],
+    });
+    expect(unparsable.valid).toBe(false);
+    expect(
+      issuesOf(unparsable)
+        .map((issue) => issue.message)
+        .join(" "),
+    ).toContain("does not parse");
+  });
+
+  it("accepts retry/catch modifiers and rejects a catch target that does not exist", () => {
+    const valid = validateWorkflowDocument({
+      name: "retryable",
+      trigger: { event: "order.paid" },
+      steps: [
+        {
+          id: "send",
+          send: { trigger: "review.request" },
+          retry: { attempts: 3 },
+          catch: "failed-branch",
+        },
+        { id: "done", end: {} },
+        { id: "failed-branch", end: { reason: "gave up" } },
+      ],
+    });
+    expect(valid.valid).toBe(true);
+
+    const tooMany = validateWorkflowDocument({
+      name: "too-many-attempts",
+      trigger: { event: "order.paid" },
+      steps: [{ id: "send", send: { trigger: "review.request" }, retry: { attempts: 99 } }],
+    });
+    expect(tooMany.valid).toBe(false);
+
+    const danglingCatch = validateWorkflowDocument({
+      name: "dangling-catch",
+      trigger: { event: "order.paid" },
+      steps: [{ id: "send", send: { trigger: "review.request" }, catch: "missing" }],
+    });
+    expect(codesOf(danglingCatch)).toContain("unknown_target");
   });
 });

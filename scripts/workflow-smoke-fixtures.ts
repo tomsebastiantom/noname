@@ -57,3 +57,32 @@ export const awaitTimeoutFeature: WorkflowDraft = {
     { id: "late", end: { reason: "timeout" } },
   ],
 };
+
+/** A pure mapping over the run input, then a branch on the mapped fact. */
+export const transformFeature: WorkflowDraft = {
+  name: "smoke-transform",
+  description: "$sum the order items and branch on the total",
+  trigger: { event: "smoke.request" },
+  steps: [
+    { id: "total", transform: { expr: "$sum(input.items.price)" } },
+    {
+      id: "branch",
+      switch: [
+        { when: { total: { gte: 40 } }, goto: "big" },
+        { goto: "end" },
+      ],
+    },
+    { id: "big", end: { reason: "big order" } },
+  ],
+};
+
+/** The notify stub fails the first attempt; the step's retry is what makes the run succeed. */
+export const retryFeature: WorkflowDraft = {
+  name: "smoke-retry",
+  description: "send with two attempts against a flaky provider",
+  trigger: { event: "smoke.request" },
+  steps: [
+    { id: "send", send: { trigger: "smoke.flaky" }, retry: { attempts: 2 } },
+    { id: "done", end: { reason: "sent" } },
+  ],
+};

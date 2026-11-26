@@ -1,4 +1,5 @@
 import {
+  compileTransformExpression,
   durationToMs,
   END_TARGET,
   WORKFLOW_LIMITS,
@@ -168,7 +169,7 @@ export async function advance(
     run = { ...run, currentStep: current };
     await deps.store.appendEvent(run.id, { type: "step_started", stepId: current, payload: {} });
 
-    const result = await executeStep(step, {
+    const stepContext: StepContext = {
       orgId: run.orgId,
       runId: run.id,
       attempt: run.attempt,
@@ -178,7 +179,49 @@ export async function advance(
       ports: deps.ports,
       now,
       followingStepId: followingStepId(steps, step),
-    });
+    };
+
+    // Retry runs immediately inside this tick; `catch` routes an exhausted step instead of failing
+    // the run. Both are recorded, because "it worked the second time" is an audit fact too.
+    const maxAttempts = step.retry?.attempts ?? 1;
+    let result = await executeStep(step, stepContext);
+    let attempts = 1;
+    while (result.kind === "fail" && attempts < maxAttempts) {
+      attempts += 1;
+      result = await executeStep(step, stepContext);
+    }
+
+    if (result.kind === "fail" && step.catch) {
+      const target = step.catch === END_TARGET ? null : step.catch;
+      await deps.store.appendEvent(run.id, {
+        type: "step_failed",
+        stepId: step.id,
+        payload: { error: result.error, attempts, catch: step.catch },
+      });
+      run = {
+        ...run,
+        facts: { ...run.facts, [step.id]: { error: result.error } },
+        currentStep: target,
+      };
+      await deps.store.saveRun(run);
+      if (target === null) {
+        const done: WorkflowRunRow = {
+          ...run,
+          status: "done",
+          currentStep: null,
+          finishedAt: now,
+        };
+        await deps.store.appendEvent(done.id, {
+          type: "finished",
+          stepId: step.id,
+          payload: { reason: "caught" },
+        });
+        await deps.store.saveRun(done);
+        return done;
+      }
+      current = target;
+      continue;
+    }
 
     if (result.kind === "fail") return fail(run, deps, result.error);
 
@@ -333,6 +376,24 @@ const EXECUTORS: Record<WorkflowStepType, StepExecutor> = {
   resolve: (step, context) => {
     if (!("resolve" in step)) return unknownStep();
     return executeResolve(step, context);
+  },
+  transform: async (step, context) => {
+    if (!("transform" in step)) return unknownStep();
+    try {
+      const expression = compileTransformExpression(step.transform.expr);
+      const value = await expression.evaluate({
+        facts: context.facts,
+        input: context.input,
+      });
+      return {
+        kind: "next",
+        next: nextAfter(step, context),
+        // `undefined` would disappear from JSON; storing null keeps "the fact exists and is empty".
+        facts: { [step.id]: value === undefined ? null : value },
+      };
+    } catch (cause) {
+      return { kind: "fail", error: `transform: ${messageOf(cause)}` };
+    }
   },
   switch: (step, context) => {
     if (!("switch" in step)) return unknownStep();

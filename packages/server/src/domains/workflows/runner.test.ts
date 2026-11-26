@@ -286,6 +286,148 @@ describe("workflow runner (P1)", () => {
     expect(finished?.payload.reason).toBe("timeout");
   });
 
+  it("evaluates a transform over facts and input, and branches on the result", async () => {
+    const document: WorkflowDocument = {
+      name: "transform-branch",
+      trigger: { event: "order.paid" },
+      steps: [
+        { id: "total", transform: { expr: "$sum(input.items.price)" } },
+        {
+          id: "branch",
+          switch: [{ when: { total: { gte: 40 } }, goto: "big" }, { goto: "small" }],
+        },
+        { id: "big", end: { reason: "big order" } },
+        { id: "small", end: { reason: "small order" } },
+      ],
+    };
+    const store = createMemoryWorkflowStore();
+    const run = await start(store, document, {
+      items: [{ price: 32 }, { price: 10 }],
+    });
+
+    const result = await advance(run, definition(document), {
+      store,
+      ports: ports(),
+      now: () => T0,
+    });
+
+    expect(result.status).toBe("done");
+    expect(result.facts.total).toBe(42);
+    const finished = (await store.listEvents(ORG, result.id)).find(
+      (event) => event.type === "finished",
+    );
+    expect(finished?.payload.reason).toBe("big order");
+  });
+
+  it("fails the run when a transform throws", async () => {
+    const document: WorkflowDocument = {
+      name: "transform-error",
+      trigger: { event: "order.paid" },
+      steps: [{ id: "boom", transform: { expr: '$error("boom")' } }],
+    };
+    const store = createMemoryWorkflowStore();
+    const run = await start(store, document);
+
+    const result = await advance(run, definition(document), {
+      store,
+      ports: ports(),
+      now: () => T0,
+    });
+
+    expect(result.status).toBe("failed");
+    expect(result.error).toContain("transform:");
+  });
+
+  it("retries a failed step inside the tick with the same idempotency key", async () => {
+    const document: WorkflowDocument = {
+      name: "retrying",
+      trigger: { event: "order.paid" },
+      steps: [
+        { id: "send", send: { trigger: "review.request" }, retry: { attempts: 2 } },
+        { id: "done", end: {} },
+      ],
+    };
+    const store = createMemoryWorkflowStore();
+    const notify = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("provider down"))
+      .mockResolvedValue({ deliveryId: "delivery-2" });
+    const run = await start(store, document, { to: "buyer@example.com" });
+
+    const result = await advance(run, definition(document), {
+      store,
+      ports: ports({ notify }),
+      now: () => T0,
+    });
+
+    expect(result.status).toBe("done");
+    expect(notify).toHaveBeenCalledTimes(2);
+    const keys = notify.mock.calls.map(
+      (call) => (call[1] as { idempotencyKey: string }).idempotencyKey,
+    );
+    expect(keys[0]).toBe(keys[1]);
+  });
+
+  it("routes an exhausted step to its catch branch instead of failing the run", async () => {
+    const document: WorkflowDocument = {
+      name: "caught",
+      trigger: { event: "order.paid" },
+      steps: [
+        {
+          id: "send",
+          send: { trigger: "review.request" },
+          retry: { attempts: 2 },
+          catch: "give-up",
+        },
+        { id: "done", end: {} },
+        { id: "give-up", end: { reason: "provider down" } },
+      ],
+    };
+    const store = createMemoryWorkflowStore();
+    const notify = vi.fn(async () => {
+      throw new Error("provider down");
+    });
+    const run = await start(store, document, { to: "buyer@example.com" });
+
+    const result = await advance(run, definition(document), {
+      store,
+      ports: ports({ notify }),
+      now: () => T0,
+    });
+
+    expect(result.status).toBe("done");
+    expect(result.facts.send).toEqual({ error: "send: provider down" });
+    const events = await store.listEvents(ORG, result.id);
+    expect(events.map((event) => event.type)).toContain("step_failed");
+    const finished = events.find((event) => event.type === "finished");
+    expect(finished?.payload.reason).toBe("provider down");
+  });
+
+  it("ends the run when a catch target is `end`", async () => {
+    const document: WorkflowDocument = {
+      name: "caught-end",
+      trigger: { event: "order.paid" },
+      steps: [
+        { id: "boom", transform: { expr: '$error("boom")' }, catch: "end" },
+        { id: "done", end: {} },
+      ],
+    };
+    const store = createMemoryWorkflowStore();
+    const run = await start(store, document);
+
+    const result = await advance(run, definition(document), {
+      store,
+      ports: ports(),
+      now: () => T0,
+    });
+
+    expect(result.status).toBe("done");
+    const finished = (await store.listEvents(ORG, result.id)).find(
+      (event) => event.type === "finished",
+    );
+    expect(finished?.payload.reason).toBe("caught");
+  });
+
   it("resolves an audience fact and branches on it", async () => {
     const document: WorkflowDocument = {
       name: "audience-branch",

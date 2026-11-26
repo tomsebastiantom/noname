@@ -67,17 +67,12 @@ describe("workflow capability manifest (P0 drift gate)", () => {
 
   it("names the deferred vocabulary with a reason and an unlock, so a rejection can point at it", () => {
     const features = manifest.notYet.map((entry) => entry.feature);
-    for (const expected of [
-      "task",
-      "expr",
-      "transform",
-      "foreach",
-      "retry",
-      "sub-workflow",
-      "call",
-    ]) {
+    for (const expected of ["task", "expr", "foreach", "sub-workflow", "call"]) {
       expect(features).toContain(expected);
     }
+    // Built in v1.1: a deferred list that still names them would tell a builder the opposite of the truth.
+    expect(features).not.toContain("transform");
+    expect(features).not.toContain("retry");
     for (const entry of manifest.notYet) {
       expect(entry.reason.length).toBeGreaterThan(0);
       expect(entry.unlock.length).toBeGreaterThan(0);
@@ -85,6 +80,14 @@ describe("workflow capability manifest (P0 drift gate)", () => {
     // `task` is the RFC-007 decision: present in the manifest's refusals, absent from the steps.
     expect(features).toContain("task");
     expect(manifest.steps.some((step) => step.type === ("task" as never))).toBe(false);
+  });
+
+  it("publishes the step modifiers a builder may offer", () => {
+    const modifiers = manifest.modifiers.map((modifier) => modifier.name);
+    expect(modifiers).toEqual(["retry", "catch"]);
+    const retry = manifest.modifiers.find((modifier) => modifier.name === "retry");
+    expect(retry?.parameters).toMatchObject({ type: "object" });
+    expect(JSON.stringify(retry?.parameters)).toContain("attempts");
   });
 
   it("is stable across calls (the builder and the agent must read the same answer)", () => {
