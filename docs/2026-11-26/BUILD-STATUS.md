@@ -45,7 +45,7 @@ So this file is the one place that answers "is it built?". Three rules keep it t
 
 | Document | Status | Evidence | What is left |
 |---|---|---|---|
-| [RFC-WORKFLOW-004](../2026-11-25/RFC-WORKFLOW-004-VOCABULARY.md) | **BUILT — P0** | `domains/workflows/{document,capabilities,api}.ts`; `/api/workflows/capabilities` + `/validate` mounted in `bootstrap.ts`; 29 tests incl. the schema↔manifest drift test | the executor↔manifest drift test lands with P1's first executor (stated in RFC-004 §7) |
+| [RFC-WORKFLOW-004](../2026-11-25/RFC-WORKFLOW-004-VOCABULARY.md) | **BUILT — P0 + two v1.1 features** | seven step types (incl. `transform`), `retry`/`catch` modifiers, the derived manifest with `modifiers`, JSONata determinism denylist, executor↔manifest drift; 18 grammar + 10 manifest + 18 runner tests | **`foreach` and sub-workflows** — both need run-state design, not grammar (RFC-004 §7) |
 | [RFC-WORKFLOW-001](../2026-11-25/RFC-WORKFLOW-001-EXECUTION-MODEL.md) | **PARTIAL** | its §4 vocabulary is the implemented grammar (RFC-004); no driver, no executor, no `jsonata` | six executors, inline + durable drivers, `machine → workflow` translator |
 | [RFC-WORKFLOW-002](../2026-11-25/RFC-WORKFLOW-002-RUNNER.md) | **BUILT — P1** | `workflow_{definitions,runs,run_events}` + `0023_workflow_runs.sql`; `advance()` with both drivers; event intake (`POST /events`); `await` deadline branch (`onTimeout` → `timed_out`); resume sweep; 58 domain tests; executor↔manifest drift test; live smoke closes and reopens the DB between the two sends (1 send before, 1 after, second sweep 0) | delivery-layer dedupe (real `notify()` idempotency) is COMMS-005/P3's; retention, per-tenant concurrency and a rendered "why skipped" remain (§9) |
 | [RFC-WORKFLOW-003](../2026-11-25/RFC-WORKFLOW-003-LANDSCAPE.md) | reference | no code commitments | `transform`, `foreach`, `retry`/`catch`, sub-workflows, `fork`/`join` |
@@ -116,9 +116,10 @@ So this file is the one place that answers "is it built?". Three rules keep it t
 
 ## 4. What is left — the literal order
 
-1. **Workflow P2 — vocabulary v1.1**: `transform` (JSONata), `foreach` with a concurrency cap, `retry`/`catch`, and
-   sub-workflows. Each needs a manifest entry and a publish-time test in the same PR; the executor↔manifest drift test
-   already guards the pairing. P0 and P1 are done, so this is the next phase rather than a repair.
+1. **Workflow P2 remainder — `foreach` and sub-workflows.** `transform` and `retry`/`catch` shipped; the other two are
+   run-state work, not grammar: `foreach` needs a loop cursor and a concurrency cap, sub-workflows need a pinned
+   callee version and a parent/child run link (and an answer for a child that parks). Each lands with its manifest
+   entry, publish-time test and drift-green executor in the same PR.
 2. **Preview P0 seam** — `documents.environment` + `content_snapshots` (PREVIEW-IMPLEMENTATION-PLAN §3). The
    audience preview that shipped is the *variant* half only.
 3. **Preview follow-ups** — RFC-PREVIEW-002 S1–S4 (one event tag, one client field, one button, five checks). S5

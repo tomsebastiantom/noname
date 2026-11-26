@@ -1,10 +1,10 @@
 # EPIC — WORKFLOW ENGINE
 
-**Status:** **Active — P0 (the published contract) and P1 (the runner) are built; P2 is next.** The grammar, the
-derived manifest, the publish gate, the three run tables, `advance()` with both drivers, event intake, the `await`
-deadline branch and the resume sweep all exist and are green, including a restart-survival proof.
-[BUILD-STATUS](../2026-11-26/BUILD-STATUS.md) carries the row. Remaining DoD: commerce on the inline driver and
-`domains/machines` deleted (4), and one real comms flow live (6) — both P3-and-later, after vocabulary v1.1.
+**Status:** **Active — P0 and P1 built; P2 in progress (2 of 4 v1.1 features).** The grammar, the derived manifest,
+the publish gate, the three run tables, `advance()` with both drivers, event intake, the `await` deadline branch, the
+resume sweep, `transform` (JSONata) and `retry`/`catch` all exist and are green, including a restart-survival proof.
+`foreach` and sub-workflows remain in P2. [BUILD-STATUS](../2026-11-26/BUILD-STATUS.md) carries the rows. Remaining
+DoD: commerce on the inline driver and `domains/machines` deleted (4), and one real comms flow live (6) — both P3+.
 Corrected 2026-11-26.
 **Design of record:** [RFC-WORKFLOW-001](RFC-WORKFLOW-001-EXECUTION-MODEL.md)
 **First consumer:** [RFC-COMMS-005](RFC-COMMS-005-WORKFLOWS.md) (comms workflows)
