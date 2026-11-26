@@ -269,6 +269,127 @@ a platform team, not a feature. It also breaks the audit promise: "what did this
 hosting tenant code is explicitly out of scope until a customer with that requirement pays for the
 sandbox story.
 
+### 11.1 Worked examples
+
+**Built-in step — no code anywhere.** "After an order, wait 2 days and ask for a review":
+
+```json
+{ "steps": [
+  { "id": "wait", "wait": { "days": 2 } },
+  { "id": "ask",  "send": { "trigger": "review.request", "channel": "email" } }
+]}
+```
+
+**Custom logic — an external action.** "Only ask if the customer is VIP in *our* CRM":
+
+```json
+{ "id": "vip", "call": {
+    "endpoint": "https://acme.example/api/vip",
+    "method": "POST",
+    "body": { "email": "$.email" },
+    "expect": { "vip": "boolean" },
+    "timeout": { "seconds": 10 }
+}}
+```
+
+```ts
+// acme.example/api/vip — runs on the TENANT's infrastructure (Lambda, Vercel, anything)
+export default async (req) => {
+  const customer = await db.customer.findByEmail(req.body.email);
+  return { vip: customer.tier === "gold" };
+};
+```
+
+We send a signed request; they answer `{"vip": true}`; the workflow branches. Their code never enters
+our runtime.
+
+**What is refused — hosting their function.** Uploading `vipWorkflow(ctx, env)` into our workers would
+mean their code runs with our environment, our on-call answers for it, and "what did this workflow do"
+becomes "read their code".
+
+| | `call` step (allowed) | hosted function (refused) |
+|---|---|---|
+| Who runs the code | tenant | **us** |
+| Who debugs it | tenant | us, at 3am |
+| Secrets | tenant's / Nango's | **our worker's env** |
+| Isolation | one HTTP boundary | a sandbox per tenant |
+| Audit | request + typed response in the run | unbounded |
+
+**Guardrails the `call` step cannot ship without:** an endpoint allowlist with private-IP/metadata
+blocking (otherwise it is an SSRF gadget into our network), response size limits, a timeout, and
+idempotency keys so a retried call is safe on their side.
+
+**Accountability split:** the agent proposes the plan (validated JSON), the tenant's developer owns the
+endpoint (their code, their on-call), we own the runner, retries, signing and the audit trail.
+
+## 12. Expressions: small evaluations that are not code
+
+Most "custom logic" is not a program — it is a comparison or a format. Forcing an HTTP call for
+`orderTotal > 100` would be absurd; allowing arbitrary JavaScript would reopen the problem §11 closed.
+
+**Decision: `switch.when` accepts either a declarative condition or a small expression.**
+
+```json
+{ "switch": [
+    { "when": { "audience": "repeat-buyers" },              "then": "sms" },
+    { "when": { "expr": "facts.orderTotal > 100 and facts.country = 'US'" }, "then": "call" },
+    { "then": "end" }
+]}
+```
+
+The declarative form covers the 90% case and needs no language. The expression form covers the rest.
+
+**Why JSONata** ([MIT](https://github.com/jsonata-js/jsonata)): it is a pure expression language for
+JSON (no I/O, total, no loops over side effects), it is what AWS Step Functions adopted as its
+`QueryLanguage: JSONata` ([ASL](https://docs.aws.amazon.com/step-functions/latest/dg/concepts-amazon-states-language.html)),
+and it runs in our runtime without an interpreter we must secure.
+
+| Engine | Expression language | Notes |
+|---|---|---|
+| AWS Step Functions | **JSONata** (plus legacy intrinsic functions `States.Format`, `States.ArrayContains`) | strongest precedent |
+| Camunda 8 | **FEEL** | a DMN standard, heavier than we need |
+| Open Workflow DSL / Serverless Workflow | **jq-like** (`when: .orderType == "electronic"`) | concise, but jq is a tool, not a library we would embed |
+| n8n | `{{ }}` expressions plus a Code node | code node is the thing we are avoiding |
+| Windmill | full scripts (Python/Bash) | a code platform, different category |
+
+**Rules for expressions** — the audit story depends on them:
+
+1. **Pure and total:** no network, no database, no clock, no random. Input is `facts` and the run's
+   `input`; output is a value.
+2. **Validated at publish:** a malformed expression is a rejected draft, not a runtime surprise.
+3. **Recorded cheaply:** the expression text lives in the definition; the evaluated inputs and result
+   live in the run. That is the whole audit record — **nothing extra to record, and nothing to
+   execute later**: an expression is re-evaluated from recorded inputs, never re-run against live data.
+
+That last point answers the "no need to record the eval" question directly: we record the *inputs and
+result*, not a function body, because the expression is deterministic — replay is a pure function of
+what we already stored.
+
+## 13. Why a builder UI, and what it must not change
+
+The target author is an **operator**, not a developer. JSON is the storage format, not the interface.
+Without a UI:
+
+- the only people who can ship an automation are ones who can write JSON and validate it mentally;
+- every support question becomes "send me your definition";
+- the audience picker, template preview and recipient estimate all live outside the product.
+
+**What the UI adds:** a step palette (send / wait / await / resolve / switch), inline validation, an
+audience picker over the live store, a template preview, a "this will message ~1,200 people" estimate
+before publish, and a draft→publish diff.
+
+**What the UI must not do** — the hard rule:
+
+> The UI edits the **same document**. No UI-only fields, no parallel model, no server state that only
+> the editor understands.
+
+Enforced by a round-trip test: `document → render → edit → serialise` must be identity for a document
+the UI did not change. If it is not, the UI has invented a second model.
+
+**Step list first, canvas later.** A list is right up to roughly 8–10 steps with one branch; beyond
+that, branches read better as a graph. A canvas is the documented json-render exception, and it still
+edits the same document — the editor is a view, never the source of truth.
+
 ---
 
 ## Appendix — evidence
