@@ -339,6 +339,54 @@ into XState.
 **Open decision.** Own schema (recommended now) or the Open Workflow DSL subset for portability. Own
 schema first; an exporter is a later, one-way convenience.
 
+## 12. Where this sits in the platform (and why not deployed functions)
+
+There are exactly three ways to make a two-day wait survive a restart:
+
+| Model | How durability works | Examples | Fit for us |
+|---|---|---|---|
+| **A. Replay-based orchestrator** | Your code runs in a deterministic loop; timers and step results are messages in a store; a crash replays history | Azure Durable Functions, Temporal, Restate | **no** — requires *deploying code*. Our tenants author workflows; they do not ship functions, and we will not run their code |
+| **B. Declarative definition + engine** | The definition is data; the engine owns the execution record (current step, timers, history) | AWS Step Functions, Azure Logic Apps, Camunda, Serverless Workflow | **yes** — this is exactly our shape: tenant-authored JSON, platform-owned execution |
+| **C. Library + our own rows** | A statechart library in-process, plus bolted-on timers and fact resolution | what §3 proposed with XState | works, but every primitive is a gap because the library does not model time or I/O |
+
+So: "solved by functions that are deployed" is model **A**, and it is the one model we cannot use. What
+we actually need is model **B** — which is also what the platform already does everywhere else.
+
+### The platform's invariant
+
+Every operator-facing capability here follows the same pattern:
+
+> **Tenants author data. The platform executes it under their permissions.**
+
+| Layer | Authored by tenants | Executed by | Model |
+|---|---|---|---|
+| Layouts | yes (layout document) | `<Renderer>` via the edge schema | data |
+| Content | yes (content types, entries) | content service | data |
+| Audiences | yes (rules) | membership projection | data |
+| Commerce machines | seeded / vertical | `machines` engine | **library** (in-process, states are real) |
+| **Comms workflows** | yes | *this RFC* | should be **data** |
+| Integrations | credentials + syncs | **Nango** | data |
+
+XState is the one row where a library model sits inside a data platform. For cart and checkout that is
+correct — the states are the system's own and short-lived. For workflows it is the mismatch: the
+"state" is a tenant's authored process, and its life is days.
+
+**Nango's role is not this one.** Nango holds credentials and runs syncs/actions against external APIs
+(commerce providers, payments). A workflow's **`call` step** would use it as the action layer — that is
+a natural fit — but Nango is not a scheduler, not a run store, and not a branch evaluator. Conflating
+the two would put external-credential machinery in the position of owning execution state.
+
+### What "mimicking it with XState" taught us
+
+The intent was right: explicit states, explicit transitions, nothing implicit. The mechanic was wrong:
+timers and external facts live in the process under model C, so both had to be invented as platform
+features. Under model B they are ordinary definition features (`wait`, `switch`), and the runner is
+small because it only advances a row.
+
+**Architecture verdict.** One layer changes — workflow orchestration moves from "library" to
+"definition + runner". Everything else (edge, specs, content, audiences, comms gate, scheduler, event
+relay, Nango) is unchanged and is reused by the runner as services.
+
 ---
 
 ## Appendix — evidence index
