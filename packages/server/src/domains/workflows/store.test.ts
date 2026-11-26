@@ -51,6 +51,21 @@ describe("workflow store: claim fairness and retention", () => {
     expect(claimed).toHaveLength(5);
   });
 
+  it("reports the waiting backlog with the oldest deadline", async () => {
+    const store = createMemoryWorkflowStore();
+    const past = new Date("2026-01-01T00:00:00Z");
+    const future = new Date("2026-06-01T00:00:00Z");
+    await waitingRun(store, "org-a", past);
+    await waitingRun(store, "org-a", future);
+
+    const backlog = await store.backlog(new Date("2026-02-01T00:00:00Z"));
+    expect(backlog).toEqual({
+      waiting: 2,
+      due: 1,
+      oldestWaitingAt: past,
+    });
+  });
+
   it("purges a finished run and its events, and leaves live runs alone", async () => {
     const store = createMemoryWorkflowStore();
     const finished = await waitingRun(store, "org-a", new Date("2026-01-01T00:00:00Z"));

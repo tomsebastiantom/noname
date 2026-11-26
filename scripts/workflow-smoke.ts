@@ -291,6 +291,9 @@ async function main() {
       ),
     };
 
+    // The operator signal: queue depth, what the next sweep would take, and the oldest deadline.
+    results.backlog = await connection.service.backlog();
+
     console.log(JSON.stringify(results, null, 2));
   } finally {
     // Cleanup: the smoke is re-runnable and leaves no rows behind.

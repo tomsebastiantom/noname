@@ -133,6 +133,18 @@ export function createWorkflowsRoutes(service?: WorkflowService) {
     return view ? ok(c, view) : notFound(c, "Workflow run not found");
   });
 
+  /**
+   * Backlog: what an operator alarms on. `waiting` is the queue depth, `due` is what the next sweep
+   * would take, and `oldestWaitingAt` is how stale the oldest parked run is — a growing age with a
+   * flat `due` means the sweep is not running (dry-run), not that work is arriving.
+   */
+  routes.get("/backlog", async (c) => {
+    if (!service) return unavailable(c);
+    const denied = await requireReader(c);
+    if (denied) return denied;
+    return ok(c, await service.backlog());
+  });
+
   routes.post("/runs/:id/resume", async (c) => {
     if (!service) return unavailable(c);
     const actor = await authorizeWriter(c);

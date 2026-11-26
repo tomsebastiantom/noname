@@ -176,6 +176,16 @@ export function createMemoryWorkflowStore(): WorkflowRunStore {
       return reclaimed;
     },
 
+    async backlog(now) {
+      const waiting = runs.filter((entry) => entry.status === "waiting");
+      const due = waiting.filter((entry) => entry.nextStepAt !== null && entry.nextStepAt <= now);
+      const oldest = waiting
+        .map((entry) => entry.nextStepAt)
+        .filter((value): value is Date => value !== null)
+        .sort((a, b) => a.getTime() - b.getTime())[0];
+      return { waiting: waiting.length, due: due.length, oldestWaitingAt: oldest ?? null };
+    },
+
     async purgeFinishedBefore(cutoff, limit) {
       const removable = runs
         .filter(

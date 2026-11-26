@@ -128,6 +128,8 @@ export interface WorkflowRunStore {
   claimRun(orgId: string, id: string, now: Date, leaseMs: number): Promise<WorkflowRunRow | null>;
   /** Return runs whose lease expired (a crashed worker) to `waiting`. */
   reclaimExpiredLeases(now: Date): Promise<number>;
+  /** Waiting-run backlog: the number an operator alarms on before adding workers. */
+  backlog(now: Date): Promise<{ waiting: number; due: number; oldestWaitingAt: Date | null }>;
   /** Delete terminal runs (and their events) finished before `cutoff`. Bounded per call. */
   purgeFinishedBefore(cutoff: Date, limit: number): Promise<{ runs: number; events: number }>;
   /** Runs parked on this exact event, optionally narrowed by correlation key (null = unkeyed wait). */

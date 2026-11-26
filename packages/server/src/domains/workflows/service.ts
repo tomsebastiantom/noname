@@ -75,6 +75,8 @@ export interface WorkflowService {
     olderThanDays?: number,
     limit?: number,
   ): Promise<{ runs: number; events: number; cutoff: string }>;
+  /** Waiting-run backlog: waiting count, due count, and the oldest deadline. */
+  backlog(): Promise<{ waiting: number; due: number; oldestWaitingAt: Date | null }>;
   cancelRun(
     orgId: string,
     actorId: string,
@@ -393,6 +395,10 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       const cutoff = new Date(now().getTime() - olderThanDays * 86_400_000);
       const purged = await deps.store.purgeFinishedBefore(cutoff, limit);
       return { ...purged, cutoff: cutoff.toISOString() };
+    },
+
+    async backlog() {
+      return deps.store.backlog(now());
     },
 
     async cancelRun(orgId, _actorId, runId) {

@@ -229,6 +229,24 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
       return result.count ?? 0;
     },
 
+    async backlog(now) {
+      const nowIso = now.toISOString();
+      const [row] = await db
+        .select({
+          waiting: sql<number>`count(*)::int`,
+          due: sql<number>`count(*) filter (where ${workflowRuns.nextStepAt} <= ${nowIso})::int`,
+          oldest: sql<string | null>`min(${workflowRuns.nextStepAt})::text`,
+        })
+        .from(workflowRuns)
+        .where(eq(workflowRuns.status, "waiting"));
+      const oldest = row?.oldest ? new Date(row.oldest) : null;
+      return {
+        waiting: row?.waiting ?? 0,
+        due: row?.due ?? 0,
+        oldestWaitingAt: oldest,
+      };
+    },
+
     async purgeFinishedBefore(cutoff, limit) {
       const cutoffIso = cutoff.toISOString();
       return db.transaction(async (tx) => {

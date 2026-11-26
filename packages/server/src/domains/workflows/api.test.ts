@@ -158,6 +158,7 @@ describe("workflow definitions and runs (P1)", () => {
       value: { run: { id: "run-1", status: "cancelled" }, events: [] },
     })),
     deliverEvent: vi.fn(async () => ({ delivered: 1, failed: 0 })),
+    backlog: vi.fn(async () => ({ waiting: 0, due: 0, oldestWaitingAt: null })),
   } as unknown as WorkflowService;
 
   beforeEach(() => {
@@ -242,6 +243,20 @@ describe("workflow definitions and runs (P1)", () => {
 
     expect(response.status).toBe(400);
     expect(service.deliverEvent).not.toHaveBeenCalled();
+  });
+
+  it("reports the waiting-run backlog", async () => {
+    (service.backlog as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      waiting: 3,
+      due: 1,
+      oldestWaitingAt: new Date("2026-11-26T12:00:00.000Z"),
+    });
+
+    const response = await app(service).request("/api/workflows/backlog");
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { data: { waiting: number; due: number } };
+    expect(body.data.waiting).toBe(3);
+    expect(body.data.due).toBe(1);
   });
 
   it("maps a refusal to its status and keeps the issues", async () => {
