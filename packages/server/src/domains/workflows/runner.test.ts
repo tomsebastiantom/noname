@@ -206,10 +206,84 @@ describe("workflow runner (P1)", () => {
     });
 
     expect(parked.status).toBe("waiting");
+    expect(parked.currentStep).toBe("pay");
     expect(parked.awaitedEvent).toEqual({
       event: "payment.succeeded",
       timeoutAt: "2026-11-27T12:00:00.000Z",
+      stepId: "pay",
+      onTimeout: null,
     });
+  });
+
+  it("completes an await from an event and records the payload as a fact", async () => {
+    const document: WorkflowDocument = {
+      name: "await-event",
+      trigger: { event: "order.paid" },
+      steps: [
+        { id: "pay", await: { event: "payment.succeeded", timeout: { days: 1 } } },
+        { id: "done", end: { reason: "paid" } },
+        { id: "late", end: { reason: "timeout" } },
+      ],
+    };
+    const store = createMemoryWorkflowStore();
+    const run = await start(store, document);
+    const parked = await advance(run, definition(document), {
+      store,
+      ports: ports(),
+      now: () => T0,
+    });
+
+    const resumed = await advance(parked, definition(document), {
+      store,
+      ports: ports(),
+      now: () => new Date("2026-11-26T13:00:00.000Z"),
+      resume: { reason: "event", payload: { amount: 42 } },
+    });
+
+    expect(resumed.status).toBe("done");
+    expect(resumed.facts.pay).toEqual({
+      event: "payment.succeeded",
+      payload: { amount: 42 },
+    });
+    const events = await store.listEvents(ORG, resumed.id);
+    expect(events.map((event) => event.type)).toContain("event_received");
+    const finished = events.find((event) => event.type === "finished");
+    expect(finished?.payload.reason).toBe("paid");
+  });
+
+  it("takes the onTimeout branch when the deadline fires", async () => {
+    const document: WorkflowDocument = {
+      name: "await-timeout",
+      trigger: { event: "order.paid" },
+      steps: [
+        {
+          id: "pay",
+          await: { event: "payment.succeeded", timeout: { days: 1 }, onTimeout: "late" },
+        },
+        { id: "paid", end: { reason: "paid" } },
+        { id: "late", end: { reason: "timeout" } },
+      ],
+    };
+    const store = createMemoryWorkflowStore();
+    const run = await start(store, document);
+    const parked = await advance(run, definition(document), {
+      store,
+      ports: ports(),
+      now: () => T0,
+    });
+
+    const timedOut = await advance(parked, definition(document), {
+      store,
+      ports: ports(),
+      now: () => new Date("2026-11-27T13:00:00.000Z"),
+      resume: { reason: "deadline" },
+    });
+
+    expect(timedOut.status).toBe("done");
+    const events = await store.listEvents(ORG, timedOut.id);
+    expect(events.map((event) => event.type)).toContain("timed_out");
+    const finished = events.find((event) => event.type === "finished");
+    expect(finished?.payload.reason).toBe("timeout");
   });
 
   it("resolves an audience fact and branches on it", async () => {
@@ -264,6 +338,31 @@ describe("workflow runner (P1)", () => {
     expect(result.nextStepAt?.getTime()).toBeGreaterThan(T0.getTime());
     const events = await store.listEvents(ORG, result.id);
     expect(events.map((event) => event.type)).toContain("budget_exhausted");
+  });
+
+  it("fails a looping definition at the run's step budget instead of hanging", async () => {
+    const document: WorkflowDocument = {
+      name: "runaway",
+      trigger: { event: "order.paid" },
+      steps: [{ id: "again", switch: [{ goto: "again" }] }],
+    };
+    const store = createMemoryWorkflowStore();
+    let run = await start(store, document);
+    let clock = T0;
+
+    for (let tick = 0; tick < 10 && run.status !== "failed"; tick += 1) {
+      clock = new Date(clock.getTime() + 2_000);
+      run = await advance(run, definition(document), {
+        store,
+        ports: ports(),
+        now: () => clock,
+      });
+    }
+
+    expect(run.status).toBe("failed");
+    expect(run.error).toContain("step budget");
+    const events = await store.listEvents(ORG, run.id);
+    expect(events.at(-1)?.type).toBe("failed");
   });
 });
 

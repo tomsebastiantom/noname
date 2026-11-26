@@ -21,6 +21,10 @@ export interface AwaitedEvent {
   event: string;
   /** When the wait stops being a wait and becomes a timeout branch. */
   timeoutAt: string;
+  /** The `await` step, so a resume knows which step it is completing. */
+  stepId: string;
+  /** Where a deadline takes the run; null means the following step. */
+  onTimeout: string | null;
 }
 
 export interface WorkflowRunRow {
@@ -50,6 +54,8 @@ export type WorkflowRunEventType =
   | "send_skipped"
   | "parked"
   | "resumed"
+  | "event_received"
+  | "timed_out"
   | "finished"
   | "failed"
   | "budget_exhausted"
@@ -95,6 +101,8 @@ export interface WorkflowRunStore {
   getRun(orgId: string, id: string): Promise<WorkflowRunRow | null>;
   saveRun(run: WorkflowRunRow): Promise<void>;
   listDueRuns(now: Date, limit: number): Promise<WorkflowRunRow[]>;
+  /** Runs parked on `await` for this exact event name, oldest first. Event intake uses it. */
+  listWaitingForEvent(orgId: string, event: string, limit: number): Promise<WorkflowRunRow[]>;
 
   /** Appends one event, assigning the next sequence number for the run inside the store. */
   appendEvent(

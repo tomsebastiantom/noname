@@ -44,7 +44,9 @@ export const END_TARGET = "end";
 
 const STEP_ID_RE = /^[a-z][a-z0-9_-]{0,63}$/;
 const DOC_NAME_RE = /^[a-z][a-z0-9-]{1,63}$/;
-const EVENT_NAME_RE = /^[a-z][a-z0-9_.-]{1,127}$/;
+/** Shared by the grammar and the event-intake route: one contract, one pattern. */
+export const EVENT_NAME_PATTERN = /^[a-z][a-z0-9_.-]{1,127}$/;
+const EVENT_NAME_RE = EVENT_NAME_PATTERN;
 const FACT_NAME_RE = /^[a-z][a-zA-Z0-9_]{0,63}$/;
 const FACT_PATH_RE = /^[a-z][a-zA-Z0-9_]*(\.[a-z][a-zA-Z0-9_]*)*$/;
 const MAX_SECONDS = WORKFLOW_LIMITS.maxWaitDays * 24 * 60 * 60;
@@ -112,6 +114,8 @@ const waitParameters = durationSchema;
 const awaitParameters = z.strictObject({
   event: z.string().regex(EVENT_NAME_RE),
   timeout: durationSchema,
+  /** Where a deadline takes the run. Absent means "the following step". */
+  onTimeout: targetSchema.optional(),
 });
 
 const switchCaseSchema = z.strictObject({
@@ -399,6 +403,7 @@ function collectTargets(step: WorkflowStep): string[] {
   if ("switch" in step) {
     for (const entry of step.switch) targets.push(entry.goto);
   }
+  if ("await" in step && step.await.onTimeout) targets.push(step.await.onTimeout);
   return targets;
 }
 

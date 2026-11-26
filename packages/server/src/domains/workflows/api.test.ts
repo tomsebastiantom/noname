@@ -154,6 +154,7 @@ describe("workflow definitions and runs (P1)", () => {
       ok: true,
       value: { run: { id: "run-1", status: "cancelled" }, events: [] },
     })),
+    deliverEvent: vi.fn(async () => ({ delivered: 1, failed: 0 })),
   } as unknown as WorkflowService;
 
   beforeEach(() => {
@@ -211,6 +212,30 @@ describe("workflow definitions and runs (P1)", () => {
   it("returns 503 when the deployment has no runner", async () => {
     const response = await app().request("/api/workflows/definitions");
     expect(response.status).toBe(503);
+  });
+
+  it("delivers an event to waiting runs on the intake route", async () => {
+    const response = await app(service).request("/api/workflows/events", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ event: "payment.succeeded", payload: { amount: 42 } }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(service.deliverEvent).toHaveBeenCalledWith("org-1", "payment.succeeded", {
+      amount: 42,
+    });
+  });
+
+  it("rejects a malformed event name", async () => {
+    const response = await app(service).request("/api/workflows/events", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ event: "Not An Event" }),
+    });
+
+    expect(response.status).toBe(400);
+    expect(service.deliverEvent).not.toHaveBeenCalled();
   });
 
   it("maps a refusal to its status and keeps the issues", async () => {

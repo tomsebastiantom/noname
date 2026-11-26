@@ -122,6 +122,18 @@ export function createMemoryWorkflowStore(): WorkflowRunStore {
         .slice(0, limit);
     },
 
+    async listWaitingForEvent(orgId, event, limit) {
+      return runs
+        .filter(
+          (entry) =>
+            entry.orgId === orgId &&
+            entry.status === "waiting" &&
+            entry.awaitedEvent?.event === event,
+        )
+        .sort((a, b) => (a.nextStepAt?.getTime() ?? 0) - (b.nextStepAt?.getTime() ?? 0))
+        .slice(0, limit);
+    },
+
     async appendEvent(runId, event) {
       const seq = events.filter((entry) => entry.runId === runId).length + 1;
       events.push({

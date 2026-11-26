@@ -160,6 +160,22 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
       return rows.map(toRun);
     },
 
+    async listWaitingForEvent(orgId, event, limit) {
+      const rows = await db
+        .select()
+        .from(workflowRuns)
+        .where(
+          and(
+            eq(workflowRuns.orgId, orgId),
+            eq(workflowRuns.status, "waiting"),
+            sql`${workflowRuns.awaitedEvent}->>'event' = ${event}`,
+          ),
+        )
+        .orderBy(asc(workflowRuns.nextStepAt))
+        .limit(limit);
+      return rows.map(toRun);
+    },
+
     async appendEvent(runId, event) {
       await db.insert(workflowRunEvents).values({
         runId,

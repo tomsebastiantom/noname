@@ -60,6 +60,13 @@ export interface WorkflowService {
   getRun(orgId: string, runId: string): Promise<WorkflowRunView | null>;
   resumeRun(orgId: string, runId: string): Promise<WorkflowOperation<WorkflowRunView>>;
   resumeDue(limit?: number): Promise<{ resumed: number; failed: number }>;
+  /** Resolve every waiting run parked on this event (event intake; bounded per call). */
+  deliverEvent(
+    orgId: string,
+    event: string,
+    payload: unknown,
+    limit?: number,
+  ): Promise<{ delivered: number; failed: number }>;
   cancelRun(
     orgId: string,
     actorId: string,
@@ -82,7 +89,11 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
     return { run, events: await deps.store.listEvents(orgId, run.id) };
   }
 
-  async function advanceAndView(orgId: string, run: WorkflowRunRow): Promise<WorkflowRunView> {
+  async function advanceAndView(
+    orgId: string,
+    run: WorkflowRunRow,
+    resume?: { reason: "deadline" | "event"; payload?: unknown },
+  ): Promise<WorkflowRunView> {
     const definition = await deps.store.getDefinition(orgId, run.definitionId);
     if (!definition) {
       const failed: WorkflowRunRow = {
@@ -98,6 +109,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       store: deps.store,
       ports: deps.ports,
       now,
+      ...(resume ? { resume } : {}),
     });
     return runView(orgId, advanced);
   }
@@ -204,7 +216,8 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
           error: `Run is ${run.status}; only a waiting run resumes`,
         };
       }
-      return { ok: true, value: await advanceAndView(orgId, run) };
+      // A manual resume is the deadline path: it never pretends an awaited event arrived.
+      return { ok: true, value: await advanceAndView(orgId, run, { reason: "deadline" }) };
     },
 
     async resumeDue(limit = 50) {
@@ -214,7 +227,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       for (const run of due) {
         // Per-run isolation: one bad definition must not stop the sweep.
         try {
-          const view = await advanceAndView(run.orgId, run);
+          const view = await advanceAndView(run.orgId, run, { reason: "deadline" });
           if (view.run.status === "failed") failed += 1;
           else resumed += 1;
         } catch (cause) {
@@ -223,6 +236,23 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
         }
       }
       return { resumed, failed };
+    },
+
+    async deliverEvent(orgId, event, payload, limit = 50) {
+      const waiting = await deps.store.listWaitingForEvent(orgId, event, limit);
+      let delivered = 0;
+      let failed = 0;
+      for (const run of waiting) {
+        try {
+          const view = await advanceAndView(run.orgId, run, { reason: "event", payload });
+          if (view.run.status === "failed") failed += 1;
+          else delivered += 1;
+        } catch (cause) {
+          failed += 1;
+          console.error(`[workflows] event delivery failed for run ${run.id}: ${String(cause)}`);
+        }
+      }
+      return { delivered, failed };
     },
 
     async cancelRun(orgId, _actorId, runId) {

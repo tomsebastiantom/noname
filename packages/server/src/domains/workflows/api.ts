@@ -7,7 +7,7 @@ import { getOrgId } from "../../shared/org";
 import { notFound, ok } from "../../shared/respond";
 import { requireAuthenticatedUser, requirePermission } from "../auth/guards";
 import { workflowCapabilities } from "./capabilities";
-import { validateWorkflowDocument, WORKFLOW_DRIVERS } from "./document";
+import { EVENT_NAME_PATTERN, validateWorkflowDocument, WORKFLOW_DRIVERS } from "./document";
 import type { WorkflowOperation, WorkflowService } from "./service";
 
 /**
@@ -145,6 +145,32 @@ export function createWorkflowsRoutes(service?: WorkflowService) {
     const actor = await authorizeWriter(c);
     if (actor instanceof Response) return actor;
     return respond(c, await service.cancelRun(actor.orgId, actor.userId, c.req.param("id")));
+  });
+
+  /**
+   * Event intake: resolve every waiting run parked on this event.
+   *
+   * It is a writer route because delivering an event can send (the `await` continuation may be a
+   * `send`). Provider webhooks and comms callbacks will call the same service method when they are
+   * wired (P3); this route is the server-to-server seam until then.
+   */
+  routes.post("/events", async (c) => {
+    if (!service) return unavailable(c);
+    const actor = await authorizeWriter(c);
+    if (actor instanceof Response) return actor;
+    const parsed = z
+      .strictObject({
+        event: z.string().regex(EVENT_NAME_PATTERN),
+        payload: z.unknown().optional(),
+      })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) {
+      return c.json({ error: "Invalid workflow event", details: parsed.error.flatten() }, 400);
+    }
+    return ok(
+      c,
+      await service.deliverEvent(actor.orgId, parsed.data.event, parsed.data.payload ?? null),
+    );
   });
 
   return routes;

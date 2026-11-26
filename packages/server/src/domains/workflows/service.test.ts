@@ -139,6 +139,36 @@ describe("workflow service (P1)", () => {
     expect(again.status).toBe(409);
   });
 
+  it("delivers an event to a waiting run exactly once", async () => {
+    const { service } = setup();
+    const awaiting = {
+      name: "await-pay",
+      trigger: { event: "order.paid" },
+      steps: [
+        { id: "pay", await: { event: "payment.succeeded", timeout: { days: 1 } } },
+        { id: "done", end: { reason: "paid" } },
+      ],
+    };
+    await publish(service, awaiting);
+    const started = await service.startRun("org-1", "admin-1", { name: "await-pay" });
+    if (!started.ok) throw new Error(started.error);
+    expect(started.value.run.status).toBe("waiting");
+
+    const delivered = await service.deliverEvent("org-1", "payment.succeeded", { amount: 42 });
+    expect(delivered).toEqual({ delivered: 1, failed: 0 });
+
+    const view = await service.getRun("org-1", started.value.run.id);
+    expect(view?.run.status).toBe("done");
+    expect(view?.run.facts.pay).toEqual({
+      event: "payment.succeeded",
+      payload: { amount: 42 },
+    });
+
+    // The run is no longer waiting, so a redelivered event has nothing to resolve.
+    const again = await service.deliverEvent("org-1", "payment.succeeded", {});
+    expect(again.delivered).toBe(0);
+  });
+
   it("cancels a run and refuses further resumption", async () => {
     const { service } = setup();
     await publish(service, waiting);

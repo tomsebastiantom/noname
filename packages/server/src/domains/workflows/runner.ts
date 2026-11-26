@@ -1,4 +1,11 @@
-import { durationToMs, END_TARGET, WORKFLOW_LIMITS, type WorkflowStep } from "./document";
+import {
+  durationToMs,
+  END_TARGET,
+  WORKFLOW_LIMITS,
+  WORKFLOW_STEP_TYPES,
+  type WorkflowStep,
+  type WorkflowStepType,
+} from "./document";
 import type {
   AwaitedEvent,
   WorkflowDefinitionRow,
@@ -30,6 +37,11 @@ export interface AdvanceDeps {
   ports: WorkflowRunnerPorts;
   now?: () => Date;
   budget?: number;
+  /**
+   * Why a parked run is advancing. `event` completes the `await` with an external fact and follows its
+   * normal continuation; `deadline` (the default, and what a manual resume means) takes `onTimeout`.
+   */
+  resume?: { reason: "deadline" | "event"; payload?: unknown };
 }
 
 type StepResult =
@@ -47,6 +59,8 @@ type StepResult =
       awaitedEvent: AwaitedEvent | null;
       /** The step the run continues with once the deadline fires — a wait completes by elapsing. */
       nextStepId: string | null;
+      /** `await` keeps `current_step` on itself: the resume must know which step it is completing. */
+      holdStep?: boolean;
     }
   | { kind: "finish"; reason?: string }
   | { kind: "fail"; error: string };
@@ -77,6 +91,12 @@ export async function advance(
 
   if (run.status === "done" || run.status === "failed" || run.status === "cancelled") return run;
 
+  /** Captured before the running transition clears it: this is what the resume is completing. */
+  const awaited = run.awaitedEvent;
+  const resumeReason: "deadline" | "event" | null = awaited
+    ? (deps.resume?.reason ?? "deadline")
+    : null;
+
   const started = run.status === "pending" || run.status === "waiting";
   run = {
     ...run,
@@ -92,7 +112,48 @@ export async function advance(
     payload: { attempt: run.attempt, driver: run.driver },
   });
 
-  let current = run.currentStep ?? steps[0]?.id ?? null;
+  // Explicitly nullable: under a tsconfig without `noUncheckedIndexedAccess` the `?? null` tail is
+  // dead code and the inferred type narrows to `string`, which breaks the awaited-resume assignment.
+  let current: string | null = run.currentStep ?? steps[0]?.id ?? null;
+
+  // An `await` that is being resumed: the event wins if it arrived, otherwise the deadline takes
+  // `onTimeout`. Both are recorded, because "why did this branch" is the audit question.
+  if (awaited && resumeReason) {
+    const awaitStep = byId.get(awaited.stepId);
+    if (!awaitStep || !("await" in awaitStep)) {
+      return fail(run, deps, `awaited step "${awaited.stepId}" is not an await step`);
+    }
+    const following = followingStepId(steps, awaitStep);
+    if (resumeReason === "event") {
+      const payload = deps.resume?.payload ?? null;
+      run = {
+        ...run,
+        facts: { ...run.facts, [awaited.stepId]: { event: awaited.event, payload } },
+        currentStep: awaitStep.next ?? following,
+      };
+      await deps.store.appendEvent(run.id, {
+        type: "event_received",
+        stepId: awaited.stepId,
+        payload: { event: awaited.event, payload },
+      });
+    } else {
+      run = {
+        ...run,
+        currentStep: awaited.onTimeout ?? awaitStep.next ?? following,
+      };
+      await deps.store.appendEvent(run.id, {
+        type: "timed_out",
+        stepId: awaited.stepId,
+        payload: {
+          event: awaited.event,
+          timeoutAt: awaited.timeoutAt,
+          next: run.currentStep,
+        },
+      });
+    }
+    current = run.currentStep;
+    await deps.store.saveRun(run);
+  }
 
   for (let executed = 0; executed < budget; executed += 1) {
     if (current === null) {
@@ -141,9 +202,9 @@ export async function advance(
       const waiting: WorkflowRunRow = {
         ...run,
         status: "waiting",
-        // The wait's effect is the delay itself: once parked it is done, and the run resumes at the
-        // following step. Leaving `currentStep` on the wait would make every resume re-park.
-        currentStep: result.nextStepId,
+        // A `wait` completes by elapsing, so the run continues at the following step; an `await`
+        // stays on itself until an event or its deadline resolves the park.
+        currentStep: result.holdStep ? step.id : result.nextStepId,
         nextStepAt: result.nextStepAt,
         awaitedEvent: result.awaitedEvent,
       };
@@ -257,31 +318,76 @@ function followingStepId(steps: WorkflowStep[], step: WorkflowStep): string | nu
   return index >= 0 ? (steps[index + 1]?.id ?? null) : null;
 }
 
-async function executeStep(step: WorkflowStep, context: StepContext): Promise<StepResult> {
-  if ("send" in step) return executeSend(step, context);
-  if ("resolve" in step) return executeResolve(step, context);
-  if ("switch" in step) return executeSwitch(step, context);
-  if ("wait" in step) {
-    return {
+/**
+ * One executor per vocabulary step. The capabilities manifest derives its step list from the same
+ * grammar, and the drift test asserts this registry's keys match it — so a manifest step without an
+ * executor (or an executor the manifest does not publish) fails a test instead of a run.
+ */
+type StepExecutor = (step: WorkflowStep, context: StepContext) => Promise<StepResult>;
+
+const EXECUTORS: Record<WorkflowStepType, StepExecutor> = {
+  send: (step, context) => {
+    if (!("send" in step)) return unknownStep();
+    return executeSend(step, context);
+  },
+  resolve: (step, context) => {
+    if (!("resolve" in step)) return unknownStep();
+    return executeResolve(step, context);
+  },
+  switch: (step, context) => {
+    if (!("switch" in step)) return unknownStep();
+    return Promise.resolve(executeSwitch(step, context));
+  },
+  wait: (step, context) => {
+    if (!("wait" in step)) return unknownStep();
+    return Promise.resolve({
       kind: "park",
       nextStepAt: new Date(context.now.getTime() + durationToMs(step.wait)),
       awaitedEvent: null,
       nextStepId: nextAfter(step, context),
-    };
-  }
-  if ("await" in step) {
+    });
+  },
+  await: (step, context) => {
+    if (!("await" in step)) return unknownStep();
     const timeoutAt = new Date(
       context.now.getTime() + durationToMs(step.await.timeout),
     ).toISOString();
-    return {
+    return Promise.resolve({
       kind: "park",
       nextStepAt: new Date(timeoutAt),
-      awaitedEvent: { event: step.await.event, timeoutAt },
+      awaitedEvent: {
+        event: step.await.event,
+        timeoutAt,
+        stepId: step.id,
+        onTimeout: step.await.onTimeout ?? null,
+      },
       nextStepId: nextAfter(step, context),
-    };
-  }
-  if ("end" in step) return { kind: "finish", reason: step.end.reason };
-  return { kind: "fail", error: "unknown step" };
+      holdStep: true,
+    });
+  },
+  end: (step) => {
+    if (!("end" in step)) return unknownStep();
+    return Promise.resolve({ kind: "finish", reason: step.end.reason });
+  },
+};
+
+/** The registered executors, keyed by step type — the manifest↔executor drift test reads this. */
+export function workflowExecutorTypes(): WorkflowStepType[] {
+  return Object.keys(EXECUTORS) as WorkflowStepType[];
+}
+
+function unknownStep(): Promise<StepResult> {
+  return Promise.resolve({ kind: "fail", error: "unknown step" });
+}
+
+function stepKind(step: WorkflowStep): WorkflowStepType {
+  const kind = WORKFLOW_STEP_TYPES.find((candidate) => candidate in step);
+  if (!kind) throw new Error("Unreachable: step without a step type");
+  return kind;
+}
+
+async function executeStep(step: WorkflowStep, context: StepContext): Promise<StepResult> {
+  return EXECUTORS[stepKind(step)](step, context);
 }
 
 async function executeSend(

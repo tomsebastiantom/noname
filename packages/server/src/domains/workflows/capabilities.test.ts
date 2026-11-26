@@ -6,6 +6,7 @@ import {
   WORKFLOW_STEP_SUMMARIES,
   WORKFLOW_STEP_TYPES,
 } from "./document";
+import { workflowExecutorTypes } from "./runner";
 
 describe("workflow capability manifest (P0 drift gate)", () => {
   const manifest = workflowCapabilities();
@@ -15,6 +16,13 @@ describe("workflow capability manifest (P0 drift gate)", () => {
     // without the other, this fails before a builder can offer a step the validator rejects.
     expect(manifest.steps.map((step) => step.type)).toEqual([...WORKFLOW_STEP_TYPES]);
     expect(manifest.steps).toHaveLength(WORKFLOW_STEP_TYPES.length);
+  });
+
+  it("has an executor for every manifest step and no executor the manifest hides (P1 gate)", () => {
+    // The other half of the drift gate: a step the manifest publishes must be executable, and an
+    // executor must be reachable through the manifest — otherwise the builder offers a dead step.
+    expect([...workflowExecutorTypes()].sort()).toEqual([...WORKFLOW_STEP_TYPES].sort());
+    expect(new Set(workflowExecutorTypes()).size).toBe(WORKFLOW_STEP_TYPES.length);
   });
 
   it("has a parameter schema and summary for every step, and no schema for a type not in the list", () => {
