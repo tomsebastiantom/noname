@@ -437,6 +437,47 @@ regression. Until then, `domains/machines` is a **legacy execution class**, not 
 honest position is "one definition language, two storage engines" — still one model, still one
 vocabulary, and the split is documented rather than discovered.
 
+### 13.1 Correction: the cart is not short-lived either
+
+§13 justified keeping two execution classes by "carts live for seconds". That is false, and the
+exception matters:
+
+| Cart reality | Duration | What it is |
+|---|---|---|
+| Payment pending (bank transfer, Boleto, async methods) | hours to days | **await an external event**, then branch on the result |
+| Stock reservation expiry | 15–60 minutes | a **wait** that releases inventory |
+| Abandoned-cart recovery | 1 hour, then 24 hours | a **wait** that sends, with a branch on whether the cart still exists |
+| Post-purchase guarantee reminder | days | a **wait** then a send |
+
+So lifecycle does not separate cart from workflow. **The cart is a workflow.** What separates them is
+who authored it and how much migration risk it carries today.
+
+This also adds a step the vocabulary was missing:
+
+```json
+{ "id": "payment", "await": { "event": "payment.succeeded", "timeout": { "days": 5 } } }
+```
+
+`wait` is "time passes"; `await` is "time passes *and* something may arrive first". Every durable engine
+has both (`Wait` vs `Task`/callback; timer vs message catch event); we need both because the cart's
+hardest case is exactly the second one.
+
+**Consequence for the split.** Since both classes need timers and event waits, the durable runner is
+the *general* engine, and the statechart is the special case. That inverts §13's phrasing: the split is
+now justified **only** by migration cost — so:
+
+1. **No new timed behaviour goes into `domains/machines`.** Abandoned-cart recovery, reservation expiry
+   and payment awaits are built on the runner, in the cart's own repository of workflow definitions.
+   Adding them to XState would deepen the debt for no benefit.
+2. The cart's in-request transitions (add item, apply discount) stay on the current engine until the
+   inline driver carries them; those are genuinely synchronous and have no timer.
+3. The translator (`machine → workflow`) is what eventually removes the second class; each cart
+   transition migrated deletes a statechart state rather than maintaining two copies.
+
+So the exit criterion in §13 stands, but it is now a **plan**, not a preference: the statechart is
+where the cart's *synchronous* rules live, and its remaining life is measured by how many of those
+rules the inline driver can take.
+
 ---
 
 ## Appendix — evidence index
