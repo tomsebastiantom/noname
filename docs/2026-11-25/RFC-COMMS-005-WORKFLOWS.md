@@ -387,6 +387,56 @@ small because it only advances a row.
 "definition + runner". Everything else (edge, specs, content, audiences, comms gate, scheduler, event
 relay, Nango) is unchanged and is reused by the runner as services.
 
+## 13. One model, two execution classes — not two models
+
+The objection is correct: two orchestration models is a cost with no upside. The answer is not "keep
+XState forever", and not "rewrite commerce now" — it is **one definition model with two execution
+classes**, the way AWS ships Step Functions Standard and Express over the same state language.
+
+### Why cart and a workflow look different
+
+| | Cart / checkout (today: XState) | Workflow (this RFC) |
+|---|---|---|
+| Lifetime | seconds, inside a request | days |
+| Who authors it | us (vertical / seed) | the tenant |
+| Latency budget | the HTTP response | minutes are fine |
+| Branch source | context already in the request | data that must be fetched |
+| Failure mode | retry the request | resume a parked run |
+
+Those differences are **execution properties**, not model properties. A step list with `send` /
+`switch` can describe a cart perfectly well — the cart simply has no `wait`, and must finish before
+the response is written.
+
+### The shape that removes the duplication
+
+One runner, one definition format, two classes:
+
+| Class | Behaviour | Used by |
+|---|---|---|
+| **inline** | advance steps synchronously until a blocking step (a `wait` or an external event); return the final state in the same request | cart, checkout, anything the browser is waiting on |
+| **durable** | advance one step, persist the run row, park on `next_step_at`; a worker resumes | workflows, waits, approvals |
+
+Same steps, same validation, same audit — only the *driver* differs. So "two ways" is really
+"one model, two drivers", and the second driver is a loop around the first.
+
+### Migration path (and why not today)
+
+1. Build the runner with **inline** as a first-class mode, not an afterthought.
+2. Ship a **mechanical translator** `machine definition → workflow definition` (states → steps,
+   guards → `switch`, `initial` → first step). It is a small function because both are explicit.
+3. Move cart/checkout when **either** a change is needed there anyway, **or** inline mode matches the
+   current p99 on the load harness. Not before: it is production money-path code with no functional
+   gain today.
+
+**Exit criterion for the split** (so it does not become permanent by accident): the statechart engine
+is deleted when the commerce machines run on the inline class and the load harness shows no
+regression. Until then, `domains/machines` is a **legacy execution class**, not a second architecture.
+
+**What would make us keep two forever:** if inline mode cannot hold the checkout latency budget
+(a row write per transition may be too much at peak). Then commerce keeps its in-process path, and the
+honest position is "one definition language, two storage engines" — still one model, still one
+vocabulary, and the split is documented rather than discovered.
+
 ---
 
 ## Appendix — evidence index
