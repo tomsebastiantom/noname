@@ -229,6 +229,53 @@ building a supervisor and a timer store — i.e. rebuilding what Postgres + the 
 Keep XState as the pure transition function, and strengthen **our** durable layer instead: scheduler
 dispatch, step memo, compaction, run history.
 
+## 10. Design principles (the ideas, before any code)
+
+These are the ideas that make the limitations stop mattering. They improve what exists rather than
+replacing it: three additions, the rest is reuse.
+
+**1. XState is a compiler target, not a runtime.**
+The operator authors a step list; the compiler emits a machine definition; the machine is a pure
+routing table. Nothing durable lives in XState. Durability lives in Postgres rows. This single
+framing explains every limitation and makes each one a design decision instead of a blocker.
+
+**2. Resolve facts before the transition, never inside it.**
+Audience membership, contact, consent, quiet hours: resolved into `context.facts` by an enricher
+*before* the event is applied. Guards then stay pure and cheap, and every decision is recorded — so
+"why did this person get the SMS" has an answer that is not "ask the database again".
+
+**3. Time is a row, not a timer.**
+A wait is a scheduled event. The scanner resumes it. It survives restarts and Redis flushes, it is
+visible to operators ("47 parked"), and it can be cancelled by a business key — none of which an
+in-memory timer can promise.
+
+**4. Events are the contract; steps are the vocabulary.**
+Operators never see `on: { STEP_DONE: … }`. They see send / wait / branch. The runtime speaks
+events, and the run log *is* the event log — which is why the compiled definition must declare its
+internal events explicitly instead of hiding them.
+
+**5. At-least-once execution, exactly-once effects.**
+Duplicate delivery is normal; duplicate *visible* action is the bug. Every step carries a key, every
+resume checks the step memo, and every send already has an idempotency key. The goal is not "never
+run twice", it is "running twice changes nothing".
+
+**6. Bound everything.**
+Max steps per run, max wait duration, cycle detection at compile time, per-workflow concurrency.
+A workflow that can loop forever is a liability in a multi-tenant system long before it is a bug.
+
+**7. The agent proposes, the human publishes, both edit one draft.**
+The shared model is the definition and its draft state — not two copies. An agent writing to a draft
+and a person editing the same draft is one code path with one approval gate.
+
+**8. The run history is the product.**
+Operators trust what they can inspect: a per-run timeline, which branch was taken and why, and why a
+message was skipped (gate reason). A workflow system that cannot explain a missed message will not be
+used for anything that matters.
+
+**What this changes in what we have:** a `kind` on the scheduler (time), a fact resolver (async at the
+boundary), and draft/publish versions (governance). Everything else — the engine, the gate, the
+audiences, the transition log, the relay — is reused as-is.
+
 ---
 
 ## Appendix — evidence index
