@@ -52,7 +52,11 @@ So this file is the one place that answers "is it built?". Three rules keep it t
 | [RFC-WORKFLOW-007](../2026-11-25/RFC-WORKFLOW-007-TENANT-CODE-SANDBOX.md) | **GATED** | decision recorded, no `executors/`; `task` is refused by the manifest and listed in `notYet` | ten acceptance tests, the swappability kit, the trigger |
 | [RFC-COMMS-005](../2026-11-25/RFC-COMMS-005-WORKFLOWS.md) | **SPEC-ONLY** | reuse claims true (`notify()`, scheduler, `listActiveMemberUserIds`); the runner it needs now exists and is green | its phase 1 (comms steps as the first consumer) is unblocked — P3 |
 | [EPIC-WORKFLOW-ENGINE](../2026-11-25/EPIC-WORKFLOW-ENGINE.md) | **PARTIAL** | P0 and P1 built; header corrected twice | DoD 4 (commerce on the inline driver, delete `machines`) and 6 (one real tenant flow); **P2 next** |
-| [WORKFLOW-BUILD-SEQUENCE](../2026-11-25/WORKFLOW-BUILD-SEQUENCE.md) | plan — **P0, P1 done** | gates recorded per phase | P2 (vocabulary v1.1) |
+| [WORKFLOW-BUILD-SEQUENCE](../2026-11-25/WORKFLOW-BUILD-SEQUENCE.md) | plan — **P0, P1 done; P2 2/4** | gates recorded per phase | P2 remainder (`foreach`, sub-workflows) |
+
+**Scale:** [ANALYSIS-WORKFLOW-SCALE](./ANALYSIS-WORKFLOW-SCALE.md) — the runner is capped at 50 sequential advances/minute,
+its `await` intake matches by event name only (a fan-out bug under concurrency), and the ordered fixes are correlation →
+claim/CAS → parallel sweep. The analysis reorders §4 accordingly.
 | [ANALYSIS-XSTATE-DEPENDENCY-MAP](./ANALYSIS-XSTATE-DEPENDENCY-MAP.md) | analysis | nine consumer sites listed and true | the CI import rule, the translator test, the load harness |
 
 ### 3.2 Comms — built, with one stale header
@@ -116,20 +120,23 @@ So this file is the one place that answers "is it built?". Three rules keep it t
 
 ## 4. What is left — the literal order
 
-1. **Workflow P2 remainder — `foreach` and sub-workflows.** `transform` and `retry`/`catch` shipped; the other two are
-   run-state work, not grammar: `foreach` needs a loop cursor and a concurrency cap, sub-workflows need a pinned
-   callee version and a parent/child run link (and an answer for a child that parks). Each lands with its manifest
-   entry, publish-time test and drift-green executor in the same PR.
-2. **Preview P0 seam** — `documents.environment` + `content_snapshots` (PREVIEW-IMPLEMENTATION-PLAN §3). The
+1. **Workflow runner hardening** — the correctness items in [ANALYSIS-WORKFLOW-SCALE](./ANALYSIS-WORKFLOW-SCALE.md) §5,
+   in order: a **correlation key** on `await` (today one event resolves every waiting run in the org), a **claim/lease**
+   so the sweep and a manual resume cannot double-advance, bounded **parallelism** in the sweep (50/min → thousands/min),
+   per-tenant fairness, and event retention. This comes before more vocabulary because it is correctness, not capacity.
+2. **Workflow P2 remainder — `foreach` and sub-workflows.** Both are run-state work, not grammar: a loop cursor and a
+   concurrency cap; a pinned callee version and a parent/child link (and an answer for a child that parks). Each lands
+   with its manifest entry, publish-time test and drift-green executor in the same PR.
+3. **Preview P0 seam** — `documents.environment` + `content_snapshots` (PREVIEW-IMPLEMENTATION-PLAN §3). The
    audience preview that shipped is the *variant* half only.
-3. **Preview follow-ups** — RFC-PREVIEW-002 S1–S4 (one event tag, one client field, one button, five checks). S5
+4. **Preview follow-ups** — RFC-PREVIEW-002 S1–S4 (one event tag, one client field, one button, five checks). S5
    (report filtering by default) is gated on a trigger, not on tidiness.
-4. **Duplicates cleanup** — [RFC-CLEANUP-001](./RFC-CLEANUP-001-DUPLICATES.md): dead component set,
+5. **Duplicates cleanup** — [RFC-CLEANUP-001](./RFC-CLEANUP-001-DUPLICATES.md): dead component set,
    hand-duplicated types, the stray `packages/e2e` directory.
-5. **Reports** — RFC-REPORTS-001; the workflow `export` step is one consumer of it, not the blocker.
-6. **Forms 002/003/004** — logic, capture/ops, AI authoring.
-7. **Comms 005** — only after the runner exists (§3.1).
-8. **Gated** — 007 code step, pack G1, compute: each on its named trigger, not on enthusiasm.
+6. **Reports** — RFC-REPORTS-001; the workflow `export` step is one consumer of it, not the blocker.
+7. **Forms 002/003/004** — logic, capture/ops, AI authoring.
+8. **Comms 005** — only after the runner exists (§3.1).
+9. **Gated** — 007 code step, pack G1, compute: each on its named trigger, not on enthusiasm.
 
 ## 5. Header corrections applied today
 
