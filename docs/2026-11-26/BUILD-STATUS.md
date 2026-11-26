@@ -47,7 +47,7 @@ So this file is the one place that answers "is it built?". Three rules keep it t
 |---|---|---|---|
 | [RFC-WORKFLOW-004](../2026-11-25/RFC-WORKFLOW-004-VOCABULARY.md) | **BUILT — P0 + two v1.1 features** | seven step types (incl. `transform`), `retry`/`catch` modifiers, the derived manifest with `modifiers`, JSONata determinism denylist, executor↔manifest drift; 18 grammar + 10 manifest + 18 runner tests | **`foreach` and sub-workflows** — both need run-state design, not grammar (RFC-004 §7) |
 | [RFC-WORKFLOW-001](../2026-11-25/RFC-WORKFLOW-001-EXECUTION-MODEL.md) | **PARTIAL** | its §4 vocabulary is the implemented grammar (RFC-004); no driver, no executor, no `jsonata` | six executors, inline + durable drivers, `machine → workflow` translator |
-| [RFC-WORKFLOW-002](../2026-11-25/RFC-WORKFLOW-002-RUNNER.md) | **BUILT — P1 + hardening** | tables + `0023`; `advance()` with both drivers; event intake with a **correlation key**; `await` deadline branch; **claim/lease** (`0024`) with CAS writes; **claim-based parallel sweep** (`FOR UPDATE SKIP LOCKED`, 8-way); 71 domain tests; executor↔manifest drift; live smoke closes and reopens the DB between two sends | delivery-layer dedupe (real `notify()`) is COMMS-005/P3's; **per-tenant fairness, retention, per-run timeout** remain (RFC-002 §11) |
+| [RFC-WORKFLOW-002](../2026-11-25/RFC-WORKFLOW-002-RUNNER.md) | **BUILT — P1 + hardening** | tables + `0023`; `advance()` with both drivers; event intake with a **correlation key**; `await` deadline branch; **claim/lease** (`0024`) with CAS writes; **claim-based parallel sweep** with a **per-tenant cap** and a **30 s per-run timeout**; **retention** schedule (`workflows-retention`, 90 d, dry-run); 73 domain tests; executor↔manifest drift; live smoke closes and reopens the DB between two sends | delivery-layer dedupe (real `notify()`) is COMMS-005/P3's; **backlog alarm** not exposed (RFC-002 §11) |
 | [RFC-WORKFLOW-003](../2026-11-25/RFC-WORKFLOW-003-LANDSCAPE.md) | reference | no code commitments | `transform`, `foreach`, `retry`/`catch`, sub-workflows, `fork`/`join` |
 | [RFC-WORKFLOW-007](../2026-11-25/RFC-WORKFLOW-007-TENANT-CODE-SANDBOX.md) | **GATED** | decision recorded, no `executors/`; `task` is refused by the manifest and listed in `notYet` | ten acceptance tests, the swappability kit, the trigger |
 | [RFC-COMMS-005](../2026-11-25/RFC-COMMS-005-WORKFLOWS.md) | **SPEC-ONLY** | reuse claims true (`notify()`, scheduler, `listActiveMemberUserIds`); the runner it needs now exists and is green | its phase 1 (comms steps as the first consumer) is unblocked — P3 |
@@ -121,11 +121,10 @@ default until an operator enables it.
 
 ## 4. What is left — the literal order
 
-1. **Workflow runner hardening — remaining half.** Correlation, claim/lease and the parallel drain shipped
-   ([RFC-002 §11](../2026-11-25/RFC-WORKFLOW-002-RUNNER.md)). Still open: **per-tenant fairness** in the claim query
-   (one tenant can take every slot), **event retention** (unbounded append), a **per-run timeout** so a slow step
-   cannot hold a lease, and the operational alarm for backlog age. "Add workers" is now a real answer; these make it a
-   fair and durable one.
+1. **Workflow runner hardening — one item left.** Correlation, claim/lease, the parallel drain, per-tenant fairness,
+   retention and the per-run timeout shipped ([RFC-002 §11](../2026-11-25/RFC-WORKFLOW-002-RUNNER.md)). Remaining:
+   expose the **backlog** (waiting-run age/count) as a metric and alarm, and the delivery-layer dedupe that is
+   COMMS-005/P3's. "Add workers" is now a real answer; the alarm is what tells an operator to add them.
 2. **Workflow P2 remainder — `foreach` and sub-workflows.** Both are run-state work, not grammar: a loop cursor and a
    concurrency cap; a pinned callee version and a parent/child link (and an answer for a child that parks). Each lands
    with its manifest entry, publish-time test and drift-green executor in the same PR.

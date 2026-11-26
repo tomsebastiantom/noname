@@ -123,7 +123,9 @@ entry — `runner.ts` and the document schema do not change.
 
 ## 9. Open questions
 
-1. **Run retention** — 90 days, then compact the timeline to a summary (001 §7.2).
+1. **Run retention** — 90 days, then compact the timeline to a summary (001 §7.2). **Resolved as deletion (H9)**:
+   `workflows-retention` removes terminal runs and their events past the window; *compaction to a summary* is not
+   implemented — the run row keeps its facts and error, the timeline goes.
 2. **Cancellation semantics for in-flight `call`** — recommend "cancel after the call returns", never
    mid-request.
 3. **Per-tenant run concurrency** — reuse the admission counter or a separate one? Recommend separate,
@@ -137,7 +139,7 @@ entry — `runner.ts` and the document schema do not change.
 `0023_workflow_runs.sql`; the `workflows-resume` schedule definition; **event intake** (`POST /api/workflows/events`
 → `deliverEvent`, matching waiting runs by event name); the **`await` deadline branch** (`onTimeout` in the grammar,
 `timed_out` on the timeline); an **executor registry** whose keys the drift test compares against the manifest;
-**58 domain tests** plus a live Postgres smoke ([`scripts/workflow-smoke.ts`](../../scripts/workflow-smoke.ts)).
+**73 domain tests** plus a live Postgres smoke ([`scripts/workflow-smoke.ts`](../../scripts/workflow-smoke.ts)).
 
 Live evidence, against the dev database — note the restart line, where the script closes its connection:
 
@@ -217,14 +219,15 @@ where it landed. Sections 3–5 above are the original design; these are the del
 | H5 | **A keyed wait is never resolved by an unkeyed event** (and a key that resolves to nothing fails the step) | the safe direction: a run with an unresolvable key must not park with `null`, because `null` matches everything | **implemented** |
 | H6 | **`workflows-resume` stays dry-run by default** | every schedule starts inert so a deployment cannot start moving runs (and sending) by itself. "Does it scale?" starts at zero until an operator enables it — a deliberate safety default, not a limitation to remove | **retained deliberately**; the backlog is visible as due-run count |
 | H7 | The analysis that prompted H1–H4 is kept as [ANALYSIS-WORKFLOW-SCALE](../../2026-11-26/ANALYSIS-WORKFLOW-SCALE.md) | the question "can we just add workers?" deserved arithmetic, not adjectives, and the answer was "not until the claim exists" | **recorded** |
+| H8 | **Per-tenant claim cap** in the claim query (`row_number() over (partition by org_id)`, 20 per batch) | one tenant's backfill could take every slot in a batch, starving every other tenant for that minute. Fairness is a query property, not a promise | **implemented** — verified live: 6 due runs org A + 2 org B, cap 3 → 3 + 2 claimed |
+| H9 | **Retention** is a schedule (`workflows-retention`, daily, dry-run) that deletes terminal runs and their events past `WORKFLOW_RUN_RETENTION_DAYS` (default 90) | the timeline was append-only with no pruning; the audit trail should be bounded by policy, not by disk | **implemented** — `purgeFinishedBefore` in a transaction, events first; live check purged 1 run + 1 event and left 5 live runs |
+| H10 | **Per-run advance timeout** (30 s) in the sweep | one slow step could hold a lease and a worker slot indefinitely. A timed-out advance is counted failed and the lease expires back into `waiting`, so another tick retries it | **implemented** |
 
-**Known limits after H1–H7, stated rather than implied:**
+**Known limits after H1–H10, stated rather than implied:**
 
-- **Per-tenant fairness** is still absent: a batch is ordered by deadline across all tenants, so one tenant's backfill
-  can take the slots. Open (ANALYSIS §5 item 4).
-- **Retention** is still absent: `workflow_run_events` grows without bound. Open (ANALYSIS §5 item 5).
-- **Capacity is now a deployment number, not a code one**: each worker drains `SWEEP_BATCH` (100) per claim at
-  `SWEEP_CONCURRENCY` (8); the database connection pool (`max: 10` per process) is the first thing to raise when the
-  concurrency goes up.
+- **Backlog alarm** is still not exposed as a metric (the dry-run handler reports the due count; no alert is wired).
+  Open.
 - **Delivery-layer exactly-once** is still COMMS-005/P3's: the runner does not re-execute a completed step, and the
   send key is stable, but `notify()`'s own dedupe is what makes "one email" true.
+- **Capacity is a deployment number**: each worker drains `SWEEP_BATCH` (100) per claim at `SWEEP_CONCURRENCY` (8);
+  the database connection pool (`max: 10` per process) is the first thing to raise when concurrency goes up.

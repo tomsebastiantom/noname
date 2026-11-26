@@ -71,9 +71,9 @@ in a loop.
 | 1 | **Correlation on `await`**: add `correlationKey` (an expression over facts/input) to the grammar, store it, match `(event, correlationKey)` on intake | the fan-out bug above; without it, more concurrency means more wrong runs | 0.5 d | **done 2026-11-26** |
 | 2 | **Claim rows, don't read-then-write**: `SELECT … FOR UPDATE SKIP LOCKED` a batch, set `status='running'` with a lease, and make `saveRun` CAS on `(id, status, lease)` | makes the sweep safe with N replicas and with a manual resume racing it | 0.5 d | **done 2026-11-26** |
 | 3 | **Bounded parallelism in the sweep**: claim 500, run 8–16 advances concurrently, per-run timeout | turns 50/min into thousands/min with the same primitives | 1 d | **mechanism done** (claim + 8-way drain); per-run timeout is not yet explicit |
-| 4 | **Per-tenant fairness**: round-robin or per-org cap in the claim query | stops one tenant owning the tick | 0.5 d | **open** |
-| 5 | **Retention**: delete/compact events after N days; partition by month if it grows | keeps the audit table from becoming the database | 0.5 d | **open** |
-| 6 | **Operational knobs**: enable the schedule per tenant, alarm on `waiting` backlog age, expose p95 tick duration | the runner is inert until enabled; that must be visible, not a surprise | 0.5 d | **open** (dry-run default retained deliberately) |
+| 4 | **Per-tenant fairness**: round-robin or per-org cap in the claim query | stops one tenant owning the tick | 0.5 d | **done 2026-11-26** (per-tenant claim cap, verified live) |
+| 5 | **Retention**: delete/compact events after N days; partition by month if it grows | keeps the audit table from becoming the database | 0.5 d | **done 2026-11-26** (deletion; compaction still open) |
+| 6 | **Operational knobs**: enable the schedule per tenant, alarm on `waiting` backlog age, expose p95 tick duration | the runner is inert until enabled; that must be visible, not a surprise | 0.5 d | **partial**: per-run timeout done; backlog alarm open |
 
 Items 1–3 are what "will it scale?" turns into concretely; 4–6 are hygiene. None needs a new dependency or a new
 architecture — the definition-plus-row model is already the right shape for this load.
