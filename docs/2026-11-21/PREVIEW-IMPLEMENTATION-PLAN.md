@@ -1,11 +1,11 @@
 # Preview & Review — Implementation Plan
 
-**Status:** proposed — **P0 partially built (2026-11-26): the `environment` axis exists.** Documents carry
-`environment` (`live` | `preview`, default `live`), `resolve(...)` accepts it, and the public content list is
-live-only — verified against Postgres: a preview row is invisible to a live read. **Still missing:** the
-`content_snapshots` changeset, publish-to-preview, promote, and environment-aware reference resolution (§2.1). The
-*variant* half of admin preview shipped separately as [`RFC-PREVIEW-001`](../2026-11-26/RFC-PREVIEW-001-AUDIENCE-PREVIEW.md);
-it does not replace this plan's P0.
+**Status:** proposed — **P0 built (2026-11-26).** Documents carry `environment` (`live` | `preview`, default `live`),
+a preview publish writes one `content_snapshots` group (`0027`), promote upserts the set to live in a transaction,
+reference resolution is environment-aware, and the public content list is live-only — verified against Postgres at each
+step. **Next:** the preview host (P2) and the admin toolbar (P1), then the share link (P3). The *variant* half of admin
+preview shipped separately as [`RFC-PREVIEW-001`](../2026-11-26/RFC-PREVIEW-001-AUDIENCE-PREVIEW.md); it does not
+replace this plan's P0.
 **Date:** 2026-11-21 · **Design:** [`REVIEW-LINK-OPTIONS.md`](REVIEW-LINK-OPTIONS.md)
 **Goal in one sentence:** a client opens a link, sees the real site with an unpublished change, comments on a section
 and approves — and the same seam serves admin preview, a staging host, and a "why did this user see this" trace.
@@ -52,7 +52,7 @@ Default behaviour for every existing caller is unchanged — that is the safety 
 | `content_snapshots` + `documents.snapshot_id` | **built** (`0027`) — a snapshot groups the set; preview rows carry `snapshot_id` |
 | Publish-to-preview | **built** — `POST /api/documents/snapshots/:id/publish` copies the selected drafts into `preview` under the snapshot; **the drafts are not touched** |
 | Promote | **built** — `POST /api/documents/snapshots/:id/promote` writes the set to live in one transaction and marks the snapshot `promoted`; a second promote is refused |
-| `resolveDocumentRefs` environment-aware | not built — a preview page still resolves its references from live |
+| `resolveDocumentRefs` environment-aware | **built** — preview resolves a reference from the snapshot's copy (matched by `type`/`key`/`segment`, because a preview publish creates a new row id); a reference the snapshot did not include falls back to live; a live read never resolves a preview row |
 | Preview host / admin toolbar | not built — P2/P1 |
 
 **Correction recorded while building it (2026-11-26):** §2 describes promote as writing "the live rows for the

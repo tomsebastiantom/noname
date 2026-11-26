@@ -87,7 +87,7 @@ default until an operator enables it.
 | Document | Status | Evidence | What is left |
 |---|---|---|---|
 | [ADMIN-PREVIEW-AND-FLAGS-SCOPE](../2026-07-30/ADMIN-PREVIEW-AND-FLAGS-SCOPE.md) | **SUPERSEDED** | its `segments` primitive no longer exists; flags reject segment rules (`flags/flag-validation.ts:34-49`); banner added today | — (kept as history) |
-| [PREVIEW-IMPLEMENTATION-PLAN](../2026-11-21/PREVIEW-IMPLEMENTATION-PLAN.md) | **PARTIAL — P0 seam + changeset** | `documents.environment` (`0026`), `content_snapshots` + `snapshot_id` (`0027`), `resolve(…, environment)` defaulting live, live-only public content list, publish-to-preview and promote (upsert in one transaction, drafts untouched, double-promote refused); live check: draft stays draft, preview invisible to the public list, promote publishes live | environment-aware `resolveDocumentRefs`; then P2 host → P1 toolbar → P3 share → P4 comments → P5 trace |
+| [PREVIEW-IMPLEMENTATION-PLAN](../2026-11-21/PREVIEW-IMPLEMENTATION-PLAN.md) | **BUILT — P0 (the seam)** | `documents.environment` (`0026`), `content_snapshots` + `snapshot_id` (`0027`), publish-to-preview + promote (upsert, drafts untouched, double-promote refused), environment-aware `resolveDocumentRefs`, live-only public list; live checks at each step | **P2 preview host** and **P1 admin toolbar**, then P3 share → P4 comments → P5 trace |
 | [REVIEW-LINK-OPTIONS](../2026-11-21/REVIEW-LINK-OPTIONS.md) | **SPEC-ONLY** | design for the above | — |
 | [RFC-PREVIEW-001](./RFC-PREVIEW-001-AUDIENCE-PREVIEW.md) | **BUILT** (this change) | server-side `previewAudience` on `/api/edge/schema`, permission-gated, no attribution writes | the `environment` seam (unpublished content) remains PREVIEW-IMPLEMENTATION-PLAN P0 |
 | [RFC-PREVIEW-002](./RFC-PREVIEW-002-PICKER-AND-ATTRIBUTION.md) | **SPEC-ONLY** | none — two gaps, a step sequence, and the pre-checks that shrink it | S1 SDK event tag → S2 client context → S3 picker button → S4 five acceptance checks → (gated) S5 report filtering |
@@ -125,11 +125,9 @@ default until an operator enables it.
    timeout and the **backlog endpoint** all shipped ([RFC-002 §11](../2026-11-25/RFC-WORKFLOW-002-RUNNER.md)). The only
    remaining workflow item is not runner code: delivery-layer dedupe through the real `notify()`, which is
    COMMS-005/P3's, and alerting on the backlog, which is operator configuration.
-2. **Preview P0 — finish the seam.** The `environment` axis and the `content_snapshots` changeset shipped (`0026`,
-   `0027`): publish-to-preview copies the set into `preview` (drafts untouched), promote upserts it to live in one
-   transaction, double-promote is refused, and the public list stays live-only. Remaining: environment-aware
-   `resolveDocumentRefs` (a preview page must resolve its references from the snapshot), then the preview host and the
-   admin toolbar.
+2. **Preview host + admin toolbar** — the P0 seam is built. `preview.<tenant-host>` routes reads through
+   `environment: "preview"` with a credential (P2), and the toolbar exposes segment/locale/version/toolbar over the
+   same seam (P1). The snapshot's references now resolve from the snapshot, so a preview page is coherent.
 3. **Preview follow-ups** — RFC-PREVIEW-002 S1–S4 (one event tag, one client field, one button, five checks). S5
    (report filtering by default) is gated on a trigger, not on tidiness.
 4. **Duplicates cleanup** — [RFC-CLEANUP-001](./RFC-CLEANUP-001-DUPLICATES.md): dead component set,
