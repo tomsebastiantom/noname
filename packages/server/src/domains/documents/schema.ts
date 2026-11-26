@@ -50,6 +50,11 @@ export const documents = pgTable(
     version: integer("version").notNull().default(1),
     // Variant axis for layout (segment). "default" for content.
     segment: text("segment").notNull().default("default"),
+    /**
+     * Preview seam (PREVIEW-IMPLEMENTATION-PLAN P0): `live` or `preview`. Every read path must pass it
+     * explicitly; a preview document must be invisible to a live read even by id.
+     */
+    environment: text("environment").notNull().default("live"),
     status: documentStatus("status").notNull().default("draft"),
     // Layout variant lineage: the version of the default template this variant's
     // overrides were written against. Used for conflict detection when the default
@@ -68,9 +73,15 @@ export const documents = pgTable(
     // Only one published version per layout template/segment/tenant. Content
     // rows are excluded so a published product doesn't collide with this rule.
     publishedUnique: uniqueIndex("documents_published_unique")
-      .on(t.orgId, t.type, t.key, t.segment, t.status)
+      .on(t.orgId, t.type, t.key, t.segment, t.environment, t.status)
       .where(sql`${t.status} = 'published' AND ${t.type} = 'layout'`),
-    tenantTypeKey: uniqueIndex("documents_tenant_type_key").on(t.orgId, t.type, t.key, t.segment),
+    tenantTypeKey: uniqueIndex("documents_tenant_type_key").on(
+      t.orgId,
+      t.type,
+      t.key,
+      t.segment,
+      t.environment,
+    ),
     tenantType: index("documents_tenant_type").on(t.orgId, t.type),
     orgCollectionIdx: index("documents_org_collection_idx").on(t.orgId, t.collectionId),
     orgStatusIdx: index("documents_org_status_idx").on(t.orgId, t.status),

@@ -71,4 +71,14 @@ describe("layout.resolve ownership", () => {
     const resolved = await service.resolve(ORG, "custom_page", "default");
     expect(resolved?.spec).toEqual({ root: "custom", elements: {} });
   });
+
+  it("reads the live environment by default and preview only when asked", async () => {
+    const { service, findDocument } = serviceWith(null);
+
+    await service.resolve(ORG, "home", "default");
+    expect(findDocument).toHaveBeenLastCalledWith(ORG, "layout", "home", "default", "live");
+
+    await service.resolve(ORG, "home", "default", { environment: "preview" });
+    expect(findDocument).toHaveBeenLastCalledWith(ORG, "layout", "home", "default", "preview");
+  });
 });

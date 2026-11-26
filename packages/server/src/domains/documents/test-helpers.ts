@@ -13,6 +13,7 @@ export function documentRow(id: string, type: string, orgId = ORG): DocumentDTO 
     key: id,
     version: 1,
     segment: "default",
+    environment: "live",
     status: "draft",
     baseVersion: null,
     data: {},

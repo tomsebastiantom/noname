@@ -31,6 +31,8 @@ export interface DocumentDTO {
   key: string;
   version: number;
   segment: string;
+  /** `live` or `preview` (PREVIEW-IMPLEMENTATION-PLAN P0). Reads default to `live`. */
+  environment: DocumentEnvironment;
   status: DocumentStatus;
   // Layout variant lineage (version of default this overrides was based on).
   // Null for content / layout default.
@@ -293,9 +295,12 @@ export interface ResolvedRoute {
 // Unified storage (type registry).
 // ---------------------------------------------------------------------------
 
+export type DocumentEnvironment = "live" | "preview";
+
 export interface DocumentFilters {
   type?: string;
   segment?: string;
+  environment?: DocumentEnvironment;
   status?: DocumentStatus;
   key?: string;
   collectionId?: string;
@@ -326,6 +331,8 @@ export interface CreateDocumentInput {
   key: string;
   data: Record<string, unknown>;
   segment?: string;
+  /** Defaults to `live`; `preview` is the content seam's namespace. */
+  environment?: DocumentEnvironment;
   status?: DocumentStatus;
   baseVersion?: number | null;
   meta?: Record<string, unknown>;
@@ -362,6 +369,8 @@ export interface DocumentStorage {
     type: string,
     key: string,
     segment?: string,
+    /** Defaults to `live`: a preview document must never be returned to a live read. */
+    environment?: DocumentEnvironment,
   ): Promise<DocumentDTO | null>;
   /**
    * Document identity is `(orgId, id)`.
@@ -512,7 +521,7 @@ export interface LayoutDocumentService {
     orgId: string,
     templateName: string,
     segment: string,
-    options?: { surface?: "tenant" | "platform" },
+    options?: { surface?: "tenant" | "platform"; environment?: DocumentEnvironment },
   ): Promise<ResolvedLayout | null>;
 }
 

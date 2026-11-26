@@ -241,8 +241,15 @@ export function createLayoutService(storage: DocumentStorage): LayoutDocumentSer
 
     async resolve(orgId, templateName, segment, options) {
       const effectiveSegment = segment || "default";
+      const environment = options?.environment ?? "live";
       const entry = layoutEntry(templateName);
-      const row = await storage.findDocument(orgId, "layout", templateName, effectiveSegment);
+      const row = await storage.findDocument(
+        orgId,
+        "layout",
+        templateName,
+        effectiveSegment,
+        environment,
+      );
 
       // Product-owned keys: an explicit published override wins; otherwise the shared core serves.
       // There is no org document for a product key in the new model.

@@ -6,6 +6,7 @@ import type {
   ContentTypeDTO,
   ContentTypeSchema,
   DocumentDTO,
+  DocumentEnvironment,
   DocumentOpDTO,
   DocumentStorage,
   PublishedContentFilters,
@@ -143,7 +144,15 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
     // ---- generic documents ----
     async createDocument(input) {
       const segment = input.segment || "default";
-      const latest = await latestVersion(db, input.orgId, input.type, input.key, segment);
+      const environment = input.environment ?? "live";
+      const latest = await latestVersion(
+        db,
+        input.orgId,
+        input.type,
+        input.key,
+        segment,
+        environment,
+      );
       const version = latest ? latest + 1 : 1;
       const [row] = await db
         .insert(documents)
@@ -152,6 +161,7 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
           type: input.type,
           key: input.key,
           segment,
+          environment,
           version,
           status: input.status || "draft",
           baseVersion: input.baseVersion ?? null,
@@ -167,6 +177,7 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
       const conditions = [eq(documents.orgId, orgId)];
       if (filters.type) conditions.push(eq(documents.type, filters.type));
       if (filters.segment) conditions.push(eq(documents.segment, filters.segment));
+      if (filters.environment) conditions.push(eq(documents.environment, filters.environment));
       if (filters.status) conditions.push(eq(documents.status, filters.status));
       if (filters.key) conditions.push(eq(documents.key, filters.key));
       if (filters.collectionId) {
@@ -187,6 +198,8 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
         eq(documents.orgId, filters.orgId),
         eq(documents.type, filters.type),
         eq(documents.status, "published"),
+        // The public read path is live-only: a preview snapshot must never leak to a storefront.
+        eq(documents.environment, "live"),
       ];
       if (filters.collectionId) {
         conditions.push(eq(documents.collectionId, filters.collectionId));
@@ -212,11 +225,12 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
         .offset(offset);
       return rows.map(mapDocument);
     },
-    async findDocument(orgId, type, key, segment) {
+    async findDocument(orgId, type, key, segment, environment = "live") {
       const conditions = [
         eq(documents.orgId, orgId),
         eq(documents.type, type),
         eq(documents.key, key),
+        eq(documents.environment, environment),
       ];
       if (segment) conditions.push(eq(documents.segment, segment));
       const [row] = await db
@@ -253,7 +267,7 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
       const existing = await findById(db, id);
       if (!existing || existing.orgId !== orgId) throw new NotFoundError("Document", id);
 
-      // Archive any currently-published sibling of the same (type, key, segment).
+      // Archive any currently-published sibling of the same (type, key, segment, environment).
       await db
         .update(documents)
         .set({ status: "archived", updated_at: new Date() })
@@ -263,6 +277,7 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
             eq(documents.type, existing.type),
             eq(documents.key, existing.key),
             eq(documents.segment, existing.segment),
+            eq(documents.environment, existing.environment),
             eq(documents.status, "published"),
             sql`${documents.id} != ${id}`,
           ),
@@ -478,6 +493,7 @@ async function latestVersion(
   type: string,
   key: string,
   segment: string,
+  environment: DocumentEnvironment = "live",
 ): Promise<number | null> {
   const rows = await db
     .select({ version: documents.version })
@@ -488,6 +504,7 @@ async function latestVersion(
         eq(documents.type, type),
         eq(documents.key, key),
         eq(documents.segment, segment),
+        eq(documents.environment, environment),
       ),
     )
     .orderBy(desc(documents.version))
@@ -506,6 +523,7 @@ function mapDocument(row: DocumentRow): DocumentDTO {
     key: row.key,
     version: row.version,
     segment: row.segment,
+    environment: row.environment as DocumentEnvironment,
     status: row.status,
     baseVersion: row.baseVersion ?? null,
     data: (row.data ?? {}) as Record<string, unknown>,

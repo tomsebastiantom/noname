@@ -44,6 +44,7 @@ export function memoryStorage(): DocumentStorage & { rows: DocumentDTO[] } {
             (r) => r.orgId === input.orgId && r.type === input.type && r.key === input.key,
           ).length + 1,
         segment,
+        environment: input.environment ?? "live",
         status: input.status ?? "draft",
         baseVersion: input.baseVersion ?? null,
         data: input.data,
@@ -63,11 +64,16 @@ export function memoryStorage(): DocumentStorage & { rows: DocumentDTO[] } {
       type: string,
       key: string,
       segment = "default",
+      environment: "live" | "preview" = "live",
     ): Promise<DocumentDTO | null> {
       return (
         rows.find(
           (row) =>
-            row.orgId === orgId && row.type === type && row.key === key && row.segment === segment,
+            row.orgId === orgId &&
+            row.type === type &&
+            row.key === key &&
+            row.segment === segment &&
+            row.environment === environment,
         ) ?? null
       );
     },
