@@ -390,6 +390,58 @@ the UI did not change. If it is not, the UI has invented a second model.
 that, branches read better as a graph. A canvas is the documented json-render exception, and it still
 edits the same document — the editor is a view, never the source of truth.
 
+## 14. Extensibility: what closes the Logic Apps gap, and what never will
+
+The fair criticism of §11–13: a six-step vocabulary plus "call another service" is exactly the Logic
+Apps experience — fine until the tenant needs the thing you did not anticipate, at which point they must
+build and host a connector/function, and the platform has added ceremony without adding capability.
+
+Logic Apps solved reach with **connectors** (hundreds), and escape with **custom connectors and Azure
+Functions**. The lesson is not "add a code node"; it is **where the missing capability actually lives**:
+
+| Missing thing | Logic Apps answer | Our answer |
+|---|---|---|
+| Reach an external system | connector (or custom connector) | **Nango action** — already our integration layer; the catalog is the connectors |
+| Arbitrary computation | Azure Function / inline code | `call` to the tenant's endpoint (§11) |
+| Reuse a sequence | child workflow | **sub-workflow** (`call: workflow`) — *missing today* |
+| Shape data | Liquid/JSON transforms | **`transform` (JSONata)** — *missing today* |
+| Loop over items | For each | **`foreach`** with a concurrency cap — *missing today* |
+| Run branches together | Parallel | **`fork` / `join`** — *missing today* |
+| Recover from failure | Retry policy, scope catch | **`retry` + `catch`** — *missing today* |
+
+The honest reading: **today's six steps are a grammar, not yet a language.** Four of the seven rows
+above are control flow and composition, not code — and those are what make a workflow system feel
+extensible without turning it into a code host. They are the difference between "I can automate this"
+and "I can automate this *shape* of thing".
+
+### What v1 must include for the promise to hold
+
+1. **Sub-workflows** — the single biggest gap. A tenant must be able to name a sequence once and call it
+   from five workflows. Without it, definitions duplicate and drift.
+2. **`foreach` with a concurrency cap** — orders have items; approvals have approvers. Without it,
+   anything list-shaped needs a custom call.
+3. **`retry` + `catch`** — the first thing every real integration needs, and the first thing a workflow
+   without it cannot express.
+4. **`transform` (JSONata)** — the mapping step that stops "just reshape this" from becoming an HTTP call.
+
+`fork`/`join` can follow; most operator flows are linear with one branch and a loop.
+
+### What will never be in the vocabulary
+
+- **Arbitrary computation** (ML scoring, PDF rendering, crypto). That is a service; call it.
+- **Arbitrary protocol clients.** That is Nango's job, not the workflow's.
+- **Code steps.** Every platform that added one (n8n's Code node, Logic Apps' inline code) discovered the
+  same thing: it becomes the default, and the safe path rots. The escape hatch stays outside.
+
+### The rule that keeps it honest
+
+> **Extensibility comes from composition and control flow; reach comes from Nango; computation comes
+> from `call`.** If a request needs none of those, it belongs in the vocabulary.
+
+And a test for the roadmap: for each real customer flow we cannot express, record *which* of the four is
+missing (sub-workflow / loop / retry-catch / transform). If the answer is consistently "none of them,
+we need code", the model is wrong — that is the signal to revisit, not a new step type.
+
 ---
 
 ## Appendix — evidence
