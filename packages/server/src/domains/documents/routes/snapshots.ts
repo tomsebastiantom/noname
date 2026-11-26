@@ -1,0 +1,68 @@
+import { PERMISSIONS, type PermissionKey } from "@noname/auth";
+import type { Context, Hono } from "hono";
+import { getOrgId } from "../../../shared/org";
+import { created, notFound, ok } from "../../../shared/respond";
+import { requireActorPermission } from "../../auth/guards";
+import type { DocumentsRouteDeps } from "./deps";
+
+/**
+ * Preview changesets (PREVIEW-IMPLEMENTATION-PLAN §2.1).
+ *
+ * A snapshot groups every document a preview needs — layout **and** content — because a layout-only
+ * preview renders new structure with old data, which is worse than no preview. Publishing copies the
+ * selected drafts into `preview`; promote copies the set back to `live` in one transaction. Neither
+ * operation mutates the drafts.
+ */
+export function registerSnapshotRoutes(routes: Hono, deps: DocumentsRouteDeps): void {
+  const { storage } = deps;
+
+  const authorize = async (c: Context, permission: PermissionKey) => {
+    const actor = await requireActorPermission(c, permission);
+    if (actor instanceof Response) return actor;
+    const orgId = getOrgId(c);
+    if (!orgId) return c.json({ error: "org id required" }, 400);
+    const createdBy =
+      "userId" in actor ? actor.userId : "agentId" in actor ? `agent:${actor.agentId}` : "machine";
+    return { orgId, createdBy };
+  };
+
+  routes.post("/snapshots", async (c) => {
+    const actor = await authorize(c, PERMISSIONS.CONTENT_PUBLISH);
+    if (actor instanceof Response) return actor;
+    const body = (await c.req.json().catch(() => null)) as { label?: unknown } | null;
+    const label = typeof body?.label === "string" ? body.label.trim() : "";
+    if (!label || label.length > 120) {
+      return c.json({ error: "A snapshot needs a label (max 120 chars)" }, 400);
+    }
+    return created(c, await storage.createSnapshot(actor.orgId, label, actor.createdBy));
+  });
+
+  routes.get("/snapshots", async (c) => {
+    const actor = await authorize(c, PERMISSIONS.CONTENT_PUBLISH);
+    if (actor instanceof Response) return actor;
+    return ok(c, { snapshots: await storage.listSnapshots(actor.orgId) });
+  });
+
+  routes.post("/snapshots/:id/publish", async (c) => {
+    const actor = await authorize(c, PERMISSIONS.CONTENT_PUBLISH);
+    if (actor instanceof Response) return actor;
+    const snapshot = await storage.getSnapshot(actor.orgId, c.req.param("id"));
+    if (!snapshot) return notFound(c, "Snapshot not found");
+    const body = (await c.req.json().catch(() => null)) as { documentIds?: unknown } | null;
+    const documentIds = Array.isArray(body?.documentIds)
+      ? body.documentIds.filter((value): value is string => typeof value === "string")
+      : [];
+    if (documentIds.length === 0) {
+      return c.json({ error: "documentIds must name at least one document" }, 400);
+    }
+    return ok(c, await storage.publishToPreview(actor.orgId, snapshot.id, documentIds));
+  });
+
+  routes.post("/snapshots/:id/promote", async (c) => {
+    const actor = await authorize(c, PERMISSIONS.CONTENT_PUBLISH);
+    if (actor instanceof Response) return actor;
+    const snapshot = await storage.getSnapshot(actor.orgId, c.req.param("id"));
+    if (!snapshot) return notFound(c, "Snapshot not found");
+    return ok(c, await storage.promoteSnapshot(actor.orgId, snapshot.id));
+  });
+}

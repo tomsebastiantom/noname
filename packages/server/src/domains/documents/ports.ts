@@ -33,6 +33,8 @@ export interface DocumentDTO {
   segment: string;
   /** `live` or `preview` (PREVIEW-IMPLEMENTATION-PLAN P0). Reads default to `live`. */
   environment: DocumentEnvironment;
+  /** The preview changeset this row was published into; null for live rows and drafts. */
+  snapshotId: string | null;
   status: DocumentStatus;
   // Layout variant lineage (version of default this overrides was based on).
   // Null for content / layout default.
@@ -325,6 +327,17 @@ export interface PublishedContentFilters {
   offset: number;
 }
 
+/** A preview changeset: the group a publish-to-preview writes and promote copies to live. */
+export interface ContentSnapshotDTO {
+  id: string;
+  orgId: string;
+  label: string;
+  state: "open" | "promoted" | "discarded";
+  createdBy: string;
+  createdAt: Date;
+  promotedAt: Date | null;
+}
+
 export interface CreateDocumentInput {
   orgId: string;
   type: string;
@@ -364,6 +377,22 @@ export interface DocumentStorage {
   createDocument(input: CreateDocumentInput): Promise<DocumentDTO>;
   listDocuments(orgId: string, filters?: DocumentFilters): Promise<DocumentDTO[]>;
   listPublishedContent(filters: PublishedContentFilters): Promise<DocumentDTO[]>;
+  // preview changesets (PREVIEW-IMPLEMENTATION-PLAN P0)
+  createSnapshot(orgId: string, label: string, createdBy: string): Promise<ContentSnapshotDTO>;
+  getSnapshot(orgId: string, id: string): Promise<ContentSnapshotDTO | null>;
+  listSnapshots(orgId: string): Promise<ContentSnapshotDTO[]>;
+  /**
+   * Copy the given documents into `preview` under one snapshot. The drafts are **not** mutated.
+   * Archives any previously published preview sibling of the same (type, key, segment).
+   */
+  publishToPreview(
+    orgId: string,
+    snapshotId: string,
+    documentIds: string[],
+  ): Promise<{ published: number }>;
+  /** Copy the snapshot's documents to live in one transaction, then mark it promoted. */
+  promoteSnapshot(orgId: string, snapshotId: string): Promise<{ promoted: number }>;
+
   findDocument(
     orgId: string,
     type: string,

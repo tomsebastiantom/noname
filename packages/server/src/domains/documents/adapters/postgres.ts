@@ -3,6 +3,7 @@ import type { Database } from "../../../drizzle";
 import { NotFoundError, StorageError } from "../../../shared/domain-error";
 import { retryOnUniqueViolation } from "../../../shared/postgres-errors";
 import type {
+  ContentSnapshotDTO,
   ContentTypeDTO,
   ContentTypeSchema,
   DocumentDTO,
@@ -13,7 +14,13 @@ import type {
   TenantSettingsDTO,
 } from "../ports";
 import { parseDocumentRef } from "../refs";
-import { contentCollections, documentOps, documents, documentTypes } from "../schema";
+import {
+  contentCollections,
+  contentSnapshots,
+  documentOps,
+  documents,
+  documentTypes,
+} from "../schema";
 import { normalizeAuthConfig } from "../tenant/auth-config";
 
 export function createPostgresDocumentStorage(db: Database): DocumentStorage {
@@ -225,6 +232,190 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
         .offset(offset);
       return rows.map(mapDocument);
     },
+    // ---- preview changesets (PREVIEW-IMPLEMENTATION-PLAN P0) ----
+    async createSnapshot(orgId, label, createdBy) {
+      const [row] = await db
+        .insert(contentSnapshots)
+        .values({ orgId, label, createdBy })
+        .returning();
+      if (!row) throw new StorageError("Failed to create snapshot");
+      return mapSnapshot(row);
+    },
+    async getSnapshot(orgId, id) {
+      const [row] = await db
+        .select()
+        .from(contentSnapshots)
+        .where(and(eq(contentSnapshots.orgId, orgId), eq(contentSnapshots.id, id)))
+        .limit(1);
+      return row ? mapSnapshot(row) : null;
+    },
+    async listSnapshots(orgId) {
+      const rows = await db
+        .select()
+        .from(contentSnapshots)
+        .where(eq(contentSnapshots.orgId, orgId))
+        .orderBy(desc(contentSnapshots.createdAt))
+        .limit(100);
+      return rows.map(mapSnapshot);
+    },
+    async publishToPreview(orgId, snapshotId, documentIds) {
+      if (documentIds.length === 0) {
+        throw new StorageError("A snapshot needs at least one document");
+      }
+      if (documentIds.length > 200) {
+        throw new StorageError("A snapshot may publish at most 200 documents");
+      }
+      return db.transaction(async (tx) => {
+        const [snapshot] = await tx
+          .select()
+          .from(contentSnapshots)
+          .where(and(eq(contentSnapshots.orgId, orgId), eq(contentSnapshots.id, snapshotId)))
+          .limit(1);
+        if (snapshot?.state !== "open") {
+          throw new StorageError("Snapshot is not open");
+        }
+
+        let published = 0;
+        for (const documentId of documentIds) {
+          const [source] = await tx
+            .select()
+            .from(documents)
+            .where(and(eq(documents.orgId, orgId), eq(documents.id, documentId)))
+            .limit(1);
+          if (!source) throw new NotFoundError("Document", documentId);
+
+          // One row per (org, type, key, segment, environment): a preview publish upserts that row,
+          // it does not add a version. The draft row (live environment) is never touched.
+          const [existing] = await tx
+            .select({ id: documents.id, version: documents.version })
+            .from(documents)
+            .where(
+              and(
+                eq(documents.orgId, orgId),
+                eq(documents.type, source.type),
+                eq(documents.key, source.key),
+                eq(documents.segment, source.segment),
+                eq(documents.environment, "preview"),
+              ),
+            )
+            .limit(1);
+
+          if (existing) {
+            await tx
+              .update(documents)
+              .set({
+                data: source.data,
+                meta: source.meta,
+                collectionId: source.collectionId,
+                baseVersion: source.baseVersion ?? null,
+                snapshotId,
+                status: "published",
+                updated_at: new Date(),
+              })
+              .where(eq(documents.id, existing.id));
+          } else {
+            await tx.insert(documents).values({
+              orgId,
+              type: source.type,
+              key: source.key,
+              segment: source.segment,
+              environment: "preview",
+              snapshotId,
+              version: 1,
+              status: "published",
+              baseVersion: source.baseVersion ?? null,
+              data: source.data,
+              meta: source.meta,
+              collectionId: source.collectionId,
+            });
+          }
+          published += 1;
+        }
+        return { published };
+      });
+    },
+    async promoteSnapshot(orgId, snapshotId) {
+      return db.transaction(async (tx) => {
+        const [snapshot] = await tx
+          .select()
+          .from(contentSnapshots)
+          .where(and(eq(contentSnapshots.orgId, orgId), eq(contentSnapshots.id, snapshotId)))
+          .limit(1);
+        if (snapshot?.state !== "open") {
+          throw new StorageError("Snapshot is not open");
+        }
+
+        const rows = await tx
+          .select()
+          .from(documents)
+          .where(
+            and(
+              eq(documents.orgId, orgId),
+              eq(documents.snapshotId, snapshotId),
+              eq(documents.environment, "preview"),
+            ),
+          );
+        if (rows.length === 0) throw new StorageError("Snapshot has no documents");
+
+        let promoted = 0;
+        for (const row of rows) {
+          // Same invariant as above: one row per (org, type, key, segment, environment). Promote
+          // overwrites the live row (or creates it), so the draft and the published state cannot
+          // collide on the unique key.
+          const [existing] = await tx
+            .select({ id: documents.id })
+            .from(documents)
+            .where(
+              and(
+                eq(documents.orgId, orgId),
+                eq(documents.type, row.type),
+                eq(documents.key, row.key),
+                eq(documents.segment, row.segment),
+                eq(documents.environment, "live"),
+              ),
+            )
+            .limit(1);
+
+          if (existing) {
+            await tx
+              .update(documents)
+              .set({
+                data: row.data,
+                meta: row.meta,
+                collectionId: row.collectionId,
+                baseVersion: row.baseVersion ?? null,
+                snapshotId: null,
+                status: "published",
+                updated_at: new Date(),
+              })
+              .where(eq(documents.id, existing.id));
+          } else {
+            await tx.insert(documents).values({
+              orgId,
+              type: row.type,
+              key: row.key,
+              segment: row.segment,
+              environment: "live",
+              snapshotId: null,
+              version: 1,
+              status: "published",
+              baseVersion: row.baseVersion ?? null,
+              data: row.data,
+              meta: row.meta,
+              collectionId: row.collectionId,
+            });
+          }
+          promoted += 1;
+        }
+
+        await tx
+          .update(contentSnapshots)
+          .set({ state: "promoted", promotedAt: new Date() })
+          .where(and(eq(contentSnapshots.orgId, orgId), eq(contentSnapshots.id, snapshotId)));
+        return { promoted };
+      });
+    },
+
     async findDocument(orgId, type, key, segment, environment = "live") {
       const conditions = [
         eq(documents.orgId, orgId),
@@ -524,6 +715,7 @@ function mapDocument(row: DocumentRow): DocumentDTO {
     version: row.version,
     segment: row.segment,
     environment: row.environment as DocumentEnvironment,
+    snapshotId: row.snapshotId ?? null,
     status: row.status,
     baseVersion: row.baseVersion ?? null,
     data: (row.data ?? {}) as Record<string, unknown>,
@@ -531,6 +723,18 @@ function mapDocument(row: DocumentRow): DocumentDTO {
     collectionId: row.collectionId ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+  };
+}
+
+function mapSnapshot(row: typeof contentSnapshots.$inferSelect): ContentSnapshotDTO {
+  return {
+    id: row.id,
+    orgId: row.orgId,
+    label: row.label,
+    state: row.state as ContentSnapshotDTO["state"],
+    createdBy: row.createdBy,
+    createdAt: row.createdAt,
+    promotedAt: row.promotedAt ?? null,
   };
 }
 

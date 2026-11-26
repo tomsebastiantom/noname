@@ -31,6 +31,26 @@ import {
 
 export const documentStatus = pgEnum("document_status", ["draft", "published", "archived"]);
 
+/**
+ * A preview changeset (PREVIEW-IMPLEMENTATION-PLAN §2.1): one row groups every document published to
+ * preview together, so a page never renders new structure with old data. Promoting copies the set to
+ * live in one transaction; the drafts are never mutated by either operation.
+ */
+export const contentSnapshots = pgTable(
+  "content_snapshots",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    orgId: text("org_id").notNull(),
+    label: text("label").notNull(),
+    /** open | promoted | discarded */
+    state: text("state").notNull().default("open"),
+    createdBy: text("created_by").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    promotedAt: timestamp("promoted_at", { withTimezone: true }),
+  },
+  (t) => [index("content_snapshots_org_state").on(t.orgId, t.state)],
+);
+
 export const documents = pgTable(
   "documents",
   {
@@ -55,6 +75,8 @@ export const documents = pgTable(
      * explicitly; a preview document must be invisible to a live read even by id.
      */
     environment: text("environment").notNull().default("live"),
+    /** The preview snapshot a row was published into; null on live rows and on plain drafts. */
+    snapshotId: uuid("snapshot_id"),
     status: documentStatus("status").notNull().default("draft"),
     // Layout variant lineage: the version of the default template this variant's
     // overrides were written against. Used for conflict detection when the default
@@ -83,6 +105,7 @@ export const documents = pgTable(
       t.environment,
     ),
     tenantType: index("documents_tenant_type").on(t.orgId, t.type),
+    snapshotIdx: index("documents_snapshot_idx").on(t.snapshotId),
     orgCollectionIdx: index("documents_org_collection_idx").on(t.orgId, t.collectionId),
     orgStatusIdx: index("documents_org_status_idx").on(t.orgId, t.status),
     /**

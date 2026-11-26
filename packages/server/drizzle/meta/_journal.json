@@ -190,6 +190,13 @@
       "when": 1795735472111,
       "tag": "0026_document_environment",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1795736000648,
+      "tag": "0027_content_snapshots",
+      "breakpoints": true
     }
   ]
 }

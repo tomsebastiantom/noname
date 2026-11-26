@@ -11,6 +11,7 @@ import { registerDocumentOpsRoutes } from "./routes/document-ops";
 import { registerLayoutRoutes } from "./routes/layout";
 import { registerPageRoutes } from "./routes/pages";
 import { registerRefRoutes } from "./routes/refs";
+import { registerSnapshotRoutes } from "./routes/snapshots";
 import { registerTenantSettingsRoutes } from "./routes/tenant-settings";
 
 export function createDocumentsRoutes(
@@ -29,6 +30,7 @@ export function createDocumentsRoutes(
   registerLayoutRoutes(routes, deps);
   registerPageRoutes(routes, deps);
   registerRefRoutes(routes, deps);
+  registerSnapshotRoutes(routes, deps);
   registerDocumentOpsRoutes(routes, deps);
   registerContentRoutes(routes, deps);
 

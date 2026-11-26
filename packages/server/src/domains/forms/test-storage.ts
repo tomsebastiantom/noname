@@ -45,6 +45,7 @@ export function memoryStorage(): DocumentStorage & { rows: DocumentDTO[] } {
           ).length + 1,
         segment,
         environment: input.environment ?? "live",
+        snapshotId: null,
         status: input.status ?? "draft",
         baseVersion: input.baseVersion ?? null,
         data: input.data,

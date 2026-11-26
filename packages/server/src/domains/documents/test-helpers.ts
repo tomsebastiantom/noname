@@ -14,6 +14,7 @@ export function documentRow(id: string, type: string, orgId = ORG): DocumentDTO 
     version: 1,
     segment: "default",
     environment: "live",
+    snapshotId: null,
     status: "draft",
     baseVersion: null,
     data: {},
@@ -111,5 +112,12 @@ export function mockStorage(docs: Record<string, DocumentDTO>): DocumentStorage 
     findCollectionIdBySlug: async () => null,
     recordDocumentOp: async () => ({ serverVersion: 1 }),
     listDocumentOps: async () => [],
+    createSnapshot: async () => {
+      throw new Error("not used");
+    },
+    getSnapshot: async () => null,
+    listSnapshots: async () => [],
+    publishToPreview: async () => ({ published: 0 }),
+    promoteSnapshot: async () => ({ promoted: 0 }),
   };
 }
