@@ -1,10 +1,11 @@
 # RFC — REPORTS-001: exports, stored files and signed links
 
-**Status:** **Proposed — decisions in §14**
-**Date:** 2026-11-25
-**Consumers:** [RFC-COMMS-005](RFC-COMMS-005-WORKFLOWS.md) (the `export` step), [RFC-FORM-003](2026-11-23/RFC-FORM-003-FIELDS-CAPTURE-OPS.md) (export presets), commerce reporting, the operator's nightly "email me yesterday's orders"
-**Depends on:** R2 (exists) · the one-minute scanner ([RFC-COMMS-003](2026-11-23/RFC-COMMS-003-TIME.md)) · `notify()` ([RFC-COMMS-001](2026-11-23/RFC-COMMS-001-FOUNDATION.md))
-**Not a change to:** [RFC-WORKFLOW-001](RFC-WORKFLOW-001-EXECUTION-MODEL.md) or [RFC-WORKFLOW-002](RFC-WORKFLOW-002-RUNNER.md) — the workflow only orchestrates what this RFC owns (§8)
+**Status:** **SPEC-ONLY — decisions in §14 · per-deliverable build status verified 2026-11-26 (§2.2)**
+**Date:** 2026-11-25 (build status re-verified 2026-11-26)
+**Register:** [BUILD-STATUS §3.5](../2026-11-26/BUILD-STATUS.md) — this document is `SPEC-ONLY` there, and the row and §2.2 must agree
+**Consumers:** [RFC-COMMS-005](RFC-COMMS-005-WORKFLOWS.md) (the `export` step), [RFC-FORM-003](../2026-11-23/RFC-FORM-003-FIELDS-CAPTURE-OPS.md) (export presets), commerce reporting, the operator's nightly "email me yesterday's orders"
+**Depends on:** R2 (exists) · the one-minute scanner ([RFC-COMMS-003](../2026-11-23/RFC-COMMS-003-TIME.md)) · `notify()` ([RFC-COMMS-001](../2026-11-23/RFC-COMMS-001-FOUNDATION.md))
+**Not a change to:** [RFC-WORKFLOW-001](RFC-WORKFLOW-001-EXECUTION-MODEL.md) or [RFC-WORKFLOW-002](RFC-WORKFLOW-002-RUNNER.md) — the workflow only orchestrates what this RFC owns (§8). The single thing it asks of the grammar is §8.1's `schedule` trigger, which [RFC-WORKFLOW-004](RFC-WORKFLOW-004-VOCABULARY.md) already refuses by name in `notYet`.
 
 ---
 
@@ -41,9 +42,9 @@ writes a CSV to a laptop.
 | Private files served how | by **public** base URL (`R2_PUBLIC_URL`) — assets are meant to be public | `domains/documents/assets/r2.ts:105-117` |
 | Signed / presigned URLs | **none anywhere.** `grep -r "getSignedUrl\|presign\|signedUrl"` → zero matches. RFC-FORM-003 specifies signed uploads; it is design, not code | — |
 | Email attachments | **none** — `notify()` carries `subject`/`html`/`text`; `SendEmailInput` has no attachment field | `domains/notifications/ports.ts:10-23` |
-| Scheduling | the one-minute scanner + a **code-defined** job list (4 jobs, dry-run by default) | `domains/schedules/definitions.ts` |
+| Scheduling | the one-minute scanner + a **code-defined** job list (4 jobs; a fifth, `workflows-resume`, arrives with the runner — dry-run by default) | `domains/schedules/definitions.ts` |
 | Emailing a link | plain template variable — nothing special needed | `notify({ variables })` |
-| Workflow `export` step | does not exist; the vocabulary is `send/wait/await/resolve/switch/end` | RFC-WORKFLOW-001 §4 |
+| Workflow `export` step | **not in the grammar.** The v1 grammar shipped 2026-11-26 ([RFC-WORKFLOW-004](RFC-WORKFLOW-004-VOCABULARY.md)): six steps, and `export` is neither a step type nor a `notYet` entry | `domains/workflows/document.ts` (`WORKFLOW_STEP_TYPES`) |
 
 **The honest summary:** "nightly export of yesterday's orders, emailed as a link" is not configurable today
 because two of its three pieces do not exist, and the third (CSV) exists as a special case inside forms with
@@ -55,6 +56,28 @@ The forms endpoint stays. It is a synchronous convenience for an operator lookin
 different permission and a different lifetime. §13 lists "deleting it" as a non-goal, and P1 fixes its
 dropped `truncated` flag because shipping a *second* export path while the first one lies about its
 completeness would be indefensible.
+
+### 2.2 Build status of this RFC, verified in the checkout (2026-11-26)
+
+**No `reports` code exists.** Four mechanisms exist elsewhere and are why P1 is two or three days rather
+than two or three weeks; they are reuse targets, not foundation work.
+
+| Deliverable (§) | Status | Evidence | What is left |
+|---|---|---|---|
+| `reports` domain, `report_exports`, `report_export_downloads` (§4) | **SPEC-ONLY** | no `domains/reports`; `report_exports` matches nothing | tables, repository, service |
+| Object storage (§7.1) | **PARTIAL** | four R2/S3 adapters (`documents/assets/r2.ts`, `collab/r2-automerge-chunk-store.ts`, `tenant/adapters/r2.ts`, `analytics/replay-storage.ts`); the `documents` one is put-only and publishes a public URL | one `ObjectStorage` port with `getStream`/`delete`, private prefix |
+| CSV writer (§6) | **PARTIAL** | `forms/submissions.service.ts:285` — one in-memory string, 10 000-row cap, no injection guard; the route drops `truncated` (`forms/routes.ts:189-199`) | the streaming writer and the four §6 rules |
+| Signed link token (§7.3) | **PARTIAL** | `notifications/unsubscribe-token.ts` — `payload.signature`, HMAC-SHA256, `timingSafeEqual`, `exp`, dev-secret fallback; global secret, no row lookup | reports payload, row authority, revocation, TTL |
+| Download route + download audit (§7.3) | **SPEC-ONLY** | `PUBLIC_ROUTES` carries the unsubscribe `GET` only | route, allowlist entry, `report_export_downloads` |
+| Dataset registry (§5) | **SPEC-ONLY** | nothing | `datasets.ts`, four v1 datasets, caps |
+| `reports:read` / `reports:export` (§10) | **SPEC-ONLY** | `packages/auth/src/permissions.ts` has neither | two keys, role mapping, ZITADEL key sync |
+| Workflow `export` step (§8) | **SPEC-ONLY** | `WORKFLOW_STEP_TYPES = send/wait/await/resolve/switch/end`; `export` is absent from the schema **and** from `notYet` | schema, manifest entry, executor, tests |
+| Tenant cron trigger (§8.1) | **SPEC-ONLY** | `trigger` is `z.strictObject({ event })`; `notYet` lists `schedule-trigger` and **names this RFC** | trigger variant, remove that `notYet` entry, scanner query |
+| Attachments (§9) | **SPEC-ONLY** | `SendEmailInput` has no attachment field | the reference shape §9 fixes in advance |
+
+**The dependency moved, not this RFC.** RFC-WORKFLOW-002 P1 (tables, `advance()`, the `workflows-resume`
+scanner) is being built now. It makes no row above `BUILT`, but it turns §8's two rows from "needs an
+engine" into "needs a schema entry and a query" — which is the whole claim of this document.
 
 ## 3. Why this is a new capability, and not a workflow feature
 
@@ -99,7 +122,7 @@ Rules:
 - **A row is never deleted by the expiry sweep**, only the object. Retention of the audit row follows the
   tenant audit policy (RFC-WORKFLOW-001 §7.2 for the run side).
 
-**Domain check** ([DOMAIN-BOUNDARIES §4](2026-11-14/DOMAIN-BOUNDARIES.md)): delete test — remove `reports`
+**Domain check** ([DOMAIN-BOUNDARIES §4](../2026-11-14/DOMAIN-BOUNDARIES.md)): delete test — remove `reports`
 and `notifications` still sends, `forms` still serves, `workflows` still runs (it loses one step type);
 arrow test — `workflows → reports` (a step calls it), never the reverse; verb test — "exporting" is a noun
 with a lifetime (an object), so it is a domain, not a capability inside `analytics`.
@@ -202,6 +225,11 @@ that are properties of presigning itself:
 
 A branded, revocable, 30-day link is a product; a bucket hostname that cannot be recalled is not.
 
+If the two-hop variant is ever wanted (our link verifies the row, then 302s to a five-minute presigned URL to
+take the bytes off the API), it changes nothing above — it costs exactly one dependency, because
+`@aws-sdk/s3-request-presigner` is not installed today. That is an optimisation to take if downloads ever
+become expensive, not a prerequisite for P1.
+
 ### 7.3 The token
 
 Reuse the exact pattern `notifications/unsubscribe-token.ts` already uses and tests: base64url
@@ -276,14 +304,26 @@ One mechanical detail, because it is the kind of thing that gets discovered at 2
 (`rowCount`, `byteSize`) must be stringified by the step before interpolation. The runner coerces to string;
 it does not widen the comms contract for our convenience.
 
-**The missing trigger, stated plainly:** RFC-WORKFLOW-001 defines `trigger: { event }` and nothing else.
-A daily report needs a **cron trigger**, and it must be a **tenant row** (`workflow_triggers` with a
-pattern + timezone), not a new entry in `schedules/definitions.ts` — the rule there ("a schedule is
-behaviour, and behaviour belongs in review") exists to stop *platform* behaviour from being created at
-runtime, and a tenant's cron is *data executed by one platform schedule*, exactly like a `wait` deadline.
-This is a 0.5-day item in `workflows`, and it is the only thing in this RFC that touches the runner's
-surface: the scanner gains one more query (`triggers where next_run_at <= now()`), the same shape as
-COMMS-003's scheduled sends.
+### 8.1 Tenant cron — the missing trigger
+
+The shipped grammar refuses this **by name**. `capabilities.ts` lists `schedule-trigger` in `notYet` with the
+reason *"v1 triggers on an event only. A tenant cron is a scheduler feature (RFC-REPORTS-001 §tenant cron)"* —
+that entry points here, so this section is the specification that refusal refers to.
+
+And it is a schema change, not a field someone slips in: `trigger` is
+`z.strictObject({ event: z.string().regex(EVENT_NAME_RE) })` in `domains/workflows/document.ts`, so
+`{ "schedule": "0 2 * * *", "timezone": "tenant" }` is rejected at publish until the variant exists there
+and the `notYet` entry is removed in the same commit.
+
+A daily report needs that trigger, and it must be a **tenant row** (`workflow_triggers`: pattern, timezone,
+`next_run_at`), not a new entry in `schedules/definitions.ts` — that file is platform behaviour under review,
+while a tenant's cron is *data executed by one platform schedule*, the same shape as a `wait` deadline. The
+runner's own `workflows-resume` job (landing with P1) is the precedent: one platform schedule, many tenant
+deadlines.
+
+0.5 day in `workflows`, and the only thing in this RFC that touches the runner's surface: the scanner gains
+one query (`triggers where next_run_at <= now()`). Until it exists there is no scheduled export at all —
+which is why the workflow story is the last mile and not the first.
 
 **If the workflow work lands first**, the export capability is still worth shipping on its own: the admin
 "Export" button, the API, and the link are what make the nightly job possible at all.
@@ -426,3 +466,18 @@ the tx/bulk split: an export of 100 k rows must not delay a password reset or a 
   (+ its tests) and the public-route allowlist precedent in `packages/workers/src/routes/public-routes.ts`
 - Storage already in the repo: `domains/documents/assets/r2.ts`, `domains/collab/r2-automerge-chunk-store.ts`,
   `domains/tenant/adapters/r2.ts`, `domains/analytics/replay-storage.ts`
+
+### How §2.2 was verified (2026-11-26)
+
+Run against the checkout, not remembered from the day the RFC was written:
+
+| Claim | Check | Result |
+|---|---|---|
+| no reports code | `grep -r "report_exports\|REPORTS_READ\|ObjectStorage" packages` | 0 |
+| no signed URLs | `grep -r "getSignedUrl\|presign\|signedUrl" packages` | 0 |
+| four storage adapters | `grep -r "new S3Client" packages` | 4 |
+| no presigner | `packages/server/package.json` → `@aws-sdk/client-s3`, `@aws-sdk/client-ses` | no `s3-request-presigner` |
+| six steps, no `export` | `WORKFLOW_STEP_TYPES` in `domains/workflows/document.ts` | `send, wait, await, resolve, switch, end` |
+| cron refused by name | `notYet` in `domains/workflows/capabilities.ts` | `schedule-trigger` → "…(RFC-REPORTS-001 §tenant cron)" |
+| truncation still dropped | `domains/forms/routes.ts:189-199` | `const { csv }` only |
+| no attachments | `domains/notifications/ports.ts:10-23` | no attachment field |
