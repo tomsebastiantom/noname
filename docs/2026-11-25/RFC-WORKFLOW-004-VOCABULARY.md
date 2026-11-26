@@ -1,7 +1,7 @@
 # RFC — WORKFLOW-004: the vocabulary surface (v1)
 
-**Status:** **Implemented — P0 (grammar + manifest + publish gate) and two of the four v1.1 features (`transform`,
-`retry`/`catch`); `foreach` and sub-workflows remain.** Execution is RFC-WORKFLOW-002 / P1.
+**Status:** **Implemented — P0 (grammar + manifest + publish gate) and three of the four v1.1 features (`transform`,
+`retry`/`catch`, `foreach`); sub-workflows remain.** Execution is RFC-WORKFLOW-002 / P1.
 **Date:** 2026-11-26
 **Depends on:** [RFC-WORKFLOW-001](RFC-WORKFLOW-001-EXECUTION-MODEL.md) (the model) ·
 [RFC-WORKFLOW-002](RFC-WORKFLOW-002-RUNNER.md) (the runner it feeds)
@@ -63,12 +63,13 @@ rewritten when the contract moved.
 
 | Step | Parameters | Notes |
 |---|---|---|
-| `send` | `trigger` (required), `channel?` ∈ email/sms/push/inbox, `userId?`, `variables?`, `locale?` | The comms **gate** applies at execution, not at publish. A skipped send does not fail the run (COMMS-005 §3). |
+| `send` | `trigger` (required), `channel?` ∈ email/sms/push/inbox, `to?` (dot path into `{ input, facts }`), `userId?`, `variables?`, `locale?` | The comms **gate** applies at execution, not at publish. `to` is what makes a `foreach` send to each item; absent, the recipient comes from `input.to`/`input.email`. A skipped send does not fail the run (COMMS-005 §3). |
 | `wait` | exactly one of `seconds`/`minutes`/`hours`/`days` | Max 30 days. Parks a durable run; **rejected on the inline driver**. |
 | `await` | `event` (required), `timeout` (duration, required), `onTimeout?` (target), `correlationKey?` (dot path into `{ input, facts }`) | Parks like `wait`. An event completes the step and follows the normal continuation; a deadline goes to `onTimeout` (or the following step), recorded as `timed_out`. **A keyed wait is resolved only by an event carrying the same key** — without it, one event resolves every waiting run in the org. Inline-rejected. |
 | `resolve` | `fact` (required), `from` ∈ audience/cart/order/contact, `key?` | Stores one fact. `from` is a closed set: adding a source is a contract change, which is the point of a manifest version. |
 | `transform` | `expr` (JSONata, ≤ 2 000 chars) | A **pure** mapping over `{ facts, input }`; the result is stored as a fact under the step id. `$now`/`$millis`/`$random`/`$eval`/`$env` are refused at publish — the audit record replays facts, so a clock or a random source would make a run unreproducible. |
 | `switch` | array of `{ when?, goto }`, 1–20 | `when` is **declarative only**: `{ "<fact.path>": value }` (equality), `value[]` (membership), or `{ equals/notEquals/in/exists/gt/gte/lt/lte }`. Every entry must hold. Exactly one default (`when` absent), and it must be last. |
+| `foreach` | `over` (dot path into `{ input, facts }`), `as?` (default `item`), `max?` (≤ 100), `steps` (1–10, linear) | Runs the nested sequence once per item, in order, **inside one step**. Nested steps are `send`/`resolve`/`transform` only (no waits, no nesting, no `next`/`catch`); `index` is bound alongside the item. The run fails rather than truncating: over `max`, not a list, or a failing item. Validation refuses a worst case above 200 executions (items × nested steps) — the tick budget in disguise. |
 | `end` | `reason?` | Terminates; the run log keeps the reason. |
 
 ### Modifiers (any step)
@@ -109,7 +110,7 @@ rewritten when the contract moved.
   ],
   "steps": [
     { "type": "send", "summary": "…", "blocking": false, "parameters": { /* JSON Schema */ } }
-    // … six more
+    // … seven more
   ],
   "modifiers": [
     { "name": "retry", "summary": "…", "parameters": { /* attempts: 1–5 */ } },
@@ -118,7 +119,7 @@ rewritten when the contract moved.
   "limits": { "maxSteps": 100, "maxWaitDays": 30, "maxSwitchCases": 20, … },
   "notYet": [
     { "feature": "task", "reason": "RFC-007 sandbox …", "unlock": "the RFC-007 trigger" }
-    // expr, foreach, sub-workflow, fork, call, schedule-trigger, manual-trigger
+    // expr, sub-workflow, fork, call, schedule-trigger, manual-trigger
   ]
 }
 ```
@@ -172,29 +173,31 @@ routes to the default channel.
 | D12 | `catch` stores the error as a fact and routes, rather than failing the run | the next step usually wants to tell someone; a fact plus a `step_failed` event is the audit answer, and "no catch = fail" keeps the default honest |
 | D13 | Transform expressions are JSONata with a determinism denylist (`$now`, `$millis`, `$random`, `$eval`, `$env`) | the audit contract is "replay from recorded facts"; a clock or random source breaks it, and `$eval` is refused rather than sandboxed |
 | D14 | `await` takes an optional **`correlationKey`**, resolved from `{ input, facts }` at park time | the scaling analysis found that event-name matching resolves every waiting run in the org from one event. A keyed wait is resolved only by a keyed event with the same value; an unkeyed event never resolves a keyed wait. If the key resolves to nothing the run **fails** rather than parking with a null key — a null key would fan out |
+| D15 | `send` takes an optional **`to`** dot path | a loop over people is the first real use of `foreach`, and the recipient is per item. A path (not an expression) keeps the send free of the expression language; absent, the old `input.to` rule applies |
+| D16 | `foreach` is **one step, non-blocking, bounded**; waits inside are refused at publish | a wait inside a loop needs a per-item cursor on the run (which item, which iteration), which is a run-state design. Refusing at publish is honest; a run that silently executed the first item and parked would be the Logic Apps failure the epic exists to prevent. The 200-execution ceiling keeps one foreach from becoming an unbounded tick |
 
 ## 6. Acceptance and evidence
 
 | Test | Covers |
 |---|---|
-| `workflows/document.test.ts` (18) | cart-recovery accepted (now incl. `transform`); minimal doc; unknown step with `closest`; misspelled parameter with allowed list; duplicate/reserved ids; unknown target; switch default ordering; inline rejects wait/await while durable accepts; duration units and max; `expr` refused; step cap; two verbs on one step; `next` misuse; `await.onTimeout` accepted and dangling rejected; **pure transform accepted, `$now()` and an unparsable expression rejected**; retry bounds and a dangling `catch` |
-| `workflows/capabilities.test.ts` (10) | manifest lists exactly the schema's seven types (drift); **every manifest step has an executor and every executor is published**; JSON Schema generated per step; empty params rejected except `end`; only wait/await blocking; inline forbids exactly those; limits echoed; modifiers published with generated schema; `notYet` no longer names `transform`/`retry`; stable across calls |
-| `workflows/runner.test.ts` (18) | transform evaluates and branches; a throwing transform fails; retry re-attempts with the same key; exhausted retry routes to `catch` with the error fact; `catch: "end"` terminates; send/resolve/switch/await/event/timeout/budget cases |
-| `workflows/api.test.ts` (13) | anonymous 401; manifest (incl. transform); valid verdict; unknown step with `closest`; driver honoured; malformed request; definitions/runs/events authorization and status mapping |
+| `workflows/document.test.ts` (19) | cart-recovery accepted (now incl. `transform` and a bounded `foreach`); minimal doc; unknown step with `closest`; misspelled parameter with allowed list; duplicate/reserved ids; unknown target; switch default ordering; inline rejects wait/await while durable accepts; duration units and max; `expr` refused; step cap; two verbs on one step; `next` misuse; `await.onTimeout` accepted and dangling rejected; **pure transform accepted, `$now()` and an unparsable expression rejected**; retry bounds and a dangling `catch`; **foreach accepted, a nested wait rejected, duplicate nested ids and a 300-execution worst case rejected** |
+| `workflows/capabilities.test.ts` (10) | manifest lists exactly the schema's **eight** types (drift); **every manifest step has an executor and every executor is published**; JSON Schema generated per step; empty params rejected except `end`; only wait/await blocking; inline forbids exactly those; limits echoed; modifiers published with generated schema; `notYet` no longer names `transform`/`retry`/`foreach`; stable across calls |
+| `workflows/runner.test.ts` (22) | transform evaluates and branches; a throwing transform fails; retry re-attempts with the same key; exhausted retry routes to `catch` with the error fact; `catch: "end"` terminates; **foreach binds each item, sends to `facts.item.email`, keeps per-item idempotency keys distinct, and fails on a non-list or over `max`**; send/resolve/switch/await/event/timeout/budget cases |
+| `workflows/api.test.ts` (13) | anonymous 401; manifest (incl. transform/foreach); valid verdict; unknown step with `closest`; driver honoured; malformed request; definitions/runs/events authorization and status mapping |
+| `workflows/store.test.ts` (2) | per-tenant claim cap; retention purge leaves live runs alone |
 
 ## 7. What is left of v1.1
 
 The executor↔manifest drift test that P0 deferred is **closed** (P1b): executors are a registry keyed by step type and
 the test compares the sets in both directions.
 
-Two v1.1 features remain, and each has a design constraint that is not a matter of effort:
+`foreach` shipped as the **bounded, non-blocking** form (D16): linear nested steps, a 200-execution ceiling, and waits
+inside refused at publish. It is a real loop for the operator flows that need one — "send each line to its own
+address" — without pretending to be a general iterator.
 
-- **`foreach`** needs a loop cursor on the run (which item, which iteration) and a concurrency cap. A naive
-  implementation either parks the run with no way to resume mid-list, or unbounds the tick budget. It is a run-state
-  change, not a grammar change.
-- **Sub-workflows** need the callee's version pinned at call time and a parent/child run link; the hard question is
-  what a parent does while a child parks (`wait` inside a called workflow). That is a durability design, not a
-  vocabulary one.
+**One feature remains: sub-workflows.** The callee's version must be pinned at call time, a parent/child run link is
+needed, and the hard question is what a parent does while a child parks on a `wait`. That is a durability design, not a
+vocabulary one — the next slice.
 
 `call`, `fork`, schedule/manual triggers, and `switch.expr` stay in `notYet` with their reasons.
 

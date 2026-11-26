@@ -36,11 +36,11 @@ the `await` deadline branch, the resume sweep, the timeline, the executor↔mani
 proof that closes and reopens the database between the two sends. One guarantee is explicitly the consumer's:
 delivery-layer dedupe through the real `notify()` is COMMS-005/P3, not the runner.
 
-**P2 — in progress (2 of 4).** `transform` (JSONata, with a determinism denylist) and `retry`/`catch` shipped
-2026-11-26: grammar, manifest (`steps` + `modifiers`), publish-time validation, executor registry, tests and live
-smoke. `foreach` and sub-workflows remain — both are run-state designs (a loop cursor; a pinned callee with a
-parent/child link), not vocabulary additions. The gate is unchanged: each lands validated at publish, with its
-manifest entry, in the same PR.
+**P2 — in progress (3 of 4).** `transform` (JSONata, with a determinism denylist), `retry`/`catch` and `foreach` (one
+step, bounded, non-blocking nested steps) shipped 2026-11-26: grammar, manifest (`steps` + `modifiers`), publish-time
+validation, executor registry, tests and live smoke. **Sub-workflows remain** — a run-state design (a pinned callee and
+a parent/child link, plus an answer for a child that parks). The gate is unchanged: each lands validated at publish,
+with its manifest entry, in the same PR.
 
 ## 3. Why this order and not another
 

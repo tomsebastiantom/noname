@@ -85,7 +85,7 @@ capability manifest.
 
 `transform` (JSONata) · `foreach` with concurrency cap · `retry` + `catch` · sub-workflows.
 
-*(`transform` and `retry`/`catch` shipped 2026-11-26 — RFC-WORKFLOW-004; `foreach` and sub-workflows remain.)*
+*(`transform`, `retry`/`catch` and `foreach` shipped 2026-11-26 — RFC-WORKFLOW-004; sub-workflows remain.)*
 
 **v1.2 (comms superpowers)**
 
