@@ -8,6 +8,7 @@ import {
   awaitEventFeature,
   awaitTimeoutFeature,
   durableFeature,
+  foreachFeature,
   linearFeature,
   retryFeature,
   transformFeature,
@@ -239,6 +240,25 @@ async function main() {
       attempts: connection.flaky.attempts,
       status: retried.value.run.status,
       events: retried.value.events.map(
+        (event) => `${event.seq}:${event.type}:${event.stepId ?? "-"}`,
+      ),
+    };
+
+    // 7. Foreach: one send per line, each to its own address.
+    await publish(connection.service, foreachFeature);
+    const beforeLoop = connection.deliveries.length;
+    const looped = await connection.service.startRun(ORG, "smoke", {
+      name: foreachFeature.name,
+      input: { lines: [{ email: "one@example.com" }, { email: "two@example.com" }] },
+    });
+    assert(looped.ok, "startRun foreach");
+    assert(looped.value.run.status === "done", `foreach status ${looped.value.run.status}`);
+    const loopSends = connection.deliveries.length - beforeLoop;
+    assert(loopSends === 2, `foreach sent ${loopSends} times, expected 2`);
+    results.foreach = {
+      sends: loopSends,
+      facts: looped.value.run.facts,
+      events: looped.value.events.map(
         (event) => `${event.seq}:${event.type}:${event.stepId ?? "-"}`,
       ),
     };

@@ -76,11 +76,6 @@ const NOT_YET: WorkflowNotYet[] = [
     unlock: "When an operator flow needs a comparison the declarative operators cannot express.",
   },
   {
-    feature: "foreach",
-    reason: "Loops need a concurrency cap and a per-item budget that the runner does not have yet.",
-    unlock: "P2.",
-  },
-  {
     feature: "sub-workflow",
     reason: "Calling one workflow from another needs version pinning of the callee.",
     unlock: "P2.",

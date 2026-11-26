@@ -485,6 +485,107 @@ describe("workflow runner (P1)", () => {
     expect(finished?.payload.reason).toBe("caught");
   });
 
+  it("runs a bounded foreach, binding each item and keeping idempotency keys distinct", async () => {
+    const document: WorkflowDocument = {
+      name: "foreach-send",
+      trigger: { event: "order.paid" },
+      steps: [
+        {
+          id: "lines",
+          foreach: {
+            over: "input.lines",
+            as: "line",
+            max: 10,
+            steps: [
+              { id: "notify", send: { trigger: "line.ready", to: "facts.line.email" } },
+              { id: "label", transform: { expr: "facts.line.email & ':' & facts.index" } },
+            ],
+          },
+        },
+        { id: "done", end: {} },
+      ],
+    };
+    const store = createMemoryWorkflowStore();
+    const notify = vi.fn(async () => ({ deliveryId: "d" }));
+    const run = await start(store, document, {
+      lines: [{ email: "a@example.com" }, { email: "b@example.com" }],
+    });
+
+    const result = await advance(run, definition(document), {
+      store,
+      ports: ports({ notify }),
+      now: () => T0,
+    });
+
+    expect(result.status).toBe("done");
+    expect(notify).toHaveBeenCalledTimes(2);
+    const recipients = notify.mock.calls.map((call) => {
+      const input = call[1] as { to: string };
+      return input.to;
+    });
+    expect(recipients).toEqual(["a@example.com", "b@example.com"]);
+    const keys = notify.mock.calls.map((call) => {
+      const input = call[1] as { idempotencyKey: string };
+      return input.idempotencyKey;
+    });
+    expect(new Set(keys).size).toBe(2);
+    expect(result.facts.lines).toEqual([
+      {
+        index: 0,
+        item: { email: "a@example.com" },
+        facts: { notify: { deliveryId: "d" }, label: "a@example.com:0" },
+      },
+      {
+        index: 1,
+        item: { email: "b@example.com" },
+        facts: { notify: { deliveryId: "d" }, label: "b@example.com:1" },
+      },
+    ]);
+  });
+
+  it("fails a foreach over a non-list or beyond its max", async () => {
+    const overNonList: WorkflowDocument = {
+      name: "foreach-bad",
+      trigger: { event: "order.paid" },
+      steps: [
+        {
+          id: "lines",
+          foreach: { over: "input.lines", steps: [{ id: "t", transform: { expr: "facts.item" } }] },
+        },
+      ],
+    };
+    const store = createMemoryWorkflowStore();
+    const missing = await advance(await start(store, overNonList, {}), definition(overNonList), {
+      store,
+      ports: ports(),
+      now: () => T0,
+    });
+    expect(missing.status).toBe("failed");
+    expect(missing.error).toContain("did not resolve to a list");
+
+    const capped: WorkflowDocument = {
+      name: "foreach-cap",
+      trigger: { event: "order.paid" },
+      steps: [
+        {
+          id: "lines",
+          foreach: {
+            over: "input.lines",
+            max: 2,
+            steps: [{ id: "t", transform: { expr: "facts.item" } }],
+          },
+        },
+      ],
+    };
+    const overCap = await advance(
+      await start(store, capped, { lines: [1, 2, 3] }),
+      definition(capped),
+      { store, ports: ports(), now: () => T0 },
+    );
+    expect(overCap.status).toBe("failed");
+    expect(overCap.error).toContain("exceeds max 2");
+  });
+
   it("resolves an audience fact and branches on it", async () => {
     const document: WorkflowDocument = {
       name: "audience-branch",

@@ -28,6 +28,7 @@ export const WORKFLOW_STEP_TYPES = [
   "resolve",
   "transform",
   "switch",
+  "foreach",
   "end",
 ] as const;
 export type WorkflowStepType = (typeof WORKFLOW_STEP_TYPES)[number];
@@ -50,6 +51,11 @@ export const WORKFLOW_LIMITS = {
   maxExpressionLength: 2_000,
   /** Total attempts for a step, including the first (1 = no retry). */
   maxStepAttempts: 5,
+  /** A `foreach` is one step that does bounded work inside a tick. */
+  maxForeachItems: 100,
+  maxForeachSteps: 10,
+  /** Worst case per foreach (items × nested steps) — the tick budget in disguise. */
+  maxForeachExecutions: 200,
 } as const;
 
 /** The reserved target that terminates a run without needing an `end` step. */
@@ -108,6 +114,11 @@ const sendParameters = z.strictObject({
   trigger: z.string().regex(EVENT_NAME_RE),
   /** Optional explicit channel; when absent the trigger's own routing decides. */
   channel: z.enum(["email", "sms", "push", "inbox"]).optional(),
+  /**
+   * Recipient as a dot path into `{ input, facts }` (e.g. `facts.item.email`). Absent falls back to
+   * `input.to` / `input.email`; a `foreach` over people is the case this exists for.
+   */
+  to: z.string().regex(FACT_PATH_RE).max(128).optional(),
   /** Expression for a recipient other than the run's subject; absent means "the subject". */
   userId: z.string().min(1).max(256).optional(),
   variables: z.record(z.string().min(1).max(64), scalarSchema).optional(),
@@ -163,6 +174,40 @@ export const workflowRetrySchema = z.strictObject({
   attempts: z.number().int().min(1).max(WORKFLOW_LIMITS.maxStepAttempts),
 });
 
+/**
+ * `foreach` in v1 is deliberately narrow: a bounded list, linear nested steps, and **no parking**.
+ * A wait inside a loop needs a per-item cursor on the run, which is a different (and much larger)
+ * durability design; refusing it at publish is honest, silently rejecting it at run time is not.
+ */
+const nestedStepSchema = z.union([
+  z.strictObject({
+    id: z.string().regex(STEP_ID_RE),
+    retry: workflowRetrySchema.optional(),
+    send: sendParameters,
+  }),
+  z.strictObject({
+    id: z.string().regex(STEP_ID_RE),
+    retry: workflowRetrySchema.optional(),
+    resolve: resolveParameters,
+  }),
+  z.strictObject({
+    id: z.string().regex(STEP_ID_RE),
+    retry: workflowRetrySchema.optional(),
+    transform: transformParameters,
+  }),
+]);
+
+const foreachParameters = z.strictObject({
+  /** Dot path into `{ input, facts }` that must resolve to an array. */
+  over: z.string().regex(FACT_PATH_RE).max(128),
+  /** Name the current item is bound to in facts; default `item`. */
+  as: z.string().regex(FACT_NAME_RE).optional(),
+  /** Hard ceiling on items; the run fails rather than truncating. */
+  max: z.number().int().min(1).max(WORKFLOW_LIMITS.maxForeachItems).optional(),
+  /** Linear; no `next`, no `catch`, no nested `foreach`. */
+  steps: z.array(nestedStepSchema).min(1).max(WORKFLOW_LIMITS.maxForeachSteps),
+});
+
 const stepModifiers = {
   retry: workflowRetrySchema.optional(),
   catch: targetSchema.optional(),
@@ -182,6 +227,7 @@ const stepSchemas = {
   resolve: z.strictObject({ ...stepBase, resolve: resolveParameters }),
   transform: z.strictObject({ ...stepBase, transform: transformParameters }),
   switch: z.strictObject({ ...stepBase, switch: switchParameters }),
+  foreach: z.strictObject({ ...stepBase, foreach: foreachParameters }),
   end: z.strictObject({ ...stepBase, end: endParameters }),
 } satisfies Record<WorkflowStepType, z.ZodType>;
 
@@ -194,6 +240,7 @@ export const workflowStepSchema = z.union([
   stepSchemas.resolve,
   stepSchemas.transform,
   stepSchemas.switch,
+  stepSchemas.foreach,
   stepSchemas.end,
 ]);
 
@@ -222,6 +269,8 @@ export function stepParametersSchema(type: WorkflowStepType): z.ZodType {
       return transformParameters;
     case "switch":
       return switchParameters;
+    case "foreach":
+      return foreachParameters;
     case "end":
       return endParameters;
   }
@@ -237,6 +286,8 @@ export const WORKFLOW_STEP_SUMMARIES: Record<WorkflowStepType, string> = {
   transform:
     "Evaluate a pure JSONata expression over facts and input; the result becomes a fact. A mapping, not a program.",
   switch: "Branch on facts. Pure and recorded: the run shows the facts it decided on.",
+  foreach:
+    "Run a short linear sequence once per item in a bounded list. One step, no waits inside; the item is bound in facts.",
   end: "Terminate the run, optionally recording why.",
 };
 
@@ -634,6 +685,42 @@ export function validateWorkflowDocument(
           code: "invalid_value",
           path: `steps[${index}].transform.expr`,
           message: problem,
+        });
+      }
+    }
+
+    if ("foreach" in step) {
+      if (step.next) {
+        issues.push({
+          code: "invalid_value",
+          path: `steps[${index}].next`,
+          message: "A foreach continues to the following step; remove `next`.",
+        });
+      }
+      const nestedIds = new Set<string>();
+      step.foreach.steps.forEach((nested, nestedIndex) => {
+        if (nested.id === END_TARGET) {
+          issues.push({
+            code: "reserved_step_id",
+            path: `steps[${index}].foreach.steps[${nestedIndex}].id`,
+            message: `"${END_TARGET}" is reserved as a target; give the nested step another id.`,
+          });
+        } else if (nestedIds.has(nested.id)) {
+          issues.push({
+            code: "duplicate_step_id",
+            path: `steps[${index}].foreach.steps[${nestedIndex}].id`,
+            message: `Nested step id "${nested.id}" is already used in this foreach.`,
+          });
+        }
+        nestedIds.add(nested.id);
+      });
+      const maxItems = step.foreach.max ?? WORKFLOW_LIMITS.maxForeachItems;
+      const worstCase = maxItems * step.foreach.steps.length;
+      if (worstCase > WORKFLOW_LIMITS.maxForeachExecutions) {
+        issues.push({
+          code: "limit_exceeded",
+          path: `steps[${index}].foreach`,
+          message: `Worst case is ${maxItems} items × ${step.foreach.steps.length} nested steps = ${worstCase} executions; the ceiling is ${WORKFLOW_LIMITS.maxForeachExecutions}. Lower \`max\` or shorten the sequence.`,
         });
       }
     }

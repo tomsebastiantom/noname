@@ -86,3 +86,21 @@ export const retryFeature: WorkflowDraft = {
     { id: "done", end: { reason: "sent" } },
   ],
 };
+
+/** One send per line, to the line's own address. */
+export const foreachFeature: WorkflowDraft = {
+  name: "smoke-foreach",
+  description: "bounded loop: send each line to facts.item.email",
+  trigger: { event: "smoke.request" },
+  steps: [
+    {
+      id: "lines",
+      foreach: {
+        over: "input.lines",
+        max: 5,
+        steps: [{ id: "notify", send: { trigger: "smoke.line", to: "facts.item.email" } }],
+      },
+    },
+    { id: "done", end: { reason: "all sent" } },
+  ],
+};

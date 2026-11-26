@@ -72,6 +72,8 @@ interface StepContext {
   attempt: number;
   /** Steps completed so far — the stable half of the send idempotency key (see executeSend). */
   stepCount: number;
+  /** Set inside a `foreach`: the item index, so two sends in one loop cannot share an idempotency key. */
+  iteration?: string;
   input: Record<string, unknown>;
   facts: Record<string, unknown>;
   ports: WorkflowRunnerPorts;
@@ -395,6 +397,10 @@ const EXECUTORS: Record<WorkflowStepType, StepExecutor> = {
       return { kind: "fail", error: `transform: ${messageOf(cause)}` };
     }
   },
+  foreach: (step, context) => {
+    if (!("foreach" in step)) return unknownStep();
+    return executeForeach(step, context);
+  },
   switch: (step, context) => {
     if (!("switch" in step)) return unknownStep();
     return Promise.resolve(executeSwitch(step, context));
@@ -479,12 +485,15 @@ async function executeSend(
     };
   }
 
-  const recipient = firstString(context.facts.to, context.input.to, context.input.email);
+  const recipient = step.send.to
+    ? firstString(resolvePathValue({ input: context.input, facts: context.facts }, step.send.to))
+    : firstString(context.facts.to, context.input.to, context.input.email);
   if (!recipient) {
     return {
       kind: "fail",
-      error:
-        "send: no recipient — supply input.to (a contact lookup lands with the comms consumer, P3)",
+      error: step.send.to
+        ? `send: "to" (${step.send.to}) resolved to nothing — a foreach item must carry an address`
+        : "send: no recipient — supply input.to (a contact lookup lands with the comms consumer, P3)",
     };
   }
 
@@ -496,8 +505,11 @@ async function executeSend(
       to: recipient,
       // The key is stable across a crash-retry of the *same* step (stepCount is unchanged), yet a
       // legitimate re-entry through a back-edge gets a new one. The run's `attempt` is a tick counter,
-      // not a step key — using it here would make crash-retries re-send.
-      idempotencyKey: `${context.runId}:${step.id}:${context.stepCount}`,
+      // not a step key — using it here would make crash-retries re-send. Inside a foreach the item
+      // index is part of the key, or every iteration would be deduped as the first.
+      idempotencyKey: `${context.runId}:${step.id}:${context.stepCount}${
+        context.iteration === undefined ? "" : `:${context.iteration}`
+      }`,
       ...(userId ? { userId } : {}),
       ...(variables ? { variables } : {}),
       ...(step.send.locale ? { locale: step.send.locale } : {}),
@@ -551,6 +563,79 @@ async function executeResolve(
   return {
     kind: "fail",
     error: `resolve: source "${from}" is not wired yet (lands with the comms consumer, P3)`,
+  };
+}
+
+/**
+ * `foreach`: a bounded list, linear nested steps, no parking (the grammar refuses waits inside).
+ * The item is bound in facts as `item` (or `as`), `index` is always available, and each item's
+ * nested step outputs are collected under the foreach step's fact as an array.
+ */
+async function executeForeach(
+  step: Extract<WorkflowStep, { foreach: unknown }>,
+  context: StepContext,
+): Promise<StepResult> {
+  const items = resolvePathValue({ input: context.input, facts: context.facts }, step.foreach.over);
+  if (!Array.isArray(items)) {
+    return {
+      kind: "fail",
+      error: `foreach: "${step.foreach.over}" did not resolve to a list`,
+    };
+  }
+  const max = step.foreach.max ?? WORKFLOW_LIMITS.maxForeachItems;
+  if (items.length > max) {
+    return { kind: "fail", error: `foreach: ${items.length} items exceeds max ${max}` };
+  }
+
+  const binding = step.foreach.as ?? "item";
+  const results: Record<string, unknown>[] = [];
+
+  for (let index = 0; index < items.length; index += 1) {
+    let iterationFacts: Record<string, unknown> = {
+      ...context.facts,
+      [binding]: items[index],
+      index,
+    };
+    const collected: Record<string, unknown> = {};
+
+    for (const nested of step.foreach.steps) {
+      const nestedStep = nested as unknown as WorkflowStep;
+      const attempts = nested.retry?.attempts ?? 1;
+      const runNested = () =>
+        EXECUTORS[stepKind(nestedStep)](nestedStep, {
+          ...context,
+          facts: iterationFacts,
+          iteration: String(index),
+          followingStepId: null,
+        });
+
+      let outcome = await runNested();
+      let used = 1;
+      while (outcome.kind === "fail" && used < attempts) {
+        used += 1;
+        outcome = await runNested();
+      }
+      if (outcome.kind === "fail") {
+        return { kind: "fail", error: `foreach item ${index}: ${outcome.error}` };
+      }
+      if (outcome.kind !== "next") {
+        return {
+          kind: "fail",
+          error: `foreach item ${index}: a nested step tried to ${outcome.kind}; only linear steps are allowed`,
+        };
+      }
+      iterationFacts = { ...iterationFacts, ...(outcome.facts ?? {}) };
+      Object.assign(collected, outcome.facts ?? {});
+    }
+
+    results.push({ index, item: items[index], facts: collected });
+  }
+
+  return {
+    kind: "next",
+    next: nextAfter(step, context),
+    facts: { [step.id]: results },
+    details: { items: items.length },
   };
 }
 

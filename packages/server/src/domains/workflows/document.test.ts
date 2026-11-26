@@ -24,6 +24,14 @@ const cartRecovery = {
     { id: "alive", resolve: { fact: "cart", from: "cart", key: "$.cartId" } },
     { id: "summary", transform: { expr: "$string(facts.cart)" } },
     {
+      id: "lines",
+      foreach: {
+        over: "input.items",
+        as: "line",
+        steps: [{ id: "line_total", transform: { expr: "$sum(facts.line.price)" } }],
+      },
+    },
+    {
       id: "branch",
       switch: [{ when: { "cart.exists": true }, goto: "email" }, { goto: "end" }],
     },
@@ -54,6 +62,7 @@ describe("workflow document grammar (P0)", () => {
       "wait1",
       "alive",
       "summary",
+      "lines",
       "branch",
       "email",
       "wait2",
@@ -271,7 +280,7 @@ describe("workflow document grammar (P0)", () => {
   });
 
   it("covers every step type with at least one accepted example", () => {
-    // The manifest promises these seven; a type with no accepted shape would be a phantom capability.
+    // The manifest promises these eight; a type with no accepted shape would be a phantom capability.
     expect(WORKFLOW_STEP_TYPES).toEqual([
       "send",
       "wait",
@@ -279,11 +288,81 @@ describe("workflow document grammar (P0)", () => {
       "resolve",
       "transform",
       "switch",
+      "foreach",
       "end",
     ]);
     for (const type of WORKFLOW_STEP_TYPES) {
       expect(cartRecovery.steps.some((step) => type in step) || type === "end").toBe(true);
     }
+  });
+
+  it("accepts a bounded foreach and rejects the shapes v1 refuses", () => {
+    const valid = validateWorkflowDocument({
+      name: "foreach-ok",
+      trigger: { event: "order.paid" },
+      steps: [
+        {
+          id: "lines",
+          foreach: {
+            over: "input.items",
+            max: 10,
+            steps: [{ id: "notify", send: { trigger: "item.ready", to: "facts.item.email" } }],
+          },
+        },
+      ],
+    });
+    expect(valid.valid).toBe(true);
+
+    // A nested wait would need a per-item cursor on the run; refused at publish, not at 3am.
+    const nestedWait = validateWorkflowDocument({
+      name: "foreach-wait",
+      trigger: { event: "order.paid" },
+      steps: [
+        {
+          id: "lines",
+          foreach: { over: "input.items", steps: [{ id: "pause", wait: { seconds: 1 } }] },
+        },
+      ],
+    });
+    expect(nestedWait.valid).toBe(false);
+
+    const duplicateNested = validateWorkflowDocument({
+      name: "foreach-dup",
+      trigger: { event: "order.paid" },
+      steps: [
+        {
+          id: "lines",
+          foreach: {
+            over: "input.items",
+            steps: [
+              { id: "same", transform: { expr: "facts.item" } },
+              { id: "same", transform: { expr: "facts.item" } },
+            ],
+          },
+        },
+      ],
+    });
+    expect(codesOf(duplicateNested)).toContain("duplicate_step_id");
+
+    // 100 items x 3 steps = 300 > the 200 ceiling.
+    const tooMuch = validateWorkflowDocument({
+      name: "foreach-big",
+      trigger: { event: "order.paid" },
+      steps: [
+        {
+          id: "lines",
+          foreach: {
+            over: "input.items",
+            steps: [
+              { id: "a", transform: { expr: "facts.item" } },
+              { id: "b", transform: { expr: "facts.item" } },
+              { id: "c", transform: { expr: "facts.item" } },
+            ],
+          },
+        },
+      ],
+    });
+    expect(codesOf(tooMuch)).toContain("limit_exceeded");
   });
 
   it("accepts a pure transform and rejects a non-deterministic or unparsable one", () => {
