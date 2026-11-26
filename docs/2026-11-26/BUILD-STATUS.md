@@ -47,16 +47,17 @@ So this file is the one place that answers "is it built?". Three rules keep it t
 |---|---|---|---|
 | [RFC-WORKFLOW-004](../2026-11-25/RFC-WORKFLOW-004-VOCABULARY.md) | **BUILT — P0 + two v1.1 features** | seven step types (incl. `transform`), `retry`/`catch` modifiers, the derived manifest with `modifiers`, JSONata determinism denylist, executor↔manifest drift; 18 grammar + 10 manifest + 18 runner tests | **`foreach` and sub-workflows** — both need run-state design, not grammar (RFC-004 §7) |
 | [RFC-WORKFLOW-001](../2026-11-25/RFC-WORKFLOW-001-EXECUTION-MODEL.md) | **PARTIAL** | its §4 vocabulary is the implemented grammar (RFC-004); no driver, no executor, no `jsonata` | six executors, inline + durable drivers, `machine → workflow` translator |
-| [RFC-WORKFLOW-002](../2026-11-25/RFC-WORKFLOW-002-RUNNER.md) | **BUILT — P1** | `workflow_{definitions,runs,run_events}` + `0023_workflow_runs.sql`; `advance()` with both drivers; event intake (`POST /events`); `await` deadline branch (`onTimeout` → `timed_out`); resume sweep; 58 domain tests; executor↔manifest drift test; live smoke closes and reopens the DB between the two sends (1 send before, 1 after, second sweep 0) | delivery-layer dedupe (real `notify()` idempotency) is COMMS-005/P3's; retention, per-tenant concurrency and a rendered "why skipped" remain (§9) |
+| [RFC-WORKFLOW-002](../2026-11-25/RFC-WORKFLOW-002-RUNNER.md) | **BUILT — P1 + hardening** | tables + `0023`; `advance()` with both drivers; event intake with a **correlation key**; `await` deadline branch; **claim/lease** (`0024`) with CAS writes; **claim-based parallel sweep** (`FOR UPDATE SKIP LOCKED`, 8-way); 71 domain tests; executor↔manifest drift; live smoke closes and reopens the DB between two sends | delivery-layer dedupe (real `notify()`) is COMMS-005/P3's; **per-tenant fairness, retention, per-run timeout** remain (RFC-002 §11) |
 | [RFC-WORKFLOW-003](../2026-11-25/RFC-WORKFLOW-003-LANDSCAPE.md) | reference | no code commitments | `transform`, `foreach`, `retry`/`catch`, sub-workflows, `fork`/`join` |
 | [RFC-WORKFLOW-007](../2026-11-25/RFC-WORKFLOW-007-TENANT-CODE-SANDBOX.md) | **GATED** | decision recorded, no `executors/`; `task` is refused by the manifest and listed in `notYet` | ten acceptance tests, the swappability kit, the trigger |
 | [RFC-COMMS-005](../2026-11-25/RFC-COMMS-005-WORKFLOWS.md) | **SPEC-ONLY** | reuse claims true (`notify()`, scheduler, `listActiveMemberUserIds`); the runner it needs now exists and is green | its phase 1 (comms steps as the first consumer) is unblocked — P3 |
 | [EPIC-WORKFLOW-ENGINE](../2026-11-25/EPIC-WORKFLOW-ENGINE.md) | **PARTIAL** | P0 and P1 built; header corrected twice | DoD 4 (commerce on the inline driver, delete `machines`) and 6 (one real tenant flow); **P2 next** |
 | [WORKFLOW-BUILD-SEQUENCE](../2026-11-25/WORKFLOW-BUILD-SEQUENCE.md) | plan — **P0, P1 done; P2 2/4** | gates recorded per phase | P2 remainder (`foreach`, sub-workflows) |
 
-**Scale:** [ANALYSIS-WORKFLOW-SCALE](./ANALYSIS-WORKFLOW-SCALE.md) — the runner is capped at 50 sequential advances/minute,
-its `await` intake matches by event name only (a fan-out bug under concurrency), and the ordered fixes are correlation →
-claim/CAS → parallel sweep. The analysis reorders §4 accordingly.
+**Scale:** [ANALYSIS-WORKFLOW-SCALE](./ANALYSIS-WORKFLOW-SCALE.md) — the runner was capped at 50 sequential
+advances/minute and matched `await` events by name only. Both are fixed (correlation key, claim/lease, parallel drain
+`0024`), so worker count is now the throughput dial; **fairness and retention remain**, and the sweep stays dry-run by
+default until an operator enables it.
 | [ANALYSIS-XSTATE-DEPENDENCY-MAP](./ANALYSIS-XSTATE-DEPENDENCY-MAP.md) | analysis | nine consumer sites listed and true | the CI import rule, the translator test, the load harness |
 
 ### 3.2 Comms — built, with one stale header
@@ -120,10 +121,11 @@ claim/CAS → parallel sweep. The analysis reorders §4 accordingly.
 
 ## 4. What is left — the literal order
 
-1. **Workflow runner hardening** — the correctness items in [ANALYSIS-WORKFLOW-SCALE](./ANALYSIS-WORKFLOW-SCALE.md) §5,
-   in order: a **correlation key** on `await` (today one event resolves every waiting run in the org), a **claim/lease**
-   so the sweep and a manual resume cannot double-advance, bounded **parallelism** in the sweep (50/min → thousands/min),
-   per-tenant fairness, and event retention. This comes before more vocabulary because it is correctness, not capacity.
+1. **Workflow runner hardening — remaining half.** Correlation, claim/lease and the parallel drain shipped
+   ([RFC-002 §11](../2026-11-25/RFC-WORKFLOW-002-RUNNER.md)). Still open: **per-tenant fairness** in the claim query
+   (one tenant can take every slot), **event retention** (unbounded append), a **per-run timeout** so a slow step
+   cannot hold a lease, and the operational alarm for backlog age. "Add workers" is now a real answer; these make it a
+   fair and durable one.
 2. **Workflow P2 remainder — `foreach` and sub-workflows.** Both are run-state work, not grammar: a loop cursor and a
    concurrency cap; a pinned callee version and a parent/child link (and an answer for a child that parks). Each lands
    with its manifest entry, publish-time test and drift-green executor in the same PR.

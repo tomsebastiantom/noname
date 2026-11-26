@@ -65,7 +65,7 @@ rewritten when the contract moved.
 |---|---|---|
 | `send` | `trigger` (required), `channel?` ∈ email/sms/push/inbox, `userId?`, `variables?`, `locale?` | The comms **gate** applies at execution, not at publish. A skipped send does not fail the run (COMMS-005 §3). |
 | `wait` | exactly one of `seconds`/`minutes`/`hours`/`days` | Max 30 days. Parks a durable run; **rejected on the inline driver**. |
-| `await` | `event` (required), `timeout` (duration, required), `onTimeout?` (target) | Parks like `wait`. An event completes the step and follows the normal continuation; a deadline goes to `onTimeout` (or the following step), recorded as `timed_out`. Inline-rejected. |
+| `await` | `event` (required), `timeout` (duration, required), `onTimeout?` (target), `correlationKey?` (dot path into `{ input, facts }`) | Parks like `wait`. An event completes the step and follows the normal continuation; a deadline goes to `onTimeout` (or the following step), recorded as `timed_out`. **A keyed wait is resolved only by an event carrying the same key** — without it, one event resolves every waiting run in the org. Inline-rejected. |
 | `resolve` | `fact` (required), `from` ∈ audience/cart/order/contact, `key?` | Stores one fact. `from` is a closed set: adding a source is a contract change, which is the point of a manifest version. |
 | `transform` | `expr` (JSONata, ≤ 2 000 chars) | A **pure** mapping over `{ facts, input }`; the result is stored as a fact under the step id. `$now`/`$millis`/`$random`/`$eval`/`$env` are refused at publish — the audit record replays facts, so a clock or a random source would make a run unreproducible. |
 | `switch` | array of `{ when?, goto }`, 1–20 | `when` is **declarative only**: `{ "<fact.path>": value }` (equality), `value[]` (membership), or `{ equals/notEquals/in/exists/gt/gte/lt/lte }`. Every entry must hold. Exactly one default (`when` absent), and it must be last. |
@@ -171,6 +171,7 @@ routes to the default channel.
 | D11 | `retry.attempts` is a **total** count, and retries run inside the tick | "attempts: 3" reading as "three retries" is how a definition surprises its author. A synchronous retry needs no run-state change; durable backoff would need a per-step attempt column and is not claimed |
 | D12 | `catch` stores the error as a fact and routes, rather than failing the run | the next step usually wants to tell someone; a fact plus a `step_failed` event is the audit answer, and "no catch = fail" keeps the default honest |
 | D13 | Transform expressions are JSONata with a determinism denylist (`$now`, `$millis`, `$random`, `$eval`, `$env`) | the audit contract is "replay from recorded facts"; a clock or random source breaks it, and `$eval` is refused rather than sandboxed |
+| D14 | `await` takes an optional **`correlationKey`**, resolved from `{ input, facts }` at park time | the scaling analysis found that event-name matching resolves every waiting run in the org from one event. A keyed wait is resolved only by a keyed event with the same value; an unkeyed event never resolves a keyed wait. If the key resolves to nothing the run **fails** rather than parking with a null key — a null key would fan out |
 
 ## 6. Acceptance and evidence
 

@@ -200,3 +200,31 @@ the minute between the deadline and the tick.
 **Still open from §9, and deliberately not P1:** retention/compaction, per-tenant run concurrency, and an
 operator-visible "why skipped" projection beyond the raw event payload (the comms gate's reason is recorded on the
 `send_skipped` event, but no view renders it yet).
+
+---
+
+## 11. Decision log — corrections made while building (2026-11-26)
+
+This is the record the register requires: every decision and correction that changed the design, with the reason and
+where it landed. Sections 3–5 above are the original design; these are the deltas.
+
+| # | Decision / correction | Why it changed | Status |
+|---|---|---|---|
+| H1 | **A run claims a lease** (`lease_token`, `lease_expires_at`); `save_run` writes only while the token matches | the runner was "stateless" but two writers (the sweep and a manual resume) could load the same `waiting` row and both advance it. Without a claim, adding workers multiplies the bug rather than the throughput | **implemented** — migration `0024_workflow_leases.sql` |
+| H2 | **The sweep claims atomically** (`FOR UPDATE SKIP LOCKED`) and drains batches until empty | the shipped sweep was a serial loop over 50 rows: extra workers idle, and the 50-row cap is a throughput ceiling regardless of worker count. The claim makes N workers take disjoint runs | **implemented** — `claimDueRuns` |
+| H3 | **A claimed run is advanced in parallel**, bounded (8 by default) | the loop was sequential inside the job; one slow `resolve` stalled the tick. Bounded parallelism keeps the tick bounded | **implemented** — `resumeDue(limit, concurrency)` |
+| H4 | **`await` carries a `correlationKey`** and intake matches `(event, key)` | event-name matching resolved **every** waiting run in the org from one event ("someone paid" treated as "this customer paid"). The blast radius grows with concurrency | **implemented** — grammar, runner, `POST /events` |
+| H5 | **A keyed wait is never resolved by an unkeyed event** (and a key that resolves to nothing fails the step) | the safe direction: a run with an unresolvable key must not park with `null`, because `null` matches everything | **implemented** |
+| H6 | **`workflows-resume` stays dry-run by default** | every schedule starts inert so a deployment cannot start moving runs (and sending) by itself. "Does it scale?" starts at zero until an operator enables it — a deliberate safety default, not a limitation to remove | **retained deliberately**; the backlog is visible as due-run count |
+| H7 | The analysis that prompted H1–H4 is kept as [ANALYSIS-WORKFLOW-SCALE](../../2026-11-26/ANALYSIS-WORKFLOW-SCALE.md) | the question "can we just add workers?" deserved arithmetic, not adjectives, and the answer was "not until the claim exists" | **recorded** |
+
+**Known limits after H1–H7, stated rather than implied:**
+
+- **Per-tenant fairness** is still absent: a batch is ordered by deadline across all tenants, so one tenant's backfill
+  can take the slots. Open (ANALYSIS §5 item 4).
+- **Retention** is still absent: `workflow_run_events` grows without bound. Open (ANALYSIS §5 item 5).
+- **Capacity is now a deployment number, not a code one**: each worker drains `SWEEP_BATCH` (100) per claim at
+  `SWEEP_CONCURRENCY` (8); the database connection pool (`max: 10` per process) is the first thing to raise when the
+  concurrency goes up.
+- **Delivery-layer exactly-once** is still COMMS-005/P3's: the runner does not re-execute a completed step, and the
+  send key is stable, but `notify()`'s own dedupe is what makes "one email" true.

@@ -3,20 +3,25 @@
 **Date:** 2026-11-26 · **Subject:** the P1 runner (`domains/workflows`) · **Register:** [BUILD-STATUS](./BUILD-STATUS.md)
 **Question:** "A lot of users, concurrent instances — will it scale?"
 
+> **Status update (same day):** items 1–3 of §5 are **implemented** — correlation key on `await`, claim/lease with a
+> CAS write, and a claim-based parallel sweep (`0024_workflow_leases.sql`). The analysis below is kept as written
+> because it is the argument those changes were made from; read §5's status column for what is done.
+
 ---
 
 ## 1. The short answer
 
-**It scales comfortably to the point the design was built for, and then a single sequential sweep is the ceiling — not
-Postgres.** Two things matter more than throughput:
+**It scales comfortably to the point the design was built for, and then a single sequential sweep was the ceiling —
+not Postgres.** Two things mattered more than throughput:
 
-1. **Correctness before capacity:** an `await` matches a waiting run by **event name only**, so one inbound
-   `payment.succeeded` resolves *every* waiting run in that org (up to the batch cap). That is a fan-out bug, and its
-   blast radius grows with concurrency.
-2. **Throughput is capped at 50 run-advances per minute, sequentially.** Fine for tens of thousands of runs a day;
-   wrong for a burst of 100 k or for second-level timers.
+1. **Correctness before capacity:** an `await` matched a waiting run by **event name only**, so one inbound
+   `payment.succeeded` resolved *every* waiting run in that org (up to the batch cap). A fan-out bug whose blast radius
+   grew with concurrency. **Fixed** (`correlationKey`).
+2. **Throughput was capped at 50 run-advances per minute, sequentially.** Fine for tens of thousands of runs a day;
+   wrong for a burst of 100 k or for second-level timers. **Fixed at the mechanism level** (atomic claim + bounded
+   parallel drain); the ceiling is now a deployment number, not a loop.
 
-The rest of this note is the arithmetic and the ordered fix list.
+What remains is fairness and retention (§5 items 4–5), not a different architecture.
 
 ## 2. What the mechanism actually is
 
@@ -31,16 +36,17 @@ The rest of this note is the arithmetic and the ordered fix list.
 | Index | `workflow_runs_due (status, next_step_at)` — the sweep query is indexed. |
 | Per step | ~3 writes: `step_started` event, `step_completed` event, `saveRun`. |
 
-## 3. The arithmetic
+## 3. The arithmetic (the pre-hardening mechanism, kept as the argument)
 
 - **Ceiling:** 50 runs/minute × 1 440 minutes = **72 000 run-advances per day**.
 - A run with one `wait` needs **two** advances (start, resume) → about **36 000 such runs/day**.
 - A **simultaneous burst** of N due runs drains at 50/min: 10 000 → **3.3 hours**; 100 000 → **33 hours**.
-- RFC-001 §10 already names the revisit trigger: **~10 000 concurrent parked instances**. The current design is near
+- RFC-001 §10 already names the revisit trigger: **~10 000 concurrent parked instances**. The pre-fix design was near
   its documented limit, not far below it.
 
-So: a small business's recall campaign (10 k messages over an afternoon) is fine. A platform-wide "all tenants, all
-runs due at 09:00" is not.
+**After the claim + parallel drain**, the cap is `workers × concurrency / advance-latency`; the connection pool and
+Postgres write throughput become the first real limits, and the number is a deployment decision rather than a constant
+in a loop.
 
 ## 4. What breaks first — in order
 
@@ -60,14 +66,14 @@ runs due at 09:00" is not.
 
 ## 5. What scaling up actually requires, in order
 
-| # | Change | Why | Est. |
-|---|---|---|---|
-| 1 | **Correlation on `await`**: add `correlationKey` (an expression over facts/input) to the grammar, store it, match `(event, correlationKey)` on intake | the fan-out bug above; without it, more concurrency means more wrong runs | 0.5 d |
-| 2 | **Claim rows, don't read-then-write**: `SELECT … FOR UPDATE SKIP LOCKED` a batch, set `status='running'` with a lease, and make `saveRun` CAS on `(id, status, lease)` | makes the sweep safe with N replicas and with a manual resume racing it | 0.5 d |
-| 3 | **Bounded parallelism in the sweep**: claim 500, run 8–16 advances concurrently, per-run timeout | turns 50/min into thousands/min with the same primitives | 1 d |
-| 4 | **Per-tenant fairness**: round-robin or per-org cap in the claim query | stops one tenant owning the tick | 0.5 d |
-| 5 | **Retention**: delete/compact events after N days; partition by month if it grows | keeps the audit table from becoming the database | 0.5 d |
-| 6 | **Operational knobs**: enable the schedule per tenant, alarm on `waiting` backlog age, expose p95 tick duration | the runner is inert until enabled; that must be visible, not a surprise | 0.5 d |
+| # | Change | Why | Est. | Status |
+|---|---|---|---|---|
+| 1 | **Correlation on `await`**: add `correlationKey` (an expression over facts/input) to the grammar, store it, match `(event, correlationKey)` on intake | the fan-out bug above; without it, more concurrency means more wrong runs | 0.5 d | **done 2026-11-26** |
+| 2 | **Claim rows, don't read-then-write**: `SELECT … FOR UPDATE SKIP LOCKED` a batch, set `status='running'` with a lease, and make `saveRun` CAS on `(id, status, lease)` | makes the sweep safe with N replicas and with a manual resume racing it | 0.5 d | **done 2026-11-26** |
+| 3 | **Bounded parallelism in the sweep**: claim 500, run 8–16 advances concurrently, per-run timeout | turns 50/min into thousands/min with the same primitives | 1 d | **mechanism done** (claim + 8-way drain); per-run timeout is not yet explicit |
+| 4 | **Per-tenant fairness**: round-robin or per-org cap in the claim query | stops one tenant owning the tick | 0.5 d | **open** |
+| 5 | **Retention**: delete/compact events after N days; partition by month if it grows | keeps the audit table from becoming the database | 0.5 d | **open** |
+| 6 | **Operational knobs**: enable the schedule per tenant, alarm on `waiting` backlog age, expose p95 tick duration | the runner is inert until enabled; that must be visible, not a surprise | 0.5 d | **open** (dry-run default retained deliberately) |
 
 Items 1–3 are what "will it scale?" turns into concretely; 4–6 are hygiene. None needs a new dependency or a new
 architecture — the definition-plus-row model is already the right shape for this load.
@@ -87,6 +93,6 @@ Until two of those are true, buying Temporal or a cluster would not remove a bot
 
 ## 7. The one-line answer
 
-**It scales to the design's stated limit (tens of thousands of runs/day, ≤ ~10 k parked) and no further — and before
-that limit is reached, the missing correlation key produces wrong runs under concurrency.** Fix the correlation and
-the claim, parallelise the sweep, then re-measure; the database is not the constraint yet.
+**It scaled to the design's stated limit and no further, and before that limit was reached the missing correlation key
+produced wrong runs under concurrency. Both are now fixed — correlation, claim/lease and a parallel drain — so "add
+workers" is a real answer, bounded by the connection pool and Postgres, with fairness and retention still open.**
