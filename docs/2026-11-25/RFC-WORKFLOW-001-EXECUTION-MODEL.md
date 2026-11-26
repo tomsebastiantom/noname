@@ -18,6 +18,44 @@ The platform runs **tenant-authored processes**, not developer-deployed code. Th
 The model is deliberately close to AWS Step Functions / Logic Apps / the Open Workflow DSL, because
 those are the engines built for exactly this shape: JSON authored by someone who is not deploying code.
 
+## 1.1 What "replace" means — and who writes what
+
+There is no middle ground in the *model*: one engine, declarative steps, our runner. The only phasing is
+migration, and that is not a second architecture.
+
+| Who | Writes | Counts as |
+|---|---|---|
+| **Platform engineers** | the runner, the **step executors** (`send`, `resolve`, `call`, `switch`, `wait`, `await`) | code — a small, fixed set |
+| **Operators / tenants** | workflow **definitions** (step list), through a builder or JSON | data |
+| **Agents** | workflow **definitions** as a draft, validated at publish | data |
+| **Integrations** | Nango credentials and syncs | configuration |
+
+The dividing line is the **step type**, and it is deliberate:
+
+- a **new step type** = engineering (a schema + an executor + tests). Six today; maybe a dozen ever.
+- a **new workflow** = operator work, no deploy, no code review.
+
+That is why "JSON, not code" is not a slogan: it is the reason a tenant can ship an automation on a
+Tuesday without a release, and the reason an agent's output can be reviewed by the person accountable
+for it.
+
+### Why not FaaS (Lambda-style functions) instead
+
+Serverless functions are the right tool for *our* step executors — and the wrong tool for tenant
+workflows:
+
+| | FaaS-first | Declarative runner |
+|---|---|---|
+| Tenant isolation | per-tenant code, IAM, cold starts | one runner, permission-scoped |
+| What a tenant must know | a language + a deploy pipeline | a step list |
+| Audit | code diff per tenant | run record per instance |
+| Secrets | per-function | one credential store (Nango) |
+| Failure surface | arbitrary code we must sandbox | schema-validated steps |
+
+FaaS would move the tenant's logic back into code — exactly the property we chose this model to avoid.
+We may still *run* a step executor on a serverless worker; that is an implementation detail behind the
+same port.
+
 ## 2. Why not XState as the engine
 
 XState is a statechart library for systems whose states are the system's own. Two of our needs are
