@@ -49,9 +49,17 @@ Default behaviour for every existing caller is unchanged — that is the safety 
 | `documents.environment` | **built** — `live` \| `preview`, default `live`; both unique keys include it (`0026`) |
 | `resolve(org, …, environment)` | **built** — default `live`, so no existing caller changes behaviour (the plan's safety property) |
 | Storefront content list | **built** — filters `environment = 'live'`; a preview snapshot cannot leak to a public read |
-| `content_snapshots` + `documents.snapshot_id` | not built — the changeset is the next slice |
-| Publish-to-preview / promote | not built — both need the snapshot group |
+| `content_snapshots` + `documents.snapshot_id` | **built** (`0027`) — a snapshot groups the set; preview rows carry `snapshot_id` |
+| Publish-to-preview | **built** — `POST /api/documents/snapshots/:id/publish` copies the selected drafts into `preview` under the snapshot; **the drafts are not touched** |
+| Promote | **built** — `POST /api/documents/snapshots/:id/promote` writes the set to live in one transaction and marks the snapshot `promoted`; a second promote is refused |
 | `resolveDocumentRefs` environment-aware | not built — a preview page still resolves its references from live |
+| Preview host / admin toolbar | not built — P2/P1 |
+
+**Correction recorded while building it (2026-11-26):** §2 describes promote as writing "the live rows for the
+whole snapshot", which reads like a new versioned row per document. The table's actual invariant is **one row per
+`(org, type, key, segment, environment)`**, so promote *overwrites* the live row (or creates it if the tenant has none);
+inserting a second live row collides on `documents_tenant_type_key`. Publish-to-preview has the same shape in the
+preview namespace. Both operations are therefore upserts inside a transaction, and the drafts never collide.
 
 **Deliberate gaps, recorded rather than implied:** `findDocumentById` is an internal/editor read keyed by id and is
 **not** environment-filtered — no storefront path reaches it; `page` / `page_tree` documents are live-only until the
