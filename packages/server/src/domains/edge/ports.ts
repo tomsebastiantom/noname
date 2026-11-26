@@ -12,6 +12,17 @@ export interface ExperienceAttribution {
   variantId: string;
 }
 
+/**
+ * Admin QA override (RFC-PREVIEW-001): the response renders one named audience's experience variant
+ * instead of the visitor's own. Authorized at the route; never written to the attribution ledger.
+ */
+export interface ExperiencePreview {
+  audienceKey: string;
+  /** The binding's variant, or null when the audience has no active binding for this page (default is rendered). */
+  variantId: string | null;
+  pageKey: string;
+}
+
 export interface EdgeSchemaResponse {
   siteId: string;
   layout: Record<string, unknown> | null;
@@ -23,6 +34,8 @@ export interface EdgeSchemaResponse {
   flags: Record<string, unknown>;
   requestContext: { pageKey: string; locale: string | null };
   experience: ExperienceAttribution | null;
+  /** Set only for an authorized admin preview; `null` on every visitor request. */
+  preview: ExperiencePreview | null;
   /** Content entry merged into layout for this URL (e.g. product:uuid). */
   contentRef: string | null;
   /** Blocks the permission projection withheld for this session (decision 18 telemetry). */
@@ -46,6 +59,12 @@ export interface GetSchemaOptions {
    * that deliberately want the unprojected document (tests, editor authoring).
    */
   permissions?: ReadonlySet<string>;
+  /**
+   * Admin QA override (RFC-PREVIEW-001). The route authorizes the caller before setting this; the service
+   * resolves that audience's active binding without membership, creates no experience decision and emits no
+   * `experience.served` event. Ignored when `edit` is true.
+   */
+  preview?: { audienceKey: string } | null;
 }
 
 export interface EdgeService {

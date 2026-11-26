@@ -786,3 +786,50 @@ describe("audience domain service", () => {
     ).toBeNull();
   });
 });
+
+/**
+ * Admin preview (RFC-PREVIEW-001) resolves a named audience's binding directly. It must reuse the same
+ * page/locale/version rule as visitor resolution, because a preview that picks a different variant than the
+ * visitor would receive is a false answer.
+ */
+describe("audience binding lookup for admin preview", () => {
+  it("resolves the audience's active binding for a page, with no membership argument", async () => {
+    const { service } = await prepareLedger();
+
+    const binding = await service.resolveAudienceBinding("tenant-a", "buyer", {
+      pageKey: "/products",
+      locale: "en",
+    });
+
+    expect(binding?.variantId).toBe("variant-1");
+  });
+
+  it("returns null when the audience has no binding for that page", async () => {
+    const { service } = await prepareLedger();
+
+    await expect(
+      service.resolveAudienceBinding("tenant-a", "buyer", { pageKey: "/checkout", locale: "en" }),
+    ).resolves.toBeNull();
+  });
+
+  it("prefers the locale-exact binding over a newer locale-agnostic one", async () => {
+    const { storage, service } = await prepareLedger();
+    const base = storage.bindings[0];
+    if (!base) throw new Error("Expected the prepared binding");
+    storage.bindings.push({
+      ...base,
+      id: "00000000-0000-4000-8000-000000000099",
+      version: 99,
+      locale: null,
+      variantId: "variant-agnostic",
+      status: "active",
+    });
+
+    const binding = await service.resolveAudienceBinding("tenant-a", "buyer", {
+      pageKey: "/products",
+      locale: "en",
+    });
+
+    expect(binding?.variantId).toBe("variant-1");
+  });
+});

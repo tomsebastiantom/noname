@@ -45,6 +45,35 @@ describe("API proxy optional authentication", () => {
     expect(headers.has("Authorization")).toBe(false);
   });
 
+  it("carries an admin preview audience through to the origin unchanged", async () => {
+    const fetchMock = mockOrigin();
+    vi.mocked(tryParseJwt).mockResolvedValue({
+      orgId: "org-1",
+      userId: "admin-1",
+      role: "admin",
+    });
+    const app = createApiProxyRoutes();
+    const response = await app.request(
+      "http://store.test/api/edge/schema/site-1?url=%2F&previewAudience=vip",
+      {
+        headers: {
+          Authorization: "Bearer admin-token",
+          "x-session-id": "7f9ecf82-e3be-4fca-a3e7-4ccae491a530",
+        },
+      },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    const [target, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    const headers = new Headers(init.headers);
+    // RFC-PREVIEW-001: the edge is a pass-through for the override; authorization happens at the origin,
+    // which resolves the caller's roles from the assertion rather than the (stripped) bearer token.
+    expect(target).toBe("http://origin.test/api/edge/schema/site-1?url=%2F&previewAudience=vip");
+    expect(headers.get("x-user-id")).toBe("admin-1");
+    expect(headers.has("Authorization")).toBe(false);
+  });
+
   it("validates optional JWT, signs an assertion, and forwards no bearer token", async () => {
     const fetchMock = mockOrigin();
     vi.mocked(tryParseJwt).mockResolvedValue({

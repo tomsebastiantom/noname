@@ -1,7 +1,9 @@
+import { PERMISSIONS } from "@noname/auth";
 import { Hono } from "hono";
 import { getOrgId, getUserId } from "../../shared/org";
 import { error, notFound, ok } from "../../shared/respond";
 import { resolveSiteIdToOrgId } from "../../shared/site-id";
+import { isAudienceKey } from "../audiences/audience-key";
 import type { TenantSettingsService } from "../documents/ports";
 import type { EdgeService } from "./ports";
 import { resolveSchemaPermissions } from "./schema-permissions";
@@ -16,6 +18,17 @@ export function createEdgeRoutes(service: EdgeService, tenantSettings: TenantSet
     const orgId = getOrgId(c) || (await resolveSiteIdToOrgId(tenantSettings, siteId));
     if (!orgId) return notFound(c);
 
+    // Admin preview (RFC-PREVIEW-001). Same permission as the audiences panel; a preview renders a
+    // different visitor's variant, so an anonymous or non-admin caller must not be able to ask for it.
+    const previewAudience = c.req.query("previewAudience")?.trim() || null;
+    const permissions = await resolveSchemaPermissions(c, orgId);
+    if (previewAudience) {
+      if (!isAudienceKey(previewAudience)) return error(c, "Invalid preview audience", 400);
+      if (!permissions.has(PERMISSIONS.TENANT_MANAGE)) {
+        return error(c, "Preview requires tenant admin", 403);
+      }
+    }
+
     const schema = await service.getSchema(orgId, {
       template: c.req.query("template") || undefined,
       url: c.req.query("url") ?? undefined,
@@ -24,7 +37,8 @@ export function createEdgeRoutes(service: EdgeService, tenantSettings: TenantSet
       verifiedUserId: getUserId(c) || null,
       sessionId: c.req.header("x-session-id") ?? null,
       edit: c.req.query("edit") === "true",
-      permissions: await resolveSchemaPermissions(c, orgId),
+      preview: previewAudience ? { audienceKey: previewAudience } : null,
+      permissions,
     });
     return ok(c, schema);
   });

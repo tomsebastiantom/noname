@@ -23,6 +23,13 @@ function appShellClassName(template: string, lockViewport?: boolean): string {
   return "min-h-screen bg-background";
 }
 
+/** Current URL without the preview override — the "exit preview" target. */
+function exitPreviewHref(): string {
+  const url = new URL(window.location.href);
+  url.searchParams.delete("previewAudience");
+  return `${url.pathname}${url.search}${url.hash}`;
+}
+
 const EditPageView = lazy(() => import("./editor").then((m) => ({ default: m.EditPageView })));
 
 function App() {
@@ -44,6 +51,7 @@ function App() {
     error,
     loading,
     navigating,
+    preview,
     loadPage,
   } = page;
   const panelRoute = composeMode === "panel";
@@ -137,6 +145,21 @@ function App() {
   return (
     <AppShell template={template} lockViewport={editorRoute}>
       {!adminRoute && storefrontRoute ? <AuthBar onAuthChange={() => void loadPage()} /> : null}
+      {preview ? (
+        <div
+          className="shrink-0 border-b border-amber-500/40 bg-amber-500/10 px-4 py-2 text-sm text-amber-900 dark:text-amber-200"
+          role="status"
+        >
+          Previewing audience <strong>{preview.audienceKey}</strong>
+          {preview.variantId
+            ? ` — variant “${preview.variantId}”`
+            : " — no binding for this page, showing the default variant"}
+          {" · "}
+          <a className="underline" href={exitPreviewHref()}>
+            Exit preview
+          </a>
+        </div>
+      ) : null}
       {error ? (
         <div className="shrink-0 border-b border-destructive/30 bg-destructive/5 px-4 py-2 text-sm text-destructive">
           {error}

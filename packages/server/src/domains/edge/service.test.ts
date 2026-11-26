@@ -91,6 +91,9 @@ function createService() {
   const audiences = {
     getActiveMemberships: vi.fn(async () => [membership]),
     resolveExperience: vi.fn(async () => match),
+    resolveAudienceBinding: vi.fn(async (_orgId: string, audienceKey: string) =>
+      audienceKey === "recent_buyer" ? match.binding : null,
+    ),
     createExperienceDecision: vi.fn(async () => dimensions),
     markExperienceDecisionRendered: vi.fn(async () => ({ dimensions, newlyRendered: true })),
   } as unknown as AudienceMembershipService & AudienceExperienceDeliveryService;
@@ -189,5 +192,65 @@ describe("Edge verified experience resolution", () => {
       "experience.rendered",
       expect.objectContaining({ orgId: "org-1", decisionId, audienceKey: "recent_buyer" }),
     );
+  });
+});
+
+describe("Edge admin audience preview (RFC-PREVIEW-001)", () => {
+  it("renders the named audience's variant without a membership and without attribution", async () => {
+    const { service, audiences, analytics, resolvedVariants } = createService();
+    const result = await service.getSchema("org-1", {
+      url: "https://shop.example/products/sku-1",
+      verifiedUserId: "admin-1",
+      sessionId,
+      preview: { audienceKey: "recent_buyer" },
+    });
+
+    expect(audiences.resolveAudienceBinding).toHaveBeenCalledWith("org-1", "recent_buyer", {
+      pageKey: "/products/sku-1",
+      locale: "en-US",
+    });
+    expect(resolvedVariants).toContain("summer-sale");
+    expect(result.preview).toEqual({
+      audienceKey: "recent_buyer",
+      variantId: "summer-sale",
+      pageKey: "/products/sku-1",
+    });
+    // A preview is a read: no decision, no served event, and the visitor resolver is not consulted.
+    expect(audiences.createExperienceDecision).not.toHaveBeenCalled();
+    expect(audiences.resolveExperience).not.toHaveBeenCalled();
+    expect(analytics.ingestServerEvent).not.toHaveBeenCalledWith(
+      "experience.served",
+      expect.anything(),
+    );
+    expect(result.experience).toBeNull();
+  });
+
+  it("renders the default and reports no binding when the audience has none for the page", async () => {
+    const { service, resolvedVariants } = createService();
+    const result = await service.getSchema("org-1", {
+      url: "https://shop.example/products/sku-1",
+      verifiedUserId: "admin-1",
+      preview: { audienceKey: "no_binding_here" },
+    });
+
+    expect(resolvedVariants).toContain("default");
+    expect(result.preview).toEqual({
+      audienceKey: "no_binding_here",
+      variantId: null,
+      pageKey: "/products/sku-1",
+    });
+  });
+
+  it("ignores a preview on the editor lane", async () => {
+    const { service, audiences } = createService();
+    const result = await service.getSchema("org-1", {
+      url: "https://shop.example/products/sku-1",
+      verifiedUserId: "admin-1",
+      edit: true,
+      preview: { audienceKey: "recent_buyer" },
+    });
+
+    expect(audiences.resolveAudienceBinding).not.toHaveBeenCalled();
+    expect(result.preview).toBeNull();
   });
 });

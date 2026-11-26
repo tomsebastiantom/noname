@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createActivityTypeRegistry } from "./activity-registry";
 import type { ActivityTypeRegistry, AudienceCondition, DomainActivity } from "./activity-rules";
+import { isAudienceKey } from "./audience-key";
 import type {
   AudienceExperienceMatch,
   ExperienceBindingInput,
@@ -9,6 +10,8 @@ import type {
 } from "./experience-attribution";
 import {
   attributionWindowDaysToMilliseconds,
+  bindingMatchesContext,
+  compareBindingsForContext,
   MAX_AUDIENCE_ATTRIBUTION_WINDOW_DAYS,
   MIN_AUDIENCE_LEDGER_RETENTION_MS,
   normalizeAttributionWindowDays,
@@ -24,7 +27,7 @@ export function createAudienceService(
   return {
     activityTypes,
     async createDefinition(orgId, key, actorId) {
-      if (!/^[a-z][a-z0-9_-]{1,63}$/.test(key)) throw new Error("Invalid audience key");
+      if (!isAudienceKey(key)) throw new Error("Invalid audience key");
       if (!orgId || !actorId) throw new Error("Tenant and actor are required");
       return storage.createDefinition(orgId, key, actorId);
     },
@@ -202,23 +205,21 @@ export function createAudienceService(
           memberships.map(async (membership) => {
             const bindings = await storage.getActiveBindings(orgId, membership.audienceKey);
             return bindings
-              .filter(
-                (binding) =>
-                  binding.pageKey === context.pageKey &&
-                  (binding.locale === null || binding.locale === context.locale),
-              )
+              .filter((binding) => bindingMatchesContext(binding, context))
               .map((binding) => ({ membership, binding }));
           }),
         )
       ).flat();
-      matches.sort(
-        (a, b) =>
-          Number(b.binding.locale === context.locale) -
-            Number(a.binding.locale === context.locale) ||
-          b.binding.version - a.binding.version ||
-          a.binding.audienceKey.localeCompare(b.binding.audienceKey),
-      );
+      matches.sort((a, b) => compareBindingsForContext(context.locale, a.binding, b.binding));
       return matches[0] ?? null;
+    },
+    async resolveAudienceBinding(orgId, audienceKey, context) {
+      const bindings = await storage.getActiveBindings(orgId, audienceKey);
+      return (
+        bindings
+          .filter((binding) => bindingMatchesContext(binding, context))
+          .sort((a, b) => compareBindingsForContext(context.locale, a, b))[0] ?? null
+      );
     },
     async createExperienceDecision(
       orgId,

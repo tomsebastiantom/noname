@@ -52,6 +52,13 @@ export interface EdgeSchemaResponse {
     schemaId: string;
     variantId: string;
   } | null;
+  /** Admin QA override (RFC-PREVIEW-001); absent for visitors. */
+  preview?: {
+    audienceKey: string;
+    /** Rendered variant, or null when the audience has no binding for this page (default rendered). */
+    variantId: string | null;
+    pageKey: string;
+  } | null;
 }
 
 const SCHEMA_FETCH_TIMEOUT_MS = 20_000;
@@ -84,6 +91,13 @@ function redirectTo(
   window.location.href = url;
 }
 
+/** `?previewAudience=<key>` — admin QA override, validated server-side (RFC-PREVIEW-001). */
+function previewAudienceFromLocation(): string | null {
+  if (typeof window === "undefined") return null;
+  const value = new URLSearchParams(window.location.search).get("previewAudience")?.trim();
+  return value ? value : null;
+}
+
 export interface AppRouteInput {
   storeSlug: string | null;
   pathname: string;
@@ -108,6 +122,8 @@ export interface AppPageLoader {
   error: string | null;
   loading: boolean;
   navigating: boolean;
+  /** Server-confirmed preview state (null unless this request was an authorized admin preview). */
+  preview: EdgeSchemaResponse["preview"] | null;
   loadPage: () => void;
 }
 
@@ -127,6 +143,7 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
   const [pageContentRef, setPageContentRef] = useState<string | null>(null);
   const [editorShellSpec, setEditorShellSpec] = useState<Spec | null>(null);
   const [layoutRenderAs, setLayoutRenderAs] = useState<LayoutRenderAs>("standalone");
+  const [preview, setPreview] = useState<EdgeSchemaResponse["preview"] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [navigating, setNavigating] = useState(false);
@@ -224,6 +241,12 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
     if (platformRoute) schemaParams.set("template", template);
     else schemaParams.set("url", pathname);
     if (editMode && !platformRoute) schemaParams.set("edit", "true");
+    // Admin QA override (RFC-PREVIEW-001). The server authorizes the caller; a non-admin request is
+    // rejected with 403 below rather than silently rendering the default.
+    const previewAudience = previewAudienceFromLocation();
+    if (previewAudience && !editMode && !platformRoute) {
+      schemaParams.set("previewAudience", previewAudience);
+    }
     const schemaQuery = schemaParams.toString();
     const schemaHeaders = new Headers(headers);
     const sessionId = getBrowserSessionId();
@@ -238,7 +261,13 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
         redirectToLoginAfterUnauthorized();
         throw new ApiAuthError();
       }
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) {
+        throw new Error(
+          res.status === 403 && previewAudience
+            ? "Preview requires a tenant admin sign-in"
+            : `HTTP ${res.status}`,
+        );
+      }
       return res.json() as Promise<{ data?: EdgeSchemaResponse }>;
     });
 
@@ -248,6 +277,7 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
 
       const tree = body?.data?.layout as Spec | undefined;
       if (!tree) throw new Error("No layout spec returned");
+      setPreview(body?.data?.preview ?? null);
 
       if (manifest) {
         const loaded = await loadCatalogs(manifest);
@@ -335,6 +365,7 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
           locale: requestContext?.locale ?? null,
         },
         body?.data?.flags,
+        { preview: Boolean(body?.data?.preview) },
       );
 
       if (experience?.decisionId && sessionId && !editMode) {
@@ -394,6 +425,7 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
     error,
     loading,
     navigating,
+    preview,
     loadPage: reloadPage,
   };
 }

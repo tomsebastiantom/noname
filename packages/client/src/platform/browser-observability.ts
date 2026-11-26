@@ -148,10 +148,17 @@ export function clearObservabilityUser(): void {
   void sdk?.flags.evaluate();
 }
 
-/** Apply server-resolved experience dimensions and re-evaluate flags for the current subject. */
+/**
+ * Apply server-resolved experience dimensions and re-evaluate flags for the current subject.
+ *
+ * `preview` suppresses the page-view emission: an authorized admin preview is not visitor traffic and must
+ * not appear in production analytics (RFC-PREVIEW-001). Flags are still seeded — the preview needs them to
+ * render truthfully.
+ */
 export async function syncBrowserObservabilityContext(
   context: ObservabilityContext,
   edgeFlags?: Record<string, unknown>,
+  options: { preview?: boolean } = {},
 ): Promise<void> {
   if (!sdk) return;
 
@@ -173,7 +180,7 @@ export async function syncBrowserObservabilityContext(
     ),
   });
   syncFlagsFromSdk();
-  sdk.analytics.pageView();
+  if (!options.preview) sdk.analytics.pageView();
 }
 
 /** Subscribe to live flag snapshots for json-render `$state` paths under `/flags/*`. */

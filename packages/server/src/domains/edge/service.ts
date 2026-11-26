@@ -147,8 +147,15 @@ export function createEdgeService(
         ? await audiences.getActiveMemberships(siteId, verifiedUserId)
         : [];
 
+      // Admin preview (RFC-PREVIEW-001): authorized at the route, resolves one named audience's
+      // binding without membership. It creates no decision and emits no experience analytics.
+      const preview = options.preview && !options.edit ? options.preview : null;
+      const previewBinding = preview
+        ? await audiences.resolveAudienceBinding(siteId, preview.audienceKey, { pageKey, locale })
+        : null;
+
       let experienceMatch: AudienceExperienceMatch | null = null;
-      if (verifiedUserId && options.url && !options.edit) {
+      if (!preview && verifiedUserId && options.url && !options.edit) {
         experienceMatch = await audiences.resolveExperience(siteId, verifiedUserId, {
           pageKey,
           locale,
@@ -157,9 +164,20 @@ export function createEdgeService(
 
       // A binding selects only a published layout variant and an attributable request.
       // Missing decision context or a stale/misconfigured binding falls back to default.
-      let layoutVariant = experienceMatch?.binding.variantId ?? DEFAULT_LAYOUT_VARIANT;
+      let layoutVariant =
+        previewBinding?.variantId ?? experienceMatch?.binding.variantId ?? DEFAULT_LAYOUT_VARIANT;
       let resolved = await layout.resolve(siteId, template, layoutVariant, { surface });
-      if (experienceMatch && (!resolved || !verifiedUserId || !sessionId)) {
+      let previewVariant: string | null = null;
+      if (previewBinding) {
+        if (resolved) {
+          previewVariant = previewBinding.variantId;
+        } else {
+          // The audience's variant is not published for this template: preview the default
+          // and report the fallback, rather than rendering nothing.
+          layoutVariant = DEFAULT_LAYOUT_VARIANT;
+          resolved = await layout.resolve(siteId, template, layoutVariant, { surface });
+        }
+      } else if (experienceMatch && (!resolved || !verifiedUserId || !sessionId)) {
         experienceMatch = null;
         layoutVariant = DEFAULT_LAYOUT_VARIANT;
         resolved = await layout.resolve(siteId, template, layoutVariant, { surface });
@@ -189,9 +207,11 @@ export function createEdgeService(
           ? { kind: "session" as const, key: sessionId }
           : { kind: "global" as const, key: "global" };
       const contextProperties = Object.fromEntries(
-        Object.entries({ pageKey, locale, layoutVariant: experience?.variantId }).filter(
-          (entry): entry is [string, string] => typeof entry[1] === "string",
-        ),
+        Object.entries({
+          pageKey,
+          locale,
+          layoutVariant: experience?.variantId ?? previewVariant ?? undefined,
+        }).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
       );
 
       const flags = await flagService.evaluate(siteId, {
@@ -253,6 +273,7 @@ export function createEdgeService(
           flags: flagMap,
           requestContext: { pageKey, locale },
           experience: null,
+          preview: null,
           contentRef: effectiveContentRef,
           dropped: [],
         };
@@ -338,6 +359,9 @@ export function createEdgeService(
         flags: flagMap,
         requestContext: { pageKey, locale },
         experience,
+        preview: preview
+          ? { audienceKey: preview.audienceKey, variantId: previewVariant, pageKey }
+          : null,
         contentRef: effectiveContentRef,
         dropped,
       };

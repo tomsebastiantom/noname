@@ -43,6 +43,30 @@ export interface AudienceExperienceMatch {
   binding: ExperienceBinding;
 }
 
+/** A binding applies to this page, and to this locale unless it is locale-agnostic. */
+export function bindingMatchesContext(
+  binding: ExperienceBinding,
+  context: ExperienceRequestContext,
+): boolean {
+  return (
+    binding.pageKey === context.pageKey &&
+    (binding.locale === null || binding.locale === context.locale)
+  );
+}
+
+/** Locale-exact first, then newest version; audience key only breaks remaining ties. */
+export function compareBindingsForContext(
+  locale: string | null,
+  a: ExperienceBinding,
+  b: ExperienceBinding,
+): number {
+  return (
+    Number(b.locale === locale) - Number(a.locale === locale) ||
+    b.version - a.version ||
+    a.audienceKey.localeCompare(b.audienceKey)
+  );
+}
+
 export interface ExperienceDecisionRecord {
   decisionId: string;
   orgId: string;
@@ -172,6 +196,16 @@ export interface AudienceExperienceDeliveryService {
     match: AudienceExperienceMatch,
     servedAt?: Date,
   ): Promise<ExperienceDecisionDimensions>;
+  /**
+   * Admin preview (RFC-PREVIEW-001): the active binding for one named audience on this page, **without**
+   * requiring membership and **without** creating a decision. Returns null when the audience has no active
+   * binding for the page — the preview then renders the default variant and says so.
+   */
+  resolveAudienceBinding(
+    orgId: string,
+    audienceKey: string,
+    context: ExperienceRequestContext,
+  ): Promise<ExperienceBinding | null>;
   markExperienceDecisionRendered(
     orgId: string,
     verifiedUserId: string,
