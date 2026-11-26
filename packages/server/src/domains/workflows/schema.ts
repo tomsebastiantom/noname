@@ -61,6 +61,12 @@ export const workflowRuns = pgTable(
     awaitedEvent: jsonb("awaited_event"),
     attempt: integer("attempt").notNull().default(0),
     stepCount: integer("step_count").notNull().default(0),
+    /**
+     * Claim/lease: a worker that takes a run owns it until its lease expires. `save_run` checks the
+     * token, so a stale worker cannot overwrite a run another worker reclaimed.
+     */
+    leaseToken: text("lease_token"),
+    leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
     startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
     finishedAt: timestamp("finished_at", { withTimezone: true }),
     error: text("error"),
@@ -68,6 +74,7 @@ export const workflowRuns = pgTable(
   (table) => [
     index("workflow_runs_org_status").on(table.orgId, table.status),
     index("workflow_runs_due").on(table.status, table.nextStepAt),
+    index("workflow_runs_lease").on(table.status, table.leaseExpiresAt),
   ],
 );
 

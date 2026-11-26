@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, lte, sql } from "drizzle-orm";
 import type { Database } from "../../drizzle";
 import type { WorkflowDocument } from "./document";
@@ -146,6 +147,9 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
             eq(workflowRuns.id, run.id),
             // A terminal run is immutable: a late writer cannot revive it.
             sql`${workflowRuns.status} not in ('done', 'failed', 'cancelled')`,
+            // A claimed run is writable only by its lease holder; after a reclaim the stale worker's
+            // token no longer matches, so its late save is dropped instead of overwriting the resumer.
+            run.leaseToken ? sql`${workflowRuns.leaseToken} = ${run.leaseToken}` : sql`true`,
           ),
         );
     },
@@ -160,7 +164,57 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
       return rows.map(toRun);
     },
 
-    async listWaitingForEvent(orgId, event, limit) {
+    async claimDueRuns(now, limit, leaseMs) {
+      const token = randomUUID();
+      // Raw SQL parameters go over the wire as-is, so timestamps are ISO strings (Postgres casts them).
+      const nowIso = now.toISOString();
+      const leaseIso = new Date(now.getTime() + leaseMs).toISOString();
+      // One statement, so the claim is atomic: SKIP LOCKED lets N workers take disjoint batches.
+      const result = await db.execute(sql`
+        update workflow_runs set
+          status = 'running',
+          lease_token = ${token},
+          lease_expires_at = ${leaseIso}
+        where id in (
+          select id from workflow_runs
+          where status = 'waiting' and next_step_at is not null and next_step_at <= ${nowIso}
+          order by next_step_at asc
+          limit ${limit}
+          for update skip locked
+        )
+        returning *
+      `);
+      return rawRows(result).map(toRunFromRaw);
+    },
+
+    async claimRun(orgId, id, now, leaseMs) {
+      const token = randomUUID();
+      const leaseIso = new Date(now.getTime() + leaseMs).toISOString();
+      const result = await db.execute(sql`
+        update workflow_runs set
+          status = 'running',
+          lease_token = ${token},
+          lease_expires_at = ${leaseIso}
+        where id = ${id} and org_id = ${orgId} and status = 'waiting'
+        returning *
+      `);
+      const rows = rawRows(result);
+      return rows[0] ? toRunFromRaw(rows[0]) : null;
+    },
+
+    async reclaimExpiredLeases(now) {
+      const nowIso = now.toISOString();
+      const result = await db.execute(sql`
+        update workflow_runs set
+          status = 'waiting',
+          lease_token = null,
+          lease_expires_at = null
+        where status = 'running' and lease_expires_at is not null and lease_expires_at < ${nowIso}
+      `);
+      return result.count ?? 0;
+    },
+
+    async listWaitingForEvent(orgId, event, correlationKey, limit) {
       const rows = await db
         .select()
         .from(workflowRuns)
@@ -169,6 +223,9 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
             eq(workflowRuns.orgId, orgId),
             eq(workflowRuns.status, "waiting"),
             sql`${workflowRuns.awaitedEvent}->>'event' = ${event}`,
+            correlationKey === null
+              ? sql`(${workflowRuns.awaitedEvent}->>'correlationKey') is null`
+              : sql`${workflowRuns.awaitedEvent}->>'correlationKey' = ${correlationKey}`,
           ),
         )
         .orderBy(asc(workflowRuns.nextStepAt))
@@ -207,6 +264,44 @@ type DefinitionRow = typeof workflowDefinitions.$inferSelect;
 type RunRow = typeof workflowRuns.$inferSelect;
 type EventRow = typeof workflowRunEvents.$inferSelect;
 
+/** postgres-js returns a RowList (array-like); drizzle's `execute` surfaces it directly. */
+function rawRows(result: unknown): Record<string, unknown>[] {
+  if (Array.isArray(result)) return result as Record<string, unknown>[];
+  const rows = (result as { rows?: unknown }).rows;
+  return Array.isArray(rows) ? (rows as Record<string, unknown>[]) : [];
+}
+
+function toDateOrNull(value: unknown): Date | null {
+  if (value instanceof Date) return value;
+  if (typeof value === "string" && value) return new Date(value);
+  return null;
+}
+
+/** `update … returning *` is raw SQL, so this maps snake_case once and keeps one row shape. */
+function toRunFromRaw(row: Record<string, unknown>): WorkflowRunRow {
+  return {
+    id: String(row.id),
+    orgId: String(row.org_id),
+    definitionId: String(row.definition_id),
+    name: String(row.name),
+    version: Number(row.version),
+    driver: row.driver as WorkflowRunRow["driver"],
+    status: row.status as WorkflowRunStatus,
+    currentStep: (row.current_step as string | null) ?? null,
+    facts: (row.facts ?? {}) as Record<string, unknown>,
+    input: (row.input ?? {}) as Record<string, unknown>,
+    nextStepAt: toDateOrNull(row.next_step_at),
+    awaitedEvent: (row.awaited_event ?? null) as WorkflowRunRow["awaitedEvent"],
+    attempt: Number(row.attempt ?? 0),
+    stepCount: Number(row.step_count ?? 0),
+    leaseToken: (row.lease_token as string | null) ?? null,
+    leaseExpiresAt: toDateOrNull(row.lease_expires_at),
+    startedAt: toDateOrNull(row.started_at) ?? new Date(),
+    finishedAt: toDateOrNull(row.finished_at),
+    error: (row.error as string | null) ?? null,
+  };
+}
+
 function toDefinition(row: DefinitionRow): WorkflowDefinitionRow {
   return {
     id: row.id,
@@ -237,6 +332,8 @@ function toRun(row: RunRow): WorkflowRunRow {
     awaitedEvent: (row.awaitedEvent ?? null) as WorkflowRunRow["awaitedEvent"],
     attempt: row.attempt,
     stepCount: row.stepCount,
+    leaseToken: row.leaseToken,
+    leaseExpiresAt: row.leaseExpiresAt,
     startedAt: row.startedAt,
     finishedAt: row.finishedAt,
     error: row.error,

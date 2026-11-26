@@ -223,9 +223,12 @@ describe("workflow definitions and runs (P1)", () => {
     });
 
     expect(response.status).toBe(200);
-    expect(service.deliverEvent).toHaveBeenCalledWith("org-1", "payment.succeeded", {
-      amount: 42,
-    });
+    expect(service.deliverEvent).toHaveBeenCalledWith(
+      "org-1",
+      "payment.succeeded",
+      { amount: 42 },
+      null,
+    );
   });
 
   it("rejects a malformed event name", async () => {

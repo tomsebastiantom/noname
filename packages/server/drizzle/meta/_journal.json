@@ -169,6 +169,13 @@
       "when": 1795727218224,
       "tag": "0023_workflow_runs",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1795732004376,
+      "tag": "0024_workflow_leases",
+      "breakpoints": true
     }
   ]
 }

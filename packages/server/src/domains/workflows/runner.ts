@@ -413,6 +413,22 @@ const EXECUTORS: Record<WorkflowStepType, StepExecutor> = {
     const timeoutAt = new Date(
       context.now.getTime() + durationToMs(step.await.timeout),
     ).toISOString();
+    let correlationKey: string | null = null;
+    if (step.await.correlationKey) {
+      // Same scope shape as `transform`: `{ input, facts }` — so `input.userId` means what it reads as.
+      const value = resolvePathValue(
+        { input: context.input, facts: context.facts },
+        step.await.correlationKey,
+      );
+      if (value === undefined || value === null || value === "") {
+        // Failing is the safe answer: a null key would match every run waiting on this event.
+        return Promise.resolve({
+          kind: "fail",
+          error: `await: correlationKey "${step.await.correlationKey}" resolved to nothing`,
+        });
+      }
+      correlationKey = String(value);
+    }
     return Promise.resolve({
       kind: "park",
       nextStepAt: new Date(timeoutAt),
@@ -421,6 +437,7 @@ const EXECUTORS: Record<WorkflowStepType, StepExecutor> = {
         timeoutAt,
         stepId: step.id,
         onTimeout: step.await.onTimeout ?? null,
+        correlationKey,
       },
       nextStepId: nextAfter(step, context),
       holdStep: true,
@@ -627,6 +644,11 @@ function resolvePath(scope: Record<string, unknown>, path: string): unknown {
     current = (current as Record<string, unknown>)[segment];
   }
   return current;
+}
+
+/** Public form of the path lookup: event intake and the `await` correlation use the same rule. */
+export function resolvePathValue(scope: Record<string, unknown>, path: string): unknown {
+  return resolvePath(scope, path);
 }
 
 function equalValue(actual: unknown, expected: unknown): boolean {

@@ -169,6 +169,77 @@ describe("workflow service (P1)", () => {
     expect(again.delivered).toBe(0);
   });
 
+  it("delivers a keyed event only to the run that owns the key", async () => {
+    const { service } = setup();
+    const keyed = {
+      name: "keyed-pay",
+      trigger: { event: "order.paid" },
+      steps: [
+        {
+          id: "pay",
+          await: {
+            event: "payment.succeeded",
+            timeout: { days: 1 },
+            correlationKey: "input.userId",
+          },
+        },
+        { id: "done", end: { reason: "paid" } },
+      ],
+    };
+    await publish(service, keyed);
+
+    const first = await service.startRun("org-1", "admin-1", {
+      name: "keyed-pay",
+      input: { userId: "u1" },
+    });
+    const second = await service.startRun("org-1", "admin-1", {
+      name: "keyed-pay",
+      input: { userId: "u2" },
+    });
+    if (!first.ok || !second.ok) throw new Error("expected both runs to start");
+
+    const delivered = await service.deliverEvent("org-1", "payment.succeeded", { amount: 1 }, "u1");
+    expect(delivered).toEqual({ delivered: 1, failed: 0 });
+    expect((await service.getRun("org-1", first.value.run.id))?.run.status).toBe("done");
+    expect((await service.getRun("org-1", second.value.run.id))?.run.status).toBe("waiting");
+
+    // An unkeyed event must not resolve keyed waits: "someone paid" is not "this customer paid".
+    const unkeyed = await service.deliverEvent("org-1", "payment.succeeded", {});
+    expect(unkeyed).toEqual({ delivered: 0, failed: 0 });
+  });
+
+  it("lets only one caller claim a waiting run", async () => {
+    const { service } = setup();
+    await publish(service, waiting);
+    const started = await service.startRun("org-1", "admin-1", { name: "waiting" });
+    if (!started.ok) throw new Error(started.error);
+
+    const [first, second] = await Promise.all([
+      service.resumeRun("org-1", started.value.run.id),
+      service.resumeRun("org-1", started.value.run.id),
+    ]);
+
+    expect([first.ok, second.ok].filter(Boolean)).toHaveLength(1);
+  });
+
+  it("returns a run whose lease expired to waiting", async () => {
+    const { store, service } = setup();
+    await publish(service, waiting);
+    const started = await service.startRun("org-1", "admin-1", { name: "waiting" });
+    if (!started.ok) throw new Error(started.error);
+
+    const claimed = await store.claimRun("org-1", started.value.run.id, T0, 1);
+    expect(claimed).not.toBeNull();
+    if (!claimed) return;
+    // A worker that died: its lease is in the past and nobody completed the run.
+    await store.saveRun({ ...claimed, leaseExpiresAt: new Date(T0.getTime() - 1) });
+
+    expect(await store.reclaimExpiredLeases(T0)).toBe(1);
+    const after = await store.getRun("org-1", started.value.run.id);
+    expect(after?.status).toBe("waiting");
+    expect(after?.leaseToken).toBeNull();
+  });
+
   it("cancels a run and refuses further resumption", async () => {
     const { service } = setup();
     await publish(service, waiting);

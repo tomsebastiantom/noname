@@ -129,6 +129,11 @@ const awaitParameters = z.strictObject({
   timeout: durationSchema,
   /** Where a deadline takes the run. Absent means "the following step". */
   onTimeout: targetSchema.optional(),
+  /**
+   * Dot path into `{ input, facts }` whose value identifies *this* wait (e.g. `input.userId`).
+   * Without it, an event resolves every waiting run in the org that names the same event.
+   */
+  correlationKey: z.string().regex(FACT_PATH_RE).max(128).optional(),
 });
 
 const transformParameters = z.strictObject({

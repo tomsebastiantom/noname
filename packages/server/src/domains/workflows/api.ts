@@ -161,6 +161,8 @@ export function createWorkflowsRoutes(service?: WorkflowService) {
     const parsed = z
       .strictObject({
         event: z.string().regex(EVENT_NAME_PATTERN),
+        /** Which wait this event answers (e.g. the customer id); omitted = only unkeyed waits match. */
+        correlationKey: z.string().min(1).max(256).optional(),
         payload: z.unknown().optional(),
       })
       .safeParse(await c.req.json().catch(() => null));
@@ -169,7 +171,12 @@ export function createWorkflowsRoutes(service?: WorkflowService) {
     }
     return ok(
       c,
-      await service.deliverEvent(actor.orgId, parsed.data.event, parsed.data.payload ?? null),
+      await service.deliverEvent(
+        actor.orgId,
+        parsed.data.event,
+        parsed.data.payload ?? null,
+        parsed.data.correlationKey ?? null,
+      ),
     );
   });
 

@@ -151,6 +151,62 @@ describe("workflow runner (P1)", () => {
     expect(result.error).toContain("no recipient");
   });
 
+  it("resolves the await correlation key from the run's input", async () => {
+    const document: WorkflowDocument = {
+      name: "keyed-await",
+      trigger: { event: "order.paid" },
+      steps: [
+        {
+          id: "pay",
+          await: {
+            event: "payment.succeeded",
+            timeout: { days: 1 },
+            correlationKey: "input.userId",
+          },
+        },
+        { id: "done", end: {} },
+      ],
+    };
+    const store = createMemoryWorkflowStore();
+    const run = await start(store, document, { userId: "user-1" });
+
+    const parked = await advance(run, definition(document), {
+      store,
+      ports: ports(),
+      now: () => T0,
+    });
+
+    expect(parked.awaitedEvent?.correlationKey).toBe("user-1");
+  });
+
+  it("fails an await whose correlation key resolves to nothing", async () => {
+    const document: WorkflowDocument = {
+      name: "bad-key",
+      trigger: { event: "order.paid" },
+      steps: [
+        {
+          id: "pay",
+          await: {
+            event: "payment.succeeded",
+            timeout: { days: 1 },
+            correlationKey: "input.userId",
+          },
+        },
+      ],
+    };
+    const store = createMemoryWorkflowStore();
+    const run = await start(store, document);
+
+    const result = await advance(run, definition(document), {
+      store,
+      ports: ports(),
+      now: () => T0,
+    });
+
+    expect(result.status).toBe("failed");
+    expect(result.error).toContain("correlationKey");
+  });
+
   it("parks on a wait and resumes at the following step, not the wait again", async () => {
     const document: WorkflowDocument = {
       name: "waiting",
@@ -212,6 +268,7 @@ describe("workflow runner (P1)", () => {
       timeoutAt: "2026-11-27T12:00:00.000Z",
       stepId: "pay",
       onTimeout: null,
+      correlationKey: null,
     });
   });
 

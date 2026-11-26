@@ -85,6 +85,8 @@ export function createMemoryWorkflowStore(): WorkflowRunStore {
         awaitedEvent: null,
         attempt: 0,
         stepCount: 0,
+        leaseToken: null,
+        leaseExpiresAt: null,
         startedAt: new Date(),
         finishedAt: null,
         error: null,
@@ -109,6 +111,8 @@ export function createMemoryWorkflowStore(): WorkflowRunStore {
       ) {
         return;
       }
+      // A claimed run is writable only by its lease holder; a reclaimed run rejects the stale writer.
+      if (run.leaseToken && existing.leaseToken !== run.leaseToken) return;
       runs[index] = { ...run };
     },
 
@@ -122,13 +126,58 @@ export function createMemoryWorkflowStore(): WorkflowRunStore {
         .slice(0, limit);
     },
 
-    async listWaitingForEvent(orgId, event, limit) {
+    async claimDueRuns(now, limit, leaseMs) {
+      const claimed: WorkflowRunRow[] = [];
+      for (const entry of runs) {
+        if (claimed.length >= limit) break;
+        if (entry.status !== "waiting" || entry.nextStepAt === null || entry.nextStepAt > now) {
+          continue;
+        }
+        entry.status = "running";
+        entry.leaseToken = randomUUID();
+        entry.leaseExpiresAt = new Date(now.getTime() + leaseMs);
+        claimed.push(entry);
+      }
+      return claimed;
+    },
+
+    async claimRun(orgId, id, now, leaseMs) {
+      const entry = runs.find(
+        (candidate) =>
+          candidate.orgId === orgId && candidate.id === id && candidate.status === "waiting",
+      );
+      if (!entry) return null;
+      entry.status = "running";
+      entry.leaseToken = randomUUID();
+      entry.leaseExpiresAt = new Date(now.getTime() + leaseMs);
+      return entry;
+    },
+
+    async reclaimExpiredLeases(now) {
+      let reclaimed = 0;
+      for (const entry of runs) {
+        if (
+          entry.status === "running" &&
+          entry.leaseExpiresAt !== null &&
+          entry.leaseExpiresAt < now
+        ) {
+          entry.status = "waiting";
+          entry.leaseToken = null;
+          entry.leaseExpiresAt = null;
+          reclaimed += 1;
+        }
+      }
+      return reclaimed;
+    },
+
+    async listWaitingForEvent(orgId, event, correlationKey, limit) {
       return runs
         .filter(
           (entry) =>
             entry.orgId === orgId &&
             entry.status === "waiting" &&
-            entry.awaitedEvent?.event === event,
+            entry.awaitedEvent?.event === event &&
+            (entry.awaitedEvent?.correlationKey ?? null) === correlationKey,
         )
         .sort((a, b) => (a.nextStepAt?.getTime() ?? 0) - (b.nextStepAt?.getTime() ?? 0))
         .slice(0, limit);

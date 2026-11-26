@@ -25,6 +25,8 @@ export interface AwaitedEvent {
   stepId: string;
   /** Where a deadline takes the run; null means the following step. */
   onTimeout: string | null;
+  /** Resolved from the step's `correlationKey`; null means "any event of this name". */
+  correlationKey: string | null;
 }
 
 export interface WorkflowRunRow {
@@ -42,6 +44,9 @@ export interface WorkflowRunRow {
   awaitedEvent: AwaitedEvent | null;
   attempt: number;
   stepCount: number;
+  /** Whoever claimed the run for this advance. A save from another token is ignored. */
+  leaseToken: string | null;
+  leaseExpiresAt: Date | null;
   startedAt: Date;
   finishedAt: Date | null;
   error: string | null;
@@ -102,8 +107,23 @@ export interface WorkflowRunStore {
   getRun(orgId: string, id: string): Promise<WorkflowRunRow | null>;
   saveRun(run: WorkflowRunRow): Promise<void>;
   listDueRuns(now: Date, limit: number): Promise<WorkflowRunRow[]>;
-  /** Runs parked on `await` for this exact event name, oldest first. Event intake uses it. */
-  listWaitingForEvent(orgId: string, event: string, limit: number): Promise<WorkflowRunRow[]>;
+  /**
+   * Atomically take up to `limit` due runs: `FOR UPDATE SKIP LOCKED` in Postgres, so N workers can
+   * sweep concurrently without seeing each other's rows. Each claimed row carries a lease token that
+   * `saveRun` checks, which is what makes "add more workers" a real answer.
+   */
+  claimDueRuns(now: Date, limit: number, leaseMs: number): Promise<WorkflowRunRow[]>;
+  /** Claim one specific waiting run (manual resume); null when it is not claimable. */
+  claimRun(orgId: string, id: string, now: Date, leaseMs: number): Promise<WorkflowRunRow | null>;
+  /** Return runs whose lease expired (a crashed worker) to `waiting`. */
+  reclaimExpiredLeases(now: Date): Promise<number>;
+  /** Runs parked on this exact event, optionally narrowed by correlation key (null = unkeyed wait). */
+  listWaitingForEvent(
+    orgId: string,
+    event: string,
+    correlationKey: string | null,
+    limit: number,
+  ): Promise<WorkflowRunRow[]>;
 
   /** Appends one event, assigning the next sequence number for the run inside the store. */
   appendEvent(

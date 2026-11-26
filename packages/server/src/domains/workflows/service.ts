@@ -59,12 +59,13 @@ export interface WorkflowService {
   ): Promise<WorkflowOperation<WorkflowRunView>>;
   getRun(orgId: string, runId: string): Promise<WorkflowRunView | null>;
   resumeRun(orgId: string, runId: string): Promise<WorkflowOperation<WorkflowRunView>>;
-  resumeDue(limit?: number): Promise<{ resumed: number; failed: number }>;
+  resumeDue(limit?: number, concurrency?: number): Promise<{ resumed: number; failed: number }>;
   /** Resolve every waiting run parked on this event (event intake; bounded per call). */
   deliverEvent(
     orgId: string,
     event: string,
     payload: unknown,
+    correlationKey?: string | null,
     limit?: number,
   ): Promise<{ delivered: number; failed: number }>;
   cancelRun(
@@ -81,6 +82,33 @@ export interface WorkflowServiceDeps {
 }
 
 const TERMINAL = new Set(["done", "failed", "cancelled"]);
+
+/** How long a claim is valid. Longer than a slow tick, short enough that a crashed worker is retried. */
+const RUN_LEASE_MS = 120_000;
+/** Rows claimed per statement. */
+const SWEEP_BATCH = 100;
+/** Runs advanced in parallel inside one sweep. Bounded by the DB pool and the tick. */
+const SWEEP_CONCURRENCY = 8;
+
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const workers = Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, async () => {
+    for (;;) {
+      const index = next;
+      next += 1;
+      if (index >= items.length) return;
+      const item = items[index];
+      if (item !== undefined) results[index] = await fn(item);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
 
 export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowService {
   const now = () => deps.now?.() ?? new Date();
@@ -204,47 +232,70 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
     },
 
     async resumeRun(orgId, runId) {
-      const run = await deps.store.getRun(orgId, runId);
-      if (!run) return { ok: false, status: 404, error: "Workflow run not found" };
-      if (TERMINAL.has(run.status)) {
-        return { ok: false, status: 409, error: `Run is ${run.status}` };
-      }
-      if (run.status !== "waiting") {
+      // Claim first: the sweep may be holding this run. A 409 is the honest answer, not a second advance.
+      const run = await deps.store.claimRun(orgId, runId, now(), RUN_LEASE_MS);
+      if (!run) {
+        const existing = await deps.store.getRun(orgId, runId);
+        if (!existing) return { ok: false, status: 404, error: "Workflow run not found" };
         return {
           ok: false,
           status: 409,
-          error: `Run is ${run.status}; only a waiting run resumes`,
+          error: `Run is ${existing.status}; only a waiting run can be claimed`,
         };
       }
       // A manual resume is the deadline path: it never pretends an awaited event arrived.
       return { ok: true, value: await advanceAndView(orgId, run, { reason: "deadline" }) };
     },
 
-    async resumeDue(limit = 50) {
-      const due = await deps.store.listDueRuns(now(), limit);
+    /**
+     * Drain due runs until the batch or `limit` is exhausted. Each batch is **claimed atomically**
+     * (`FOR UPDATE SKIP LOCKED`), so this function can run on N workers and they will take disjoint
+     * runs — which is what makes "add more workers" a real scaling answer.
+     */
+    async resumeDue(limit = 500, concurrency = SWEEP_CONCURRENCY) {
+      await deps.store.reclaimExpiredLeases(now());
       let resumed = 0;
       let failed = 0;
-      for (const run of due) {
-        // Per-run isolation: one bad definition must not stop the sweep.
-        try {
-          const view = await advanceAndView(run.orgId, run, { reason: "deadline" });
-          if (view.run.status === "failed") failed += 1;
+      let processed = 0;
+
+      while (processed < limit) {
+        const batch = await deps.store.claimDueRuns(
+          now(),
+          Math.min(SWEEP_BATCH, limit - processed),
+          RUN_LEASE_MS,
+        );
+        if (batch.length === 0) break;
+        processed += batch.length;
+
+        const outcomes = await mapWithConcurrency(batch, concurrency, async (run) => {
+          // Per-run isolation: one bad definition must not stop the sweep.
+          try {
+            const view = await advanceAndView(run.orgId, run, { reason: "deadline" });
+            return view.run.status === "failed" ? "failed" : "resumed";
+          } catch (cause) {
+            console.error(`[workflows] resume failed for run ${run.id}: ${String(cause)}`);
+            return "failed";
+          }
+        });
+        for (const outcome of outcomes) {
+          if (outcome === "failed") failed += 1;
           else resumed += 1;
-        } catch (cause) {
-          failed += 1;
-          console.error(`[workflows] resume failed for run ${run.id}: ${String(cause)}`);
         }
       }
       return { resumed, failed };
     },
 
-    async deliverEvent(orgId, event, payload, limit = 50) {
-      const waiting = await deps.store.listWaitingForEvent(orgId, event, limit);
+    async deliverEvent(orgId, event, payload, correlationKey = null, limit = 50) {
+      // A keyed wait is never resolved by an unkeyed event, and vice versa: that is the difference
+      // between "this customer paid" and "someone paid".
+      const waiting = await deps.store.listWaitingForEvent(orgId, event, correlationKey, limit);
       let delivered = 0;
       let failed = 0;
-      for (const run of waiting) {
+      for (const candidate of waiting) {
+        const run = await deps.store.claimRun(orgId, candidate.id, now(), RUN_LEASE_MS);
+        if (!run) continue; // another worker took it first
         try {
-          const view = await advanceAndView(run.orgId, run, { reason: "event", payload });
+          const view = await advanceAndView(orgId, run, { reason: "event", payload });
           if (view.run.status === "failed") failed += 1;
           else delivered += 1;
         } catch (cause) {
