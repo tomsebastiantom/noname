@@ -130,6 +130,9 @@ Once P1–P4 are accepted, the only document to review next is **001**.
 
 ## 8. The RFCs
 
-- [RFC-COMMS-001 — The foundation](RFC-COMMS-001-FOUNDATION.md) — **next to approve**
-- 002–006 — not written yet, on purpose: writing them before 001 lands is how the last plan grew to six weeks of
-  speculative scope.
+- [RFC-COMMS-001 — The foundation](RFC-COMMS-001-FOUNDATION.md) — **closed**
+- [RFC-COMMS-002 — Channels](RFC-COMMS-002-CHANNELS.md) — **closed**
+- [RFC-COMMS-003 — Time](RFC-COMMS-003-TIME.md) — **closed** (delay, cancel, quiet hours, digest)
+- [RFC-COMMS-004 — Control surface](RFC-COMMS-004-CONTROL-SURFACE.md) — **closed** (broadcast, inbox, preferences, unsubscribe, frequency cap)
+- [RFC-COMMS-005 — Workflows](../2026-11-25/RFC-COMMS-005-WORKFLOWS.md) — **design, decisions open**
+- 006 — not written yet, on purpose: agent-authored comms should wait until 005 proves the operator surface.

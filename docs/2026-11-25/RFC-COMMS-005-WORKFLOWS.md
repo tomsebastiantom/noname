@@ -1,0 +1,205 @@
+# RFC — COMMS-005: workflows (design, gap analysis, engine choice)
+
+**Status:** **Design — decisions in §8 open**
+**Date:** 2026-11-25
+**Depends on:** [RFC-COMMS-001](2026-11-23/RFC-COMMS-001-FOUNDATION.md) (notify, gate, lanes) · `domains/machines` · `domains/audiences`
+**Supersedes:** the one-paragraph sketch in [RFC-COMMS-000](2026-11-23/RFC-COMMS-000-PROGRAM.md) §7
+
+---
+
+## 1. What we mean by a workflow
+
+An operator describes a sequence; the platform runs it per recipient:
+
+```
+When [order paid] → Send [receipt] → Wait [2 days] → If [in audience: repeat buyers] → Send [SMS]
+```
+
+The value is not "another automation builder". It is that the bar for a branch can be **an audience**
+(a live segment), not a hand-maintained flag list — the same definition that powers content targeting
+and measurement. No vendor in the RFC-002 comparison can copy that, because they do not have the
+segment store.
+
+## 2. What already exists (verified, not assumed)
+
+| Piece | Evidence | Reusable for 005 |
+|---|---|---|
+| Machine engine | `domains/machines/engine.ts` — states, transitions, guards, CAS, transition log + relay | yes |
+| Guard registry | `registerGuard(name, fn)` (`engine.ts:19`), wired in `bootstrap.ts` via `createCommerceMachineGuards` | yes, pattern for an audience guard |
+| Versioned definitions | `machine_definitions` + `machine_definition_versions`; instances pin `definitionVersion` | yes |
+| Send step | `domains/machines/transition-notify.ts` — a transition carrying `params.notify` calls `notify()` | yes |
+| Audience store | `domains/audiences` — definitions, versions, membership, rule evaluator | the branch condition |
+| Capabilities | `domains/capabilities` — permission-checked, idempotent, tenant-scoped | the define/start surface |
+| Agent drafting | `agent/mastra/tools/generate-machine-draft.ts` — description → definition → `machines.define` | partially, see §5 |
+| Definition API | `POST /api/machines/definitions` (`MACHINES_DEFINE`) | human editing |
+
+## 3. The four gaps, and how to close each
+
+### Gap 1 — there is no durable "wait"
+
+**Evidence.** `comms_scheduled` replays a `notify` payload (`domains/notifications/scheduled.ts`);
+there is no way to schedule a *machine transition*. `machines` has no timer of its own.
+
+**Why it matters.** Every useful workflow has a delay. Without one, only "send now, send now" exists —
+which is a broadcast, not a workflow.
+
+**Options.**
+
+| Option | Shape | Verdict |
+|---|---|---|
+| **A. Generalise the existing scheduler** | `comms_scheduled` gains `kind: "notify" \| "machine"`; the one-minute scanner dispatches either `notify()` or `machines.transition(orgId, instanceId, "RESUME")` | **recommended** — one scanner, one table, one at-least-once story, already load-tested |
+| B. New `machine_scheduled_events` table | A second scanner and a second "did it run?" question | no — duplicates what A already proves |
+| C. XState `after` transitions | Built into the language | no — see §4: timers are in-memory actor state, cancelled on exit, and lost on rehydration ([xstate#1334](https://github.com/statelyai/xstate/issues/1334)) |
+
+**Effort.** 3–4 d (payload widening, scanner branch, idempotency on replay, tests).
+**Acceptance.** A workflow parked in `wait_2d` survives an API restart and resumes within 60 s of its
+`deliverAt`, exactly once.
+
+### Gap 2 — guards are synchronous, and an audience is a query
+
+**Evidence.** `engine.ts` throws `"Asynchronous guards are not supported by XState transitions"` when a
+guard returns a promise. XState agrees: guards "should be pure, synchronous functions"
+([Stately guards](https://stately.ai/docs/xstate/v5/guards)).
+
+**Why it matters.** "If in audience X" is a database query. A naive implementation fails at runtime,
+not at design time.
+
+**Options.**
+
+| Option | Shape | Verdict |
+|---|---|---|
+| **A. Resolve on entry, guard the snapshot** | The step's entry resolves membership and writes `context.segments = ["repeat-buyers", …]`; the guard is a pure lookup in context | **recommended** — synchronous, and the decision is recorded in the instance for audit |
+| B. Async pre-transition resolver | Engine gains `beforeTransition` hook; guards stay sync | heavier, and the value must be cached somewhere anyway |
+| C. `invoke` a service | XState-native (`fromPromise`), but it makes each transition an actor with its own lifecycle — a rewrite of our stateless `transition()` model | not for v1 |
+
+**Effort.** 2–3 d including the audience guard, cached resolution and a stale-context rule.
+**Acceptance.** A branch on a live audience takes the right path, and the instance shows *why*
+(`segments` in context, guard result in the transition log).
+
+### Gap 3 — definitions publish on write, so "agent drafts, human approves" does not exist
+
+**Evidence.** `saveDefinition` creates a version and makes it current in the same call
+(`adapters/postgres.ts`); `POST /definitions` goes straight to `define`. The agent tool
+`generateMachineDraft` calls `machines.define` too — **agent output is live on arrival**. The review
+that exists (`task-review-guard`, artifacts) reviews the *task*, not the definition.
+
+**Why it matters.** This is the difference between "an agent edits your production automations" and
+"an agent proposes, a human publishes". For anything that messages customers, it must be the second.
+
+**Options.**
+
+| Option | Shape | Verdict |
+|---|---|---|
+| **A. Add `status: draft \| published` to `machine_definition_versions`** | `define` writes a draft; `publish` promotes; runtimes load the latest **published** | **recommended** — the CMS already has exactly this pattern; small and additive |
+| B. Reuse documents/versions wholesale | definitions become documents | wrong abstraction: machines are runtime state, not content |
+| C. Leave it, review after the fact | — | unacceptable for customer-facing sends |
+
+**Effort.** 4–5 d (migration + `publish` endpoint + `load` semantics + UI affordance + tests).
+**Acceptance.** An agent-created workflow cannot send anything until a human with `MACHINES_DEFINE`
+publishes it; the draft is editable by both.
+
+### Gap 4 — no collaborative editing of definitions
+
+**Evidence.** Layouts and content are Yjs documents; machines are plain JSON over HTTP
+(`routes/definitions.ts`). Two people editing one workflow overwrite each other.
+
+**Why it matters.** It matters when a team edits the same workflow — less than gaps 1–3, more than
+"never".
+
+**Options.** (a) last-write-wins with optimistic concurrency (`expectedVersion`), **recommended for v1**;
+(b) Yjs over the JSON, only if simultaneous editing is a real user request; (c) a lock/check-out model,
+worse than both.
+
+**Effort.** v1: 1 d (conditional update, 409 on stale). Collaborative: 1 week, later.
+
+## 4. What XState actually gives us (checked against the docs)
+
+| Question | Answer | Consequence |
+|---|---|---|
+| Async guards? | No — "pure, synchronous functions" ([docs](https://stately.ai/docs/xstate/v5/guards)) | Gap 2 is real, and XState will not close it |
+| Delays? | Yes, `after` ([docs](https://stately.ai/docs/xstate/v5/delayed-transitions)) | but timers are actor-local and cancelled on state exit; rehydrating from a persisted snapshot loses them ([#1334](https://github.com/statelyai/xstate/issues/1334)) → our scheduler is the durable answer |
+| Eventless chaining? | Yes, `always` | useful for "send → next step" without a dispatcher, but our engine applies one event per call, so a chain must be drained in a bounded loop |
+| Persistence? | Snapshot + `restore` | we already do the equivalent with state + revision in Postgres; no change needed |
+| Services/`invoke`? | Yes | would make each workflow an actor; that is a different runtime than our stateless transition function |
+
+**Verdict: stay on XState**, and stop trying to make it durable. Our durable layer is Postgres +
+the scheduler; XState is the pure transition function over a definition. That division is already
+why the engine works.
+
+## 5. Events: what dispatches them?
+
+The definitions declare `on: { EVENT: … }`, and today transitions arrive from the API
+(`POST /machines/:name/:id/transition`) or provider webhooks. A workflow has no operator typing events,
+so **something must dispatch its internal ones**. Three kinds, three answers:
+
+| Kind | Emitted by | Notes |
+|---|---|---|
+| **Automatic chaining** (send → next) | the runner, via `always` or a `STEP_DONE` event drained in a bounded loop | must be bounded (a self-loop is a hang) |
+| **Resume after a wait** | the scheduler (`RESUME`) | Gap 1 |
+| **External trigger** (order paid, form submitted) | provider events / capabilities | already exists |
+
+Without a runner, a compiled workflow stops at the first step — this is the part a step-list compiler
+must generate, and why "just write a definition" is not enough.
+
+## 6. OSS options, compared honestly
+
+| Engine | Model | Fit for our problem |
+|---|---|---|
+| **Temporal** | durable execution of *code*; long waits, retries, signals | excellent durability, wrong shape: our workflows are **tenant-authored data**, not deployed code. Running per-tenant task queues to execute JSON would be fighting the model |
+| **Inngest** | event-driven functions, hosted or self-hosted | good ergonomics, still code-deploy per function; same mismatch |
+| **Trigger.dev** | code tasks on their infra | same |
+| **Restate** | durable execution, lightweight | same class as Temporal |
+| **Upstash Workflow** | HTTP-step durability (`context.call`, sleeps) | interesting for "wait" but ties workflow length to HTTP ceilings ([comparison](https://upstash.com/blog/durable-workflow-engines-compared-every-major-option-in-2026)) |
+| **Windmill** | self-hosted scripting + flows | strong for internal ops, not embeddable as a per-tenant customer feature |
+| **n8n** | node integrations | integration breadth, not a multi-tenant primitive |
+
+The recurring reason to say no: those engines execute **developer-authored code with a deploy**;
+we need **customer-authored JSON executed under a tenant's permissions**, with our gate, consent,
+frequency cap and audiences. Adopting any of them means running a second tenancy model alongside ours.
+
+What we should steal from them instead: **at-least-once with idempotency keys** (we have: transition
+log relay, `broadcast:{id}:{user}`, `comms_scheduled`), **bounded batches** (we have), and
+**draft/promote for definitions** (gap 3 — they all have versioned deploys).
+
+## 7. Visual editor: yes, but not first, and not one canvas
+
+The runtime is a machine definition; the editor is a **separate surface over it**.
+
+| Phase | Editor | Spec |
+|---|---|---|
+| v1 | **step list** (send / wait / if-audience), plain form controls | new json-render spec (`workflowBuilder`), because it is a form, not a canvas |
+| v2 | node graph with branches | **canvas exception** — the documented case where json-render cannot express the surface; a bespoke editor over the same definition |
+| storage | the machine definition is the source of truth; the editor layout is a document pointing at it | no second model |
+
+A new spec is therefore needed for v1 (a form spec) and *not* for the definition format — changing
+the definition to suit a UI would couple the runtime to the editor.
+
+## 8. Plan and open decisions
+
+**Phases (server-only until phase 4):**
+
+1. **Compiler + send/wait** (gap 1): step list → definition, runner drains automatic steps, scheduler resumes. ~1 week.
+2. **Audience branch** (gap 2): segment resolution on entry, pure guard, audit trail. ~1 week.
+3. **Draft/publish** (gap 3): draft versions, publish endpoint, agent output lands as draft. ~1 week.
+4. **Builder UI** (gap 7): step-list spec, then optionally canvas.
+
+**Open decisions for the product owner:**
+
+1. **Who may publish?** Recommend `MACHINES_DEFINE` only, not the agent's own token grant.
+2. **Can a tenant edit a workflow that has running instances?** Recommend yes, and instances finish on
+   their pinned version — already true; the question is whether the UI says so.
+3. **Branch on audience: snapshot or live?** Recommend snapshot at entry, because it is auditable and
+   because a sync guard cannot query.
+4. **Wait limits.** Recommend 30 days and a visible "parked" count, so one bad workflow cannot quietly
+   hold 100 k instances forever.
+
+**Effort:** 3 weeks of runtime before any screen; 4–5 with the step-list builder.
+
+---
+
+## Appendix — evidence index
+
+- Guards sync: [Stately guard docs](https://stately.ai/docs/xstate/v5/guards)
+- Delayed transitions + lifecycle: [Stately `after` docs](https://stately.ai/docs/xstate/v5/delayed-transitions), rehydration defect [xstate#1334](https://github.com/statelyai/xstate/issues/1334)
+- Durable engine landscape: [Upstash comparison, 2026](https://upstash.com/blog/durable-workflow-engines-compared-every-major-option-in-2026)
+- Code in this repo: `domains/machines/{engine,ports,adapters/postgres,routes/definitions}.ts`, `domains/machines/transition-notify.ts`, `domains/notifications/{scheduled,service}.ts`, `agent/mastra/tools/generate-machine-draft.ts`
