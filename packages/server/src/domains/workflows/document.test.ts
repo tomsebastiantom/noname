@@ -238,6 +238,36 @@ describe("workflow document grammar (P0)", () => {
     expect(codesOf(result)).toContain("invalid_value");
   });
 
+  it("accepts an await deadline target and rejects one that does not exist", () => {
+    const valid = validateWorkflowDocument({
+      name: "await-branch",
+      trigger: { event: "order.paid" },
+      steps: [
+        {
+          id: "pay",
+          await: { event: "payment.succeeded", timeout: { days: 1 }, onTimeout: "late" },
+        },
+        { id: "paid", end: { reason: "paid" } },
+        { id: "late", end: { reason: "timeout" } },
+      ],
+    });
+    expect(valid.valid).toBe(true);
+
+    const dangling = validateWorkflowDocument({
+      name: "await-dangling",
+      trigger: { event: "order.paid" },
+      steps: [
+        {
+          id: "pay",
+          await: { event: "payment.succeeded", timeout: { days: 1 }, onTimeout: "missing" },
+        },
+        { id: "paid", end: {} },
+      ],
+    });
+    expect(dangling.valid).toBe(false);
+    expect(codesOf(dangling)).toContain("unknown_target");
+  });
+
   it("covers every step type with at least one accepted example", () => {
     // The manifest promises these six; a type with no accepted shape would be a phantom capability.
     expect(WORKFLOW_STEP_TYPES).toEqual(["send", "wait", "await", "resolve", "switch", "end"]);

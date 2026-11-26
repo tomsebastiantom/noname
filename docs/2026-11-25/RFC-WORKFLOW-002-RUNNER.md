@@ -137,7 +137,7 @@ entry — `runner.ts` and the document schema do not change.
 `0023_workflow_runs.sql`; the `workflows-resume` schedule definition; **event intake** (`POST /api/workflows/events`
 → `deliverEvent`, matching waiting runs by event name); the **`await` deadline branch** (`onTimeout` in the grammar,
 `timed_out` on the timeline); an **executor registry** whose keys the drift test compares against the manifest;
-**57 domain tests** plus a live Postgres smoke ([`scripts/workflow-smoke.ts`](../../scripts/workflow-smoke.ts)).
+**58 domain tests** plus a live Postgres smoke ([`scripts/workflow-smoke.ts`](../../scripts/workflow-smoke.ts)).
 
 Live evidence, against the dev database — note the restart line, where the script closes its connection:
 
