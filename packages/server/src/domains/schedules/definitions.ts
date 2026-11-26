@@ -58,6 +58,13 @@ export const SCHEDULE_DEFINITIONS: ScheduleDefinition[] = [
     defaultPattern: "* * * * *",
     dryRunDefault: true,
   },
+  {
+    name: "workflows-retention",
+    description:
+      "Delete terminal workflow runs (and their event timeline) older than WORKFLOW_RUN_RETENTION_DAYS (default 90). Bounded per run; dry-run by default, so a deployment cannot delete history until an operator enables it.",
+    defaultPattern: "20 4 * * *",
+    dryRunDefault: true,
+  },
 ];
 
 /** What a handler receives: the switch an operator controls, plus nothing else. */

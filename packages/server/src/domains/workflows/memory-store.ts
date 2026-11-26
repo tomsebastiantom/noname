@@ -126,13 +126,17 @@ export function createMemoryWorkflowStore(): WorkflowRunStore {
         .slice(0, limit);
     },
 
-    async claimDueRuns(now, limit, leaseMs) {
+    async claimDueRuns(now, limit, leaseMs, perTenantCap = 20) {
       const claimed: WorkflowRunRow[] = [];
+      const perOrg = new Map<string, number>();
       for (const entry of runs) {
         if (claimed.length >= limit) break;
         if (entry.status !== "waiting" || entry.nextStepAt === null || entry.nextStepAt > now) {
           continue;
         }
+        const taken = perOrg.get(entry.orgId) ?? 0;
+        if (taken >= perTenantCap) continue;
+        perOrg.set(entry.orgId, taken + 1);
         entry.status = "running";
         entry.leaseToken = randomUUID();
         entry.leaseExpiresAt = new Date(now.getTime() + leaseMs);
@@ -168,6 +172,33 @@ export function createMemoryWorkflowStore(): WorkflowRunStore {
         }
       }
       return reclaimed;
+    },
+
+    async purgeFinishedBefore(cutoff, limit) {
+      const removable = runs
+        .filter(
+          (entry) =>
+            (entry.status === "done" ||
+              entry.status === "failed" ||
+              entry.status === "cancelled") &&
+            entry.finishedAt !== null &&
+            entry.finishedAt < cutoff,
+        )
+        .slice(0, limit);
+      const ids = new Set(removable.map((entry) => entry.id));
+      let removedEvents = 0;
+      for (let index = events.length - 1; index >= 0; index -= 1) {
+        const event = events[index];
+        if (event && ids.has(event.runId)) {
+          events.splice(index, 1);
+          removedEvents += 1;
+        }
+      }
+      for (let index = runs.length - 1; index >= 0; index -= 1) {
+        const entry = runs[index];
+        if (entry && ids.has(entry.id)) runs.splice(index, 1);
+      }
+      return { runs: removable.length, events: removedEvents };
     },
 
     async listWaitingForEvent(orgId, event, correlationKey, limit) {

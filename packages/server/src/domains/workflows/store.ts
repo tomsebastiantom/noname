@@ -164,12 +164,14 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
       return rows.map(toRun);
     },
 
-    async claimDueRuns(now, limit, leaseMs) {
+    async claimDueRuns(now, limit, leaseMs, perTenantCap = 20) {
       const token = randomUUID();
       // Raw SQL parameters go over the wire as-is, so timestamps are ISO strings (Postgres casts them).
       const nowIso = now.toISOString();
       const leaseIso = new Date(now.getTime() + leaseMs).toISOString();
       // One statement, so the claim is atomic: SKIP LOCKED lets N workers take disjoint batches.
+      // The window ranks each tenant's due runs, so one tenant's backfill cannot own the batch; the
+      // outer select locks base rows (Postgres refuses FOR UPDATE on a windowed query).
       const result = await db.execute(sql`
         update workflow_runs set
           status = 'running',
@@ -178,6 +180,17 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
         where id in (
           select id from workflow_runs
           where status = 'waiting' and next_step_at is not null and next_step_at <= ${nowIso}
+            and id in (
+              select id from (
+                select id,
+                       row_number() over (
+                         partition by org_id order by next_step_at asc, started_at asc
+                       ) as tenant_rank
+                from workflow_runs
+                where status = 'waiting' and next_step_at is not null and next_step_at <= ${nowIso}
+              ) ranked
+              where ranked.tenant_rank <= ${perTenantCap}
+            )
           order by next_step_at asc
           limit ${limit}
           for update skip locked
@@ -212,6 +225,34 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
         where status = 'running' and lease_expires_at is not null and lease_expires_at < ${nowIso}
       `);
       return result.count ?? 0;
+    },
+
+    async purgeFinishedBefore(cutoff, limit) {
+      const cutoffIso = cutoff.toISOString();
+      return db.transaction(async (tx) => {
+        // Events first: they reference the run by id, and a run deleted first would orphan them.
+        const events = await tx.execute(sql`
+          delete from workflow_run_events where run_id in (
+            select id from workflow_runs
+            where status in ('done', 'failed', 'cancelled')
+              and finished_at is not null and finished_at < ${cutoffIso}
+            order by finished_at asc
+            limit ${limit}
+          )
+        `);
+        // Postgres has no `DELETE … ORDER BY … LIMIT`; select the bounded set by ctid instead.
+        const runs = await tx.execute(sql`
+          delete from workflow_runs
+          where ctid in (
+            select ctid from workflow_runs
+            where status in ('done', 'failed', 'cancelled')
+              and finished_at is not null and finished_at < ${cutoffIso}
+            order by finished_at asc
+            limit ${limit}
+          )
+        `);
+        return { runs: runs.count ?? 0, events: events.count ?? 0 };
+      });
     },
 
     async listWaitingForEvent(orgId, event, correlationKey, limit) {

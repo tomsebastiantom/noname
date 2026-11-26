@@ -811,6 +811,14 @@ export async function createApp(): Promise<Hono> {
         const result = await workflows.service.resumeDue(50);
         return { items: result.resumed + result.failed, dryRun };
       },
+      // Terminal runs older than the retention window are deleted with their timeline. Bounded per
+      // run; dry-run by default, so a deployment cannot delete audit history until enabled.
+      "workflows-retention": async ({ dryRun }) => {
+        if (dryRun) return { items: 0, dryRun };
+        const days = Number(process.env.WORKFLOW_RUN_RETENTION_DAYS ?? "90");
+        const purged = await workflows.service.purgeHistory(days, 500);
+        return { items: purged.runs, dryRun };
+      },
     },
   });
 

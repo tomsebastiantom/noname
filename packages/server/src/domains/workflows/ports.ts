@@ -109,14 +109,21 @@ export interface WorkflowRunStore {
   listDueRuns(now: Date, limit: number): Promise<WorkflowRunRow[]>;
   /**
    * Atomically take up to `limit` due runs: `FOR UPDATE SKIP LOCKED` in Postgres, so N workers can
-   * sweep concurrently without seeing each other's rows. Each claimed row carries a lease token that
-   * `saveRun` checks, which is what makes "add more workers" a real answer.
+   * sweep concurrently without seeing each other's rows. `perTenantCap` keeps one tenant's backfill
+   * from taking every slot in the batch.
    */
-  claimDueRuns(now: Date, limit: number, leaseMs: number): Promise<WorkflowRunRow[]>;
+  claimDueRuns(
+    now: Date,
+    limit: number,
+    leaseMs: number,
+    perTenantCap?: number,
+  ): Promise<WorkflowRunRow[]>;
   /** Claim one specific waiting run (manual resume); null when it is not claimable. */
   claimRun(orgId: string, id: string, now: Date, leaseMs: number): Promise<WorkflowRunRow | null>;
   /** Return runs whose lease expired (a crashed worker) to `waiting`. */
   reclaimExpiredLeases(now: Date): Promise<number>;
+  /** Delete terminal runs (and their events) finished before `cutoff`. Bounded per call. */
+  purgeFinishedBefore(cutoff: Date, limit: number): Promise<{ runs: number; events: number }>;
   /** Runs parked on this exact event, optionally narrowed by correlation key (null = unkeyed wait). */
   listWaitingForEvent(
     orgId: string,

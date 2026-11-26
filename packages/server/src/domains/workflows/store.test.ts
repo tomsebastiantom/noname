@@ -1,0 +1,72 @@
+import { describe, expect, it } from "vitest";
+import type { WorkflowDocument } from "./document";
+import { createMemoryWorkflowStore } from "./memory-store";
+
+const document: WorkflowDocument = {
+  name: "store-test",
+  trigger: { event: "store.request" },
+  steps: [{ id: "done", end: {} }],
+};
+
+async function waitingRun(
+  store: ReturnType<typeof createMemoryWorkflowStore>,
+  orgId: string,
+  dueAt: Date,
+) {
+  const definition = await store.createDefinition({
+    orgId,
+    name: document.name,
+    version: 1,
+    document,
+    createdBy: "admin",
+  });
+  const run = await store.createRun({
+    orgId,
+    definitionId: definition.id,
+    name: document.name,
+    version: 1,
+    driver: "durable",
+    currentStep: "done",
+    input: {},
+  });
+  await store.saveRun({ ...run, status: "waiting", nextStepAt: dueAt });
+  return run;
+}
+
+describe("workflow store: claim fairness and retention", () => {
+  it("caps one tenant's share of a claim batch so a backfill cannot own the tick", async () => {
+    const store = createMemoryWorkflowStore();
+    const due = new Date("2026-01-01T00:00:00Z");
+    for (let index = 0; index < 6; index += 1) await waitingRun(store, "org-a", due);
+    for (let index = 0; index < 2; index += 1) await waitingRun(store, "org-b", due);
+
+    const claimed = await store.claimDueRuns(new Date("2026-01-02T00:00:00Z"), 10, 60_000, 3);
+    const byOrg = claimed.reduce<Record<string, number>>((totals, run) => {
+      totals[run.orgId] = (totals[run.orgId] ?? 0) + 1;
+      return totals;
+    }, {});
+
+    expect(byOrg["org-a"]).toBe(3);
+    expect(byOrg["org-b"]).toBe(2);
+    expect(claimed).toHaveLength(5);
+  });
+
+  it("purges a finished run and its events, and leaves live runs alone", async () => {
+    const store = createMemoryWorkflowStore();
+    const finished = await waitingRun(store, "org-a", new Date("2026-01-01T00:00:00Z"));
+    await store.appendEvent(finished.id, { type: "finished", stepId: "done", payload: {} });
+    await store.saveRun({
+      ...finished,
+      status: "done",
+      finishedAt: new Date("2026-01-05T00:00:00Z"),
+    });
+    const stillWaiting = await waitingRun(store, "org-a", new Date("2026-06-01T00:00:00Z"));
+
+    const purged = await store.purgeFinishedBefore(new Date("2026-02-01T00:00:00Z"), 10);
+
+    expect(purged).toEqual({ runs: 1, events: 1 });
+    expect(await store.getRun("org-a", finished.id)).toBeNull();
+    expect(await store.getRun("org-a", stillWaiting.id)).not.toBeNull();
+    expect(await store.listEvents("org-a", finished.id)).toEqual([]);
+  });
+});

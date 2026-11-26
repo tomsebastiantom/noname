@@ -68,6 +68,11 @@ export interface WorkflowService {
     correlationKey?: string | null,
     limit?: number,
   ): Promise<{ delivered: number; failed: number }>;
+  /** Delete terminal runs (and their timeline) older than `olderThanDays`. Bounded per call. */
+  purgeHistory(
+    olderThanDays?: number,
+    limit?: number,
+  ): Promise<{ runs: number; events: number; cutoff: string }>;
   cancelRun(
     orgId: string,
     actorId: string,
@@ -89,6 +94,20 @@ const RUN_LEASE_MS = 120_000;
 const SWEEP_BATCH = 100;
 /** Runs advanced in parallel inside one sweep. Bounded by the DB pool and the tick. */
 const SWEEP_CONCURRENCY = 8;
+/** A single advance that exceeds this is counted as failed and left to the lease to recover. */
+const SWEEP_ITEM_TIMEOUT_MS = 30_000;
+
+async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | "timeout"> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<"timeout">((resolve) => {
+    timer = setTimeout(() => resolve("timeout"), ms);
+  });
+  try {
+    return await Promise.race([promise, timeout]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 
 async function mapWithConcurrency<T, R>(
   items: T[],
@@ -270,7 +289,15 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
         const outcomes = await mapWithConcurrency(batch, concurrency, async (run) => {
           // Per-run isolation: one bad definition must not stop the sweep.
           try {
-            const view = await advanceAndView(run.orgId, run, { reason: "deadline" });
+            const view = await withTimeout(
+              advanceAndView(run.orgId, run, { reason: "deadline" }),
+              SWEEP_ITEM_TIMEOUT_MS,
+            );
+            if (view === "timeout") {
+              // The lease is left in place; when it expires, reclaim + another tick retries the run.
+              console.error(`[workflows] advance timed out for run ${run.id}`);
+              return "failed";
+            }
             return view.run.status === "failed" ? "failed" : "resumed";
           } catch (cause) {
             console.error(`[workflows] resume failed for run ${run.id}: ${String(cause)}`);
@@ -304,6 +331,12 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
         }
       }
       return { delivered, failed };
+    },
+
+    async purgeHistory(olderThanDays = 90, limit = 500) {
+      const cutoff = new Date(now().getTime() - olderThanDays * 86_400_000);
+      const purged = await deps.store.purgeFinishedBefore(cutoff, limit);
+      return { ...purged, cutoff: cutoff.toISOString() };
     },
 
     async cancelRun(orgId, _actorId, runId) {
