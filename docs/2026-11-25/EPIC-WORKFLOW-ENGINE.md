@@ -14,7 +14,7 @@ runs inside the platform.
 
 ## 2. Non-goals
 
-- Hosting tenant code (explicitly last — RFC-WORKFLOW-006, gated on demand, not on roadmap).
+- Hosting tenant code (explicitly last — [RFC-WORKFLOW-007](RFC-WORKFLOW-007-TENANT-CODE-SANDBOX.md) records the sandbox decision and its price; it is gated on demand, not on the roadmap).
 - A canvas editor before a step list exists and is used.
 - Replacing Nango: external reach stays Nango's job.
 
@@ -49,7 +49,7 @@ agreed.
 | 005 | Governance: draft → publish, agent drafts, version pinning, retention | 002 | not written | 1 wk |
 | 006 | Migration: cart's synchronous rules to the inline driver, `machine → workflow` translator, delete `domains/machines` | 002, 004 | not written | 1 wk |
 | [COMMS-005](RFC-COMMS-005-WORKFLOWS.md) | First consumer: comms steps, gate interaction, acceptance | 004 | **design** | 1 wk |
-| 007 | Tenant code execution (sandboxed functions) — **only if a paying requirement appears** | 002–005 | **deliberately not written** | — |
+| [007](RFC-WORKFLOW-007-TENANT-CODE-SANDBOX.md) | Tenant code execution: the sandbox decision — one host (workerd), one unit in v1 (`js@1`), compute named as the next unit but not a schema value, bought compute, plus the swappability kit that makes the host a config change | 002–005 | **proposed — decision recorded, not scheduled** | ~1.5 wk when triggered |
 
 **Parallel starts.** 002 (runner) and 003 (vocabulary surface) touch different files: the runner owns
 execution, the vocabulary owns schema/validation. They can be built side by side against 001's document.
@@ -73,7 +73,18 @@ execution, the vocabulary owns schema/validation. They can be built side by side
 006 only on demand
 ```
 
-## 7. Risks
+**The build order, with a gate between phases:** [WORKFLOW-BUILD-SEQUENCE](WORKFLOW-BUILD-SEQUENCE.md) —
+manifest → runner → vocabulary → comms consumer → operator client → SDK → (gated) code step → (gated) compute.
+One phase in progress; nothing below blocks anything above.
+
+## 7. What still depends on XState, and the removal order
+
+Mapped in [ANALYSIS-XSTATE-DEPENDENCY-MAP](../2026-11-26/ANALYSIS-XSTATE-DEPENDENCY-MAP.md): nine
+consumers, no client UI, and the correction that **comms does not depend on XState** — nothing in comms
+waits for this migration. The map carries the gate list (import rule, translator test, load harness,
+production inventory) that must pass before `domains/machines` is deleted.
+
+## 8. Risks
 
 | Risk | Mitigation |
 |---|---|
