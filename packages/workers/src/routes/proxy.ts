@@ -28,6 +28,34 @@ import {
   stripOrgFromSearch,
 } from "./strip-public-org";
 
+/**
+ * Upstream fetch with a small retry for idempotent reads.
+ *
+ * The dev API is restarted by `tsx watch` on every file save, and a GET that lands in that window fails with a
+ * connection reset and surfaces as a 502 in the middle of a page load. Reads are safe to repeat; writes are not — so
+ * only GET/HEAD retry, only on a thrown network error, and never on an HTTP response (a 500 from the origin is an
+ * answer, not a transport failure).
+ */
+async function fetchUpstream(
+  target: string,
+  init: RequestInit,
+  method: string,
+): Promise<Response> {
+  const retryable = method === "GET" || method === "HEAD";
+  const attempts = retryable ? 3 : 1;
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    try {
+      return await fetchWithTimeout(target, init);
+    } catch (error) {
+      lastError = error;
+      if (!retryable || attempt === attempts) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 150 * attempt));
+    }
+  }
+  throw lastError;
+}
+
 function isResolveSlugPath(pathname: string): boolean {
   return /^\/api\/tenants\/resolve\/[^/]+$/.test(pathname);
 }
@@ -263,7 +291,7 @@ export function createApiProxyRoutes() {
         }
       }
 
-      const response = await fetchWithTimeout(target, init);
+      const response = await fetchUpstream(target, init, c.req.method);
       return new Response(response.body, {
         status: response.status,
         statusText: response.statusText,

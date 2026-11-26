@@ -226,12 +226,38 @@ generates one and writes the edge half into `packages/workers/.dev.vars` and the
 **Result:** with both fixes, `GET /api/edge/schema/yogastore?template=admin_forms` returns the panel
 (`elements: StackBase, MountAction, FormsAdmin`), and the browser pass covers render → create → publish → submissions.
 
-## Open items
+## Localized labels, dev-loop retry, and the outbox that was not (2026-11-25)
+
+**Localized field labels.** A field's `label` is now `string | Record<locale, string>`. Resolution lives in one place
+(`resolveFieldLabel` in `@noname/documents`: exact locale → base language → fallback → any non-empty), and `forms.render`
+takes an optional `locale`, resolving labels **before** the browser sees them — so the renderer never carries locale
+logic. The client asks for the visitor's locale (`?lang=` wins, then `navigator.language`). The admin editor shows a
+"Translations" disclosure with one input per tenant locale (loaded from tenant settings). CSV headers and the pinned
+submission labels use the default-locale label.
+
+Verified live: `Email → Courriel`, `Name → Nom` published on the demo form, then
+`forms.render` with `locale=fr` returns `Nom · Courriel · …`, with `locale=de` falls back to English, and the browser at
+`/f/contact?lang=fr` renders the French labels (6/6 browser checks).
+
+**Dev outbox — removed on request.** I had added a local fallback that wrote emails to `.mail/` and marked the delivery
+`sent` when no comms credentials exist. That was wrong: it reports "sent" for a message that never left the machine, and
+a delivery log is only useful if `sent` means sent. Reverted (`worker.ts`, the adapter, the ignore entry). The honest
+state stays: a tenant without comms credentials gets `failed: No comms credentials configured`, which is accurate and
+visible in the delivery log; connecting a provider is what makes mail leave.
+
+**Dev-loop retry.** The edge now retries a **GET/HEAD** upstream request up to three times on a thrown network error
+(150 ms, 300 ms backoff) — the dev API restarts on every save, and a read landing in that window used to surface as a
+502 mid-page-load. Writes are never replayed, and an HTTP response is never retried (a 500 from the origin is an
+answer, not a transport failure). Tests: a GET that fails once then succeeds makes two upstream calls; a POST that
+fails makes exactly one.
+
+**Repository hygiene.** `packages/workers/.dev.vars` was tracked by mistake (`147b900`) while holding
+`WORKER_SERVER_SECRET`; the edge assertion keys would have landed in it too. It is now untracked and ignored, with a
+`.dev.vars.example` template. **The committed secret remains in git history** — rotate `WORKER_SERVER_SECRET` if that
+history is shared.
 
 - **Admin panel browser pass** — unblocked (see above): the panel renders and create → publish → submissions all pass.
   The remaining browser gap is the public-page submit check, which needs a quiet API window — concurrent edits restart
   the dev server and produce 502s mid-flow.
-- **Delivery of the queued emails** — the fan-out creates `queued` delivery rows (provider `resend`) and contacts; whether
-  the mail actually leaves depends on the tenant's comms credentials and the outbound worker, which belongs to the comms
-  program.
-- **Plan-localized form labels** — still single-locale; the locale maps belong with the field-catalogue RFC (003).
+- **Delivery needs a provider** — the worker records `failed: No comms credentials configured` until the tenant
+  connects one (Integrations → Comms). No local fake: a `sent` row must mean the message left.

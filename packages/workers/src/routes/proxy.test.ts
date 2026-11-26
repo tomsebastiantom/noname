@@ -285,3 +285,42 @@ describe("edge public routes never trust an unverifiable credential (audit 0.3)"
     }
   });
 });
+describe("API proxy upstream retry", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(tryParseJwt).mockResolvedValue(null);
+  });
+
+  it("retries a GET when the upstream connection drops", async () => {
+    let calls = 0;
+    const fetchMock = vi.fn(async () => {
+      calls += 1;
+      if (calls === 1) throw new TypeError("fetch failed");
+      return Response.json({ data: { ok: true } });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const app = createApiProxyRoutes();
+    const response = await app.request("http://store.test/api/edge/schema/site-1", {}, env);
+
+    expect(response.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not retry a POST: a write must not be replayed", async () => {
+    const fetchMock = vi.fn(async () => {
+      throw new TypeError("fetch failed");
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const app = createApiProxyRoutes();
+    const response = await app.request(
+      "http://store.test/api/analytics/track",
+      { method: "POST", body: JSON.stringify({ event: "page.view" }) },
+      env,
+    );
+
+    expect(response.status).toBe(502);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});

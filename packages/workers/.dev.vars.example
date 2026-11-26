@@ -1,0 +1,17 @@
+# Local-only worker secrets for `pnpm --filter @noname/workers dev`.
+#
+# Copy this file to `.dev.vars` and fill in the values. `.dev.vars` is gitignored on purpose: it holds secrets, and a
+# committed one leaks them to everyone with repository access.
+
+# Edge → API request signing. Must equal WORKER_SERVER_SECRET in the repository root `.env`.
+WORKER_SERVER_SECRET=
+
+# Edge identity assertion (stage 2 of docs/2026-11-21/RFC-EDGE-IDENTITY-ASSERTION.md). Optional: without all five
+# values the edge falls back to the HMAC identity headers. Generate a pair with:
+#   pnpm tsx scripts/edge-assertion-keys.ts
+# and put the verification half in the API's `.env` (EDGE_ASSERTION_JWKS_URL / _ISSUER / _AUDIENCE).
+EDGE_ASSERTION_PRIVATE_KEY=
+EDGE_ASSERTION_PUBLIC_KEY=
+EDGE_ASSERTION_KID=
+EDGE_ASSERTION_ISSUER=
+EDGE_ASSERTION_AUDIENCE=
