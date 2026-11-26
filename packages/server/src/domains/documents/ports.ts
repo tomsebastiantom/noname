@@ -411,6 +411,17 @@ export interface DocumentStorage {
    * two of them did not.
    */
   findDocumentById(orgId: string, id: string): Promise<DocumentDTO | null>;
+  /**
+   * The snapshot's copy of a document, matched by identity rather than id: a preview publish creates
+   * a new preview row, so a reference stored as a live id must be mapped through (type, key, segment).
+   */
+  findSnapshotDocument(
+    orgId: string,
+    snapshotId: string,
+    type: string,
+    key: string,
+    segment: string,
+  ): Promise<DocumentDTO | null>;
   updateDocument(
     orgId: string,
     id: string,
@@ -607,6 +618,8 @@ export interface DocumentService {
     orgId: string,
     ids: string[],
     locale?: string,
+    /** Preview resolves from the snapshot; the default (live) never returns a preview row. */
+    options?: { environment?: DocumentEnvironment; snapshotId?: string | null },
   ): Promise<Record<string, ResolvedDocumentRef | null>>;
   findInboundRefs(orgId: string, documentId: string): Promise<InboundRefHit[]>;
 }

@@ -24,7 +24,12 @@ export function registerRefRoutes(routes: Hono, deps: DocumentsRouteDeps): void 
       return c.json({ error: "missing ?ids= comma-separated document row ids" }, 400);
     }
     const locale = c.req.query("locale") || undefined;
-    const resolved = await resolveRefs(orgId, ids, locale);
+    const environment = c.req.query("environment") === "preview" ? "preview" : "live";
+    const snapshotId = c.req.query("snapshot")?.trim() || null;
+    if (environment === "preview" && !snapshotId) {
+      return c.json({ error: "preview refs require ?snapshot=<id>" }, 400);
+    }
+    const resolved = await resolveRefs(orgId, ids, locale, { environment, snapshotId });
     return ok(c, resolved);
   });
 }

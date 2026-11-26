@@ -38,7 +38,7 @@ export function createDocumentsService(
     layout,
     assets,
     pages,
-    async resolveRefs(orgId, ids, locale) {
+    async resolveRefs(orgId, ids, locale, refOptions) {
       const ts = await storage.getTenantSettings(orgId);
       const defaultLocale = ts?.defaultLocale ?? DEFAULT_DEFAULT_LOCALE;
       const resolvedLocale = locale?.trim() || defaultLocale;
@@ -49,6 +49,7 @@ export function createDocumentsService(
         resolvedLocale,
         defaultLocale,
         (oid, documentId) => assets.get(oid, documentId),
+        refOptions,
       );
     },
 

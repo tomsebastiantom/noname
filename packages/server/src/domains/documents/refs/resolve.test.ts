@@ -15,6 +15,8 @@ function row(
     key,
     version: 1,
     segment: "default",
+    environment: "live",
+    snapshotId: null,
     status: "published",
     baseVersion: null,
     data,
@@ -31,6 +33,7 @@ function mockStorage(docs: Record<string, DocumentDTO>): DocumentStorage {
       const doc = docs[id];
       return doc && doc.orgId === orgId ? doc : null;
     },
+    findSnapshotDocument: vi.fn(async () => null),
     findContentTypeByName: async (_orgId, name) =>
       name === "category"
         ? {
@@ -136,6 +139,78 @@ describe("resolveDocumentRefs", () => {
       async () => null,
     );
     expect(resolved.missing).toBeNull();
+  });
+
+  it("preview resolves a reference from the snapshot's copy, not the live one", async () => {
+    const liveId = "doc-live";
+    const liveRow = row(liveId, "category", "yoga-mats", { title: "Live product" });
+    const snapshotRow = {
+      ...row("doc-preview", "category", "yoga-mats", { title: "Snapshot product" }),
+      environment: "preview" as const,
+      snapshotId: "snap-1",
+    };
+    const storage = mockStorage({ [liveId]: liveRow });
+    storage.findSnapshotDocument = vi.fn(async () => snapshotRow);
+
+    const resolved = await resolveDocumentRefs(
+      storage,
+      "org-1",
+      [liveId],
+      "en-US",
+      "en-US",
+      async () => null,
+      { environment: "preview", snapshotId: "snap-1" },
+    );
+
+    expect(storage.findSnapshotDocument).toHaveBeenCalledWith(
+      "org-1",
+      "snap-1",
+      "category",
+      "yoga-mats",
+      "default",
+    );
+    expect(resolved[liveId]?.label).toBe("Snapshot product");
+  });
+
+  it("a live read never resolves a preview row, even by id", async () => {
+    const previewId = "doc-preview";
+    const storage = mockStorage({
+      [previewId]: {
+        ...row(previewId, "category", "yoga-mats", { title: "Preview product" }),
+        environment: "preview" as const,
+        snapshotId: "snap-1",
+      },
+    });
+
+    const resolved = await resolveDocumentRefs(
+      storage,
+      "org-1",
+      [previewId],
+      "en-US",
+      "en-US",
+      async () => null,
+    );
+
+    expect(resolved[previewId]).toBeNull();
+  });
+
+  it("preview falls back to live for a reference the snapshot did not include", async () => {
+    const liveId = "doc-live";
+    const storage = mockStorage({
+      [liveId]: row(liveId, "category", "yoga-mats", { title: "Live product" }),
+    });
+
+    const resolved = await resolveDocumentRefs(
+      storage,
+      "org-1",
+      [liveId],
+      "en-US",
+      "en-US",
+      async () => null,
+      { environment: "preview", snapshotId: "snap-1" },
+    );
+
+    expect(resolved[liveId]?.label).toBe("Live product");
   });
 });
 

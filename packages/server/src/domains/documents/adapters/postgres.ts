@@ -437,6 +437,23 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
         .where(and(eq(documents.orgId, orgId), eq(documents.id, id)));
       return row ? mapDocument(row) : null;
     },
+    async findSnapshotDocument(orgId, snapshotId, type, key, segment) {
+      const [row] = await db
+        .select()
+        .from(documents)
+        .where(
+          and(
+            eq(documents.orgId, orgId),
+            eq(documents.snapshotId, snapshotId),
+            eq(documents.type, type),
+            eq(documents.key, key),
+            eq(documents.segment, segment),
+            eq(documents.environment, "preview"),
+          ),
+        )
+        .limit(1);
+      return row ? mapDocument(row) : null;
+    },
     async updateDocument(orgId, id, data, meta, collectionId) {
       const patch: {
         data: Record<string, unknown>;

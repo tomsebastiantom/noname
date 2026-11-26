@@ -81,6 +81,9 @@ export function memoryStorage(): DocumentStorage & { rows: DocumentDTO[] } {
     async findDocumentById(orgId: string, id: string): Promise<DocumentDTO | null> {
       return rows.find((row) => row.orgId === orgId && row.id === id) ?? null;
     },
+    async findSnapshotDocument(): Promise<DocumentDTO | null> {
+      return null;
+    },
     async updateDocument(
       orgId: string,
       id: string,
