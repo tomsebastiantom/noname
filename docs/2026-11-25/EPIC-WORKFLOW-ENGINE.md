@@ -1,0 +1,83 @@
+# EPIC — WORKFLOW ENGINE
+
+**Status:** **Active** — 2026-11-25
+**Design of record:** [RFC-WORKFLOW-001](RFC-WORKFLOW-001-EXECUTION-MODEL.md)
+**First consumer:** [RFC-COMMS-005](RFC-COMMS-005-WORKFLOWS.md) (comms workflows)
+
+---
+
+## 1. Goal
+
+A tenant describes a process in steps; the platform runs it durably, under the tenant's permissions,
+and can explain every run. The description is **JSON**; the platform supplies the verbs; no tenant code
+runs inside the platform.
+
+## 2. Non-goals
+
+- Hosting tenant code (explicitly last — RFC-WORKFLOW-006, gated on demand, not on roadmap).
+- A canvas editor before a step list exists and is used.
+- Replacing Nango: external reach stays Nango's job.
+
+## 3. The principle that prevents the "unsupported wall"
+
+The failure mode to design against is the Logic Apps one: a tenant describes something reasonable, the
+builder accepts it, and it fails at run time — or worse, silently does nothing.
+
+> **The vocabulary is a published contract.** Anything a tenant can describe either compiles, or is
+> rejected at publish with a message naming the closest supported shape. There is no silent fallback,
+> and no feature that exists in the editor but not the runner.
+
+Enforced by two artefacts:
+
+1. **Capability manifest** — `GET /api/workflows/capabilities` returns the schema, the step list, their
+   parameters, and an explicit `notYet: []` list. The builder and the agent both read it; neither can
+   offer a step the runner does not implement.
+2. **Publish-time validation** — a definition is validated against that same schema. An unknown step, a
+   missing parameter or an unsupported expression is a rejected draft.
+
+## 4. The RFCs
+
+Each RFC is shippable and independently reviewable. Two can run in parallel once 001's vocabulary is
+agreed.
+
+| RFC | Scope | Depends on | Status | Est. |
+|---|---|---|---|---|
+| [001](RFC-WORKFLOW-001-EXECUTION-MODEL.md) | Execution model: vocabulary, drivers, migration, authoring split | — | **proposed** | — |
+| [002](RFC-WORKFLOW-002-RUNNER.md) | Runner: tables, `advance()`, inline + durable drivers, resume, budget | 001 | **proposed** | 1 wk |
+| 003 | Vocabulary surface: validation, capability manifest, expressions (JSONata), `transform`, `foreach` | 001, 002 | not written | 1 wk |
+| 004 | Governance: draft → publish, agent drafts, version pinning, retention | 002 | not written | 1 wk |
+| 005 | Migration: cart's synchronous rules to the inline driver, `machine → workflow` translator, delete `domains/machines` | 002, 003 | not written | 1 wk |
+| [COMMS-005](RFC-COMMS-005-WORKFLOWS.md) | First consumer: comms steps, gate interaction, acceptance | 003 | **design** | 1 wk |
+| 006 | Tenant code execution (sandboxed functions) — **only if a paying requirement appears** | 002–004 | **deliberately not written** | — |
+
+**Parallel starts.** 002 (runner) and 003 (vocabulary surface) touch different files: the runner owns
+execution, the vocabulary owns schema/validation. They can be built side by side against 001's document.
+
+## 5. Definition of done for the epic
+
+1. A tenant can create, validate, publish and run a workflow without writing code.
+2. A run survives a restart and resumes within 60 s of its deadline, exactly once.
+3. Every run answers: which step, since when, which facts, which branch, why a send was skipped.
+4. `domains/machines` is deleted; commerce runs on the inline driver with no p95 regression.
+5. The capability manifest and the runner cannot drift — a test asserts every manifest step has an
+   executor and every executor is in the manifest.
+6. Comms workflows are live with at least one real tenant flow (send → wait → branch on audience).
+
+## 6. Order of work
+
+```
+001 (decision) ──► 002 (runner) ──┬─► 003 (vocabulary) ──► COMMS-005 (consumer)
+                                   ├─► 004 (governance)
+                                   └─► 005 (migration, deletes XState)
+006 only on demand
+```
+
+## 7. Risks
+
+| Risk | Mitigation |
+|---|---|
+| The vocabulary drifts from what operators ask for | log every "cannot express" request against the four gaps (§14); if the answer keeps being "need code", revisit the model |
+| Runner and editor disagree | capability manifest + the manifest/executor test (§5.5) |
+| Long waits accumulate unbounded | max wait, max steps, parked-run count on the dashboard |
+| Migration breaks commerce | load harness gate before cutover; translator tested against the seeded cart |
+| Two engines live too long | "no new timed behaviour in `domains/machines`" rule, and 005 has a deletion step, not just a migration |
