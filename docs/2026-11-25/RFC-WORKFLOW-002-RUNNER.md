@@ -222,11 +222,10 @@ where it landed. Sections 3–5 above are the original design; these are the del
 | H8 | **Per-tenant claim cap** in the claim query (`row_number() over (partition by org_id)`, 20 per batch) | one tenant's backfill could take every slot in a batch, starving every other tenant for that minute. Fairness is a query property, not a promise | **implemented** — verified live: 6 due runs org A + 2 org B, cap 3 → 3 + 2 claimed |
 | H9 | **Retention** is a schedule (`workflows-retention`, daily, dry-run) that deletes terminal runs and their events past `WORKFLOW_RUN_RETENTION_DAYS` (default 90) | the timeline was append-only with no pruning; the audit trail should be bounded by policy, not by disk | **implemented** — `purgeFinishedBefore` in a transaction, events first; live check purged 1 run + 1 event and left 5 live runs |
 | H10 | **Per-run advance timeout** (30 s) in the sweep | one slow step could hold a lease and a worker slot indefinitely. A timed-out advance is counted failed and the lease expires back into `waiting`, so another tick retries it | **implemented** |
+| H11 | **Backlog is an endpoint** (`GET /api/workflows/backlog`: waiting, due, oldest deadline) | "add workers" needs a signal to say when. A growing `oldestWaitingAt` with a flat `due` means the sweep is not running, which is a different page than load. Alerting itself stays operator configuration, not code | **implemented** |
 
-**Known limits after H1–H10, stated rather than implied:**
+**Known limits after H1–H11, stated rather than implied:**
 
-- **Backlog alarm** is still not exposed as a metric (the dry-run handler reports the due count; no alert is wired).
-  Open.
 - **Delivery-layer exactly-once** is still COMMS-005/P3's: the runner does not re-execute a completed step, and the
   send key is stable, but `notify()`'s own dedupe is what makes "one email" true.
 - **Capacity is a deployment number**: each worker drains `SWEEP_BATCH` (100) per claim at `SWEEP_CONCURRENCY` (8);

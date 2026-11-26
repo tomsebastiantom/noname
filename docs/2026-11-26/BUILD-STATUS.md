@@ -47,7 +47,7 @@ So this file is the one place that answers "is it built?". Three rules keep it t
 |---|---|---|---|
 | [RFC-WORKFLOW-004](../2026-11-25/RFC-WORKFLOW-004-VOCABULARY.md) | **BUILT — P0 + all four v1.1 features** | nine step types (incl. `transform`, `foreach`, `workflow`), `retry`/`catch` modifiers, `send.to` paths, the derived manifest with `modifiers`, JSONata determinism denylist, executor↔manifest drift; 81 domain tests | the two deliberate follow-ups in RFC-004 §7 (a wait inside `foreach`; a sub-workflow that parks) |
 | [RFC-WORKFLOW-001](../2026-11-25/RFC-WORKFLOW-001-EXECUTION-MODEL.md) | **PARTIAL** | its §4 vocabulary is the implemented grammar (RFC-004); no driver, no executor, no `jsonata` | six executors, inline + durable drivers, `machine → workflow` translator |
-| [RFC-WORKFLOW-002](../2026-11-25/RFC-WORKFLOW-002-RUNNER.md) | **BUILT — P1 + hardening** | tables + `0023`; `advance()` with both drivers; event intake with a **correlation key**; `await` deadline branch; **claim/lease** (`0024`) with CAS writes; **claim-based parallel sweep** with a **per-tenant cap** and a **30 s per-run timeout**; **retention** schedule (`workflows-retention`, 90 d, dry-run); 73 domain tests; executor↔manifest drift; live smoke closes and reopens the DB between two sends | delivery-layer dedupe (real `notify()`) is COMMS-005/P3's; **backlog alarm** not exposed (RFC-002 §11) |
+| [RFC-WORKFLOW-002](../2026-11-25/RFC-WORKFLOW-002-RUNNER.md) | **BUILT — P1 + hardening** | tables + `0023`; `advance()` with both drivers; event intake with a **correlation key**; `await` deadline branch; **claim/lease** (`0024`) with CAS writes; **claim-based parallel sweep** with a **per-tenant cap**, a **30 s per-run timeout** and a **backlog endpoint**; **retention** schedule (`workflows-retention`, 90 d, dry-run); 83 domain tests; executor↔manifest drift; live smoke closes and reopens the DB between two sends | delivery-layer dedupe (real `notify()`) is COMMS-005/P3's; alerting on the backlog is operator config |
 | [RFC-WORKFLOW-003](../2026-11-25/RFC-WORKFLOW-003-LANDSCAPE.md) | reference | no code commitments | `transform`, `foreach`, `retry`/`catch`, sub-workflows, `fork`/`join` |
 | [RFC-WORKFLOW-007](../2026-11-25/RFC-WORKFLOW-007-TENANT-CODE-SANDBOX.md) | **GATED** | decision recorded, no `executors/`; `task` is refused by the manifest and listed in `notYet` | ten acceptance tests, the swappability kit, the trigger |
 | [RFC-COMMS-005](../2026-11-25/RFC-COMMS-005-WORKFLOWS.md) | **SPEC-ONLY** | reuse claims true (`notify()`, scheduler, `listActiveMemberUserIds`); the runner it needs now exists and is green | its phase 1 (comms steps as the first consumer) is unblocked — P3 |
@@ -121,10 +121,10 @@ default until an operator enables it.
 
 ## 4. What is left — the literal order
 
-1. **Workflow runner hardening — one item left.** Correlation, claim/lease, the parallel drain, per-tenant fairness,
-   retention and the per-run timeout shipped ([RFC-002 §11](../2026-11-25/RFC-WORKFLOW-002-RUNNER.md)). Remaining:
-   expose the **backlog** (waiting-run age/count) as a metric and alarm, and the delivery-layer dedupe that is
-   COMMS-005/P3's. "Add workers" is now a real answer; the alarm is what tells an operator to add them.
+1. **Workflow run-hardening — done.** Correlation, claim/lease, the parallel drain, fairness, retention, the per-run
+   timeout and the **backlog endpoint** all shipped ([RFC-002 §11](../2026-11-25/RFC-WORKFLOW-002-RUNNER.md)). The only
+   remaining workflow item is not runner code: delivery-layer dedupe through the real `notify()`, which is
+   COMMS-005/P3's, and alerting on the backlog, which is operator configuration.
 2. **Preview P0 seam** — `documents.environment` + `content_snapshots` (PREVIEW-IMPLEMENTATION-PLAN §3). The
    audience preview that shipped is the *variant* half only.
 3. **Preview follow-ups** — RFC-PREVIEW-002 S1–S4 (one event tag, one client field, one button, five checks). S5
