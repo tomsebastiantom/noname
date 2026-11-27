@@ -29,6 +29,13 @@ export function readPreviewSession(c: Context, now = Date.now()): PreviewSession
 export function createPreviewRoutes(): Hono {
   const routes = new Hono();
 
+  /**
+   * Mint **and activate** in one request. The caller is authorized by its bearer token (the admin UI),
+   * and the response sets the preview cookie — so the credential that authorizes is the credential that
+   * arrives. The previous shape returned an `enterUrl` for a plain navigation; that navigation can only
+   * carry a cookie, and the admin's JWT lives in `sessionStorage` (mirrored to a `Domain=.localhost`
+   * cookie Chrome drops for subdomains), so it arrived with no credential and got 401.
+   */
   routes.post("/sessions", async (c) => {
     const actor = await requireHumanPermission(c, PERMISSIONS.CONTENT_DRAFT_WRITE);
     if (actor instanceof Response) return actor;
@@ -40,36 +47,27 @@ export function createPreviewRoutes(): Hono {
         ? body.snapshotId.trim()
         : null;
     const { token, expiresAt } = signPreviewSession({ orgId, snapshotId });
-    return created(c, {
-      token,
-      enterUrl: `/api/preview/enter?token=${encodeURIComponent(token)}`,
-      expiresAt: expiresAt.toISOString(),
-    });
-  });
-
-  /**
-   * The storefront-side entry: sets the cookie and redirects to the page the editor came from. The token
-   * stays in the URL only for that one hop.
-   */
-  routes.get("/enter", async (c) => {
-    const token = c.req.query("token") ?? "";
-    const payload = verifyPreviewSession(token);
-    if (!payload) return c.text("This preview link is invalid or has expired.", 400);
     setCookie(c, PREVIEW_COOKIE, token, {
       httpOnly: true,
       sameSite: "Lax",
       path: "/",
       maxAge: Math.floor(PREVIEW_SESSION_TTL_MS / 1000),
     });
-    return c.redirect("/", 302);
+    return created(c, { active: true, expiresAt: expiresAt.toISOString() });
   });
 
+  /**
+   * Exit is deliberately **public**: it only deletes the caller's own preview cookie. The toolbar lives
+   * on the storefront, where the editor's fetch carries no bearer header, and a CSRF that clears someone's
+   * preview cookie accomplishes nothing an attacker can observe — it can read no data and grants nothing.
+   * Requiring a session here bought no security and made the button unusable.
+   */
   routes.post("/exit", async (c) => {
     deleteCookie(c, PREVIEW_COOKIE, { path: "/" });
-    return c.redirect("/", 302);
+    return ok(c, { active: false });
   });
 
-  /** A read-only probe the toolbar uses to decide whether it should render. */
+  /** Read-only probe for diagnostics; the UI derives preview mode from the page response itself. */
   routes.get("/session", async (c) => {
     const session = readPreviewSession(c);
     if (!session) return ok(c, { active: false });

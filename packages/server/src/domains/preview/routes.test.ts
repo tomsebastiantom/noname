@@ -24,7 +24,7 @@ describe("preview session routes", () => {
     requireActorMock.mockResolvedValue({ type: "human", userId: "editor-1" });
   });
 
-  it("mints a short-lived session for an editor", async () => {
+  it("mints and activates in one request: the response sets the HttpOnly cookie", async () => {
     const response = await api().request("/api/preview/sessions", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -32,16 +32,19 @@ describe("preview session routes", () => {
     });
 
     expect(response.status).toBe(201);
-    const body = (await response.json()) as {
-      data: { token: string; enterUrl: string; expiresAt: string };
-    };
-    expect(body.data.token).toContain(".");
-    expect(body.data.enterUrl).toContain("/api/preview/enter?token=");
-    expect(new Date(body.data.expiresAt).getTime()).toBeGreaterThan(Date.now());
+    const cookie = response.headers.get("set-cookie") ?? "";
+    expect(cookie).toContain("nn_preview=");
+    expect(cookie).toContain("HttpOnly");
+    expect(cookie).toContain("SameSite=Lax");
+    // No Domain attribute: the cookie must not leak to sibling hosts.
+    expect(cookie.toLowerCase()).not.toContain("domain=");
+
+    const body = (await response.json()) as { data: { active: boolean } };
+    expect(body.data.active).toBe(true);
     expect(requireActorMock).toHaveBeenCalledWith(expect.anything(), "content:draft_write");
   });
 
-  it("propagates a denied mint without creating a session", async () => {
+  it("propagates a denied mint without setting a cookie", async () => {
     requireActorMock.mockResolvedValue(new Response("Forbidden", { status: 403 }));
     const response = await api().request("/api/preview/sessions", {
       method: "POST",
@@ -49,34 +52,22 @@ describe("preview session routes", () => {
       body: JSON.stringify({}),
     });
     expect(response.status).toBe(403);
+    expect(response.headers.get("set-cookie")).toBeNull();
   });
 
-  it("sets the cookie on enter and redirects, and clears it on exit", async () => {
-    const { token } = signPreviewSession({ orgId: "org-1", snapshotId: "snap-1" });
-    const entered = await api().request(`/api/preview/enter?token=${encodeURIComponent(token)}`, {
-      redirect: "manual",
-    });
-
-    expect(entered.status).toBe(302);
-    expect(entered.headers.get("location")).toBe("/");
-    const cookie = entered.headers.get("set-cookie") ?? "";
-    expect(cookie).toContain("nn_preview=");
-    expect(cookie).toContain("HttpOnly");
-
-    const exited = await api().request("/api/preview/exit", { method: "POST", redirect: "manual" });
-    expect(exited.status).toBe(302);
-    expect(exited.headers.get("set-cookie") ?? "").toContain("nn_preview=;");
+  it("clears the cookie on exit without requiring a session", async () => {
+    // Public on purpose: the storefront toolbar has no bearer header, and clearing a preview cookie
+    // grants nothing and exposes nothing.
+    const response = await api().request("/api/preview/exit", { method: "POST" });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("set-cookie") ?? "").toContain("nn_preview=;");
+    expect(requireActorMock).not.toHaveBeenCalled();
   });
 
-  it("refuses an invalid or expired entry token", async () => {
-    const invalid = await api().request("/api/preview/enter?token=garbage");
-    expect(invalid.status).toBe(400);
-
-    const expired = signPreviewSession({ orgId: "org-1" }, Date.now() - 60 * 60 * 1000, 1);
-    const response = await api().request(
-      `/api/preview/enter?token=${encodeURIComponent(expired.token)}`,
-    );
-    expect(response.status).toBe(400);
+  it("has no enter route any more (activation happens on mint)", async () => {
+    const { token } = signPreviewSession({ orgId: "org-1" });
+    const response = await api().request(`/api/preview/enter?token=${encodeURIComponent(token)}`);
+    expect(response.status).toBe(404);
   });
 
   it("reports the active session and reads it from the cookie", async () => {

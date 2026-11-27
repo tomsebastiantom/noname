@@ -71,11 +71,22 @@ whole snapshot", which reads like a new versioned row per document. The table's 
 inserting a second live row collides on `documents_tenant_type_key`. Publish-to-preview has the same shape in the
 preview namespace. Both operations are therefore upserts inside a transaction, and the drafts never collide.
 
-**Session decision (2026-11-26).** The preview credential is a **cookie set by the host that will browse it**, not a
-query parameter: `/api/preview/enter?token=` runs on the preview host and the token never appears in a normal page URL.
-That means the flow is "mint → open the enter URL **on the host you intend to browse**"; the toolbar's exit action posts
-to `/api/preview/exit` because the cookie is HttpOnly. There is **no server-side revocation list** — a one-hour TTL is the
-revocation window, stated rather than implied.
+**Session decision (2026-11-26, revised 2026-11-27).** The preview credential is a cookie, and **minting sets it in the
+same request**: `POST /api/preview/sessions` is authorized by the editor's bearer token and answers with
+`Set-Cookie: nn_preview=…; HttpOnly; SameSite=Lax; Path=/` (no `Domain`, so it never leaks to a sibling host). The
+toolbar then reloads. The earlier shape returned an `enterUrl` for a plain navigation — and a navigation can only carry
+a cookie, while the admin's JWT lives in `sessionStorage` (mirrored to a `Domain=.localhost` cookie that Chrome drops for
+subdomains), so that navigation arrived with **no credential** and got 401. Authorizing and delivering in one request is
+the root-cause fix, not a workaround: it is also how Sanity, Contentful and Strapi set a preview perspective.
+
+`POST /api/preview/exit` is deliberately **public**: it deletes only the caller's own cookie, reads nothing and grants
+nothing, so a CSRF that clears preview mode accomplishes nothing observable. Requiring a session there bought no
+security and made the button unusable. **Minting stays authenticated**, and a shareable, revocable token link stays P3's
+design rather than an early bypass.
+
+There is **no server-side revocation list** — a one-hour TTL is the revocation window, stated rather than implied. The
+deeper consequence is unchanged and deliberate: enter preview **on the host you intend to browse**, because the cookie is
+host-only by construction (that is the isolation [`REVIEW-LINK-OPTIONS`](REVIEW-LINK-OPTIONS.md) §5 asked for).
 
 **Entry is authenticated, and that is deliberate.** An earlier cut made `/api/preview/enter|exit|session` public (the
 token alone as credential). That is the right shape for a *shareable review link* — the P3 design, which needs
@@ -113,31 +124,12 @@ blocked in this environment by a down Zitadel (`/api/auth/*/login` → 502); the
   "no cookies at all"; that is no longer true (this feature sets one). The eval is a point-in-time finding, but a reader
   should not trust that line without the note here.
 
-**Design gap found while browser-testing (2026-11-26, not yet fixed).** Minting returns an `enterUrl` meant to be opened
-as a plain navigation, and `/api/preview/enter` is authenticated at the edge — so that navigation only works if the
-browser sends the editor's session **cookie**. In this codebase the client keeps the JWT in `sessionStorage` and mirrors
-it to a `Domain=.localhost` cookie, which Chrome does not reliably accept for subdomains: sign-in succeeded, the
-navigation to `enter` still answered **401**. Production will be fine once the session cookie is the host-only `HttpOnly`
-one RFC-PACK-001 R3 specifies (same host → sent on navigation), but the current toolbar flow is fragile in dev and would
-be fragile on any host where the cookie is not set.
-
-**Recommended fix:** let `POST /api/preview/sessions` set the `nn_preview` cookie itself (the admin UI is already
-authenticated via bearer), and have the toolbar reload instead of opening a second URL. That removes the navigation
-entirely, needs no public route, and works wherever the admin already works. Recorded rather than implemented here, so
-the Exit-click browser check can be completed against the simpler flow.
-
-A separate finding: the client kept its own copy of the edge response
-shape (`EdgeSchemaResponse` in `use-app-page-loader.ts`), a third wire-type duplication that
-[RFC-CLEANUP-001](../2026-11-26/RFC-CLEANUP-001-DUPLICATES.md) did not list. **Fixed the same day:** the contract now
-lives in `@noname/contracts` as a zod schema with an inferred type, and the edge service test parses a real response
-against it — see that RFC's §9.
-
-**Deliberate gaps, recorded rather than implied:** `findDocumentById` is an internal/editor read keyed by id and is
-**not** environment-filtered — no storefront path reaches it; `page` / `page_tree` documents are live-only until the
-snapshot group exists; and a preview read is explicit (`environment: "preview"`), never inferred, so a caller that
-forgets it fails closed to live.
-
-### 2.1 Content is documents too — so a preview is a *changeset*, not a page
+**Design gap found by the browser test — fixed 2026-11-27.** Sign-in succeeded, but the authenticated enter navigation
+answered 401 (JWT in `sessionStorage`, no cookie on the navigation). Root cause: authorization and cookie delivery were
+split across two mechanisms. Fixed by activating on mint (`POST /api/preview/sessions` sets `nn_preview` itself) and by
+making exit public; the enter route is deleted. Browser-verified: signed-in editor → mint sets HttpOnly cookie → bar
+renders → Exit clears the cookie and the bar disappears. The shareable link returns with P3's revocation design.
+## 2.1 Content is documents too — so a preview is a *changeset*, not a page
 
 This is the caveat that re-scoped P0. Sections are bound to content (products, collections, assets), and **content
 documents have their own draft/published state in the same table**. A preview that only carried the layout would render

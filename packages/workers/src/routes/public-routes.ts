@@ -46,6 +46,13 @@ export const PUBLIC_ROUTES: PublicRoute[] = [
   { method: "POST", pattern: /^\/api\/integrations\/nango\/incoming$/ },
   /** Capabilities validate publishable keys at origin; checkout also accepts optional JWT identity. */
   { method: "POST", pattern: /^\/api\/capabilities\/[^/]+$/ },
+  /**
+   * Preview **exit** is public on purpose: it deletes only the caller's own preview cookie, from the
+   * storefront where the toolbar has no bearer header. It can read no data and grant nothing, so a CSRF
+   * that clears preview mode accomplishes nothing observable. Minting stays authenticated
+   * (`POST /api/preview/sessions`), and a shareable token link is P3's design.
+   */
+  { method: "POST", pattern: /^\/api\/preview\/exit$/ },
 ];
 
 export function routeIsPublic(method: string, pathname: string): boolean {
