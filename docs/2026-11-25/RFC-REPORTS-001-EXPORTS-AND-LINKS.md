@@ -1,10 +1,11 @@
 # RFC — REPORTS-001: exports, stored files and signed links
 
-**Status:** **PARTIAL — the export object and its first consumer exist (2026-11-26):** `report_exports` +
+**Status:** **PARTIAL — the export object, its storage and its first consumer exist (2026-11-26):** `report_exports` +
 `report_export_downloads` (`0028`), the CSV writer with all four §6 rules, the HMAC download link with row authority,
-one dataset (`forms.submissions`), `reports:read` / `reports:export`, and the **workflow `export` step**. **Remaining:**
-the R2 storage adapter (the port and a filesystem adapter exist), three more datasets, and two §8 rules (run-time
-permission check, gate-skip expiry shortening). Per-deliverable status in §2.2.
+the `ObjectStorage` port with **R2**, filesystem and memory adapters (production without R2 is a boot failure), one
+dataset (`forms.submissions`), `reports:read` / `reports:export`, and the **workflow `export` step**. **Remaining:**
+three more datasets and two §8 rules (run-time permission check, gate-skip expiry shortening). The R2 adapter is not
+live-verified in this environment (no credentials). Per-deliverable status in §2.2.
 **Date:** 2026-11-25 (build status re-verified and updated 2026-11-26)
 **Register:** [BUILD-STATUS §3.5](../2026-11-26/BUILD-STATUS.md) — this document is `PARTIAL` there, and the row and
 §2.2 must agree
@@ -78,7 +79,7 @@ forms rate-limit convention.
 | Deliverable (§) | Status | Evidence | What is left |
 |---|---|---|---|
 | `reports` domain, `report_exports`, `report_export_downloads` (§4) | **BUILT** | `domains/reports/{schema,ports,service,routes,datasets,storage,token}.ts` + `0028`; a row records the resolved spec, row count, checksum and storage key | nothing in the object model |
-| Object storage (§7.1) | **PARTIAL** | the `ObjectStorage` port (`put`/`getStream`/`delete`/`exists`) with a **filesystem** adapter (dev, default `.reports`) and a memory adapter for tests; no R2 adapter yet | the R2 implementation of the same port (private bucket, `reports/{orgId}/{id}.csv`) |
+| Object storage (§7.1) | **BUILT** | the `ObjectStorage` port (`put`/`getStream`/`delete`/`exists`) with **three** adapters behind it: **R2/S3 (private bucket, `reports/{orgId}/{id}.csv`)**, filesystem (dev/tests), memory (tests). `createReportsObjectStorage` **throws at boot in production when R2 is not configured** — a container-local path cannot quietly become the production export store | R2 is **not live-verified here** (this environment has no bucket credentials); the adapter and the production guard are unit-tested, and a deploy must exercise one export |
 | CSV writer (§6) | **BUILT** | `server/src/shared/csv.ts` — every cell quoted, formula guard as a tab inside quotes, UTF-8 BOM, CRLF; the forms endpoint and `reports` both use it | XLSX (P5) |
 | Signed link token (§7.3) | **BUILT** | `reports/token.ts`: `orgId.exportId.exp` + HMAC-SHA256, `timingSafeEqual`, 30-day TTL; **the row is checked on every download**, so delete revokes immediately | — |
 | Download route + download audit (§7.3) | **BUILT** | `GET /api/reports/download/:token` (no session, token is the credential, never single-use) → streams the file, bounds `Cache-Control: no-store`, inserts a `report_export_downloads` row with an IP hash | — |
@@ -452,8 +453,9 @@ the tx/bulk split: an export of 100 k rows must not delay a password reset or a 
    change when the workflow step needs 24 h, not a model change.
 2. **Storage port extraction** — extract `ObjectStorage` now and leave the four existing adapters alone
    (recommended, §7.1), or add a fifth adapter and extract later. The second is cheaper today and wrong by
-   the fourth month. **Taken:** the port exists with a filesystem adapter (dev/tests) and a memory adapter; the R2
-   adapter is the remaining production piece. The four existing adapters are untouched, as recommended.
+   the fourth month. **Taken:** the port exists with **R2/S3, filesystem and memory** adapters; `createReportsObjectStorage`
+   refuses to boot in production without R2, so the filesystem path cannot become the production store. The four existing
+   adapters are still untouched, as recommended.
 3. **Where the UI lives** — one admin **Reports** panel (recommended: the thing that makes a nightly job
    discoverable), or an Export button on each dataset's page only.
 4. **Per-tenant export quota** — recommend 2 GB stored / 100 exports a day, with the sweep as the release

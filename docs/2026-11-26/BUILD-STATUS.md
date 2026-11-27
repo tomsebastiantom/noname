@@ -96,7 +96,7 @@ default until an operator enables it.
 
 | Document | Status | Evidence | What is left |
 |---|---|---|---|
-| [RFC-REPORTS-001](../2026-11-25/RFC-REPORTS-001-EXPORTS-AND-LINKS.md) | **PARTIAL — export object + workflow step** | `report_exports` + `report_export_downloads` (`0028`), the shared CSV writer (all four §6 rules), the HMAC download link with **row authority** (delete revokes; 30-day TTL), streaming download with an IP-hash audit row, one dataset (`forms.submissions`), `reports:read` / `reports:export`, and the workflow `export` step (injected handler, `{runId}:{stepId}` idempotency, facts for a later `send`); live end-to-end: run done → export row → link → CSV | the **R2 adapter** (port + filesystem adapter exist), three more datasets, two §8 rules (run-time permission check, gate-skip expiry shortening), and tenant-offset timestamps (no timezone setting exists) |
+| [RFC-REPORTS-001](../2026-11-25/RFC-REPORTS-001-EXPORTS-AND-LINKS.md) | **PARTIAL — object, storage, consumer** | `report_exports` + `report_export_downloads` (`0028`), the shared CSV writer (all four §6 rules), the HMAC download link with **row authority** (delete revokes; 30-day TTL), streaming download with an IP-hash audit row, the `ObjectStorage` port with **R2**, filesystem and memory adapters (**production without R2 is a boot failure**), one dataset (`forms.submissions`), `reports:read` / `reports:export`, and the workflow `export` step; live end-to-end: run done → export row → link → CSV | three more datasets; two §8 rules (run-time permission check, gate-skip expiry shortening); **R2 not live-verified here** (no bucket credentials — a deploy must exercise one export) |
 | [RFC-PACK-001](./RFC-PACK-001-TRUST-MODEL.md) | **GATED** | decision recorded; implementation gated on §9 | G1 (spec/runtime SDK), G2 packs, G3 public code |
 | [INCIDENT-EVIDENCE-PACK-001](./INCIDENT-EVIDENCE-PACK-001.md) | evidence | not an RFC | — |
 | [INTEGRITY-RECORD-DESIGN](../2026-11-20/INTEGRITY-RECORD-DESIGN.md) | **PARTIAL** | P0–P4, P6, P7 implemented | P5 → the verifier RFC below |
@@ -129,10 +129,10 @@ default until an operator enables it.
    same seam (P1). The snapshot's references now resolve from the snapshot, so a preview page is coherent.
 3. **Preview S4 + S5** — the picker and the event tag are built (RFC-PREVIEW-002 S1–S3). Remaining: run the five-check
    staging script (S4), and default report filtering (S5) only on its trigger.
-4. **Reports** — RFC-REPORTS-001; the export object **and its first consumer** are built (row + file + signed link +
-   download audit, one dataset, the workflow `export` step). Remaining: the **R2 storage adapter** (filesystem adapter
-   is the dev one — a production deploy must not use it), three more datasets, and two §8 rules (run-time permission
-   check, gate-skip expiry shortening).
+4. **Reports** — RFC-REPORTS-001; the export object, its storage and its first consumer are built (row + R2/S3 file +
+   signed link + download audit, one dataset, the workflow `export` step). Remaining: three more datasets, two §8 rules
+   (run-time permission check, gate-skip expiry shortening), and one **deployment verification** — exercise an export
+   against a real bucket (the R2 adapter cannot be live-verified in this environment).
 5. **Forms 002/003/004** — logic, capture/ops, AI authoring.
 6. **Comms 005** — now fully unblocked: the runner and all four v1.1 features exist (§3.1). P3.
 7. **Gated** — 007 code step, pack G1, compute: each on its named trigger, not on enthusiasm.
@@ -157,7 +157,7 @@ the state above. What it built, in order:
 | Preview P0 seam: `environment`, `content_snapshots`, publish-to-preview, promote, environment-aware refs | PREVIEW-IMPLEMENTATION-PLAN §2.2; live checks at each step |
 | PREVIEW-002 S1–S3: SDK event tag, client context field, audience picker | RFC-PREVIEW-002 §8; 6 tests |
 | Duplicates cleanup: one `CapabilityContext`, one `CatalogManifestRemote`, dead component file and stray package removed | RFC-CLEANUP-001 §8; grep counts 1/1 |
-| Reports: CSV rules (shared), `report_exports` + download audit, HMAC link with row authority, one dataset, **workflow `export` step** | RFC-REPORTS-001 §2.2; live export lifecycle and end-to-end run→file→link |
+| Reports: CSV rules (shared), `report_exports` + download audit, HMAC link with row authority, `ObjectStorage` port with **R2**/filesystem/memory adapters (production without R2 fails at boot), one dataset, **workflow `export` step** | RFC-REPORTS-001 §2.2; live export lifecycle and end-to-end run→file→link |
 
 **What is deliberately not built** (not "in progress" — not started, and why):
 
@@ -165,7 +165,7 @@ the state above. What it built, in order:
 |---|---|
 | Preview **host** (`preview.<tenant-host>`) and admin **toolbar** | needs a credential model for the host (a signed preview session) and a panel; the P0 seam is ready for both |
 | PREVIEW-002 **S4** | a manual five-check staging script; needs a seeded tenant and a browser, not code |
-| **R2 adapter** for reports | the port and a filesystem adapter exist; production needs the private-bucket adapter or the export path is a silent data-loss path |
+| **R2 live verification** for reports | the adapter and the "production without R2 fails at boot" guard are tested, but this environment has no bucket credentials — a deploy must exercise one export |
 | Reports **three more datasets** (`commerce.orders`, `audiences.members`, `comms.deliveries`) and **two §8 rules** (run-time permission check, gate-skip expiry shortening) | each is a defined slice; the rules need an actor on the run and a runner-visible skip |
 | **Forms 002/003/004**, **Comms 005** | multi-week domains; nothing was started so the tree never carries a half-built domain |
 | Gated: RFC-007 code step, pack G1, compute | unchanged — still waiting on their named triggers |
