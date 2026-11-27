@@ -1,0 +1,230 @@
+﻿# Remediation action plan — consolidated from every 2026-11-27 review — 2026-11-27
+
+> **Date:** 2026-11-27 · **Purpose:** read all the analyses produced today, remove the duplication between them, and turn them into **one ordered plan** where each action names the findings it closes.
+> **Sources analysed:** the five documents created today — [TECH-DEBT-ASSESSMENT](TECH-DEBT-ASSESSMENT.md) (7 findings), [ARCHITECTURE-AUDIT](ARCHITECTURE-AUDIT.md) (8), [DDD-ARCHITECTURE-EVALUATION](DDD-ARCHITECTURE-EVALUATION.md) (9), [DDD-ARCHITECTURE-STYLES-EVALUATION](DDD-ARCHITECTURE-STYLES-EVALUATION.md) (9), [DATA-LAYER-POSTGRES-REDIS](DATA-LAYER-POSTGRES-REDIS.md) (19) — plus the two pre-existing registers they lean on: [CODEBASE-ARCHITECTURE-ANALYSIS](CODEBASE-ARCHITECTURE-ANALYSIS.md) (18 findings) and [ANALYSIS-DEV-ONLY-SHORTCUTS](ANALYSIS-DEV-ONLY-SHORTCUTS.md) (12, three P0).
+> **Boundary:** the 2026-11-26 [repository audit](../2026-11-26/code-audit/README.md) (**190 findings / 37 S1 / 12 root causes**) is *not* re-scoped here. Only the P0 items it shares with today's documents appear, in Phase 0. If you want the 190 planned too, that is a separate exercise with its own register.
+> **Status:** plan only. No code, schema, manifest or cache was changed; no earlier document was edited.
+> **Count discipline:** 52 findings were raised across the five new documents. **They are not 52 units of work.** They collapse to **nine in-scope bundles (B1a–B9) plus one imported P0 bundle (B0)**; the biggest single action closes **12 findings**.
+
+---
+
+## 1. What the 52 findings actually are
+
+| Document | Findings | Scoring | One-line summary |
+|---|---:|---|---|
+| TECH-DEBT-ASSESSMENT | 7 | **67/100** | 1 Critical (the 27-unit cycle), 3 Warnings, 3 Suggestions |
+| ARCHITECTURE-AUDIT | 8 | **58/100** | same cycle as the debt doc, plus 7 boundary/seam findings |
+| DDD-ARCHITECTURE-EVALUATION | 9 | none (evaluation) | 2 Critical (anemia, fake aggregate root) + 7 |
+| DDD-ARCHITECTURE-STYLES-EVALUATION | 9 | none (conformance) | 9 layer violations against Layered/Onion/Hexagonal |
+| DATA-LAYER-POSTGRES-REDIS | 19 | none (measured) | 2 Critical (no query guard rails, no Redis persistence) + 17 |
+| *(pre-existing)* CODEBASE-ARCHITECTURE-ANALYSIS | 18 | — | A-01…A-05, Q-01…Q-05, T-01…T-04, O-01…O-04 |
+| *(pre-existing)* ANALYSIS-DEV-ONLY-SHORTCUTS | 12 | — | F1–F12, three P0 |
+
+## 2. The deduplication — one defect, several documents
+
+This is why the plan has nine in-scope bundles instead of 52 tickets (B0 is imported from the pre-existing register and is not one of the 52). The same underlying defect was scored once per lens, because each document was asked a different question.
+
+| Underlying defect | Scored in | Times counted | Fixed by |
+|---|---|:---:|---|
+| **Domain graph is one 27-unit cycle; 663/820 imports bypass declared surfaces** | debt R5 · audit F1 · DDD A8 · styles S9 | **4** | **B3** |
+| **No real aggregate boundary**: the entity is an event bag, invariants have no owner | DDD A1 · A2 · A7 · styles S3/S6 | **5** | **B4** |
+| **God port**: `documents/ports.ts` = 16+ interfaces across five contexts | DDD A4 · styles S7 | 2 | **B4** |
+| **Money is a primitive pair** (`amount` + `amountMinor`) | debt R6 · DDD A3 | 2 | **B4** |
+| **Interface layer inside the domain** (83 files import `hono`) | styles S1 · DDD A5 | 2 | **B3** |
+| **Composition root bypassed by default construction** | styles S8 · DDD A5 (partly) | 2 | **B8** |
+| **`tenant` vs `org` vocabulary** | audit F4 · DDD A6 · DDD A9 | 3 | **B6** |
+| **Duplicated decisions** (collab protocol, ZITADEL token helper, issuer literal, validators) | debt R3/R4 · audit F2/F3 | 4 | **B5** |
+| **Redis: no durability, no eviction policy, wrong client behaviour** | data R1/R2/R3/R4/R6/R7/R8/R9 | 8 | **B2** |
+| **Postgres: no guard rails, no telemetry** | data P2 (+ P8/P9 as follow-ons) | 3 | **B1a** |
+
+Everything else in the 52 is genuinely separate work and lives in the deferred bundle (B9).
+
+---
+
+## 3. The bundles — B0 (imported) and B1a–B9 (the 52)
+
+Each bundle states **what it closes**, **why those findings move together** (one change, one review, one deploy), the **effort**, and the **gate** that proves it landed.
+
+### B0 — Security P0s (imported, ~2 h) — do this first
+**Closes:** `ANALYSIS-DEV-ONLY-SHORTCUTS` F1 (preview cookie literal secret), F2 (unsubscribe HMAC fallback).
+**Why together:** both are "a repo-known literal signs a production token"; one boot-time assertion kills both.
+**Change:** remove the literal fallbacks, fail to boot without `PREVIEW_SESSION_SECRET` / `AUTH_SECRET` / `WORKER_SERVER_SECRET` in production; add both to `.env.example`.
+**Gate:** boot with the vars unset in `NODE_ENV=production` exits non-zero with a named variable.
+
+### B1a — Postgres guard rails (~2 h) — the cheapest severity drop in the repo
+**Closes:** data **P2** (no timeouts, no slow log, no `pg_stat_statements`), **P8** (`schedule_runs` list = seq scan + sort), **P9** (never-vacuumed churn tables).
+**Why together:** one `ALTER SYSTEM` batch + one index + one per-table autovacuum setting, all in one window, all verified by the same query.
+
+```sql
+ALTER SYSTEM SET statement_timeout = '30s';
+ALTER SYSTEM SET lock_timeout = '5s';
+ALTER SYSTEM SET idle_in_transaction_session_timeout = '60s';
+ALTER SYSTEM SET log_min_duration_statement = '500ms';
+ALTER SYSTEM SET track_io_timing = on;
+SELECT pg_reload_conf();
+
+CREATE INDEX CONCURRENTLY schedule_runs_started_idx ON schedule_runs (started_at DESC);
+ALTER TABLE comms_deliveries SET (autovacuum_vacuum_scale_factor = 0.02,
+                                 autovacuum_analyze_scale_factor = 0.02);
+-- separate step, needs a server restart:
+--   shared_preload_libraries = 'pg_stat_statements' ; then CREATE EXTENSION pg_stat_statements;
+```
+**Gate:** `EXPLAIN` on the recent-runs query shows an Index Scan; `SHOW statement_timeout` = 30s; a deliberate `pg_sleep(60)` is cancelled at 30s and logged.
+
+### B2 — Redis/Dragonfly durability and CPU (~1 day) — the only certain data loss
+**Closes:** data **R1** (no PVC, no snapshots, 351,489 unsaved writes), **R2** (one instance for queue + cache, `noeviction`), **R3** (1 proactor thread, 100 m CPU, `PING` 11–14 ms), **R4** (81,360 connections / 123,410 PINGs from per-probe `redis-cli`), **R6** (counters inherit `maxRetriesPerRequest: null`), **R7** (sticky rate-limit TTL), **R8** (manifest cache ttl −1), **R9** (no jitter).
+**Why together:** one Dragonfly manifest change + one small client-construction change; they share the same deploy and the same verification (`INFO persistence`, `INFO memory`, slow log).
+
+```yaml
+# deploy/base/infra/dragonfly.yaml (excerpt)
+args: ["--proactor_threads=2", "--cluster_mode=emulated", "--lock_on_hashtags",
+       "--maxmemory=768mb", "--dir=/data", "--dbfilename=dragonfly"]
+volumeMounts: [{ name: data, mountPath: /data }]
+volumes: [{ name: data, persistentVolumeClaim: { claimName: dragonfly-data } }]
+resources: { requests: { cpu: "1", memory: 256Mi }, limits: { memory: 1Gi } }
+```
+Probe: replace `redis-cli -h localhost ping` with `nc -z 127.0.0.1 6379` (or a long-lived client) and `periodSeconds: 20`.
+Client: construct counters/breakers with `maxRetriesPerRequest: 1, enableOfflineQueue: false`; keep `null` only for BullMQ.
+TTL: `if (value === 1 || (await connection.pttl(key)) < 0)`; manifest `EX 604800`; TTL × (0.9…1.1).
+
+**Gate:** `INFO persistence` shows a non-empty `last_saved_file` and `rdb_changes_since_last_success_save` falling; delete the pod and confirm queued test job survives; `SLOWLOG` no longer contains `PING`.
+
+### B3 — The boundary pass (1–2 weeks) — unlocks everything else
+**Closes:** debt **R5**, debt **R2**, audit **F1**, DDD **A5**, DDD **A8**, styles **S1**, **S2**, **S9** (8 findings, 4 of them the same defect).
+**Why together:** declaring one importable surface per domain, moving the HTTP layer out of the domain, killing `Database` in domain imports, and adding the enforcement rule are one mechanical pass; doing them separately means three rounds of the same big diff. It also lands the three cycle-breaking edges (`auth↔documents`, `auth↔release`, `collab↔agent`).
+**Order inside the bundle:** (1) `index.ts`/`ports.ts` only; (2) break the three mutual pairs; (3) move `api.ts`/`routes/` under `http/`; (4) `Db` type alias in `shared/ports.ts`; (5) `dependency-cruiser` rules (new dev dependency — it is **not** installed today) with today's tree as a failing baseline.
+**Gate:** the rule fails on `HEAD` before the pass and passes after; `git grep 'from "hono"' -- packages/server/src/domains` returns only files under `domains/*/http/`; no new `../../drizzle` import.
+
+### B4 — Real aggregates + an application layer, starting with `documents` (2–3 weeks)
+**Closes:** debt **R1** (function sizes), debt **R6** (money), DDD **A1**, **A2**, **A3**, **A4**, **A7**, styles **S3**, **S4**, **S5**, **S6**, **S7** — **12 findings, the largest single win**.
+**Why together:** the application layer is where the transaction moves (S4), where orchestration separates from rules (S3), where DTO mapping appears (S6), and where a use case owns the aggregate (A1/A2). Splitting the god port (A4/S7) is what makes the aggregate's repository exist. They are one design, not five.
+**Sequence:** `ContentDocument` invariants + `version` + `save(entity)` → `application/<command>.ts` per use case → split `ports.ts` by aggregate → `http/response-mapper.ts` → adapter error translation (`translatePostgresError` in the remaining 15 adapters) → `Money` value object for new writes.
+**Gate:** an illegal transition fails at the entity; a use-case test runs on an in-memory outbound port with no DB; no route file imports a storage port; a driver error becomes `ConflictError` in a test.
+
+### B5 — Kill the duplicated decisions (~1 week, parallelisable)
+**Closes:** debt **R3** (collab protocol owned twice), debt **R4** (dead validator + dead rich-text copy), audit **F2** (runtime → `@noname/eval` → `playwright-core`), audit **F3** (issuer literal in 7 modules).
+**Why together:** each is a small, self-contained extraction with the same shape — move to one owner, delete the copies, one test. Four independent PRs.
+**Gate:** `git diff --no-index` on the moved pairs is empty where they must be identical; `git grep 'localhost:8080' -- packages/server/src` returns only `issuer.ts` and tests; `@noname/eval` disappears from `packages/server`'s runtime deps.
+
+### B6 — Vocabulary and the carve-out (~1 day, docs + one rename)
+**Closes:** audit **F4**, DDD **A6**, DDD **A9**.
+**Why together:** they are one decision written down once: `org` = tenant of record, `site` = public identity, `publishing` = the manifest/bundle pipeline (`domains/tenant` renamed), plus the Core/Supporting/Generic table for all 26 domains with "transaction script is correct here" as a legal answer.
+**Gate:** `CONTEXT.md` exists; `domains/tenant` no longer exists under that name; the classification table has 26 rows.
+
+### B7 — Gates (~1 week, after B3)
+**Closes:** the *enabling* items for `T-01…T-04` and the missing CI in the pre-existing register; adds the nine checks in `DDD-ARCHITECTURE-STYLES-EVALUATION` §7.
+**Why together:** a workflow file that runs typecheck + tests + the new architecture rule + the grep budgets is one artifact; scattered checks are the current state and why nothing above regresses visibly.
+**Gate:** a PR that re-introduces a cross-domain internal import fails CI; a PR that adds `db.transaction` in an adapter fails CI.
+
+### B8 — Seams and composition discipline (~1 week)
+**Closes:** audit **F5** (eval sweep builds its own Redis cache), audit **F6** (provisioning binds fs/network/env at module scope, no test), styles **S8** (default construction inside domains).
+**Why together:** all three are "the composition root is bypassed, so substitution is impossible"; the fix is the same deps-bag pattern applied in three places.
+**Gate:** sweep-cache test with an in-memory store passes; provisioning tests run against a temp dir + fake fetch; no `create*Storage(`/`create*Adapter(` call outside `bootstrap.ts`.
+
+### B9 — Deferred / trigger-based (11 findings, do when the trigger fires)
+**Closes:** debt **R4b** (628 unreferenced exports), audit **F7** (client editor cycle), audit **F8** (seeding's unused `@noname/client`), data **P1** (GIN/trigram — **trigger: `documents` > 10k rows**), **P3** (uuidv7 for new append-only tables — design decision), **P4** (FKs + child indexes), **P5** (PgBouncer), **P6** (`count(*)` totals), **P7** (keyset pagination), **P10** (partitioning — **trigger: 100 GB**), data **R5** (Stream + consumer group for fan-out).
+**Why not now:** each is either volume-triggered (P1, P5, P6, P7, P10), a design choice that must not be rushed (P3, P4, R5), or cosmetic-but-real cleanup with no coupling to the rest (R4b, F7, F8).
+
+---
+
+## 4. Order, and what blocks what
+
+```mermaid
+flowchart LR
+  B0["B0 security P0s<br/>~2 h"] --> P1["deployable today"]
+  B1a["B1a PG guard rails<br/>~2 h"] --> P1
+  B2["B2 Redis durability<br/>~1 day"] --> P1
+  B5["B5 de-duplication<br/>~1 wk"] --> P2w["week 1-2"]
+  B6["B6 vocabulary<br/>~1 day"] --> P2w
+  B8["B8 seams<br/>~1 wk"] --> P2w
+  B3["B3 boundary pass<br/>1-2 wk"] --> P3w["week 3-4"]
+  B3 --> B7["B7 gates<br/>1 wk"]
+  B7 --> B4["B4 aggregates + app layer<br/>2-3 wk"]
+  B4 --> P5w["week 5-7"]
+  B9["B9 deferred<br/>on trigger"] -.-> P6w["ongoing"]
+```
+
+Hard dependencies worth stating explicitly:
+
+- **B7 (gates) must follow B3**, never precede it: the boundary rule fails on 663 of 820 imports today, so enabling it first produces a permanently red build that gets disabled.
+- **B4 (aggregates) depends on B3's folder decision** — the `application/` layer needs a domain that is not already importing `hono`.
+- **B2 (durability) must precede B9's Stream work** (R5): at-least-once delivery on a store with no persistence is a fiction.
+- **B1a's index is independent**, which is why it can ship in the same window as B0.
+- **DDD A3 (money) is split**: the value object belongs to B4 for new writes; collapsing historical records is a migration and stays deferred.
+
+---
+
+## 5. What cannot be fixed together — and why
+
+| Tempting bundle | Why it must not be merged |
+|---|---|
+| **Scores/severity across documents** | The 58, 67 and the loop of Criticals are *different lenses on the same defects*; deleting one document's finding because another reported it would lose the consequence that lens proved. Keep every finding, fix once. |
+| **All 26 domains → aggregates** | 23 domains are transaction scripts; the skills' own carve-out (CRUD/secrets/schedules) is the correct answer for most. Only `documents`, `audiences`, `orders`, `workflows` are proven to need a model. |
+| **Add FKs + RLS in one sweep** | RLS before the acting-org derivation is fixed would give the appearance of isolation around the same hole the 2026-11-26 audit found. FKs can land early; RLS cannot. |
+| **GIN indexes + keyset pagination + `count(*)` fix now** | All three are volume-triggered. At 57 documents the planner ignores a GIN index (measured), so doing them now adds write cost and review risk for zero gain. |
+| **Dragonfly: enable `cache_mode` to "fix" memory** | That trades a visible OOM for vanished BullMQ jobs. Split instances (B2) is the only safe answer. |
+| **CONCURRENTLY inside a Drizzle migration** | The migrator wraps migrations in a transaction; `CREATE INDEX CONCURRENTLY` cannot run there. Needs its own non-transactional step. |
+| **One big boundary PR for all 17 packages** | Scope B3 to `packages/server` first; the client editor cycle and seeding's unused dep are unrelated and cheap later (B9). |
+
+---
+
+## 6. Projected effect after Phases 0–3
+
+| Document | Now | After B0–B8 | What remains |
+|---|---:|---:|---|
+| TECH-DEBT-ASSESSMENT | 67/100 | **99/100** | the unreferenced-exports suggestion (B9) |
+| ARCHITECTURE-AUDIT | 58/100 | **98/100** | client editor cycle + seeding dep (B9) |
+| DDD-ARCHITECTURE-EVALUATION | — | A1–A8 closed | money history migration (deferred) |
+| DDD-ARCHITECTURE-STYLES-EVALUATION | 4 pass / 2 partial / 4 fail (Layered) | 11 of 14 checklist items green | coverage measurement (foreign to the plan) |
+| DATA-LAYER (measured) | 2 Critical, 17 | both Criticals closed, 4 warnings closed | P1/P3/P4/P5/P6/P7/P10 + R5 on trigger |
+
+Operational targets to re-read after each phase (from the live baseline in the data-layer doc):
+
+| Metric | Baseline (2026-11-27 18:38 UTC) | Target |
+|---|---|---|
+| `rdb_changes_since_last_success_save` | 351,489 (and growing) | < 10,000 |
+| `last_saved_file` | empty | non-empty |
+| `SLOWLOG` content | `PING` 11–14 ms | real commands only, > 10 ms |
+| `total_connections_received` | 81,360 / 10.8 days | flat after the probe fix |
+| `statement_timeout` | 0 | 30 s |
+| `schedule_runs` recent-runs plan | Seq Scan + Sort (3.0 ms) | Index Scan |
+| Cross-unit imports bypassing a surface | 663 / 820 | < 20% |
+
+---
+
+## 7. Execution checklist, in order
+
+**Today (B0 + B1a + B2, ~1.5 days total, three deploys):**
+
+- [ ] B0: remove the preview/unsubscribe literal secret fallbacks; add them to `.env.example`; boot refusal test
+- [ ] B1a: `ALTER SYSTEM` batch + `pg_reload_conf`; `schedule_runs_started_idx`; `comms_deliveries` autovacuum; `pg_stat_statements` in `shared_preload_libraries`
+- [ ] B2: Dragonfly PVC + `--dir` + explicit `--maxmemory` + `cpu: "1"` + `--proactor_threads=2`; probe → `nc -z`; counters `maxRetriesPerRequest: 1`; TTL repairs; restart and verify `INFO persistence`
+
+**Week 1–2 (B5 + B6 + B8, parallel):**
+
+- [ ] B5: collab protocol → one package; `createServiceAccountToken` → `@noname/auth`; `zitadelIssuer()` in all 7 sites; delete `documents/validator.ts` + `documents/richtext.ts`
+- [ ] B6: `CONTEXT.md` (org/tenant/site/publishing) + 26-domain classification; rename `domains/tenant` → `domains/publishing`
+- [ ] B8: eval job takes `deps.store`; provisioning takes a deps bag; no adapter construction outside `bootstrap.ts`
+
+**Week 3–4 (B3):**
+
+- [ ] one surface per domain (`index.ts` + `ports.ts`); three cycle edges cut; `http/` split; `Db` alias; `dependency-cruiser` baseline
+
+**Week 5–7 (B7 then B4, `documents` first):**
+
+- [ ] CI runs typecheck + tests + the architecture rule + grep budgets
+- [ ] `ContentDocument` invariants + version; `application/*` per command; split `ports.ts`; response mapper; adapter error translation; `Money` for new writes
+
+**Ongoing (B9, on trigger):** GIN at 10k documents · keyset pagination · `count(*)` totals · PgBouncer · FKs · uuidv7 for new tables · Stream for fan-out · partitioning at 100 GB.
+
+---
+
+## 8. The single next action
+
+If only one thing happens tomorrow: **B2's Dragonfly PVC**. It is the only finding in all 52 where the damage is *certain and already accumulating* — 351,489 writes with no checkpoint, a queue whose contents are the platform's scheduled work, and a restart required for every one of the fixes above. It is also a manifest change plus one restart, with a verification (`INFO persistence`) that either passes or does not.
+
+The second is **B1a**, because it makes everything after it diagnosable rather than arguable.
+
+---
+
+*New document. All seven sources are unchanged. One source needed an internal correction during this consolidation — the data-layer document had a numbering gap (P8 missing); it now reads P1–P10 contiguously, edited in its own file, not here.*
