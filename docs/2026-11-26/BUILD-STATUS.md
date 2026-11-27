@@ -157,7 +157,7 @@ the state above. What it built, in order:
 | Preview P0 seam: `environment`, `content_snapshots`, publish-to-preview, promote, environment-aware refs | PREVIEW-IMPLEMENTATION-PLAN §2.2; live checks at each step |
 | PREVIEW-002 S1–S3: SDK event tag, client context field, audience picker | RFC-PREVIEW-002 §8; 6 tests |
 | Duplicates cleanup: one `CapabilityContext`, one `CatalogManifestRemote`, dead component file and stray package removed | RFC-CLEANUP-001 §8; grep counts 1/1 |
-| Reports: CSV rules (shared), `report_exports` + download audit, HMAC link with row authority, `ObjectStorage` port with **R2**/filesystem/memory adapters (production without R2 fails at boot), one dataset, **workflow `export` step** | RFC-REPORTS-001 §2.2; live export lifecycle and end-to-end run→file→link |
+| Reports: CSV rules (shared), `report_exports` + download audit, HMAC link with row authority, `ObjectStorage` port with **R2**/filesystem/memory adapters (production without R2 fails at boot), one dataset, **workflow `export` step** | RFC-REPORTS-001 §2.2; live export lifecycle and end-to-end run→file→link; 4 storage tests |
 
 **What is deliberately not built** (not "in progress" — not started, and why):
 
@@ -170,7 +170,7 @@ the state above. What it built, in order:
 | **Forms 002/003/004**, **Comms 005** | multi-week domains; nothing was started so the tree never carries a half-built domain |
 | Gated: RFC-007 code step, pack G1, compute | unchanged — still waiting on their named triggers |
 
-**Gates at close:** `pnpm typecheck` green across all packages · `pnpm test` **1610 passed / 13 skipped** · biome clean on
+**Gates at close:** `pnpm typecheck` green across all packages · `pnpm test` **1614 passed / 13 skipped** · biome clean on
 every changed path (the ~80 pre-existing repo-wide findings are untouched) · live Postgres smokes green (workflow
 sub-run + backlog, preview changeset, report export lifecycle, run→export→link) · working tree clean.
 
