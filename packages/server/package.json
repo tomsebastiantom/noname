@@ -9,6 +9,7 @@
     "dev:worker": "tsx watch src/worker.ts",
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
+    "typecheck:test": "tsc --noEmit -p tsconfig.test.json",
     "start": "node dist/index.js",
     "start:worker": "node dist/worker.js",
     "lint": "biome lint",
@@ -41,6 +42,7 @@
     "@noname/eval": "workspace:*",
     "@noname/layout-defaults": "workspace:*",
     "@noname/shared": "workspace:*",
+    "@noname/signing": "workspace:*",
     "@noname/verticals": "workspace:*",
     "@opentelemetry/api": "^1.9.1",
     "@opentelemetry/auto-instrumentations-node": "^0.78.0",
@@ -77,8 +79,7 @@
     "xstate": "^5.31.0",
     "y-protocols": "^1.0.7",
     "yjs": "^13.6.32",
-    "zod": "^4.4.3",
-    "@noname/signing": "workspace:*"
+    "zod": "^4.4.3"
   },
   "devDependencies": {
     "@noname/fixtures": "workspace:*",
