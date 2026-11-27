@@ -22,6 +22,8 @@
  * (deploy/overlays/local/ingress.yaml) at http://jaeger.localhost and http://nango.localhost.
  */
 import { spawnSync } from "node:child_process";
+import { request as httpRequestModule } from "node:http";
+import { request as httpsRequest } from "node:https";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -106,18 +108,72 @@ function listening(port) {
   return result.stdout?.trim() === "True";
 }
 
-function status() {
+function probeHttp(url, timeoutMs = 3000) {
+  return new Promise((resolve) => {
+    const request = httpRequest(url, { method: "GET", timeout: timeoutMs }, (response) => {
+      response.resume();
+      resolve({ answered: true, status: response.statusCode ?? 0 });
+    });
+    request.on("timeout", () => {
+      request.destroy();
+      resolve({ answered: false, status: 0 });
+    });
+    request.on("error", () => resolve({ answered: false, status: 0 }));
+    request.end();
+  });
+}
+
+function httpRequest(url, options, callback) {
+  const parsed = new URL(url);
+  const transport = parsed.protocol === "https:" ? httpsRequest : httpRequestModule;
+  return transport(
+    {
+      hostname: parsed.hostname,
+      port: parsed.port || (parsed.protocol === "https:" ? 443 : 80),
+      path: parsed.pathname + parsed.search,
+      ...options,
+    },
+    callback,
+  );
+}
+
+/**
+ * A TCP listener proves Rancher owns the forward, not that it has a backend.
+ *
+ * When Zitadel sat 0/1 for ten days (its readiness probe defaulted to a 1s timeout), the Service had no
+ * endpoints: port 8080 still listened, so this check said "reachable" while every request hung and the
+ * API's login answered 502. HTTP services are probed for a response, not just a socket.
+ */
+async function status() {
   console.log(run("kubectl", ["get", "nodes"]));
   console.log(run("kubectl", ["-n", NS, "get", "deploy"]));
   let missing = 0;
   for (const service of SERVICES) {
-    const up = listening(service.local);
-    if (!up) missing += 1;
-    console.log(`${service.local}\t${service.env ?? "s3 (packages/server/.env)"}\t${up ? "reachable" : "DOWN"}`);
+    const label = service.env ?? "s3 (packages/server/.env)";
+    if (!listening(service.local)) {
+      missing += 1;
+      console.log(`${service.local}\t${label}\tDOWN (no listener)`);
+      continue;
+    }
+    if (!service.url?.startsWith("http")) {
+      console.log(`${service.local}\t${label}\treachable`);
+      continue;
+    }
+    const probePath = service.env === "ZITADEL_ISSUER" ? "/.well-known/openid-configuration" : "/";
+    const probe = await probeHttp(`${service.url}${probePath}`);
+    if (!probe.answered) {
+      missing += 1;
+      console.log(`${service.local}\t${label}\tDOWN (listening, no response - the forward has no backend; is the pod Ready?)`);
+    } else if (probe.status >= 500) {
+      missing += 1;
+      console.log(`${service.local}\t${label}\tDOWN (HTTP ${probe.status})`);
+    } else {
+      console.log(`${service.local}\t${label}\treachable (HTTP ${probe.status})`);
+    }
   }
   if (missing > 0) {
     console.log(
-      `\n${missing} port(s) down — add them in Rancher Desktop → Port Forwarding (see the header of this file).`,
+      `\n${missing} service(s) down - check Rancher Desktop Port Forwarding rows and that the pods are Ready.`,
     );
     process.exitCode = 1;
   }

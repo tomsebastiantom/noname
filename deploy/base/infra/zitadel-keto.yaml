@@ -325,6 +325,11 @@ spec:
             initialDelaySeconds: 20
             periodSeconds: 10
             failureThreshold: 30
+            # `/app/zitadel ready` does a DB round-trip. Without this field Kubernetes defaults to a
+            # **1s** timeout, which the command misses under the 200m CPU request even while the
+            # process serves requests normally — the pod then stays NotReady forever (observed for
+            # 10 days), the Service gets zero endpoints, and every consumer sees a 502.
+            timeoutSeconds: 5
           resources:
             requests: { cpu: 200m, memory: 384Mi }
             limits: { memory: 1Gi }

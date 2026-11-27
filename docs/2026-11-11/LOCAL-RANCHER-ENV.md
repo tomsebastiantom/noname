@@ -122,6 +122,20 @@ http://nango.localhost
 >    scope `urn:zitadel:iam:org:project:id:zitadel:aud`) and add `ZITADEL_ADMIN_PAT=<token>` to the repository `.env`,
 >    then restart the API. Rotate/delete the PAT when it is no longer needed.
 
+> 11. **A forward that listens is not a service that works.** On 2026-11-26 the Zitadel deployment sat `0/1` for **ten
+>    days** while every other pod was healthy. The readiness probe was `exec: /app/zitadel ready` with **no
+>    `timeoutSeconds`**, so Kubernetes defaulted to **1 s**; the command does a DB round-trip and missed it under the
+>    200m CPU request. The process kept serving (logs show `POST /oauth/v2/token 200`), but the pod never became Ready,
+>    the Service had **zero endpoints**, and every consumer saw failure: the API's `/api/auth/<slug>/login` answered
+>    `502`, browser login spun at "Signing in…", and Rancher's port-forward on 8080 still **listened**, so a TCP check
+>    called it "reachable" while requests hung. Diagnose with
+>    `kubectl -n noname get pods` → `kubectl -n noname describe pod -l app=zitadel` (readiness probe messages) and
+>    `kubectl -n noname logs deploy/zitadel`. Fix: `readinessProbe.timeoutSeconds: 5` in
+>    `deploy/base/infra/zitadel-keto.yaml` (patched live 2026-11-26; pod became Ready in ~45 s and 8080 answered 200).
+>    `node scripts/rancher.mjs status` now probes HTTP services for a response instead of trusting the socket, so this
+>    failure mode reports `DOWN (listening, no response …)` instead of a false "reachable".
+>    **Root cause unrelated to application code** — no repository change caused it; the deployment had never been Ready
+>    since it was created.
 ## 4a. After a restart — see [RESTART-CHECKLIST.md](./RESTART-CHECKLIST.md)
 
 One command: pnpm rancher forwards (Zitadel only; the other seven services are NodePorts and come back on their own).
