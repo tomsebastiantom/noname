@@ -119,6 +119,25 @@ export function createPostgresFormSubmissionsRepository(db: Database): FormSubmi
       return rows.map(toDTO);
     },
 
+    async exportRows(orgId, formId, limit) {
+      // Bypasses MAX_LIMIT deliberately; the bound is the export cap (the caller asks for cap+1 to
+      // detect overflow), never the page size.
+      const bounded = Math.min(Math.max(limit, 1), 10_001);
+      const rows = await db
+        .select()
+        .from(formSubmissions)
+        .where(
+          and(
+            eq(formSubmissions.orgId, orgId),
+            eq(formSubmissions.formId, formId),
+            isNull(formSubmissions.deletedAt),
+          ),
+        )
+        .orderBy(desc(formSubmissions.createdAt), desc(formSubmissions.id))
+        .limit(bounded);
+      return rows.map(toDTO);
+    },
+
     async softDelete(orgId, id) {
       const [row] = await db
         .update(formSubmissions)

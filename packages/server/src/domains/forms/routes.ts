@@ -191,7 +191,18 @@ export function createFormsRoutes(forms: FormsService, submissions: FormSubmissi
     if (auth instanceof Response) return auth;
     const orgId = getOrgId(c);
     if (!orgId) return c.json({ error: "org required" }, 400);
-    const { csv } = await submissions.exportCsv(orgId, c.req.param("formId"));
+    const { csv, truncated, cap } = await submissions.exportCsv(orgId, c.req.param("formId"));
+    // A file with a hidden missing tail is worse than an error (RFC-REPORTS-001 §6).
+    if (truncated) {
+      return c.json(
+        {
+          error: `Export exceeds the ${cap.toLocaleString()} row cap`,
+          cap,
+          hint: "Narrow the date range or filter by status, then export again.",
+        },
+        413,
+      );
+    }
     return c.body(csv, 200, {
       "Content-Type": "text/csv; charset=utf-8",
       "Content-Disposition": `attachment; filename="form-${c.req.param("formId")}.csv"`,

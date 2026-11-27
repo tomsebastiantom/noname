@@ -52,6 +52,9 @@ export const MIN_FILL_MS = 800;
 
 export const DEFAULT_RETENTION_DAYS = 365;
 
+/** The export cap (RFC-REPORTS-001 §6): above it the export fails rather than dropping a tail. */
+export const EXPORT_ROW_CAP = 10_000;
+
 export interface RenderFormResult {
   closed: false;
   form: { formId: string; version: number; definition: FormDefinition; presentation: unknown };
@@ -78,7 +81,10 @@ export interface SubmissionPage {
    * Field labels per form revision, for the submissions on this page, keyed `${formId}:${formVersion}`. A submission
    * is labelled with the definition it was validated against, so renaming a field later does not relabel old answers.
    */
-  definitions: Record<string, { title: string; fields: { key: string; label: string; type: string }[] }>;
+  definitions: Record<
+    string,
+    { title: string; fields: { key: string; label: string; type: string }[] }
+  >;
 }
 
 export interface FormSubmissionsService {
@@ -96,7 +102,7 @@ export interface FormSubmissionsService {
     orgId: string,
     formId: string,
     limit?: number,
-  ): Promise<{ csv: string; truncated: boolean }>;
+  ): Promise<{ csv: string; truncated: boolean; rowCount: number; cap: number }>;
   purgeExpired(limit?: number): Promise<number>;
 }
 
@@ -282,10 +288,14 @@ export function createFormSubmissionsService(deps: {
 
     softDelete: (orgId, submissionId) => submissions.softDelete(orgId, submissionId),
 
-    async exportCsv(orgId, formId, limit = 10_000) {
+    async exportCsv(orgId, formId, limit = EXPORT_ROW_CAP) {
       const form = await forms.get(orgId, formId);
       if (!form) throw new NotFoundError("Form", formId);
-      const rows = await submissions.list(orgId, { formId, limit });
+      const cap = Math.min(limit, EXPORT_ROW_CAP);
+      // Ask for one more than the cap: exactly-cap exports must not be called truncated.
+      const fetched = await submissions.exportRows(orgId, formId, cap + 1);
+      const truncated = fetched.length > cap;
+      const rows = truncated ? fetched.slice(0, cap) : fetched;
       const fields = form.definition.fields;
       const header = ["id", "created_at", "status", ...fields.map((field) => labelOf(field))];
       const lines = [header.map(csvCell).join(",")];
@@ -298,7 +308,13 @@ export function createFormSubmissionsService(deps: {
         ];
         lines.push(line.map(csvCell).join(","));
       }
-      return { csv: lines.join("\r\n"), truncated: rows.length >= limit };
+      // A UTF-8 BOM, or Excel mis-decodes accented content on Windows (REPORTS-001 §6).
+      return {
+        csv: `\uFEFF${lines.join("\r\n")}`,
+        truncated,
+        rowCount: rows.length,
+        cap,
+      };
     },
 
     async purgeExpired(limit = 1_000) {
@@ -342,8 +358,18 @@ function formatCell(value: unknown): string {
   return String(value);
 }
 
-/** RFC 4180 quoting: quotes doubled, cell wrapped when it contains a comma, quote, CR or LF. */
+/**
+ * RFC 4180 quoting, plus the two rules an export must not get wrong (RFC-REPORTS-001 §6):
+ *
+ * - **every cell is quoted**, so a value containing a comma, quote or newline cannot shift a column;
+ * - a value beginning with a formula character (`= + - @`, tab, CR, LF) is prefixed with a **tab inside
+ *   the quotes**. OWASP's warning matters here: the common `'` prefix is stripped by Excel on re-save,
+ *   while the tab survives. The tab becomes part of the data for a programmatic consumer — the correct
+ *   trade for a file whose destination is a spreadsheet.
+ */
+const FORMULA_PREFIX = /^[=+\-@\t\r\n]/;
+
 function csvCell(value: string): string {
-  if (/[",\r\n]/.test(value)) return `"${value.replace(/"/g, '""')}"`;
-  return value;
+  const guarded = FORMULA_PREFIX.test(value) ? `\t${value}` : value;
+  return `"${guarded.replace(/"/g, '""')}"`;
 }

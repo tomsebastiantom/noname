@@ -121,6 +121,12 @@ export interface FormSubmissionsRepository {
   findByClientKey(orgId: string, formId: string, clientKey: string): Promise<SubmissionDTO | null>;
   findById(orgId: string, id: string): Promise<SubmissionDTO | null>;
   list(orgId: string, filters?: SubmissionListFilters): Promise<SubmissionDTO[]>;
+  /**
+   * Export path (RFC-REPORTS-001 §6): the same rows, **without the page cap**, bounded by the export
+   * cap. `list` clamps at 200, and reusing it made the CSV silently truncate at 200 while reporting
+   * "not truncated" — the exact defect the export rules exist to prevent.
+   */
+  exportRows(orgId: string, formId: string, limit: number): Promise<SubmissionDTO[]>;
   /** Soft delete; the row stays for the retention sweep and for audit. */
   softDelete(orgId: string, id: string): Promise<SubmissionDTO | null>;
   countSubmitted(orgId: string, formId: string): Promise<number>;

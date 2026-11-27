@@ -51,9 +51,15 @@ function createApp(overrides: Record<string, unknown> = {}) {
   const forms = {
     list: vi.fn(async () => [form]),
     get: vi.fn(async () => form),
-    create: vi.fn(async (_orgId: string, input: unknown) => ({ ...form, definition: { ...form.definition, ...(input as object) } })),
+    create: vi.fn(async (_orgId: string, input: unknown) => ({
+      ...form,
+      definition: { ...form.definition, ...(input as object) },
+    })),
     update: vi.fn(async () => ({ ...form, revision: 1 })),
-    publish: vi.fn(async () => ({ form: { ...form, status: "published", revision: 1 }, revision: 1 })),
+    publish: vi.fn(async () => ({
+      form: { ...form, status: "published", revision: 1 },
+      revision: 1,
+    })),
     archive: vi.fn(async () => ({ ...form, status: "archived" })),
     ...overrides,
   };
@@ -61,7 +67,12 @@ function createApp(overrides: Record<string, unknown> = {}) {
     list: vi.fn(async () => ({ items: [], nextBefore: null })),
     get: vi.fn(async () => null),
     softDelete: vi.fn(async () => ({ id: SUBMISSION_ID, status: "deleted" })),
-    exportCsv: vi.fn(async () => ({ csv: "id,created_at\r\n1,x", truncated: false })),
+    exportCsv: vi.fn(async () => ({
+      csv: "id,created_at\r\n1,x",
+      truncated: false,
+      rowCount: 1,
+      cap: 10_000,
+    })),
   };
   const app = new Hono();
   app.onError((_error, c) => c.json({ error: "failed" }, 400));
@@ -144,5 +155,21 @@ describe("forms admin routes", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("text/csv");
     expect(await res.text()).toContain("id,created_at");
+  });
+
+  it("refuses a truncated export instead of shipping a partial file", async () => {
+    harness.submissions.exportCsv.mockResolvedValueOnce({
+      csv: "",
+      truncated: true,
+      rowCount: 10_000,
+      cap: 10_000,
+    });
+
+    const res = await harness.app.request(`/${FORM_ID}/submissions.csv`);
+    expect(res.status).toBe(413);
+    const body = (await res.json()) as { error: string; cap: number; hint: string };
+    expect(body.cap).toBe(10_000);
+    expect(body.error).toContain("row cap");
+    expect(body.hint).toContain("Narrow");
   });
 });

@@ -62,6 +62,11 @@ function memorySubmissions(): FormSubmissionsRepository & { rows: SubmissionDTO[
         .filter((row) => !filters.status || row.status === filters.status)
         .slice(0, filters.limit ?? 50);
     },
+    async exportRows(orgId, formId, limit) {
+      return rows
+        .filter((row) => row.orgId === orgId && row.formId === formId && row.deletedAt === null)
+        .slice(0, limit);
+    },
     async softDelete(orgId, id) {
       const row = rows.find((entry) => entry.orgId === orgId && entry.id === id);
       if (!row) return null;
@@ -349,10 +354,48 @@ describe("form submissions service", () => {
     );
     const { csv, truncated } = await service.exportCsv(ORG, formId);
     expect(truncated).toBe(false);
-    const [header, first] = csv.split("\r\n");
-    expect(header).toBe("id,created_at,status,Name,Email,Email me");
+    // A UTF-8 BOM so Excel decodes accents, and every cell quoted (RFC-REPORTS-001 §6).
+    expect(csv.startsWith("\uFEFF")).toBe(true);
+    const [header, first] = csv.replace(/^\uFEFF/, "").split("\r\n");
+    expect(header).toBe('"id","created_at","status","Name","Email","Email me"');
     expect(first).toContain('"Ada, ""the first"""');
     expect(first).toContain("granted");
+  });
+
+  it("escapes a cell that would be evaluated as a formula", async () => {
+    await service.submit(
+      ORG,
+      {
+        formId,
+        formVersion: publishedVersion,
+        answers: { ...answers, name: "=SUM(1,1)" },
+        control: control({ clientKey: "csv-formula" }),
+      },
+      { idempotencyKey: "csv-formula" },
+    );
+
+    const { csv } = await service.exportCsv(ORG, formId);
+    // The tab lives inside the quotes: Excel treats the cell as text; the apostrophe trick does not survive.
+    expect(csv).toContain('"\t=SUM(1,1)"');
+  });
+
+  it("reports truncation only past the cap, never at exactly the cap", async () => {
+    for (const key of ["csv-trunc-1", "csv-trunc-2"]) {
+      await service.submit(
+        ORG,
+        { formId, formVersion: publishedVersion, answers, control: control({ clientKey: key }) },
+        { idempotencyKey: key },
+      );
+    }
+
+    const atCap = await service.exportCsv(ORG, formId, 2);
+    expect(atCap.truncated).toBe(false);
+    expect(atCap.rowCount).toBe(2);
+    expect(atCap.cap).toBe(2);
+
+    const overCap = await service.exportCsv(ORG, formId, 1);
+    expect(overCap.truncated).toBe(true);
+    expect(overCap.rowCount).toBe(1);
   });
 
   it("soft deletes and hides from the list", async () => {
