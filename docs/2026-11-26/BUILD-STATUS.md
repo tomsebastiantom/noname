@@ -86,7 +86,7 @@ default until an operator enables it.
 | Document | Status | Evidence | What is left |
 |---|---|---|---|
 | [ADMIN-PREVIEW-AND-FLAGS-SCOPE](../2026-07-30/ADMIN-PREVIEW-AND-FLAGS-SCOPE.md) | **SUPERSEDED** | its `segments` primitive no longer exists; flags reject segment rules (`flags/flag-validation.ts:34-49`); banner added today | — (kept as history) |
-| [PREVIEW-IMPLEMENTATION-PLAN](../2026-11-21/PREVIEW-IMPLEMENTATION-PLAN.md) | **BUILT — P0 (the seam)** | `documents.environment` (`0026`), `content_snapshots` + `snapshot_id` (`0027`), publish-to-preview + promote (upsert, drafts untouched, double-promote refused), environment-aware `resolveDocumentRefs`, live-only public list; live checks at each step | **P2 preview host** and **P1 admin toolbar**, then P3 share → P4 comments → P5 trace |
+| [PREVIEW-IMPLEMENTATION-PLAN](../2026-11-21/PREVIEW-IMPLEMENTATION-PLAN.md) | **BUILT — P0 + P1/P2 (session-cookie form)** | `documents.environment` (`0026`), `content_snapshots` + `snapshot_id` (`0027`), publish-to-preview + promote (upsert, drafts untouched, double-promote refused), environment-aware `resolveDocumentRefs`, live-only public list, **signed preview sessions** (`POST /api/preview/sessions`, `/preview/enter`, `/preview/exit`), **preview reads of layout *and* content** behind that cookie, **`preview.<slug>` host** (reserved label, parser skips it), **storefront preview bar with exit**; live check: preview layout + preview content resolve different bytes from live | toolbar selectors (locale/segment/revision), P3 share → P4 comments → P5 trace |
 | [REVIEW-LINK-OPTIONS](../2026-11-21/REVIEW-LINK-OPTIONS.md) | **SPEC-ONLY** | design for the above | — |
 | [RFC-PREVIEW-001](./RFC-PREVIEW-001-AUDIENCE-PREVIEW.md) | **BUILT** (this change) | server-side `previewAudience` on `/api/edge/schema`, permission-gated, no attribution writes | the `environment` seam (unpublished content) remains PREVIEW-IMPLEMENTATION-PLAN P0 |
 | [RFC-PREVIEW-002](./RFC-PREVIEW-002-PICKER-AND-ATTRIBUTION.md) | **BUILT — S1–S3** | SDK tags every event from the context (caller cannot un-tag); the client feeds the server-confirmed preview field; one picker button per audience row with a pure URL helper; 6 tests | S4 is the manual staging script (needs a seeded tenant + browser); S5 report filtering stays gated |
@@ -124,9 +124,10 @@ default until an operator enables it.
    timeout and the **backlog endpoint** all shipped ([RFC-002 §11](../2026-11-25/RFC-WORKFLOW-002-RUNNER.md)). The only
    remaining workflow item is not runner code: delivery-layer dedupe through the real `notify()`, which is
    COMMS-005/P3's, and alerting on the backlog, which is operator configuration.
-2. **Preview host + admin toolbar** — the P0 seam is built. `preview.<tenant-host>` routes reads through
-   `environment: "preview"` with a credential (P2), and the toolbar exposes segment/locale/version/toolbar over the
-   same seam (P1). The snapshot's references now resolve from the snapshot, so a preview page is coherent.
+2. **Preview host + admin toolbar — done** (session-cookie form). An editor mints a one-hour session, `/preview/enter`
+   sets it as an HttpOnly cookie, and `/api/edge/schema` resolves layout **and** content from the preview environment;
+   `preview.<slug>` maps to the same store and the storefront shows a preview bar with exit. Remaining inside this item:
+   locale/segment/revision selectors in the toolbar — they stay URL-driven for now.
 3. **Preview S4 + S5** — the picker and the event tag are built (RFC-PREVIEW-002 S1–S3). Remaining: run the five-check
    staging script (S4), and default report filtering (S5) only on its trigger.
 4. **Reports** — RFC-REPORTS-001; the export object, its storage and its first consumer are built (row + R2/S3 file +
@@ -155,6 +156,7 @@ the state above. What it built, in order:
 | Runner hardening: claim/lease, parallel sweep, fairness, retention, deadline branch, **backlog endpoint** | RFC-002 §11 H1–H11; 86 workflow tests; live smoke |
 | Workflow P2: `transform`, `retry`/`catch`, `foreach`, sub-workflows | RFC-004; 86 tests; live child-run link |
 | Preview P0 seam: `environment`, `content_snapshots`, publish-to-preview, promote, environment-aware refs | PREVIEW-IMPLEMENTATION-PLAN §2.2; live checks at each step |
+| Preview **host + toolbar**: signed sessions, preview reads of layout and content, `preview.<slug>`, storefront preview bar | PREVIEW-IMPLEMENTATION-PLAN header + §2.2; 6 session tests, 2 edge tests, live preview-vs-live check |
 | PREVIEW-002 S1–S3: SDK event tag, client context field, audience picker | RFC-PREVIEW-002 §8; 6 tests |
 | Duplicates cleanup: one `CapabilityContext`, one `CatalogManifestRemote`, dead component file and stray package removed | RFC-CLEANUP-001 §8; grep counts 1/1 |
 | Reports: CSV rules (shared), `report_exports` + download audit, HMAC link with row authority, `ObjectStorage` port with **R2**/filesystem/memory adapters (production without R2 fails at boot), one dataset, **workflow `export` step** | RFC-REPORTS-001 §2.2; live export lifecycle and end-to-end run→file→link; 4 storage tests |
@@ -163,16 +165,17 @@ the state above. What it built, in order:
 
 | Item | Why not, and what it needs |
 |---|---|
-| Preview **host** (`preview.<tenant-host>`) and admin **toolbar** | needs a credential model for the host (a signed preview session) and a panel; the P0 seam is ready for both |
 | PREVIEW-002 **S4** | a manual five-check staging script; needs a seeded tenant and a browser, not code |
+| Preview toolbar **selectors** (locale / segment / revision) and **P3–P5** (share link, comments, trace) | the session + host they need now exist; each is its own design slice |
 | **R2 live verification** for reports | the adapter and the "production without R2 fails at boot" guard are tested, but this environment has no bucket credentials — a deploy must exercise one export |
 | Reports **three more datasets** (`commerce.orders`, `audiences.members`, `comms.deliveries`) and **two §8 rules** (run-time permission check, gate-skip expiry shortening) | each is a defined slice; the rules need an actor on the run and a runner-visible skip |
 | **Forms 002/003/004**, **Comms 005** | multi-week domains; nothing was started so the tree never carries a half-built domain |
 | Gated: RFC-007 code step, pack G1, compute | unchanged — still waiting on their named triggers |
 
-**Gates at close:** `pnpm typecheck` green across all packages · `pnpm test` **1614 passed / 13 skipped** · biome clean on
+**Gates at close:** `pnpm typecheck` green across all packages · `pnpm test` **1625 passed / 13 skipped** · biome clean on
 every changed path (the ~80 pre-existing repo-wide findings are untouched) · live Postgres smokes green (workflow
-sub-run + backlog, preview changeset, report export lifecycle, run→export→link) · working tree clean.
+sub-run + backlog, preview changeset, preview-vs-live layout+content, report export lifecycle, run→export→link) ·
+working tree clean.
 
 **To resume:** read §4 top to bottom; each item's "remaining" column is its definition of done. The register rule still
 applies — a row changes in the same commit as the code.

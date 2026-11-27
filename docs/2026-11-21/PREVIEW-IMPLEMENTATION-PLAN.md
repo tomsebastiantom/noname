@@ -1,11 +1,16 @@
 # Preview & Review — Implementation Plan
 
-**Status:** proposed — **P0 built (2026-11-26).** Documents carry `environment` (`live` | `preview`, default `live`),
-a preview publish writes one `content_snapshots` group (`0027`), promote upserts the set to live in a transaction,
-reference resolution is environment-aware, and the public content list is live-only — verified against Postgres at each
-step. **Next:** the preview host (P2) and the admin toolbar (P1), then the share link (P3). The *variant* half of admin
-preview shipped separately as [`RFC-PREVIEW-001`](../2026-11-26/RFC-PREVIEW-001-AUDIENCE-PREVIEW.md); it does not
-replace this plan's P0.
+**Status:** proposed — **P0, P1 and P2 built in session-cookie form (2026-11-26).** Documents carry `environment`
+(`live` | `preview`, default `live`), a preview publish writes one `content_snapshots` group (`0027`), promote upserts
+the set to live in a transaction, reference resolution is environment-aware, and the public content list is live-only.
+On top of that: **`POST /api/preview/sessions`** mints a one-hour signed session, **`/preview/enter?token=`** sets it as
+an HttpOnly cookie, **`/api/edge/schema`** resolves layout *and* content from the preview environment when that cookie
+is valid, and the storefront renders a **preview bar with an exit action**. The **`preview.<tenant-slug>` host** maps to
+the same store (the label is reserved, and the shared slug parser skips it). **Not in this form:** the toolbar's
+locale/segment controls, share links (P3), comments (P4), the decision trace (P5). Verified against Postgres: a preview
+layout and a preview content entry resolve different bytes from live; session mint/enter/exit and expiry are unit-tested.
+The *variant* half of admin preview shipped separately as
+[`RFC-PREVIEW-001`](../2026-11-26/RFC-PREVIEW-001-AUDIENCE-PREVIEW.md).
 **Date:** 2026-11-21 · **Design:** [`REVIEW-LINK-OPTIONS.md`](REVIEW-LINK-OPTIONS.md)
 **Goal in one sentence:** a client opens a link, sees the real site with an unpublished change, comments on a section
 and approves — and the same seam serves admin preview, a staging host, and a "why did this user see this" trace.
@@ -53,13 +58,24 @@ Default behaviour for every existing caller is unchanged — that is the safety 
 | Publish-to-preview | **built** — `POST /api/documents/snapshots/:id/publish` copies the selected drafts into `preview` under the snapshot; **the drafts are not touched** |
 | Promote | **built** — `POST /api/documents/snapshots/:id/promote` writes the set to live in one transaction and marks the snapshot `promoted`; a second promote is refused |
 | `resolveDocumentRefs` environment-aware | **built** — preview resolves a reference from the snapshot's copy (matched by `type`/`key`/`segment`, because a preview publish creates a new row id); a reference the snapshot did not include falls back to live; a live read never resolves a preview row |
-| Preview host / admin toolbar | not built — P2/P1 |
+| Signed preview session + host | **built** — `POST /api/preview/sessions` (editor permission) mints a 1-hour HMAC session; `/preview/enter?token=` sets an HttpOnly cookie; `/preview/exit` clears it; `/api/edge/schema` resolves preview layout *and* content when the cookie is valid and `preview.<slug>` maps to the same store (`preview` is a reserved slug; the parser skips the label) |
+| Admin toolbar | **built, minimal** — a storefront bar showing "Previewing unpublished changes" with an exit action, plus the server-truth `previewMode` flag that also tags preview analytics. **Not included:** locale/segment selectors (they remain URL-driven), revision switcher |
+| Share link (P3) / comments (P4) / trace (P5) | not built |
 
 **Correction recorded while building it (2026-11-26):** §2 describes promote as writing "the live rows for the
 whole snapshot", which reads like a new versioned row per document. The table's actual invariant is **one row per
 `(org, type, key, segment, environment)`**, so promote *overwrites* the live row (or creates it if the tenant has none);
 inserting a second live row collides on `documents_tenant_type_key`. Publish-to-preview has the same shape in the
 preview namespace. Both operations are therefore upserts inside a transaction, and the drafts never collide.
+
+**Session decision (2026-11-26).** The preview credential is a **cookie set by the host that will browse it**, not a
+query parameter: `/preview/enter?token=` runs on the preview host and the token never appears in a normal page URL. That
+means the flow is "mint → open the enter URL **on the host you intend to browse**"; the toolbar's exit action posts to
+`/preview/exit` because the cookie is HttpOnly. There is **no server-side revocation list** — a one-hour TTL is the
+revocation window, stated rather than implied. A separate finding: the client keeps its own copy of the edge response
+shape (`EdgeSchemaResponse` in `use-app-page-loader.ts`), a third wire-type duplication that
+[RFC-CLEANUP-001](../2026-11-26/RFC-CLEANUP-001-DUPLICATES.md) did not list; it is now one field behind the server's and
+should be unified the same way the other two were.
 
 **Deliberate gaps, recorded rather than implied:** `findDocumentById` is an internal/editor read keyed by id and is
 **not** environment-filtered — no storefront path reaches it; `page` / `page_tree` documents are live-only until the
