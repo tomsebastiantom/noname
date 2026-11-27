@@ -17,7 +17,8 @@ export default {
   },
   target: "web",
   mode: isDev ? "development" : "production",
-  devtool: "source-map",
+  // Full source maps cost 30-50% of a dev compile for debugger fidelity that a local loop rarely needs.
+  devtool: isDev ? "eval-cheap-module-source-map" : "source-map",
   devServer: {
     port: 5173,
     hot: true,
@@ -30,6 +31,13 @@ export default {
         context: ["/api"],
         // 127.0.0.1, not "localhost": workerd binds IPv4 only on Windows, while Node resolves
         // "localhost" to ::1 first — the proxy then answers 502 for every /api call while curl works.
+        //
+        // Known limitation (measured 2026-11-27): if the edge worker (:8787) is NOT running, the first
+        // /api request from the page (the storefront opens /api/flags/stream on load) makes the dev
+        // server exit — the proxy's connection error is fatal here, not a 502. `--only client` is
+        // therefore a compile check, not a usable UI; run `pnpm dev:stack` (api + edge + client) or
+        // `--only api,edge` for a working page. An `on: { error }` handler was tried and did NOT stop
+        // the exit, so this is left at the default until the dev-server's proxy hook is identified.
         target: `http://127.0.0.1:${edgeDevPort}`,
         changeOrigin: false,
         ws: true,

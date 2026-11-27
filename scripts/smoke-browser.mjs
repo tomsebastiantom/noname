@@ -1,6 +1,6 @@
 // Visible real-browser verification of the local chain:
 //
-//   Chrome (host, VISIBLE) -> client 5173 -> edge 8787 (wrangler dev) -> api 3000 (tsx) -> infra (k8s)
+//   Chrome (host, VISIBLE) -> client 5173 -> edge 8787 (wrangler dev) -> api 3100 (tsx) -> infra (k8s)
 //
 // Not headless, so the run can be watched. Uses the installed Chrome plus the playwright-core already in the
 // pnpm store: no browser download, no new dependency.

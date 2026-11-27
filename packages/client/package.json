@@ -5,7 +5,7 @@
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
-    "dev": "pnpm --filter @noname/browser-sdk build && rspack serve",
+    "dev": "node ../../scripts/ensure-sdk.mjs && rspack serve",
     "build": "rspack build --node-env=production && node scripts/copy-oidc.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "biome lint",

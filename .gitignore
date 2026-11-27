@@ -103,6 +103,7 @@ key.*
 shot-*.png
 browser-check.png
 browser-login.png
+browser-shots/
 
 # Local worker secrets — tracked by mistake in 147b900, untracked on 2026-11-25.
 # Copy packages/workers/.dev.vars.example instead; never commit a real value.
