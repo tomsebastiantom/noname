@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { getRedisConnection } from "./redis";
+import { getRedisCacheConnection, getRedisConnection } from "./redis";
 
 /**
  * S9: this helper used to read only host, port and password from `REDIS_URL`, so `rediss://`, an ACL
@@ -17,6 +17,11 @@ afterEach(() => {
 function withUrl(url: string) {
   process.env.REDIS_URL = url;
   return getRedisConnection();
+}
+
+function withCacheUrl(url: string) {
+  process.env.REDIS_URL = url;
+  return getRedisCacheConnection();
 }
 
 describe("redis connection from REDIS_URL", () => {
@@ -75,6 +80,47 @@ describe("redis connection from REDIS_URL", () => {
 
   it("keeps maxRetriesPerRequest null, which BullMQ requires", () => {
     expect(withUrl("redis://redis.example.com:6379").maxRetriesPerRequest).toBeNull();
+  });
+
+  it("does not put enableOfflineQueue on a BullMQ connection", () => {
+    expect(withUrl("redis://redis.example.com:6379")).not.toHaveProperty("enableOfflineQueue");
+  });
+
+  it("offers a fail-fast cache connection that is not BullMQ-capable", () => {
+    const cache = withCacheUrl("redis://redis.example.com:6379/2");
+    expect(cache).toEqual({
+      host: "redis.example.com",
+      port: 6379,
+      db: 2,
+      maxRetriesPerRequest: 1,
+    });
+  });
+
+  it("keeps the offline queue enabled on the cache connection (cold-start race)", () => {
+    // Measured: with enableOfflineQueue false, the first command after a cold start is rejected
+    // before the socket is ready. The retry cap, not the queue flag, bounds a real outage.
+    expect(withCacheUrl("redis://redis.example.com:6379")).not.toHaveProperty("enableOfflineQueue");
+  });
+
+  it("parses the cache connection from the same URL, including TLS and credentials", () => {
+    expect(withCacheUrl("rediss://app:pw@redis.example.com:6380/4")).toEqual({
+      host: "redis.example.com",
+      port: 6380,
+      username: "app",
+      password: "pw",
+      db: 4,
+      tls: {},
+      maxRetriesPerRequest: 1,
+    });
+  });
+
+  it("defaults the cache connection to localhost too", () => {
+    delete process.env.REDIS_URL;
+    expect(getRedisCacheConnection()).toEqual({
+      host: "localhost",
+      port: 6379,
+      maxRetriesPerRequest: 1,
+    });
   });
 
   it("refuses a malformed URL instead of silently using localhost", () => {

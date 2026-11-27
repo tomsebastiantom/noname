@@ -18,9 +18,16 @@
  * workers. The consequence is that ioredis queues commands while the connection is down rather than
  * failing them — which is exactly why the socket-level fan-out publishes in `redis-fanout.ts` are
  * bounded by a timeout instead of being awaited indefinitely.
+ *
+ * That policy is right for a queue and wrong for a command or cache: a counter whose `INCR` queues
+ * while Redis is down never resolves, so a rate limiter stalls forever instead of failing and being
+ * handled. There are therefore two entry points. `getRedisConnection()` keeps the BullMQ contract
+ * untouched; `getRedisCacheConnection()` is the same server but fails fast, and the plain-command
+ * clients (counters, admission, manifest store, eval results) use it.
  */
 
-export type RedisConnectionOptions = {
+/** Connection fields that do not depend on how the client is used. */
+type RedisConnectionBase = {
   host: string;
   port: number;
   username?: string;
@@ -28,10 +35,36 @@ export type RedisConnectionOptions = {
   db?: number;
   /** Present only for `rediss://` (or `?tls=true`); its presence enables TLS in ioredis. */
   tls?: Record<string, never>;
+};
+
+/**
+ * A connection BullMQ owns. The type pins `maxRetriesPerRequest` to `null`: BullMQ refuses to
+ * construct a queue or worker otherwise, so widening this would let a caller break that guarantee.
+ */
+export type RedisQueueConnectionOptions = RedisConnectionBase & {
   maxRetriesPerRequest: null;
 };
 
+/**
+ * A connection for plain Redis commands and caches. It is deliberately not BullMQ-capable: commands
+ * retry once and then reject instead of queueing indefinitely while Redis is down.
+ *
+ * `enableOfflineQueue` stays at its default (`true`) on purpose. Turning it off was measured to
+ * reject the very first command after a cold start — "Stream isn't writeable and enableOfflineQueue
+ * options is false" — because a freshly constructed client is not `ready` yet. The queue is what
+ * carries a command across that handshake. What bounds the wait during a real outage is the retry
+ * cap: against a dead port, `maxRetriesPerRequest: 1` rejects in ~0.5 s.
+ */
+export type RedisCommandConnectionOptions = RedisConnectionBase & {
+  maxRetriesPerRequest: number;
+};
+
+/** Either flavour. `getRedisConnection()` returns the queue one, `getRedisCacheConnection()` the cache one. */
+export type RedisConnectionOptions = RedisQueueConnectionOptions | RedisCommandConnectionOptions;
+
 const DEFAULT_PORT = 6379;
+/** One retry, then a rejection reaches the caller instead of hanging the request. */
+const CACHE_MAX_RETRIES_PER_REQUEST = 1;
 
 /** Percent-decoded, or `undefined` when the component is absent (an empty user is "not set"). */
 function decodeComponent(value: string): string | undefined {
@@ -62,7 +95,7 @@ function isTlsRequested(protocol: string, searchParams: URLSearchParams): boolea
   return flag === "true" || flag === "1";
 }
 
-export function getRedisConnection(): RedisConnectionOptions {
+function parseRedisUrl(): RedisConnectionBase {
   const redisUrl = process.env.REDIS_URL || `redis://localhost:${DEFAULT_PORT}`;
 
   let parsed: URL;
@@ -80,10 +113,9 @@ export function getRedisConnection(): RedisConnectionOptions {
     );
   }
 
-  const options: RedisConnectionOptions = {
+  const options: RedisConnectionBase = {
     host: parsed.hostname || "localhost",
     port: Number(parsed.port) || DEFAULT_PORT,
-    maxRetriesPerRequest: null,
   };
 
   const username = decodeComponent(parsed.username);
@@ -98,4 +130,21 @@ export function getRedisConnection(): RedisConnectionOptions {
   if (isTlsRequested(parsed.protocol, parsed.searchParams)) options.tls = {};
 
   return options;
+}
+
+/**
+ * BullMQ's connection. `maxRetriesPerRequest: null` is required by BullMQ and must stay that way for
+ * every queue and worker; do not use this for commands, counters or caches — use
+ * `getRedisCacheConnection()` so a Redis outage surfaces as an error rather than an infinite wait.
+ */
+export function getRedisConnection(): RedisQueueConnectionOptions {
+  return { ...parseRedisUrl(), maxRetriesPerRequest: null };
+}
+
+/** A plain-command/cache connection: same server, but a command rejects instead of waiting forever. */
+export function getRedisCacheConnection(): RedisCommandConnectionOptions {
+  return {
+    ...parseRedisUrl(),
+    maxRetriesPerRequest: CACHE_MAX_RETRIES_PER_REQUEST,
+  };
 }

@@ -1,5 +1,5 @@
 import Redis from "ioredis";
-import { getRedisConnection } from "../../shared/redis";
+import { getRedisCacheConnection } from "../../shared/redis";
 
 /**
  * Eval result store — content-addressed results for reuse.
@@ -16,7 +16,9 @@ const PREFIX = "eval:result:";
 const TTL_SECONDS = 7 * 24 * 60 * 60;
 
 export function createEvalResultStore(): EvalResultStore {
-  const redis = new Redis(getRedisConnection());
+  // Cache connection, not the BullMQ one: a lookup during a Redis outage must reject so the caller
+  // re-executes the check, rather than queueing the command indefinitely.
+  const redis = new Redis(getRedisCacheConnection());
 
   return {
     async get(key) {
