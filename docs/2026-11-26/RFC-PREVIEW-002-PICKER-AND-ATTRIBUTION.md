@@ -1,6 +1,7 @@
 # RFC — PREVIEW-002: the picker and complete preview attribution
 
-**Status:** **Proposed — not implemented.** Written as a build sequence: each step has files, a test and a gate.
+**Status:** **Implemented — S1–S3 (2026-11-26).** S4 is the manual staging script (needs a seeded tenant and a browser;
+not executed here), and S5 stays gated. See §8 for the record.
 **Date:** 2026-11-26
 **Follows:** [RFC-PREVIEW-001](./RFC-PREVIEW-001-AUDIENCE-PREVIEW.md) §9 (the two follow-ups it recorded rather than
 half-built)
@@ -198,6 +199,36 @@ someone reads a report.
 - Locale or device overrides in the picker — separate axes with their own resolution rules.
 - An analytics UI that displays the preview flag.
 - Applying the same picker to platform-org panels.
+
+---
+
+## 8. Implementation record (2026-11-26)
+
+**S1 — the tag (built).** `AnalyticsAttributionContext.preview?: boolean` (optional, so every existing caller
+compiles), the SDK context stores an explicit `preview: false` on a normal page, and `track()` merges
+`{ preview: true }` **after** the caller's meta — a caller-supplied `preview: false` cannot un-tag a preview session.
+`pageView()` needs no signature change: it already goes through `track()`. Three tests cover tagging every event,
+not tagging a normal session, and the caller-override case.
+
+**S2 — the client (built).** `use-app-page-loader` passes the **server-confirmed** `preview` field (not the URL) into
+`syncBrowserObservabilityContext`, which puts it in the SDK context. The editor lane and a rejected preview both return
+`null`, so neither can tag a session. `page_view` suppression is retained alongside the tag: suppression answers "this
+is not visitor traffic", the tag answers "every other event is identifiable".
+
+**S3 — the picker (built).** One outline button per audience row, beside Archive, hidden for archived rows; it opens
+the same-origin `/?previewAudience=<key>` via a pure `previewStorefrontUrl(key, origin)` helper (3 tests). Labels were
+added in the three places the panel requires — the component's `Labels` type, the seeded label object, and the catalog
+props schema — which is what makes the seeded spec and the component agree.
+
+**S4 — the manual script.** Not executed here: it needs a seeded tenant and a real admin session. The five checks stay
+as written; a preview that silently renders default when a binding exists is a builder bug, not a pass.
+
+**S5 — gated.** Unchanged: default report filtering waits for a trigger.
+
+**Found while building (recorded because it will bite again):** the client resolves `@noname/browser-sdk` through its
+built **`dist/*.d.ts`**, so a type change in the SDK's `src` is invisible to the client's typecheck until
+`pnpm --filter @noname/browser-sdk build` runs. The first typecheck failed exactly this way; the fix is a rebuild, and
+`dist` is not tracked, so CI ordering must build the SDK before the client.
 
 ---
 

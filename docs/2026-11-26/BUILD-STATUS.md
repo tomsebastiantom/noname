@@ -90,7 +90,7 @@ default until an operator enables it.
 | [PREVIEW-IMPLEMENTATION-PLAN](../2026-11-21/PREVIEW-IMPLEMENTATION-PLAN.md) | **BUILT — P0 (the seam)** | `documents.environment` (`0026`), `content_snapshots` + `snapshot_id` (`0027`), publish-to-preview + promote (upsert, drafts untouched, double-promote refused), environment-aware `resolveDocumentRefs`, live-only public list; live checks at each step | **P2 preview host** and **P1 admin toolbar**, then P3 share → P4 comments → P5 trace |
 | [REVIEW-LINK-OPTIONS](../2026-11-21/REVIEW-LINK-OPTIONS.md) | **SPEC-ONLY** | design for the above | — |
 | [RFC-PREVIEW-001](./RFC-PREVIEW-001-AUDIENCE-PREVIEW.md) | **BUILT** (this change) | server-side `previewAudience` on `/api/edge/schema`, permission-gated, no attribution writes | the `environment` seam (unpublished content) remains PREVIEW-IMPLEMENTATION-PLAN P0 |
-| [RFC-PREVIEW-002](./RFC-PREVIEW-002-PICKER-AND-ATTRIBUTION.md) | **SPEC-ONLY** | none — two gaps, a step sequence, and the pre-checks that shrink it | S1 SDK event tag → S2 client context → S3 picker button → S4 five acceptance checks → (gated) S5 report filtering |
+| [RFC-PREVIEW-002](./RFC-PREVIEW-002-PICKER-AND-ATTRIBUTION.md) | **BUILT — S1–S3** | SDK tags every event from the context (caller cannot un-tag); the client feeds the server-confirmed preview field; one picker button per audience row with a pure URL helper; 6 tests | S4 is the manual staging script (needs a seeded tenant + browser); S5 report filtering stays gated |
 | [RFC-CLEANUP-001](./RFC-CLEANUP-001-DUPLICATES.md) | **SPEC-ONLY** | none yet; the three duplicates were re-verified today | delete the dead component file and the stray `packages/e2e`; unify `CapabilityContext` + `CatalogManifestRemote` in `@noname/shared` |
 
 ### 3.5 Reports, pack, integrity
@@ -128,8 +128,8 @@ default until an operator enables it.
 2. **Preview host + admin toolbar** — the P0 seam is built. `preview.<tenant-host>` routes reads through
    `environment: "preview"` with a credential (P2), and the toolbar exposes segment/locale/version/toolbar over the
    same seam (P1). The snapshot's references now resolve from the snapshot, so a preview page is coherent.
-3. **Preview follow-ups** — RFC-PREVIEW-002 S1–S4 (one event tag, one client field, one button, five checks). S5
-   (report filtering by default) is gated on a trigger, not on tidiness.
+3. **Preview S4 + S5** — the picker and the event tag are built (RFC-PREVIEW-002 S1–S3). Remaining: run the five-check
+   staging script (S4), and default report filtering (S5) only on its trigger.
 4. **Duplicates cleanup** — [RFC-CLEANUP-001](./RFC-CLEANUP-001-DUPLICATES.md): dead component set,
    hand-duplicated types, the stray `packages/e2e` directory.
 5. **Reports** — RFC-REPORTS-001; the workflow `export` step is one consumer of it, not the blocker.
