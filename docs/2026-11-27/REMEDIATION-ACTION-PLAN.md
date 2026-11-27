@@ -1,4 +1,4 @@
-﻿# Remediation action plan — consolidated from every 2026-11-27 review — 2026-11-27
+# Remediation action plan — consolidated from every 2026-11-27 review — 2026-11-27
 
 > **Date:** 2026-11-27 · **Purpose:** read all the analyses produced today, remove the duplication between them, and turn them into **one ordered plan** where each action names the findings it closes.
 > **Sources analysed:** the five documents created today — [TECH-DEBT-ASSESSMENT](TECH-DEBT-ASSESSMENT.md) (7 findings), [ARCHITECTURE-AUDIT](ARCHITECTURE-AUDIT.md) (8), [DDD-ARCHITECTURE-EVALUATION](DDD-ARCHITECTURE-EVALUATION.md) (9), [DDD-ARCHITECTURE-STYLES-EVALUATION](DDD-ARCHITECTURE-STYLES-EVALUATION.md) (9), [DATA-LAYER-POSTGRES-REDIS](DATA-LAYER-POSTGRES-REDIS.md) (19) — plus the two pre-existing registers they lean on: [CODEBASE-ARCHITECTURE-ANALYSIS](CODEBASE-ARCHITECTURE-ANALYSIS.md) (18 findings) and [ANALYSIS-DEV-ONLY-SHORTCUTS](ANALYSIS-DEV-ONLY-SHORTCUTS.md) (12, three P0).
@@ -197,8 +197,8 @@ Operational targets to re-read after each phase (from the live baseline in the d
 **Today (B0 + B1a + B2, ~1.5 days total, three deploys):**
 
 - [ ] B0: remove the preview/unsubscribe literal secret fallbacks; add them to `.env.example`; boot refusal test
-- [ ] B1a: `ALTER SYSTEM` batch + `pg_reload_conf`; `schedule_runs_started_idx`; `comms_deliveries` autovacuum; `pg_stat_statements` in `shared_preload_libraries`
-- [ ] B2: Dragonfly PVC + `--dir` + explicit `--maxmemory` + `cpu: "1"` + `--proactor_threads=2`; probe → `nc -z`; counters `maxRetriesPerRequest: 1`; TTL repairs; restart and verify `INFO persistence`
+- [x] B1a: `ALTER SYSTEM` batch + `pg_reload_conf`; `schedule_runs_started_idx`; `comms_deliveries` autovacuum — **shipped 2026-11-27, except `pg_stat_statements`** (see §9)
+- [x] B2: Dragonfly PVC + `--dir` + explicit `--maxmemory` + `cpu: "1"` + `--proactor_threads=2`; probe → `nc -z`; restart and verify `INFO persistence` — **manifest half shipped**; the `R6`–`R9` client work is not (see §9)
 
 **Week 1–2 (B5 + B6 + B8, parallel):**
 
@@ -223,8 +223,45 @@ Operational targets to re-read after each phase (from the live baseline in the d
 
 If only one thing happens tomorrow: **B2's Dragonfly PVC**. It is the only finding in all 52 where the damage is *certain and already accumulating* — 351,489 writes with no checkpoint, a queue whose contents are the platform's scheduled work, and a restart required for every one of the fixes above. It is also a manifest change plus one restart, with a verification (`INFO persistence`) that either passes or does not.
 
+> **Superseded 2026-11-27 (later):** B2's PVC shipped, so the next action is now **B0**, then the B2 client-side remainder (`R6`–`R9`). See §9 for the measured status.
+
 The second is **B1a**, because it makes everything after it diagnosable rather than arguable.
 
 ---
 
 *New document. All seven sources are unchanged. One source needed an internal correction during this consolidation — the data-layer document had a numbering gap (P8 missing); it now reads P1–P10 contiguously, edited in its own file, not here.*
+
+---
+
+## 9. Status after the 2026-11-27 lane pass (added later the same day)
+
+Three lanes ran against this plan. They closed the **infrastructure half of the two "today" bundles** (B1a, B2) and nothing else; the source analyses stay unchanged, because they are dated snapshots and this section is the record. Everything below was re-measured on the live stack, not inferred from the diffs.
+
+| Bundle | Status | Shipped | Still open |
+|---|---|---|---|
+| **B0** security P0s | **not started** | — | preview-cookie literal still sits at `domains/preview/token.ts:53`; unsubscribe HMAC fallback untouched |
+| **B1a** Postgres | **shipped except one item** | `statement_timeout=30s`, `lock_timeout=5s`, `idle_in_transaction=60s`, `log_min_duration=500ms`, `track_io_timing=on`; `schedule_runs_started_idx` built `CONCURRENTLY`; `comms_deliveries` autovacuum 0.02 | `pg_stat_statements` — needs `shared_preload_libraries` + a server restart, deliberately left out |
+| **B2** Redis | **manifest half shipped** | PVC + `--dir=/data` + `--dbfilename` + per-minute `--snapshot_cron` + `preStop SAVE`; explicit `--maxmemory=512MiB`; `--proactor_threads=2` + `requests.cpu: "1"`; `tcpSocket` readiness at 20 s; compose mirrored | `R2` cache/queue split (the instance is still shared, only its ceiling is now explicit); `R6` counter retry semantics; `R7` sticky rate-limit TTL; `R8` manifest `EX`; `R9` TTL jitter |
+| **B3–B8** | **not started** | — | as written above |
+| **B9** | deferred | — | unchanged, on trigger |
+
+Measured before → after (same queries, same cluster):
+
+| Metric | Before | After |
+|---|---|---|
+| Recent-runs plan | Seq Scan + top-N Sort, 3.0–6.0 ms | Index Scan, no Sort, 0.61–0.95 ms |
+| `statement_timeout` / slow log | `0` / off | `30s` / 500 ms |
+| `last_saved_file` | empty (never saved) | `/data/dump-summary.dfs`, 60 s cadence |
+| `rdb_changes_since_last_success_save` | 360,787 | 79 |
+| Delayed job across a pod delete | lost | survived |
+| `maxmemory` | 819.20 MiB (80 % of the limit) | 512.00 MiB (explicit) |
+| Readiness probe | `redis-cli ping` every 5 s | TCP accept every 20 s |
+
+Two honest caveats about "fixed":
+
+1. **`SLOWLOG` stopped logging `PING`, but it is not empty.** It now shows `INFO` at 13–18 ms and `LREM` at 11 ms. The probe defect is closed; the CPU finding behind it (`R3`) is only half answered — two proactor threads and a real CPU request help, and this is the metric to re-read before calling `R3` done.
+2. **The plan's verification for B2 also asked for the client-side `R6`–`R9` repairs.** Those are code, not manifest, and were out of the lane's scope. B2 is therefore *not* closed as written.
+
+The verification-pipeline fixes are a different register ([VERIFICATION-PIPELINE-PLAN](VERIFICATION-PIPELINE-PLAN.md) §13) and all four shipped: `F1` port documentation, `F2` `tsconfig.test.json` + `typecheck:test`, `F3` `scripts/dev.mjs`, `F4` `scripts/verify-ui.mjs` (5/5 green, 0/5 red with a trace).
+
+**Revised next action:** `B0` (~2 h, the last certain-security item in the plan that costs nothing to ship), then the `B2` client remainder (`R6`–`R9`, one PR), then `B5`/`B6`/`B8` in parallel as the plan already orders them.
