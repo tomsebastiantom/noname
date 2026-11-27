@@ -72,10 +72,11 @@ preview namespace. Both operations are therefore upserts inside a transaction, a
 query parameter: `/preview/enter?token=` runs on the preview host and the token never appears in a normal page URL. That
 means the flow is "mint → open the enter URL **on the host you intend to browse**"; the toolbar's exit action posts to
 `/preview/exit` because the cookie is HttpOnly. There is **no server-side revocation list** — a one-hour TTL is the
-revocation window, stated rather than implied. A separate finding: the client keeps its own copy of the edge response
+revocation window, stated rather than implied. A separate finding: the client kept its own copy of the edge response
 shape (`EdgeSchemaResponse` in `use-app-page-loader.ts`), a third wire-type duplication that
-[RFC-CLEANUP-001](../2026-11-26/RFC-CLEANUP-001-DUPLICATES.md) did not list; it is now one field behind the server's and
-should be unified the same way the other two were.
+[RFC-CLEANUP-001](../2026-11-26/RFC-CLEANUP-001-DUPLICATES.md) did not list. **Fixed the same day:** the contract now
+lives in `@noname/contracts` as a zod schema with an inferred type, and the edge service test parses a real response
+against it — see that RFC's §9.
 
 **Deliberate gaps, recorded rather than implied:** `findDocumentById` is an internal/editor read keyed by id and is
 **not** environment-filtered — no storefront path reaches it; `page` / `page_tree` documents are live-only until the

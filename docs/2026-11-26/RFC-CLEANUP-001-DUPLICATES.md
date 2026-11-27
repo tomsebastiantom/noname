@@ -18,6 +18,10 @@ and this week's preview work (which nearly added a fourth copy of the audience-k
 The three items below are the whole backlog that the eval audit named. They are small on purpose: the point is to
 make the rule enforceable, not to run a refactor week.
 
+**Added by §9 (2026-11-26):** a type that crosses HTTP has exactly one home — `@noname/contracts` — and it is written as
+a **zod schema** with its type inferred, so drift fails a test rather than a page. A cast (`as EdgeSchemaResponse`) is
+the smell that a contract is duplicated or unchecked.
+
 ## 2. Item A — the dead duplicate component set
 
 **What:** [`packages/client/src/components/index.tsx`](../../packages/client/src/components/index.tsx) (161 lines)
@@ -152,3 +156,42 @@ Both consumers re-export, so no import path changed. The divergence was real: th
 The same class of trap applies to type moves across packages: source exports are only seen after the owning package's
 declarations exist. Here both owning packages are source-exported (`".": "./src/index.ts"`), so no build step was
 needed — but that is a property to check, not to assume.
+
+## 9. A third contract, found after this RFC (2026-11-26)
+
+The preview-host work ran into a duplication this RFC did **not** list: the **edge schema response** existed twice —
+`EdgeSchemaResponse` in `server/src/domains/edge/ports.ts` and a hand-written copy in
+`client/src/platform/use-app-page-loader.ts`, applied with an unchecked `as` cast:
+
+```ts
+return res.json() as Promise<{ data?: EdgeSchemaResponse }>;
+```
+
+Adding `previewMode` on the server made the client copy one field stale, and the compiler only noticed because client
+code happened to reference the new field. In the other direction it is worse: a removed or renamed server field still
+compiles, and the failure becomes a runtime `undefined`.
+
+**It does not belong in the two homes this RFC chose.** `@noname/verticals` owns capability handlers; `@noname/documents`
+owns CMS wire types; neither owns the transport envelope of the edge API. `@noname/shared` still forbids DTOs. So the
+third home is its own package:
+
+| Contract | Home | Form |
+|---|---|---|
+| `EdgeSchemaResponse` (+ its nested `ExperienceAttribution` / `ExperiencePreview` / `LayoutRenderAs`) | **`@noname/contracts`** | **zod schema** with types inferred (`z.infer`) |
+
+Why a **schema**, not just an interface: an interface fixes compile-time only, and the client's problem was that it
+*cast* rather than checked. `z.infer` generates the type from the same source, and `edgeSchemaResponseSchema.safeParse`
+turns "the server changed the shape" into a failing test instead of a blank section. Both `layout` and `shell` stay
+`z.unknown()` on purpose — the renderer spec is the catalog's model, not transport's; the envelope is the contract.
+
+**Why not codegen (OpenAPI/SDK generation):** both sides are TypeScript in one repo with one client. Codegen adds a build
+artifact and a "regenerate first" failure mode without adding type safety; `z.infer` already is the generation. If the
+edge API ever gets a non-TypeScript consumer or becomes a public API, this same zod schema is what `zod-to-openapi`
+would publish — an additive step, not a rewrite.
+
+**Evidence of done:** the client's copy is deleted (it imports and re-exports the contract), the server re-exports it
+from `edge/ports.ts`, `packages/contracts/src/edge.test.ts` rejects drifted shapes, and the edge service test parses a
+**real** response with the schema — so a server/client drift fails a test rather than a page.
+
+**Rule going forward, added to §1:** a type that crosses HTTP has exactly one home — `@noname/contracts` — and it is
+written as a schema so it can be checked at runtime as well as compile time.
