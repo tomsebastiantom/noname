@@ -20,8 +20,17 @@
  *   log_min_duration_statement        500ms   slow queries become visible in the Postgres log
  *   track_io_timing                     on   EXPLAIN (BUFFERS) numbers are real, not estimates
  *
+ * Query telemetry (P2) — `pg_stat_statements`, so slow queries are attributable to a statement
+ * instead of guessed from the log. It needs two steps that `pg_reload_conf()` cannot bridge: the
+ * library is postmaster-level (ALTER SYSTEM + **a Postgres restart**), and `CREATE EXTENSION` only
+ * works once the library is actually loaded. This script does the ALTER SYSTEM half, prints that a
+ * restart is required, and runs `CREATE EXTENSION` on the next run (when the library reports as
+ * loaded). It never touches an already-configured library list or an already-installed extension.
+ *
  * Idempotent: settings whose live value already matches are skipped (no needless
- * `postgresql.auto.conf` rewrites + reloads), and the index is only created when missing.
+ * `postgresql.auto.conf` rewrites + reloads), the index is only created when missing, and
+ * `shared_preload_libraries` is compared as configured-on-disk so a pending restart does not cause
+ * the same ALTER SYSTEM to be rewritten on every run.
  *
  * Run against the k3s dev cluster (psql lives in the pod; it is not on the host PATH):
  *
@@ -99,6 +108,14 @@ function psql(sql, { tuplesOnly = true } = {}) {
   return result.stdout.trim();
 }
 
+/** Parse a Postgres comma-separated GUC list into trimmed, non-empty entries. */
+function splitList(value) {
+  return value
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry !== "");
+}
+
 // ── preflight ──────────────────────────────────────────────────────────────────────────────────
 const whoami = psql(
   "select current_user || ' ' || case when usesuper then 'superuser' else 'NOSUPERUSER' end from pg_user where usename = current_user",
@@ -146,7 +163,58 @@ if (existing === "") {
   console.log(`= ${INDEX_NAME} already present`);
 }
 
-// ── 3. verification ──────────────────────────────────────────────────────────────────────────
+// ── 3. pg_stat_statements ────────────────────────────────────────────────────────────────────
+/**
+ * Two halves, and only one of them is reloadable:
+ *   1. the library must be in `shared_preload_libraries` — postmaster-level, so ALTER SYSTEM writes
+ *      it but `pg_file_settings.applied` stays false until the pod is restarted;
+ *   2. `CREATE EXTENSION` fails while the library is not loaded, so it is the post-restart step.
+ *
+ * The comparison reads `pg_file_settings` (configured on disk), not `show`: between ALTER SYSTEM
+ * and the restart `show` still returns the old value, and comparing against it would rewrite
+ * `postgresql.auto.conf` on every single run.
+ */
+const LIB = "pg_stat_statements";
+const EXT_SQL = `CREATE EXTENSION IF NOT EXISTS ${LIB}`;
+
+// seqno ordering: auto.conf is parsed after postgresql.conf, so the last row is the effective one.
+const configured = splitList(
+  psql(
+    `select coalesce((select setting from pg_file_settings
+                      where name = 'shared_preload_libraries' order by seqno desc limit 1), '')`,
+  ),
+);
+const running = splitList(psql("show shared_preload_libraries"));
+const loaded = running.includes(LIB);
+
+if (configured.includes(LIB)) {
+  console.log(`= shared_preload_libraries includes ${LIB}  (already configured)`);
+} else {
+  // Preserve whatever is already there — never overwrite another extension's preload slot.
+  const next = [...configured, LIB];
+  psql(`alter system set shared_preload_libraries = '${next.join(",")}'`);
+  console.log(`+ shared_preload_libraries = '${next.join(",")}'  (was '${configured.join(",")}')`);
+  console.log("  → RESTART REQUIRED: the library is postmaster-level, pg_reload_conf() cannot load it.");
+  console.log(`      kubectl -n ${NS} rollout restart ${DEPLOY}`);
+  console.log(`      kubectl -n ${NS} rollout status ${DEPLOY}`);
+  console.log(`    then re-run this script — it will run: ${EXT_SQL}`);
+}
+
+const extVersion = psql(
+  `select coalesce((select extversion from pg_extension where extname = '${LIB}'), '')`,
+);
+if (!loaded) {
+  console.log(`! ${LIB} is configured but not loaded yet — ${EXT_SQL} is the post-restart step`);
+} else if (extVersion === "") {
+  psql(EXT_SQL);
+  console.log(
+    `+ ${LIB} extension created (${psql(`select extversion from pg_extension where extname = '${LIB}'`)})`,
+  );
+} else {
+  console.log(`= ${LIB} extension ${extVersion}  (already installed)`);
+}
+
+// ── 4. verification ──────────────────────────────────────────────────────────────────────────
 console.log("\nsettings (fresh session values):");
 for (const [name, value] of SETTINGS) {
   console.log(`  ${name} = ${psql(`show ${name}`)}   (target ${value})`);
@@ -171,4 +239,19 @@ console.log(
   `  reloptions = ${psql("select coalesce(array_to_string(reloptions, ','), '(none)') from pg_class where relname = 'comms_deliveries'")}`,
 );
 
-console.log("\n✓ guard rails + index verified");
+console.log(`\n${LIB}:`);
+console.log(
+  `  shared_preload_libraries = '${psql("show shared_preload_libraries")}'${
+    loaded ? "  (loaded)" : "  (restart pending)"
+  }`,
+);
+console.log(
+  `  extension = ${psql(
+    `select coalesce((select extversion from pg_extension where extname = '${LIB}'), '(not installed)')`,
+  )}`,
+);
+if (loaded) {
+  console.log(`  statements tracked = ${psql(`select count(*) from ${LIB}`)}`);
+}
+
+console.log(`\n✓ guard rails + index + ${LIB} verified`);
