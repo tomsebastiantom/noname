@@ -144,8 +144,7 @@ export async function exchangeDelegatedToken(
     actor_token: input.actorToken,
     actor_token_type: "urn:ietf:params:oauth:token-type:access_token",
     subject_token: input.subjectToken,
-    subject_token_type:
-      input.subjectTokenType ?? "urn:ietf:params:oauth:token-type:access_token",
+    subject_token_type: input.subjectTokenType ?? "urn:ietf:params:oauth:token-type:access_token",
     requested_token_type:
       input.requestedTokenType ?? "urn:ietf:params:oauth:token-type:access_token",
   });

@@ -45,6 +45,10 @@ export const PERMISSIONS = {
   MACHINES_READ: "machines:read",
   /** Read the tenant's own audit stream (who changed what). */
   AUDIT_READ: "audit:read",
+  /** List report exports and mint download links (RFC-REPORTS-001 §10). */
+  REPORTS_READ: "reports:read",
+  /** Create and revoke report exports. Separate from read: producing a file is an exfiltration-shaped act. */
+  REPORTS_EXPORT: "reports:export",
   /** Platform-only: read releases across tenants. */
   RELEASES_PLATFORM_READ: "releases:platform_read",
   /** Platform-only: promote/rollback releases across tenants. */
@@ -128,6 +132,9 @@ const ANALYST_PERMISSIONS: readonly PermissionKey[] = [
   PERMISSIONS.STOREFRONT_VIEW,
   PERMISSIONS.ANALYTICS_VIEW,
   PERMISSIONS.COMMERCE_ORDERS_VIEW,
+  // An analyst reads reports; exporting is deliberate, so it is granted here and revocable by role.
+  PERMISSIONS.REPORTS_READ,
+  PERMISSIONS.REPORTS_EXPORT,
 ];
 
 const REPLAY_VIEWER_PERMISSIONS: readonly PermissionKey[] = [

@@ -6,6 +6,7 @@ import {
   resolveFieldLabel,
   validateFormSubmission,
 } from "@noname/documents";
+import { csvDocument, csvValue } from "../../shared/csv";
 import { NotFoundError, ValidationError } from "../../shared/domain-error";
 import type {
   FormDTO,
@@ -298,19 +299,14 @@ export function createFormSubmissionsService(deps: {
       const rows = truncated ? fetched.slice(0, cap) : fetched;
       const fields = form.definition.fields;
       const header = ["id", "created_at", "status", ...fields.map((field) => labelOf(field))];
-      const lines = [header.map(csvCell).join(",")];
-      for (const row of rows) {
-        const line = [
-          row.id,
-          row.createdAt.toISOString(),
-          row.status,
-          ...fields.map((field) => formatCell(row.data[field.key])),
-        ];
-        lines.push(line.map(csvCell).join(","));
-      }
-      // A UTF-8 BOM, or Excel mis-decodes accented content on Windows (REPORTS-001 §6).
+      const body = rows.map((row) => [
+        row.id,
+        row.createdAt.toISOString(),
+        row.status,
+        ...fields.map((field) => csvValue(row.data[field.key])),
+      ]);
       return {
-        csv: `\uFEFF${lines.join("\r\n")}`,
+        csv: csvDocument([header, ...body]),
         truncated,
         rowCount: rows.length,
         cap,
@@ -345,31 +341,4 @@ function sanitizeAnswers(
 
 function addDays(date: Date, days: number): Date {
   return new Date(date.getTime() + days * 86_400_000);
-}
-
-function formatCell(value: unknown): string {
-  if (value === null || value === undefined) return "";
-  if (Array.isArray(value)) return value.map((item) => String(item)).join("; ");
-  if (typeof value === "object") {
-    const record = value as Record<string, unknown>;
-    if (typeof record.granted === "boolean") return record.granted ? "granted" : "not granted";
-    return JSON.stringify(record);
-  }
-  return String(value);
-}
-
-/**
- * RFC 4180 quoting, plus the two rules an export must not get wrong (RFC-REPORTS-001 §6):
- *
- * - **every cell is quoted**, so a value containing a comma, quote or newline cannot shift a column;
- * - a value beginning with a formula character (`= + - @`, tab, CR, LF) is prefixed with a **tab inside
- *   the quotes**. OWASP's warning matters here: the common `'` prefix is stripped by Excel on re-save,
- *   while the tab survives. The tab becomes part of the data for a programmatic consumer — the correct
- *   trade for a file whose destination is a spreadsheet.
- */
-const FORMULA_PREFIX = /^[=+\-@\t\r\n]/;
-
-function csvCell(value: string): string {
-  const guarded = FORMULA_PREFIX.test(value) ? `\t${value}` : value;
-  return `"${guarded.replace(/"/g, '""')}"`;
 }

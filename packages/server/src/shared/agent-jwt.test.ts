@@ -67,10 +67,7 @@ describe("verifyZitadelAgentToken", () => {
 
   it("rejects a token whose act.sub is not a string", async () => {
     expect(
-      await verifyZitadelAgentToken(
-        token(payload({ act: { iss: issuer, sub: 42 } })),
-        options,
-      ),
+      await verifyZitadelAgentToken(token(payload({ act: { iss: issuer, sub: 42 } })), options),
     ).toBeNull();
   });
 
@@ -92,10 +89,7 @@ describe("verifyZitadelAgentToken", () => {
   it("rejects a token whose lifetime exceeds the limit", async () => {
     const now = Math.floor(Date.now() / 1000);
     expect(
-      await verifyZitadelAgentToken(
-        token(payload({ iat: now, exp: now + 3600 })),
-        options,
-      ),
+      await verifyZitadelAgentToken(token(payload({ iat: now, exp: now + 3600 })), options),
     ).toBeNull();
   });
 

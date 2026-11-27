@@ -314,10 +314,7 @@ const agentKeyRotationsTotal = new client.Counter({
   registers: [registry],
 });
 
-export function recordAgentUserInfo(
-  result: "hit" | "miss" | "error",
-  seconds: number,
-): void {
+export function recordAgentUserInfo(result: "hit" | "miss" | "error", seconds: number): void {
   agentUserInfoCacheTotal.inc({ result });
   agentUserInfoDuration.observe({ result }, seconds);
 }

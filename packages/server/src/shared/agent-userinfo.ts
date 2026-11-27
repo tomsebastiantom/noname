@@ -10,9 +10,7 @@ import { recordAgentUserInfo } from "./metrics";
 const cache = new Map<string, { expiresAt: number; claims: Record<string, unknown> }>();
 const TTL_MS = 60_000;
 
-export async function resolveAgentUserInfo(
-  token: string,
-): Promise<Record<string, unknown> | null> {
+export async function resolveAgentUserInfo(token: string): Promise<Record<string, unknown> | null> {
   const key = token.slice(-40);
   const started = performance.now();
   const cached = cache.get(key);

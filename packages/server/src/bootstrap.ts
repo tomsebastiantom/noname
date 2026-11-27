@@ -1,4 +1,5 @@
 import { expandPermissionsFromKeys, isPlatformRole, PERMISSIONS } from "@noname/auth";
+import { labelOf } from "@noname/documents";
 import {
   createCommerceActivityProjector,
   createCommerceContribution,
@@ -69,6 +70,7 @@ import {
 import { listDueScheduled, markScheduledProcessed } from "./domains/notifications/scheduled";
 import { createReleaseDomain } from "./domains/release";
 import { createGateVerdictService } from "./domains/release/verdict";
+import { createReportsDomain } from "./domains/reports";
 import { createSchedulesDomain } from "./domains/schedules";
 import type { ScheduleHandler } from "./domains/schedules/definitions";
 import { createSecretsDomain } from "./domains/secrets";
@@ -727,11 +729,34 @@ export async function createApp(): Promise<Hono> {
   // `form_submissions` row. Built here (before the schedules) so the retention sweep can purge expired submissions;
   // the public capabilities and the fan-out are registered after the other domains exist.
   const formsService = createFormsService({ storage });
+  const formSubmissionsRepository = createPostgresFormSubmissionsRepository(db);
   const formSubmissions = createFormSubmissionsService({
     forms: formsService,
-    submissions: createPostgresFormSubmissionsRepository(db),
+    submissions: formSubmissionsRepository,
     counter: redisCounter,
   });
+
+  // ---- Reports (RFC-REPORTS-001) ---------------------------------------------
+  // The export object: row + stored file + signed link. One dataset for now (forms submissions), read
+  // through the forms repository so reports never owns another domain's SQL.
+  const reports = createReportsDomain({
+    db,
+    submissions: {
+      form: async (orgId, formId) => {
+        const form = await formsService.get(orgId, formId);
+        return form
+          ? {
+              fields: form.definition.fields.map((field) => ({
+                key: field.key,
+                label: labelOf(field),
+              })),
+            }
+          : null;
+      },
+      rows: (orgId, formId, limit) => formSubmissionsRepository.exportRows(orgId, formId, limit),
+    },
+  });
+  app.route("/api/reports", reports.routes);
 
   /**
    * Retention sweep: everything soft-deleted longer than RETENTION_DAYS.

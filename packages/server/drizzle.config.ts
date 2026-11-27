@@ -21,6 +21,7 @@ export default defineConfig({
     "./src/domains/webhooks/schema.ts",
     "./src/domains/webhooks/inbound-schema.ts",
     "./src/domains/forms/schema.ts",
+    "./src/domains/reports/schema.ts",
     "./src/domains/workflows/schema.ts",
   ],
   out: "./drizzle",

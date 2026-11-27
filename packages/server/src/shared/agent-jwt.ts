@@ -1,9 +1,9 @@
 import {
   expandPermissionsFromKeys,
-  orgIdFromTokenPayload,
-  verifyAccessToken,
   type JwkResolver,
+  orgIdFromTokenPayload,
   type PermissionKey,
+  verifyAccessToken,
 } from "@noname/auth";
 
 /**

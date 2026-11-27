@@ -3,9 +3,9 @@ import { describe, expect, it, vi } from "vitest";
 import {
   buildServiceAccountAssertion,
   exchangeDelegatedToken,
-  serviceAccountToken,
   type FetchLike,
   type ServiceAccountKey,
+  serviceAccountToken,
   ZitadelTokenError,
 } from "./zitadel-token";
 
@@ -68,8 +68,12 @@ describe("serviceAccountToken", () => {
   });
 
   it("fails closed with a typed error on a non-2xx response", async () => {
-    const fetchImpl = vi.fn(async () => response({ error: "invalid_grant", error_description: "bad assertion" }, 400)) as unknown as FetchLike;
-    const error = await serviceAccountToken({ issuer, key }, fetchImpl).catch((cause: unknown) => cause);
+    const fetchImpl = vi.fn(async () =>
+      response({ error: "invalid_grant", error_description: "bad assertion" }, 400),
+    ) as unknown as FetchLike;
+    const error = await serviceAccountToken({ issuer, key }, fetchImpl).catch(
+      (cause: unknown) => cause,
+    );
     expect(error).toBeInstanceOf(ZitadelTokenError);
     expect(error).toMatchObject({ status: 400, errorCode: "invalid_grant" });
   });
@@ -102,14 +106,14 @@ describe("exchangeDelegatedToken", () => {
     const [url, init] = (fetchImpl as unknown as ReturnType<typeof vi.fn>).mock.calls[0]!;
     expect(url).toBe("http://localhost:8080/oauth/v2/token");
     const headers = (init as RequestInit).headers as Record<string, string>;
-    expect(headers.authorization).toBe(`Basic ${Buffer.from("client-1:secret-1").toString("base64")}`);
+    expect(headers.authorization).toBe(
+      `Basic ${Buffer.from("client-1:secret-1").toString("base64")}`,
+    );
     const body = (init as RequestInit).body as URLSearchParams;
     expect(body.get("grant_type")).toBe("urn:ietf:params:oauth:grant-type:token-exchange");
     expect(body.get("actor_token")).toBe("actor-token");
     expect(body.get("subject_token")).toBe("user-token");
-    expect(body.get("requested_token_type")).toBe(
-      "urn:ietf:params:oauth:token-type:access_token",
-    );
+    expect(body.get("requested_token_type")).toBe("urn:ietf:params:oauth:token-type:access_token");
     expect(body.get("audience")).toBe("noname-agents");
   });
 
@@ -131,7 +135,9 @@ describe("exchangeDelegatedToken", () => {
   });
 
   it("fails closed with a typed error when the exchange is rejected", async () => {
-    const fetchImpl = vi.fn(async () => response({ error: "access_denied" }, 403)) as unknown as FetchLike;
+    const fetchImpl = vi.fn(async () =>
+      response({ error: "access_denied" }, 403),
+    ) as unknown as FetchLike;
     const error = await exchangeDelegatedToken(
       { issuer, actorToken: "a", subjectToken: "s" },
       fetchImpl,
