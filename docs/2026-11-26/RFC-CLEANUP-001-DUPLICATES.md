@@ -1,6 +1,7 @@
 # RFC — CLEANUP-001: three duplicates, one rule
 
-**Status:** **Proposed — not implemented.** Each item is independently shippable.
+**Status:** **Implemented (2026-11-26).** All three items done; §3's prescription was corrected while building it —
+see §8. Each item is independently shippable.
 **Date:** 2026-11-26
 **Kind:** hygiene RFC. No product behaviour changes; the risk is in the type move (§3), not the deletions.
 **Found by:** [eval/01-ui](../2026-11-25/eval/01-ui.md) §14, [eval/05-sdk](../2026-11-25/eval/05-sdk-extensibility.md) §7,
@@ -127,3 +128,27 @@ A and C can land together; B gets its own commit so a bisect can find it.
 - `packages/client/src/components/index.tsx` and `packages/e2e/` are gone.
 - `pnpm check && pnpm typecheck && pnpm test` green.
 - [`BUILD-STATUS`](./BUILD-STATUS.md) records this RFC as **BUILT** with the grep counts as evidence.
+
+## 8. Implementation record — and a correction to §3 (2026-11-26)
+
+**All three items are done, and the grep counts above are met:** one `interface CapabilityContext` (in
+`@noname/verticals/src/commerce/types.ts`) and one `interface CatalogManifestRemote` (in
+`@noname/documents/src/manifest.ts`); `components/index.tsx` and `packages/e2e/` deleted; a test proves a vertical
+handler now receives `clientAddress`; `@noname/verticals` no longer declares `@noname/server` (it never imported it).
+
+**The correction:** §3 said "move both contracts into `@noname/shared`". That is **wrong for this repo** — the shared
+package's own README forbids domain types and DTOs, and requires **3+** consumers before anything moves there. Each
+contract has two consumers, so shared was the wrong home on both counts. The corrected rule is *the owning package*:
+
+| Contract | Canonical home | Why there |
+|---|---|---|
+| `CapabilityContext` | `@noname/verticals` (the capability contract: handlers, descriptors) | the server already depends on verticals; the dependency direction is server → contract, never the reverse |
+| `CatalogManifestRemote` | `@noname/documents` (the wire types both runtimes share) | client and server already depend on it; it is a wire shape, not a helper |
+
+Both consumers re-export, so no import path changed. The divergence was real: the verticals copy lacked
+`clientAddress`, which hid the rate-limit path from typed handlers — the test added here would have failed before.
+
+**A second finding:** the client resolves `@noname/browser-sdk` through `dist/*.d.ts` (recorded in RFC-PREVIEW-002 §8).
+The same class of trap applies to type moves across packages: source exports are only seen after the owning package's
+declarations exist. Here both owning packages are source-exported (`".": "./src/index.ts"`), so no build step was
+needed — but that is a property to check, not to assume.

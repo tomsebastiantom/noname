@@ -91,7 +91,7 @@ default until an operator enables it.
 | [REVIEW-LINK-OPTIONS](../2026-11-21/REVIEW-LINK-OPTIONS.md) | **SPEC-ONLY** | design for the above | — |
 | [RFC-PREVIEW-001](./RFC-PREVIEW-001-AUDIENCE-PREVIEW.md) | **BUILT** (this change) | server-side `previewAudience` on `/api/edge/schema`, permission-gated, no attribution writes | the `environment` seam (unpublished content) remains PREVIEW-IMPLEMENTATION-PLAN P0 |
 | [RFC-PREVIEW-002](./RFC-PREVIEW-002-PICKER-AND-ATTRIBUTION.md) | **BUILT — S1–S3** | SDK tags every event from the context (caller cannot un-tag); the client feeds the server-confirmed preview field; one picker button per audience row with a pure URL helper; 6 tests | S4 is the manual staging script (needs a seeded tenant + browser); S5 report filtering stays gated |
-| [RFC-CLEANUP-001](./RFC-CLEANUP-001-DUPLICATES.md) | **SPEC-ONLY** | none yet; the three duplicates were re-verified today | delete the dead component file and the stray `packages/e2e`; unify `CapabilityContext` + `CatalogManifestRemote` in `@noname/shared` |
+| [RFC-CLEANUP-001](./RFC-CLEANUP-001-DUPLICATES.md) | **BUILT** | one `CapabilityContext` (`@noname/verticals`), one `CatalogManifestRemote` (`@noname/documents`), both re-exported; dead `components/index.tsx` and stray `packages/e2e` deleted; verticals no longer depends on `@noname/server`; a test proves a vertical handler receives `clientAddress` | §8 records a correction: `@noname/shared` forbids DTOs, so the owning package is the home |
 
 ### 3.5 Reports, pack, integrity
 
@@ -130,12 +130,14 @@ default until an operator enables it.
    same seam (P1). The snapshot's references now resolve from the snapshot, so a preview page is coherent.
 3. **Preview S4 + S5** — the picker and the event tag are built (RFC-PREVIEW-002 S1–S3). Remaining: run the five-check
    staging script (S4), and default report filtering (S5) only on its trigger.
-4. **Duplicates cleanup** — [RFC-CLEANUP-001](./RFC-CLEANUP-001-DUPLICATES.md): dead component set,
-   hand-duplicated types, the stray `packages/e2e` directory.
-5. **Reports** — RFC-REPORTS-001; the workflow `export` step is one consumer of it, not the blocker.
-6. **Forms 002/003/004** — logic, capture/ops, AI authoring.
-7. **Comms 005** — now fully unblocked: the runner and all four v1.1 features exist (§3.1). P3.
-8. **Gated** — 007 code step, pack G1, compute: each on its named trigger, not on enthusiasm.
+4. **Reports** — RFC-REPORTS-001; the workflow `export` step is one consumer of it, not the blocker.
+5. **Forms 002/003/004** — logic, capture/ops, AI authoring.
+6. **Comms 005** — now fully unblocked: the runner and all four v1.1 features exist (§3.1). P3.
+7. **Gated** — 007 code step, pack G1, compute: each on its named trigger, not on enthusiasm.
+
+**Duplicates cleanup is done** ([RFC-CLEANUP-001](./RFC-CLEANUP-001-DUPLICATES.md)): both contracts have one
+definition, the dead component file and stray `packages/e2e` are gone, and §8 records that the RFC's own
+"move to `@noname/shared`" prescription was wrong for this repo.
 
 **Workflow P2 is complete** (all four v1.1 features: transform, retry/catch, foreach, sub-workflows). The two gaps
 those features deliberately leave — a wait inside a foreach, a sub-workflow that parks — are recorded in
