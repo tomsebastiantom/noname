@@ -1,10 +1,9 @@
 ---
 name: noname-dev
 description: >-
-  Restart the full Noname local dev stack (podman infra reset +
-  init:zitadel + db:push + seed:demo) and verify end-to-end via
-  browser MCP. Use when you need a clean, verified environment
-  before changing code so regressions are caught immediately.
+  Restart and verify the Noname local dev stack: check infra (Rancher Desktop; do not wipe
+  volumes by default), start API (:3100, never 3000), edge worker (:8787) and client (:5173),
+  seed demo, then verify in a real browser (MCP or direct Playwright).
 whenToUse: >-
   Before any noname change: reset infra (down -v / up -d),
   restart server (:3000), edge (:8787), client (:5173),
@@ -52,21 +51,37 @@ pnpm --filter @noname/server db:push
 
 In separate terminals (or background jobs):
 
-```bash
-# Terminal 1 — API
-pnpm dev                        # server :3000 (tsx watch)
-
-# Terminal 2 — Edge
-pnpm --filter @noname/workers dev   # :8787 (wrangler)
-
+```powershell
+# Terminal 1 — API, on 3100. NOT 3000.
+$env:PORT = "3100"; pnpm --filter @noname/server dev    # tsx watch
+# Terminal 2 — Edge worker (wrangler), proxies /api to API_ORIGIN
+pnpm --filter @noname/workers dev                        # :8787
 # Terminal 3 — Client
-pnpm --filter @noname/client dev    # :5173 (rspack)
+pnpm --filter @noname/client dev                         # :5173 (rspack)
 ```
 
-Add `yogastore.localhost` to `C:\Windows\System32\drivers\etc\hosts`:
+**Do not try to make 3000 work.** Windows reserves ports **2964–3063** (WinNAT/Hyper-V), so binding 3000 fails with
+`EACCES` — this is not a code bug and not something to "fix". The chain is fixed by config, not convention:
+
+```
+browser :5173  ->  rspack proxy /api/*  ->  worker :8787  ->  API http://127.0.0.1:3100
+```
+
+`packages/workers/wrangler.toml` pins `API_ORIGIN = "http://127.0.0.1:3100"`, and the client proxies **only `/api/*`**
+(routes outside `/api` are not proxied in dev — put API routes under `/api`).
+
+Add `yogastore.localhost` to `C:\Windows\System32\drivers\etc\hosts` (Chrome maps `*.localhost` itself, so this is only
+needed for curl/other tools):
 
 ```
 127.0.0.1  yogastore.localhost
+```
+
+Health through the real chain (should return the tenant's org id):
+
+```powershell
+curl.exe -s --resolve yogastore.localhost:5173:127.0.0.1 `
+  http://yogastore.localhost:5173/api/tenants/resolve/yogastore
 ```
 
 ## Fourth step: seed demo
@@ -77,15 +92,37 @@ pnpm seed:demo
 
 This creates `yogastore` store slug, demo layouts, users (`admin@zitadel.localhost` / `NonameAdmin1!`).
 
-## Fifth step: verify via browser MCP
+## Fifth step: verify in a browser
 
-The browser MCP server is registered in the DSH web profile (`mcp-client` plugin). Once connected, these tools are available:
+Prefer the registered MCP tools when they exist (`mcp__browser__navigate|snapshot|click|fill`). If they are **not**
+listed, drive Playwright directly — this recipe is known to work on this machine:
 
-- `mcp__browser__navigate` — navigate to URL
-- `mcp__browser__snapshot` — screenshot + DOM state
-- `mcp__browser__click` — click element by selector
-- `mcp__browser__fill` — fill form fields
-- `mcp__browser__wait_for_navigation` — wait for page load
+```js
+// node script; resolve playwright-core from the MCP package, and point at the cached Chromium
+const mcpEntry = require.resolve("@playwright/mcp");
+const core = require.resolve("playwright-core", { paths: [require("path").dirname(mcpEntry)] });
+const { chromium } = require(core);
+const browser = await chromium.launch({
+  headless: true,
+  executablePath:
+    "C:/Users/TomSebastian/AppData/Local/ms-playwright/chromium-1234/chrome-win64/chrome.exe",
+});
+```
+
+- Write screenshots to `.playwright-mcp/` (`preview-bar-on.png`, `preview-bar-off.png`, …).
+- Collect `page.on("console")` errors and `page.on("pageerror")`; a blank `#root` with no `/api` requests means the
+  client bundle did not build (check `client-dev.log` for `JSON parse error` — that is the BOM trap above).
+- The app renders "Loading…" until `/api/tenants/resolve/<slug>` and `/api/edge/schema/<slug>` succeed; assert on visible
+  text, not on HTML presence.
+
+**Preview flow (the one this skill was extended for):**
+
+1. Mint a session on the API and open its enter URL **on the host you will browse**:
+   `http://yogastore.localhost:5173/api/preview/enter?token=…` (proxied to the API). It answers `302` and sets
+   `nn_preview` (HttpOnly).
+2. Load `/` — the bar text **"unpublished changes"** must be visible.
+3. Click **Exit preview** — the bar must disappear and the page return to live.
+4. Negative check: open `/` without the cookie and assert the bar is absent.
 
 Smoke-test script (`skills/noname-dev/verify.sh`):
 
