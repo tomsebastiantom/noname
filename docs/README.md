@@ -10,6 +10,7 @@ only changes when a month starts or the orientation below changes.
 
 - [WHAT-ARE-WE](2026-11-23/WHAT-ARE-WE.md) — what the product is, on one page, so it stops moving.
 - [BUILD-STATUS](2026-11-26/BUILD-STATUS.md) — **what is built vs only written**, with a code anchor per RFC; the register to check before planning or building.
+- [Repository audit](2026-11-26/code-audit/README.md) — **every package reviewed for architecture, code smells, DDD and scale** (190 findings → 12 root causes, 37 S1, no code changed); start with its [executive summary](2026-11-26/code-audit/00-EXECUTIVE-SUMMARY.md), then the [plan](2026-11-26/code-audit/06-REMEDIATION-PLAN.md).
 - [DECISIONS-AND-SCOPE](2026-11-21/DECISIONS-AND-SCOPE.md) — the standing decisions and their triggers.
 - [PLATFORM-PLAY](2026-11-21/PLATFORM-PLAY.md) — what we sell, to whom, at what price.
 - [RFC-WORKFLOW-001](2026-11-25/RFC-WORKFLOW-001-EXECUTION-MODEL.md) — the execution model for long-running processes.
