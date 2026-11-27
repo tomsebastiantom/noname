@@ -130,9 +130,11 @@ blocked in this environment by a down Zitadel (`/api/auth/*/login` → 502); the
 **Design gap found by the browser test — fixed 2026-11-27.** Sign-in succeeded, but the authenticated enter navigation
 answered 401 (JWT in `sessionStorage`, no cookie on the navigation). Root cause: authorization and cookie delivery were
 split across two mechanisms. Fixed by activating on mint (`POST /api/preview/sessions` sets `nn_preview` itself) and by
-making exit public; the enter route is deleted. Browser-verified: signed-in editor → mint sets HttpOnly cookie → bar
-renders → Exit clears the cookie and the bar disappears. The shareable link returns with P3's revocation design.
-## 2.1 Content is documents too — so a preview is a *changeset*, not a page
+making exit public; the enter route is deleted. **Browser-verified (2026-11-27, Playwright + cached Chromium):** with the
+preview cookie present the storefront renders the bar; clicking **Exit preview** issues `POST /api/preview/exit` → **200**,
+the cookie count goes **1 → 0** and the bar disappears. The mint step itself is covered by unit tests (the browser run
+used a directly-set cookie because the dev API port was contested by another session); the edge `Sec-Fetch-Site` guard was
+verified separately against the running worker (cross-site → 403, same-origin → 200).
 
 This is the caveat that re-scoped P0. Sections are bound to content (products, collections, assets), and **content
 documents have their own draft/published state in the same table**. A preview that only carried the layout would render
