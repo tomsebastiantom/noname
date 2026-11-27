@@ -1,4 +1,5 @@
 /** Read/write login branding — settings data, not a layout copy. */
+import { overlayLoginBranding, readLoginBranding } from "@noname/documents";
 import { apiFetch, apiFetchVoid } from "../lib/api";
 
 export interface LoginBrandingValues {
@@ -21,55 +22,18 @@ const DEFAULTS: LoginBrandingValues = {
   footerText: "",
 };
 
-type SpecElement = {
-  type?: string;
-  props?: Record<string, unknown>;
-  children?: string[];
-};
-
-type LayoutSpec = {
-  root?: string;
-  elements?: Record<string, SpecElement>;
-};
-
-function findByType(spec: LayoutSpec, type: string): SpecElement | null {
-  const elements = spec.elements ?? {};
-  for (const el of Object.values(elements)) {
-    if (el?.type === type) return el;
-  }
-  return null;
-}
-
-function str(value: unknown): string {
-  return typeof value === "string" ? value : "";
-}
-
-function loginViews(
-  props: SpecElement["props"],
-): Record<string, { title?: string; description?: string | null }> {
-  const views = props?.views;
-  if (views && typeof views === "object" && !Array.isArray(views)) {
-    return views as Record<string, { title?: string; description?: string | null }>;
-  }
-  return {};
-}
-
 export function extractLoginBranding(spec: Record<string, unknown>): LoginBrandingValues {
-  const layout = spec as LayoutSpec;
-  const auth = findByType(layout, "AuthLayout");
-  const form = findByType(layout, "LoginForm");
-  const authProps = auth?.props ?? {};
-  const formProps = form?.props ?? {};
-  const loginView = loginViews(formProps).login ?? {};
+  // The element/prop mapping lives in @noname/documents, shared with the edge response path.
+  const raw = readLoginBranding(spec);
 
   return {
-    layout: authProps.layout === "split" ? "split" : "centered",
-    brandTitle: str(authProps.brandTitle),
-    brandSubtitle: str(authProps.brandSubtitle),
-    title: str(loginView.title) || DEFAULTS.title,
-    subtitle: str(loginView.description),
-    logoUrl: str(formProps.logoUrl),
-    footerText: str(formProps.footerText),
+    layout: raw.layout ?? DEFAULTS.layout,
+    brandTitle: raw.brandTitle ?? "",
+    brandSubtitle: raw.brandSubtitle ?? "",
+    title: raw.title ?? DEFAULTS.title,
+    subtitle: raw.subtitle ?? "",
+    logoUrl: raw.logoUrl ?? "",
+    footerText: raw.footerText ?? "",
   };
 }
 
@@ -134,35 +98,15 @@ export function applyLoginBranding(
   spec: Record<string, unknown>,
   values: LoginBrandingValues,
 ): Record<string, unknown> {
-  const next = structuredClone(spec) as LayoutSpec;
-  const auth = findByType(next, "AuthLayout");
-  const form = findByType(next, "LoginForm");
-
-  if (auth?.props) {
-    auth.props = {
-      ...auth.props,
-      layout: values.layout,
-      brandTitle: values.brandTitle.trim() || null,
-      brandSubtitle: values.brandSubtitle.trim() || null,
-    };
-  }
-
-  if (form?.props) {
-    const views = loginViews(form.props);
-    form.props = {
-      ...form.props,
-      logoUrl: values.logoUrl.trim() || null,
-      footerText: values.footerText.trim() || null,
-      views: {
-        ...views,
-        login: {
-          ...(views.login ?? {}),
-          title: values.title.trim() || DEFAULTS.title,
-          description: values.subtitle.trim() || null,
-        },
-      },
-    };
-  }
-
-  return next as Record<string, unknown>;
+  // Admin editor policy: an emptied field clears the value in the spec. The response path keeps the product
+  // default instead, because a tenant that never set a title should not blank the shared one.
+  return overlayLoginBranding(spec, {
+    layout: values.layout,
+    brandTitle: values.brandTitle.trim() || null,
+    brandSubtitle: values.brandSubtitle.trim() || null,
+    title: values.title.trim() || DEFAULTS.title,
+    subtitle: values.subtitle.trim() || null,
+    logoUrl: values.logoUrl.trim() || null,
+    footerText: values.footerText.trim() || null,
+  }).spec;
 }

@@ -36,6 +36,16 @@ export {
   labelFromContentData,
   pickLocalizedValue,
 } from "./locale";
+export {
+  LOGIN_AUTH_TYPE,
+  LOGIN_FORM_TYPE,
+  type LoginBrandingOverlay,
+  type LoginBrandingPatch,
+  type LoginBrandingValues,
+  type LoginLayout,
+  overlayLoginBranding,
+  readLoginBranding,
+} from "./login-branding";
 export type { CatalogManifestRemote } from "./manifest";
 export type { ContentEntryRef, DocumentRef, MediaRef } from "./refs";
 export {
