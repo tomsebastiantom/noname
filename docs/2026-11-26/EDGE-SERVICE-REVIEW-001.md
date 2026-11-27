@@ -112,6 +112,10 @@ Each step was applied alone and verified before the next one started.
 | E9 (visibility + builder) | server `tsc` + 8 suites | clean / 41 passed |
 | E5 + E4 tests | edge suite | 38 passed (5 new in `lane-policy.test.ts`) |
 | lint | `biome check` on the six changed/added files | clean |
+| typecheck | `tsc --noEmit` in `contracts`, `documents`, `server`, `client` | clean (4/4) |
+| shape parity | call-count diff of `getSchema` before/after the phase split | `layout.resolve` 8/8, audience calls 1/1, `filterSpecForPermissions` 3/3, `analytics` 2/2 — only the intended deltas (`console.info` 1→2, one response builder) |
+| **full suite** | `npx vitest run` (whole repo) | **300 files / 1640 tests passed, 13 skipped, 0 failed** (exit 0) |
+| client/runtime | `applyLoginBranding` / `extractLoginBranding` have no callers outside their own test | the delegation cannot change a rendered page |
 
 ### What the new tests pin
 
@@ -129,9 +133,11 @@ Each step was applied alone and verified before the next one started.
 1. **`packages/documents/src/forms.ts` fails `biome check`** with three long-line formatting errors
    (lines ~393, ~442, ~469). Pre-existing, unrelated to this change, left untouched.
 2. **A concurrent session was editing this checkout** during the review (it moved the edge wire types to
-   `@noname/contracts` and rewired the client loader, and added a `service.test.ts` case). All edits here
-   used exact-match replacements so the two changes overlap safely, but the review doc's line numbers refer
-   to the file as of 2026-11-26 21:1x.
+   `@noname/contracts` and rewired the client loader). Commit `f27083c` swept the in-progress `service.ts`
+   edit into its own contracts commit, leaving `HEAD` importing `overlayLoginBranding` from a module that
+   was not yet committed — a broken build for anyone checking out `HEAD` clean. Repaired by `e13b917`,
+   which commits the `@noname/documents` module, the client delegation and the new tests together. Working
+   tree and `HEAD` now agree for every code file.
 3. **`strippedActions` / `removedNav` from `filterSpecForPermissions` are still dropped on the floor.** They
    are returned by the projection and never logged or returned, unlike `dropped`. If the RFC wanted that
    telemetry (decision 18), this response is the place to add it.

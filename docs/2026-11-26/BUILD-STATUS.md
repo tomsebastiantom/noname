@@ -86,7 +86,7 @@ default until an operator enables it.
 | Document | Status | Evidence | What is left |
 |---|---|---|---|
 | [ADMIN-PREVIEW-AND-FLAGS-SCOPE](../2026-07-30/ADMIN-PREVIEW-AND-FLAGS-SCOPE.md) | **SUPERSEDED** | its `segments` primitive no longer exists; flags reject segment rules (`flags/flag-validation.ts:34-49`); banner added today | — (kept as history) |
-| [PREVIEW-IMPLEMENTATION-PLAN](../2026-11-21/PREVIEW-IMPLEMENTATION-PLAN.md) | **BUILT — P0 + P1/P2 (session-cookie form)** | `documents.environment` (`0026`), `content_snapshots` + `snapshot_id` (`0027`), publish-to-preview + promote (upsert, drafts untouched, double-promote refused), environment-aware `resolveDocumentRefs`, live-only public list, **signed preview sessions** (`POST /api/preview/sessions`, `/preview/enter`, `/preview/exit`), **preview reads of layout *and* content** behind that cookie, **`preview.<slug>` host** (reserved label, parser skips it), **storefront preview bar with exit**; live check: preview layout + preview content resolve different bytes from live | toolbar selectors (locale/segment/revision), P3 share → P4 comments → P5 trace |
+| [PREVIEW-IMPLEMENTATION-PLAN](../2026-11-21/PREVIEW-IMPLEMENTATION-PLAN.md) | **BUILT — P0 + P1/P2 (session-cookie form)** | `documents.environment` (`0026`), `content_snapshots` + `snapshot_id` (`0027`), publish-to-preview + promote (upsert, drafts untouched, double-promote refused), environment-aware `resolveDocumentRefs`, live-only public list, **signed preview sessions** (`POST /api/preview/sessions`, `/preview/enter`, `/preview/exit`), **preview reads of layout *and* content** behind that cookie, **`preview.<slug>` host** (reserved label, parser skips it), **storefront preview bar with exit**; live check: preview layout + preview content resolve different bytes from live; **real HTTP flow verified** (enter → HttpOnly cookie → `previewMode: "preview"` + preview layout → exit → live) | toolbar selectors (locale/segment/revision), P3 share → P4 comments → P5 trace; **browser rendering of the bar is manual** |
 | [REVIEW-LINK-OPTIONS](../2026-11-21/REVIEW-LINK-OPTIONS.md) | **SPEC-ONLY** | design for the above | — |
 | [RFC-PREVIEW-001](./RFC-PREVIEW-001-AUDIENCE-PREVIEW.md) | **BUILT** (this change) | server-side `previewAudience` on `/api/edge/schema`, permission-gated, no attribution writes | the `environment` seam (unpublished content) remains PREVIEW-IMPLEMENTATION-PLAN P0 |
 | [RFC-PREVIEW-002](./RFC-PREVIEW-002-PICKER-AND-ATTRIBUTION.md) | **BUILT — S1–S3** | SDK tags every event from the context (caller cannot un-tag); the client feeds the server-confirmed preview field; one picker button per audience row with a pure URL helper; 6 tests | S4 is the manual staging script (needs a seeded tenant + browser); S5 report filtering stays gated |
@@ -156,9 +156,10 @@ the state above. What it built, in order:
 | Runner hardening: claim/lease, parallel sweep, fairness, retention, deadline branch, **backlog endpoint** | RFC-002 §11 H1–H11; 86 workflow tests; live smoke |
 | Workflow P2: `transform`, `retry`/`catch`, `foreach`, sub-workflows | RFC-004; 86 tests; live child-run link |
 | Preview P0 seam: `environment`, `content_snapshots`, publish-to-preview, promote, environment-aware refs | PREVIEW-IMPLEMENTATION-PLAN §2.2; live checks at each step |
-| Preview **host + toolbar**: signed sessions, preview reads of layout and content, `preview.<slug>`, storefront preview bar | PREVIEW-IMPLEMENTATION-PLAN header + §2.2; 6 session tests, 2 edge tests, live preview-vs-live check |
+| Preview **host + toolbar**: signed sessions, preview reads of layout and content, `preview.<slug>`, storefront preview bar | PREVIEW-IMPLEMENTATION-PLAN header + §2.2; 6 session tests, 2 edge tests, live preview-vs-live check, and a **real HTTP flow** (enter → HttpOnly cookie → previewMode + preview layout → exit → live) |
+| Third wire contract: edge schema response moved to `@noname/contracts` (zod schema, inferred type), client copy deleted, server re-export | RFC-CLEANUP-001 §9; 3 contract tests + the edge service parses a real response |
 | PREVIEW-002 S1–S3: SDK event tag, client context field, audience picker | RFC-PREVIEW-002 §8; 6 tests |
-| Duplicates cleanup: one `CapabilityContext`, one `CatalogManifestRemote`, dead component file and stray package removed | RFC-CLEANUP-001 §8; grep counts 1/1 |
+| Duplicates cleanup: one `CapabilityContext`, one `CatalogManifestRemote`, dead component file and stray package removed; **third contract (edge response) moved to `@noname/contracts`** | RFC-CLEANUP-001 §8–§9; grep counts 1/1; 3 contract tests |
 | Reports: CSV rules (shared), `report_exports` + download audit, HMAC link with row authority, `ObjectStorage` port with **R2**/filesystem/memory adapters (production without R2 fails at boot), one dataset, **workflow `export` step** | RFC-REPORTS-001 §2.2; live export lifecycle and end-to-end run→file→link; 4 storage tests |
 
 **What is deliberately not built** (not "in progress" — not started, and why):
@@ -172,10 +173,10 @@ the state above. What it built, in order:
 | **Forms 002/003/004**, **Comms 005** | multi-week domains; nothing was started so the tree never carries a half-built domain |
 | Gated: RFC-007 code step, pack G1, compute | unchanged — still waiting on their named triggers |
 
-**Gates at close:** `pnpm typecheck` green across all packages · `pnpm test` **1625 passed / 13 skipped** · biome clean on
+**Gates at close:** `pnpm typecheck` green across all packages · `pnpm test` **1635 passed / 13 skipped** · biome clean on
 every changed path (the ~80 pre-existing repo-wide findings are untouched) · live Postgres smokes green (workflow
-sub-run + backlog, preview changeset, preview-vs-live layout+content, report export lifecycle, run→export→link) ·
-working tree clean.
+sub-run + backlog, preview changeset, preview-vs-live layout+content, report export lifecycle, run→export→link) · a
+**real HTTP preview flow** against a running server (enter → HttpOnly cookie → preview mode → exit) · working tree clean.
 
 **To resume:** read §4 top to bottom; each item's "remaining" column is its definition of done. The register rule still
 applies — a row changes in the same commit as the code.

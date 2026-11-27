@@ -7,8 +7,11 @@ On top of that: **`POST /api/preview/sessions`** mints a one-hour signed session
 an HttpOnly cookie, **`/api/edge/schema`** resolves layout *and* content from the preview environment when that cookie
 is valid, and the storefront renders a **preview bar with an exit action**. The **`preview.<tenant-slug>` host** maps to
 the same store (the label is reserved, and the shared slug parser skips it). **Not in this form:** the toolbar's
-locale/segment controls, share links (P3), comments (P4), the decision trace (P5). Verified against Postgres: a preview
-layout and a preview content entry resolve different bytes from live; session mint/enter/exit and expiry are unit-tested.
+locale/segment controls, share links (P3), comments (P4), the decision trace (P5). **Verified two ways:** unit tests, and a
+**real HTTP flow against a live server** — `GET /preview/enter?token=…` returned **302 with an HttpOnly `nn_preview`
+cookie**, the following `GET /api/edge/schema` returned `previewMode: "preview"` with the **preview** layout, the session
+probe reported the snapshot id, and `POST /preview/exit` returned the page to the **live** layout. What that flow does
+not cover is the browser rendering the bar itself — that stays a manual check.
 The *variant* half of admin preview shipped separately as
 [`RFC-PREVIEW-001`](../2026-11-26/RFC-PREVIEW-001-AUDIENCE-PREVIEW.md).
 **Date:** 2026-11-21 · **Design:** [`REVIEW-LINK-OPTIONS.md`](REVIEW-LINK-OPTIONS.md)
