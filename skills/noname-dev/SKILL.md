@@ -26,6 +26,11 @@ Infra here is **Rancher Desktop (moby)**, not a podman machine: ports are forwar
   "Third step" — start the app processes.
 - If infra is genuinely down, ask the user to start Rancher Desktop. Do not claim a restart you did not do.
 - `pnpm --filter @noname/server db:push` still applies schema changes and needs only Postgres.
+- **Never rewrite files with PowerShell `Set-Content -Encoding utf8` here.** Windows PowerShell writes a UTF-8 **BOM**
+  and reads UTF-8 as ANSI, so one round-trip both adds a BOM and turns `—` into `â€”`. rspack then refuses to parse
+  `packages/client/package.json` ("JSON parse error: expected value at line 1 column 1") and the storefront renders
+  blank. Use the editor tools; if a rewrite is unavoidable, use
+  `[IO.File]::WriteAllText(path, [IO.File]::ReadAllText(path, [Text.Encoding]::UTF8), (New-Object Text.UTF8Encoding($false)))`.
 
 ## First step: reset infra (destructive but clean — only on explicit request)
 

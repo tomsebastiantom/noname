@@ -8,7 +8,7 @@ an HttpOnly cookie, **`/api/edge/schema`** resolves layout *and* content from th
 is valid, and the storefront renders a **preview bar with an exit action**. The **`preview.<tenant-slug>` host** maps to
 the same store (the label is reserved, and the shared slug parser skips it). **Not in this form:** the toolbar's
 locale/segment controls, share links (P3), comments (P4), the decision trace (P5). **Verified two ways:** unit tests, and a
-**real HTTP flow against a live server** — `GET /preview/enter?token=…` returned **302 with an HttpOnly `nn_preview`
+**real HTTP flow against a live server** — `GET /api/preview/enter?token=…` returned **302 with an HttpOnly `nn_preview`
 cookie**, the following `GET /api/edge/schema` returned `previewMode: "preview"` with the **preview** layout, the session
 probe reported the snapshot id, and `POST /preview/exit` returned the page to the **live** layout. What that flow does
 not cover is the browser rendering the bar itself — that stays a manual check.
@@ -72,10 +72,19 @@ inserting a second live row collides on `documents_tenant_type_key`. Publish-to-
 preview namespace. Both operations are therefore upserts inside a transaction, and the drafts never collide.
 
 **Session decision (2026-11-26).** The preview credential is a **cookie set by the host that will browse it**, not a
-query parameter: `/preview/enter?token=` runs on the preview host and the token never appears in a normal page URL. That
-means the flow is "mint → open the enter URL **on the host you intend to browse**"; the toolbar's exit action posts to
-`/preview/exit` because the cookie is HttpOnly. There is **no server-side revocation list** — a one-hour TTL is the
-revocation window, stated rather than implied. A separate finding: the client kept its own copy of the edge response
+query parameter: `/api/preview/enter?token=` runs on the preview host and the token never appears in a normal page URL.
+That means the flow is "mint → open the enter URL **on the host you intend to browse**"; the toolbar's exit action posts
+to `/api/preview/exit` because the cookie is HttpOnly. There is **no server-side revocation list** — a one-hour TTL is the
+revocation window, stated rather than implied.
+
+**Entry is authenticated, and that is deliberate.** An earlier cut made `/api/preview/enter|exit|session` public (the
+token alone as credential). That is the right shape for a *shareable review link* — the P3 design, which needs
+revocation, approval and audit — but it widens the unauthenticated edge surface for no reason while the only consumer is
+a signed-in editor. So: **admin preview now goes through the normal edge JWT**; the token-verified public entry lands
+with P3 and its own design, not as a bypass added early. Two supporting fixes came out of running the stack: the
+sessions live under `/api` because the dev client proxies only `/api/*` (otherwise the enter link hit the SPA fallback
+and exit could not clear the cookie), and the edge proxy now sets `redirect: "manual"` so the API's 302 + `Set-Cookie`
+reaches the browser instead of being followed on the API origin. A separate finding: the client kept its own copy of the edge response
 shape (`EdgeSchemaResponse` in `use-app-page-loader.ts`), a third wire-type duplication that
 [RFC-CLEANUP-001](../2026-11-26/RFC-CLEANUP-001-DUPLICATES.md) did not list. **Fixed the same day:** the contract now
 lives in `@noname/contracts` as a zod schema with an inferred type, and the edge service test parses a real response
