@@ -177,18 +177,45 @@ export function createContentService(
       return published;
     },
 
-    async resolve(orgId, type, id, locale) {
+    async resolve(orgId, type, id, locale, resolveOptions = {}) {
       const existing = await storage.findDocumentById(orgId, id);
       // Tenant boundary: see findById above.
       if (!existing || existing.orgId !== orgId || existing.type !== type) return null;
+
+      // A preview session reads the preview environment: the snapshot's copy when one is named,
+      // otherwise whatever preview row exists. The live row is a fallback only for an entry the
+      // snapshot does not contain, which is the correct "unchanged content" case.
+      let row = existing;
+      if (resolveOptions.environment === "preview") {
+        const snapshotRow = resolveOptions.snapshotId
+          ? await storage.findSnapshotDocument(
+              orgId,
+              resolveOptions.snapshotId,
+              existing.type,
+              existing.key,
+              existing.segment,
+            )
+          : null;
+        row =
+          snapshotRow ??
+          (await storage.findDocument(
+            orgId,
+            existing.type,
+            existing.key,
+            existing.segment,
+            "preview",
+          )) ??
+          existing;
+      }
+
       const schema = await storage.findContentTypeByName(orgId, type);
       const { defaultLocale } = await resolveTenantLocales(storage, orgId);
 
       const resolved: Record<string, unknown> = {};
-      if (!schema) return existing.data;
+      if (!schema) return row.data;
 
       for (const field of schema.schema.fields) {
-        const value = existing.data[field.key];
+        const value = row.data[field.key];
         if (value === undefined) continue;
         let resolvedValue: unknown;
         if (field.isLocalizable && value && typeof value === "object" && !Array.isArray(value)) {

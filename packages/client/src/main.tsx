@@ -30,6 +30,15 @@ function exitPreviewHref(): string {
   return `${url.pathname}${url.search}${url.hash}`;
 }
 
+/** Leave the preview environment: the cookie is HttpOnly, so the server clears it. */
+async function exitEnvironmentPreview(): Promise<void> {
+  try {
+    await fetch("/preview/exit", { method: "POST", credentials: "same-origin" });
+  } finally {
+    window.location.assign("/");
+  }
+}
+
 const EditPageView = lazy(() => import("./editor").then((m) => ({ default: m.EditPageView })));
 
 function App() {
@@ -52,6 +61,7 @@ function App() {
     loading,
     navigating,
     preview,
+    previewMode,
     loadPage,
   } = page;
   const panelRoute = composeMode === "panel";
@@ -158,6 +168,19 @@ function App() {
           <a className="underline" href={exitPreviewHref()}>
             Exit preview
           </a>
+        </div>
+      ) : null}
+      {previewMode === "preview" ? (
+        <div
+          className="shrink-0 border-b border-emerald-500/40 bg-emerald-500/10 px-4 py-2 text-sm text-emerald-900 dark:text-emerald-200"
+          role="status"
+        >
+          Previewing <strong>unpublished changes</strong> — this page is resolved from the preview
+          environment.
+          {" · "}
+          <button type="button" className="underline" onClick={() => void exitEnvironmentPreview()}>
+            Exit preview
+          </button>
         </div>
       ) : null}
       {error ? (

@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { assertValidStoreSlug, normalizeStoreSlug, storeSlugFromHost } from "./store-slug";
+import {
+  assertValidStoreSlug,
+  isPreviewHost,
+  normalizeStoreSlug,
+  storeSlugFromHost,
+} from "./store-slug";
 
 describe("normalizeStoreSlug", () => {
   it("trims and lowercases", () => {
@@ -28,5 +33,19 @@ describe("storeSlugFromHost", () => {
 
   it("returns null for bare localhost", () => {
     expect(storeSlugFromHost("localhost:5173")).toBeNull();
+  });
+
+  it("maps a preview host to the tenant's slug", () => {
+    expect(storeSlugFromHost("preview.yogastore.localhost:5173")).toBe("yogastore");
+    expect(storeSlugFromHost("preview.yoga.example.com")).toBe("yoga");
+  });
+
+  it("recognises a preview host, and a normal host is not one", () => {
+    expect(isPreviewHost("preview.yogastore.localhost:5173")).toBe(true);
+    expect(isPreviewHost("yogastore.localhost")).toBe(false);
+  });
+
+  it("does not let a tenant claim the preview label", () => {
+    expect(() => assertValidStoreSlug("preview")).toThrow(/reserved/i);
   });
 });

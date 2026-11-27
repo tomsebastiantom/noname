@@ -528,6 +528,8 @@ export interface ContentDocumentService {
     type: string,
     id: string,
     locale: string,
+    /** Preview session: read the preview row (optionally the snapshot's copy) instead of the live one. */
+    options?: { environment?: DocumentEnvironment; snapshotId?: string | null },
   ): Promise<Record<string, unknown> | null>;
 }
 

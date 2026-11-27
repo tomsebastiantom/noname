@@ -57,9 +57,16 @@ const dimensions = {
 
 function createService() {
   const resolvedVariants: string[] = [];
+  const resolvedOptions: Array<{ environment?: string } | undefined> = [];
   const layout = {
-    async resolve(_orgId: string, template: string, variant: string) {
+    async resolve(
+      _orgId: string,
+      template: string,
+      variant: string,
+      options?: { environment?: string },
+    ) {
       resolvedVariants.push(variant);
+      resolvedOptions.push(options);
       return {
         templateName: template,
         segment: variant,
@@ -110,6 +117,8 @@ function createService() {
     flags,
     analytics,
     resolvedVariants,
+    resolvedOptions,
+    content,
   };
 }
 
@@ -252,5 +261,39 @@ describe("Edge admin audience preview (RFC-PREVIEW-001)", () => {
 
     expect(audiences.resolveAudienceBinding).not.toHaveBeenCalled();
     expect(result.preview).toBeNull();
+  });
+
+  it("resolves the preview environment when a preview session asks for it", async () => {
+    const { service, resolvedOptions, content } = createService();
+
+    const result = await service.getSchema("org-1", {
+      template: "home",
+      url: "https://shop.example/",
+      contentRef: "product:product-1",
+      previewEnvironment: "preview",
+      previewSnapshotId: "snap-1",
+    });
+
+    expect(result.previewMode).toBe("preview");
+    // Every layout read in the request resolves preview rows, not live ones.
+    expect(resolvedOptions.length).toBeGreaterThan(0);
+    for (const options of resolvedOptions) {
+      expect(options?.environment).toBe("preview");
+    }
+    // And the merged content entry is resolved from the snapshot.
+    expect(content.resolve).toHaveBeenCalledWith("org-1", "product", "product-1", "en-US", {
+      environment: "preview",
+      snapshotId: "snap-1",
+    });
+  });
+
+  it("stays on the live environment without a preview session", async () => {
+    const { service, resolvedOptions } = createService();
+    const result = await service.getSchema("org-1", { template: "home" });
+
+    expect(result.previewMode).toBeNull();
+    for (const options of resolvedOptions) {
+      expect(options?.environment).toBeUndefined();
+    }
   });
 });

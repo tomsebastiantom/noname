@@ -16,6 +16,7 @@ const RESERVED_STORE_SLUGS = new Set([
   "health",
   "localhost",
   "login",
+  "preview",
   "static",
   "www",
 ]);
@@ -37,10 +38,19 @@ export function assertValidStoreSlug(slug: string): void {
   }
 }
 
-/** First subdomain label from a Host header or hostname (strips port). */
+/** `preview.<slug>.<tld>` serves the same store with the preview environment (RFC-REVIEW-LINK-OPTIONS). */
+export function isPreviewHost(host: string): boolean {
+  const hostname = host.split(":")[0]?.trim() ?? "";
+  return hostname.split(".")[0] === "preview";
+}
+
+/** First subdomain label from a Host header or hostname (strips port; skips a `preview.` prefix). */
 export function storeSlugFromHost(host: string): string | null {
   const hostname = host.split(":")[0]?.trim() ?? "";
-  const sub = hostname.split(".")[0];
-  if (!sub || sub === "localhost" || sub === "127") return null;
-  return sub;
+  const labels = hostname.split(".");
+  const first = labels[0];
+  if (!first || first === "localhost" || first === "127") return null;
+  // A preview host is the tenant's slug one label deeper: preview.yoga.localhost -> yoga.
+  if (first === "preview") return labels[1] || null;
+  return first;
 }

@@ -17,6 +17,7 @@ export {
 } from "./comms-providers";
 export {
   assertValidStoreSlug,
+  isPreviewHost,
   normalizeStoreSlug,
   storeSlugFromHost,
 } from "./store-slug";

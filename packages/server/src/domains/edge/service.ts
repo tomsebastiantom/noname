@@ -122,6 +122,12 @@ export function createEdgeService(
   return {
     async getSchema(siteId, options: GetSchemaOptions = {}) {
       const surface = surfaceFor(siteId);
+      // Preview environment (PREVIEW-IMPLEMENTATION-PLAN P1–P2): every layout read resolves the
+      // preview rows instead of live ones, so the page the editor sees is the snapshot, not a merge.
+      const layoutSurface = {
+        surface,
+        ...(options.previewEnvironment ? { environment: "preview" as const } : {}),
+      };
       let template = options.template ?? "home";
       let contentRef = options.contentRef ?? null;
       let locale: string | null = options.locale ?? null;
@@ -166,7 +172,7 @@ export function createEdgeService(
       // Missing decision context or a stale/misconfigured binding falls back to default.
       let layoutVariant =
         previewBinding?.variantId ?? experienceMatch?.binding.variantId ?? DEFAULT_LAYOUT_VARIANT;
-      let resolved = await layout.resolve(siteId, template, layoutVariant, { surface });
+      let resolved = await layout.resolve(siteId, template, layoutVariant, layoutSurface);
       let previewVariant: string | null = null;
       if (previewBinding) {
         if (resolved) {
@@ -175,12 +181,12 @@ export function createEdgeService(
           // The audience's variant is not published for this template: preview the default
           // and report the fallback, rather than rendering nothing.
           layoutVariant = DEFAULT_LAYOUT_VARIANT;
-          resolved = await layout.resolve(siteId, template, layoutVariant, { surface });
+          resolved = await layout.resolve(siteId, template, layoutVariant, layoutSurface);
         }
       } else if (experienceMatch && (!resolved || !verifiedUserId || !sessionId)) {
         experienceMatch = null;
         layoutVariant = DEFAULT_LAYOUT_VARIANT;
-        resolved = await layout.resolve(siteId, template, layoutVariant, { surface });
+        resolved = await layout.resolve(siteId, template, layoutVariant, layoutSurface);
       }
 
       let experience: ExperienceAttribution | null = null;
@@ -196,7 +202,7 @@ export function createEdgeService(
         } catch {
           experienceMatch = null;
           layoutVariant = DEFAULT_LAYOUT_VARIANT;
-          resolved = await layout.resolve(siteId, template, layoutVariant, { surface });
+          resolved = await layout.resolve(siteId, template, layoutVariant, layoutSurface);
         }
       }
 
@@ -232,7 +238,7 @@ export function createEdgeService(
       let shellSpec: Record<string, unknown> | null = null;
 
       if (renderAs === "panel" && shellRef) {
-        const shellResolved = await layout.resolve(siteId, shellRef, layoutVariant, { surface });
+        const shellResolved = await layout.resolve(siteId, shellRef, layoutVariant, layoutSurface);
         shellSpec = shellResolved?.spec ?? null;
       }
 
@@ -242,6 +248,14 @@ export function createEdgeService(
           locale: locale ?? undefined,
           tenantSettings,
           content,
+          ...(options.previewEnvironment
+            ? {
+                preview: {
+                  environment: "preview" as const,
+                  snapshotId: options.previewSnapshotId ?? null,
+                },
+              }
+            : {}),
         });
       }
 
@@ -256,7 +270,7 @@ export function createEdgeService(
           siteId,
           VISUAL_EDITOR_SHELL_REF,
           DEFAULT_LAYOUT_VARIANT,
-          { surface },
+          layoutSurface,
         );
         const editorShellSpec = editorShellResolved?.spec ?? null;
         if (!editorShellSpec) {
@@ -274,6 +288,7 @@ export function createEdgeService(
           requestContext: { pageKey, locale },
           experience: null,
           preview: null,
+          previewMode: options.previewEnvironment ?? null,
           contentRef: effectiveContentRef,
           dropped: [],
         };
@@ -305,11 +320,16 @@ export function createEdgeService(
             siteId,
             NO_ACCESS_TEMPLATE,
             DEFAULT_LAYOUT_VARIANT,
-            { surface },
+            layoutSurface,
           );
           if (fallback?.spec) {
             const fallbackShell = fallback.shellRef
-              ? await layout.resolve(siteId, fallback.shellRef, DEFAULT_LAYOUT_VARIANT, { surface })
+              ? await layout.resolve(
+                  siteId,
+                  fallback.shellRef,
+                  DEFAULT_LAYOUT_VARIANT,
+                  layoutSurface,
+                )
               : null;
             layoutSpec = fallback.spec;
             renderAs = fallback.renderAs;
@@ -362,6 +382,8 @@ export function createEdgeService(
         preview: preview
           ? { audienceKey: preview.audienceKey, variantId: previewVariant, pageKey }
           : null,
+        /** Non-null only for a signed preview session: the page resolved preview rows. */
+        previewMode: options.previewEnvironment ?? null,
         contentRef: effectiveContentRef,
         dropped,
       };
@@ -440,6 +462,8 @@ async function mergeContentIntoSpec(
     locale?: string;
     tenantSettings: TenantSettingsService;
     content: ContentDocumentService;
+    /** Preview session: read the snapshot's copy of the entry, not the live one. */
+    preview?: { environment: "preview"; snapshotId: string | null };
   },
 ): Promise<Record<string, unknown>> {
   const contentRef = ctx.contentRef;
@@ -450,7 +474,7 @@ async function mergeContentIntoSpec(
 
   const settings = await ctx.tenantSettings.get(orgId);
   const locale = ctx.locale ?? settings.defaultLocale ?? "en-US";
-  const stateModel = await ctx.content.resolve(orgId, parsed.type, parsed.id, locale);
+  const stateModel = await ctx.content.resolve(orgId, parsed.type, parsed.id, locale, ctx.preview);
   if (!stateModel) return spec;
 
   return resolveSpecWithState(spec, stateModel);

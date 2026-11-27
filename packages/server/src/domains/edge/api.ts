@@ -5,6 +5,7 @@ import { error, notFound, ok } from "../../shared/respond";
 import { resolveSiteIdToOrgId } from "../../shared/site-id";
 import { isAudienceKey } from "../audiences/audience-key";
 import type { TenantSettingsService } from "../documents/ports";
+import { readPreviewSession } from "../preview/routes";
 import type { EdgeService } from "./ports";
 import { resolveSchemaPermissions } from "./schema-permissions";
 
@@ -22,6 +23,8 @@ export function createEdgeRoutes(service: EdgeService, tenantSettings: TenantSet
     // different visitor's variant, so an anonymous or non-admin caller must not be able to ask for it.
     const previewAudience = c.req.query("previewAudience")?.trim() || null;
     const permissions = await resolveSchemaPermissions(c, orgId);
+    // Signed preview session (cookie, minted by an authenticated editor): switches the environment.
+    const previewSession = readPreviewSession(c);
     if (previewAudience) {
       if (!isAudienceKey(previewAudience)) return error(c, "Invalid preview audience", 400);
       if (!permissions.has(PERMISSIONS.TENANT_MANAGE)) {
@@ -38,6 +41,14 @@ export function createEdgeRoutes(service: EdgeService, tenantSettings: TenantSet
       sessionId: c.req.header("x-session-id") ?? null,
       edit: c.req.query("edit") === "true",
       preview: previewAudience ? { audienceKey: previewAudience } : null,
+      // A signed preview session switches the read path to the preview environment. The cookie is the
+      // only source: a query parameter cannot switch it (that would expose drafts to anyone).
+      ...(previewSession && previewSession.orgId === orgId
+        ? {
+            previewEnvironment: "preview" as const,
+            previewSnapshotId: previewSession.snapshotId,
+          }
+        : {}),
       permissions,
     });
     return ok(c, schema);

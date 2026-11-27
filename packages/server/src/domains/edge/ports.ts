@@ -36,6 +36,8 @@ export interface EdgeSchemaResponse {
   experience: ExperienceAttribution | null;
   /** Set only for an authorized admin preview; `null` on every visitor request. */
   preview: ExperiencePreview | null;
+  /** `"preview"` when the page resolved the preview environment; `null` for visitors. */
+  previewMode: "preview" | null;
   /** Content entry merged into layout for this URL (e.g. product:uuid). */
   contentRef: string | null;
   /** Blocks the permission projection withheld for this session (decision 18 telemetry). */
@@ -53,6 +55,13 @@ export interface GetSchemaOptions {
   sessionId?: string | null;
   /** Storefront visual editor — returns page layout + visual_editor shell. */
   edit?: boolean;
+  /**
+   * Signed preview session (PREVIEW-IMPLEMENTATION-PLAN P1–P2): resolve layout and content from the
+   * `preview` environment, optionally inside one snapshot. Set only by the route after verifying the
+   * session cookie; never from a query parameter a visitor can invent.
+   */
+  previewEnvironment?: "preview";
+  previewSnapshotId?: string | null;
   /**
    * The caller's granted permissions (RFC decision 1). When present, the resolved layout and shell are projected so the
    * response only contains what this session may see (`null` layout → the no-access template). Omitted only by callers

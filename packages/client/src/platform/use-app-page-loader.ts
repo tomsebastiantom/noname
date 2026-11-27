@@ -59,6 +59,8 @@ export interface EdgeSchemaResponse {
     variantId: string | null;
     pageKey: string;
   } | null;
+  /** `"preview"` when a signed preview session resolved this page from the preview environment. */
+  previewMode?: "preview" | null;
 }
 
 const SCHEMA_FETCH_TIMEOUT_MS = 20_000;
@@ -124,6 +126,8 @@ export interface AppPageLoader {
   navigating: boolean;
   /** Server-confirmed preview state (null unless this request was an authorized admin preview). */
   preview: EdgeSchemaResponse["preview"] | null;
+  /** `"preview"` when the page was resolved from the preview environment (signed session cookie). */
+  previewMode: "preview" | null;
   loadPage: () => void;
 }
 
@@ -144,6 +148,7 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
   const [editorShellSpec, setEditorShellSpec] = useState<Spec | null>(null);
   const [layoutRenderAs, setLayoutRenderAs] = useState<LayoutRenderAs>("standalone");
   const [preview, setPreview] = useState<EdgeSchemaResponse["preview"] | null>(null);
+  const [previewMode, setPreviewMode] = useState<"preview" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [navigating, setNavigating] = useState(false);
@@ -278,6 +283,7 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
       const tree = body?.data?.layout as Spec | undefined;
       if (!tree) throw new Error("No layout spec returned");
       setPreview(body?.data?.preview ?? null);
+      setPreviewMode(body?.data?.previewMode ?? null);
 
       if (manifest) {
         const loaded = await loadCatalogs(manifest);
@@ -352,7 +358,8 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
 
       const experience = body?.data?.experience;
       const requestContext = body?.data?.requestContext;
-      const preview = Boolean(body?.data?.preview);
+      // Either preview kind tags the session: an audience QA override or a preview-environment session.
+      const preview = Boolean(body?.data?.preview) || body?.data?.previewMode === "preview";
       void syncBrowserObservabilityContext(
         {
           schemaId: experience?.schemaId ?? null,
@@ -429,6 +436,7 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
     loading,
     navigating,
     preview,
+    previewMode,
     loadPage: reloadPage,
   };
 }

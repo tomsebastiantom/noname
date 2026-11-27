@@ -68,6 +68,7 @@ import {
   markDigestFlushed,
 } from "./domains/notifications/digest";
 import { listDueScheduled, markScheduledProcessed } from "./domains/notifications/scheduled";
+import { createPreviewApiRoutes, createPreviewEntryRoutes } from "./domains/preview";
 import { createReleaseDomain } from "./domains/release";
 import { createGateVerdictService } from "./domains/release/verdict";
 import { createReportsDomain } from "./domains/reports";
@@ -550,6 +551,11 @@ export async function createApp(): Promise<Hono> {
     analytics: analytics.service,
   });
   app.route("/api/edge", edge.routes);
+
+  // Preview host (PREVIEW-IMPLEMENTATION-PLAN P1–P2): an editor mints a short-lived session, the
+  // storefront entry sets it as a cookie, and `/api/edge/schema` switches to the preview environment.
+  app.route("/api/preview", createPreviewApiRoutes());
+  app.route("/preview", createPreviewEntryRoutes());
 
   const verdictService = createGateVerdictService(evidence.service);
   /**
