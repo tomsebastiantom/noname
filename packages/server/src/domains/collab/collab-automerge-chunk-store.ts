@@ -7,7 +7,6 @@ import {
   decodeAutomergeStorageKey,
   encodeAutomergeStorageKey,
 } from "./automerge-storage-key";
-import { createR2CollabAutomergeChunkStore } from "./r2-automerge-chunk-store";
 import { collabAutomergeChunks } from "./schema";
 
 export type CollabAutomergeChunkStore = {
@@ -141,9 +140,14 @@ export function createPostgresCollabAutomergeChunkStore(db: Database): CollabAut
   };
 }
 
-/** R2 when configured (same env as assets/replay); otherwise Postgres. */
+/**
+ * Automerge chunks live in Postgres — the one place `loadRange` is a real range query.
+ *
+ * `StorageAdapter` is a key/value store *with range queries* (the automerge-repo contract), which is what
+ * SQL indexes give you directly. Object storage was tried here and removed: S3 has prefix LIST plus one GET
+ * per chunk, no range index, and a stale `R2_ENDPOINT` turned every layout-collab join into a websocket
+ * `4500 join failed` long after boot. There is no fallback and no second store: one implementation.
+ */
 export function createCollabAutomergeChunkStore(db: Database): CollabAutomergeChunkStore {
-  const r2 = createR2CollabAutomergeChunkStore();
-  if (r2) return r2;
   return createPostgresCollabAutomergeChunkStore(db);
 }

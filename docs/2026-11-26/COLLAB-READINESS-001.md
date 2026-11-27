@@ -125,7 +125,7 @@ Two environment facts worth recording:
   returns 502 "Upstream unavailable". Retrying the form succeeds. That is correct behaviour, not a bug; it
   is why the verification script retries the sign-in.
 
-## 6. The `4500 join failed` — root cause and fix
+## 6. The `4500 join failed` — root cause, and why the chunk store is now Postgres
 
 The editor's layout-collab socket closed with `4500 join failed`, the UI said "DocHandle is not ready", and
 `collab_automerge_chunks` had 0 rows. Reproducing against an API whose log we owned gave one line:
@@ -139,31 +139,36 @@ first and dotenv never overrides, so `R2_ENDPOINT=http://127.0.0.1:19000` (the o
 shadowed the correct value in `packages/server/.env` (`http://127.0.0.1:30900`, the s3 **NodePort** in the
 Rancher Desktop cluster). Every collab chunk read/write therefore dialled a port nothing listens on; the
 Automerge repo could not load or import, `joinPeer` rejected, and the route closed the socket with
-`4500 join failed`. Nothing in the logs named the endpoint, because nothing validated storage at boot.
+`4500 join failed`.
 
-The "0 chunk rows" was a second red herring: with R2 configured, chunks are **objects** in the bucket
-(`collab-automerge/<org>/<layoutDoc>/…`), never rows in `collab_automerge_chunks`. That table is only used by
-the Postgres chunk store, which is the fallback when R2 is unconfigured.
+The `0 rows` was not a second bug: at that point chunks were configured to go to R2 as objects
+(`collab-automerge/<org>/<doc>/…`), so the Postgres table was empty by design.
 
-**Fix (config + guard, no fallback):**
+### Decision: chunks live in Postgres, not object storage
 
-1. Removed the stale `R2_ENDPOINT` from the root `.env`. S3 config is server-scoped and now lives only in
-   `packages/server/.env`, exactly as `load-env.ts` documents.
-2. Corrected the misleading `docker-compose.yml` reference in `packages/server/.env` and `.env.example`:
-   local infra runs in **Rancher Desktop**, where the s3 Service is NodePort **30900** (in-cluster:
-   `http://s3:9000`).
-3. **Boot guard** — `probeR2()` (`documents/assets/r2.ts`) does one `HeadBucket` during `createApp`:
-   unconfigured or unreachable storage throws `ServiceUnavailableError` naming the endpoint, the bucket and
-   the cause; success logs `[boot] object storage reachable at <endpoint>`. There is deliberately **no
-   dev/production branch**: object storage is the S3 API in every environment.
+`automerge-repo`'s `StorageAdapter` is *"a key/value store which supports range queries"* — the docs ship
+IndexedDB and NodeFS, and the ecosystem's adapters are Postgres, MySQL, sqlite, LMDB and unstorage; there is
+no S3 adapter. Object storage gives prefix `LIST` plus one `GET` per chunk and has no range index, which is
+the wrong shape for `loadRange`, and misconfiguration is silent until the first join.
+
+So the R2 chunk store is **deleted**, not kept as a fallback:
+
+- `createCollabAutomergeChunkStore(db)` now returns the Postgres store, one implementation.
+- `r2-automerge-chunk-store.ts` is gone; chunks are rows in `collab_automerge_chunks` (indexed by
+  `(org_id, layout_document_id, storage_key)`), so `loadRange` is an index range scan.
+- R2 stays for what it is good at — assets, replay, report exports. The stale `R2_ENDPOINT` in the root
+  `.env` was still removed and both env files corrected (local infra is Rancher Desktop; s3 is NodePort
+  30900, in-cluster `http://s3:9000`), because it would have broken uploads the same way.
 
 **Verification:**
 
 | Check | Result |
 |---|---|
-| `probeR2` unit tests (unconfigured / ok / unreachable) | 3 passed |
+| collab + asset suites | 31 passed |
 | `tsc --noEmit` (server) | clean |
-| browser e2e: login → `?edit=true` | editor lane joins; socket open; "Editing alone"; "DocHandle is not ready" clears |
-| R2 bucket `noname-assets` | **3 collab objects** for the layout doc — `…snapshot…`, `…sync-state…`, `storage-adapter-id` (was 0 before the fix) |
+| `biome check` | 0 diagnostics |
+| browser e2e: login → `?edit=true` | editor lane joins; socket stays open; "Editing alone"; "DocHandle is not ready" clears |
+| `collab_automerge_chunks` | rows written for the layout doc (the store of record is now the table) |
+
 
 

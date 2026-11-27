@@ -1,4 +1,4 @@
-import { HeadBucketCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { ServiceUnavailableError } from "../../../shared/domain-error";
 import type { AssetBinaryStorage } from "./binary";
 
@@ -96,46 +96,6 @@ function createAssetS3Client(cfg: R2Config): S3Client {
     },
     forcePathStyle,
   });
-}
-
-export type R2ProbeResult =
-  | { status: "ok"; endpoint: string; bucket: string }
-  | { status: "unconfigured" }
-  | { status: "unreachable"; endpoint: string; bucket: string; error: string };
-
-/**
- * One `HeadBucket` at boot.
- *
- * Object storage is the S3 API in every environment — there is no filesystem fallback — so an endpoint
- * that cannot be reached is a boot problem, not a per-request surprise. Without this probe, a stale
- * `R2_ENDPOINT` (a leftover compose port) surfaced hours later as the editor's websocket closing with
- * `4500 join failed`, and nothing in the logs said why.
- */
-export async function probeR2(
-  options: { config?: R2Config | null; client?: Pick<S3Client, "send">; timeoutMs?: number } = {},
-): Promise<R2ProbeResult> {
-  const cfg = options.config === undefined ? r2ConfigFromEnv() : options.config;
-  if (!cfg) return { status: "unconfigured" };
-
-  const client = options.client ?? createAssetS3Client(cfg);
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 2000);
-
-  try {
-    await client.send(new HeadBucketCommand({ Bucket: cfg.bucket }), {
-      abortSignal: controller.signal,
-    });
-    return { status: "ok", endpoint: cfg.endpoint, bucket: cfg.bucket };
-  } catch (error) {
-    return {
-      status: "unreachable",
-      endpoint: cfg.endpoint,
-      bucket: cfg.bucket,
-      error: error instanceof Error ? error.message : String(error),
-    };
-  } finally {
-    clearTimeout(timer);
-  }
 }
 
 export function createR2AssetStorage(config?: R2Config): AssetBinaryStorage {

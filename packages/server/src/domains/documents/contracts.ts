@@ -1,11 +1,5 @@
 export { iconUrlFromAsset } from "./assets/icon-url";
-export {
-  createR2AssetStorage,
-  probeR2,
-  type R2Config,
-  type R2ProbeResult,
-  r2ConfigFromEnv,
-} from "./assets/r2";
+export { createR2AssetStorage, type R2Config, r2ConfigFromEnv } from "./assets/r2";
 export {
   AUTH_PROVIDER_CONTENT_TYPE,
   type AuthProviderDisplayData,
