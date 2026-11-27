@@ -97,7 +97,7 @@ default until an operator enables it.
 
 | Document | Status | Evidence | What is left |
 |---|---|---|---|
-| [RFC-REPORTS-001](../2026-11-25/RFC-REPORTS-001-EXPORTS-AND-LINKS.md) | **PARTIAL — CSV rules built** | the forms CSV now quotes every cell, guards formula injection with a tab, writes a UTF-8 BOM, and **fails with 413** above the cap instead of dropping rows; the export path no longer reuses the 200-row page query (the actual defect: it exported ≤200 rows and reported "not truncated") | `reports` domain + export/download rows, the R2 stored file, the HMAC link, the dataset registry, the workflow `export` step, tenant-offset timestamps (no timezone setting exists) |
+| [RFC-REPORTS-001](../2026-11-25/RFC-REPORTS-001-EXPORTS-AND-LINKS.md) | **PARTIAL — export object built** | `report_exports` + `report_export_downloads` (`0028`), the shared CSV writer (all four §6 rules), the HMAC download link with **row authority** (delete revokes; 30-day TTL), streaming download with an IP-hash audit row, one dataset (`forms.submissions`), `reports:read` / `reports:export`; live check: row + file + checksum, download served and logged, delete soft-deletes and removes the object | the **R2 adapter** (port + filesystem adapter exist), three more datasets, the workflow `export` step, tenant-offset timestamps (no timezone setting) |
 | [RFC-PACK-001](./RFC-PACK-001-TRUST-MODEL.md) | **GATED** | decision recorded; implementation gated on §9 | G1 (spec/runtime SDK), G2 packs, G3 public code |
 | [INCIDENT-EVIDENCE-PACK-001](./INCIDENT-EVIDENCE-PACK-001.md) | evidence | not an RFC | — |
 | [INTEGRITY-RECORD-DESIGN](../2026-11-20/INTEGRITY-RECORD-DESIGN.md) | **PARTIAL** | P0–P4, P6, P7 implemented | P5 → the verifier RFC below |
@@ -130,10 +130,9 @@ default until an operator enables it.
    same seam (P1). The snapshot's references now resolve from the snapshot, so a preview page is coherent.
 3. **Preview S4 + S5** — the picker and the event tag are built (RFC-PREVIEW-002 S1–S3). Remaining: run the five-check
    staging script (S4), and default report filtering (S5) only on its trigger.
-4. **Reports** — RFC-REPORTS-001; the CSV rules are built for the existing endpoint (see the correction: the
-   export used to cap at 200 rows and claim otherwise). Remaining: the `reports` domain (export + download rows, R2
-   file, HMAC link), the dataset registry, and the workflow `export` step — the step is one consumer of that, not
-   the blocker.
+4. **Reports** — RFC-REPORTS-001; the export object is built (row + file + signed link + download audit, one dataset).
+   Remaining: the **R2 storage adapter** (filesystem adapter is the dev one — a production deploy must not use it),
+   three more datasets, and the workflow `export` step, which is one consumer of the domain rather than its blocker.
 5. **Forms 002/003/004** — logic, capture/ops, AI authoring.
 6. **Comms 005** — now fully unblocked: the runner and all four v1.1 features exist (§3.1). P3.
 7. **Gated** — 007 code step, pack G1, compute: each on its named trigger, not on enthusiasm.

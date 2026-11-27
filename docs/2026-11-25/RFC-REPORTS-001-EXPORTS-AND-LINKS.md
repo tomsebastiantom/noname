@@ -1,8 +1,12 @@
 # RFC — REPORTS-001: exports, stored files and signed links
 
-**Status:** **SPEC-ONLY — decisions in §14 · per-deliverable build status verified 2026-11-26 (§2.2)**
-**Date:** 2026-11-25 (build status re-verified 2026-11-26)
-**Register:** [BUILD-STATUS §3.5](../2026-11-26/BUILD-STATUS.md) — this document is `SPEC-ONLY` there, and the row and §2.2 must agree
+**Status:** **PARTIAL — the export object exists (2026-11-26):** `report_exports` + `report_export_downloads` (`0028`),
+the CSV writer with all four §6 rules, the HMAC download link with row authority, one dataset
+(`forms.submissions`), and `reports:read` / `reports:export`. **Remaining:** the R2 storage adapter (the port and a
+filesystem adapter exist), three more datasets, and the workflow `export` step (§8). Per-deliverable status in §2.2.
+**Date:** 2026-11-25 (build status re-verified and updated 2026-11-26)
+**Register:** [BUILD-STATUS §3.5](../2026-11-26/BUILD-STATUS.md) — this document is `PARTIAL` there, and the row and
+§2.2 must agree
 **Consumers:** [RFC-COMMS-005](RFC-COMMS-005-WORKFLOWS.md) (the `export` step), [RFC-FORM-003](../2026-11-23/RFC-FORM-003-FIELDS-CAPTURE-OPS.md) (export presets), commerce reporting, the operator's nightly "email me yesterday's orders"
 **Depends on:** R2 (exists) · the one-minute scanner ([RFC-COMMS-003](../2026-11-23/RFC-COMMS-003-TIME.md)) · `notify()` ([RFC-COMMS-001](../2026-11-23/RFC-COMMS-001-FOUNDATION.md))
 **Not a change to:** [RFC-WORKFLOW-001](RFC-WORKFLOW-001-EXECUTION-MODEL.md) or [RFC-WORKFLOW-002](RFC-WORKFLOW-002-RUNNER.md) — the workflow only orchestrates what this RFC owns (§8). The single thing it asks of the grammar is §8.1's `schedule` trigger, which [RFC-WORKFLOW-004](RFC-WORKFLOW-004-VOCABULARY.md) already refuses by name in `notYet`.
@@ -59,19 +63,27 @@ completeness would be indefensible.
 
 ### 2.2 Build status of this RFC, verified in the checkout (2026-11-26)
 
-**No `reports` code exists.** Four mechanisms exist elsewhere and are why P1 is two or three days rather
-than two or three weeks; they are reuse targets, not foundation work.
+**The `reports` domain exists as of 2026-11-26.** The four mechanisms named below are why the first slice was a
+day's work rather than a week's; they are reuse targets that were used, not foundation work still pending.
+
+**Slice decisions worth recording (2026-11-26).** The export id is generated in the service, not the database, so
+the storage key can be written before the row (`reports/{orgId}/{id}.csv`). Storage is behind `ObjectStorage`; a
+filesystem adapter serves local dev and tests, and **the R2 adapter is the one production piece still missing** —
+stated rather than implied, because a filesystem path in production would be a silent data-loss path. The link TTL
+is 30 days and the row is re-checked on every download, so deleting an export revokes it immediately; links are never
+single-use (mail scanners prefetch). A download is logged with an IP **hash**, never the address, matching the
+forms rate-limit convention.
 
 | Deliverable (§) | Status | Evidence | What is left |
 |---|---|---|---|
-| `reports` domain, `report_exports`, `report_export_downloads` (§4) | **SPEC-ONLY** | no `domains/reports`; `report_exports` matches nothing | tables, repository, service |
-| Object storage (§7.1) | **PARTIAL** | four R2/S3 adapters (`documents/assets/r2.ts`, `collab/r2-automerge-chunk-store.ts`, `tenant/adapters/r2.ts`, `analytics/replay-storage.ts`); the `documents` one is put-only and publishes a public URL | one `ObjectStorage` port with `getStream`/`delete`, private prefix |
-| CSV writer (§6) | **BUILT — the four rules, for the one existing endpoint** (2026-11-26) | `forms/submissions.service.ts`: every cell quoted, formula guard as a tab inside quotes, UTF-8 BOM, truncation detected at `cap + 1` and surfaced; `forms/routes.ts` returns **413** with the cap and a narrowing hint instead of a partial file | the streaming writer for `reports` (the existing one is an in-memory string, correct for 10 000 rows); the **export row** that makes it auditable |
-| Signed link token (§7.3) | **PARTIAL** | `notifications/unsubscribe-token.ts` — `payload.signature`, HMAC-SHA256, `timingSafeEqual`, `exp`, dev-secret fallback; global secret, no row lookup | reports payload, row authority, revocation, TTL |
-| Download route + download audit (§7.3) | **SPEC-ONLY** | `PUBLIC_ROUTES` carries the unsubscribe `GET` only | route, allowlist entry, `report_export_downloads` |
-| Dataset registry (§5) | **SPEC-ONLY** | nothing | `datasets.ts`, four v1 datasets, caps |
-| `reports:read` / `reports:export` (§10) | **SPEC-ONLY** | `packages/auth/src/permissions.ts` has neither | two keys, role mapping, ZITADEL key sync |
-| Workflow `export` step (§8) | **SPEC-ONLY** | `WORKFLOW_STEP_TYPES = send/wait/await/resolve/switch/end`; `export` is absent from the schema **and** from `notYet` | schema, manifest entry, executor, tests |
+| `reports` domain, `report_exports`, `report_export_downloads` (§4) | **BUILT** | `domains/reports/{schema,ports,service,routes,datasets,storage,token}.ts` + `0028`; a row records the resolved spec, row count, checksum and storage key | nothing in the object model |
+| Object storage (§7.1) | **PARTIAL** | the `ObjectStorage` port (`put`/`getStream`/`delete`/`exists`) with a **filesystem** adapter (dev, default `.reports`) and a memory adapter for tests; no R2 adapter yet | the R2 implementation of the same port (private bucket, `reports/{orgId}/{id}.csv`) |
+| CSV writer (§6) | **BUILT** | `server/src/shared/csv.ts` — every cell quoted, formula guard as a tab inside quotes, UTF-8 BOM, CRLF; the forms endpoint and `reports` both use it | XLSX (P5) |
+| Signed link token (§7.3) | **BUILT** | `reports/token.ts`: `orgId.exportId.exp` + HMAC-SHA256, `timingSafeEqual`, 30-day TTL; **the row is checked on every download**, so delete revokes immediately | — |
+| Download route + download audit (§7.3) | **BUILT** | `GET /api/reports/download/:token` (no session, token is the credential, never single-use) → streams the file, bounds `Cache-Control: no-store`, inserts a `report_export_downloads` row with an IP hash | — |
+| Dataset registry (§5) | **PARTIAL** | one dataset: `forms.submissions` (closed filter set: `formId`, `status`; labels from the form revision; 10 000 cap) | `commerce.orders`, `audiences.members`, `comms.deliveries` |
+| `reports:read` / `reports:export` (§10) | **BUILT** | two keys in `@noname/auth`; granted to `admin` (all) and `analyst` | ZITADEL project key sync at deploy (operational) |
+| Workflow `export` step (§8) | **SPEC-ONLY** | absent from the schema and from `notYet` | schema, manifest entry, executor, tests |
 | Tenant cron trigger (§8.1) | **SPEC-ONLY** | `trigger` is `z.strictObject({ event })`; `notYet` lists `schedule-trigger` and **names this RFC** | trigger variant, remove that `notYet` entry, scanner query |
 | Attachments (§9) | **SPEC-ONLY** | `SendEmailInput` has no attachment field | the reference shape §9 fixes in advance |
 
@@ -84,9 +96,9 @@ not have one. `exportCsv` called the paginated `submissions.list`, whose reposit
 200`, so the endpoint exported **at most 200 rows** and computed `truncated = rows.length >= 10_000` —
 always false. The file was silently short by up to 9 800 rows. The fix is a dedicated `exportRows` query
 bounded by the export cap (never the page cap), `cap + 1` to distinguish "exactly the cap" from "over it",
-and a 413 instead of a file. Two more findings: `created_at` is still UTC ISO because **tenant settings have
-no timezone field** (§6 wants the tenant's offset; that needs the setting first), and a `reports` export
-row is still what makes any of this auditable — this slice fixed honesty, not provenance.
+and a 413 instead of a file. One more finding: `created_at` is still UTC ISO because **tenant settings have
+no timezone field** (§6 wants the tenant's offset; that needs the setting first). The provenance half landed
+the same day as the `reports` domain below — the export row, the checksum and the download log.
 
 ## 3. Why this is a new capability, and not a workflow feature
 
