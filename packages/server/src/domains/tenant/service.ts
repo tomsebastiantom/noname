@@ -7,7 +7,16 @@ import { getCatalogBuildQueue } from "./queue";
 export function createTenantCatalogService(manifestStore: ManifestStore): TenantCatalogService {
   return {
     async getManifest(orgId): Promise<CatalogManifest> {
-      const existing = await manifestStore.get(orgId);
+      // The manifest is a cache, so a Redis outage must not become a tenant outage. The cache
+      // connection rejects fast (see shared/redis.ts) instead of queueing; catching that here turns
+      // a failed read into the same default a miss produces, which is what keeps the storefront up
+      // while Redis is briefly unavailable.
+      let existing: CatalogManifest | null = null;
+      try {
+        existing = await manifestStore.get(orgId);
+      } catch {
+        existing = null;
+      }
       if (existing) return existing;
 
       return {
