@@ -1,5 +1,6 @@
 import type { ComponentRegistry } from "@json-render/react";
 import { loadRemote, registerRemotes } from "@module-federation/runtime";
+import type { CatalogManifestRemote } from "@noname/documents";
 import {
   type ExtensionActionHandlerFactory,
   type ExtensionLifecycle,
@@ -9,13 +10,8 @@ import { LOGIN_EVENT } from "./auth/session";
 import { initMfRuntime } from "./mf-init";
 import { registry as platformRegistry } from "./platform/registry";
 
-export interface CatalogManifestRemote {
-  name: string;
-  url: string;
-  hash: string;
-  /** Campaign/build version, or the release id when the catalog is release-projected. */
-  version: number | string;
-}
+/** One definition, in `@noname/documents`; re-exported so existing imports keep their path. */
+export type { CatalogManifestRemote };
 
 export interface CatalogManifest {
   platform: { version: string; hash: string };

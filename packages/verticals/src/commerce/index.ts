@@ -4,3 +4,4 @@ export * from "./capabilities";
 export * from "./demo-order-evidence";
 export * from "./money";
 export * from "./order-projection";
+export type { CapabilityContext } from "./types";

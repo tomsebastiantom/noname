@@ -1,19 +1,13 @@
 import type { PermissionKey } from "@noname/auth";
 import { PERMISSIONS } from "@noname/auth";
+import type { CapabilityContext } from "@noname/verticals";
 
-export interface CapabilityContext {
-  orgId: string;
-  actorId?: string;
-  requestId: string;
-  idempotencyKey: string;
-  /**
-   * Client address as asserted by the edge (`x-client-address`), when the caller is anonymous.
-   *
-   * Used for rate limiting and spam correlation only — never as identity. Handlers must hash it (with the org as
-   * salt) before storing anything; the raw value must not reach a row.
-   */
-  clientAddress?: string;
-}
+/**
+ * The context type has one definition: `@noname/verticals` (RFC-CLEANUP-001). It is re-exported
+ * here so the ~30 server importers keep their path while the copies cannot drift — the verticals
+ * copy used to lack `clientAddress`, which silently hid the rate-limit path from typed handlers.
+ */
+export type { CapabilityContext };
 
 export type CapabilityHandler = (input: unknown, context: CapabilityContext) => Promise<unknown>;
 export type CapabilityKind = "command" | "query";

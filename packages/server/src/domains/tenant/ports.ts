@@ -1,9 +1,7 @@
-export interface CatalogManifestRemote {
-  name: string;
-  url: string;
-  hash: string;
-  version: number | string;
-}
+import type { CatalogManifestRemote } from "@noname/documents";
+
+/** One definition, in `@noname/documents`; re-exported so existing imports keep their path. */
+export type { CatalogManifestRemote };
 
 export interface CatalogManifest {
   platform: { version: string; hash: string };

@@ -605,9 +605,6 @@ importers:
       '@noname/auth':
         specifier: workspace:*
         version: link:../auth
-      '@noname/server':
-        specifier: workspace:*
-        version: link:../server
       zod:
         specifier: ^4.4.3
         version: 4.4.3

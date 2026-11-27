@@ -5,12 +5,38 @@ export {
   isSearchableContentField,
   normalizeSearchText,
 } from "./content-search";
+export type {
+  FormConsentAnswer,
+  FormDefinition,
+  FormField,
+  FormFieldCheck,
+  FormFieldConstraints,
+  FormFieldError,
+  FormFieldOption,
+  FormFieldType,
+  FormSettings,
+  FormValidation,
+} from "./forms";
+export {
+  blockForFieldType,
+  consentAnswers,
+  defaultFormPresentation,
+  FORM_FIELD_TYPES,
+  fieldChecks,
+  identifyingAnswer,
+  labelOf,
+  resolveFieldLabel,
+  validateFormDefinition,
+  validateFormSubmission,
+  validatePublishableForm,
+} from "./forms";
 export {
   DEFAULT_CONTENT_LOCALE,
   entryLabel,
   labelFromContentData,
   pickLocalizedValue,
 } from "./locale";
+export type { CatalogManifestRemote } from "./manifest";
 export type { ContentEntryRef, DocumentRef, MediaRef } from "./refs";
 export {
   documentIdFromFieldValue,
@@ -66,31 +92,6 @@ export {
   resolvedEmbedMeta,
 } from "./richtext-resolve";
 export type { ContentFieldSchema, ContentTypeSchema, FieldType } from "./schema";
-export type {
-  FormConsentAnswer,
-  FormDefinition,
-  FormField,
-  FormFieldCheck,
-  FormFieldConstraints,
-  FormFieldError,
-  FormFieldOption,
-  FormFieldType,
-  FormSettings,
-  FormValidation,
-} from "./forms";
-export {
-  blockForFieldType,
-  consentAnswers,
-  defaultFormPresentation,
-  fieldChecks,
-  FORM_FIELD_TYPES,
-  identifyingAnswer,
-  labelOf,
-  resolveFieldLabel,
-  validateFormDefinition,
-  validateFormSubmission,
-  validatePublishableForm,
-} from "./forms";
 export {
   richTextToTipTapJson,
   type TipTapJsonContent,
