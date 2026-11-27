@@ -15,7 +15,38 @@ export interface PreviewSessionPayload {
 }
 
 export const PREVIEW_SESSION_TTL_MS = 60 * 60 * 1000;
+/** Dev/default name. Production uses the `__Host-` form (see `previewCookieName`). */
 export const PREVIEW_COOKIE = "nn_preview";
+export const PREVIEW_COOKIE_HOST_PREFIXED = "__Host-nn_preview";
+
+/**
+ * Which cookie name to use.
+ *
+ * `__Host-` is not cosmetic: the browser **rejects** such a cookie unless it is `Secure`, has `Path=/`
+ * and **no `Domain`**. That converts "we remembered to omit Domain" into something the browser enforces,
+ * which is the isolation the preview design relies on. It cannot be used on plain HTTP, so production
+ * gets it by default and development keeps the plain name.
+ */
+export function previewCookieName(env: NodeJS.ProcessEnv = process.env): string {
+  const explicit = env.PREVIEW_COOKIE_NAME?.trim();
+  if (explicit) return explicit;
+  return env.NODE_ENV === "production" ? PREVIEW_COOKIE_HOST_PREFIXED : PREVIEW_COOKIE;
+}
+
+/**
+ * Whether the cookie must carry `Secure`. Derived from the name (a `__Host-` cookie without `Secure` is
+ * rejected by the browser, so it is never optional there), overridable for deployments that terminate
+ * TLS elsewhere and still want `Secure` on a plain name.
+ */
+export function previewCookieSecure(
+  env: NodeJS.ProcessEnv = process.env,
+  name = previewCookieName(env),
+): boolean {
+  if (name.startsWith("__Host-")) return true;
+  const explicit = env.PREVIEW_COOKIE_SECURE?.trim();
+  if (explicit) return explicit === "true";
+  return env.NODE_ENV === "production";
+}
 
 function secret(): string {
   return (

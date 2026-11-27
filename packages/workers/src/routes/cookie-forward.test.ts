@@ -8,6 +8,12 @@ describe("forwardedCookieHeader", () => {
     );
   });
 
+  it("also forwards the production __Host- form", () => {
+    expect(forwardedCookieHeader("access_token=secret; __Host-nn_preview=abc.def")).toBe(
+      "__Host-nn_preview=abc.def",
+    );
+  });
+
   it("drops everything when no allowlisted cookie is present", () => {
     expect(forwardedCookieHeader("access_token=secret; theme=dark")).toBeNull();
     expect(forwardedCookieHeader(undefined)).toBeNull();

@@ -5,16 +5,17 @@ import { getOrgId } from "../../shared/org";
 import { created, error, ok } from "../../shared/respond";
 import { requireHumanPermission } from "../auth/guards";
 import {
-  PREVIEW_COOKIE,
   PREVIEW_SESSION_TTL_MS,
   type PreviewSessionPayload,
+  previewCookieName,
+  previewCookieSecure,
   signPreviewSession,
   verifyPreviewSession,
 } from "./token";
 
 /** The active preview session for this request, if the cookie is valid and unexpired. */
 export function readPreviewSession(c: Context, now = Date.now()): PreviewSessionPayload | null {
-  const raw = getCookie(c, PREVIEW_COOKIE);
+  const raw = getCookie(c, previewCookieName());
   return raw ? verifyPreviewSession(raw, now) : null;
 }
 
@@ -47,11 +48,16 @@ export function createPreviewRoutes(): Hono {
         ? body.snapshotId.trim()
         : null;
     const { token, expiresAt } = signPreviewSession({ orgId, snapshotId });
-    setCookie(c, PREVIEW_COOKIE, token, {
+    const name = previewCookieName();
+    setCookie(c, name, token, {
       httpOnly: true,
       sameSite: "Lax",
       path: "/",
       maxAge: Math.floor(PREVIEW_SESSION_TTL_MS / 1000),
+      // Secure (and the `__Host-` prefix that requires it) is on whenever production is configured;
+      // plain HTTP dev keeps the plain name. `previewCookieSecure` derives this from the name too, so a
+      // `__Host-` cookie can never be emitted without `Secure` (the browser would reject it).
+      secure: previewCookieSecure(process.env, name),
     });
     return created(c, { active: true, expiresAt: expiresAt.toISOString() });
   });
@@ -63,7 +69,10 @@ export function createPreviewRoutes(): Hono {
    * Requiring a session here bought no security and made the button unusable.
    */
   routes.post("/exit", async (c) => {
-    deleteCookie(c, PREVIEW_COOKIE, { path: "/" });
+    // Clear under the configured name; when production switched to `__Host-`, the plain dev name may
+    // also linger on a browser that visited before the deploy, so clear both.
+    deleteCookie(c, previewCookieName(), { path: "/" });
+    deleteCookie(c, "nn_preview", { path: "/" });
     return ok(c, { active: false });
   });
 

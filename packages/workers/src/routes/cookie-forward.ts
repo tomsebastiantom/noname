@@ -7,7 +7,7 @@
  * blanket `Cookie` forwarding is what nginx does, but this proxy already constructs its headers, so
  * least privilege is cheap here.
  */
-export const FORWARDED_COOKIES: readonly string[] = ["nn_preview"];
+export const FORWARDED_COOKIES: readonly string[] = ["nn_preview", "__Host-nn_preview"];
 
 /** Build the upstream `Cookie` header from the browser's, keeping only the allowlisted names. */
 export function forwardedCookieHeader(cookieHeader: string | undefined): string | null {

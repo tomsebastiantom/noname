@@ -55,6 +55,23 @@ describe("preview session routes", () => {
     expect(response.headers.get("set-cookie")).toBeNull();
   });
 
+  it("hardens the cookie in production: __Host- name, Secure, still no Domain", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    try {
+      const response = await api().request("/api/preview/sessions", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ snapshotId: "snap-1" }),
+      });
+      const cookie = response.headers.get("set-cookie") ?? "";
+      expect(cookie).toContain("__Host-nn_preview=");
+      expect(cookie).toMatch(/;\s*Secure/i);
+      expect(cookie.toLowerCase()).not.toContain("domain=");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("clears the cookie on exit without requiring a session", async () => {
     // Public on purpose: the storefront toolbar has no bearer header, and clearing a preview cookie
     // grants nothing and exposes nothing.

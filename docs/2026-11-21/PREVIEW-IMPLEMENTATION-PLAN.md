@@ -119,10 +119,10 @@ blocked in this environment by a down Zitadel (`/api/auth/*/login` → 502); the
   is the isolation [`REVIEW-LINK-OPTIONS`](REVIEW-LINK-OPTIONS.md) §5 asked for: a cookie set on the live host is not
   sent to `preview.<slug>`, and vice versa. The consequence is deliberate and documented — enter the preview **on the host
   you intend to browse**.
-- **Hardening gap, recorded not hidden:** [`RFC-PACK-001`](../2026-11-26/RFC-PACK-001-TRUST-MODEL.md) R3 wants session
-  cookies `HttpOnly`, `Secure`, `SameSite=Lax`, `__Host-`-prefixed and host-only. The preview cookie meets all but
-  `Secure`/`__Host-`; those need HTTPS, so they belong to the deploy configuration (dev is plain HTTP and `__Host-`
-  requires `Secure`). Follow-up, not a conflict.
+- **Hardening — built 2026-11-27, not deferred:** [`RFC-PACK-001`](../2026-11-26/RFC-PACK-001-TRUST-MODEL.md) R3 wants
+  session cookies `HttpOnly`, `Secure`, `SameSite=Lax`, `__Host-`-prefixed and host-only. The preview cookie now meets all
+  five **by default in production** (`__Host-nn_preview` + `Secure`), with the plain name in development where `__Host-`
+  is impossible on HTTP. Details and acceptance checks: "Production cookie hardening — runbook" below.
 - **One stale claim elsewhere:** [`eval/14`](../2026-11-25/eval/14-sensitive-surface-exclusion.md) states the server sets
   "no cookies at all"; that is no longer true (this feature sets one). The eval is a point-in-time finding, but a reader
   should not trust that line without the note here.
@@ -158,6 +158,36 @@ documents.snapshot_id  uuid null      -- set on rows published into that snapsho
 - `resolveDocumentRefs` must resolve the **snapshot's** version of a referenced document in preview — today it looks up
   by id with no status filter, which is correct for the editor and wrong for a preview.
 
+## 2a. Production cookie hardening — runbook
+
+**Why.** `Secure` keeps the token off plain-HTTP requests; `__Host-` makes the browser reject the cookie unless it is
+`Secure`, `Path=/` and has **no `Domain`** — turning "we remembered not to set Domain" into an enforced guarantee, which
+is exactly the host isolation this design relies on. Neither is safe to leave as a human checklist, so both are
+**derived from the environment**:
+
+| Environment | Name | `Secure` | Notes |
+|---|---|---|---|
+| development (`NODE_ENV != production`) | `nn_preview` | off | `__Host-` cannot exist on HTTP |
+| production (`NODE_ENV=production`) | `__Host-nn_preview` | **on** | default; cannot be forgotten |
+| override | `PREVIEW_COOKIE_NAME` | `PREVIEW_COOKIE_SECURE` | a name starting `__Host-` forces `Secure` regardless |
+
+**What is already done in code**
+- `previewCookieName()` / `previewCookieSecure()` in `domains/preview/token.ts`; the mint route uses both
+  (`HttpOnly`, `SameSite=Lax`, `Path=/`, **no `Domain`**).
+- The reader uses the configured name; **exit clears both names**, so a browser that still holds a pre-deploy cookie ends
+  up clean.
+- The edge forwards **both** cookie names (`workers/src/routes/cookie-forward.ts`), so production needs no allowlist
+  coordination; everything else is still stripped.
+
+**Acceptance checks (run in staging over HTTPS)**
+1. `curl -i` the mint (signed-in editor): `Set-Cookie` starts `__Host-nn_preview=`, contains `Secure`, `HttpOnly`,
+   `SameSite=Lax`, `Path=/`, and **no `Domain`**.
+2. In the browser console on the live host, `document.cookie` does **not** contain `nn_preview` (HttpOnly).
+3. A cookie set on `preview.<host>` is absent on the live host and vice versa (host-only).
+4. Exit clears it and the preview bar disappears.
+
+**If someone deploys with plain HTTP:** the cookie still works but is not `Secure`; that deployment is misconfigured, not
+silently safe — the production default exists precisely so this is opt-out, never opt-in.
 ## 3. Phases
 
 ### P0 — the seam + changeset (≈1.5 weeks)
