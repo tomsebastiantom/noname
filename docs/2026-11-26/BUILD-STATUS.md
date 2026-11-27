@@ -173,8 +173,8 @@ the state above. What it built, in order:
 | **Forms 002/003/004**, **Comms 005** | multi-week domains; nothing was started so the tree never carries a half-built domain |
 | Gated: RFC-007 code step, pack G1, compute | unchanged — still waiting on their named triggers |
 
-**Gates at close:** `pnpm typecheck` green across all packages · `pnpm test` **1635 passed / 13 skipped** at the last full
-run (the 4 contract tests landed after it; their scoped suites are green) · biome clean on
+**Gates at close:** `pnpm typecheck` green across all packages · `pnpm test` **1640 passed / 13 skipped** (full run,
+including the contract tests) · biome clean on
 every changed path (the ~80 pre-existing repo-wide findings are untouched) · live Postgres smokes green (workflow
 sub-run + backlog, preview changeset, preview-vs-live layout+content, report export lifecycle, run→export→link) · a
 **real HTTP preview flow** against a running server (enter → HttpOnly cookie → preview mode → exit) · working tree clean.
