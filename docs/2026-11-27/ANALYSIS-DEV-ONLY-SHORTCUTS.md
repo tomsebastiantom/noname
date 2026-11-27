@@ -48,6 +48,11 @@ The `reports/storage.ts:107-110` comment states the intent exactly — *"Product
 
 ### P0 — security or data loss
 
+> **Status 2026-11-27: F1 is fixed under B0** — production guard in `preview/token.ts`, a boot-time assertion for the
+> signing secrets (fails before any DB work), and the missing keys in `.env.example`. F2 was already guarded in code
+> (`unsubscribe-token.ts` throws when no secret is configured in production). The finding rows below stay as the
+> record of what was wrong; dev/test behaviour (the literal) is unchanged by design.
+
 | # | Where | What is dev-only | Prod expectation | Why it matters now |
 |---|---|---|---|---|
 | **F1** | `server/src/domains/preview/token.ts:51-57` | `secret()` falls back to the literal `"dev-preview-session-secret-do-not-use-in-production"` — **no `NODE_ENV` guard, no throw** | must fail to boot without `PREVIEW_SESSION_SECRET`/`AUTH_SECRET` | neither var exists in `.env`, `.env.cluster` or `.env.example`; a repo-known key signs the preview cookie → **any org's unpublished content is readable by forging the cookie** |

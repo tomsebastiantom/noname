@@ -45,7 +45,7 @@ Everything else in the 52 is genuinely separate work and lives in the deferred b
 
 Each bundle states **what it closes**, **why those findings move together** (one change, one review, one deploy), the **effort**, and the **gate** that proves it landed.
 
-### B0 — Security P0s (imported, ~2 h) — do this first
+### B0 — Security P0s (imported, ~2 h) — first
 **Closes:** `ANALYSIS-DEV-ONLY-SHORTCUTS` F1 (preview cookie literal secret), F2 (unsubscribe HMAC fallback).
 **Why together:** both are "a repo-known literal signs a production token"; one boot-time assertion kills both.
 **Change:** remove the literal fallbacks, fail to boot without `PREVIEW_SESSION_SECRET` / `AUTH_SECRET` / `WORKER_SERVER_SECRET` in production; add both to `.env.example`.
@@ -196,9 +196,9 @@ Operational targets to re-read after each phase (from the live baseline in the d
 
 **Today (B0 + B1a + B2, ~1.5 days total, three deploys):**
 
-- [ ] B0: remove the preview/unsubscribe literal secret fallbacks; add them to `.env.example`; boot refusal test
-- [x] B1a: `ALTER SYSTEM` batch + `pg_reload_conf`; `schedule_runs_started_idx`; `comms_deliveries` autovacuum — **shipped 2026-11-27, except `pg_stat_statements`** (see §9)
-- [x] B2: Dragonfly PVC + `--dir` + explicit `--maxmemory` + `cpu: "1"` + `--proactor_threads=2`; probe → `nc -z`; restart and verify `INFO persistence` — **manifest half shipped**; the `R6`–`R9` client work is not (see §9)
+- [x] B0: production guard in `preview/token.ts`, `assertProductionSecrets()` at boot, `.env.example` keys — **shipped 2026-11-27** (see §9)
+- [x] B1a: `ALTER SYSTEM` batch + `pg_reload_conf`; `schedule_runs_started_idx`; `comms_deliveries` autovacuum; `pg_stat_statements` — **all shipped 2026-11-27** (see §9)
+- [x] B2: Dragonfly PVC + `--dir` + explicit `--maxmemory` + `cpu: "1"` + `--proactor_threads=2`; probe → `nc -z`; restart and verify `INFO persistence`; `R6`–`R9` client repairs — **shipped**; the `R2` cache/queue split is not (see §9)
 
 **Week 1–2 (B5 + B6 + B8, parallel):**
 
@@ -223,7 +223,7 @@ Operational targets to re-read after each phase (from the live baseline in the d
 
 If only one thing happens tomorrow: **B2's Dragonfly PVC**. It is the only finding in all 52 where the damage is *certain and already accumulating* — 351,489 writes with no checkpoint, a queue whose contents are the platform's scheduled work, and a restart required for every one of the fixes above. It is also a manifest change plus one restart, with a verification (`INFO persistence`) that either passes or does not.
 
-> **Superseded 2026-11-27 (later):** B2's PVC shipped, so the next action is now **B0**, then the B2 client-side remainder (`R6`–`R9`). See §9 for the measured status.
+> **Superseded 2026-11-27 (later):** B2's PVC shipped, so the next action is the **B2 client-side remainder (`R6`–`R9`)** and **B0**, which was withdrawn and then re-instated the same day. See §9 for the measured status.
 
 The second is **B1a**, because it makes everything after it diagnosable rather than arguable.
 
@@ -239,9 +239,9 @@ Three lanes ran against this plan. They closed the **infrastructure half of the 
 
 | Bundle | Status | Shipped | Still open |
 |---|---|---|---|
-| **B0** security P0s | **not started** | — | preview-cookie literal still sits at `domains/preview/token.ts:53`; unsubscribe HMAC fallback untouched |
-| **B1a** Postgres | **shipped except one item** | `statement_timeout=30s`, `lock_timeout=5s`, `idle_in_transaction=60s`, `log_min_duration=500ms`, `track_io_timing=on`; `schedule_runs_started_idx` built `CONCURRENTLY`; `comms_deliveries` autovacuum 0.02 | `pg_stat_statements` — needs `shared_preload_libraries` + a server restart, deliberately left out |
-| **B2** Redis | **manifest half shipped** | PVC + `--dir=/data` + `--dbfilename` + per-minute `--snapshot_cron` + `preStop SAVE`; explicit `--maxmemory=512MiB`; `--proactor_threads=2` + `requests.cpu: "1"`; `tcpSocket` readiness at 20 s; compose mirrored | `R2` cache/queue split (the instance is still shared, only its ceiling is now explicit); `R6` counter retry semantics; `R7` sticky rate-limit TTL; `R8` manifest `EX`; `R9` TTL jitter |
+| **B0** security P0s | **shipped** | production guard in `preview/token.ts`; `assertProductionSecrets()` at boot (throws before any DB work); `.env.example` keys; 29 tests | — |
+| **B1a** Postgres | **shipped** | `statement_timeout=30s`, `lock_timeout=5s`, `idle_in_transaction=60s`, `log_min_duration=500ms`, `track_io_timing=on`; `schedule_runs_started_idx` built `CONCURRENTLY`; `comms_deliveries` autovacuum 0.02; `pg_stat_statements` 1.10 preloaded + extension | — |
+| **B2** Redis | **shipped (manifest + client)** | PVC + `--dir=/data` + `--dbfilename` + per-minute `--snapshot_cron` + `preStop SAVE`; explicit `--maxmemory=512MiB`; `--proactor_threads=2` + `requests.cpu: "1"`; `tcpSocket` readiness at 20 s; compose mirrored; `R6` cache vs queue connections; `R7` sticky-TTL guard; `R8` manifest `EX` 7 d; `R9` jitter | `R2` cache/queue split — the instance is still shared, only its ceiling is now explicit |
 | **B3–B8** | **not started** | — | as written above |
 | **B9** | deferred | — | unchanged, on trigger |
 
@@ -256,12 +256,16 @@ Measured before → after (same queries, same cluster):
 | Delayed job across a pod delete | lost | survived |
 | `maxmemory` | 819.20 MiB (80 % of the limit) | 512.00 MiB (explicit) |
 | Readiness probe | `redis-cli ping` every 5 s | TCP accept every 20 s |
+| Counter key that already existed with no TTL | permanent (TTL −1) | TTL set on the next increment (59,999 ms measured) |
+| Tenant manifest cache | TTL −1 (never expires) | 654,603 s ≈ 7.58 d (7 d ±10 % jitter) |
+| `pg_stat_statements` | not installed | 1.10 preloaded, 160+ statements tracked |
 
-Two honest caveats about "fixed":
+Three honest caveats about "fixed":
 
 1. **`SLOWLOG` stopped logging `PING`, but it is not empty.** It now shows `INFO` at 13–18 ms and `LREM` at 11 ms. The probe defect is closed; the CPU finding behind it (`R3`) is only half answered — two proactor threads and a real CPU request help, and this is the metric to re-read before calling `R3` done.
-2. **The plan's verification for B2 also asked for the client-side `R6`–`R9` repairs.** Those are code, not manifest, and were out of the lane's scope. B2 is therefore *not* closed as written.
+2. **`R6` shipped with one deliberate deviation from the text above.** The plan prescribed `enableOfflineQueue: false` as well as `maxRetriesPerRequest: 1`. Measured on a cold client, that flag rejects the *first* command with "Stream isn't writeable and enableOfflineQueue options is false", so every counter and cache would fail once after each boot or reconnect. The shipped change keeps the offline queue (which carries the command across the handshake) and relies on the retry cap for outages: against a dead port it rejects in ~525 ms. The gate's intent — no indefinite queueing — holds.
+3. **`R2` is still open.** The instance is shared between queue and cache; only its memory ceiling is now explicit. Splitting needs a second deployment and an env change, and is the one B2 item that is infrastructure rather than a flag.
 
 The verification-pipeline fixes are a different register ([VERIFICATION-PIPELINE-PLAN](VERIFICATION-PIPELINE-PLAN.md) §13) and all four shipped: `F1` port documentation, `F2` `tsconfig.test.json` + `typecheck:test`, `F3` `scripts/dev.mjs`, `F4` `scripts/verify-ui.mjs` (5/5 green, 0/5 red with a trace).
 
-**Revised next action:** `B0` (~2 h, the last certain-security item in the plan that costs nothing to ship), then the `B2` client remainder (`R6`–`R9`, one PR), then `B5`/`B6`/`B8` in parallel as the plan already orders them.
+**Revised next action:** `B5`/`B6`/`B8` in parallel, then `B3` → `B7` → `B4`, as the plan already orders them. B0, B1a and the B2 client work are done; the only B2 remainder is the cache/queue split (`R2`).
