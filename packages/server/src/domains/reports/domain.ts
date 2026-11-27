@@ -8,7 +8,7 @@ import {
 import type { ObjectStorage, ReportsService } from "./ports";
 import { createReportsRoutes } from "./routes";
 import { createReportsService } from "./service";
-import { createFileSystemObjectStorage } from "./storage";
+import { createReportsObjectStorage } from "./storage";
 
 export interface ReportsDomainDeps {
   db: Database;
@@ -23,8 +23,7 @@ export interface ReportsDomainDeps {
 export function createReportsDomain(deps: ReportsDomainDeps) {
   const repository = createPostgresReportExportRepository(deps.db);
   const registry = createDatasetRegistry([createFormsSubmissionsDataset(deps.submissions)]);
-  const storage =
-    deps.storage ?? createFileSystemObjectStorage(process.env.REPORTS_STORAGE_DIR ?? ".reports");
+  const storage = deps.storage ?? createReportsObjectStorage();
   const service: ReportsService = createReportsService({ repository, storage, registry });
   const routes = createReportsRoutes(service);
   return { repository, storage, registry, service, routes };

@@ -7,4 +7,10 @@ export type {
   ReportExportRepository,
   ReportsService,
 } from "./ports";
-export { createFileSystemObjectStorage, createMemoryObjectStorage } from "./storage";
+export {
+  createFileSystemObjectStorage,
+  createMemoryObjectStorage,
+  createR2ObjectStorage,
+  createReportsObjectStorage,
+  createS3ObjectStorage,
+} from "./storage";
