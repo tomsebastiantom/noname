@@ -454,6 +454,15 @@ export async function createApp(): Promise<Hono> {
 
   // WORKFLOW P0+P1: the published contract (capabilities + validate) and the run record. The two
   // effects a step may have are injected here — the runner never imports comms or audiences.
+  let reportsExportHandler:
+    | ((request: {
+        orgId: string;
+        dataset: string;
+        filters?: Record<string, string>;
+        idempotencyKey: string;
+        workflowRunId: string;
+      }) => Promise<{ exportId: string; downloadUrl: string; rowCount: number; expiresAt: string }>)
+    | null = null;
   const workflows = createWorkflowsDomain({
     db,
     ports: {
@@ -470,6 +479,12 @@ export async function createApp(): Promise<Hono> {
         const memberships = await audiences.service.getActiveMemberships(orgId, userId);
         return memberships.map((membership) => membership.audienceKey);
       },
+    },
+    // The reports seam (RFC-REPORTS-001 §8). Late-bound: reports is created after the workflow domain
+    // because its dataset reads forms, and a run only reaches the step at execution time.
+    export: async (request) => {
+      if (!reportsExportHandler) throw new Error("reports domain is not configured");
+      return reportsExportHandler(request);
     },
   });
   app.route("/api/workflows", workflows.routes);
@@ -757,6 +772,22 @@ export async function createApp(): Promise<Hono> {
     },
   });
   app.route("/api/reports", reports.routes);
+
+  reportsExportHandler = async (request) => {
+    const exportRow = await reports.service.createExport(request.orgId, "workflow", {
+      dataset: request.dataset,
+      ...(request.filters ? { filters: request.filters } : {}),
+      idempotencyKey: request.idempotencyKey,
+    });
+    const link = await reports.service.downloadLink(request.orgId, exportRow.id);
+    const base = process.env.PUBLIC_APP_URL?.replace(/\/$/, "") ?? "";
+    return {
+      exportId: exportRow.id,
+      downloadUrl: `${base}${link.url}`,
+      rowCount: exportRow.rowCount,
+      expiresAt: link.expiresAt.toISOString(),
+    };
+  };
 
   /**
    * Retention sweep: everything soft-deleted longer than RETENTION_DAYS.

@@ -9,6 +9,7 @@ import {
 } from "./document";
 import type {
   AwaitedEvent,
+  ExportHandler,
   SubWorkflowHandler,
   WorkflowDefinitionRow,
   WorkflowRunEventType,
@@ -41,6 +42,8 @@ export interface AdvanceDeps {
   budget?: number;
   /** Set by the service: how a `workflow` step starts and runs a child run. */
   subWorkflow?: SubWorkflowHandler;
+  /** Set by the service: how an `export` step creates a report and mints its link. */
+  export?: ExportHandler;
   /**
    * Why a parked run is advancing. `event` completes the `await` with an external fact and follows its
    * normal continuation; `deadline` (the default, and what a manual resume means) takes `onTimeout`.
@@ -83,6 +86,7 @@ interface StepContext {
   now: Date;
   followingStepId: string | null;
   subWorkflow?: SubWorkflowHandler;
+  export?: ExportHandler;
 }
 
 export async function advance(
@@ -186,6 +190,7 @@ export async function advance(
       now,
       followingStepId: followingStepId(steps, step),
       ...(deps.subWorkflow ? { subWorkflow: deps.subWorkflow } : {}),
+      ...(deps.export ? { export: deps.export } : {}),
     };
 
     // Retry runs immediately inside this tick; `catch` routes an exhausted step instead of failing
@@ -445,6 +450,40 @@ const EXECUTORS: Record<WorkflowStepType, StepExecutor> = {
       };
     } catch (cause) {
       return { kind: "fail", error: `workflow: ${messageOf(cause)}` };
+    }
+  },
+  export: async (step, context) => {
+    if (!("export" in step)) return unknownStep();
+    if (!context.export) {
+      return {
+        kind: "fail",
+        error: "export: report exports are not configured on this deployment",
+      };
+    }
+    try {
+      const result = await context.export({
+        orgId: context.orgId,
+        dataset: step.export.dataset,
+        ...(step.export.filters ? { filters: step.export.filters } : {}),
+        // A resumed run reuses the export row instead of writing a second file (REPORTS-001 §8.1).
+        idempotencyKey: `${context.runId}:${step.id}`,
+        workflowRunId: context.runId,
+      });
+      return {
+        kind: "next",
+        next: nextAfter(step, context),
+        facts: {
+          [step.id]: {
+            exportId: result.exportId,
+            downloadUrl: result.downloadUrl,
+            rowCount: result.rowCount,
+            expiresAt: result.expiresAt,
+          },
+        },
+        details: { exportId: result.exportId, rowCount: result.rowCount },
+      };
+    } catch (cause) {
+      return { kind: "fail", error: `export: ${messageOf(cause)}` };
     }
   },
   switch: (step, context) => {

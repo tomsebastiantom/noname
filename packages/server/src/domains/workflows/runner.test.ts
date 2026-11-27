@@ -626,6 +626,71 @@ describe("workflow runner (P1)", () => {
     );
   });
 
+  it("runs an export step, records its facts and keys it by run+step", async () => {
+    const document = {
+      name: "daily-orders",
+      trigger: { event: "order.paid" },
+      steps: [
+        { id: "report", export: { dataset: "forms.submissions", filters: { formId: "f-1" } } },
+        { id: "done", end: {} },
+      ],
+    };
+    const store = createMemoryWorkflowStore();
+    const exportHandler = vi.fn(async () => ({
+      exportId: "export-1",
+      downloadUrl: "/api/reports/download/token",
+      rowCount: 42,
+      expiresAt: "2026-11-27T00:00:00.000Z",
+    }));
+    const run = await start(store, document);
+
+    const result = await advance(run, definition(document), {
+      store,
+      ports: ports(),
+      now: () => T0,
+      export: exportHandler,
+    });
+
+    expect(result.status).toBe("done");
+    expect(result.facts.report).toEqual({
+      exportId: "export-1",
+      downloadUrl: "/api/reports/download/token",
+      rowCount: 42,
+      expiresAt: "2026-11-27T00:00:00.000Z",
+    });
+    expect(exportHandler).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orgId: run.orgId,
+        dataset: "forms.submissions",
+        filters: { formId: "f-1" },
+        idempotencyKey: `${run.id}:report`,
+        workflowRunId: run.id,
+      }),
+    );
+  });
+
+  it("fails an export step honestly when no reports handler is configured", async () => {
+    const document = {
+      name: "daily-orders",
+      trigger: { event: "order.paid" },
+      steps: [
+        { id: "report", export: { dataset: "forms.submissions" } },
+        { id: "done", end: {} },
+      ],
+    };
+    const store = createMemoryWorkflowStore();
+    const run = await start(store, document);
+
+    const result = await advance(run, definition(document), {
+      store,
+      ports: ports(),
+      now: () => T0,
+    });
+
+    expect(result.status).toBe("failed");
+    expect(result.error).toContain("not configured");
+  });
+
   it("refuses a sub-workflow that parks or is not configured", async () => {
     const document: WorkflowDocument = {
       name: "parent",

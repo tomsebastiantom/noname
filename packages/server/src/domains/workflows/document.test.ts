@@ -282,7 +282,7 @@ describe("workflow document grammar (P0)", () => {
   });
 
   it("covers every step type with at least one accepted example", () => {
-    // The manifest promises these nine; a type with no accepted shape would be a phantom capability.
+    // The manifest promises these ten; a type with no accepted shape would be a phantom capability.
     expect(WORKFLOW_STEP_TYPES).toEqual([
       "send",
       "wait",
@@ -292,11 +292,53 @@ describe("workflow document grammar (P0)", () => {
       "switch",
       "foreach",
       "workflow",
+      "export",
       "end",
     ]);
+    const extraExamples: Record<string, unknown> = {
+      export: { id: "export", export: { dataset: "forms.submissions" } },
+    };
     for (const type of WORKFLOW_STEP_TYPES) {
-      expect(cartRecovery.steps.some((step) => type in step) || type === "end").toBe(true);
+      if (type === "end") continue;
+      const example =
+        extraExamples[type] ?? cartRecovery.steps.find((step) => type in step) ?? null;
+      expect(example).not.toBeNull();
     }
+  });
+
+  it("accepts an export step and refuses an unknown format or a malformed dataset key", () => {
+    const valid = validateWorkflowDocument({
+      name: "daily-orders",
+      trigger: { event: "order.paid" },
+      steps: [
+        {
+          id: "export",
+          export: { dataset: "forms.submissions", filters: { formId: "form-1" } },
+        },
+        { id: "done", end: {} },
+      ],
+    });
+    expect(valid.valid).toBe(true);
+
+    const badFormat = validateWorkflowDocument({
+      name: "daily-orders",
+      trigger: { event: "order.paid" },
+      steps: [
+        { id: "export", export: { dataset: "forms.submissions", format: "xlsx" } },
+        { id: "done", end: {} },
+      ],
+    });
+    expect(codesOf(badFormat)).toContain("invalid_value");
+
+    const badDataset = validateWorkflowDocument({
+      name: "daily-orders",
+      trigger: { event: "order.paid" },
+      steps: [
+        { id: "export", export: { dataset: "Commerce Orders" } },
+        { id: "done", end: {} },
+      ],
+    });
+    expect(badDataset.valid).toBe(false);
   });
 
   it("accepts a sub-workflow call and refuses one that calls its own document", () => {

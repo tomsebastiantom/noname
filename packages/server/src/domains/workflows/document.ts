@@ -30,6 +30,7 @@ export const WORKFLOW_STEP_TYPES = [
   "switch",
   "foreach",
   "workflow",
+  "export",
   "end",
 ] as const;
 export type WorkflowStepType = (typeof WORKFLOW_STEP_TYPES)[number];
@@ -124,6 +125,18 @@ const sendParameters = z.strictObject({
   userId: z.string().min(1).max(256).optional(),
   variables: z.record(z.string().min(1).max(64), scalarSchema).optional(),
   locale: z.string().min(2).max(35).optional(),
+});
+
+const exportParameters = z.strictObject({
+  /** Dataset key from the reports registry (`forms.submissions`); an unknown key fails at run time. */
+  dataset: z
+    .string()
+    .regex(/^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)*$/)
+    .max(64),
+  /** Only the dataset's declared filters; the dataset validates them (there is no user-written query). */
+  filters: z.record(z.string().min(1).max(64), z.string().max(256)).optional(),
+  /** v1 is CSV; the format is an adapter behind the writer. */
+  format: z.literal("csv").optional(),
 });
 
 const resolveParameters = z.strictObject({
@@ -242,6 +255,7 @@ const stepSchemas = {
   switch: z.strictObject({ ...stepBase, switch: switchParameters }),
   foreach: z.strictObject({ ...stepBase, foreach: foreachParameters }),
   workflow: z.strictObject({ ...stepBase, workflow: workflowParameters }),
+  export: z.strictObject({ ...stepBase, export: exportParameters }),
   end: z.strictObject({ ...stepBase, end: endParameters }),
 } satisfies Record<WorkflowStepType, z.ZodType>;
 
@@ -256,6 +270,7 @@ export const workflowStepSchema = z.union([
   stepSchemas.switch,
   stepSchemas.foreach,
   stepSchemas.workflow,
+  stepSchemas.export,
   stepSchemas.end,
 ]);
 
@@ -288,6 +303,8 @@ export function stepParametersSchema(type: WorkflowStepType): z.ZodType {
       return foreachParameters;
     case "workflow":
       return workflowParameters;
+    case "export":
+      return exportParameters;
     case "end":
       return endParameters;
   }
@@ -307,6 +324,8 @@ export const WORKFLOW_STEP_SUMMARIES: Record<WorkflowStepType, string> = {
     "Run a short linear sequence once per item in a bounded list. One step, no waits inside; the item is bound in facts.",
   workflow:
     "Call another published workflow; its version is pinned onto a child run. v1 requires a callee that does not wait.",
+  export:
+    "Create a report export (dataset + declared filters) and put its id, link and row count into facts for a later send.",
   end: "Terminate the run, optionally recording why.",
 };
 

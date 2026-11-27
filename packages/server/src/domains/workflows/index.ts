@@ -1,6 +1,6 @@
 import type { Database } from "../../drizzle";
 import { createWorkflowsRoutes } from "./api";
-import type { WorkflowRunnerPorts, WorkflowRunStore } from "./ports";
+import type { ExportHandler, WorkflowRunnerPorts, WorkflowRunStore } from "./ports";
 import { createWorkflowService, type WorkflowService, type WorkflowServiceDeps } from "./service";
 import { createWorkflowPostgresStore } from "./store";
 
@@ -62,6 +62,8 @@ export interface WorkflowsDomainOptions {
   now?: () => Date;
   /** Test seam: replace the Postgres store. */
   store?: WorkflowRunStore;
+  /** Injected by composition: how an `export` step creates a report. */
+  export?: ExportHandler;
 }
 
 /**
@@ -74,6 +76,7 @@ export function createWorkflowsDomain(options: WorkflowsDomainOptions) {
     store,
     ports: options.ports,
     ...(options.now ? { now: options.now } : {}),
+    ...(options.export ? { export: options.export } : {}),
   } satisfies WorkflowServiceDeps);
   return { store, service, routes: createWorkflowsRoutes(service) };
 }

@@ -188,3 +188,25 @@ export interface SubWorkflowResult {
 }
 
 export type SubWorkflowHandler = (request: SubWorkflowRequest) => Promise<SubWorkflowResult>;
+
+/**
+ * The reports seam (RFC-REPORTS-001 §8). The runner does not import the reports domain; the service
+ * injects a handler that creates the export and mints its link. The idempotency key is
+ * `{runId}:{stepId}`, so a resumed run reuses the row instead of producing a second file.
+ */
+export interface ExportRequest {
+  orgId: string;
+  dataset: string;
+  filters?: Record<string, string>;
+  idempotencyKey: string;
+  workflowRunId: string;
+}
+
+export interface ExportResult {
+  exportId: string;
+  downloadUrl: string;
+  rowCount: number;
+  expiresAt: string;
+}
+
+export type ExportHandler = (request: ExportRequest) => Promise<ExportResult>;

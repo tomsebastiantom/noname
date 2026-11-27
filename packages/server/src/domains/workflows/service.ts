@@ -5,6 +5,7 @@ import {
   type WorkflowIssue,
 } from "./document";
 import type {
+  ExportHandler,
   SubWorkflowRequest,
   SubWorkflowResult,
   WorkflowDefinitionRow,
@@ -88,6 +89,8 @@ export interface WorkflowServiceDeps {
   store: WorkflowRunStore;
   ports: WorkflowRunnerPorts;
   now?: () => Date;
+  /** Injected by composition: the reports domain's export + link. Absent means the step refuses. */
+  export?: ExportHandler;
 }
 
 const TERMINAL = new Set(["done", "failed", "cancelled"]);
@@ -214,6 +217,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       ports: deps.ports,
       now,
       subWorkflow: runSubWorkflow,
+      ...(deps.export ? { export: deps.export } : {}),
       ...(resume ? { resume } : {}),
     });
     return runView(orgId, advanced);
