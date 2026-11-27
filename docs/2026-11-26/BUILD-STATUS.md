@@ -1,7 +1,6 @@
 # BUILD STATUS — what is built, what is only written, and what is left
 
-**Last verified:** 2026-11-26 (against the working tree; code anchors re-read, prior audit
-[`eval/03-rfc-audit`](../2026-11-25/eval/03-rfc-audit.md) used where its anchors still hold)
+**Last verified:** 2026-11-26 (session close: code anchors re-read, all gates re-run, live smokes green — see §4a)
 **Kind:** living register — **amend this file in place** when a row changes; do not fork a new dated copy.
 **Companions:** [EPIC-WORKFLOW-ENGINE](../2026-11-25/EPIC-WORKFLOW-ENGINE.md) ·
 [WORKFLOW-BUILD-SEQUENCE](../2026-11-25/WORKFLOW-BUILD-SEQUENCE.md) ·
@@ -145,6 +144,38 @@ definition, the dead component file and stray `packages/e2e` are gone, and §8 r
 **Workflow P2 is complete** (all four v1.1 features: transform, retry/catch, foreach, sub-workflows). The two gaps
 those features deliberately leave — a wait inside a foreach, a sub-workflow that parks — are recorded in
 [RFC-004 §7](../2026-11-25/RFC-WORKFLOW-004-VOCABULARY.md) as follow-ups on the existing run-state model.
+
+## 4a. Session close — what this run built, and what it deliberately did not
+
+An autonomous work session (11 slices, each verified and committed) moved the register from "workflow P0 exists" to
+the state above. What it built, in order:
+
+| Slice | Evidence |
+|---|---|
+| Runner hardening: claim/lease, parallel sweep, fairness, retention, deadline branch, **backlog endpoint** | RFC-002 §11 H1–H11; 86 workflow tests; live smoke |
+| Workflow P2: `transform`, `retry`/`catch`, `foreach`, sub-workflows | RFC-004; 86 tests; live child-run link |
+| Preview P0 seam: `environment`, `content_snapshots`, publish-to-preview, promote, environment-aware refs | PREVIEW-IMPLEMENTATION-PLAN §2.2; live checks at each step |
+| PREVIEW-002 S1–S3: SDK event tag, client context field, audience picker | RFC-PREVIEW-002 §8; 6 tests |
+| Duplicates cleanup: one `CapabilityContext`, one `CatalogManifestRemote`, dead component file and stray package removed | RFC-CLEANUP-001 §8; grep counts 1/1 |
+| Reports: CSV rules (shared), `report_exports` + download audit, HMAC link with row authority, one dataset, **workflow `export` step** | RFC-REPORTS-001 §2.2; live export lifecycle and end-to-end run→file→link |
+
+**What is deliberately not built** (not "in progress" — not started, and why):
+
+| Item | Why not, and what it needs |
+|---|---|
+| Preview **host** (`preview.<tenant-host>`) and admin **toolbar** | needs a credential model for the host (a signed preview session) and a panel; the P0 seam is ready for both |
+| PREVIEW-002 **S4** | a manual five-check staging script; needs a seeded tenant and a browser, not code |
+| **R2 adapter** for reports | the port and a filesystem adapter exist; production needs the private-bucket adapter or the export path is a silent data-loss path |
+| Reports **three more datasets** (`commerce.orders`, `audiences.members`, `comms.deliveries`) and **two §8 rules** (run-time permission check, gate-skip expiry shortening) | each is a defined slice; the rules need an actor on the run and a runner-visible skip |
+| **Forms 002/003/004**, **Comms 005** | multi-week domains; nothing was started so the tree never carries a half-built domain |
+| Gated: RFC-007 code step, pack G1, compute | unchanged — still waiting on their named triggers |
+
+**Gates at close:** `pnpm typecheck` green across all packages · `pnpm test` **1610 passed / 13 skipped** · biome clean on
+every changed path (the ~80 pre-existing repo-wide findings are untouched) · live Postgres smokes green (workflow
+sub-run + backlog, preview changeset, report export lifecycle, run→export→link) · working tree clean.
+
+**To resume:** read §4 top to bottom; each item's "remaining" column is its definition of done. The register rule still
+applies — a row changes in the same commit as the code.
 
 ## 5. Header corrections applied today
 
