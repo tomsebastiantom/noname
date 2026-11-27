@@ -94,7 +94,26 @@ new. **Browser evidence (2026-11-26):** with the cookie set, the storefront rend
 this page is resolved from the preview environment. · Exit preview"; clearing the cookie and reloading removes the bar
 and returns the page to live. The **Exit button's click** still needs a signed-in editor, and editor login is currently
 blocked in this environment by a down Zitadel (`/api/auth/*/login` → 502); the endpoint itself is HTTP-verified
-(302 + cookie cleared). A separate finding: the client kept its own copy of the edge response
+(302 + cookie cleared).
+
+**Cookie interactions (checked against the earlier RFCs, 2026-11-26).** No conflict with the checkout/session design:
+
+- **The session/checkout cookie is untouched.** The client keeps it in `auth/session.ts` with `Domain=.localhost`; the
+  edge still strips it before the origin (it forwards only `nn_preview`), and the server reads no cookies except the
+  preview one. Buyer/session behaviour is exactly as before.
+- **The preview cookie is host-only by construction** (no `Domain` attribute, `Path=/`, `HttpOnly`, `SameSite=Lax`), which
+  is the isolation [`REVIEW-LINK-OPTIONS`](REVIEW-LINK-OPTIONS.md) §5 asked for: a cookie set on the live host is not
+  sent to `preview.<slug>`, and vice versa. The consequence is deliberate and documented — enter the preview **on the host
+  you intend to browse**.
+- **Hardening gap, recorded not hidden:** [`RFC-PACK-001`](../2026-11-26/RFC-PACK-001-TRUST-MODEL.md) R3 wants session
+  cookies `HttpOnly`, `Secure`, `SameSite=Lax`, `__Host-`-prefixed and host-only. The preview cookie meets all but
+  `Secure`/`__Host-`; those need HTTPS, so they belong to the deploy configuration (dev is plain HTTP and `__Host-`
+  requires `Secure`). Follow-up, not a conflict.
+- **One stale claim elsewhere:** [`eval/14`](../2026-11-25/eval/14-sensitive-surface-exclusion.md) states the server sets
+  "no cookies at all"; that is no longer true (this feature sets one). The eval is a point-in-time finding, but a reader
+  should not trust that line without the note here.
+
+A separate finding: the client kept its own copy of the edge response
 shape (`EdgeSchemaResponse` in `use-app-page-loader.ts`), a third wire-type duplication that
 [RFC-CLEANUP-001](../2026-11-26/RFC-CLEANUP-001-DUPLICATES.md) did not list. **Fixed the same day:** the contract now
 lives in `@noname/contracts` as a zod schema with an inferred type, and the edge service test parses a real response
