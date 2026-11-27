@@ -1,0 +1,11 @@
+-- schedule_runs_started_idx is deliberately NOT created here.
+-- The operator history read is `order by started_at desc limit 400`, so the index must be built
+-- CONCURRENTLY to avoid blocking writers — and CREATE INDEX CONCURRENTLY cannot run inside the
+-- transaction drizzle-kit uses for migrations. It is therefore created by a separate operator step:
+--
+--     node scripts/pg-guardrails.mjs
+--
+-- The declaration in src/domains/schedules/schema.ts (DESC NULLS FIRST) keeps db:push/db:generate
+-- in sync with the index that script builds. Everything below is transactional and safe to apply
+-- through `db:migrate`.
+ALTER TABLE "comms_deliveries" SET ("autovacuum_vacuum_scale_factor" = 0.02, "autovacuum_analyze_scale_factor" = 0.02);

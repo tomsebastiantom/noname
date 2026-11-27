@@ -47,7 +47,21 @@ export const scheduleRuns = pgTable(
     dryRun: text("dry_run").notNull().default("true"),
     error: text("error"),
   },
-  (table) => [index("schedule_runs_definition_started_idx").on(table.definition, table.startedAt)],
+  (table) => [
+    index("schedule_runs_definition_started_idx").on(table.definition, table.startedAt),
+    /**
+     * The operator history read is `order by started_at desc limit 400` with **no** WHERE
+     * (`domains/schedules/service.ts`), so a bare descending index serves it as an index scan and the
+     * planner no longer sorts the whole table. Declared here so `db:push`/`db:generate` do not try to
+     * drop it; created **outside** the migration by `scripts/pg-guardrails.mjs` (`CONCURRENTLY` cannot
+     * run inside drizzle's migration transaction).
+     *
+     * `nullsFirst()` is explicit and load-bearing: `order by started_at desc` means DESC NULLS FIRST,
+     * and a DESC NULLS LAST index (drizzle's default) does **not** satisfy that ordering — the planner
+     * falls back to seq scan + top-N sort even with `enable_seqscan=off`.
+     */
+    index("schedule_runs_started_idx").on(table.startedAt.desc().nullsFirst()),
+  ],
 );
 
 export const SCHEDULE_RUN_STATUSES = ["running", "ok", "failed", "skipped"] as const;
