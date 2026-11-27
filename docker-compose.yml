@@ -21,15 +21,28 @@ services:
     ports:
       - "6379:6379"
     # Podman/local dev: 1 thread for low RAM. BullMQ needs emulated cluster + hashtag locks.
+    # Mirrors deploy/base/infra/dragonfly.yaml so dev and k3s behave the same:
+    #   --dir/--dbfilename/--snapshot_cron  survive `docker compose restart`, not just a clean stop
+    #   --maxmemory                          explicit; left at 0 Dragonfly picks ~80% of whatever it
+    #                                        thinks the limit is, which is not reproducible here.
+    #   cache_mode stays off: it would evict BullMQ jobs under pressure.
     command:
       - "--proactor_threads=1"
       - "--cluster_mode=emulated"
       - "--lock_on_hashtags"
+      - "--dir=/data"
+      - "--dbfilename=dump"
+      - "--maxmemory=512MiB"
+      - "--snapshot_cron=* * * * *"
+    volumes:
+      - dragonfly_data:/data
+    # Plain TCP accept loop: the old `redis-cli ping` probe spawned a full client (and a new
+    # connection) every interval, which is what buried the slow log and connection count.
     healthcheck:
-      test: ["CMD-SHELL", "redis-cli -h localhost ping"]
-      interval: 5s
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 6379"]
+      interval: 20s
       timeout: 3s
-      retries: 10
+      retries: 3
 
   clickhouse:
     image: docker.io/clickhouse/clickhouse-server:latest
@@ -243,3 +256,4 @@ volumes:
   postgres_data:
   clickhouse_data:
   zitadel_keys:
+  dragonfly_data:

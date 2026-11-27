@@ -1,10 +1,38 @@
 # Dragonfly (Redis-compatible) — BullMQ, SSE fan-out, cache.
 #
-# Ported from `docker-compose.yml#dragonfly`. The three command flags are NOT optional:
-#   --proactor_threads=1        keeps memory flat on a laptop
+# Ported from `docker-compose.yml#dragonfly`. The three original flags are NOT optional:
 #   --cluster_mode=emulated     what BullMQ expects
 #   --lock_on_hashtags          required for BullMQ's key-tag locking; without it queue operations can
 #                               deadlock under concurrency, which presents as hung jobs rather than errors
+#
+# Durability (DATA-LAYER R1/R2): this instance holds BullMQ job payloads, so it must survive a pod
+# delete. That means a real PVC + a checkpoint that actually runs:
+#   --dir=/data                 snapshots go to the PVC, not the container filesystem
+#   --dbfilename=dump           deterministic name, so restart loads the file instead of guessing
+#   --snapshot_cron=* * * * *   checkpoint every minute. Verified against the running binary's
+#                               `--help` (reports df-v2.1): snapshot_cron is supported there, while
+#                               --save_schedule is marked deprecated, so snapshot_cron is the right flag.
+#   preStop SAVE                a delete mid-window still checkpoints before the process dies
+# `cache_mode` is deliberately absent: it would evict BullMQ jobs under memory pressure.
+#
+# Memory (R3): maxmemory is set explicitly. Left at 0 Dragonfly derives it as 80% of the container
+# limit (was 819.20 MiB of 1Gi, i.e. no headroom for snapshot/RSS), and Dragonfly requires at least
+# 256MiB per proactor thread — with 2 threads the floor is exactly 512MiB, which is why this is a
+# binary 512MiB rather than the decimal "512mb" (488MiB, which the binary rejects).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: dragonfly-data
+  namespace: noname
+  labels: { app: dragonfly }
+spec:
+  accessModes: [ReadWriteOnce]
+  # storageClassName intentionally omitted, as in postgres.yaml/clickhouse.yaml: base must not pin a
+  # provisioner. The local overlay patches every PVC to `local-path`; staging/prod set their own.
+  resources:
+    requests:
+      storage: 1Gi
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -13,28 +41,54 @@ metadata:
   labels: { app: dragonfly }
 spec:
   replicas: 1
+  # The data dir is ReadWriteOnce and only one process may own the snapshot/DB at a time, so a
+  # rolling update (old + new pod on the same node) is wrong here: drain, then start.
+  strategy:
+    type: Recreate
   selector:
     matchLabels: { app: dragonfly }
   template:
     metadata:
       labels: { app: dragonfly }
     spec:
+      # Give the preStop SAVE time to fsync the snapshot to the PVC.
+      terminationGracePeriodSeconds: 60
       containers:
         - name: dragonfly
           image: docker.dragonflydb.io/dragonflydb/dragonfly:latest
           args:
-            - "--proactor_threads=1"
+            - "--proactor_threads=2"
             - "--cluster_mode=emulated"
             - "--lock_on_hashtags"
+            - "--dir=/data"
+            - "--dbfilename=dump"
+            - "--maxmemory=512MiB"
+            - "--snapshot_cron=* * * * *"
           ports:
             - { name: redis, containerPort: 6379 }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+          # TCP check, not `redis-cli ping`: the exec probe opened a fresh client connection every
+          # 5s (81k connections / 123k PINGs accumulated) and was the only slow-log entry.
           readinessProbe:
-            exec: { command: ["redis-cli", "-h", "localhost", "ping"] }
-            initialDelaySeconds: 3
-            periodSeconds: 5
+            tcpSocket: { port: redis }
+            initialDelaySeconds: 5
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          lifecycle:
+            preStop:
+              exec:
+                # Best-effort synchronous checkpoint; `|| true` so a failing save cannot stall
+                # termination past the grace period.
+                command: ["sh", "-c", "redis-cli -h 127.0.0.1 SAVE || true"]
           resources:
-            requests: { cpu: 100m, memory: 256Mi }
+            requests: { cpu: "1", memory: 512Mi }
             limits: { memory: 1Gi }
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: dragonfly-data
 ---
 apiVersion: v1
 kind: Service
