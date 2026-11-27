@@ -10,8 +10,9 @@ import { Hono } from "hono";
 import { mintEdgeAssertion } from "../assertion";
 import { tryParseJwt, validateJwt } from "../auth";
 import { hmacHeaders } from "../hmac";
-import { forwardedCookieHeader } from "./cookie-forward";
 import type { Env } from "../types";
+import { forwardedCookieHeader } from "./cookie-forward";
+import { refusesCrossSitePreviewExit } from "./preview-exit-guard";
 import {
   isCollabWsWithTicket,
   isWebSocketUpgrade,
@@ -125,6 +126,17 @@ export function createApiProxyRoutes() {
         ? stripAccessToken(stripOrgFromSearch(pathname, incoming.search))
         : stripOrgFromSearch(pathname, incoming.search);
       const isPublic = routeIsPublic(c.req.method, pathname);
+      // The exit endpoint is public by design (it only clears the caller's own preview cookie); a
+      // cross-site POST to it is refused here, where the public origin is known.
+      if (
+        refusesCrossSitePreviewExit(
+          c.req.method,
+          pathname,
+          c.req.header("sec-fetch-site"),
+        )
+      ) {
+        return c.json({ error: "Cross-site preview exit refused" }, 403);
+      }
       const webSocketUpgrade = isWebSocketUpgrade(c.req.header("upgrade"));
       const streamTicketBypass = hasStreamTicket(incoming);
       const collabTicketBypass = hasCollabTicket(incoming);
