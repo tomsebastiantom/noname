@@ -47,6 +47,7 @@ export async function init(options: BrowserSDKOptions): Promise<BrowserSDK> {
     decisionId: null,
     pageKey: null,
     locale: null,
+    preview: false,
   };
   let currentUser: ObservabilityUser | null = null;
   let userIdentified = false;
@@ -138,6 +139,8 @@ export async function init(options: BrowserSDKOptions): Promise<BrowserSDK> {
           decisionId: context.decisionId,
           pageKey: context.pageKey,
           locale: context.locale,
+          // Explicit false on a normal page, so a client-side navigation out of a preview drops the tag.
+          preview: context.preview ?? false,
         };
       },
       flush: analytics.flush.bind(analytics),

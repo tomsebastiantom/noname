@@ -352,6 +352,7 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
 
       const experience = body?.data?.experience;
       const requestContext = body?.data?.requestContext;
+      const preview = Boolean(body?.data?.preview);
       void syncBrowserObservabilityContext(
         {
           schemaId: experience?.schemaId ?? null,
@@ -363,9 +364,11 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
           decisionId: experience?.decisionId ?? null,
           pageKey: requestContext?.pageKey ?? null,
           locale: requestContext?.locale ?? null,
+          // Server-confirmed truth, not the URL: an editor-lane or rejected preview returns null.
+          preview,
         },
         body?.data?.flags,
-        { preview: Boolean(body?.data?.preview) },
+        { preview },
       );
 
       if (experience?.decisionId && sessionId && !editMode) {

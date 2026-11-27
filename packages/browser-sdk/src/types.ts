@@ -8,6 +8,11 @@ export interface AnalyticsAttributionContext {
   decisionId: string | null;
   pageKey: string | null;
   locale: string | null;
+  /**
+   * True while an admin is previewing an audience (RFC-PREVIEW-002). The tag is **advisory**: any
+   * client can set it, so it may filter reports but must never authorize or bill.
+   */
+  preview?: boolean;
 }
 
 export interface AnalyticsEvent extends AnalyticsAttributionContext {

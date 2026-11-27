@@ -478,6 +478,8 @@ export const adminComponentSchemas = {
       validateLabel: z.string(),
       activateLabel: z.string(),
       archiveLabel: z.string(),
+      previewStorefrontLabel: z.string(),
+      previewStorefrontHint: z.string(),
       bindingsTitle: z.string(),
       pageKeyLabel: z.string(),
       localeLabel: z.string(),

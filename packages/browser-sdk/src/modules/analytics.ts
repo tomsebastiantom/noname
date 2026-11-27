@@ -22,6 +22,7 @@ interface AnalyticsContext {
   decisionId: string | null;
   pageKey: string | null;
   locale: string | null;
+  preview?: boolean;
 }
 
 export function createAnalyticsModule(
@@ -74,6 +75,8 @@ export function createAnalyticsModule(
         locale: ctx.locale,
         meta: {
           ...meta,
+          // Context wins over a caller-supplied `preview`, so a preview session cannot be un-tagged.
+          ...(ctx.preview ? { preview: true } : {}),
           ...userMeta(getUser()),
           ...(traceMeta ? { traceId: traceMeta.traceId, spanId: traceMeta.spanId } : {}),
         },

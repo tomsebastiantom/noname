@@ -580,6 +580,9 @@ export const audiencesAdminLabels = {
   validateLabel: "Validate draft",
   activateLabel: "Activate",
   archiveLabel: "Archive audience",
+  previewStorefrontLabel: "Preview storefront",
+  previewStorefrontHint:
+    "Open the storefront as this audience. No binding for the page renders the default variant.",
   bindingsTitle: "Published experience bindings",
   pageKeyLabel: "Normalized page or route",
   localeLabel: "Locale (optional)",

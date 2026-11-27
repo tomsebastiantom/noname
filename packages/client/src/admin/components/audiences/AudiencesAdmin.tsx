@@ -34,6 +34,7 @@ import type {
   ExperienceBinding,
   RegisteredActivityType,
 } from "../../audiences";
+import { previewStorefrontUrl } from "./preview-url";
 
 type AudiencesLabels = {
   title: string;
@@ -61,6 +62,8 @@ type AudiencesLabels = {
   validateLabel: string;
   activateLabel: string;
   archiveLabel: string;
+  previewStorefrontLabel: string;
+  previewStorefrontHint: string;
   bindingsTitle: string;
   pageKeyLabel: string;
   localeLabel: string;
@@ -477,21 +480,33 @@ function AudienceDefinitionPanel(props: DefinitionPanelProps) {
           ) : null}
         </div>
         {definition.status !== "archived" ? (
-          <Button
-            type="button"
-            variant="outline"
-            disabled={pending}
-            onClick={() => {
-              if (
-                window.confirm(
-                  "Archive this audience? It will no longer be available for future experience selection.",
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              title={labels.previewStorefrontHint}
+              onClick={() => {
+                window.open(previewStorefrontUrl(definition.key), "_blank", "noopener");
+              }}
+            >
+              {labels.previewStorefrontLabel}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={pending}
+              onClick={() => {
+                if (
+                  window.confirm(
+                    "Archive this audience? It will no longer be available for future experience selection.",
+                  )
                 )
-              )
-                void props.runAction("archiveAudience", { audienceKey: definition.key });
-            }}
-          >
-            {labels.archiveLabel}
-          </Button>
+                  void props.runAction("archiveAudience", { audienceKey: definition.key });
+              }}
+            >
+              {labels.archiveLabel}
+            </Button>
+          </div>
         ) : null}
       </div>
 
