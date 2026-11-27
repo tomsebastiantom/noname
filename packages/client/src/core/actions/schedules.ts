@@ -1,5 +1,5 @@
-import { ADMIN_STATE } from "../admin-state";
 import { apiFetchData, apiFetchVoid } from "../../lib/api";
+import { ADMIN_STATE } from "../admin-state";
 import type { CatalogActionHandler } from "./types";
 
 /**
@@ -57,9 +57,12 @@ export const scheduleActions = {
     const { id: name, paused } = params as { id?: string; paused?: boolean };
     if (!name) return;
     try {
-      await apiFetchVoid(`/api/platform/schedules/${encodeURIComponent(name)}/${paused ? "pause" : "resume"}`, {
-        method: "POST",
-      });
+      await apiFetchVoid(
+        `/api/platform/schedules/${encodeURIComponent(name)}/${paused ? "pause" : "resume"}`,
+        {
+          method: "POST",
+        },
+      );
       setState(STATE.notice, paused ? `${name} paused.` : `${name} resumed.`);
       await loadSchedules(setState);
     } catch (cause) {
@@ -92,10 +95,7 @@ export const scheduleActions = {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ dryRun: Boolean(dryRun) }),
       });
-      setState(
-        STATE.notice,
-        dryRun ? "Back to dry run." : "This schedule will now make changes.",
-      );
+      setState(STATE.notice, dryRun ? "Back to dry run." : "This schedule will now make changes.");
       await loadSchedules(setState);
     } catch (cause) {
       setState(STATE.error, cause instanceof Error ? cause.message : "Dry-run change failed");

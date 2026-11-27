@@ -10,7 +10,7 @@ import { requirePlatformOperator } from "../../release/platform-guard";
 import { createPlatformAccessRoutes } from "./api";
 
 function app() {
-  const record = vi.fn(async (input: { actorType: string; actorId: string }) => ({ id: "ev-1" }));
+  const record = vi.fn(async (_input: { actorType: string; actorId: string }) => ({ id: "ev-1" }));
   const routes = createPlatformAccessRoutes({
     evidence: {} as never,
     record: record as never,

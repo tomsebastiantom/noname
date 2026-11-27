@@ -76,7 +76,9 @@ async function evaluateForJob(job: EvalJobData, deps: EvalJobDeps): Promise<Eval
     projectId,
   });
 
-  const hmac = createHmac("sha256", secret).update(`${job.orgId}:${userId}:service`).digest("base64");
+  const hmac = createHmac("sha256", secret)
+    .update(`${job.orgId}:${userId}:service`)
+    .digest("base64");
 
   const client = createHttpClient({
     apiBase: deps.apiBase ?? process.env.EVAL_API_BASE ?? "http://127.0.0.1:3000",

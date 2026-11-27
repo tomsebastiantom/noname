@@ -1,12 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import { documents } from "../../documents/schema";
-import type {
-  TenantDirectoryEntry,
-  TenantDirectoryStore,
-  TenantListFilter,
-  UpsertTenantInput,
-} from "../ports";
+import type { TenantDirectoryEntry, TenantDirectoryStore, UpsertTenantInput } from "../ports";
 import { type TenantStatus, tenantDirectory } from "../schema";
 
 function mapRow(row: typeof tenantDirectory.$inferSelect): TenantDirectoryEntry {
@@ -41,10 +36,7 @@ export function createTenantDirectoryPostgresStore(db: Database): TenantDirector
     },
 
     async get(orgId) {
-      const [row] = await db
-        .select()
-        .from(tenantDirectory)
-        .where(eq(tenantDirectory.orgId, orgId));
+      const [row] = await db.select().from(tenantDirectory).where(eq(tenantDirectory.orgId, orgId));
       return row ? mapRow(row) : null;
     },
 
@@ -68,11 +60,9 @@ export function createTenantDirectoryPostgresStore(db: Database): TenantDirector
             ...(input.status ? { status: input.status } : {}),
             ...(input.plan !== undefined ? { plan: input.plan } : {}),
             ...(input.region !== undefined ? { region: input.region } : {}),
-            ...(input.excludedReason !== undefined
-              ? { excludedReason: input.excludedReason }
-              : {}),
+            ...(input.excludedReason !== undefined ? { excludedReason: input.excludedReason } : {}),
             ...(input.provisioningState ? { provisioningState: input.provisioningState } : {}),
-          ...(input.isPlatform !== undefined
+            ...(input.isPlatform !== undefined
               ? { isPlatform: input.isPlatform ? "true" : "false" }
               : {}),
             updatedAt: new Date(),

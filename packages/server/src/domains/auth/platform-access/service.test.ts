@@ -98,13 +98,39 @@ describe("recordCredentialEvent", () => {
 describe("readRecordedGrants", () => {
   it("treats a later revoke as removing an earlier grant", async () => {
     const rows: EvidenceAuditInput[] = [
-      { orgId: ORG, action: CREDENTIAL_ACTIONS.GRANTED, actorType: "service", actorId: "o", subjectType: "platform.service_account", subjectId: "sa-1", metadata: { role: "platform_operator" } },
-      { orgId: ORG, action: CREDENTIAL_ACTIONS.GRANTED, actorType: "service", actorId: "o", subjectType: "platform.service_account", subjectId: "sa-2", metadata: { role: "eval_operator" } },
-      { orgId: ORG, action: CREDENTIAL_ACTIONS.REVOKED, actorType: "service", actorId: "o", subjectType: "platform.service_account", subjectId: "sa-2", metadata: { role: "eval_operator" } },
+      {
+        orgId: ORG,
+        action: CREDENTIAL_ACTIONS.GRANTED,
+        actorType: "service",
+        actorId: "o",
+        subjectType: "platform.service_account",
+        subjectId: "sa-1",
+        metadata: { role: "platform_operator" },
+      },
+      {
+        orgId: ORG,
+        action: CREDENTIAL_ACTIONS.GRANTED,
+        actorType: "service",
+        actorId: "o",
+        subjectType: "platform.service_account",
+        subjectId: "sa-2",
+        metadata: { role: "eval_operator" },
+      },
+      {
+        orgId: ORG,
+        action: CREDENTIAL_ACTIONS.REVOKED,
+        actorType: "service",
+        actorId: "o",
+        subjectType: "platform.service_account",
+        subjectId: "sa-2",
+        metadata: { role: "eval_operator" },
+      },
     ];
     const { service } = evidence(rows);
     // listAuditAcross returns newest-first in the adapter; the service reverses it.
-    (service.listAuditAcross as unknown as ReturnType<typeof vi.fn>).mockResolvedValue([...rows].reverse());
+    (service.listAuditAcross as unknown as ReturnType<typeof vi.fn>).mockResolvedValue(
+      [...rows].reverse(),
+    );
 
     await expect(readRecordedGrants(service, ORG)).resolves.toEqual([
       { accountId: "sa-1", role: "platform_operator" },

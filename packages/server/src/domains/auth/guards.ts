@@ -9,17 +9,17 @@ import {
   resolveAuthContextFromVerifiedPayload,
 } from "@noname/auth";
 import type { Context } from "hono";
-import { resolveAgentUserInfo } from "../../shared/agent-userinfo";
+import { resolveAgentGrant } from "../../shared/agent-grant-resolver";
 import { verifyZitadelAgentToken } from "../../shared/agent-jwt";
 import { resolveAgentIdentity } from "../../shared/agent-registry-resolver";
-import { resolveAgentGrant } from "../../shared/agent-grant-resolver";
+import { resolveAgentUserInfo } from "../../shared/agent-userinfo";
 import { recordAgentTokenRejection } from "../../shared/metrics";
 import { getOrgId, getUserId } from "../../shared/org";
+import { listProjectAuthorizations } from "./adapters/zitadel/authorizations";
 import { zitadelIssuer } from "./adapters/zitadel/issuer";
 import { resolveZitadelJwk } from "./adapters/zitadel/jwks";
 import { zitadelProjectIdOrNull } from "./adapters/zitadel/project-id";
 import type { AuthSubject } from "./authorization-port";
-import { listProjectAuthorizations } from "./adapters/zitadel/authorizations";
 import { bearerToken, resolveAccessToken } from "./token-source";
 import { verifiedTokenPayload } from "./verified-token";
 
@@ -147,10 +147,7 @@ export async function requireAuthenticatedActor(
     // like a permission problem, and a long-running agent needs to know it should re-mint.
     if (grant.expiresAt.getTime() <= Date.now()) {
       recordAgentTokenRejection("expired");
-      return c.json(
-        { error: "Agent token expired", code: "AGENT_TOKEN_EXPIRED" },
-        401,
-      );
+      return c.json({ error: "Agent token expired", code: "AGENT_TOKEN_EXPIRED" }, 401);
     }
 
     const granted = new Set(grant.permissions);
@@ -183,15 +180,11 @@ export async function requireAuthenticatedActor(
 
   const projectId = zitadelProjectIdOrNull() ?? undefined;
   // Permissions come only from the signature-verified payload.
-  let { permissions } = await resolveAuthContextFromVerifiedPayload(
-    auth.userToken,
-    auth.payload,
-    {
-      projectId,
-      issuer: zitadelIssuer(),
-      allowProjectIdFallback: allowProjectIdFallbackFromEnv(process.env),
-    },
-  );
+  let { permissions } = await resolveAuthContextFromVerifiedPayload(auth.userToken, auth.payload, {
+    projectId,
+    issuer: zitadelIssuer(),
+    allowProjectIdFallback: allowProjectIdFallbackFromEnv(process.env),
+  });
 
   // Service accounts do not carry project roles in the token (ZITADEL behavior). If the token has no role-derived
   // permissions, resolve its grants for this org/project server-side. This is the same rule the platform guard uses.

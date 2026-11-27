@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import { NotFoundError, ValidationError } from "../../../shared/domain-error";
-import { registeredAgents, agentTokenGrants } from "../schema";
+import { agentTokenGrants, registeredAgents } from "../schema";
 
 export interface RegisteredAgentRow {
   id: string;
@@ -131,10 +131,7 @@ export function createAgentRegistryStorage(db: Database) {
       permissions: string[];
       expiresAt: Date;
     }): Promise<void> {
-      await db
-        .insert(agentTokenGrants)
-        .values(input)
-        .onConflictDoNothing();
+      await db.insert(agentTokenGrants).values(input).onConflictDoNothing();
     },
 
     async findTokenGrant(orgId: string, jti: string): Promise<AgentTokenGrantRow | null> {

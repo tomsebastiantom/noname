@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import type { TenantDirectoryStore } from "./ports";
-import { type TenantStatus, tenantDirectory } from "./schema";
 import { createTenantDirectoryService } from "./service";
 
 type Row = Parameters<TenantDirectoryStore["upsert"]>[0];
@@ -54,9 +53,7 @@ describe("tenant directory", () => {
   });
 
   it("accepts an active tenant", async () => {
-    const service = createTenantDirectoryService(
-      store([{ orgId: "org-1", slug: "yogastore" }]),
-    );
+    const service = createTenantDirectoryService(store([{ orgId: "org-1", slug: "yogastore" }]));
     await expect(service.selectability("org-1")).resolves.toEqual({ selectable: true });
   });
 

@@ -28,7 +28,9 @@ export function createTenantDirectoryDomain(deps: {
 }) {
   const store = deps.store ?? createTenantDirectoryPostgresStore(deps.db);
   const service: TenantDirectoryService = createTenantDirectoryService(store);
-  return { service, routes: createTenantDirectoryRoutes(
+  return {
+    service,
+    routes: createTenantDirectoryRoutes(
       service,
       deps.verdict,
       deps.rollback,
@@ -36,5 +38,6 @@ export function createTenantDirectoryDomain(deps: {
       deps.purge,
       deps.history,
       deps.acknowledge,
-    ) };
+    ),
+  };
 }

@@ -1,6 +1,6 @@
 import type { OpenAICompatibleConfig } from "@mastra/core/llm";
-import type { ResolvedLlmApiKey, SecretsService } from "../../secrets/ports";
 import { envOpenAiApiKey, openAiCompatibleBaseUrl } from "../../ai-generation/llm-env";
+import type { ResolvedLlmApiKey, SecretsService } from "../../secrets/ports";
 
 export type PlannerCredentialSource = ResolvedLlmApiKey["source"] | "env" | "router";
 

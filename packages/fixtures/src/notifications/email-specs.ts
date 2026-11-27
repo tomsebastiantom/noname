@@ -103,6 +103,7 @@ export const formConfirmationEmailSpec = {
       type: "Text",
       props: {
         text: {
+          // biome-ignore lint/suspicious/noTemplateCurlyInString: json-render `$template` state reference, resolved by the renderer, not by JS.
           $template: "Thanks for your answer to ${/form_title}. We will be in touch.",
         },
       },

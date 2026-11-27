@@ -1,14 +1,13 @@
 import type { Database } from "../../drizzle";
 import type { EvidenceService } from "../evidence/ports";
 import { createScheduleRoutes } from "./api";
-import { type ScheduleHandler, SCHEDULE_DEFINITIONS } from "./definitions";
+import { SCHEDULE_DEFINITIONS, type ScheduleHandler } from "./definitions";
 import { createScheduleService } from "./service";
 import { registerSchedules, startScheduleWorker } from "./worker";
 
 export { SCHEDULE_DEFINITIONS } from "./definitions";
-export type { ScheduleView, ScheduleRun } from "./service";
+export type { ScheduleRun, ScheduleView } from "./service";
 export { failStaleRuns } from "./service";
-
 
 /**
  * The schedules domain: definitions in code, state in the database, execution on the existing queue.

@@ -26,9 +26,9 @@ async function loadRows(setState: (path: string, value: unknown) => void): Promi
     await Promise.all(
       tenants.map(async (tenant) => {
         const [provisioning, verdict] = await Promise.all([
-          apiFetchData<{ state: string }>(`/api/platform/tenants/${tenant.orgId}/provisioning`).catch(
-            () => null,
-          ),
+          apiFetchData<{ state: string }>(
+            `/api/platform/tenants/${tenant.orgId}/provisioning`,
+          ).catch(() => null),
           apiFetchData<{ status: string }>(`/api/platform/tenants/${tenant.orgId}/verdict`).catch(
             () => null,
           ),
@@ -55,7 +55,9 @@ export const platformActions = {
   }) satisfies CatalogActionHandler,
 
   createPlatformTenant: (async (params, setState) => {
-    const slug = String((params as { slug?: string }).slug ?? "").trim().toLowerCase();
+    const slug = String((params as { slug?: string }).slug ?? "")
+      .trim()
+      .toLowerCase();
     if (!slug) return;
     setState(STATE.notice, null);
     try {
@@ -109,7 +111,10 @@ export const platformActions = {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ releaseId: "unassigned", reason }),
       });
-      setState(STATE.notice, "Acknowledged. The verdict stays unverified — a wave will not promote it.");
+      setState(
+        STATE.notice,
+        "Acknowledged. The verdict stays unverified — a wave will not promote it.",
+      );
     } catch (cause) {
       setState(STATE.error, cause instanceof Error ? cause.message : "Acknowledgement failed");
     }
@@ -157,7 +162,9 @@ export const platformActions = {
   purgePlatformTenant: (async (params, setState) => {
     const { orgId } = params as { orgId?: string };
     if (!orgId) return;
-    if (!window.confirm("Permanently remove this tenant's rows and IdP org? This cannot be undone.")) {
+    if (
+      !window.confirm("Permanently remove this tenant's rows and IdP org? This cannot be undone.")
+    ) {
       return;
     }
     try {
@@ -186,9 +193,9 @@ export const platformActions = {
     const { orgId } = params as { orgId?: string };
     if (!orgId) return;
     try {
-      const events = await apiFetchData<Array<{ action: string; recordedAt: string; metadata?: unknown }>>(
-        `/api/platform/tenants/${orgId}/history`,
-      );
+      const events = await apiFetchData<
+        Array<{ action: string; recordedAt: string; metadata?: unknown }>
+      >(`/api/platform/tenants/${orgId}/history`);
       setState(STATE.historyOrgId, orgId);
       setState(STATE.history, events);
     } catch (cause) {

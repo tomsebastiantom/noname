@@ -38,9 +38,10 @@ export type SchedulesAdminProps = {
 
 export function SchedulesAdmin({ props }: Readonly<ComponentCtx<SchedulesAdminProps>>) {
   const { execute } = useActions();
-  const data = useStateValue(ADMIN_STATE.schedules.list) as
-    | { schedules?: ScheduleView[]; definitions?: Definition[] }
-    | null;
+  const data = useStateValue(ADMIN_STATE.schedules.list) as {
+    schedules?: ScheduleView[];
+    definitions?: Definition[];
+  } | null;
   const loading = useStateValue(ADMIN_STATE.schedules.loading) as boolean | null;
   const error = useStateValue(ADMIN_STATE.schedules.error) as string | null;
   const notice = useStateValue(ADMIN_STATE.schedules.notice) as string | null;
@@ -136,7 +137,8 @@ export function SchedulesAdmin({ props }: Readonly<ComponentCtx<SchedulesAdminPr
         </p>
       ) : (
         <p className="text-xs text-muted-foreground">
-          Pick a definition to see what it does. A new capability is a code change, not a form entry.
+          Pick a definition to see what it does. A new capability is a code change, not a form
+          entry.
         </p>
       )}
 
@@ -211,7 +213,9 @@ export function SchedulesAdmin({ props }: Readonly<ComponentCtx<SchedulesAdminPr
                   <button
                     type="button"
                     className="ml-2 text-xs underline"
-                    onClick={() => run("setScheduleDryRun", { id: schedule.id, dryRun: !schedule.dryRun })}
+                    onClick={() =>
+                      run("setScheduleDryRun", { id: schedule.id, dryRun: !schedule.dryRun })
+                    }
                   >
                     {schedule.dryRun ? "Go live" : "Dry run"}
                   </button>

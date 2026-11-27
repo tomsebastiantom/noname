@@ -4,13 +4,13 @@ import { useEffect, useMemo, useState } from "react";
 import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
 import { Label } from "../../../components/ui/label";
-import { ADMIN_STATE } from "../../../core/admin-state";
 import type {
   FormAdminField,
   FormAdminRow,
   FormSubmissionPage,
   FormSubmissionRow,
 } from "../../../core/actions/forms-admin";
+import { ADMIN_STATE } from "../../../core/admin-state";
 import { useMountAction } from "../../../core/components/MountAction";
 import type { ComponentCtx } from "../../../core/components/types";
 
@@ -96,8 +96,7 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
   const error = useStateValue<string | null>(ADMIN_STATE.forms.error);
   const notice = useStateValue<string | null>(ADMIN_STATE.forms.notice);
   const page = useStateValue<FormSubmissionPage | null>(ADMIN_STATE.forms.submissions);
-  const submissionsLoading =
-    useStateValue<boolean>(ADMIN_STATE.forms.submissionsLoading) ?? false;
+  const submissionsLoading = useStateValue<boolean>(ADMIN_STATE.forms.submissionsLoading) ?? false;
   const submissionsError = useStateValue<string | null>(ADMIN_STATE.forms.submissionsError);
   const csv = useStateValue<{ formId: string; text: string } | null>(ADMIN_STATE.forms.csv);
   const locales = useStateValue<string[]>(ADMIN_STATE.forms.locales) ?? [];
@@ -249,7 +248,10 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
         </p>
       ) : null}
       {error ? (
-        <p className="rounded-md border border-destructive/40 px-3 py-2 text-sm text-destructive" role="alert">
+        <p
+          className="rounded-md border border-destructive/40 px-3 py-2 text-sm text-destructive"
+          role="alert"
+        >
           {error}
         </p>
       ) : null}
@@ -306,7 +308,9 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
             });
           }}
           onExpand={(id) => setExpanded((current) => (current === id ? null : id))}
-          onDelete={(id) => run("deleteFormSubmissionAdmin", { formId: activeForm.id, submissionId: id })}
+          onDelete={(id) =>
+            run("deleteFormSubmissionAdmin", { formId: activeForm.id, submissionId: id })
+          }
           onExport={() => run("exportFormSubmissionsAdmin", { formId: activeForm.id })}
         />
       ) : null}
@@ -445,7 +449,9 @@ function EditorView({
     ? (draft.settings.notifyEmails as string[]).join(", ")
     : "";
   const confirmationTrigger =
-    typeof draft.settings.confirmationTrigger === "string" ? draft.settings.confirmationTrigger : "";
+    typeof draft.settings.confirmationTrigger === "string"
+      ? draft.settings.confirmationTrigger
+      : "";
   const successMessage =
     typeof draft.settings.successMessage === "string" ? draft.settings.successMessage : "";
 
@@ -644,7 +650,8 @@ function EditorView({
               {field.type === "consent" ? (
                 <p className="mt-2 text-xs text-muted-foreground">
                   Consent records <code>{"{ granted, version, at }"}</code> — version{" "}
-                  <code>{field.consent?.version ?? "v1"}</code>. Editing the text means a new version.
+                  <code>{field.consent?.version ?? "v1"}</code>. Editing the text means a new
+                  version.
                 </p>
               ) : null}
 
@@ -738,7 +745,10 @@ function SubmissionsView({
       </div>
 
       {error ? (
-        <p className="rounded-md border border-destructive/40 px-3 py-2 text-sm text-destructive" role="alert">
+        <p
+          className="rounded-md border border-destructive/40 px-3 py-2 text-sm text-destructive"
+          role="alert"
+        >
           {error}
         </p>
       ) : null}
@@ -820,7 +830,8 @@ function withLocaleLabel(
   return map;
 }
 
-function formatAnswer(value: unknown): string {  if (value === null || value === undefined) return "—";
+function formatAnswer(value: unknown): string {
+  if (value === null || value === undefined) return "—";
   if (Array.isArray(value)) return value.join(", ");
   if (typeof value === "object") {
     const record = value as Record<string, unknown>;

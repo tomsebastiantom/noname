@@ -1,5 +1,5 @@
 import { createSign } from "node:crypto";
-import { type VaultAuthConfig, getVaultToken, vaultAuthFromEnv } from "./vault-auth";
+import { getVaultToken, type VaultAuthConfig, vaultAuthFromEnv } from "./vault-auth";
 
 export type ServiceAccountKey = {
   type?: string;

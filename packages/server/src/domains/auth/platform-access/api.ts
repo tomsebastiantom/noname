@@ -13,9 +13,7 @@ import {
 import { type CredentialGrant, readRecordedGrants, reconcileGrants } from "./service";
 
 const eventSchema = z.object({
-  action: z.enum(
-    Object.values(CREDENTIAL_ACTIONS) as [CredentialAction, ...CredentialAction[]],
-  ),
+  action: z.enum(Object.values(CREDENTIAL_ACTIONS) as [CredentialAction, ...CredentialAction[]]),
   /** Tenant scope for a tenant-owned credential; omit for platform scope. */
   orgId: z.string().min(1).optional(),
   accountId: z.string().min(1),
@@ -86,7 +84,10 @@ export function createPlatformAccessRoutes(deps: {
       deps.liveGrants(),
       readRecordedGrants(deps.evidence),
     ]);
-    return ok(c, { subjectType: CREDENTIAL_SUBJECT_TYPE, ...reconcileGrants({ liveGrants, recordedGrants }) });
+    return ok(c, {
+      subjectType: CREDENTIAL_SUBJECT_TYPE,
+      ...reconcileGrants({ liveGrants, recordedGrants }),
+    });
   });
 
   return routes;

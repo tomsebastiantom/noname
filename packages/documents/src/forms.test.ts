@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   consentAnswers,
-  resolveFieldLabel,
   defaultFormPresentation,
+  type FormDefinition,
   fieldChecks,
   identifyingAnswer,
-  type FormDefinition,
+  resolveFieldLabel,
   validateFormDefinition,
   validateFormSubmission,
   validatePublishableForm,
@@ -54,9 +54,7 @@ describe("validateFormDefinition", () => {
     const result = validateFormDefinition({ title: " ", fields: [] });
     expect(result.valid).toBe(false);
     if (result.valid) return;
-    expect(result.errors.map((e) => e.code)).toEqual(
-      expect.arrayContaining(["required", "empty"]),
-    );
+    expect(result.errors.map((e) => e.code)).toEqual(expect.arrayContaining(["required", "empty"]));
   });
 
   it("rejects duplicate and malformed keys", () => {
@@ -333,7 +331,12 @@ describe("localized field labels in a form definition", () => {
       {
         title: "Localized",
         fields: [
-          { key: "email", type: "email", label: { en: "Email address", fr: "Adresse" }, required: true },
+          {
+            key: "email",
+            type: "email",
+            label: { en: "Email address", fr: "Adresse" },
+            required: true,
+          },
         ],
       },
       {},
@@ -360,7 +363,9 @@ describe("fieldChecks", () => {
     expect(fieldChecks({ key: "e", type: "email", label: "Email" }).map((c) => c.type)).toEqual([
       "email",
     ]);
-    expect(fieldChecks({ key: "u", type: "url", label: "URL" }).map((c) => c.type)).toEqual(["url"]);
+    expect(fieldChecks({ key: "u", type: "url", label: "URL" }).map((c) => c.type)).toEqual([
+      "url",
+    ]);
     expect(fieldChecks({ key: "n", type: "number", label: "N" }).map((c) => c.type)).toEqual([
       "numeric",
     ]);
@@ -399,7 +404,10 @@ describe("defaultFormPresentation", () => {
       successMessage: "Thanks",
     }) as {
       root: string;
-      elements: Record<string, { type: string; props: Record<string, unknown>; children?: string[] }>;
+      elements: Record<
+        string,
+        { type: string; props: Record<string, unknown>; children?: string[] }
+      >;
     };
     expect(spec.root).toBe("form");
     expect(spec.elements.form?.type).toBe("FormBlock");

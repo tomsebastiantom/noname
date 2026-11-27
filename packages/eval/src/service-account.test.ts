@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { readTenantEvalKey, VaultSecretNotFoundError, type VaultConfig } from "./service-account";
+import { readTenantEvalKey, type VaultConfig, VaultSecretNotFoundError } from "./service-account";
 
 const config: VaultConfig = {
   addr: "http://vault:8200",

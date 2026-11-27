@@ -1,7 +1,7 @@
 import type { EvidenceService } from "../../evidence/ports";
 import { listProjectAuthorizations } from "../adapters/zitadel/authorizations";
+import type { CredentialEventInput } from "./actions";
 import { createPlatformAccessRoutes } from "./api";
-import { type CredentialEventInput, CREDENTIAL_ACTIONS } from "./actions";
 import {
   type CredentialGrant,
   readRecordedGrants,
@@ -9,8 +9,8 @@ import {
   recordCredentialEvent,
 } from "./service";
 
-export { CREDENTIAL_ACTIONS, CREDENTIAL_SUBJECT_TYPE } from "./actions";
 export type { CredentialEventInput } from "./actions";
+export { CREDENTIAL_ACTIONS, CREDENTIAL_SUBJECT_TYPE } from "./actions";
 export { reconcileGrants, recordCredentialEvent } from "./service";
 
 /** The platform project's live grants, read from ZITADEL. */

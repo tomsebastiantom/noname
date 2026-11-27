@@ -12,11 +12,15 @@ import {
   ValidationError,
 } from "../../shared/domain-error";
 import { recordAgentTokenRateLimited } from "../../shared/metrics";
-import { exchangeDelegatedToken, serviceAccountToken, ZitadelTokenError } from "../../shared/zitadel-token";
+import {
+  exchangeDelegatedToken,
+  serviceAccountToken,
+  ZitadelTokenError,
+} from "../../shared/zitadel-token";
 import type { AuthorizationPort } from "../auth/authorization-port";
 import type { AgentRegistryStorage, RegisteredAgentRow } from "./adapters/registry-postgres";
 import { ORCHESTRATE_TOOL_IDS } from "./mastra/guards";
-import { ensureAgentActor, deprovisionAgentActor } from "./zitadel-provisioning";
+import { deprovisionAgentActor, ensureAgentActor } from "./zitadel-provisioning";
 
 const mintBuckets = new Map<string, { count: number; resetAt: number }>();
 
@@ -212,13 +216,11 @@ export function createAgentRegistryService(deps: {
         );
       }
 
-      const actorKey = await ensureAgentActor(
-        orgId,
-        agent,
-        deps.storage.setZitadelAgentUserId,
-      );
-      let actor;
-      let exchanged;
+      const actorKey = await ensureAgentActor(orgId, agent, deps.storage.setZitadelAgentUserId);
+      // Both are assigned inside the try. `mapExchangeError` is `never`, so a failed exchange cannot fall
+      // through to the code below with an unassigned value.
+      let actor: Awaited<ReturnType<typeof serviceAccountToken>>;
+      let exchanged: Awaited<ReturnType<typeof exchangeDelegatedToken>>;
       try {
         actor = await serviceAccountToken({
           issuer,

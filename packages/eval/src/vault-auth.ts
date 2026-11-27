@@ -53,7 +53,9 @@ function parseCredentials(
     }
     return result;
   } catch (cause) {
-    throw new Error(`VAULT_APPROLE_CREDENTIALS must map orgId -> {roleId, secretId}: ${String(cause)}`);
+    throw new Error(
+      `VAULT_APPROLE_CREDENTIALS must map orgId -> {roleId, secretId}: ${String(cause)}`,
+    );
   }
 }
 
@@ -73,7 +75,9 @@ export function vaultAuthFromEnv(env: NodeJS.ProcessEnv = process.env): VaultAut
 
   if (mode === "token") {
     if (env.NODE_ENV === "production") {
-      throw new Error("VAULT_AUTH_MODE=token is local development only; use agent, approle or kubernetes");
+      throw new Error(
+        "VAULT_AUTH_MODE=token is local development only; use agent, approle or kubernetes",
+      );
     }
     return { mode: "token", token: required(env, "VAULT_TOKEN") };
   }
@@ -110,7 +114,6 @@ export function vaultAuthFromEnv(env: NodeJS.ProcessEnv = process.env): VaultAut
 async function login(
   addr: string,
   mount: string,
-  path: string,
   body: Record<string, string>,
 ): Promise<CachedToken> {
   const response = await fetch(`${addr.replace(/\/$/, "")}/v1/auth/${mount}/login`, {
@@ -148,7 +151,7 @@ export async function getVaultToken(
   if (config.mode === "approle") {
     const entry = config.credentials[orgId];
     if (!entry) throw new Error(`no Vault AppRole credentials configured for org ${orgId}`);
-    const result = await login(config.addr, config.mount, "approle", {
+    const result = await login(config.addr, config.mount, {
       role_id: entry.roleId,
       secret_id: entry.secretId,
     });
@@ -159,7 +162,7 @@ export async function getVaultToken(
   const role = config.roles[orgId] ?? config.defaultRole;
   if (!role) throw new Error(`no Vault Kubernetes role configured for org ${orgId}`);
   const jwt = readFileSync(config.jwtPath, "utf8").trim();
-  const result = await login(config.addr, config.mount, "kubernetes", {
+  const result = await login(config.addr, config.mount, {
     role,
     jwt,
   });

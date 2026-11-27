@@ -294,7 +294,8 @@ function isValidLabel(value: unknown): boolean {
   );
 }
 
-function hasOptions(value: unknown): boolean {  return (
+function hasOptions(value: unknown): boolean {
+  return (
     Array.isArray(value) &&
     value.length >= 2 &&
     value.every(
@@ -390,7 +391,8 @@ function validateFieldValue(field: FormField, raw: unknown): FieldResult {
       return validateStringLike(field, raw);
     case "email": {
       const text = typeof raw === "string" ? raw.trim() : "";
-      if (!text) return { ok: false, code: "invalid_type", message: `${labelOf(field)} must be text` };
+      if (!text)
+        return { ok: false, code: "invalid_type", message: `${labelOf(field)} must be text` };
       if (!EMAIL_RE.test(text)) {
         return {
           ok: false,
@@ -439,7 +441,11 @@ function validateFieldValue(field: FormField, raw: unknown): FieldResult {
     }
     case "checkbox": {
       if (typeof raw !== "boolean") {
-        return { ok: false, code: "invalid_type", message: `${labelOf(field)} must be true or false` };
+        return {
+          ok: false,
+          code: "invalid_type",
+          message: `${labelOf(field)} must be true or false`,
+        };
       }
       return { ok: true, value: raw };
     }
@@ -466,7 +472,11 @@ function validateFieldValue(field: FormField, raw: unknown): FieldResult {
       return validateConsent(field, raw);
     }
     default:
-      return { ok: false, code: "invalid_type", message: `${labelOf(field)} has an unsupported type` };
+      return {
+        ok: false,
+        code: "invalid_type",
+        message: `${labelOf(field)} has an unsupported type`,
+      };
   }
 }
 

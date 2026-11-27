@@ -33,7 +33,12 @@ export type ScheduleView = {
 
 export type ScheduleService = {
   list(): Promise<{ schedules: ScheduleView[]; definitions: ScheduleDefinition[] }>;
-  create(input: { definition: string; pattern: string; label?: string; actorId: string }): Promise<ScheduleView>;
+  create(input: {
+    definition: string;
+    pattern: string;
+    label?: string;
+    actorId: string;
+  }): Promise<ScheduleView>;
   remove(id: string, actorId: string): Promise<void>;
   setPaused(id: string, paused: boolean, actorId: string): Promise<void>;
   setPattern(id: string, pattern: string, actorId: string): Promise<void>;
@@ -150,17 +155,26 @@ export function createScheduleService(deps: {
 
     async setPaused(id, paused) {
       await rowOf(id);
-      await db.update(schedules).set({ paused: paused ? "true" : "false" }).where(eq(schedules.id, id));
+      await db
+        .update(schedules)
+        .set({ paused: paused ? "true" : "false" })
+        .where(eq(schedules.id, id));
     },
 
     async setPattern(id, pattern) {
       await rowOf(id);
-      await db.update(schedules).set({ pattern: assertPattern(pattern) }).where(eq(schedules.id, id));
+      await db
+        .update(schedules)
+        .set({ pattern: assertPattern(pattern) })
+        .where(eq(schedules.id, id));
     },
 
     async setDryRun(id, dryRun) {
       await rowOf(id);
-      await db.update(schedules).set({ dryRun: dryRun ? "true" : "false" }).where(eq(schedules.id, id));
+      await db
+        .update(schedules)
+        .set({ dryRun: dryRun ? "true" : "false" })
+        .where(eq(schedules.id, id));
     },
 
     async runs(id, limit = 50) {
@@ -195,7 +209,12 @@ export function createScheduleService(deps: {
       const dryRun = row.dryRun === "true";
       const [run] = await db
         .insert(scheduleRuns)
-        .values({ scheduleId: row.id, definition: row.definition, status: "running", dryRun: row.dryRun })
+        .values({
+          scheduleId: row.id,
+          definition: row.definition,
+          status: "running",
+          dryRun: row.dryRun,
+        })
         .returning();
       if (!run) throw new Error("could not record the run");
 
@@ -244,11 +263,18 @@ export function createScheduleService(deps: {
 }
 
 /** Marks runs left in `running` (the process died mid-run) so history does not claim work is still happening. */
-export async function failStaleRuns(db: Database, olderThanMs = 6 * 60 * 60 * 1000): Promise<number> {
+export async function failStaleRuns(
+  db: Database,
+  olderThanMs = 6 * 60 * 60 * 1000,
+): Promise<number> {
   const cutoff = new Date(Date.now() - olderThanMs);
   const rows = await db
     .update(scheduleRuns)
-    .set({ status: "failed", error: "run did not finish (process stopped)", finishedAt: new Date() })
+    .set({
+      status: "failed",
+      error: "run did not finish (process stopped)",
+      finishedAt: new Date(),
+    })
     .where(and(eq(scheduleRuns.status, "running"), lt(scheduleRuns.startedAt, cutoff)))
     .returning({ id: scheduleRuns.id });
   return rows.length;

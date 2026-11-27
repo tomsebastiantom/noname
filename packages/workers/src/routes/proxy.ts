@@ -212,6 +212,14 @@ export function createApiProxyRoutes() {
         headers.set(key, value);
       }
       if (assertion) headers.set(EDGE_ASSERTION_HEADER, assertion);
+      /**
+       * Forward the browser's cookies. They are not how the edge authenticates (the HMAC/assertion above is),
+       * but the origin owns cookie-backed features: the preview session (`nn_preview`) is a cookie set by
+       * `/api/preview/enter`, and without this line the API never sees it, `previewMode` stays null and the
+       * storefront renders live content with no bar.
+       */
+      const incomingCookie = c.req.header("Cookie");
+      if (incomingCookie) headers.set("Cookie", incomingCookie);
       const contentType = c.req.header("Content-Type");
       if (contentType) headers.set("Content-Type", contentType);
       const traceparent = c.req.header("traceparent");

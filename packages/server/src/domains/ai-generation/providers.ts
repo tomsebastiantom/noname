@@ -1,8 +1,4 @@
-import {
-  envOpenAiApiKey,
-  openAiCompatibleBaseUrl,
-  openAiCompatibleModelId,
-} from "./llm-env";
+import { envOpenAiApiKey, openAiCompatibleBaseUrl, openAiCompatibleModelId } from "./llm-env";
 
 export interface LLMRequest {
   prompt: string;

@@ -57,7 +57,13 @@ function versionedStorage(initial: MachineDefinition) {
     async findInstance(_orgId: string, id: string) {
       return instances.get(id) ?? null;
     },
-    async commitTransition(instance: MachineInstanceDTO, expectedRevision: number, event: string, result: TransitionResult, params: Record<string, unknown>) {
+    async commitTransition(
+      instance: MachineInstanceDTO,
+      expectedRevision: number,
+      event: string,
+      result: TransitionResult,
+      params: Record<string, unknown>,
+    ) {
       const saved = { ...instance, revision: expectedRevision + 1 };
       instances.set(instance.id, saved);
       transitions.push({
@@ -76,7 +82,12 @@ function versionedStorage(initial: MachineDefinition) {
     async listInstances() {
       return [...instances.values()];
     },
-    async logTransition(instanceId: string, event: string, result: TransitionResult, params: Record<string, unknown>) {
+    async logTransition(
+      instanceId: string,
+      event: string,
+      result: TransitionResult,
+      params: Record<string, unknown>,
+    ) {
       transitions.push({
         id: `t-${transitions.length + 1}`,
         instanceId,

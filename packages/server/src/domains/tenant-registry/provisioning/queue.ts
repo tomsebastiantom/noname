@@ -1,7 +1,7 @@
 import { Worker } from "bullmq";
+import { closeBullmqQueue, getBullmqQueue } from "../../../shared/bullmq-queue";
 import { BULLMQ_QUEUES } from "../../../shared/bullmq-queues";
 import { registerBullmqWorker } from "../../../shared/bullmq-workers";
-import { closeBullmqQueue, getBullmqQueue } from "../../../shared/bullmq-queue";
 import { getRedisConnection } from "../../../shared/redis";
 import { workerConcurrency, workersEnabled } from "../../../shared/worker-runtime";
 import type { ProvisioningService } from "./ports";
@@ -22,14 +22,18 @@ export function getProvisioningQueue() {
 }
 
 export async function enqueueProvisioning(orgId: string): Promise<void> {
-  await getProvisioningQueue().add("provision", { orgId }, {
-    // BullMQ 5 refuses ":" in a custom job id � it is reserved for its own key layout.
-    jobId: `provisioning-${orgId}`,
-    attempts: 3,
-    backoff: { type: "exponential", delay: 2_000 },
-    removeOnComplete: 100,
-    removeOnFail: 200,
-  });
+  await getProvisioningQueue().add(
+    "provision",
+    { orgId },
+    {
+      // BullMQ 5 refuses ":" in a custom job id � it is reserved for its own key layout.
+      jobId: `provisioning-${orgId}`,
+      attempts: 3,
+      backoff: { type: "exponential", delay: 2_000 },
+      removeOnComplete: 100,
+      removeOnFail: 200,
+    },
+  );
 }
 
 export function startProvisioningWorker(service: ProvisioningService): Worker | null {
@@ -40,7 +44,10 @@ export function startProvisioningWorker(service: ProvisioningService): Worker | 
     async (job) => {
       await service.run(job.data.orgId);
     },
-    { connection: getRedisConnection(), concurrency: workerConcurrency("PROVISIONING_CONCURRENCY", 2) },
+    {
+      connection: getRedisConnection(),
+      concurrency: workerConcurrency("PROVISIONING_CONCURRENCY", 2),
+    },
   );
 
   registerBullmqWorker(worker);

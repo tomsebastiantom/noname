@@ -111,10 +111,7 @@ export async function claimBroadcastBatch(
       .select()
       .from(commsBroadcasts)
       .where(
-        and(
-          eq(commsBroadcasts.id, id),
-          inArray(commsBroadcasts.status, ["queued", "running"]),
-        ),
+        and(eq(commsBroadcasts.id, id), inArray(commsBroadcasts.status, ["queued", "running"])),
       )
       .limit(1)
       .for("update");

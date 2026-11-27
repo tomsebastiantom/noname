@@ -38,7 +38,8 @@ export function createScheduleRoutes(schedules: ScheduleService) {
         label: z.string().max(80).optional(),
       })
       .safeParse(await c.req.json().catch(() => null));
-    if (!parsed.success) return c.json({ error: "Invalid schedule", details: parsed.error.flatten() }, 400);
+    if (!parsed.success)
+      return c.json({ error: "Invalid schedule", details: parsed.error.flatten() }, 400);
 
     const created = await schedules.create({ ...parsed.data, actorId: operator.userId });
     return ok(c, created);
@@ -78,8 +79,11 @@ export function createScheduleRoutes(schedules: ScheduleService) {
   routes.put("/:id/pattern", async (c) => {
     const operator = await guard(c, PERMISSIONS.RELEASES_PLATFORM_WRITE);
     if (operator instanceof Response) return operator;
-    const parsed = z.object({ pattern: z.string().min(1) }).safeParse(await c.req.json().catch(() => null));
-    if (!parsed.success) return c.json({ error: "Invalid pattern", details: parsed.error.flatten() }, 400);
+    const parsed = z
+      .object({ pattern: z.string().min(1) })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success)
+      return c.json({ error: "Invalid pattern", details: parsed.error.flatten() }, 400);
     await schedules.setPattern(c.req.param("id"), parsed.data.pattern, operator.userId);
     return ok(c, { pattern: parsed.data.pattern });
   });
@@ -87,8 +91,11 @@ export function createScheduleRoutes(schedules: ScheduleService) {
   routes.put("/:id/dry-run", async (c) => {
     const operator = await guard(c, PERMISSIONS.RELEASES_PLATFORM_WRITE);
     if (operator instanceof Response) return operator;
-    const parsed = z.object({ dryRun: z.boolean() }).safeParse(await c.req.json().catch(() => null));
-    if (!parsed.success) return c.json({ error: "Invalid body", details: parsed.error.flatten() }, 400);
+    const parsed = z
+      .object({ dryRun: z.boolean() })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success)
+      return c.json({ error: "Invalid body", details: parsed.error.flatten() }, 400);
     await schedules.setDryRun(c.req.param("id"), parsed.data.dryRun, operator.userId);
     return ok(c, { dryRun: parsed.data.dryRun });
   });

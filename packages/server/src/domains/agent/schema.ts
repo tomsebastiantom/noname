@@ -62,7 +62,8 @@ export const agentTasks = pgTable(
   }),
 );
 
-export const registeredAgents = pgTable(  "registered_agents",
+export const registeredAgents = pgTable(
+  "registered_agents",
   {
     id: uuid("id").defaultRandom().primaryKey(),
     orgId: text("org_id").notNull(),

@@ -1,5 +1,10 @@
 import { useActions, useStateStore, useStateValue } from "@json-render/react";
-import { type FormField, type FormFieldError, labelOf, validateFormSubmission } from "@noname/documents";
+import {
+  type FormField,
+  type FormFieldError,
+  labelOf,
+  validateFormSubmission,
+} from "@noname/documents";
 import { useMemo, useRef, useState } from "react";
 import { Button } from "../../components/ui/button";
 import {
@@ -65,7 +70,10 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
     return segments[segments.length - 1] ?? "";
   }, [props.formSlug, props.slugFromPath]);
 
-  useMountAction("loadPublicForm", useMemo(() => ({ slug }), [slug]));
+  useMountAction(
+    "loadPublicForm",
+    useMemo(() => ({ slug }), [slug]),
+  );
 
   const definition = render?.definition;
   const honeypotName = props.honeypotName ?? "__hp";

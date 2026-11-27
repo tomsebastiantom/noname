@@ -18,7 +18,8 @@ function audiencesOf(token: string): string[] {
     const json = JSON.parse(atob(padded + "=".repeat((4 - (padded.length % 4)) % 4))) as {
       aud?: unknown;
     };
-    if (Array.isArray(json.aud)) return json.aud.filter((value): value is string => typeof value === "string");
+    if (Array.isArray(json.aud))
+      return json.aud.filter((value): value is string => typeof value === "string");
     return typeof json.aud === "string" ? [json.aud] : [];
   } catch {
     return [];
@@ -32,18 +33,12 @@ function audiencesOf(token: string): string[] {
  */
 function matchedAudience(token: string, env: Env): string {
   const present = audiencesOf(token);
-  const ours = [env.ZITADEL_CLIENT_ID, env.ZITADEL_PROJECT_ID, env.ZITADEL_PLATFORM_PROJECT_ID]
-    .map((value) => value?.trim())
-    .filter((value): value is string => Boolean(value));
+  const ours = acceptableAudiences(env);
   return ours.find((id) => present.includes(id)) ?? env.ZITADEL_CLIENT_ID;
 }
 
 function acceptableAudiences(env: Env): string[] {
-  return [
-    env.ZITADEL_CLIENT_ID,
-    env.ZITADEL_PROJECT_ID,
-    env.ZITADEL_PLATFORM_PROJECT_ID,
-  ]
+  return [env.ZITADEL_CLIENT_ID, env.ZITADEL_PROJECT_ID, env.ZITADEL_PLATFORM_PROJECT_ID]
     .map((value) => value?.trim())
     .filter((value): value is string => Boolean(value));
 }

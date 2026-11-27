@@ -58,7 +58,11 @@ export function registerAuthLoginRoutes(routes: Hono, deps: AuthRouteDeps): void
       });
     }
 
-    if (result.accessToken) await recordPlatformToken(deps, orgId, { accessToken: result.accessToken, expiresIn: result.expiresIn });
+    if (result.accessToken)
+      await recordPlatformToken(deps, orgId, {
+        accessToken: result.accessToken,
+        expiresIn: result.expiresIn,
+      });
 
     return ok(c, {
       accessToken: result.accessToken,

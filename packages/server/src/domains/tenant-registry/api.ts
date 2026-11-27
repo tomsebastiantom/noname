@@ -85,9 +85,14 @@ export function createTenantDirectoryRoutes(
     if (operator instanceof Response) return operator;
     const body = await c.req.json().catch(() => null);
     const parsed = z
-      .object({ releaseId: z.string().min(1), reason: z.string().min(3), checksVersion: z.string().optional() })
+      .object({
+        releaseId: z.string().min(1),
+        reason: z.string().min(3),
+        checksVersion: z.string().optional(),
+      })
       .safeParse(body);
-    if (!parsed.success) return c.json({ error: "Invalid acknowledgement", details: parsed.error.flatten() }, 400);
+    if (!parsed.success)
+      return c.json({ error: "Invalid acknowledgement", details: parsed.error.flatten() }, 400);
     if (!acknowledge) return c.json({ error: "Verdict acknowledgement is not configured" }, 503);
     await acknowledge({ ...parsed.data, orgId: c.req.param("orgId"), actorId: operator.userId });
     return ok(c, { acknowledged: true });

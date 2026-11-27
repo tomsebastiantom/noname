@@ -92,7 +92,7 @@ const submitForm: CatalogActionHandler = async (params, setState, state) => {
 
 /**
  * Attribution for the submission row: where it was sent from, in what language, and which campaign brought the
- * visitor. It is deliberately small — no answers, no identity — and it is what makes the admin's "page, locale, UTM"
+ * visitor. It is deliberately small â€” no answers, no identity â€” and it is what makes the admin's "page, locale, UTM"
  * columns mean something.
  */
 /** The visitor's preferred locale: an explicit `?lang=` wins, then the browser language. */

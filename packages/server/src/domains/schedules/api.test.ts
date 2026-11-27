@@ -55,10 +55,7 @@ beforeEach(() => {
   vi.mocked(requirePlatformOperator).mockResolvedValue({
     userId: "operator-1",
     roles: ["platform_operator"],
-    permissions: [
-      PERMISSIONS.PLATFORM_AUDIT_READ,
-      PERMISSIONS.RELEASES_PLATFORM_WRITE,
-    ],
+    permissions: [PERMISSIONS.PLATFORM_AUDIT_READ, PERMISSIONS.RELEASES_PLATFORM_WRITE],
   });
 });
 

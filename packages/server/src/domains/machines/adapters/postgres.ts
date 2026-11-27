@@ -7,7 +7,12 @@ import type {
   MachineStorage,
   TransitionRecord,
 } from "../ports";
-import { machineDefinitionVersions, machineDefinitions, machineInstances, machineTransitions } from "../schema";
+import {
+  machineDefinitions,
+  machineDefinitionVersions,
+  machineInstances,
+  machineTransitions,
+} from "../schema";
 
 const MAX_SEARCH_LIMIT = 200;
 const CURSOR_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -48,7 +53,9 @@ export function createPostgresMachineStorage(db: Database): MachineStorage {
       const [current] = await db
         .select()
         .from(machineDefinitions)
-        .where(and(eq(machineDefinitions.orgId, orgId), eq(machineDefinitions.name, definition.name)));
+        .where(
+          and(eq(machineDefinitions.orgId, orgId), eq(machineDefinitions.name, definition.name)),
+        );
 
       // Identical writes (seed re-runs) must not create a version per run.
       if (current && JSON.stringify(current.definition) === JSON.stringify(stored)) {

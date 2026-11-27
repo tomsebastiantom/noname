@@ -52,7 +52,10 @@ export interface FormSubmissionPage {
   items: FormSubmissionRow[];
   nextBefore: string | null;
   /** Field labels per form revision, keyed `${formId}:${formVersion}` - the contract each row was checked against. */
-  definitions: Record<string, { title: string; fields: { key: string; label: string; type: string }[] }>;
+  definitions: Record<
+    string,
+    { title: string; fields: { key: string; label: string; type: string }[] }
+  >;
 }
 
 async function loadForms(setState: (path: string, value: unknown) => void): Promise<void> {
@@ -237,7 +240,11 @@ export const formsAdminActions = {
  * The operator can change them; the point is that the default already passes the gate.
  */
 function defaultFieldsFor(title: string): FormAdminField[] {
-  const purpose = title.toLowerCase().replace(/[^a-z0-9]+/g, "_").slice(0, 40) || "marketing";
+  const purpose =
+    title
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "_")
+      .slice(0, 40) || "marketing";
   return [
     { key: "name", type: "text", label: "Name" },
     { key: "email", type: "email", label: "Email", required: true },

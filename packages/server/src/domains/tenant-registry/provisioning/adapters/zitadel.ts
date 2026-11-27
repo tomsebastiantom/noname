@@ -12,7 +12,10 @@ export type ProvisionedOrg = { orgId: string };
 
 export type ProvisionerPort = {
   /** Disables the tenant's eval account. Idempotent: an already-disabled account is not an error. */
-  deactivateEvalAccount(input: { orgId: string; accountName: string }): Promise<{ deactivated: boolean }>;
+  deactivateEvalAccount(input: {
+    orgId: string;
+    accountName: string;
+  }): Promise<{ deactivated: boolean }>;
   /** Human platform operator: a person in the platform org holding `platform_operator`. */
   ensurePlatformOperator(input: { orgId: string; email: string }): Promise<{ userId: string }>;
   /** First human admin of the tenant org (invite-first). Idempotent by email. */
@@ -80,9 +83,15 @@ export function createZitadelProvisioner(): ProvisionerPort {
       );
       const found = existing.result?.find((org) => org.name === name);
       if (found) return { orgId: found.id };
-      const created = await call<{ organizationId: string }>(admin, "POST", "/v2/organizations", null, {
-        name,
-      });
+      const created = await call<{ organizationId: string }>(
+        admin,
+        "POST",
+        "/v2/organizations",
+        null,
+        {
+          name,
+        },
+      );
       return { orgId: created.organizationId };
     },
 
@@ -112,13 +121,9 @@ export function createZitadelProvisioner(): ProvisionerPort {
 
       // Read it back. A grant with no roles is a bridge with no lanes: the tenant org can see the project but none of
       // its users can ever hold a role. The live run produced exactly that, so the step must not report `done`.
-      const grants = await call<{ result?: Array<{ grantedOrgId?: string; grantedRoleKeys?: string[] }> }>(
-        admin,
-        "POST",
-        `/management/v1/projects/${admin.projectId}/grants/_search`,
-        null,
-        {},
-      );
+      const grants = await call<{
+        result?: Array<{ grantedOrgId?: string; grantedRoleKeys?: string[] }>;
+      }>(admin, "POST", `/management/v1/projects/${admin.projectId}/grants/_search`, null, {});
       const mine = grants.result?.find((grant) => grant.grantedOrgId === orgId);
       const present = mine?.grantedRoleKeys ?? [];
       const missing = roleKeys.filter((key) => !present.includes(key));
@@ -136,7 +141,8 @@ export function createZitadelProvisioner(): ProvisionerPort {
     async ensurePlatformOperator({ orgId, email }) {
       const admin = config();
       const projectId = process.env.ZITADEL_PLATFORM_PROJECT_ID?.trim();
-      if (!projectId) throw new Error("ZITADEL_PLATFORM_PROJECT_ID is required to grant platform_operator");
+      if (!projectId)
+        throw new Error("ZITADEL_PLATFORM_PROJECT_ID is required to grant platform_operator");
       const { userId } = await this.ensureHumanAdmin({ orgId, email });
       await call(admin, "POST", `/management/v1/users/${userId}/grants`, orgId, {
         projectId,
@@ -154,17 +160,26 @@ export function createZitadelProvisioner(): ProvisionerPort {
         "POST",
         "/management/v1/users/_search",
         orgId,
-        { queries: [{ emailQuery: { emailAddress: email, method: "TEXT_QUERY_METHOD_EQUALS" } }], limit: 1 },
+        {
+          queries: [{ emailQuery: { emailAddress: email, method: "TEXT_QUERY_METHOD_EQUALS" } }],
+          limit: 1,
+        },
       );
       let userId = search.result?.[0]?.id;
       if (!userId) {
-        const created = await call<{ userId: string }>(admin, "POST", "/management/v1/users/human", orgId, {
-          userName: email,
-          // `email` is a top-level field of AddHumanUserRequest; nesting it under `profile` is rejected with
-          // "value is required" — learned from the live run, not from the docs.
-          email: { email },
-          profile: { firstName: "Tenant", lastName: "Owner" },
-        });
+        const created = await call<{ userId: string }>(
+          admin,
+          "POST",
+          "/management/v1/users/human",
+          orgId,
+          {
+            userName: email,
+            // `email` is a top-level field of AddHumanUserRequest; nesting it under `profile` is rejected with
+            // "value is required" — learned from the live run, not from the docs.
+            email: { email },
+            profile: { firstName: "Tenant", lastName: "Owner" },
+          },
+        );
         userId = created.userId;
       }
       // AddOrgMember takes a single `userId` (not `userIds`) — the plural form is rejected with
@@ -185,7 +200,12 @@ export function createZitadelProvisioner(): ProvisionerPort {
         "POST",
         "/management/v1/users/_search",
         orgId,
-        { queries: [{ userNameQuery: { userName: accountName, method: "TEXT_QUERY_METHOD_EQUALS" } }], limit: 1 },
+        {
+          queries: [
+            { userNameQuery: { userName: accountName, method: "TEXT_QUERY_METHOD_EQUALS" } },
+          ],
+          limit: 1,
+        },
       );
       const user = search.result?.[0];
       if (!user) return { deactivated: false };
@@ -196,22 +216,27 @@ export function createZitadelProvisioner(): ProvisionerPort {
 
     async ensureEvalAccount({ orgId, roleKey, accountName }) {
       const admin = config();
-      const search = await call<{ result?: Array<{ id: string; userName: string; machine?: unknown }> }>(
-        admin,
-        "POST",
-        "/management/v1/users/_search",
-        orgId,
-        { queries: [{ userNameQuery: { userName: accountName, method: "TEXT_QUERY_METHOD_EQUALS" } }], limit: 1 },
-      );
+      const search = await call<{
+        result?: Array<{ id: string; userName: string; machine?: unknown }>;
+      }>(admin, "POST", "/management/v1/users/_search", orgId, {
+        queries: [{ userNameQuery: { userName: accountName, method: "TEXT_QUERY_METHOD_EQUALS" } }],
+        limit: 1,
+      });
       let userId = search.result?.find((user) => user.userName === accountName && user.machine)?.id;
 
       if (!userId) {
-        const created = await call<{ userId: string }>(admin, "POST", "/management/v1/users/machine", orgId, {
-          userName: accountName,
-          name: accountName,
-          description: "Tenant eval runner (service account)",
-          accessTokenType: "ACCESS_TOKEN_TYPE_JWT",
-        });
+        const created = await call<{ userId: string }>(
+          admin,
+          "POST",
+          "/management/v1/users/machine",
+          orgId,
+          {
+            userName: accountName,
+            name: accountName,
+            description: "Tenant eval runner (service account)",
+            accessTokenType: "ACCESS_TOKEN_TYPE_JWT",
+          },
+        );
         userId = created.userId;
       }
 

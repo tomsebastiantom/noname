@@ -712,14 +712,15 @@ export function createNotificationsService(deps: {
       let failed = 0;
       for (const userId of claimed.recipients) {
         const outcome = await deliverBroadcastRecipient(
-        { storage, notify: this.notify.bind(this) },
-        id,
-        {
-          orgId: claimed.orgId,
-          userId,
-          trigger: claimed.trigger,
-          variables: claimed.variables,
-        });
+          { storage, notify: this.notify.bind(this) },
+          id,
+          {
+            orgId: claimed.orgId,
+            userId,
+            trigger: claimed.trigger,
+            variables: claimed.variables,
+          },
+        );
         if (outcome === "sent") sent += 1;
         else if (outcome === "skipped") skipped += 1;
         else failed += 1;

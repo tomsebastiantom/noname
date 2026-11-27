@@ -11,12 +11,11 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ServiceUnavailableError } from "../../shared/domain-error";
 import { recordAgentKeyRotation } from "../../shared/metrics";
-import { serviceAccountToken, type ServiceAccountKey } from "../../shared/zitadel-token";
+import { type ServiceAccountKey, serviceAccountToken } from "../../shared/zitadel-token";
 
 const ROOT = fileURLToPath(new URL("../../../../../", import.meta.url));
 const BACKEND_KEY =
-  process.env.ZITADEL_MACHINE_KEY_PATH?.trim() ??
-  join(ROOT, "zitadel_keys/noname-backend-sa.json");
+  process.env.ZITADEL_MACHINE_KEY_PATH?.trim() ?? join(ROOT, "zitadel_keys/noname-backend-sa.json");
 const AGENT_KEY_DIR = join(ROOT, "zitadel_keys/agents");
 
 type AgentRow = { id: string; slug: string; zitadelAgentUserId: string | null };
@@ -58,9 +57,11 @@ async function createAgentKey(token: string, userId: string): Promise<ServiceAcc
   if (!keyResponse.keyDetails) {
     throw new ServiceUnavailableError("ZITADEL agent provisioning returned no key");
   }
-  const details = JSON.parse(
-    Buffer.from(keyResponse.keyDetails, "base64").toString("utf8"),
-  ) as { keyId: string; key: string; userId: string };
+  const details = JSON.parse(Buffer.from(keyResponse.keyDetails, "base64").toString("utf8")) as {
+    keyId: string;
+    key: string;
+    userId: string;
+  };
   return {
     type: "serviceaccount",
     keyId: details.keyId,
@@ -79,7 +80,11 @@ function writeKeyFile(agentId: string, key: ServiceAccountKey): string {
 }
 
 /** Rotate the agent's key: create the new key, persist it atomically, then delete the old key in ZITADEL. */
-async function rotateActorKey(userId: string, agentId: string, oldKeyId: string): Promise<ServiceAccountKey> {
+async function rotateActorKey(
+  userId: string,
+  agentId: string,
+  oldKeyId: string,
+): Promise<ServiceAccountKey> {
   const issuer = process.env.ZITADEL_ISSUER?.trim() ?? "http://localhost:8080";
   const token = await managementToken();
   const next = await createAgentKey(token, userId);
@@ -115,11 +120,7 @@ export async function ensureAgentActor(
     const current = JSON.parse(readFileSync(keyPath, "utf8")) as ServiceAccountKey;
     const maxAgeDays = Number(process.env.ZITADEL_AGENT_KEY_MAX_AGE_DAYS ?? 30);
     const ageMs = Date.now() - statSync(keyPath).mtimeMs;
-    if (
-      Number.isFinite(maxAgeDays) &&
-      maxAgeDays > 0 &&
-      ageMs > maxAgeDays * 24 * 60 * 60 * 1000
-    ) {
+    if (Number.isFinite(maxAgeDays) && maxAgeDays > 0 && ageMs > maxAgeDays * 24 * 60 * 60 * 1000) {
       return rotateActorKey(current.userId, agent.id, current.keyId);
     }
     return current;
@@ -167,10 +168,10 @@ export async function deprovisionAgentActor(agent: {
   if (agent.zitadelAgentUserId) {
     const token = await managementToken();
     const issuer = process.env.ZITADEL_ISSUER?.trim() ?? "http://localhost:8080";
-    const response = await fetch(
-      `${issuer}/management/v1/users/${agent.zitadelAgentUserId}`,
-      { method: "DELETE", headers: { authorization: `Bearer ${token}` } },
-    );
+    const response = await fetch(`${issuer}/management/v1/users/${agent.zitadelAgentUserId}`, {
+      method: "DELETE",
+      headers: { authorization: `Bearer ${token}` },
+    });
     if (!response.ok && response.status !== 404) {
       throw new ServiceUnavailableError(
         `ZITADEL agent deprovisioning failed: HTTP ${response.status}`,

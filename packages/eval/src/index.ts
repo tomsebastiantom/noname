@@ -28,6 +28,7 @@ export { createHttpClient } from "./observers/http";
 export { loadManifestObservation } from "./observers/manifest";
 export { CHECK_REGISTRY } from "./registry";
 export { computeRouteHashes, computeRouteHashesFromTree, loadRouteHashes } from "./route-hashes";
+export { deterministicSample } from "./sampling";
 export {
   createServiceAccountToken,
   readTenantEvalKey,
@@ -36,14 +37,13 @@ export {
   vaultConfigFromEnv,
   writeTenantEvalKey,
 } from "./service-account";
+export * from "./types";
 export {
   clearVaultTokenCache,
   getVaultToken,
   type VaultAuthConfig,
   vaultAuthFromEnv,
 } from "./vault-auth";
-export { deterministicSample } from "./sampling";
-export * from "./types";
 
 /** Hash of the catalogue and configured levels — changes exactly when “what verified means” changes. */
 function checksVersionOf(checks: readonly Check[], config?: AssertionConfig): string {

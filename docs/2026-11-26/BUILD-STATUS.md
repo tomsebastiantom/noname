@@ -192,12 +192,15 @@ applies — a row changes in the same commit as the code.
 | SCHEDULES-RFC | "proposal" | "Implemented" | tables, API, worker, console |
 | ADMIN-PREVIEW-AND-FLAGS-SCOPE | "Decision recorded" | "SUPERSEDED by RFC-PREVIEW-001" | segments replaced by audiences |
 
-## 6. Known red gate (recorded, not fixed here)
+## 6. Gate status (was red, closed 2026-11-26)
 
-`pnpm check` reports **80 pre-existing diagnostics** repo-wide at this commit. The files touched by the preview work and
-the header corrections are clean; the failures are elsewhere. Do not read "lint passes" in older commits as current —
-until the count is zero, run `biome check` on your own paths and say so. Fixing 80 unrelated files would bury a
-reviewable change, so it belongs in its own pass (the natural home is [RFC-CLEANUP-001](./RFC-CLEANUP-001-DUPLICATES.md)).
+`pnpm check` was **80 pre-existing diagnostics** repo-wide. That gate is now **closed**: `pnpm check`
+reports 0 diagnostics across 1327 files, and `pnpm verify` (`check` + `typecheck` + `test`) is the single
+shippable-commit command. Root cause and per-file fixes: [RED-GATE-001](./RED-GATE-001.md).
+
+Keep it closed: run `pnpm fix` before committing (or `pnpm check` on your own paths and say so), and write
+files as UTF-8 without BOM — a CP1252 em dash in one comment was enough to make Biome fail with an
+internal error and hide everything behind it.
 
 ## 7. How to update this file
 
