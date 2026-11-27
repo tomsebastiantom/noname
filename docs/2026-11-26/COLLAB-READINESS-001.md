@@ -103,3 +103,33 @@ trade — a few milliseconds of silence at boot instead of a subsystem that clai
 | `pnpm check` | 0 diagnostics |
 | `tsc --noEmit` (server, workers) | clean |
 | full suite | green (see commit message / suite log) |
+
+## 5. Browser verification (real stack: client :5173 → worker :8787 → API :3100)
+
+Run with Playwright against the running stack, after the fix.
+
+| Check | Result |
+|---|---|
+| storefront `/` | renders; `/api/edge/schema/yogastore?url=/` **200**, 17 root nodes |
+| `/login` | renders **server-injected** tenant branding — "Noname Platform demo", "Welcome back", "Sign in to continue" — with no post-render branding fetch |
+| `/?edit=true` anonymously | redirects to `/login?redirect=%2F%3Fedit%3Dtrue` (gate works, no blank page) |
+| `/?edit=true` as demo admin | editor lane renders: "Edit page", "Exit edit", "Save draft", "Publish", "Layout template: home"; `edge.schema` **200** ×4 |
+| `/health` | `redis.subsystems["collab-relay"]: true`, `degraded: false` |
+| Redis `PUBSUB NUMSUB noname:collab-relay` (app Redis :30379) | **1** — the readiness invariant holds live: `active` implies a real subscriber |
+| WS transport | `ws://…/api/collab/layout/ws` upgrades through both hops; a bogus ticket closes **4401 "invalid collab ticket"** — transport and auth are healthy |
+
+Two environment facts worth recording:
+
+- **Login POST 502s while the API restarts.** The worker deliberately does not retry non-idempotent
+  requests (`proxy.test.ts` — "a write must not be replayed"), so when the API is mid-restart a login POST
+  returns 502 "Upstream unavailable". Retrying the form succeeds. That is correct behaviour, not a bug; it
+  is why the verification script retries the sign-in.
+- **Open finding (not caused by this fix):** the editor's layout-collab socket repeatedly closes with
+  **4500 "join failed"**, the UI shows "DocHandle is not ready", and `collab_automerge_chunks` has **0
+  rows**. Narrowed as far as this session could without the API's stdout:
+  transport healthy, ticket/org/layout id all valid, `validateSpec(home spec)` passes, and a scripted
+  reproduction of `createRoom` against the same database succeeds (handle → import → ready). So the throw
+  is in the live API's join path (`[collab] join failed <err>` is logged server-side), not in
+  `createRoom`'s logic. Next step: capture that one log line, or drive `joinPeer` in-process with a fake
+  `WSContext`.
+
