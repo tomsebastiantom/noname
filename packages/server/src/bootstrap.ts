@@ -39,6 +39,7 @@ import {
 import { createCollabDomain } from "./domains/collab";
 import { createDocumentsDomain } from "./domains/documents";
 import { createPostgresDocumentStorage } from "./domains/documents/adapters/postgres";
+import { probeR2 } from "./domains/documents/contracts";
 import { createStorefrontContentRoutes } from "./domains/documents/routes/storefront-content";
 import { ensureLayoutDefaults } from "./domains/documents/services/layout-defaults";
 import { createEdgeDomain } from "./domains/edge";
@@ -251,6 +252,28 @@ export async function createApp(): Promise<Hono> {
     );
   }
   const storage = createPostgresDocumentStorage(db);
+
+  // Object storage is the S3 API in every environment (collab chunks, assets, replay) — there is no
+  // filesystem fallback. Probe it once here so a wrong/unreachable R2_ENDPOINT fails at boot with a
+  // sentence you can act on, instead of surfacing as a websocket `4500 join failed` when someone first
+  // opens the visual editor.
+  const objectStorage = await probeR2();
+  if (objectStorage.status === "ok") {
+    console.info(
+      `[boot] object storage reachable at ${objectStorage.endpoint} (bucket ${objectStorage.bucket})`,
+    );
+  } else if (objectStorage.status === "unconfigured") {
+    throw new ServiceUnavailableError(
+      "Object storage is not configured: set R2_BUCKET, R2_ENDPOINT, R2_ACCESS_KEY_ID and " +
+        "R2_SECRET_ACCESS_KEY in packages/server/.env (Rancher: http://127.0.0.1:30900, the s3 NodePort).",
+    );
+  } else {
+    throw new ServiceUnavailableError(
+      `Object storage unreachable at ${objectStorage.endpoint} (bucket ${objectStorage.bucket}): ` +
+        `${objectStorage.error}. Collab rooms, asset uploads and replay all fail until this is fixed. ` +
+        "Rancher Desktop exposes the s3 Service on NodePort 30900; in-cluster workloads use http://s3:9000.",
+    );
+  }
 
   let onAuthProviderPublished: ((orgId: string, type: string, id: string) => Promise<void>) | null =
     null;
