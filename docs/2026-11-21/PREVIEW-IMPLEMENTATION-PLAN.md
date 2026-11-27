@@ -80,9 +80,12 @@ subdomains), so that navigation arrived with **no credential** and got 401. Auth
 the root-cause fix, not a workaround: it is also how Sanity, Contentful and Strapi set a preview perspective.
 
 `POST /api/preview/exit` is deliberately **public**: it deletes only the caller's own cookie, reads nothing and grants
-nothing, so a CSRF that clears preview mode accomplishes nothing observable. Requiring a session there bought no
-security and made the button unusable. **Minting stays authenticated**, and a shareable, revocable token link stays P3's
-design rather than an early bypass.
+nothing, so a CSRF that clears preview mode accomplishes nothing observable. That argument is a reason, not a control, so
+the edge also refuses a cross-site POST to it (`Sec-Fetch-Site` guard in
+`workers/src/routes/preview-exit-guard.ts`; verified 403 cross-site / 200 same-origin against the running worker). The
+guard lives at the edge because that is the only layer that knows the public origin — behind the proxy the API sees
+`127.0.0.1:port`, so an API-side Origin check would compare the wrong hosts. **Minting stays authenticated**, and a
+shareable, revocable token link stays P3's design rather than an early bypass.
 
 There is **no server-side revocation list** — a one-hour TTL is the revocation window, stated rather than implied. The
 deeper consequence is unchanged and deliberate: enter preview **on the host you intend to browse**, because the cookie is
