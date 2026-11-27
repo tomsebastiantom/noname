@@ -10,6 +10,7 @@ import { Hono } from "hono";
 import { mintEdgeAssertion } from "../assertion";
 import { tryParseJwt, validateJwt } from "../auth";
 import { hmacHeaders } from "../hmac";
+import { forwardedCookieHeader } from "./cookie-forward";
 import type { Env } from "../types";
 import {
   isCollabWsWithTicket,
@@ -213,13 +214,13 @@ export function createApiProxyRoutes() {
       }
       if (assertion) headers.set(EDGE_ASSERTION_HEADER, assertion);
       /**
-       * Forward the browser's cookies. They are not how the edge authenticates (the HMAC/assertion above is),
-       * but the origin owns cookie-backed features: the preview session (`nn_preview`) is a cookie set by
-       * `/api/preview/enter`, and without this line the API never sees it, `previewMode` stays null and the
-       * storefront renders live content with no bar.
+       * Only the cookies the origin reads (see `cookie-forward.ts`). The origin owns cookie-backed data
+       * features — the preview session — and verifies that token itself; without forwarding it the API
+       * never sees `nn_preview`, `previewMode` stays null and the storefront renders live content with no
+       * bar. Everything else stays at the edge, which already authenticated via HMAC/assertion.
        */
-      const incomingCookie = c.req.header("Cookie");
-      if (incomingCookie) headers.set("Cookie", incomingCookie);
+      const forwardedCookie = forwardedCookieHeader(c.req.header("Cookie"));
+      if (forwardedCookie) headers.set("Cookie", forwardedCookie);
       const contentType = c.req.header("Content-Type");
       if (contentType) headers.set("Content-Type", contentType);
       const traceparent = c.req.header("traceparent");

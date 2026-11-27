@@ -84,7 +84,13 @@ a signed-in editor. So: **admin preview now goes through the normal edge JWT**; 
 with P3 and its own design, not as a bypass added early. Two supporting fixes came out of running the stack: the
 sessions live under `/api` because the dev client proxies only `/api/*` (otherwise the enter link hit the SPA fallback
 and exit could not clear the cookie), and the edge proxy now sets `redirect: "manual"` so the API's 302 + `Set-Cookie`
-reaches the browser instead of being followed on the API origin. A separate finding: the client kept its own copy of the edge response
+reaches the browser instead of being followed on the API origin. A third one surfaced only in the browser: the edge
+proxy **built its upstream headers from scratch and never forwarded cookies**, so the API never saw `nn_preview`,
+`previewMode` stayed null and the storefront rendered live content with no bar. The fix is a one-cookie allowlist
+(`workers/src/routes/cookie-forward.ts`): only `nn_preview` crosses to the origin. Blanket forwarding is what nginx does
+by default, but this proxy already constructs its headers and authenticates with its own HMAC/assertion, so least
+privilege is cheap — and the origin verifies the token inside the cookie itself, so the edge is trusted with nothing
+new. A separate finding: the client kept its own copy of the edge response
 shape (`EdgeSchemaResponse` in `use-app-page-loader.ts`), a third wire-type duplication that
 [RFC-CLEANUP-001](../2026-11-26/RFC-CLEANUP-001-DUPLICATES.md) did not list. **Fixed the same day:** the contract now
 lives in `@noname/contracts` as a zod schema with an inferred type, and the edge service test parses a real response
