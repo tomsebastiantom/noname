@@ -14,7 +14,20 @@ whenToUse: >-
 
 # Noname Dev Skill — Restart + Verify
 
-## First step: reset infra (destructive but clean)
+## Step 0 — this machine (read first)
+
+Infra here is **Rancher Desktop (moby)**, not a podman machine: ports are forwarded by `wslrelay` (Zitadel
+`:8080`, Postgres `:30432`, Redis `:6379` / `:30379`), and **neither `podman` nor `docker` is on PATH**
+(`wsl -e docker` fails). The `podman compose` commands below do not apply on this host.
+
+- **Never wipe volumes by default.** `compose down -v` destroys the dev database; that is a user-requested
+  reset, never part of a smoke test.
+- Check infra first (health ports above). If it answers, **skip the infra reset and init** and go straight to
+  "Third step" — start the app processes.
+- If infra is genuinely down, ask the user to start Rancher Desktop. Do not claim a restart you did not do.
+- `pnpm --filter @noname/server db:push` still applies schema changes and needs only Postgres.
+
+## First step: reset infra (destructive but clean — only on explicit request)
 
 ```bash
 podman compose down -v          # delete filesystem (postgres, clickhouse, zitadel_keys, etc.)
