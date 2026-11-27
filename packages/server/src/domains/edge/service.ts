@@ -1,3 +1,5 @@
+import type { LoginBrandingPatch } from "@noname/documents";
+import { overlayLoginBranding } from "@noname/documents";
 import { NotFoundError } from "../../shared/domain-error";
 import type { AnalyticsService } from "../analytics/ports";
 import type {
@@ -10,14 +12,22 @@ import type {
   ContentDocumentService,
   LayoutDocumentService,
   PageTreeService,
+  ResolvedLayout,
   TenantSettingsService,
   TenantSettingsView,
 } from "../documents/ports";
 import { normalizeRoutePath } from "../documents/services/pages.service";
 import type { FlagService } from "../flags/ports";
-import { filterSpecForPermissions } from "./filter-spec";
+import { type DroppedBlock, filterSpecForPermissions } from "./filter-spec";
 import { evaluationsToFlagMap } from "./flags-map";
-import type { EdgeService, ExperienceAttribution, GetSchemaOptions } from "./ports";
+import type {
+  EdgeSchemaResponse,
+  EdgeService,
+  ExperienceAttribution,
+  ExperiencePreview,
+  GetSchemaOptions,
+  LayoutRenderAs,
+} from "./ports";
 import { parseContentRef, resolveSpecWithState } from "./resolve-spec";
 
 const VISUAL_EDITOR_SHELL_REF = "visual_editor";
@@ -25,81 +35,28 @@ const NO_ACCESS_TEMPLATE = "no_access";
 const DEFAULT_LAYOUT_VARIANT = "default";
 const SESSION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-/** Which catalogue surface this org serves. The platform org is the only platform-surface org. */
-function surfaceFor(siteId: string): "tenant" | "platform" {
-  const platformOrgId = process.env.PLATFORM_ORG_ID?.trim();
-  return platformOrgId && siteId === platformOrgId ? "platform" : "tenant";
-}
-
 /**
- * Overlay tenant branding onto the shared login spec.
+ * Tenant settings → branding patch.
  *
- * `undefined` leaves the product default; `null` clears it; a string sets it. The spec is cloned only
- * when a value actually changes.
+ * The element/prop mapping lives in `@noname/documents` so the admin editor and this response path cannot
+ * drift apart. Only the value policy is local: settings are authoritative when present, and an empty login
+ * title/subtitle leaves the product default in place rather than blanking it.
  */
-function applyLoginBranding(
-  spec: Record<string, unknown>,
-  settings: TenantSettingsView,
-): Record<string, unknown> {
+function loginBrandingPatch(settings: TenantSettingsView): LoginBrandingPatch {
   const branding = settings.branding ?? {};
   const login = settings.auth?.login ?? {};
-  const elements = spec.elements;
-  if (!elements || typeof elements !== "object" || Array.isArray(elements)) return spec;
+  const hasTitle = typeof login.title === "string" && login.title.trim() !== "";
+  const hasSubtitle = typeof login.subtitle === "string" && login.subtitle.trim() !== "";
 
-  const set = (target: Record<string, unknown>, key: string, value: unknown) => {
-    if (value === undefined) return;
-    target[key] = value;
+  return {
+    layout: login.layout,
+    brandTitle: branding.displayName,
+    brandSubtitle: branding.brandSubtitle,
+    logoUrl: branding.logoUrl,
+    footerText: branding.footerText,
+    ...(hasTitle ? { title: login.title } : {}),
+    ...(hasSubtitle ? { subtitle: login.subtitle } : {}),
   };
-
-  let changed = false;
-  const nextElements: Record<string, unknown> = { ...(elements as Record<string, unknown>) };
-  for (const [id, element] of Object.entries(nextElements)) {
-    if (!element || typeof element !== "object" || Array.isArray(element)) continue;
-    const node = element as { type?: unknown; props?: unknown };
-    const props =
-      node.props && typeof node.props === "object" && !Array.isArray(node.props)
-        ? (node.props as Record<string, unknown>)
-        : null;
-    if (!props) continue;
-
-    if (node.type === "AuthLayout") {
-      const next = { ...props };
-      set(next, "layout", login.layout);
-      set(next, "brandTitle", branding.displayName);
-      set(next, "brandSubtitle", branding.brandSubtitle);
-      nextElements[id] = { ...node, props: next };
-      changed = true;
-    }
-
-    if (node.type === "LoginForm") {
-      const next = { ...props };
-      set(next, "logoUrl", branding.logoUrl);
-      set(next, "footerText", branding.footerText);
-      const hasTitle = typeof login.title === "string" && login.title.trim() !== "";
-      const hasSubtitle = typeof login.subtitle === "string" && login.subtitle.trim() !== "";
-      if (hasTitle || hasSubtitle) {
-        const views = {
-          ...(props.views && typeof props.views === "object" && !Array.isArray(props.views)
-            ? (props.views as Record<string, unknown>)
-            : {}),
-        };
-        const currentLogin =
-          views.login && typeof views.login === "object" && !Array.isArray(views.login)
-            ? (views.login as Record<string, unknown>)
-            : {};
-        views.login = {
-          ...currentLogin,
-          ...(hasTitle ? { title: login.title } : {}),
-          ...(hasSubtitle ? { description: login.subtitle } : {}),
-        };
-        next.views = views;
-      }
-      nextElements[id] = { ...node, props: next };
-      changed = true;
-    }
-  }
-
-  return changed ? { ...spec, elements: nextElements } : spec;
 }
 
 function rootChildCount(spec: Record<string, unknown> | null): number {
@@ -108,6 +65,21 @@ function rootChildCount(spec: Record<string, unknown> | null): number {
   const elements = spec.elements as Record<string, { children?: unknown }> | undefined;
   const children = root && elements ? elements[root]?.children : undefined;
   return Array.isArray(children) ? children.length : 0;
+}
+
+/**
+ * Did the caller end up with nothing to see?
+ *
+ * `null` after projection means the root itself was withheld. A root that had children before projection and
+ * has none after it means every block the caller was allowed to see is gone. A root that had no children to
+ * begin with is a structural problem in the document, not a permission outcome, and must not be answered with
+ * the no-access fallback.
+ */
+function nothingVisibleAfterProjection(
+  rootChildrenBefore: number,
+  projected: Record<string, unknown> | null,
+): boolean {
+  return !projected || (rootChildrenBefore > 0 && rootChildCount(projected) === 0);
 }
 
 export function createEdgeService(
@@ -119,6 +91,13 @@ export function createEdgeService(
   analytics: AnalyticsService,
   pages: PageTreeService,
 ): EdgeService {
+  // Read once at construction: the surface decision is configuration, not request state, and resolving it here
+  // keeps `getSchema` testable without touching `process.env` mid-request.
+  const platformOrgId = process.env.PLATFORM_ORG_ID?.trim() || null;
+  /** Which catalogue surface this org serves. The platform org is the only platform-surface org. */
+  const surfaceFor = (siteId: string): "tenant" | "platform" =>
+    platformOrgId && siteId === platformOrgId ? "platform" : "tenant";
+
   return {
     async getSchema(siteId, options: GetSchemaOptions = {}) {
       const surface = surfaceFor(siteId);
@@ -128,83 +107,36 @@ export function createEdgeService(
         surface,
         ...(options.previewEnvironment ? { environment: "preview" as const } : {}),
       };
-      let template = options.template ?? "home";
-      let contentRef = options.contentRef ?? null;
-      let locale: string | null = options.locale ?? null;
-      let resolvedPageKey: string | null = null;
+      // One settings read per request. Route resolution, the content merge and the login overlay all need it; the
+      // service caches, but the request should not depend on that cache for its shape.
+      let settingsPromise: Promise<TenantSettingsView> | null = null;
+      const settings = () => (settingsPromise ??= tenantSettings.get(siteId));
 
-      if (options.url) {
-        const settings = await tenantSettings.get(siteId);
-        locale = canonicalLocale(locale ?? settings.defaultLocale ?? "en-US") ?? "en-US";
-        const route = await pages.resolveByUrl(siteId, options.url, locale);
-        if (route) {
-          template = route.layoutRef || template;
-          contentRef = route.contentRef || contentRef;
-          resolvedPageKey = normalizePageKey(options.url, template);
-        }
-      } else {
-        locale = canonicalLocale(locale);
-      }
-
-      const pageKey = resolvedPageKey ?? normalizePageKey(options.url, template);
+      const { template, contentRef, locale, pageKey } = await resolvePageRequest(
+        pages,
+        settings,
+        siteId,
+        options,
+      );
       const verifiedUserId = options.verifiedUserId?.trim() || null;
       const sessionId = validSessionId(options.sessionId);
       const memberships = verifiedUserId
         ? await audiences.getActiveMemberships(siteId, verifiedUserId)
         : [];
 
-      // Admin preview (RFC-PREVIEW-001): authorized at the route, resolves one named audience's
-      // binding without membership. It creates no decision and emits no experience analytics.
-      const preview = options.preview && !options.edit ? options.preview : null;
-      const previewBinding = preview
-        ? await audiences.resolveAudienceBinding(siteId, preview.audienceKey, { pageKey, locale })
-        : null;
-
-      let experienceMatch: AudienceExperienceMatch | null = null;
-      if (!preview && verifiedUserId && options.url && !options.edit) {
-        experienceMatch = await audiences.resolveExperience(siteId, verifiedUserId, {
+      const { layoutVariant, resolved, previewVariant, experience, preview } =
+        await resolveVariantLane({
+          layout,
+          audiences,
+          siteId,
+          template,
           pageKey,
           locale,
+          layoutSurface,
+          options,
+          verifiedUserId,
+          sessionId,
         });
-      }
-
-      // A binding selects only a published layout variant and an attributable request.
-      // Missing decision context or a stale/misconfigured binding falls back to default.
-      let layoutVariant =
-        previewBinding?.variantId ?? experienceMatch?.binding.variantId ?? DEFAULT_LAYOUT_VARIANT;
-      let resolved = await layout.resolve(siteId, template, layoutVariant, layoutSurface);
-      let previewVariant: string | null = null;
-      if (previewBinding) {
-        if (resolved) {
-          previewVariant = previewBinding.variantId;
-        } else {
-          // The audience's variant is not published for this template: preview the default
-          // and report the fallback, rather than rendering nothing.
-          layoutVariant = DEFAULT_LAYOUT_VARIANT;
-          resolved = await layout.resolve(siteId, template, layoutVariant, layoutSurface);
-        }
-      } else if (experienceMatch && (!resolved || !verifiedUserId || !sessionId)) {
-        experienceMatch = null;
-        layoutVariant = DEFAULT_LAYOUT_VARIANT;
-        resolved = await layout.resolve(siteId, template, layoutVariant, layoutSurface);
-      }
-
-      let experience: ExperienceAttribution | null = null;
-      if (experienceMatch && verifiedUserId && sessionId) {
-        try {
-          const decision = await audiences.createExperienceDecision(
-            siteId,
-            verifiedUserId,
-            sessionId,
-            experienceMatch,
-          );
-          experience = toExperienceAttribution(decision);
-        } catch {
-          experienceMatch = null;
-          layoutVariant = DEFAULT_LAYOUT_VARIANT;
-          resolved = await layout.resolve(siteId, template, layoutVariant, layoutSurface);
-        }
-      }
 
       const effectiveContentRef = contentRef ?? resolved?.contentRef ?? null;
       const subject = verifiedUserId
@@ -246,7 +178,7 @@ export function createEdgeService(
         layoutSpec = await mergeContentIntoSpec(siteId, layoutSpec, {
           contentRef: effectiveContentRef,
           locale: locale ?? undefined,
-          tenantSettings,
+          settings,
           content,
           ...(options.previewEnvironment
             ? {
@@ -261,8 +193,17 @@ export function createEdgeService(
 
       // Login is shared product UI; its tenant-specific branding is data, injected before the response
       // (never fetched after render). This is what lets the platform and every tenant share one spec.
-      if (template === "login" && layoutSpec) {
-        layoutSpec = applyLoginBranding(layoutSpec, await tenantSettings.get(siteId));
+      //
+      // Never on the editor lane: the visual editor is handed the stored document and may save it back, so
+      // injecting derived branding here would persist tenant settings into the layout document.
+      if (!options.edit && template === "login" && layoutSpec) {
+        const overlay = overlayLoginBranding(layoutSpec, loginBrandingPatch(await settings()));
+        layoutSpec = overlay.spec;
+        // A reshaped login spec silently loses branding otherwise: the tenant sees product defaults and the
+        // only evidence is this line.
+        if (!overlay.matched) {
+          console.info("[edge] login.branding.skipped", { orgId: siteId, template });
+        }
       }
 
       if (options.edit) {
@@ -277,7 +218,7 @@ export function createEdgeService(
           throw new NotFoundError("Editor shell layout", VISUAL_EDITOR_SHELL_REF);
         }
 
-        return {
+        return buildSchemaResponse({
           siteId,
           layout: layoutSpec,
           templateName: template,
@@ -285,73 +226,34 @@ export function createEdgeService(
           shell: editorShellSpec,
           shellRef: VISUAL_EDITOR_SHELL_REF,
           flags: flagMap,
-          requestContext: { pageKey, locale },
+          pageKey,
+          locale,
           experience: null,
           preview: null,
           previewMode: options.previewEnvironment ?? null,
           contentRef: effectiveContentRef,
           dropped: [],
-        };
+        });
       }
 
-      // Permission projection (RFC decisions 1-2, 20-21). Runs after the audience variant and flags and before the
-      // response is built, so the client can only render what this session may see. The editor's authoring branch
-      // returned above and is deliberately exempt (decision 15).
-      const permissions = options.permissions;
-      const dropped: { component: string; reason: "permission" }[] = [];
-      if (permissions) {
-        const rootChildrenBefore = rootChildCount(layoutSpec);
-        if (layoutSpec) {
-          const projected = filterSpecForPermissions(layoutSpec, permissions);
-          layoutSpec = projected.spec;
-          dropped.push(...projected.dropped);
-        }
-        if (shellSpec) {
-          const projectedShell = filterSpecForPermissions(shellSpec, permissions);
-          shellSpec = projectedShell.spec ?? shellSpec;
-          dropped.push(...projectedShell.dropped);
-        }
-
-        const emptyAfterProjection =
-          !layoutSpec || (rootChildrenBefore > 0 && rootChildCount(layoutSpec) === 0);
-        if (emptyAfterProjection) {
-          // Nothing this caller may see: send the honest fallback layout instead of an empty shell (decision 19).
-          const fallback = await layout.resolve(
-            siteId,
-            NO_ACCESS_TEMPLATE,
-            DEFAULT_LAYOUT_VARIANT,
-            layoutSurface,
-          );
-          if (fallback?.spec) {
-            const fallbackShell = fallback.shellRef
-              ? await layout.resolve(
-                  siteId,
-                  fallback.shellRef,
-                  DEFAULT_LAYOUT_VARIANT,
-                  layoutSurface,
-                )
-              : null;
-            layoutSpec = fallback.spec;
-            renderAs = fallback.renderAs;
-            shellRef = fallback.shellRef;
-            shellSpec = fallbackShell?.spec ?? shellSpec;
-            if (shellSpec) {
-              // The fallback shell is resolved fresh, so it must be projected too — otherwise the caller gets the
-              // unfiltered nav back with the no-access panel.
-              shellSpec = filterSpecForPermissions(shellSpec, permissions).spec ?? shellSpec;
-            }
-          }
-        }
-
-        for (const entry of dropped) {
-          console.info("[edge] schema.block.dropped", {
-            orgId: siteId,
-            template,
-            component: entry.component,
-            reason: entry.reason,
-          });
-        }
-      }
+      // Permission projection (RFC decisions 1-2, 20-21). The editor's authoring branch returned above and is
+      // deliberately exempt (decision 15).
+      const visibility = await projectVisibility({
+        layout,
+        siteId,
+        template,
+        layoutSurface,
+        permissions: options.permissions,
+        layoutSpec,
+        shellSpec,
+        renderAs,
+        shellRef,
+      });
+      layoutSpec = visibility.layoutSpec;
+      shellSpec = visibility.shellSpec;
+      renderAs = visibility.renderAs;
+      shellRef = visibility.shellRef;
+      const dropped = visibility.dropped;
 
       if (experience) {
         await analytics.ingestServerEvent("experience.served", {
@@ -369,7 +271,7 @@ export function createEdgeService(
         });
       }
 
-      return {
+      return buildSchemaResponse({
         siteId,
         layout: layoutSpec,
         templateName: template,
@@ -377,16 +279,14 @@ export function createEdgeService(
         shell: shellSpec,
         shellRef,
         flags: flagMap,
-        requestContext: { pageKey, locale },
+        pageKey,
+        locale,
         experience,
-        preview: preview
-          ? { audienceKey: preview.audienceKey, variantId: previewVariant, pageKey }
-          : null,
-        /** Non-null only for a signed preview session: the page resolved preview rows. */
+        preview,
         previewMode: options.previewEnvironment ?? null,
         contentRef: effectiveContentRef,
         dropped,
-      };
+      });
     },
 
     async recordExperienceRendered(siteId, verifiedUserId, sessionId, decisionId) {
@@ -415,6 +315,260 @@ export function createEdgeService(
       return true;
     },
   };
+}
+
+/** What `layout.resolve` accepts — kept derived so a change to the port surfaces here. */
+type LayoutSurface = NonNullable<Parameters<LayoutDocumentService["resolve"]>[3]>;
+
+interface VariantLane {
+  layoutVariant: string;
+  resolved: ResolvedLayout | null;
+  previewVariant: string | null;
+  experience: ExperienceAttribution | null;
+  /** Normalized admin preview request, or null when this request is not a preview. */
+  preview: ExperiencePreview | null;
+}
+
+/**
+ * Variant phase: which published layout segment this request renders, and the attribution for it.
+ *
+ * Precedence is admin preview → personalized experience → default. Every fallback re-resolves the default
+ * segment rather than returning a partially attributed page: the response always names the variant it served.
+ */
+async function resolveVariantLane(input: {
+  layout: LayoutDocumentService;
+  audiences: AudienceMembershipService & AudienceExperienceDeliveryService;
+  siteId: string;
+  template: string;
+  pageKey: string;
+  locale: string | null;
+  layoutSurface: LayoutSurface;
+  options: GetSchemaOptions;
+  verifiedUserId: string | null;
+  sessionId: string | null;
+}): Promise<VariantLane> {
+  const { layout, audiences, siteId, template, pageKey, locale, layoutSurface, options } = input;
+  const { verifiedUserId, sessionId } = input;
+
+  // Admin preview (RFC-PREVIEW-001): authorized at the route, resolves one named audience's binding
+  // without membership. It creates no decision and emits no experience analytics.
+  const preview = options.preview && !options.edit ? options.preview : null;
+  const previewBinding = preview
+    ? await audiences.resolveAudienceBinding(siteId, preview.audienceKey, { pageKey, locale })
+    : null;
+
+  let experienceMatch: AudienceExperienceMatch | null = null;
+  if (!preview && verifiedUserId && options.url && !options.edit) {
+    experienceMatch = await audiences.resolveExperience(siteId, verifiedUserId, {
+      pageKey,
+      locale,
+    });
+  }
+
+  // A binding selects only a published layout variant and an attributable request. Missing decision
+  // context or a stale/misconfigured binding falls back to the default segment.
+  let layoutVariant =
+    previewBinding?.variantId ?? experienceMatch?.binding.variantId ?? DEFAULT_LAYOUT_VARIANT;
+  let resolved = await layout.resolve(siteId, template, layoutVariant, layoutSurface);
+  let previewVariant: string | null = null;
+
+  if (previewBinding) {
+    if (resolved) {
+      previewVariant = previewBinding.variantId;
+    } else {
+      // The audience's variant is not published for this template: preview the default and report the
+      // fallback, rather than rendering nothing.
+      layoutVariant = DEFAULT_LAYOUT_VARIANT;
+      resolved = await layout.resolve(siteId, template, layoutVariant, layoutSurface);
+    }
+  } else if (experienceMatch && (!resolved || !verifiedUserId || !sessionId)) {
+    experienceMatch = null;
+    layoutVariant = DEFAULT_LAYOUT_VARIANT;
+    resolved = await layout.resolve(siteId, template, layoutVariant, layoutSurface);
+  }
+
+  let experience: ExperienceAttribution | null = null;
+  if (experienceMatch && verifiedUserId && sessionId) {
+    try {
+      const decision = await audiences.createExperienceDecision(
+        siteId,
+        verifiedUserId,
+        sessionId,
+        experienceMatch,
+      );
+      experience = toExperienceAttribution(decision);
+    } catch {
+      layoutVariant = DEFAULT_LAYOUT_VARIANT;
+      resolved = await layout.resolve(siteId, template, layoutVariant, layoutSurface);
+    }
+  }
+
+  return {
+    layoutVariant,
+    resolved,
+    previewVariant,
+    experience,
+    preview: preview
+      ? { audienceKey: preview.audienceKey, variantId: previewVariant, pageKey }
+      : null,
+  };
+}
+
+interface VisibilityResult {
+  layoutSpec: Record<string, unknown> | null;
+  shellSpec: Record<string, unknown> | null;
+  renderAs: LayoutRenderAs;
+  shellRef: string | null;
+  dropped: DroppedBlock[];
+}
+
+/**
+ * Permission phase (RFC decisions 1-2, 20-21): remove everything this session may not see, then make a
+ * decision about an empty result.
+ *
+ * Runs after the variant and flags and before the response is assembled. The editor lane never reaches it
+ * (decision 15), so an author keeps the whole document they are editing.
+ */
+async function projectVisibility(input: {
+  layout: LayoutDocumentService;
+  siteId: string;
+  template: string;
+  layoutSurface: LayoutSurface;
+  permissions: ReadonlySet<string> | undefined;
+  layoutSpec: Record<string, unknown> | null;
+  shellSpec: Record<string, unknown> | null;
+  renderAs: LayoutRenderAs;
+  shellRef: string | null;
+}): Promise<VisibilityResult> {
+  const { permissions, layoutSurface, layout, siteId } = input;
+  let { layoutSpec, shellSpec, renderAs, shellRef } = input;
+  const dropped: DroppedBlock[] = [];
+
+  if (!permissions) return { layoutSpec, shellSpec, renderAs, shellRef, dropped };
+
+  const rootChildrenBefore = rootChildCount(layoutSpec);
+  if (layoutSpec) {
+    const projected = filterSpecForPermissions(layoutSpec, permissions);
+    layoutSpec = projected.spec;
+    dropped.push(...projected.dropped);
+  }
+  if (shellSpec) {
+    const projectedShell = filterSpecForPermissions(shellSpec, permissions);
+    shellSpec = projectedShell.spec ?? shellSpec;
+    dropped.push(...projectedShell.dropped);
+  }
+
+  if (nothingVisibleAfterProjection(rootChildrenBefore, layoutSpec)) {
+    // Nothing this caller may see: send the honest fallback layout instead of an empty shell (decision 19).
+    const fallback = await layout.resolve(
+      siteId,
+      NO_ACCESS_TEMPLATE,
+      DEFAULT_LAYOUT_VARIANT,
+      layoutSurface,
+    );
+    if (fallback?.spec) {
+      const fallbackShell = fallback.shellRef
+        ? await layout.resolve(siteId, fallback.shellRef, DEFAULT_LAYOUT_VARIANT, layoutSurface)
+        : null;
+      layoutSpec = fallback.spec;
+      renderAs = fallback.renderAs;
+      shellRef = fallback.shellRef;
+      shellSpec = fallbackShell?.spec ?? shellSpec;
+      if (shellSpec) {
+        // The fallback shell is resolved fresh, so it must be projected too — otherwise the caller gets the
+        // unfiltered nav back with the no-access panel.
+        shellSpec = filterSpecForPermissions(shellSpec, permissions).spec ?? shellSpec;
+      }
+    }
+  }
+
+  // One event per request, not one per block: the response already carries the full `dropped` list.
+  if (dropped.length > 0) {
+    console.info("[edge] schema.blocks.dropped", {
+      orgId: siteId,
+      template: input.template,
+      count: dropped.length,
+      components: dropped.map((entry) => entry.component),
+    });
+  }
+
+  return { layoutSpec, shellSpec, renderAs, shellRef, dropped };
+}
+
+/**
+ * The one place either lane assembles the wire response. The editor and visitor lanes differ in what they
+ * pass; they must not differ in what the client receives.
+ */
+function buildSchemaResponse(input: {
+  siteId: string;
+  layout: Record<string, unknown> | null;
+  templateName: string;
+  renderAs: LayoutRenderAs;
+  shell: Record<string, unknown> | null;
+  shellRef: string | null;
+  flags: Record<string, unknown>;
+  pageKey: string;
+  locale: string | null;
+  experience: ExperienceAttribution | null;
+  preview: ExperiencePreview | null;
+  /** Non-null only for a signed preview session: the page resolved preview rows. */
+  previewMode: "preview" | null;
+  contentRef: string | null;
+  dropped: DroppedBlock[];
+}): EdgeSchemaResponse {
+  return {
+    siteId: input.siteId,
+    layout: input.layout,
+    templateName: input.templateName,
+    renderAs: input.renderAs,
+    shell: input.shell,
+    shellRef: input.shellRef,
+    flags: input.flags,
+    requestContext: { pageKey: input.pageKey, locale: input.locale },
+    experience: input.experience,
+    preview: input.preview,
+    previewMode: input.previewMode,
+    contentRef: input.contentRef,
+    dropped: input.dropped,
+  };
+}
+
+interface PageRequest {
+  template: string;
+  contentRef: string | null;
+  locale: string | null;
+  pageKey: string;
+}
+
+/**
+ * Route phase: request → template, content ref, locale, page key.
+ *
+ * A URL that matches a page tree row wins over the `template` option. A URL that matches nothing still
+ * produces a page key, so flags and experience attribution stay keyed to what was asked for.
+ */
+async function resolvePageRequest(
+  pages: PageTreeService,
+  settings: () => Promise<TenantSettingsView>,
+  siteId: string,
+  options: GetSchemaOptions,
+): Promise<PageRequest> {
+  let template = options.template ?? "home";
+  let contentRef = options.contentRef ?? null;
+  let locale: string | null = options.locale ?? null;
+
+  if (options.url) {
+    const requestSettings = await settings();
+    locale = canonicalLocale(locale ?? requestSettings.defaultLocale ?? "en-US") ?? "en-US";
+    const route = await pages.resolveByUrl(siteId, options.url, locale);
+    if (route) {
+      template = route.layoutRef || template;
+      contentRef = route.contentRef || contentRef;
+    }
+  } else {
+    locale = canonicalLocale(locale);
+  }
+
+  return { template, contentRef, locale, pageKey: normalizePageKey(options.url, template) };
 }
 
 function toExperienceAttribution(decision: ExperienceDecisionDimensions): ExperienceAttribution {
@@ -460,7 +614,8 @@ async function mergeContentIntoSpec(
   ctx: {
     contentRef: string | null;
     locale?: string;
-    tenantSettings: TenantSettingsService;
+    /** Same per-request read as the route phase — never a second fetch of the same row. */
+    settings: () => Promise<TenantSettingsView>;
     content: ContentDocumentService;
     /** Preview session: read the snapshot's copy of the entry, not the live one. */
     preview?: { environment: "preview"; snapshotId: string | null };
@@ -472,8 +627,8 @@ async function mergeContentIntoSpec(
   const parsed = parseContentRef(contentRef);
   if (!parsed) return spec;
 
-  const settings = await ctx.tenantSettings.get(orgId);
-  const locale = ctx.locale ?? settings.defaultLocale ?? "en-US";
+  const requestSettings = await ctx.settings();
+  const locale = ctx.locale ?? requestSettings.defaultLocale ?? "en-US";
   const stateModel = await ctx.content.resolve(orgId, parsed.type, parsed.id, locale, ctx.preview);
   if (!stateModel) return spec;
 

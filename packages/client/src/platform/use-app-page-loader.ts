@@ -31,37 +31,14 @@ import { registry as platformRegistry } from "./registry";
 export type LayoutRenderAs = "standalone" | "shell" | "panel" | "editor";
 export type AdminShellProps = Record<string, unknown>;
 
-export interface EdgeSchemaResponse {
-  siteId?: string;
-  layout?: Spec;
-  templateName?: string;
-  contentRef?: string | null;
-  renderAs?: LayoutRenderAs;
-  shell?: Spec;
-  shellRef?: string | null;
-  flags?: Record<string, unknown>;
-  requestContext?: { pageKey: string; locale: string | null };
-  experience?: {
-    audienceKey: string;
-    audienceDefinitionVersion: number;
-    bindingId: string;
-    bindingVersion: number;
-    decisionId: string;
-    pageKey: string;
-    locale: string | null;
-    schemaId: string;
-    variantId: string;
-  } | null;
-  /** Admin QA override (RFC-PREVIEW-001); absent for visitors. */
-  preview?: {
-    audienceKey: string;
-    /** Rendered variant, or null when the audience has no binding for this page (default rendered). */
-    variantId: string | null;
-    pageKey: string;
-  } | null;
-  /** `"preview"` when a signed preview session resolved this page from the preview environment. */
-  previewMode?: "preview" | null;
-}
+/**
+ * The wire contract is `@noname/contracts`' — this module no longer keeps its own copy (it used to,
+ * and the copy lagged the server). Imported for local use and re-exported for components that import
+ * it from here.
+ */
+import type { EdgeSchemaResponse } from "@noname/contracts";
+
+export type { EdgeSchemaResponse };
 
 const SCHEMA_FETCH_TIMEOUT_MS = 20_000;
 

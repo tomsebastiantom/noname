@@ -151,6 +151,9 @@ importers:
       '@noname/catalog':
         specifier: workspace:*
         version: link:../catalog
+      '@noname/contracts':
+        specifier: workspace:*
+        version: link:../contracts
       '@noname/documents':
         specifier: workspace:*
         version: link:../documents
@@ -281,6 +284,16 @@ importers:
       tailwindcss:
         specifier: ^4.3.3
         version: 4.3.3
+      typescript:
+        specifier: ^7.0.0
+        version: 7.0.2
+
+  packages/contracts:
+    dependencies:
+      zod:
+        specifier: ^4.4.3
+        version: 4.4.3
+    devDependencies:
       typescript:
         specifier: ^7.0.0
         version: 7.0.2
@@ -442,6 +455,9 @@ importers:
       '@noname/auth':
         specifier: workspace:*
         version: link:../auth
+      '@noname/contracts':
+        specifier: workspace:*
+        version: link:../contracts
       '@noname/documents':
         specifier: workspace:*
         version: link:../documents

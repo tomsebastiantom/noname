@@ -1,48 +1,16 @@
-export type LayoutRenderAs = "standalone" | "shell" | "panel" | "editor";
-
-export interface ExperienceAttribution {
-  audienceKey: string;
-  audienceDefinitionVersion: number;
-  bindingId: string;
-  bindingVersion: number;
-  decisionId: string;
-  pageKey: string;
-  locale: string | null;
-  schemaId: string;
-  variantId: string;
-}
-
 /**
- * Admin QA override (RFC-PREVIEW-001): the response renders one named audience's experience variant
- * instead of the visitor's own. Authorized at the route; never written to the attribution ledger.
+ * The wire contract lives in `@noname/contracts` so the client and the server cannot drift.
+ * Imported for local use here, and re-exported because this module is the domain's public surface for
+ * the rest of the server.
  */
-export interface ExperiencePreview {
-  audienceKey: string;
-  /** The binding's variant, or null when the audience has no active binding for this page (default is rendered). */
-  variantId: string | null;
-  pageKey: string;
-}
+import type { EdgeSchemaResponse } from "@noname/contracts";
 
-export interface EdgeSchemaResponse {
-  siteId: string;
-  layout: Record<string, unknown> | null;
-  /** Resolved layout template key (e.g. home) — for visual editor save target. */
-  templateName: string;
-  renderAs: LayoutRenderAs;
-  shell: Record<string, unknown> | null;
-  shellRef: string | null;
-  flags: Record<string, unknown>;
-  requestContext: { pageKey: string; locale: string | null };
-  experience: ExperienceAttribution | null;
-  /** Set only for an authorized admin preview; `null` on every visitor request. */
-  preview: ExperiencePreview | null;
-  /** `"preview"` when the page resolved the preview environment; `null` for visitors. */
-  previewMode: "preview" | null;
-  /** Content entry merged into layout for this URL (e.g. product:uuid). */
-  contentRef: string | null;
-  /** Blocks the permission projection withheld for this session (decision 18 telemetry). */
-  dropped: { component: string; reason: "permission" }[];
-}
+export type {
+  EdgeSchemaResponse,
+  ExperienceAttribution,
+  ExperiencePreview,
+  LayoutRenderAs,
+} from "@noname/contracts";
 
 export interface GetSchemaOptions {
   template?: string;

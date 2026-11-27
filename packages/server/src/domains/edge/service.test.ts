@@ -1,3 +1,4 @@
+import { edgeSchemaResponseSchema } from "@noname/contracts";
 import { describe, expect, it, vi } from "vitest";
 import type { AnalyticsService } from "../analytics/ports";
 import type { AudienceExperienceDeliveryService } from "../audiences/experience-attribution";
@@ -295,5 +296,17 @@ describe("Edge admin audience preview (RFC-PREVIEW-001)", () => {
     for (const options of resolvedOptions) {
       expect(options?.environment).toBeUndefined();
     }
+  });
+
+  it("returns a response that satisfies the shared wire contract", async () => {
+    const { service } = createService();
+    const result = await service.getSchema("org-1", {
+      url: "https://shop.example/",
+      verifiedUserId: "user-1",
+      sessionId,
+    });
+
+    // The client parses with this schema; if the server drifts, this fails here instead of at runtime.
+    expect(edgeSchemaResponseSchema.safeParse(result).success).toBe(true);
   });
 });
