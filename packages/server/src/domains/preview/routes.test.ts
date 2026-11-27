@@ -57,6 +57,8 @@ describe("preview session routes", () => {
 
   it("hardens the cookie in production: __Host- name, Secure, still no Domain", async () => {
     vi.stubEnv("NODE_ENV", "production");
+    // Production refuses to sign with the development literal, so the mint needs a real secret.
+    vi.stubEnv("PREVIEW_SESSION_SECRET", "test-preview-session-secret");
     try {
       const response = await api().request("/api/preview/sessions", {
         method: "POST",

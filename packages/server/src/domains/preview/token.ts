@@ -48,12 +48,25 @@ export function previewCookieSecure(
   return env.NODE_ENV === "production";
 }
 
+/**
+ * The HMAC key for preview sessions.
+ *
+ * `PREVIEW_SESSION_SECRET` wins, `AUTH_SECRET` is the existing fallback. In production neither may be
+ * absent: the literal below is committed to this repository, so using it there would mean anyone who can
+ * read the source can mint a preview session for any org. Boot refuses that configuration too (see
+ * `shared/production-secrets.ts`); this throw covers any path that reaches signing without boot.
+ */
 function secret(): string {
-  return (
-    process.env.PREVIEW_SESSION_SECRET ??
-    process.env.AUTH_SECRET ??
-    "dev-preview-session-secret-do-not-use-in-production"
-  );
+  const configured = process.env.PREVIEW_SESSION_SECRET?.trim() || process.env.AUTH_SECRET?.trim();
+  if (configured) return configured;
+  if (process.env.NODE_ENV === "production") {
+    throw new Error(
+      "PREVIEW_SESSION_SECRET (or AUTH_SECRET) is required in production: refusing to sign preview " +
+        "sessions with the built-in development secret.",
+    );
+  }
+  // Local development only: a stable value so preview links survive a restart.
+  return "dev-preview-session-secret-do-not-use-in-production";
 }
 
 function sign(encoded: string): string {

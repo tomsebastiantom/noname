@@ -106,6 +106,7 @@ import {
 import { buildReadiness, type ObservabilityInput } from "./shared/observability";
 import { orgMiddleware } from "./shared/org";
 import { orgTracingMiddleware } from "./shared/org-tracing";
+import { assertProductionSecrets } from "./shared/production-secrets";
 import { redisCounter } from "./shared/redis-counter";
 import { getRedisFanoutStatus } from "./shared/redis-fanout-status";
 import { requestIdMiddleware } from "./shared/request-id";
@@ -140,6 +141,11 @@ async function deleteZitadelOrg(orgId: string): Promise<void> {
 }
 
 export async function createApp(): Promise<Hono> {
+  // First statement on purpose: a production process that cannot sign a preview session, an unsubscribe
+  // link or an edge assertion must exit non-zero here — before the database pool is created, before a port
+  // is bound — rather than serve traffic with a secret that is committed to this repository.
+  assertProductionSecrets();
+
   const app = new Hono();
 
   // Must come before any `app.route(...)` below — Hono matches middleware/handlers in
