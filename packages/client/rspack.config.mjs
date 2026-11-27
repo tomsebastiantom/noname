@@ -28,7 +28,9 @@ export default {
     proxy: [
       {
         context: ["/api"],
-        target: `http://localhost:${edgeDevPort}`,
+        // 127.0.0.1, not "localhost": workerd binds IPv4 only on Windows, while Node resolves
+        // "localhost" to ::1 first — the proxy then answers 502 for every /api call while curl works.
+        target: `http://127.0.0.1:${edgeDevPort}`,
         changeOrigin: false,
         ws: true,
       },
