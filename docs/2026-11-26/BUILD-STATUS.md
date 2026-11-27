@@ -45,7 +45,7 @@ So this file is the one place that answers "is it built?". Three rules keep it t
 
 | Document | Status | Evidence | What is left |
 |---|---|---|---|
-| [RFC-WORKFLOW-004](../2026-11-25/RFC-WORKFLOW-004-VOCABULARY.md) | **BUILT — P0 + all four v1.1 features** | nine step types (incl. `transform`, `foreach`, `workflow`), `retry`/`catch` modifiers, `send.to` paths, the derived manifest with `modifiers`, JSONata determinism denylist, executor↔manifest drift; 81 domain tests | the two deliberate follow-ups in RFC-004 §7 (a wait inside `foreach`; a sub-workflow that parks) |
+| [RFC-WORKFLOW-004](../2026-11-25/RFC-WORKFLOW-004-VOCABULARY.md) | **BUILT — P0 + all four v1.1 features + `export`** | ten step types (incl. `transform`, `foreach`, `workflow`, `export`), `retry`/`catch` modifiers, `send.to` paths, the derived manifest with `modifiers`, JSONata determinism denylist, executor↔manifest drift; 86 domain tests | the two deliberate follow-ups in RFC-004 §7 (a wait inside `foreach`; a sub-workflow that parks) |
 | [RFC-WORKFLOW-001](../2026-11-25/RFC-WORKFLOW-001-EXECUTION-MODEL.md) | **PARTIAL** | its §4 vocabulary is the implemented grammar (RFC-004); no driver, no executor, no `jsonata` | six executors, inline + durable drivers, `machine → workflow` translator |
 | [RFC-WORKFLOW-002](../2026-11-25/RFC-WORKFLOW-002-RUNNER.md) | **BUILT — P1 + hardening** | tables + `0023`; `advance()` with both drivers; event intake with a **correlation key**; `await` deadline branch; **claim/lease** (`0024`) with CAS writes; **claim-based parallel sweep** with a **per-tenant cap**, a **30 s per-run timeout** and a **backlog endpoint**; **retention** schedule (`workflows-retention`, 90 d, dry-run); 83 domain tests; executor↔manifest drift; live smoke closes and reopens the DB between two sends | delivery-layer dedupe (real `notify()`) is COMMS-005/P3's; alerting on the backlog is operator config |
 | [RFC-WORKFLOW-003](../2026-11-25/RFC-WORKFLOW-003-LANDSCAPE.md) | reference | no code commitments | `transform`, `foreach`, `retry`/`catch`, sub-workflows, `fork`/`join` |
@@ -97,7 +97,7 @@ default until an operator enables it.
 
 | Document | Status | Evidence | What is left |
 |---|---|---|---|
-| [RFC-REPORTS-001](../2026-11-25/RFC-REPORTS-001-EXPORTS-AND-LINKS.md) | **PARTIAL — export object built** | `report_exports` + `report_export_downloads` (`0028`), the shared CSV writer (all four §6 rules), the HMAC download link with **row authority** (delete revokes; 30-day TTL), streaming download with an IP-hash audit row, one dataset (`forms.submissions`), `reports:read` / `reports:export`; live check: row + file + checksum, download served and logged, delete soft-deletes and removes the object | the **R2 adapter** (port + filesystem adapter exist), three more datasets, the workflow `export` step, tenant-offset timestamps (no timezone setting) |
+| [RFC-REPORTS-001](../2026-11-25/RFC-REPORTS-001-EXPORTS-AND-LINKS.md) | **PARTIAL — export object + workflow step** | `report_exports` + `report_export_downloads` (`0028`), the shared CSV writer (all four §6 rules), the HMAC download link with **row authority** (delete revokes; 30-day TTL), streaming download with an IP-hash audit row, one dataset (`forms.submissions`), `reports:read` / `reports:export`, and the workflow `export` step (injected handler, `{runId}:{stepId}` idempotency, facts for a later `send`); live end-to-end: run done → export row → link → CSV | the **R2 adapter** (port + filesystem adapter exist), three more datasets, two §8 rules (run-time permission check, gate-skip expiry shortening), and tenant-offset timestamps (no timezone setting exists) |
 | [RFC-PACK-001](./RFC-PACK-001-TRUST-MODEL.md) | **GATED** | decision recorded; implementation gated on §9 | G1 (spec/runtime SDK), G2 packs, G3 public code |
 | [INCIDENT-EVIDENCE-PACK-001](./INCIDENT-EVIDENCE-PACK-001.md) | evidence | not an RFC | — |
 | [INTEGRITY-RECORD-DESIGN](../2026-11-20/INTEGRITY-RECORD-DESIGN.md) | **PARTIAL** | P0–P4, P6, P7 implemented | P5 → the verifier RFC below |
@@ -130,9 +130,10 @@ default until an operator enables it.
    same seam (P1). The snapshot's references now resolve from the snapshot, so a preview page is coherent.
 3. **Preview S4 + S5** — the picker and the event tag are built (RFC-PREVIEW-002 S1–S3). Remaining: run the five-check
    staging script (S4), and default report filtering (S5) only on its trigger.
-4. **Reports** — RFC-REPORTS-001; the export object is built (row + file + signed link + download audit, one dataset).
-   Remaining: the **R2 storage adapter** (filesystem adapter is the dev one — a production deploy must not use it),
-   three more datasets, and the workflow `export` step, which is one consumer of the domain rather than its blocker.
+4. **Reports** — RFC-REPORTS-001; the export object **and its first consumer** are built (row + file + signed link +
+   download audit, one dataset, the workflow `export` step). Remaining: the **R2 storage adapter** (filesystem adapter
+   is the dev one — a production deploy must not use it), three more datasets, and two §8 rules (run-time permission
+   check, gate-skip expiry shortening).
 5. **Forms 002/003/004** — logic, capture/ops, AI authoring.
 6. **Comms 005** — now fully unblocked: the runner and all four v1.1 features exist (§3.1). P3.
 7. **Gated** — 007 code step, pack G1, compute: each on its named trigger, not on enthusiasm.

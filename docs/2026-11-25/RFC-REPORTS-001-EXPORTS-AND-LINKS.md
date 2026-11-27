@@ -1,9 +1,10 @@
 # RFC — REPORTS-001: exports, stored files and signed links
 
-**Status:** **PARTIAL — the export object exists (2026-11-26):** `report_exports` + `report_export_downloads` (`0028`),
-the CSV writer with all four §6 rules, the HMAC download link with row authority, one dataset
-(`forms.submissions`), and `reports:read` / `reports:export`. **Remaining:** the R2 storage adapter (the port and a
-filesystem adapter exist), three more datasets, and the workflow `export` step (§8). Per-deliverable status in §2.2.
+**Status:** **PARTIAL — the export object and its first consumer exist (2026-11-26):** `report_exports` +
+`report_export_downloads` (`0028`), the CSV writer with all four §6 rules, the HMAC download link with row authority,
+one dataset (`forms.submissions`), `reports:read` / `reports:export`, and the **workflow `export` step**. **Remaining:**
+the R2 storage adapter (the port and a filesystem adapter exist), three more datasets, and two §8 rules (run-time
+permission check, gate-skip expiry shortening). Per-deliverable status in §2.2.
 **Date:** 2026-11-25 (build status re-verified and updated 2026-11-26)
 **Register:** [BUILD-STATUS §3.5](../2026-11-26/BUILD-STATUS.md) — this document is `PARTIAL` there, and the row and
 §2.2 must agree
@@ -83,7 +84,7 @@ forms rate-limit convention.
 | Download route + download audit (§7.3) | **BUILT** | `GET /api/reports/download/:token` (no session, token is the credential, never single-use) → streams the file, bounds `Cache-Control: no-store`, inserts a `report_export_downloads` row with an IP hash | — |
 | Dataset registry (§5) | **PARTIAL** | one dataset: `forms.submissions` (closed filter set: `formId`, `status`; labels from the form revision; 10 000 cap) | `commerce.orders`, `audiences.members`, `comms.deliveries` |
 | `reports:read` / `reports:export` (§10) | **BUILT** | two keys in `@noname/auth`; granted to `admin` (all) and `analyst` | ZITADEL project key sync at deploy (operational) |
-| Workflow `export` step (§8) | **SPEC-ONLY** | absent from the schema and from `notYet` | schema, manifest entry, executor, tests |
+| Workflow `export` step (§8) | **BUILT — the non-blocking form** | grammar `export { dataset, filters?, format? }`; facts `{exportId, downloadUrl, rowCount, expiresAt}`; handler injected by composition (the runner never imports reports); idempotency `{runId}:{stepId}`; 2 runner tests + 1 grammar test | **run-time permission check** of the dataset (needs an actor on the run) and the **gate-skip expiry shortening** (§8 rule 3) — both recorded, not implied |
 | Tenant cron trigger (§8.1) | **SPEC-ONLY** | `trigger` is `z.strictObject({ event })`; `notYet` lists `schedule-trigger` and **names this RFC** | trigger variant, remove that `notYet` entry, scanner query |
 | Attachments (§9) | **SPEC-ONLY** | `SendEmailInput` has no attachment field | the reference shape §9 fixes in advance |
 
@@ -447,15 +448,20 @@ the tx/bulk split: an export of 100 k rows must not delay a password reset or a 
 ## 14. Open decisions
 
 1. **Link TTL defaults** — recommend 24 h when emailed, 7 days for a manual export, 30-day hard cap.
+   **Taken 2026-11-26:** one 30-day TTL for every link (`REPORT_LINK_TTL_MS`); a per-purpose TTL is a config
+   change when the workflow step needs 24 h, not a model change.
 2. **Storage port extraction** — extract `ObjectStorage` now and leave the four existing adapters alone
    (recommended, §7.1), or add a fifth adapter and extract later. The second is cheaper today and wrong by
-   the fourth month.
+   the fourth month. **Taken:** the port exists with a filesystem adapter (dev/tests) and a memory adapter; the R2
+   adapter is the remaining production piece. The four existing adapters are untouched, as recommended.
 3. **Where the UI lives** — one admin **Reports** panel (recommended: the thing that makes a nightly job
    discoverable), or an Export button on each dataset's page only.
 4. **Per-tenant export quota** — recommend 2 GB stored / 100 exports a day, with the sweep as the release
    valve; a quota that is invisible until it bites is the failure RFC-FORM-003 already named.
 5. **The gate-skip cleanup** — shorten `expires_at` to `now` (recommended: the file stays for the audit
-   trail but is not downloadable), or delete the object immediately.
+   trail but is not downloadable), or delete the object immediately. **Still open:** the workflow `export` step
+   shipped without gate-skip detection, so this rule is not enforced yet; it needs the runner to expose "this step's
+   send was skipped" to the reports handler.
 6. **Dataset ownership** — do datasets live in `reports` (recommended: one registry, one review) or does each
    domain export its own dataset definition (better locality, six places to check a permission)? One
    registry, because the permission table must be readable in one place.
