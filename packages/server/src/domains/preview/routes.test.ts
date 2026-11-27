@@ -5,7 +5,7 @@ const { requireActorMock } = vi.hoisted(() => ({ requireActorMock: vi.fn() }));
 
 vi.mock("../auth/guards", () => ({ requireHumanPermission: requireActorMock }));
 
-import { createPreviewApiRoutes, createPreviewEntryRoutes, readPreviewSession } from "./routes";
+import { createPreviewRoutes, readPreviewSession } from "./routes";
 import { signPreviewSession } from "./token";
 
 function api() {
@@ -14,8 +14,7 @@ function api() {
     c.set("orgId", "org-1");
     await next();
   });
-  app.route("/api/preview", createPreviewApiRoutes());
-  app.route("/preview", createPreviewEntryRoutes());
+  app.route("/api/preview", createPreviewRoutes());
   return app;
 }
 
@@ -37,7 +36,7 @@ describe("preview session routes", () => {
       data: { token: string; enterUrl: string; expiresAt: string };
     };
     expect(body.data.token).toContain(".");
-    expect(body.data.enterUrl).toContain("/preview/enter?token=");
+    expect(body.data.enterUrl).toContain("/api/preview/enter?token=");
     expect(new Date(body.data.expiresAt).getTime()).toBeGreaterThan(Date.now());
     expect(requireActorMock).toHaveBeenCalledWith(expect.anything(), "content:draft_write");
   });
@@ -54,7 +53,7 @@ describe("preview session routes", () => {
 
   it("sets the cookie on enter and redirects, and clears it on exit", async () => {
     const { token } = signPreviewSession({ orgId: "org-1", snapshotId: "snap-1" });
-    const entered = await api().request(`/preview/enter?token=${encodeURIComponent(token)}`, {
+    const entered = await api().request(`/api/preview/enter?token=${encodeURIComponent(token)}`, {
       redirect: "manual",
     });
 
@@ -64,25 +63,25 @@ describe("preview session routes", () => {
     expect(cookie).toContain("nn_preview=");
     expect(cookie).toContain("HttpOnly");
 
-    const exited = await api().request("/preview/exit", { method: "POST", redirect: "manual" });
+    const exited = await api().request("/api/preview/exit", { method: "POST", redirect: "manual" });
     expect(exited.status).toBe(302);
     expect(exited.headers.get("set-cookie") ?? "").toContain("nn_preview=;");
   });
 
   it("refuses an invalid or expired entry token", async () => {
-    const invalid = await api().request("/preview/enter?token=garbage");
+    const invalid = await api().request("/api/preview/enter?token=garbage");
     expect(invalid.status).toBe(400);
 
     const expired = signPreviewSession({ orgId: "org-1" }, Date.now() - 60 * 60 * 1000, 1);
     const response = await api().request(
-      `/preview/enter?token=${encodeURIComponent(expired.token)}`,
+      `/api/preview/enter?token=${encodeURIComponent(expired.token)}`,
     );
     expect(response.status).toBe(400);
   });
 
   it("reports the active session and reads it from the cookie", async () => {
     const { token } = signPreviewSession({ orgId: "org-1", snapshotId: null });
-    const response = await api().request("/preview/session", {
+    const response = await api().request("/api/preview/session", {
       headers: { cookie: `nn_preview=${token}` },
     });
 
@@ -92,7 +91,7 @@ describe("preview session routes", () => {
     };
     expect(body.data).toMatchObject({ active: true, orgId: "org-1", snapshotId: null });
 
-    const anonymous = await api().request("/preview/session");
+    const anonymous = await api().request("/api/preview/session");
     expect(((await anonymous.json()) as { data: { active: boolean } }).data.active).toBe(false);
   });
 

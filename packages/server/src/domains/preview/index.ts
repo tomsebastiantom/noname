@@ -1,4 +1,4 @@
-export { createPreviewApiRoutes, createPreviewEntryRoutes, readPreviewSession } from "./routes";
+export { createPreviewRoutes, readPreviewSession } from "./routes";
 export {
   PREVIEW_COOKIE,
   PREVIEW_SESSION_TTL_MS,

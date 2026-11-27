@@ -19,11 +19,14 @@ export function readPreviewSession(c: Context, now = Date.now()): PreviewSession
 }
 
 /**
- * Admin-side minting. The permission is the same one that guards editing drafts: previewing
- * unpublished content is an editor capability, and this route is what turns it into a short-lived
- * cookie on the storefront host.
+ * Preview sessions, mounted at `/api/preview`.
+ *
+ * **Everything lives under `/api` on purpose.** In development the client (:5173) proxies only `/api/*` to the
+ * edge, so a route at `/preview/enter` was not proxied at all — the enter link hit the SPA fallback and the
+ * exit button could not clear the cookie. Production serves both from one origin, but a flow that only works
+ * there is a flow nobody can test; `/api/preview/enter` behaves the same in both.
  */
-export function createPreviewApiRoutes(): Hono {
+export function createPreviewRoutes(): Hono {
   const routes = new Hono();
 
   routes.post("/sessions", async (c) => {
@@ -39,21 +42,15 @@ export function createPreviewApiRoutes(): Hono {
     const { token, expiresAt } = signPreviewSession({ orgId, snapshotId });
     return created(c, {
       token,
-      enterUrl: `/preview/enter?token=${encodeURIComponent(token)}`,
+      enterUrl: `/api/preview/enter?token=${encodeURIComponent(token)}`,
       expiresAt: expiresAt.toISOString(),
     });
   });
 
-  return routes;
-}
-
-/**
- * The storefront-side entry and exit. `/preview/enter?token=…` sets the cookie and redirects to the
- * page the editor came from; the token stays in the URL only for that one hop.
- */
-export function createPreviewEntryRoutes(): Hono {
-  const routes = new Hono();
-
+  /**
+   * The storefront-side entry: sets the cookie and redirects to the page the editor came from. The token
+   * stays in the URL only for that one hop.
+   */
   routes.get("/enter", async (c) => {
     const token = c.req.query("token") ?? "";
     const payload = verifyPreviewSession(token);

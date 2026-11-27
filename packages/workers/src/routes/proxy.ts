@@ -36,11 +36,7 @@ import {
  * only GET/HEAD retry, only on a thrown network error, and never on an HTTP response (a 500 from the origin is an
  * answer, not a transport failure).
  */
-async function fetchUpstream(
-  target: string,
-  init: RequestInit,
-  method: string,
-): Promise<Response> {
+async function fetchUpstream(target: string, init: RequestInit, method: string): Promise<Response> {
   const retryable = method === "GET" || method === "HEAD";
   const attempts = retryable ? 3 : 1;
   let lastError: unknown;
@@ -276,6 +272,10 @@ export function createApiProxyRoutes() {
       const init: RequestInit = {
         method: c.req.method,
         headers,
+        // A redirect from the API belongs to the **browser**, not to the proxy. Without this, `fetch`
+        // follows a 302 on the API origin (e.g. `/api/preview/enter` → `/`) and the caller receives the
+        // API's page-level 404 instead of the redirect that sets a cookie.
+        redirect: "manual",
       };
       if (c.req.method !== "GET" && c.req.method !== "HEAD") {
         const stripOrg = shouldStripBodyOrg(pathname, c.req.method);

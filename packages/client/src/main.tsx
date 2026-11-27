@@ -33,7 +33,7 @@ function exitPreviewHref(): string {
 /** Leave the preview environment: the cookie is HttpOnly, so the server clears it. */
 async function exitEnvironmentPreview(): Promise<void> {
   try {
-    await fetch("/preview/exit", { method: "POST", credentials: "same-origin" });
+    await fetch("/api/preview/exit", { method: "POST", credentials: "same-origin" });
   } finally {
     window.location.assign("/");
   }
