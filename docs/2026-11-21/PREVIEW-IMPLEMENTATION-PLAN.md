@@ -113,6 +113,19 @@ blocked in this environment by a down Zitadel (`/api/auth/*/login` → 502); the
   "no cookies at all"; that is no longer true (this feature sets one). The eval is a point-in-time finding, but a reader
   should not trust that line without the note here.
 
+**Design gap found while browser-testing (2026-11-26, not yet fixed).** Minting returns an `enterUrl` meant to be opened
+as a plain navigation, and `/api/preview/enter` is authenticated at the edge — so that navigation only works if the
+browser sends the editor's session **cookie**. In this codebase the client keeps the JWT in `sessionStorage` and mirrors
+it to a `Domain=.localhost` cookie, which Chrome does not reliably accept for subdomains: sign-in succeeded, the
+navigation to `enter` still answered **401**. Production will be fine once the session cookie is the host-only `HttpOnly`
+one RFC-PACK-001 R3 specifies (same host → sent on navigation), but the current toolbar flow is fragile in dev and would
+be fragile on any host where the cookie is not set.
+
+**Recommended fix:** let `POST /api/preview/sessions` set the `nn_preview` cookie itself (the admin UI is already
+authenticated via bearer), and have the toolbar reload instead of opening a second URL. That removes the navigation
+entirely, needs no public route, and works wherever the admin already works. Recorded rather than implemented here, so
+the Exit-click browser check can be completed against the simpler flow.
+
 A separate finding: the client kept its own copy of the edge response
 shape (`EdgeSchemaResponse` in `use-app-page-loader.ts`), a third wire-type duplication that
 [RFC-CLEANUP-001](../2026-11-26/RFC-CLEANUP-001-DUPLICATES.md) did not list. **Fixed the same day:** the contract now
