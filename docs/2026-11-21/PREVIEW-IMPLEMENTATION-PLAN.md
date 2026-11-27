@@ -90,7 +90,11 @@ proxy **built its upstream headers from scratch and never forwarded cookies**, s
 (`workers/src/routes/cookie-forward.ts`): only `nn_preview` crosses to the origin. Blanket forwarding is what nginx does
 by default, but this proxy already constructs its headers and authenticates with its own HMAC/assertion, so least
 privilege is cheap — and the origin verifies the token inside the cookie itself, so the edge is trusted with nothing
-new. A separate finding: the client kept its own copy of the edge response
+new. **Browser evidence (2026-11-26):** with the cookie set, the storefront renders "Previewing unpublished changes —
+this page is resolved from the preview environment. · Exit preview"; clearing the cookie and reloading removes the bar
+and returns the page to live. The **Exit button's click** still needs a signed-in editor, and editor login is currently
+blocked in this environment by a down Zitadel (`/api/auth/*/login` → 502); the endpoint itself is HTTP-verified
+(302 + cookie cleared). A separate finding: the client kept its own copy of the edge response
 shape (`EdgeSchemaResponse` in `use-app-page-loader.ts`), a third wire-type duplication that
 [RFC-CLEANUP-001](../2026-11-26/RFC-CLEANUP-001-DUPLICATES.md) did not list. **Fixed the same day:** the contract now
 lives in `@noname/contracts` as a zod schema with an inferred type, and the edge service test parses a real response
