@@ -66,7 +66,7 @@ than two or three weeks; they are reuse targets, not foundation work.
 |---|---|---|---|
 | `reports` domain, `report_exports`, `report_export_downloads` (§4) | **SPEC-ONLY** | no `domains/reports`; `report_exports` matches nothing | tables, repository, service |
 | Object storage (§7.1) | **PARTIAL** | four R2/S3 adapters (`documents/assets/r2.ts`, `collab/r2-automerge-chunk-store.ts`, `tenant/adapters/r2.ts`, `analytics/replay-storage.ts`); the `documents` one is put-only and publishes a public URL | one `ObjectStorage` port with `getStream`/`delete`, private prefix |
-| CSV writer (§6) | **PARTIAL** | `forms/submissions.service.ts:285` — one in-memory string, 10 000-row cap, no injection guard; the route drops `truncated` (`forms/routes.ts:189-199`) | the streaming writer and the four §6 rules |
+| CSV writer (§6) | **BUILT — the four rules, for the one existing endpoint** (2026-11-26) | `forms/submissions.service.ts`: every cell quoted, formula guard as a tab inside quotes, UTF-8 BOM, truncation detected at `cap + 1` and surfaced; `forms/routes.ts` returns **413** with the cap and a narrowing hint instead of a partial file | the streaming writer for `reports` (the existing one is an in-memory string, correct for 10 000 rows); the **export row** that makes it auditable |
 | Signed link token (§7.3) | **PARTIAL** | `notifications/unsubscribe-token.ts` — `payload.signature`, HMAC-SHA256, `timingSafeEqual`, `exp`, dev-secret fallback; global secret, no row lookup | reports payload, row authority, revocation, TTL |
 | Download route + download audit (§7.3) | **SPEC-ONLY** | `PUBLIC_ROUTES` carries the unsubscribe `GET` only | route, allowlist entry, `report_export_downloads` |
 | Dataset registry (§5) | **SPEC-ONLY** | nothing | `datasets.ts`, four v1 datasets, caps |
@@ -78,6 +78,15 @@ than two or three weeks; they are reuse targets, not foundation work.
 **The dependency moved, not this RFC.** RFC-WORKFLOW-002 P1 (tables, `advance()`, the `workflows-resume`
 scanner) is being built now. It makes no row above `BUILT`, but it turns §8's two rows from "needs an
 engine" into "needs a schema entry and a query" — which is the whole claim of this document.
+
+**Corrected while building the CSV slice (2026-11-26).** The row above said "10 000-row cap"; the code did
+not have one. `exportCsv` called the paginated `submissions.list`, whose repository clamps at `MAX_LIMIT =
+200`, so the endpoint exported **at most 200 rows** and computed `truncated = rows.length >= 10_000` —
+always false. The file was silently short by up to 9 800 rows. The fix is a dedicated `exportRows` query
+bounded by the export cap (never the page cap), `cap + 1` to distinguish "exactly the cap" from "over it",
+and a 413 instead of a file. Two more findings: `created_at` is still UTC ISO because **tenant settings have
+no timezone field** (§6 wants the tenant's offset; that needs the setting first), and a `reports` export
+row is still what makes any of this auditable — this slice fixed honesty, not provenance.
 
 ## 3. Why this is a new capability, and not a workflow feature
 
