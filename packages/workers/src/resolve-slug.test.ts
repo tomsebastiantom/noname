@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+﻿import { describe, expect, it, vi } from "vitest";
 import { resolveSiteId, storeSlugFromHost } from "./resolve-slug";
 import type { Env } from "./types";
 
@@ -13,6 +13,10 @@ describe("storeSlugFromHost", () => {
 });
 
 describe("resolveSiteId", () => {
+  // The outage paths below log by design (`[resolve-slug] ... not caching, will retry`). Silence them
+  // so a green run stays clean, and assert the line where the log is the contract.
+  const silenceWarn = () => vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
   it("uses KV cache when present", async () => {
     const env = {
       API_ORIGIN: "http://localhost:3000",
@@ -46,7 +50,7 @@ describe("resolveSiteId", () => {
     expect(orgId).toBe("org-from-api");
     expect(put).toHaveBeenCalled();
 
-    // Internal edge→API calls must carry the same HMAC signature as proxy traffic.
+    // Internal edgeâ†’API calls must carry the same HMAC signature as proxy traffic.
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const init = fetchMock.mock.calls[0]?.[1] as RequestInit | undefined;
     const headers = new Headers(init?.headers);
@@ -58,6 +62,7 @@ describe("resolveSiteId", () => {
   it("returns null without caching when the origin is unreachable", async () => {
     // Regression: this await was unguarded, so an origin outage threw out of the
     // worker and killed the wrangler dev process instead of degrading.
+    const warnSpy = silenceWarn();
     const put = vi.fn();
     const env = {
       API_ORIGIN: "http://localhost:3000",
@@ -79,13 +84,16 @@ describe("resolveSiteId", () => {
     // A transient outage must not be negative-cached, or the next request would
     // serve a stale miss for the full window after the origin recovered.
     expect(put).not.toHaveBeenCalled();
+    expect(String(warnSpy.mock.calls[0]?.[0])).toContain("[resolve-slug]");
 
+    warnSpy.mockRestore();
     vi.unstubAllGlobals();
   });
 
   it("does not negative-cache a 5xx from the origin", async () => {
     // Regression: any non-ok response used to be miss-cached, so a brief API
     // restart returned 400 for a valid tenant until the miss TTL expired.
+    const warnSpy = silenceWarn();
     const put = vi.fn();
     const env = {
       API_ORIGIN: "http://localhost:3000",
@@ -100,7 +108,9 @@ describe("resolveSiteId", () => {
 
     await expect(resolveSiteId(env, "origin-outage-store")).resolves.toBeNull();
     expect(put).not.toHaveBeenCalled();
+    expect(String(warnSpy.mock.calls[0]?.[0])).toContain("[resolve-slug]");
 
+    warnSpy.mockRestore();
     vi.unstubAllGlobals();
   });
 

@@ -337,6 +337,8 @@ describe("API proxy upstream retry", () => {
   });
 
   it("does not retry a POST: a write must not be replayed", async () => {
+    // The upstream failure below is logged by design; silence it and assert it was reported.
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const fetchMock = vi.fn(async () => {
       throw new TypeError("fetch failed");
     });
@@ -351,5 +353,7 @@ describe("API proxy upstream retry", () => {
 
     expect(response.status).toBe(502);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(errorSpy.mock.calls[0]?.[0])).toContain("[proxy] upstream request failed");
+    errorSpy.mockRestore();
   });
 });

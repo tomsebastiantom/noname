@@ -34,13 +34,23 @@ class FakeRedis extends EventEmitter {
 vi.mock("ioredis", () => ({ default: FakeRedis }));
 
 describe("collab-redis-relay", () => {
+  let warnSpy: ReturnType<typeof vi.spyOn>;
+  let errorSpy: ReturnType<typeof vi.spyOn>;
+
   beforeEach(() => {
     channels.clear();
     vi.resetModules();
+    // These tests deliberately exercise the degraded paths, which log by design. Silencing keeps a
+    // green run clean — a stack trace in the output is otherwise indistinguishable from a failure,
+    // which is exactly how this file got mistaken for a red test.
+    warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
   });
 
   afterEach(() => {
     channels.clear();
+    warnSpy.mockRestore();
+    errorSpy.mockRestore();
   });
 
   it("delivers a published message to a handler registered for the same kind", async () => {
@@ -128,6 +138,11 @@ describe("collab-redis-relay", () => {
 
     initCollabRedisRelay();
     expect(isCollabRelayActive()).toBe(false);
+    // Degrading is the contract, but it must be *reported*, not silent.
+    expect(errorSpy).toHaveBeenCalledWith(
+      expect.stringContaining("[redis-fanout:collab-relay]"),
+      expect.any(Error),
+    );
     expect(() =>
       publishCollabRelay("richtext-doc", "org1:doc1:body:en-US", new Uint8Array()),
     ).not.toThrow();

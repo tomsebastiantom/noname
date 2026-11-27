@@ -84,10 +84,18 @@ export function createRedisFanout(options: RedisFanoutOptions): RedisFanout {
 
   const connections = new Map<string, FanoutConnection>();
   const ready = new Set<string>();
+  /**
+   * The subscriber's `subscribe()` promise resolved. `ready` alone is not enough: ioredis emits
+   * `ready` when the socket is up, but the subscription command is only acknowledged afterwards.
+   * Between the two, publishes from other replicas are delivered to nobody, so reporting the
+   * subsystem healthy in that window is a lie `/health` cannot recover from. ioredis re-issues
+   * subscriptions itself after a reconnect, so this stays true once established.
+   */
+  let subscribed = false;
   let active = false;
 
   function recompute(): void {
-    const next = connections.size > 0 && ready.size === connections.size;
+    const next = connections.size > 0 && ready.size === connections.size && subscribed;
     if (next === active) return;
     active = next;
     if (next) {
@@ -127,11 +135,19 @@ export function createRedisFanout(options: RedisFanoutOptions): RedisFanout {
     track("subscriber", subscriber);
     publisher = publisherConnection;
 
-    void Promise.resolve(subscriber.subscribe(channel)).catch((error: unknown) => {
-      console.error(`[redis-fanout:${name}] subscribe failed — degraded: ${consequence}`, error);
-      ready.delete("subscriber");
-      recompute();
-    });
+    // Readiness includes the acknowledgement: until this resolves, inbound messages are dropped.
+    void Promise.resolve(subscriber.subscribe(channel)).then(
+      () => {
+        subscribed = true;
+        recompute();
+      },
+      (error: unknown) => {
+        console.error(`[redis-fanout:${name}] subscribe failed — degraded: ${consequence}`, error);
+        subscribed = false;
+        ready.delete("subscriber");
+        recompute();
+      },
+    );
 
     subscriber.on("message", (_channel: unknown, raw: unknown) => {
       if (typeof raw !== "string") return;

@@ -49,7 +49,7 @@ describe("redis fan-out", () => {
     vi.useRealTimers();
   });
 
-  it("is inactive until every connection is ready, then active", () => {
+  it("is inactive until every connection is ready, then active", async () => {
     const errorSpy = silent();
     const warnSpy = silentWarn();
     const { fanout, publisher, subscriber } = buildFanout();
@@ -63,7 +63,8 @@ describe("redis fan-out", () => {
     expect(fanout.isActive()).toBe(false); // one of two is not enough
 
     subscriber.emit("ready");
-    expect(fanout.isActive()).toBe(true);
+    // Readiness includes the subscription ack, which is a promise — hence the wait.
+    await vi.waitFor(() => expect(fanout.isActive()).toBe(true));
     expect(getRedisFanoutStatus().subsystems["test-fanout"]).toBe(true);
     expect(getRedisFanoutStatus().degraded).toBe(false);
 
@@ -71,13 +72,56 @@ describe("redis fan-out", () => {
     warnSpy.mockRestore();
   });
 
-  it("goes degraded when a connection drops, and recovers when it is ready again", () => {
+  it("does not report active until the subscription is acknowledged", async () => {
+    const errorSpy = silent();
+    const warnSpy = silentWarn();
+    let acknowledgeSubscribe: (value: unknown) => void = () => undefined;
+    const connections: FakeConnection[] = [];
+    const fanout = createRedisFanout({
+      name: "test-fanout",
+      channel: "test:channel",
+      consequence: "nothing syncs across replicas",
+      onMessage: () => undefined,
+      createConnection: () => {
+        const connection = new FakeConnection();
+        // Real ioredis emits `ready` when the connection is up, but `subscribe()` only resolves
+        // after the server acknowledges the command — so readiness is not the same thing as an
+        // established subscription. Until that ack lands, inbound messages are dropped on the floor.
+        if (connections.length === 1) {
+          connection.subscribe.mockReturnValue(
+            new Promise((resolve) => {
+              acknowledgeSubscribe = resolve;
+            }),
+          );
+        }
+        connections.push(connection);
+        return connection;
+      },
+    });
+
+    connections[0].emit("ready");
+    connections[1].emit("ready");
+
+    // Both connections are up, but no subscription is established: reporting healthy here is the
+    // bug — `/health` would say the subsystem works while every inbound relay message is lost.
+    expect(fanout.isActive()).toBe(false);
+    expect(getRedisFanoutStatus().subsystems["test-fanout"]).toBe(false);
+
+    acknowledgeSubscribe(1);
+    await vi.waitFor(() => expect(fanout.isActive()).toBe(true));
+    expect(getRedisFanoutStatus().degraded).toBe(false);
+
+    errorSpy.mockRestore();
+    warnSpy.mockRestore();
+  });
+
+  it("goes degraded when a connection drops, and recovers when it is ready again", async () => {
     const errorSpy = silent();
     const warnSpy = silentWarn();
     const { fanout, publisher, subscriber } = buildFanout();
     publisher.emit("ready");
     subscriber.emit("ready");
-    expect(fanout.isActive()).toBe(true);
+    await vi.waitFor(() => expect(fanout.isActive()).toBe(true));
 
     // The case the old code could never represent: Redis dying after a healthy boot.
     subscriber.emit("close");
@@ -86,7 +130,9 @@ describe("redis fan-out", () => {
     expect(errorSpy).toHaveBeenCalled();
 
     subscriber.emit("ready");
-    expect(fanout.isActive()).toBe(true);
+    // ioredis re-issues its subscriptions on reconnect, so the acknowledgement does not have to
+    // arrive again for the pair to count as live.
+    await vi.waitFor(() => expect(fanout.isActive()).toBe(true));
     expect(getRedisFanoutStatus().degraded).toBe(false);
 
     errorSpy.mockRestore();
@@ -178,6 +224,7 @@ describe("redis fan-out", () => {
   });
 
   it("is a no-op before any connection exists", async () => {
+    const errorSpy = silent();
     const fanout = createRedisFanout({
       name: "never-connected",
       channel: "test:channel",
@@ -188,6 +235,7 @@ describe("redis fan-out", () => {
       },
     });
     await expect(fanout.publish({ event: "x" })).resolves.toBeUndefined();
+    errorSpy.mockRestore();
   });
 
   it("logs a connection error once per outage, not once per retry attempt", () => {
