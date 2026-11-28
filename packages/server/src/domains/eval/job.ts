@@ -17,6 +17,7 @@ import {
   readTenantEvalKey,
 } from "@noname/eval";
 import { recordEvalReuse } from "../../shared/metrics";
+import { zitadelIssuer } from "../auth/adapters/zitadel/issuer";
 import type { EvidenceService } from "../evidence/ports";
 import { recordGateDecision } from "./gate";
 import { createEvalResultStore } from "./results";
@@ -65,7 +66,7 @@ async function evaluateForJob(job: EvalJobData, deps: EvalJobDeps): Promise<Eval
   const secret = process.env.WORKER_SERVER_SECRET ?? "";
   if (!secret) throw new Error("WORKER_SERVER_SECRET is required to run eval jobs");
 
-  const issuer = process.env.ZITADEL_ISSUER ?? "http://localhost:8080";
+  const issuer = zitadelIssuer();
   const projectId = process.env.ZITADEL_PROJECT_ID?.trim();
   if (!projectId) throw new Error("ZITADEL_PROJECT_ID is required to run eval jobs");
 

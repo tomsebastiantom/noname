@@ -1,4 +1,5 @@
 import { createServiceAccountToken } from "@noname/eval";
+import { zitadelIssuer } from "../../../auth/adapters/zitadel/issuer";
 
 /**
  * IdP provisioning for phases 2–3 of the tenant RFC.
@@ -35,7 +36,7 @@ export type ProvisionerPort = {
 type AdminConfig = { issuer: string; pat: string; projectId: string };
 
 function config(): AdminConfig {
-  const issuer = process.env.ZITADEL_ISSUER?.trim() || "http://localhost:8080";
+  const issuer = zitadelIssuer();
   const pat = process.env.ZITADEL_ADMIN_PAT?.trim() || "";
   const projectId = process.env.ZITADEL_PROJECT_ID?.trim() || "";
   if (!pat) {

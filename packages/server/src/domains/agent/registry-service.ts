@@ -17,6 +17,7 @@ import {
   serviceAccountToken,
   ZitadelTokenError,
 } from "../../shared/zitadel-token";
+import { zitadelIssuer } from "../auth/adapters/zitadel/issuer";
 import type { AuthorizationPort } from "../auth/authorization-port";
 import type { AgentRegistryStorage, RegisteredAgentRow } from "./adapters/registry-postgres";
 import { ORCHESTRATE_TOOL_IDS } from "./mastra/guards";
@@ -206,7 +207,7 @@ export function createAgentRegistryService(deps: {
       if (permissions.length === 0) {
         throw new ValidationError("permissions", "Agent token would have no delegated permissions");
       }
-      const issuer = process.env.ZITADEL_ISSUER?.trim() ?? "http://localhost:8080";
+      const issuer = zitadelIssuer();
       const projectId = process.env.ZITADEL_PROJECT_ID?.trim() ?? "";
       const clientId = process.env.ZITADEL_AGENT_CLIENT_ID?.trim() ?? "";
       const clientSecret = process.env.ZITADEL_AGENT_CLIENT_SECRET?.trim() ?? "";

@@ -5,6 +5,7 @@
  * the same token does. Cache briefly so a request burst does not hammer the IdP; verification still fails closed
  * when the lookup fails.
  */
+import { zitadelIssuer } from "../domains/auth/adapters/zitadel/issuer";
 import { recordAgentUserInfo } from "./metrics";
 
 const cache = new Map<string, { expiresAt: number; claims: Record<string, unknown> }>();
@@ -19,7 +20,7 @@ export async function resolveAgentUserInfo(token: string): Promise<Record<string
     return cached.claims;
   }
 
-  const issuer = process.env.ZITADEL_ISSUER?.trim() ?? "http://localhost:8080";
+  const issuer = zitadelIssuer();
   try {
     const response = await fetch(`${issuer}/oidc/v1/userinfo`, {
       headers: { authorization: `Bearer ${token}` },

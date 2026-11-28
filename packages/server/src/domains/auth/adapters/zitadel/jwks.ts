@@ -14,6 +14,7 @@
 
 import type { AccessTokenHeader } from "@noname/auth";
 import { fetchWithTimeout } from "@noname/auth";
+import { zitadelIssuer } from "./issuer";
 
 /** `kid` is part of JWKS but absent from the DOM `JsonWebKey` type. */
 export type SigningJwk = JsonWebKey & { kid?: string };
@@ -116,7 +117,7 @@ function selectKey(keys: SigningJwk[], header: AccessTokenHeader): SigningJwk | 
 
 /** Resolve the signing key for a token header, refreshing once on an unknown kid. */
 export async function resolveZitadelJwk(header: AccessTokenHeader): Promise<JsonWebKey | null> {
-  const issuer = process.env.ZITADEL_ISSUER?.trim() || "http://localhost:8080";
+  const issuer = zitadelIssuer();
 
   const cached = await loadJwks(issuer, false);
   const fromCache = cached ? selectKey(cached.keys, header) : null;

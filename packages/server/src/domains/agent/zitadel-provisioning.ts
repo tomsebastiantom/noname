@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import { ServiceUnavailableError } from "../../shared/domain-error";
 import { recordAgentKeyRotation } from "../../shared/metrics";
 import { type ServiceAccountKey, serviceAccountToken } from "../../shared/zitadel-token";
+import { zitadelIssuer } from "../auth/adapters/zitadel/issuer";
 
 const ROOT = fileURLToPath(new URL("../../../../../", import.meta.url));
 const BACKEND_KEY =
@@ -23,7 +24,7 @@ type AgentRow = { id: string; slug: string; zitadelAgentUserId: string | null };
 async function managementToken(): Promise<string> {
   const key = JSON.parse(readFileSync(BACKEND_KEY, "utf8")) as ServiceAccountKey;
   const token = await serviceAccountToken({
-    issuer: process.env.ZITADEL_ISSUER?.trim() ?? "http://localhost:8080",
+    issuer: zitadelIssuer(),
     key,
     scopes: "openid urn:zitadel:iam:org:project:id:zitadel:aud",
   });
@@ -31,7 +32,7 @@ async function managementToken(): Promise<string> {
 }
 
 async function post(token: string, path: string, body: unknown): Promise<unknown> {
-  const issuer = process.env.ZITADEL_ISSUER?.trim() ?? "http://localhost:8080";
+  const issuer = zitadelIssuer();
   const response = await fetch(`${issuer}${path}`, {
     method: "POST",
     headers: {
@@ -85,7 +86,7 @@ async function rotateActorKey(
   agentId: string,
   oldKeyId: string,
 ): Promise<ServiceAccountKey> {
-  const issuer = process.env.ZITADEL_ISSUER?.trim() ?? "http://localhost:8080";
+  const issuer = zitadelIssuer();
   const token = await managementToken();
   const next = await createAgentKey(token, userId);
   writeKeyFile(agentId, next);
@@ -139,7 +140,7 @@ export async function ensureAgentActor(
   const actorKey = await createAgentKey(token, userId);
   writeKeyFile(agent.id, actorKey);
 
-  const issuer = process.env.ZITADEL_ISSUER?.trim() ?? "http://localhost:8080";
+  const issuer = zitadelIssuer();
   const member = await fetch(`${issuer}/admin/v1/members`, {
     method: "POST",
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
@@ -167,7 +168,7 @@ export async function deprovisionAgentActor(agent: {
 
   if (agent.zitadelAgentUserId) {
     const token = await managementToken();
-    const issuer = process.env.ZITADEL_ISSUER?.trim() ?? "http://localhost:8080";
+    const issuer = zitadelIssuer();
     const response = await fetch(`${issuer}/management/v1/users/${agent.zitadelAgentUserId}`, {
       method: "DELETE",
       headers: { authorization: `Bearer ${token}` },

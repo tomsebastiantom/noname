@@ -27,6 +27,7 @@ import {
 import { createAudienceDomain } from "./domains/audiences";
 import { createAuthDomain, createAuthorization } from "./domains/auth";
 import { listProjectAuthorizations } from "./domains/auth/adapters/zitadel/authorizations";
+import { zitadelIssuer } from "./domains/auth/adapters/zitadel/issuer";
 import { zitadelProjectIdOrNull } from "./domains/auth/adapters/zitadel/project-id";
 import { warmEdgeAssertionKeys } from "./domains/auth/edge-assertion";
 import { createPlatformAccessDomain } from "./domains/auth/platform-access";
@@ -129,7 +130,7 @@ import { workersEnabled } from "./shared/worker-runtime";
  */
 async function deleteZitadelOrg(orgId: string): Promise<void> {
   const pat = process.env.ZITADEL_ADMIN_PAT?.trim();
-  const issuer = process.env.ZITADEL_ISSUER?.trim() || "http://localhost:8080";
+  const issuer = zitadelIssuer();
   if (!pat) throw new Error("ZITADEL_ADMIN_PAT is required to purge a tenant org");
   const response = await fetch(`${issuer}/v2/organizations/${orgId}`, {
     method: "DELETE",
