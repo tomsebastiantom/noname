@@ -99,3 +99,67 @@ spec:
   selector: { app: dragonfly }
   ports:
     - { name: redis, port: 6379, targetPort: redis }
+---
+# ── Cache instance (R2 split) ───────────────────────────────────────────────────────────────────
+# Everything cache-like (counters, admission, tenant manifests, eval results) points here through
+# CACHE_REDIS_URL; BullMQ queue state stays on the deployment above via REDIS_URL. The two are split
+# because they want opposite memory policies: a queue must never evict a job, a cache must evict.
+#   --cache_mode                this instance is allowed to evict under pressure; it is the whole point
+#   --maxmemory=256MiB          explicit, not 80% of the container limit. 256MiB is Dragonfly's floor
+#                               for one proactor thread, so it is also the smallest honest value.
+#   --proactor_threads=1        cache traffic is command-per-request; a second thread buys nothing
+#   --port=6379                 stated rather than assumed, so it cannot drift from the Service
+#
+# There is deliberately NO PVC and no --dir/--dbfilename/snapshot_cron: a cache is disposable, and
+# persisting it would turn a lost cache into a stale one that survives a restart. `kubectl delete pod`
+# must simply start it empty and let the app repopulate.
+#
+# `latest` is the tag the queue instance already runs (checked with `kubectl get deploy dragonfly`),
+# not a new pin. Bump both together when the image is pinned to a digest.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dragonfly-cache
+  namespace: noname
+  labels: { app: dragonfly-cache }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: dragonfly-cache }
+  template:
+    metadata:
+      labels: { app: dragonfly-cache }
+    spec:
+      containers:
+        - name: dragonfly-cache
+          image: docker.dragonflydb.io/dragonflydb/dragonfly:latest
+          args:
+            - "--cache_mode"
+            - "--maxmemory=256MiB"
+            - "--proactor_threads=1"
+            - "--port=6379"
+          ports:
+            - { name: redis, containerPort: 6379 }
+          # TCP check for the same reason as the queue: an exec `redis-cli ping` opens a fresh client
+          # connection every interval and dominates the slow log.
+          readinessProbe:
+            tcpSocket: { port: redis }
+            initialDelaySeconds: 5
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: { cpu: 100m }
+            limits: { memory: 512Mi }
+---
+# ClusterIP only, and no overlay patch: unlike the queue (which the host reaches on NodePort 30379),
+# only in-cluster pods talk to the cache, so it must not be exposed on a node port.
+apiVersion: v1
+kind: Service
+metadata:
+  name: dragonfly-cache
+  namespace: noname
+spec:
+  selector: { app: dragonfly-cache }
+  ports:
+    - { name: redis, port: 6379, targetPort: redis }

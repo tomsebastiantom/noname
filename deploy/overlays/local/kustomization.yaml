@@ -47,6 +47,12 @@ patches:
     patch: |-
       - { op: add, path: /spec/type, value: NodePort }
       - { op: add, path: /spec/ports/0/nodePort, value: 30379 }
+  # The cache instance is a separate Service (ClusterIP in base). Host-side `pnpm dev` still needs to
+  # reach it, or the split is inert and every cache client keeps talking to the queue instance.
+  - target: { kind: Service, name: dragonfly-cache }
+    patch: |-
+      - { op: add, path: /spec/type, value: NodePort }
+      - { op: add, path: /spec/ports/0/nodePort, value: 30380 }
   - target: { kind: Service, name: clickhouse }
     patch: |-
       - { op: add, path: /spec/type, value: NodePort }

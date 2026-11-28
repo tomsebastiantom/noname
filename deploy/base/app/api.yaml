@@ -65,6 +65,9 @@ spec:
             # API replicas must not consume queue jobs; the worker Deployment owns them.
             - { name: RUN_WORKERS, value: "false" }
             - { name: NODE_ENV, value: development }
+            # Disposable data (counters, admission, eval results) goes to the cache instance, which may
+            # evict. Durable Redis values (the tenant manifest) stay on REDIS_URL by construction.
+            - { name: CACHE_REDIS_URL, value: "redis://dragonfly-cache:6379" }
           readinessProbe:
             httpGet: { path: /ready, port: http }
             initialDelaySeconds: 10
@@ -122,6 +125,7 @@ spec:
           env:
             - { name: RUN_WORKERS, value: "true" }
             - { name: NODE_ENV, value: development }
+            - { name: CACHE_REDIS_URL, value: "redis://dragonfly-cache:6379" }
           resources:
             requests: { cpu: 200m, memory: 512Mi }
             limits: { memory: 2Gi }

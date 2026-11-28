@@ -44,6 +44,22 @@ services:
       timeout: 3s
       retries: 3
 
+  # Cache-only instance (R2 split). Mirrors Deployments/dragonfly-cache in
+  # deploy/base/infra/dragonfly.yaml: the queue above must never evict a BullMQ job, this one exists
+  # to evict. No volume and no host port — a cache is disposable, and nothing on the host should
+  # reach it. api/worker (not defined in this file) opt in with CACHE_REDIS_URL=redis://dragonfly-cache:6379.
+  dragonfly-cache:
+    image: docker.dragonflydb.io/dragonflydb/dragonfly:latest
+    command:
+      - "--cache_mode"
+      - "--maxmemory=256MiB"
+      - "--proactor_threads=1"
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 6379"]
+      interval: 20s
+      timeout: 3s
+      retries: 3
+
   clickhouse:
     image: docker.io/clickhouse/clickhouse-server:latest
     ports:

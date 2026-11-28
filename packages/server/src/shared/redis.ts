@@ -23,7 +23,13 @@
  * while Redis is down never resolves, so a rate limiter stalls forever instead of failing and being
  * handled. There are therefore two entry points. `getRedisConnection()` keeps the BullMQ contract
  * untouched; `getRedisCacheConnection()` is the same server but fails fast, and the plain-command
- * clients (counters, admission, manifest store, eval results) use it.
+ * clients (counters, admission, eval results — anything whose loss is recoverable) use it. Durable
+ * values (the tenant manifest has no other copy) stay on the queue connection.
+ *
+ * The two entry points can also point at different servers (R2): `CACHE_REDIS_URL` selects a
+ * cache-only instance that evicts under pressure, while BullMQ queue state stays on `REDIS_URL`,
+ * which must never evict. `CACHE_REDIS_URL` is optional and falls back to `REDIS_URL`, so the
+ * single-instance setup keeps working with zero configuration; only the cache entry point reads it.
  */
 
 /** Connection fields that do not depend on how the client is used. */
@@ -63,6 +69,7 @@ export type RedisCommandConnectionOptions = RedisConnectionBase & {
 export type RedisConnectionOptions = RedisQueueConnectionOptions | RedisCommandConnectionOptions;
 
 const DEFAULT_PORT = 6379;
+const DEFAULT_REDIS_URL = `redis://localhost:${DEFAULT_PORT}`;
 /** One retry, then a rejection reaches the caller instead of hanging the request. */
 const CACHE_MAX_RETRIES_PER_REQUEST = 1;
 
@@ -78,13 +85,17 @@ function decodeComponent(value: string): string | undefined {
   }
 }
 
-function parseDatabase(pathname: string, searchParams: URLSearchParams): number | undefined {
+function parseDatabase(
+  pathname: string,
+  searchParams: URLSearchParams,
+  variable: string,
+): number | undefined {
   const fromPath = pathname.replace(/^\//, "").trim();
   const raw = fromPath !== "" ? fromPath : (searchParams.get("db") ?? "");
   if (raw === "") return undefined;
   const parsed = Number(raw);
   if (!Number.isInteger(parsed) || parsed < 0) {
-    throw new Error(`REDIS_URL has an invalid database index: "${raw}"`);
+    throw new Error(`${variable} has an invalid database index: "${raw}"`);
   }
   return parsed;
 }
@@ -95,21 +106,23 @@ function isTlsRequested(protocol: string, searchParams: URLSearchParams): boolea
   return flag === "true" || flag === "1";
 }
 
-function parseRedisUrl(): RedisConnectionBase {
-  const redisUrl = process.env.REDIS_URL || `redis://localhost:${DEFAULT_PORT}`;
-
+/**
+ * Parses the URL it is given. `variable` names the environment variable the URL came from, so an
+ * error points at the knob that is actually wrong when both `REDIS_URL` and `CACHE_REDIS_URL` exist.
+ */
+function parseRedisUrl(redisUrl: string, variable = "REDIS_URL"): RedisConnectionBase {
   let parsed: URL;
   try {
     parsed = new URL(redisUrl);
   } catch {
     // Never fall back to a default host here: silently connecting to localhost in production because
     // REDIS_URL was mistyped would look healthy while talking to the wrong server.
-    throw new Error("REDIS_URL is not a valid URL");
+    throw new Error(`${variable} is not a valid URL`);
   }
 
   if (parsed.protocol !== "redis:" && parsed.protocol !== "rediss:") {
     throw new Error(
-      `REDIS_URL must use the redis:// or rediss:// scheme, received "${parsed.protocol}"`,
+      `${variable} must use the redis:// or rediss:// scheme, received "${parsed.protocol}"`,
     );
   }
 
@@ -124,7 +137,7 @@ function parseRedisUrl(): RedisConnectionBase {
   const password = decodeComponent(parsed.password);
   if (password !== undefined) options.password = password;
 
-  const db = parseDatabase(parsed.pathname, parsed.searchParams);
+  const db = parseDatabase(parsed.pathname, parsed.searchParams, variable);
   if (db !== undefined) options.db = db;
 
   if (isTlsRequested(parsed.protocol, parsed.searchParams)) options.tls = {};
@@ -132,19 +145,37 @@ function parseRedisUrl(): RedisConnectionBase {
   return options;
 }
 
+/** The cache instance when `CACHE_REDIS_URL` is set, otherwise the shared queue instance. */
+function cacheRedisUrl(): { url: string; variable: string } {
+  const cacheUrl = process.env.CACHE_REDIS_URL;
+  if (cacheUrl) return { url: cacheUrl, variable: "CACHE_REDIS_URL" };
+  return { url: process.env.REDIS_URL || DEFAULT_REDIS_URL, variable: "REDIS_URL" };
+}
+
 /**
  * BullMQ's connection. `maxRetriesPerRequest: null` is required by BullMQ and must stay that way for
  * every queue and worker; do not use this for commands, counters or caches — use
  * `getRedisCacheConnection()` so a Redis outage surfaces as an error rather than an infinite wait.
+ *
+ * It deliberately reads only `REDIS_URL`: queue state must never move to the disposable cache
+ * instance, so a stray or typo'd `CACHE_REDIS_URL` cannot redirect BullMQ.
  */
 export function getRedisConnection(): RedisQueueConnectionOptions {
-  return { ...parseRedisUrl(), maxRetriesPerRequest: null };
+  return {
+    ...parseRedisUrl(process.env.REDIS_URL || DEFAULT_REDIS_URL),
+    maxRetriesPerRequest: null,
+  };
 }
 
-/** A plain-command/cache connection: same server, but a command rejects instead of waiting forever. */
+/**
+ * A plain-command/cache connection: a command rejects instead of waiting forever. When
+ * `CACHE_REDIS_URL` is set it targets the cache-only instance; otherwise it falls back to the same
+ * server as `REDIS_URL`, which is what keeps the pre-split single-instance setup working unchanged.
+ */
 export function getRedisCacheConnection(): RedisCommandConnectionOptions {
+  const { url, variable } = cacheRedisUrl();
   return {
-    ...parseRedisUrl(),
+    ...parseRedisUrl(url, variable),
     maxRetriesPerRequest: CACHE_MAX_RETRIES_PER_REQUEST,
   };
 }

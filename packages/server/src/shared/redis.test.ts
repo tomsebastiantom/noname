@@ -8,18 +8,23 @@ import { getRedisCacheConnection, getRedisConnection } from "./redis";
  */
 
 const originalUrl = process.env.REDIS_URL;
+const originalCacheUrl = process.env.CACHE_REDIS_URL;
 
 afterEach(() => {
   if (originalUrl === undefined) delete process.env.REDIS_URL;
   else process.env.REDIS_URL = originalUrl;
+  if (originalCacheUrl === undefined) delete process.env.CACHE_REDIS_URL;
+  else process.env.CACHE_REDIS_URL = originalCacheUrl;
 });
 
 function withUrl(url: string) {
+  delete process.env.CACHE_REDIS_URL;
   process.env.REDIS_URL = url;
   return getRedisConnection();
 }
 
 function withCacheUrl(url: string) {
+  delete process.env.CACHE_REDIS_URL;
   process.env.REDIS_URL = url;
   return getRedisCacheConnection();
 }
@@ -133,5 +138,64 @@ describe("redis connection from REDIS_URL", () => {
 
   it("refuses an invalid database index", () => {
     expect(() => withUrl("redis://redis.example.com:6379/abc")).toThrow(/invalid database index/);
+  });
+});
+
+/**
+ * R2: queue and cache may be separate servers. The split is opt-in via `CACHE_REDIS_URL`, so the
+ * first property to protect is the fallback — an unset value must leave today's single instance
+ * untouched — and the second is that BullMQ can never be redirected to the evicting cache.
+ */
+describe("cache instance split (CACHE_REDIS_URL)", () => {
+  it("uses CACHE_REDIS_URL for the cache connection when set", () => {
+    process.env.REDIS_URL = "redis://queue.example.com:6379";
+    process.env.CACHE_REDIS_URL = "redis://cache.example.com:6380/2";
+    expect(getRedisCacheConnection()).toEqual({
+      host: "cache.example.com",
+      port: 6380,
+      db: 2,
+      maxRetriesPerRequest: 1,
+    });
+  });
+
+  it("falls back to the REDIS_URL host/port when CACHE_REDIS_URL is unset", () => {
+    process.env.REDIS_URL = "redis://queue.example.com:6390";
+    delete process.env.CACHE_REDIS_URL;
+    expect(getRedisCacheConnection()).toEqual({
+      host: "queue.example.com",
+      port: 6390,
+      maxRetriesPerRequest: 1,
+    });
+  });
+
+  it("treats an empty CACHE_REDIS_URL as unset", () => {
+    process.env.REDIS_URL = "redis://queue.example.com:6390";
+    process.env.CACHE_REDIS_URL = "";
+    expect(getRedisCacheConnection()).toMatchObject({ host: "queue.example.com", port: 6390 });
+  });
+
+  it("falls back to the same localhost default when neither variable is set", () => {
+    delete process.env.REDIS_URL;
+    delete process.env.CACHE_REDIS_URL;
+    expect(getRedisCacheConnection()).toEqual({
+      host: "localhost",
+      port: 6379,
+      maxRetriesPerRequest: 1,
+    });
+  });
+
+  it("never routes the BullMQ connection to CACHE_REDIS_URL", () => {
+    process.env.REDIS_URL = "redis://queue.example.com:6379";
+    process.env.CACHE_REDIS_URL = "redis://cache.example.com:6380";
+    expect(getRedisConnection()).toEqual({
+      host: "queue.example.com",
+      port: 6379,
+      maxRetriesPerRequest: null,
+    });
+  });
+
+  it("names CACHE_REDIS_URL, not REDIS_URL, when the cache URL is malformed", () => {
+    process.env.CACHE_REDIS_URL = "not a url";
+    expect(() => getRedisCacheConnection()).toThrow(/CACHE_REDIS_URL is not a valid URL/);
   });
 });
