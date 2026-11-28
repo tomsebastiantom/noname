@@ -1,0 +1,189 @@
+# CONTEXT.md — vocabulary
+
+A glossary, not a spec. Four words decide most arguments in this repo; the classification
+table says which domains are allowed to stay dumb. Evidence is code paths, read at
+2026-11-27; anything I could not confirm says **not verified**.
+
+## Terms
+
+### org
+
+**The tenant of record — the billing and authorization boundary.** Every stored row and every port
+method is scoped by it.
+
+- **Not:** a person, a user, a login, a site. An org can exist before it has any site configured.
+- **Where:** `org` is a request variable set by the edge and required by the API
+  (`packages/server/src/shared/org.ts:11,47,125`); the directory row is keyed by it
+  (`packages/server/src/domains/tenant-registry/schema.ts:21-22`); storage methods take it as their
+  first argument so tenancy is enforced in SQL rather than by convention
+  (`packages/server/src/domains/documents/ports.ts:404-413`).
+- **Identifier:** `orgId` in TypeScript, `org_id` in Postgres. Measured 2026-11-27: the token
+  `orgId` occurs **4,720** times in `packages/server/src` and **87** times in `packages/client/src`.
+  The token `tenantId` occurs **0** times anywhere under `packages/` (ripgrep, no matches). The
+  earlier audit figure of ~422 was a narrower scope, not a different conclusion.
+
+### site
+
+**The public identity — a slug that becomes a hostname and serves the published surface.**
+`{slug}.localhost:5173` in dev (`packages/client/src/auth/org.ts:9`).
+
+- **Not:** the org. One org owns its site; the site is how the public reaches it. The platform
+  console is not a tenant and not a customer site — the reserved slug `platform` resolves straight
+  from `PLATFORM_ORG_ID` (`packages/server/src/shared/site-id.ts:13,33-34`).
+- **Where:** the slug lives on the org's settings document, resolved through
+  `findOrgIdByStoreSlug` / `resolveStoreSlug` (`packages/server/src/domains/documents/ports.ts:372,495`);
+  the resolution helper is `packages/server/src/shared/site-id.ts:25-38`; the edge route is
+  `/schema/:siteId` (`packages/server/src/domains/edge/api.ts:17-19`); the public route is
+  `/api/tenants/resolve/:slug` (`packages/server/src/domains/tenant/routes/resolve.ts:7`).
+- **Identifier:** `siteId` at the edge boundary and in `resolveStoreSlug(slug)`; **`slug`** almost
+  everywhere else, and `store` in client code (`storeSlug`, storefront). "Site" is the word this
+  document adopts; the code has not caught up — treat `siteId`, `slug` and `storeSlug` as one thing.
+
+### publishing
+
+**The manifest/bundle pipeline: what versions the client bundle a site loads, and where it is served
+from.** It is `packages/server/src/domains/tenant` today.
+
+- **Not:** tenant provisioning, and not the tenant record. Those are `tenant-registry`.
+- **Where:** `packages/server/src/domains/tenant/index.ts` builds the manifest store, the R2 bundle
+  storage, the routes and the catalog build worker; the manifest type is
+  `packages/server/src/domains/tenant/ports.ts:6-14`; builds run in
+  `packages/server/src/domains/tenant/worker.ts:14,39`; the read route is
+  `GET /api/tenants/:id/catalog` (`packages/server/src/domains/tenant/routes/catalog.ts:12`, mounted at
+  `packages/server/src/bootstrap.ts:692`).
+- **Identifier:** `orgId` (the manifest is cached per org) and `buildId`.
+- **The name is historical.** The directory is called `tenant` because it was written when "tenant"
+  meant both things; it is not the tenant record. The rename to `domains/publishing` is decided and
+  **pending** — see the last section.
+
+### editor / preview
+
+Two different mechanisms, often confused; both are real in the code, so both are stated.
+
+- **editor** — the in-browser visual layout editor in `packages/client/src/editor/`. It edits a layout
+  document's spec and renders a derived `previewSpec` for the canvas
+  (`packages/client/src/editor/hooks/use-edit-page-orchestration.ts:78`,
+  `packages/client/src/editor/components/shell/VisualEditorShell.tsx:120-127`). It is **not** a server
+  domain — there is no `packages/server/src/domains/editor`.
+- **preview** — two things, both "a draft view nobody else sees":
+  1. a **content environment**: documents carry `environment: "preview"` next to `live`, and a
+     snapshot is copied into it, then promoted (`publishToPreview` / `promoteSnapshot`,
+     `packages/server/src/domains/documents/ports.ts:388-394`);
+  2. a **session**: `packages/server/src/domains/preview/routes.ts:30` mints a signed, httpOnly cookie
+     scoped to one org (and optionally one snapshot) that switches the visitor's environment
+     (`packages/server/src/domains/preview/routes.ts:40-63`).
+  **Not** a second deployment, and not a permission: the preview cookie adds no access, and the admin
+  preview path still requires `TENANT_MANAGE` (`packages/server/src/domains/edge/api.ts:22-30`).
+
+## Naming rule
+
+New code says **`org`**, never `tenant`.
+
+- A field, parameter, column, table, event or URL segment added from now on uses `org` / `orgId` /
+  `org_id`.
+- The only exception is a name that belongs to an external system — a provider's own field, credential
+  or connection record. Those keep their own spelling **and are translated at the adapter boundary**,
+  never carried inward. The existing boundary is
+  `packages/server/src/domains/integrations/provider-events.ts`, which normalises provider payloads to
+  `NormalizedProviderEvent` (`packages/server/src/domains/integrations/index.ts:25-29`).
+- Do not introduce `tenantId`. There is none in the codebase today; keep it that way.
+- Legacy names are tolerated where they already exist: the `tenant_settings` document type, the
+  `tenant_directory` table and the `domains/tenant` directory. Tolerated means *not renamed in a
+  drive-by*; the directory rename is tracked below.
+
+## Domain classification
+
+One row per directory under `packages/server/src/domains` — the same 26 the plan counts, verified by
+`Get-ChildItem packages/server/src/domains -Directory | Measure-Object` → **26**. `packages/server/src/shared`
+is a sibling of `domains/`, not a 27th domain.
+
+Kind is about the business, not the code size: **Core** is what a customer would notice missing,
+**Supporting** is necessary but not differentiating, **Generic** is infrastructure any product needs.
+"Transaction script" is a legal and expected answer; 23 of these 26 are scripts today and are meant to
+stay that way.
+
+| domain | kind | why | aggregate? | note |
+|---|---|---|---|---|
+| `agent` | Supporting | queues LLM agent tasks and holds the agent registry | no | Has `entity.ts` (`AgentTask`), but transitions are unguarded — `complete()` runs from any status (`agent/entity.ts:74-85`), so the entity is an event recorder, not a boundary. |
+| `ai-generation` | Generic | LLM provider pipeline, no routes of its own | no | Injected as an `AIPipeline` port into `agent` (`ai-generation/index.ts:13-22`). |
+| `analytics` | Generic | event sink and query surface over ClickHouse | no | ClickHouse is a sink on purpose; boot proceeds without it (`analytics/index.ts:13-15`). |
+| `attestation` | Supporting | append-only hash-chained release attestations | no | The chain (`payloadDigest`/`previousDigest`, `attestation/ports.ts:12-13`) is the only rule; appends only, no state to guard. |
+| `audiences` | **Core** | decides who a visitor is and which experience they get | **yes** | Invariant: one active definition version per audience key — activation only from `draft` (`audiences/service.ts:83`), and each decision pins the version it used (`audiences/service.ts:155`). |
+| `auth` | Supporting | login and permission guards over an external identity provider | no | The identity store is Zitadel (`adapters/zitadel/`); what is local is the permission mapping, not user state. |
+| `capabilities` | Generic | registry, policy and idempotency for extension commands | no | Registry plus an idempotency store; owns no persisted business state (`capabilities/registry.ts`, `capabilities/idempotency.ts`). |
+| `collab` | Generic | in-process Yjs rooms for live layout and rich-text editing | no | Single-replica by design; a shared sync is explicitly deferred (`collab/index.ts:21`). |
+| `documents` | **Core** | the content, layouts, assets, pages and settings the product edits and renders | **yes** | Invariant: a published entry must not be edited in place. `ContentDocument.update()` replaces `data` with no status check (`documents/entity.ts:32-36`); only `LayoutDocument.publish()` guards anything (`documents/entity.ts:118-121`). This is the gap B4 closes. |
+| `edge` | Generic | resolves one request: layout + audience match + flags + analytics | no | Pure orchestration over other domains' ports; holds no state (`edge/index.ts:14-22`). |
+| `eval` | Supporting | runs quality checks and records a gate decision as evidence | no | Its gate sink writes one `platform.eval.run` evidence record per decision (`eval/gate.ts:4-10`, `recordGateDecision`); `release/verdict.ts:9` reads those records to derive eligibility. Eval never decides; release never re-runs checks. |
+| `evidence` | Supporting | append-only audit log: records, links, activities | no | Append-only by construction — nothing to guard, nothing to transition. |
+| `flags` | Supporting | flag definitions and evaluation | no | Has `flags/entity.ts`, but the aggregate is not enforced; the plan's four do not include it. |
+| `forms` | Supporting | form definitions plus submissions with a published version pin | no | A publish already freezes a snapshot (`FormSnapshot`, `forms/index.ts:17`), so the freeze is a script rule today; the plan does not argue it as an aggregate. |
+| `integrations` | Generic | provider adapters (OAuth, LLM, comms) and their event receipts | no | Normalises provider payloads at the edge of the domain (`integrations/provider-events.ts`); no domain rules. |
+| `machines` | Supporting | state-machine engine and transitions used by commerce and provider events | no | Guarded transitions exist (`registerGuard`, `machines/index.ts:5`); state lives in rows, not in a root. |
+| `notifications` | Supporting | message, delivery, consent, digest and broadcast plumbing | no | Kept a script here per the plan's four. The code audit argues a `Delivery` aggregate is needed (`SRV-CM-02`); that is a disagreement recorded, not a decision taken. |
+| `preview` | Generic | mints and reads the signed preview cookie | no | Three modules, one concern (`preview/token.ts`, `preview/routes.ts`); no persistence. |
+| `release` | Supporting | release artifacts, channels, environments, pointers, retention | no | State is a closed union and promotion goes through the pointer service; the plan does not argue an aggregate for it. |
+| `reports` | Generic | dataset registry and export to object storage | no | A dataset is a query plus a writer (`reports/datasets.ts`, `reports/storage.ts`). |
+| `schedules` | Generic | cron definitions in code, run state in the database | no | Explicitly allowed to stay a script; handlers are injected so it need not import the domains it runs (`schedules/index.ts:15-29`). |
+| `secrets` | Generic | Vault/env secret store and per-org key lookup | no | Explicitly allowed to stay a script; a store with a policy, no lifecycle of its own. |
+| `tenant` | Supporting | builds and serves the catalog manifest and client bundle | no | This is **publishing**; the directory name is historical. Rename pending — see below. |
+| `tenant-registry` | Supporting | the org directory: slug, lifecycle status, provisioning state, selectability | no | Today's script. `tenant-registry/schema.ts:19-39` records that `status` needs one owner; the audit (`SRV-ID-06`) argues for a `Tenant` aggregate — not in the plan's four, so not claimed here. |
+| `webhooks` | Generic | inbound receipts, outbound subscriptions, delivery retries | no | Transport with retries; no invariant beyond "deliver once, eventually". |
+| `workflows` | **Core** | user-authored automations: definition → run → step advance | **yes** | Invariant: a run pins its definition version and only advances while it owns the claim; only `waiting` runs are scanned (`workflows/ports.ts:3`, `workflows/runner.ts:21-32`). |
+
+**26 of 26 domains classified** — 3 Core (`audiences`, `documents`, `workflows`), 12 Supporting
+(`agent`, `attestation`, `auth`, `eval`, `evidence`, `flags`, `forms`, `machines`, `notifications`,
+`release`, `tenant`, `tenant-registry`), 11 Generic (`ai-generation`, `analytics`, `capabilities`,
+`collab`, `edge`, `integrations`, `preview`, `reports`, `schedules`, `secrets`, `webhooks`).
+
+### The fourth aggregate candidate has no row
+
+The plan names four domains as proven to need a real aggregate: `documents`, `audiences`, `orders`,
+`workflows`. Three are directories above. **`orders` is not one**: there is no
+`packages/server/src/domains/orders`, and no `orders` directory anywhere in the workspace outside
+`node_modules`. What exists is an order **projection** —
+`createCommerceOrderProjector` in `packages/verticals/src/commerce/order-projection.ts:80`, which
+composes evidence records into a read model, plus `money.ts` helpers beside it. Order *commands* are
+capability names (`commerce.orders.search`, `commerce.orders.cancel` — see
+`packages/server/src/domains/capabilities/routes.test.ts:259-275`). So orders is a commerce concern in
+`packages/verticals`, not a server domain; if B4 models it, that is where it lands. Whether the plan
+intends `packages/verticals` to grow that aggregate is **not verified** — the plan's wording does not
+say.
+
+## Pending: `domains/tenant` → `domains/publishing`
+
+Decided, deliberately not done in this pass.
+
+**What changes**
+
+- The directory: `packages/server/src/domains/tenant` → `packages/server/src/domains/publishing`
+  (15 non-test modules, 3 test files, ~913 lines).
+- The symbols it owns: `createTenantDomain` → `createPublishingDomain`, and the `Tenant*` names inside
+  it (`TenantCatalogService`, `createTenantCatalogService`, `createTenantRoutes`,
+  `TenantDomainDeps`, `TenantRouteDeps`).
+- Every import of `domains/tenant`: the composition root is the first
+  (`packages/server/src/bootstrap.ts:79,688`), and the mount at `bootstrap.ts:692` decides whether the
+  public path `/api/tenants/:id/catalog` also changes. **Not verified** whether the plan wants the URL
+  to change; renaming the directory does not require renaming the route.
+- Manifest references stay, only the module path moves: `CatalogManifest` and `CatalogManifestRemote`
+  (`tenant/ports.ts:1-14`), `manifest-store`, `r2`, `bundler`, and `routes/{catalog,components,publishable-key,resolve}.ts`.
+
+**What does not change**
+
+- `org_id` / `orgId` — the manifest is still cached per org, and `siteId` still resolves to an org
+  before the manifest is read (`shared/site-id.ts:25-38`).
+- The manifest shape, the publishable-key rotation, and `startCatalogBuildWorker` → `bundleCatalog`
+  (`tenant/worker.ts:14,39`).
+- Note: the brief for this pass says "`buildCatalog`/manifest references". There is **no `buildCatalog`
+  symbol** in the repo (ripgrep: no matches under `packages/`); the build entry point is
+  `startCatalogBuildWorker`.
+
+**Why not now.** It is one mechanical diff spread across the server and the composition root — every
+path segment, import and factory name, with no behaviour to reason about. B3 is already rewriting
+import paths and domain boundaries; doing this first means reading the same diff twice, and a rename
+that lands alone makes the B3 review noisier than it needs to be.
+
+**Gate for doing it.** (1) typecheck clean across the workspace; (2) the `domains/tenant` tests green —
+`service.test.ts`, `adapters/bundler.test.ts`, `adapters/redis-manifest-store.test.ts`; (3) no
+`domains/tenant` path left in any import (`grep -r "domains/tenant" packages` returns nothing) and no
+`createTenantDomain` left anywhere.
