@@ -1,6 +1,5 @@
 import Redis from "ioredis";
-import { getRedisCacheConnection } from "../../../shared/redis";
-import { jitteredTtlMs } from "../../../shared/ttl";
+import { getRedisConnection } from "../../../shared/redis";
 import type { CatalogManifest, CatalogManifestRemote } from "../ports";
 import type { BuildStatus, ManifestStore } from "./manifest-store";
 
@@ -9,32 +8,30 @@ const BUILD_PREFIX = "tenant:build:";
 const BUILD_TTL_SEC = 86_400;
 
 /**
- * A tenant manifest is a cache, not durable state: if the database is the source of truth, an entry
- * nobody has rewritten for a week is stale by default. Before this, the key was written with no
- * expiry at all, so a deleted or renamed manifest was served forever.
+ * The tenant manifest has **no durable source today**: the only writer is the catalog route and nothing
+ * rebuilds it from Postgres, so in practice it is durable state, not a cache. Two consequences, both
+ * deliberate:
  *
- * Seven days, jittered by ±10% at write time so a fleet of processes does not expire every tenant's
- * manifest in the same second.
+ * - it uses the **queue connection** (the persistent instance), never the evicting cache instance;
+ * - it is written **without an expiry**. A TTL would delete the only copy, and reads would silently
+ *   fall back to the empty default manifest — losing the private extension entry until someone
+ *   re-pushes it.
+ *
+ * When the manifest gains a durable store (B4's aggregate, or a documents row), it becomes a real
+ * cache: move it to `getRedisCacheConnection()` and add `SET ... EX` with a jittered TTL in the same
+ * change. Until then, expiry is a data-loss bug, not a cache policy.
+ *
+ * `tenant:build:<id>` is different — build status is transient by nature, so it keeps its 1-day TTL.
  */
-const MANIFEST_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-
-/** The subset of ioredis this store needs, so a test can assert the expiry without a Redis server. */
 export type ManifestRedis = {
   get(key: string): Promise<string | null>;
-  set(key: string, value: string, secondsToken: "EX", seconds: number): Promise<unknown>;
+  set(key: string, value: string, secondsToken?: "EX", seconds?: number): Promise<unknown>;
 };
 
-/**
- * `SET ... EX` in one command, never `SET` followed by `EXPIRE`: a crash between the two would leave
- * the key without a TTL again — exactly the bug this replaces.
- */
-function manifestTtlSeconds(): number {
-  // EX takes whole seconds; the ±10% jitter is far larger than the sub-second rounding.
-  return Math.max(1, Math.round(jitteredTtlMs(MANIFEST_TTL_MS) / 1000));
-}
-
 export function createRedisManifestStore(
-  redis: ManifestRedis = new Redis(getRedisCacheConnection()),
+  // ioredis's `set` is overloaded per argument shape; the structural seam below is deliberately narrower
+  // (one optional-EX signature), so the concrete client is adapted here rather than widening the seam.
+  redis: ManifestRedis = new Redis(getRedisConnection()) as unknown as ManifestRedis,
 ): ManifestStore {
   return {
     async get(orgId) {
@@ -43,12 +40,7 @@ export function createRedisManifestStore(
       return JSON.parse(raw) as CatalogManifest;
     },
     async set(orgId, manifest) {
-      await redis.set(
-        `${MANIFEST_PREFIX}${orgId}`,
-        JSON.stringify(manifest),
-        "EX",
-        manifestTtlSeconds(),
-      );
+      await redis.set(`${MANIFEST_PREFIX}${orgId}`, JSON.stringify(manifest));
     },
     async addComponent(orgId, entry: CatalogManifestRemote) {
       const existing = await redis.get(`${MANIFEST_PREFIX}${orgId}`);
@@ -56,24 +48,14 @@ export function createRedisManifestStore(
         ? (JSON.parse(existing) as CatalogManifest)
         : { platform: { version: "1", hash: "init" }, extensions: [] };
       manifest.private = entry;
-      await redis.set(
-        `${MANIFEST_PREFIX}${orgId}`,
-        JSON.stringify(manifest),
-        "EX",
-        manifestTtlSeconds(),
-      );
+      await redis.set(`${MANIFEST_PREFIX}${orgId}`, JSON.stringify(manifest));
     },
     async removeComponent(orgId, _name) {
       const raw = await redis.get(`${MANIFEST_PREFIX}${orgId}`);
       if (!raw) return;
       const manifest = JSON.parse(raw) as CatalogManifest;
       manifest.private = undefined;
-      await redis.set(
-        `${MANIFEST_PREFIX}${orgId}`,
-        JSON.stringify(manifest),
-        "EX",
-        manifestTtlSeconds(),
-      );
+      await redis.set(`${MANIFEST_PREFIX}${orgId}`, JSON.stringify(manifest));
     },
     async setBuildStatus(buildId, status, result) {
       const payload: BuildStatus = { status, result };

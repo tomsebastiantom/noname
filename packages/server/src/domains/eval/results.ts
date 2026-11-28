@@ -1,5 +1,6 @@
 import Redis from "ioredis";
 import { getRedisCacheConnection } from "../../shared/redis";
+import { jitteredTtlMs } from "../../shared/ttl";
 
 /**
  * Eval result store — content-addressed results for reuse.
@@ -13,7 +14,7 @@ export type EvalResultStore = {
 };
 
 const PREFIX = "eval:result:";
-const TTL_SECONDS = 7 * 24 * 60 * 60;
+const TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 export function createEvalResultStore(): EvalResultStore {
   // Cache connection, not the BullMQ one: a lookup during a Redis outage must reject so the caller
@@ -26,7 +27,9 @@ export function createEvalResultStore(): EvalResultStore {
       return raw ? (JSON.parse(raw) as unknown) : null;
     },
     async put(key, value) {
-      await redis.set(`${PREFIX}${key}`, JSON.stringify(value), "EX", TTL_SECONDS);
+      // Jittered: a fleet that warms the same results in the same sweep would otherwise expire them
+      // together and re-run every check at once.
+      await redis.set(`${PREFIX}${key}`, JSON.stringify(value), "EX", Math.round(jitteredTtlMs(TTL_MS) / 1000));
     },
   };
 }
