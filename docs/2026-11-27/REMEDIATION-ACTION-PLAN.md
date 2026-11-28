@@ -202,8 +202,10 @@ Operational targets to re-read after each phase (from the live baseline in the d
 
 **Week 1–2 (B5 + B6 + B8, parallel):**
 
-- [ ] B5: collab protocol → one package; `createServiceAccountToken` → `@noname/auth`; `zitadelIssuer()` in all 7 sites; delete `documents/validator.ts` + `documents/richtext.ts`
-- [ ] B6: `CONTEXT.md` (org/tenant/site/publishing) + 26-domain classification; rename `domains/tenant` → `domains/publishing`
+- [x] B5 (part): `zitadelIssuer()` in all **11** sites (the "7" was a floor); delete `documents/validator.ts` + `documents/richtext.ts` (no importers)
+- [ ] B5 (rest): collab protocol → one package; `createServiceAccountToken` → `@noname/auth`
+- [x] B6 (docs): `CONTEXT.md` (org/site/publishing) + 26-domain classification — **shipped**
+- [ ] B6 (rest): rename `domains/tenant` → `domains/publishing` (deferred to B3; gate recorded in `CONTEXT.md`)
 - [ ] B8: eval job takes `deps.store`; provisioning takes a deps bag; no adapter construction outside `bootstrap.ts`
 
 **Week 3–4 (B3):**
@@ -235,14 +237,16 @@ The second is **B1a**, because it makes everything after it diagnosable rather t
 
 ## 9. Status after the 2026-11-27 lane pass (added later the same day)
 
-Three lanes ran against this plan. They closed the **infrastructure half of the two "today" bundles** (B1a, B2) and nothing else; the source analyses stay unchanged, because they are dated snapshots and this section is the record. Everything below was re-measured on the live stack, not inferred from the diffs.
+Three lanes ran against this plan, then a third pass closed `R2`, the issuer duplication and the vocabulary. The source analyses stay unchanged, because they are dated snapshots and this section is the record. Everything below was re-measured on the live stack, not inferred from the diffs.
 
 | Bundle | Status | Shipped | Still open |
 |---|---|---|---|
 | **B0** security P0s | **shipped** | production guard in `preview/token.ts`; `assertProductionSecrets()` at boot (throws before any DB work); `.env.example` keys; 29 tests | — |
 | **B1a** Postgres | **shipped** | `statement_timeout=30s`, `lock_timeout=5s`, `idle_in_transaction=60s`, `log_min_duration=500ms`, `track_io_timing=on`; `schedule_runs_started_idx` built `CONCURRENTLY`; `comms_deliveries` autovacuum 0.02; `pg_stat_statements` 1.10 preloaded + extension | — |
-| **B2** Redis | **shipped (manifest + client)** | PVC + `--dir=/data` + `--dbfilename` + per-minute `--snapshot_cron` + `preStop SAVE`; explicit `--maxmemory=512MiB`; `--proactor_threads=2` + `requests.cpu: "1"`; `tcpSocket` readiness at 20 s; compose mirrored; `R6` cache vs queue connections; `R7` sticky-TTL guard; `R8` manifest `EX` 7 d; `R9` jitter | `R2` cache/queue split — the instance is still shared, only its ceiling is now explicit |
-| **B3–B8** | **not started** | — | as written above |
+| **B2** Redis | **shipped** | PVC + `--dir=/data` + `--dbfilename` + per-minute `--snapshot_cron` + `preStop SAVE`; explicit `--maxmemory=512MiB`; `--proactor_threads=2` + `requests.cpu: "1"`; `tcpSocket` readiness at 20 s; `R6` cache vs queue connections; `R7` sticky-TTL guard; `R9` jitter (eval cache); **`R2` split**: `dragonfly-cache` (cache_mode, 256 MiB, no PVC) + `CACHE_REDIS_URL` with fallback, wired for both host dev (NodePort 30380) and in-cluster (`redis://dragonfly-cache:6379`) | — |
+| **B5** de-duplication | **partly shipped** | `F3`: one `zitadelIssuer()` owner — **11** literal fallbacks collapsed (the plan said 7); dead `documents/validator.ts` + `documents/richtext.ts` deleted after proving zero importers | collab protocol owned twice; `createServiceAccountToken` → `@noname/auth`; the dead-validator work in `documents/validation/` |
+| **B6** vocabulary | **docs shipped** | `CONTEXT.md`: org/site/publishing glossary + naming rule; 26-of-26 domain classification (3 Core / 12 Supporting / 11 Generic) | the `domains/tenant` → `domains/publishing` rename (gated at the bottom of `CONTEXT.md`, best done with B3) |
+| **B3, B7, B8** | **not started** | — | as written above |
 | **B9** | deferred | — | unchanged, on trigger |
 
 Measured before → after (same queries, same cluster):
@@ -257,15 +261,16 @@ Measured before → after (same queries, same cluster):
 | `maxmemory` | 819.20 MiB (80 % of the limit) | 512.00 MiB (explicit) |
 | Readiness probe | `redis-cli ping` every 5 s | TCP accept every 20 s |
 | Counter key that already existed with no TTL | permanent (TTL −1) | TTL set on the next increment (59,999 ms measured) |
-| Tenant manifest cache | TTL −1 (never expires) | 654,603 s ≈ 7.58 d (7 d ±10 % jitter) |
 | `pg_stat_statements` | not installed | 1.10 preloaded, 160+ statements tracked |
+| Cache vs queue instance | one instance, `noeviction`, 819 MiB | cache 256 MiB `cache_mode:cache`, queue 512 MiB `noeviction`; counter lands on cache (TTL 59,999 ms), manifest on queue (TTL −1) |
 
-Three honest caveats about "fixed":
+Four honest caveats about "fixed":
 
 1. **`SLOWLOG` stopped logging `PING`, but it is not empty.** It now shows `INFO` at 13–18 ms and `LREM` at 11 ms. The probe defect is closed; the CPU finding behind it (`R3`) is only half answered — two proactor threads and a real CPU request help, and this is the metric to re-read before calling `R3` done.
 2. **`R6` shipped with one deliberate deviation from the text above.** The plan prescribed `enableOfflineQueue: false` as well as `maxRetriesPerRequest: 1`. Measured on a cold client, that flag rejects the *first* command with "Stream isn't writeable and enableOfflineQueue options is false", so every counter and cache would fail once after each boot or reconnect. The shipped change keeps the offline queue (which carries the command across the handshake) and relies on the retry cap for outages: against a dead port it rejects in ~525 ms. The gate's intent — no indefinite queueing — holds.
-3. **`R2` is still open.** The instance is shared between queue and cache; only its memory ceiling is now explicit. Splitting needs a second deployment and an env change, and is the one B2 item that is infrastructure rather than a flag.
+3. **`R8` was wrong as written and has been reverted — the manifest is not a cache yet.** The plan assumed the database is the source of truth for `tenant:manifest:<org>`. Measured: the catalog route is the **only** writer and nothing rebuilds it from Postgres, so a 7-day expiry (or `cache_mode` eviction) deletes the only copy and reads silently fall back to the empty default. The manifest therefore stays on the **durable** connection with **no TTL**, and `R8` reopens at the point where the manifest gets a durable store. `R9`'s jitter still shipped — applied to the eval result cache, which genuinely is disposable.
+4. **`R2` is closed but inert without the env var.** The split only takes effect where `CACHE_REDIS_URL` is set: the local overlay exposes 30380 for host dev (`.env` has it), and the base manifests set `redis://dragonfly-cache:6379` for in-cluster api/worker. With the variable unset, every cache client falls back to `REDIS_URL` — that is the tested default, not a silent half-migration.
 
 The verification-pipeline fixes are a different register ([VERIFICATION-PIPELINE-PLAN](VERIFICATION-PIPELINE-PLAN.md) §13) and all four shipped: `F1` port documentation, `F2` `tsconfig.test.json` + `typecheck:test`, `F3` `scripts/dev.mjs`, `F4` `scripts/verify-ui.mjs` (5/5 green, 0/5 red with a trace).
 
-**Revised next action:** `B5`/`B6`/`B8` in parallel, then `B3` → `B7` → `B4`, as the plan already orders them. B0, B1a and the B2 client work are done; the only B2 remainder is the cache/queue split (`R2`).
+**Revised next action:** the `B5` remainder (collab protocol, service-account token) and `B8` in parallel, then `B3` → `B7` → `B4`. `B0`, `B1a`, `B2` (including the `R2` split), `B5`'s issuer/dead-code half and `B6`'s documentation are done; `R8` reopens only once the manifest has a durable store.
