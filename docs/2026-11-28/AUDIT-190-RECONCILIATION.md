@@ -25,10 +25,10 @@ truth**, and the summary is computed from it.
 | Severity | Findings | Fixed | Partial | Open | Unverified |
 |---|---|---|---|---|---|
 | S1 | 37 | 7 | 9 | 21 | 0 |
-| S2 | 94 | 3 | 0 | 7 | 84 |
+| S2 | 94 | 6 | 1 | 9 | 78 |
 | S3 | 54 | 0 | 0 | 0 | 54 |
 | S4 | 5 | 0 | 0 | 0 | 5 |
-| **total** | **190** | **10** | **9** | **28** | **143** |
+| **total** | **190** | **13** | **10** | **30** | **137** |
 
 ## S1 (37)
 
@@ -96,11 +96,11 @@ truth**, and the summary is computed from it.
 | `CLI-07` | client | DX | The test gate cannot see this package | vitest.config.ts:7,18; 0 tests in core/, auth/, platform/ | **UNVERIFIED** | — |
 | `CLI-08` | client | AX | Error containment implemented once, for one surface | 1 boundary in 291 files (editor-gate.tsx:12) | **UNVERIFIED** | — |
 | `CLI-09` | client | DX | Duplicated source of truth: 170 fetch sites re-declare server payloads | 1 imported contract vs 31 hand-declared payload types; 7 of 14 sampled exist | **UNVERIFIED** | — |
-| `CON-02` | contracts | AX | Duplicated source of truth survives the fix that claimed it | admin-panel-prefetch.ts:9-12 | **UNVERIFIED** | — |
+| `CON-02` | contracts | AX | Duplicated source of truth survives the fix that claimed it | admin-panel-prefetch.ts:9-12 | **OPEN** | Re-scoped 2026-11-29: `packages/client/src/platform/admin-panel-prefetch.ts:9-12` declares a local `EdgeSchemaResponse` ({layout, renderAs}) that duplicates the shared contract shape. |
 | `CON-03` | contracts | AX | Ambiguous ownership: routes and paths have no contract home | 2 importers vs 297 routes | **UNVERIFIED** | — |
-| `DOC-02` | documents | AX | Duplicated source of truth | manifest.ts:8-14 | **UNVERIFIED** | — |
-| `DOC-03` | documents | AX | Duplicated source of truth (union re-enumerated) | schema.ts:2-14 | **UNVERIFIED** | — |
-| `DOC-04` | documents | SM | Duplicated code, diverged; dead code | richtext.ts:10-36 | **UNVERIFIED** | — |
+| `DOC-02` | documents | AX | Duplicated source of truth | manifest.ts:8-14 | **FIXED** | Verified 2026-11-29: `CatalogManifestRemote` has exactly one declaration (`packages/documents/src/manifest.ts:8`); the tenant re-export was deleted in an earlier pass. |
+| `DOC-03` | documents | AX | Duplicated source of truth (union re-enumerated) | schema.ts:2-14 | **FIXED** | Verified 2026-11-29: `domains/documents/schema.ts` no longer re-enumerates a document-type union; the type is text with a documented comment, and `DocumentType` lives once in `ports/common.ts`. |
+| `DOC-04` | documents | SM | Duplicated code, diverged; dead code | richtext.ts:10-36 | **FIXED** | Verified 2026-11-29: `documents/richtext.ts` no longer exists (deleted as dead code in B5). |
 | `EVAL-01` | eval | DDD | Boolean-blindness (a verdict is one boolean) | index.ts:159 | **UNVERIFIED** | — |
 | `EVAL-03` | eval | AX | Leaky abstraction (no Observation seam) | checks/browser.ts:37 | **UNVERIFIED** | — |
 | `EVAL-04` | eval | AX | Duplicated source of truth (cache identity ≠ assertion) | index.ts:49-59 | **UNVERIFIED** | — |
@@ -119,9 +119,9 @@ truth**, and the summary is computed from it.
 | `LAY-01` | layout-defaults | DX/AX | No validation of defaults against the catalogue props | index.ts:50; layout-helpers.ts:14-18; manifest.ts:128 | **UNVERIFIED** | — |
 | `LAY-02` | layout-defaults | DDD | Product spec carries tenant identity (brand data in a shared default) | specs.ts:43-64 vs RFC :773 | **UNVERIFIED** | — |
 | `LAY-04` | layout-defaults | OPS | No update path: a published default is never re-synced | layout-defaults.ts:77-85; index.ts:57 | **UNVERIFIED** | — |
-| `SEED-01` | seeding | SEC | Context boundary violated by direct table/HTTP knowledge | commerce/index.ts:698-708 | **UNVERIFIED** | — |
+| `SEED-01` | seeding | SEC | Context boundary violated by direct table/HTTP knowledge | commerce/index.ts:698-708 | **PARTIAL** | Re-scoped 2026-11-29: seeding now writes evidence through the evidence service port, but still opens its own database connection (`createDatabase(DATABASE_URL)` in the commerce profile). |
 | `SEED-02` | seeding | OPS | Hidden temporal coupling — a re-run is not a no-op | platform/index.ts:531-532 | **UNVERIFIED** | — |
-| `SEED-03` | seeding | OPS | Boolean-blindness — `dryRun` is a field, not a behaviour | index.ts:13 | **UNVERIFIED** | — |
+| `SEED-03` | seeding | OPS | Boolean-blindness — `dryRun` is a field, not a behaviour | index.ts:13 | **OPEN** | Verified 2026-11-29: `dryRun` is a required option field that no seeding code reads (only the type, the CLI's `false`, and tests); it is a field, not a behaviour. |
 | `SRV-C-03` | server-01-composition | DDD | Event as notification; no outbox | redis-fanout.ts:23-26; 17/34 void publishes | **UNVERIFIED** | — |
 | `SRV-C-04` | server-01-composition | AX | Inappropriate intimacy (table + adapter) | 11 files: 6 adapter, 5 schema | **UNVERIFIED** | — |
 | `SRV-C-05` | server-01-composition | SM | Inconsistent error taxonomy + swallowing | 123 plain Error; 160/176 silent catches | **UNVERIFIED** | — |
