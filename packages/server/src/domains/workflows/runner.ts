@@ -1,5 +1,4 @@
 import {
-  compileTransformExpression,
   durationToMs,
   END_TARGET,
   WORKFLOW_LIMITS,
@@ -7,6 +6,7 @@ import {
   type WorkflowStep,
   type WorkflowStepType,
 } from "./document";
+import { compileTransformExpression } from "./expressions";
 import type {
   AwaitedEvent,
   ExportHandler,

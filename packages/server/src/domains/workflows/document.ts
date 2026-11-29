@@ -1,5 +1,5 @@
-import jsonata from "jsonata";
 import { z } from "zod";
+import { validateTransformExpression } from "./expressions";
 
 /**
  * WORKFLOW P0 — the document grammar (RFC-WORKFLOW-001 §4, WORKFLOW-BUILD-SEQUENCE P0).
@@ -348,30 +348,6 @@ export function durationToMs(duration: WorkflowDuration): number {
   if (typeof duration.hours === "number") return duration.hours * 3_600_000;
   if (typeof duration.days === "number") return duration.days * 86_400_000;
   return 0;
-}
-
-/**
- * Transform expressions are JSONata — pure, total, no I/O (RFC-001 §12). The determinism denylist is
- * deliberate: an audit record replays facts, so a transform that reads the clock or a random source
- * would make the same run unreproducible. `$eval` is refused outright rather than sandboxed.
- */
-const NON_DETERMINISTIC = /\$(now|millis|random|eval|env)\s*\(/;
-
-export function validateTransformExpression(expr: string): string | null {
-  if (NON_DETERMINISTIC.test(expr)) {
-    return "The expression calls $now/$millis/$random/$eval/$env; a transform must be a pure mapping.";
-  }
-  try {
-    jsonata(expr);
-    return null;
-  } catch (cause) {
-    return `The JSONata expression does not parse: ${cause instanceof Error ? cause.message : String(cause)}`;
-  }
-}
-
-/** Compile once per execution site; the validator uses the same parser. */
-export function compileTransformExpression(expr: string) {
-  return jsonata(expr);
 }
 
 export type WorkflowIssueCode =

@@ -26,9 +26,9 @@ generated from the status JSON; the summary is computed from the rows.
 |---|---|---|---|---|---|
 | S1 | 37 | 8 | 11 | 18 | 0 |
 | S2 | 94 | 24 | 9 | 61 | 0 |
-| S3 | 54 | 5 | 3 | 46 | 0 |
+| S3 | 54 | 5 | 4 | 45 | 0 |
 | S4 | 5 | 0 | 1 | 4 | 0 |
-| **total** | **190** | **37** | **24** | **129** | **0** |
+| **total** | **190** | **37** | **25** | **128** | **0** |
 
 ## S1 (37)
 
@@ -215,7 +215,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `SRV-CM-10` | server-04-comms-integrations | SCALE | Duplicated source of truth (cache) | secrets/service.ts:185 | **PARTIAL** | 2026-11-29: the dangerous half is fixed — Vault reads now distinguish 404 (absent -> null) from 403/5xx/unreachable/malformed (ServiceUnavailable, fail closed), so a permission error can no longer read as 'no secret' and fall through to the platform key. Remaining: `resolveCommsCredentials` still performs up to five secret reads per send with no cache (the LLM path has one). Tests: secrets/adapters/vault.test.ts (404 null; 403/500/network/malformed throw 503). |
 | `SRV-CM-11` | server-04-comms-integrations | SM | Duplicated code · long switch | adapters/email/index.ts:18 | **OPEN** | Three parallel provider switches remain across 32 adapter files; no descriptor. |
 | `SRV-CM-12` | server-04-comms-integrations | DDD | Context boundary violated | integrations/service.ts:367 | **OPEN** | `proxyProvider` forwards caller-chosen endpoint/method/headers with no allowlist. |
-| `SRV-EX-11` | server-05-execution | SM | Divergent change | document.ts:24-36,249-275,288-330; runner.ts:383-541 | **OPEN** | Five lockstep workflow step lists remain; compileTransformExpression still in the contract module. |
+| `SRV-EX-11` | server-05-execution | SM | Divergent change | document.ts:24-36,249-275,288-330; runner.ts:383-541 | **PARTIAL** | 2026-11-29: the expression engine moved out of the published contract (workflows/expressions.ts owns jsonata, validation and compilation; document.ts only validates through it; runner imports the engine module). Tests: workflows/contract-boundary.test.ts. Remaining: the five lockstep step lists and the property-keyed step shape — a discriminated-union rewrite of a 778-line contract used by seeds and tests, taken as its own issue. |
 | `SRV-EX-12` | server-05-execution | OPS | Unbounded fan-out | workflows/api.ts:169-193; bootstrap.ts:533 | **OPEN** | Parked 2026-11-29 (decision section 20): bounding the events route needs either a queue-backed hand-off or a sweep for waiting runs that were not delivered; a naive timeout would strand claimed runs with no retry path. |
 | `SRV-DO-11` | server-06-data-and-release | DX | Primitive obsession (unvalidated query params) | domains/analytics/query-filters.ts:7 | **FIXED** | Fixed 2026-11-29: request dates and limits are parsed by `parseOptionalDate`/`parseLimit` (invalid date or non-positive limit -> 400; inverted range and future `to` rejected; limit capped at 500) instead of `new Date(raw)` and `body.limit` flowing into the query layer. Tests: analytics/http/query-filters.test.ts. |
 | `SRV-DO-12` | server-06-data-and-release | AX | Hidden temporal coupling (process role from env) | domains/eval/index.ts:26 | **OPEN** | Parked 2026-11-29 (decision section 24): workers start inside domain factories gated by `workersEnabled()` (RUN_WORKERS, default true) and `createApp` has no explicit flag; making the replica role explicit means threading a composition flag through every domain — a refactor, not a two-line change. |

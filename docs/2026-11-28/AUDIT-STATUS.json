@@ -632,8 +632,8 @@
     "Fixed 2026-11-29: the machine normalizer now rejects entry/exit/transition actions (the engine has no action runner; they were normalized and silently never executed) and the normalized shape no longer carries dead fields. Tests: machines/machine-actions.test.ts (entry, exit, transition actions rejected; action-free machine unchanged)."
   ],
   "SRV-EX-11": [
-    "OPEN",
-    "Five lockstep workflow step lists remain; compileTransformExpression still in the contract module."
+    "PARTIAL",
+    "2026-11-29: the expression engine moved out of the published contract (workflows/expressions.ts owns jsonata, validation and compilation; document.ts only validates through it; runner imports the engine module). Tests: workflows/contract-boundary.test.ts. Remaining: the five lockstep step lists and the property-keyed step shape — a discriminated-union rewrite of a 778-line contract used by seeds and tests, taken as its own issue."
   ],
   "SRV-EX-12": [
     "OPEN",
