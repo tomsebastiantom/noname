@@ -1,0 +1,342 @@
+{
+  "AUTH-01": [
+    "FIXED",
+    "Verified 2026-11-29: role/permission vocabulary has one code owner (`packages/auth/src/permissions.ts`); the remaining copies are frozen dated docs, not live sources."
+  ],
+  "AUTH-02": [
+    "PARTIAL",
+    "Verified 2026-11-29: `PLATFORM_ONLY_PERMISSIONS` deny-list excludes platform powers, but the model stays subtractive — a new platform-only permission is auto-granted until listed."
+  ],
+  "AUTH-03": [
+    "OPEN",
+    "Re-scoped 2026-11-29: `packages/workers/src/auth.ts` catch blocks return null (lines ~24, ~70), so a JWKS/verify failure is indistinguishable from 'no token'; the cited verify.ts/userinfo.ts no longer exist."
+  ],
+  "AUTH-04": [
+    "FIXED",
+    "Re-scoped 2026-11-29: no `throw` remains in the edge-assertion modules; invalid or missing configuration returns null and the middleware answers 401 (fail closed)."
+  ],
+  "BSDK-01": [
+    "FIXED",
+    "Verified 2026-11-29: the cited modules (analytics.ts/errors.ts/replay.ts) no longer exist; the SDK is index.ts + types.ts. The per-module redaction split is gone with them."
+  ],
+  "BSDK-02": [
+    "PARTIAL",
+    "Verified 2026-11-29: `breadcrumbsEnabled` (types.ts:149) and `respectGPC` (types.ts:182) are declared and never referenced by the implementation; other option leaves are consumed."
+  ],
+  "BSDK-03": [
+    "OPEN",
+    "Re-scoped 2026-11-29: `init()` still throws on DNT/GPC (`index.ts` privacy check), so opt-out is modelled as an exception."
+  ],
+  "BSDK-04": [
+    "OPEN",
+    "Re-scoped 2026-11-29: `core/transport.ts` buffers without a cap and fetches without an AbortController timeout."
+  ],
+  "BSDK-05": [
+    "OPEN",
+    "Re-scoped 2026-11-29: `currentUser`/`userIdentified`/`analyticsContext` are mutable module-closure fields read both directly and through getters."
+  ],
+  "BSDK-06": [
+    "FIXED",
+    "Re-scoped 2026-11-29: the replay module receives `sessionId` from `index.ts`; the id is no longer owned by the sampler."
+  ],
+  "BSDK-07": [
+    "OPEN",
+    "Re-scoped 2026-11-29: `modules/flags.ts` catches and returns empty results, so a flag failure is indistinguishable from 'no flags'."
+  ],
+  "BSDK-08": [
+    "OPEN",
+    "Re-scoped 2026-11-29: `modules/trace.ts` uses module-scope `let` state and patches `window.fetch` with no restore/`destroy` anywhere."
+  ],
+  "CAT-01": [
+    "PARTIAL",
+    "Verified 2026-11-29: layout create/update validate metadata before persisting; the catalog schema validator is not the write gate."
+  ],
+  "CAT-02": [
+    "OPEN",
+    "Verified 2026-11-29: components/actions are hand-written; no type generation from the zod schemas."
+  ],
+  "CLI-03": [
+    "OPEN",
+    "Verified 2026-11-29: remote components run in the origin; no integrity or origin restriction."
+  ],
+  "CON-01": [
+    "OPEN",
+    "Verified 2026-11-29: `@noname/contracts` is type-only in the server; schemas parse only in the package's own tests."
+  ],
+  "CON-02": [
+    "OPEN",
+    "Re-scoped 2026-11-29: `packages/client/src/platform/admin-panel-prefetch.ts:9-12` declares a local `EdgeSchemaResponse` ({layout, renderAs}) that duplicates the shared contract shape."
+  ],
+  "DOC-01": [
+    "OPEN",
+    "Verified 2026-11-29: no `schemaVersion` anywhere under `domains/documents`; rows carry an optimistic `version` only."
+  ],
+  "DOC-02": [
+    "FIXED",
+    "Verified 2026-11-29: `CatalogManifestRemote` has exactly one declaration (`packages/documents/src/manifest.ts:8`); the tenant re-export was deleted in an earlier pass."
+  ],
+  "DOC-03": [
+    "FIXED",
+    "Verified 2026-11-29: `domains/documents/schema.ts` no longer re-enumerates a document-type union; the type is text with a documented comment, and `DocumentType` lives once in `ports/common.ts`."
+  ],
+  "DOC-04": [
+    "FIXED",
+    "Verified 2026-11-29: `documents/richtext.ts` no longer exists (deleted as dead code in B5)."
+  ],
+  "EVAL-01": [
+    "PARTIAL",
+    "Verified 2026-11-29: the gate verdict is still a single `passed: boolean`, but `@noname/eval` derives it from `CheckResult[]`, so the evidence exists behind the boolean."
+  ],
+  "EVAL-02": [
+    "OPEN",
+    "Verified 2026-11-29: the eval worker has no per-job deadline or budget; a sweep can run unbounded."
+  ],
+  "EVAL-10": [
+    "OPEN",
+    "Verified 2026-11-29: `eval/schema.ts` has no run table; the decision is written through the evidence service."
+  ],
+  "EXT-01": [
+    "OPEN",
+    "Verified 2026-11-29: no extension host/sandbox; remotes load via module-federation `loadRemote`."
+  ],
+  "EXT-02": [
+    "OPEN",
+    "Verified 2026-11-29: the manifest hash feeds the cache key only; no artifact verification."
+  ],
+  "EXT-05": [
+    "OPEN",
+    "Verified 2026-11-29: extension lifecycle is a module-scope `wiredLifecycle` set plus a `window.addEventListener`; listeners are never removed and there is no teardown."
+  ],
+  "LAY-03": [
+    "FIXED",
+    "Verified 2026-11-29: `specProps` throws on duplicate keys; the login spec really passed `providers` twice and the stale array is removed. Test in `packages/documents/src/catalog-props.test.ts`. Commit 6dca782."
+  ],
+  "SEED-01": [
+    "PARTIAL",
+    "Re-scoped 2026-11-29: seeding now writes evidence through the evidence service port, but still opens its own database connection (`createDatabase(DATABASE_URL)` in the commerce profile)."
+  ],
+  "SEED-03": [
+    "OPEN",
+    "Verified 2026-11-29: `dryRun` is a required option field that no seeding code reads (only the type, the CLI's `false`, and tests); it is a field, not a behaviour."
+  ],
+  "SRV-C-01": [
+    "OPEN",
+    "Verified 2026-11-29: `bootstrap.ts` is 1007 lines and mounts 30 route groups; the root still owns domain wiring and invariants (god module)."
+  ],
+  "SRV-C-02": [
+    "PARTIAL",
+    "Verified 2026-11-29: three `eventBus.subscribe` sites in bootstrap plus a separate SSE hub; event ownership remains split."
+  ],
+  "SRV-C-03": [
+    "OPEN",
+    "Verified 2026-11-29: no outbox; 18 of 45 `eventBus.publish` calls are fire-and-forget `void`, so an event can be lost with the mutation that caused it."
+  ],
+  "SRV-C-05": [
+    "OPEN",
+    "Verified 2026-11-29: 197 `throw new Error(` in server src (up from 123) and 106 `catch {` blocks; the error taxonomy is still inconsistent."
+  ],
+  "SRV-C-06": [
+    "OPEN",
+    "Verified 2026-11-29: 44 module-scope `let` declarations in server src (up from 14); static global state has grown."
+  ],
+  "SRV-CM-01": [
+    "FIXED (provisional)",
+    "Verified 2026-11-29: sendgrid/brevo/postmark/mailgun accepted unsigned events with the key unset. `webhook-verification.ts` + guards; production rejects, `COMMS_ALLOW_UNVERIFIED_WEBHOOKS=true` is the local escape. Commit 96160cb."
+  ],
+  "SRV-CM-02": [
+    "OPEN",
+    "Verified 2026-11-29: delivery `status` is a bare `text` column; no aggregate, constraint or state machine."
+  ],
+  "SRV-CM-03": [
+    "OPEN",
+    "Verified 2026-11-29: no outbox for comms; delivery insert + queue add remain two unreconciled steps."
+  ],
+  "SRV-CM-04": [
+    "OPEN",
+    "Verified 2026-11-29: each provider normalizes its own events; the shared port normalizes shape only."
+  ],
+  "SRV-CM-06": [
+    "OPEN",
+    "Verified 2026-11-29: the Resend adapter calls `fetch` directly with no timeout/abort and derives a default sender from credentials."
+  ],
+  "SRV-CM-07": [
+    "OPEN",
+    "Verified 2026-11-29: retry updates the delivery row to `queued` and then adds the queue job as two unreconciled steps (no outbox)."
+  ],
+  "SRV-CX-01": [
+    "FIXED",
+    "Verified 2026-11-29: `preview/token.ts` throws in production without `PREVIEW_SESSION_SECRET`/`AUTH_SECRET`; `shared/production-secrets.ts` refuses it at boot."
+  ],
+  "SRV-CX-02": [
+    "PARTIAL",
+    "Verified 2026-11-29: `documents/ports.ts` is split into per-aggregate files with a barrel (B4 slice), but `DocumentStorage` remains a 30-method repository (parked on decision for type-scoped repositories)."
+  ],
+  "SRV-CX-03": [
+    "PARTIAL",
+    "Verified 2026-11-29: layout update now enforces optimistic concurrency (ifMatchUpdatedAt) and write-path metadata validation; the aggregate-lifecycle invariant the audit cites is still not owned by an entity."
+  ],
+  "SRV-CX-05": [
+    "FIXED",
+    "Verified 2026-11-29: evaluation is `POST /evaluate` and `POST /evaluate-batch`; no GET path writes evaluations."
+  ],
+  "SRV-CX-06": [
+    "OPEN",
+    "Verified 2026-11-29: `cleanupExpiredExperienceDecisions` issues an unbounded `DELETE` and is called from the ledger read/write path (`audiences/service.ts:261`)."
+  ],
+  "SRV-CX-07": [
+    "OPEN",
+    "Verified 2026-11-29: `documents/refs/resolve.ts` awaits `storage.findDocumentById` per referenced id in a loop (N+1)."
+  ],
+  "SRV-CX-08": [
+    "OPEN",
+    "Verified 2026-11-29: four callers still read `storage.getTenantSettings` directly (`locale.ts:13`, `richtext-field-resolve.ts:26`, `pages.service.ts:25`, `service.ts:42`); only the fifth uses the cached service."
+  ],
+  "SRV-CX-09": [
+    "OPEN",
+    "Verified 2026-11-29: activity receipts are destroyed on completion (status processed, subject nulled, facts emptied) and no recompute/backfill path exists."
+  ],
+  "SRV-CX-10": [
+    "OPEN",
+    "Verified 2026-11-29: the richtext room silently returns when the row is missing/not-draft (`richtext-yjs-room.ts:149`); the only durable write is the 5s timer."
+  ],
+  "SRV-CX-11": [
+    "OPEN",
+    "Verified 2026-11-29: the collab ticket is verified once at open with no heartbeat/expiry check and no sweep; rooms are removed only on close."
+  ],
+  "SRV-DO-01": [
+    "PARTIAL",
+    "Verified 2026-11-29: `cleanupExpiredExperienceDecisions()` still runs inside the resolve/decision path (hidden I/O); invariant checks throw domain errors."
+  ],
+  "SRV-DO-02": [
+    "OPEN",
+    "Verified 2026-11-29: `edge/service.ts` still calls `analytics.ingestServerEvent(...)` inline in the render path (hidden coupling to another domain)."
+  ],
+  "SRV-DO-03": [
+    "OPEN",
+    "Verified 2026-11-29: `verifyAuditChain` exists but is referenced only by its own tests; no route, worker or startup check runs it."
+  ],
+  "SRV-DO-04": [
+    "OPEN",
+    "Verified 2026-11-29: `integrityHash` is declared (ports + column) and never computed; no GRANT/REVOKE roles exist, so immutability is convention-only."
+  ],
+  "SRV-DO-05": [
+    "OPEN — SECURITY",
+    "Verified 2026-11-29: `dataset.permission` is declared and never read; the route only requires REPORTS_EXPORT/READ, so a caller can export high-PII datasets (e.g. forms.submissions) regardless of the dataset's own permission. Coarse gate holds; granularity is missing."
+  ],
+  "SRV-DO-06": [
+    "OPEN",
+    "Verified 2026-11-29: `drizzle.config.ts` lists 21 schema files while `src/drizzle.ts` imports 13 — two divergent lists, the third in the migration scripts."
+  ],
+  "SRV-DO-07": [
+    "OPEN",
+    "Verified 2026-11-29: migrations still add NOT NULL columns without backfill and rebuild indexes non-concurrently; `classify` files ADD COLUMN as expand and is not in `verify`."
+  ],
+  "SRV-DO-08": [
+    "OPEN",
+    "Verified 2026-11-29: ClickHouse schema is created/altered by app code (eight idempotent ALTERs) with no SQL ledger."
+  ],
+  "SRV-DO-09": [
+    "OPEN",
+    "Verified 2026-11-29: six schedule definitions and three retention gates are hardcoded; comms_deliveries/schedule_runs/document_ops have no delete path."
+  ],
+  "SRV-DO-10": [
+    "OPEN",
+    "Verified 2026-11-29: `schedule_runs` has no schedule_id index though the store filters it; several other hot indexes are missing/partial as cited."
+  ],
+  "SRV-EX-01": [
+    "OPEN",
+    "Verified 2026-11-29: `MachineDefinition`, `WorkflowDefinitionRow`, `CreateDefinitionInput` remain separate declarations with overlapping fields."
+  ],
+  "SRV-EX-02": [
+    "PARTIAL",
+    "Verified 2026-11-29: the composite executor is now a two-branch dispatch (`orchestrate` -> mastra, else legacy); the long type-tag switch is gone, the tag branch remains."
+  ],
+  "SRV-EX-03": [
+    "OPEN",
+    "Verified 2026-11-29: `runSubWorkflow` creates a run unconditionally with no (parentRunId,parentStepId) lookup, and no step-effects ledger table exists."
+  ],
+  "SRV-EX-04": [
+    "PARTIAL",
+    "Verified 2026-11-29: the sweep's resume path is now bounded (`withTimeout` per item, lease-based reclaim on expiry) instead of relying on unbounded temporal coupling."
+  ],
+  "SRV-EX-05": [
+    "OPEN",
+    "Verified 2026-11-29: `cancelRun` reads without a claim and writes `cancelled`; the lease-token CAS can silently drop the write; no per-step status/abort check."
+  ],
+  "SRV-EX-06": [
+    "OPEN",
+    "Verified 2026-11-29: retry is a hand-rolled loop with no delay/jitter, and BullMQ retry literals remain; no shared RetryPolicy."
+  ],
+  "SRV-EX-07": [
+    "OPEN",
+    "Verified 2026-11-29: sweep callers pass the literal 50 while `SWEEP_BATCH = 100`; the service caps by the caller's limit, so 100 is never reached."
+  ],
+  "SRV-EX-08": [
+    "OPEN",
+    "Verified 2026-11-29: the nango trigger tool is built without a subject and the guard reads only `denied`; the five human_approval labels gate nothing."
+  ],
+  "SRV-EX-09": [
+    "OPEN",
+    "Verified 2026-11-29: `body.prompt` reaches the service with no length bound and no per-org token/cost ceiling; the accumulator records but never enforces."
+  ],
+  "SRV-EX-10": [
+    "OPEN",
+    "Verified 2026-11-29: the machine actor builder emits only `{type,on}`; entry/exit and transition actions are declared and normalized but never executed or rejected."
+  ],
+  "SRV-ID-01": [
+    "PARTIAL",
+    "Verified 2026-11-29: site→org (`shared/site-id.ts`) and header identity (`shared/org.ts`) are each owned, but nothing asserts they agree; a single `requireActingOrg(c)` guard is missing."
+  ],
+  "SRV-ID-02": [
+    "OPEN — SAFETY",
+    "Verified 2026-11-29: tuples use `objectId: collection.slug`; `(orgId, slug)` is per-org unique, so two tenants with the same slug share one Keto object. Blocked on the owner decision (FINDINGS-STATUS §13)."
+  ],
+  "SRV-ID-03": [
+    "FIXED (provisional)",
+    "Verified 2026-11-29: identity headers were trusted with no secret. Production now returns 503 when `WORKER_SERVER_SECRET` is unset; 4 tests in `shared/org-identity-guard.test.ts`. Commit 132c99b."
+  ],
+  "SRV-ID-04": [
+    "OPEN",
+    "Verified 2026-11-29: `GET /:type` gates on CONTENT_DRAFT_WRITE and returns `findByType` raw; `clientSecret` is a required document field and no redaction/secretRef exists."
+  ],
+  "SRV-ID-05": [
+    "OPEN",
+    "Verified 2026-11-29: the auth barrel still re-exports the ZITADEL adapter (`auth/index.ts:58`) while importing domain ports; no identity/authorization split exists."
+  ],
+  "SRV-ID-06": [
+    "OPEN",
+    "Verified 2026-11-29: `provisioningState: input.provisioningState ?? \"ready\"` and the column default are still `ready`; two routers still share one prefix."
+  ],
+  "SRV-ID-07": [
+    "OPEN",
+    "Verified 2026-11-29: `purgeTenant` deletes only ZITADEL + provisioning/directory rows; documents and the Redis manifest survive and `/resolve/:slug` keeps serving the slug."
+  ],
+  "SRV-ID-08": [
+    "OPEN",
+    "Verified 2026-11-29: `ensureOrg` still lists up to 100 orgs and matches by name with no stored external org id, so retries re-create; retry classification is regex over error text."
+  ],
+  "SRV-ID-09": [
+    "OPEN",
+    "Verified 2026-11-29: the ZITADEL client maps failures to `UnauthorizedError(body.message)` and `error-handler` renders `err.message` verbatim; no error mapping module exists."
+  ],
+  "VER-01": [
+    "OPEN",
+    "Re-scoped 2026-11-29: `commerce/capabilities.ts:615` hardcodes `orderStates = [paid, cancelled, fulfilled]` while `extensions/src/commerce/machines/cart.json` defines six states including `refund_pending`, `refunded`, `payment_failed`. The hardcoded list is already stale."
+  ],
+  "VER-02": [
+    "OPEN",
+    "Re-scoped 2026-11-29: the refund capability calls `provider.createRefund(...)` before `changeOrderState` commits the transition; a failed commit leaves an external refund with no order state change."
+  ],
+  "WRK-01": [
+    "OPEN — SAFETY",
+    "Verified 2026-11-29: the literals are in the current tree (docker-compose, config, deploy overlay, seeding, init scripts, smoke) and in history (147b900). 13 docs redacted; runtime files untouched pending rotation (FINDINGS-STATUS §14)."
+  ],
+  "WRK-02": [
+    "FIXED",
+    "Re-scoped 2026-11-29: the worker resolves slug -> org through `/api/tenants/resolve` (`resolve-slug.ts`) and builds the HMAC identity from the resolved org; the caller no longer chooses the signed org."
+  ],
+  "WRK-03": [
+    "OPEN",
+    "Re-scoped 2026-11-29: the storefront cache key is `bot-schema:${siteId}:${pathname}` — both request-controlled text with no allowlist/validation, so arbitrary keys can be written to KV."
+  ]
+}

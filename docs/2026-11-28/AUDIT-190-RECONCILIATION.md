@@ -1,7 +1,8 @@
 # 190-finding audit — live reconciliation
 
 > Source pack: [docs/2026-11-26/code-audit/FINDINGS-INDEX.md](../2026-11-26/code-audit/FINDINGS-INDEX.md)
-> (190 findings). This file is the **live** tracker; the source pack stays frozen.
+> (190 findings, frozen). Status data: [AUDIT-STATUS.json](AUDIT-STATUS.json).
+> Regenerate with `node scripts/build-audit-reconciliation.mjs` — never edit this file by hand.
 
 ## Method
 
@@ -10,25 +11,24 @@ Each finding is verified against today's code before its status changes.
 - **FIXED** — the cited mechanism exists and a test/commit proves it.
 - **PARTIAL** — the mechanism exists for some paths; the remaining paths are named.
 - **OPEN** — verified still present.
-- **PARKED** — blocked on an owner decision (FINDINGS-STATUS §10/§12/§13).
-- **UNVERIFIED** — not yet checked.
+- **PARKED** — blocked on an owner decision (FINDINGS-STATUS §10/§12/§13/§14).
+- **UNVERIFIED** — not yet checked, or the cited evidence moved beyond confident mapping.
 
 ## Correction (2026-11-29)
 
-The first generated version rendered ids with doubled backticks, so every status edit silently
-no-op'd: the summary counted findings as verified while the rows still said UNVERIFIED. The file is
-regenerated deterministically from the index with the statuses applied; **the row is the source of
-truth**, and the summary is computed from it.
+An earlier generated version rendered ids with doubled backticks, so status edits silently no-op'd and
+the summary counted findings as verified while the rows still said UNVERIFIED. The register is now
+generated from the status JSON; the summary is computed from the rows.
 
 ## Summary
 
 | Severity | Findings | Fixed | Partial | Open | Unverified |
 |---|---|---|---|---|---|
 | S1 | 37 | 7 | 9 | 21 | 0 |
-| S2 | 94 | 6 | 3 | 19 | 66 |
+| S2 | 94 | 6 | 3 | 39 | 46 |
 | S3 | 54 | 0 | 0 | 0 | 54 |
 | S4 | 5 | 0 | 0 | 0 | 5 |
-| **total** | **190** | **13** | **12** | **40** | **125** |
+| **total** | **190** | **13** | **12** | **60** | **105** |
 
 ## S1 (37)
 
@@ -126,38 +126,38 @@ truth**, and the summary is computed from it.
 | `SRV-C-04` | server-01-composition | AX | Inappropriate intimacy (table + adapter) | 11 files: 6 adapter, 5 schema | **UNVERIFIED** | — |
 | `SRV-C-05` | server-01-composition | SM | Inconsistent error taxonomy + swallowing | 123 plain Error; 160/176 silent catches | **OPEN** | Verified 2026-11-29: 197 `throw new Error(` in server src (up from 123) and 106 `catch {` blocks; the error taxonomy is still inconsistent. |
 | `SRV-C-06` | server-01-composition | AX | Static global state / temporal coupling | 14 module-scope let, 9 setters | **OPEN** | Verified 2026-11-29: 44 module-scope `let` declarations in server src (up from 14); static global state has grown. |
-| `SRV-ID-04` | server-02-identity-tenancy | SEC | Inappropriate intimacy — identity credential inside a content aggregate | documents/content-types/auth-provider/content.ts:73; documents/routes/conten | **OPEN** | Re-scoped 2026-11-29: `documents/content-types/auth-provider/content.ts:9-18` stores `clientSecret` in `AuthProviderEntryData`, i.e. an identity credential inside a content aggregate. |
-| `SRV-ID-05` | server-02-identity-tenancy | AX/DDD | Ambiguous ownership — auth is a utility library *and* adapter hub | 5 files / 11 imports; 53 importers | **UNVERIFIED** | — |
-| `SRV-ID-06` | server-02-identity-tenancy | DDD | Two writers for tenant lifecycle; `ready` is the default | tenant-registry/adapters/postgres.ts:53; bootstrap.ts:886-889 | **UNVERIFIED** | — |
-| `SRV-ID-07` | server-02-identity-tenancy | OPS | Purge removes the control plane and leaves the data plane serving | bootstrap.ts:566-596 vs tenant/routes/resolve.ts:21-23 | **OPEN** | Verified 2026-11-29: `purgeTenant` deletes the ZITADEL org, provisioning rows and directory rows but not tenant settings/content; the resolve route keeps serving from the remaining settings. |
-| `SRV-ID-08` | server-02-identity-tenancy | OPS | Transaction script with no compensation envelope for an external aggregate | provisioning/service.ts:255-273; provisioning/adapters/zitadel.ts:77-84 | **UNVERIFIED** | — |
-| `SRV-ID-09` | server-02-identity-tenancy | SM/SEC | Upstream IdP error text becomes the client-facing error | adapters/zitadel/client.ts:97,123; shared/error-handler.ts:8 | **UNVERIFIED** | — |
+| `SRV-ID-04` | server-02-identity-tenancy | SEC | Inappropriate intimacy — identity credential inside a content aggregate | documents/content-types/auth-provider/content.ts:73; documents/routes/conten | **OPEN** | Verified 2026-11-29: `GET /:type` gates on CONTENT_DRAFT_WRITE and returns `findByType` raw; `clientSecret` is a required document field and no redaction/secretRef exists. |
+| `SRV-ID-05` | server-02-identity-tenancy | AX/DDD | Ambiguous ownership — auth is a utility library *and* adapter hub | 5 files / 11 imports; 53 importers | **OPEN** | Verified 2026-11-29: the auth barrel still re-exports the ZITADEL adapter (`auth/index.ts:58`) while importing domain ports; no identity/authorization split exists. |
+| `SRV-ID-06` | server-02-identity-tenancy | DDD | Two writers for tenant lifecycle; `ready` is the default | tenant-registry/adapters/postgres.ts:53; bootstrap.ts:886-889 | **OPEN** | Verified 2026-11-29: `provisioningState: input.provisioningState ?? "ready"` and the column default are still `ready`; two routers still share one prefix. |
+| `SRV-ID-07` | server-02-identity-tenancy | OPS | Purge removes the control plane and leaves the data plane serving | bootstrap.ts:566-596 vs tenant/routes/resolve.ts:21-23 | **OPEN** | Verified 2026-11-29: `purgeTenant` deletes only ZITADEL + provisioning/directory rows; documents and the Redis manifest survive and `/resolve/:slug` keeps serving the slug. |
+| `SRV-ID-08` | server-02-identity-tenancy | OPS | Transaction script with no compensation envelope for an external aggregate | provisioning/service.ts:255-273; provisioning/adapters/zitadel.ts:77-84 | **OPEN** | Verified 2026-11-29: `ensureOrg` still lists up to 100 orgs and matches by name with no stored external org id, so retries re-create; retry classification is regex over error text. |
+| `SRV-ID-09` | server-02-identity-tenancy | SM/SEC | Upstream IdP error text becomes the client-facing error | adapters/zitadel/client.ts:97,123; shared/error-handler.ts:8 | **OPEN** | Verified 2026-11-29: the ZITADEL client maps failures to `UnauthorizedError(body.message)` and `error-handler` renders `err.message` verbatim; no error mapping module exists. |
 | `SRV-CX-02` | server-03-content-experience | AX | God module / ambiguous ownership | documents/ports.ts:355 | **PARTIAL** | Verified 2026-11-29: `documents/ports.ts` is split into per-aggregate files with a barrel (B4 slice), but `DocumentStorage` remains a 30-method repository (parked on decision for type-scoped repositories). |
 | `SRV-CX-04` | server-03-content-experience | SCALE | Unbounded fan-out on a hot read path, no cache | edge/service.ts:113 | **UNVERIFIED** | — |
 | `SRV-CX-06` | server-03-content-experience | SCALE | Unbounded DELETE in request handling | audiences/adapters/postgres.ts:494 | **OPEN** | Verified 2026-11-29: `cleanupExpiredExperienceDecisions` issues an unbounded `DELETE` and is called from the ledger read/write path (`audiences/service.ts:261`). |
 | `SRV-CX-07` | server-03-content-experience | SCALE | N+1 (loop of awaits on the DB) | refs/resolve.ts:45 | **OPEN** | Verified 2026-11-29: `documents/refs/resolve.ts` awaits `storage.findDocumentById` per referenced id in a loop (N+1). |
-| `SRV-CX-08` | server-03-content-experience | AX | Two readers for one row, one cached | shared/locale.ts:13 | **UNVERIFIED** | — |
-| `SRV-CX-09` | server-03-content-experience | DDD | Derived state stored, not recomputable | activity receipts cleared | **UNVERIFIED** | — |
-| `SRV-CX-10` | server-03-content-experience | OPS | Durability by debounce, silent no-op | richtext-yjs-room.ts:149 | **UNVERIFIED** | — |
-| `SRV-CX-11` | server-03-content-experience | SEC | Authorization evaluated once per socket | collab/routes.ts:173 | **UNVERIFIED** | — |
+| `SRV-CX-08` | server-03-content-experience | AX | Two readers for one row, one cached | shared/locale.ts:13 | **OPEN** | Verified 2026-11-29: four callers still read `storage.getTenantSettings` directly (`locale.ts:13`, `richtext-field-resolve.ts:26`, `pages.service.ts:25`, `service.ts:42`); only the fifth uses the cached service. |
+| `SRV-CX-09` | server-03-content-experience | DDD | Derived state stored, not recomputable | activity receipts cleared | **OPEN** | Verified 2026-11-29: activity receipts are destroyed on completion (status processed, subject nulled, facts emptied) and no recompute/backfill path exists. |
+| `SRV-CX-10` | server-03-content-experience | OPS | Durability by debounce, silent no-op | richtext-yjs-room.ts:149 | **OPEN** | Verified 2026-11-29: the richtext room silently returns when the row is missing/not-draft (`richtext-yjs-room.ts:149`); the only durable write is the 5s timer. |
+| `SRV-CX-11` | server-03-content-experience | SEC | Authorization evaluated once per socket | collab/routes.ts:173 | **OPEN** | Verified 2026-11-29: the collab ticket is verified once at open with no heartbeat/expiry check and no sweep; rooms are removed only on close. |
 | `SRV-CM-05` | server-04-comms-integrations | AX | God module · transaction script | service.ts:224 | **UNVERIFIED** | — |
 | `SRV-CM-06` | server-04-comms-integrations | SCALE | Hidden I/O · magic default | adapters/email/resend.ts:23 | **OPEN** | Verified 2026-11-29: the Resend adapter calls `fetch` directly with no timeout/abort and derives a default sender from credentials. |
 | `SRV-CM-07` | server-04-comms-integrations | SEC | Layer bypass | service.ts:596 | **OPEN** | Verified 2026-11-29: retry updates the delivery row to `queued` and then adds the queue job as two unreconciled steps (no outbox). |
 | `SRV-CM-08` | server-04-comms-integrations | AX | Shared kernel by accident | service.ts:922 | **UNVERIFIED** | — |
 | `SRV-CM-09` | server-04-comms-integrations | OPS | Hidden temporal coupling | schedules/service.ts:191 | **UNVERIFIED** | — |
-| `SRV-EX-03` | server-05-execution | OPS | Ambiguous ownership | workflows/service.ts:179; runner.ts:595,469 | **UNVERIFIED** | — |
-| `SRV-EX-05` | server-05-execution | OPS | Event after the fact | workflows/service.ts:408-431; store.ts:147-155 | **UNVERIFIED** | — |
-| `SRV-EX-06` | server-05-execution | SM | Duplicated code | agent/service.ts:43 + 10 queue files; runner.ts:201,699 | **UNVERIFIED** | — |
-| `SRV-EX-07` | server-05-execution | SCALE | Magic number in a caller | bootstrap.ts:872; service.ts:336; schedules/worker.ts:56 | **UNVERIFIED** | — |
-| `SRV-EX-08` | server-05-execution | SEC | Leaky abstraction | mastra/tools/nango-trigger.ts:17; mastra/guards.ts:34 | **UNVERIFIED** | — |
-| `SRV-EX-09` | server-05-execution | SCALE | Missing value object | mastra/executor.ts:122-123; routes/tasks.ts:69-101 | **UNVERIFIED** | — |
-| `SRV-EX-10` | server-05-execution | SM | Comments as deodorant | machines/engine.ts:415-477 vs ports.ts:9-20 | **UNVERIFIED** | — |
-| `SRV-DO-04` | server-06-data-and-release | SEC | Convention over enforcement | domains/evidence/schema.ts:29 | **UNVERIFIED** | — |
+| `SRV-EX-03` | server-05-execution | OPS | Ambiguous ownership | workflows/service.ts:179; runner.ts:595,469 | **OPEN** | Verified 2026-11-29: `runSubWorkflow` creates a run unconditionally with no (parentRunId,parentStepId) lookup, and no step-effects ledger table exists. |
+| `SRV-EX-05` | server-05-execution | OPS | Event after the fact | workflows/service.ts:408-431; store.ts:147-155 | **OPEN** | Verified 2026-11-29: `cancelRun` reads without a claim and writes `cancelled`; the lease-token CAS can silently drop the write; no per-step status/abort check. |
+| `SRV-EX-06` | server-05-execution | SM | Duplicated code | agent/service.ts:43 + 10 queue files; runner.ts:201,699 | **OPEN** | Verified 2026-11-29: retry is a hand-rolled loop with no delay/jitter, and BullMQ retry literals remain; no shared RetryPolicy. |
+| `SRV-EX-07` | server-05-execution | SCALE | Magic number in a caller | bootstrap.ts:872; service.ts:336; schedules/worker.ts:56 | **OPEN** | Verified 2026-11-29: sweep callers pass the literal 50 while `SWEEP_BATCH = 100`; the service caps by the caller's limit, so 100 is never reached. |
+| `SRV-EX-08` | server-05-execution | SEC | Leaky abstraction | mastra/tools/nango-trigger.ts:17; mastra/guards.ts:34 | **OPEN** | Verified 2026-11-29: the nango trigger tool is built without a subject and the guard reads only `denied`; the five human_approval labels gate nothing. |
+| `SRV-EX-09` | server-05-execution | SCALE | Missing value object | mastra/executor.ts:122-123; routes/tasks.ts:69-101 | **OPEN** | Verified 2026-11-29: `body.prompt` reaches the service with no length bound and no per-org token/cost ceiling; the accumulator records but never enforces. |
+| `SRV-EX-10` | server-05-execution | SM | Comments as deodorant | machines/engine.ts:415-477 vs ports.ts:9-20 | **OPEN** | Verified 2026-11-29: the machine actor builder emits only `{type,on}`; entry/exit and transition actions are declared and normalized but never executed or rejected. |
+| `SRV-DO-04` | server-06-data-and-release | SEC | Convention over enforcement | domains/evidence/schema.ts:29 | **OPEN** | Verified 2026-11-29: `integrityHash` is declared (ports + column) and never computed; no GRANT/REVOKE roles exist, so immutability is convention-only. |
 | `SRV-DO-06` | server-06-data-and-release | OPS | Configuration sprawl (three schema lists) | packages/server/drizzle.config.ts:22 | **OPEN** | Verified 2026-11-29: `drizzle.config.ts` lists 21 schema files while `src/drizzle.ts` imports 13 — two divergent lists, the third in the migration scripts. |
-| `SRV-DO-07` | server-06-data-and-release | OPS | Ambiguous ownership (one journal, 18 owners) | packages/server/drizzle/0009_outstanding_jasper_sitwell.sql:1 | **UNVERIFIED** | — |
-| `SRV-DO-08` | server-06-data-and-release | OPS | Duplicated source of truth (DDL in app code) | domains/analytics/adapters/clickhouse.ts:73 | **UNVERIFIED** | — |
-| `SRV-DO-09` | server-06-data-and-release | SCALE | Missing primitive (retention is opt-in) | shared/retention.ts:55 | **UNVERIFIED** | — |
-| `SRV-DO-10` | server-06-data-and-release | SCALE | Index designed per column, not per query | domains/schedules/schema.ts:50 | **UNVERIFIED** | — |
+| `SRV-DO-07` | server-06-data-and-release | OPS | Ambiguous ownership (one journal, 18 owners) | packages/server/drizzle/0009_outstanding_jasper_sitwell.sql:1 | **OPEN** | Verified 2026-11-29: migrations still add NOT NULL columns without backfill and rebuild indexes non-concurrently; `classify` files ADD COLUMN as expand and is not in `verify`. |
+| `SRV-DO-08` | server-06-data-and-release | OPS | Duplicated source of truth (DDL in app code) | domains/analytics/adapters/clickhouse.ts:73 | **OPEN** | Verified 2026-11-29: ClickHouse schema is created/altered by app code (eight idempotent ALTERs) with no SQL ledger. |
+| `SRV-DO-09` | server-06-data-and-release | SCALE | Missing primitive (retention is opt-in) | shared/retention.ts:55 | **OPEN** | Verified 2026-11-29: six schedule definitions and three retention gates are hardcoded; comms_deliveries/schedule_runs/document_ops have no delete path. |
+| `SRV-DO-10` | server-06-data-and-release | SCALE | Index designed per column, not per query | domains/schedules/schema.ts:50 | **OPEN** | Verified 2026-11-29: `schedule_runs` has no schedule_id index though the store filters it; several other hot indexes are missing/partial as cited. |
 | `SHD-01` | shared | DDD | Shared kernel by accident: another context's vocabulary | comms-providers.ts:1-26 | **UNVERIFIED** | — |
 | `SHD-02` | shared | AX | Duplicated code: the copies the helper was created to delete survive | forms-api.ts:21 | **UNVERIFIED** | — |
 | `SIG-01` | signing | AX | Leaky abstraction: the package owns the signature, not the bytes | index.ts:1-27 | **UNVERIFIED** | — |
