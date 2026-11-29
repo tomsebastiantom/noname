@@ -14,11 +14,7 @@ function dataUrl(config: VaultConfig, logicalPath: string): string {
   return `${base}/v1/${config.mount}/data/${logicalPath}`;
 }
 
-async function vaultFetch(
-  config: VaultConfig,
-  url: string,
-  init?: RequestInit,
-): Promise<Response | null> {
+async function vaultFetch(config: VaultConfig, url: string, init?: RequestInit): Promise<Response> {
   try {
     return await fetch(url, {
       ...init,
@@ -27,9 +23,38 @@ async function vaultFetch(
         ...(init?.headers ?? {}),
       },
     });
-  } catch {
-    return null;
+  } catch (cause) {
+    throw new ServiceUnavailableError("Vault is unreachable", {
+      cause: cause instanceof Error ? cause.message : String(cause),
+    });
   }
+}
+
+/**
+ * Read a secret, distinguishing "absent" from "could not read".
+ *
+ * 404 means the secret does not exist and the caller may use another source. Anything else — a token
+ * that lacks permission, an outage, a malformed response — is a failure and must not be mistaken for
+ * "no secret": silently falling back to a platform key on a 403 has the same shape as a bug in
+ * authorization.
+ */
+async function readSecret(
+  response: Response,
+  path: string,
+): Promise<Record<string, string> | null> {
+  if (response.status === 404) return null;
+  if (!response.ok) {
+    throw new ServiceUnavailableError(`Vault read failed for ${path} (${response.status})`, {
+      status: response.status,
+    });
+  }
+  const body = (await response.json().catch(() => null)) as {
+    data?: { data?: Record<string, string> };
+  } | null;
+  if (!body || typeof body.data?.data !== "object" || body.data.data === null) {
+    throw new ServiceUnavailableError(`Vault returned an unexpected body for ${path}`);
+  }
+  return body.data.data;
 }
 
 export function createVaultSecretStore(config: VaultConfig): SecretStorePort {
@@ -50,13 +75,7 @@ export function createVaultSecretStore(config: VaultConfig): SecretStorePort {
     async getOrgSecret(input: GetOrgSecretInput): Promise<Record<string, string> | null> {
       const path = orgPath(config.pathPrefix, input.orgId, input.kind, input.provider);
       const response = await vaultFetch(config, dataUrl(config, path));
-      if (!response || response.status === 404) return null;
-      if (!response.ok) return null;
-
-      const body = (await response.json()) as {
-        data?: { data?: Record<string, string> };
-      };
-      return body.data?.data ?? null;
+      return readSecret(response, path);
     },
 
     async hasOrgSecret(orgId, kind, provider): Promise<boolean> {
@@ -67,13 +86,7 @@ export function createVaultSecretStore(config: VaultConfig): SecretStorePort {
     async getPlatformSecret(name: string): Promise<string | null> {
       const path = platformPath(config.pathPrefix, name);
       const response = await vaultFetch(config, dataUrl(config, path));
-      if (!response || response.status === 404) return null;
-      if (!response.ok) return null;
-
-      const body = (await response.json()) as {
-        data?: { data?: Record<string, string> };
-      };
-      const data = body.data?.data;
+      const data = await readSecret(response, path);
       if (!data) return null;
       return data.value ?? data.apiKey ?? null;
     },

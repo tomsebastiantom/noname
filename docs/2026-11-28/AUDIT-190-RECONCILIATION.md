@@ -26,9 +26,9 @@ generated from the status JSON; the summary is computed from the rows.
 |---|---|---|---|---|---|
 | S1 | 37 | 8 | 11 | 18 | 0 |
 | S2 | 94 | 13 | 9 | 72 | 0 |
-| S3 | 54 | 1 | 1 | 52 | 0 |
+| S3 | 54 | 1 | 2 | 51 | 0 |
 | S4 | 5 | 0 | 1 | 4 | 0 |
-| **total** | **190** | **22** | **22** | **146** | **0** |
+| **total** | **190** | **22** | **23** | **145** | **0** |
 
 ## S1 (37)
 
@@ -212,7 +212,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `SRV-ID-10` | server-02-identity-tenancy | SCALE | Identity resolution has no cache; several reads are capped truncations | guards.ts:196-210; adapters/zitadel/users.ts:125; auth/service.ts:303 | **OPEN** | Machine-token guard lists project authorizations per request; users.ts still limit:100 offset:0. |
 | `SRV-ID-11` | server-02-identity-tenancy | SCALE/AX | Key-set + credential plumbing duplicated per adapter, with unequal safety | adapters/zitadel/jwks.ts:118-126 vs edge-assertion.ts:164; 3 secrets / 4 loa | **OPEN** | Unknown kid forces a refresh with no min interval; ZITADEL credentials still come from four paths. |
 | `SRV-CX-12` | server-03-content-experience | DX | Optional bounds → silent truncation / layer bypass | content.ts:45 | **OPEN** | Content list route passes no limit into a silent 200/500 cap; flags list has no LIMIT. |
-| `SRV-CM-10` | server-04-comms-integrations | SCALE | Duplicated source of truth (cache) | secrets/service.ts:185 | **OPEN** | `resolveCommsCredentials` does up to five secret reads per send; vault maps any non-OK to null. |
+| `SRV-CM-10` | server-04-comms-integrations | SCALE | Duplicated source of truth (cache) | secrets/service.ts:185 | **PARTIAL** | 2026-11-29: the dangerous half is fixed — Vault reads now distinguish 404 (absent -> null) from 403/5xx/unreachable/malformed (ServiceUnavailable, fail closed), so a permission error can no longer read as 'no secret' and fall through to the platform key. Remaining: `resolveCommsCredentials` still performs up to five secret reads per send with no cache (the LLM path has one). Tests: secrets/adapters/vault.test.ts (404 null; 403/500/network/malformed throw 503). |
 | `SRV-CM-11` | server-04-comms-integrations | SM | Duplicated code · long switch | adapters/email/index.ts:18 | **OPEN** | Three parallel provider switches remain across 32 adapter files; no descriptor. |
 | `SRV-CM-12` | server-04-comms-integrations | DDD | Context boundary violated | integrations/service.ts:367 | **OPEN** | `proxyProvider` forwards caller-chosen endpoint/method/headers with no allowlist. |
 | `SRV-EX-11` | server-05-execution | SM | Divergent change | document.ts:24-36,249-275,288-330; runner.ts:383-541 | **OPEN** | Five lockstep workflow step lists remain; compileTransformExpression still in the contract module. |
