@@ -520,8 +520,8 @@
     "Fixed 2026-11-29: the expired-decision delete is now bounded (subquery with LIMIT 200, ordered by expiry) instead of deleting the whole backlog on a read path; backlogs drain over later calls. Tests: audiences/adapters/cleanup-query.test.ts asserts the LIMIT, the IN-subquery and the expiry predicate. The hidden write on the read path itself remains (SRV-DO-01 / SRV-CX-12 territory)."
   ],
   "SRV-CX-07": [
-    "OPEN",
-    "Verified 2026-11-29: `documents/refs/resolve.ts` awaits `storage.findDocumentById` per referenced id in a loop (N+1)."
+    "FIXED",
+    "Fixed 2026-11-29: `documents/refs/resolve.ts` no longer awaits `findDocumentById` per reference. The storage port gains `findDocumentsByIds` (one IN query) and `findSnapshotDocuments` (one query matched by type/key/segment for preview); the resolver batches both. Asset references still use the injected single-row reader (bounded to asset refs). Tests: refs/resolve.test.ts asserts one batched call for repeated ids and the batched snapshot lookup."
   ],
   "SRV-CX-08": [
     "OPEN",

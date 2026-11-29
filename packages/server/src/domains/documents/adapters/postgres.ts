@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, or, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import { NotFoundError, StorageError } from "../../../shared/domain-error";
 import { retryOnUniqueViolation } from "../../../shared/postgres-errors";
@@ -444,6 +444,37 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
         .from(documents)
         .where(and(eq(documents.orgId, orgId), eq(documents.id, id)));
       return row ? mapDocument(row) : null;
+    },
+    async findDocumentsByIds(orgId, ids) {
+      if (ids.length === 0) return [];
+      const rows = await db
+        .select()
+        .from(documents)
+        .where(and(eq(documents.orgId, orgId), inArray(documents.id, ids)));
+      return rows.map(mapDocument);
+    },
+    async findSnapshotDocuments(orgId, snapshotId, refs) {
+      if (refs.length === 0) return [];
+      const rows = await db
+        .select()
+        .from(documents)
+        .where(
+          and(
+            eq(documents.orgId, orgId),
+            eq(documents.snapshotId, snapshotId),
+            eq(documents.environment, "preview"),
+            or(
+              ...refs.map((ref) =>
+                and(
+                  eq(documents.type, ref.type),
+                  eq(documents.key, ref.key),
+                  eq(documents.segment, ref.segment),
+                ),
+              ),
+            ),
+          ),
+        );
+      return rows.map(mapDocument);
     },
     async findSnapshotDocument(orgId, snapshotId, type, key, segment) {
       const [row] = await db

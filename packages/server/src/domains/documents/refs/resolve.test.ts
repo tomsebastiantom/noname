@@ -33,7 +33,13 @@ function mockStorage(docs: Record<string, DocumentDTO>): DocumentStorage {
       const doc = docs[id];
       return doc && doc.orgId === orgId ? doc : null;
     },
+    findDocumentsByIds: vi.fn(async (orgId, ids) =>
+      ids
+        .map((id) => docs[id])
+        .filter((doc): doc is DocumentDTO => Boolean(doc && doc.orgId === orgId)),
+    ),
     findSnapshotDocument: vi.fn(async () => null),
+    findSnapshotDocuments: vi.fn(async () => []),
     findContentTypeByName: async (_orgId, name) =>
       name === "category"
         ? {
@@ -80,6 +86,31 @@ function mockStorage(docs: Record<string, DocumentDTO>): DocumentStorage {
 }
 
 describe("resolveDocumentRefs", () => {
+  it("fetches referenced documents in one batch instead of one query per id", async () => {
+    const docs = {
+      "doc-a": row("doc-a", "category", "a", { title: "A" }),
+      "doc-b": row("doc-b", "category", "b", { title: "B" }),
+      "doc-c": row("doc-c", "category", "c", { title: "C" }),
+    };
+    const storage = mockStorage(docs);
+
+    await resolveDocumentRefs(
+      storage,
+      "org-1",
+      ["doc-a", "doc-b", "doc-c", "doc-a"],
+      "en-US",
+      "en-US",
+      async () => null,
+    );
+
+    expect(storage.findDocumentsByIds).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(storage.findDocumentsByIds).mock.calls[0]?.[1]).toEqual([
+      "doc-a",
+      "doc-b",
+      "doc-c",
+    ]);
+  });
+
   it("resolves content entry label from schema title field", async () => {
     const catId = "cat-1";
     const storage = mockStorage({
@@ -150,7 +181,7 @@ describe("resolveDocumentRefs", () => {
       snapshotId: "snap-1",
     };
     const storage = mockStorage({ [liveId]: liveRow });
-    storage.findSnapshotDocument = vi.fn(async () => snapshotRow);
+    storage.findSnapshotDocuments = vi.fn(async () => [snapshotRow]);
 
     const resolved = await resolveDocumentRefs(
       storage,
@@ -162,13 +193,9 @@ describe("resolveDocumentRefs", () => {
       { environment: "preview", snapshotId: "snap-1" },
     );
 
-    expect(storage.findSnapshotDocument).toHaveBeenCalledWith(
-      "org-1",
-      "snap-1",
-      "category",
-      "yoga-mats",
-      "default",
-    );
+    expect(storage.findSnapshotDocuments).toHaveBeenCalledWith("org-1", "snap-1", [
+      { type: "category", key: "yoga-mats", segment: "default" },
+    ]);
     expect(resolved[liveId]?.label).toBe("Snapshot product");
   });
 

@@ -78,7 +78,12 @@ export function mockStorage(docs: Record<string, DocumentDTO>): DocumentStorage 
       const doc = docs[id];
       return doc && doc.orgId === orgId ? doc : null;
     },
+    findDocumentsByIds: async (orgId, ids) =>
+      ids
+        .map((id) => docs[id])
+        .filter((doc): doc is NonNullable<typeof doc> => Boolean(doc && doc.orgId === orgId)),
     findSnapshotDocument: async () => null,
+    findSnapshotDocuments: async () => [],
     createDocument: async (input) => ({
       ...documentRow(input.key, input.type, input.orgId),
       data: input.data,

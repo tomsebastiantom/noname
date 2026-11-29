@@ -66,6 +66,8 @@ export interface DocumentStorage {
    * two of them did not.
    */
   findDocumentById(orgId: string, id: string): Promise<DocumentDTO | null>;
+  /** Batch form of `findDocumentById`: one query for a page of references (the ref resolver uses it). */
+  findDocumentsByIds(orgId: string, ids: string[]): Promise<DocumentDTO[]>;
   /**
    * The snapshot's copy of a document, matched by identity rather than id: a preview publish creates
    * a new preview row, so a reference stored as a live id must be mapped through (type, key, segment).
@@ -77,6 +79,12 @@ export interface DocumentStorage {
     key: string,
     segment: string,
   ): Promise<DocumentDTO | null>;
+  /** Batch form of `findSnapshotDocument`, matched by identity; refs the snapshot lacks are absent. */
+  findSnapshotDocuments(
+    orgId: string,
+    snapshotId: string,
+    refs: ReadonlyArray<{ type: string; key: string; segment: string }>,
+  ): Promise<DocumentDTO[]>;
   updateDocument(
     orgId: string,
     id: string,

@@ -41,8 +41,26 @@ export async function resolveDocumentRefs(
 
   const schemaCache = new Map<string, ContentTypeSchema | null>();
 
+  // One query for every reference: the loop below used to await findDocumentById per id (N+1), and a
+  // preview read added a second per-id lookup. Both are batched now.
+  const bases = await storage.findDocumentsByIds(orgId, unique);
+  const baseById = new Map(bases.map((row) => [row.id, row]));
+
+  let snapshotByIdentity = new Map<string, DocumentDTO>();
+  if (environment === "preview" && options.snapshotId) {
+    const refs = bases.map((base) => ({
+      type: base.type,
+      key: base.key,
+      segment: base.segment,
+    }));
+    const snapshotRows = await storage.findSnapshotDocuments(orgId, options.snapshotId, refs);
+    snapshotByIdentity = new Map(
+      snapshotRows.map((row) => [`${row.type}\u0000${row.key}\u0000${row.segment}`, row]),
+    );
+  }
+
   for (const documentId of unique) {
-    const base = await storage.findDocumentById(orgId, documentId);
+    const base = baseById.get(documentId);
     if (!base || base.orgId !== orgId) {
       out[documentId] = null;
       continue;
@@ -57,17 +75,12 @@ export async function resolveDocumentRefs(
     // not include falls back to live, which is correct (it renders the unchanged document).
     let row = base;
     if (environment === "preview" && options.snapshotId) {
-      const snapshotRow = await storage.findSnapshotDocument(
-        orgId,
-        options.snapshotId,
-        base.type,
-        base.key,
-        base.segment,
-      );
-      row = snapshotRow ?? base;
+      row = snapshotByIdentity.get(`${base.type}\u0000${base.key}\u0000${base.segment}`) ?? base;
     }
 
     if (row.type === "asset") {
+      // Assets still use the injected single-row reader: only asset references take this branch, and
+      // the caller supplies a cached reader where it matters.
       const asset = await getAsset(orgId, row.id);
       const data = (asset?.data ?? row.data) as Record<string, unknown>;
       out[documentId] = {
