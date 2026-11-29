@@ -459,3 +459,18 @@ strings instead of taking them from `labels.ts`. Options:
 
 Recommendation: (a). Parking because it is a copy-ownership decision and the duplicate strings are not
 provably identical in intent (a form's "Publish" and a layout's "Publish" may diverge).
+
+
+## 28. Decision: per-integration proxy allowlists (SRV-CM-12 remainder)
+
+The proxy now accepts only a relative path on the connection's provider and drops transport headers. What
+remains is which provider paths a capability may call. Options:
+
+(a) **declare allowed paths per integration** in the integration registry (e.g. `/v1/refunds`,
+    `/v1/payment_intents/*`) and enforce them here — explicit, needs a registry field per provider;
+(b) allow the provider's documented public API wholesale (status quo after this fix) — any path is
+    reachable, including endpoints the capability never intended;
+(c) per-capability allowlist at the caller — duplicates policy across verticals.
+
+Recommendation: (a). Parking because it requires a provider registry entry for every integration and a
+review of which paths each capability legitimately needs.

@@ -18,6 +18,7 @@ import type {
 import { getProviderEventQueue } from "./provider-event-queue";
 import type { ProviderEventReceiptStore } from "./provider-event-receipts";
 import type { ProviderEventMapping, ProviderForwardedEvent } from "./provider-events";
+import { proxyEndpointPath, proxyHeaders } from "./proxy-guard";
 
 function normalizeProvider(value: string | undefined): LlmProviderName {
   return value === "anthropic" ? "anthropic" : "openai";
@@ -384,14 +385,15 @@ export function createIntegrationsService(deps: {
         throw new NotFoundError("Connection", id);
       }
 
+      // The endpoint is a path on the provider; headers that retarget the transport are dropped.
       return oauth.proxy<T>({
         integrationId: id,
         connectionId,
         method: input.method,
-        endpoint: input.endpoint,
+        endpoint: proxyEndpointPath(input.endpoint),
         data: input.data,
         params: input.params,
-        headers: input.headers,
+        headers: proxyHeaders(input.headers),
       });
     },
   };
