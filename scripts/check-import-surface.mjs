@@ -144,6 +144,90 @@ export function findBudgetViolations(
   return violations;
 }
 
+/**
+ * Cycle detection over relative imports (B7 rules 2-3, option (b) of decision 2): no new dependency,
+ * same graph the dependency-cruiser config would describe. Returns every strongly connected component
+ * with more than one file, largest first. Report-only until the 27-unit cycle is broken.
+ */
+export function findCycles(inputFiles, read = (f) => fs.readFileSync(f, "utf8")) {
+  const files = inputFiles.map((f) => path.resolve(f));
+  const nodes = new Set(files);
+  const edges = new Map();
+  for (const file of files) {
+    const targets = new Set();
+    for (const match of read(file).matchAll(/from\s+["'](\.[^"']+)["']/g)) {
+      const resolved = path.resolve(path.dirname(file), match[1]);
+      for (const candidate of [resolved, `${resolved}.ts`, path.join(resolved, "index.ts")]) {
+        if (nodes.has(candidate)) {
+          targets.add(candidate);
+          break;
+        }
+      }
+    }
+    edges.set(file, [...targets]);
+  }
+
+  let index = 0;
+  const stack = [];
+  const onStack = new Set();
+  const indices = new Map();
+  const low = new Map();
+  const components = [];
+
+  function strongConnect(v) {
+    indices.set(v, index);
+    low.set(v, index);
+    index += 1;
+    stack.push(v);
+    onStack.add(v);
+    for (const w of edges.get(v) ?? []) {
+      if (!indices.has(w)) {
+        strongConnect(w);
+        low.set(v, Math.min(low.get(v), low.get(w)));
+      } else if (onStack.has(w)) {
+        low.set(v, Math.min(low.get(v), indices.get(w)));
+      }
+    }
+    if (low.get(v) === indices.get(v)) {
+      const component = [];
+      let w;
+      do {
+        w = stack.pop();
+        onStack.delete(w);
+        component.push(w);
+      } while (w !== v);
+      if (component.length > 1) components.push(component.sort());
+    }
+  }
+
+  for (const file of files) if (!indices.has(file)) strongConnect(file);
+  return components.sort((a, b) => b.length - a.length);
+}
+/**
+ * Rules 2-3 as a ratchet (decision 2 option b: a repo-owned script, no dependency): the cycle set is
+ * at today's measured shape -- 7 file-level components, all inside one domain -- and may not grow.
+ * Breaking them (the `documents/ports.ts` one is the god-port signal) is B4 work.
+ */
+export const CYCLE_BUDGET = { maxComponents: 7, maxComponentFiles: 5 };
+
+export function findCycleViolations(files, budget = CYCLE_BUDGET) {
+  const components = findCycles(files);
+  const violations = [];
+  if (components.length > budget.maxComponents) {
+    violations.push({ rule: "cycles", actual: components.length, budget: budget.maxComponents });
+  }
+  for (const component of components) {
+    if (component.length > budget.maxComponentFiles) {
+      violations.push({
+        rule: "cycle-size",
+        actual: component.length,
+        budget: budget.maxComponentFiles,
+        files: component,
+      });
+    }
+  }
+  return violations;
+}
 function walk(dir, acc = []) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, e.name);
@@ -194,10 +278,23 @@ function selfTest() {
     console.error("self-test failed (budgets)", budgetViolations);
     process.exit(1);
   }
+  const cycles = findCycles(["a.ts", "b.ts"], (f) =>
+    f.endsWith("a.ts") ? 'import { b } from "./b";' : 'import { a } from "./a";',
+  );
+  if (cycles.length !== 1 || cycles[0].length !== 2) {
+    console.error("self-test failed (cycles)", cycles);
+    process.exit(1);
+  }
   console.log("self-test ok");
 }
 
-if (process.argv.includes("--report")) {
+if (process.argv.includes("--cycles")) {
+  const components = findCycles(walk(ROOT));
+  for (const component of components) {
+    console.log(`${component.length} files: ${component.slice(0, 6).join(", ")}${component.length > 6 ? ", ..." : ""}`);
+  }
+  console.log(`cycles: ${components.length} component(s)`);
+} else if (process.argv.includes("--report")) {
   const rows = findDeepCrossDomain(walk(ROOT));
   for (const [key, count] of rows) console.log(`${String(count).padStart(4)}  ${key}`);
   console.log(`total: ${rows.reduce((n, [, c]) => n + c, 0)}`);
@@ -208,6 +305,7 @@ if (process.argv.includes("--report")) {
   const violations = findViolations(files);
   const factoryViolations = findDatabaseInFactories(files);
   const budgetViolations = findBudgetViolations(files);
+  const cycleViolations = findCycleViolations(files);
   for (const v of violations) console.error(`${v.file}:${v.line} imports auth/http/${v.specifier}`);
   for (const v of factoryViolations) {
     console.error(`${v.file} imports drizzle in the ${v.domain} domain factory`);
@@ -221,7 +319,15 @@ if (process.argv.includes("--report")) {
   for (const v of budgetViolations) {
     console.error(`${v.rule}: budget ${v.budget}, found ${v.actual} -- ${v.files.join(", ")}`);
   }
-  if (violations.length > 0 || factoryViolations.length > 0 || budgetViolations.length > 0) {
+  for (const v of cycleViolations) {
+    console.error(`${v.rule}: budget ${v.budget}, found ${v.actual} -- ${(v.files ?? []).join(", ")}`);
+  }
+  if (
+    violations.length > 0 ||
+    factoryViolations.length > 0 ||
+    budgetViolations.length > 0 ||
+    cycleViolations.length > 0
+  ) {
     process.exit(1);
   }
   console.log(`surface ok (${files.length} files scanned)`);
