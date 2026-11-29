@@ -1,17 +1,17 @@
 import { PERMISSIONS, type PermissionKey, writeAuditFromActor } from "@noname/auth";
 import type { Context, Hono } from "hono";
-import { ServiceUnavailableError, ValidationError } from "../../../shared/domain-error";
-import { getOrgId } from "../../../shared/org";
-import { created, ok } from "../../../shared/respond";
-import { requireHumanPermission } from "../../auth/guards";
-import type { AgentRegistryStorage } from "../adapters/registry-postgres";
-import type { AgentTaskFilters, AgentTaskType } from "../ports";
-import { revertAgentTaskLayoutPatches } from "../revert-layout-patch";
+import { ServiceUnavailableError, ValidationError } from "../../../../shared/domain-error";
+import { getOrgId } from "../../../../shared/org";
+import { created, ok } from "../../../../shared/respond";
+import { requireHumanPermission } from "../../../auth/guards";
+import type { AgentRegistryStorage } from "../../adapters/registry-postgres";
+import type { AgentTaskFilters, AgentTaskType } from "../../ports";
+import { revertAgentTaskLayoutPatches } from "../../revert-layout-patch";
 import {
   canReviewAgentTask,
   isRegisteredAgentOwner,
   isStoreAgentAdmin,
-} from "../task-review-guard";
+} from "../../task-review-guard";
 import type { AgentRouteDeps } from "./deps";
 
 type TaskRouteAuth = {

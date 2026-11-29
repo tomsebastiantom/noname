@@ -6,7 +6,7 @@ import { verifyTokenPayload } from "../auth/verified-token";
 import type { LayoutCollabRoomManager } from "../collab";
 import type { LayoutDocumentService } from "../documents/ports";
 import type { AgentRegistryStorage } from "./adapters/registry-postgres";
-import { createAgentRoutes } from "./api";
+import { createAgentRoutes } from "./http/api";
 import type { AgentProvisionerPort, AgentTaskStorage } from "./ports";
 import { createAgentRegistryService } from "./registry-service";
 import { createAgentService } from "./service";
