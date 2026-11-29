@@ -23,7 +23,7 @@ API server. Missing HMAC logs a warning; requests are not blocked.
 | Resource | URL / detail |
 |----------|--------------|
 | ZITADEL Console | `http://localhost:8080/ui/console` |
-| Admin login | `admin` / `NonameAdmin1!` (dev only) |
+| Admin login | `admin` / `<redacted 2026-11-29 — rotate this credential>` (dev only) |
 | OIDC Discovery | `http://localhost:8080/.well-known/openid-configuration` |
 | Worker issuer var | `ZITADEL_ISSUER=http://localhost:8080` (`wrangler.toml`) |
 | Shared secret | `WORKER_SERVER_SECRET` — must match worker `.dev.vars` and server `.env` |

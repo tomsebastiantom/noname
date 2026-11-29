@@ -97,7 +97,7 @@ pnpm test && pnpm typecheck
 | 9 | Register duplicate email (with `allowSignUp: true`) | **409** |
 | 10 | Register when `allowSignUp: false` | **400** (“Sign-up is not enabled”) |
 
-Login for tests: `admin@zitadel.localhost` / `NonameAdmin1!` via `POST /api/auth/yogastore/login` (through edge `:8787`).
+Login for tests: `admin@zitadel.localhost` / `<redacted 2026-11-29 — rotate this credential>` via `POST /api/auth/yogastore/login` (through edge `:8787`).
 
 ### Browser checks
 

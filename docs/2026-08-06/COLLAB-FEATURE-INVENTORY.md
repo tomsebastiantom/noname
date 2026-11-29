@@ -301,7 +301,7 @@ pnpm dev
 npm test -- packages/client/src/editor/collab packages/server/src/domains/collab
 
 # Manual: http://yogastore.localhost:5173/?edit=true
-# admin@zitadel.localhost / NonameAdmin1!
+# admin@zitadel.localhost / <redacted 2026-11-29 — rotate this credential>
 # editor@zitadel.localhost / NonameEditor1!
 ```
 

@@ -86,7 +86,7 @@ pnpm seed:demo            # publishes login layout spec
 Default dev user (from `docker-compose.yml` first-instance admin):
 
 - **Email:** `admin@zitadel.localhost`
-- **Password:** `NonameAdmin1!`
+- **Password:** `<redacted 2026-11-29 — rotate this credential>`
 - **URL:** `http://yogastore.localhost:5173/login`
 
 ---

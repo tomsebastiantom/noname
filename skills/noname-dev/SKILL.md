@@ -90,7 +90,7 @@ curl.exe -s --resolve yogastore.localhost:5173:127.0.0.1 `
 pnpm seed:demo
 ```
 
-This creates `yogastore` store slug, demo layouts, users (`admin@zitadel.localhost` / `NonameAdmin1!`).
+This creates `yogastore` store slug, demo layouts, users (`admin@zitadel.localhost` / `<redacted 2026-11-29 — rotate this credential>`).
 
 ## Fifth step: verify in a browser
 

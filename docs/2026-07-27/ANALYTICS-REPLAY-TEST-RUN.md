@@ -36,7 +36,7 @@ pnpm vitest run packages/server/src/domains/analytics packages/workers/src/route
 | http://yogastore.localhost:5173/admin/settings/replay | Session replay admin |
 | http://yogastore.localhost:5173/admin/settings/flags | Feature flags admin |
 
-**Demo admin:** `admin@zitadel.localhost` / `NonameAdmin1!`
+**Demo admin:** `admin@zitadel.localhost` / `<redacted 2026-11-29 — rotate this credential>`
 
 ---
 

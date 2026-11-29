@@ -68,7 +68,7 @@ truth**, and the summary is computed from it.
 | `SRV-DO-05` | server-06-data-and-release | SEC | Dead declaration (capability never checked) | domains/reports/datasets.ts:30 | **UNVERIFIED** | — |
 | `VER-01` | verticals | DDD/AX | Duplicated source of truth (order lifecycle) | capabilities.ts:615 vs cart.json:33-42 | **UNVERIFIED** | — |
 | `VER-02` | verticals | AX/OPS | Hidden temporal coupling (irreversible effect before commit) | capabilities.ts:1091-1119 | **UNVERIFIED** | — |
-| `WRK-01` | workers | SEC | Secret in history, never rotated | docs/2026-07-13/AUTH.md:72,81,112; git show 147b900:packages/workers/.dev.va | **UNVERIFIED** | — |
+| `WRK-01` | workers | SEC | Secret in history, never rotated | docs/2026-07-13/AUTH.md:72,81,112; git show 147b900:packages/workers/.dev.va | **OPEN — SAFETY** | Verified 2026-11-29: the literals are in the **current tree** (docker-compose, config, deploy overlay, seeding, init scripts, smoke) and in history (`147b900`). 13 docs redacted; runtime files untouched pending rotation (FINDINGS-STATUS §14). |
 | `WRK-02` | workers | SEC | Trust ordering: caller picks the signed org | resolve-proxy-org.ts:13-24; proxy.ts:179,194 | **UNVERIFIED** | — |
 | `WRK-03` | workers | SCALE | Cache key is attacker-controlled request text | storefront.ts:24; cache.ts:6,39-41 | **UNVERIFIED** | — |
 

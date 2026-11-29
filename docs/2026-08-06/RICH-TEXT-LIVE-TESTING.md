@@ -12,7 +12,7 @@ pnpm seed:demo:commerce    # product with richText description
 
 # Dev: API :3000, client :5173, worker :8787
 open http://yogastore.localhost:5173/admin/content/product
-# Login: admin@zitadel.localhost / NonameAdmin1!
+# Login: admin@zitadel.localhost / <redacted 2026-11-29 — rotate this credential>
 ```
 
 API calls need `Authorization: Bearer <jwt>` and `x-org-id: <ZITADEL_DEMO_ORG_ID>`.

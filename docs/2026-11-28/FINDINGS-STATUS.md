@@ -207,3 +207,38 @@ Options:
 Recommendation: (a). It is a small code change in the scope helpers plus an authorization adapter
 normalization, a migration script reviewed before running, and a test proving two orgs with the same slug
 no longer share state. The migration is an owner-approved data operation (no destructive DB work here).
+
+## 14. SAFETY BLOCKER #3 (2026-11-29, Phase 2): committed dev credentials
+
+`WRK-01` is real and worse than the audit's wording ("secret in history"): the same two literal values
+are in the **current tree**, not only history.
+
+**Inventory (verified with masked greps):**
+
+- runtime/config: `docker-compose.yml`, `config/zitadel-steps.yaml`,
+  `deploy/overlays/local/secrets.yaml`;
+- app code: `packages/seeding/src/profiles/{commerce,platform}/index.ts`,
+  `scripts/init/nango-connect.ts`, `scripts/init/zitadel-oidc.ts`, `scripts/smoke-browser.mjs`;
+- history: `packages/workers/.dev.vars` was committed in `147b900` and is now removed + ignored, but
+  still reachable in history;
+- **docs: 13 files redacted in this run** (`<redacted 2026-11-29 — rotate this credential>`); zero
+  literals remain under `docs/` and `skills/`.
+
+**The credentials are compromised by exposure alone** — including the fact that they were printed
+into this session's transcript. Rotation is required regardless of what happens to the files.
+
+**Rotation (owner action):**
+1. `WORKER_SERVER_SECRET`: `wrangler secret put` for the workers, update `.env`/`.dev.vars` (ignored),
+   restart the edge and API.
+2. ZITADEL first-instance admin password: change it in the console, update the ignored local secret and
+   `deploy/overlays/local/secrets.yaml` (see below).
+3. Revoke/rotate any machine key created with those values.
+
+**Options for the tracked literals:**
+(a) **env-driven, generated at setup** — setup writes an ignored file; compose/seeding/init/smoke read
+    env with no committed default. Recommended; changes the local bootstrap.
+(b) rotate the literals and keep them as documented local-dev values (weakest; they stay in the tree).
+(c) rewrite history (force-push) — prohibited in this run.
+
+Per the rules this safety issue **stops remediation**; the runtime files are untouched pending the
+owner's choice. No application behaviour changed in this round.

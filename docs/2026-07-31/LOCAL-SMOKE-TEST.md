@@ -17,7 +17,7 @@ pnpm seed:demo                          # idempotent
 ```
 
 **URL:** `http://yogastore.localhost:5173`  
-**Login:** `admin@zitadel.localhost` / `NonameAdmin1!`
+**Login:** `admin@zitadel.localhost` / `<redacted 2026-11-29 — rotate this credential>`
 
 ---
 

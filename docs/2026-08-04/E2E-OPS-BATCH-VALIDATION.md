@@ -112,7 +112,7 @@ Two separate surfaces; APIs and UI gates differ.
 
 | Role | Email | Password |
 |------|-------|----------|
-| Admin | `admin@zitadel.localhost` | `NonameAdmin1!` |
+| Admin | `admin@zitadel.localhost` | `<redacted 2026-11-29 — rotate this credential>` |
 | Editor | `editor@zitadel.localhost` | `NonameEditor1!` |
 
 **Store:** `yogastore` — `http://yogastore.localhost:5173`  

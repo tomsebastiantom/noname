@@ -69,7 +69,7 @@ ZITADEL_ISSUER = "http://localhost:8080"
 
 **`.dev.vars`** (NOT checked in, secrets only):
 ```
-WORKER_SERVER_SECRET=MpafgdbDKihG1zkRl7onvjBFcPyJLtmH
+WORKER_SERVER_SECRET=<redacted 2026-11-29 — rotate this credential>
 ```
 
 For production, set via `wrangler secret put WORKER_SERVER_SECRET`.
@@ -78,14 +78,14 @@ For production, set via `wrangler secret put WORKER_SERVER_SECRET`.
 
 **`.env`** (NOT checked in):
 ```
-WORKER_SERVER_SECRET=MpafgdbDKihG1zkRl7onvjBFcPyJLtmH
+WORKER_SERVER_SECRET=<redacted 2026-11-29 — rotate this credential>
 ```
 
 ### ZITADEL (auto-configured via `docker-compose.yml`)
 
 ```yaml
 ZITADEL_FIRSTINSTANCE_ORG_HUMAN_USERNAME: admin
-ZITADEL_FIRSTINSTANCE_ORG_HUMAN_PASSWORD: NonameAdmin1!
+ZITADEL_FIRSTINSTANCE_ORG_HUMAN_PASSWORD: <redacted 2026-11-29 — rotate this credential>
 ZITADEL_FIRSTINSTANCE_ORG_HUMAN_PASSWORDCHANGEREQUIRED: "false"
 ZITADEL_FIRSTINSTANCE_ORG_MACHINE_MACHINE_USERNAME: noname-backend
 ZITADEL_FIRSTINSTANCE_ORG_MACHINE_MACHINEKEY_TYPE: "1"
@@ -106,10 +106,10 @@ When running locally without the edge worker (client proxies directly to server 
 | Resource | Detail |
 |---|---|
 | ZITADEL Console | `http://localhost:8080/ui/console` |
-| Admin login | `admin` / `NonameAdmin1!` |
+| Admin login | `admin` / `<redacted 2026-11-29 — rotate this credential>` |
 | OIDC Discovery | `http://localhost:8080/.well-known/openid-configuration` |
 | Machine account | `noname-backend`, key in `zitadel_keys` volume |
-| Worker-Server Secret | `MpafgdbDKihG1zkRl7onvjBFcPyJLtmH` (dev only, rotate for prod) |
+| Worker-Server Secret | `<redacted 2026-11-29 — rotate this credential>` (dev only, rotate for prod) |
 
 ## Status
 

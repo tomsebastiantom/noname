@@ -61,7 +61,7 @@ podman compose up -d
 pnpm init:zitadel && pnpm db:push && pnpm seed:demo
 pnpm dev
 # Store: http://yogastore.localhost:5173
-# Admin: admin@zitadel.localhost / NonameAdmin1!
+# Admin: admin@zitadel.localhost / <redacted 2026-11-29 — rotate this credential>
 ```
 
 ---

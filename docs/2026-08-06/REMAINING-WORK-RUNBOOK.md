@@ -88,7 +88,7 @@ pnpm db:push && pnpm seed:demo
 pnpm dev   # API + edge + client
 
 # R6.2 — management path (invite or list users via admin UI)
-# R6.3 — login as admin@zitadel.localhost / NonameAdmin1!
+# R6.3 — login as admin@zitadel.localhost / <redacted 2026-11-29 — rotate this credential>
 ```
 
 #### R7 — OAuth client per agent (optional)
