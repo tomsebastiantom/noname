@@ -25,10 +25,10 @@ truth**, and the summary is computed from it.
 | Severity | Findings | Fixed | Partial | Open | Unverified |
 |---|---|---|---|---|---|
 | S1 | 37 | 7 | 9 | 21 | 0 |
-| S2 | 94 | 0 | 0 | 0 | 94 |
+| S2 | 94 | 2 | 0 | 2 | 90 |
 | S3 | 54 | 0 | 0 | 0 | 54 |
 | S4 | 5 | 0 | 0 | 0 | 5 |
-| **total** | **190** | **7** | **9** | **21** | **153** |
+| **total** | **190** | **9** | **9** | **23** | **149** |
 
 ## S1 (37)
 
@@ -76,9 +76,9 @@ truth**, and the summary is computed from it.
 
 | ID | Package | Class | Finding | Evidence cited | Status | Verification |
 |---|---|---|---|---|---|---|
-| `AUTH-01` | auth | AX | Duplicated source of truth (6 declarations) | role/permission lists in 2 code + 4 doc homes | **UNVERIFIED** | — |
-| `AUTH-03` | auth | OPS | Inconsistent error taxonomy / error swallowing | verify.ts:145-154, userinfo.ts:45-50 | **UNVERIFIED** | — |
-| `AUTH-04` | auth | SEC | Contract violation: throws instead of failing closed | edge-assertion.ts:134-139 | **UNVERIFIED** | — |
+| `AUTH-01` | auth | AX | Duplicated source of truth (6 declarations) | role/permission lists in 2 code + 4 doc homes | **FIXED** | Verified 2026-11-29: role/permission vocabulary has one code owner (`packages/auth/src/permissions.ts`); the remaining copies are frozen dated docs, not live sources. |
+| `AUTH-03` | auth | OPS | Inconsistent error taxonomy / error swallowing | verify.ts:145-154, userinfo.ts:45-50 | **OPEN** | Re-scoped 2026-11-29: `packages/workers/src/auth.ts` catch blocks return null (lines ~24, ~70), so a JWKS/verify failure is indistinguishable from 'no token'; the cited verify.ts/userinfo.ts no longer exist. |
+| `AUTH-04` | auth | SEC | Contract violation: throws instead of failing closed | edge-assertion.ts:134-139 | **FIXED** | Re-scoped 2026-11-29: no `throw` remains in the edge-assertion modules; invalid or missing configuration returns null and the middleware answers 401 (fail closed). |
 | `BSDK-03` | browser-sdk | AX | Opt-out is modelled as an exception | index.ts:25,31,35 | **UNVERIFIED** | — |
 | `BSDK-04` | browser-sdk | SCALE | Two unbounded client buffers, no fetch timeout | transport.ts:36,84; errors.ts:94 | **UNVERIFIED** | — |
 | `BSDK-05` | browser-sdk | DDD | Session identity is a mutable field read two ways | index.ts:129; replay.ts:12 | **UNVERIFIED** | — |
@@ -126,7 +126,7 @@ truth**, and the summary is computed from it.
 | `SRV-C-04` | server-01-composition | AX | Inappropriate intimacy (table + adapter) | 11 files: 6 adapter, 5 schema | **UNVERIFIED** | — |
 | `SRV-C-05` | server-01-composition | SM | Inconsistent error taxonomy + swallowing | 123 plain Error; 160/176 silent catches | **UNVERIFIED** | — |
 | `SRV-C-06` | server-01-composition | AX | Static global state / temporal coupling | 14 module-scope let, 9 setters | **UNVERIFIED** | — |
-| `SRV-ID-04` | server-02-identity-tenancy | SEC | Inappropriate intimacy — identity credential inside a content aggregate | documents/content-types/auth-provider/content.ts:73; documents/routes/conten | **UNVERIFIED** | — |
+| `SRV-ID-04` | server-02-identity-tenancy | SEC | Inappropriate intimacy — identity credential inside a content aggregate | documents/content-types/auth-provider/content.ts:73; documents/routes/conten | **OPEN** | Re-scoped 2026-11-29: `documents/content-types/auth-provider/content.ts:9-18` stores `clientSecret` in `AuthProviderEntryData`, i.e. an identity credential inside a content aggregate. |
 | `SRV-ID-05` | server-02-identity-tenancy | AX/DDD | Ambiguous ownership — auth is a utility library *and* adapter hub | 5 files / 11 imports; 53 importers | **UNVERIFIED** | — |
 | `SRV-ID-06` | server-02-identity-tenancy | DDD | Two writers for tenant lifecycle; `ready` is the default | tenant-registry/adapters/postgres.ts:53; bootstrap.ts:886-889 | **UNVERIFIED** | — |
 | `SRV-ID-07` | server-02-identity-tenancy | OPS | Purge removes the control plane and leaves the data plane serving | bootstrap.ts:566-596 vs tenant/routes/resolve.ts:21-23 | **UNVERIFIED** | — |
