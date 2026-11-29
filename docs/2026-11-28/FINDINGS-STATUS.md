@@ -303,3 +303,20 @@ would break client-side replay, so options:
 
 Recommendation: (a), with (b) as the interim if the migration takes time. The current status stays
 PARTIAL, not FIXED.
+
+## 18. Decision: what purge guarantees for the data plane (SRV-ID-07)
+
+purgeTenant deletes the ZITADEL org, the provisioning rows and the directory row, but tenant settings and
+content survive, so /api/tenants/resolve/:slug keeps resolving a purged tenant and its storefront keeps
+serving. The audit calls this out: the control plane says the tenant is gone, the data plane disagrees.
+What purge should guarantee is a product decision:
+
+(a) **purge blocks serving without deleting data** — write a tombstone (or delete the settings document)
+    and make resolve/bootstrap refuse a tenant with no live settings; reversible, no data loss.
+    Recommended.
+(b) **purge erases the tenant's data** — delete documents, assets and settings. This is data loss and
+    needs explicit approval plus a retention/audit trail; it is also two-phase in practice.
+(c) keep serving after purge — rejected by the audit (control plane and data plane contradict).
+
+Recommendation: (a) now, with erasure as a separate, explicitly approved operation. Implementing (a) touches
+the resolve path and needs your sign-off because it changes what a purged tenant serves; parked until then.

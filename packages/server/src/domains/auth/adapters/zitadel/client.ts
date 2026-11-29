@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { fetchUserinfo as fetchUserinfoFromIssuer } from "@noname/auth";
 import { ServiceUnavailableError, UnauthorizedError } from "../../../../shared/domain-error";
 import { zitadelIssuer } from "../../../../shared/zitadel-issuer";
+import { zitadelLoginError } from "./errors";
 
 /** Scope required for end-user tokens to call ZITADEL user APIs (e.g. TOTP enrollment). */
 const ZITADEL_USER_API_SCOPE = "urn:zitadel:iam:org:project:id:zitadel:aud";
@@ -94,7 +95,7 @@ async function createSession(loginName: string, pat: string) {
     message?: string;
   };
   if (!res.ok || !body.sessionId || !body.sessionToken) {
-    throw new UnauthorizedError(body.message ?? "Invalid email or password");
+    throw zitadelLoginError(res.status, body.message);
   }
   return { sessionId: body.sessionId, sessionToken: body.sessionToken };
 }
@@ -120,7 +121,7 @@ async function verifyPassword(
     message?: string;
   };
   if (!res.ok || !body.sessionToken) {
-    throw new UnauthorizedError(body.message ?? "Invalid email or password");
+    throw zitadelLoginError(res.status, body.message);
   }
   return { sessionId: body.sessionId ?? sessionId, sessionToken: body.sessionToken };
 }
@@ -137,7 +138,7 @@ async function finalizeAuthRequest(
   });
   const body = (await res.json()) as { callbackUrl?: string; message?: string };
   if (!res.ok || !body.callbackUrl) {
-    throw new UnauthorizedError(body.message ?? "Login finalization failed");
+    throw zitadelLoginError(res.status, body.message, "Login finalization failed");
   }
   const code = new URL(body.callbackUrl).searchParams.get("code");
   if (!code) throw new UnauthorizedError("Missing authorization code");
@@ -168,7 +169,11 @@ async function exchangeCode(input: {
     error_description?: string;
   };
   if (!res.ok || !body.access_token) {
-    throw new UnauthorizedError(body.error_description ?? "Token exchange failed");
+    throw zitadelLoginError(
+      res.status,
+      body.error_description,
+      "Sign-in with the identity provider failed",
+    );
   }
   return { access_token: body.access_token, expires_in: body.expires_in, id_token: body.id_token };
 }
@@ -281,7 +286,7 @@ async function verifyTotpOnSession(
     message?: string;
   };
   if (!res.ok || !body.sessionToken) {
-    throw new UnauthorizedError(body.message ?? "Invalid verification code");
+    throw zitadelLoginError(res.status, body.message, "Invalid verification code");
   }
   return { sessionId: body.sessionId ?? sessionId, sessionToken: body.sessionToken };
 }

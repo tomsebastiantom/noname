@@ -672,8 +672,8 @@
     "Verified 2026-11-29: `ensureOrg` still lists up to 100 orgs and matches by name with no stored external org id, so retries re-create; retry classification is regex over error text."
   ],
   "SRV-ID-09": [
-    "OPEN",
-    "Verified 2026-11-29: the ZITADEL client maps failures to `UnauthorizedError(body.message)` and `error-handler` renders `err.message` verbatim; no error mapping module exists."
+    "FIXED",
+    "Fixed 2026-11-29: ZITADEL credential/finalize/token-exchange/verify failures are mapped by `zitadelLoginError` to safe messages (generic credential failure, 429 rate limit, 503 outage); provider text is never rendered, at most bounded in non-rendered details. Tests: auth/adapters/zitadel/errors.test.ts."
   ],
   "SRV-ID-10": [
     "OPEN",

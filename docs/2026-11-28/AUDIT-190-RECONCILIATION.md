@@ -25,10 +25,10 @@ generated from the status JSON; the summary is computed from the rows.
 | Severity | Findings | Fixed | Partial | Open | Unverified |
 |---|---|---|---|---|---|
 | S1 | 37 | 8 | 11 | 18 | 0 |
-| S2 | 94 | 9 | 8 | 77 | 0 |
+| S2 | 94 | 10 | 8 | 76 | 0 |
 | S3 | 54 | 1 | 1 | 52 | 0 |
 | S4 | 5 | 0 | 1 | 4 | 0 |
-| **total** | **190** | **18** | **21** | **151** | **0** |
+| **total** | **190** | **19** | **21** | **150** | **0** |
 
 ## S1 (37)
 
@@ -131,7 +131,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `SRV-ID-06` | server-02-identity-tenancy | DDD | Two writers for tenant lifecycle; `ready` is the default | tenant-registry/adapters/postgres.ts:53; bootstrap.ts:886-889 | **FIXED** | Fixed 2026-11-29: both writers now default to `pending` — the directory adapter (`?? "pending"`) and the column default (migration 0032), so a tenant is not eligible for releases merely because a row exists. The platform upsert route accepts an explicit `provisioningState` so onboarding and backfill state their intent. Tests: tenant-registry/adapters/postgres.test.ts (pending by default, explicit state kept). |
 | `SRV-ID-07` | server-02-identity-tenancy | OPS | Purge removes the control plane and leaves the data plane serving | bootstrap.ts:566-596 vs tenant/routes/resolve.ts:21-23 | **OPEN** | Verified 2026-11-29: `purgeTenant` deletes only ZITADEL + provisioning/directory rows; documents and the Redis manifest survive and `/resolve/:slug` keeps serving the slug. |
 | `SRV-ID-08` | server-02-identity-tenancy | OPS | Transaction script with no compensation envelope for an external aggregate | provisioning/service.ts:255-273; provisioning/adapters/zitadel.ts:77-84 | **OPEN** | Verified 2026-11-29: `ensureOrg` still lists up to 100 orgs and matches by name with no stored external org id, so retries re-create; retry classification is regex over error text. |
-| `SRV-ID-09` | server-02-identity-tenancy | SM/SEC | Upstream IdP error text becomes the client-facing error | adapters/zitadel/client.ts:97,123; shared/error-handler.ts:8 | **OPEN** | Verified 2026-11-29: the ZITADEL client maps failures to `UnauthorizedError(body.message)` and `error-handler` renders `err.message` verbatim; no error mapping module exists. |
+| `SRV-ID-09` | server-02-identity-tenancy | SM/SEC | Upstream IdP error text becomes the client-facing error | adapters/zitadel/client.ts:97,123; shared/error-handler.ts:8 | **FIXED** | Fixed 2026-11-29: ZITADEL credential/finalize/token-exchange/verify failures are mapped by `zitadelLoginError` to safe messages (generic credential failure, 429 rate limit, 503 outage); provider text is never rendered, at most bounded in non-rendered details. Tests: auth/adapters/zitadel/errors.test.ts. |
 | `SRV-CX-02` | server-03-content-experience | AX | God module / ambiguous ownership | documents/ports.ts:355 | **PARTIAL** | Verified 2026-11-29: `documents/ports.ts` is split into per-aggregate files with a barrel (B4 slice), but `DocumentStorage` remains a 30-method repository (parked on decision for type-scoped repositories). |
 | `SRV-CX-04` | server-03-content-experience | SCALE | Unbounded fan-out on a hot read path, no cache | edge/service.ts:113 | **PARTIAL** | Duplicate settings reads collapse via `settingsPromise ??=`, but flags still INSERT per anonymous GET and no route sets ETag/Cache-Control. |
 | `SRV-CX-06` | server-03-content-experience | SCALE | Unbounded DELETE in request handling | audiences/adapters/postgres.ts:494 | **FIXED** | Fixed 2026-11-29: the expired-decision delete is now bounded (subquery with LIMIT 200, ordered by expiry) instead of deleting the whole backlog on a read path; backlogs drain over later calls. Tests: audiences/adapters/cleanup-query.test.ts asserts the LIMIT, the IN-subquery and the expiry predicate. The hidden write on the read path itself remains (SRV-DO-01 / SRV-CX-12 territory). |
