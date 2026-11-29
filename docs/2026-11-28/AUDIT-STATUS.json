@@ -300,8 +300,8 @@
     "Three logic tests and zero rendering tests for 2,175 UI lines."
   ],
   "FIX-01": [
-    "OPEN",
-    "@noname/fixtures is still a server devDependency and a seeding runtime dependency; no ownership note."
+    "FIXED",
+    "Fixed 2026-11-29: `packages/fixtures/README.md` now states the ownership contract (data only, not shipped; server uses it as a devDependency, seeding as a runtime dependency, and any other runtime import is a design error) and a test pins the dependency placement to it. The placement itself was already correct; the decision was missing."
   ],
   "FIX-02": [
     "OPEN",
@@ -340,8 +340,8 @@
     "Parked 2026-11-29 (decision section 27): ~390 layout label keys with repeated action copy across component-owned objects; collapsing them into one vocabulary couples unrelated surfaces and is a copy-ownership decision."
   ],
   "SEED-01": [
-    "PARTIAL",
-    "Re-scoped 2026-11-29: seeding now writes evidence through the evidence service port, but still opens its own database connection (`createDatabase(DATABASE_URL)` in the commerce profile)."
+    "OPEN",
+    "Parked 2026-11-29 (decision section 34): the commerce seeder opens its own database connection to write demo order evidence; routing it through the runtime API needs an evidence write endpoint that does not exist, or moving the step out of the API-only seeder."
   ],
   "SEED-02": [
     "PARTIAL",

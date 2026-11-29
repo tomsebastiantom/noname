@@ -540,3 +540,16 @@ Proposed slices: (1) the three highest-traffic payloads (tenant bootstrap, conte
 list/response envelopes; (3) the long tail, one domain per issue. Recommendation: (1) first, since those
 three types already have server-side equivalents to compare against. Parked because (1) alone touches
 several client modules and the register should not drift mid-sweep.
+
+## 34. Decision: how the seeder writes demo evidence (SEED-01)
+
+The commerce profile opens its own Postgres connection (`createDatabase(DATABASE_URL)`) and calls the evidence
+service directly, so the API-only seeder carries schema/HTTP knowledge. Options:
+
+(a) **move the demo-evidence step into a server-side script** run explicitly after seeding — keeps the seeder
+    API-only, needs an operator step in the runbook (recommended);
+(b) add a narrow internal evidence endpoint the seeder calls — the seeder stays one command, but the API grows a
+    write path that exists only for seeding;
+(c) keep the direct connection and document it (status quo).
+
+Recommendation: (a). Parked because it changes the seeding runbook (two commands) rather than code.
