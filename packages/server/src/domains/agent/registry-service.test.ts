@@ -2,6 +2,14 @@ import { PERMISSIONS } from "@noname/auth";
 import { describe, expect, it, vi } from "vitest";
 import { createAgentRegistryService } from "./registry-service";
 
+const fakeProvisioner = {
+  ensureAgentActor: vi.fn(async () => ({
+    key: { type: "serviceaccount", keyId: "k1", key: "k", userId: "u1" },
+    zitadelUserId: "u1",
+  })),
+  deprovisionAgentActor: vi.fn(async () => {}),
+};
+
 describe("createAgentRegistryService", () => {
   it("grants agent owner tuple on register", async () => {
     const grant = vi.fn();
@@ -21,6 +29,7 @@ describe("createAgentRegistryService", () => {
       delete: vi.fn(),
     };
     const registry = createAgentRegistryService({
+      provisioner: fakeProvisioner,
       storage,
       authorization: {
         check: vi.fn(),
@@ -66,6 +75,7 @@ describe("createAgentRegistryService", () => {
       createdAt: new Date(),
     }));
     const registry = createAgentRegistryService({
+      provisioner: fakeProvisioner,
       storage: {
         create,
         list: vi.fn(),
@@ -126,6 +136,7 @@ describe("createAgentRegistryService", () => {
       delete: vi.fn(),
     };
     const registry = createAgentRegistryService({
+      provisioner: fakeProvisioner,
       storage,
       authorization: {
         check,

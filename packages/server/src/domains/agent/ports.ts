@@ -1,4 +1,5 @@
 import type { ActorType, WriteAudit } from "@noname/auth";
+import type { ServiceAccountKey } from "../../shared/zitadel-token";
 
 export interface TaskAuditRecord {
   actorType: ActorType;
@@ -72,3 +73,23 @@ export interface AgentService {
   approve(orgId: string, id: string, audit?: WriteAudit): Promise<AgentTaskDTO>;
   reject(orgId: string, id: string, audit?: WriteAudit): Promise<AgentTaskDTO>;
 }
+
+/** One agent row as ZITADEL provisioning needs it. */
+export type ZitadelAgentRow = {
+  id: string;
+  slug: string;
+  zitadelAgentUserId: string | null;
+};
+
+/**
+ * Port: ZITADEL machine-user provisioning for agents. Adapter: `zitadel-provisioning.ts`, constructed
+ * by the composition root (`bootstrap.ts`). It returns the user id instead of taking a persistence
+ * callback, so persistence policy stays in the registry service that owns the storage.
+ */
+export type AgentProvisionerPort = {
+  ensureAgentActor(
+    orgId: string,
+    agent: ZitadelAgentRow,
+  ): Promise<{ key: ServiceAccountKey; zitadelUserId: string }>;
+  deprovisionAgentActor(agent: { id: string; zitadelAgentUserId: string | null }): Promise<void>;
+};

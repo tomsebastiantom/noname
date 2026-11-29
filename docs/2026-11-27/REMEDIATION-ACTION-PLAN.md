@@ -247,7 +247,7 @@ Three lanes ran against this plan, then a third pass closed `R2`, the issuer dup
 | **B5** de-duplication | **partly shipped** | `F3`: one `zitadelIssuer()` owner — **11** literal fallbacks collapsed (the plan said 7); dead `documents/validator.ts` + `documents/richtext.ts` deleted after proving zero importers | collab protocol owned twice; `createServiceAccountToken` → `@noname/auth`; the dead-validator work in `documents/validation/` |
 | **B6** vocabulary | **docs shipped** | `CONTEXT.md`: org/site/publishing glossary + naming rule; 26-of-26 domain classification (3 Core / 12 Supporting / 11 Generic) | the `domains/tenant` → `domains/publishing` rename (gated at the bottom of `CONTEXT.md`, best done with B3) |
 | **B3, B7** | **not started** | — | as written above |
-| **B8** | **partial** | F5: the eval sweep's cache is a port (`eval/ports.ts`) with a Redis adapter (`eval/adapters/redis-results.ts`, lazy client); the composition root constructs it in `bootstrap.ts`; the sweep-reuse acceptance test is `job.sweep-cache.test.ts` | F6 (provisioning deps bag), S8 (construction outside `bootstrap.ts`) |
+| **B8** | **partial** | F5: the eval sweep's cache is a port (`eval/ports.ts`) with a Redis adapter (`eval/adapters/redis-results.ts`, lazy client); the composition root constructs it in `bootstrap.ts`; the sweep-reuse acceptance test is `job.sweep-cache.test.ts`. F6: ZITADEL provisioning is an `AgentProvisionerPort` with injected paths/fetch/issuer/clock, built in `bootstrap.ts`, covered by 7 temp-dir tests | S8 (construction outside `bootstrap.ts`) |
 | **B9** | deferred | — | unchanged, on trigger |
 
 Measured before → after (same queries, same cluster):

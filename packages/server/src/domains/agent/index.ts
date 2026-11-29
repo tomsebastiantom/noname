@@ -9,6 +9,7 @@ import type { LayoutDocumentService } from "../documents/ports";
 import { createPostgresAgentTaskStorage } from "./adapters/postgres";
 import { createAgentRegistryStorage } from "./adapters/registry-postgres";
 import { createAgentRoutes } from "./api";
+import type { AgentProvisionerPort } from "./ports";
 import { createAgentRegistryService } from "./registry-service";
 import { createAgentService } from "./service";
 import type { AgentExecutor } from "./tools";
@@ -19,6 +20,8 @@ export interface AgentDomainDeps {
   db: Database;
   executor: AgentExecutor;
   authorization: AuthorizationPort;
+  /** Built by bootstrap.ts; required so a missing wire fails to compile. */
+  provisioner: AgentProvisionerPort;
   workerHooks?: AgentWorkerHooks;
   layout?: Pick<LayoutDocumentService, "update" | "get">;
   layoutCollabRooms?: Pick<
@@ -34,6 +37,7 @@ export function createAgentDomain(deps: AgentDomainDeps) {
   const registry = createAgentRegistryService({
     storage: registryStorage,
     authorization: deps.authorization,
+    provisioner: deps.provisioner,
     resolveCreatorPermissions: async (_userId, userToken) => {
       const payload = await verifyTokenPayload(userToken);
       if (!payload) return [];

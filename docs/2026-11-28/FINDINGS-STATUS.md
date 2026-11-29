@@ -60,7 +60,7 @@ The register labels its findings with debt-style IDs; the labels below are the d
 | ZITADEL issuer decision re-stated in seven modules (211) | **FIXED** | 11 sites now call `zitadelIssuer()`; literal only in its owner |
 | `domains/tenant` is not the tenant domain (229) | **PARTIAL** | recorded in `CONTEXT.md`; the rename is pending (B6) |
 | Eval sweep's cache is a hard-wired Redis collaborator (249) | **FIXED** | port `eval/ports.ts`, Redis adapter `eval/adapters/redis-results.ts` (lazy client), constructed only in `bootstrap.ts`; the sweep-reuse acceptance test is `job.sweep-cache.test.ts` |
-| Provisioning binds fs/network/env at module scope (265) | **OPEN** | B8 |
+| Provisioning binds fs/network/env at module scope (265) | **FIXED** | `AgentProvisionerPort` in `agent/ports.ts`; adapter takes paths/fetch/issuer/clock/rotation-age; `bootstrap.ts` is the only construction site; 7 temp-dir tests |
 | Client editor shell + registry form a value cycle (285) | **OPEN** | B9 |
 | `@noname/seeding` declares the client and never imports it (300) | **OPEN** | B9 |
 
@@ -122,3 +122,11 @@ Recorded so it is not attributed to the wrong finding: the catalog manifest beca
 `marketplace` dropped), the publishable key is no longer cached in `sessionStorage` and self-heals on 401, the
 seed default moved `:3000 → :3100`, and `getManifest` no longer fails the storefront when a cache read fails.
 See [BOOTSTRAP-AND-MANIFEST](BOOTSTRAP-AND-MANIFEST.md).
+
+## 10. Discovered during the run (not in any register)
+
+| Discovered | Where | Status |
+|---|---|---|
+| Agent token minting still builds the issuer and performs the token exchange inside the registry service, so that half of the seam is untestable | `domains/agent/registry-service.ts` | **PARKED** -- moving it behind `AgentProvisionerPort` is B8/B5 work and needs a decision on the port shape |
+| `setZitadelAgentUserId` is best-effort (`.catch(() => undefined)`), so a transient DB error can leave a machine user unrecorded and a retry provisions a second one | `domains/agent/registry-service.ts` | **PARKED (pre-existing)** -- fixing it changes provisioning retry semantics; needs an owner decision |
+| The dev-stack supervisor exits after start and `tsx watch` dies on restarts, so live verification needs a fresh supervised start | `scripts/dev.mjs` / `tsx watch` | **KNOWN (D3)** -- documented in the verification section; no working Node 24 replacement found |

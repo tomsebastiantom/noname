@@ -21,7 +21,7 @@ import { zitadelIssuer } from "../auth/adapters/zitadel/issuer";
 import type { AuthorizationPort } from "../auth/authorization-port";
 import type { AgentRegistryStorage, RegisteredAgentRow } from "./adapters/registry-postgres";
 import { ORCHESTRATE_TOOL_IDS } from "./mastra/guards";
-import { deprovisionAgentActor, ensureAgentActor } from "./zitadel-provisioning";
+import type { AgentProvisionerPort } from "./ports";
 
 const mintBuckets = new Map<string, { count: number; resetAt: number }>();
 
@@ -78,6 +78,8 @@ export function createAgentRegistryService(deps: {
   storage: AgentRegistryStorage;
   authorization: AuthorizationPort;
   resolveCreatorPermissions: (userId: string, userToken: string) => Promise<PermissionKey[]>;
+  /** ZITADEL machine-user provisioning; built by `bootstrap.ts`, required so a mis-wire fails to compile. */
+  provisioner: AgentProvisionerPort;
 }) {
   async function assertCreatorScope(
     _orgId: string,
@@ -186,7 +188,7 @@ export function createAgentRegistryService(deps: {
       for (const tuple of documentBindings) {
         await deps.authorization.revoke(tuple);
       }
-      await deprovisionAgentActor(agent);
+      await deps.provisioner.deprovisionAgentActor(agent);
       await deps.storage.deleteTokenGrants(orgId, agentId);
       await deps.storage.delete(orgId, agentId);
     },
@@ -217,7 +219,14 @@ export function createAgentRegistryService(deps: {
         );
       }
 
-      const actorKey = await ensureAgentActor(orgId, agent, deps.storage.setZitadelAgentUserId);
+      const { key: actorKey, zitadelUserId } = await deps.provisioner.ensureAgentActor(
+        orgId,
+        agent,
+      );
+      // Persistence stays here: the port returns the id, it does not write the registry.
+      await deps.storage
+        .setZitadelAgentUserId(orgId, agent.id, zitadelUserId)
+        .catch(() => undefined);
       // Both are assigned inside the try. `mapExchangeError` is `never`, so a failed exchange cannot fall
       // through to the code below with an unassigned value.
       let actor: Awaited<ReturnType<typeof serviceAccountToken>>;

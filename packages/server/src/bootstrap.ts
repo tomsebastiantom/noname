@@ -16,6 +16,7 @@ import { createCompositeAgentExecutor } from "./domains/agent/composite-executor
 import { createLegacyAgentExecutor } from "./domains/agent/legacy-executor";
 import { createMastraExecutor } from "./domains/agent/mastra/executor";
 import { parseTaskNotify, taskNotifyVariables } from "./domains/agent/task-notify";
+import { createZitadelAgentProvisioner } from "./domains/agent/zitadel-provisioning";
 import { createAIPipelineDomain } from "./domains/ai-generation";
 import { createAnalyticsDomain } from "./domains/analytics";
 import { getClickHouseReadiness } from "./domains/analytics/adapters/clickhouse";
@@ -524,6 +525,9 @@ export async function createApp(): Promise<Hono> {
   const agent = createAgentDomain({
     db,
     authorization,
+    // The composition root owns ZITADEL provisioning: paths, fetch, issuer and rotation age are
+    // resolved here, once, instead of at module import (audit: provisioning bound env/fs at module scope).
+    provisioner: createZitadelAgentProvisioner({ issuer: zitadelIssuer }),
     executor: agentExecutor,
     layout: docs.service.layout,
     layoutCollabRooms: collab.rooms,
