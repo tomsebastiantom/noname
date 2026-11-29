@@ -25,10 +25,10 @@ truth**, and the summary is computed from it.
 | Severity | Findings | Fixed | Partial | Open | Unverified |
 |---|---|---|---|---|---|
 | S1 | 37 | 7 | 9 | 21 | 0 |
-| S2 | 94 | 2 | 0 | 2 | 90 |
+| S2 | 94 | 3 | 0 | 7 | 84 |
 | S3 | 54 | 0 | 0 | 0 | 54 |
 | S4 | 5 | 0 | 0 | 0 | 5 |
-| **total** | **190** | **9** | **9** | **23** | **149** |
+| **total** | **190** | **10** | **9** | **28** | **143** |
 
 ## S1 (37)
 
@@ -79,12 +79,12 @@ truth**, and the summary is computed from it.
 | `AUTH-01` | auth | AX | Duplicated source of truth (6 declarations) | role/permission lists in 2 code + 4 doc homes | **FIXED** | Verified 2026-11-29: role/permission vocabulary has one code owner (`packages/auth/src/permissions.ts`); the remaining copies are frozen dated docs, not live sources. |
 | `AUTH-03` | auth | OPS | Inconsistent error taxonomy / error swallowing | verify.ts:145-154, userinfo.ts:45-50 | **OPEN** | Re-scoped 2026-11-29: `packages/workers/src/auth.ts` catch blocks return null (lines ~24, ~70), so a JWKS/verify failure is indistinguishable from 'no token'; the cited verify.ts/userinfo.ts no longer exist. |
 | `AUTH-04` | auth | SEC | Contract violation: throws instead of failing closed | edge-assertion.ts:134-139 | **FIXED** | Re-scoped 2026-11-29: no `throw` remains in the edge-assertion modules; invalid or missing configuration returns null and the middleware answers 401 (fail closed). |
-| `BSDK-03` | browser-sdk | AX | Opt-out is modelled as an exception | index.ts:25,31,35 | **UNVERIFIED** | — |
-| `BSDK-04` | browser-sdk | SCALE | Two unbounded client buffers, no fetch timeout | transport.ts:36,84; errors.ts:94 | **UNVERIFIED** | — |
-| `BSDK-05` | browser-sdk | DDD | Session identity is a mutable field read two ways | index.ts:129; replay.ts:12 | **UNVERIFIED** | — |
-| `BSDK-06` | browser-sdk | AX | The replay sampler owns the id the render path needs | replay.ts:21-23,164-173; proxy.ts:82-87 | **UNVERIFIED** | — |
-| `BSDK-07` | browser-sdk | SEC | Flag failure is indistinguishable from "no flags" | flags.ts:46,60,174-177 | **UNVERIFIED** | — |
-| `BSDK-08` | browser-sdk | AX | Module-scope state, un-restored `fetch` patch, empty `destroy()` | trace.ts:5-9,116-167 | **UNVERIFIED** | — |
+| `BSDK-03` | browser-sdk | AX | Opt-out is modelled as an exception | index.ts:25,31,35 | **OPEN** | Re-scoped 2026-11-29: `init()` still throws on DNT/GPC (`index.ts` privacy check), so opt-out is modelled as an exception. |
+| `BSDK-04` | browser-sdk | SCALE | Two unbounded client buffers, no fetch timeout | transport.ts:36,84; errors.ts:94 | **OPEN** | Re-scoped 2026-11-29: `core/transport.ts` buffers without a cap and fetches without an AbortController timeout. |
+| `BSDK-05` | browser-sdk | DDD | Session identity is a mutable field read two ways | index.ts:129; replay.ts:12 | **OPEN** | Re-scoped 2026-11-29: `currentUser`/`userIdentified`/`analyticsContext` are mutable module-closure fields read both directly and through getters. |
+| `BSDK-06` | browser-sdk | AX | The replay sampler owns the id the render path needs | replay.ts:21-23,164-173; proxy.ts:82-87 | **FIXED** | Re-scoped 2026-11-29: the replay module receives `sessionId` from `index.ts`; the id is no longer owned by the sampler. |
+| `BSDK-07` | browser-sdk | SEC | Flag failure is indistinguishable from "no flags" | flags.ts:46,60,174-177 | **OPEN** | Re-scoped 2026-11-29: `modules/flags.ts` catches and returns empty results, so a flag failure is indistinguishable from 'no flags'. |
+| `BSDK-08` | browser-sdk | AX | Module-scope state, un-restored `fetch` patch, empty `destroy()` | trace.ts:5-9,116-167 | **OPEN** | Re-scoped 2026-11-29: `modules/trace.ts` uses module-scope `let` state and patches `window.fetch` with no restore/`destroy` anywhere. |
 | `CAT-03` | catalog | AX | Ambiguous ownership of the vocabulary (two truths) | 36 shadcn types rendered, unknown to the catalog | **UNVERIFIED** | — |
 | `CAT-04` | catalog | AX | No registration/versioning contract | manifest-store.ts:44-63; worker.ts:58-63 | **UNVERIFIED** | — |
 | `CAT-05` | catalog | SEC | Fail-open projection + convention-typed action props | filter-spec.ts:69-84; 0 overlap between two permission tables | **UNVERIFIED** | — |
