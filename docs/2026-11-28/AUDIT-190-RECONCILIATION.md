@@ -25,10 +25,10 @@ generated from the status JSON; the summary is computed from the rows.
 | Severity | Findings | Fixed | Partial | Open | Unverified |
 |---|---|---|---|---|---|
 | S1 | 37 | 8 | 11 | 18 | 0 |
-| S2 | 94 | 32 | 15 | 47 | 0 |
+| S2 | 94 | 33 | 15 | 46 | 0 |
 | S3 | 54 | 9 | 11 | 34 | 0 |
 | S4 | 5 | 1 | 1 | 3 | 0 |
-| **total** | **190** | **50** | **38** | **102** | **0** |
+| **total** | **190** | **51** | **38** | **101** | **0** |
 
 ## S1 (37)
 
@@ -114,7 +114,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `EXT-05` | extensions | AX/OPS | Lifecycle is a flag flip; no teardown | catalog-loader.ts:105-117 | **OPEN** | Verified 2026-11-29: extension lifecycle is a module-scope `wiredLifecycle` set plus a `window.addEventListener`; listeners are never removed and there is no teardown. |
 | `EXT-06` | extensions | SCALE/SEC | Tenant source compiled in-process; timeout does not cancel | bundler.ts:214-228 | **OPEN** | Verified 2026-11-29: `withBuildTimeout` rejects on a timer without closing the compiler; rspack runs in-process at concurrency 2 by default. |
 | `EXT-07` | extensions | SCALE/SM | Cart read-modify-write + broadcast amplification | cart.ts:209-214 | **OPEN** | Verified 2026-11-29: `saveCartItems` posts the whole client-computed array derived from a prior read with no revision; the update event has 5 dispatch sites and 2 listeners. |
-| `EXT-08` | extensions | AX/SM | Three hand-rolled HTTP clients; no timeout | cart.ts:9-21 | **OPEN** | Verified 2026-11-29: cart/extension clients use raw `fetch` with no `AbortSignal`; no timeout handling exists in `packages/extensions/src`. |
+| `EXT-08` | extensions | AX/SM | Three hand-rolled HTTP clients; no timeout | cart.ts:9-21 | **FIXED** | Fixed 2026-11-29: all thirteen bare `fetch` calls in the extension clients (cart, orders-admin-api, product-content-api) go through `extensionFetch`, which applies a 15s `AbortSignal.timeout` and names the budget on timeout. Tests: extensions/shared/fetch.test.ts (signal present; timeout message) plus a server-side guard that no bare `fetch(` remains in the package. |
 | `FIX-01` | fixtures | AX | Ambiguous ownership — one payload, two manifests, two lifecycles | package.json:16-18 | **OPEN** | @noname/fixtures is still a server devDependency and a seeding runtime dependency; no ownership note. |
 | `LAY-01` | layout-defaults | DX/AX | No validation of defaults against the catalogue props | index.ts:50; layout-helpers.ts:14-18; manifest.ts:128 | **FIXED** | Fixed 2026-11-29: the API boundary validates the spec against the catalogue (layout-defaults `validateLayoutSpec`: every element type must exist and static props must satisfy the component schema; dynamic bindings defer the prop check). `validateSpec` now uses it, so a typo'd block type or bad prop is rejected at create/update/publish instead of rendering an empty area. Tests: layout-defaults/validate-spec.test.ts (all seeded tenant layouts pass; unknown type rejected; dynamic binding accepted); earlier fixtures using the non-existent `Stack` type were corrected to `StackBase`. |
 | `LAY-02` | layout-defaults | DDD | Product spec carries tenant identity (brand data in a shared default) | specs.ts:43-64 vs RFC :773 | **FIXED** | Fixed 2026-11-29: `loginSpec` no longer hardcodes `brandTitle: "Noname"` / `brandSubtitle: "Platform demo"` — branding is tenant data applied by the login-branding overlay, and the catalogue ships no platform copy. Tests: layout-defaults/login-spec-branding.test.ts (no platform strings/brand props; AuthLayout shape kept); the live login path still passes. |

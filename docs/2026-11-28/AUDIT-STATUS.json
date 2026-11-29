@@ -280,8 +280,8 @@
     "Verified 2026-11-29: `saveCartItems` posts the whole client-computed array derived from a prior read with no revision; the update event has 5 dispatch sites and 2 listeners."
   ],
   "EXT-08": [
-    "OPEN",
-    "Verified 2026-11-29: cart/extension clients use raw `fetch` with no `AbortSignal`; no timeout handling exists in `packages/extensions/src`."
+    "FIXED",
+    "Fixed 2026-11-29: all thirteen bare `fetch` calls in the extension clients (cart, orders-admin-api, product-content-api) go through `extensionFetch`, which applies a 15s `AbortSignal.timeout` and names the budget on timeout. Tests: extensions/shared/fetch.test.ts (signal present; timeout message) plus a server-side guard that no bare `fetch(` remains in the package."
   ],
   "EXT-09": [
     "OPEN",

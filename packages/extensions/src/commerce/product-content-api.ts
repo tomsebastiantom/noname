@@ -1,3 +1,5 @@
+import { extensionFetch } from "../shared/fetch";
+
 import { getPublishableKey } from "./cart";
 
 export type PublishedContentItem = {
@@ -33,7 +35,7 @@ export async function fetchPublishedContent(input: {
 
   const encodedParams = params.toString();
   const query = encodedParams ? `?${encodedParams}` : "";
-  const response = await fetch(
+  const response = await extensionFetch(
     `/api/storefront/content/${encodeURIComponent(input.type)}${query}`,
     { headers: { "x-publishable-key": publishableKey } },
   );

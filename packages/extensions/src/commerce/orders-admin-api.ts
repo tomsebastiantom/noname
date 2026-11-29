@@ -1,3 +1,5 @@
+import { extensionFetch } from "../shared/fetch";
+
 export type CommerceOrderStatus =
   | "paid"
   | "cancelled"
@@ -155,7 +157,7 @@ async function callCommerceCapability<T>(
   if (token) headers.Authorization = `Bearer ${token}`;
   if (command) headers["Idempotency-Key"] = createIdempotencyKey();
 
-  const response = await fetch(`/api/capabilities/${capability}`, {
+  const response = await extensionFetch(`/api/capabilities/${capability}`, {
     method: "POST",
     headers,
     body: JSON.stringify({ input }),

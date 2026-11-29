@@ -1,3 +1,5 @@
+import { extensionFetch } from "../shared/fetch";
+
 const STORAGE_TOKEN = "noname:access_token";
 const CART_INSTANCE_KEY = "noname:cart_instance_id";
 const CART_GUEST_KEY = "noname:cart_guest";
@@ -27,7 +29,7 @@ export async function getPublishableKey(force = false): Promise<string | null> {
   if (force) sessionStorage.removeItem(PUBLISHABLE_KEY_KEY);
   const slug = window.location.hostname.split(".")[0] ?? "";
   try {
-    const res = await fetch(`/api/tenants/${encodeURIComponent(slug)}/bootstrap`);
+    const res = await extensionFetch(`/api/tenants/${encodeURIComponent(slug)}/bootstrap`);
     const body = (await res.json()) as { data?: { publishableKey?: string | null } };
     const key = body.data?.publishableKey ?? null;
     if (key) sessionStorage.setItem(PUBLISHABLE_KEY_KEY, key);
@@ -93,14 +95,14 @@ export async function getOrStartCart(): Promise<string> {
     // Prime the publishable key cache so anonymous calls carry it.
     await getPublishableKey();
   }
-  let res = await fetch("/api/machines/cart/start", {
+  let res = await extensionFetch("/api/machines/cart/start", {
     method: "POST",
     headers: authHeaders(),
     body: JSON.stringify({ context: { items: [], total: 0, currency: "cad" } }),
   });
   if (guest && res.status === 401) {
     await getPublishableKey(true);
-    res = await fetch("/api/machines/cart/start", {
+    res = await extensionFetch("/api/machines/cart/start", {
       method: "POST",
       headers: authHeaders(),
       body: JSON.stringify({ context: { items: [], total: 0, currency: "cad" } }),
@@ -126,13 +128,15 @@ export async function mergeGuestCartOnLogin(): Promise<void> {
     sessionStorage.removeItem(CART_GUEST_KEY);
     return;
   }
-  const currentRes = await fetch(`/api/machines/cart/${guestId}`, { headers: authHeaders() });
+  const currentRes = await extensionFetch(`/api/machines/cart/${guestId}`, {
+    headers: authHeaders(),
+  });
   const current = await parseJson<MachineInstance>(currentRes);
   if (current.currentState !== "active") {
     sessionStorage.removeItem(CART_GUEST_KEY);
     return;
   }
-  const res = await fetch(`/api/machines/cart/${guestId}/claim`, {
+  const res = await extensionFetch(`/api/machines/cart/${guestId}/claim`, {
     method: "POST",
     headers: authHeaders(),
     body: JSON.stringify({}),
@@ -143,13 +147,13 @@ export async function mergeGuestCartOnLogin(): Promise<void> {
 
 export async function getCart(): Promise<MachineInstance> {
   const id = await getOrStartCart();
-  let res = await fetch(`/api/machines/cart/${id}`, { headers: authHeaders() });
+  let res = await extensionFetch(`/api/machines/cart/${id}`, { headers: authHeaders() });
   if (res.status === 401) {
     sessionStorage.removeItem(CART_INSTANCE_KEY);
     sessionStorage.removeItem(CART_GUEST_KEY);
     if (!sessionStorage.getItem(STORAGE_TOKEN)) await getPublishableKey(true);
     const freshId = await getOrStartCart();
-    res = await fetch(`/api/machines/cart/${freshId}`, { headers: authHeaders() });
+    res = await extensionFetch(`/api/machines/cart/${freshId}`, { headers: authHeaders() });
   }
   return parseJson<MachineInstance>(res);
 }
@@ -157,7 +161,7 @@ export async function getCart(): Promise<MachineInstance> {
 export async function checkout(): Promise<void> {
   const cart = await getCart();
   const key = crypto.randomUUID();
-  const res = await fetch("/api/capabilities/commerce.checkout", {
+  const res = await extensionFetch("/api/capabilities/commerce.checkout", {
     method: "POST",
     headers: { ...authHeaders(), "Idempotency-Key": key },
     body: JSON.stringify({
@@ -180,7 +184,7 @@ async function saveCartItems(
   items: CartItem[],
   currency: string,
 ): Promise<void> {
-  const res = await fetch(`/api/machines/cart/${instanceId}/addToCart`, {
+  const res = await extensionFetch(`/api/machines/cart/${instanceId}/addToCart`, {
     method: "POST",
     headers: authHeaders(),
     body: JSON.stringify({ items, currency }),
