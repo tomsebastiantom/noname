@@ -79,3 +79,13 @@ describe("seed context", () => {
     expect("dryRun" in context).toBe(false);
   });
 });
+
+describe("seeding public surface", () => {
+  it("does not export a helper nothing calls", async () => {
+    const module = await import("./index");
+
+    // `deterministicSeedId` was exported and referenced only by its own definition; an exported helper
+    // that nothing calls invites a caller to depend on behaviour no path exercises.
+    expect("deterministicSeedId" in module).toBe(false);
+  });
+});

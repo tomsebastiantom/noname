@@ -356,8 +356,8 @@
     "Bespoke needs-sync predicates remain and `page` has no drift detector."
   ],
   "SEED-05": [
-    "OPEN",
-    "Eleven hand-rolled `ensure*` functions; `deterministicSeedId` has zero callers."
+    "PARTIAL",
+    "2026-11-29: the unused `deterministicSeedId` export is deleted (nothing called it; a test now asserts the surface does not expose it). Remaining: eleven hand-rolled `ensure*` helpers in the platform profile still share no primitive — replacing them with one `ensure(kind, key, write)` changes write ordering and needs its own review."
   ],
   "SEED-06": [
     "PARTIAL",

@@ -26,9 +26,9 @@ generated from the status JSON; the summary is computed from the rows.
 |---|---|---|---|---|---|
 | S1 | 37 | 8 | 11 | 18 | 0 |
 | S2 | 94 | 31 | 10 | 53 | 0 |
-| S3 | 54 | 9 | 7 | 38 | 0 |
+| S3 | 54 | 9 | 8 | 37 | 0 |
 | S4 | 5 | 1 | 1 | 3 | 0 |
-| **total** | **190** | **49** | **29** | **112** | **0** |
+| **total** | **190** | **49** | **30** | **111** | **0** |
 
 ## S1 (37)
 
@@ -202,7 +202,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `LAY-05` | layout-defaults | AX | Package scope creep: catalogue + labels + demo fixture in one module | specs.ts:69-109; package.json:16-20 | **FIXED** | Fixed 2026-11-29: `demoSpec` moved out of `@noname/layout-defaults` (a catalogue of required layouts) into the seeder that writes it (`seeding/profiles/platform/demo-spec.ts`); the catalogue no longer exports demo copy, and the seeder's copy is validated by the catalogue validator. Tests: seeding/profiles/platform/demo-spec.test.ts (not in the catalogue; valid spec). |
 | `LAY-06` | layout-defaults | SM | Duplicated layouts and duplicate label homes | 3 home specs; 88 vs 390 label keys | **OPEN** | Parked 2026-11-29 (decision section 27): ~390 layout label keys with repeated action copy across component-owned objects; collapsing them into one vocabulary couples unrelated surfaces and is a copy-ownership decision. |
 | `SEED-04` | seeding | DX | Duplicated code — bespoke drift predicates, one type unguarded | platform/index.ts:364-366 | **OPEN** | Bespoke needs-sync predicates remain and `page` has no drift detector. |
-| `SEED-05` | seeding | SM | Duplicated code — 11 hand-rolled find-or-create functions | platform/index.ts:195-208 | **OPEN** | Eleven hand-rolled `ensure*` functions; `deterministicSeedId` has zero callers. |
+| `SEED-05` | seeding | SM | Duplicated code — 11 hand-rolled find-or-create functions | platform/index.ts:195-208 | **PARTIAL** | 2026-11-29: the unused `deterministicSeedId` export is deleted (nothing called it; a test now asserts the surface does not expose it). Remaining: eleven hand-rolled `ensure*` helpers in the platform profile still share no primitive — replacing them with one `ensure(kind, key, write)` changes write ordering and needs its own review. |
 | `SEED-06` | seeding | AX | Configuration sprawl — demo identity re-derived per module | cli.ts:8 | **PARTIAL** | Slug/API_BASE still re-declared in several profiles and `runPlatformSeed()` takes no context; the fabricated catalog hash is gone. |
 | `SRV-C-07` | server-01-composition | AX | Cyclic dependency (shared → domains) | 7 of 42 shared/ files | **OPEN** | `shared/metrics.ts` still imports the analytics ClickHouse adapter; 7 non-test shared files import `../domains`. |
 | `SRV-C-08` | server-01-composition | AX | Shared kernel by accident | documents/ports 54 importers / 12 domains | **OPEN** | documents ports now have 57 non-test importers; no kernel module exists. |
