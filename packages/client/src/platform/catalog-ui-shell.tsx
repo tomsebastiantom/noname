@@ -8,6 +8,7 @@ import {
 } from "@json-render/react";
 import type { ExtensionActionHandlerFactory } from "@noname/extensions";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { mergeActionHandlers } from "../catalog-merge";
 import { navigateApp } from "./app-navigation";
 import { withBlockMarkers } from "./block-markers";
 import { getFlagsSnapshot, subscribeFlags } from "./browser-observability";
@@ -68,10 +69,21 @@ export function CatalogUiShell({
         }
         if (Object.keys(updates).length > 0) store.update(updates);
       };
-    for (const createExtensionHandlers of actionHandlerFactories) {
-      Object.assign(handlers, createExtensionHandlers(getUpdaterSetState, getState));
+    // Same precedence rule as the component merge: platform handlers win unless an extension declares the
+    // action as an intentional replacement. `Object.assign` silently overwrote them.
+    const merged = mergeActionHandlers([
+      { name: "platform", handlers: handlers as Record<string, unknown> },
+      ...actionHandlerFactories.map((createExtensionHandlers) => ({
+        name: "extension",
+        handlers: createExtensionHandlers(getUpdaterSetState, getState) as Record<string, unknown>,
+      })),
+    ]);
+    for (const conflict of merged.conflicts) {
+      console.error(
+        `[catalog-ui-shell] action "${conflict.key}" from ${conflict.ignoredFrom} conflicts with ${conflict.keptFrom}; keeping ${conflict.keptFrom}.`,
+      );
     }
-    return handlers;
+    return merged.handlers as unknown as ReturnType<typeof createHandlers>;
   }, [store, actionHandlerFactories]);
 
   const navigate = useMemo(() => (path: string) => navigateApp(path), []);

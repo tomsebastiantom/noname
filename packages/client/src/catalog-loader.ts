@@ -7,6 +7,7 @@ import {
   extensionLoaders,
 } from "@noname/extensions";
 import { LOGIN_EVENT } from "./auth/session";
+import { mergeRegistries, type NamedRegistry } from "./catalog-merge";
 import { initMfRuntime } from "./mf-init";
 import { registry as platformRegistry } from "./platform/registry";
 
@@ -46,33 +47,6 @@ function manifestCacheKey(manifest: TenantBootstrap): string {
     parts.push(`${manifest.private.name}:${manifest.private.hash}:${manifest.private.version}`);
   }
   return parts.join("|");
-}
-
-type NamedRegistry = { name: string; registry: ComponentRegistry };
-
-function mergeRegistries(registries: NamedRegistry[]): ComponentRegistry {
-  if (registries.length === 1) return registries[0]!.registry;
-
-  const merged: ComponentRegistry = {};
-  const sourceByKey = new Map<string, string>();
-
-  for (const { name, registry } of registries) {
-    for (const key of Object.keys(registry)) {
-      if (merged[key]) {
-        // Commerce intentionally supplies listing-aware Pagination in place of shadcn's generic
-        // control. Keep that precedence for existing saved storefront specs without a false alarm.
-        const intentionalCommercePagination =
-          key === "Pagination" && sourceByKey.get(key) === "platform" && name === "commerce";
-        if (!intentionalCommercePagination) {
-          console.warn(`[catalog-loader] component "${key}" overwritten by later registry`);
-        }
-      }
-      merged[key] = registry[key]!;
-      sourceByKey.set(key, name);
-    }
-  }
-
-  return merged;
 }
 
 /**
@@ -123,7 +97,7 @@ async function loadExtensionRegistries(extensions: string[]): Promise<{
     if (!loader) continue;
     try {
       const mod = await loader();
-      registries.push({ name, registry: mod.registry });
+      registries.push({ name, registry: mod.registry, overrides: mod.catalogOverrides });
       if (mod.handlers) actionHandlerFactories.push(mod.handlers);
       if (mod.lifecycle?.onLogin) {
         lifecycles.push({ name, onLogin: mod.lifecycle.onLogin });
@@ -170,7 +144,13 @@ export async function loadCatalogs(manifest: TenantBootstrap): Promise<LoadedCat
     wireExtensionLifecycle(lifecycle.name, lifecycle);
   }
 
-  const registry = mergeRegistries(registries);
+  const merged = mergeRegistries(registries);
+  for (const conflict of merged.conflicts) {
+    console.error(
+      `[catalog-loader] component "${conflict.key}" from ${conflict.ignoredFrom} conflicts with ${conflict.keptFrom}; keeping ${conflict.keptFrom}. Declare it in catalogOverrides to replace it.`,
+    );
+  }
+  const registry = merged.registry;
   catalogCache = { key: cacheKey, registry, actionHandlerFactories, lifecycles };
   return { registry, actionHandlerFactories };
 }

@@ -19,3 +19,6 @@ export const { registry, handlers } = defineRegistry(catalog, {
 
 export { commerceActionSchemas, commerceComponentSchemas };
 export const lifecycle = commerceLifecycle;
+
+/** Commerce supplies a listing-aware Pagination instead of the generic control; declared, not hardcoded. */
+export const catalogOverrides = ["Pagination"] as const;

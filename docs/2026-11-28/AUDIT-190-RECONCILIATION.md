@@ -26,9 +26,9 @@ generated from the status JSON; the summary is computed from the rows.
 |---|---|---|---|---|---|
 | S1 | 37 | 8 | 11 | 18 | 0 |
 | S2 | 94 | 33 | 15 | 46 | 0 |
-| S3 | 54 | 9 | 11 | 34 | 0 |
+| S3 | 54 | 10 | 11 | 33 | 0 |
 | S4 | 5 | 1 | 1 | 3 | 0 |
-| **total** | **190** | **51** | **38** | **101** | **0** |
+| **total** | **190** | **52** | **38** | **100** | **0** |
 
 ## S1 (37)
 
@@ -194,7 +194,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `DOC-05` | documents | DDD | Ubiquitous-language drift (two fallback rules) | locale.ts:13-15 | **FIXED** | Fixed 2026-11-29: `pickLocalizedValue` falls back exact locale -> tenant default -> base language -> lexicographically first key, instead of insertion order (which JSONB does not preserve); the forms label fallback sorts its keys too. Tests: documents/locale-deterministic.test.ts (base-language preference, order-independent fallback, exact/default precedence, forms fallback). |
 | `EVAL-11` | eval | SM/DX | Duplicated code (CLI re-runs the worker's orchestration) | commands/eval.ts:181-232 | **PARTIAL** | 2026-11-29: the cache-reuse rule (new runId, reused count, optional cache key) lives in one exported `reuseCachedRun` and both callers (CLI and server job) use it instead of building the same object by hand. Tests: eval/cache-reuse.test.ts. Remaining: the surrounding orchestration (build client, load hashes, evaluate, store) is still duplicated — a shared `runEval` is a larger extraction. |
 | `EXT-09` | extensions | AX/DDD | Server assets in a client package, read by path | eval/job.ts:51-53 | **OPEN** | Parked 2026-11-29 (decision section 26): eval and seeding resolve the commerce machine JSON by walking `import.meta.url` into another package's src. The clean fix (extensions exports the definitions as data) needs server and seeding to depend on @noname/extensions, or the definitions to move to a package both already depend on; adding a workspace dependency needs an install this run does not perform. |
-| `EXT-10` | extensions | SM | Last-writer-wins merge; silent handler override | catalog-loader.ts:60-83 | **OPEN** | Catalog merge is last-writer-wins with a hardcoded Pagination exception; extension handlers Object.assign over platform ones. |
+| `EXT-10` | extensions | SM | Last-writer-wins merge; silent handler override | catalog-loader.ts:60-83 | **FIXED** | Fixed 2026-11-29: the catalog merge has declared precedence instead of last-writer-wins with a hardcoded Pagination exception. Earlier registries (platform) win unless a later registry lists the key in `catalogOverrides` (commerce declares `Pagination`); undeclared collisions keep the platform component and are reported as conflicts. Action handlers follow the same rule (`mergeActionHandlers`) instead of `Object.assign`. Tests: client/catalog-merge.test.ts (undeclared collision keeps platform, declared override replaces, extension-only keys added, handlers likewise). |
 | `EXT-11` | extensions | SCALE/SM | Extension state has no owner or eviction | actions.ts:33-47 | **PARTIAL** | 2026-11-29: the product cache is bounded (LRU, 500 entries) with recency-refreshing reads instead of an unbounded Map that grew with every product a long-lived tab saw. Tests: extensions/commerce/product-catalog.test.ts. Remaining: listing state keeps one `commerceListings` entry per listing key for the page's lifetime (bounded by distinct listings rendered, but never evicted). |
 | `EXT-12` | extensions | DX | 2,175 lines of TSX, zero tests | orders-admin.tsx:1-841 | **OPEN** | Three logic tests and zero rendering tests for 2,175 UI lines. |
 | `FIX-02` | fixtures | SM | Comments as deodorant — doc comments contradict the seeded keys | email-specs.ts:52-55 | **OPEN** | Fixture comments name `form.submitted` while the seeder stores hyphenated keys; no shared constant. |

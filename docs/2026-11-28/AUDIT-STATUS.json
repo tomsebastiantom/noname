@@ -288,8 +288,8 @@
     "Parked 2026-11-29 (decision section 26): eval and seeding resolve the commerce machine JSON by walking `import.meta.url` into another package's src. The clean fix (extensions exports the definitions as data) needs server and seeding to depend on @noname/extensions, or the definitions to move to a package both already depend on; adding a workspace dependency needs an install this run does not perform."
   ],
   "EXT-10": [
-    "OPEN",
-    "Catalog merge is last-writer-wins with a hardcoded Pagination exception; extension handlers Object.assign over platform ones."
+    "FIXED",
+    "Fixed 2026-11-29: the catalog merge has declared precedence instead of last-writer-wins with a hardcoded Pagination exception. Earlier registries (platform) win unless a later registry lists the key in `catalogOverrides` (commerce declares `Pagination`); undeclared collisions keep the platform component and are reported as conflicts. Action handlers follow the same rule (`mergeActionHandlers`) instead of `Object.assign`. Tests: client/catalog-merge.test.ts (undeclared collision keeps platform, declared override replaces, extension-only keys added, handlers likewise)."
   ],
   "EXT-11": [
     "PARTIAL",

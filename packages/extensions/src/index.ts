@@ -18,6 +18,10 @@ export interface ExtensionModule {
   componentSchemas?: Record<string, unknown>;
   actionSchemas?: Record<string, unknown>;
   lifecycle?: ExtensionLifecycle;
+  /**
+   * Catalog component keys this extension intentionally replaces (declared precedence, not last-writer-wins).
+   */
+  catalogOverrides?: readonly string[];
 }
 
 export type ExtensionLoader = () => Promise<ExtensionModule>;
