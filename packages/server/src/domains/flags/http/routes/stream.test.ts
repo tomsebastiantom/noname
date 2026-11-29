@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ORG_ID_KEY } from "../../../../shared/org";
-import { mintStreamTicket } from "../../../notifications/stream-ticket";
+import { mintStreamTicket } from "../../../../shared/stream-ticket";
 import { registerFlagStreamRoutes } from "./stream";
 
 function testApp(orgId: string | null) {

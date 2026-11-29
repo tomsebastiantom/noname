@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { ServiceUnavailableError } from "../../shared/domain-error";
+import { ServiceUnavailableError } from "./domain-error";
 
 const TICKET_TTL_SEC = 60;
 

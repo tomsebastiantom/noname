@@ -3,12 +3,12 @@ import { streamSSE } from "hono/streaming";
 import { getOrgId, getUserId } from "../../../../shared/org";
 import { ok } from "../../../../shared/respond";
 import { subscribe, userTopic } from "../../../../shared/sse-manager";
+import { mintStreamTicket, verifyStreamTicket } from "../../../../shared/stream-ticket";
 import {
   requireAuthenticatedUser,
   resolveAccessToken,
   verifiedTokenPayload,
 } from "../../../auth/http/middleware";
-import { mintStreamTicket, verifyStreamTicket } from "../../stream-ticket";
 
 async function resolveStreamAuth(
   c: Context,

@@ -39,7 +39,6 @@ import { createAudienceDomain } from "./domains/audiences";
 import { createPostgresAudienceStorage } from "./domains/audiences/adapters/postgres";
 import { createAuthDomain, createAuthorization } from "./domains/auth";
 import { listProjectAuthorizations } from "./domains/auth/adapters/zitadel/authorizations";
-import { zitadelProjectIdOrNull } from "./domains/auth/adapters/zitadel/project-id";
 import { warmEdgeAssertionKeys } from "./domains/auth/edge-assertion";
 import { createPlatformAccessDomain } from "./domains/auth/platform-access";
 import { CREDENTIAL_ACTIONS } from "./domains/auth/platform-access/actions";
@@ -146,6 +145,7 @@ import { getRedisFanoutStatus } from "./shared/redis-fanout-status";
 import { requestIdMiddleware } from "./shared/request-id";
 import { workersEnabled } from "./shared/worker-runtime";
 import { zitadelIssuer } from "./shared/zitadel-issuer";
+import { zitadelProjectIdOrNull } from "./shared/zitadel-project-id";
 
 /**
  * Builds the full domain graph (services, routes, and — unless `RUN_WORKERS=false` — background

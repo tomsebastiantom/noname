@@ -1,4 +1,5 @@
 import type { Database } from "../../drizzle";
+import { zitadelProjectId } from "../../shared/zitadel-project-id";
 import type {
   AssetDocumentService,
   ContentDocumentService,
@@ -8,7 +9,6 @@ import type {
 import type { CommsContactStorage } from "../notifications/contacts";
 import type { NotificationsService } from "../notifications/ports";
 import { teamRoleAssignments } from "./adapters/zitadel/authorizations";
-import { zitadelProjectId } from "./adapters/zitadel/project-id";
 import { createAuthRoutes } from "./http/api";
 import type { AuthorizationPort } from "./ports";
 import { createAuthProviderPublishHandler } from "./providers/publish";

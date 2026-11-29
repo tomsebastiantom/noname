@@ -16,7 +16,7 @@ vi.mock("./adapters/zitadel/users", () => ({
   setPasswordWithVerificationCode: vi.fn(),
 }));
 
-vi.mock("./adapters/zitadel/project-id", () => ({
+vi.mock("../../shared/zitadel-project-id", () => ({
   zitadelProjectId: () => "project-1",
 }));
 

@@ -1,5 +1,6 @@
 import { mapWithConcurrency } from "../../shared/concurrency";
 import { ServiceUnavailableError, ValidationError } from "../../shared/domain-error";
+import { zitadelProjectId } from "../../shared/zitadel-project-id";
 import {
   idpIdForProvider,
   isBuiltinLoginProvider,
@@ -29,7 +30,6 @@ import {
   userHasTotpFactor,
   verifyTotpRegistration,
 } from "./adapters/zitadel/mfa";
-import { zitadelProjectId } from "./adapters/zitadel/project-id";
 import {
   findUserIdByEmail,
   inviteHumanUser,

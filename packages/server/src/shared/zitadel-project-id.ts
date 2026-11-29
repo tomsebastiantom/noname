@@ -1,6 +1,5 @@
-/** Platform OIDC project id — set by `pnpm init:zitadel` as ZITADEL_PROJECT_ID. */
+import { ServiceUnavailableError } from "./domain-error";
 
-import { ServiceUnavailableError } from "../../../../shared/domain-error";
 /** Platform OIDC project id — set by `pnpm init:zitadel` as ZITADEL_PROJECT_ID. */
 export function zitadelProjectId(): string {
   const id = process.env.ZITADEL_PROJECT_ID?.trim();

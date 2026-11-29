@@ -8,7 +8,7 @@ import type { AssetBinaryStorage } from "../assets/binary";
 import type { DocumentService, DocumentStorage } from "../ports";
 import { createDocumentsRoutes } from "./api";
 
-vi.mock("../../auth/adapters/zitadel/project-id", () => ({
+vi.mock("../../../shared/zitadel-project-id", () => ({
   zitadelProjectIdOrNull: vi.fn(() => "proj-123"),
 }));
 

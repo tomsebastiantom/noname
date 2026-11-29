@@ -8,7 +8,7 @@ import type { ReplayBlobStorage } from "../replay-storage";
 import { createAnalyticsRoutes } from "./api";
 import type { AnalyticsRouteDeps } from "./routes/deps";
 
-vi.mock("../../auth/adapters/zitadel/project-id", () => ({
+vi.mock("../../../shared/zitadel-project-id", () => ({
   zitadelProjectIdOrNull: vi.fn(() => "proj-123"),
 }));
 

@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { installTestJwks, signTestToken } from "../testing/test-tokens";
 import { requirePermission } from "./guards";
 
-vi.mock("../adapters/zitadel/project-id", () => ({
+vi.mock("../../../shared/zitadel-project-id", () => ({
   zitadelProjectIdOrNull: vi.fn(() => "proj-123"),
 }));
 

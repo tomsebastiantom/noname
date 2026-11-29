@@ -3,7 +3,7 @@ import { streamSSE } from "hono/streaming";
 import { requireHeaderOrgId } from "../../../../shared/org";
 import { ok } from "../../../../shared/respond";
 import { flagsTopic, subscribe } from "../../../../shared/sse-manager";
-import { mintStreamTicket, verifyStreamTicket } from "../../../notifications/stream-ticket";
+import { mintStreamTicket, verifyStreamTicket } from "../../../../shared/stream-ticket";
 
 /**
  * Anonymous storefront SSE — EventSource cannot send Authorization or x-org-id
