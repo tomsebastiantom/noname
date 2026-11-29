@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, gte, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import { StorageError } from "../../../shared/domain-error";
 import { translatePostgresError } from "../../../shared/postgres-errors";
@@ -26,6 +26,26 @@ import {
   audienceExperienceDecisions,
   audienceExperienceOutcomes,
 } from "../schema";
+
+/** How many expired decisions one cleanup call may delete. */
+export const EXPIRED_DECISION_CLEANUP_BATCH = 200;
+
+/** Delete at most the batch size of expired decisions; the subquery is what keeps the delete bounded. */
+export function expiredDecisionCleanupQuery(db: Database, at: Date) {
+  return db
+    .delete(audienceExperienceDecisions)
+    .where(
+      inArray(
+        audienceExperienceDecisions.decisionId,
+        db
+          .select({ id: audienceExperienceDecisions.decisionId })
+          .from(audienceExperienceDecisions)
+          .where(lte(audienceExperienceDecisions.expiresAt, at))
+          .orderBy(audienceExperienceDecisions.expiresAt)
+          .limit(EXPIRED_DECISION_CLEANUP_BATCH),
+      ),
+    );
+}
 
 export function createPostgresAudienceStorage(db: Database): AudienceStorage {
   return {
@@ -500,10 +520,10 @@ export function createPostgresAudienceStorage(db: Database): AudienceStorage {
       await db.insert(audienceExperienceDecisions).values(decision);
     },
     async cleanupExpiredExperienceDecisions(at) {
-      // Expired decisions cascade-delete their outcome joins. This bounded cleanup runs on ledger reads/writes.
-      await db
-        .delete(audienceExperienceDecisions)
-        .where(lte(audienceExperienceDecisions.expiresAt, at));
+      // Expired decisions cascade-delete their outcome joins. The delete is bounded per call: a read
+      // path must not be able to turn into an unbounded table sweep. Backlogs drain over subsequent
+      // calls (the sweep and ledger writes call this too).
+      await expiredDecisionCleanupQuery(db, at);
     },
     async markExperienceDecisionRendered(input) {
       const [updated] = await db

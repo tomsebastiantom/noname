@@ -516,8 +516,8 @@
     "Verified 2026-11-29: evaluation is `POST /evaluate` and `POST /evaluate-batch`; no GET path writes evaluations."
   ],
   "SRV-CX-06": [
-    "OPEN",
-    "Verified 2026-11-29: `cleanupExpiredExperienceDecisions` issues an unbounded `DELETE` and is called from the ledger read/write path (`audiences/service.ts:261`)."
+    "FIXED",
+    "Fixed 2026-11-29: the expired-decision delete is now bounded (subquery with LIMIT 200, ordered by expiry) instead of deleting the whole backlog on a read path; backlogs drain over later calls. Tests: audiences/adapters/cleanup-query.test.ts asserts the LIMIT, the IN-subquery and the expiry predicate. The hidden write on the read path itself remains (SRV-DO-01 / SRV-CX-12 territory)."
   ],
   "SRV-CX-07": [
     "OPEN",
