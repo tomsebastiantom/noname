@@ -1,4 +1,3 @@
-import type { Database } from "../../drizzle";
 import type { ContentDocumentService, TenantSettingsService } from "../documents/ports";
 import type { SecretsService } from "../secrets/ports";
 import type { NotificationsStorage } from "./adapters/postgres";
@@ -6,27 +5,22 @@ import { createAdmission } from "./admission";
 import { redisBreakerStore, redisCounter } from "./admission-redis";
 import { createBreaker } from "./breaker";
 import { getCommsBroadcastQueue } from "./broadcast-queue";
-import {
-  claimBroadcastBatch,
-  createBroadcast,
-  getBroadcast,
-  recordBroadcastProgress,
-} from "./broadcast-store";
 import { startCommsBroadcastWorker } from "./broadcast-worker";
-import { appendDigestItem } from "./digest";
 import { createFatigueCap } from "./fatigue";
 import { createCommsGate } from "./gate";
 import { createNotificationsRoutes } from "./http/api";
+import type { NotificationsStore } from "./ports";
 import { getCommsQueue } from "./queue";
-import { cancelScheduled, listScheduled, scheduleSend } from "./scheduled";
 import { createNotificationsService } from "./service";
 import { startCommsWorker } from "./worker";
 
+export { digestVariables } from "./digest";
 export { CommsEvents } from "./events";
 export type {
   CommsDeliveryDTO,
   NotificationPreferencesDTO,
   NotificationsService,
+  NotificationsStore,
   NotifyInput,
   SendEmailInput,
   SendTemplatedEmailInput,
@@ -35,7 +29,8 @@ export { createNotificationsService } from "./service";
 export { parseTransitionNotify } from "./transition-notify";
 
 export interface NotificationsDomainDeps {
-  db: Database;
+  /** Repository port, built in `adapters/postgres-store.ts` by the composition root. */
+  store: NotificationsStore;
   /** Built by the composition root (`bootstrap.ts`). */
   storage: NotificationsStorage;
   secrets: Pick<SecretsService, "resolveCommsCredentials"> &
@@ -64,25 +59,28 @@ export function createNotificationsDomain(deps: NotificationsDomainDeps) {
   const fatigue = createFatigueCap({ counter: redisCounter });
   // RFC-COMMS-003 §4: a send that must happen later is a row, not a delayed job.
   const schedule = {
-    schedule: (input: Parameters<typeof scheduleSend>[1]) => scheduleSend(deps.db, input),
+    schedule: (input: Parameters<NotificationsStore["scheduleSend"]>[0]) =>
+      deps.store.scheduleSend(input),
     cancel: (orgId: string, cancellationKey: string) =>
-      cancelScheduled(deps.db, orgId, cancellationKey),
-    list: (orgId: string) => listScheduled(deps.db, orgId),
+      deps.store.cancelScheduled(orgId, cancellationKey),
+    list: (orgId: string) => deps.store.listScheduled(orgId),
   };
   // RFC-COMMS-003b: a digest item is a row; the flush groups rows whose window closed.
   const digest = {
-    append: (input: Parameters<typeof appendDigestItem>[1]) => appendDigestItem(deps.db, input),
+    append: (input: Parameters<NotificationsStore["appendDigestItem"]>[0]) =>
+      deps.store.appendDigestItem(input),
   };
   // RFC-COMMS-004 §3: broadcasts bigger than one request become rows plus a worker job.
   const broadcasts = {
-    create: (input: Parameters<typeof createBroadcast>[1]) => createBroadcast(deps.db, input),
-    get: (orgId: string, id: string) => getBroadcast(deps.db, orgId, id),
-    claim: (id: string, batchSize: number) => claimBroadcastBatch(deps.db, id, batchSize),
+    create: (input: Parameters<NotificationsStore["createBroadcast"]>[0]) =>
+      deps.store.createBroadcast(input),
+    get: (orgId: string, id: string) => deps.store.getBroadcast(orgId, id),
+    claim: (id: string, batchSize: number) => deps.store.claimBroadcastBatch(id, batchSize),
     record: (
       id: string,
       delta: { sent: number; skipped: number; failed: number },
       options?: { done?: boolean; error?: string | null },
-    ) => recordBroadcastProgress(deps.db, id, delta, options),
+    ) => deps.store.recordBroadcastProgress(id, delta, options),
   };
   const broadcastQueue = getCommsBroadcastQueue();
   const enqueueBroadcast = async (id: string) => {

@@ -1,3 +1,40 @@
+import type * as broadcastStore from "./broadcast-store";
+import type * as digest from "./digest";
+import type * as scheduled from "./scheduled";
+
+/**
+ * Repository port for notifications (B8 S8): the domain receives this from the composition root and
+ * never sees a drizzle handle. The signatures are derived from the SQL modules they front so the two
+ * cannot drift; the SQL row types stay with those modules.
+ */
+export interface NotificationsStore {
+  scheduleSend(
+    input: Parameters<typeof scheduled.scheduleSend>[1],
+  ): ReturnType<typeof scheduled.scheduleSend>;
+  cancelScheduled(orgId: string, cancellationKey: string): Promise<number>;
+  listScheduled(orgId: string, limit?: number): ReturnType<typeof scheduled.listScheduled>;
+  listDueScheduled(now?: Date, limit?: number): ReturnType<typeof scheduled.listDueScheduled>;
+  markScheduledProcessed(id: string): Promise<void>;
+  appendDigestItem(
+    input: Parameters<typeof digest.appendDigestItem>[1],
+  ): ReturnType<typeof digest.appendDigestItem>;
+  listDueDigestGroups(now?: Date, limit?: number): ReturnType<typeof digest.listDueDigestGroups>;
+  markDigestFlushed(itemIds: string[]): Promise<void>;
+  createBroadcast(
+    input: Parameters<typeof broadcastStore.createBroadcast>[1],
+  ): ReturnType<typeof broadcastStore.createBroadcast>;
+  getBroadcast(orgId: string, id: string): ReturnType<typeof broadcastStore.getBroadcast>;
+  claimBroadcastBatch(
+    id: string,
+    batchSize?: number,
+  ): ReturnType<typeof broadcastStore.claimBroadcastBatch>;
+  recordBroadcastProgress(
+    id: string,
+    delta: { sent: number; skipped: number; failed: number },
+    options?: { done?: boolean; error?: string | null },
+  ): ReturnType<typeof broadcastStore.recordBroadcastProgress>;
+}
+
 import type { CommsCredentials } from "../secrets/ports";
 import type { CommsChannel, ConsentPurpose, ConsentState } from "./contacts";
 import type {

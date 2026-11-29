@@ -75,14 +75,13 @@ import {
 } from "./domains/integrations";
 import { createMachineDomain } from "./domains/machines";
 import { createPostgresMachineStorage } from "./domains/machines/adapters/postgres";
-import { createNotificationsDomain, parseTransitionNotify } from "./domains/notifications";
-import { createNotificationsStorage } from "./domains/notifications/adapters/postgres";
 import {
+  createNotificationsDomain,
   digestVariables,
-  listDueDigestGroups,
-  markDigestFlushed,
-} from "./domains/notifications/digest";
-import { listDueScheduled, markScheduledProcessed } from "./domains/notifications/scheduled";
+  parseTransitionNotify,
+} from "./domains/notifications";
+import { createNotificationsStorage } from "./domains/notifications/adapters/postgres";
+import { createNotificationsStore } from "./domains/notifications/adapters/postgres-store";
 import { createPreviewRoutes } from "./domains/preview";
 import { createReleaseDomain } from "./domains/release";
 import {
@@ -321,8 +320,9 @@ export async function createApp(): Promise<Hono> {
     tenantSettings: docs.service.tenantSettings,
   });
 
+  const notificationsStore = createNotificationsStore(db);
   const notifications = createNotificationsDomain({
-    db,
+    store: notificationsStore,
     storage: createNotificationsStorage(db),
     secrets: secrets.service,
     content: docs.service.content,
@@ -902,12 +902,12 @@ export async function createApp(): Promise<Hono> {
       // RFC-COMMS-003: replay due scheduled sends. At-least-once — a crash between notify and the
       // processed mark re-sends rather than drops, which is the right direction for reminders.
       "comms-scheduled-scan": async ({ dryRun }) => {
-        const due = await listDueScheduled(db, new Date(), 50);
+        const due = await notificationsStore.listDueScheduled(new Date(), 50);
         let sent = 0;
         if (!dryRun) {
           for (const row of due) {
             await notifications.service.notify(row.orgId, row.payload);
-            await markScheduledProcessed(db, row.id);
+            await notificationsStore.markScheduledProcessed(row.id);
             sent += 1;
           }
         }
@@ -915,7 +915,7 @@ export async function createApp(): Promise<Hono> {
       },
       // RFC-COMMS-003b: one message per (tenant, person, digest key) whose window closed.
       "comms-digest-flush": async ({ dryRun }) => {
-        const groups = await listDueDigestGroups(db, new Date(), 50);
+        const groups = await notificationsStore.listDueDigestGroups(new Date(), 50);
         let sent = 0;
         if (!dryRun) {
           for (const group of groups) {
@@ -929,7 +929,7 @@ export async function createApp(): Promise<Hono> {
               variables: { ...(first.variables ?? {}), ...digestVariables(group.items) },
               idempotencyKey: `digest:${group.digestKey}:${group.itemIds[0]}`,
             });
-            await markDigestFlushed(db, group.itemIds);
+            await notificationsStore.markDigestFlushed(group.itemIds);
             sent += 1;
           }
         }
