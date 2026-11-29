@@ -61,6 +61,7 @@ export {
   readLoginBranding,
 } from "./login-branding";
 export type { CatalogManifestRemote } from "./manifest";
+export { layoutSpecsEqual, normalizeLayoutSpec } from "./normalize-layout-spec";
 export type { ContentEntryRef, DocumentRef, MediaRef } from "./refs";
 export {
   documentIdFromFieldValue,

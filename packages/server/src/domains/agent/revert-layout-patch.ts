@@ -1,6 +1,6 @@
+import { normalizeLayoutSpec } from "@noname/documents";
 import type { LayoutCollabRoomManager } from "../collab";
 import type { LayoutDocumentService } from "../documents/ports";
-import { normalizeLayoutSpec } from "../documents/services/normalize-layout-spec";
 import {
   type LayoutPatchRevertTarget,
   layoutPatchRevertTargetsFromTask,
