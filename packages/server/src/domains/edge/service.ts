@@ -5,9 +5,9 @@ import type { AnalyticsService } from "../analytics/ports";
 import type {
   AudienceExperienceDeliveryService,
   AudienceExperienceMatch,
+  AudienceMembershipService,
   ExperienceDecisionDimensions,
-} from "../audiences/experience-attribution";
-import type { AudienceMembershipService } from "../audiences/membership";
+} from "../audiences/ports";
 import type {
   ContentDocumentService,
   LayoutDocumentService,

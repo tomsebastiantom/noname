@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AnalyticsService } from "../analytics/ports";
-import type { AudienceExperienceDeliveryService } from "../audiences/experience-attribution";
-import type { AudienceMembershipService } from "../audiences/membership";
+import type {
+  AudienceExperienceDeliveryService,
+  AudienceMembershipService,
+} from "../audiences/ports";
 import type {
   ContentDocumentService,
   LayoutDocumentService,
