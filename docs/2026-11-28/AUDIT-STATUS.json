@@ -536,8 +536,8 @@
     "Fixed 2026-11-29: when a rich-text room's document is missing, belongs to another org, or is no longer a draft, `persistRoom` no longer returns silently — it closes every peer with 4409 and removes the room (the edits are unsaveable, so peers must stop believing they were saved). Room teardown is guarded so the invalid path cannot be destroyed twice. Tests: collab/richtext-yjs-room.test.ts (published document closes with 4409 and no write; draft still persists)."
   ],
   "SRV-CX-11": [
-    "OPEN",
-    "Verified 2026-11-29: the collab ticket is verified once at open with no heartbeat/expiry check and no sweep; rooms are removed only on close."
+    "FIXED",
+    "Fixed 2026-11-29: both websocket routes schedule a close at the ticket's `exp` (4401 'collab ticket expired'), cap the timer at 24h, and clear it on an early close, so a socket can no longer outlive its ticket; the room is then left through the normal onClose path. Tests: collab/http/routes.test.ts (expiry close, already-expired close, early close cancels). Revocation before expiry is not re-checked — the ticket is the credential, as documented."
   ],
   "SRV-CX-12": [
     "OPEN",

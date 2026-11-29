@@ -11,6 +11,47 @@ import type { DocumentStorage, LayoutDocumentService } from "../../documents/por
 import { mintCollabTicket, verifyCollabTicket } from "../collab-ticket";
 import { canEditLayoutDocument } from "../layout-access";
 import type { LayoutCollabRoomManager } from "../layout-room";
+
+/** Longest a socket may outlive its ticket; the timer is capped so a huge exp cannot overflow setTimeout. */
+const MAX_SOCKET_TICKET_MS = 24 * 60 * 60 * 1000;
+
+/** Expiry timers keyed by the raw socket, so an early close does not leak a timer. */
+const socketExpiryTimers = new WeakMap<object, ReturnType<typeof setTimeout>>();
+
+export function scheduleSocketTicketExpiry(
+  raw: object | undefined,
+  ws: { close(code?: number, reason?: string): void },
+  expiresAtEpochSeconds: number | undefined,
+  now: () => number = Date.now,
+): void {
+  if (!raw || !expiresAtEpochSeconds) return;
+  const delay = expiresAtEpochSeconds * 1000 - now();
+  if (delay <= 0) {
+    ws.close(4401, "collab ticket expired");
+    return;
+  }
+  const timer = setTimeout(
+    () => {
+      try {
+        ws.close(4401, "collab ticket expired");
+      } catch {
+        // The socket is already gone; nothing to close.
+      }
+    },
+    Math.min(delay, MAX_SOCKET_TICKET_MS),
+  );
+  socketExpiryTimers.set(raw, timer);
+}
+
+export function clearSocketTicketExpiry(raw: object | undefined): void {
+  if (!raw) return;
+  const timer = socketExpiryTimers.get(raw);
+  if (timer) {
+    clearTimeout(timer);
+    socketExpiryTimers.delete(raw);
+  }
+}
+
 import { canEditContentDocument } from "../richtext-access";
 import {
   mintRichTextCollabTicket,
@@ -187,6 +228,7 @@ export function registerCollabRoutes(routes: Hono, deps: CollabRoutesDeps): void
         }
 
         const peerId = crypto.randomUUID();
+        scheduleSocketTicketExpiry(raw, ws, ticket.exp);
         peerMetaBySocket.set(raw, {
           orgId: ticket.orgId,
           layoutDocumentId: ticket.layoutDocumentId,
@@ -230,6 +272,7 @@ export function registerCollabRoutes(routes: Hono, deps: CollabRoutesDeps): void
       onClose(_event, ws) {
         const raw = ws.raw;
         if (!raw) return;
+        clearSocketTicketExpiry(raw);
         const meta = peerMetaBySocket.get(raw);
         if (!meta) return;
         peerMetaBySocket.delete(raw);
@@ -280,6 +323,7 @@ export function registerCollabRoutes(routes: Hono, deps: CollabRoutesDeps): void
           return;
         }
 
+        scheduleSocketTicketExpiry(ws.raw, ws, ticket.exp);
         deps.richtextRooms.joinPeer(roomName, ws);
       },
       onMessage(event, ws) {
@@ -292,6 +336,7 @@ export function registerCollabRoutes(routes: Hono, deps: CollabRoutesDeps): void
         deps.richtextRooms.handleMessage(roomName, ws, event.data);
       },
       onClose(_event, ws) {
+        clearSocketTicketExpiry(ws.raw);
         const url = ws.url;
         if (!url) return;
         const parsedUrl = new URL(url);

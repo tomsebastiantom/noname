@@ -25,10 +25,10 @@ generated from the status JSON; the summary is computed from the rows.
 | Severity | Findings | Fixed | Partial | Open | Unverified |
 |---|---|---|---|---|---|
 | S1 | 37 | 8 | 11 | 18 | 0 |
-| S2 | 94 | 21 | 9 | 64 | 0 |
+| S2 | 94 | 22 | 9 | 63 | 0 |
 | S3 | 54 | 4 | 3 | 47 | 0 |
 | S4 | 5 | 0 | 1 | 4 | 0 |
-| **total** | **190** | **33** | **24** | **133** | **0** |
+| **total** | **190** | **34** | **24** | **132** | **0** |
 
 ## S1 (37)
 
@@ -139,7 +139,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `SRV-CX-08` | server-03-content-experience | AX | Two readers for one row, one cached | shared/locale.ts:13 | **FIXED** | Fixed 2026-11-29: the four direct `storage.getTenantSettings` reads (locale, rich-text, pages, documents resolveRefs) now go through a `SettingsReader` wired to the cached `tenantSettings.get`, so a request shares one lookup; the only remaining direct read is inside the cache service itself. Content write/read, pages, rich text and ref resolution all accept the reader (default: storage, for tests). Tests: documents/shared/locale.test.ts (reader used, storage untouched; defaults on null). |
 | `SRV-CX-09` | server-03-content-experience | DDD | Derived state stored, not recomputable | activity receipts cleared | **OPEN** | Verified 2026-11-29: activity receipts are destroyed on completion (status processed, subject nulled, facts emptied) and no recompute/backfill path exists. |
 | `SRV-CX-10` | server-03-content-experience | OPS | Durability by debounce, silent no-op | richtext-yjs-room.ts:149 | **FIXED** | Fixed 2026-11-29: when a rich-text room's document is missing, belongs to another org, or is no longer a draft, `persistRoom` no longer returns silently — it closes every peer with 4409 and removes the room (the edits are unsaveable, so peers must stop believing they were saved). Room teardown is guarded so the invalid path cannot be destroyed twice. Tests: collab/richtext-yjs-room.test.ts (published document closes with 4409 and no write; draft still persists). |
-| `SRV-CX-11` | server-03-content-experience | SEC | Authorization evaluated once per socket | collab/routes.ts:173 | **OPEN** | Verified 2026-11-29: the collab ticket is verified once at open with no heartbeat/expiry check and no sweep; rooms are removed only on close. |
+| `SRV-CX-11` | server-03-content-experience | SEC | Authorization evaluated once per socket | collab/routes.ts:173 | **FIXED** | Fixed 2026-11-29: both websocket routes schedule a close at the ticket's `exp` (4401 'collab ticket expired'), cap the timer at 24h, and clear it on an early close, so a socket can no longer outlive its ticket; the room is then left through the normal onClose path. Tests: collab/http/routes.test.ts (expiry close, already-expired close, early close cancels). Revocation before expiry is not re-checked — the ticket is the credential, as documented. |
 | `SRV-CM-05` | server-04-comms-integrations | AX | God module · transaction script | service.ts:224 | **OPEN** | One 957-line notifications service remains; ports expose ~27 mixed methods. |
 | `SRV-CM-06` | server-04-comms-integrations | SCALE | Hidden I/O · magic default | adapters/email/resend.ts:23 | **OPEN** | Verified 2026-11-29: the Resend adapter calls `fetch` directly with no timeout/abort and derives a default sender from credentials. |
 | `SRV-CM-07` | server-04-comms-integrations | SEC | Layer bypass | service.ts:596 | **OPEN** | Verified 2026-11-29: retry updates the delivery row to `queued` and then adds the queue job as two unreconciled steps (no outbox). |
