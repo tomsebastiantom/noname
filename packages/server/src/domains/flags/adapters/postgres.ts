@@ -1,6 +1,7 @@
 import { and, eq, gte, lt, lte } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import { StorageError } from "../../../shared/domain-error";
+import { translatePostgresError } from "../../../shared/postgres-errors";
 import { validateTargeting } from "../flag-validation";
 import type { EvaluationRecord, FlagDTO, FlagStorage } from "../ports";
 import { flagEvaluations, flags } from "../schema";
@@ -20,7 +21,11 @@ export function createPostgresFlagStorage(db: Database): FlagStorage {
           schemaId: input.schemaId,
           variantId: input.variantId,
         })
-        .returning();
+        .returning()
+        // (orgId, key) is unique; a duplicate key is a conflict, not a storage fault.
+        .catch((error: unknown) => {
+          throw translatePostgresError(error, { orgId, key: input.key });
+        });
       if (!row) throw new StorageError("Failed to create flag");
       return mapFlag(row);
     },
