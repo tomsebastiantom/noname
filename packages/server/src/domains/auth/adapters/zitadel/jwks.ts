@@ -33,12 +33,18 @@ interface CachedJwks {
 }
 
 const DISCOVERY_TTL_MS = 60 * 60 * 1000;
+/**
+ * Floor between forced refreshes. An unknown `kid` used to refetch on every request, so a caller sending
+ * arbitrary kids could make the origin hammer ZITADEL. Rotation still lands within this window.
+ */
+const MIN_FORCE_REFRESH_MS = 30_000;
 const JWKS_TTL_MS = 5 * 60 * 1000;
 const JWKS_FETCH_TIMEOUT_MS = 5000;
 
 let discoveryCache: { issuer: string; jwksUri: string; expiresAt: number } | null = null;
 let jwksCache: CachedJwks | null = null;
 let inflight: Promise<CachedJwks | null> | null = null;
+let lastForcedRefreshAt = 0;
 
 function isSigningJwk(value: unknown): value is SigningJwk {
   return (
@@ -123,6 +129,12 @@ export async function resolveZitadelJwk(header: AccessTokenHeader): Promise<Json
   const fromCache = cached ? selectKey(cached.keys, header) : null;
   if (fromCache) return fromCache;
 
+  // Unknown kid (or no keys yet): refetch at most once per floor, so a stream of unknown kids cannot turn
+  // every request into an upstream call.
+  const now = Date.now();
+  if (jwksCache && now - lastForcedRefreshAt < MIN_FORCE_REFRESH_MS) return null;
+  lastForcedRefreshAt = now;
+
   const refreshed = await loadJwks(issuer, true);
   return refreshed ? selectKey(refreshed.keys, header) : null;
 }
@@ -132,4 +144,5 @@ export function resetZitadelJwksCache(): void {
   discoveryCache = null;
   jwksCache = null;
   inflight = null;
+  lastForcedRefreshAt = 0;
 }

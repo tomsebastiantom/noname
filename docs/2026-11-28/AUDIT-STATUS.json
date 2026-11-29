@@ -680,8 +680,8 @@
     "2026-11-29: machine-token project authorizations are cached for 30s per (org, project, user) with a bounded map and no caching of failures, so a busy service account no longer makes one ZITADEL round trip per request. Tests: auth/machine-authorizations.test.ts. Remaining: the user list still pages with limit:100 offset:0 and the MFA status is fetched one user at a time."
   ],
   "SRV-ID-11": [
-    "OPEN",
-    "Unknown kid forces a refresh with no min interval; ZITADEL credentials still come from four paths."
+    "PARTIAL",
+    "2026-11-29: an unknown `kid` now forces at most one JWKS refetch per 30s per process (`MIN_FORCE_REFRESH_MS`), so a stream of unknown kids cannot amplify against ZITADEL; a known kid is still served from cache and rotation lands after the floor. Tests: auth/adapters/zitadel/jwks.test.ts. Remaining: ZITADEL credentials are still read from four separate places."
   ],
   "VER-01": [
     "PARTIAL",
