@@ -90,9 +90,9 @@ module scope; `auth/create-authorization.ts` is an adapter factory (called by th
 default.
 
 **S1 is partially addressed:** the `flags`, `machines`, `agent`, `tenant`, `attestation`, `analytics`,
-`notifications`, `webhooks` and `documents` domains now keep their HTTP layers (`api.ts` where present,
-`routes/`; flags also moved its SSE listener) under `domains/<name>/http/`, so every `hono` import in
-those domains is confined to that folder. The tenant move lifted `ClientBundleResolver` into
+`notifications`, `webhooks`, `documents` and `reports` domains now keep their HTTP layers (`api.ts` where
+present, `routes/`; flags also moved its SSE listener) under `domains/<name>/http/`, so every `hono`
+import in those domains is confined to that folder. The tenant move lifted `ClientBundleResolver` into
 `tenant/ports.ts`; the analytics move relocated its Hono-`Context` helpers and two HTTP tests; the
 documents move also replaced a bootstrap deep import of a route file with a domain-barrel export. The
 other domains still keep `api.ts`/`routes/` at the domain root.

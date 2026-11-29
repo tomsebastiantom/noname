@@ -2,10 +2,10 @@ import { createHash } from "node:crypto";
 import { Readable } from "node:stream";
 import { PERMISSIONS } from "@noname/auth";
 import { Hono } from "hono";
-import { getOrgId } from "../../shared/org";
-import { created, notFound, ok } from "../../shared/respond";
-import { requireHumanPermission } from "../auth/guards";
-import type { ReportsService } from "./ports";
+import { getOrgId } from "../../../shared/org";
+import { created, notFound, ok } from "../../../shared/respond";
+import { requireHumanPermission } from "../../auth/guards";
+import type { ReportsService } from "../ports";
 
 export function createReportsRoutes(service: ReportsService): Hono {
   const routes = new Hono();

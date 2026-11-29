@@ -3,8 +3,8 @@ import {
   createFormsSubmissionsDataset,
   type SubmissionRowSource,
 } from "./datasets";
+import { createReportsRoutes } from "./http/routes";
 import type { ObjectStorage, ReportExportRepository, ReportsService } from "./ports";
-import { createReportsRoutes } from "./routes";
 import { createReportsService } from "./service";
 
 export interface ReportsDomainDeps {
