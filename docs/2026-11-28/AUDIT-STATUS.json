@@ -332,8 +332,8 @@
     "Fixed 2026-11-29: a published layout whose `meta.seed.hash` differs from the catalogue spec is reported as `outdated` instead of `present` (published rows are never overwritten; rows without provenance cannot be compared and stay present). `LayoutDefaultsReport` gains `outdated`. Tests: documents/services/layout-defaults.test.ts (stale hash -> outdated, matching hash -> present)."
   ],
   "LAY-05": [
-    "OPEN",
-    "`demoSpec` still ships from the catalogue package, which keeps catalog/documents dependencies."
+    "FIXED",
+    "Fixed 2026-11-29: `demoSpec` moved out of `@noname/layout-defaults` (a catalogue of required layouts) into the seeder that writes it (`seeding/profiles/platform/demo-spec.ts`); the catalogue no longer exports demo copy, and the seeder's copy is validated by the catalogue validator. Tests: seeding/profiles/platform/demo-spec.test.ts (not in the catalogue; valid spec)."
   ],
   "LAY-06": [
     "OPEN",

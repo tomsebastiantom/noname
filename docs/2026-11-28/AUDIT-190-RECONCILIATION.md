@@ -26,9 +26,9 @@ generated from the status JSON; the summary is computed from the rows.
 |---|---|---|---|---|---|
 | S1 | 37 | 8 | 11 | 18 | 0 |
 | S2 | 94 | 28 | 10 | 56 | 0 |
-| S3 | 54 | 6 | 4 | 44 | 0 |
+| S3 | 54 | 7 | 4 | 43 | 0 |
 | S4 | 5 | 1 | 1 | 3 | 0 |
-| **total** | **190** | **43** | **26** | **121** | **0** |
+| **total** | **190** | **44** | **26** | **120** | **0** |
 
 ## S1 (37)
 
@@ -199,7 +199,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `EXT-12` | extensions | DX | 2,175 lines of TSX, zero tests | orders-admin.tsx:1-841 | **OPEN** | Three logic tests and zero rendering tests for 2,175 UI lines. |
 | `FIX-02` | fixtures | SM | Comments as deodorant — doc comments contradict the seeded keys | email-specs.ts:52-55 | **OPEN** | Fixture comments name `form.submitted` while the seeder stores hyphenated keys; no shared constant. |
 | `FIX-03` | fixtures | DX | Dead code — the `.` entry point exports nothing and no test covers the specs | index.ts:7 | **OPEN** | `packages/fixtures/src/index.ts` is still `export {};`; the package has no tests. |
-| `LAY-05` | layout-defaults | AX | Package scope creep: catalogue + labels + demo fixture in one module | specs.ts:69-109; package.json:16-20 | **OPEN** | `demoSpec` still ships from the catalogue package, which keeps catalog/documents dependencies. |
+| `LAY-05` | layout-defaults | AX | Package scope creep: catalogue + labels + demo fixture in one module | specs.ts:69-109; package.json:16-20 | **FIXED** | Fixed 2026-11-29: `demoSpec` moved out of `@noname/layout-defaults` (a catalogue of required layouts) into the seeder that writes it (`seeding/profiles/platform/demo-spec.ts`); the catalogue no longer exports demo copy, and the seeder's copy is validated by the catalogue validator. Tests: seeding/profiles/platform/demo-spec.test.ts (not in the catalogue; valid spec). |
 | `LAY-06` | layout-defaults | SM | Duplicated layouts and duplicate label homes | 3 home specs; 88 vs 390 label keys | **OPEN** | Three home specs and ~390 label keys with duplicates and inline strings. |
 | `SEED-04` | seeding | DX | Duplicated code — bespoke drift predicates, one type unguarded | platform/index.ts:364-366 | **OPEN** | Bespoke needs-sync predicates remain and `page` has no drift detector. |
 | `SEED-05` | seeding | SM | Duplicated code — 11 hand-rolled find-or-create functions | platform/index.ts:195-208 | **OPEN** | Eleven hand-rolled `ensure*` functions; `deterministicSeedId` has zero callers. |

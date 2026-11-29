@@ -14,7 +14,6 @@ import {
   formSubmittedEmailSpec,
   welcomeEmailSpec,
 } from "@noname/fixtures/notifications";
-import { demoSpec } from "@noname/layout-defaults/specs";
 import { config as loadEnv } from "dotenv";
 import {
   findUserIdByEmail,
@@ -27,6 +26,7 @@ import {
   notificationEmailContentType,
   pageContentType,
 } from "./demo-content-types";
+import { demoSpec } from "./demo-spec";
 import { seedDemoTeamAndScope, subFromAccessToken } from "./demo-users";
 import { seedOrgEditorAccess } from "./keto-tuples";
 
