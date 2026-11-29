@@ -1,6 +1,6 @@
 import type { TenantSettingsService } from "../documents/ports";
-import { createMachineRoutes } from "./api";
 import { createMachineEngine, type MachineEngineHooks, registerGuard } from "./engine";
+import { createMachineRoutes } from "./http/api";
 import type { Guard, MachineStorage } from "./ports";
 import { createTransitionRelay } from "./transition-relay";
 

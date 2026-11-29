@@ -1,10 +1,10 @@
 import { PERMISSIONS } from "@noname/auth";
 import type { Hono } from "hono";
-import { getOrgId } from "../../../shared/org";
-import { parseLimitOffset } from "../../../shared/pagination";
-import { created, ok } from "../../../shared/respond";
-import { denyUnless } from "../../auth/deny-unless";
-import type { MachineDefinition } from "../ports";
+import { getOrgId } from "../../../../shared/org";
+import { parseLimitOffset } from "../../../../shared/pagination";
+import { created, ok } from "../../../../shared/respond";
+import { denyUnless } from "../../../auth/deny-unless";
+import type { MachineDefinition } from "../../ports";
 import type { MachineRouteDeps } from "./deps";
 
 export function registerMachineDefinitionRoutes(routes: Hono, deps: MachineRouteDeps): void {

@@ -1,6 +1,6 @@
 import { Hono } from "hono";
-import type { TenantSettingsService } from "../documents/ports";
-import type { MachineEngine } from "./ports";
+import type { TenantSettingsService } from "../../documents/ports";
+import type { MachineEngine } from "../ports";
 import { registerMachineDefinitionRoutes } from "./routes/definitions";
 import type { MachineRouteDeps } from "./routes/deps";
 import { registerMachineInstanceRoutes } from "./routes/instances";

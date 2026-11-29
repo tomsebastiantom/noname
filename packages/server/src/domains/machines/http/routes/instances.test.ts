@@ -1,9 +1,9 @@
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { MachineEngine, MachineInstanceDTO } from "../../ports";
 import { createMachineRoutes } from "../api";
-import type { MachineEngine, MachineInstanceDTO } from "../ports";
 
-vi.mock("../../auth/deny-unless", () => ({ denyUnless: async () => null }));
+vi.mock("../../../auth/deny-unless", () => ({ denyUnless: async () => null }));
 
 const cartId = "cart-1";
 const instant = new Date("2026-01-01T00:00:00Z");
