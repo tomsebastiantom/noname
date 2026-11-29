@@ -21,5 +21,5 @@ export function createAIPipelineDomain(deps: AIPipelineDomainDeps = {}) {
   return { service };
 }
 
-export type { LLMProvider } from "./providers";
+export type { LLMProvider } from "./ports";
 export { createLLMProvider, createLLMProviderForApiKey } from "./providers";

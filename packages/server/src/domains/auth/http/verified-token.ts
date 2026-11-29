@@ -2,8 +2,6 @@ import type { Context } from "hono";
 import { verifyTokenPayload } from "../verified-token";
 import { resolveAccessToken } from "./token-source";
 
-export { verifyTokenPayload } from "../verified-token";
-
 declare module "hono" {
   interface ContextVariableMap {
     verifiedTokenPayload: Record<string, unknown> | null;

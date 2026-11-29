@@ -8,7 +8,7 @@ import {
 } from "@noname/auth";
 import type { Context } from "hono";
 import { ValidationError } from "../../../../shared/domain-error";
-import { zitadelIssuer } from "../../adapters/zitadel/issuer";
+import { zitadelIssuer } from "../../../../shared/zitadel-issuer";
 import { zitadelProjectIdOrNull } from "../../adapters/zitadel/project-id";
 import { requireAuthenticatedUser } from "../guards";
 

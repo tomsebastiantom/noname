@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fetchUserinfo as fetchUserinfoFromIssuer } from "@noname/auth";
 import { ServiceUnavailableError, UnauthorizedError } from "../../../../shared/domain-error";
-import { zitadelIssuer } from "./issuer";
+import { zitadelIssuer } from "../../../../shared/zitadel-issuer";
 
 /** Scope required for end-user tokens to call ZITADEL user APIs (e.g. TOTP enrollment). */
 const ZITADEL_USER_API_SCOPE = "urn:zitadel:iam:org:project:id:zitadel:aud";

@@ -1,5 +1,5 @@
 import { verifyAccessToken } from "@noname/auth";
-import { zitadelIssuer } from "./adapters/zitadel/issuer";
+import { zitadelIssuer } from "../../shared/zitadel-issuer";
 import { resolveZitadelJwk } from "./adapters/zitadel/jwks";
 
 /**

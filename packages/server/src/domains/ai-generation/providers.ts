@@ -1,22 +1,6 @@
 import { envOpenAiApiKey, openAiCompatibleBaseUrl, openAiCompatibleModelId } from "./llm-env";
 
-export interface LLMRequest {
-  prompt: string;
-  systemPrompt?: string;
-  targetType: "layout" | "content" | "machine";
-  context?: Record<string, unknown>;
-  maxTokens?: number;
-}
-
-export interface LLMResponse {
-  response: unknown;
-  model: string;
-  tokens: number;
-}
-
-export interface LLMProvider {
-  generate(req: LLMRequest): Promise<LLMResponse>;
-}
+import type { LLMProvider } from "./ports";
 
 export function createLLMProvider(): LLMProvider {
   const openaiKey = envOpenAiApiKey();

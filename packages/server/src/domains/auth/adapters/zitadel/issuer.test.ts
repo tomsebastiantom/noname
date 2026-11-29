@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { zitadelIssuer } from "./issuer";
+import { zitadelIssuer } from "../../../../shared/zitadel-issuer";
 
 describe("zitadelIssuer", () => {
   it("defaults to localhost when env is unset", () => {
