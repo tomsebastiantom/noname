@@ -22,6 +22,13 @@ export const schedules = pgTable(
     dryRun: text("dry_run").notNull().default("true"),
     /** Set for the schedule created automatically so a definition works out of the box. */
     isDefault: text("is_default").notNull().default("false"),
+    /**
+     * Execution lease. Null or past means "free to run"; a claim writes owner + deadline so two
+     * replicas cannot execute the same schedule at once. The deadline (not the owner alone) is what
+     * recovers a replica that died mid-run.
+     */
+    lockedUntil: timestamp("locked_until", { withTimezone: true }),
+    lockedBy: text("locked_by"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     createdBy: text("created_by"),
   },

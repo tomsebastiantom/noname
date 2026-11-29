@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { ConflictError, NotFoundError } from "../../shared/domain-error";
 import {
   SCHEDULE_DEFINITIONS,
@@ -6,6 +7,9 @@ import {
   type ScheduleResult,
 } from "./definitions";
 import type { ScheduleRow, ScheduleRunRow, ScheduleStore } from "./ports";
+
+/** A run may hold the schedule longer than most handlers take; the deadline is crash recovery, not a timeout. */
+const EXECUTION_LEASE_MS = 15 * 60_000;
 
 export type ScheduleRun = {
   startedAt: string;
@@ -170,6 +174,14 @@ export function createScheduleService(deps: {
       const row = await rowOf(id);
       if (row.paused === "true") throw new ConflictError(`Schedule ${id} is paused`, { id });
 
+      // One run at a time per schedule, across replicas: the claim is an atomic compare-and-set on the
+      // lease, so a second replica skips instead of duplicating the work.
+      const owner = `${process.pid}:${randomUUID()}`;
+      const claimed = await store.claimSchedule(row.id, owner, EXECUTION_LEASE_MS, new Date());
+      if (!claimed) {
+        throw new ConflictError(`Schedule ${id} is already running`, { id });
+      }
+
       const handler = handlers[row.definition];
       if (!handler) {
         await store.insertRun({
@@ -208,6 +220,10 @@ export function createScheduleService(deps: {
           finishedAt: new Date(),
         });
         throw cause;
+      } finally {
+        await store.releaseSchedule(row.id, owner).catch(() => {
+          // The lease expires on its own; a failed release must not mask the run's outcome.
+        });
       }
     },
 

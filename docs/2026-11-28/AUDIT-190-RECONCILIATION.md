@@ -25,10 +25,10 @@ generated from the status JSON; the summary is computed from the rows.
 | Severity | Findings | Fixed | Partial | Open | Unverified |
 |---|---|---|---|---|---|
 | S1 | 37 | 8 | 11 | 18 | 0 |
-| S2 | 94 | 13 | 9 | 72 | 0 |
+| S2 | 94 | 15 | 8 | 71 | 0 |
 | S3 | 54 | 1 | 2 | 51 | 0 |
 | S4 | 5 | 0 | 1 | 4 | 0 |
-| **total** | **190** | **22** | **23** | **145** | **0** |
+| **total** | **190** | **24** | **22** | **144** | **0** |
 
 ## S1 (37)
 
@@ -144,11 +144,11 @@ generated from the status JSON; the summary is computed from the rows.
 | `SRV-CM-06` | server-04-comms-integrations | SCALE | Hidden I/O · magic default | adapters/email/resend.ts:23 | **OPEN** | Verified 2026-11-29: the Resend adapter calls `fetch` directly with no timeout/abort and derives a default sender from credentials. |
 | `SRV-CM-07` | server-04-comms-integrations | SEC | Layer bypass | service.ts:596 | **OPEN** | Verified 2026-11-29: retry updates the delivery row to `queued` and then adds the queue job as two unreconciled steps (no outbox). |
 | `SRV-CM-08` | server-04-comms-integrations | AX | Shared kernel by accident | service.ts:922 | **OPEN** | `readGateMode`/`readTriggerMap` still cast `settings.integrations`; writer type still narrow. |
-| `SRV-CM-09` | server-04-comms-integrations | OPS | Hidden temporal coupling | schedules/service.ts:191 | **OPEN** | `execute()` checks only `paused` before inserting a running row (no lease); comms schedules still dryRunDefault:true. |
+| `SRV-CM-09` | server-04-comms-integrations | OPS | Hidden temporal coupling | schedules/service.ts:191 | **FIXED** | Fixed 2026-11-29: schedule execution is claimed atomically (migration 0033 adds `locked_until`/`locked_by`; `claimSchedule` is an UPDATE ... WHERE free-or-expired RETURNING, `releaseSchedule` only clears its own lease). `execute()` claims before inserting the run and releases in a finally, so two replicas cannot run the same schedule and a dead replica's lease expires. Tests: schedules/lease.test.ts (skip when claimed elsewhere; release on success and failure). |
 | `SRV-EX-03` | server-05-execution | OPS | Ambiguous ownership | workflows/service.ts:179; runner.ts:595,469 | **OPEN** | Verified 2026-11-29: `runSubWorkflow` creates a run unconditionally with no (parentRunId,parentStepId) lookup, and no step-effects ledger table exists. |
 | `SRV-EX-05` | server-05-execution | OPS | Event after the fact | workflows/service.ts:408-431; store.ts:147-155 | **OPEN** | Verified 2026-11-29: `cancelRun` reads without a claim and writes `cancelled`; the lease-token CAS can silently drop the write; no per-step status/abort check. |
 | `SRV-EX-06` | server-05-execution | SM | Duplicated code | agent/service.ts:43 + 10 queue files; runner.ts:201,699 | **OPEN** | Verified 2026-11-29: retry is a hand-rolled loop with no delay/jitter, and BullMQ retry literals remain; no shared RetryPolicy. |
-| `SRV-EX-07` | server-05-execution | SCALE | Magic number in a caller | bootstrap.ts:872; service.ts:336; schedules/worker.ts:56 | **PARTIAL** | 2026-11-29: the batch half is fixed — the scheduler now uses the exported `WORKFLOW_SWEEP_LIMIT` (500) and calls `resumeDue()` without a literal, so the 100-row claim batch is reached. The second half (replicas duplicate sweep work because there is no lease/sharding) remains and is tracked with SRV-CM-09. Tests: workflows/sweep-limit.test.ts. |
+| `SRV-EX-07` | server-05-execution | SCALE | Magic number in a caller | bootstrap.ts:872; service.ts:336; schedules/worker.ts:56 | **FIXED** | 2026-11-29: both halves closed — the scheduler uses the exported `WORKFLOW_SWEEP_LIMIT` (500) instead of the literal 50, and scheduled handlers now hold an execution lease, so replicas no longer duplicate the sweep. Tests: workflows/sweep-limit.test.ts and schedules/lease.test.ts. |
 | `SRV-EX-08` | server-05-execution | SEC | Leaky abstraction | mastra/tools/nango-trigger.ts:17; mastra/guards.ts:34 | **OPEN** | Verified 2026-11-29: the nango trigger tool is built without a subject and the guard reads only `denied`; the five human_approval labels gate nothing. |
 | `SRV-EX-09` | server-05-execution | SCALE | Missing value object | mastra/executor.ts:122-123; routes/tasks.ts:69-101 | **OPEN** | Verified 2026-11-29: `body.prompt` reaches the service with no length bound and no per-org token/cost ceiling; the accumulator records but never enforces. |
 | `SRV-EX-10` | server-05-execution | SM | Comments as deodorant | machines/engine.ts:415-477 vs ports.ts:9-20 | **OPEN** | Verified 2026-11-29: the machine actor builder emits only `{type,on}`; entry/exit and transition actions are declared and normalized but never executed or rejected. |

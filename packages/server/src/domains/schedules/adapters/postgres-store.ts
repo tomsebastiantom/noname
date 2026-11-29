@@ -1,4 +1,4 @@
-import { and, desc, eq, lt } from "drizzle-orm";
+import { and, desc, eq, isNull, lt, or } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import type {
   ScheduleInsert,
@@ -45,6 +45,28 @@ export function createScheduleStore(db: Database): ScheduleStore {
     },
     async updateRun(id: string, patch: Partial<ScheduleRunInsert>): Promise<void> {
       await db.update(scheduleRuns).set(patch).where(eq(scheduleRuns.id, id));
+    },
+    async claimSchedule(id, owner, leaseMs, now) {
+      const [row] = await db
+        .update(schedules)
+        .set({
+          lockedBy: owner,
+          lockedUntil: new Date(now.getTime() + leaseMs),
+        })
+        .where(
+          and(
+            eq(schedules.id, id),
+            or(isNull(schedules.lockedUntil), lt(schedules.lockedUntil, now)),
+          ),
+        )
+        .returning();
+      return row ?? null;
+    },
+    async releaseSchedule(id, owner) {
+      await db
+        .update(schedules)
+        .set({ lockedBy: null, lockedUntil: null })
+        .where(and(eq(schedules.id, id), eq(schedules.lockedBy, owner)));
     },
     async markStaleRuns(cutoff: Date): Promise<number> {
       const rows = await db

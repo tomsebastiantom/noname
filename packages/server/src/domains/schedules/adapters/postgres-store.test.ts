@@ -6,6 +6,7 @@ describe("createScheduleStore", () => {
     const store = createScheduleStore({} as never);
     expect(Object.keys(store).sort()).toEqual(
       [
+        "claimSchedule",
         "deleteSchedule",
         "findById",
         "insertRun",
@@ -13,6 +14,7 @@ describe("createScheduleStore", () => {
         "list",
         "markStaleRuns",
         "recentRuns",
+        "releaseSchedule",
         "runsFor",
         "updateRun",
         "updateSchedule",

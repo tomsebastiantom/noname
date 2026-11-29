@@ -232,6 +232,13 @@
       "when": 1795976918608,
       "tag": "0032_large_thor",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1795979199620,
+      "tag": "0033_fearless_marten_broadcloak",
+      "breakpoints": true
     }
   ]
 }

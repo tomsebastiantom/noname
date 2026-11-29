@@ -480,8 +480,8 @@
     "`readGateMode`/`readTriggerMap` still cast `settings.integrations`; writer type still narrow."
   ],
   "SRV-CM-09": [
-    "OPEN",
-    "`execute()` checks only `paused` before inserting a running row (no lease); comms schedules still dryRunDefault:true."
+    "FIXED",
+    "Fixed 2026-11-29: schedule execution is claimed atomically (migration 0033 adds `locked_until`/`locked_by`; `claimSchedule` is an UPDATE ... WHERE free-or-expired RETURNING, `releaseSchedule` only clears its own lease). `execute()` claims before inserting the run and releases in a finally, so two replicas cannot run the same schedule and a dead replica's lease expires. Tests: schedules/lease.test.ts (skip when claimed elsewhere; release on success and failure)."
   ],
   "SRV-CM-10": [
     "PARTIAL",
@@ -616,8 +616,8 @@
     "Verified 2026-11-29: retry is a hand-rolled loop with no delay/jitter, and BullMQ retry literals remain; no shared RetryPolicy."
   ],
   "SRV-EX-07": [
-    "PARTIAL",
-    "2026-11-29: the batch half is fixed — the scheduler now uses the exported `WORKFLOW_SWEEP_LIMIT` (500) and calls `resumeDue()` without a literal, so the 100-row claim batch is reached. The second half (replicas duplicate sweep work because there is no lease/sharding) remains and is tracked with SRV-CM-09. Tests: workflows/sweep-limit.test.ts."
+    "FIXED",
+    "2026-11-29: both halves closed — the scheduler uses the exported `WORKFLOW_SWEEP_LIMIT` (500) instead of the literal 50, and scheduled handlers now hold an execution lease, so replicas no longer duplicate the sweep. Tests: workflows/sweep-limit.test.ts and schedules/lease.test.ts."
   ],
   "SRV-EX-08": [
     "OPEN",
