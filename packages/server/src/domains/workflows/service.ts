@@ -88,8 +88,6 @@ export interface WorkflowServiceDeps {
   export?: ExportHandler;
 }
 
-const TERMINAL = new Set(["done", "failed", "cancelled"]);
-
 /** How long a claim is valid. Longer than a slow tick, short enough that a crashed worker is retried. */
 const RUN_LEASE_MS = 120_000;
 /** Rows claimed per statement. */
@@ -408,27 +406,20 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
     },
 
     async cancelRun(orgId, _actorId, runId) {
-      const run = await deps.store.getRun(orgId, runId);
-      if (!run) return { ok: false, status: 404, error: "Workflow run not found" };
-      if (TERMINAL.has(run.status)) {
-        return { ok: false, status: 409, error: `Run is ${run.status}` };
+      // One conditional UPDATE: the run is cancelled only if it is still non-terminal, so a cancel racing
+      // an advance cannot read an old row and then overwrite the advance (its save is dropped by the
+      // terminal-status guard, and this statement is the authority on the outcome).
+      const cancelled = await deps.store.cancelRun(orgId, runId, now());
+      if (!cancelled) {
+        const existing = await deps.store.getRun(orgId, runId);
+        if (!existing) return { ok: false, status: 404, error: "Workflow run not found" };
+        return { ok: false, status: 409, error: `Run is ${existing.status}` };
       }
-      const cancelled: WorkflowRunRow = {
-        ...run,
-        status: "cancelled",
-        currentStep: null,
-        nextStepAt: null,
-        awaitedEvent: null,
-        finishedAt: now(),
-        // A cancelled run sends nothing further; the reason is in the timeline.
-        error: run.error ?? null,
-      };
       await deps.store.appendEvent(cancelled.id, {
         type: "cancelled",
-        stepId: run.currentStep,
-        payload: { stepCount: run.stepCount },
+        stepId: cancelled.currentStep,
+        payload: { stepCount: cancelled.stepCount },
       });
-      await deps.store.saveRun(cancelled);
       return { ok: true, value: await runView(orgId, cancelled) };
     },
   };

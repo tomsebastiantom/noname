@@ -159,6 +159,18 @@ export function createMemoryWorkflowStore(): WorkflowRunStore {
       return entry;
     },
 
+    async cancelRun(orgId, id, at) {
+      const entry = runs.find((candidate) => candidate.orgId === orgId && candidate.id === id);
+      if (!entry || ["done", "failed", "cancelled"].includes(entry.status)) return null;
+      entry.status = "cancelled";
+      entry.currentStep = null;
+      entry.nextStepAt = null;
+      entry.awaitedEvent = null;
+      entry.leaseToken = null;
+      entry.leaseExpiresAt = null;
+      entry.finishedAt = at;
+      return entry;
+    },
     async reclaimExpiredLeases(now) {
       let reclaimed = 0;
       for (const entry of runs) {

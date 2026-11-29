@@ -608,8 +608,8 @@
     "Verified 2026-11-29: the sweep's resume path is now bounded (`withTimeout` per item, lease-based reclaim on expiry) instead of relying on unbounded temporal coupling."
   ],
   "SRV-EX-05": [
-    "OPEN",
-    "Verified 2026-11-29: `cancelRun` reads without a claim and writes `cancelled`; the lease-token CAS can silently drop the write; no per-step status/abort check."
+    "FIXED",
+    "Fixed 2026-11-29: `cancelRun` is one conditional UPDATE (status not terminal -> cancelled, RETURNING) in the port, postgres and memory stores; a lost race returns no row and the service reports 409 instead of claiming a cancel whose save was dropped by the terminal-status guard. Tests: workflows/cancel-race.test.ts (lost race reports 409 and never saves; CAS success cancels and appends the event)."
   ],
   "SRV-EX-06": [
     "OPEN",

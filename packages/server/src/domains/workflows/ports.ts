@@ -126,6 +126,12 @@ export interface WorkflowRunStore {
   ): Promise<WorkflowRunRow[]>;
   /** Claim one specific waiting run (manual resume); null when it is not claimable. */
   claimRun(orgId: string, id: string, now: Date, leaseMs: number): Promise<WorkflowRunRow | null>;
+  /**
+   * Move a non-terminal run to `cancelled` in one statement and return the row, or null when the run is
+   * missing or already terminal. This is what makes cancel win against a concurrent advance: the loser's
+   * `saveRun` is excluded by the terminal-status guard.
+   */
+  cancelRun(orgId: string, id: string, at: Date): Promise<WorkflowRunRow | null>;
   /** Return runs whose lease expired (a crashed worker) to `waiting`. */
   reclaimExpiredLeases(now: Date): Promise<number>;
   /** Waiting-run backlog: the number an operator alarms on before adding workers. */

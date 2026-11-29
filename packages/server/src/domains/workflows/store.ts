@@ -217,6 +217,23 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
       return rows[0] ? toRunFromRaw(rows[0]) : null;
     },
 
+    async cancelRun(orgId, id, at) {
+      const result = await db.execute(sql`
+        update workflow_runs set
+          status = 'cancelled',
+          current_step = null,
+          next_step_at = null,
+          awaited_event = null,
+          lease_token = null,
+          lease_expires_at = null,
+          finished_at = ${at.toISOString()}
+        where id = ${id} and org_id = ${orgId} and status not in ('done', 'failed', 'cancelled')
+        returning *
+      `);
+      const rows = rawRows(result);
+      const row = rows[0];
+      return row ? toRunFromRaw(row) : null;
+    },
     async reclaimExpiredLeases(now) {
       const nowIso = now.toISOString();
       const result = await db.execute(sql`
