@@ -5,7 +5,7 @@ import {
   RichTextCollabWsClient,
   richTextCollabWsUrl,
 } from "../../collab/richtext-collab-ws-client";
-import { AgentRichTextYjsEditor } from "./agent-richtext-yjs-editor";
+import { RichTextYjsEditor } from "../../collab/richtext-yjs-editor";
 
 export type AgentRichTextCollabSessionOptions = {
   orgId: string;
@@ -20,7 +20,7 @@ export type AgentRichTextCollabSessionOptions = {
 
 export class AgentRichTextCollabSession {
   private client: RichTextCollabWsClient | null = null;
-  private editor: AgentRichTextYjsEditor | null = null;
+  private editor: RichTextYjsEditor | null = null;
   private cancelTicketRefresh: (() => void) | null = null;
   private readonly displayName: string;
 
@@ -83,7 +83,7 @@ export class AgentRichTextCollabSession {
       this.client = new RichTextCollabWsClient(url);
       await this.client.connect();
       await this.client.whenSynced();
-      this.editor = new AgentRichTextYjsEditor();
+      this.editor = new RichTextYjsEditor();
       this.editor.bind(this.client.doc, {
         awareness: this.client.awareness,
         user: {

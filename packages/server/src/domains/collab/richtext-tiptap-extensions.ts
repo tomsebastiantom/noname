@@ -52,7 +52,7 @@ function embedInlineExtension(name: string, className: string) {
   });
 }
 
-export const agentRichTextEmbedExtensions = [
+export const richTextEmbedExtensions = [
   embedBlockExtension(
     "embeddedAssetBlock",
     "figure[data-embedded-asset]",

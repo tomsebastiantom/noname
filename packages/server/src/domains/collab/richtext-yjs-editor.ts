@@ -14,8 +14,8 @@ import StarterKit from "@tiptap/starter-kit";
 import { prosemirrorJSONToYXmlFragment, yXmlFragmentToProseMirrorRootNode } from "@tiptap/y-tiptap";
 import type * as awarenessProtocol from "y-protocols/awareness";
 import type * as Y from "yjs";
-import { ServiceUnavailableError } from "../../../shared/domain-error";
-import { agentRichTextEmbedExtensions } from "./richtext-tiptap-extensions";
+import { ServiceUnavailableError } from "../../shared/domain-error";
+import { richTextEmbedExtensions } from "./richtext-tiptap-extensions";
 
 /** Yjs collaboration field TipTap's Collaboration extension defaults to (`ydoc.getXmlFragment("default")`). */
 const COLLAB_FIELD = "default";
@@ -25,7 +25,7 @@ const COLLAB_FIELD = "default";
  * embed extensions) — everything except `Collaboration`/`CollaborationCursor`, which are
  * ProseMirror-view plugins with nothing to attach to here; there is no `EditorView`.
  */
-const AGENT_RICHTEXT_EXTENSIONS: Extensions = [
+const RICH_TEXT_EXTENSIONS: Extensions = [
   StarterKit.configure({
     heading: { levels: [2, 3] },
     undoRedo: false,
@@ -38,20 +38,20 @@ const AGENT_RICHTEXT_EXTENSIONS: Extensions = [
   TableRow,
   TableHeader,
   TableCell,
-  ...agentRichTextEmbedExtensions,
+  ...richTextEmbedExtensions,
 ];
 
 /** Built once — pure function of the fixed extension set above, not of any document/session. */
-const richTextSchema = getSchema(AGENT_RICHTEXT_EXTENSIONS);
+const richTextSchema = getSchema(RICH_TEXT_EXTENSIONS);
 
 /**
- * Headless Yjs<->rich-text bridge for the AI agent, operating directly on the ProseMirror
+ * Headless Yjs<->rich-text server-side bridge for the collab room and agent sessions, operating directly on the ProseMirror
  * document model via `@tiptap/y-tiptap`'s low-level Yjs<->ProseMirror conversion functions
  * (the same functions `ySyncPlugin` uses internally to apply transactions) — no TipTap
  * `Editor`/`EditorView` and no DOM shim. This works because Yjs collaboration syncs the
  * document model (a Y.XmlFragment), not a rendered view; nothing here is ever displayed.
  */
-export class AgentRichTextYjsEditor {
+export class RichTextYjsEditor {
   private fragment: Y.XmlFragment | null = null;
 
   bind(

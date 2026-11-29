@@ -5,10 +5,10 @@ import * as encoding from "lib0/encoding";
 import * as awarenessProtocol from "y-protocols/awareness";
 import * as syncProtocol from "y-protocols/sync";
 import * as Y from "yjs";
-import { AgentRichTextYjsEditor } from "../agent/collab/agent-richtext-yjs-editor";
 import type { ContentDocumentService, DocumentStorage } from "../documents/ports";
 import { onCollabRelayMessage, publishCollabRelay } from "./collab-redis-relay";
 import { parseRichTextCollabRoomName } from "./richtext-collab-ticket";
+import { RichTextYjsEditor } from "./richtext-yjs-editor";
 import { sendAutomergeBytes } from "./ws-bytes";
 
 const messageSync = 0;
@@ -40,7 +40,7 @@ type YjsRoom = {
   meta: RoomMeta;
   persistTimer: ReturnType<typeof setTimeout> | null;
   persisting: boolean;
-  snapshotEditor: AgentRichTextYjsEditor | null;
+  snapshotEditor: RichTextYjsEditor | null;
 };
 
 export type RichTextYjsRoomManagerDeps = {
@@ -149,7 +149,7 @@ export function createRichTextYjsRoomManager(deps: RichTextYjsRoomManagerDeps) {
       if (!row || row.orgId !== room.meta.orgId || row.status !== "draft") return;
 
       if (!room.snapshotEditor) {
-        room.snapshotEditor = new AgentRichTextYjsEditor();
+        room.snapshotEditor = new RichTextYjsEditor();
         room.snapshotEditor.bind(room.doc);
       }
 
