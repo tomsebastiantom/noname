@@ -1,5 +1,6 @@
 import { and, desc, eq, gte, isNotNull, like, lt, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
+import { ConflictError } from "../../../shared/domain-error";
 import { nextAuditLink } from "../chain";
 import type {
   EvidenceActivity,
@@ -16,6 +17,20 @@ import type {
 import { evidenceActivities, evidenceAuditEvents, evidenceLinks, evidenceRecords } from "../schema";
 
 const MAX_LIMIT = 100;
+
+/** A duplicate without a resolvable idempotent row is a conflict, not a generic storage failure. */
+function insertConflict(
+  kind: string,
+  input: { orgId?: string; type?: string; action?: string; idempotencyKey?: string | null },
+): ConflictError {
+  return new ConflictError(`Evidence ${kind} already exists`, {
+    kind,
+    orgId: input.orgId ?? null,
+    type: input.type ?? null,
+    action: input.action ?? null,
+    idempotencyKey: input.idempotencyKey ?? null,
+  });
+}
 
 export function createEvidencePostgresService(db: Database): EvidenceService {
   const assertEndpoint = async (orgId: string, id: string) => {
@@ -45,7 +60,7 @@ export function createEvidencePostgresService(db: Database): EvidenceService {
         .onConflictDoNothing()
         .returning();
       if (inserted) return mapRecord(inserted);
-      if (!input.idempotencyKey) throw new Error("evidence record insert conflict");
+      if (!input.idempotencyKey) throw insertConflict("record", input);
       const [existing] = await db
         .select()
         .from(evidenceRecords)
@@ -57,7 +72,7 @@ export function createEvidencePostgresService(db: Database): EvidenceService {
           ),
         )
         .limit(1);
-      if (!existing) throw new Error("evidence record insert conflict");
+      if (!existing) throw insertConflict("record", input);
       return mapRecord(existing);
     },
 
@@ -77,7 +92,7 @@ export function createEvidencePostgresService(db: Database): EvidenceService {
         .onConflictDoNothing()
         .returning();
       if (inserted) return mapActivity(inserted);
-      if (!input.idempotencyKey) throw new Error("evidence activity insert conflict");
+      if (!input.idempotencyKey) throw insertConflict("activity", input);
       const [existing] = await db
         .select()
         .from(evidenceActivities)
@@ -89,7 +104,7 @@ export function createEvidencePostgresService(db: Database): EvidenceService {
           ),
         )
         .limit(1);
-      if (!existing) throw new Error("evidence activity insert conflict");
+      if (!existing) throw insertConflict("activity", input);
       return mapActivity(existing);
     },
 
@@ -114,7 +129,7 @@ export function createEvidencePostgresService(db: Database): EvidenceService {
           ),
         )
         .limit(1);
-      if (!existing) throw new Error("evidence link insert conflict");
+      if (!existing) throw insertConflict("link", input);
       return mapLink(existing);
     },
 
@@ -169,7 +184,7 @@ export function createEvidencePostgresService(db: Database): EvidenceService {
           .returning();
 
         if (inserted) return mapAudit(inserted);
-        if (!input.idempotencyKey) throw new Error("evidence audit insert conflict");
+        if (!input.idempotencyKey) throw insertConflict("audit", input);
 
         const [existing] = await tx
           .select()
@@ -182,7 +197,7 @@ export function createEvidencePostgresService(db: Database): EvidenceService {
             ),
           )
           .limit(1);
-        if (!existing) throw new Error("evidence audit insert conflict");
+        if (!existing) throw insertConflict("audit", input);
         return mapAudit(existing);
       });
     },
