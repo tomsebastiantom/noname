@@ -365,7 +365,7 @@
   ],
   "SHD-01": [
     "OPEN",
-    "Provider ids still ship from the pure kernel; catalog/server still `z.enum(COMMS_PROVIDERS)`; contracts has no home."
+    "Parked 2026-11-29 (decision section 21): moving the comms-provider vocabulary to `@noname/contracts` needs catalog to gain that workspace dependency, which requires an install this run does not perform."
   ],
   "SHD-02": [
     "PARTIAL",
@@ -628,8 +628,8 @@
     "Verified 2026-11-29: `body.prompt` reaches the service with no length bound and no per-org token/cost ceiling; the accumulator records but never enforces."
   ],
   "SRV-EX-10": [
-    "OPEN",
-    "Verified 2026-11-29: the machine actor builder emits only `{type,on}`; entry/exit and transition actions are declared and normalized but never executed or rejected."
+    "FIXED",
+    "Fixed 2026-11-29: the machine normalizer now rejects entry/exit/transition actions (the engine has no action runner; they were normalized and silently never executed) and the normalized shape no longer carries dead fields. Tests: machines/machine-actions.test.ts (entry, exit, transition actions rejected; action-free machine unchanged)."
   ],
   "SRV-EX-11": [
     "OPEN",

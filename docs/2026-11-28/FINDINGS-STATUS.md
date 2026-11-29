@@ -352,3 +352,17 @@ time budget; a slow tenant holds the request. Options:
 
 Recommendation: (a). Parking because it adds a queue/worker and changes the route's contract (sync result ->
 accepted), which is a product-visible decision.
+
+## 21. Decision: home of the comms-provider vocabulary (SHD-01)
+
+The provider ids ship from the pure kernel (@noname/shared), while their only real consumers are the
+catalog/admin form and the server routes, both of which also depend on @noname/contracts. The audit's
+point is that a provider vocabulary is a contract, not kernel code. Options:
+
+(a) **move to @noname/contracts** (recommended) — correct home; catalog must gain the workspace
+    dependency, which requires an install;
+(b) leave it in shared and accept that the kernel carries a domain vocabulary — no install, but the
+    finding stands;
+(c) definitions stay in shared, contracts re-export them — a re-export shim, which the rules forbid.
+
+Parked: (a) is right, but it cannot be completed without pnpm install.

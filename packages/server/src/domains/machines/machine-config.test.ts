@@ -36,17 +36,13 @@ describe("normalizeMachineDefinition", () => {
               guard: { type: "hasItems", params: { minimum: 1 } },
             },
           },
-          entry: [],
-          exit: [],
           final: false,
         },
         awaiting_payment: {
           on: { PAYMENT_SUCCEEDED: { target: "paid" } },
-          entry: [],
-          exit: [],
           final: false,
         },
-        paid: { on: {}, entry: [], exit: [], final: true },
+        paid: { on: {}, final: true },
       },
     });
     expect(definition.states.active.on?.checkout?.target).toBe("awaiting_payment");

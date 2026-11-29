@@ -3,8 +3,6 @@ import type { GuardDefinition, MachineDefinition, MachineState, MachineTransitio
 
 export interface NormalizedMachineState {
   on: Record<string, MachineTransition>;
-  entry: string[];
-  exit: string[];
   final: boolean;
 }
 
@@ -50,8 +48,8 @@ function normalizeState(
   if (!state || typeof state !== "object") {
     throw new ValidationError("state", `State ${stateName} must be an object`);
   }
-  const entry = normalizeActionNames(state.entry, "entry", stateName);
-  const exit = normalizeActionNames(state.exit, "exit", stateName);
+  rejectActions(state.entry, "entry", stateName);
+  rejectActions(state.exit, "exit", stateName);
   const on: Record<string, MachineTransition> = {};
 
   for (const [event, transition] of Object.entries(state.on ?? {})) {
@@ -65,28 +63,32 @@ function normalizeState(
       );
     }
     if (transition.guard) validateGuard(transition.guard, stateName, event);
+    rejectActions(transition.actions, "actions", `${stateName}.${event}`);
     on[event] = {
       target: transition.target,
       ...(transition.guard ? { guard: transition.guard } : {}),
-      ...(transition.actions
-        ? { actions: normalizeActionNames(transition.actions, "actions", `${stateName}.${event}`) }
-        : {}),
     };
   }
 
-  return { on, entry, exit, final: state.final === true };
+  return { on, final: state.final === true };
 }
 
-function normalizeActionNames(
-  value: string[] | undefined,
-  kind: string,
-  location: string,
-): string[] {
-  if (value === undefined) return [];
-  if (!Array.isArray(value) || value.some((name) => typeof name !== "string" || !name)) {
+/**
+ * The engine has no action runner: a state's `entry`/`exit` and a transition's `actions` were
+ * normalized and then never executed. Rejecting them is the honest contract — an author who declares one
+ * learns immediately instead of shipping a machine whose side effect silently never happens.
+ */
+function rejectActions(value: unknown, kind: string, location: string): void {
+  if (value === undefined || value === null) return;
+  if (!Array.isArray(value)) {
     throw new ValidationError(kind, `${kind} actions for ${location} must be an array of names`);
   }
-  return [...value];
+  if (value.length > 0) {
+    throw new ValidationError(
+      kind,
+      `${kind} actions are not executed by this engine; remove them from ${location}`,
+    );
+  }
 }
 
 function validateGuard(guard: GuardDefinition, stateName: string, event: string): void {
