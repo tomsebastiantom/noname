@@ -1,15 +1,14 @@
 import type { CapabilityRegistry } from "../capabilities/registry";
 import type { EvidenceService } from "../evidence/ports";
 import type { TenantCatalogService } from "../tenant/ports";
-import { createEvalRoutes, type EvalRoleContext } from "./api";
-import type { EvalResultStore } from "./ports";
+import { createEvalRoutes } from "./http/api";
+import type { EvalResultStore, EvalRoleContext } from "./ports";
 import { startEvalWorker } from "./worker";
 
-export type { EvalRoleContext } from "./api";
 export type { EvalGateDecision, EvalGateInput, EvalGateResult } from "./gate";
 export { recordGateDecision } from "./gate";
 export type { EvalJobData } from "./job";
-export type { EvalResultStore } from "./ports";
+export type { EvalResultStore, EvalRoleContext } from "./ports";
 
 export function createEvalDomain(deps: {
   capabilities: CapabilityRegistry;

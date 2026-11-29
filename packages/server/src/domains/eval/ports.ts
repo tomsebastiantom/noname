@@ -8,3 +8,9 @@ export type EvalResultStore = {
   get(key: string): Promise<unknown | null>;
   put(key: string, value: unknown): Promise<void>;
 };
+
+/** Identity shape the eval routes read: role key -> permissions that role grants. */
+export type EvalRoleContext = {
+  /** role key -> permissions that role grants. A map, not a union: audience coverage must be per role. */
+  roles: Record<string, string[]>;
+};

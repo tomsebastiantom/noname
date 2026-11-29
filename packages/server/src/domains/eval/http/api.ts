@@ -2,18 +2,18 @@ import { PERMISSIONS } from "@noname/auth";
 import type { AssertionConfig } from "@noname/eval";
 import { Hono } from "hono";
 import { z } from "zod";
-import { getBullmqQueue } from "../../shared/bullmq-queue";
-import { BULLMQ_QUEUES } from "../../shared/bullmq-queues";
-import { recordEvalReuse } from "../../shared/metrics";
-import { getOrgId } from "../../shared/org";
-import { ok } from "../../shared/respond";
-import { denyUnless } from "../auth/deny-unless";
-import type { CapabilityRegistry } from "../capabilities/registry";
-import type { EvidenceService } from "../evidence/ports";
-import type { TenantCatalogService } from "../tenant/ports";
-import { recordGateDecision } from "./gate";
-import type { EvalJobData } from "./job";
-import type { EvalResultStore } from "./ports";
+import { getBullmqQueue } from "../../../shared/bullmq-queue";
+import { BULLMQ_QUEUES } from "../../../shared/bullmq-queues";
+import { recordEvalReuse } from "../../../shared/metrics";
+import { getOrgId } from "../../../shared/org";
+import { ok } from "../../../shared/respond";
+import { denyUnless } from "../../auth/deny-unless";
+import type { CapabilityRegistry } from "../../capabilities/registry";
+import type { EvidenceService } from "../../evidence/ports";
+import type { TenantCatalogService } from "../../tenant/ports";
+import { recordGateDecision } from "../gate";
+import type { EvalJobData } from "../job";
+import type { EvalResultStore, EvalRoleContext } from "../ports";
 
 /**
  * Machine-only eval endpoints.
@@ -58,11 +58,6 @@ const runRequestSchema = z.object({
   browserFleetVersion: z.string().optional(),
   sampleLimit: z.number().int().min(0).optional(),
 });
-
-export type EvalRoleContext = {
-  /** role key -> permissions that role grants. A map, not a union: audience coverage must be per role. */
-  roles: Record<string, string[]>;
-};
 
 const reuseSchema = z.object({
   reused: z.number().int().min(0),
