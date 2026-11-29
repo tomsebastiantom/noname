@@ -6,7 +6,7 @@ import "dotenv/config";
 
 const KETO_READ = process.env.KETO_READ_URL?.trim() || "localhost:4466";
 const KETO_WRITE = process.env.KETO_WRITE_URL?.trim() || "localhost:4467";
-const API_BASE = process.env.API_BASE ?? "http://localhost:3000";
+const API_BASE = process.env.API_BASE ?? "http://127.0.0.1:3100";
 
 function ketoBase(url: string): string {
   if (url.startsWith("http://") || url.startsWith("https://")) return url.replace(/\/$/, "");
@@ -16,7 +16,7 @@ function ketoBase(url: string): string {
 export async function assertKetoReady(): Promise<void> {
   const res = await fetch(`${ketoBase(KETO_READ)}/health/ready`);
   if (!res.ok) {
-    throw new Error(`Keto not ready (${res.status}) — start infra: podman compose up -d keto`);
+    throw new Error(`Keto not ready (${res.status}) â€” start infra: podman compose up -d keto`);
   }
 }
 
@@ -115,7 +115,7 @@ export async function bindCollectionTeamPublishers(
 }
 
 export async function linkDocumentToTeam(_documentId: string, _team: string): Promise<void> {
-  // Deprecated — Postgres collection_id + Collection↔Team bindings replace Document#parents@Team.
+  // Deprecated â€” Postgres collection_id + Collectionâ†”Team bindings replace Document#parents@Team.
 }
 
 interface DocumentRow {
@@ -127,7 +127,7 @@ interface DocumentRow {
 async function fetchJson<T>(url: string, headers: Record<string, string>): Promise<T> {
   const res = await fetch(url, { headers });
   if (!res.ok) {
-    throw new Error(`GET ${url} → ${res.status}: ${await res.text()}`);
+    throw new Error(`GET ${url} â†’ ${res.status}: ${await res.text()}`);
   }
   return res.json() as Promise<T>;
 }
@@ -139,7 +139,7 @@ async function fetchJsonOptional<T>(
   const res = await fetch(url, { headers });
   if (res.status === 404) return null;
   if (!res.ok) {
-    throw new Error(`GET ${url} → ${res.status}: ${await res.text()}`);
+    throw new Error(`GET ${url} â†’ ${res.status}: ${await res.text()}`);
   }
   return res.json() as Promise<T>;
 }
@@ -194,7 +194,7 @@ export async function seedOrgEditorAccess(options: {
 
   const subs = [...new Set(options.editorSubs.filter(Boolean))];
   if (subs.length === 0) {
-    console.warn("Keto seed skipped — no editor user subs (need seed admin JWT)");
+    console.warn("Keto seed skipped â€” no editor user subs (need seed admin JWT)");
     return;
   }
 
@@ -289,7 +289,7 @@ export async function seedMarketingScopeDemo(options: {
   );
   const layout = layouts.find((row) => row.key === template);
   if (!layout) {
-    throw new Error(`Layout "${template}" not found — run layout seed first`);
+    throw new Error(`Layout "${template}" not found â€” run layout seed first`);
   }
 
   const { data: layoutDoc } = await fetchJson<{

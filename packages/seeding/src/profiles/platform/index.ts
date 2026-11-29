@@ -41,7 +41,7 @@ function reloadSeedEnv(): void {
 let demoOrgId = "";
 const DEMO_STORE_SLUG = "yogastore";
 
-const API_BASE = process.env.API_BASE ?? "http://localhost:3000";
+const API_BASE = process.env.API_BASE ?? "http://127.0.0.1:3100";
 
 let seedAdminToken: string | null = null;
 
@@ -74,7 +74,7 @@ function orgHeaders(): Record<string, string> {
 async function ensureDemoAdminRole(): Promise<void> {
   const projectId = process.env.ZITADEL_PROJECT_ID?.trim();
   if (!projectId) {
-    console.warn("ZITADEL_PROJECT_ID not set — skip admin role grant (run pnpm init:zitadel)");
+    console.warn("ZITADEL_PROJECT_ID not set â€” skip admin role grant (run pnpm init:zitadel)");
     return;
   }
 
@@ -82,7 +82,7 @@ async function ensureDemoAdminRole(): Promise<void> {
 
   const userId = await findUserIdByEmail(demoOrgId, adminEmail);
   if (!userId) {
-    console.warn(`Demo admin user ${adminEmail} not found in org — skip role grant`);
+    console.warn(`Demo admin user ${adminEmail} not found in org â€” skip role grant`);
     return;
   }
 
@@ -94,7 +94,7 @@ async function obtainSeedAdminToken(): Promise<void> {
   const clientId = process.env.ZITADEL_CLIENT_ID?.trim();
   if (!clientId) {
     console.warn(
-      "ZITADEL_CLIENT_ID not set — seed mutations need admin JWT (run pnpm init:zitadel)",
+      "ZITADEL_CLIENT_ID not set â€” seed mutations need admin JWT (run pnpm init:zitadel)",
     );
     return;
   }
@@ -115,7 +115,7 @@ async function obtainSeedAdminToken(): Promise<void> {
     });
     if (result.status !== "success") {
       console.warn(
-        "Seed admin login requires MFA — complete MFA manually or disable for seed user",
+        "Seed admin login requires MFA â€” complete MFA manually or disable for seed user",
       );
       return;
     }
@@ -135,7 +135,7 @@ async function api<T>(method: string, path: string, body?: unknown): Promise<T> 
   });
   if (!res.ok) {
     const text = await res.text();
-    throw new Error(`${method} ${path} → ${res.status}: ${text}`);
+    throw new Error(`${method} ${path} â†’ ${res.status}: ${text}`);
   }
   return res.json() as Promise<T>;
 }
@@ -171,7 +171,7 @@ async function upsertLayout(
 
   if (existing) {
     if (options?.skipIfExists) {
-      console.log(`${templateName} layout already published — skipping create.`);
+      console.log(`${templateName} layout already published â€” skipping create.`);
       return;
     }
     await api("PUT", `/api/documents/layout/${existing.id}`, { spec, ...meta });
@@ -195,7 +195,7 @@ async function upsertLayout(
 async function ensureDemoFlag(): Promise<void> {
   const { data: flags } = await api<{ data: Array<{ key: string }> }>("GET", "/api/flags");
   if (flags.some((f) => f.key === "show_summer_sale")) {
-    console.log("show_summer_sale flag already exists — skipping create.");
+    console.log("show_summer_sale flag already exists â€” skipping create.");
     return;
   }
   await api("POST", "/api/flags", {
@@ -230,7 +230,7 @@ async function runPlatformSeed() {
   demoOrgId = process.env.ZITADEL_DEMO_ORG_ID?.trim() ?? "";
 
   if (!demoOrgId) {
-    throw new Error("ZITADEL_DEMO_ORG_ID is empty — run: pnpm init:zitadel");
+    throw new Error("ZITADEL_DEMO_ORG_ID is empty â€” run: pnpm init:zitadel");
   }
 
   console.log(`Seeding demo org ${demoOrgId} via ${API_BASE} ...`);
@@ -243,11 +243,11 @@ async function runPlatformSeed() {
     // real failure is a timeout or a refused connection on a host they did not expect.
     const detail = (cause as { cause?: unknown })?.cause ?? cause;
     throw new Error(
-      `API server not reachable at ${API_BASE} — start with: pnpm dev (${String(detail)})`,
+      `API server not reachable at ${API_BASE} â€” start with: pnpm dev (${String(detail)})`,
     );
   }
   if (!health.ok) {
-    throw new Error(`API server not healthy at ${API_BASE} — start with: pnpm dev`);
+    throw new Error(`API server not healthy at ${API_BASE} â€” start with: pnpm dev`);
   }
 
   await ensureDemoAdminRole();
@@ -263,13 +263,14 @@ async function runPlatformSeed() {
 
   const googleIdpId = process.env.ZITADEL_GOOGLE_IDP_ID?.trim();
 
-  await api("PUT", `/api/tenants/${DEMO_STORE_SLUG}/catalog`, {
-    platform: { version: "1", hash: "demo" },
+  // Extensions are tenant configuration now; there is no stored catalog manifest to write
+  // (docs/2026-11-28/BOOTSTRAP-AND-MANIFEST.md). The PUT merges, so it only clears the list.
+  await api("PUT", "/api/documents/tenant_settings/default", {
     extensions: [],
   });
 
   // Only tenant-owned layouts are seeded. Product chrome (admin shell/panels, login, no_access)
-  // resolves from @noname/layout-defaults and must never be written into an org — a re-seed would
+  // resolves from @noname/layout-defaults and must never be written into an org â€” a re-seed would
   // otherwise recreate the copies the reset removed.
   await upsertLayout("home", demoSpec, { renderAs: "standalone" });
 
@@ -510,7 +511,7 @@ async function uploadIdpIcon(fileName: string): Promise<UploadedAssetRow> {
   });
   if (!res.ok) {
     const text = await res.text();
-    throw new Error(`Upload ${fileName} → ${res.status}: ${text}`);
+    throw new Error(`Upload ${fileName} â†’ ${res.status}: ${text}`);
   }
   const body = (await res.json()) as { data: UploadedAssetRow };
   return body.data;
@@ -630,7 +631,7 @@ async function ensureDemoPageEntry(): Promise<string> {
     "/api/documents/page?locale=en-US",
     {
       title: "Welcome",
-      body: "Edit this page in Admin → Content.",
+      body: "Edit this page in Admin â†’ Content.",
     },
   );
   await api("PUT", `/api/documents/page/${created.id}/publish`);
@@ -652,7 +653,7 @@ async function ensurePageRouting(pageContentId: string): Promise<void> {
       },
     ],
   });
-  console.log("Page routing seeded (page_tree → home → page content).");
+  console.log("Page routing seeded (page_tree â†’ home â†’ page content).");
 }
 
 export { runPlatformSeed };
@@ -661,7 +662,7 @@ export { runPlatformSeed };
  * One published form, so `/admin/forms` is not an empty room and `/f/<slug>` has something to render.
  *
  * Idempotent: it looks for the slug first, so re-seeding does not create copies. Publishing is what makes the form
- * reachable at the canonical URL — the revision snapshot it freezes is what submissions are checked against.
+ * reachable at the canonical URL â€” the revision snapshot it freezes is what submissions are checked against.
  */
 const DEMO_FORM_SLUG = "contact";
 
@@ -700,7 +701,7 @@ async function ensureDemoForm(): Promise<void> {
       description: "Tell us what you need and we will get back to you.",
       fields,
       settings: {
-        successMessage: "Thanks — we will be in touch.",
+        successMessage: "Thanks â€” we will be in touch.",
         confirmationTrigger: "form-confirmation",
         notifyEmails: ["ops@example.com"],
       },
@@ -712,7 +713,7 @@ async function ensureDemoForm(): Promise<void> {
       slug: DEMO_FORM_SLUG,
       fields,
       settings: {
-        successMessage: "Thanks — we will be in touch.",
+        successMessage: "Thanks â€” we will be in touch.",
         confirmationTrigger: "form-confirmation",
         notifyEmails: ["ops@example.com"],
       },

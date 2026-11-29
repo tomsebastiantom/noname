@@ -4,7 +4,7 @@ import { runCommerceSeed } from "./profiles/commerce/index";
 import { runPlatformSeed } from "./profiles/platform/index";
 
 const profile = process.argv[2] ?? "platform";
-const apiBase = process.env.API_BASE ?? "http://localhost:3000";
+const apiBase = process.env.API_BASE ?? "http://127.0.0.1:3100";
 const storeSlug = "yogastore";
 
 const steps =
