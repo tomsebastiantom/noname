@@ -25,10 +25,10 @@ generated from the status JSON; the summary is computed from the rows.
 | Severity | Findings | Fixed | Partial | Open | Unverified |
 |---|---|---|---|---|---|
 | S1 | 37 | 8 | 11 | 18 | 0 |
-| S2 | 94 | 27 | 10 | 57 | 0 |
+| S2 | 94 | 28 | 10 | 56 | 0 |
 | S3 | 54 | 6 | 4 | 44 | 0 |
 | S4 | 5 | 1 | 1 | 3 | 0 |
-| **total** | **190** | **42** | **26** | **122** | **0** |
+| **total** | **190** | **43** | **26** | **121** | **0** |
 
 ## S1 (37)
 
@@ -117,7 +117,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `EXT-08` | extensions | AX/SM | Three hand-rolled HTTP clients; no timeout | cart.ts:9-21 | **OPEN** | Verified 2026-11-29: cart/extension clients use raw `fetch` with no `AbortSignal`; no timeout handling exists in `packages/extensions/src`. |
 | `FIX-01` | fixtures | AX | Ambiguous ownership — one payload, two manifests, two lifecycles | package.json:16-18 | **OPEN** | @noname/fixtures is still a server devDependency and a seeding runtime dependency; no ownership note. |
 | `LAY-01` | layout-defaults | DX/AX | No validation of defaults against the catalogue props | index.ts:50; layout-helpers.ts:14-18; manifest.ts:128 | **FIXED** | Fixed 2026-11-29: the API boundary validates the spec against the catalogue (layout-defaults `validateLayoutSpec`: every element type must exist and static props must satisfy the component schema; dynamic bindings defer the prop check). `validateSpec` now uses it, so a typo'd block type or bad prop is rejected at create/update/publish instead of rendering an empty area. Tests: layout-defaults/validate-spec.test.ts (all seeded tenant layouts pass; unknown type rejected; dynamic binding accepted); earlier fixtures using the non-existent `Stack` type were corrected to `StackBase`. |
-| `LAY-02` | layout-defaults | DDD | Product spec carries tenant identity (brand data in a shared default) | specs.ts:43-64 vs RFC :773 | **OPEN** | `loginSpec` still hardcodes the brand title/subtitle. |
+| `LAY-02` | layout-defaults | DDD | Product spec carries tenant identity (brand data in a shared default) | specs.ts:43-64 vs RFC :773 | **FIXED** | Fixed 2026-11-29: `loginSpec` no longer hardcodes `brandTitle: "Noname"` / `brandSubtitle: "Platform demo"` — branding is tenant data applied by the login-branding overlay, and the catalogue ships no platform copy. Tests: layout-defaults/login-spec-branding.test.ts (no platform strings/brand props; AuthLayout shape kept); the live login path still passes. |
 | `LAY-04` | layout-defaults | OPS | No update path: a published default is never re-synced | layout-defaults.ts:77-85; index.ts:57 | **FIXED** | Fixed 2026-11-29: a published layout whose `meta.seed.hash` differs from the catalogue spec is reported as `outdated` instead of `present` (published rows are never overwritten; rows without provenance cannot be compared and stay present). `LayoutDefaultsReport` gains `outdated`. Tests: documents/services/layout-defaults.test.ts (stale hash -> outdated, matching hash -> present). |
 | `SEED-01` | seeding | SEC | Context boundary violated by direct table/HTTP knowledge | commerce/index.ts:698-708 | **PARTIAL** | Re-scoped 2026-11-29: seeding now writes evidence through the evidence service port, but still opens its own database connection (`createDatabase(DATABASE_URL)` in the commerce profile). |
 | `SEED-02` | seeding | OPS | Hidden temporal coupling — a re-run is not a no-op | platform/index.ts:531-532 | **OPEN** | Icon upload runs unconditionally, commerce rotates the publishable key, no `seed_runs` table. |

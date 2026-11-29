@@ -40,10 +40,9 @@ export const loginSpec = {
   elements: {
     page: {
       type: "AuthLayout",
-      props: specProps(
-        { layout: "centered" },
-        { brandTitle: "Noname", brandSubtitle: "Platform demo" },
-      ),
+      // Branding is tenant data (login-branding overlay), never catalogue copy: hardcoding a platform
+      // name here put demo text in front of every tenant that had not configured its own.
+      props: specProps({ layout: "centered" }, {}),
       children: ["form"],
     },
     form: {
