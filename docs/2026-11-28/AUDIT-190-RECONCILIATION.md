@@ -24,11 +24,11 @@ truth**, and the summary is computed from it.
 
 | Severity | Findings | Fixed | Partial | Open | Unverified |
 |---|---|---|---|---|---|
-| S1 | 37 | 6 | 9 | 18 | 4 |
+| S1 | 37 | 7 | 9 | 21 | 0 |
 | S2 | 94 | 0 | 0 | 0 | 94 |
 | S3 | 54 | 0 | 0 | 0 | 54 |
 | S4 | 5 | 0 | 0 | 0 | 5 |
-| **total** | **190** | **6** | **9** | **18** | **157** |
+| **total** | **190** | **7** | **9** | **21** | **153** |
 
 ## S1 (37)
 
@@ -66,11 +66,11 @@ truth**, and the summary is computed from it.
 | `SRV-DO-02` | server-06-data-and-release | AX | Leaky abstraction / hidden temporal coupling | domains/edge/service.ts:259 | **OPEN** | Verified 2026-11-29: `edge/service.ts` still calls `analytics.ingestServerEvent(...)` inline in the render path (hidden coupling to another domain). |
 | `SRV-DO-03` | server-06-data-and-release | OPS | Dead code (verifier never called) | domains/evidence/chain.ts:89 | **OPEN** | Verified 2026-11-29: `verifyAuditChain` exists but is referenced only by its own tests; no route, worker or startup check runs it. |
 | `SRV-DO-05` | server-06-data-and-release | SEC | Dead declaration (capability never checked) | domains/reports/datasets.ts:30 | **OPEN — SECURITY** | Verified 2026-11-29: `dataset.permission` is declared and never read; the route only requires REPORTS_EXPORT/READ, so a caller can export high-PII datasets (e.g. forms.submissions) regardless of the dataset's own permission. Coarse gate holds; granularity is missing. |
-| `VER-01` | verticals | DDD/AX | Duplicated source of truth (order lifecycle) | capabilities.ts:615 vs cart.json:33-42 | **UNVERIFIED** | Evidence moved: the package is now `packages/verticals/src/commerce/*`; the cited `capabilities.ts:615` / `cart.json` pair no longer exists at those paths and needs re-scoping. |
-| `VER-02` | verticals | AX/OPS | Hidden temporal coupling (irreversible effect before commit) | capabilities.ts:1091-1119 | **UNVERIFIED** | Evidence moved: `capabilities.ts:1091-1119` no longer exists at that path; needs re-scoping. |
+| `VER-01` | verticals | DDD/AX | Duplicated source of truth (order lifecycle) | capabilities.ts:615 vs cart.json:33-42 | **OPEN** | Re-scoped 2026-11-29: `commerce/capabilities.ts:615` hardcodes `orderStates = [paid, cancelled, fulfilled]` while `extensions/src/commerce/machines/cart.json` defines six states including `refund_pending`, `refunded`, `payment_failed`. The hardcoded list is already stale. |
+| `VER-02` | verticals | AX/OPS | Hidden temporal coupling (irreversible effect before commit) | capabilities.ts:1091-1119 | **OPEN** | Re-scoped 2026-11-29: the refund capability calls `provider.createRefund(...)` before `changeOrderState` commits the transition; a failed commit leaves an external refund with no order state change. |
 | `WRK-01` | workers | SEC | Secret in history, never rotated | docs/2026-07-13/AUTH.md:72,81,112; git show 147b900:packages/workers/.dev.va | **OPEN — SAFETY** | Verified 2026-11-29: the literals are in the current tree (docker-compose, config, deploy overlay, seeding, init scripts, smoke) and in history (147b900). 13 docs redacted; runtime files untouched pending rotation (FINDINGS-STATUS §14). |
-| `WRK-02` | workers | SEC | Trust ordering: caller picks the signed org | resolve-proxy-org.ts:13-24; proxy.ts:179,194 | **UNVERIFIED** | Evidence moved: `resolve-proxy-org.ts` / `proxy.ts` no longer exist in `packages/workers/src`; needs re-scoping. |
-| `WRK-03` | workers | SCALE | Cache key is attacker-controlled request text | storefront.ts:24; cache.ts:6,39-41 | **UNVERIFIED** | Evidence moved: `storefront.ts` no longer exists; `cache.ts` is module-scope Map + KV. Needs re-scoping. |
+| `WRK-02` | workers | SEC | Trust ordering: caller picks the signed org | resolve-proxy-org.ts:13-24; proxy.ts:179,194 | **FIXED** | Re-scoped 2026-11-29: the worker resolves slug -> org through `/api/tenants/resolve` (`resolve-slug.ts`) and builds the HMAC identity from the resolved org; the caller no longer chooses the signed org. |
+| `WRK-03` | workers | SCALE | Cache key is attacker-controlled request text | storefront.ts:24; cache.ts:6,39-41 | **OPEN** | Re-scoped 2026-11-29: the storefront cache key is `bot-schema:${siteId}:${pathname}` — both request-controlled text with no allowlist/validation, so arbitrary keys can be written to KV. |
 
 ## S2 (94)
 
