@@ -82,6 +82,68 @@ export function findDeepCrossDomain(files) {
   return [...counts.entries()].sort((a, b) => b[1] - a[1]);
 }
 
+/**
+ * Budgets from DDD-ARCHITECTURE-STYLES-EVALUATION section 7. Baseline is today's measured count, so
+ * a new violation fails while the existing debt is tracked; tighten each number as B4 lands.
+ */
+export const BUDGETS = {
+  transactionFilesInAdapters: 7,
+  largePortFiles: 10,
+  adapterFactoryCallsOutsideRoot: 0,
+};
+
+export function findBudgetViolations(
+  files,
+  read = (f) => fs.readFileSync(f, "utf8"),
+  lineCount = (f) => read(f).split("\n").length,
+  budgets = BUDGETS,
+) {
+  const violations = [];
+  const sep = String.raw`[\\/]`;
+  const adapterTransactionFiles = files.filter(
+    (f) =>
+      new RegExp(`${sep}adapters${sep}.*\\.ts$`).test(f) &&
+      !f.endsWith(".test.ts") &&
+      /db\.transaction/.test(read(f)),
+  );
+  if (adapterTransactionFiles.length > budgets.transactionFilesInAdapters) {
+    violations.push({
+      rule: "transactions-in-adapters",
+      actual: adapterTransactionFiles.length,
+      budget: budgets.transactionFilesInAdapters,
+      files: adapterTransactionFiles,
+    });
+  }
+  const largePorts = files.filter(
+    (f) => new RegExp(`${sep}ports\\.ts$`).test(f) && lineCount(f) > 120,
+  );
+  if (largePorts.length > budgets.largePortFiles) {
+    violations.push({
+      rule: "ports-over-120-lines",
+      actual: largePorts.length,
+      budget: budgets.largePortFiles,
+      files: largePorts,
+    });
+  }
+  const outsideRoot = files.filter(
+    (f) =>
+      f.includes("domains") &&
+      !new RegExp(`${sep}adapters${sep}`).test(f) &&
+      !f.endsWith(".test.ts") &&
+      !f.endsWith("bootstrap.ts") &&
+      /create[A-Za-z]*Adapter\(|createPostgres[A-Za-z]*Storage\(/.test(read(f)),
+  );
+  if (outsideRoot.length > budgets.adapterFactoryCallsOutsideRoot) {
+    violations.push({
+      rule: "adapter-factory-outside-root",
+      actual: outsideRoot.length,
+      budget: budgets.adapterFactoryCallsOutsideRoot,
+      files: outsideRoot,
+    });
+  }
+  return violations;
+}
+
 function walk(dir, acc = []) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, e.name);
@@ -116,6 +178,22 @@ function selfTest() {
     console.error("self-test failed (rule 2)", factoryViolations);
     process.exit(1);
   }
+  const budgetViolations = findBudgetViolations(
+    ["domains/x/adapters/pg.ts", "domains/x/ports.ts", "domains/x/service.ts"],
+    (f) =>
+      f.endsWith("adapters/pg.ts")
+        ? "await db.transaction(async (tx) => {})"
+        : f.endsWith("ports.ts")
+          ? "export interface A {}"
+          : 'import { createXAdapter } from "./adapters/x";',
+    (f) => (f.endsWith("ports.ts") ? 200 : 10),
+    { transactionFilesInAdapters: 0, largePortFiles: 0, adapterFactoryCallsOutsideRoot: 0 },
+  );
+  const rules = budgetViolations.map((v) => v.rule).sort();
+  if (JSON.stringify(rules) !== JSON.stringify(["ports-over-120-lines", "transactions-in-adapters"])) {
+    console.error("self-test failed (budgets)", budgetViolations);
+    process.exit(1);
+  }
   console.log("self-test ok");
 }
 
@@ -129,6 +207,7 @@ if (process.argv.includes("--report")) {
   const files = walk(ROOT);
   const violations = findViolations(files);
   const factoryViolations = findDatabaseInFactories(files);
+  const budgetViolations = findBudgetViolations(files);
   for (const v of violations) console.error(`${v.file}:${v.line} imports auth/http/${v.specifier}`);
   for (const v of factoryViolations) {
     console.error(`${v.file} imports drizzle in the ${v.domain} domain factory`);
@@ -139,6 +218,11 @@ if (process.argv.includes("--report")) {
   if (factoryViolations.length > 0) {
     console.error(`${factoryViolations.length} domain factory/factories take drizzle; inject a port`);
   }
-  if (violations.length > 0 || factoryViolations.length > 0) process.exit(1);
+  for (const v of budgetViolations) {
+    console.error(`${v.rule}: budget ${v.budget}, found ${v.actual} -- ${v.files.join(", ")}`);
+  }
+  if (violations.length > 0 || factoryViolations.length > 0 || budgetViolations.length > 0) {
+    process.exit(1);
+  }
   console.log(`surface ok (${files.length} files scanned)`);
 }
