@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { AssetDTO } from "../ports";
-import { iconUrlFromAsset } from "./icon-url";
+import { iconUrlFromAsset } from "./asset-url";
 
-function asset(data: Record<string, unknown>): AssetDTO {
+function asset(data: Record<string, unknown>): { data: unknown } {
   return {
     id: "asset-1",
     orgId: "org-1",

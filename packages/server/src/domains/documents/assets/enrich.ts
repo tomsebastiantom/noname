@@ -1,6 +1,6 @@
+import { urlFromStorageKey } from "@noname/documents";
 import { ValidationError } from "../../../shared/domain-error";
 import type { AssetDTO } from "../ports";
-import { urlFromStorageKey } from "./url";
 
 export function validateAssetMime(mimeType: string): void {
   if (!/^(image|video|application)\//.test(mimeType)) {

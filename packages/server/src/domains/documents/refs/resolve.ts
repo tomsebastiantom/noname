@@ -1,6 +1,5 @@
-import { labelFromContentData } from "@noname/documents";
+import { iconUrlFromAsset, labelFromContentData } from "@noname/documents";
 import { coerceScalarString } from "@noname/shared";
-import { iconUrlFromAsset } from "../assets/icon-url";
 import type {
   AssetDTO,
   ContentTypeSchema,

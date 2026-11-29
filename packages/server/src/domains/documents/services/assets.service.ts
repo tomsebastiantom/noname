@@ -1,6 +1,6 @@
+import { urlFromStorageKey } from "@noname/documents";
 import { eventBus } from "../../../shared/event-bus";
 import { enrichAssetUrls, validateAssetMime } from "../assets/enrich";
-import { urlFromStorageKey } from "../assets/url";
 import { AssetEvents } from "../events";
 import type { AssetDocumentService, AssetDTO, DocumentStorage, UploadAssetInput } from "../ports";
 import { requireAssetDocument } from "./document-guards";
