@@ -228,8 +228,8 @@
     "Fixed 2026-11-29: when `maxRoutes` or the deterministic sample hides declared routes, the check emits `R1.coverage` (skip, warn) stating `checked X of Y declared routes`; with full coverage no extra result appears. Emits list updated. Tests: checks/routes.test.ts (truncated and full-coverage cases)."
   ],
   "EVAL-06": [
-    "OPEN",
-    "Verified 2026-11-29: a non-OK response maps to `fail/error` with no error kind, and a thrown fetch collapses to `status: 0`."
+    "FIXED",
+    "Fixed 2026-11-29: eval failures carry a `kind` (`http` | `timeout` | `network` | `invalid-json`). The HTTP observer sets it, bounds every request with a 10s AbortSignal and reports the timeout reason; check details include the kind. Tests: observers/http.test.ts (503/TimeoutError/TypeError/unparseable/success)."
   ],
   "EVAL-07": [
     "OPEN",

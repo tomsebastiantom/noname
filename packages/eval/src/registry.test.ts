@@ -109,7 +109,7 @@ const client: EvalClient = {
       };
     }
     if (path.includes("_eval_probe_")) {
-      return { ok: false as const, status: 404, error: "HTTP 404" };
+      return { ok: false as const, kind: "http", status: 404, error: "HTTP 404" };
     }
     if (path.startsWith("/api/machines/definitions/")) {
       return { ok: true as const, data: { data: storedCart } as T };
@@ -137,7 +137,7 @@ const client: EvalClient = {
         } as T,
       };
     }
-    return { ok: false as const, status: 404, error: `unhandled ${path}` };
+    return { ok: false as const, kind: "http", status: 404, error: `unhandled ${path}` };
   },
 };
 

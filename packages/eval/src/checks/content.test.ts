@@ -11,9 +11,10 @@ function clientWithSpec(elements: Record<string, SpecElement> | null): EvalClien
   return {
     async getJson<T>(path: string) {
       if (!path.startsWith("/api/edge/schema/")) {
-        return { ok: false as const, status: 404, error: `unhandled ${path}` };
+        return { ok: false as const, kind: "http", status: 404, error: `unhandled ${path}` };
       }
-      if (elements === null) return { ok: false as const, status: 500, error: "HTTP 500" };
+      if (elements === null)
+        return { ok: false as const, kind: "http", status: 500, error: "HTTP 500" };
       return { ok: true as const, data: { data: { layout: { elements } } } as T };
     },
   };

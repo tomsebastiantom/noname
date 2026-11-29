@@ -88,7 +88,7 @@ describe("M1.references", () => {
   it("skips — never passes — when the registry cannot be read", async () => {
     const result = await run({
       async getJson() {
-        return { ok: false as const, status: 500, error: "HTTP 500" };
+        return { ok: false as const, kind: "http", status: 500, error: "HTTP 500" };
       },
     });
 

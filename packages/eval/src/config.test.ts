@@ -5,7 +5,7 @@ import type { AssertionConfig, Check, CheckContext, CheckResult, EvalClient } fr
 
 const client: EvalClient = {
   async getJson() {
-    return { ok: false as const, status: 404, error: "unused" };
+    return { ok: false as const, kind: "http", status: 404, error: "unused" };
   },
 };
 

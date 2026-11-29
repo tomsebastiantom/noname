@@ -7,7 +7,7 @@ const a11yCheck = browserChecks.filter((check) => check.meta.id === "B3.a11y");
 
 const client: EvalClient = {
   async getJson() {
-    return { ok: false as const, status: 404, error: "unused" };
+    return { ok: false as const, kind: "http", status: 404, error: "unused" };
   },
 };
 

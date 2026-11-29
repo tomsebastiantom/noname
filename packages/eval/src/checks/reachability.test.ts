@@ -21,13 +21,14 @@ function clientWith(tree: TreeEntry[] | null, pages: Page[]): EvalClient {
   return {
     async getJson<T>(path: string) {
       if (path === "/api/documents/page_tree/main") {
-        if (tree === null) return { ok: false as const, status: 404, error: "HTTP 404" };
+        if (tree === null)
+          return { ok: false as const, kind: "http", status: 404, error: "HTTP 404" };
         return { ok: true as const, data: { data: { pages: tree } } as T };
       }
       if (path === "/api/documents/routing/pages") {
         return { ok: true as const, data: { data: pages } as T };
       }
-      return { ok: false as const, status: 404, error: `unhandled ${path}` };
+      return { ok: false as const, kind: "http", status: 404, error: `unhandled ${path}` };
     },
   };
 }

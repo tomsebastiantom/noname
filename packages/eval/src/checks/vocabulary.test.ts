@@ -25,7 +25,8 @@ function context(options: {
   const client: EvalClient = {
     async getJson<T>(path: string) {
       if (path === "/api/documents/layout") {
-        if (options.layouts === null) return { ok: false as const, status: 500, error: "HTTP 500" };
+        if (options.layouts === null)
+          return { ok: false as const, kind: "http", status: 500, error: "HTTP 500" };
         return {
           ok: true as const,
           data: {
@@ -37,7 +38,7 @@ function context(options: {
           } as T,
         };
       }
-      return { ok: false as const, status: 404, error: `unhandled ${path}` };
+      return { ok: false as const, kind: "http", status: 404, error: `unhandled ${path}` };
     },
   };
 

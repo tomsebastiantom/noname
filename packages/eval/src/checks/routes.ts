@@ -109,7 +109,7 @@ const routes: Check["run"] = async (ctx) => {
         status: "fail",
         level: "error",
         subject: "page_tree",
-        detail: `could not load page_tree/main (${tree.error}) — without it no route can be resolved`,
+        detail: `could not load page_tree/main (${tree.error}; ${tree.kind}) — without it no route can be resolved`,
       },
     ];
   }

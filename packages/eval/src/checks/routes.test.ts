@@ -44,7 +44,8 @@ function clientWith(options: {
         };
       }
       if (path === "/api/documents/routing/pages") {
-        if (routing === null) return { ok: false as const, status: 500, error: "HTTP 500" };
+        if (routing === null)
+          return { ok: false as const, kind: "http", status: 500, error: "HTTP 500" };
         return { ok: true as const, data: { data: routing } as T };
       }
       if (path === "/api/documents/layout") {
@@ -60,7 +61,7 @@ function clientWith(options: {
         };
       }
       if (path.includes("_eval_probe_")) {
-        return { ok: false as const, status: 404, error: "HTTP 404" };
+        return { ok: false as const, kind: "http", status: 404, error: "HTTP 404" };
       }
       if (path.startsWith("/api/edge/schema/")) {
         return {
@@ -68,7 +69,7 @@ function clientWith(options: {
           data: { data: { templateName: template, layout: { elements } } } as T,
         };
       }
-      return { ok: false as const, status: 404, error: `unhandled ${path}` };
+      return { ok: false as const, kind: "http", status: 404, error: `unhandled ${path}` };
     },
   };
 }

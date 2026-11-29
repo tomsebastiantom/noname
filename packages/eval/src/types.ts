@@ -75,11 +75,19 @@ export type AssertionConfig = {
   retries?: number;
 };
 
+/**
+ * Why a request failed. Without this, a timeout, a DNS failure, a 500 and a malformed body all arrived as
+ * "fail" and the operator could not tell a flaky network from a broken route.
+ */
+export type EvalFailureKind = "http" | "timeout" | "network" | "invalid-json";
+
 /** The only I/O surface checks are allowed to use. */
 export type EvalClient = {
   getJson<T>(
     path: string,
-  ): Promise<{ ok: true; data: T } | { ok: false; status: number; error: string }>;
+  ): Promise<
+    { ok: true; data: T } | { ok: false; status: number; error: string; kind: EvalFailureKind }
+  >;
 };
 
 /** What a check needs to be planned: observers it requires, and ids it may emit. */
