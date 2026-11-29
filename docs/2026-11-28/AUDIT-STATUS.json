@@ -564,8 +564,8 @@
     "2026-11-29: enforcement moved to the service seam — createExport and downloadLink take the actor permissions and throw 403 without the dataset permission, so HTTP export and link minting are gated. The workflow export seam carries no actor permissions and now fails closed (visible error) pending decision §16."
   ],
   "SRV-DO-06": [
-    "OPEN",
-    "Verified 2026-11-29: `drizzle.config.ts` lists 21 schema files while `src/drizzle.ts` imports 13 — two divergent lists, the third in the migration scripts."
+    "FIXED",
+    "Fixed 2026-11-29: the runtime `drizzle.ts` schema now includes every module the migration config lists (21 = 21). The config also referenced `webhooks/inbound-schema.ts`, a file that no longer exists — removed. A guard test parses both files and fails on drift or on a reference to a missing schema file. Tests: packages/server/src/schema-lists.test.ts."
   ],
   "SRV-DO-07": [
     "OPEN",

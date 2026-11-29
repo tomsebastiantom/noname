@@ -19,7 +19,6 @@ export default defineConfig({
     "./src/domains/capabilities/schema.ts",
     "./src/domains/integrations/provider-event-schema.ts",
     "./src/domains/webhooks/schema.ts",
-    "./src/domains/webhooks/inbound-schema.ts",
     "./src/domains/forms/schema.ts",
     "./src/domains/reports/schema.ts",
     "./src/domains/workflows/schema.ts",

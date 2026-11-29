@@ -2,6 +2,7 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import * as agentSchema from "./domains/agent/schema";
 import * as aiPipelineSchema from "./domains/ai-generation/schema";
+import * as attestationSchema from "./domains/attestation/schema";
 import * as audienceSchema from "./domains/audiences/schema";
 import * as capabilitiesSchema from "./domains/capabilities/schema";
 import * as collabSchema from "./domains/collab/schema";
@@ -12,7 +13,13 @@ import * as formsSchema from "./domains/forms/schema";
 import * as providerEventSchema from "./domains/integrations/provider-event-schema";
 import * as machineSchema from "./domains/machines/schema";
 import * as notificationsSchema from "./domains/notifications/schema";
+import * as releaseSchema from "./domains/release/schema";
+import * as reportsSchema from "./domains/reports/schema";
+import * as schedulesSchema from "./domains/schedules/schema";
+import * as tenantProvisioningSchema from "./domains/tenant-registry/provisioning/schema";
+import * as tenantRegistrySchema from "./domains/tenant-registry/schema";
 import * as webhooksSchema from "./domains/webhooks/schema";
+import * as workflowsSchema from "./domains/workflows/schema";
 
 export type Database = ReturnType<typeof createDatabase>;
 
@@ -33,6 +40,13 @@ export function createDatabase(connectionString: string) {
       ...notificationsSchema,
       ...providerEventSchema,
       ...webhooksSchema,
+      ...releaseSchema,
+      ...attestationSchema,
+      ...tenantRegistrySchema,
+      ...tenantProvisioningSchema,
+      ...schedulesSchema,
+      ...reportsSchema,
+      ...workflowsSchema,
     },
   });
 }

@@ -320,3 +320,4 @@ What purge should guarantee is a product decision:
 
 Recommendation: (a) now, with erasure as a separate, explicitly approved operation. Implementing (a) touches
 the resolve path and needs your sign-off because it changes what a purged tenant serves; parked until then.
+- **Discovered (2026-11-29):** `packages/server/drizzle.config.ts` referenced `src/domains/webhooks/inbound-schema.ts`, which does not exist. `drizzle-kit generate` silently tolerated it, so regenerating migrations could have skipped inbound-webhook tables. Removed; a guard test now fails on any config entry whose file is missing.
