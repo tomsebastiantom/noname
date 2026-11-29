@@ -204,8 +204,8 @@
     "Fixed 2026-11-29: `pickLocalizedValue` falls back exact locale -> tenant default -> base language -> lexicographically first key, instead of insertion order (which JSONB does not preserve); the forms label fallback sorts its keys too. Tests: documents/locale-deterministic.test.ts (base-language preference, order-independent fallback, exact/default precedence, forms fallback)."
   ],
   "DOC-06": [
-    "OPEN",
-    "`catalog-props` comment claims seeding uses it, but seeding keeps its own `specProps`."
+    "FIXED",
+    "Fixed 2026-11-29: the seeder's private `specProps` (silent labels-win merge) is deleted; the commerce profile imports the shared @noname/documents implementation, which rejects keys present in both config and labels. Tests: seeding/profiles/commerce/spec-props.test.ts (single owner + the profile builds without duplicates)."
   ],
   "EVAL-01": [
     "PARTIAL",

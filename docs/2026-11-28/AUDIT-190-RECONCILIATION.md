@@ -27,8 +27,8 @@ generated from the status JSON; the summary is computed from the rows.
 | S1 | 37 | 8 | 11 | 18 | 0 |
 | S2 | 94 | 25 | 10 | 59 | 0 |
 | S3 | 54 | 6 | 4 | 44 | 0 |
-| S4 | 5 | 0 | 1 | 4 | 0 |
-| **total** | **190** | **39** | **26** | **125** | **0** |
+| S4 | 5 | 1 | 1 | 3 | 0 |
+| **total** | **190** | **40** | **26** | **124** | **0** |
 
 ## S1 (37)
 
@@ -235,7 +235,7 @@ generated from the status JSON; the summary is computed from the rows.
 | ID | Package | Class | Finding | Evidence cited | Status | Verification |
 |---|---|---|---|---|---|---|
 | `CLI2-03` | cli | DX | Comments as deodorant; a command that only prints | eval.ts:104-111 | **OPEN** | Stale "depends on a server module" comment remains; `init` only prints. |
-| `DOC-06` | documents | DX | Speculative generality — a shared helper nobody shares | catalog-props.ts:5-14 | **OPEN** | `catalog-props` comment claims seeding uses it, but seeding keeps its own `specProps`. |
+| `DOC-06` | documents | DX | Speculative generality — a shared helper nobody shares | catalog-props.ts:5-14 | **FIXED** | Fixed 2026-11-29: the seeder's private `specProps` (silent labels-win merge) is deleted; the commerce profile imports the shared @noname/documents implementation, which rejects keys present in both config and labels. Tests: seeding/profiles/commerce/spec-props.test.ts (single owner + the profile builds without duplicates). |
 | `FIX-04` | fixtures | SM | Duplicated code — four copies of the same 5-element email frame | email-specs.ts:2-21 | **OPEN** | Four verbatim five-element email frames remain, with divergent fallbacks. |
 | `SRV-C-12` | server-01-composition | DX | Encoding corruption | 245 of 542 files | **PARTIAL** | Mojibake survives in 5 of 561 non-test files (was 245). |
 | `SIG-04` | signing | DDD | Ubiquitous-language drift: three spellings of the algorithm name | "ed25519" vs "Ed25519" | **OPEN** | `KEY_ID_PREFIX="ed25519"` and `algorithm:"Ed25519"` still coexist with `SIGNING_ALGORITHM="ed25519"`. |

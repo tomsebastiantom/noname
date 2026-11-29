@@ -3,6 +3,7 @@
  * publishes a storefront-style layout (Hero, ProductCard), and seeds cart machine.
  * Run after pnpm seed:demo with API server up: pnpm seed:demo:commerce
  */
+import { specProps } from "@noname/documents";
 import "dotenv/config";
 import { createHmac, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -73,13 +74,6 @@ const productContentType = {
     },
   ],
 };
-
-function specProps<
-  TConfig extends Record<string, unknown>,
-  TLabels extends Record<string, unknown>,
->(config: TConfig, labels: TLabels) {
-  return { ...config, ...labels };
-}
 
 const commerceSpec = {
   root: "main",
