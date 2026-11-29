@@ -5,11 +5,11 @@ import {
   resolveAuthContextFromVerifiedPayload,
 } from "@noname/auth";
 import type { Context } from "hono";
-import { listProjectAuthorizations } from "../auth/adapters/zitadel/authorizations";
-import { zitadelIssuer } from "../auth/adapters/zitadel/issuer";
-import { zitadelProjectIdOrNull } from "../auth/adapters/zitadel/project-id";
-import { getAssertedIdentity } from "../auth/edge-assertion";
-import { requireAuthenticatedUser } from "../auth/guards";
+import { listProjectAuthorizations } from "../../auth/adapters/zitadel/authorizations";
+import { zitadelIssuer } from "../../auth/adapters/zitadel/issuer";
+import { zitadelProjectIdOrNull } from "../../auth/adapters/zitadel/project-id";
+import { getAssertedIdentity } from "../../auth/edge-assertion";
+import { requireAuthenticatedUser } from "../../auth/guards";
 
 const NO_PERMISSIONS: ReadonlySet<string> = new Set<string>();
 

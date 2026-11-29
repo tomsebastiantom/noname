@@ -1,12 +1,12 @@
 import { PERMISSIONS } from "@noname/auth";
 import { Hono } from "hono";
-import { getOrgId, getUserId } from "../../shared/org";
-import { error, notFound, ok } from "../../shared/respond";
-import { resolveSiteIdToOrgId } from "../../shared/site-id";
-import { isAudienceKey } from "../audiences/audience-key";
-import type { TenantSettingsService } from "../documents/ports";
-import { readPreviewSession } from "../preview";
-import type { EdgeService } from "./ports";
+import { getOrgId, getUserId } from "../../../shared/org";
+import { error, notFound, ok } from "../../../shared/respond";
+import { resolveSiteIdToOrgId } from "../../../shared/site-id";
+import { isAudienceKey } from "../../audiences/audience-key";
+import type { TenantSettingsService } from "../../documents/ports";
+import { readPreviewSession } from "../../preview";
+import type { EdgeService } from "../ports";
 import { resolveSchemaPermissions } from "./schema-permissions";
 
 const EDGE_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;

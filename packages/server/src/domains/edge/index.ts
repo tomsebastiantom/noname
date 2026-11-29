@@ -8,7 +8,7 @@ import type {
   TenantSettingsService,
 } from "../documents/ports";
 import type { FlagService } from "../flags/ports";
-import { createEdgeRoutes } from "./api";
+import { createEdgeRoutes } from "./http/api";
 import { createEdgeService } from "./service";
 
 export interface EdgeDomainDeps {

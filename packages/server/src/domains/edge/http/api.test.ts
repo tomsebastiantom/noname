@@ -1,8 +1,8 @@
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
-import { ASSERTED_IDENTITY_KEY } from "../auth/edge-assertion";
+import { ASSERTED_IDENTITY_KEY } from "../../auth/edge-assertion";
+import type { EdgeService } from "../ports";
 import { createEdgeRoutes } from "./api";
-import type { EdgeService } from "./ports";
 
 const decisionId = "0ac94ef7-22b0-4a0d-8e5b-56c0d8a58f5c";
 const sessionId = "7f9ecf82-e3be-4fca-a3e7-4ccae491a530";

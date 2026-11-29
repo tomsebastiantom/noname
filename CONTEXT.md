@@ -33,7 +33,7 @@ method is scoped by it.
 - **Where:** the slug lives on the org's settings document, resolved through
   `findOrgIdByStoreSlug` / `resolveStoreSlug` (`packages/server/src/domains/documents/ports.ts:372,495`);
   the resolution helper is `packages/server/src/shared/site-id.ts:25-38`; the edge route is
-  `/schema/:siteId` (`packages/server/src/domains/edge/api.ts:17-19`); the public route is
+  `/schema/:siteId` (`packages/server/src/domains/edge/http/api.ts:17-19`); the public route is
   `/api/tenants/resolve/:slug` (`packages/server/src/domains/tenant/routes/resolve.ts:7`).
 - **Identifier:** `siteId` at the edge boundary and in `resolveStoreSlug(slug)`; **`slug`** almost
   everywhere else, and `store` in client code (`storeSlug`, storefront). "Site" is the word this
@@ -73,7 +73,7 @@ Two different mechanisms, often confused; both are real in the code, so both are
      scoped to one org (and optionally one snapshot) that switches the visitor's environment
      (`packages/server/src/domains/preview/http/routes.ts:40-63`).
   **Not** a second deployment, and not a permission: the preview cookie adds no access, and the admin
-  preview path still requires `TENANT_MANAGE` (`packages/server/src/domains/edge/api.ts:22-30`).
+  preview path still requires `TENANT_MANAGE` (`packages/server/src/domains/edge/http/api.ts:22-30`).
 
 ## Naming rule
 
