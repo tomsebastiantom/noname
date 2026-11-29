@@ -19,10 +19,10 @@
  * See docs/2026-10-31/K8S-RUNBOOK.md. Do not re-derive steps by hand.
  */
 import { spawnSync } from "node:child_process";
-import { homedir } from "node:os";
-import { join, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const IS_WIN = process.platform === "win32";
@@ -63,7 +63,6 @@ function must(cmd, args = [], opts = {}) {
   return r;
 }
 
-const kube = (...args) => must("kubectl", ["-n", NS, ...args]);
 const kubeOut = (...args) => sh("kubectl", ["-n", NS, ...args]);
 
 function step(title) {
@@ -99,14 +98,31 @@ const probes = {
     const pod = newestPod("app=api");
     if (!pod) return false;
     return /"ready":true/.test(
-      sh("kubectl", ["-n", NS, "exec", pod, "-c", "api", "--", "node", "-e",
-        "fetch('http://127.0.0.1:3000/ready').then(r=>r.text()).then(t=>process.stdout.write(t))"]).out,
+      sh("kubectl", [
+        "-n",
+        NS,
+        "exec",
+        pod,
+        "-c",
+        "api",
+        "--",
+        "node",
+        "-e",
+        "fetch('http://127.0.0.1:3000/ready').then(r=>r.text()).then(t=>process.stdout.write(t))",
+      ]).out,
     );
   },
 };
 
 function newestPod(selector) {
-  const r = kubeOut("get", "pods", "-l", selector, "--sort-by=.metadata.creationTimestamp", "--no-headers");
+  const r = kubeOut(
+    "get",
+    "pods",
+    "-l",
+    selector,
+    "--sort-by=.metadata.creationTimestamp",
+    "--no-headers",
+  );
   if (!r.ok || !r.out) return null;
   const lines = r.out.split("\n").filter(Boolean);
   return lines.length ? lines[lines.length - 1].split(/\s+/)[0] : null;
@@ -115,41 +131,143 @@ function newestPod(selector) {
 // ── status ────────────────────────────────────────────────────────────────────────────────────────
 const checks = [
   ["node", () => probes.node(), "Ready"],
-  ["pods healthy", () => {
-    const r = kubeOut("get", "pods", "--no-headers");
-    const bad = r.out.split("\n").filter((l) => /0\/\d/.test(l) && !/Completed/.test(l));
-    return { detail: bad.length ? bad.join("; ") : "all ready", pass: bad.length === 0 };
-  }],
-  ["postgres", () => one("exec", "deploy/postgres", "--", "psql", "-U", "noname", "-d", "app", "-t", "-A", "-c", "select 1")],
+  [
+    "pods healthy",
+    () => {
+      const r = kubeOut("get", "pods", "--no-headers");
+      const bad = r.out.split("\n").filter((l) => /0\/\d/.test(l) && !/Completed/.test(l));
+      return { detail: bad.length ? bad.join("; ") : "all ready", pass: bad.length === 0 };
+    },
+  ],
+  [
+    "postgres",
+    () =>
+      one(
+        "exec",
+        "deploy/postgres",
+        "--",
+        "psql",
+        "-U",
+        "noname",
+        "-d",
+        "app",
+        "-t",
+        "-A",
+        "-c",
+        "select 1",
+      ),
+  ],
   ["dragonfly", () => one("exec", "deploy/dragonfly", "--", "redis-cli", "ping")],
-  ["clickhouse", () => one("exec", "deploy/clickhouse", "--", "clickhouse-client", "--query", "SELECT 1")],
-  ["vault", () => {
-    const r = kubeOut("exec", "deploy/vault", "--", "sh", "-c", "VAULT_ADDR=http://127.0.0.1:8200 vault status 2>&1 | grep Sealed");
-    return { detail: r.out || r.err, pass: /false/.test(r.out) };
-  }],
-  ["s3", () => one("exec", "deploy/s3", "--", "sh", "-c", "netstat -tln 2>/dev/null | grep -c 9000")],
-  ["nango", () => one("exec", "deploy/nango", "--", "node", "-e", "fetch('http://localhost:3003/health').then(r=>r.text()).then(t=>process.stdout.write(t))")],
-  ["keto", () => one("exec", "deploy/keto", "--", "sh", "-c", "wget -qO- http://127.0.0.1:4466/health/ready 2>/dev/null | head -c 40")],
-  ["zitadel", () => {
-    const r = kubeOut("get", "pods", "-l", "app=zitadel", "--no-headers");
-    return { detail: r.out.split("\n")[0] ?? "", pass: /1\/1/.test(r.out) };
-  }],
+  [
+    "clickhouse",
+    () => one("exec", "deploy/clickhouse", "--", "clickhouse-client", "--query", "SELECT 1"),
+  ],
+  [
+    "vault",
+    () => {
+      const r = kubeOut(
+        "exec",
+        "deploy/vault",
+        "--",
+        "sh",
+        "-c",
+        "VAULT_ADDR=http://127.0.0.1:8200 vault status 2>&1 | grep Sealed",
+      );
+      return { detail: r.out || r.err, pass: /false/.test(r.out) };
+    },
+  ],
+  [
+    "s3",
+    () => one("exec", "deploy/s3", "--", "sh", "-c", "netstat -tln 2>/dev/null | grep -c 9000"),
+  ],
+  [
+    "nango",
+    () =>
+      one(
+        "exec",
+        "deploy/nango",
+        "--",
+        "node",
+        "-e",
+        "fetch('http://localhost:3003/health').then(r=>r.text()).then(t=>process.stdout.write(t))",
+      ),
+  ],
+  [
+    "keto",
+    () =>
+      one(
+        "exec",
+        "deploy/keto",
+        "--",
+        "sh",
+        "-c",
+        "wget -qO- http://127.0.0.1:4466/health/ready 2>/dev/null | head -c 40",
+      ),
+  ],
+  [
+    "zitadel",
+    () => {
+      const r = kubeOut("get", "pods", "-l", "app=zitadel", "--no-headers");
+      return { detail: r.out.split("\n")[0] ?? "", pass: /1\/1/.test(r.out) };
+    },
+  ],
   ["api /ready", () => ({ detail: "", pass: probes.apiReady() })],
-  ["worker", () => {
-    const r = kubeOut("get", "pods", "-l", "app=worker", "--no-headers");
-    return { detail: r.out.split("\n")[0] ?? "", pass: /2\/2|1\/1/.test(r.out) };
-  }],
-  ["browser CDP", () => one("exec", "deploy/browser", "--", "sh", "-c", "wget -qO- http://127.0.0.1:3000/ 2>/dev/null | head -c 40")],
-  ["client", () => {
-    // Serves the built SPA through nginx.
-    const r = kubeOut("exec", "deploy/client", "--", "wget", "-qO-", "http://127.0.0.1/index.html");
-    return { detail: r.out ? "index.html served" : r.err, pass: /doctype html/i.test(r.out) };
-  }],
-  ["seed data", () => {
-    const r = kubeOut("exec", "deploy/postgres", "--", "psql", "-U", "noname", "-d", "app", "-t", "-A", "-c", "select count(*) from machine_definitions");
-    const n = Number((r.out || "0").trim());
-    return { detail: `machine_definitions=${n}`, pass: n === 2 };
-  }, "2"],
+  [
+    "worker",
+    () => {
+      const r = kubeOut("get", "pods", "-l", "app=worker", "--no-headers");
+      return { detail: r.out.split("\n")[0] ?? "", pass: /2\/2|1\/1/.test(r.out) };
+    },
+  ],
+  [
+    "browser CDP",
+    () =>
+      one(
+        "exec",
+        "deploy/browser",
+        "--",
+        "sh",
+        "-c",
+        "wget -qO- http://127.0.0.1:3000/ 2>/dev/null | head -c 40",
+      ),
+  ],
+  [
+    "client",
+    () => {
+      // Serves the built SPA through nginx.
+      const r = kubeOut(
+        "exec",
+        "deploy/client",
+        "--",
+        "wget",
+        "-qO-",
+        "http://127.0.0.1/index.html",
+      );
+      return { detail: r.out ? "index.html served" : r.err, pass: /doctype html/i.test(r.out) };
+    },
+  ],
+  [
+    "seed data",
+    () => {
+      const r = kubeOut(
+        "exec",
+        "deploy/postgres",
+        "--",
+        "psql",
+        "-U",
+        "noname",
+        "-d",
+        "app",
+        "-t",
+        "-A",
+        "-c",
+        "select count(*) from machine_definitions",
+      );
+      const n = Number((r.out || "0").trim());
+      return { detail: `machine_definitions=${n}`, pass: n === 2 };
+    },
+    "2",
+  ],
 ];
 
 /** Run one kubectl exec and treat non-empty output + zero exit as pass. */
@@ -161,7 +279,10 @@ function one(...args) {
 function status() {
   const groups = [
     ["cluster", ["node", "pods healthy"]],
-    ["infrastructure", ["postgres", "dragonfly", "clickhouse", "vault", "s3", "nango", "keto", "zitadel"]],
+    [
+      "infrastructure",
+      ["postgres", "dragonfly", "clickhouse", "vault", "s3", "nango", "keto", "zitadel"],
+    ],
     ["application", ["api /ready", "worker", "client", "browser CDP", "seed data"]],
   ];
   console.log("");
@@ -189,7 +310,10 @@ function status() {
       console.log(`  [${pass ? c.green(" OK ") : c.red("FAIL")}] ${name.padEnd(16)} ${line}`);
     }
   }
-  const free = sh(IS_WIN ? "wsl" : "sh", IS_WIN ? ["-d", "Ubuntu", "-u", "root", "--", "free", "-m"] : ["-c", "free -m"]);
+  const free = sh(
+    IS_WIN ? "wsl" : "sh",
+    IS_WIN ? ["-d", "Ubuntu", "-u", "root", "--", "free", "-m"] : ["-c", "free -m"],
+  );
   if (free.out) console.log(`\n  memory: ${free.out.split("\n")[1]?.replace(/\s+/g, " ") ?? ""}`);
 
   console.log("");
@@ -224,7 +348,12 @@ function buildAndLoad(dockerfile, tag, ignorefile, context) {
     : ["-c", `k3s ctr images import -q "${path}"`];
   must(IS_WIN ? "wsl" : "sh", importArgs);
   sh("rm", ["-f", tar]);
-  if (IS_WIN) sh("powershell", ["-NoProfile", "-Command", `Remove-Item -Force '${tar}' -ErrorAction SilentlyContinue`]);
+  if (IS_WIN)
+    sh("powershell", [
+      "-NoProfile",
+      "-Command",
+      `Remove-Item -Force '${tar}' -ErrorAction SilentlyContinue`,
+    ]);
   ok(`${tag} loaded`);
 }
 
@@ -233,7 +362,16 @@ async function up({ rebuild = false, skipImages = false } = {}) {
   const machines = must("podman", ["machine", "list", "--format", "{{.Name}} {{.Running}}"]).out;
   if (!/true/.test(machines)) must("podman", ["machine", "start", "noname"]);
   if (IS_WIN) {
-    const keep = sh("wsl", ["-d", "Ubuntu", "-u", "root", "--", "sh", "-c", "pgrep -f 'sleep infinity' | head -1"]);
+    const keep = sh("wsl", [
+      "-d",
+      "Ubuntu",
+      "-u",
+      "root",
+      "--",
+      "sh",
+      "-c",
+      "pgrep -f 'sleep infinity' | head -1",
+    ]);
     if (!keep.out.trim()) {
       // A background PowerShell *job* dies with the job; spawn a detached process instead.
       spawnSync("wsl.exe", ["-d", "Ubuntu", "-u", "root", "--", "sleep", "infinity"], {
@@ -243,15 +381,21 @@ async function up({ rebuild = false, skipImages = false } = {}) {
       info("started WSL keep-alive");
     }
   }
-  const active = sh(IS_WIN ? "wsl" : "sh", IS_WIN
-    ? ["-d", "Ubuntu", "-u", "root", "--", "sh", "-c", "systemctl is-active k3s"]
-    : ["-c", "systemctl is-active k3s"]);
+  const active = sh(
+    IS_WIN ? "wsl" : "sh",
+    IS_WIN
+      ? ["-d", "Ubuntu", "-u", "root", "--", "sh", "-c", "systemctl is-active k3s"]
+      : ["-c", "systemctl is-active k3s"],
+  );
   // `/active/.test("inactive")` is TRUE, so the earlier guard never started a stopped k3s and `up` then
   // failed 120 s later waiting for a node that was never coming. Match the exact state word.
   if (!/^active$/m.test(active.out.trim())) {
-    must(IS_WIN ? "wsl" : "sh", IS_WIN
-      ? ["-d", "Ubuntu", "-u", "root", "--", "sh", "-c", "systemctl start k3s"]
-      : ["-c", "sudo systemctl start k3s"]);
+    must(
+      IS_WIN ? "wsl" : "sh",
+      IS_WIN
+        ? ["-d", "Ubuntu", "-u", "root", "--", "sh", "-c", "systemctl start k3s"]
+        : ["-c", "sudo systemctl start k3s"],
+    );
   }
   if (!existsSync(KUBECONFIG)) throw new Error(`missing kubeconfig: ${KUBECONFIG}`);
   // A cold k3s start brings the API server up in ~10 s here, but give a slow host room.
@@ -262,15 +406,40 @@ async function up({ rebuild = false, skipImages = false } = {}) {
   // docs/2026-10-31/ENVIRONMENTS-AND-PROMOTION.md §5.
   step("namespace + infra (kustomize overlay)");
   must("kubectl", ["apply", "-k", "deploy/overlays/local"]);
-  for (const app of ["postgres", "dragonfly", "clickhouse", "s3", "vault", "jaeger", "nango", "keto", "zitadel"]) {
+  for (const app of [
+    "postgres",
+    "dragonfly",
+    "clickhouse",
+    "s3",
+    "vault",
+    "jaeger",
+    "nango",
+    "keto",
+    "zitadel",
+  ]) {
     await waitFor(app, () => probes.podRunning(app), { timeoutMs: 420_000 });
   }
 
   step("cluster env + Secret");
   must("node", ["scripts/cluster-env.mjs"]);
-  const rendered = must("kubectl", ["-n", NS, "create", "secret", "generic", "noname-env",
-    "--from-env-file=.env.cluster", "--dry-run=client", "-o", "yaml"]).out;
-  const applied = spawnSync("kubectl", ["apply", "-f", "-"], { input: rendered, encoding: "utf8", cwd: ROOT, env });
+  const rendered = must("kubectl", [
+    "-n",
+    NS,
+    "create",
+    "secret",
+    "generic",
+    "noname-env",
+    "--from-env-file=.env.cluster",
+    "--dry-run=client",
+    "-o",
+    "yaml",
+  ]).out;
+  const applied = spawnSync("kubectl", ["apply", "-f", "-"], {
+    input: rendered,
+    encoding: "utf8",
+    cwd: ROOT,
+    env,
+  });
   if (applied.status !== 0) throw new Error(`secret apply failed: ${applied.stderr}`);
   ok("Secret refreshed");
 
@@ -279,9 +448,27 @@ async function up({ rebuild = false, skipImages = false } = {}) {
     info("skipped by request");
   } else {
     const images = [
-      ["deploy/app/server.Containerfile", "localhost/noname-api:dev", "deploy/app/.dockerignore", ".", "noname-api"],
-      ["deploy/browser/Containerfile", "localhost/noname-browser:1.63.0", null, "deploy/browser", "noname-browser"],
-      ["deploy/client/Containerfile", "localhost/noname-client:dev", "deploy/app/.dockerignore", ".", "noname-client"],
+      [
+        "deploy/app/server.Containerfile",
+        "localhost/noname-api:dev",
+        "deploy/app/.dockerignore",
+        ".",
+        "noname-api",
+      ],
+      [
+        "deploy/browser/Containerfile",
+        "localhost/noname-browser:1.63.0",
+        null,
+        "deploy/browser",
+        "noname-browser",
+      ],
+      [
+        "deploy/client/Containerfile",
+        "localhost/noname-client:dev",
+        "deploy/app/.dockerignore",
+        ".",
+        "noname-client",
+      ],
     ];
     for (const [dockerfile, tag, ignorefile, context, marker] of images) {
       if (rebuild || !imageLoaded(marker)) buildAndLoad(dockerfile, tag, ignorefile, context);
@@ -332,13 +519,15 @@ async function up({ rebuild = false, skipImages = false } = {}) {
  */
 async function identity({ yes = false } = {}) {
   if (!yes) {
-    console.log(c.yellow(`
+    console.log(
+      c.yellow(`
   This RE-ISSUES identity:
     - new ZITADEL org / project / client IDs
     - patches the noname-env Secret and rolls api + worker
     - every existing token becomes invalid
 
-  Re-run with --yes if that is what you want.`));
+  Re-run with --yes if that is what you want.`),
+    );
     return 2;
   }
 
@@ -346,7 +535,9 @@ async function identity({ yes = false } = {}) {
   sh("kubectl", ["-n", NS, "delete", "job", "identity", "--ignore-not-found"]);
   must("kubectl", ["apply", "-f", "deploy/base/jobs/identity.yaml"]);
   await waitFor("identity", () => probes.jobDone("identity"), { timeoutMs: 600_000 });
-  console.log(must("kubectl", ["-n", NS, "logs", "job/identity", "-c", "identity", "--tail=8"]).out);
+  console.log(
+    must("kubectl", ["-n", NS, "logs", "job/identity", "-c", "identity", "--tail=8"]).out,
+  );
 
   step("wait for the rolled workloads");
   must("kubectl", ["-n", NS, "rollout", "status", "deploy/api", "--timeout=300s"]);
@@ -376,7 +567,8 @@ async function pullHostIdentity() {
   const clientId = value("ZITADEL_CLIENT_ID");
   const projectId = value("ZITADEL_PROJECT_ID");
   const orgId = value("ZITADEL_DEMO_ORG_ID");
-  if (!clientId || !projectId) throw new Error("Secret has no ZITADEL_CLIENT_ID / ZITADEL_PROJECT_ID");
+  if (!clientId || !projectId)
+    throw new Error("Secret has no ZITADEL_CLIENT_ID / ZITADEL_PROJECT_ID");
 
   const upsert = (text, key, val) =>
     new RegExp(`^${key}=.*$`, "m").test(text)
@@ -398,7 +590,10 @@ async function pullHostIdentity() {
   if (existsSync(wranglerPath)) {
     let wrangler = readFileSync(wranglerPath, "utf8");
     wrangler = wrangler.replace(/^ZITADEL_CLIENT_ID = ".*"$/m, `ZITADEL_CLIENT_ID = "${clientId}"`);
-    wrangler = wrangler.replace(/^ZITADEL_PROJECT_ID = ".*"$/m, `ZITADEL_PROJECT_ID = "${projectId}"`);
+    wrangler = wrangler.replace(
+      /^ZITADEL_PROJECT_ID = ".*"$/m,
+      `ZITADEL_PROJECT_ID = "${projectId}"`,
+    );
     writeFileSync(wranglerPath, wrangler);
     ok("wrangler.toml updated");
   }
@@ -472,7 +667,10 @@ function rewriteEnv({ toNode, ip }) {
           .replace(new RegExp(`localhost:${from}\\b`, "g"), `${ip}:${to}`)
           .replace(new RegExp(`127\\.0\\.0\\.1:${from}\\b`, "g"), `${ip}:${to}`);
       } else {
-        text = text.replace(new RegExp(`\\b\\d{1,3}(?:\\.\\d{1,3}){3}:${to}\\b`, "g"), `localhost:${from}`);
+        text = text.replace(
+          new RegExp(`\\b\\d{1,3}(?:\\.\\d{1,3}){3}:${to}\\b`, "g"),
+          `localhost:${from}`,
+        );
       }
     }
     if (text !== before) {
@@ -493,15 +691,24 @@ async function nodeports({ revert = false } = {}) {
     step("revert the env files to localhost");
     const n = rewriteEnv({ toNode: false, ip });
     if (n === 0) info("nothing to revert — already using localhost");
-    info("port-forwards are the way back: `kubectl -n noname port-forward svc/<name> <port>:<port>`");
+    info(
+      "port-forwards are the way back: `kubectl -n noname port-forward svc/<name> <port>:<port>`",
+    );
     return 0;
   }
 
   step("apply the local overlay (it carries the NodePort patches)");
   must("kubectl", ["apply", "-k", "deploy/overlays/local"]);
   for (const { service } of NODEPORTS) {
-    const r = sh("kubectl", ["-n", NS, "get", "svc", service, "-o",
-      "jsonpath={.spec.ports[*].nodePort}"]);
+    const r = sh("kubectl", [
+      "-n",
+      NS,
+      "get",
+      "svc",
+      service,
+      "-o",
+      "jsonpath={.spec.ports[*].nodePort}",
+    ]);
     if (!r.out.trim()) info(`svc/${service} has no nodePort yet`);
   }
   ok("services patched");
@@ -510,7 +717,9 @@ async function nodeports({ revert = false } = {}) {
   for (const { label, from, to } of NODEPORTS) {
     console.log(`   ${label.padEnd(20)} ${String(from).padStart(5)} → ${String(to).padStart(5)}`);
   }
-  console.log(`   ${"zitadel".padEnd(20)} ${"8080".padStart(5)} → port-forward (issuer must stay localhost)`);
+  console.log(
+    `   ${"zitadel".padEnd(20)} ${"8080".padStart(5)} → port-forward (issuer must stay localhost)`,
+  );
 
   step("rewrite the env files");
   const n = rewriteEnv({ toNode: true, ip });
@@ -518,15 +727,19 @@ async function nodeports({ revert = false } = {}) {
 
   step("reachability");
   for (const { label, to } of NODEPORTS) {
-    const probe = sh("node", ["-e",
+    const probe = sh("node", [
+      "-e",
       `const s=require('node:net').connect({host:'${ip}',port:${to},timeout:2000});` +
-      `s.on('connect',()=>{s.end();process.exit(0)});` +
-      `s.on('error',()=>process.exit(1));s.on('timeout',()=>{s.destroy();process.exit(1)});`]);
+        `s.on('connect',()=>{s.end();process.exit(0)});` +
+        `s.on('error',()=>process.exit(1));s.on('timeout',()=>{s.destroy();process.exit(1)});`,
+    ]);
     console.log(`   ${probe.ok ? c.green("ok") : c.red("FAIL")}   ${label} ${ip}:${to}`);
   }
 
   step("what still needs a port-forward");
-  info("zitadel:8080 — the issuer name is baked into every token; `kubectl -n noname port-forward svc/zitadel 8080:8080`");
+  info(
+    "zitadel:8080 — the issuer name is baked into every token; `kubectl -n noname port-forward svc/zitadel 8080:8080`",
+  );
   info(`after a reboot the node IP changes: re-run this command (revert is not needed)`);
   return 0;
 }
@@ -554,28 +767,41 @@ async function smoke() {
 
   const record = (name, pass, detail) => {
     results.push({ name, pass });
-    console.log(`  [${pass ? c.green(" OK ") : c.red("FAIL")}] ${name.padEnd(28)} ${String(detail).slice(0, 68)}`);
+    console.log(
+      `  [${pass ? c.green(" OK ") : c.red("FAIL")}] ${name.padEnd(28)} ${String(detail).slice(0, 68)}`,
+    );
   };
 
   const fetchText = async (url, init) => {
-    const r = sh("node", ["-e",
+    const r = sh("node", [
+      "-e",
       `fetch(${JSON.stringify(url)},${JSON.stringify(init ?? {})})` +
-      `.then(async r=>{const t=await r.text();process.stdout.write(r.status+' '+t.slice(0,110))})` +
-      `.catch(e=>{process.stdout.write('ERR '+e.message)})`]);
+        `.then(async r=>{const t=await r.text();process.stdout.write(r.status+' '+t.slice(0,110))})` +
+        `.catch(e=>{process.stdout.write('ERR '+e.message)})`,
+    ]);
     return r.out || r.err || "no output";
   };
 
   step("open the cluster-side hops");
   for (const [target, ports, probeUrl] of forwards) {
     const child = spawnSync("kubectl", ["-n", NS, "port-forward", target, ports], {
-      cwd: ROOT, env, detached: true, stdio: "ignore",
+      cwd: ROOT,
+      env,
+      detached: true,
+      stdio: "ignore",
     });
     if (child.pid) children.push(child.pid);
-    await waitFor(target, () => {
-      const r = sh("node", ["-e",
-        `fetch(${JSON.stringify(probeUrl)}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))`]);
-      return r.ok;
-    }, { timeoutMs: 30_000, intervalMs: 1_000 });
+    await waitFor(
+      target,
+      () => {
+        const r = sh("node", [
+          "-e",
+          `fetch(${JSON.stringify(probeUrl)}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))`,
+        ]);
+        return r.ok;
+      },
+      { timeoutMs: 30_000, intervalMs: 1_000 },
+    );
   }
 
   try {
@@ -592,8 +818,11 @@ async function smoke() {
     step("negative controls (these MUST be rejected)");
     const unsignedApi = await fetchText("http://127.0.0.1:3000/api/tenants/resolve/demo");
     record("api unsigned /api", /^401|^403/.test(unsignedApi), unsignedApi);
-    const unsignedWebhook = await fetchText("http://127.0.0.1:3000/api/webhooks/generic",
-      { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+    const unsignedWebhook = await fetchText("http://127.0.0.1:3000/api/webhooks/generic", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    });
     record("webhook unsigned", /^4\d\d/.test(unsignedWebhook), unsignedWebhook);
 
     step("through the edge (needs `pnpm --filter @noname/workers dev`)");
@@ -605,15 +834,20 @@ async function smoke() {
       record("edge /health", true, edgeHealth);
       const edgeApi = await fetchText("http://127.0.0.1:8787/api/health");
       record("edge /api unsigned", /^401|^403/.test(edgeApi), `${edgeApi} - auth gate works`);
-      const edgeRoot = await fetchText("http://127.0.0.1:8787/",
-        { headers: { Host: "yogastore.localhost" } });
+      const edgeRoot = await fetchText("http://127.0.0.1:8787/", {
+        headers: { Host: "yogastore.localhost" },
+      });
       // 200 = SSR/SPA served, 503 = bucket not seeded. Both prove the worker routed the request.
       record("edge serves /", /^200|^503/.test(edgeRoot), edgeRoot);
     }
 
     step("client (needs `pnpm --filter @noname/client dev`)");
     const client = await fetchText("http://127.0.0.1:5173/");
-    record("client dev server", /^200/.test(client), /^200/.test(client) ? "200" : `${client} - not running?`);
+    record(
+      "client dev server",
+      /^200/.test(client),
+      /^200/.test(client) ? "200" : `${client} - not running?`,
+    );
   } finally {
     for (const pid of children) {
       try {
@@ -650,9 +884,12 @@ async function seed() {
 // ── down ────────────────────────────────────────────────────────────────────────────────────────
 function down() {
   step("stop k3s (data preserved)");
-  must(IS_WIN ? "wsl" : "sh", IS_WIN
-    ? ["-d", "Ubuntu", "-u", "root", "--", "systemctl", "stop", "k3s"]
-    : ["-c", "sudo systemctl stop k3s"]);
+  must(
+    IS_WIN ? "wsl" : "sh",
+    IS_WIN
+      ? ["-d", "Ubuntu", "-u", "root", "--", "systemctl", "stop", "k3s"]
+      : ["-c", "sudo systemctl stop k3s"],
+  );
   ok("k3s stopped");
   return 0;
 }

@@ -18,22 +18,22 @@
  *   kubectl -n noname create secret generic noname-env --from-env-file=.env.cluster \
  *     --dry-run=client -o yaml | kubectl apply -f -
  */
-import { readFileSync, writeFileSync, existsSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 const SERVICE_BY_PORT = {
-  "5432": "postgres:5432",
-  "6379": "dragonfly:6379",
-  "8123": "clickhouse:8123",
+  5432: "postgres:5432",
+  6379: "dragonfly:6379",
+  8123: "clickhouse:8123",
   // compose maps 9001 -> clickhouse's native 9000; in-cluster the collision with s3rver is gone
-  "9001": "clickhouse:9000",
-  "9000": "s3:9000",
-  "8200": "vault:8200",
-  "4466": "keto:4466",
-  "4467": "keto:4467",
-  "4468": "keto:4468",
-  "3003": "nango:3003",
-  "3009": "nango:3009",
-  "4318": "jaeger:4318",
+  9001: "clickhouse:9000",
+  9000: "s3:9000",
+  8200: "vault:8200",
+  4466: "keto:4466",
+  4467: "keto:4467",
+  4468: "keto:4468",
+  3003: "nango:3003",
+  3009: "nango:3009",
+  4318: "jaeger:4318",
 };
 
 /** Ports that must NOT be rewritten — see the header. */
@@ -67,8 +67,9 @@ function rewrite(text) {
     if (KEEP_LOCAL_PORTS.has(port)) return match;
     return SERVICE_BY_PORT[port] ?? match;
   });
-  return byHost.replace(/\b\d{1,3}(?:\.\d{1,3}){3}:(\d+)\b/g, (match, port) =>
-    SERVICE_BY_NODEPORT[port] ?? match,
+  return byHost.replace(
+    /\b\d{1,3}(?:\.\d{1,3}){3}:(\d+)\b/g,
+    (match, port) => SERVICE_BY_NODEPORT[port] ?? match,
   );
 }
 
@@ -93,12 +94,10 @@ if (!root.trim()) {
 
 // Root wins on conflict, matching load-env.ts; package-local adds only genuinely missing keys.
 const rootKeys = keysOf(root);
-const extras = pkg
-  .split(/\r?\n/)
-  .filter((line) => {
-    const key = /^([A-Za-z_][A-Za-z0-9_]*)=/.exec(line)?.[1];
-    return key && !rootKeys.has(key);
-  });
+const extras = pkg.split(/\r?\n/).filter((line) => {
+  const key = /^([A-Za-z_][A-Za-z0-9_]*)=/.exec(line)?.[1];
+  return key && !rootKeys.has(key);
+});
 
 let merged = `${root.trimEnd()}\n${extras.join("\n")}\n`;
 if (!/^OTEL_EXPORTER_OTLP_ENDPOINT=/m.test(merged)) {
@@ -108,11 +107,15 @@ if (!/^OTEL_EXPORTER_OTLP_ENDPOINT=/m.test(merged)) {
 writeFileSync(".env.cluster", merged, "utf8");
 
 const total = [...keysOf(merged)].length;
-console.log(`wrote .env.cluster — ${total} keys (${extras.length} added from packages/server/.env)`);
+console.log(
+  `wrote .env.cluster — ${total} keys (${extras.length} added from packages/server/.env)`,
+);
 const loopback = merged
   .split(/\r?\n/)
   .filter((line) => /(?:localhost|127\.0\.0\.1):/.test(line))
   .map((line) => `  ${line.replace(/=.*/, "=…")}`);
 console.log(
-  loopback.length ? `still pointing at loopback (expected: zitadel only):\n${loopback.join("\n")}` : "no loopback URLs",
+  loopback.length
+    ? `still pointing at loopback (expected: zitadel only):\n${loopback.join("\n")}`
+    : "no loopback URLs",
 );

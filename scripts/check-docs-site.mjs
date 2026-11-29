@@ -20,7 +20,7 @@
  */
 
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, extname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -83,11 +83,11 @@ function latestCommitTimes(paths) {
   const map = new Map();
   if (paths.length === 0) return { map, ok: true };
   try {
-    const output = execFileSync(
-      "git",
-      ["log", "--format=@@%ct", "--name-only", "--", ...paths],
-      { cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
-    );
+    const output = execFileSync("git", ["log", "--format=@@%ct", "--name-only", "--", ...paths], {
+      cwd: ROOT,
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+    });
     let stamp = 0;
     for (const line of output.split(/\r?\n/)) {
       if (line.startsWith("@@")) {
@@ -105,7 +105,7 @@ function latestCommitTimes(paths) {
 }
 
 function checkDrift(pages, commitTimes) {
-  for (const { file, data, page } of pages) {
+  for (const { data, page } of pages) {
     const cited = data.source_paths ?? [];
     if (!Array.isArray(cited) || cited.length === 0 || !data.last_verified) continue;
 
@@ -177,7 +177,10 @@ function checkCitedPaths(body, page) {
   }
 
   for (const raw of tokens) {
-    const token = raw.trim().replace(/[.,;:)]+$/, "").replace(/:\d+(-\d+)?$/, "");
+    const token = raw
+      .trim()
+      .replace(/[.,;:)]+$/, "")
+      .replace(/:\d+(-\d+)?$/, "");
     if (!CITE_PREFIXES.test(token)) continue;
     if (/[*<>{}|\s]|\.\.\./.test(token)) continue;
     if (seen.has(token)) continue;
@@ -222,7 +225,8 @@ function checkNavigation(sidebarText, pages) {
   for (const page of pages) {
     const id = pageId(page);
     if (id === "index") continue;
-    if (!sidebarIds.has(id)) add("warn", "navigation", "page is not reachable from sidebars.ts", id);
+    if (!sidebarIds.has(id))
+      add("warn", "navigation", "page is not reachable from sidebars.ts", id);
   }
   for (const id of sidebarIds) {
     if (!ids.has(id)) add("error", "navigation", "sidebar entry has no page", id);
@@ -275,7 +279,9 @@ const infos = byLevel("info");
 function print(groups) {
   for (const finding of groups) {
     const where = finding.page ? `${finding.page} ` : "";
-    console.log(`${finding.level.toUpperCase().padEnd(5)} [${finding.check}] ${where}— ${finding.message}`);
+    console.log(
+      `${finding.level.toUpperCase().padEnd(5)} [${finding.check}] ${where}— ${finding.message}`,
+    );
   }
 }
 

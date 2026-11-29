@@ -80,10 +80,13 @@ export function findBudgetViolations(
       files: adapterTransactionFiles,
     });
   }
-  const largePorts = files.filter(
-    (f) =>
-      new RegExp(`${sep}ports\\.ts$`).test(f) || new RegExp(`${sep}ports${sep}[a-z-]+\\.ts$`).test(f),
-  ).filter((f) => lineCount(f) > 120);
+  const largePorts = files
+    .filter(
+      (f) =>
+        new RegExp(`${sep}ports\\.ts$`).test(f) ||
+        new RegExp(`${sep}ports${sep}[a-z-]+\\.ts$`).test(f),
+    )
+    .filter((f) => lineCount(f) > 120);
   if (largePorts.length > budgets.largePortFiles) {
     violations.push({
       rule: "ports-over-120-lines",
@@ -132,7 +135,11 @@ export function findCycles(inputFiles, options = {}) {
   const files = inputFiles.map((f) => path.resolve(f));
   const nodes = new Set(files);
   const edges = new Map();
-  for (const file of files) edges.set(file, edgesOf(file, read, includeTypes).filter((t) => nodes.has(t)));
+  for (const file of files)
+    edges.set(
+      file,
+      edgesOf(file, read, includeTypes).filter((t) => nodes.has(t)),
+    );
 
   let index = 0;
   const stack = [];
@@ -212,7 +219,10 @@ export function findDeepCrossDomain(files) {
         if (target === "") target = "index";
       }
       if (target === "index" || target === "ports.ts" || target === "ports") continue;
-      if (toDomain === "auth" && (target === "http/middleware" || target === "http/middleware.ts")) {
+      if (
+        toDomain === "auth" &&
+        (target === "http/middleware" || target === "http/middleware.ts")
+      ) {
         continue;
       }
       const key = `${toDomain}/${target}`;
@@ -254,18 +264,20 @@ function selfTest() {
     process.exit(1);
   }
   const budgetViolations = findBudgetViolations(
-    ["domains/x/adapters/pg.ts", "domains/x/ports.ts", "domains/x/service.ts"],
+    ["domains/x/adapters/pg.ts", "domains/x/ports/big.ts", "domains/x/service.ts"],
     (f) =>
       f.endsWith("adapters/pg.ts")
         ? "await db.transaction(async (tx) => {})"
         : f.endsWith("ports.ts")
           ? "export interface A {}"
           : 'import { createXAdapter } from "./adapters/x";',
-    (f) => (f.endsWith("ports.ts") ? 200 : 10),
+    (f) => (f.endsWith("ports/big.ts") ? 200 : 10),
     { transactionFilesInAdapters: 0, largePortFiles: 0, adapterFactoryCallsOutsideRoot: 0 },
   );
   const rules = budgetViolations.map((v) => v.rule).sort();
-  if (JSON.stringify(rules) !== JSON.stringify(["ports-over-120-lines", "transactions-in-adapters"])) {
+  if (
+    JSON.stringify(rules) !== JSON.stringify(["ports-over-120-lines", "transactions-in-adapters"])
+  ) {
     console.error("self-test failed (budgets)", budgetViolations);
     process.exit(1);
   }
@@ -288,9 +300,13 @@ function selfTest() {
 }
 
 if (process.argv.includes("--cycles") || process.argv.includes("--cycles-type")) {
-  const components = findCycles(walk(ROOT), { includeTypes: process.argv.includes("--cycles-type") });
+  const components = findCycles(walk(ROOT), {
+    includeTypes: process.argv.includes("--cycles-type"),
+  });
   for (const component of components) {
-    console.log(`${component.length} files: ${component.slice(0, 6).join(", ")}${component.length > 6 ? ", ..." : ""}`);
+    console.log(
+      `${component.length} files: ${component.slice(0, 6).join(", ")}${component.length > 6 ? ", ..." : ""}`,
+    );
   }
   console.log(`cycles: ${components.length} component(s)`);
 } else if (process.argv.includes("--report")) {
@@ -313,15 +329,24 @@ if (process.argv.includes("--cycles") || process.argv.includes("--cycles-type"))
     console.error(`${v.rule}: budget ${v.budget}, found ${v.actual} -- ${v.files.join(", ")}`);
   }
   for (const v of cycleViolations) {
-    console.error(`${v.rule}: budget ${v.budget}, found ${v.actual} -- ${(v.files ?? []).join(", ")}`);
+    console.error(
+      `${v.rule}: budget ${v.budget}, found ${v.actual} -- ${(v.files ?? []).join(", ")}`,
+    );
   }
   if (violations.length > 0) {
     console.error(`${violations.length} deep auth-http import(s); use auth/http/middleware`);
   }
   if (factoryViolations.length > 0) {
-    console.error(`${factoryViolations.length} domain factory/factories take drizzle; inject a port`);
+    console.error(
+      `${factoryViolations.length} domain factory/factories take drizzle; inject a port`,
+    );
   }
-  if (violations.length > 0 || factoryViolations.length > 0 || budgetViolations.length > 0 || cycleViolations.length > 0) {
+  if (
+    violations.length > 0 ||
+    factoryViolations.length > 0 ||
+    budgetViolations.length > 0 ||
+    cycleViolations.length > 0
+  ) {
     process.exit(1);
   }
   console.log(`surface ok (${files.length} files scanned)`);

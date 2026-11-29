@@ -128,7 +128,9 @@ console.log(`connected: ${whoami}  (namespace ${NS}, ${DB})`);
 // ── 1. guard rails ────────────────────────────────────────────────────────────────────────────
 let changed = 0;
 for (const [name, value, canonical] of SETTINGS) {
-  const current = psql(`select setting || coalesce(unit, '') from pg_settings where name = '${name}'`);
+  const current = psql(
+    `select setting || coalesce(unit, '') from pg_settings where name = '${name}'`,
+  );
   if (current === canonical) {
     console.log(`= ${name} = ${value}  (already set)`);
     continue;
@@ -194,7 +196,9 @@ if (configured.includes(LIB)) {
   const next = [...configured, LIB];
   psql(`alter system set shared_preload_libraries = '${next.join(",")}'`);
   console.log(`+ shared_preload_libraries = '${next.join(",")}'  (was '${configured.join(",")}')`);
-  console.log("  → RESTART REQUIRED: the library is postmaster-level, pg_reload_conf() cannot load it.");
+  console.log(
+    "  → RESTART REQUIRED: the library is postmaster-level, pg_reload_conf() cannot load it.",
+  );
   console.log(`      kubectl -n ${NS} rollout restart ${DEPLOY}`);
   console.log(`      kubectl -n ${NS} rollout status ${DEPLOY}`);
   console.log(`    then re-run this script — it will run: ${EXT_SQL}`);
@@ -229,9 +233,12 @@ console.log(
 
 console.log("\nplan — select * from schedule_runs order by started_at desc limit 400:");
 console.log(
-  psql("explain (analyze, buffers) select * from schedule_runs order by started_at desc limit 400", {
-    tuplesOnly: false,
-  }),
+  psql(
+    "explain (analyze, buffers) select * from schedule_runs order by started_at desc limit 400",
+    {
+      tuplesOnly: false,
+    },
+  ),
 );
 
 console.log("\ncomms_deliveries autovacuum (applied by drizzle/0029_*.sql):");

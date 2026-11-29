@@ -17,19 +17,19 @@
  *
  * Exit codes: 0 the stack reached readiness (children keep running until Ctrl+C), 1 failed to start.
  */
-import { spawn, spawnSync } from 'node:child_process';
-import net from 'node:net';
+import { spawn, spawnSync } from "node:child_process";
+import net from "node:net";
 
-const IS_WIN = process.platform === 'win32';
+const IS_WIN = process.platform === "win32";
 const PORTS = { api: 3100, edge: 8787, client: 5173 };
 const READY = {
-  api: 'http://127.0.0.1:3100/health',
-  edge: 'http://127.0.0.1:8787/health',
+  api: "http://127.0.0.1:3100/health",
+  edge: "http://127.0.0.1:8787/health",
 };
 const COMMANDS = {
-  api: { args: ['--filter', '@noname/server', 'dev'], env: { PORT: '3100' } },
-  edge: { args: ['--filter', '@noname/workers', 'dev'], env: {} },
-  client: { args: ['--filter', '@noname/client', 'dev'], env: {} },
+  api: { args: ["--filter", "@noname/server", "dev"], env: { PORT: "3100" } },
+  edge: { args: ["--filter", "@noname/workers", "dev"], env: {} },
+  client: { args: ["--filter", "@noname/client", "dev"], env: {} },
 };
 
 const argv = process.argv.slice(2);
@@ -39,9 +39,12 @@ const value = (name, fallback) => {
   return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : fallback;
 };
 
-const timeoutSec = Number(value('--timeout', '180'));
-const only = value('--only', 'api,edge,client').split(',').map((s) => s.trim()).filter(Boolean);
-const noKill = flag('--no-kill');
+const timeoutSec = Number(value("--timeout", "180"));
+const only = value("--only", "api,edge,client")
+  .split(",")
+  .map((s) => s.trim())
+  .filter(Boolean);
+const noKill = flag("--no-kill");
 for (const name of only) {
   if (!PORTS[name]) {
     console.error(`unknown target "${name}" — expected api, edge or client`);
@@ -52,18 +55,18 @@ for (const name of only) {
 /** PIDs listening on a TCP port, cross-platform, without extra dependencies. */
 function listeners(port) {
   if (IS_WIN) {
-    const out = spawnSync('netstat', ['-ano', '-p', 'tcp'], { encoding: 'utf8' });
+    const out = spawnSync("netstat", ["-ano", "-p", "tcp"], { encoding: "utf8" });
     const pids = new Set();
-    for (const line of (out.stdout ?? '').split(/\r?\n/)) {
+    for (const line of (out.stdout ?? "").split(/\r?\n/)) {
       const cols = line.trim().split(/\s+/);
       if (cols.length < 5) continue;
       const [, local, , state, pid] = cols;
-      if (state === 'LISTENING' && local.endsWith(`:${port}`)) pids.add(Number(pid));
+      if (state === "LISTENING" && local.endsWith(`:${port}`)) pids.add(Number(pid));
     }
     return [...pids].filter((n) => Number.isInteger(n) && n > 0);
   }
-  const out = spawnSync('lsof', ['-ti', `tcp:${port}`], { encoding: 'utf8' });
-  return (out.stdout ?? '')
+  const out = spawnSync("lsof", ["-ti", `tcp:${port}`], { encoding: "utf8" });
+  return (out.stdout ?? "")
     .split(/\s+/)
     .map(Number)
     .filter((n) => Number.isInteger(n) && n > 0);
@@ -73,23 +76,31 @@ function free(port, label) {
   const pids = listeners(port);
   if (pids.length === 0) return true;
   if (noKill) {
-    console.error(`[${label}] port ${port} is held by pid ${pids.join(', ')} and --no-kill was given`);
+    console.error(
+      `[${label}] port ${port} is held by pid ${pids.join(", ")} and --no-kill was given`,
+    );
     return false;
   }
   for (const pid of pids) {
     console.log(`[${label}] freeing port ${port} (pid ${pid})`);
-    if (IS_WIN) spawnSync('taskkill', ['/PID', String(pid), '/F', '/T'], { stdio: 'ignore' });
-    else spawnSync('kill', ['-9', String(pid)], { stdio: 'ignore' });
+    if (IS_WIN) spawnSync("taskkill", ["/PID", String(pid), "/F", "/T"], { stdio: "ignore" });
+    else spawnSync("kill", ["-9", String(pid)], { stdio: "ignore" });
   }
   return true;
 }
 
 const portFree = (port) =>
   new Promise((resolve) => {
-    const socket = net.connect({ host: '127.0.0.1', port });
-    socket.once('connect', () => { socket.destroy(); resolve(false); });
-    socket.once('error', () => resolve(true));
-    socket.setTimeout(800, () => { socket.destroy(); resolve(true); });
+    const socket = net.connect({ host: "127.0.0.1", port });
+    socket.once("connect", () => {
+      socket.destroy();
+      resolve(false);
+    });
+    socket.once("error", () => resolve(true));
+    socket.setTimeout(800, () => {
+      socket.destroy();
+      resolve(true);
+    });
   });
 
 const healthy = async (url) => {
@@ -106,26 +117,26 @@ const readyFlags = { clientCompiled: false };
 
 function start(name) {
   const { args, env } = COMMANDS[name];
-  const child = spawn('pnpm', args, {
+  const child = spawn("pnpm", args, {
     cwd: process.cwd(),
     shell: IS_WIN,
     env: { ...process.env, ...env },
-    stdio: ['ignore', 'pipe', 'pipe'],
+    stdio: ["ignore", "pipe", "pipe"],
   });
   const tag = `[${name}]`.padEnd(9);
   const relay = (stream, write) => {
-    let buffer = '';
-    stream.setEncoding('utf8');
-    stream.on('data', (chunk) => {
+    let buffer = "";
+    stream.setEncoding("utf8");
+    stream.on("data", (chunk) => {
       buffer += chunk;
       const lines = buffer.split(/\r?\n/);
-      buffer = lines.pop() ?? '';
+      buffer = lines.pop() ?? "";
       for (const line of lines) {
-        if (line.trim() === '') continue;
+        if (line.trim() === "") continue;
         // The dev server binds the port before its first bundle exists: a TCP check would call the
         // client "ready" ~9 s early and a page load would race the build. The compile line is the
         // only honest readiness signal the client emits.
-        if (name === 'client' && /compiled successfully|compiled with \d+ warning/i.test(line)) {
+        if (name === "client" && /compiled successfully|compiled with \d+ warning/i.test(line)) {
           readyFlags.clientCompiled = true;
         }
         write(`${tag} ${line}`);
@@ -134,8 +145,8 @@ function start(name) {
   };
   relay(child.stdout, (line) => console.log(line));
   relay(child.stderr, (line) => console.error(line));
-  child.on('exit', (code, signal) => {
-    console.error(`${tag} exited (code=${code ?? 'null'}${signal ? `, signal=${signal}` : ''})`);
+  child.on("exit", (code, signal) => {
+    console.error(`${tag} exited (code=${code ?? "null"}${signal ? `, signal=${signal}` : ""})`);
   });
   children.push(child);
   return child;
@@ -145,8 +156,9 @@ function shutdown(code) {
   for (const child of children) {
     if (child.exitCode === null && child.signalCode === null) {
       try {
-        if (IS_WIN) spawnSync('taskkill', ['/PID', String(child.pid), '/F', '/T'], { stdio: 'ignore' });
-        else child.kill('SIGTERM');
+        if (IS_WIN)
+          spawnSync("taskkill", ["/PID", String(child.pid), "/F", "/T"], { stdio: "ignore" });
+        else child.kill("SIGTERM");
       } catch {
         /* ignore */
       }
@@ -154,11 +166,13 @@ function shutdown(code) {
   }
   process.exit(code);
 }
-process.on('SIGINT', () => shutdown(0));
-process.on('SIGTERM', () => shutdown(0));
+process.on("SIGINT", () => shutdown(0));
+process.on("SIGTERM", () => shutdown(0));
 
 const started = Date.now();
-console.log(`dev: targets ${only.join(', ')} · readiness timeout ${timeoutSec}s · mode ${flag('--parallel') ? 'parallel' : 'staggered'}`);
+console.log(
+  `dev: targets ${only.join(", ")} · readiness timeout ${timeoutSec}s · mode ${flag("--parallel") ? "parallel" : "staggered"}`,
+);
 
 for (const name of only) {
   if (!free(PORTS[name], name)) shutdown(1);
@@ -196,28 +210,32 @@ const waitFor = async (names, deadline) => {
 // Staggered start (default): the API is the long pole, and on a 4-core box starting three dev servers
 // at once costs it more than the overlap saves — measured 64s concurrent vs 23s alone. Give the API the
 // machine first, then start the edge and client together while the API is already serving.
-const stagger = !flag('--parallel');
-const first = stagger && only.includes('api') ? ['api'] : [];
+const stagger = !flag("--parallel");
+const first = stagger && only.includes("api") ? ["api"] : [];
 const rest = only.filter((n) => !first.includes(n));
 
 for (const name of first) await startOne(name);
 if (first.length > 0) {
   const late = await waitFor(first, Date.now() + timeoutSec * 1000);
   if (late.length > 0) {
-    console.error(`dev: not ready within ${timeoutSec}s: ${late.join(', ')} — see the prefixed logs above`);
+    console.error(
+      `dev: not ready within ${timeoutSec}s: ${late.join(", ")} — see the prefixed logs above`,
+    );
     shutdown(1);
   }
 }
 for (const name of rest) await startOne(name);
 const late = await waitFor(rest, Date.now() + timeoutSec * 1000);
 if (late.length > 0) {
-  console.error(`dev: not ready within ${timeoutSec}s: ${late.join(', ')} — see the prefixed logs above`);
+  console.error(
+    `dev: not ready within ${timeoutSec}s: ${late.join(", ")} — see the prefixed logs above`,
+  );
   shutdown(1);
 }
 
-console.log('');
+console.log("");
 console.log(`stack ready in ${((Date.now() - started) / 1000).toFixed(1)}s`);
-console.log('  storefront  http://yogastore.localhost:5173');
-console.log('  api         http://127.0.0.1:3100/health');
-console.log('  edge        http://127.0.0.1:8787/health');
-console.log('  ctrl-c      stops the three processes started here');
+console.log("  storefront  http://yogastore.localhost:5173");
+console.log("  api         http://127.0.0.1:3100/health");
+console.log("  edge        http://127.0.0.1:8787/health");
+console.log("  ctrl-c      stops the three processes started here");

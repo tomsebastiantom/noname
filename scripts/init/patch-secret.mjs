@@ -69,7 +69,10 @@ console.log(`keys from ${envFile}: ${Object.keys(wanted).join(", ")}`);
 // lesson from the earlier incident where applying a manifest that declared the whole Secret pruned the
 // keys it did not mention.
 const data = Object.fromEntries(
-  Object.entries(wanted).map(([key, value]) => [key, Buffer.from(value, "utf8").toString("base64")]),
+  Object.entries(wanted).map(([key, value]) => [
+    key,
+    Buffer.from(value, "utf8").toString("base64"),
+  ]),
 );
 await k8s(`/api/v1/namespaces/${NAMESPACE}/secrets/${SECRET}`, { method: "PATCH", body: { data } });
 console.log(`patched secret/${SECRET} in ${NAMESPACE}`);

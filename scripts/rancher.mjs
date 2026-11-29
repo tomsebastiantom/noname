@@ -22,9 +22,9 @@
  * (deploy/overlays/local/ingress.yaml) at http://jaeger.localhost and http://nango.localhost.
  */
 import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request as httpRequestModule } from "node:http";
 import { request as httpsRequest } from "node:https";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -47,7 +47,9 @@ const SERVICES = [
 function run(cmd, args, opts = {}) {
   const result = spawnSync(cmd, args, { cwd: ROOT, encoding: "utf8", ...opts });
   if (result.status !== 0) {
-    throw new Error(`${cmd} ${args.join(" ")} failed: ${(result.stderr || result.stdout || "").trim()}`);
+    throw new Error(
+      `${cmd} ${args.join(" ")} failed: ${(result.stderr || result.stdout || "").trim()}`,
+    );
   }
   return (result.stdout || "").trim();
 }
@@ -61,7 +63,6 @@ function upsertEnv(key, value) {
   writeFileSync(ENV, next);
 }
 
-
 /**
  * Rancher-managed port forwards, for the services that cannot be a NodePort.
  *
@@ -70,17 +71,25 @@ function upsertEnv(key, value) {
  * (`POST /v1/port_forwarding`), so the forward is created by the app that owns the cluster instead of by a shell
  * that dies. Non-admin ports must be > 1024.
  */
-const RANCHER_FORWARDS = [{ namespace: "noname", service: "zitadel", k8sPort: 8080, hostPort: 8080 }];
+const RANCHER_FORWARDS = [
+  { namespace: "noname", service: "zitadel", k8sPort: 8080, hostPort: 8080 },
+];
 
 function rdctl(args) {
   const result = spawnSync(RDCTL, args, { cwd: ROOT, encoding: "utf8" });
-  return { ok: result.status === 0, out: (result.stdout ?? "").trim(), err: (result.stderr ?? "").trim() };
+  return {
+    ok: result.status === 0,
+    out: (result.stdout ?? "").trim(),
+    err: (result.stderr ?? "").trim(),
+  };
 }
 
 function ensureRancherForwards() {
   for (const forward of RANCHER_FORWARDS) {
     if (listening(forward.hostPort)) {
-      console.log(`forward ${forward.service}:${forward.k8sPort} -> ${forward.hostPort} (already up)`);
+      console.log(
+        `forward ${forward.service}:${forward.k8sPort} -> ${forward.hostPort} (already up)`,
+      );
       continue;
     }
     const body = JSON.stringify(forward);
@@ -163,7 +172,9 @@ async function status() {
     const probe = await probeHttp(`${service.url}${probePath}`);
     if (!probe.answered) {
       missing += 1;
-      console.log(`${service.local}\t${label}\tDOWN (listening, no response - the forward has no backend; is the pod Ready?)`);
+      console.log(
+        `${service.local}\t${label}\tDOWN (listening, no response - the forward has no backend; is the pod Ready?)`,
+      );
     } else if (probe.status >= 500) {
       missing += 1;
       console.log(`${service.local}\t${label}\tDOWN (HTTP ${probe.status})`);
@@ -182,7 +193,17 @@ async function status() {
 function up() {
   run("kubectl", ["get", "nodes"]);
   run("kubectl", ["apply", "-k", "deploy/overlays/local"]);
-  run("kubectl", ["-n", NS, "scale", "deploy", "api", "worker", "client", "browser", "--replicas=0"]);
+  run("kubectl", [
+    "-n",
+    NS,
+    "scale",
+    "deploy",
+    "api",
+    "worker",
+    "client",
+    "browser",
+    "--replicas=0",
+  ]);
   run("kubectl", ["-n", NS, "delete", "job", "migrate", "--ignore-not-found"]);
   if (!listening(25432)) {
     throw new Error(
