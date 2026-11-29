@@ -66,15 +66,44 @@ async function importJwksKeys(iss: string, jwks: JwksDocument): Promise<void> {
   }
 }
 
+/**
+ * Per-isolate warmer: fetches an issuer's JWKS and imports its keys at most once.
+ *
+ * The set used to live inside `createCachedGetKey(env)`, which the auth path constructs per request,
+ * so it was empty every time and each request re-fetched and re-imported the same keys. The warmer is
+ * now a module-scope singleton (one per isolate) and a plain, testable object.
+ */
+export function createJwksWarmer(deps: {
+  fetchJwks: (env: Env, issuer: string) => Promise<JwksDocument>;
+  importKeys: (issuer: string, jwks: JwksDocument) => Promise<void>;
+}) {
+  const warmed = new Set<string>();
+  return {
+    async warm(env: Env, issuer: string): Promise<void> {
+      if (warmed.has(issuer)) return;
+      const jwks = await deps.fetchJwks(env, issuer);
+      await deps.importKeys(issuer, jwks);
+      warmed.add(issuer);
+    },
+    /** The cached JWKS was stale: the next warm must refetch and re-import. */
+    forget(issuer: string): void {
+      warmed.delete(issuer);
+    },
+    warmedIssuers(): ReadonlySet<string> {
+      return warmed;
+    },
+  };
+}
+
+const jwksWarmer = createJwksWarmer({
+  fetchJwks: fetchJwksDocument,
+  importKeys: importJwksKeys,
+});
+
 /** JWKS resolver with Workers KV cache + timeout (cross-isolate). */
 export function createCachedGetKey(env: Env) {
-  const warmedIssuers = new Set<string>();
-
   async function warmIssuer(iss: string): Promise<void> {
-    if (warmedIssuers.has(iss)) return;
-    const jwks = await fetchJwksDocument(env, iss);
-    await importJwksKeys(iss, jwks);
-    warmedIssuers.add(iss);
+    await jwksWarmer.warm(env, iss);
   }
 
   return async (decoded: DecodedJwt): Promise<CryptoKey> => {
@@ -84,7 +113,7 @@ export function createCachedGetKey(env: Env) {
       return getKey(decoded);
     } catch {
       // Stale KV JWKS (e.g. after ZITADEL re-seed) — bust cache and retry once.
-      warmedIssuers.delete(iss);
+      jwksWarmer.forget(iss);
       await env.KV.delete(jwksCacheKey(iss));
       await warmIssuer(iss);
       return getKey(decoded);

@@ -26,9 +26,9 @@ generated from the status JSON; the summary is computed from the rows.
 |---|---|---|---|---|---|
 | S1 | 37 | 8 | 11 | 18 | 0 |
 | S2 | 94 | 6 | 8 | 80 | 0 |
-| S3 | 54 | 0 | 1 | 53 | 0 |
+| S3 | 54 | 1 | 1 | 52 | 0 |
 | S4 | 5 | 0 | 1 | 4 | 0 |
-| **total** | **190** | **14** | **21** | **155** | **0** |
+| **total** | **190** | **15** | **21** | **154** | **0** |
 
 ## S1 (37)
 
@@ -226,7 +226,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `SIG-03` | signing | SM | Speculative generality: 4 of 5 key-lifecycle exports have no consumer | keys.ts:12-62 | **OPEN** | Key lifecycle helpers (`isKeyActive`, `ROTATION_OVERLAP_MS`) have no production caller. |
 | `VER-08` | verticals | OPS | Event modelled as a notification after the fact | capabilities.ts:387,459; order-projection.ts:104 | **OPEN** | `paidAt`/`refundedAt` still `new Date()` at normalization; projection prefers that stamp over persisted updatedAt. |
 | `VER-09` | verticals | DX | Test-only seams prove the doubles, not the machine | checkout-flow.test.ts:29-36; vitest.config.ts:18 | **OPEN** | Flow test hand-maps events to states in its fake; coverage is server-only; no machine-contract test. |
-| `WRK-08` | workers | SCALE | Process-lifetime state built per request; no coalescing | auth.ts:56; jwks-cache.ts:71; proxy.ts:40-53 | **OPEN** | `createCachedGetKey` constructed per request, so `warmedIssuers` is empty each time; no single-flight. |
+| `WRK-08` | workers | SCALE | Process-lifetime state built per request; no coalescing | auth.ts:56; jwks-cache.ts:71; proxy.ts:40-53 | **FIXED** | Fixed 2026-11-29: `createCachedGetKey` built its warmed-issuer set per call and the auth path calls it per request, so the set was always empty. The warmer is now a module-scope singleton (one per isolate) with warm/forget and a testable factory; stale-key recovery still forgets. Tests: jwks-warmer.test.ts (single fetch per issuer, independent issuers, refetch after forget, failed fetch not marked warm). |
 | `WRK-09` | workers | SM | Vestigial surface after deletions | renderer.ts:1-3; public-routes.ts:55-60 | **OPEN** | Tombstone renderer persists; both TTLs are 60; slug re-export remains. |
 | `WRK-10` | workers | OPS | No request context to log against | 8 console.* sites, 0 request ids | **OPEN** | `/health` is a constant; 8 console sites carry no request id/span. |
 

@@ -748,8 +748,8 @@
     "Upstream throws collapse to one 502 with no Retry-After; null schema still returns 200 shell."
   ],
   "WRK-08": [
-    "OPEN",
-    "`createCachedGetKey` constructed per request, so `warmedIssuers` is empty each time; no single-flight."
+    "FIXED",
+    "Fixed 2026-11-29: `createCachedGetKey` built its warmed-issuer set per call and the auth path calls it per request, so the set was always empty. The warmer is now a module-scope singleton (one per isolate) with warm/forget and a testable factory; stale-key recovery still forgets. Tests: jwks-warmer.test.ts (single fetch per issuer, independent issuers, refetch after forget, failed fetch not marked warm)."
   ],
   "WRK-09": [
     "OPEN",
