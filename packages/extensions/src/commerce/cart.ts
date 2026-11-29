@@ -20,14 +20,14 @@ function authHeaders(): HeadersInit {
   return headers;
 }
 
-/** Fetches + caches the store's publishable key from the public catalog. */
+/** Fetches + caches the store's publishable key from the public boot document. */
 export async function getPublishableKey(force = false): Promise<string | null> {
   const cached = sessionStorage.getItem(PUBLISHABLE_KEY_KEY);
   if (cached && !force) return cached;
   if (force) sessionStorage.removeItem(PUBLISHABLE_KEY_KEY);
   const slug = window.location.hostname.split(".")[0] ?? "";
   try {
-    const res = await fetch(`/api/tenants/${encodeURIComponent(slug)}/catalog`);
+    const res = await fetch(`/api/tenants/${encodeURIComponent(slug)}/bootstrap`);
     const body = (await res.json()) as { data?: { publishableKey?: string | null } };
     const key = body.data?.publishableKey ?? null;
     if (key) sessionStorage.setItem(PUBLISHABLE_KEY_KEY, key);
