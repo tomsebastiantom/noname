@@ -1,8 +1,8 @@
 import { PERMISSIONS } from "@noname/auth";
 import type { Hono } from "hono";
-import { getOrgId } from "../../../shared/org";
-import { created, notFound, ok } from "../../../shared/respond";
-import { denyUnless } from "../../auth/deny-unless";
+import { getOrgId } from "../../../../shared/org";
+import { created, notFound, ok } from "../../../../shared/respond";
+import { denyUnless } from "../../../auth/deny-unless";
 import type { DocumentsRouteDeps } from "./deps";
 
 export function registerContentTypeRoutes(routes: Hono, deps: DocumentsRouteDeps): void {

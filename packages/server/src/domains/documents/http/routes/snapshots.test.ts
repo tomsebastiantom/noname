@@ -4,7 +4,7 @@ import { registerSnapshotRoutes } from "./snapshots";
 
 const { requireActorMock } = vi.hoisted(() => ({ requireActorMock: vi.fn() }));
 
-vi.mock("../../auth/guards", () => ({ requireActorPermission: requireActorMock }));
+vi.mock("../../../auth/guards", () => ({ requireActorPermission: requireActorMock }));
 
 function storage() {
   return {

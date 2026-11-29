@@ -1,7 +1,7 @@
 import type { Hono } from "hono";
-import { getOrgId } from "../../../shared/org";
-import { ok } from "../../../shared/respond";
-import { parseRefIdsParam } from "../refs/resolve";
+import { getOrgId } from "../../../../shared/org";
+import { ok } from "../../../../shared/respond";
+import { parseRefIdsParam } from "../../refs/resolve";
 import type { DocumentsRouteDeps } from "./deps";
 
 export function registerRefRoutes(routes: Hono, deps: DocumentsRouteDeps): void {

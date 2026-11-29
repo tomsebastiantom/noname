@@ -1,8 +1,8 @@
 import { PERMISSIONS } from "@noname/auth";
 import type { Hono } from "hono";
-import { getOrgId } from "../../../shared/org";
-import { notFound, ok } from "../../../shared/respond";
-import type { PageTreePageRef } from "../ports";
+import { getOrgId } from "../../../../shared/org";
+import { notFound, ok } from "../../../../shared/respond";
+import type { PageTreePageRef } from "../../ports";
 import type { DocumentsRouteDeps } from "./deps";
 import { denyUnlessDocumentWrite } from "./document-write-guard";
 

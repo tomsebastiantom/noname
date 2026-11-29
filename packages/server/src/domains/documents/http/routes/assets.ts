@@ -1,11 +1,11 @@
 import { PERMISSIONS } from "@noname/auth";
 import type { Hono } from "hono";
-import { getOrgId } from "../../../shared/org";
-import { created, deleted, notFound, ok } from "../../../shared/respond";
-import { denyUnless } from "../../auth/deny-unless";
-import type { AssetBinaryStorage } from "../assets/binary";
-import { processImage, sha256 } from "../assets/binary";
-import type { AssetVariant, UploadAssetInput } from "../ports";
+import { getOrgId } from "../../../../shared/org";
+import { created, deleted, notFound, ok } from "../../../../shared/respond";
+import { denyUnless } from "../../../auth/deny-unless";
+import type { AssetBinaryStorage } from "../../assets/binary";
+import { processImage, sha256 } from "../../assets/binary";
+import type { AssetVariant, UploadAssetInput } from "../../ports";
 import type { DocumentsRouteDeps } from "./deps";
 import { asString, parseFocalPoint, sanitizeName } from "./helpers";
 

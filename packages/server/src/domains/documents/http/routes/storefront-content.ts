@@ -1,13 +1,13 @@
 import { Hono } from "hono";
-import { getOrgId } from "../../../shared/org";
-import { requirePublicActor } from "../../../shared/public-actor";
-import { error, notFound, ok } from "../../../shared/respond";
+import { getOrgId } from "../../../../shared/org";
+import { requirePublicActor } from "../../../../shared/public-actor";
+import { error, notFound, ok } from "../../../../shared/respond";
 import type {
   ContentTypeDocumentService,
   DocumentStorage,
   PublicContentSearchField,
   TenantSettingsService,
-} from "../ports";
+} from "../../ports";
 
 const CONTENT_TYPE_RE = /^[a-z0-9_]{1,64}$/;
 const DEFAULT_PAGE_SIZE = 24;

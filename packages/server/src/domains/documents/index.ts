@@ -1,3 +1,4 @@
 export * from "./contracts";
 export { createDocumentsDomain, type DocumentsDomainDeps } from "./domain";
+export { createStorefrontContentRoutes } from "./http/routes/storefront-content";
 export { validateSpec } from "./services/layout-helpers";

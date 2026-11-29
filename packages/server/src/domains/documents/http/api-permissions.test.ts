@@ -1,14 +1,14 @@
 import { zitadelProjectRolesClaimKey } from "@noname/auth";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { orgMiddleware } from "../../shared/org";
-import type { AuthorizationPort } from "../auth/authorization-port";
-import { installTestJwks, signTestToken } from "../auth/testing/test-tokens";
+import { orgMiddleware } from "../../../shared/org";
+import type { AuthorizationPort } from "../../auth/authorization-port";
+import { installTestJwks, signTestToken } from "../../auth/testing/test-tokens";
+import type { AssetBinaryStorage } from "../assets/binary";
+import type { DocumentService, DocumentStorage } from "../ports";
 import { createDocumentsRoutes } from "./api";
-import type { AssetBinaryStorage } from "./assets/binary";
-import type { DocumentService, DocumentStorage } from "./ports";
 
-vi.mock("../auth/adapters/zitadel/project-id", () => ({
+vi.mock("../../auth/adapters/zitadel/project-id", () => ({
   zitadelProjectIdOrNull: vi.fn(() => "proj-123"),
 }));
 

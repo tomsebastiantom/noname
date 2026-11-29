@@ -51,10 +51,9 @@ import {
 } from "./domains/capabilities";
 import { createCollabDomain } from "./domains/collab";
 import { createCollabAutomergeChunkStore } from "./domains/collab/collab-automerge-chunk-store";
-import { createDocumentsDomain } from "./domains/documents";
+import { createDocumentsDomain, createStorefrontContentRoutes } from "./domains/documents";
 import { createPostgresDocumentStorage } from "./domains/documents/adapters/postgres";
 import { createAssetStorage } from "./domains/documents/assets/binary";
-import { createStorefrontContentRoutes } from "./domains/documents/routes/storefront-content";
 import { ensureLayoutDefaults } from "./domains/documents/services/layout-defaults";
 import { createEdgeDomain } from "./domains/edge";
 import { createEvalDomain } from "./domains/eval";

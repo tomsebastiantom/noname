@@ -1,8 +1,8 @@
 import type { Hono } from "hono";
-import { getOrgId } from "../../../shared/org";
-import { notFound, ok } from "../../../shared/respond";
-import { requireActorPermission } from "../../auth/guards";
-import { draftWritePermissionForDocumentType } from "../shared/document-draft-permission";
+import { getOrgId } from "../../../../shared/org";
+import { notFound, ok } from "../../../../shared/respond";
+import { requireActorPermission } from "../../../auth/guards";
+import { draftWritePermissionForDocumentType } from "../../shared/document-draft-permission";
 import type { DocumentsRouteDeps } from "./deps";
 import { denyUnlessDocumentWrite } from "./document-write-guard";
 
