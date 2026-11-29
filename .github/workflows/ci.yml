@@ -53,6 +53,9 @@ jobs:
       - name: Boundary - auth HTTP internals are private
         run: pnpm check:surface
 
+      - name: Boundary - no value cycles in the client
+        run: node scripts/check-import-surface.mjs --cycles --fail-on-cycles --root=packages/client/src
+
       - name: Hygiene - no doubled-slash relative imports
         run: |
           if git grep -n -E "from ['\"][^'\"]*//" -- packages apps scripts; then

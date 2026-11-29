@@ -8,11 +8,15 @@ import {
   buildExperienceBinding,
   canActivateAudienceVersion,
   formatAttributionWindowDays,
-  isAggregateAudienceMetrics,
   isRegisteredPredicate,
 } from "./audience-authoring";
 import type { RegisteredActivityType } from "./audiences";
-import { createAudienceVersion, listActivityTypes, validateAudienceVersion } from "./audiences";
+import {
+  createAudienceVersion,
+  isAggregateAudienceMetrics,
+  listActivityTypes,
+  validateAudienceVersion,
+} from "./audiences";
 
 const paidActivity: RegisteredActivityType = {
   type: "commerce.order.paid",

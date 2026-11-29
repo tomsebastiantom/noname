@@ -16,7 +16,8 @@
 import fs from "node:fs";
 import path from "node:path";
 
-const ROOT = "packages/server/src";
+const rootArg = process.argv.find((a) => a.startsWith("--root="));
+const ROOT = rootArg ? rootArg.slice("--root=".length) : "packages/server/src";
 const AUTH_HTTP = path.join("domains", "auth", "http");
 const DB_EXCEPTIONS = new Set(["auth"]);
 
@@ -309,6 +310,7 @@ if (process.argv.includes("--cycles") || process.argv.includes("--cycles-type"))
     );
   }
   console.log(`cycles: ${components.length} component(s)`);
+  if (process.argv.includes("--fail-on-cycles") && components.length > 0) process.exit(1);
 } else if (process.argv.includes("--report")) {
   const rows = findDeepCrossDomain(walk(ROOT));
   for (const [key, count] of rows) console.log(`${String(count).padStart(4)}  ${key}`);

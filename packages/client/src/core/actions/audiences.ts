@@ -1,4 +1,3 @@
-import { isAggregateAudienceMetrics } from "../../admin/audience-authoring";
 import {
   activateAudienceVersion,
   activateExperienceBinding,
@@ -7,6 +6,7 @@ import {
   createAudienceVersion,
   createExperienceBinding,
   fetchAudiencePerformance,
+  isAggregateAudienceMetrics,
   listActivityTypes,
   listAudiences,
   listExperienceBindings,

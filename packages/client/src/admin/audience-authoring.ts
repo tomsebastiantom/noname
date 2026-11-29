@@ -2,7 +2,6 @@ import type {
   AudienceCondition,
   AudienceExpiry,
   AudienceOperator,
-  AudiencePerformanceSummary,
   RegisteredActivityType,
 } from "./audiences";
 
@@ -128,111 +127,6 @@ export function audienceListViewState(
 
 export function canActivateAudienceVersion(status: string, validated: boolean): boolean {
   return status === "draft" && validated;
-}
-
-export type AggregateAudiencePerformanceSummary = AudiencePerformanceSummary;
-
-export function isAggregateAudienceMetrics(
-  value: unknown,
-): value is AggregateAudiencePerformanceSummary {
-  if (!isRecord(value)) return false;
-  const allowed = new Set([
-    "audienceKey",
-    "from",
-    "to",
-    "rateLabel",
-    "rateDenominator",
-    "minimumSampleSize",
-    "bindings",
-  ]);
-  if (Object.keys(value).some((key) => !allowed.has(key))) return false;
-  if (
-    typeof value.audienceKey !== "string" ||
-    !/^[a-z][a-z0-9_-]{1,63}$/.test(value.audienceKey) ||
-    typeof value.from !== "string" ||
-    typeof value.to !== "string" ||
-    value.rateLabel !== "observational_not_causal" ||
-    value.rateDenominator !== "exposedAccountCount" ||
-    value.minimumSampleSize !== 10 ||
-    !Array.isArray(value.bindings)
-  ) {
-    return false;
-  }
-  return value.bindings.every((binding) => isAggregateBindingMetric(binding, 10));
-}
-
-function isAggregateBindingMetric(
-  value: unknown,
-  minimumSampleSize: number,
-): value is AggregateAudiencePerformanceSummary["bindings"][number] {
-  if (!isRecord(value)) return false;
-  const allowed = new Set([
-    "audienceDefinitionVersion",
-    "bindingId",
-    "bindingVersion",
-    "sampleStatus",
-    "servedDecisionCount",
-    "renderedDecisionCount",
-    "exposedAccountCount",
-    "outcomeAccountCount",
-    "outcomeRate",
-  ]);
-  if (Object.keys(value).some((key) => !allowed.has(key))) return false;
-  const { audienceDefinitionVersion, bindingId, bindingVersion } = value;
-  const served = value.servedDecisionCount;
-  const rendered = value.renderedDecisionCount;
-  const exposed = value.exposedAccountCount;
-  const outcomes = value.outcomeAccountCount;
-  const rate = value.outcomeRate;
-  if (
-    !(
-      audienceDefinitionVersion === null ||
-      (Number.isSafeInteger(audienceDefinitionVersion) &&
-        (audienceDefinitionVersion as number) >= 1)
-    ) ||
-    typeof bindingId !== "string" ||
-    bindingId.length === 0 ||
-    !Number.isSafeInteger(bindingVersion) ||
-    (bindingVersion as number) < 1
-  ) {
-    return false;
-  }
-  if (value.sampleStatus === "insufficient_exposed_accounts") {
-    return (
-      served === null && rendered === null && exposed === null && outcomes === null && rate === null
-    );
-  }
-  if (
-    ![served, rendered, exposed].every(
-      (count) => Number.isSafeInteger(count) && (count as number) >= minimumSampleSize,
-    ) ||
-    (served as number) < (rendered as number) ||
-    (rendered as number) < (exposed as number)
-  ) {
-    return false;
-  }
-  if (value.sampleStatus === "outcomes_suppressed") {
-    return outcomes === null && rate === null;
-  }
-  if (
-    value.sampleStatus !== "available" ||
-    !Number.isSafeInteger(outcomes) ||
-    (outcomes as number) < minimumSampleSize ||
-    (outcomes as number) > (exposed as number)
-  ) {
-    return false;
-  }
-  return (
-    typeof rate === "number" &&
-    Number.isFinite(rate) &&
-    rate >= 0 &&
-    rate <= 1 &&
-    Math.abs(rate - (outcomes as number) / (exposed as number)) < 1e-9
-  );
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function parseTypedValue(
