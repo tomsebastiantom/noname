@@ -532,8 +532,8 @@
     "Verified 2026-11-29: activity receipts are destroyed on completion (status processed, subject nulled, facts emptied) and no recompute/backfill path exists."
   ],
   "SRV-CX-10": [
-    "OPEN",
-    "Verified 2026-11-29: the richtext room silently returns when the row is missing/not-draft (`richtext-yjs-room.ts:149`); the only durable write is the 5s timer."
+    "FIXED",
+    "Fixed 2026-11-29: when a rich-text room's document is missing, belongs to another org, or is no longer a draft, `persistRoom` no longer returns silently — it closes every peer with 4409 and removes the room (the edits are unsaveable, so peers must stop believing they were saved). Room teardown is guarded so the invalid path cannot be destroyed twice. Tests: collab/richtext-yjs-room.test.ts (published document closes with 4409 and no write; draft still persists)."
   ],
   "SRV-CX-11": [
     "OPEN",

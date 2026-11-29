@@ -34,6 +34,7 @@ type RoomMeta = {
 };
 
 type YjsRoom = {
+  name: string;
   doc: Y.Doc;
   awareness: awarenessProtocol.Awareness;
   conns: Map<object, CollabSocket>;
@@ -41,6 +42,8 @@ type YjsRoom = {
   persistTimer: ReturnType<typeof setTimeout> | null;
   persisting: boolean;
   snapshotEditor: RichTextYjsEditor | null;
+  /** Set when the room was closed because its document is no longer editable. */
+  invalid: boolean;
 };
 
 export type RichTextYjsRoomManagerDeps = {
@@ -141,12 +144,36 @@ export function createRichTextYjsRoomManager(deps: RichTextYjsRoomManagerDeps) {
     }, SNAPSHOT_DEBOUNCE_MS);
   }
 
+  /**
+   * The document is gone, belonged to another org, or is no longer a draft: every edit in this room is
+   * unsaveable. Returning silently left each peer believing its typing was persisted, so the room is
+   * closed with a policy code and removed instead.
+   */
+  function closeInvalidRoom(room: YjsRoom, reason: string): void {
+    if (room.invalid) return;
+    room.invalid = true;
+    console.warn(`[collab] closing rich text room ${room.name}: ${reason}`);
+    for (const ws of room.conns.values()) {
+      try {
+        ws.close(4409, reason);
+      } catch {
+        // A socket that is already gone needs no close.
+      }
+    }
+    room.conns.clear();
+    rooms.delete(room.name);
+    destroyRoom(room);
+  }
+
   async function persistRoom(room: YjsRoom): Promise<void> {
-    if (room.persisting) return;
+    if (room.persisting || room.invalid) return;
     room.persisting = true;
     try {
       const row = await deps.storage.findDocumentById(room.meta.orgId, room.meta.contentDocumentId);
-      if (!row || row.orgId !== room.meta.orgId || row.status !== "draft") return;
+      if (!row || row.orgId !== room.meta.orgId || row.status !== "draft") {
+        closeInvalidRoom(room, "document is no longer an editable draft");
+        return;
+      }
 
       if (!room.snapshotEditor) {
         room.snapshotEditor = new RichTextYjsEditor();
@@ -198,6 +225,7 @@ export function createRichTextYjsRoomManager(deps: RichTextYjsRoomManagerDeps) {
     const doc = new Y.Doc();
     const awareness = new awarenessProtocol.Awareness(doc);
     const room: YjsRoom = {
+      name: roomName,
       doc,
       awareness,
       conns: new Map(),
@@ -205,6 +233,7 @@ export function createRichTextYjsRoomManager(deps: RichTextYjsRoomManagerDeps) {
       persistTimer: null,
       persisting: false,
       snapshotEditor: null,
+      invalid: false,
     };
 
     doc.on("update", (update: Uint8Array, origin: unknown) => {
@@ -255,6 +284,7 @@ export function createRichTextYjsRoomManager(deps: RichTextYjsRoomManagerDeps) {
       );
       if (room.conns.size === 0) {
         void persistRoom(room).finally(() => {
+          if (!rooms.has(roomName)) return; // already closed as invalid
           destroyRoom(room);
           rooms.delete(roomName);
         });

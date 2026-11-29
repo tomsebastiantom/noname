@@ -25,10 +25,10 @@ generated from the status JSON; the summary is computed from the rows.
 | Severity | Findings | Fixed | Partial | Open | Unverified |
 |---|---|---|---|---|---|
 | S1 | 37 | 8 | 11 | 18 | 0 |
-| S2 | 94 | 20 | 9 | 65 | 0 |
+| S2 | 94 | 21 | 9 | 64 | 0 |
 | S3 | 54 | 4 | 3 | 47 | 0 |
 | S4 | 5 | 0 | 1 | 4 | 0 |
-| **total** | **190** | **32** | **24** | **134** | **0** |
+| **total** | **190** | **33** | **24** | **133** | **0** |
 
 ## S1 (37)
 
@@ -138,7 +138,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `SRV-CX-07` | server-03-content-experience | SCALE | N+1 (loop of awaits on the DB) | refs/resolve.ts:45 | **FIXED** | Fixed 2026-11-29: `documents/refs/resolve.ts` no longer awaits `findDocumentById` per reference. The storage port gains `findDocumentsByIds` (one IN query) and `findSnapshotDocuments` (one query matched by type/key/segment for preview); the resolver batches both. Asset references still use the injected single-row reader (bounded to asset refs). Tests: refs/resolve.test.ts asserts one batched call for repeated ids and the batched snapshot lookup. |
 | `SRV-CX-08` | server-03-content-experience | AX | Two readers for one row, one cached | shared/locale.ts:13 | **FIXED** | Fixed 2026-11-29: the four direct `storage.getTenantSettings` reads (locale, rich-text, pages, documents resolveRefs) now go through a `SettingsReader` wired to the cached `tenantSettings.get`, so a request shares one lookup; the only remaining direct read is inside the cache service itself. Content write/read, pages, rich text and ref resolution all accept the reader (default: storage, for tests). Tests: documents/shared/locale.test.ts (reader used, storage untouched; defaults on null). |
 | `SRV-CX-09` | server-03-content-experience | DDD | Derived state stored, not recomputable | activity receipts cleared | **OPEN** | Verified 2026-11-29: activity receipts are destroyed on completion (status processed, subject nulled, facts emptied) and no recompute/backfill path exists. |
-| `SRV-CX-10` | server-03-content-experience | OPS | Durability by debounce, silent no-op | richtext-yjs-room.ts:149 | **OPEN** | Verified 2026-11-29: the richtext room silently returns when the row is missing/not-draft (`richtext-yjs-room.ts:149`); the only durable write is the 5s timer. |
+| `SRV-CX-10` | server-03-content-experience | OPS | Durability by debounce, silent no-op | richtext-yjs-room.ts:149 | **FIXED** | Fixed 2026-11-29: when a rich-text room's document is missing, belongs to another org, or is no longer a draft, `persistRoom` no longer returns silently — it closes every peer with 4409 and removes the room (the edits are unsaveable, so peers must stop believing they were saved). Room teardown is guarded so the invalid path cannot be destroyed twice. Tests: collab/richtext-yjs-room.test.ts (published document closes with 4409 and no write; draft still persists). |
 | `SRV-CX-11` | server-03-content-experience | SEC | Authorization evaluated once per socket | collab/routes.ts:173 | **OPEN** | Verified 2026-11-29: the collab ticket is verified once at open with no heartbeat/expiry check and no sweep; rooms are removed only on close. |
 | `SRV-CM-05` | server-04-comms-integrations | AX | God module · transaction script | service.ts:224 | **OPEN** | One 957-line notifications service remains; ports expose ~27 mixed methods. |
 | `SRV-CM-06` | server-04-comms-integrations | SCALE | Hidden I/O · magic default | adapters/email/resend.ts:23 | **OPEN** | Verified 2026-11-29: the Resend adapter calls `fetch` directly with no timeout/abort and derives a default sender from credentials. |
