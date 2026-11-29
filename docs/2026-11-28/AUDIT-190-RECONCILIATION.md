@@ -25,10 +25,10 @@ generated from the status JSON; the summary is computed from the rows.
 | Severity | Findings | Fixed | Partial | Open | Unverified |
 |---|---|---|---|---|---|
 | S1 | 37 | 7 | 10 | 20 | 0 |
-| S2 | 94 | 6 | 7 | 81 | 0 |
+| S2 | 94 | 6 | 8 | 80 | 0 |
 | S3 | 54 | 0 | 1 | 53 | 0 |
 | S4 | 5 | 0 | 1 | 4 | 0 |
-| **total** | **190** | **13** | **19** | **158** | **0** |
+| **total** | **190** | **13** | **20** | **157** | **0** |
 
 ## S1 (37)
 
@@ -126,7 +126,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `SRV-C-04` | server-01-composition | AX | Inappropriate intimacy (table + adapter) | 11 files: 6 adapter, 5 schema | **PARTIAL** | Cross-domain *table* imports intact (4 auth/scope files + tenant-registry adapter import documents schema), while adapter imports fell 6→1. |
 | `SRV-C-05` | server-01-composition | SM | Inconsistent error taxonomy + swallowing | 123 plain Error; 160/176 silent catches | **OPEN** | Verified 2026-11-29: 197 `throw new Error(` in server src (up from 123) and 106 `catch {` blocks; the error taxonomy is still inconsistent. |
 | `SRV-C-06` | server-01-composition | AX | Static global state / temporal coupling | 14 module-scope let, 9 setters | **OPEN** | Verified 2026-11-29: 44 module-scope `let` declarations in server src (up from 14); static global state has grown. |
-| `SRV-ID-04` | server-02-identity-tenancy | SEC | Inappropriate intimacy — identity credential inside a content aggregate | documents/content-types/auth-provider/content.ts:73; documents/routes/conten | **OPEN** | Verified 2026-11-29: `GET /:type` gates on CONTENT_DRAFT_WRITE and returns `findByType` raw; `clientSecret` is a required document field and no redaction/secretRef exists. |
+| `SRV-ID-04` | server-02-identity-tenancy | SEC | Inappropriate intimacy — identity credential inside a content aggregate | documents/content-types/auth-provider/content.ts:73; documents/routes/conten | **PARTIAL** | 2026-11-29: provider credentials (clientSecret, Apple privateKey) are now stripped from every content API response (list/search/get/create/update/publish/resolve) by redactAuthProviderSecrets, so they cannot leave through the API. Remaining: the secret is still stored inside the content aggregate's data column; relocating it to the secrets domain (or encrypting it at rest) is the architectural half. |
 | `SRV-ID-05` | server-02-identity-tenancy | AX/DDD | Ambiguous ownership — auth is a utility library *and* adapter hub | 5 files / 11 imports; 53 importers | **OPEN** | Verified 2026-11-29: the auth barrel still re-exports the ZITADEL adapter (`auth/index.ts:58`) while importing domain ports; no identity/authorization split exists. |
 | `SRV-ID-06` | server-02-identity-tenancy | DDD | Two writers for tenant lifecycle; `ready` is the default | tenant-registry/adapters/postgres.ts:53; bootstrap.ts:886-889 | **OPEN** | Verified 2026-11-29: `provisioningState: input.provisioningState ?? "ready"` and the column default are still `ready`; two routers still share one prefix. |
 | `SRV-ID-07` | server-02-identity-tenancy | OPS | Purge removes the control plane and leaves the data plane serving | bootstrap.ts:566-596 vs tenant/routes/resolve.ts:21-23 | **OPEN** | Verified 2026-11-29: `purgeTenant` deletes only ZITADEL + provisioning/directory rows; documents and the Redis manifest survive and `/resolve/:slug` keeps serving the slug. |

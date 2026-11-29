@@ -652,8 +652,8 @@
     "Verified 2026-11-29: identity headers were trusted with no secret. Production now returns 503 when `WORKER_SERVER_SECRET` is unset; 4 tests in `shared/org-identity-guard.test.ts`. Commit 132c99b."
   ],
   "SRV-ID-04": [
-    "OPEN",
-    "Verified 2026-11-29: `GET /:type` gates on CONTENT_DRAFT_WRITE and returns `findByType` raw; `clientSecret` is a required document field and no redaction/secretRef exists."
+    "PARTIAL",
+    "2026-11-29: provider credentials (clientSecret, Apple privateKey) are now stripped from every content API response (list/search/get/create/update/publish/resolve) by redactAuthProviderSecrets, so they cannot leave through the API. Remaining: the secret is still stored inside the content aggregate's data column; relocating it to the secrets domain (or encrypting it at rest) is the architectural half."
   ],
   "SRV-ID-05": [
     "OPEN",

@@ -286,3 +286,4 @@ returns an error instead of silently bypassing the dataset permission). Options 
 
 Recommendation: (a) + (b). The fail-closed behaviour is deliberate and documented; no workflow export
 works until the decision lands.
+- **Environment note (2026-11-29):** the wrangler dev worker now crashes internally roughly every 10 minutes (no error text, `Exit status 1` after a WS upgrade; its own log points at a workers-sdk bug). The live gate passes after each restart; the flake is not from application code. Restarting `pnpm --filter @noname/workers dev` is the workaround.

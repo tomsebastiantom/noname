@@ -125,3 +125,28 @@ export function buildGenericOAuthPayload(entry: AuthProviderEntryData): Record<s
     usePkce: true,
   };
 }
+
+/** Fields of a provider entry that are credentials, never display data. */
+const SECRET_FIELDS = ["clientSecret", "privateKey"] as const;
+
+/**
+ * Strip credentials from an auth-provider content entry before it leaves the API.
+ *
+ * The entry stores the OAuth client secret (and Apple's private key) in the document data so the
+ * runtime can complete the code exchange. That is a credential inside a *content* aggregate: it must
+ * never be returned to a caller, copied into an export, or logged with the entry. Reads keep every
+ * display field (name, providerKey, enabled, clientId) so the admin UI — which never displays the
+ * secret and only reports "configured" — keeps working.
+ */
+export function redactAuthProviderSecrets<T extends { type: string; data?: unknown }>(entry: T): T {
+  if (entry.type !== AUTH_PROVIDER_CONTENT_TYPE) return entry;
+  if (!entry.data || typeof entry.data !== "object" || Array.isArray(entry.data)) return entry;
+  const data = { ...(entry.data as Record<string, unknown>) };
+  let removed = false;
+  for (const field of SECRET_FIELDS) {
+    if (data[field] === undefined || data[field] === null || data[field] === "") continue;
+    delete data[field];
+    removed = true;
+  }
+  return removed ? { ...entry, data } : entry;
+}
