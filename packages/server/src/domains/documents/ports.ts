@@ -7,7 +7,7 @@
 // type behind one interface so the shared machinery lives once.
 
 import type { WriteAudit } from "@noname/auth";
-import type { ContentFieldSchema, ContentTypeSchema, FieldType } from "@noname/documents";
+import type { ContentFieldSchema, ContentTypeSchema, CatalogManifestRemote, FieldType } from "@noname/documents";
 import type { CommsProviderName } from "@noname/shared";
 
 import type { ContentEntryRef, MediaRef } from "./refs";
@@ -163,6 +163,19 @@ export interface TenantSettingsDTO {
   integrations: TenantIntegrations;
   auth: TenantAuthConfig;
   branding: TenantBrandingConfig;
+  /**
+   * Enabled first-party extension bundles (e.g. "commerce"). This is tenant configuration, not a
+   * deployment artifact: the client mounts these at boot and the server uses them for extension
+   * dispatch. It replaced the Redis-stored catalog manifest (`extensions` field) on 2026-11-28 —
+   * see docs/2026-11-28/BOOTSTRAP-AND-MANIFEST.md.
+   */
+  extensions: string[];
+  /**
+   * The tenant's own Module-Federation remote entry (custom component catalog), written by the catalog
+   * build worker. It is the fallback when no release pointer projects a `client_bundle`; releases win.
+   * Not client-writable: the PUT route never accepts it.
+   */
+  privateEntry: CatalogManifestRemote | null;
   /**
    * Publishable key (`pk_test_*` / `pk_live_*`) for anonymous storefront
    * access. Public by design (sent by browsers) — capability is limited
@@ -472,11 +485,15 @@ export interface ContentTypeDocumentService {
  */
 export type TenantSettingsUpsert = Omit<
   TenantSettingsDTO,
-  "id" | "orgId" | "publishableKey" | "branding"
+  "id" | "orgId" | "publishableKey" | "branding" | "privateEntry" | "extensions"
 > & {
   publishableKey?: string | null;
   /** Omitted by unrelated writers (auth, integrations) so branding is preserved. */
   branding?: TenantBrandingConfig;
+  /** Omitted by unrelated writers so the enabled-extension list is preserved. */
+  extensions?: string[];
+  /** Written only by the catalog build worker; explicit `null` clears it. */
+  privateEntry?: CatalogManifestRemote | null;
 };
 
 /**

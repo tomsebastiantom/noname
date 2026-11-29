@@ -25,6 +25,8 @@ export function registerTenantSettingsRoutes(routes: Hono, deps: DocumentsRouteD
       defaultLocale?: string;
       seo?: Record<string, unknown>;
       integrations?: Record<string, string | null>;
+      /** Enabled first-party extension bundles; omit to keep the current list. */
+      extensions?: string[];
       branding?: {
         displayName?: string | null;
         brandSubtitle?: string | null;
@@ -51,6 +53,7 @@ export function registerTenantSettingsRoutes(routes: Hono, deps: DocumentsRouteD
       defaultLocale: body.defaultLocale ?? current.defaultLocale,
       seo: (body.seo ?? current.seo) as never,
       integrations: (body.integrations ?? current.integrations) as never,
+      extensions: body.extensions ?? current.extensions,
       branding: body.branding ? { ...current.branding, ...body.branding } : current.branding,
       auth: body.auth
         ? mergeAuthConfig(normalizeAuthConfig(current.auth), body.auth as Partial<TenantAuthConfig>)
