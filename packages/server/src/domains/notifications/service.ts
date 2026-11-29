@@ -6,7 +6,12 @@ import {
   ValidationError,
 } from "../../shared/domain-error";
 import { broadcast, userTopic } from "../../shared/sse-manager";
-import type { ContentDocumentService, TenantSettingsService } from "../documents/ports";
+import type {
+  CommsGateMode,
+  ContentDocumentService,
+  TenantIntegrations,
+  TenantSettingsService,
+} from "../documents/ports";
 import type { SecretsService } from "../secrets/ports";
 import type { NotificationsStorage } from "./adapters/postgres";
 import { toDeliveryDTO, toDeliveryEventDTO, toInboxItemDTO } from "./adapters/postgres";
@@ -24,7 +29,6 @@ import {
 } from "./email-template";
 import type { FatigueCap } from "./fatigue";
 import type { CommsGate, Deliverability as GateDecision } from "./gate";
-import type { CommsGateMode } from "./gate-mode";
 import { overridesInObserve, resolveGateMode } from "./gate-mode";
 import {
   applyMarketingEmailCompliance,
@@ -914,12 +918,8 @@ function purposeForCategory(category: NotificationCategory): ConsentPurpose {
 }
 
 /** Tenant setting wins; `COMMS_GATE_MODE` is the platform default; enforce is the fallback. */
-function readGateMode(settings: { integrations?: unknown } | null): CommsGateMode {
-  const integrations = settings?.integrations;
-  if (!integrations || typeof integrations !== "object") return resolveGateMode(undefined);
-  const comms = (integrations as Record<string, unknown>).comms;
-  if (!comms || typeof comms !== "object") return resolveGateMode(undefined);
-  return resolveGateMode((comms as Record<string, unknown>).gateMode);
+function readGateMode(settings: { integrations?: TenantIntegrations } | null): CommsGateMode {
+  return resolveGateMode(settings?.integrations?.comms?.gateMode);
 }
 
 /** A broadcast stops being synchronous above this many recipients. */

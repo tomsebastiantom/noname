@@ -15,12 +15,20 @@ export interface TenantLlmIntegration {
   allowPlatformFallback?: boolean;
 }
 
+/** Comms gate rollout mode (RFC-COMMS-001 §6.5): observe records what would be blocked, enforce blocks. */
+export type CommsGateMode = "observe" | "enforce";
+
 export interface TenantCommsIntegration {
   emailProvider?: CommsProviderName;
   fromEmail?: string;
   fromName?: string;
   /** Mailgun verified sending domain (e.g. mg.example.com). Not a secret. */
   mailgunDomain?: string;
+  /**
+   * Rollout mode for the consent/fatigue gate. It was read via an `unknown` cast while this type did not
+   * declare it — the writer type was narrower than every reader.
+   */
+  gateMode?: CommsGateMode;
 }
 
 export interface TenantOAuthConnection {

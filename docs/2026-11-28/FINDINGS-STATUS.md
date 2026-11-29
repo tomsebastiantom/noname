@@ -366,3 +366,18 @@ point is that a provider vocabulary is a contract, not kernel code. Options:
 (c) definitions stay in shared, contracts re-export them — a re-export shim, which the rules forbid.
 
 Parked: (a) is right, but it cannot be completed without pnpm install.
+
+## 22. Decision: ClickHouse schema ownership (SRV-DO-08)
+
+The analytics table and its eight additive ALTERs are applied by application code on a background retry loop,
+with no SQL ledger. Options:
+
+(a) **versioned files + a migrate step** (packages/server/clickhouse/*.sql, a schema_migrations ledger,
+    CI/deploy runs it before the API) — recommended; changes the deploy contract: a deploy must migrate
+    before booting;
+(b) keep app-applied DDL but move the strings into versioned files and hash-gate them — smaller change, still
+    no operator-visible ledger;
+(c) status quo — the audit's finding stands.
+
+Recommendation: (a). Parking because (a)/(b) alter how a deployment is performed, which is an operational
+decision rather than a code choice.

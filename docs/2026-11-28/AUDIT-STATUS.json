@@ -476,8 +476,8 @@
     "Verified 2026-11-29: retry updates the delivery row to `queued` and then adds the queue job as two unreconciled steps (no outbox)."
   ],
   "SRV-CM-08": [
-    "OPEN",
-    "`readGateMode`/`readTriggerMap` still cast `settings.integrations`; writer type still narrow."
+    "FIXED",
+    "Fixed 2026-11-29: `TenantCommsIntegration` now declares `gateMode` (and owns the `CommsGateMode` union); `readGateMode` takes `{ integrations?: TenantIntegrations }` and reads the field directly — no `unknown` casts — and the gate module imports the owner's type instead of re-declaring it. `triggerMap` no longer exists in the code, so that half is moot. The regression gate is `pnpm -r typecheck` plus the existing gate-mode/fatigue behaviour tests."
   ],
   "SRV-CM-09": [
     "FIXED",
@@ -573,7 +573,7 @@
   ],
   "SRV-DO-08": [
     "OPEN",
-    "Verified 2026-11-29: ClickHouse schema is created/altered by app code (eight idempotent ALTERs) with no SQL ledger."
+    "Parked 2026-11-29 (decision section 22): ClickHouse DDL is applied by application code at boot with no migration ledger; moving it to a versioned migrate step changes the deploy contract, so it needs a decision."
   ],
   "SRV-DO-09": [
     "OPEN",

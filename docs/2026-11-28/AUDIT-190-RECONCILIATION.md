@@ -25,10 +25,10 @@ generated from the status JSON; the summary is computed from the rows.
 | Severity | Findings | Fixed | Partial | Open | Unverified |
 |---|---|---|---|---|---|
 | S1 | 37 | 8 | 11 | 18 | 0 |
-| S2 | 94 | 19 | 9 | 66 | 0 |
+| S2 | 94 | 20 | 9 | 65 | 0 |
 | S3 | 54 | 4 | 3 | 47 | 0 |
 | S4 | 5 | 0 | 1 | 4 | 0 |
-| **total** | **190** | **31** | **24** | **135** | **0** |
+| **total** | **190** | **32** | **24** | **134** | **0** |
 
 ## S1 (37)
 
@@ -143,7 +143,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `SRV-CM-05` | server-04-comms-integrations | AX | God module · transaction script | service.ts:224 | **OPEN** | One 957-line notifications service remains; ports expose ~27 mixed methods. |
 | `SRV-CM-06` | server-04-comms-integrations | SCALE | Hidden I/O · magic default | adapters/email/resend.ts:23 | **OPEN** | Verified 2026-11-29: the Resend adapter calls `fetch` directly with no timeout/abort and derives a default sender from credentials. |
 | `SRV-CM-07` | server-04-comms-integrations | SEC | Layer bypass | service.ts:596 | **OPEN** | Verified 2026-11-29: retry updates the delivery row to `queued` and then adds the queue job as two unreconciled steps (no outbox). |
-| `SRV-CM-08` | server-04-comms-integrations | AX | Shared kernel by accident | service.ts:922 | **OPEN** | `readGateMode`/`readTriggerMap` still cast `settings.integrations`; writer type still narrow. |
+| `SRV-CM-08` | server-04-comms-integrations | AX | Shared kernel by accident | service.ts:922 | **FIXED** | Fixed 2026-11-29: `TenantCommsIntegration` now declares `gateMode` (and owns the `CommsGateMode` union); `readGateMode` takes `{ integrations?: TenantIntegrations }` and reads the field directly — no `unknown` casts — and the gate module imports the owner's type instead of re-declaring it. `triggerMap` no longer exists in the code, so that half is moot. The regression gate is `pnpm -r typecheck` plus the existing gate-mode/fatigue behaviour tests. |
 | `SRV-CM-09` | server-04-comms-integrations | OPS | Hidden temporal coupling | schedules/service.ts:191 | **FIXED** | Fixed 2026-11-29: schedule execution is claimed atomically (migration 0033 adds `locked_until`/`locked_by`; `claimSchedule` is an UPDATE ... WHERE free-or-expired RETURNING, `releaseSchedule` only clears its own lease). `execute()` claims before inserting the run and releases in a finally, so two replicas cannot run the same schedule and a dead replica's lease expires. Tests: schedules/lease.test.ts (skip when claimed elsewhere; release on success and failure). |
 | `SRV-EX-03` | server-05-execution | OPS | Ambiguous ownership | workflows/service.ts:179; runner.ts:595,469 | **OPEN** | Verified 2026-11-29: `runSubWorkflow` creates a run unconditionally with no (parentRunId,parentStepId) lookup, and no step-effects ledger table exists. |
 | `SRV-EX-05` | server-05-execution | OPS | Event after the fact | workflows/service.ts:408-431; store.ts:147-155 | **OPEN** | Verified 2026-11-29: `cancelRun` reads without a claim and writes `cancelled`; the lease-token CAS can silently drop the write; no per-step status/abort check. |
@@ -155,7 +155,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `SRV-DO-04` | server-06-data-and-release | SEC | Convention over enforcement | domains/evidence/schema.ts:29 | **OPEN** | Verified 2026-11-29: `integrityHash` is declared (ports + column) and never computed; no GRANT/REVOKE roles exist, so immutability is convention-only. |
 | `SRV-DO-06` | server-06-data-and-release | OPS | Configuration sprawl (three schema lists) | packages/server/drizzle.config.ts:22 | **FIXED** | Fixed 2026-11-29: the runtime `drizzle.ts` schema now includes every module the migration config lists (21 = 21). The config also referenced `webhooks/inbound-schema.ts`, a file that no longer exists — removed. A guard test parses both files and fails on drift or on a reference to a missing schema file. Tests: packages/server/src/schema-lists.test.ts. |
 | `SRV-DO-07` | server-06-data-and-release | OPS | Ambiguous ownership (one journal, 18 owners) | packages/server/drizzle/0009_outstanding_jasper_sitwell.sql:1 | **OPEN** | Verified 2026-11-29: migrations still add NOT NULL columns without backfill and rebuild indexes non-concurrently; `classify` files ADD COLUMN as expand and is not in `verify`. |
-| `SRV-DO-08` | server-06-data-and-release | OPS | Duplicated source of truth (DDL in app code) | domains/analytics/adapters/clickhouse.ts:73 | **OPEN** | Verified 2026-11-29: ClickHouse schema is created/altered by app code (eight idempotent ALTERs) with no SQL ledger. |
+| `SRV-DO-08` | server-06-data-and-release | OPS | Duplicated source of truth (DDL in app code) | domains/analytics/adapters/clickhouse.ts:73 | **OPEN** | Parked 2026-11-29 (decision section 22): ClickHouse DDL is applied by application code at boot with no migration ledger; moving it to a versioned migrate step changes the deploy contract, so it needs a decision. |
 | `SRV-DO-09` | server-06-data-and-release | SCALE | Missing primitive (retention is opt-in) | shared/retention.ts:55 | **OPEN** | Parked 2026-11-29 (decision section 19): retention windows for `comms_deliveries`, `schedule_runs` and `document_ops` are a product choice; defaulting deletion without approval is not acceptable. The sweep infrastructure (`shared/retention.ts`) already exists and is env-configurable. |
 | `SRV-DO-10` | server-06-data-and-release | SCALE | Index designed per column, not per query | domains/schedules/schema.ts:50 | **OPEN** | Verified 2026-11-29: `schedule_runs` has no schedule_id index though the store filters it; several other hot indexes are missing/partial as cited. |
 | `SHD-01` | shared | DDD | Shared kernel by accident: another context's vocabulary | comms-providers.ts:1-26 | **OPEN** | Parked 2026-11-29 (decision section 21): moving the comms-provider vocabulary to `@noname/contracts` needs catalog to gain that workspace dependency, which requires an install this run does not perform. |
