@@ -5,7 +5,7 @@ import { NotFoundError, ValidationError } from "../../../shared/domain-error";
 import type { DocumentStorage } from "../../documents/ports";
 import { contentCollections, contentTeams } from "../../documents/schema";
 import { normalizeCollectionSlug } from "../../documents/shared/document-collection";
-import type { AuthorizationPort, RelationTuple } from "../authorization-port";
+import type { AuthorizationPort, RelationTuple } from "../ports";
 
 /** Revokes are independent Keto writes on different tuples — fan them out instead of awaiting
  * one at a time, so removing a user/team from a large collection is O(1) round-trips in wall

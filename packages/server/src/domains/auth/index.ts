@@ -9,8 +9,8 @@ import type { CommsContactStorage } from "../notifications/contacts";
 import type { NotificationsService } from "../notifications/ports";
 import { teamRoleAssignments } from "./adapters/zitadel/authorizations";
 import { zitadelProjectId } from "./adapters/zitadel/project-id";
-import type { AuthorizationPort } from "./authorization-port";
 import { createAuthRoutes } from "./http/api";
+import type { AuthorizationPort } from "./ports";
 import { createAuthProviderPublishHandler } from "./providers/publish";
 import { createScopeService } from "./scope/service";
 import { createAuthService } from "./service";
@@ -55,13 +55,6 @@ export function createAuthDomain(deps: {
 }
 
 export { loginWithCredentials } from "./adapters/zitadel/client";
-export type {
-  AuthNamespace,
-  AuthorizationPort,
-  AuthSubject,
-  RelationTuple,
-  ResourcePermission,
-} from "./authorization-port";
 export { createAuthorization, createTupleWriter } from "./create-authorization";
 export { denyUnless } from "./http/deny-unless";
 export {
@@ -77,5 +70,14 @@ export {
   requirePermission,
 } from "./http/guards";
 export { type PlatformOperator, requirePlatformOperator } from "./http/platform-guard";
-export type { AuthService, LoginCredentials, LoginResult } from "./ports";
+export type {
+  AuthNamespace,
+  AuthorizationPort,
+  AuthService,
+  AuthSubject,
+  LoginCredentials,
+  LoginResult,
+  RelationTuple,
+  ResourcePermission,
+} from "./ports";
 export { createAuthProviderPublishHandler } from "./providers/publish";

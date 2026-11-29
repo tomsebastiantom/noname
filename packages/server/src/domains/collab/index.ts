@@ -1,5 +1,5 @@
 import type { Database } from "../../drizzle";
-import type { AuthorizationPort } from "../auth/authorization-port";
+import type { AuthorizationPort } from "../auth/ports";
 import type {
   ContentDocumentService,
   DocumentStorage,

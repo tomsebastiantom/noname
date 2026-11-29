@@ -1,4 +1,4 @@
-import type { AuthorizationPort } from "../auth/authorization-port";
+import type { AuthorizationPort } from "../auth/ports";
 import type { AssetBinaryStorage } from "./assets/binary";
 import { createDocumentsRoutes } from "./http/api";
 import type { ContentValidator, DocumentStorage } from "./ports";

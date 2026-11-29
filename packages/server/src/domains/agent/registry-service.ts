@@ -18,7 +18,7 @@ import {
   ZitadelTokenError,
 } from "../../shared/zitadel-token";
 import { zitadelIssuer } from "../auth/adapters/zitadel/issuer";
-import type { AuthorizationPort } from "../auth/authorization-port";
+import type { AuthorizationPort } from "../auth/ports";
 import type { AgentRegistryStorage, RegisteredAgentRow } from "./adapters/registry-postgres";
 import { ORCHESTRATE_TOOL_IDS } from "./mastra/guards";
 import type { AgentProvisionerPort } from "./ports";

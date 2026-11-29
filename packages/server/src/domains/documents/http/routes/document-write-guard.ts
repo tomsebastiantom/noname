@@ -1,7 +1,7 @@
 import type { PermissionKey } from "@noname/auth";
 import type { Context } from "hono";
-import type { AuthorizationPort } from "../../../auth/authorization-port";
 import { denyUnless, denyUnlessDocumentAccess } from "../../../auth/http/middleware";
+import type { AuthorizationPort } from "../../../auth/ports";
 import type { DocumentStorage } from "../../ports";
 
 /** Platform permission + hybrid Keto when document id is known. */

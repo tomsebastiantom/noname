@@ -1,4 +1,4 @@
-import type { AuthorizationPort, AuthSubject } from "../../auth/authorization-port";
+import type { AuthorizationPort, AuthSubject } from "../../auth/ports";
 import type { AgentRunContext } from "./context";
 
 function agentSubject(agentSlug: string): AuthSubject {

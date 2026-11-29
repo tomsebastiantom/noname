@@ -1,4 +1,4 @@
-import type { AuthorizationPort } from "../../../auth/authorization-port";
+import type { AuthorizationPort } from "../../../auth/ports";
 import type { DocumentService, DocumentStorage } from "../../ports";
 
 export interface DocumentsRouteDeps {

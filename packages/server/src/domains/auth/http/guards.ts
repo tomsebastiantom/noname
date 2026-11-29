@@ -19,7 +19,7 @@ import { listProjectAuthorizations } from "../adapters/zitadel/authorizations";
 import { zitadelIssuer } from "../adapters/zitadel/issuer";
 import { resolveZitadelJwk } from "../adapters/zitadel/jwks";
 import { zitadelProjectIdOrNull } from "../adapters/zitadel/project-id";
-import type { AuthSubject } from "../authorization-port";
+import type { AuthSubject } from "../ports";
 import { bearerToken, resolveAccessToken } from "./token-source";
 import { verifiedTokenPayload } from "./verified-token";
 

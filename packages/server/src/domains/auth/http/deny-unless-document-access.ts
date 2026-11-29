@@ -1,6 +1,6 @@
 import type { AuthActor, PermissionKey } from "@noname/auth";
 import type { Context } from "hono";
-import type { AuthorizationPort, ResourcePermission } from "../authorization-port";
+import type { AuthorizationPort, ResourcePermission } from "../ports";
 import { authSubjectFromActor, isStoreAdmin, requireActorPermission } from "./guards";
 
 /** Hybrid doc access: Postgres folder → Keto Collection check; fallback Document direct/share. */

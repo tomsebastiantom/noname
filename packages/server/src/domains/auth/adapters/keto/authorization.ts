@@ -6,7 +6,7 @@ import type {
   RelationTuple,
   RelationTupleFilter,
   TupleSubjectType,
-} from "../../authorization-port";
+} from "../../ports";
 
 function parseListedTuple(raw: Record<string, unknown>): RelationTuple | null {
   const namespace = raw.namespace;
