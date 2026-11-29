@@ -600,8 +600,8 @@
     "Verified 2026-11-29: the composite executor is now a two-branch dispatch (`orchestrate` -> mastra, else legacy); the long type-tag switch is gone, the tag branch remains."
   ],
   "SRV-EX-03": [
-    "OPEN",
-    "Verified 2026-11-29: `runSubWorkflow` creates a run unconditionally with no (parentRunId,parentStepId) lookup, and no step-effects ledger table exists."
+    "FIXED",
+    "Fixed 2026-11-29: a `workflow` step looks up the child it already started by (parentRunId, parentStepId) — new port method `findChildRun` in the postgres and memory stores — and `decideChildRun` reuses a finished child, refuses to duplicate a running one, and creates a fresh child only after a failure. Tests: workflows/subworkflow-retry.test.ts."
   ],
   "SRV-EX-04": [
     "PARTIAL",

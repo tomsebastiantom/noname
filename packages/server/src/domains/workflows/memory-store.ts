@@ -159,6 +159,18 @@ export function createMemoryWorkflowStore(): WorkflowRunStore {
       return entry;
     },
 
+    async findChildRun(orgId, parentRunId, parentStepId) {
+      return (
+        [...runs]
+          .reverse()
+          .find(
+            (candidate) =>
+              candidate.orgId === orgId &&
+              candidate.parentRunId === parentRunId &&
+              candidate.parentStepId === parentStepId,
+          ) ?? null
+      );
+    },
     async cancelRun(orgId, id, at) {
       const entry = runs.find((candidate) => candidate.orgId === orgId && candidate.id === id);
       if (!entry || ["done", "failed", "cancelled"].includes(entry.status)) return null;

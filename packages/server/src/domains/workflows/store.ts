@@ -217,6 +217,21 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
       return rows[0] ? toRunFromRaw(rows[0]) : null;
     },
 
+    async findChildRun(orgId, parentRunId, parentStepId) {
+      const [row] = await db
+        .select()
+        .from(workflowRuns)
+        .where(
+          and(
+            eq(workflowRuns.orgId, orgId),
+            eq(workflowRuns.parentRunId, parentRunId),
+            eq(workflowRuns.parentStepId, parentStepId),
+          ),
+        )
+        .orderBy(desc(workflowRuns.startedAt))
+        .limit(1);
+      return row ? toRunFromRaw(row) : null;
+    },
     async cancelRun(orgId, id, at) {
       const result = await db.execute(sql`
         update workflow_runs set

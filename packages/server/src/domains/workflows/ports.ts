@@ -110,6 +110,12 @@ export interface WorkflowRunStore {
   findPublishedByName(orgId: string, name: string): Promise<WorkflowDefinitionRow | null>;
 
   createRun(input: CreateRunInput): Promise<WorkflowRunRow>;
+  /** The child run a `workflow` step already started, if any (newest first). */
+  findChildRun(
+    orgId: string,
+    parentRunId: string,
+    parentStepId: string,
+  ): Promise<WorkflowRunRow | null>;
   getRun(orgId: string, id: string): Promise<WorkflowRunRow | null>;
   saveRun(run: WorkflowRunRow): Promise<void>;
   listDueRuns(now: Date, limit: number): Promise<WorkflowRunRow[]>;

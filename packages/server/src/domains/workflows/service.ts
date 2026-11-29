@@ -139,6 +139,22 @@ async function mapWithConcurrency<T, R>(
 /** How deep a sub-workflow chain may go before it is refused. */
 const MAX_SUB_WORKFLOW_DEPTH = 5;
 
+/**
+ * What a retried `workflow` step should do with a child it may already have.
+ *
+ * Reuse a finished one (a parent crash after the child completed must not start a second child); refuse to
+ * duplicate one that is still running; create a fresh child after a failure, because a failed child is a
+ * deliberate retry rather than an idempotency violation.
+ */
+export function decideChildRun(
+  existing: WorkflowRunRow | null,
+): { kind: "create" } | { kind: "reuse"; run: WorkflowRunRow } | { kind: "refuse" } {
+  if (!existing) return { kind: "create" };
+  if (existing.status === "done") return { kind: "reuse", run: existing };
+  if (existing.status === "running") return { kind: "refuse" };
+  return { kind: "create" };
+}
+
 export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowService {
   const now = () => deps.now?.() ?? new Date();
 
@@ -175,6 +191,19 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
     }
     const first = validated.document.steps[0];
     if (!first) throw new Error(`"${request.name}" has no steps`);
+
+    const existing = await deps.store.findChildRun(
+      request.orgId,
+      request.parentRunId,
+      request.parentStepId,
+    );
+    const decision = decideChildRun(existing);
+    if (decision.kind === "reuse") {
+      return { runId: decision.run.id, status: "done", facts: decision.run.facts };
+    }
+    if (decision.kind === "refuse") {
+      throw new Error(`sub-workflow step ${request.parentStepId} already has a running child run`);
+    }
 
     const child = await deps.store.createRun({
       orgId: request.orgId,

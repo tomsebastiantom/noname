@@ -25,10 +25,10 @@ generated from the status JSON; the summary is computed from the rows.
 | Severity | Findings | Fixed | Partial | Open | Unverified |
 |---|---|---|---|---|---|
 | S1 | 37 | 8 | 11 | 18 | 0 |
-| S2 | 94 | 24 | 9 | 61 | 0 |
+| S2 | 94 | 25 | 9 | 60 | 0 |
 | S3 | 54 | 5 | 4 | 45 | 0 |
 | S4 | 5 | 0 | 1 | 4 | 0 |
-| **total** | **190** | **37** | **25** | **128** | **0** |
+| **total** | **190** | **38** | **25** | **127** | **0** |
 
 ## S1 (37)
 
@@ -145,7 +145,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `SRV-CM-07` | server-04-comms-integrations | SEC | Layer bypass | service.ts:596 | **OPEN** | Verified 2026-11-29: retry updates the delivery row to `queued` and then adds the queue job as two unreconciled steps (no outbox). |
 | `SRV-CM-08` | server-04-comms-integrations | AX | Shared kernel by accident | service.ts:922 | **FIXED** | Fixed 2026-11-29: `TenantCommsIntegration` now declares `gateMode` (and owns the `CommsGateMode` union); `readGateMode` takes `{ integrations?: TenantIntegrations }` and reads the field directly — no `unknown` casts — and the gate module imports the owner's type instead of re-declaring it. `triggerMap` no longer exists in the code, so that half is moot. The regression gate is `pnpm -r typecheck` plus the existing gate-mode/fatigue behaviour tests. |
 | `SRV-CM-09` | server-04-comms-integrations | OPS | Hidden temporal coupling | schedules/service.ts:191 | **FIXED** | Fixed 2026-11-29: schedule execution is claimed atomically (migration 0033 adds `locked_until`/`locked_by`; `claimSchedule` is an UPDATE ... WHERE free-or-expired RETURNING, `releaseSchedule` only clears its own lease). `execute()` claims before inserting the run and releases in a finally, so two replicas cannot run the same schedule and a dead replica's lease expires. Tests: schedules/lease.test.ts (skip when claimed elsewhere; release on success and failure). |
-| `SRV-EX-03` | server-05-execution | OPS | Ambiguous ownership | workflows/service.ts:179; runner.ts:595,469 | **OPEN** | Verified 2026-11-29: `runSubWorkflow` creates a run unconditionally with no (parentRunId,parentStepId) lookup, and no step-effects ledger table exists. |
+| `SRV-EX-03` | server-05-execution | OPS | Ambiguous ownership | workflows/service.ts:179; runner.ts:595,469 | **FIXED** | Fixed 2026-11-29: a `workflow` step looks up the child it already started by (parentRunId, parentStepId) — new port method `findChildRun` in the postgres and memory stores — and `decideChildRun` reuses a finished child, refuses to duplicate a running one, and creates a fresh child only after a failure. Tests: workflows/subworkflow-retry.test.ts. |
 | `SRV-EX-05` | server-05-execution | OPS | Event after the fact | workflows/service.ts:408-431; store.ts:147-155 | **FIXED** | Fixed 2026-11-29: `cancelRun` is one conditional UPDATE (status not terminal -> cancelled, RETURNING) in the port, postgres and memory stores; a lost race returns no row and the service reports 409 instead of claiming a cancel whose save was dropped by the terminal-status guard. Tests: workflows/cancel-race.test.ts (lost race reports 409 and never saves; CAS success cancels and appends the event). |
 | `SRV-EX-06` | server-05-execution | SM | Duplicated code | agent/service.ts:43 + 10 queue files; runner.ts:201,699 | **OPEN** | Verified 2026-11-29: retry is a hand-rolled loop with no delay/jitter, and BullMQ retry literals remain; no shared RetryPolicy. |
 | `SRV-EX-07` | server-05-execution | SCALE | Magic number in a caller | bootstrap.ts:872; service.ts:336; schedules/worker.ts:56 | **FIXED** | 2026-11-29: both halves closed — the scheduler uses the exported `WORKFLOW_SWEEP_LIMIT` (500) instead of the literal 50, and scheduled handlers now hold an execution lease, so replicas no longer duplicate the sweep. Tests: workflows/sweep-limit.test.ts and schedules/lease.test.ts. |
