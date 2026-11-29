@@ -3,6 +3,7 @@ import { deepClone } from "../merge";
 import type { ContentTypeSchema, DocumentDTO, DocumentStorage } from "../ports";
 import { documentIdFromRef } from "../refs";
 import { resolveTenantLocales } from "../shared/locale";
+import { type SettingsReader, storageSettingsReader } from "../shared/settings-reader";
 
 export function buildContentData(
   schema: ContentTypeSchema,
@@ -161,6 +162,7 @@ export async function prepareContentWrite(
     role?: string;
     existingData?: Record<string, unknown>;
     isCreate: boolean;
+    readSettings?: SettingsReader;
   },
 ): Promise<{ data: Record<string, unknown> }> {
   const schemaRow = await storage.findContentTypeByName(orgId, type);
@@ -168,7 +170,11 @@ export async function prepareContentWrite(
 
   validateFieldWritePermissions(schemaRow.schema.fields, payload, options.role);
 
-  const { locales } = await resolveTenantLocales(storage, orgId);
+  const { locales } = await resolveTenantLocales(
+    storage,
+    orgId,
+    options.readSettings ?? storageSettingsReader(storage),
+  );
 
   const built = buildContentData(
     schemaRow.schema,

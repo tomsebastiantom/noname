@@ -7,6 +7,7 @@ import { contentSearchMeta } from "../shared/content-search-meta";
 import { extractCollectionFromBody } from "../shared/document-collection";
 import { pickLocalizedValue, resolveTenantLocales } from "../shared/locale";
 import { resolveRichTextFieldValue } from "../shared/richtext-field-resolve";
+import { type SettingsReader, storageSettingsReader } from "../shared/settings-reader";
 import { contentValidator } from "../validation/validator";
 import { filterReadFields, prepareContentWrite } from "./content-write";
 import { requireContentEntry } from "./document-guards";
@@ -14,6 +15,8 @@ import { requireContentEntry } from "./document-guards";
 export interface ContentServiceOptions {
   onContentPublished?: (orgId: string, type: string, id: string) => Promise<void>;
   getAsset?: (orgId: string, documentId: string) => Promise<AssetDTO | null>;
+  /** Cached tenant-settings reader (one lookup per request); defaults to a direct storage read. */
+  getSettings?: SettingsReader;
 }
 
 export function createContentService(
@@ -21,6 +24,8 @@ export function createContentService(
   validator: typeof contentValidator = contentValidator,
   options: ContentServiceOptions = {},
 ): ContentDocumentService {
+  const readSettings = options.getSettings ?? storageSettingsReader(storage);
+
   return {
     async create(orgId, type, data, opts) {
       const { collectionId, data: contentData } = extractCollectionFromBody(data);
@@ -34,6 +39,7 @@ export function createContentService(
           locale: opts?.locale,
           role: opts?.role,
           isCreate: true,
+          readSettings,
         },
       );
 
@@ -209,7 +215,7 @@ export function createContentService(
       }
 
       const schema = await storage.findContentTypeByName(orgId, type);
-      const { defaultLocale } = await resolveTenantLocales(storage, orgId);
+      const { defaultLocale } = await resolveTenantLocales(storage, orgId, readSettings);
 
       const resolved: Record<string, unknown> = {};
       if (!schema) return row.data;
@@ -230,6 +236,7 @@ export function createContentService(
             locale,
             storage,
             options.getAsset,
+            readSettings,
           );
         }
         resolved[field.key] = resolvedValue;

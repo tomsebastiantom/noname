@@ -24,12 +24,14 @@ export function createDocumentsService(
   const contentTypes = createContentTypesService(storage);
   const tenantSettings = createTenantSettingsService(storage);
   const assets = createAssetsService(storage);
+  const getSettings = (orgId: string) => tenantSettings.get(orgId);
   const content = createContentService(storage, validator, {
     ...options,
     getAsset: (orgId, documentId) => assets.get(orgId, documentId),
+    getSettings,
   });
   const layout = createLayoutService(storage);
-  const pages = createPagesService(storage);
+  const pages = createPagesService(storage, getSettings);
 
   return {
     contentTypes,
@@ -39,7 +41,7 @@ export function createDocumentsService(
     assets,
     pages,
     async resolveRefs(orgId, ids, locale, refOptions) {
-      const ts = await storage.getTenantSettings(orgId);
+      const ts = await getSettings(orgId);
       const defaultLocale = ts?.defaultLocale ?? DEFAULT_DEFAULT_LOCALE;
       const resolvedLocale = locale?.trim() || defaultLocale;
       return resolveDocumentRefs(

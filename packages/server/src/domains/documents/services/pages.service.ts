@@ -2,6 +2,7 @@ import { eventBus } from "../../../shared/event-bus";
 import { PageEvents, PageTreeEvents } from "../events";
 import type { DocumentStorage, PageDTO, PageTreeDTO, PageTreeService } from "../ports";
 import { isPublished } from "../shared/document-status";
+import { type SettingsReader, storageSettingsReader } from "../shared/settings-reader";
 import { DEFAULT_DEFAULT_LOCALE } from "./constants";
 import { toRoutingPageView } from "./routing-page";
 
@@ -12,7 +13,10 @@ export function normalizeRoutePath(url: string): string {
   return path.replace(/\/+$/, "") || "/";
 }
 
-export function createPagesService(storage: DocumentStorage): PageTreeService {
+export function createPagesService(
+  storage: DocumentStorage,
+  readSettings: SettingsReader = storageSettingsReader(storage),
+): PageTreeService {
   return {
     async resolveByUrl(orgId, url, locale) {
       const tree = await storage.findDocument(orgId, "page_tree", "main");
@@ -22,7 +26,7 @@ export function createPagesService(storage: DocumentStorage): PageTreeService {
           | Array<{ id: string; slug: Record<string, string>; pageId: string }>
           | undefined) ?? [];
 
-      const ts = await storage.getTenantSettings(orgId);
+      const ts = await readSettings(orgId);
       const defaultLocale = ts?.defaultLocale ?? DEFAULT_DEFAULT_LOCALE;
       const normalized = normalizeRoutePath(url);
 

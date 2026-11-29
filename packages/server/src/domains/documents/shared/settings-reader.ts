@@ -1,0 +1,15 @@
+import type { DocumentStorage } from "../ports";
+
+/**
+ * How a documents operation reads tenant settings. The domain wires this to the cached
+ * `tenantSettings.get`, so every read on a request shares one lookup; the storage fallback exists for
+ * tests and for code that genuinely has only a storage handle.
+ */
+export type SettingsReader = (
+  orgId: string,
+) => Promise<{ locales?: string[]; defaultLocale?: string } | null>;
+
+export const storageSettingsReader =
+  (storage: DocumentStorage): SettingsReader =>
+  (orgId) =>
+    storage.getTenantSettings(orgId);

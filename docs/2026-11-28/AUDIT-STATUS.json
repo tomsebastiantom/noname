@@ -524,8 +524,8 @@
     "Fixed 2026-11-29: `documents/refs/resolve.ts` no longer awaits `findDocumentById` per reference. The storage port gains `findDocumentsByIds` (one IN query) and `findSnapshotDocuments` (one query matched by type/key/segment for preview); the resolver batches both. Asset references still use the injected single-row reader (bounded to asset refs). Tests: refs/resolve.test.ts asserts one batched call for repeated ids and the batched snapshot lookup."
   ],
   "SRV-CX-08": [
-    "OPEN",
-    "Verified 2026-11-29: four callers still read `storage.getTenantSettings` directly (`locale.ts:13`, `richtext-field-resolve.ts:26`, `pages.service.ts:25`, `service.ts:42`); only the fifth uses the cached service."
+    "FIXED",
+    "Fixed 2026-11-29: the four direct `storage.getTenantSettings` reads (locale, rich-text, pages, documents resolveRefs) now go through a `SettingsReader` wired to the cached `tenantSettings.get`, so a request shares one lookup; the only remaining direct read is inside the cache service itself. Content write/read, pages, rich text and ref resolution all accept the reader (default: storage, for tests). Tests: documents/shared/locale.test.ts (reader used, storage untouched; defaults on null)."
   ],
   "SRV-CX-09": [
     "OPEN",

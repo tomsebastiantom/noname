@@ -7,6 +7,7 @@ import {
 import type { AssetDTO, DocumentStorage } from "../ports";
 import { resolveDocumentRefs } from "../refs/resolve";
 import { DEFAULT_DEFAULT_LOCALE } from "../services/constants";
+import { type SettingsReader, storageSettingsReader } from "./settings-reader";
 
 type GetAsset = (orgId: string, documentId: string) => Promise<AssetDTO | null>;
 
@@ -16,6 +17,7 @@ export async function resolveRichTextFieldValue(
   locale: string,
   storage: DocumentStorage,
   getAsset: GetAsset,
+  readSettings: SettingsReader = storageSettingsReader(storage),
 ): Promise<unknown> {
   if (!isRichTextDocument(value)) return value;
 
@@ -23,7 +25,7 @@ export async function resolveRichTextFieldValue(
   collectRichTextEmbedIds(value.content, ids);
   if (ids.size === 0) return value;
 
-  const ts = await storage.getTenantSettings(orgId);
+  const ts = await readSettings(orgId);
   const defaultLocale = ts?.defaultLocale ?? DEFAULT_DEFAULT_LOCALE;
   const resolved = await resolveDocumentRefs(
     storage,
@@ -50,11 +52,19 @@ export async function resolveRichTextFieldsInRecord(
   locale: string,
   storage: DocumentStorage,
   getAsset: GetAsset,
+  readSettings: SettingsReader = storageSettingsReader(storage),
 ): Promise<Record<string, unknown>> {
   const out: Record<string, unknown> = { ...data };
   for (const [key, type] of fieldTypes) {
     if (type !== "richText" || out[key] === undefined) continue;
-    out[key] = await resolveRichTextFieldValue(out[key], orgId, locale, storage, getAsset);
+    out[key] = await resolveRichTextFieldValue(
+      out[key],
+      orgId,
+      locale,
+      storage,
+      getAsset,
+      readSettings,
+    );
   }
   return out;
 }
