@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { upgradeWebSocket } from "@hono/node-server";
 import type { AuthActor } from "@noname/auth";
+import { parseCollabPresenceClientMessage } from "@noname/documents";
 import type { Hono } from "hono";
 import type { WSContext } from "hono/ws";
 import { getOrgId } from "../../shared/org";
@@ -11,7 +12,6 @@ import type { DocumentStorage, LayoutDocumentService } from "../documents/ports"
 import { mintCollabTicket, verifyCollabTicket } from "./collab-ticket";
 import { canEditLayoutDocument } from "./layout-access";
 import type { LayoutCollabRoomManager } from "./layout-room";
-import { parseCollabPresenceClientMessage } from "./presence";
 import { canEditContentDocument } from "./richtext-access";
 import {
   mintRichTextCollabTicket,

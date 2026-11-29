@@ -1,5 +1,19 @@
 export { specProps } from "./catalog-props";
 export {
+  type CollabAgentTaskServerMessage,
+  type CollabPeerPresence,
+  type CollabPresenceClientMessage,
+  type CollabPresenceServerMessage,
+  type CollabPresenceUpdate,
+  collabPeersForRecipient,
+  parseCollabAgentTaskServerMessage,
+  parseCollabPresenceClientMessage,
+  parseCollabPresenceServerMessage,
+  serializeCollabAgentTaskServerMessage,
+  serializeCollabPresenceClientMessage,
+  serializeCollabPresenceServerMessage,
+} from "./collab-presence";
+export {
   buildContentSearchText,
   contentSearchExcerpt,
   isSearchableContentField,

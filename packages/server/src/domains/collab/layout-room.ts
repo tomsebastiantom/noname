@@ -1,5 +1,13 @@
 import * as Automerge from "@automerge/automerge";
 import { type DocHandle, type PeerId, Repo } from "@automerge/automerge-repo/slim";
+import {
+  type CollabAgentTaskServerMessage,
+  type CollabPeerPresence,
+  type CollabPresenceClientMessage,
+  collabPeersForRecipient,
+  serializeCollabAgentTaskServerMessage,
+  serializeCollabPresenceServerMessage,
+} from "@noname/documents";
 import type { WSContext } from "hono/ws";
 import type { Database } from "../../drizzle";
 import { NotFoundError, ValidationError } from "../../shared/domain-error";
@@ -16,14 +24,6 @@ import type { CollabAutomergeChunkStore } from "./collab-automerge-chunk-store";
 import { onCollabRelayMessage, publishCollabRelay } from "./collab-redis-relay";
 import { resolveLayoutCollabDocumentId } from "./layout-collab-document-id";
 import { PostgresAutomergeStorageAdapter } from "./postgres-automerge-storage";
-import {
-  type CollabAgentTaskServerMessage,
-  type CollabPeerPresence,
-  type CollabPresenceClientMessage,
-  collabPeersForRecipient,
-  serializeCollabAgentTaskServerMessage,
-  serializeCollabPresenceServerMessage,
-} from "./presence";
 import { LayoutCollabNetworkAdapter } from "./repo-network-hub";
 
 const SNAPSHOT_DEBOUNCE_MS = 5_000;

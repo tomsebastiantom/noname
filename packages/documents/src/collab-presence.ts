@@ -1,3 +1,12 @@
+/**
+ * Collaborative-editing presence protocol: one owner.
+ *
+ * The client and the server used to carry a copy each (debt R3). The wire types, the pure parsers
+ * and the serializers live here; transport stays on each side. The server's validation is canonical:
+ * cursor values are clamped, display names are bounded, and a malformed client message is rejected
+ * instead of being silently dropped (the sync path still coerces unknown peer kinds to "human").
+ */
+
 export type CollabPeerPresence = {
   peerId: string;
   userId: string;
@@ -6,6 +15,13 @@ export type CollabPeerPresence = {
   selectedElementId: string | null;
   cursorX: number | null;
   cursorY: number | null;
+};
+
+export type CollabPresenceUpdate = {
+  peerKind?: "human" | "agent";
+  selectedElementId?: string | null;
+  cursorX?: number | null;
+  cursorY?: number | null;
 };
 
 export type CollabPresenceClientMessage = {
@@ -83,36 +99,40 @@ export function parseCollabPresenceClientMessage(raw: string): CollabPresenceCli
   }
 }
 
-export function serializeCollabPresenceServerMessage(message: CollabPresenceServerMessage): string {
-  return JSON.stringify(message);
-}
+export function parseCollabPresenceServerMessage(raw: string): CollabPresenceServerMessage | null {
+  if (raw.length > 32_768) return null;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    const record = parsed as Record<string, unknown>;
+    if (record.type !== "presence-sync" || typeof record.selfPeerId !== "string") return null;
+    if (!Array.isArray(record.peers)) return null;
 
-export function serializeCollabPresenceClientMessage(message: CollabPresenceClientMessage): string {
-  return JSON.stringify(message);
-}
-
-export function serializeCollabAgentTaskServerMessage(
-  message: CollabAgentTaskServerMessage,
-): string {
-  return JSON.stringify(message);
-}
-
-/** Per-recipient view — hide same-account human tabs (Google Docs style). */
-export function collabPeersForRecipient(
-  peers: CollabPeerPresence[],
-  recipient: { peerId: string; userId: string; peerKind: "human" | "agent" },
-): CollabPeerPresence[] {
-  return peers.filter((peer) => {
-    if (
-      recipient.peerKind === "human" &&
-      peer.peerKind === "human" &&
-      peer.userId === recipient.userId &&
-      peer.peerId !== recipient.peerId
-    ) {
-      return false;
+    const peers: CollabPeerPresence[] = [];
+    for (const item of record.peers) {
+      if (!item || typeof item !== "object" || Array.isArray(item)) return null;
+      const peer = item as Record<string, unknown>;
+      if (typeof peer.peerId !== "string" || typeof peer.userId !== "string") return null;
+      const peerKind =
+        peer.peerKind === "agent" || peer.peerKind === "human" ? peer.peerKind : "human";
+      peers.push({
+        peerId: peer.peerId,
+        userId: peer.userId,
+        peerKind,
+        displayName: typeof peer.displayName === "string" ? peer.displayName : null,
+        selectedElementId:
+          typeof peer.selectedElementId === "string" ? peer.selectedElementId : null,
+        cursorX:
+          typeof peer.cursorX === "number" && Number.isFinite(peer.cursorX) ? peer.cursorX : null,
+        cursorY:
+          typeof peer.cursorY === "number" && Number.isFinite(peer.cursorY) ? peer.cursorY : null,
+      });
     }
-    return true;
-  });
+
+    return { type: "presence-sync", selfPeerId: record.selfPeerId, peers };
+  } catch {
+    return null;
+  }
 }
 
 export function parseCollabAgentTaskServerMessage(
@@ -140,4 +160,36 @@ export function parseCollabAgentTaskServerMessage(
   } catch {
     return null;
   }
+}
+
+export function serializeCollabPresenceClientMessage(message: CollabPresenceClientMessage): string {
+  return JSON.stringify(message);
+}
+
+export function serializeCollabPresenceServerMessage(message: CollabPresenceServerMessage): string {
+  return JSON.stringify(message);
+}
+
+export function serializeCollabAgentTaskServerMessage(
+  message: CollabAgentTaskServerMessage,
+): string {
+  return JSON.stringify(message);
+}
+
+/** Per-recipient view: hide same-account human tabs (Google Docs style). */
+export function collabPeersForRecipient(
+  peers: CollabPeerPresence[],
+  recipient: { peerId: string; userId: string; peerKind: "human" | "agent" },
+): CollabPeerPresence[] {
+  return peers.filter((peer) => {
+    if (
+      recipient.peerKind === "human" &&
+      peer.peerKind === "human" &&
+      peer.userId === recipient.userId &&
+      peer.peerId !== recipient.peerId
+    ) {
+      return false;
+    }
+    return true;
+  });
 }

@@ -1,4 +1,5 @@
 import { type DocHandle, Repo } from "@automerge/automerge-repo/slim";
+import { serializeCollabPresenceClientMessage } from "@noname/documents";
 import { ServiceUnavailableError } from "../../../shared/domain-error";
 import {
   type AutomergeSpecDoc,
@@ -9,7 +10,6 @@ import { awaitCollabDocHandle } from "../../collab/await-collab-doc-handle";
 import { mintCollabTicket } from "../../collab/collab-ticket";
 import { resolveLayoutCollabDocumentId } from "../../collab/layout-collab-document-id";
 import { LayoutCollabWsClient, layoutCollabWsUrl } from "../../collab/layout-collab-ws-client";
-import { serializeCollabPresenceClientMessage } from "../../collab/presence";
 import { validateSpec } from "../../documents";
 import { formatCollabApplyError } from "./collab-apply-error";
 
