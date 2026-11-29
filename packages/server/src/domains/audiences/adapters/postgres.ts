@@ -1,6 +1,7 @@
 import { and, desc, eq, gt, gte, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import { StorageError } from "../../../shared/domain-error";
+import { translatePostgresError } from "../../../shared/postgres-errors";
 import type {
   AudienceDefinition,
   AudienceDefinitionVersion,
@@ -29,7 +30,14 @@ import {
 export function createPostgresAudienceStorage(db: Database): AudienceStorage {
   return {
     async createDefinition(orgId, key, actorId) {
-      const [row] = await db.insert(audienceDefinitions).values({ orgId, key }).returning();
+      const [row] = await db
+        .insert(audienceDefinitions)
+        .values({ orgId, key })
+        .returning()
+        // (orgId, key) is unique; a duplicate key is a conflict, not a storage fault.
+        .catch((error: unknown) => {
+          throw translatePostgresError(error, { orgId, key });
+        });
       if (!row) throw new StorageError("Failed to create audience");
       await audit(db, orgId, actorId, key, "definition.created", null);
       return mapDefinition(row);
