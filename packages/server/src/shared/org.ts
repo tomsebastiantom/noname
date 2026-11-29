@@ -6,7 +6,7 @@ import {
   EDGE_ASSERTION_HEADER,
   edgeAssertionConfigFromEnv,
   verifyAssertionHeader,
-} from "../domains/auth/http/middleware";
+} from "../domains/auth/edge-assertion";
 
 export const ORG_ID_KEY = "orgId";
 export const USER_ID_KEY = "userId";
