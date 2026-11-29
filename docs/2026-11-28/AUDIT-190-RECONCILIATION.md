@@ -25,10 +25,10 @@ generated from the status JSON; the summary is computed from the rows.
 | Severity | Findings | Fixed | Partial | Open | Unverified |
 |---|---|---|---|---|---|
 | S1 | 37 | 7 | 9 | 21 | 0 |
-| S2 | 94 | 6 | 6 | 74 | 8 |
-| S3 | 54 | 0 | 0 | 41 | 13 |
-| S4 | 5 | 0 | 1 | 2 | 2 |
-| **total** | **190** | **13** | **16** | **138** | **23** |
+| S2 | 94 | 6 | 7 | 81 | 0 |
+| S3 | 54 | 0 | 1 | 53 | 0 |
+| S4 | 5 | 0 | 1 | 4 | 0 |
+| **total** | **190** | **13** | **18** | **159** | **0** |
 
 ## S1 (37)
 
@@ -106,21 +106,21 @@ generated from the status JSON; the summary is computed from the rows.
 | `EVAL-04` | eval | AX | Duplicated source of truth (cache identity ≠ assertion) | index.ts:49-59 | **OPEN** | Verified 2026-11-29: `checksVersionOf` hashes only `{id, defaultLevel, emits}` + config, so an edited assertion body or threshold leaves the cache key identical. |
 | `EVAL-05` | eval | SCALE | Hidden cap (coverage never asserted) | checks/routes.ts:97 | **OPEN** | Verified 2026-11-29: routes are truncated by `.slice(0, maxRoutes)` with no expected-vs-measured assertion. |
 | `EVAL-06` | eval | OPS | Inconsistent error taxonomy | checks/routes.ts:230-237 | **OPEN** | Verified 2026-11-29: a non-OK response maps to `fail/error` with no error kind, and a thrown fetch collapses to `status: 0`. |
-| `EVAL-07` | eval | DX | Duplicated source of truth (run envelope ×4) | domains/eval/gate.ts:25 | **UNVERIFIED** | — |
-| `EVAL-08` | eval | AX | God module (identity inside a measurement package) | domains/tenant-registry/provisioning/adapters/zitadel.ts:1 | **UNVERIFIED** | — |
-| `EVAL-09` | eval | SEC | Convention over enforcement (cache trusts its writers) | domains/eval/api.ts:212-228 | **UNVERIFIED** | — |
+| `EVAL-07` | eval | DX | Duplicated source of truth (run envelope ×4) | domains/eval/gate.ts:25 | **OPEN** | Envelope declared four times (server gate, eval types, eval HTTP api, CLI); no shared runSchema; gate drops detail. |
+| `EVAL-08` | eval | AX | God module (identity inside a measurement package) | domains/tenant-registry/provisioning/adapters/zitadel.ts:1 | **PARTIAL** | Provisioning no longer imports eval, but eval still mints/caches machine credentials itself. |
+| `EVAL-09` | eval | SEC | Convention over enforcement (cache trusts its writers) | domains/eval/api.ts:212-228 | **OPEN** | PUT stores the raw unknown body after only a counts check; `/checks/:key` accepts any ≤300-char key. |
 | `EXT-03` | extensions | SEC/AX | Declarations without enforcement (no grant) | extensions/src/index.ts:15-21 | **OPEN** | Verified 2026-11-29: `ExtensionModule` has no permissions/grant/hostApiVersion; the capability gate is still a boolean `isExtensionInstalled`. |
 | `EXT-04` | extensions | AX/DDD | Ambiguous ownership — two writers, one blob | redis-manifest-store.ts:19-29 | **OPEN** | Verified 2026-11-29: install state is one mutable JSON document written read-modify-write by two writers (documents adapter and tenant worker) with no revision/CAS. |
 | `EXT-05` | extensions | AX/OPS | Lifecycle is a flag flip; no teardown | catalog-loader.ts:105-117 | **OPEN** | Verified 2026-11-29: extension lifecycle is a module-scope `wiredLifecycle` set plus a `window.addEventListener`; listeners are never removed and there is no teardown. |
 | `EXT-06` | extensions | SCALE/SEC | Tenant source compiled in-process; timeout does not cancel | bundler.ts:214-228 | **OPEN** | Verified 2026-11-29: `withBuildTimeout` rejects on a timer without closing the compiler; rspack runs in-process at concurrency 2 by default. |
 | `EXT-07` | extensions | SCALE/SM | Cart read-modify-write + broadcast amplification | cart.ts:209-214 | **OPEN** | Verified 2026-11-29: `saveCartItems` posts the whole client-computed array derived from a prior read with no revision; the update event has 5 dispatch sites and 2 listeners. |
 | `EXT-08` | extensions | AX/SM | Three hand-rolled HTTP clients; no timeout | cart.ts:9-21 | **OPEN** | Verified 2026-11-29: cart/extension clients use raw `fetch` with no `AbortSignal`; no timeout handling exists in `packages/extensions/src`. |
-| `FIX-01` | fixtures | AX | Ambiguous ownership — one payload, two manifests, two lifecycles | package.json:16-18 | **UNVERIFIED** | — |
-| `LAY-01` | layout-defaults | DX/AX | No validation of defaults against the catalogue props | index.ts:50; layout-helpers.ts:14-18; manifest.ts:128 | **UNVERIFIED** | — |
-| `LAY-02` | layout-defaults | DDD | Product spec carries tenant identity (brand data in a shared default) | specs.ts:43-64 vs RFC :773 | **UNVERIFIED** | — |
-| `LAY-04` | layout-defaults | OPS | No update path: a published default is never re-synced | layout-defaults.ts:77-85; index.ts:57 | **UNVERIFIED** | — |
+| `FIX-01` | fixtures | AX | Ambiguous ownership — one payload, two manifests, two lifecycles | package.json:16-18 | **OPEN** | @noname/fixtures is still a server devDependency and a seeding runtime dependency; no ownership note. |
+| `LAY-01` | layout-defaults | DX/AX | No validation of defaults against the catalogue props | index.ts:50; layout-helpers.ts:14-18; manifest.ts:128 | **OPEN** | `validateSpec` only checks object-ness; published specs stay `Record<string, unknown>`. |
+| `LAY-02` | layout-defaults | DDD | Product spec carries tenant identity (brand data in a shared default) | specs.ts:43-64 vs RFC :773 | **OPEN** | `loginSpec` still hardcodes the brand title/subtitle. |
+| `LAY-04` | layout-defaults | OPS | No update path: a published default is never re-synced | layout-defaults.ts:77-85; index.ts:57 | **OPEN** | Published-row check returns present without comparing `meta.seed.hash`; no `outdated` report field. |
 | `SEED-01` | seeding | SEC | Context boundary violated by direct table/HTTP knowledge | commerce/index.ts:698-708 | **PARTIAL** | Re-scoped 2026-11-29: seeding now writes evidence through the evidence service port, but still opens its own database connection (`createDatabase(DATABASE_URL)` in the commerce profile). |
-| `SEED-02` | seeding | OPS | Hidden temporal coupling — a re-run is not a no-op | platform/index.ts:531-532 | **UNVERIFIED** | — |
+| `SEED-02` | seeding | OPS | Hidden temporal coupling — a re-run is not a no-op | platform/index.ts:531-532 | **OPEN** | Icon upload runs unconditionally, commerce rotates the publishable key, no `seed_runs` table. |
 | `SEED-03` | seeding | OPS | Boolean-blindness — `dryRun` is a field, not a behaviour | index.ts:13 | **OPEN** | Verified 2026-11-29: `dryRun` is a required option field that no seeding code reads (only the type, the CLI's `false`, and tests); it is a field, not a behaviour. |
 | `SRV-C-03` | server-01-composition | DDD | Event as notification; no outbox | redis-fanout.ts:23-26; 17/34 void publishes | **OPEN** | Verified 2026-11-29: no outbox; 18 of 45 `eventBus.publish` calls are fire-and-forget `void`, so an event can be lost with the mutation that caused it. |
 | `SRV-C-04` | server-01-composition | AX | Inappropriate intimacy (table + adapter) | 11 files: 6 adapter, 5 schema | **PARTIAL** | Cross-domain *table* imports intact (4 auth/scope files + tenant-registry adapter import documents schema), while adapter imports fell 6→1. |
@@ -191,19 +191,19 @@ generated from the status JSON; the summary is computed from the rows.
 | `CON-04` | contracts | AX | The shared envelope is a convention, not a contract | respond.ts:4-18 | **OPEN** | Verified 2026-11-29: the envelope is hard-coded in `shared/respond.ts`; the client re-declares `ApiErrorBody` and throws a bare `Error` on missing data; `@noname/contracts` exports no envelope schema. |
 | `CON-05` | contracts | AX | `LayoutRenderAs` declared four times | edge.ts:22 vs 3 hand copies | **OPEN** | Verified 2026-11-29: the canonical edge type is hand-copied three times (client `use-app-page-loader`, `layout-defaults`, `documents/ports/layout.ts`). |
 | `CON-06` | contracts | DX | Drift test asserts the schema, never the producer | service.test.ts:310 | **OPEN** | Verified 2026-11-29: edge tests parse the in-memory object directly; no JSON round-trip or strict key-set assertion exists. |
-| `DOC-05` | documents | DDD | Ubiquitous-language drift (two fallback rules) | locale.ts:13-15 | **UNVERIFIED** | — |
-| `EVAL-11` | eval | SM/DX | Duplicated code (CLI re-runs the worker's orchestration) | commands/eval.ts:181-232 | **UNVERIFIED** | — |
-| `EXT-09` | extensions | AX/DDD | Server assets in a client package, read by path | eval/job.ts:51-53 | **UNVERIFIED** | — |
-| `EXT-10` | extensions | SM | Last-writer-wins merge; silent handler override | catalog-loader.ts:60-83 | **UNVERIFIED** | — |
-| `EXT-11` | extensions | SCALE/SM | Extension state has no owner or eviction | actions.ts:33-47 | **UNVERIFIED** | — |
-| `EXT-12` | extensions | DX | 2,175 lines of TSX, zero tests | orders-admin.tsx:1-841 | **UNVERIFIED** | — |
-| `FIX-02` | fixtures | SM | Comments as deodorant — doc comments contradict the seeded keys | email-specs.ts:52-55 | **UNVERIFIED** | — |
-| `FIX-03` | fixtures | DX | Dead code — the `.` entry point exports nothing and no test covers the specs | index.ts:7 | **UNVERIFIED** | — |
-| `LAY-05` | layout-defaults | AX | Package scope creep: catalogue + labels + demo fixture in one module | specs.ts:69-109; package.json:16-20 | **UNVERIFIED** | — |
-| `LAY-06` | layout-defaults | SM | Duplicated layouts and duplicate label homes | 3 home specs; 88 vs 390 label keys | **UNVERIFIED** | — |
-| `SEED-04` | seeding | DX | Duplicated code — bespoke drift predicates, one type unguarded | platform/index.ts:364-366 | **UNVERIFIED** | — |
-| `SEED-05` | seeding | SM | Duplicated code — 11 hand-rolled find-or-create functions | platform/index.ts:195-208 | **UNVERIFIED** | — |
-| `SEED-06` | seeding | AX | Configuration sprawl — demo identity re-derived per module | cli.ts:8 | **UNVERIFIED** | — |
+| `DOC-05` | documents | DDD | Ubiquitous-language drift (two fallback rules) | locale.ts:13-15 | **OPEN** | Storefront locale read still takes the first inserted value; forms keeps a second chain. |
+| `EVAL-11` | eval | SM/DX | Duplicated code (CLI re-runs the worker's orchestration) | commands/eval.ts:181-232 | **OPEN** | The same cache-reuse block is duplicated in the CLI and server job; no shared `runEval`. |
+| `EXT-09` | extensions | AX/DDD | Server assets in a client package, read by path | eval/job.ts:51-53 | **OPEN** | Eval and seeding still resolve `extensions/src/commerce/machines` by path; inventory final states unreachable. |
+| `EXT-10` | extensions | SM | Last-writer-wins merge; silent handler override | catalog-loader.ts:60-83 | **OPEN** | Catalog merge is last-writer-wins with a hardcoded Pagination exception; extension handlers Object.assign over platform ones. |
+| `EXT-11` | extensions | SCALE/SM | Extension state has no owner or eviction | actions.ts:33-47 | **OPEN** | One `commerceListings` key per listing, never evicted; product catalog is a module Map without request sequencing. |
+| `EXT-12` | extensions | DX | 2,175 lines of TSX, zero tests | orders-admin.tsx:1-841 | **OPEN** | Three logic tests and zero rendering tests for 2,175 UI lines. |
+| `FIX-02` | fixtures | SM | Comments as deodorant — doc comments contradict the seeded keys | email-specs.ts:52-55 | **OPEN** | Fixture comments name `form.submitted` while the seeder stores hyphenated keys; no shared constant. |
+| `FIX-03` | fixtures | DX | Dead code — the `.` entry point exports nothing and no test covers the specs | index.ts:7 | **OPEN** | `packages/fixtures/src/index.ts` is still `export {};`; the package has no tests. |
+| `LAY-05` | layout-defaults | AX | Package scope creep: catalogue + labels + demo fixture in one module | specs.ts:69-109; package.json:16-20 | **OPEN** | `demoSpec` still ships from the catalogue package, which keeps catalog/documents dependencies. |
+| `LAY-06` | layout-defaults | SM | Duplicated layouts and duplicate label homes | 3 home specs; 88 vs 390 label keys | **OPEN** | Three home specs and ~390 label keys with duplicates and inline strings. |
+| `SEED-04` | seeding | DX | Duplicated code — bespoke drift predicates, one type unguarded | platform/index.ts:364-366 | **OPEN** | Bespoke needs-sync predicates remain and `page` has no drift detector. |
+| `SEED-05` | seeding | SM | Duplicated code — 11 hand-rolled find-or-create functions | platform/index.ts:195-208 | **OPEN** | Eleven hand-rolled `ensure*` functions; `deterministicSeedId` has zero callers. |
+| `SEED-06` | seeding | AX | Configuration sprawl — demo identity re-derived per module | cli.ts:8 | **PARTIAL** | Slug/API_BASE still re-declared in several profiles and `runPlatformSeed()` takes no context; the fabricated catalog hash is gone. |
 | `SRV-C-07` | server-01-composition | AX | Cyclic dependency (shared → domains) | 7 of 42 shared/ files | **OPEN** | `shared/metrics.ts` still imports the analytics ClickHouse adapter; 7 non-test shared files import `../domains`. |
 | `SRV-C-08` | server-01-composition | AX | Shared kernel by accident | documents/ports 54 importers / 12 domains | **OPEN** | documents ports now have 57 non-test importers; no kernel module exists. |
 | `SRV-C-09` | server-01-composition | OPS | Observability assembled per call site | 2 of 13 queues carry a trace carrier | **OPEN** | Only agent and tenant inject carriers; `publish` is still `DomainEventName \| string`; start has no OTel preload. |
@@ -235,8 +235,8 @@ generated from the status JSON; the summary is computed from the rows.
 | ID | Package | Class | Finding | Evidence cited | Status | Verification |
 |---|---|---|---|---|---|---|
 | `CLI2-03` | cli | DX | Comments as deodorant; a command that only prints | eval.ts:104-111 | **OPEN** | Stale "depends on a server module" comment remains; `init` only prints. |
-| `DOC-06` | documents | DX | Speculative generality — a shared helper nobody shares | catalog-props.ts:5-14 | **UNVERIFIED** | — |
-| `FIX-04` | fixtures | SM | Duplicated code — four copies of the same 5-element email frame | email-specs.ts:2-21 | **UNVERIFIED** | — |
+| `DOC-06` | documents | DX | Speculative generality — a shared helper nobody shares | catalog-props.ts:5-14 | **OPEN** | `catalog-props` comment claims seeding uses it, but seeding keeps its own `specProps`. |
+| `FIX-04` | fixtures | SM | Duplicated code — four copies of the same 5-element email frame | email-specs.ts:2-21 | **OPEN** | Four verbatim five-element email frames remain, with divergent fallbacks. |
 | `SRV-C-12` | server-01-composition | DX | Encoding corruption | 245 of 542 files | **PARTIAL** | Mojibake survives in 5 of 561 non-test files (was 245). |
 | `SIG-04` | signing | DDD | Ubiquitous-language drift: three spellings of the algorithm name | "ed25519" vs "Ed25519" | **OPEN** | `KEY_ID_PREFIX="ed25519"` and `algorithm:"Ed25519"` still coexist with `SIGNING_ALGORITHM="ed25519"`. |
 

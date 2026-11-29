@@ -199,6 +199,14 @@
     "FIXED",
     "Verified 2026-11-29: `documents/richtext.ts` no longer exists (deleted as dead code in B5)."
   ],
+  "DOC-05": [
+    "OPEN",
+    "Storefront locale read still takes the first inserted value; forms keeps a second chain."
+  ],
+  "DOC-06": [
+    "OPEN",
+    "`catalog-props` comment claims seeding uses it, but seeding keeps its own `specProps`."
+  ],
   "EVAL-01": [
     "PARTIAL",
     "Verified 2026-11-29: the gate verdict is still a single `passed: boolean`, but `@noname/eval` derives it from `CheckResult[]`, so the evidence exists behind the boolean."
@@ -223,9 +231,25 @@
     "OPEN",
     "Verified 2026-11-29: a non-OK response maps to `fail/error` with no error kind, and a thrown fetch collapses to `status: 0`."
   ],
+  "EVAL-07": [
+    "OPEN",
+    "Envelope declared four times (server gate, eval types, eval HTTP api, CLI); no shared runSchema; gate drops detail."
+  ],
+  "EVAL-08": [
+    "PARTIAL",
+    "Provisioning no longer imports eval, but eval still mints/caches machine credentials itself."
+  ],
+  "EVAL-09": [
+    "OPEN",
+    "PUT stores the raw unknown body after only a counts check; `/checks/:key` accepts any ≤300-char key."
+  ],
   "EVAL-10": [
     "OPEN",
     "Verified 2026-11-29: `eval/schema.ts` has no run table; the decision is written through the evidence service."
+  ],
+  "EVAL-11": [
+    "OPEN",
+    "The same cache-reuse block is duplicated in the CLI and server job; no shared `runEval`."
   ],
   "EXT-01": [
     "OPEN",
@@ -259,17 +283,85 @@
     "OPEN",
     "Verified 2026-11-29: cart/extension clients use raw `fetch` with no `AbortSignal`; no timeout handling exists in `packages/extensions/src`."
   ],
+  "EXT-09": [
+    "OPEN",
+    "Eval and seeding still resolve `extensions/src/commerce/machines` by path; inventory final states unreachable."
+  ],
+  "EXT-10": [
+    "OPEN",
+    "Catalog merge is last-writer-wins with a hardcoded Pagination exception; extension handlers Object.assign over platform ones."
+  ],
+  "EXT-11": [
+    "OPEN",
+    "One `commerceListings` key per listing, never evicted; product catalog is a module Map without request sequencing."
+  ],
+  "EXT-12": [
+    "OPEN",
+    "Three logic tests and zero rendering tests for 2,175 UI lines."
+  ],
+  "FIX-01": [
+    "OPEN",
+    "@noname/fixtures is still a server devDependency and a seeding runtime dependency; no ownership note."
+  ],
+  "FIX-02": [
+    "OPEN",
+    "Fixture comments name `form.submitted` while the seeder stores hyphenated keys; no shared constant."
+  ],
+  "FIX-03": [
+    "OPEN",
+    "`packages/fixtures/src/index.ts` is still `export {};`; the package has no tests."
+  ],
+  "FIX-04": [
+    "OPEN",
+    "Four verbatim five-element email frames remain, with divergent fallbacks."
+  ],
+  "LAY-01": [
+    "OPEN",
+    "`validateSpec` only checks object-ness; published specs stay `Record<string, unknown>`."
+  ],
+  "LAY-02": [
+    "OPEN",
+    "`loginSpec` still hardcodes the brand title/subtitle."
+  ],
   "LAY-03": [
     "FIXED",
     "Verified 2026-11-29: `specProps` throws on duplicate keys; the login spec really passed `providers` twice and the stale array is removed. Test in `packages/documents/src/catalog-props.test.ts`. Commit 6dca782."
+  ],
+  "LAY-04": [
+    "OPEN",
+    "Published-row check returns present without comparing `meta.seed.hash`; no `outdated` report field."
+  ],
+  "LAY-05": [
+    "OPEN",
+    "`demoSpec` still ships from the catalogue package, which keeps catalog/documents dependencies."
+  ],
+  "LAY-06": [
+    "OPEN",
+    "Three home specs and ~390 label keys with duplicates and inline strings."
   ],
   "SEED-01": [
     "PARTIAL",
     "Re-scoped 2026-11-29: seeding now writes evidence through the evidence service port, but still opens its own database connection (`createDatabase(DATABASE_URL)` in the commerce profile)."
   ],
+  "SEED-02": [
+    "OPEN",
+    "Icon upload runs unconditionally, commerce rotates the publishable key, no `seed_runs` table."
+  ],
   "SEED-03": [
     "OPEN",
     "Verified 2026-11-29: `dryRun` is a required option field that no seeding code reads (only the type, the CLI's `false`, and tests); it is a field, not a behaviour."
+  ],
+  "SEED-04": [
+    "OPEN",
+    "Bespoke needs-sync predicates remain and `page` has no drift detector."
+  ],
+  "SEED-05": [
+    "OPEN",
+    "Eleven hand-rolled `ensure*` functions; `deterministicSeedId` has zero callers."
+  ],
+  "SEED-06": [
+    "PARTIAL",
+    "Slug/API_BASE still re-declared in several profiles and `runPlatformSeed()` takes no context; the fabricated catalog hash is gone."
   ],
   "SHD-01": [
     "OPEN",

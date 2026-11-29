@@ -242,3 +242,31 @@ into this session's transcript. Rotation is required regardless of what happens 
 
 Per the rules this safety issue **stops remediation**; the runtime files are untouched pending the
 owner's choice. No application behaviour changed in this round.
+
+## 15. Phase 2 reconciliation complete (2026-11-29)
+
+All **190** findings of the 2026-11-26 pack are verified against today's code; the live register is
+`AUDIT-190-RECONCILIATION.md` (generated from `AUDIT-STATUS.json`).
+
+| Status | Count |
+|---|---|
+| FIXED | 13 |
+| PARTIAL | 18 |
+| OPEN | 159 (2 safety, parked in §13/§14) |
+| UNVERIFIED | 0 |
+
+The pack's verdict holds: most guarantees are still declarations. Remediation is **not** started — the
+run remains stopped on the two safety blockers.
+
+**Remediation queue after the safety decisions** (security first, each a normal issue with test + gates):
+
+1. `SRV-ID-04` — `clientSecret` stored in the auth-provider content aggregate (no redaction path).
+2. `SRV-DO-05` — `dataset.permission` declared and never checked on report exports.
+3. `VER-02` — refund provider call before the state commit (financial consistency).
+4. `SRV-CX-06` — unbounded `DELETE` on the audiences ledger read path.
+5. `WRK-08` — JWKS cache constructed per request (`warmedIssuers` always empty).
+6. `SRV-ID-06` — tenant lifecycle defaults to `ready`; `SRV-ID-07` — purge leaves settings serving.
+7. `EVAL-04` — eval cache key ignores assertion bodies.
+
+Each item above has exact `file:line` evidence in the register, so a remediation round starts from
+evidence rather than re-analysis.
