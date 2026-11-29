@@ -2,6 +2,7 @@ import { ServiceUnavailableError, ValidationError } from "../../../../shared/dom
 import type { CommsCredentials } from "../../../secrets/ports";
 import type { EmailSenderPort, SendEmailInput } from "../../ports";
 import { sendViaProvider } from "../http";
+import { providerFetch } from "./provider-fetch";
 
 export function createResendEmailSender(): EmailSenderPort {
   return {
@@ -20,7 +21,7 @@ export function createResendEmailSender(): EmailSenderPort {
       }
 
       const response = await sendViaProvider("resend", "Resend", () =>
-        fetch("https://api.resend.com/emails", {
+        providerFetch("https://api.resend.com/emails", {
           method: "POST",
           headers: {
             Authorization: `Bearer ${credentials.apiKey}`,

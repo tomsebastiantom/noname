@@ -2,6 +2,7 @@ import { ServiceUnavailableError, ValidationError } from "../../../../shared/dom
 import type { CommsCredentials } from "../../../secrets/ports";
 import type { EmailSenderPort, SendEmailInput } from "../../ports";
 import { sendViaProvider } from "../http";
+import { providerFetch } from "./provider-fetch";
 
 export function createSendGridEmailSender(): EmailSenderPort {
   return {
@@ -18,7 +19,7 @@ export function createSendGridEmailSender(): EmailSenderPort {
 
       const from = input.from ?? credentials.fromEmail;
       const response = await sendViaProvider("sendgrid", "SendGrid", () =>
-        fetch("https://api.sendgrid.com/v3/mail/send", {
+        providerFetch("https://api.sendgrid.com/v3/mail/send", {
           method: "POST",
           headers: {
             Authorization: `Bearer ${credentials.apiKey}`,

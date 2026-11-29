@@ -2,6 +2,7 @@ import { ServiceUnavailableError, ValidationError } from "../../../../shared/dom
 import type { CommsCredentials } from "../../../secrets/ports";
 import type { EmailSenderPort, SendEmailInput } from "../../ports";
 import { sendViaProvider } from "../http";
+import { providerFetch } from "./provider-fetch";
 
 export function createPostmarkEmailSender(): EmailSenderPort {
   return {
@@ -18,7 +19,7 @@ export function createPostmarkEmailSender(): EmailSenderPort {
       }
 
       const response = await sendViaProvider("postmark", "Postmark", () =>
-        fetch("https://api.postmarkapp.com/email", {
+        providerFetch("https://api.postmarkapp.com/email", {
           method: "POST",
           headers: {
             Accept: "application/json",

@@ -2,6 +2,7 @@ import { ServiceUnavailableError, ValidationError } from "../../../../shared/dom
 import type { CommsCredentials } from "../../../secrets/ports";
 import type { EmailSenderPort, SendEmailInput } from "../../ports";
 import { sendViaProvider } from "../http";
+import { providerFetch } from "./provider-fetch";
 
 export function createBrevoEmailSender(): EmailSenderPort {
   return {
@@ -16,7 +17,7 @@ export function createBrevoEmailSender(): EmailSenderPort {
       }
 
       const response = await sendViaProvider("brevo", "Brevo", () =>
-        fetch("https://api.brevo.com/v3/smtp/email", {
+        providerFetch("https://api.brevo.com/v3/smtp/email", {
           method: "POST",
           headers: {
             "api-key": credentials.apiKey,

@@ -468,8 +468,8 @@
     "One 957-line notifications service remains; ports expose ~27 mixed methods."
   ],
   "SRV-CM-06": [
-    "OPEN",
-    "Verified 2026-11-29: the Resend adapter calls `fetch` directly with no timeout/abort and derives a default sender from credentials."
+    "FIXED",
+    "Fixed 2026-11-29: every email adapter now sends through `providerFetch` (one helper bounding the call at 15s) instead of bare `fetch`, so a hung provider cannot hold the send path open; the sender still comes from tenant config, there is no magic default. Tests: notifications/adapters/email/provider-fetch.test.ts (abort signal present; a non-answering provider is aborted at the timeout)."
   ],
   "SRV-CM-07": [
     "OPEN",
@@ -621,7 +621,7 @@
   ],
   "SRV-EX-08": [
     "OPEN",
-    "Verified 2026-11-29: the nango trigger tool is built without a subject and the guard reads only `denied`; the five human_approval labels gate nothing."
+    "Parked 2026-11-29 (decision section 23): the five `human_approval` labels are declarative only — no approval mechanism exists, and `resolveActiveTools` filters only `denied`, so those tools execute freely. Fixing it is a product decision (approval workflow, block, or reclassify)."
   ],
   "SRV-EX-09": [
     "OPEN",

@@ -2,6 +2,7 @@ import { ServiceUnavailableError, ValidationError } from "../../../../shared/dom
 import type { CommsCredentials } from "../../../secrets/ports";
 import type { EmailSenderPort, SendEmailInput } from "../../ports";
 import { sendViaProvider } from "../http";
+import { providerFetch } from "./provider-fetch";
 
 export function createMailgunEmailSender(): EmailSenderPort {
   return {
@@ -40,7 +41,7 @@ export function createMailgunEmailSender(): EmailSenderPort {
       const auth = Buffer.from(`api:${credentials.apiKey}`, "utf8").toString("base64");
       const baseUrl = process.env.MAILGUN_API_BASE_URL?.trim() || "https://api.mailgun.net";
       const response = await sendViaProvider("mailgun", "Mailgun", () =>
-        fetch(`${baseUrl}/v3/${encodeURIComponent(domain)}/messages`, {
+        providerFetch(`${baseUrl}/v3/${encodeURIComponent(domain)}/messages`, {
           method: "POST",
           headers: {
             Authorization: `Basic ${auth}`,

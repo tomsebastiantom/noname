@@ -381,3 +381,15 @@ with no SQL ledger. Options:
 
 Recommendation: (a). Parking because (a)/(b) alter how a deployment is performed, which is an operational
 decision rather than a code choice.
+
+## 23. Decision: human-approval tool labels (SRV-EX-08)
+
+TOOL_GUARDS marks five agent tools human_approval, but no approval mechanism exists: esolveActiveTools filters
+only denied, so those five execute freely and the labels gate nothing. Options:
+
+(a) **implement the approval flow** — a run pauses on an approval-requiring tool, an operator approves, the run
+    resumes; needs storage + UI and is the intended design (recommended);
+(b) block those tools until the flow exists — safe, but it disables draft generation entirely;
+(c) reclassify them uto — truthful about today's behaviour, loses the intent.
+
+Recommendation: (a). Parking because it is a product feature, not a correction.
