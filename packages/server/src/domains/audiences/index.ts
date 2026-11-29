@@ -1,6 +1,6 @@
 import { createActivityTypeRegistry } from "./activity-registry";
+import { createAudienceDefinitionRoutes } from "./http/routes/definitions";
 import type { ActivityTypeRegistry, AudienceStorage } from "./ports";
-import { createAudienceDefinitionRoutes } from "./routes/definitions";
 import { createAudienceService } from "./service";
 
 export interface AudienceDomainDeps {
