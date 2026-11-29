@@ -2,8 +2,8 @@ import { PERMISSIONS } from "@noname/auth";
 import { Hono } from "hono";
 import { z } from "zod";
 import { ok } from "../../../shared/respond";
-import { requirePlatformOperator } from "../platform-guard";
 import type { EvidenceService } from "../../evidence/ports";
+import { requirePlatformOperator } from "../platform-guard";
 import {
   CREDENTIAL_ACTIONS,
   CREDENTIAL_SUBJECT_TYPE,

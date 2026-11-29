@@ -76,7 +76,6 @@ export {
   requireHumanPermission,
   requirePermission,
 } from "./guards";
+export { type PlatformOperator, requirePlatformOperator } from "./platform-guard";
 export type { AuthService, LoginCredentials, LoginResult } from "./ports";
 export { createAuthProviderPublishHandler } from "./providers/publish";
-
-export { type PlatformOperator, requirePlatformOperator } from "./platform-guard";

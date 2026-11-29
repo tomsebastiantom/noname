@@ -6,7 +6,9 @@
  */
 export function jitteredTtlMs(baseMs: number, ratio = 0.1): number {
   if (!Number.isFinite(baseMs) || baseMs < 0) {
-    throw new RangeError(`TTL base must be a finite, non-negative number of ms, received ${baseMs}`);
+    throw new RangeError(
+      `TTL base must be a finite, non-negative number of ms, received ${baseMs}`,
+    );
   }
   // Clamping the ratio keeps the contract (never negative, never more than all of it) even if a
   // caller passes something nonsensical.

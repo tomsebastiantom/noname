@@ -1,4 +1,3 @@
-import type { Database } from "../../drizzle";
 import { createActivityTypeRegistry } from "./activity-registry";
 import type { ActivityTypeRegistry, AudienceStorage } from "./ports";
 import { createAudienceDefinitionRoutes } from "./routes/definitions";

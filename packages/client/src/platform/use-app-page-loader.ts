@@ -11,7 +11,7 @@ import {
   redirectToLoginAfterUnauthorized,
 } from "../auth/session";
 import { fetchAuthSessionStatus, sessionCanDraft } from "../auth/team-users";
-import { type TenantBootstrap, loadCatalogs, manifestFingerprint } from "../catalog-loader";
+import { loadCatalogs, manifestFingerprint, type TenantBootstrap } from "../catalog-loader";
 import { setPublishableKey } from "../core/publishable-key";
 import { ApiAuthError, isAuthError } from "../lib/api";
 import { adminShellPropsFromSpec, assertAdminPanelSpec } from "./admin-layout";

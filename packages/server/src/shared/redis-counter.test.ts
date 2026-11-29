@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createRedisCounter, type CounterConnection } from "./redis-counter";
+import { type CounterConnection, createRedisCounter } from "./redis-counter";
 
 /**
  * Sticky-TTL regression (R7). A counter key must never end up without a TTL: for a rate limiter that

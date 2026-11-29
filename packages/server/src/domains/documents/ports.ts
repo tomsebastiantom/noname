@@ -7,7 +7,12 @@
 // type behind one interface so the shared machinery lives once.
 
 import type { WriteAudit } from "@noname/auth";
-import type { ContentFieldSchema, ContentTypeSchema, CatalogManifestRemote, FieldType } from "@noname/documents";
+import type {
+  CatalogManifestRemote,
+  ContentFieldSchema,
+  ContentTypeSchema,
+  FieldType,
+} from "@noname/documents";
 import type { CommsProviderName } from "@noname/shared";
 
 import type { ContentEntryRef, MediaRef } from "./refs";

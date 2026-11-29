@@ -692,7 +692,9 @@ async function ensureCommercePageRouting(productId: string): Promise<void> {
   }
 
   await api("PUT", "/api/documents/page_tree/main", { pages });
-  console.log(`Page routing: ${routes.map((route) => `${route.path} â†’ ${route.key}`).join(", ")}`);
+  console.log(
+    `Page routing: ${routes.map((route) => `${route.path} â†’ ${route.key}`).join(", ")}`,
+  );
 }
 
 async function seedDemoOrderEvidence(): Promise<void> {

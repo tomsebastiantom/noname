@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { clearPublishableKey, setPublishableKey } from "./publishable-key";
 import { submitPublicForm } from "./forms-api";
+import { clearPublishableKey, setPublishableKey } from "./publishable-key";
 
 /**
  * (c) in docs/2026-11-28/BOOTSTRAP-AND-MANIFEST.md: a stale publishable key must be refetched once and

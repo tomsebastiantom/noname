@@ -102,7 +102,12 @@ describe("getManifest (composed, never stored)", () => {
     const service = createTenantCatalogService({
       buildStore,
       tenantSettings: settings({
-        privateEntry: { name: "org-1", url: "tenants/org-1/remoteEntry.js", hash: "h1", version: 1 },
+        privateEntry: {
+          name: "org-1",
+          url: "tenants/org-1/remoteEntry.js",
+          hash: "h1",
+          version: 1,
+        },
       }),
     });
 
@@ -119,7 +124,12 @@ describe("getManifest (composed, never stored)", () => {
     const service = createTenantCatalogService({
       buildStore,
       tenantSettings: settings({
-        privateEntry: { name: "org-1", url: "tenants/org-1/remoteEntry.js", hash: "h1", version: 1 },
+        privateEntry: {
+          name: "org-1",
+          url: "tenants/org-1/remoteEntry.js",
+          hash: "h1",
+          version: 1,
+        },
       }),
       clientBundle: bundle(),
     });
@@ -147,7 +157,7 @@ describe("getManifest (composed, never stored)", () => {
 
 describe("removeComponent", () => {
   it("clears privateEntry with an explicit null (a release pointer is untouched)", async () => {
-    let written: unknown = undefined;
+    let written: unknown;
     const service = createTenantCatalogService({
       buildStore,
       tenantSettings: {

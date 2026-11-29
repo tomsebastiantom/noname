@@ -5,8 +5,8 @@ import { registerBullmqWorker } from "../../shared/bullmq-workers";
 import { getRedisConnection } from "../../shared/redis";
 import { workerConcurrency, workersEnabled } from "../../shared/worker-runtime";
 import type { TenantSettingsService } from "../documents/ports";
-import { bundleCatalog } from "./adapters/bundler";
 import type { CatalogBuildStore } from "./adapters/build-store";
+import { bundleCatalog } from "./adapters/bundler";
 import type { CatalogBundleStorage } from "./adapters/r2";
 import type { CatalogBuildJobData } from "./queue";
 

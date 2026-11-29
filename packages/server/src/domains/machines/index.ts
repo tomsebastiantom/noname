@@ -1,4 +1,3 @@
-import type { Database } from "../../drizzle";
 import type { TenantSettingsService } from "../documents/ports";
 import { createMachineRoutes } from "./api";
 import { createMachineEngine, type MachineEngineHooks, registerGuard } from "./engine";
