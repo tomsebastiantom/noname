@@ -1,17 +1,17 @@
 #!/usr/bin/env node
 /**
- * Import-surface checks.
+ * Import-surface and boundary checks (B3/B7). No dependencies, no network.
  *
  * 1. `auth/http/<file>` is private to the domain: everything outside must import
- *    `auth/http/middleware` (the single entry point). Tests may still `vi.mock` the specific module,
- *    because the entry point re-exports the same instance.
- * 2. A domain factory (`domains/<name>/index.ts`) must not receive the drizzle handle — the
- *    composition root builds ports instead (B3 step 4 ratchet). `auth` is the documented exception
- *    (FINDINGS-STATUS section 10) until its scope store is extracted.
- * 3. `--report` counts the remaining cross-domain imports that bypass a domain's `index.ts` /
- *    `ports.ts` surface, so step 1 can be planned from numbers.
+ *    `auth/http/middleware` (tests may `vi.mock` the specific module; the entry point re-exports the
+ *    same instance).
+ * 2. A domain factory (`domains/<name>/index.ts`) must not import the drizzle handle; the
+ *    composition root injects ports. `auth` is the documented exception (FINDINGS-STATUS §10).
+ * 3. Section-7 budgets, as ratchets at today's measured baselines.
+ * 4. Value-import cycles (Tarjan SCC), ratcheted. `import type` edges are erased at runtime and are
+ *    reported separately by `--cycles-type`, not gated.
  *
- * Exit code 1 for rules 1 and 2.
+ * Exit code 1 for rules 1, 2, 3 and 4. `--report` counts the remaining cross-domain deep imports.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -19,6 +19,15 @@ import path from "node:path";
 const ROOT = "packages/server/src";
 const AUTH_HTTP = path.join("domains", "auth", "http");
 const DB_EXCEPTIONS = new Set(["auth"]);
+
+export const BUDGETS = {
+  transactionFilesInAdapters: 7,
+  largePortFiles: 10,
+  adapterFactoryCallsOutsideRoot: 0,
+};
+
+/** Value cycles measured today: 0 components (all previous ones were type-only). */
+export const CYCLE_BUDGET = { maxComponents: 0, maxComponentFiles: 0 };
 
 export function findViolations(files, read = (f) => fs.readFileSync(f, "utf8")) {
   const violations = [];
@@ -29,7 +38,7 @@ export function findViolations(files, read = (f) => fs.readFileSync(f, "utf8")) 
       if (line.trimStart().startsWith("//")) return;
       const match = line.match(/from\s+["'][^"']*auth\/http\/([a-z0-9/._-]+)["']/);
       if (match && match[1] !== "middleware") {
-        violations.push({ file, line: index + 1, specifier: match[1], text: line.trim() });
+        violations.push({ file, line: index + 1, specifier: match[1] });
       }
     });
   }
@@ -41,56 +50,13 @@ export function findDatabaseInFactories(files, read = (f) => fs.readFileSync(f, 
   for (const file of files) {
     const parts = file.split(path.sep).join("/").split("/");
     const di = parts.lastIndexOf("domains");
-    if (di === -1) continue;
-    if (parts[di + 2] !== "index.ts") continue;
+    if (di === -1 || parts[di + 2] !== "index.ts") continue;
     const domain = parts[di + 1];
     if (DB_EXCEPTIONS.has(domain)) continue;
     if (/from\s+["'][^"']*drizzle["']/.test(read(file))) violations.push({ file, domain });
   }
   return violations;
 }
-
-export function findDeepCrossDomain(files) {
-  const domainsDir = path.join(ROOT, "domains");
-  const counts = new Map();
-  for (const file of files) {
-    const rel = path.relative(ROOT, file).split(path.sep);
-    if (rel[0] !== "domains") continue;
-    const fromDomain = rel[1];
-    const text = fs.readFileSync(file, "utf8");
-    for (const match of text.matchAll(/from\s+["'](\.[^"']+)["']/g)) {
-      const resolved = path.resolve(path.dirname(file), match[1]);
-      const relTarget = path.relative(domainsDir, resolved);
-      if (relTarget.startsWith("..")) continue;
-      const parts = relTarget.split(path.sep);
-      const toDomain = parts[0];
-      if (!toDomain || toDomain === fromDomain) continue;
-      let target = parts.slice(1).join("/");
-      try {
-        if (fs.statSync(resolved).isDirectory()) target = "index";
-      } catch {
-        if (target === "") target = "index";
-      }
-      if (target === "index" || target === "ports.ts" || target === "ports") continue;
-      if (toDomain === "auth" && (target === "http/middleware" || target === "http/middleware.ts")) {
-        continue;
-      }
-      const key = `${toDomain}/${target}`;
-      counts.set(key, (counts.get(key) ?? 0) + 1);
-    }
-  }
-  return [...counts.entries()].sort((a, b) => b[1] - a[1]);
-}
-
-/**
- * Budgets from DDD-ARCHITECTURE-STYLES-EVALUATION section 7. Baseline is today's measured count, so
- * a new violation fails while the existing debt is tracked; tighten each number as B4 lands.
- */
-export const BUDGETS = {
-  transactionFilesInAdapters: 7,
-  largePortFiles: 10,
-  adapterFactoryCallsOutsideRoot: 0,
-};
 
 export function findBudgetViolations(
   files,
@@ -144,28 +110,28 @@ export function findBudgetViolations(
   return violations;
 }
 
-/**
- * Cycle detection over relative imports (B7 rules 2-3, option (b) of decision 2): no new dependency,
- * same graph the dependency-cruiser config would describe. Returns every strongly connected component
- * with more than one file, largest first. Report-only until the 27-unit cycle is broken.
- */
-export function findCycles(inputFiles, read = (f) => fs.readFileSync(f, "utf8")) {
+function edgesOf(file, read, includeTypes) {
+  const targets = new Set();
+  for (const line of read(file).split("\n")) {
+    if (!includeTypes && /^\s*(import|export) type\b/.test(line)) continue;
+    for (const match of line.matchAll(/from\s+["'](\.[^"']+)["']/g)) {
+      const resolved = path.resolve(path.dirname(file), match[1]);
+      for (const candidate of [resolved, `${resolved}.ts`, path.join(resolved, "index.ts")]) {
+        if (candidate.endsWith(".ts")) targets.add(candidate);
+      }
+    }
+  }
+  return [...targets];
+}
+
+/** Tarjan SCC over the value-import (or all-import) graph. */
+export function findCycles(inputFiles, options = {}) {
+  const includeTypes = options.includeTypes ?? false;
+  const read = options.read ?? ((f) => fs.readFileSync(f, "utf8"));
   const files = inputFiles.map((f) => path.resolve(f));
   const nodes = new Set(files);
   const edges = new Map();
-  for (const file of files) {
-    const targets = new Set();
-    for (const match of read(file).matchAll(/from\s+["'](\.[^"']+)["']/g)) {
-      const resolved = path.resolve(path.dirname(file), match[1]);
-      for (const candidate of [resolved, `${resolved}.ts`, path.join(resolved, "index.ts")]) {
-        if (nodes.has(candidate)) {
-          targets.add(candidate);
-          break;
-        }
-      }
-    }
-    edges.set(file, [...targets]);
-  }
+  for (const file of files) edges.set(file, edgesOf(file, read, includeTypes).filter((t) => nodes.has(t)));
 
   let index = 0;
   const stack = [];
@@ -203,15 +169,9 @@ export function findCycles(inputFiles, read = (f) => fs.readFileSync(f, "utf8"))
   for (const file of files) if (!indices.has(file)) strongConnect(file);
   return components.sort((a, b) => b.length - a.length);
 }
-/**
- * Rules 2-3 as a ratchet (decision 2 option b: a repo-owned script, no dependency): the cycle set is
- * at today's measured shape -- 7 file-level components, all inside one domain -- and may not grow.
- * Breaking them (the `documents/ports.ts` one is the god-port signal) is B4 work.
- */
-export const CYCLE_BUDGET = { maxComponents: 7, maxComponentFiles: 5 };
 
-export function findCycleViolations(files, budget = CYCLE_BUDGET) {
-  const components = findCycles(files);
+export function findCycleViolations(files, budget = CYCLE_BUDGET, options = {}) {
+  const components = findCycles(files, options);
   const violations = [];
   if (components.length > budget.maxComponents) {
     violations.push({ rule: "cycles", actual: components.length, budget: budget.maxComponents });
@@ -228,6 +188,39 @@ export function findCycleViolations(files, budget = CYCLE_BUDGET) {
   }
   return violations;
 }
+
+export function findDeepCrossDomain(files) {
+  const domainsDir = path.join(ROOT, "domains");
+  const counts = new Map();
+  for (const file of files) {
+    const rel = path.relative(ROOT, file).split(path.sep);
+    if (rel[0] !== "domains") continue;
+    const fromDomain = rel[1];
+    const text = fs.readFileSync(file, "utf8");
+    for (const match of text.matchAll(/from\s+["'](\.[^"']+)["']/g)) {
+      const resolved = path.resolve(path.dirname(file), match[1]);
+      const relTarget = path.relative(domainsDir, resolved);
+      if (relTarget.startsWith("..")) continue;
+      const parts = relTarget.split(path.sep);
+      const toDomain = parts[0];
+      if (!toDomain || toDomain === fromDomain) continue;
+      let target = parts.slice(1).join("/");
+      try {
+        if (fs.statSync(resolved).isDirectory()) target = "index";
+      } catch {
+        if (target === "") target = "index";
+      }
+      if (target === "index" || target === "ports.ts" || target === "ports") continue;
+      if (toDomain === "auth" && (target === "http/middleware" || target === "http/middleware.ts")) {
+        continue;
+      }
+      const key = `${toDomain}/${target}`;
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+  }
+  return [...counts.entries()].sort((a, b) => b[1] - a[1]);
+}
+
 function walk(dir, acc = []) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, e.name);
@@ -246,10 +239,7 @@ function selfTest() {
     "domains/auth/index.ts": 'import type { Database } from "../../drizzle";',
   };
   const read = (f) => contents[f] ?? "";
-  const violations = findViolations(
-    ["a.ts", "b.ts", path.join(AUTH_HTTP, "guards.ts")],
-    read,
-  );
+  const violations = findViolations(["a.ts", "b.ts", path.join(AUTH_HTTP, "guards.ts")], read);
   if (violations.length !== 1 || violations[0].file !== "a.ts") {
     console.error("self-test failed (rule 1)", violations);
     process.exit(1);
@@ -278,18 +268,26 @@ function selfTest() {
     console.error("self-test failed (budgets)", budgetViolations);
     process.exit(1);
   }
-  const cycles = findCycles(["a.ts", "b.ts"], (f) =>
-    f.endsWith("a.ts") ? 'import { b } from "./b";' : 'import { a } from "./a";',
-  );
-  if (cycles.length !== 1 || cycles[0].length !== 2) {
-    console.error("self-test failed (cycles)", cycles);
+  const valueCycles = findCycles(["a.ts", "b.ts"], {
+    read: (f) => (f.endsWith("a.ts") ? 'import { b } from "./b";' : 'import { a } from "./a";'),
+  });
+  if (valueCycles.length !== 1 || valueCycles[0].length !== 2) {
+    console.error("self-test failed (cycles)", valueCycles);
+    process.exit(1);
+  }
+  const typeOnly = findCycles(["a.ts", "b.ts"], {
+    read: (f) =>
+      f.endsWith("a.ts") ? 'import type { B } from "./b";' : 'import type { A } from "./a";',
+  });
+  if (typeOnly.length !== 0) {
+    console.error("self-test failed (type-only cycles must not be gated)", typeOnly);
     process.exit(1);
   }
   console.log("self-test ok");
 }
 
-if (process.argv.includes("--cycles")) {
-  const components = findCycles(walk(ROOT));
+if (process.argv.includes("--cycles") || process.argv.includes("--cycles-type")) {
+  const components = findCycles(walk(ROOT), { includeTypes: process.argv.includes("--cycles-type") });
   for (const component of components) {
     console.log(`${component.length} files: ${component.slice(0, 6).join(", ")}${component.length > 6 ? ", ..." : ""}`);
   }
@@ -310,24 +308,19 @@ if (process.argv.includes("--cycles")) {
   for (const v of factoryViolations) {
     console.error(`${v.file} imports drizzle in the ${v.domain} domain factory`);
   }
-  if (violations.length > 0) {
-    console.error(`${violations.length} deep auth-http import(s); use auth/http/middleware`);
-  }
-  if (factoryViolations.length > 0) {
-    console.error(`${factoryViolations.length} domain factory/factories take drizzle; inject a port`);
-  }
   for (const v of budgetViolations) {
     console.error(`${v.rule}: budget ${v.budget}, found ${v.actual} -- ${v.files.join(", ")}`);
   }
   for (const v of cycleViolations) {
     console.error(`${v.rule}: budget ${v.budget}, found ${v.actual} -- ${(v.files ?? []).join(", ")}`);
   }
-  if (
-    violations.length > 0 ||
-    factoryViolations.length > 0 ||
-    budgetViolations.length > 0 ||
-    cycleViolations.length > 0
-  ) {
+  if (violations.length > 0) {
+    console.error(`${violations.length} deep auth-http import(s); use auth/http/middleware`);
+  }
+  if (factoryViolations.length > 0) {
+    console.error(`${factoryViolations.length} domain factory/factories take drizzle; inject a port`);
+  }
+  if (violations.length > 0 || factoryViolations.length > 0 || budgetViolations.length > 0 || cycleViolations.length > 0) {
     process.exit(1);
   }
   console.log(`surface ok (${files.length} files scanned)`);
