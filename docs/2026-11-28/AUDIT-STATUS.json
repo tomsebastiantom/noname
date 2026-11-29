@@ -337,7 +337,7 @@
   ],
   "LAY-06": [
     "OPEN",
-    "Three home specs and ~390 label keys with duplicates and inline strings."
+    "Parked 2026-11-29 (decision section 27): ~390 layout label keys with repeated action copy across component-owned objects; collapsing them into one vocabulary couples unrelated surfaces and is a copy-ownership decision."
   ],
   "SEED-01": [
     "PARTIAL",
@@ -676,8 +676,8 @@
     "Fixed 2026-11-29: ZITADEL credential/finalize/token-exchange/verify failures are mapped by `zitadelLoginError` to safe messages (generic credential failure, 429 rate limit, 503 outage); provider text is never rendered, at most bounded in non-rendered details. Tests: auth/adapters/zitadel/errors.test.ts."
   ],
   "SRV-ID-10": [
-    "OPEN",
-    "Machine-token guard lists project authorizations per request; users.ts still limit:100 offset:0."
+    "PARTIAL",
+    "2026-11-29: machine-token project authorizations are cached for 30s per (org, project, user) with a bounded map and no caching of failures, so a busy service account no longer makes one ZITADEL round trip per request. Tests: auth/machine-authorizations.test.ts. Remaining: the user list still pages with limit:100 offset:0 and the MFA status is fetched one user at a time."
   ],
   "SRV-ID-11": [
     "OPEN",

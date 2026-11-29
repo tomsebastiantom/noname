@@ -443,3 +443,19 @@ resolution. Options:
 
 Recommendation: (a); (c) is the acceptable interim if dependencies cannot change. Parked because (a)/(b)
 change package boundaries.
+
+
+## 27. Decision: layout label vocabulary (LAY-06)
+
+The layout catalogue carries ~390 label keys. Several objects re-declare the same action copy
+("Save draft", "Saving…", "Publish", "Delete") in different component label sets, and a few specs inline
+strings instead of taking them from `labels.ts`. Options:
+
+(a) **extract a shared action vocabulary** (save/publish/cancel/delete/retry) that every label set spreads,
+    keeping surface-specific copy local (recommended) — removes the duplicates without making one
+    surface's wording another's;
+(b) keep component-local copy (each surface owns its wording) — honest but the duplication stays;
+(c) generate all labels from the catalogue — largest change, couples layout defaults to the catalogue.
+
+Recommendation: (a). Parking because it is a copy-ownership decision and the duplicate strings are not
+provably identical in intent (a form's "Publish" and a layout's "Publish" may diverge).

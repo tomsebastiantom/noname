@@ -19,6 +19,7 @@ import { zitadelIssuer } from "../../../shared/zitadel-issuer";
 import { zitadelProjectIdOrNull } from "../../../shared/zitadel-project-id";
 import { listProjectAuthorizations } from "../adapters/zitadel/authorizations";
 import { resolveZitadelJwk } from "../adapters/zitadel/jwks";
+import { cachedProjectRoles } from "../machine-authorizations";
 import type { AuthSubject } from "../ports";
 import { resolveAccessToken } from "./token-source";
 import { verifiedTokenPayload } from "./verified-token";
@@ -198,10 +199,12 @@ export async function requireAuthenticatedActor(
     const grantProjectId = grantProjectIdForOrg(orgId, projectId);
     if (orgId && grantProjectId) {
       try {
-        const rows = await listProjectAuthorizations(orgId, grantProjectId);
-        const roleKeys = (rows.find((row) => row.user?.id === auth.userId)?.roles ?? [])
-          .map((role) => role.key?.trim())
-          .filter((role): role is string => Boolean(role));
+        const roleKeys = await cachedProjectRoles(
+          listProjectAuthorizations,
+          orgId,
+          grantProjectId,
+          auth.userId,
+        );
         permissions = permissionsForServiceRoles(roleKeys);
       } catch {
         // Leave permissions empty; the route will return 403 rather than assume a role.
