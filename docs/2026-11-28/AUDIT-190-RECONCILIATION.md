@@ -1,0 +1,239 @@
+# 190-finding audit — live reconciliation
+
+> Source pack: [docs/2026-11-26/code-audit/FINDINGS-INDEX.md](../2026-11-26/code-audit/FINDINGS-INDEX.md)
+> (190 findings). This file is the **live** tracker for the Phase-2 reconciliation; the source pack
+> stays frozen. Generated 2026-11-29 from the index, then verified by hand.
+
+## Method
+
+Each finding is verified against today's code before its status changes. Statuses:
+
+- **FIXED** — the cited mechanism exists and a test/commit proves it; evidence names the file and commit.
+- **PARTIAL** — the mechanism exists for some paths; the remaining paths are named.
+- **OPEN** — verified still present.
+- **PARKED** — blocked on an owner decision; the decision number is in `FINDINGS-STATUS.md` §10.
+- **BY DESIGN** — the audit's premise does not hold in this codebase; the reason is stated.
+- **UNVERIFIED** — not yet checked; the default for every row below.
+
+Verification proceeds in severity order (S1 first). A row only leaves UNVERIFIED with evidence.
+
+## Summary
+
+| Severity | Findings | Fixed | Partial | Open | Parked | By design | Unverified |
+|---|---|---|---|---|---|---|---|
+| S1 | 37 | 0 | 0 | 0 | 0 | 0 | 37 |
+| S2 | 94 | 0 | 0 | 0 | 0 | 0 | 94 |
+| S3 | 54 | 0 | 0 | 0 | 0 | 0 | 54 |
+| S4 | 5 | 0 | 0 | 0 | 0 | 0 | 5 |
+| **total** | **190** | 0 | 0 | 0 | 0 | 0 | **190** |
+
+## S1 (37)
+
+| ID | Package | Class | Finding | Evidence cited | Status | Verification |
+|---|---|---|---|---|---|---|
+| ``AUTH-02`` | auth | SEC | Fail-open default (subtractive grant) | permissions.ts:94-104 | UNVERIFIED | — |
+| ``BSDK-01`` | browser-sdk | SEC | Redaction decided per module: raw URL in two, raw text in replay | analytics.ts:89; errors.ts:73; replay.ts:107-111 | UNVERIFIED | — |
+| ``BSDK-02`` | browser-sdk | SEC | 8 of 32 option leaves never consulted; consumer disables DNT | types.ts:139-186 vs index.ts | UNVERIFIED | — |
+| ``CAT-01`` | catalog | AX | Loose layering (layer bypass): validator not on the write path | layout-helpers.ts:14-18 vs index.ts:95-111 | UNVERIFIED | — |
+| ``CAT-02`` | catalog | AX | Duplicated source of truth: schemas do not generate types | 21 hand-written prop shapes vs 63 schemas | UNVERIFIED | — |
+| ``CLI-03`` | client | SEC | Trust boundary not stated: remote component code runs in the origin with no integrity check | catalog-loader.ts:96-97; mf-init.ts:40 vs package.json:19 | UNVERIFIED | — |
+| ``CON-01`` | contracts | AX | Leaky abstraction: the schema never runs at the boundary | api.ts:96-102 | UNVERIFIED | — |
+| ``DOC-01`` | documents | DDD | Missing value object — no schema version | schema.ts:30-32 | UNVERIFIED | — |
+| ``EVAL-02`` | eval | OPS/SCALE | Missing primitive (no deadline or budget) | domains/eval/worker.ts:22-25 | UNVERIFIED | — |
+| ``EVAL-10`` | eval | OPS | Ambiguous ownership (a policy row is the only run history) | domains/eval/job.ts:55-62 | UNVERIFIED | — |
+| ``EXT-01`` | extensions | SEC/AX | Missing trust boundary (no extension host) | catalog-loader.ts:96-98 | UNVERIFIED | — |
+| ``EXT-02`` | extensions | SEC | No artifact integrity (hash is a cache key) | catalog-loader.ts:43-56 | UNVERIFIED | — |
+| ``LAY-03`` | layout-defaults | SM/DX | Silent data loss in `specProps` (duplicate key, last wins) | specs.ts:56 + :61; catalog-props.ts:9-14 | UNVERIFIED | — |
+| ``SRV-C-01`` | server-01-composition | AX | God module (root owns domain invariants) | bootstrap.ts:142-992, 30 routes, 26 domains | UNVERIFIED | — |
+| ``SRV-C-02`` | server-01-composition | AX | Ambiguous ownership — one event, N executions | event-bus.ts:57-62 vs sse-manager.ts:110-118 | UNVERIFIED | — |
+| ``SRV-ID-01`` | server-02-identity-tenancy | SEC | Missing invariant (no shared "acting org" guard) | shared/site-id.ts:16; 51 call sites; release/platform-guard.ts:25 is the onl | UNVERIFIED | — |
+| ``SRV-ID-02`` | server-02-identity-tenancy | SEC | Primitive obsession — tuple identity is a tenant-local slug | auth/scope/helpers.ts:20-29; auth/scope/teams.ts:57 | UNVERIFIED | — |
+| ``SRV-ID-03`` | server-02-identity-tenancy | SEC | Duplicated source of truth for caller identity + fail-open default | shared/org.ts:70-76; auth/guards.ts:60 | UNVERIFIED | — |
+| ``SRV-CX-01`` | server-03-content-experience | SEC | Configuration sprawl / fail-open default | preview/token.ts:24 | UNVERIFIED | — |
+| ``SRV-CX-03`` | server-03-content-experience | DDD | Anemic aggregate / invariant enforced nowhere | layouts.service.ts:82 | UNVERIFIED | — |
+| ``SRV-CX-05`` | server-03-content-experience | SEC | Hidden I/O in a read path (writes on GET) | flags/service.ts:90 | UNVERIFIED | — |
+| ``SRV-CM-01`` | server-04-comms-integrations | SEC | Fail-open trust boundary | sendgrid-webhook.ts:87 | UNVERIFIED | — |
+| ``SRV-CM-02`` | server-04-comms-integrations | DDD | Primitive obsession · ambiguous ownership | adapters/postgres.ts:34 | UNVERIFIED | — |
+| ``SRV-CM-03`` | server-04-comms-integrations | OPS | Hidden temporal coupling | outbound.ts:178 | UNVERIFIED | — |
+| ``SRV-CM-04`` | server-04-comms-integrations | SM | Duplicated code · inconsistent semantics | sendgrid-webhook.ts:98 | UNVERIFIED | — |
+| ``SRV-EX-01`` | server-05-execution | AX | Duplicated source of truth | workflows/ports.ts:32; machines/ports.ts:27; agent/ports.ts:25; capabilities | UNVERIFIED | — |
+| ``SRV-EX-02`` | server-05-execution | AX | Long `switch` on a type tag | agent/composite-executor.ts:10-15; legacy-executor.ts:51; bootstrap.ts:497 | UNVERIFIED | — |
+| ``SRV-EX-04`` | server-05-execution | OPS | Hidden temporal coupling | workflows/service.ts:107-117,354-361 | UNVERIFIED | — |
+| ``SRV-DO-01`` | server-06-data-and-release | SCALE | Invariant enforced in the adapter / hidden I/O | domains/audiences/service.ts:261 | UNVERIFIED | — |
+| ``SRV-DO-02`` | server-06-data-and-release | AX | Leaky abstraction / hidden temporal coupling | domains/edge/service.ts:259 | UNVERIFIED | — |
+| ``SRV-DO-03`` | server-06-data-and-release | OPS | Dead code (verifier never called) | domains/evidence/chain.ts:89 | UNVERIFIED | — |
+| ``SRV-DO-05`` | server-06-data-and-release | SEC | Dead declaration (capability never checked) | domains/reports/datasets.ts:30 | UNVERIFIED | — |
+| ``VER-01`` | verticals | DDD/AX | Duplicated source of truth (order lifecycle) | capabilities.ts:615 vs cart.json:33-42 | UNVERIFIED | — |
+| ``VER-02`` | verticals | AX/OPS | Hidden temporal coupling (irreversible effect before commit) | capabilities.ts:1091-1119 | UNVERIFIED | — |
+| ``WRK-01`` | workers | SEC | Secret in history, never rotated | docs/2026-07-13/AUTH.md:72,81,112; git show 147b900:packages/workers/.dev.va | UNVERIFIED | — |
+| ``WRK-02`` | workers | SEC | Trust ordering: caller picks the signed org | resolve-proxy-org.ts:13-24; proxy.ts:179,194 | UNVERIFIED | — |
+| ``WRK-03`` | workers | SCALE | Cache key is attacker-controlled request text | storefront.ts:24; cache.ts:6,39-41 | UNVERIFIED | — |
+
+## S2 (94)
+
+| ID | Package | Class | Finding | Evidence cited | Status | Verification |
+|---|---|---|---|---|---|---|
+| ``AUTH-01`` | auth | AX | Duplicated source of truth (6 declarations) | role/permission lists in 2 code + 4 doc homes | UNVERIFIED | — |
+| ``AUTH-03`` | auth | OPS | Inconsistent error taxonomy / error swallowing | verify.ts:145-154, userinfo.ts:45-50 | UNVERIFIED | — |
+| ``AUTH-04`` | auth | SEC | Contract violation: throws instead of failing closed | edge-assertion.ts:134-139 | UNVERIFIED | — |
+| ``BSDK-03`` | browser-sdk | AX | Opt-out is modelled as an exception | index.ts:25,31,35 | UNVERIFIED | — |
+| ``BSDK-04`` | browser-sdk | SCALE | Two unbounded client buffers, no fetch timeout | transport.ts:36,84; errors.ts:94 | UNVERIFIED | — |
+| ``BSDK-05`` | browser-sdk | DDD | Session identity is a mutable field read two ways | index.ts:129; replay.ts:12 | UNVERIFIED | — |
+| ``BSDK-06`` | browser-sdk | AX | The replay sampler owns the id the render path needs | replay.ts:21-23,164-173; proxy.ts:82-87 | UNVERIFIED | — |
+| ``BSDK-07`` | browser-sdk | SEC | Flag failure is indistinguishable from "no flags" | flags.ts:46,60,174-177 | UNVERIFIED | — |
+| ``BSDK-08`` | browser-sdk | AX | Module-scope state, un-restored `fetch` patch, empty `destroy()` | trace.ts:5-9,116-167 | UNVERIFIED | — |
+| ``CAT-03`` | catalog | AX | Ambiguous ownership of the vocabulary (two truths) | 36 shadcn types rendered, unknown to the catalog | UNVERIFIED | — |
+| ``CAT-04`` | catalog | AX | No registration/versioning contract | manifest-store.ts:44-63; worker.ts:58-63 | UNVERIFIED | — |
+| ``CAT-05`` | catalog | SEC | Fail-open projection + convention-typed action props | filter-spec.ts:69-84; 0 overlap between two permission tables | UNVERIFIED | — |
+| ``CLI-01`` | client | AX | Duplicated source of truth — the route table is the real composition root | platform-routes.ts:35 (29 entries), layout-catalogue.test.ts:6 | UNVERIFIED | — |
+| ``CLI-02`` | client | AX | Ambiguous ownership of authorization metadata (route vs component) | 29 routes × 1 boolean; 21 components × 22 useAdminRouteAccess sites | UNVERIFIED | — |
+| ``CLI-04`` | client | AX | Cyclic dependency `core ⇄ admin`; no data-access layer | 106 admin→core import lines (36 files) vs 12 core→admin (8 files) | UNVERIFIED | — |
+| ``CLI-05`` | client | AX | Loose layering: `platform/` is both bottom layer and top; storefront ships admin | platform/registry.ts:3,10; rspack.config.mjs:117-120 | UNVERIFIED | — |
+| ``CLI-06`` | client | AX | Ambiguous ownership: 7 state mechanisms, 6 truths with two writers | 19 module lets; browser-observability.ts:12 vs catalog-ui-shell.tsx:79 | UNVERIFIED | — |
+| ``CLI-07`` | client | DX | The test gate cannot see this package | vitest.config.ts:7,18; 0 tests in core/, auth/, platform/ | UNVERIFIED | — |
+| ``CLI-08`` | client | AX | Error containment implemented once, for one surface | 1 boundary in 291 files (editor-gate.tsx:12) | UNVERIFIED | — |
+| ``CLI-09`` | client | DX | Duplicated source of truth: 170 fetch sites re-declare server payloads | 1 imported contract vs 31 hand-declared payload types; 7 of 14 sampled exist | UNVERIFIED | — |
+| ``CON-02`` | contracts | AX | Duplicated source of truth survives the fix that claimed it | admin-panel-prefetch.ts:9-12 | UNVERIFIED | — |
+| ``CON-03`` | contracts | AX | Ambiguous ownership: routes and paths have no contract home | 2 importers vs 297 routes | UNVERIFIED | — |
+| ``DOC-02`` | documents | AX | Duplicated source of truth | manifest.ts:8-14 | UNVERIFIED | — |
+| ``DOC-03`` | documents | AX | Duplicated source of truth (union re-enumerated) | schema.ts:2-14 | UNVERIFIED | — |
+| ``DOC-04`` | documents | SM | Duplicated code, diverged; dead code | richtext.ts:10-36 | UNVERIFIED | — |
+| ``EVAL-01`` | eval | DDD | Boolean-blindness (a verdict is one boolean) | index.ts:159 | UNVERIFIED | — |
+| ``EVAL-03`` | eval | AX | Leaky abstraction (no Observation seam) | checks/browser.ts:37 | UNVERIFIED | — |
+| ``EVAL-04`` | eval | AX | Duplicated source of truth (cache identity ≠ assertion) | index.ts:49-59 | UNVERIFIED | — |
+| ``EVAL-05`` | eval | SCALE | Hidden cap (coverage never asserted) | checks/routes.ts:97 | UNVERIFIED | — |
+| ``EVAL-06`` | eval | OPS | Inconsistent error taxonomy | checks/routes.ts:230-237 | UNVERIFIED | — |
+| ``EVAL-07`` | eval | DX | Duplicated source of truth (run envelope ×4) | domains/eval/gate.ts:25 | UNVERIFIED | — |
+| ``EVAL-08`` | eval | AX | God module (identity inside a measurement package) | domains/tenant-registry/provisioning/adapters/zitadel.ts:1 | UNVERIFIED | — |
+| ``EVAL-09`` | eval | SEC | Convention over enforcement (cache trusts its writers) | domains/eval/api.ts:212-228 | UNVERIFIED | — |
+| ``EXT-03`` | extensions | SEC/AX | Declarations without enforcement (no grant) | extensions/src/index.ts:15-21 | UNVERIFIED | — |
+| ``EXT-04`` | extensions | AX/DDD | Ambiguous ownership — two writers, one blob | redis-manifest-store.ts:19-29 | UNVERIFIED | — |
+| ``EXT-05`` | extensions | AX/OPS | Lifecycle is a flag flip; no teardown | catalog-loader.ts:105-117 | UNVERIFIED | — |
+| ``EXT-06`` | extensions | SCALE/SEC | Tenant source compiled in-process; timeout does not cancel | bundler.ts:214-228 | UNVERIFIED | — |
+| ``EXT-07`` | extensions | SCALE/SM | Cart read-modify-write + broadcast amplification | cart.ts:209-214 | UNVERIFIED | — |
+| ``EXT-08`` | extensions | AX/SM | Three hand-rolled HTTP clients; no timeout | cart.ts:9-21 | UNVERIFIED | — |
+| ``FIX-01`` | fixtures | AX | Ambiguous ownership — one payload, two manifests, two lifecycles | package.json:16-18 | UNVERIFIED | — |
+| ``LAY-01`` | layout-defaults | DX/AX | No validation of defaults against the catalogue props | index.ts:50; layout-helpers.ts:14-18; manifest.ts:128 | UNVERIFIED | — |
+| ``LAY-02`` | layout-defaults | DDD | Product spec carries tenant identity (brand data in a shared default) | specs.ts:43-64 vs RFC :773 | UNVERIFIED | — |
+| ``LAY-04`` | layout-defaults | OPS | No update path: a published default is never re-synced | layout-defaults.ts:77-85; index.ts:57 | UNVERIFIED | — |
+| ``SEED-01`` | seeding | SEC | Context boundary violated by direct table/HTTP knowledge | commerce/index.ts:698-708 | UNVERIFIED | — |
+| ``SEED-02`` | seeding | OPS | Hidden temporal coupling — a re-run is not a no-op | platform/index.ts:531-532 | UNVERIFIED | — |
+| ``SEED-03`` | seeding | OPS | Boolean-blindness — `dryRun` is a field, not a behaviour | index.ts:13 | UNVERIFIED | — |
+| ``SRV-C-03`` | server-01-composition | DDD | Event as notification; no outbox | redis-fanout.ts:23-26; 17/34 void publishes | UNVERIFIED | — |
+| ``SRV-C-04`` | server-01-composition | AX | Inappropriate intimacy (table + adapter) | 11 files: 6 adapter, 5 schema | UNVERIFIED | — |
+| ``SRV-C-05`` | server-01-composition | SM | Inconsistent error taxonomy + swallowing | 123 plain Error; 160/176 silent catches | UNVERIFIED | — |
+| ``SRV-C-06`` | server-01-composition | AX | Static global state / temporal coupling | 14 module-scope let, 9 setters | UNVERIFIED | — |
+| ``SRV-ID-04`` | server-02-identity-tenancy | SEC | Inappropriate intimacy — identity credential inside a content aggregate | documents/content-types/auth-provider/content.ts:73; documents/routes/conten | UNVERIFIED | — |
+| ``SRV-ID-05`` | server-02-identity-tenancy | AX/DDD | Ambiguous ownership — auth is a utility library *and* adapter hub | 5 files / 11 imports; 53 importers | UNVERIFIED | — |
+| ``SRV-ID-06`` | server-02-identity-tenancy | DDD | Two writers for tenant lifecycle; `ready` is the default | tenant-registry/adapters/postgres.ts:53; bootstrap.ts:886-889 | UNVERIFIED | — |
+| ``SRV-ID-07`` | server-02-identity-tenancy | OPS | Purge removes the control plane and leaves the data plane serving | bootstrap.ts:566-596 vs tenant/routes/resolve.ts:21-23 | UNVERIFIED | — |
+| ``SRV-ID-08`` | server-02-identity-tenancy | OPS | Transaction script with no compensation envelope for an external aggregate | provisioning/service.ts:255-273; provisioning/adapters/zitadel.ts:77-84 | UNVERIFIED | — |
+| ``SRV-ID-09`` | server-02-identity-tenancy | SM/SEC | Upstream IdP error text becomes the client-facing error | adapters/zitadel/client.ts:97,123; shared/error-handler.ts:8 | UNVERIFIED | — |
+| ``SRV-CX-02`` | server-03-content-experience | AX | God module / ambiguous ownership | documents/ports.ts:355 | UNVERIFIED | — |
+| ``SRV-CX-04`` | server-03-content-experience | SCALE | Unbounded fan-out on a hot read path, no cache | edge/service.ts:113 | UNVERIFIED | — |
+| ``SRV-CX-06`` | server-03-content-experience | SCALE | Unbounded DELETE in request handling | audiences/adapters/postgres.ts:494 | UNVERIFIED | — |
+| ``SRV-CX-07`` | server-03-content-experience | SCALE | N+1 (loop of awaits on the DB) | refs/resolve.ts:45 | UNVERIFIED | — |
+| ``SRV-CX-08`` | server-03-content-experience | AX | Two readers for one row, one cached | shared/locale.ts:13 | UNVERIFIED | — |
+| ``SRV-CX-09`` | server-03-content-experience | DDD | Derived state stored, not recomputable | activity receipts cleared | UNVERIFIED | — |
+| ``SRV-CX-10`` | server-03-content-experience | OPS | Durability by debounce, silent no-op | richtext-yjs-room.ts:149 | UNVERIFIED | — |
+| ``SRV-CX-11`` | server-03-content-experience | SEC | Authorization evaluated once per socket | collab/routes.ts:173 | UNVERIFIED | — |
+| ``SRV-CM-05`` | server-04-comms-integrations | AX | God module · transaction script | service.ts:224 | UNVERIFIED | — |
+| ``SRV-CM-06`` | server-04-comms-integrations | SCALE | Hidden I/O · magic default | adapters/email/resend.ts:23 | UNVERIFIED | — |
+| ``SRV-CM-07`` | server-04-comms-integrations | SEC | Layer bypass | service.ts:596 | UNVERIFIED | — |
+| ``SRV-CM-08`` | server-04-comms-integrations | AX | Shared kernel by accident | service.ts:922 | UNVERIFIED | — |
+| ``SRV-CM-09`` | server-04-comms-integrations | OPS | Hidden temporal coupling | schedules/service.ts:191 | UNVERIFIED | — |
+| ``SRV-EX-03`` | server-05-execution | OPS | Ambiguous ownership | workflows/service.ts:179; runner.ts:595,469 | UNVERIFIED | — |
+| ``SRV-EX-05`` | server-05-execution | OPS | Event after the fact | workflows/service.ts:408-431; store.ts:147-155 | UNVERIFIED | — |
+| ``SRV-EX-06`` | server-05-execution | SM | Duplicated code | agent/service.ts:43 + 10 queue files; runner.ts:201,699 | UNVERIFIED | — |
+| ``SRV-EX-07`` | server-05-execution | SCALE | Magic number in a caller | bootstrap.ts:872; service.ts:336; schedules/worker.ts:56 | UNVERIFIED | — |
+| ``SRV-EX-08`` | server-05-execution | SEC | Leaky abstraction | mastra/tools/nango-trigger.ts:17; mastra/guards.ts:34 | UNVERIFIED | — |
+| ``SRV-EX-09`` | server-05-execution | SCALE | Missing value object | mastra/executor.ts:122-123; routes/tasks.ts:69-101 | UNVERIFIED | — |
+| ``SRV-EX-10`` | server-05-execution | SM | Comments as deodorant | machines/engine.ts:415-477 vs ports.ts:9-20 | UNVERIFIED | — |
+| ``SRV-DO-04`` | server-06-data-and-release | SEC | Convention over enforcement | domains/evidence/schema.ts:29 | UNVERIFIED | — |
+| ``SRV-DO-06`` | server-06-data-and-release | OPS | Configuration sprawl (three schema lists) | packages/server/drizzle.config.ts:22 | UNVERIFIED | — |
+| ``SRV-DO-07`` | server-06-data-and-release | OPS | Ambiguous ownership (one journal, 18 owners) | packages/server/drizzle/0009_outstanding_jasper_sitwell.sql:1 | UNVERIFIED | — |
+| ``SRV-DO-08`` | server-06-data-and-release | OPS | Duplicated source of truth (DDL in app code) | domains/analytics/adapters/clickhouse.ts:73 | UNVERIFIED | — |
+| ``SRV-DO-09`` | server-06-data-and-release | SCALE | Missing primitive (retention is opt-in) | shared/retention.ts:55 | UNVERIFIED | — |
+| ``SRV-DO-10`` | server-06-data-and-release | SCALE | Index designed per column, not per query | domains/schedules/schema.ts:50 | UNVERIFIED | — |
+| ``SHD-01`` | shared | DDD | Shared kernel by accident: another context's vocabulary | comms-providers.ts:1-26 | UNVERIFIED | — |
+| ``SHD-02`` | shared | AX | Duplicated code: the copies the helper was created to delete survive | forms-api.ts:21 | UNVERIFIED | — |
+| ``SIG-01`` | signing | AX | Leaky abstraction: the package owns the signature, not the bytes | index.ts:1-27 | UNVERIFIED | — |
+| ``VER-03`` | verticals | AX | Loose layering (boundary is a package, not a domain) | 6 core files; instances.ts:25 | UNVERIFIED | — |
+| ``VER-04`` | verticals | AX | No composition contract (object literal + string joins) | capabilities.ts:243-311; bootstrap.ts:906 | UNVERIFIED | — |
+| ``VER-05`` | verticals | DX/AX | Leaky abstraction (ports declared by the consumer) | capabilities.ts:329-345 vs provider-events.ts:35-49 | UNVERIFIED | — |
+| ``VER-06`` | verticals | SM | Duplicated code already diverged (3 validators, 3 DTO copies) | capabilities.ts:561,656; order-projection.ts:257 | UNVERIFIED | — |
+| ``VER-07`` | verticals | DDD | Primitive obsession (money as two bare scalars) | order-projection.ts:158; capabilities.ts:524 | UNVERIFIED | — |
+| ``WRK-04`` | workers | SEC | Identity envelope has two versions, neither required | hmac.ts:27-33; assertion.ts:27-35 | UNVERIFIED | — |
+| ``WRK-05`` | workers | AX | Four copies of "what this path is" | public-routes.ts:8-49 + 3 more | UNVERIFIED | — |
+| ``WRK-06`` | workers | DX | Edge schema re-declared, `@noname/contracts` not imported | storefront.ts:14-17; package.json:14-22 | UNVERIFIED | — |
+| ``WRK-07`` | workers | OPS | No origin-unavailable strategy; each route invents a fallback | proxy.ts:309-313; storefront.ts:104-107 | UNVERIFIED | — |
+
+## S3 (54)
+
+| ID | Package | Class | Finding | Evidence cited | Status | Verification |
+|---|---|---|---|---|---|---|
+| ``AUTH-05`` | auth | AX | Loose layering: network runtime in the policy package | fetch-with-timeout.ts:1-19 | UNVERIFIED | — |
+| ``AUTH-06`` | auth | SM | Dead code / test-only seam | resolve-auth-context.ts:82-91 | UNVERIFIED | — |
+| ``AUTH-07`` | auth | SEC | Ambiguous trust input (three transports, no policy) | request-token.ts:6-27 | UNVERIFIED | — |
+| ``AUTH-08`` | auth | DX | Primitive obsession: consumers cannot use the vocabulary type | action-contracts.ts:13-58 | UNVERIFIED | — |
+| ``BSDK-09`` | browser-sdk | AX | No version pin or embed contract | package.json:3-4; rspack.config.mjs:98 | UNVERIFIED | — |
+| ``BSDK-10`` | browser-sdk | DX | 20 catch handlers, 1 test file for 15 sources | counted; analytics.test.ts only | UNVERIFIED | — |
+| ``CAT-06`` | catalog | SM | Duplicated defaults (three writers, one reader) | commerce.ts:31-88 vs editor-overrides.ts:16-17 | UNVERIFIED | — |
+| ``CAT-07`` | catalog | SM | Long `if` chain on a type tag (names tested outside the catalogue) | 13 branch sites in 8 files | UNVERIFIED | — |
+| ``CAT-08`` | catalog | DX | Missing structural tests (the RFC's own acceptance row is absent) | layout-catalogue.test.ts:6-40; LAYOUT-CATALOGUE-RFC.md:766 | UNVERIFIED | — |
+| ``CAT-09`` | catalog | AX | Dead code still claiming canonical status | client/src/catalog.ts + component-schemas.ts, 0 importers | UNVERIFIED | — |
+| ``CLI2-01`` | cli | SM | Dead code / two argument parsers in one package | index.ts:76-94 | UNVERIFIED | — |
+| ``CLI2-02`` | cli | AX | Inconsistent error taxonomy — seven `fetch` sites, three failure policies | eval.ts:201-217 | UNVERIFIED | — |
+| ``CLI-10`` | client | AX | One admin screen mounts two independent json-render stores | admin-platform-view.tsx:71 + :43-48; admin-layout.ts:49-61 | UNVERIFIED | — |
+| ``CON-04`` | contracts | AX | The shared envelope is a convention, not a contract | respond.ts:4-18 | UNVERIFIED | — |
+| ``CON-05`` | contracts | AX | `LayoutRenderAs` declared four times | edge.ts:22 vs 3 hand copies | UNVERIFIED | — |
+| ``CON-06`` | contracts | DX | Drift test asserts the schema, never the producer | service.test.ts:310 | UNVERIFIED | — |
+| ``DOC-05`` | documents | DDD | Ubiquitous-language drift (two fallback rules) | locale.ts:13-15 | UNVERIFIED | — |
+| ``EVAL-11`` | eval | SM/DX | Duplicated code (CLI re-runs the worker's orchestration) | commands/eval.ts:181-232 | UNVERIFIED | — |
+| ``EXT-09`` | extensions | AX/DDD | Server assets in a client package, read by path | eval/job.ts:51-53 | UNVERIFIED | — |
+| ``EXT-10`` | extensions | SM | Last-writer-wins merge; silent handler override | catalog-loader.ts:60-83 | UNVERIFIED | — |
+| ``EXT-11`` | extensions | SCALE/SM | Extension state has no owner or eviction | actions.ts:33-47 | UNVERIFIED | — |
+| ``EXT-12`` | extensions | DX | 2,175 lines of TSX, zero tests | orders-admin.tsx:1-841 | UNVERIFIED | — |
+| ``FIX-02`` | fixtures | SM | Comments as deodorant — doc comments contradict the seeded keys | email-specs.ts:52-55 | UNVERIFIED | — |
+| ``FIX-03`` | fixtures | DX | Dead code — the `.` entry point exports nothing and no test covers the specs | index.ts:7 | UNVERIFIED | — |
+| ``LAY-05`` | layout-defaults | AX | Package scope creep: catalogue + labels + demo fixture in one module | specs.ts:69-109; package.json:16-20 | UNVERIFIED | — |
+| ``LAY-06`` | layout-defaults | SM | Duplicated layouts and duplicate label homes | 3 home specs; 88 vs 390 label keys | UNVERIFIED | — |
+| ``SEED-04`` | seeding | DX | Duplicated code — bespoke drift predicates, one type unguarded | platform/index.ts:364-366 | UNVERIFIED | — |
+| ``SEED-05`` | seeding | SM | Duplicated code — 11 hand-rolled find-or-create functions | platform/index.ts:195-208 | UNVERIFIED | — |
+| ``SEED-06`` | seeding | AX | Configuration sprawl — demo identity re-derived per module | cli.ts:8 | UNVERIFIED | — |
+| ``SRV-C-07`` | server-01-composition | AX | Cyclic dependency (shared → domains) | 7 of 42 shared/ files | UNVERIFIED | — |
+| ``SRV-C-08`` | server-01-composition | AX | Shared kernel by accident | documents/ports 54 importers / 12 domains | UNVERIFIED | — |
+| ``SRV-C-09`` | server-01-composition | OPS | Observability assembled per call site | 2 of 13 queues carry a trace carrier | UNVERIFIED | — |
+| ``SRV-C-10`` | server-01-composition | OPS | Lifecycle split root vs. factories | 11 in-domain gates + 1 in root | UNVERIFIED | — |
+| ``SRV-C-11`` | server-01-composition | SM | Late-bound seams | 2 nullable seams, 4 forward references | UNVERIFIED | — |
+| ``SRV-ID-10`` | server-02-identity-tenancy | SCALE | Identity resolution has no cache; several reads are capped truncations | guards.ts:196-210; adapters/zitadel/users.ts:125; auth/service.ts:303 | UNVERIFIED | — |
+| ``SRV-ID-11`` | server-02-identity-tenancy | SCALE/AX | Key-set + credential plumbing duplicated per adapter, with unequal safety | adapters/zitadel/jwks.ts:118-126 vs edge-assertion.ts:164; 3 secrets / 4 loa | UNVERIFIED | — |
+| ``SRV-CX-12`` | server-03-content-experience | DX | Optional bounds → silent truncation / layer bypass | content.ts:45 | UNVERIFIED | — |
+| ``SRV-CM-10`` | server-04-comms-integrations | SCALE | Duplicated source of truth (cache) | secrets/service.ts:185 | UNVERIFIED | — |
+| ``SRV-CM-11`` | server-04-comms-integrations | SM | Duplicated code · long switch | adapters/email/index.ts:18 | UNVERIFIED | — |
+| ``SRV-CM-12`` | server-04-comms-integrations | DDD | Context boundary violated | integrations/service.ts:367 | UNVERIFIED | — |
+| ``SRV-EX-11`` | server-05-execution | SM | Divergent change | document.ts:24-36,249-275,288-330; runner.ts:383-541 | UNVERIFIED | — |
+| ``SRV-EX-12`` | server-05-execution | OPS | Unbounded fan-out | workflows/api.ts:169-193; bootstrap.ts:533 | UNVERIFIED | — |
+| ``SRV-DO-11`` | server-06-data-and-release | DX | Primitive obsession (unvalidated query params) | domains/analytics/query-filters.ts:7 | UNVERIFIED | — |
+| ``SRV-DO-12`` | server-06-data-and-release | AX | Hidden temporal coupling (process role from env) | domains/eval/index.ts:26 | UNVERIFIED | — |
+| ``SHD-03`` | shared | SM | Dead code in the public surface (2 of 12 exports unused) | store-slug.ts:42 | UNVERIFIED | — |
+| ``SHD-04`` | shared | AX | Ambiguous ownership: two "shared" concepts, one name | 6 files vs 66 files | UNVERIFIED | — |
+| ``SHD-05`` | shared | SM | Two functions over one concern that do not compose | store-slug.ts:48-55 | UNVERIFIED | — |
+| ``SIG-02`` | signing | SEC | One lenient codec serves both key paste and signature verification | base64.ts:21-34 | UNVERIFIED | — |
+| ``SIG-03`` | signing | SM | Speculative generality: 4 of 5 key-lifecycle exports have no consumer | keys.ts:12-62 | UNVERIFIED | — |
+| ``VER-08`` | verticals | OPS | Event modelled as a notification after the fact | capabilities.ts:387,459; order-projection.ts:104 | UNVERIFIED | — |
+| ``VER-09`` | verticals | DX | Test-only seams prove the doubles, not the machine | checkout-flow.test.ts:29-36; vitest.config.ts:18 | UNVERIFIED | — |
+| ``WRK-08`` | workers | SCALE | Process-lifetime state built per request; no coalescing | auth.ts:56; jwks-cache.ts:71; proxy.ts:40-53 | UNVERIFIED | — |
+| ``WRK-09`` | workers | SM | Vestigial surface after deletions | renderer.ts:1-3; public-routes.ts:55-60 | UNVERIFIED | — |
+| ``WRK-10`` | workers | OPS | No request context to log against | 8 console.* sites, 0 request ids | UNVERIFIED | — |
+
+## S4 (5)
+
+| ID | Package | Class | Finding | Evidence cited | Status | Verification |
+|---|---|---|---|---|---|---|
+| ``CLI2-03`` | cli | DX | Comments as deodorant; a command that only prints | eval.ts:104-111 | UNVERIFIED | — |
+| ``DOC-06`` | documents | DX | Speculative generality — a shared helper nobody shares | catalog-props.ts:5-14 | UNVERIFIED | — |
+| ``FIX-04`` | fixtures | SM | Duplicated code — four copies of the same 5-element email frame | email-specs.ts:2-21 | UNVERIFIED | — |
+| ``SRV-C-12`` | server-01-composition | DX | Encoding corruption | 245 of 542 files | UNVERIFIED | — |
+| ``SIG-04`` | signing | DDD | Ubiquitous-language drift: three spellings of the algorithm name | "ed25519" vs "Ed25519" | UNVERIFIED | — |
+
