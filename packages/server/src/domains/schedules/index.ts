@@ -1,7 +1,7 @@
 import type { Database } from "../../drizzle";
 import type { EvidenceService } from "../evidence/ports";
-import { createScheduleRoutes } from "./api";
 import { SCHEDULE_DEFINITIONS, type ScheduleHandler } from "./definitions";
+import { createScheduleRoutes } from "./http/api";
 import { createScheduleService } from "./service";
 import { registerSchedules, startScheduleWorker } from "./worker";
 

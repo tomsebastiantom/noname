@@ -90,7 +90,7 @@ module scope; `auth/create-authorization.ts` is an adapter factory (called by th
 default.
 
 **S1 is partially addressed:** the `flags`, `machines`, `agent`, `tenant`, `attestation`, `analytics`,
-`notifications`, `webhooks`, `documents`, `reports`, `eval`, `capabilities`, `forms`, `release`, `audiences`, `tenant-registry` (both its directory and provisioning APIs) and `preview` domains now keep their HTTP layers (`api.ts` where
+`notifications`, `webhooks`, `documents`, `reports`, `eval`, `capabilities`, `forms`, `release`, `audiences`, `tenant-registry` (both its directory and provisioning APIs) `preview` and `schedules` domains now keep their HTTP layers (`api.ts` where
 present, `routes/`; flags also moved its SSE listener) under `domains/<name>/http/`, so every `hono`
 import in those domains is confined to that folder. The tenant move lifted `ClientBundleResolver` into
 `tenant/ports.ts`; the analytics move relocated its Hono-`Context` helpers and two HTTP tests; the
@@ -152,3 +152,4 @@ See [BOOTSTRAP-AND-MANIFEST](BOOTSTRAP-AND-MANIFEST.md).
 
 - **CI added:** `.github/workflows/ci.yml` runs `pnpm verify` (biome check, workspace typecheck, the full vitest suite) on push to `main` and on pull requests. `main` was not lint-clean when this landed (13 biome findings, mostly formatting drift); they are fixed in the same commit, so the workflow is green from its first run.
 - **Not yet in CI:** the architecture boundary rule (B3 step 5 / B7). It is red on today's tree by design; it lands after the boundary pass closes. The tool choice is still open (dependency-cruiser install vs a repo-owned script).
+| `schedules` mutation methods accept `actorId` and discard it | `domains/schedules/service.ts` (`remove`, `setPaused`, `setDryRun`) | **DISCOVERED (pre-existing)** -- the audit trail for who paused/removed a schedule is dropped; needs a decision on the audit sink before wiring it |

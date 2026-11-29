@@ -2,9 +2,9 @@ import { PERMISSIONS, type PermissionKey } from "@noname/auth";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { z } from "zod";
-import { ok } from "../../shared/respond";
-import { requirePlatformOperator } from "../auth/platform-guard";
-import type { ScheduleService } from "./service";
+import { ok } from "../../../shared/respond";
+import { requirePlatformOperator } from "../../auth/platform-guard";
+import type { ScheduleService } from "../service";
 
 /**
  * Schedules — instances of definitions that live in code.
