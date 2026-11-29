@@ -529,3 +529,14 @@ consent and templates. A split is a multi-round refactor; the slices I would tak
 Recommendation: that order, one slice per issue, keeping the public service as the facade until the slice's
 callers move. Parked because the first slice changes the domain's public surface and the register should not
 drift while it happens.
+
+## 33. Decision: contracts adoption in the client (CLI-09)
+
+`@noname/contracts` is imported once while the client hand-declares payload shapes at ~203 `apiFetch` sites
+(38 distinct types). Adopting contracts is the right shape, but it is a sweep.
+
+Proposed slices: (1) the three highest-traffic payloads (tenant bootstrap, content entry, flag) into
+`@noname/contracts`, with the server route typed by the same type so drift is a compile error; (2) admin
+list/response envelopes; (3) the long tail, one domain per issue. Recommendation: (1) first, since those
+three types already have server-side equivalents to compare against. Parked because (1) alone touches
+several client modules and the register should not drift mid-sweep.

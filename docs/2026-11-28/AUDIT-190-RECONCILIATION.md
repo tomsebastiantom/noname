@@ -25,10 +25,10 @@ generated from the status JSON; the summary is computed from the rows.
 | Severity | Findings | Fixed | Partial | Open | Unverified |
 |---|---|---|---|---|---|
 | S1 | 37 | 8 | 11 | 18 | 0 |
-| S2 | 94 | 32 | 13 | 49 | 0 |
+| S2 | 94 | 32 | 15 | 47 | 0 |
 | S3 | 54 | 9 | 11 | 34 | 0 |
 | S4 | 5 | 1 | 1 | 3 | 0 |
-| **total** | **190** | **50** | **36** | **104** | **0** |
+| **total** | **190** | **50** | **38** | **102** | **0** |
 
 ## S1 (37)
 
@@ -88,14 +88,14 @@ generated from the status JSON; the summary is computed from the rows.
 | `CAT-03` | catalog | AX | Ambiguous ownership of the vocabulary (two truths) | 36 shadcn types rendered, unknown to the catalog | **OPEN** | Client merges the 36 shadcn defs itself (`client/src/platform/catalog.ts:11`); `catalogComponentSchemas` still omits them; no vocabulary-equality test. |
 | `CAT-04` | catalog | AX | No registration/versioning contract | manifest-store.ts:44-63; worker.ts:58-63 | **OPEN** | `manifest-store.ts` is gone; the single `privateEntry` slot remains, `removeComponent` ignores `_name`, worker still hardcodes version 1. |
 | `CAT-05` | catalog | SEC | Fail-open projection + convention-typed action props | filter-spec.ts:69-84; 0 overlap between two permission tables | **OPEN** | Projection reads only `props.action` (`edge/filter-spec.ts:75`); the six action contracts still intersect none of ACTION_PERMISSIONS. |
-| `CLI-01` | client | AX | Duplicated source of truth — the route table is the real composition root | platform-routes.ts:35 (29 entries), layout-catalogue.test.ts:6 | **OPEN** | `ROUTE_TABLE` is still a hand-written 29-template literal (`client/src/platform-routes.ts:35`). |
-| `CLI-02` | client | AX | Ambiguous ownership of authorization metadata (route vs component) | 29 routes × 1 boolean; 21 components × 22 useAdminRouteAccess sites | **OPEN** | `PlatformRouteEntry` has no permission field; 22 components still call `useAdminRouteAccess("<literal>")`. |
+| `CLI-01` | client | AX | Duplicated source of truth — the route table is the real composition root | platform-routes.ts:35 (29 entries), layout-catalogue.test.ts:6 | **PARTIAL** | 2026-11-29: `traces` is now reachable from the admin nav (it had a route, a layout and labels but no nav item). Tests: layout-defaults/admin-nav.test.ts (all observability surfaces linked and labelled; hrefs unique). Remaining: `ROUTE_TABLE` is still a hand-written 29-entry literal rather than generated from the layout defaults. |
+| `CLI-02` | client | AX | Ambiguous ownership of authorization metadata (route vs component) | 29 routes × 1 boolean; 21 components × 22 useAdminRouteAccess sites | **PARTIAL** | 2026-11-29: re-scoped, not changed — permissions for admin surfaces already live in `ADMIN_ROUTE_PERMISSIONS` (`@noname/auth`), the hook takes a typed `AdminRouteId`, and `capabilities.test.ts` asserts seeded nav ids have a rule. The route table itself still has no permission field, and 22 components pass literals (type-checked, but not derived from the table). |
 | `CLI-04` | client | AX | Cyclic dependency `core ⇄ admin`; no data-access layer | 106 admin→core import lines (36 files) vs 12 core→admin (8 files) | **OPEN** | `core/actions` still imports `../../admin`; no `src/data/` layer exists. |
 | `CLI-05` | client | AX | Loose layering: `platform/` is both bottom layer and top; storefront ships admin | platform/registry.ts:3,10; rspack.config.mjs:117-120 | **PARTIAL** | 2026-11-29: production builds no longer publish source maps (`devtool: false`; dev keeps cheap maps) and the admin surface has its own cacheable chunk — verified by a real production build (0 `.map` files, `admin.<hash>.js` + `vendor.<hash>.js` emitted). Tests: client/build-config.test.ts. Remaining: the shell still imports the admin registry statically, so the admin chunk is part of the initial entrypoint (the build warns at 1.45 MiB); lazy-loading the admin surface is its own change. |
 | `CLI-06` | client | AX | Ambiguous ownership: 7 state mechanisms, 6 truths with two writers | 19 module lets; browser-observability.ts:12 vs catalog-ui-shell.tsx:79 | **OPEN** | Module-level `editorShellStore` plus per-mount stores remain; no bridge flags. |
 | `CLI-07` | client | DX | The test gate cannot see this package | vitest.config.ts:7,18; 0 tests in core/, auth/, platform/ | **PARTIAL** | CI now runs `pnpm verify`; `vitest.config.ts` still omits `*.test.tsx` and coverage stays server-only. |
 | `CLI-08` | client | AX | Error containment implemented once, for one surface | 1 boundary in 291 files (editor-gate.tsx:12) | **OPEN** | Still only one error boundary (`editor-gate.tsx`); no route/block boundaries. |
-| `CLI-09` | client | DX | Duplicated source of truth: 170 fetch sites re-declare server payloads | 1 imported contract vs 31 hand-declared payload types; 7 of 14 sampled exist | **OPEN** | `@noname/contracts` imported once against 203 `apiFetch` sites and 38 hand-declared payload types. |
+| `CLI-09` | client | DX | Duplicated source of truth: 170 fetch sites re-declare server payloads | 1 imported contract vs 31 hand-declared payload types; 7 of 14 sampled exist | **OPEN** | Parked 2026-11-29 (decision section 33): `@noname/contracts` is imported once against 203 `apiFetch` sites and 38 hand-declared payload types; adopting it is a multi-round sweep of client call sites. |
 | `CON-02` | contracts | AX | Duplicated source of truth survives the fix that claimed it | admin-panel-prefetch.ts:9-12 | **OPEN** | Re-scoped 2026-11-29: `packages/client/src/platform/admin-panel-prefetch.ts:9-12` declares a local `EdgeSchemaResponse` ({layout, renderAs}) that duplicates the shared contract shape. |
 | `CON-03` | contracts | AX | Ambiguous ownership: routes and paths have no contract home | 2 importers vs 297 routes | **OPEN** | Contracts still export only the edge family; flags typed locally with inline URL literals. |
 | `DOC-02` | documents | AX | Duplicated source of truth | manifest.ts:8-14 | **FIXED** | Verified 2026-11-29: `CatalogManifestRemote` has exactly one declaration (`packages/documents/src/manifest.ts:8`); the tenant re-export was deleted in an earlier pass. |

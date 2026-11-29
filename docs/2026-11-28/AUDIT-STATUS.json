@@ -108,12 +108,12 @@
     "Dead `defineCatalog` module + component-schemas remain with zero importers; no orphan rule."
   ],
   "CLI-01": [
-    "OPEN",
-    "`ROUTE_TABLE` is still a hand-written 29-template literal (`client/src/platform-routes.ts:35`)."
+    "PARTIAL",
+    "2026-11-29: `traces` is now reachable from the admin nav (it had a route, a layout and labels but no nav item). Tests: layout-defaults/admin-nav.test.ts (all observability surfaces linked and labelled; hrefs unique). Remaining: `ROUTE_TABLE` is still a hand-written 29-entry literal rather than generated from the layout defaults."
   ],
   "CLI-02": [
-    "OPEN",
-    "`PlatformRouteEntry` has no permission field; 22 components still call `useAdminRouteAccess(\"<literal>\")`."
+    "PARTIAL",
+    "2026-11-29: re-scoped, not changed — permissions for admin surfaces already live in `ADMIN_ROUTE_PERMISSIONS` (`@noname/auth`), the hook takes a typed `AdminRouteId`, and `capabilities.test.ts` asserts seeded nav ids have a rule. The route table itself still has no permission field, and 22 components pass literals (type-checked, but not derived from the table)."
   ],
   "CLI-03": [
     "OPEN",
@@ -141,7 +141,7 @@
   ],
   "CLI-09": [
     "OPEN",
-    "`@noname/contracts` imported once against 203 `apiFetch` sites and 38 hand-declared payload types."
+    "Parked 2026-11-29 (decision section 33): `@noname/contracts` is imported once against 203 `apiFetch` sites and 38 hand-declared payload types; adopting it is a multi-round sweep of client call sites."
   ],
   "CLI-10": [
     "OPEN",
