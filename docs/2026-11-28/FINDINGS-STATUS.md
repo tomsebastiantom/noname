@@ -261,7 +261,7 @@ run remains stopped on the two safety blockers.
 **Remediation queue after the safety decisions** (security first, each a normal issue with test + gates):
 
 1. `SRV-ID-04` — `clientSecret` stored in the auth-provider content aggregate (no redaction path).
-2. ~~`SRV-DO-05` — `dataset.permission` declared and never checked on report exports.~~ **FIXED 2026-11-29** (route enforces the dataset permission; `reports/http/routes.test.ts`).
+2. `SRV-DO-05` — **PARTIAL 2026-11-29**: enforcement moved to the service seam (`createExport`/`downloadLink` take the actor permissions); HTTP paths and link minting are gated, the workflow seam fails closed pending decision §16.
 3. `VER-02` — refund provider call before the state commit (financial consistency).
 4. `SRV-CX-06` — unbounded `DELETE` on the audiences ledger read path.
 5. `WRK-08` — JWKS cache constructed per request (`warmedIssuers` always empty).
@@ -270,3 +270,19 @@ run remains stopped on the two safety blockers.
 
 Each item above has exact `file:line` evidence in the register, so a remediation round starts from
 evidence rather than re-analysis.
+
+## 16. Decision: workflow export permissions (SRV-DO-05 remainder)
+
+The workflow export step calls the reports service directly and the step context carries no actor
+permissions, so after moving enforcement into the service that seam now fails closed (a workflow export
+returns an error instead of silently bypassing the dataset permission). Options to restore it:
+
+(a) carry the run actor's permissions in the step context and forward them (correct for long-running runs
+    whose actor changes? the actor is fixed per run, so this is sound) — recommended;
+(b) require the dataset permission at workflow **definition** time (the defining actor's permissions), so the
+    run is pre-authorized — a good extra check to add alongside (a);
+(c) allow workflow exports only for datasets with pii none/low — smallest change, weakest (denies rather
+    than authorizes).
+
+Recommendation: (a) + (b). The fail-closed behaviour is deliberate and documented; no workflow export
+works until the decision lands.

@@ -24,11 +24,11 @@ generated from the status JSON; the summary is computed from the rows.
 
 | Severity | Findings | Fixed | Partial | Open | Unverified |
 |---|---|---|---|---|---|
-| S1 | 37 | 8 | 9 | 20 | 0 |
+| S1 | 37 | 7 | 10 | 20 | 0 |
 | S2 | 94 | 6 | 7 | 81 | 0 |
 | S3 | 54 | 0 | 1 | 53 | 0 |
 | S4 | 5 | 0 | 1 | 4 | 0 |
-| **total** | **190** | **14** | **18** | **158** | **0** |
+| **total** | **190** | **13** | **19** | **158** | **0** |
 
 ## S1 (37)
 
@@ -65,7 +65,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `SRV-DO-01` | server-06-data-and-release | SCALE | Invariant enforced in the adapter / hidden I/O | domains/audiences/service.ts:261 | **PARTIAL** | Verified 2026-11-29: `cleanupExpiredExperienceDecisions()` still runs inside the resolve/decision path (hidden I/O); invariant checks throw domain errors. |
 | `SRV-DO-02` | server-06-data-and-release | AX | Leaky abstraction / hidden temporal coupling | domains/edge/service.ts:259 | **OPEN** | Verified 2026-11-29: `edge/service.ts` still calls `analytics.ingestServerEvent(...)` inline in the render path (hidden coupling to another domain). |
 | `SRV-DO-03` | server-06-data-and-release | OPS | Dead code (verifier never called) | domains/evidence/chain.ts:89 | **OPEN** | Verified 2026-11-29: `verifyAuditChain` exists but is referenced only by its own tests; no route, worker or startup check runs it. |
-| `SRV-DO-05` | server-06-data-and-release | SEC | Dead declaration (capability never checked) | domains/reports/datasets.ts:30 | **FIXED** | Fixed 2026-11-29: the reports route resolves the dataset's declared permission through the service and enforces it in addition to REPORTS_EXPORT; unknown datasets are rejected before any work. Tests: reports/http/routes.test.ts (three cases). |
+| `SRV-DO-05` | server-06-data-and-release | SEC | Dead declaration (capability never checked) | domains/reports/datasets.ts:30 | **PARTIAL** | 2026-11-29: enforcement moved to the service seam — createExport and downloadLink take the actor permissions and throw 403 without the dataset permission, so HTTP export and link minting are gated. The workflow export seam carries no actor permissions and now fails closed (visible error) pending decision §16. |
 | `VER-01` | verticals | DDD/AX | Duplicated source of truth (order lifecycle) | capabilities.ts:615 vs cart.json:33-42 | **OPEN** | Re-scoped 2026-11-29: `commerce/capabilities.ts:615` hardcodes `orderStates = [paid, cancelled, fulfilled]` while `extensions/src/commerce/machines/cart.json` defines six states including `refund_pending`, `refunded`, `payment_failed`. The hardcoded list is already stale. |
 | `VER-02` | verticals | AX/OPS | Hidden temporal coupling (irreversible effect before commit) | capabilities.ts:1091-1119 | **OPEN** | Re-scoped 2026-11-29: the refund capability calls `provider.createRefund(...)` before `changeOrderState` commits the transition; a failed commit leaves an external refund with no order state change. |
 | `WRK-01` | workers | SEC | Secret in history, never rotated | docs/2026-07-13/AUTH.md:72,81,112; git show 147b900:packages/workers/.dev.va | **OPEN — SAFETY** | Verified 2026-11-29: the literals are in the current tree (docker-compose, config, deploy overlay, seeding, init scripts, smoke) and in history (147b900). 13 docs redacted; runtime files untouched pending rotation (FINDINGS-STATUS §14). |

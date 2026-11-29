@@ -98,16 +98,19 @@ export interface ReportFiltersInput {
 }
 
 export interface ReportsService {
-  /** The permission a dataset declares, or null when the key is unknown. The route enforces it. */
-  datasetPermission(datasetKey: string): PermissionKey | null;
   createExport(
     orgId: string,
     createdBy: string,
     input: ReportFiltersInput,
+    actorPermissions: readonly PermissionKey[],
   ): Promise<ReportExportDTO>;
   listExports(orgId: string, limit?: number): Promise<ReportExportDTO[]>;
   /** Mint the link for an export; the row is the authority on every download. */
-  downloadLink(orgId: string, exportId: string): Promise<{ url: string; expiresAt: Date }>;
+  downloadLink(
+    orgId: string,
+    exportId: string,
+    actorPermissions: readonly PermissionKey[],
+  ): Promise<{ url: string; expiresAt: Date }>;
   /** Resolve a signed token and open the file. Throws 410 for a revoked or expired row. */
   openDownload(
     token: string,

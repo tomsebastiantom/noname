@@ -19,21 +19,22 @@ export function createReportsRoutes(service: ReportsService): Hono {
     if (!body || typeof body.dataset !== "string") {
       return c.json({ error: "dataset is required" }, 400);
     }
-    // The route gate is coarse (REPORTS_EXPORT); the dataset declares its own permission, and until now
-    // nothing checked it, so a caller could export high-PII datasets they had no right to.
-    const datasetPermission = service.datasetPermission(body.dataset);
-    if (!datasetPermission) return c.json({ error: `Unknown dataset: ${body.dataset}` }, 400);
-    const datasetAccess = await requireHumanPermission(c, datasetPermission);
-    if (datasetAccess instanceof Response) return datasetAccess;
+    // The route gate is coarse (REPORTS_EXPORT). The service enforces the dataset's own permission,
+    // so workflow and any other caller cannot bypass it by skipping this route.
     const createdBy = "userId" in actor ? actor.userId : "service";
-    const result = await service.createExport(orgId, createdBy, {
-      dataset: body.dataset,
-      filters:
-        body.filters && typeof body.filters === "object"
-          ? (body.filters as Record<string, unknown>)
-          : undefined,
-      idempotencyKey: typeof body.idempotencyKey === "string" ? body.idempotencyKey : undefined,
-    });
+    const result = await service.createExport(
+      orgId,
+      createdBy,
+      {
+        dataset: body.dataset,
+        filters:
+          body.filters && typeof body.filters === "object"
+            ? (body.filters as Record<string, unknown>)
+            : undefined,
+        idempotencyKey: typeof body.idempotencyKey === "string" ? body.idempotencyKey : undefined,
+      },
+      actor.permissions,
+    );
     return created(c, result);
   });
 
@@ -50,7 +51,11 @@ export function createReportsRoutes(service: ReportsService): Hono {
     if (actor instanceof Response) return actor;
     const orgId = getOrgId(c);
     if (!orgId) return c.json({ error: "org required" }, 400);
-    const { url, expiresAt } = await service.downloadLink(orgId, c.req.param("id"));
+    const { url, expiresAt } = await service.downloadLink(
+      orgId,
+      c.req.param("id"),
+      actor.permissions,
+    );
     return ok(c, { url, expiresAt: expiresAt.toISOString() });
   });
 

@@ -6,6 +6,9 @@ import type {
   ReportExportRepository,
 } from "./ports";
 import { createReportsService } from "./service";
+
+const PERMS = ["content:draft_write"] as ReportDataset["permission"][];
+
 import { createMemoryObjectStorage } from "./storage";
 
 const ORG = "org-1";
@@ -93,13 +96,42 @@ function serviceWith(rowsDataset = dataset(), repo = memoryRepository()) {
 }
 
 describe("reports service (RFC-REPORTS-001)", () => {
+  it("refuses an export when the actor lacks the dataset permission", async () => {
+    const { service, storage } = serviceWith(dataset({ maxRows: 10 }));
+
+    await expect(
+      service.createExport(ORG, "user-1", { dataset: "test.rows", filters: {} }, []),
+    ).rejects.toMatchObject({ code: "FORBIDDEN", httpStatus: 403 });
+    expect(storage.files.size).toBe(0);
+  });
+
+  it("refuses to mint a link without the dataset permission", async () => {
+    const { service } = serviceWith(dataset({ maxRows: 10 }));
+    const row = await service.createExport(
+      ORG,
+      "user-1",
+      { dataset: "test.rows", filters: {} },
+      PERMS,
+    );
+
+    await expect(service.downloadLink(ORG, row.id, [])).rejects.toMatchObject({
+      code: "FORBIDDEN",
+      httpStatus: 403,
+    });
+  });
+
   it("writes a file and a row whose spec records what was exported", async () => {
     const { service, storage } = serviceWith(dataset({ maxRows: 10 }));
 
-    const row = await service.createExport(ORG, "user-1", {
-      dataset: "test.rows",
-      filters: {},
-    });
+    const row = await service.createExport(
+      ORG,
+      "user-1",
+      {
+        dataset: "test.rows",
+        filters: {},
+      },
+      PERMS,
+    );
 
     expect(row.rowCount).toBe(3);
     expect(row.checksumSha256).toHaveLength(64);
@@ -112,16 +144,26 @@ describe("reports service (RFC-REPORTS-001)", () => {
   it("returns the existing row for a repeated idempotency key", async () => {
     const { service, repo } = serviceWith(dataset({ maxRows: 10 }));
 
-    const first = await service.createExport(ORG, "user-1", {
-      dataset: "test.rows",
-      filters: {},
-      idempotencyKey: "step-1",
-    });
-    const second = await service.createExport(ORG, "user-1", {
-      dataset: "test.rows",
-      filters: {},
-      idempotencyKey: "step-1",
-    });
+    const first = await service.createExport(
+      ORG,
+      "user-1",
+      {
+        dataset: "test.rows",
+        filters: {},
+        idempotencyKey: "step-1",
+      },
+      PERMS,
+    );
+    const second = await service.createExport(
+      ORG,
+      "user-1",
+      {
+        dataset: "test.rows",
+        filters: {},
+        idempotencyKey: "step-1",
+      },
+      PERMS,
+    );
 
     expect(second.id).toBe(first.id);
     expect(repo.rows).toHaveLength(1);
@@ -131,7 +173,7 @@ describe("reports service (RFC-REPORTS-001)", () => {
     const { service, storage } = serviceWith(dataset({ maxRows: 2 }));
 
     await expect(
-      service.createExport(ORG, "user-1", { dataset: "test.rows", filters: {} }),
+      service.createExport(ORG, "user-1", { dataset: "test.rows", filters: {} }, PERMS),
     ).rejects.toMatchObject({ code: "EXPORT_TOO_LARGE", httpStatus: 413 });
     expect(storage.files.size).toBe(0);
   });
@@ -139,18 +181,23 @@ describe("reports service (RFC-REPORTS-001)", () => {
   it("rejects an unknown dataset", async () => {
     const { service } = serviceWith();
     await expect(
-      service.createExport(ORG, "user-1", { dataset: "nope", filters: {} }),
+      service.createExport(ORG, "user-1", { dataset: "nope", filters: {} }, PERMS),
     ).rejects.toMatchObject({ code: "UNKNOWN_DATASET" });
   });
 
   it("serves the file through a signed link and logs the download", async () => {
     const { service } = serviceWith(dataset({ maxRows: 10 }));
-    const row = await service.createExport(ORG, "user-1", {
-      dataset: "test.rows",
-      filters: {},
-    });
+    const row = await service.createExport(
+      ORG,
+      "user-1",
+      {
+        dataset: "test.rows",
+        filters: {},
+      },
+      PERMS,
+    );
 
-    const link = await service.downloadLink(ORG, row.id);
+    const link = await service.downloadLink(ORG, row.id, PERMS);
     const token = link.url.split("/").pop() ?? "";
     const opened = await service.openDownload(token, "iphash");
 
@@ -163,11 +210,16 @@ describe("reports service (RFC-REPORTS-001)", () => {
 
   it("refuses a deleted export even with a valid signature, and stops minting links", async () => {
     const { service } = serviceWith(dataset({ maxRows: 10 }));
-    const row = await service.createExport(ORG, "user-1", {
-      dataset: "test.rows",
-      filters: {},
-    });
-    const link = await service.downloadLink(ORG, row.id);
+    const row = await service.createExport(
+      ORG,
+      "user-1",
+      {
+        dataset: "test.rows",
+        filters: {},
+      },
+      PERMS,
+    );
+    const link = await service.downloadLink(ORG, row.id, PERMS);
     const token = link.url.split("/").pop() ?? "";
 
     await service.deleteExport(ORG, row.id);
@@ -176,15 +228,22 @@ describe("reports service (RFC-REPORTS-001)", () => {
       code: "REPORT_EXPORT_DELETED",
       httpStatus: 410,
     });
-    await expect(service.downloadLink(ORG, row.id)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(service.downloadLink(ORG, row.id, PERMS)).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
   });
 
   it("refuses an expired link", async () => {
     const { service } = serviceWith(dataset({ maxRows: 10 }));
-    const row = await service.createExport(ORG, "user-1", {
-      dataset: "test.rows",
-      filters: {},
-    });
+    const row = await service.createExport(
+      ORG,
+      "user-1",
+      {
+        dataset: "test.rows",
+        filters: {},
+      },
+      PERMS,
+    );
     const storage = createMemoryObjectStorage();
     const shortLived = createReportsService({
       repository: memoryRepository(),
@@ -194,11 +253,16 @@ describe("reports service (RFC-REPORTS-001)", () => {
       linkTtlMs: 1000,
     });
     void row;
-    const created = await shortLived.createExport(ORG, "user-1", {
-      dataset: "test.rows",
-      filters: {},
-    });
-    const link = await shortLived.downloadLink(ORG, created.id);
+    const created = await shortLived.createExport(
+      ORG,
+      "user-1",
+      {
+        dataset: "test.rows",
+        filters: {},
+      },
+      PERMS,
+    );
+    const link = await shortLived.downloadLink(ORG, created.id, PERMS);
     const token = link.url.split("/").pop() ?? "";
     const later = createReportsService({
       repository: memoryRepository(),

@@ -1,9 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
+import type { PermissionKey } from "@noname/auth";
 import { csvDocument } from "../../shared/csv";
 import { DomainError, NotFoundError } from "../../shared/domain-error";
 import type {
   DatasetRegistry,
   ObjectStorage,
+  ReportDataset,
   ReportExportDTO,
   ReportExportRepository,
   ReportsService,
@@ -18,18 +20,30 @@ export interface ReportsServiceDeps {
   linkTtlMs?: number;
 }
 
+function assertDatasetPermission(
+  dataset: ReportDataset,
+  actorPermissions: readonly PermissionKey[],
+): void {
+  if (!actorPermissions.includes(dataset.permission)) {
+    throw new DomainError(
+      `Exporting ${dataset.key} requires ${dataset.permission}`,
+      "FORBIDDEN",
+      403,
+      { dataset: dataset.key, permission: dataset.permission },
+    );
+  }
+}
+
 export function createReportsService(deps: ReportsServiceDeps): ReportsService {
   const now = () => deps.now?.() ?? new Date();
 
   return {
-    datasetPermission(datasetKey) {
-      return deps.registry.get(datasetKey)?.permission ?? null;
-    },
-    async createExport(orgId, createdBy, input) {
+    async createExport(orgId, createdBy, input, actorPermissions) {
       const dataset = deps.registry.get(input.dataset);
       if (!dataset) {
         throw new DomainError(`Unknown dataset: ${input.dataset}`, "UNKNOWN_DATASET", 400);
       }
+      assertDatasetPermission(dataset, actorPermissions);
       const idempotencyKey = input.idempotencyKey?.trim() || null;
       if (idempotencyKey) {
         const existing = await deps.repository.findByIdempotency(orgId, idempotencyKey);
@@ -71,9 +85,14 @@ export function createReportsService(deps: ReportsServiceDeps): ReportsService {
       return deps.repository.list(orgId, limit);
     },
 
-    async downloadLink(orgId, exportId) {
+    async downloadLink(orgId, exportId, actorPermissions) {
       const row = await deps.repository.findById(orgId, exportId);
       if (!row || row.status === "deleted") throw new NotFoundError("Report export", exportId);
+      // Minting a link is how a high-PII export leaves the system; the dataset's permission is the
+      // gate, not the coarse REPORTS_READ the route checks.
+      const dataset = deps.registry.get(row.dataset);
+      if (!dataset) throw new NotFoundError("Report dataset", row.dataset);
+      assertDatasetPermission(dataset, actorPermissions);
       const { token, expiresAt } = signReportToken(
         { orgId, exportId },
         now().getTime(),

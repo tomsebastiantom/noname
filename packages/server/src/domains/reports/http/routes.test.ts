@@ -9,12 +9,16 @@ vi.mock("../../auth/http/middleware", () => ({
 import { requireHumanPermission } from "../../auth/http/middleware";
 import { createReportsRoutes } from "./routes";
 
-const actor = { userId: "user-1", permissions: [], roles: ["admin"] };
+const actor = {
+  userId: "user-1",
+  userToken: "token",
+  permissions: [PERMISSIONS.REPORTS_EXPORT, PERMISSIONS.CONTENT_DRAFT_WRITE],
+};
 
 function app() {
   const service = {
-    datasetPermission: vi.fn(() => PERMISSIONS.CONTENT_DRAFT_WRITE),
     createExport: vi.fn(async () => ({ id: "export-1" })),
+    downloadLink: vi.fn(async () => ({ url: "/api/reports/download/tok", expiresAt: new Date() })),
   };
   const routes = createReportsRoutes(service as never);
   const instance = new Hono();
@@ -30,51 +34,43 @@ beforeEach(() => {
   vi.mocked(requireHumanPermission).mockResolvedValue(actor as never);
 });
 
-describe("report exports dataset permission", () => {
-  it("checks the dataset's own permission in addition to REPORTS_EXPORT", async () => {
+describe("report exports permissions", () => {
+  it("passes the actor's permissions to the service, which owns the dataset check", async () => {
     const { instance, service } = app();
 
     const res = await instance.request("/reports/exports", {
       method: "POST",
-      headers: { "content-type": "application/json", "x-org-id": "org-1" },
+      headers: { "content-type": "application/json" },
       body: JSON.stringify({ dataset: "forms.submissions" }),
     });
 
     expect(res.status).toBe(201);
-    const permissions = vi.mocked(requireHumanPermission).mock.calls.map((call) => call[1]);
-    expect(permissions).toEqual([PERMISSIONS.REPORTS_EXPORT, PERMISSIONS.CONTENT_DRAFT_WRITE]);
-    expect(service.createExport).toHaveBeenCalled();
-  });
-
-  it("refuses the export when the caller lacks the dataset permission", async () => {
-    const { instance, service } = app();
-    vi.mocked(requireHumanPermission).mockImplementation(async (_c, permission) =>
-      permission === PERMISSIONS.CONTENT_DRAFT_WRITE
-        ? (new Response("denied", { status: 403 }) as never)
-        : (actor as never),
+    expect(service.createExport).toHaveBeenCalledWith(
+      "org-1",
+      "user-1",
+      expect.objectContaining({ dataset: "forms.submissions" }),
+      actor.permissions,
     );
-
-    const res = await instance.request("/reports/exports", {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-org-id": "org-1" },
-      body: JSON.stringify({ dataset: "forms.submissions" }),
-    });
-
-    expect(res.status).toBe(403);
-    expect(service.createExport).not.toHaveBeenCalled();
   });
 
-  it("rejects an unknown dataset before running anything", async () => {
+  it("rejects a request without a dataset", async () => {
     const { instance, service } = app();
-    service.datasetPermission.mockReturnValue(null as never);
 
     const res = await instance.request("/reports/exports", {
       method: "POST",
-      headers: { "content-type": "application/json", "x-org-id": "org-1" },
-      body: JSON.stringify({ dataset: "nope" }),
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({}),
     });
 
     expect(res.status).toBe(400);
     expect(service.createExport).not.toHaveBeenCalled();
+  });
+
+  it("passes the actor's permissions when minting a download link", async () => {
+    const { instance, service } = app();
+
+    const res = await instance.request("/reports/exports/export-1/link");
+    expect(res.status).toBe(200);
+    expect(service.downloadLink).toHaveBeenCalledWith("org-1", "export-1", actor.permissions);
   });
 });

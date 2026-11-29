@@ -854,12 +854,20 @@ export async function createApp(): Promise<Hono> {
   app.route("/api/reports", reports.routes);
 
   reportsExportHandler = async (request) => {
-    const exportRow = await reports.service.createExport(request.orgId, "workflow", {
-      dataset: request.dataset,
-      ...(request.filters ? { filters: request.filters } : {}),
-      idempotencyKey: request.idempotencyKey,
-    });
-    const link = await reports.service.downloadLink(request.orgId, exportRow.id);
+    // Fail closed: this seam carries no actor permissions, so a workflow cannot export a dataset its
+    // actor was never granted. Restoring workflow exports requires the run actor's permissions in the
+    // step context (decision recorded in FINDINGS-STATUS); until then it fails visibly.
+    const exportRow = await reports.service.createExport(
+      request.orgId,
+      "workflow",
+      {
+        dataset: request.dataset,
+        ...(request.filters ? { filters: request.filters } : {}),
+        idempotencyKey: request.idempotencyKey,
+      },
+      [],
+    );
+    const link = await reports.service.downloadLink(request.orgId, exportRow.id, []);
     const base = process.env.PUBLIC_APP_URL?.replace(/\/$/, "") ?? "";
     return {
       exportId: exportRow.id,
