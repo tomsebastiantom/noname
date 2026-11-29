@@ -1,6 +1,7 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import { StorageError } from "../../../shared/domain-error";
+import { translatePostgresError } from "../../../shared/postgres-errors";
 import type {
   ChannelStore,
   EnvironmentStore,
@@ -121,7 +122,11 @@ export function createPostgresReleaseStore(db: Database): ReleaseStore {
         const artifacts = await tx
           .insert(releaseArtifacts)
           .values(input.artifacts.map((artifact) => ({ releaseId: row.id, ...artifact })))
-          .returning();
+          .returning()
+          // (releaseId, kind) is unique; a duplicate kind in one request is a conflict.
+          .catch((error: unknown) => {
+            throw translatePostgresError(error, { orgId, releaseId: row.id });
+          });
 
         return mapRelease(row, artifacts);
       });
