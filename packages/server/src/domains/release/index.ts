@@ -1,7 +1,7 @@
 import type { EvidenceService } from "../evidence/ports";
-import { createReleaseRoutes } from "./api";
 import { createChannelService } from "./channel-service";
 import { createEnvironmentService } from "./environment-service";
+import { createReleaseRoutes } from "./http/api";
 import type { ApprovalHook } from "./pointer-service";
 import { createReleasePointerService } from "./pointer-service";
 import type {

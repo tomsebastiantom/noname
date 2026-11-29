@@ -1,11 +1,11 @@
 import { PERMISSIONS } from "@noname/auth";
 import { Hono } from "hono";
 import { z } from "zod";
-import { getOrgId, getUserId } from "../../shared/org";
-import { created, ok } from "../../shared/respond";
-import { denyUnless } from "../auth/deny-unless";
-import { requirePlatformOperator } from "../auth/platform-guard";
-import { assertMigrationsPromotable } from "./migration-policy";
+import { getOrgId, getUserId } from "../../../shared/org";
+import { created, ok } from "../../../shared/respond";
+import { denyUnless } from "../../auth/deny-unless";
+import { requirePlatformOperator } from "../../auth/platform-guard";
+import { assertMigrationsPromotable } from "../migration-policy";
 import type {
   ChannelService,
   EnvironmentService,
@@ -13,7 +13,7 @@ import type {
   ReleasePointerService,
   ReleaseRetention,
   ReleaseService,
-} from "./ports";
+} from "../ports";
 
 const ARTIFACT_KINDS = [
   "client_bundle",
