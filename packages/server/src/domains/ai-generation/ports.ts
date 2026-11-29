@@ -1,3 +1,5 @@
+export type { LLMProvider } from "./providers";
+
 export interface AISpecDTO {
   id: string;
   orgId: string;

@@ -8,7 +8,7 @@ import { recordEvalReuse } from "../../../shared/metrics";
 import { getOrgId } from "../../../shared/org";
 import { ok } from "../../../shared/respond";
 import { denyUnless } from "../../auth/http/middleware";
-import type { CapabilityRegistry } from "../../capabilities/registry";
+import type { CapabilityRegistry } from "../../capabilities";
 import type { EvidenceService } from "../../evidence/ports";
 import type { TenantCatalogService } from "../../tenant/ports";
 import { recordGateDecision } from "../gate";

@@ -1,5 +1,5 @@
 import type { CommsProviderName } from "@noname/shared";
-import type { LLMProvider } from "../ai-generation/providers";
+import type { LLMProvider } from "../ai-generation/ports";
 
 export type { CommsProviderName } from "@noname/shared";
 export { COMMS_PROVIDERS, isCommsProviderName } from "@noname/shared";

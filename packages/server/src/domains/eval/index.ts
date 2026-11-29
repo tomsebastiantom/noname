@@ -1,4 +1,4 @@
-import type { CapabilityRegistry } from "../capabilities/registry";
+import type { CapabilityRegistry } from "../capabilities";
 import type { EvidenceService } from "../evidence/ports";
 import type { TenantCatalogService } from "../tenant/ports";
 import { createEvalRoutes } from "./http/api";

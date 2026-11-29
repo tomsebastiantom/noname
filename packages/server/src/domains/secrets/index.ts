@@ -1,4 +1,4 @@
-import { createLLMProvider, createLLMProviderForApiKey } from "../ai-generation/providers";
+import { createLLMProvider, createLLMProviderForApiKey } from "../ai-generation";
 import type { TenantSettingsService } from "../documents/ports";
 import type { SecretStorePort } from "./ports";
 import { createSecretsService } from "./service";

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { PERMISSIONS } from "@noname/auth";
 import { z } from "zod";
 import { ValidationError } from "../../shared/domain-error";
-import type { CapabilityRegistry } from "../capabilities/registry";
+import type { CapabilityRegistry } from "../capabilities";
 import { FormEvents } from "./events";
 import type { FormSubmissionsService } from "./submissions.service";
 
