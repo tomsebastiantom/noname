@@ -9,7 +9,10 @@ import type { CreateLayoutInput, LayoutDTO } from "../ports";
 
 export interface LayoutDefaultsReport {
   created: string[];
+  /** Published and matching the catalogue. */
   present: string[];
+  /** Published but seeded from an older catalogue spec: the operator decides whether to re-seed. */
+  outdated: string[];
   conflicts: { key: string; status: "draft" | "archived" }[];
   missing: string[];
   /** Product-key documents found in the org. Must be empty in the new model. */
@@ -41,6 +44,7 @@ export async function ensureLayoutDefaults(
   const report: LayoutDefaultsReport = {
     created: [],
     present: [],
+    outdated: [],
     conflicts: [],
     missing: [],
     productDocs: rows
@@ -75,7 +79,12 @@ export async function ensureLayoutDefaults(
     }
 
     if (row.status === "published") {
-      report.present.push(entry.key);
+      // A published row is never overwritten here — but a stale seed hash is drift the operator should
+      // see, not something "present" quietly hides. A row with no provenance cannot be compared and is
+      // reported present (legacy rows; the draft path already treats missing provenance as a conflict).
+      const storedHash = seedHash(row);
+      if (storedHash && storedHash !== canonicalHash(entry.spec)) report.outdated.push(entry.key);
+      else report.present.push(entry.key);
       continue;
     }
 

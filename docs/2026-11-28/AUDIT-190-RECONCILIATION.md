@@ -25,10 +25,10 @@ generated from the status JSON; the summary is computed from the rows.
 | Severity | Findings | Fixed | Partial | Open | Unverified |
 |---|---|---|---|---|---|
 | S1 | 37 | 8 | 11 | 18 | 0 |
-| S2 | 94 | 25 | 10 | 59 | 0 |
+| S2 | 94 | 26 | 10 | 58 | 0 |
 | S3 | 54 | 6 | 4 | 44 | 0 |
 | S4 | 5 | 1 | 1 | 3 | 0 |
-| **total** | **190** | **40** | **26** | **124** | **0** |
+| **total** | **190** | **41** | **26** | **123** | **0** |
 
 ## S1 (37)
 
@@ -118,7 +118,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `FIX-01` | fixtures | AX | Ambiguous ownership — one payload, two manifests, two lifecycles | package.json:16-18 | **OPEN** | @noname/fixtures is still a server devDependency and a seeding runtime dependency; no ownership note. |
 | `LAY-01` | layout-defaults | DX/AX | No validation of defaults against the catalogue props | index.ts:50; layout-helpers.ts:14-18; manifest.ts:128 | **OPEN** | `validateSpec` only checks object-ness; published specs stay `Record<string, unknown>`. |
 | `LAY-02` | layout-defaults | DDD | Product spec carries tenant identity (brand data in a shared default) | specs.ts:43-64 vs RFC :773 | **OPEN** | `loginSpec` still hardcodes the brand title/subtitle. |
-| `LAY-04` | layout-defaults | OPS | No update path: a published default is never re-synced | layout-defaults.ts:77-85; index.ts:57 | **OPEN** | Published-row check returns present without comparing `meta.seed.hash`; no `outdated` report field. |
+| `LAY-04` | layout-defaults | OPS | No update path: a published default is never re-synced | layout-defaults.ts:77-85; index.ts:57 | **FIXED** | Fixed 2026-11-29: a published layout whose `meta.seed.hash` differs from the catalogue spec is reported as `outdated` instead of `present` (published rows are never overwritten; rows without provenance cannot be compared and stay present). `LayoutDefaultsReport` gains `outdated`. Tests: documents/services/layout-defaults.test.ts (stale hash -> outdated, matching hash -> present). |
 | `SEED-01` | seeding | SEC | Context boundary violated by direct table/HTTP knowledge | commerce/index.ts:698-708 | **PARTIAL** | Re-scoped 2026-11-29: seeding now writes evidence through the evidence service port, but still opens its own database connection (`createDatabase(DATABASE_URL)` in the commerce profile). |
 | `SEED-02` | seeding | OPS | Hidden temporal coupling — a re-run is not a no-op | platform/index.ts:531-532 | **OPEN** | Icon upload runs unconditionally, commerce rotates the publishable key, no `seed_runs` table. |
 | `SEED-03` | seeding | OPS | Boolean-blindness — `dryRun` is a field, not a behaviour | index.ts:13 | **OPEN** | Verified 2026-11-29: `dryRun` is a required option field that no seeding code reads (only the type, the CLI's `false`, and tests); it is a field, not a behaviour. |
@@ -193,7 +193,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `CON-06` | contracts | DX | Drift test asserts the schema, never the producer | service.test.ts:310 | **OPEN** | Verified 2026-11-29: edge tests parse the in-memory object directly; no JSON round-trip or strict key-set assertion exists. |
 | `DOC-05` | documents | DDD | Ubiquitous-language drift (two fallback rules) | locale.ts:13-15 | **FIXED** | Fixed 2026-11-29: `pickLocalizedValue` falls back exact locale -> tenant default -> base language -> lexicographically first key, instead of insertion order (which JSONB does not preserve); the forms label fallback sorts its keys too. Tests: documents/locale-deterministic.test.ts (base-language preference, order-independent fallback, exact/default precedence, forms fallback). |
 | `EVAL-11` | eval | SM/DX | Duplicated code (CLI re-runs the worker's orchestration) | commands/eval.ts:181-232 | **OPEN** | The same cache-reuse block is duplicated in the CLI and server job; no shared `runEval`. |
-| `EXT-09` | extensions | AX/DDD | Server assets in a client package, read by path | eval/job.ts:51-53 | **OPEN** | Eval and seeding still resolve `extensions/src/commerce/machines` by path; inventory final states unreachable. |
+| `EXT-09` | extensions | AX/DDD | Server assets in a client package, read by path | eval/job.ts:51-53 | **OPEN** | Parked 2026-11-29 (decision section 26): eval and seeding resolve the commerce machine JSON by walking `import.meta.url` into another package's src. The clean fix (extensions exports the definitions as data) needs server and seeding to depend on @noname/extensions, or the definitions to move to a package both already depend on; adding a workspace dependency needs an install this run does not perform. |
 | `EXT-10` | extensions | SM | Last-writer-wins merge; silent handler override | catalog-loader.ts:60-83 | **OPEN** | Catalog merge is last-writer-wins with a hardcoded Pagination exception; extension handlers Object.assign over platform ones. |
 | `EXT-11` | extensions | SCALE/SM | Extension state has no owner or eviction | actions.ts:33-47 | **OPEN** | One `commerceListings` key per listing, never evicted; product catalog is a module Map without request sequencing. |
 | `EXT-12` | extensions | DX | 2,175 lines of TSX, zero tests | orders-admin.tsx:1-841 | **OPEN** | Three logic tests and zero rendering tests for 2,175 UI lines. |

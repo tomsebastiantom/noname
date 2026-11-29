@@ -285,7 +285,7 @@
   ],
   "EXT-09": [
     "OPEN",
-    "Eval and seeding still resolve `extensions/src/commerce/machines` by path; inventory final states unreachable."
+    "Parked 2026-11-29 (decision section 26): eval and seeding resolve the commerce machine JSON by walking `import.meta.url` into another package's src. The clean fix (extensions exports the definitions as data) needs server and seeding to depend on @noname/extensions, or the definitions to move to a package both already depend on; adding a workspace dependency needs an install this run does not perform."
   ],
   "EXT-10": [
     "OPEN",
@@ -328,8 +328,8 @@
     "Verified 2026-11-29: `specProps` throws on duplicate keys; the login spec really passed `providers` twice and the stale array is removed. Test in `packages/documents/src/catalog-props.test.ts`. Commit 6dca782."
   ],
   "LAY-04": [
-    "OPEN",
-    "Published-row check returns present without comparing `meta.seed.hash`; no `outdated` report field."
+    "FIXED",
+    "Fixed 2026-11-29: a published layout whose `meta.seed.hash` differs from the catalogue spec is reported as `outdated` instead of `present` (published rows are never overwritten; rows without provenance cannot be compared and stay present). `LayoutDefaultsReport` gains `outdated`. Tests: documents/services/layout-defaults.test.ts (stale hash -> outdated, matching hash -> present)."
   ],
   "LAY-05": [
     "OPEN",

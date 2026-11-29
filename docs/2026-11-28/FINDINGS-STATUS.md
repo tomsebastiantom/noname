@@ -425,3 +425,21 @@ Assignments and assignment history survive; the predicate inputs do not. Options
 
 Recommendation: (a). Parking because (a)/(b) change what personal data is retained, which is the owner's
 call.
+
+
+## 26. Decision: machine definitions as data (EXT-09)
+
+The eval job and the seeder both locate `extensions/src/commerce/machines/*.json` by walking
+`import.meta.url` into another package's source tree — fragile under build output and duplicate
+resolution. Options:
+
+(a) **@noname/extensions exports the definitions as data** (a loader that resolves its own files once), and
+    server + seeding depend on it — correct owner, needs two workspace dependencies (install);
+(b) move the machine definitions into a package server and seeding already depend on (e.g.
+    `@noname/documents` or `@noname/shared`) — no new dependency, but the machines domain no longer owns
+    its data;
+(c) centralize the path lookup in one module both consumers import from `@noname/server` (seeding already
+    depends on it) — one owner, still file-based.
+
+Recommendation: (a); (c) is the acceptable interim if dependencies cannot change. Parked because (a)/(b)
+change package boundaries.

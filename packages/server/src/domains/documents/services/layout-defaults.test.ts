@@ -66,6 +66,38 @@ describe("ensureLayoutDefaults", () => {
     expect(layouts.rows).toHaveLength(1);
   });
 
+  it("reports a published row seeded from an older catalogue spec as outdated", async () => {
+    const stale = {
+      ...documentRow("layout-1", "layout"),
+      key: "home",
+      status: "published" as const,
+      data: { spec: { root: "main", elements: { old: { type: "Hero" } } } },
+      meta: { seed: { catalogueVersion: 1, hash: "stale-hash" } },
+    };
+    const layouts = fakeLayouts([stale]);
+    const report = await ensureLayoutDefaults(layouts, ORG, "tenant");
+
+    expect(report.outdated).toEqual(["home"]);
+    expect(report.present).toEqual([]);
+    expect(report.created).toEqual([]);
+  });
+
+  it("reports a published row whose provenance matches the catalogue as present", async () => {
+    const entry = layoutEntry("home");
+    if (!entry) throw new Error("home entry missing");
+    const fresh = {
+      ...documentRow("layout-1", "layout"),
+      key: "home",
+      status: "published" as const,
+      data: { spec: entry.spec },
+      meta: { seed: { catalogueVersion: 1, hash: canonicalHash(entry.spec) } },
+    };
+    const layouts = fakeLayouts([fresh]);
+    const report = await ensureLayoutDefaults(layouts, ORG, "tenant");
+
+    expect(report.present).toEqual(["home"]);
+    expect(report.outdated).toEqual([]);
+  });
   it("reports a draft without seed provenance as a conflict", async () => {
     const draft = {
       ...documentRow("layout-1", "layout"),
