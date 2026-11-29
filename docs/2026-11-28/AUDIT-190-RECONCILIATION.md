@@ -25,10 +25,10 @@ truth**, and the summary is computed from it.
 | Severity | Findings | Fixed | Partial | Open | Unverified |
 |---|---|---|---|---|---|
 | S1 | 37 | 7 | 9 | 21 | 0 |
-| S2 | 94 | 6 | 1 | 9 | 78 |
+| S2 | 94 | 6 | 1 | 13 | 74 |
 | S3 | 54 | 0 | 0 | 0 | 54 |
 | S4 | 5 | 0 | 0 | 0 | 5 |
-| **total** | **190** | **13** | **10** | **30** | **137** |
+| **total** | **190** | **13** | **10** | **34** | **133** |
 
 ## S1 (37)
 
@@ -122,14 +122,14 @@ truth**, and the summary is computed from it.
 | `SEED-01` | seeding | SEC | Context boundary violated by direct table/HTTP knowledge | commerce/index.ts:698-708 | **PARTIAL** | Re-scoped 2026-11-29: seeding now writes evidence through the evidence service port, but still opens its own database connection (`createDatabase(DATABASE_URL)` in the commerce profile). |
 | `SEED-02` | seeding | OPS | Hidden temporal coupling — a re-run is not a no-op | platform/index.ts:531-532 | **UNVERIFIED** | — |
 | `SEED-03` | seeding | OPS | Boolean-blindness — `dryRun` is a field, not a behaviour | index.ts:13 | **OPEN** | Verified 2026-11-29: `dryRun` is a required option field that no seeding code reads (only the type, the CLI's `false`, and tests); it is a field, not a behaviour. |
-| `SRV-C-03` | server-01-composition | DDD | Event as notification; no outbox | redis-fanout.ts:23-26; 17/34 void publishes | **UNVERIFIED** | — |
+| `SRV-C-03` | server-01-composition | DDD | Event as notification; no outbox | redis-fanout.ts:23-26; 17/34 void publishes | **OPEN** | Verified 2026-11-29: no outbox; 18 of 45 `eventBus.publish` calls are fire-and-forget `void`, so an event can be lost with the mutation that caused it. |
 | `SRV-C-04` | server-01-composition | AX | Inappropriate intimacy (table + adapter) | 11 files: 6 adapter, 5 schema | **UNVERIFIED** | — |
-| `SRV-C-05` | server-01-composition | SM | Inconsistent error taxonomy + swallowing | 123 plain Error; 160/176 silent catches | **UNVERIFIED** | — |
-| `SRV-C-06` | server-01-composition | AX | Static global state / temporal coupling | 14 module-scope let, 9 setters | **UNVERIFIED** | — |
+| `SRV-C-05` | server-01-composition | SM | Inconsistent error taxonomy + swallowing | 123 plain Error; 160/176 silent catches | **OPEN** | Verified 2026-11-29: 197 `throw new Error(` in server src (up from 123) and 106 `catch {` blocks; the error taxonomy is still inconsistent. |
+| `SRV-C-06` | server-01-composition | AX | Static global state / temporal coupling | 14 module-scope let, 9 setters | **OPEN** | Verified 2026-11-29: 44 module-scope `let` declarations in server src (up from 14); static global state has grown. |
 | `SRV-ID-04` | server-02-identity-tenancy | SEC | Inappropriate intimacy — identity credential inside a content aggregate | documents/content-types/auth-provider/content.ts:73; documents/routes/conten | **OPEN** | Re-scoped 2026-11-29: `documents/content-types/auth-provider/content.ts:9-18` stores `clientSecret` in `AuthProviderEntryData`, i.e. an identity credential inside a content aggregate. |
 | `SRV-ID-05` | server-02-identity-tenancy | AX/DDD | Ambiguous ownership — auth is a utility library *and* adapter hub | 5 files / 11 imports; 53 importers | **UNVERIFIED** | — |
 | `SRV-ID-06` | server-02-identity-tenancy | DDD | Two writers for tenant lifecycle; `ready` is the default | tenant-registry/adapters/postgres.ts:53; bootstrap.ts:886-889 | **UNVERIFIED** | — |
-| `SRV-ID-07` | server-02-identity-tenancy | OPS | Purge removes the control plane and leaves the data plane serving | bootstrap.ts:566-596 vs tenant/routes/resolve.ts:21-23 | **UNVERIFIED** | — |
+| `SRV-ID-07` | server-02-identity-tenancy | OPS | Purge removes the control plane and leaves the data plane serving | bootstrap.ts:566-596 vs tenant/routes/resolve.ts:21-23 | **OPEN** | Verified 2026-11-29: `purgeTenant` deletes the ZITADEL org, provisioning rows and directory rows but not tenant settings/content; the resolve route keeps serving from the remaining settings. |
 | `SRV-ID-08` | server-02-identity-tenancy | OPS | Transaction script with no compensation envelope for an external aggregate | provisioning/service.ts:255-273; provisioning/adapters/zitadel.ts:77-84 | **UNVERIFIED** | — |
 | `SRV-ID-09` | server-02-identity-tenancy | SM/SEC | Upstream IdP error text becomes the client-facing error | adapters/zitadel/client.ts:97,123; shared/error-handler.ts:8 | **UNVERIFIED** | — |
 | `SRV-CX-02` | server-03-content-experience | AX | God module / ambiguous ownership | documents/ports.ts:355 | **UNVERIFIED** | — |
