@@ -23,7 +23,7 @@ export function findViolations(files, read = (f) => fs.readFileSync(f, "utf8")) 
     const lines = read(file).split("\n");
     lines.forEach((line, index) => {
       if (line.trimStart().startsWith("//")) return;
-      const match = line.match(/from\s+["'][^"']*auth\/http\/([a-z-]+)["']/);
+      const match = line.match(/from\s+["'][^"']*auth\/http\/([a-z0-9/._-]+)["']/);
       if (match && match[1] !== "middleware") {
         violations.push({ file, line: index + 1, specifier: match[1], text: line.trim() });
       }
@@ -54,7 +54,7 @@ export function findDeepCrossDomain(files) {
         if (target === "") target = "index";
       }
       if (target === "index" || target === "ports.ts" || target === "ports") continue;
-      if (toDomain === "auth" && target === "http/middleware.ts") continue;
+      if (toDomain === "auth" && (target === "http/middleware" || target === "http/middleware.ts")) continue;
       const key = `${toDomain}/${target}`;
       counts.set(key, (counts.get(key) ?? 0) + 1);
     }
