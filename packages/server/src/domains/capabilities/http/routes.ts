@@ -1,14 +1,14 @@
 import { randomUUID } from "node:crypto";
 import type { Hono } from "hono";
 import { z } from "zod";
-import { getOrgId, getUserId } from "../../shared/org";
-import { parseBody } from "../../shared/parse-body";
-import { requirePublicActor } from "../../shared/public-actor";
-import { error, ok } from "../../shared/respond";
-import { denyUnless } from "../auth/deny-unless";
-import type { TenantSettingsService } from "../documents/ports";
-import { type CapabilityIdempotencyStore, hashCapabilityRequest } from "./idempotency";
-import type { CapabilityContext, CapabilityRegistry } from "./registry";
+import { getOrgId, getUserId } from "../../../shared/org";
+import { parseBody } from "../../../shared/parse-body";
+import { requirePublicActor } from "../../../shared/public-actor";
+import { error, ok } from "../../../shared/respond";
+import { denyUnless } from "../../auth/deny-unless";
+import type { TenantSettingsService } from "../../documents/ports";
+import { type CapabilityIdempotencyStore, hashCapabilityRequest } from "../idempotency";
+import type { CapabilityContext, CapabilityRegistry } from "../registry";
 
 const capabilityRequestSchema = z.object({ input: z.unknown().optional() });
 

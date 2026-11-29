@@ -1,12 +1,12 @@
 import { PERMISSIONS, zitadelProjectRolesClaimKey } from "@noname/auth";
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
-import { installTestJwks, signTestToken } from "../auth/testing/test-tokens";
-import type { CapabilityIdempotencyStore, IdempotencyClaim } from "./idempotency";
-import { createCapabilityRegistry } from "./registry";
+import { installTestJwks, signTestToken } from "../../auth/testing/test-tokens";
+import type { CapabilityIdempotencyStore, IdempotencyClaim } from "../idempotency";
+import { createCapabilityRegistry } from "../registry";
 import { registerCapabilityRoutes } from "./routes";
 
-vi.mock("../auth/adapters/zitadel/project-id", () => ({
+vi.mock("../../auth/adapters/zitadel/project-id", () => ({
   zitadelProjectIdOrNull: () => "proj-123",
 }));
 

@@ -1,3 +1,4 @@
+export { registerCapabilityRoutes } from "./http/routes";
 export {
   type CapabilityIdempotencyStore,
   createCapabilityIdempotencyStore,
@@ -15,4 +16,3 @@ export {
   createCapabilityRegistry,
   normalizeCapabilityName,
 } from "./registry";
-export { registerCapabilityRoutes } from "./routes";
