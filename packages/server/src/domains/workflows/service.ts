@@ -94,6 +94,13 @@ const TERMINAL = new Set(["done", "failed", "cancelled"]);
 const RUN_LEASE_MS = 120_000;
 /** Rows claimed per statement. */
 const SWEEP_BATCH = 100;
+
+/**
+ * Total runs one resume tick may advance. It is larger than a claim so a tick drains several batches;
+ * callers pass this instead of a literal (the schedules previously passed 50, so 100 was never reached
+ * and every replica advanced half of what the code intended).
+ */
+export const WORKFLOW_SWEEP_LIMIT = 500;
 /** Runs advanced in parallel inside one sweep. Bounded by the DB pool and the tick. */
 const SWEEP_CONCURRENCY = 8;
 /** A single advance that exceeds this is counted as failed and left to the lease to recover. */
@@ -328,7 +335,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
      * (`FOR UPDATE SKIP LOCKED`), so this function can run on N workers and they will take disjoint
      * runs — which is what makes "add more workers" a real scaling answer.
      */
-    async resumeDue(limit = 500, concurrency = SWEEP_CONCURRENCY) {
+    async resumeDue(limit = WORKFLOW_SWEEP_LIMIT, concurrency = SWEEP_CONCURRENCY) {
       await deps.store.reclaimExpiredLeases(now());
       let resumed = 0;
       let failed = 0;

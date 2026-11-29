@@ -25,10 +25,10 @@ generated from the status JSON; the summary is computed from the rows.
 | Severity | Findings | Fixed | Partial | Open | Unverified |
 |---|---|---|---|---|---|
 | S1 | 37 | 8 | 11 | 18 | 0 |
-| S2 | 94 | 13 | 8 | 73 | 0 |
+| S2 | 94 | 13 | 9 | 72 | 0 |
 | S3 | 54 | 1 | 1 | 52 | 0 |
 | S4 | 5 | 0 | 1 | 4 | 0 |
-| **total** | **190** | **22** | **21** | **147** | **0** |
+| **total** | **190** | **22** | **22** | **146** | **0** |
 
 ## S1 (37)
 
@@ -148,7 +148,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `SRV-EX-03` | server-05-execution | OPS | Ambiguous ownership | workflows/service.ts:179; runner.ts:595,469 | **OPEN** | Verified 2026-11-29: `runSubWorkflow` creates a run unconditionally with no (parentRunId,parentStepId) lookup, and no step-effects ledger table exists. |
 | `SRV-EX-05` | server-05-execution | OPS | Event after the fact | workflows/service.ts:408-431; store.ts:147-155 | **OPEN** | Verified 2026-11-29: `cancelRun` reads without a claim and writes `cancelled`; the lease-token CAS can silently drop the write; no per-step status/abort check. |
 | `SRV-EX-06` | server-05-execution | SM | Duplicated code | agent/service.ts:43 + 10 queue files; runner.ts:201,699 | **OPEN** | Verified 2026-11-29: retry is a hand-rolled loop with no delay/jitter, and BullMQ retry literals remain; no shared RetryPolicy. |
-| `SRV-EX-07` | server-05-execution | SCALE | Magic number in a caller | bootstrap.ts:872; service.ts:336; schedules/worker.ts:56 | **OPEN** | Verified 2026-11-29: sweep callers pass the literal 50 while `SWEEP_BATCH = 100`; the service caps by the caller's limit, so 100 is never reached. |
+| `SRV-EX-07` | server-05-execution | SCALE | Magic number in a caller | bootstrap.ts:872; service.ts:336; schedules/worker.ts:56 | **PARTIAL** | 2026-11-29: the batch half is fixed — the scheduler now uses the exported `WORKFLOW_SWEEP_LIMIT` (500) and calls `resumeDue()` without a literal, so the 100-row claim batch is reached. The second half (replicas duplicate sweep work because there is no lease/sharding) remains and is tracked with SRV-CM-09. Tests: workflows/sweep-limit.test.ts. |
 | `SRV-EX-08` | server-05-execution | SEC | Leaky abstraction | mastra/tools/nango-trigger.ts:17; mastra/guards.ts:34 | **OPEN** | Verified 2026-11-29: the nango trigger tool is built without a subject and the guard reads only `denied`; the five human_approval labels gate nothing. |
 | `SRV-EX-09` | server-05-execution | SCALE | Missing value object | mastra/executor.ts:122-123; routes/tasks.ts:69-101 | **OPEN** | Verified 2026-11-29: `body.prompt` reaches the service with no length bound and no per-org token/cost ceiling; the accumulator records but never enforces. |
 | `SRV-EX-10` | server-05-execution | SM | Comments as deodorant | machines/engine.ts:415-477 vs ports.ts:9-20 | **OPEN** | Verified 2026-11-29: the machine actor builder emits only `{type,on}`; entry/exit and transition actions are declared and normalized but never executed or rejected. |

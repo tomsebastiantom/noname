@@ -50,7 +50,7 @@ export type {
 export type { AdvanceDeps } from "./runner";
 export { advance, matchesCondition } from "./runner";
 export type { StartRunInput, WorkflowOperation, WorkflowRunView, WorkflowService } from "./service";
-export { awaitsEvent, createWorkflowService } from "./service";
+export { awaitsEvent, createWorkflowService, WORKFLOW_SWEEP_LIMIT } from "./service";
 export { createWorkflowPostgresStore } from "./store";
 export { createWorkflowsRoutes };
 

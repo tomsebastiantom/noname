@@ -120,7 +120,11 @@ import { tenantProvisioning as tenantProvisioningTable } from "./domains/tenant-
 import { tenantDirectory as tenantDirectoryTable } from "./domains/tenant-registry/schema";
 import { createWebhooksDomain, registerWebhookOutboundRouter } from "./domains/webhooks";
 import { createWebhooksStorage } from "./domains/webhooks/adapters/postgres";
-import { createWorkflowPostgresStore, createWorkflowsDomain } from "./domains/workflows";
+import {
+  createWorkflowPostgresStore,
+  createWorkflowsDomain,
+  WORKFLOW_SWEEP_LIMIT,
+} from "./domains/workflows";
 import { createDatabase } from "./drizzle";
 import { setAgentGrantResolver } from "./shared/agent-grant-resolver";
 import { setAgentIdentityResolver } from "./shared/agent-registry-resolver";
@@ -950,9 +954,9 @@ export async function createApp(): Promise<Hono> {
       // RFC-WORKFLOW-002 §5: advance parked runs whose deadline passed. Bounded per tick, oldest
       // deadline first, and dry-run by default like every schedule.
       "workflows-resume": async ({ dryRun }) => {
-        const due = await workflows.store.listDueRuns(new Date(), 50);
+        const due = await workflows.store.listDueRuns(new Date(), WORKFLOW_SWEEP_LIMIT);
         if (dryRun) return { items: due.length, dryRun };
-        const result = await workflows.service.resumeDue(50);
+        const result = await workflows.service.resumeDue();
         return { items: result.resumed + result.failed, dryRun };
       },
       // Terminal runs older than the retention window are deleted with their timeline. Bounded per
