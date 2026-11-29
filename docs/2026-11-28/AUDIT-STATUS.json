@@ -308,8 +308,8 @@
     "Fixture comments name `form.submitted` while the seeder stores hyphenated keys; no shared constant."
   ],
   "FIX-03": [
-    "OPEN",
-    "`packages/fixtures/src/index.ts` is still `export {};`; the package has no tests."
+    "FIXED",
+    "Fixed 2026-11-29: the package declared a `\".\"` export whose module was `export {};` — an importable path that exported nothing. The export and the empty module are deleted; `./notifications` is the surface, and the package now has a test asserting its exports point at real modules and no empty root module exists."
   ],
   "FIX-04": [
     "OPEN",
@@ -433,7 +433,7 @@
   ],
   "SRV-C-09": [
     "OPEN",
-    "Only agent and tenant inject carriers; `publish` is still `DomainEventName | string`; start has no OTel preload."
+    "Parked 2026-11-29 (decision section 29): only agent/tenant inject event carriers, `publish` still accepts `DomainEventName | string`, and start has no OTel preload. Making the event name typed means touching every publisher; the preload is a deployment change."
   ],
   "SRV-C-10": [
     "OPEN",

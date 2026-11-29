@@ -474,3 +474,18 @@ remains is which provider paths a capability may call. Options:
 
 Recommendation: (a). Parking because it requires a provider registry entry for every integration and a
 review of which paths each capability legitimately needs.
+
+
+## 29. Decision: typed domain events and OTel preload (SRV-C-09)
+
+Two separate gaps remain. `eventBus.publish` accepts `DomainEventName | string`, so a typo'd event name
+compiles and is published to nobody — making it typed means updating every publisher (about forty calls) in
+one change. The process start has no OTel preload, so instrumentation loads after the app has begun; fixing it
+changes the deploy command.
+
+Options for the event typing: (a) **make `publish` accept only `DomainEventName`** and fix every caller
+(recommended — one mechanical sweep, compiler-enforced afterwards); (b) add a typed helper used by new code and
+migrate gradually (the old call stays, so the finding stands); (c) runtime validation only (catches it at
+publish, costs a map lookup).
+
+Recommendation: (a), and the OTel preload as a separate deployment change. Parked because both are wide.

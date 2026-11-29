@@ -26,9 +26,9 @@ generated from the status JSON; the summary is computed from the rows.
 |---|---|---|---|---|---|
 | S1 | 37 | 8 | 11 | 18 | 0 |
 | S2 | 94 | 31 | 9 | 54 | 0 |
-| S3 | 54 | 8 | 7 | 39 | 0 |
+| S3 | 54 | 9 | 7 | 38 | 0 |
 | S4 | 5 | 1 | 1 | 3 | 0 |
-| **total** | **190** | **48** | **28** | **114** | **0** |
+| **total** | **190** | **49** | **28** | **113** | **0** |
 
 ## S1 (37)
 
@@ -198,7 +198,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `EXT-11` | extensions | SCALE/SM | Extension state has no owner or eviction | actions.ts:33-47 | **OPEN** | One `commerceListings` key per listing, never evicted; product catalog is a module Map without request sequencing. |
 | `EXT-12` | extensions | DX | 2,175 lines of TSX, zero tests | orders-admin.tsx:1-841 | **OPEN** | Three logic tests and zero rendering tests for 2,175 UI lines. |
 | `FIX-02` | fixtures | SM | Comments as deodorant — doc comments contradict the seeded keys | email-specs.ts:52-55 | **OPEN** | Fixture comments name `form.submitted` while the seeder stores hyphenated keys; no shared constant. |
-| `FIX-03` | fixtures | DX | Dead code — the `.` entry point exports nothing and no test covers the specs | index.ts:7 | **OPEN** | `packages/fixtures/src/index.ts` is still `export {};`; the package has no tests. |
+| `FIX-03` | fixtures | DX | Dead code — the `.` entry point exports nothing and no test covers the specs | index.ts:7 | **FIXED** | Fixed 2026-11-29: the package declared a `"."` export whose module was `export {};` — an importable path that exported nothing. The export and the empty module are deleted; `./notifications` is the surface, and the package now has a test asserting its exports point at real modules and no empty root module exists. |
 | `LAY-05` | layout-defaults | AX | Package scope creep: catalogue + labels + demo fixture in one module | specs.ts:69-109; package.json:16-20 | **FIXED** | Fixed 2026-11-29: `demoSpec` moved out of `@noname/layout-defaults` (a catalogue of required layouts) into the seeder that writes it (`seeding/profiles/platform/demo-spec.ts`); the catalogue no longer exports demo copy, and the seeder's copy is validated by the catalogue validator. Tests: seeding/profiles/platform/demo-spec.test.ts (not in the catalogue; valid spec). |
 | `LAY-06` | layout-defaults | SM | Duplicated layouts and duplicate label homes | 3 home specs; 88 vs 390 label keys | **OPEN** | Parked 2026-11-29 (decision section 27): ~390 layout label keys with repeated action copy across component-owned objects; collapsing them into one vocabulary couples unrelated surfaces and is a copy-ownership decision. |
 | `SEED-04` | seeding | DX | Duplicated code — bespoke drift predicates, one type unguarded | platform/index.ts:364-366 | **OPEN** | Bespoke needs-sync predicates remain and `page` has no drift detector. |
@@ -206,7 +206,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `SEED-06` | seeding | AX | Configuration sprawl — demo identity re-derived per module | cli.ts:8 | **PARTIAL** | Slug/API_BASE still re-declared in several profiles and `runPlatformSeed()` takes no context; the fabricated catalog hash is gone. |
 | `SRV-C-07` | server-01-composition | AX | Cyclic dependency (shared → domains) | 7 of 42 shared/ files | **OPEN** | `shared/metrics.ts` still imports the analytics ClickHouse adapter; 7 non-test shared files import `../domains`. |
 | `SRV-C-08` | server-01-composition | AX | Shared kernel by accident | documents/ports 54 importers / 12 domains | **OPEN** | documents ports now have 57 non-test importers; no kernel module exists. |
-| `SRV-C-09` | server-01-composition | OPS | Observability assembled per call site | 2 of 13 queues carry a trace carrier | **OPEN** | Only agent and tenant inject carriers; `publish` is still `DomainEventName \| string`; start has no OTel preload. |
+| `SRV-C-09` | server-01-composition | OPS | Observability assembled per call site | 2 of 13 queues carry a trace carrier | **OPEN** | Parked 2026-11-29 (decision section 29): only agent/tenant inject event carriers, `publish` still accepts `DomainEventName \| string`, and start has no OTel preload. Making the event name typed means touching every publisher; the preload is a deployment change. |
 | `SRV-C-10` | server-01-composition | OPS | Lifecycle split root vs. factories | 11 in-domain gates + 1 in root | **OPEN** | `workersEnabled()` still defaults true, 11 modules self-gate, bootstrap awaits schedules.start() on every boot. |
 | `SRV-C-11` | server-01-composition | SM | Late-bound seams | 2 nullable seams, 4 forward references | **PARTIAL** | 2026-11-29: the silent half is fixed — the auth-provider publish hook is a late-bound handler (`shared/late-bound.ts`) that throws if used before composition wires it, instead of a module-level nullable that dropped the call. Tests: shared/late-bound.test.ts. Remaining: `reportsExportHandler` is still a module-level slot read behind a runtime throw (loud, but static state). |
 | `SRV-ID-10` | server-02-identity-tenancy | SCALE | Identity resolution has no cache; several reads are capped truncations | guards.ts:196-210; adapters/zitadel/users.ts:125; auth/service.ts:303 | **PARTIAL** | 2026-11-29: machine-token project authorizations are cached for 30s per (org, project, user) with a bounded map and no caching of failures, so a busy service account no longer makes one ZITADEL round trip per request. Tests: auth/machine-authorizations.test.ts. Remaining: the user list still pages with limit:100 offset:0 and the MFA status is fetched one user at a time. |
