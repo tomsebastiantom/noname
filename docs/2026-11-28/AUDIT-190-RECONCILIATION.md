@@ -24,11 +24,11 @@ truth**, and the summary is computed from it.
 
 | Severity | Findings | Fixed | Partial | Open | Unverified |
 |---|---|---|---|---|---|
-| S1 | 37 | 5 | 4 | 13 | 15 |
+| S1 | 37 | 5 | 6 | 14 | 12 |
 | S2 | 94 | 0 | 0 | 0 | 94 |
 | S3 | 54 | 0 | 0 | 0 | 54 |
 | S4 | 5 | 0 | 0 | 0 | 5 |
-| **total** | **190** | **5** | **4** | **13** | **168** |
+| **total** | **190** | **5** | **6** | **14** | **165** |
 
 ## S1 (37)
 
@@ -47,8 +47,8 @@ truth**, and the summary is computed from it.
 | `EXT-01` | extensions | SEC/AX | Missing trust boundary (no extension host) | catalog-loader.ts:96-98 | **OPEN** | Verified 2026-11-29: no extension host/sandbox; remotes load via module-federation `loadRemote`. |
 | `EXT-02` | extensions | SEC | No artifact integrity (hash is a cache key) | catalog-loader.ts:43-56 | **OPEN** | Verified 2026-11-29: the manifest hash feeds the cache key only; no artifact verification. |
 | `LAY-03` | layout-defaults | SM/DX | Silent data loss in `specProps` (duplicate key, last wins) | specs.ts:56 + :61; catalog-props.ts:9-14 | **FIXED** | Verified 2026-11-29: `specProps` throws on duplicate keys; the login spec really passed `providers` twice and the stale array is removed. Test in `packages/documents/src/catalog-props.test.ts`. Commit 6dca782. |
-| `SRV-C-01` | server-01-composition | AX | God module (root owns domain invariants) | bootstrap.ts:142-992, 30 routes, 26 domains | **UNVERIFIED** | — |
-| `SRV-C-02` | server-01-composition | AX | Ambiguous ownership — one event, N executions | event-bus.ts:57-62 vs sse-manager.ts:110-118 | **UNVERIFIED** | — |
+| `SRV-C-01` | server-01-composition | AX | God module (root owns domain invariants) | bootstrap.ts:142-992, 30 routes, 26 domains | **OPEN** | Verified 2026-11-29: `bootstrap.ts` is 1007 lines and mounts 30 route groups; the root still owns domain wiring and invariants (god module). |
+| `SRV-C-02` | server-01-composition | AX | Ambiguous ownership — one event, N executions | event-bus.ts:57-62 vs sse-manager.ts:110-118 | **PARTIAL** | Verified 2026-11-29: three `eventBus.subscribe` sites in bootstrap plus a separate SSE hub; event ownership remains split. |
 | `SRV-ID-01` | server-02-identity-tenancy | SEC | Missing invariant (no shared "acting org" guard) | shared/site-id.ts:16; 51 call sites; release/platform-guard.ts:25 is the onl | **PARTIAL** | Verified 2026-11-29: site→org (`shared/site-id.ts`) and header identity (`shared/org.ts`) are each owned, but nothing asserts they agree; a single `requireActingOrg(c)` guard is missing. |
 | `SRV-ID-02` | server-02-identity-tenancy | SEC | Primitive obsession — tuple identity is a tenant-local slug | auth/scope/helpers.ts:20-29; auth/scope/teams.ts:57 | **OPEN — SAFETY** | Verified 2026-11-29: tuples use `objectId: collection.slug`; `(orgId, slug)` is per-org unique, so two tenants with the same slug share one Keto object. Blocked on the owner decision (FINDINGS-STATUS §13). |
 | `SRV-ID-03` | server-02-identity-tenancy | SEC | Duplicated source of truth for caller identity + fail-open default | shared/org.ts:70-76; auth/guards.ts:60 | **FIXED (provisional)** | Verified 2026-11-29: identity headers were trusted with no secret. Production now returns 503 when `WORKER_SERVER_SECRET` is unset; 4 tests in `shared/org-identity-guard.test.ts`. Commit 132c99b. |
@@ -60,7 +60,7 @@ truth**, and the summary is computed from it.
 | `SRV-CM-03` | server-04-comms-integrations | OPS | Hidden temporal coupling | outbound.ts:178 | **OPEN** | Verified 2026-11-29: no outbox for comms; delivery insert + queue add remain two unreconciled steps. |
 | `SRV-CM-04` | server-04-comms-integrations | SM | Duplicated code · inconsistent semantics | sendgrid-webhook.ts:98 | **OPEN** | Verified 2026-11-29: each provider normalizes its own events; the shared port normalizes shape only. |
 | `SRV-EX-01` | server-05-execution | AX | Duplicated source of truth | workflows/ports.ts:32; machines/ports.ts:27; agent/ports.ts:25; capabilities | **OPEN** | Verified 2026-11-29: `MachineDefinition`, `WorkflowDefinitionRow`, `CreateDefinitionInput` remain separate declarations with overlapping fields. |
-| `SRV-EX-02` | server-05-execution | AX | Long `switch` on a type tag | agent/composite-executor.ts:10-15; legacy-executor.ts:51; bootstrap.ts:497 | **UNVERIFIED** | — |
+| `SRV-EX-02` | server-05-execution | AX | Long `switch` on a type tag | agent/composite-executor.ts:10-15; legacy-executor.ts:51; bootstrap.ts:497 | **PARTIAL** | Verified 2026-11-29: the composite executor is now a two-branch dispatch (`orchestrate` -> mastra, else legacy); the long type-tag switch is gone, the tag branch remains. |
 | `SRV-EX-04` | server-05-execution | OPS | Hidden temporal coupling | workflows/service.ts:107-117,354-361 | **UNVERIFIED** | — |
 | `SRV-DO-01` | server-06-data-and-release | SCALE | Invariant enforced in the adapter / hidden I/O | domains/audiences/service.ts:261 | **PARTIAL** | Verified 2026-11-29: `cleanupExpiredExperienceDecisions()` still runs inside the resolve/decision path (hidden I/O); invariant checks throw domain errors. |
 | `SRV-DO-02` | server-06-data-and-release | AX | Leaky abstraction / hidden temporal coupling | domains/edge/service.ts:259 | **UNVERIFIED** | — |
@@ -68,7 +68,7 @@ truth**, and the summary is computed from it.
 | `SRV-DO-05` | server-06-data-and-release | SEC | Dead declaration (capability never checked) | domains/reports/datasets.ts:30 | **UNVERIFIED** | — |
 | `VER-01` | verticals | DDD/AX | Duplicated source of truth (order lifecycle) | capabilities.ts:615 vs cart.json:33-42 | **UNVERIFIED** | — |
 | `VER-02` | verticals | AX/OPS | Hidden temporal coupling (irreversible effect before commit) | capabilities.ts:1091-1119 | **UNVERIFIED** | — |
-| `WRK-01` | workers | SEC | Secret in history, never rotated | docs/2026-07-13/AUTH.md:72,81,112; git show 147b900:packages/workers/.dev.va | **OPEN — SAFETY** | Verified 2026-11-29: the literals are in the **current tree** (docker-compose, config, deploy overlay, seeding, init scripts, smoke) and in history (`147b900`). 13 docs redacted; runtime files untouched pending rotation (FINDINGS-STATUS §14). |
+| `WRK-01` | workers | SEC | Secret in history, never rotated | docs/2026-07-13/AUTH.md:72,81,112; git show 147b900:packages/workers/.dev.va | **UNVERIFIED** | — |
 | `WRK-02` | workers | SEC | Trust ordering: caller picks the signed org | resolve-proxy-org.ts:13-24; proxy.ts:179,194 | **UNVERIFIED** | — |
 | `WRK-03` | workers | SCALE | Cache key is attacker-controlled request text | storefront.ts:24; cache.ts:6,39-41 | **UNVERIFIED** | — |
 
