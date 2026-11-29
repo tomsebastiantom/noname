@@ -24,18 +24,18 @@ truth**, and the summary is computed from it.
 
 | Severity | Findings | Fixed | Partial | Open | Unverified |
 |---|---|---|---|---|---|
-| S1 | 37 | 5 | 6 | 14 | 12 |
+| S1 | 37 | 6 | 7 | 17 | 7 |
 | S2 | 94 | 0 | 0 | 0 | 94 |
 | S3 | 54 | 0 | 0 | 0 | 54 |
 | S4 | 5 | 0 | 0 | 0 | 5 |
-| **total** | **190** | **5** | **6** | **14** | **165** |
+| **total** | **190** | **6** | **7** | **17** | **160** |
 
 ## S1 (37)
 
 | ID | Package | Class | Finding | Evidence cited | Status | Verification |
 |---|---|---|---|---|---|---|
 | `AUTH-02` | auth | SEC | Fail-open default (subtractive grant) | permissions.ts:94-104 | **PARTIAL** | Verified 2026-11-29: `PLATFORM_ONLY_PERMISSIONS` deny-list excludes platform powers, but the model stays subtractive — a new platform-only permission is auto-granted until listed. |
-| `BSDK-01` | browser-sdk | SEC | Redaction decided per module: raw URL in two, raw text in replay | analytics.ts:89; errors.ts:73; replay.ts:107-111 | **UNVERIFIED** | — |
+| `BSDK-01` | browser-sdk | SEC | Redaction decided per module: raw URL in two, raw text in replay | analytics.ts:89; errors.ts:73; replay.ts:107-111 | **FIXED** | Verified 2026-11-29: the cited modules (analytics.ts/errors.ts/replay.ts) no longer exist; the SDK is index.ts + types.ts. The per-module redaction split is gone with them. |
 | `BSDK-02` | browser-sdk | SEC | 8 of 32 option leaves never consulted; consumer disables DNT | types.ts:139-186 vs index.ts | **UNVERIFIED** | — |
 | `CAT-01` | catalog | AX | Loose layering (layer bypass): validator not on the write path | layout-helpers.ts:14-18 vs index.ts:95-111 | **PARTIAL** | Verified 2026-11-29: layout create/update validate metadata before persisting; the catalog schema validator is not the write gate. |
 | `CAT-02` | catalog | AX | Duplicated source of truth: schemas do not generate types | 21 hand-written prop shapes vs 63 schemas | **OPEN** | Verified 2026-11-29: components/actions are hand-written; no type generation from the zod schemas. |
@@ -53,7 +53,7 @@ truth**, and the summary is computed from it.
 | `SRV-ID-02` | server-02-identity-tenancy | SEC | Primitive obsession — tuple identity is a tenant-local slug | auth/scope/helpers.ts:20-29; auth/scope/teams.ts:57 | **OPEN — SAFETY** | Verified 2026-11-29: tuples use `objectId: collection.slug`; `(orgId, slug)` is per-org unique, so two tenants with the same slug share one Keto object. Blocked on the owner decision (FINDINGS-STATUS §13). |
 | `SRV-ID-03` | server-02-identity-tenancy | SEC | Duplicated source of truth for caller identity + fail-open default | shared/org.ts:70-76; auth/guards.ts:60 | **FIXED (provisional)** | Verified 2026-11-29: identity headers were trusted with no secret. Production now returns 503 when `WORKER_SERVER_SECRET` is unset; 4 tests in `shared/org-identity-guard.test.ts`. Commit 132c99b. |
 | `SRV-CX-01` | server-03-content-experience | SEC | Configuration sprawl / fail-open default | preview/token.ts:24 | **FIXED** | Verified 2026-11-29: `preview/token.ts` throws in production without `PREVIEW_SESSION_SECRET`/`AUTH_SECRET`; `shared/production-secrets.ts` refuses it at boot. |
-| `SRV-CX-03` | server-03-content-experience | DDD | Anemic aggregate / invariant enforced nowhere | layouts.service.ts:82 | **UNVERIFIED** | — |
+| `SRV-CX-03` | server-03-content-experience | DDD | Anemic aggregate / invariant enforced nowhere | layouts.service.ts:82 | **PARTIAL** | Verified 2026-11-29: layout update now enforces optimistic concurrency (ifMatchUpdatedAt) and write-path metadata validation; the aggregate-lifecycle invariant the audit cites is still not owned by an entity. |
 | `SRV-CX-05` | server-03-content-experience | SEC | Hidden I/O in a read path (writes on GET) | flags/service.ts:90 | **FIXED** | Verified 2026-11-29: evaluation is `POST /evaluate` and `POST /evaluate-batch`; no GET path writes evaluations. |
 | `SRV-CM-01` | server-04-comms-integrations | SEC | Fail-open trust boundary | sendgrid-webhook.ts:87 | **FIXED (provisional)** | Verified 2026-11-29: sendgrid/brevo/postmark/mailgun accepted unsigned events with the key unset. `webhook-verification.ts` + guards; production rejects, `COMMS_ALLOW_UNVERIFIED_WEBHOOKS=true` is the local escape. Commit 96160cb. |
 | `SRV-CM-02` | server-04-comms-integrations | DDD | Primitive obsession · ambiguous ownership | adapters/postgres.ts:34 | **OPEN** | Verified 2026-11-29: delivery `status` is a bare `text` column; no aggregate, constraint or state machine. |
@@ -63,9 +63,9 @@ truth**, and the summary is computed from it.
 | `SRV-EX-02` | server-05-execution | AX | Long `switch` on a type tag | agent/composite-executor.ts:10-15; legacy-executor.ts:51; bootstrap.ts:497 | **PARTIAL** | Verified 2026-11-29: the composite executor is now a two-branch dispatch (`orchestrate` -> mastra, else legacy); the long type-tag switch is gone, the tag branch remains. |
 | `SRV-EX-04` | server-05-execution | OPS | Hidden temporal coupling | workflows/service.ts:107-117,354-361 | **UNVERIFIED** | — |
 | `SRV-DO-01` | server-06-data-and-release | SCALE | Invariant enforced in the adapter / hidden I/O | domains/audiences/service.ts:261 | **PARTIAL** | Verified 2026-11-29: `cleanupExpiredExperienceDecisions()` still runs inside the resolve/decision path (hidden I/O); invariant checks throw domain errors. |
-| `SRV-DO-02` | server-06-data-and-release | AX | Leaky abstraction / hidden temporal coupling | domains/edge/service.ts:259 | **UNVERIFIED** | — |
-| `SRV-DO-03` | server-06-data-and-release | OPS | Dead code (verifier never called) | domains/evidence/chain.ts:89 | **UNVERIFIED** | — |
-| `SRV-DO-05` | server-06-data-and-release | SEC | Dead declaration (capability never checked) | domains/reports/datasets.ts:30 | **UNVERIFIED** | — |
+| `SRV-DO-02` | server-06-data-and-release | AX | Leaky abstraction / hidden temporal coupling | domains/edge/service.ts:259 | **OPEN** | Verified 2026-11-29: `edge/service.ts` still calls `analytics.ingestServerEvent(...)` inline in the render path (hidden coupling to another domain). |
+| `SRV-DO-03` | server-06-data-and-release | OPS | Dead code (verifier never called) | domains/evidence/chain.ts:89 | **OPEN** | Verified 2026-11-29: `verifyAuditChain` exists but is referenced only by its own tests; no route, worker or startup check runs it. |
+| `SRV-DO-05` | server-06-data-and-release | SEC | Dead declaration (capability never checked) | domains/reports/datasets.ts:30 | **OPEN — SECURITY** | Verified 2026-11-29: `dataset.permission` is declared and never read; the route only requires REPORTS_EXPORT/READ, so a caller can export high-PII datasets (e.g. forms.submissions) regardless of the dataset's own permission. Coarse gate holds; granularity is missing. |
 | `VER-01` | verticals | DDD/AX | Duplicated source of truth (order lifecycle) | capabilities.ts:615 vs cart.json:33-42 | **UNVERIFIED** | — |
 | `VER-02` | verticals | AX/OPS | Hidden temporal coupling (irreversible effect before commit) | capabilities.ts:1091-1119 | **UNVERIFIED** | — |
 | `WRK-01` | workers | SEC | Secret in history, never rotated | docs/2026-07-13/AUTH.md:72,81,112; git show 147b900:packages/workers/.dev.va | **UNVERIFIED** | — |
