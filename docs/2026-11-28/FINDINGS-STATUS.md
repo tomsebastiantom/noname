@@ -162,3 +162,6 @@ See [BOOTSTRAP-AND-MANIFEST](BOOTSTRAP-AND-MANIFEST.md).
 
 - **B8 progress:** 
 otifications no longer receives db. A NotificationsStore port (ports.ts) plus dapters/postgres-store.ts is built by the composition root; the domain factory and bootstrap's scheduled/digest sweeps call the port, so drizzle stays out of the domain. A test pins the port's 12 methods. Remaining B8 residuals: the stateless webhook registry stays at module scope, and createAuthorization remains an adapter factory.
+
+- **B8 closed:** F5 (eval sweep cache port + reuse test), F6 (AgentProvisionerPort + temp-dir tests), S8 (twenty domain factories wired by ootstrap.ts), plus the residuals — 
+otifications store port (b62559), createAuthorization moved to uth/adapters/ (993fb07), and the module-scope webhook parsers verified stateless.
