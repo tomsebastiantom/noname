@@ -26,9 +26,9 @@ generated from the status JSON; the summary is computed from the rows.
 |---|---|---|---|---|---|
 | S1 | 37 | 8 | 11 | 18 | 0 |
 | S2 | 94 | 28 | 10 | 56 | 0 |
-| S3 | 54 | 7 | 6 | 41 | 0 |
+| S3 | 54 | 8 | 6 | 40 | 0 |
 | S4 | 5 | 1 | 1 | 3 | 0 |
-| **total** | **190** | **44** | **28** | **118** | **0** |
+| **total** | **190** | **45** | **28** | **117** | **0** |
 
 ## S1 (37)
 
@@ -213,7 +213,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `SRV-ID-11` | server-02-identity-tenancy | SCALE/AX | Key-set + credential plumbing duplicated per adapter, with unequal safety | adapters/zitadel/jwks.ts:118-126 vs edge-assertion.ts:164; 3 secrets / 4 loa | **PARTIAL** | 2026-11-29: an unknown `kid` now forces at most one JWKS refetch per 30s per process (`MIN_FORCE_REFRESH_MS`), so a stream of unknown kids cannot amplify against ZITADEL; a known kid is still served from cache and rotation lands after the floor. Tests: auth/adapters/zitadel/jwks.test.ts. Remaining: ZITADEL credentials are still read from four separate places. |
 | `SRV-CX-12` | server-03-content-experience | DX | Optional bounds → silent truncation / layer bypass | content.ts:45 | **FIXED** | Fixed 2026-11-29: content list reads take an explicit `limit`/`offset` (route validates, caps 500, sets x-content-limit/offset/truncated) instead of the adapter's silent 200 cap; flag lists and evaluation history are bounded (default 500, hard cap 1000) and evaluations are ordered newest-first. Tests: documents/services/content-paging.test.ts and flags/adapters/bounded-reads.test.ts (SQL carries LIMIT; the cap is enforced). |
 | `SRV-CM-10` | server-04-comms-integrations | SCALE | Duplicated source of truth (cache) | secrets/service.ts:185 | **PARTIAL** | 2026-11-29: the dangerous half is fixed — Vault reads now distinguish 404 (absent -> null) from 403/5xx/unreachable/malformed (ServiceUnavailable, fail closed), so a permission error can no longer read as 'no secret' and fall through to the platform key. Remaining: `resolveCommsCredentials` still performs up to five secret reads per send with no cache (the LLM path has one). Tests: secrets/adapters/vault.test.ts (404 null; 403/500/network/malformed throw 503). |
-| `SRV-CM-11` | server-04-comms-integrations | SM | Duplicated code · long switch | adapters/email/index.ts:18 | **OPEN** | Three parallel provider switches remain across 32 adapter files; no descriptor. |
+| `SRV-CM-11` | server-04-comms-integrations | SM | Duplicated code · long switch | adapters/email/index.ts:18 | **FIXED** | Fixed 2026-11-29: the three hand-written `switch (provider)` registries (email/sms/push) are data tables behind one `createAdapterRegistry` implementation: one entry per provider, one cache, one channel-named error. The email table is typed by `CommsProviderName`, so a typo or a provider in another channel is a type error rather than a default branch. Tests: notifications/adapters/provider-registry.test.ts (single creation, cached reuse, channel-named failure, cross-channel provider rejected). |
 | `SRV-CM-12` | server-04-comms-integrations | DDD | Context boundary violated | integrations/service.ts:367 | **OPEN** | `proxyProvider` forwards caller-chosen endpoint/method/headers with no allowlist. |
 | `SRV-EX-11` | server-05-execution | SM | Divergent change | document.ts:24-36,249-275,288-330; runner.ts:383-541 | **PARTIAL** | 2026-11-29: the expression engine moved out of the published contract (workflows/expressions.ts owns jsonata, validation and compilation; document.ts only validates through it; runner imports the engine module). Tests: workflows/contract-boundary.test.ts. Remaining: the five lockstep step lists and the property-keyed step shape — a discriminated-union rewrite of a 778-line contract used by seeds and tests, taken as its own issue. |
 | `SRV-EX-12` | server-05-execution | OPS | Unbounded fan-out | workflows/api.ts:169-193; bootstrap.ts:533 | **OPEN** | Parked 2026-11-29 (decision section 20): bounding the events route needs either a queue-backed hand-off or a sweep for waiting runs that were not delivered; a naive timeout would strand claimed runs with no retry path. |
