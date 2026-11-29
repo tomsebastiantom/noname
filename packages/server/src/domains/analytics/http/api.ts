@@ -1,6 +1,6 @@
 import { Hono } from "hono";
-import type { AnalyticsService } from "./ports";
-import type { ReplayBlobStorage } from "./replay-storage";
+import type { AnalyticsService } from "../ports";
+import type { ReplayBlobStorage } from "../replay-storage";
 import type { AnalyticsRouteDeps } from "./routes/deps";
 import { registerAnalyticsIngestRoutes } from "./routes/ingest";
 import { registerAnalyticsQueryRoutes } from "./routes/query";

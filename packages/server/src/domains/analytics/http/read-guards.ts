@@ -1,7 +1,7 @@
 import { PERMISSIONS } from "@noname/auth";
 import type { Context } from "hono";
-import { getOrgId } from "../../shared/org";
-import { requirePermission } from "../auth/guards";
+import { getOrgId } from "../../../shared/org";
+import { requirePermission } from "../../auth/guards";
 
 /** Events, dashboards — analyst role. */
 export async function denyUnlessAnalyticsView(c: Context): Promise<Response | null> {
@@ -28,13 +28,4 @@ export function requireTrustedOrgId(c: Context): string | Response {
     return c.json({ error: "org id required" }, 400);
   }
   return orgId;
-}
-
-/** Replay blob keys are org-prefixed; reject traversal and cross-org access. */
-export function assertReplayStorageKey(orgId: string, storageKey: string): boolean {
-  const prefix = `replays/${orgId}/`;
-  if (!storageKey.startsWith(prefix)) return false;
-  if (storageKey.includes("..")) return false;
-  if (!/\.json(\.gz)?$/.test(storageKey)) return false;
-  return true;
 }

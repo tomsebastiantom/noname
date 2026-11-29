@@ -179,3 +179,13 @@ export interface AnalyticsService {
     sessionIds: string[],
   ): Promise<Record<string, ReplaySessionIdentity>>;
 }
+
+import type {
+  AudienceExperiencePerformanceBinding,
+  AudienceExperiencePerformanceFilters,
+} from "../audiences/ports";
+
+/** The audience-performance lookup the analytics routes expose; owned here so the barrel need not import http/. */
+export type AudiencePerformanceLookup = (
+  filters: AudienceExperiencePerformanceFilters,
+) => Promise<AudienceExperiencePerformanceBinding[]>;

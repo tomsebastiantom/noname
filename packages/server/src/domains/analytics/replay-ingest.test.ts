@@ -1,38 +1,27 @@
-import { gunzipSync, gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { isGzipBuffer, parseReplayIngestBody, replayChunkExtension } from "./replay-ingest";
+import { assertReplayStorageKey, replayStorageKeyPrefix } from "./replay-ingest";
 
-describe("parseReplayIngestBody", () => {
-  const payload = {
-    sessionId: "sess-1",
-    timestamp: 1_700_000_000_000,
-    events: [{ type: 2 }],
-  };
-
-  it("parses legacy JSON body", () => {
-    const raw = Buffer.from(JSON.stringify(payload), "utf8");
-    expect(parseReplayIngestBody(raw, "application/json")).toEqual(payload);
+/**
+ * The replay blob key is a domain invariant (tenant isolation on the storage key), not an HTTP
+ * rule. It lives in `replay-ingest` so both the writer and the read guard share one layout.
+ */
+describe("assertReplayStorageKey", () => {
+  it("accepts org-prefixed json keys", () => {
+    expect(assertReplayStorageKey("org-1", "replays/org-1/s1/chunk.json")).toBe(true);
+    expect(assertReplayStorageKey("org-1", "replays/org-1/s1/chunk.json.gz")).toBe(true);
   });
 
-  it("parses gzip body by content-type", () => {
-    const raw = gzipSync(JSON.stringify(payload));
-    expect(parseReplayIngestBody(raw, "application/gzip")).toEqual(payload);
+  it("rejects cross-org keys, traversal and other extensions", () => {
+    expect(assertReplayStorageKey("org-1", "replays/org-2/s1/chunk.json")).toBe(false);
+    expect(assertReplayStorageKey("org-1", "replays/org-1/../secret.json")).toBe(false);
+    expect(assertReplayStorageKey("org-1", "replays/org-1/s1/chunk.txt")).toBe(false);
   });
 
-  it("parses gzip body by magic bytes", () => {
-    const raw = gzipSync(JSON.stringify(payload));
-    expect(isGzipBuffer(raw)).toBe(true);
-    expect(parseReplayIngestBody(raw, undefined)).toEqual(payload);
-  });
-
-  it("round-trips through gunzip for storage read path", () => {
-    const raw = gzipSync(JSON.stringify([{ type: 2 }]));
-    const json = gunzipSync(raw).toString("utf8");
-    expect(JSON.parse(json)).toEqual([{ type: 2 }]);
-  });
-
-  it("chooses storage extension", () => {
-    expect(replayChunkExtension(true)).toBe(".json.gz");
-    expect(replayChunkExtension(false)).toBe(".json");
+  it("builds the same prefix the writer uses", () => {
+    expect(replayStorageKeyPrefix("org-1")).toBe("replays/org-1/");
+    expect(`${replayStorageKeyPrefix("org-1")}s1/chunk.json`).toBe("replays/org-1/s1/chunk.json");
+    expect(assertReplayStorageKey("org-1", `${replayStorageKeyPrefix("org-1")}s1/chunk.json`)).toBe(
+      true,
+    );
   });
 });

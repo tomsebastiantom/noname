@@ -1,8 +1,8 @@
 import type { Hono } from "hono";
-import { parseLimitOffset } from "../../../shared/pagination";
-import { ok } from "../../../shared/respond";
-import { suppressSmallAudiencePerformance } from "../audience-performance";
-import type { AnalyticsGroupBy } from "../ports";
+import { parseLimitOffset } from "../../../../shared/pagination";
+import { ok } from "../../../../shared/respond";
+import { suppressSmallAudiencePerformance } from "../../audience-performance";
+import type { AnalyticsGroupBy } from "../../ports";
 import { dateRangeFromQuery } from "../query-filters";
 import { denyUnlessAnalyticsView, requireTrustedOrgId } from "../read-guards";
 import type { AnalyticsRouteDeps } from "./deps";

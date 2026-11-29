@@ -1,15 +1,14 @@
 import { PERMISSIONS, zitadelProjectRolesClaimKey } from "@noname/auth";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { orgMiddleware } from "../../shared/org";
-import { installTestJwks, signTestToken } from "../auth/testing/test-tokens";
+import { orgMiddleware } from "../../../shared/org";
+import { installTestJwks, signTestToken } from "../../auth/testing/test-tokens";
+import type { AnalyticsEventDTO, AnalyticsService } from "../ports";
+import type { ReplayBlobStorage } from "../replay-storage";
 import { createAnalyticsRoutes } from "./api";
-import type { AnalyticsEventDTO, AnalyticsService } from "./ports";
-import { assertReplayStorageKey } from "./read-guards";
-import type { ReplayBlobStorage } from "./replay-storage";
 import type { AnalyticsRouteDeps } from "./routes/deps";
 
-vi.mock("../auth/adapters/zitadel/project-id", () => ({
+vi.mock("../../auth/adapters/zitadel/project-id", () => ({
   zitadelProjectIdOrNull: vi.fn(() => "proj-123"),
 }));
 
@@ -47,18 +46,6 @@ function replayService(overrides: Partial<AnalyticsService>): AnalyticsService {
     ...overrides,
   } as unknown as AnalyticsService;
 }
-
-describe("assertReplayStorageKey", () => {
-  it("accepts org-prefixed json keys", () => {
-    expect(assertReplayStorageKey("org-1", "replays/org-1/s1/chunk.json")).toBe(true);
-    expect(assertReplayStorageKey("org-1", "replays/org-1/s1/chunk.json.gz")).toBe(true);
-  });
-
-  it("rejects cross-org and traversal", () => {
-    expect(assertReplayStorageKey("org-1", "replays/org-2/s1/chunk.json")).toBe(false);
-    expect(assertReplayStorageKey("org-1", "replays/org-1/../secret.json")).toBe(false);
-  });
-});
 
 describe("analytics read auth", () => {
   beforeEach(() => {

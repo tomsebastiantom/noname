@@ -37,3 +37,15 @@ export function parseReplayIngestBody(
 export function replayChunkExtension(gzip: boolean): string {
   return gzip ? ".json.gz" : ".json";
 }
+
+/** Replay blob keys are org-prefixed: one layout, used by the writer and the read guard. */
+export function replayStorageKeyPrefix(orgId: string): string {
+  return `replays/${orgId}/`;
+}
+
+/** Reject traversal, cross-org access and non-replay extensions. A domain invariant, not an HTTP rule. */
+export function assertReplayStorageKey(orgId: string, storageKey: string): boolean {
+  if (!storageKey.startsWith(replayStorageKeyPrefix(orgId))) return false;
+  if (storageKey.includes("..")) return false;
+  return /\.json(\.gz)?$/.test(storageKey);
+}

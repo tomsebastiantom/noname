@@ -1,9 +1,8 @@
-import { createAnalyticsRoutes } from "./api";
+import { createAnalyticsRoutes } from "./http/api";
 import { registerAnalyticsListeners } from "./listeners";
-import type { AnalyticsStorage } from "./ports";
+import type { AnalyticsStorage, AudiencePerformanceLookup } from "./ports";
 import type { getAnalyticsQueue } from "./queue";
 import type { ReplayBlobStorage } from "./replay-storage";
-import type { AnalyticsRouteDeps } from "./routes/deps";
 import { createAnalyticsService } from "./service";
 import { startAnalyticsWorker } from "./worker";
 
@@ -15,7 +14,7 @@ export async function createAnalyticsDomain(deps: {
   storage: AnalyticsStorage;
   replayStorage: ReplayBlobStorage | null;
   queue: ReturnType<typeof getAnalyticsQueue>;
-  getAudiencePerformance: AnalyticsRouteDeps["getAudiencePerformance"];
+  getAudiencePerformance: AudiencePerformanceLookup;
 }) {
   const { storage, replayStorage, queue } = deps;
   const service = createAnalyticsService(storage, queue);

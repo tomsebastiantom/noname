@@ -1,7 +1,7 @@
 import type { Hono } from "hono";
-import { parseLimitOffset } from "../../../shared/pagination";
-import { notFound, ok } from "../../../shared/respond";
-import { getJaegerTraceForOrg, listJaegerTracesForOrg } from "../jaeger-client";
+import { parseLimitOffset } from "../../../../shared/pagination";
+import { notFound, ok } from "../../../../shared/respond";
+import { getJaegerTraceForOrg, listJaegerTracesForOrg } from "../../jaeger-client";
 import { denyUnlessTracesView, requireTrustedOrgId } from "../read-guards";
 
 export function registerAnalyticsTracesRoutes(routes: Hono): void {

@@ -1,7 +1,7 @@
 import { gunzipSync } from "node:zlib";
 import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { createR2AssetStorage, type R2Config, r2ConfigFromEnv } from "../documents/contracts";
-import { isGzipBuffer, replayChunkExtension } from "./replay-ingest";
+import { isGzipBuffer, replayChunkExtension, replayStorageKeyPrefix } from "./replay-ingest";
 
 export interface ReplayBlobStorage {
   putChunk(
@@ -42,7 +42,7 @@ export function createReplayBlobStorage(): ReplayBlobStorage | null {
   return {
     async putChunk(orgId, sessionId, chunkId, body, gzip) {
       const ext = replayChunkExtension(gzip);
-      const key = `replays/${orgId}/${sessionId}/${chunkId}${ext}`;
+      const key = `${replayStorageKeyPrefix(orgId)}${sessionId}/${chunkId}${ext}`;
       const mimeType = gzip ? "application/gzip" : "application/json";
       await assets.put(key, body, mimeType);
       return key;

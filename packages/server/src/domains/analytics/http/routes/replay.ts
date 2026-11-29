@@ -1,12 +1,9 @@
 import type { Hono } from "hono";
-import { parseLimitOffset } from "../../../shared/pagination";
-import { notFound, ok } from "../../../shared/respond";
-import {
-  assertReplayStorageKey,
-  denyUnlessSessionReplay,
-  requireTrustedOrgId,
-} from "../read-guards";
-import { listReplaySessions, parseReplayUserFilter } from "../replay-sessions";
+import { parseLimitOffset } from "../../../../shared/pagination";
+import { notFound, ok } from "../../../../shared/respond";
+import { assertReplayStorageKey } from "../../replay-ingest";
+import { listReplaySessions, parseReplayUserFilter } from "../../replay-sessions";
+import { denyUnlessSessionReplay, requireTrustedOrgId } from "../read-guards";
 import type { AnalyticsRouteDeps } from "./deps";
 
 function replayChunkKeyFromPath(path: string): string {
