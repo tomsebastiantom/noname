@@ -2,21 +2,7 @@ import { describe, expect, it } from "vitest";
 import { iconUrlFromAsset } from "./asset-url";
 
 function asset(data: Record<string, unknown>): { data: unknown } {
-  return {
-    id: "asset-1",
-    orgId: "org-1",
-    type: "asset",
-    key: "asset-1",
-    version: 1,
-    segment: "default",
-    status: "published",
-    baseVersion: null,
-    meta: {},
-    collectionId: null,
-    data,
-    createdAt: new Date(),
-    updatedAt: new Date(),
-  };
+  return { data };
 }
 
 describe("iconUrlFromAsset", () => {

@@ -4,7 +4,11 @@
  * caller's DTO stays its own type.
  */
 export function assetPublicBaseUrl(): string {
-  return process.env.ASSET_PUBLIC_BASE_URL || "https://assets.noname.dev";
+  // The package has no Node type definitions: read the value structurally so the same module works
+  // in the server and in a browser bundle (where the env is absent and the default applies).
+  const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process
+    ?.env;
+  return env?.ASSET_PUBLIC_BASE_URL || "https://assets.noname.dev";
 }
 
 export function urlFromStorageKey(storageKey: string): string {

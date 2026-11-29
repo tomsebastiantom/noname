@@ -53,7 +53,6 @@ export const loginSpec = {
           redirectPath: "/",
           logoUrl: null,
           showPasswordToggle: true,
-          providers: ["google"],
         },
         {
           views: loginViewLabels,
