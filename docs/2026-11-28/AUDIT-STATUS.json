@@ -556,8 +556,8 @@
     "Verified 2026-11-29: `verifyAuditChain` exists but is referenced only by its own tests; no route, worker or startup check runs it."
   ],
   "SRV-DO-04": [
-    "OPEN",
-    "Verified 2026-11-29: `integrityHash` is declared (ports + column) and never computed; no GRANT/REVOKE roles exist, so immutability is convention-only."
+    "PARTIAL",
+    "2026-11-29: `integrity_hash` is computed at write (canonical JSON + SHA-256 with a domain separator, total over partial callers) and `evidenceRecordMatches` verifies a stored digest, so tampering is checkable instead of the column being decoration. Tests: evidence/integrity.test.ts (key-order stability, content/subject changes, verify/reject). Remaining: immutability is still convention-only — no DB roles/GRANTs restrict UPDATE/DELETE on evidence tables (deployment work, decision section 30)."
   ],
   "SRV-DO-05": [
     "PARTIAL",

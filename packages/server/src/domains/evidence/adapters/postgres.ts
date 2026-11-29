@@ -2,6 +2,7 @@ import { and, desc, eq, gte, isNotNull, like, lt, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import { ConflictError } from "../../../shared/domain-error";
 import { nextAuditLink } from "../chain";
+import { evidenceRecordIntegrityHash } from "../integrity";
 import type {
   EvidenceActivity,
   EvidenceActivityInput,
@@ -50,12 +51,20 @@ export function createEvidencePostgresService(db: Database): EvidenceService {
 
   return {
     async appendRecord(input) {
+      const occurredAt = input.occurredAt ?? new Date();
       const [inserted] = await db
         .insert(evidenceRecords)
         .values({
           ...input,
           schemaVersion: input.schemaVersion ?? 1,
-          occurredAt: input.occurredAt ?? new Date(),
+          occurredAt,
+          // Computed at write so a stored row can be checked for tampering later.
+          integrityHash:
+            input.integrityHash ??
+            evidenceRecordIntegrityHash({
+              ...input,
+              occurredAt,
+            }),
         })
         .onConflictDoNothing()
         .returning();

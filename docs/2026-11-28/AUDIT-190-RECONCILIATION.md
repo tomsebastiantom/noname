@@ -25,10 +25,10 @@ generated from the status JSON; the summary is computed from the rows.
 | Severity | Findings | Fixed | Partial | Open | Unverified |
 |---|---|---|---|---|---|
 | S1 | 37 | 8 | 11 | 18 | 0 |
-| S2 | 94 | 31 | 11 | 52 | 0 |
+| S2 | 94 | 31 | 12 | 51 | 0 |
 | S3 | 54 | 9 | 8 | 37 | 0 |
 | S4 | 5 | 1 | 1 | 3 | 0 |
-| **total** | **190** | **49** | **31** | **110** | **0** |
+| **total** | **190** | **49** | **32** | **109** | **0** |
 
 ## S1 (37)
 
@@ -152,7 +152,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `SRV-EX-08` | server-05-execution | SEC | Leaky abstraction | mastra/tools/nango-trigger.ts:17; mastra/guards.ts:34 | **OPEN** | Parked 2026-11-29 (decision section 23): the five `human_approval` labels are declarative only — no approval mechanism exists, and `resolveActiveTools` filters only `denied`, so those tools execute freely. Fixing it is a product decision (approval workflow, block, or reclassify). |
 | `SRV-EX-09` | server-05-execution | SCALE | Missing value object | mastra/executor.ts:122-123; routes/tasks.ts:69-101 | **OPEN** | Verified 2026-11-29: `body.prompt` reaches the service with no length bound and no per-org token/cost ceiling; the accumulator records but never enforces. |
 | `SRV-EX-10` | server-05-execution | SM | Comments as deodorant | machines/engine.ts:415-477 vs ports.ts:9-20 | **FIXED** | Fixed 2026-11-29: the machine normalizer now rejects entry/exit/transition actions (the engine has no action runner; they were normalized and silently never executed) and the normalized shape no longer carries dead fields. Tests: machines/machine-actions.test.ts (entry, exit, transition actions rejected; action-free machine unchanged). |
-| `SRV-DO-04` | server-06-data-and-release | SEC | Convention over enforcement | domains/evidence/schema.ts:29 | **OPEN** | Verified 2026-11-29: `integrityHash` is declared (ports + column) and never computed; no GRANT/REVOKE roles exist, so immutability is convention-only. |
+| `SRV-DO-04` | server-06-data-and-release | SEC | Convention over enforcement | domains/evidence/schema.ts:29 | **PARTIAL** | 2026-11-29: `integrity_hash` is computed at write (canonical JSON + SHA-256 with a domain separator, total over partial callers) and `evidenceRecordMatches` verifies a stored digest, so tampering is checkable instead of the column being decoration. Tests: evidence/integrity.test.ts (key-order stability, content/subject changes, verify/reject). Remaining: immutability is still convention-only — no DB roles/GRANTs restrict UPDATE/DELETE on evidence tables (deployment work, decision section 30). |
 | `SRV-DO-06` | server-06-data-and-release | OPS | Configuration sprawl (three schema lists) | packages/server/drizzle.config.ts:22 | **FIXED** | Fixed 2026-11-29: the runtime `drizzle.ts` schema now includes every module the migration config lists (21 = 21). The config also referenced `webhooks/inbound-schema.ts`, a file that no longer exists — removed. A guard test parses both files and fails on drift or on a reference to a missing schema file. Tests: packages/server/src/schema-lists.test.ts. |
 | `SRV-DO-07` | server-06-data-and-release | OPS | Ambiguous ownership (one journal, 18 owners) | packages/server/drizzle/0009_outstanding_jasper_sitwell.sql:1 | **OPEN** | Verified 2026-11-29: migrations still add NOT NULL columns without backfill and rebuild indexes non-concurrently; `classify` files ADD COLUMN as expand and is not in `verify`. |
 | `SRV-DO-08` | server-06-data-and-release | OPS | Duplicated source of truth (DDL in app code) | domains/analytics/adapters/clickhouse.ts:73 | **OPEN** | Parked 2026-11-29 (decision section 22): ClickHouse DDL is applied by application code at boot with no migration ledger; moving it to a versioned migrate step changes the deploy contract, so it needs a decision. |

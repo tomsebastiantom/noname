@@ -489,3 +489,17 @@ migrate gradually (the old call stays, so the finding stands); (c) runtime valid
 publish, costs a map lookup).
 
 Recommendation: (a), and the OTel preload as a separate deployment change. Parked because both are wide.
+
+
+## 30. Decision: evidence table immutability at the database (SRV-DO-04 remainder)
+
+The audit says immutability is convention-only — the app never updates or deletes evidence rows, but nothing in
+the database stops a script or a future query from doing so. Options:
+
+(a) **revoke UPDATE/DELETE on the evidence tables from the application role** and keep a separate migration
+    role — the strongest form; needs a deploy-time role split and a documented migration path;
+(b) a trigger that rejects UPDATE/DELETE on evidence tables — one migration, no role split, reversible;
+(c) leave it to code review — the audit's finding stands.
+
+Recommendation: (a) if the deploy can carry two roles, otherwise (b) as a real, testable guard. Parked because
+it changes database permissions at deploy time, which is the owner's call.
