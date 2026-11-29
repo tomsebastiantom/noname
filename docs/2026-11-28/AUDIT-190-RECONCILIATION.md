@@ -21,11 +21,11 @@ Verification proceeds in severity order (S1 first). A row only leaves UNVERIFIED
 
 | Severity | Findings | Fixed | Partial | Open | Parked | By design | Unverified |
 |---|---|---|---|---|---|---|---|
-| S1 | 37 | 5 | 3 | 6 | 0 | 0 | 23 |
+| S1 | 37 | 5 | 4 | 8 | 0 | 0 | 20 |
 | S2 | 94 | 0 | 0 | 0 | 0 | 0 | 94 |
 | S3 | 54 | 0 | 0 | 0 | 0 | 0 | 54 |
 | S4 | 5 | 0 | 0 | 0 | 0 | 0 | 5 |
-| **total** | **190** | **5** | **3** | **6** | 0 | 0 | **176** |
+| **total** | **190** | **5** | **4** | **8** | 0 | 0 | **173** |
 
 ## S1 (37)
 

@@ -187,3 +187,23 @@ otifications store port (b62559), createAuthorization moved to uth/adapters/ (
 otifications/adapters/email/sendgrid-webhook.ts:87 (parse() verifies only if (publicKey)), with the\nsame shape in esend-webhook.ts (if (!secret)) and the Mailgun signing-key check. With the key\nunset, anyone who can reach the endpoint can post forged delivery events (bounces, complaints,\nsuppressions) and drive the comms state machine.\n\n**Status: FIXED provisionally under option (a) while the owner decision is pending** — leaving an auth bypass live was the worse option. `webhook-verification.ts` adds `mustVerifyWebhooks()` (true in production unless `COMMS_ALLOW_UNVERIFIED_WEBHOOKS=true`); all four parsers reject an unset key when verification is required. Reversible, and the escape hatch keeps local dev working. See the commit for tests.\n\nOptions:\n(a) **fail closed in production** — reject unsigned events when NODE_ENV=production unless an explicit\n    COMMS_ALLOW_UNVERIFIED_WEBHOOKS=true is set; local dev/tests keep working. Recommended.\n(b) always fail closed — simplest and safest, but breaks any local flow that relies on unsigned events.\n(c) keep open — not acceptable for production; would need to be declared a known risk by the owner.\n\nRecommendation: (a). It is a small change per provider plus one test each (unsigned event ⇒ rejected in\nproduction), and it should be the first thing done after the owner confirms the local-dev escape hatch.\n
 
 **Second instance of the same class, also fixed provisionally:** orgMiddleware trusted x-org-id/x-user-id/x-role when no HMAC was present and WORKER_SERVER_SECRET was unset. It now returns 503 in production when the secret is missing (local dev/tests unaffected; the signed path is unchanged), with four tests covering the matrix. Reconciliation row SRV-ID-03 is FIXED (provisional).
+
+## 13. SAFETY BLOCKER #2 (2026-11-29, Phase 2): tenant-colliding authorization tuples
+
+SRV-ID-02: Keto tuples are keyed by a **tenant-local slug** (objectId: collection.slug in
+uth/scope/bindings.ts and the rest), while (orgId, slug) is only unique per org. Two tenants that
+both have a collection called products therefore address the **same** Keto object, so a team binding in
+one tenant can grant on the other's collection. This is a cross-tenant authorization flaw.
+
+Per the run rules this stops remediation again.
+
+Options:
+(a) **prefix the tuple object id with the org** (objectId = ${orgId}:`), plus a one-off migration
+    that rewrites existing tuples (read each document/team row, rewrite its tuples), then reject
+    unprefixed ids. Recommended; needs a migration window and a rollback plan.
+(b) per-tenant Keto namespaces — Keto namespaces are static config; N copies per tenant is worse.
+(c) declare the risk — not acceptable: it is a tenant-boundary bypass.
+
+Recommendation: (a). It is a small code change in the scope helpers plus an authorization adapter
+normalization, a migration script reviewed before running, and a test proving two orgs with the same slug
+no longer share state. The migration is an owner-approved data operation (no destructive DB work here).
