@@ -25,10 +25,10 @@ truth**, and the summary is computed from it.
 | Severity | Findings | Fixed | Partial | Open | Unverified |
 |---|---|---|---|---|---|
 | S1 | 37 | 7 | 9 | 21 | 0 |
-| S2 | 94 | 6 | 1 | 13 | 74 |
+| S2 | 94 | 6 | 2 | 17 | 69 |
 | S3 | 54 | 0 | 0 | 0 | 54 |
 | S4 | 5 | 0 | 0 | 0 | 5 |
-| **total** | **190** | **13** | **10** | **34** | **133** |
+| **total** | **190** | **13** | **11** | **38** | **128** |
 
 ## S1 (37)
 
@@ -132,17 +132,17 @@ truth**, and the summary is computed from it.
 | `SRV-ID-07` | server-02-identity-tenancy | OPS | Purge removes the control plane and leaves the data plane serving | bootstrap.ts:566-596 vs tenant/routes/resolve.ts:21-23 | **OPEN** | Verified 2026-11-29: `purgeTenant` deletes the ZITADEL org, provisioning rows and directory rows but not tenant settings/content; the resolve route keeps serving from the remaining settings. |
 | `SRV-ID-08` | server-02-identity-tenancy | OPS | Transaction script with no compensation envelope for an external aggregate | provisioning/service.ts:255-273; provisioning/adapters/zitadel.ts:77-84 | **UNVERIFIED** | — |
 | `SRV-ID-09` | server-02-identity-tenancy | SM/SEC | Upstream IdP error text becomes the client-facing error | adapters/zitadel/client.ts:97,123; shared/error-handler.ts:8 | **UNVERIFIED** | — |
-| `SRV-CX-02` | server-03-content-experience | AX | God module / ambiguous ownership | documents/ports.ts:355 | **UNVERIFIED** | — |
+| `SRV-CX-02` | server-03-content-experience | AX | God module / ambiguous ownership | documents/ports.ts:355 | **PARTIAL** | Verified 2026-11-29: `documents/ports.ts` is split into per-aggregate files with a barrel (B4 slice), but `DocumentStorage` remains a 30-method repository (parked on decision for type-scoped repositories). |
 | `SRV-CX-04` | server-03-content-experience | SCALE | Unbounded fan-out on a hot read path, no cache | edge/service.ts:113 | **UNVERIFIED** | — |
-| `SRV-CX-06` | server-03-content-experience | SCALE | Unbounded DELETE in request handling | audiences/adapters/postgres.ts:494 | **UNVERIFIED** | — |
-| `SRV-CX-07` | server-03-content-experience | SCALE | N+1 (loop of awaits on the DB) | refs/resolve.ts:45 | **UNVERIFIED** | — |
+| `SRV-CX-06` | server-03-content-experience | SCALE | Unbounded DELETE in request handling | audiences/adapters/postgres.ts:494 | **OPEN** | Verified 2026-11-29: `cleanupExpiredExperienceDecisions` issues an unbounded `DELETE` and is called from the ledger read/write path (`audiences/service.ts:261`). |
+| `SRV-CX-07` | server-03-content-experience | SCALE | N+1 (loop of awaits on the DB) | refs/resolve.ts:45 | **OPEN** | Verified 2026-11-29: `documents/refs/resolve.ts` awaits `storage.findDocumentById` per referenced id in a loop (N+1). |
 | `SRV-CX-08` | server-03-content-experience | AX | Two readers for one row, one cached | shared/locale.ts:13 | **UNVERIFIED** | — |
 | `SRV-CX-09` | server-03-content-experience | DDD | Derived state stored, not recomputable | activity receipts cleared | **UNVERIFIED** | — |
 | `SRV-CX-10` | server-03-content-experience | OPS | Durability by debounce, silent no-op | richtext-yjs-room.ts:149 | **UNVERIFIED** | — |
 | `SRV-CX-11` | server-03-content-experience | SEC | Authorization evaluated once per socket | collab/routes.ts:173 | **UNVERIFIED** | — |
 | `SRV-CM-05` | server-04-comms-integrations | AX | God module · transaction script | service.ts:224 | **UNVERIFIED** | — |
-| `SRV-CM-06` | server-04-comms-integrations | SCALE | Hidden I/O · magic default | adapters/email/resend.ts:23 | **UNVERIFIED** | — |
-| `SRV-CM-07` | server-04-comms-integrations | SEC | Layer bypass | service.ts:596 | **UNVERIFIED** | — |
+| `SRV-CM-06` | server-04-comms-integrations | SCALE | Hidden I/O · magic default | adapters/email/resend.ts:23 | **OPEN** | Verified 2026-11-29: the Resend adapter calls `fetch` directly with no timeout/abort and derives a default sender from credentials. |
+| `SRV-CM-07` | server-04-comms-integrations | SEC | Layer bypass | service.ts:596 | **OPEN** | Verified 2026-11-29: retry updates the delivery row to `queued` and then adds the queue job as two unreconciled steps (no outbox). |
 | `SRV-CM-08` | server-04-comms-integrations | AX | Shared kernel by accident | service.ts:922 | **UNVERIFIED** | — |
 | `SRV-CM-09` | server-04-comms-integrations | OPS | Hidden temporal coupling | schedules/service.ts:191 | **UNVERIFIED** | — |
 | `SRV-EX-03` | server-05-execution | OPS | Ambiguous ownership | workflows/service.ts:179; runner.ts:595,469 | **UNVERIFIED** | — |
