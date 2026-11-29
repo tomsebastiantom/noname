@@ -584,8 +584,8 @@
     "Verified 2026-11-29: `schedule_runs` has no schedule_id index though the store filters it; several other hot indexes are missing/partial as cited."
   ],
   "SRV-DO-11": [
-    "OPEN",
-    "Query filters call `new Date(raw)` unchecked; routes pass body dates and `limit` straight through."
+    "FIXED",
+    "Fixed 2026-11-29: request dates and limits are parsed by `parseOptionalDate`/`parseLimit` (invalid date or non-positive limit -> 400; inverted range and future `to` rejected; limit capped at 500) instead of `new Date(raw)` and `body.limit` flowing into the query layer. Tests: analytics/http/query-filters.test.ts."
   ],
   "SRV-DO-12": [
     "OPEN",

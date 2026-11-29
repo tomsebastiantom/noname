@@ -26,9 +26,9 @@ generated from the status JSON; the summary is computed from the rows.
 |---|---|---|---|---|---|
 | S1 | 37 | 8 | 11 | 18 | 0 |
 | S2 | 94 | 15 | 8 | 71 | 0 |
-| S3 | 54 | 1 | 2 | 51 | 0 |
+| S3 | 54 | 2 | 2 | 50 | 0 |
 | S4 | 5 | 0 | 1 | 4 | 0 |
-| **total** | **190** | **24** | **22** | **144** | **0** |
+| **total** | **190** | **25** | **22** | **143** | **0** |
 
 ## S1 (37)
 
@@ -217,7 +217,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `SRV-CM-12` | server-04-comms-integrations | DDD | Context boundary violated | integrations/service.ts:367 | **OPEN** | `proxyProvider` forwards caller-chosen endpoint/method/headers with no allowlist. |
 | `SRV-EX-11` | server-05-execution | SM | Divergent change | document.ts:24-36,249-275,288-330; runner.ts:383-541 | **OPEN** | Five lockstep workflow step lists remain; compileTransformExpression still in the contract module. |
 | `SRV-EX-12` | server-05-execution | OPS | Unbounded fan-out | workflows/api.ts:169-193; bootstrap.ts:533 | **OPEN** | The events route awaits `deliverEvent` inline with no timeout. |
-| `SRV-DO-11` | server-06-data-and-release | DX | Primitive obsession (unvalidated query params) | domains/analytics/query-filters.ts:7 | **OPEN** | Query filters call `new Date(raw)` unchecked; routes pass body dates and `limit` straight through. |
+| `SRV-DO-11` | server-06-data-and-release | DX | Primitive obsession (unvalidated query params) | domains/analytics/query-filters.ts:7 | **FIXED** | Fixed 2026-11-29: request dates and limits are parsed by `parseOptionalDate`/`parseLimit` (invalid date or non-positive limit -> 400; inverted range and future `to` rejected; limit capped at 500) instead of `new Date(raw)` and `body.limit` flowing into the query layer. Tests: analytics/http/query-filters.test.ts. |
 | `SRV-DO-12` | server-06-data-and-release | AX | Hidden temporal coupling (process role from env) | domains/eval/index.ts:26 | **OPEN** | Eval/analytics workers still start inside domain factories; RUN_WORKERS defaults true; no runWorkers flag. |
 | `SHD-03` | shared | SM | Dead code in the public surface (2 of 12 exports unused) | store-slug.ts:42 | **OPEN** | `isCommsEmailProviderName` and `isPreviewHost` have zero production consumers. |
 | `SHD-04` | shared | AX | Ambiguous ownership: two "shared" concepts, one name | 6 files vs 66 files | **OPEN** | Server `shared/` and the kernel share one name; no `src/platform`. |

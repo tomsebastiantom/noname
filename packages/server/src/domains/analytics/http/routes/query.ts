@@ -3,7 +3,7 @@ import { parseLimitOffset } from "../../../../shared/pagination";
 import { ok } from "../../../../shared/respond";
 import { suppressSmallAudiencePerformance } from "../../audience-performance";
 import type { AnalyticsGroupBy } from "../../ports";
-import { dateRangeFromQuery } from "../query-filters";
+import { dateRangeFromQuery, parseLimit, parseOptionalDate } from "../query-filters";
 import { denyUnlessAnalyticsView, requireTrustedOrgId } from "../read-guards";
 import type { AnalyticsRouteDeps } from "./deps";
 
@@ -140,9 +140,9 @@ export function registerAnalyticsQueryRoutes(routes: Hono, deps: AnalyticsRouteD
     const filters = {
       orgId,
       signalCategories: body.signalCategories || undefined,
-      from: body.from ? new Date(body.from) : undefined,
-      to: body.to ? new Date(body.to) : undefined,
-      limit: body.limit || undefined,
+      from: parseOptionalDate(body.from, "from"),
+      to: parseOptionalDate(body.to, "to"),
+      limit: parseLimit(body.limit),
     };
     const results = await service.segmentEvents(filters);
     return ok(c, results);
