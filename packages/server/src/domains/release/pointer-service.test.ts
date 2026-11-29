@@ -3,14 +3,8 @@ import { ConflictError, NotFoundError } from "../../shared/domain-error";
 import { runWithRequestContext } from "../../shared/request-context";
 import type { EvidenceAuditInput, EvidenceService } from "../evidence/ports";
 import { createReleasePointerService } from "./pointer-service";
-import type {
-  ChannelStore,
-  PointerStore,
-  ReleaseDTO,
-  ReleaseService,
-  ReleaseState,
-  TenantReleasePointerDTO,
-} from "./ports";
+import { memoryPointerStore } from "./pointer-test-helpers";
+import type { ChannelStore, ReleaseDTO, ReleaseService, ReleaseState } from "./ports";
 
 const emptyChannels = {
   async get() {
@@ -51,37 +45,23 @@ function release(id: string, state: ReleaseState, withBundle = true): ReleaseDTO
 }
 
 function fixtures(releasesById: Map<string, ReleaseDTO>) {
-  const rows = new Map<string, TenantReleasePointerDTO>();
-  const store: PointerStore = {
-    async get(orgId) {
-      return rows.get(orgId) ?? null;
-    },
-    async set(orgId, releaseId, previousReleaseId, updatedBy) {
-      const row: TenantReleasePointerDTO = {
-        orgId,
-        releaseId,
-        previousReleaseId,
-        channel: null,
-        updatedBy,
-        updatedAt: new Date(),
-      };
-      rows.set(orgId, row);
-      return row;
-    },
-  };
+  const releaseLookups = { get: [] as Array<[string, string]>, getAnyOrg: [] as string[] };
+  const { store } = memoryPointerStore();
 
   /**
    * Mirrors the Postgres adapter: `get` is org-scoped (`findById` filters by `orgId`), `getAnyOrg` is not.
    * The fake has to enforce that, otherwise "tenant-scoped promote refuses a foreign release" passes for the wrong
-   * reason — it would only prove that *some* lookup happened.
+   * reason â€” it would only prove that *some* lookup happened.
    */
   const releases = {
     async get(orgId, id) {
+      releaseLookups.get.push([orgId, id]);
       const found = releasesById.get(id);
       if (!found || found.orgId !== orgId) throw new NotFoundError("Release", id);
       return found;
     },
     async getAnyOrg(id) {
+      releaseLookups.getAnyOrg.push(id);
       const found = releasesById.get(id);
       if (!found) throw new NotFoundError("Release", id);
       return found;
@@ -96,7 +76,7 @@ function fixtures(releasesById: Map<string, ReleaseDTO>) {
     },
   } as unknown as EvidenceService;
 
-  return { store, releases, evidence, recorded };
+  return { store, releases, evidence, recorded, releaseLookups };
 }
 
 describe("tenant release pointer", () => {
@@ -261,10 +241,8 @@ describe("platform-owned release promotion", () => {
 
   it("projects the bundle for a tenant pointing at a platform-owned release", async () => {
     // Same regression, on the read path: the pointer row is valid, but the release belongs to the
-    // platform org, so the org-scoped lookup missed it and the tenant silently lost `private`.
-    const { store, releases, evidence } = fixtures(
-      new Map([["r_platform", platformRelease()]]),
-    );
+    // platform org, so an org-scoped read of the *tenant* silently dropped `private`.
+    const { store, releases, evidence } = fixtures(new Map([["r_platform", platformRelease()]]));
     const pointer = createReleasePointerService(store, emptyChannels, releases, evidence);
 
     await pointer.promote("tenant-a", "r_platform", "operator", {
@@ -279,5 +257,91 @@ describe("platform-owned release promotion", () => {
       version: "r_platform",
       platformVersion: "v1",
     });
+  });
+
+  it("reads the pinned release with the owner stored on the pointer, with no cross-org probe", async () => {
+    // The root-cause property: ownership is data, not a guess. One org-scoped read with the stored
+    // owner, and `getAnyOrg` is never used for a pinned pointer.
+    const { store, releases, evidence, releaseLookups } = fixtures(
+      new Map([["r_platform", platformRelease()]]),
+    );
+    const pointer = createReleasePointerService(store, emptyChannels, releases, evidence);
+
+    await pointer.promote("tenant-a", "r_platform", "operator", {
+      platformOrgId: "platform-org",
+      actorType: "service",
+    });
+    const stored = await store.get("tenant-a");
+    // `promote` itself resolved the platform release by id; the assertion is about the read path.
+    releaseLookups.get.length = 0;
+    releaseLookups.getAnyOrg.length = 0;
+
+    await pointer.clientBundle("tenant-a");
+
+    expect(stored?.releaseOrgId).toBe("platform-org");
+    expect(releaseLookups.get).toEqual([["platform-org", "r_platform"]]);
+    expect(releaseLookups.getAnyOrg).toEqual([]);
+  });
+});
+
+describe("pointer ownership consistency", () => {
+  const canaryChannels = {
+    async get(_orgId: string, name: string) {
+      return name === "canary"
+        ? {
+            id: "c1",
+            orgId: "org-1",
+            channel: "canary",
+            releaseId: "r_1",
+            previousReleaseId: null,
+            updatedBy: "tom",
+            updatedAt: new Date(),
+          }
+        : null;
+    },
+    async list() {
+      return [];
+    },
+    async set() {
+      throw new Error("not used");
+    },
+  } as unknown as ChannelStore;
+
+  it("rollback swaps the release and its owner together", async () => {
+    const { store, releases, evidence } = fixtures(
+      new Map([
+        ["r_platform", { ...release("r_platform", "ready"), orgId: "platform-org" }],
+        ["r_tenant", release("r_tenant", "ready")],
+      ]),
+    );
+    const pointer = createReleasePointerService(store, emptyChannels, releases, evidence);
+
+    await pointer.promote("org-1", "r_platform", "operator", {
+      platformOrgId: "platform-org",
+      actorType: "service",
+    });
+    await pointer.promote("org-1", "r_tenant", "tom");
+
+    const rolled = await pointer.rollback("org-1", "tom");
+
+    expect(rolled).toMatchObject({
+      releaseId: "r_platform",
+      releaseOrgId: "platform-org",
+      previousReleaseId: "r_tenant",
+      previousReleaseOrgId: "org-1",
+    });
+    // The stored row, not only the return value.
+    expect((await store.get("org-1"))?.releaseOrgId).toBe("platform-org");
+  });
+
+  it("assignChannel records the channel release owner; clearChannel keeps it", async () => {
+    const { store, releases, evidence } = fixtures(new Map([["r_1", release("r_1", "ready")]]));
+    const pointer = createReleasePointerService(store, canaryChannels, releases, evidence);
+
+    const assigned = await pointer.assignChannel("org-1", "canary", "tom");
+    expect(assigned).toMatchObject({ releaseId: "r_1", releaseOrgId: "org-1", channel: "canary" });
+
+    const cleared = await pointer.clearChannel("org-1", "tom");
+    expect(cleared).toMatchObject({ releaseId: "r_1", releaseOrgId: "org-1", channel: null });
   });
 });

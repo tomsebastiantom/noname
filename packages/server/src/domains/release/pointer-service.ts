@@ -83,7 +83,15 @@ export function createReleasePointerService(
       });
     }
 
-    const updated = await store.set(orgId, releaseId, current?.releaseId ?? null, actor, null);
+    const updated = await store.set({
+      orgId,
+      releaseId,
+      releaseOrgId: release.orgId,
+      previousReleaseId: current?.releaseId ?? null,
+      previousReleaseOrgId: current?.releaseOrgId ?? null,
+      updatedBy: actor,
+      channel: null,
+    });
     await recordPointer(evidence, {
       orgId,
       from: current?.releaseId ?? null,
@@ -107,13 +115,20 @@ export function createReleasePointerService(
         });
       }
 
-      const updated = await store.set(
+      // The previous owner, for a row written before the ownership column (D16 rollout window). The
+      // backfill covers existing rows; this only runs for a pointer written by an older server.
+      const previousReleaseOrgId =
+        current.previousReleaseOrgId ?? (await releases.getAnyOrg(current.previousReleaseId)).orgId;
+
+      const updated = await store.set({
         orgId,
-        current.previousReleaseId,
-        current.releaseId,
-        actor,
-        null,
-      );
+        releaseId: current.previousReleaseId,
+        releaseOrgId: previousReleaseOrgId,
+        previousReleaseId: current.releaseId,
+        previousReleaseOrgId: current.releaseOrgId,
+        updatedBy: actor,
+        channel: null,
+      });
       await recordPointer(evidence, {
         orgId,
         from: current.releaseId,
@@ -129,26 +144,27 @@ export function createReleasePointerService(
       if (!pointer) return null;
 
       // A channel wins over the pinned release; a pointer with a channel whose row disappeared is not
-      // allowed to fall back silently to a stale pin.
-      let releaseId = pointer.releaseId;
-      if (pointer.channel) {
-        const channel = await channels.get(orgId, pointer.channel);
-        if (!channel) return null;
-        releaseId = channel.releaseId;
-      }
-
+      // allowed to fall back silently to a stale pin. Channel releases are tenant-owned today
+      // (`channel-service.activate` is org-scoped); when a channel can carry a platform release it
+      // gets the same owner column and this read becomes `channel.releaseOrgId`.
       let release: ReleaseDTO;
       try {
-        release = await releases.get(orgId, releaseId);
-      } catch {
-        try {
-          // A release may be owned by the platform org while a tenant points at it (see ports.ts,
-          // ReleaseStore.findByIdAnyOrg). The org-scoped lookup misses that case, which silently
-          // removed the bundle projection for every tenant on a shared platform release.
-          release = await releases.getAnyOrg(releaseId);
-        } catch {
-          return null;
+        if (pointer.channel) {
+          const channel = await channels.get(orgId, pointer.channel);
+          if (!channel) return null;
+          release = await releases.get(orgId, channel.releaseId);
+        } else if (pointer.releaseOrgId) {
+          // One query. The pointer records the release's owner, so there is no org-scoped lookup that
+          // fails for a platform-owned release and no silent fallback to the default manifest.
+          release = await releases.get(pointer.releaseOrgId, pointer.releaseId);
+        } else {
+          // Expand-phase row written by a server that predates the ownership column (D16). The backfill
+          // covers static data; this covers a pointer written mid-rollout, and it disappears with the
+          // contract migration.
+          release = await releases.getAnyOrg(pointer.releaseId);
         }
+      } catch {
+        return null;
       }
 
       const artifact = release.artifacts.find((candidate) => candidate.kind === "client_bundle");
@@ -170,13 +186,23 @@ export function createReleasePointerService(
       }
 
       const current = await store.get(orgId);
-      const updated = await store.set(
+      // Channel releases are tenant-owned today (`activate` is org-scoped). Resolve through the tenant
+      // and record the owner it reports, so the pointer stays one unambiguous read.
+      let channelReleaseOrgId = orgId;
+      try {
+        channelReleaseOrgId = (await releases.get(orgId, channel.releaseId)).orgId;
+      } catch {
+        throw new NotFoundError("Release", channel.releaseId);
+      }
+      const updated = await store.set({
         orgId,
-        channel.releaseId,
-        current?.releaseId ?? null,
-        actor,
-        channelName,
-      );
+        releaseId: channel.releaseId,
+        releaseOrgId: channelReleaseOrgId,
+        previousReleaseId: current?.releaseId ?? null,
+        previousReleaseOrgId: current?.releaseOrgId ?? null,
+        updatedBy: actor,
+        channel: channelName,
+      });
       await recordPointer(evidence, {
         orgId,
         from: current?.releaseId ?? null,
@@ -191,7 +217,19 @@ export function createReleasePointerService(
       const current = await store.get(orgId);
       if (!current) throw new ConflictError(`Tenant ${orgId} has no release pointer`, { orgId });
 
-      return store.set(orgId, current.releaseId, current.previousReleaseId, actor, null);
+      // A row written before the ownership column (D16 rollout window) has no owner; resolve it once.
+      const releaseOrgId =
+        current.releaseOrgId ?? (await releases.getAnyOrg(current.releaseId)).orgId;
+
+      return store.set({
+        orgId,
+        releaseId: current.releaseId,
+        releaseOrgId,
+        previousReleaseId: current.previousReleaseId,
+        previousReleaseOrgId: current.previousReleaseOrgId,
+        updatedBy: actor,
+        channel: null,
+      });
     },
   };
 }

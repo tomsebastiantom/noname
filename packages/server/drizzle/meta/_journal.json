@@ -211,6 +211,13 @@
       "when": 1795814209291,
       "tag": "0029_rare_dagger",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1795926198585,
+      "tag": "0030_woozy_pete_wisdom",
+      "breakpoints": true
     }
   ]
 }

@@ -88,7 +88,9 @@ describe("release retention", () => {
     const pointer: TenantReleasePointerDTO = {
       orgId: "org-1",
       releaseId: "r_4",
+      releaseOrgId: "org-1",
       previousReleaseId: "r_3",
+      previousReleaseOrgId: "org-1",
       channel: "canary",
       updatedBy: "tom",
       updatedAt: new Date(),
@@ -155,7 +157,10 @@ describe("release retention", () => {
       ({
         orgId: "org-1",
         releaseId: "r_2",
+        releaseOrgId: "org-1",
         previousReleaseId: null,
+        previousReleaseOrgId: null,
+        channel: null,
         updatedBy: "tom",
         updatedAt: new Date(),
       }) satisfies TenantReleasePointerDTO;

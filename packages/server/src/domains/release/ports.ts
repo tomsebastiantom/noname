@@ -94,7 +94,13 @@ export interface EnvironmentService {
 export type TenantReleasePointerDTO = {
   orgId: string;
   releaseId: string;
+  /**
+   * Owning org of `releaseId` — the platform org for a wave release, else the tenant. Null only for a
+   * row written by a server that predates the expand migration (D16 rollout window).
+   */
+  releaseOrgId: string | null;
   previousReleaseId: string | null;
+  previousReleaseOrgId: string | null;
   /** D3 ring; when set it wins over releaseId on catalog reads. */
   channel: string | null;
   updatedBy: string;
@@ -110,15 +116,23 @@ export type ClientBundleRef = {
   platformVersion: string;
 };
 
+/**
+ * One pointer write. The release ids and their owning orgs travel together by construction, so a caller
+ * cannot write a pointer whose ownership disagrees with the release it references.
+ */
+export type PointerWrite = {
+  orgId: string;
+  releaseId: string;
+  releaseOrgId: string;
+  previousReleaseId: string | null;
+  previousReleaseOrgId: string | null;
+  updatedBy: string;
+  channel?: string | null;
+};
+
 export interface PointerStore {
   get(orgId: string): Promise<TenantReleasePointerDTO | null>;
-  set(
-    orgId: string,
-    releaseId: string,
-    previousReleaseId: string | null,
-    updatedBy: string,
-    channel?: string | null,
-  ): Promise<TenantReleasePointerDTO>;
+  set(input: PointerWrite): Promise<TenantReleasePointerDTO>;
 }
 
 export type ReleaseChannelDTO = {

@@ -1,14 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { createChannelService } from "./channel-service";
 import { createReleasePointerService } from "./pointer-service";
-import type {
-  ChannelStore,
-  PointerStore,
-  ReleaseChannelDTO,
-  ReleaseDTO,
-  ReleaseService,
-  TenantReleasePointerDTO,
-} from "./ports";
+import { memoryPointerStore } from "./pointer-test-helpers";
+import type { ChannelStore, ReleaseChannelDTO, ReleaseDTO, ReleaseService } from "./ports";
 
 function release(id: string, orgId = "org-1"): ReleaseDTO {
   const now = new Date();
@@ -40,28 +34,6 @@ function fakeReleases(rows: ReleaseDTO[]): ReleaseService {
   } as unknown as ReleaseService;
 }
 
-function memoryPointers() {
-  const rows = new Map<string, TenantReleasePointerDTO>();
-  const store: PointerStore = {
-    async get(orgId) {
-      return rows.get(orgId) ?? null;
-    },
-    async set(orgId, releaseId, previousReleaseId, updatedBy) {
-      const row: TenantReleasePointerDTO = {
-        orgId,
-        releaseId,
-        previousReleaseId,
-        channel: null,
-        updatedBy,
-        updatedAt: new Date(),
-      };
-      rows.set(orgId, row);
-      return row;
-    },
-  };
-  return { store, rows };
-}
-
 const noChannels = {
   async get() {
     return null;
@@ -76,9 +48,9 @@ const noChannels = {
 
 type ApprovalCall = Parameters<NonNullable<Parameters<typeof createReleasePointerService>[4]>>[0];
 
-describe("approval hook — tenant promotion", () => {
+describe("approval hook â€” tenant promotion", () => {
   it("approves with the release's checks catalogue before the pointer moves", async () => {
-    const { store, rows } = memoryPointers();
+    const { store, rows } = memoryPointerStore();
     const calls: ApprovalCall[] = [];
     const order: string[] = [];
 
@@ -115,7 +87,7 @@ describe("approval hook — tenant promotion", () => {
   });
 
   it("names the tenant when a platform-owned release is promoted into it", async () => {
-    const { store } = memoryPointers();
+    const { store } = memoryPointerStore();
     const calls: ApprovalCall[] = [];
 
     const pointer = createReleasePointerService(
@@ -141,7 +113,7 @@ describe("approval hook — tenant promotion", () => {
   });
 
   it("does not move the pointer when the approval cannot be recorded", async () => {
-    const { store, rows } = memoryPointers();
+    const { store, rows } = memoryPointerStore();
     const pointer = createReleasePointerService(
       store,
       noChannels,
@@ -159,7 +131,7 @@ describe("approval hook — tenant promotion", () => {
   });
 
   it("does not re-approve a promotion that is already in effect", async () => {
-    const { store } = memoryPointers();
+    const { store } = memoryPointerStore();
     let approvals = 0;
     const pointer = createReleasePointerService(
       store,
@@ -178,7 +150,7 @@ describe("approval hook — tenant promotion", () => {
   });
 });
 
-describe("approval hook — channel move", () => {
+describe("approval hook â€” channel move", () => {
   function channelStore() {
     const rows = new Map<string, ReleaseChannelDTO>();
     const store: ChannelStore = {

@@ -68,7 +68,9 @@ function mapPointer(row: PointerRow): TenantReleasePointerDTO {
   return {
     orgId: row.orgId,
     releaseId: row.releaseId,
+    releaseOrgId: row.releaseOrgId,
     previousReleaseId: row.previousReleaseId,
+    previousReleaseOrgId: row.previousReleaseOrgId,
     channel: row.channel ?? null,
     updatedBy: row.updatedBy,
     updatedAt: row.updated_at,
@@ -239,22 +241,33 @@ export function createPostgresPointerStore(db: Database): PointerStore {
       return row ? mapPointer(row) : null;
     },
 
-    async set(orgId, releaseId, previousReleaseId, updatedBy, channel) {
+    async set(input) {
+      const values = {
+        orgId: input.orgId,
+        releaseId: input.releaseId,
+        releaseOrgId: input.releaseOrgId,
+        previousReleaseId: input.previousReleaseId,
+        previousReleaseOrgId: input.previousReleaseOrgId,
+        updatedBy: input.updatedBy,
+        channel: input.channel ?? null,
+      };
       const [row] = await db
         .insert(tenantReleasePointers)
-        .values({ orgId, releaseId, previousReleaseId, updatedBy, channel: channel ?? null })
+        .values(values)
         .onConflictDoUpdate({
           target: tenantReleasePointers.orgId,
           set: {
-            releaseId,
-            previousReleaseId,
-            updatedBy,
-            channel: channel ?? null,
+            releaseId: values.releaseId,
+            releaseOrgId: values.releaseOrgId,
+            previousReleaseId: values.previousReleaseId,
+            previousReleaseOrgId: values.previousReleaseOrgId,
+            updatedBy: values.updatedBy,
+            channel: values.channel,
             updated_at: new Date(),
           },
         })
         .returning();
-      if (!row) throw new StorageError(`Failed to set release pointer for ${orgId}`);
+      if (!row) throw new StorageError(`Failed to set release pointer for ${input.orgId}`);
       return mapPointer(row);
     },
   };
