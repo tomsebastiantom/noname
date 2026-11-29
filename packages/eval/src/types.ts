@@ -95,6 +95,11 @@ export type CheckMeta = {
   needs: CheckNeed[];
   /** Every result id the check may emit. Used to prove catalogue uniqueness. */
   emits: string[];
+  /**
+   * Bump when an assertion changes in a way the source hash cannot see (a threshold or fixture the
+   * check captures from module scope). The cache key includes it, so a bump invalidates cached verdicts.
+   */
+  version?: string;
   /** Whether a failing result may be retried. Side-effecting checks (behaviour) must not set this. */
   retryable?: boolean;
   /** Cache scope: a single home page, each route, or the whole tenant. */

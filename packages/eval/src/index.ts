@@ -51,6 +51,9 @@ function checksVersionOf(checks: readonly Check[], config?: AssertionConfig): st
     id: check.meta.id,
     level: check.meta.defaultLevel,
     emits: check.meta.emits,
+    needs: check.meta.needs,
+    version: check.meta.version ?? null,
+    source: createHash("sha256").update(check.run.toString()).digest("hex").slice(0, 16),
   }));
   return createHash("sha256")
     .update(JSON.stringify({ descriptor, config: config ?? null }))

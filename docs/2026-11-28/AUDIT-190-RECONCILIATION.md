@@ -25,10 +25,10 @@ generated from the status JSON; the summary is computed from the rows.
 | Severity | Findings | Fixed | Partial | Open | Unverified |
 |---|---|---|---|---|---|
 | S1 | 37 | 8 | 11 | 18 | 0 |
-| S2 | 94 | 6 | 8 | 80 | 0 |
+| S2 | 94 | 7 | 8 | 79 | 0 |
 | S3 | 54 | 1 | 1 | 52 | 0 |
 | S4 | 5 | 0 | 1 | 4 | 0 |
-| **total** | **190** | **15** | **21** | **154** | **0** |
+| **total** | **190** | **16** | **21** | **153** | **0** |
 
 ## S1 (37)
 
@@ -103,7 +103,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `DOC-04` | documents | SM | Duplicated code, diverged; dead code | richtext.ts:10-36 | **FIXED** | Verified 2026-11-29: `documents/richtext.ts` no longer exists (deleted as dead code in B5). |
 | `EVAL-01` | eval | DDD | Boolean-blindness (a verdict is one boolean) | index.ts:159 | **PARTIAL** | Verified 2026-11-29: the gate verdict is still a single `passed: boolean`, but `@noname/eval` derives it from `CheckResult[]`, so the evidence exists behind the boolean. |
 | `EVAL-03` | eval | AX | Leaky abstraction (no Observation seam) | checks/browser.ts:37 | **OPEN** | Verified 2026-11-29: no `Observation` seam in `@noname/eval`; checks call live ports (7 visits + 14 getJson) and the browser observer still `waitForTimeout(2500)`. |
-| `EVAL-04` | eval | AX | Duplicated source of truth (cache identity ≠ assertion) | index.ts:49-59 | **OPEN** | Verified 2026-11-29: `checksVersionOf` hashes only `{id, defaultLevel, emits}` + config, so an edited assertion body or threshold leaves the cache key identical. |
+| `EVAL-04` | eval | AX | Duplicated source of truth (cache identity ≠ assertion) | index.ts:49-59 | **FIXED** | Fixed 2026-11-29: the cache fingerprint now includes the check's source (sha256 of run.toString()), needs and an optional meta.version, so editing an assertion body changes the key. Tests: packages/eval/src/checks-version.test.ts (body change, stability, version bump) - the first and third fail on the parent. |
 | `EVAL-05` | eval | SCALE | Hidden cap (coverage never asserted) | checks/routes.ts:97 | **OPEN** | Verified 2026-11-29: routes are truncated by `.slice(0, maxRoutes)` with no expected-vs-measured assertion. |
 | `EVAL-06` | eval | OPS | Inconsistent error taxonomy | checks/routes.ts:230-237 | **OPEN** | Verified 2026-11-29: a non-OK response maps to `fail/error` with no error kind, and a thrown fetch collapses to `status: 0`. |
 | `EVAL-07` | eval | DX | Duplicated source of truth (run envelope ×4) | domains/eval/gate.ts:25 | **OPEN** | Envelope declared four times (server gate, eval types, eval HTTP api, CLI); no shared runSchema; gate drops detail. |
