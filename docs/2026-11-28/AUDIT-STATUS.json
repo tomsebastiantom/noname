@@ -540,8 +540,8 @@
     "Fixed 2026-11-29: both websocket routes schedule a close at the ticket's `exp` (4401 'collab ticket expired'), cap the timer at 24h, and clear it on an early close, so a socket can no longer outlive its ticket; the room is then left through the normal onClose path. Tests: collab/http/routes.test.ts (expiry close, already-expired close, early close cancels). Revocation before expiry is not re-checked — the ticket is the credential, as documented."
   ],
   "SRV-CX-12": [
-    "OPEN",
-    "Content list route passes no limit into a silent 200/500 cap; flags list has no LIMIT."
+    "FIXED",
+    "Fixed 2026-11-29: content list reads take an explicit `limit`/`offset` (route validates, caps 500, sets x-content-limit/offset/truncated) instead of the adapter's silent 200 cap; flag lists and evaluation history are bounded (default 500, hard cap 1000) and evaluations are ordered newest-first. Tests: documents/services/content-paging.test.ts and flags/adapters/bounded-reads.test.ts (SQL carries LIMIT; the cap is enforced)."
   ],
   "SRV-DO-01": [
     "PARTIAL",
@@ -589,7 +589,7 @@
   ],
   "SRV-DO-12": [
     "OPEN",
-    "Eval/analytics workers still start inside domain factories; RUN_WORKERS defaults true; no runWorkers flag."
+    "Parked 2026-11-29 (decision section 24): workers start inside domain factories gated by `workersEnabled()` (RUN_WORKERS, default true) and `createApp` has no explicit flag; making the replica role explicit means threading a composition flag through every domain — a refactor, not a two-line change."
   ],
   "SRV-EX-01": [
     "OPEN",

@@ -1,10 +1,16 @@
-import { and, eq, gte, lt, lte } from "drizzle-orm";
+import { and, desc, eq, gte, lt, lte } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import { StorageError } from "../../../shared/domain-error";
 import { translatePostgresError } from "../../../shared/postgres-errors";
 import { validateTargeting } from "../flag-validation";
 import type { EvaluationRecord, FlagDTO, FlagStorage } from "../ports";
 import { flagEvaluations, flags } from "../schema";
+
+/** Default page for evaluation history (the read had no LIMIT). */
+const EVALUATION_LIST_LIMIT = 500;
+
+/** Default page for the flag list (also unbounded). */
+const FLAG_LIST_LIMIT = 500;
 
 export function createPostgresFlagStorage(db: Database): FlagStorage {
   return {
@@ -57,10 +63,12 @@ export function createPostgresFlagStorage(db: Database): FlagStorage {
             : eq(flags.schemaId, filters.schemaId),
         );
       }
+      const limit = Math.min(Math.max(filters.limit ?? FLAG_LIST_LIMIT, 1), 1000);
       const rows = await db
         .select()
         .from(flags)
-        .where(and(...conditions));
+        .where(and(...conditions))
+        .limit(limit);
       return rows.map(mapFlag);
     },
 
@@ -125,10 +133,13 @@ export function createPostgresFlagStorage(db: Database): FlagStorage {
       if (filters.to) conditions.push(lte(flagEvaluations.evaluated_at, filters.to));
       if (filters.subjectKind)
         conditions.push(eq(flagEvaluations.subjectKind, filters.subjectKind));
+      const limit = Math.min(Math.max(filters.limit ?? EVALUATION_LIST_LIMIT, 1), 1000);
       const rows = await db
         .select()
         .from(flagEvaluations)
-        .where(and(...conditions));
+        .where(and(...conditions))
+        .orderBy(desc(flagEvaluations.evaluated_at))
+        .limit(limit);
       return rows.map(mapEvaluation);
     },
   };

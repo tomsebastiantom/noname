@@ -393,3 +393,19 @@ only denied, so those five execute freely and the labels gate nothing. Options:
 (c) reclassify them uto — truthful about today's behaviour, loses the intent.
 
 Recommendation: (a). Parking because it is a product feature, not a correction.
+
+
+## 24. Decision: explicit worker role for a replica (SRV-DO-12)
+
+Workers start inside domain factories behind `workersEnabled()` (RUN_WORKERS, **default true**), and
+`createApp` takes no flag — so a web replica silently processes jobs unless the environment says
+otherwise. Options:
+
+(a) **thread an explicit `runWorkers` flag from composition** into the domains that start workers,
+    defaulting from the env once at the edge (recommended) — the replica's role becomes visible in code;
+(b) flip the default to false and require `RUN_WORKERS=true` on worker replicas — smallest change,
+    changes every existing deployment's behaviour;
+(c) status quo.
+
+Recommendation: (a), or (b) if the deployment story is that web pods never work. Parked because both
+change how a deployment is configured.

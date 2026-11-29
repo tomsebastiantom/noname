@@ -114,12 +114,16 @@ export interface FlagStorage {
 }
 
 export interface FlagFilters {
+  /** Page size for the list; defaults to the adapter's bounded page. */
+  limit?: number;
   status?: FlagStatus;
   schemaId?: string | null;
   type?: FlagType;
 }
 
 export interface EvaluationFilters {
+  /** Page size for the read; defaults to the adapter's bounded page. */
+  limit?: number;
   from?: Date;
   to?: Date;
   subjectKind?: EvaluationSubject["kind"];

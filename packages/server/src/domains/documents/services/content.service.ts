@@ -70,8 +70,12 @@ export function createContentService(
       return saved;
     },
 
-    findByType: async (orgId, type) => {
-      const rows = await storage.listDocuments(orgId, { type });
+    findByType: async (orgId, type, page) => {
+      const rows = await storage.listDocuments(orgId, {
+        type,
+        ...(page?.limit !== undefined ? { limit: page.limit } : {}),
+        ...(page?.offset !== undefined ? { offset: page.offset } : {}),
+      });
       return rows;
     },
 

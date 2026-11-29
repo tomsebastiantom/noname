@@ -1,5 +1,6 @@
 import { PERMISSIONS } from "@noname/auth";
 import type { Hono } from "hono";
+import { ValidationError } from "../../../../shared/domain-error";
 import { getOrgId } from "../../../../shared/org";
 import { auditFromContext, clientOpFromRequest } from "../../../../shared/request-audit";
 import { created, deleted, notFound, ok } from "../../../../shared/respond";
@@ -46,7 +47,13 @@ export function registerContentRoutes(routes: Hono, deps: DocumentsRouteDeps): v
     const reader = await requireActorPermission(c, PERMISSIONS.CONTENT_DRAFT_WRITE);
     if (reader instanceof Response) return reader;
     const orgId = getOrgId(c);
-    const entries = await content.findByType(orgId, c.req.param("type"));
+    const limit = parsePageLimit(c.req.query("limit"));
+    const offset = parsePageOffset(c.req.query("offset"));
+    const entries = await content.findByType(orgId, c.req.param("type"), { limit, offset });
+    // The adapter used to cut at 200 without telling anyone; say so in the response headers.
+    c.header("x-content-limit", String(limit));
+    c.header("x-content-offset", String(offset));
+    if (entries.length >= limit) c.header("x-content-truncated", "true");
     return ok(c, entries.map(redactAuthProviderSecrets));
   });
 
@@ -155,4 +162,26 @@ export function registerContentRoutes(routes: Hono, deps: DocumentsRouteDeps): v
     const published = await content.publish(orgId, type, id, auditFromContext(c, actor));
     return ok(c, redactAuthProviderSecrets(published));
   });
+}
+
+const CONTENT_LIST_MAX = 500;
+const CONTENT_LIST_DEFAULT = 200;
+
+/** `limit` from the query: positive integer, capped. Absent keeps the historical default. */
+function parsePageLimit(raw: string | undefined): number {
+  if (!raw) return CONTENT_LIST_DEFAULT;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 1) {
+    throw new ValidationError("limit", "limit must be a positive integer");
+  }
+  return Math.min(value, CONTENT_LIST_MAX);
+}
+
+function parsePageOffset(raw: string | undefined): number {
+  if (!raw) return 0;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 0) {
+    throw new ValidationError("offset", "offset must be a non-negative integer");
+  }
+  return value;
 }

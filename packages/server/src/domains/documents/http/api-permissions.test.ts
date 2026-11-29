@@ -108,7 +108,10 @@ describe("documents API permission guards", () => {
       headers: { "x-org-id": "org-1", Authorization: `Bearer ${editorToken()}` },
     });
     expect(staffRead.status).toBe(200);
-    expect(content.findByType).toHaveBeenCalledWith("org-1", "product");
+    expect(content.findByType).toHaveBeenCalledWith("org-1", "product", {
+      limit: 200,
+      offset: 0,
+    });
   });
 
   it("returns 401 on layout publish without JWT", async () => {

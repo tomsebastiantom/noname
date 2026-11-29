@@ -23,7 +23,11 @@ export interface ContentDocumentService {
     data: Record<string, unknown>,
     opts?: ContentContentOpts,
   ): Promise<ContentEntryDTO>;
-  findByType(orgId: string, type: string): Promise<ContentEntryDTO[]>;
+  findByType(
+    orgId: string,
+    type: string,
+    page?: { limit?: number; offset?: number },
+  ): Promise<ContentEntryDTO[]>;
   search(orgId: string, type: string, query: string): Promise<ContentEntryDTO[]>;
   findById(orgId: string, id: string, opts?: ContentContentOpts): Promise<ContentEntryDTO | null>;
   updateById(
