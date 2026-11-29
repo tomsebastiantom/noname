@@ -5,6 +5,7 @@ import type {
   CommsWebhookParseResult,
   NormalizedCommsWebhookEvent,
 } from "../webhooks/types";
+import { mustVerifyWebhooks } from "./webhook-verification";
 
 function readWebhookSecret(): string | null {
   const secret = process.env.BREVO_WEBHOOK_SECRET?.trim();
@@ -60,7 +61,9 @@ export function createBrevoWebhookAdapter(): CommsWebhookAdapter {
     provider: "brevo",
     parse(input: CommsWebhookParseInput): CommsWebhookParseResult {
       const secret = readWebhookSecret();
-      if (secret && !headerMatchesSecret(input.headers, secret)) {
+      if (!secret) {
+        if (mustVerifyWebhooks()) return null;
+      } else if (!headerMatchesSecret(input.headers, secret)) {
         return null;
       }
 

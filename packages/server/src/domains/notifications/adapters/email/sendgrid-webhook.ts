@@ -6,6 +6,7 @@ import type {
   CommsWebhookParseResult,
   NormalizedCommsWebhookEvent,
 } from "../webhooks/types";
+import { mustVerifyWebhooks } from "./webhook-verification";
 
 function readPublicKey(): string | null {
   const key = process.env.SENDGRID_WEBHOOK_PUBLIC_KEY?.trim();
@@ -85,7 +86,10 @@ export function createSendGridWebhookAdapter(): CommsWebhookAdapter {
         input.headers["X-Twilio-Email-Event-Webhook-Timestamp"];
 
       const publicKey = readPublicKey();
-      if (publicKey) {
+      if (!publicKey) {
+        // Production must not accept unsigned events; local dev can opt out explicitly.
+        if (mustVerifyWebhooks()) return null;
+      } else {
         if (!signature || !timestamp) {
           return null;
         }

@@ -6,6 +6,7 @@ import type {
   CommsWebhookParseResult,
   NormalizedCommsWebhookEvent,
 } from "../webhooks/types";
+import { mustVerifyWebhooks } from "./webhook-verification";
 
 function readSigningKey(): string | null {
   const key = process.env.MAILGUN_WEBHOOK_SIGNING_KEY?.trim();
@@ -92,7 +93,9 @@ export function createMailgunWebhookAdapter(): CommsWebhookAdapter {
 
       const record = body as Record<string, unknown>;
       const signingKey = readSigningKey();
-      if (signingKey) {
+      if (!signingKey) {
+        if (mustVerifyWebhooks()) return null;
+      } else {
         const sigBlock = record.signature;
         if (!sigBlock || typeof sigBlock !== "object" || Array.isArray(sigBlock)) {
           return null;

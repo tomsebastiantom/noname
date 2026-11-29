@@ -5,6 +5,7 @@ import type {
   CommsWebhookParseResult,
   NormalizedCommsWebhookEvent,
 } from "../webhooks/types";
+import { mustVerifyWebhooks } from "./webhook-verification";
 
 function readWebhookToken(): string | null {
   const token = process.env.POSTMARK_WEBHOOK_TOKEN?.trim();
@@ -51,7 +52,9 @@ export function createPostmarkWebhookAdapter(): CommsWebhookAdapter {
     provider: "postmark",
     parse(input: CommsWebhookParseInput): CommsWebhookParseResult {
       const token = readWebhookToken();
-      if (token && !headerMatchesToken(input.headers, token)) {
+      if (!token) {
+        if (mustVerifyWebhooks()) return null;
+      } else if (!headerMatchesToken(input.headers, token)) {
         return null;
       }
 
