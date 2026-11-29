@@ -1,4 +1,4 @@
-import { createAttestationRoutes } from "./api";
+import { createAttestationRoutes } from "./http/api";
 import type { ReleaseAttestationService, ReleaseAttestationStore } from "./ports";
 import { createReleaseAttestationService } from "./service";
 import type { AttestationSigner } from "./signing";

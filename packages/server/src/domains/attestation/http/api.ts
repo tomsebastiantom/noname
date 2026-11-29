@@ -1,10 +1,10 @@
 import { PERMISSIONS } from "@noname/auth";
 import { Hono } from "hono";
-import { NotFoundError } from "../../shared/domain-error";
-import { getOrgId } from "../../shared/org";
-import { denyUnless } from "../auth/deny-unless";
-import { renderRecordBundle } from "./bundle";
-import type { ReleaseAttestationService } from "./ports";
+import { NotFoundError } from "../../../shared/domain-error";
+import { getOrgId } from "../../../shared/org";
+import { denyUnless } from "../../auth/deny-unless";
+import { renderRecordBundle } from "../bundle";
+import type { ReleaseAttestationService } from "../ports";
 
 /**
  * `GET /api/releases/:id/record` — the export a tenant hands to their auditor.

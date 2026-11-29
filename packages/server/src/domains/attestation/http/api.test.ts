@@ -1,15 +1,15 @@
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../auth/deny-unless", () => ({
+vi.mock("../../auth/deny-unless", () => ({
   denyUnless: vi.fn(async () => undefined),
 }));
 
-import { orgMiddleware } from "../../shared/org";
+import { orgMiddleware } from "../../../shared/org";
+import { canonicalizeJson } from "../canonical";
+import type { ReleaseAttestationRecord, ReleaseAttestationService } from "../ports";
+import { buildApprovalStatement, buildBuildStatement, statementDigest } from "../statement";
 import { createAttestationRoutes } from "./api";
-import { canonicalizeJson } from "./canonical";
-import type { ReleaseAttestationRecord, ReleaseAttestationService } from "./ports";
-import { buildApprovalStatement, buildBuildStatement, statementDigest } from "./statement";
 
 const RELEASE = "11111111-1111-4111-8111-111111111111";
 const ORG = "org-a";
