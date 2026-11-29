@@ -141,7 +141,14 @@ export function createReleasePointerService(
       try {
         release = await releases.get(orgId, releaseId);
       } catch {
-        return null;
+        try {
+          // A release may be owned by the platform org while a tenant points at it (see ports.ts,
+          // ReleaseStore.findByIdAnyOrg). The org-scoped lookup misses that case, which silently
+          // removed the bundle projection for every tenant on a shared platform release.
+          release = await releases.getAnyOrg(releaseId);
+        } catch {
+          return null;
+        }
       }
 
       const artifact = release.artifacts.find((candidate) => candidate.kind === "client_bundle");

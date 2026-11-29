@@ -258,4 +258,26 @@ describe("platform-owned release promotion", () => {
     );
     expect(await store.get("tenant-a")).toBeNull();
   });
+
+  it("projects the bundle for a tenant pointing at a platform-owned release", async () => {
+    // Same regression, on the read path: the pointer row is valid, but the release belongs to the
+    // platform org, so the org-scoped lookup missed it and the tenant silently lost `private`.
+    const { store, releases, evidence } = fixtures(
+      new Map([["r_platform", platformRelease()]]),
+    );
+    const pointer = createReleasePointerService(store, emptyChannels, releases, evidence);
+
+    await pointer.promote("tenant-a", "r_platform", "operator", {
+      platformOrgId: "platform-org",
+      actorType: "service",
+    });
+
+    expect(await pointer.clientBundle("tenant-a")).toEqual({
+      releaseId: "r_platform",
+      url: "tenants/org-1/releases/r_platform/remoteEntry.js",
+      hash: "sha256:r_platform",
+      version: "r_platform",
+      platformVersion: "v1",
+    });
+  });
 });
