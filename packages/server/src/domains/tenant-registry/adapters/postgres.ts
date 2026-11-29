@@ -50,7 +50,7 @@ export function createTenantDirectoryPostgresStore(db: Database): TenantDirector
           plan: input.plan ?? null,
           region: input.region ?? null,
           excludedReason: input.excludedReason ?? null,
-          provisioningState: input.provisioningState ?? "ready",
+          provisioningState: input.provisioningState ?? "pending",
           isPlatform: input.isPlatform ? "true" : "false",
         })
         .onConflictDoUpdate({

@@ -660,8 +660,8 @@
     "Verified 2026-11-29: the auth barrel still re-exports the ZITADEL adapter (`auth/index.ts:58`) while importing domain ports; no identity/authorization split exists."
   ],
   "SRV-ID-06": [
-    "OPEN",
-    "Verified 2026-11-29: `provisioningState: input.provisioningState ?? \"ready\"` and the column default are still `ready`; two routers still share one prefix."
+    "FIXED",
+    "Fixed 2026-11-29: both writers now default to `pending` — the directory adapter (`?? \"pending\"`) and the column default (migration 0032), so a tenant is not eligible for releases merely because a row exists. The platform upsert route accepts an explicit `provisioningState` so onboarding and backfill state their intent. Tests: tenant-registry/adapters/postgres.test.ts (pending by default, explicit state kept)."
   ],
   "SRV-ID-07": [
     "OPEN",

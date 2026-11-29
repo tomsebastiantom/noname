@@ -4,6 +4,7 @@ import { z } from "zod";
 import { ok } from "../../../shared/respond";
 import { requirePlatformOperator } from "../../auth/http/middleware";
 import type { TenantDirectoryService } from "../ports";
+import { PROVISIONING_STATES } from "../provisioning/schema";
 import { TENANT_STATUSES } from "../schema";
 
 const listQuery = z.object({
@@ -19,6 +20,9 @@ const upsertSchema = z.object({
   region: z.string().nullable().optional(),
   excludedReason: z.string().nullable().optional(),
   isPlatform: z.boolean().optional(),
+  // Explicit, because a tenant is not "ready" just because a row exists: onboarding passes
+  // "pending", the backfill of an already-provisioned org passes "ready".
+  provisioningState: z.enum(PROVISIONING_STATES).optional(),
 });
 
 /**

@@ -225,6 +225,13 @@
       "when": 1795959241028,
       "tag": "0031_windy_amphibian",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1795976918608,
+      "tag": "0032_large_thor",
+      "breakpoints": true
     }
   ]
 }
