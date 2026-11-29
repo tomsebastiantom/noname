@@ -1,7 +1,5 @@
-import type { Database } from "../../../drizzle";
-import { createTenantProvisioningStore } from "./adapters/postgres";
 import { createPlatformOperatorRoutes, createTenantProvisioningRoutes } from "./api";
-import type { ProvisioningService } from "./ports";
+import type { ProvisioningService, ProvisioningStore } from "./ports";
 import type { DirectoryPort, LayoutDefaultsResult } from "./service";
 import { createTenantProvisioningService } from "./service";
 
@@ -10,7 +8,8 @@ export { PROVISIONING_STATES, type ProvisioningState } from "./schema";
 export type { LayoutDefaultsResult } from "./service";
 
 export function createTenantProvisioningDomain(deps: {
-  db: Database;
+  /** Built by the composition root (`bootstrap.ts`). */
+  store: ProvisioningStore;
   directory: DirectoryPort;
   provisioner?: import("./service").ProvisionerPort;
   /** Materializes tenant-owned catalogue keys for a new org; omit only in tests. */
@@ -30,7 +29,7 @@ export function createTenantProvisioningDomain(deps: {
     action?: "created" | "revoked";
   }) => Promise<void>;
 }) {
-  const store = createTenantProvisioningStore(deps.db);
+  const store = deps.store;
   const service: ProvisioningService = createTenantProvisioningService(
     store,
     deps.directory,

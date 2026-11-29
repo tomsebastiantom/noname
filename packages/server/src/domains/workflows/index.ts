@@ -1,8 +1,6 @@
-import type { Database } from "../../drizzle";
 import { createWorkflowsRoutes } from "./api";
 import type { ExportHandler, WorkflowRunnerPorts, WorkflowRunStore } from "./ports";
 import { createWorkflowService, type WorkflowService, type WorkflowServiceDeps } from "./service";
-import { createWorkflowPostgresStore } from "./store";
 
 export type {
   WorkflowCapabilities,
@@ -57,11 +55,10 @@ export { createWorkflowPostgresStore } from "./store";
 export { createWorkflowsRoutes };
 
 export interface WorkflowsDomainOptions {
-  db: Database;
   ports: WorkflowRunnerPorts;
   now?: () => Date;
-  /** Test seam: replace the Postgres store. */
-  store?: WorkflowRunStore;
+  /** Built by the composition root (`bootstrap.ts`). */
+  store: WorkflowRunStore;
   /** Injected by composition: how an `export` step creates a report. */
   export?: ExportHandler;
 }
@@ -71,7 +68,7 @@ export interface WorkflowsDomainOptions {
  * Mounting is additive — P2+ extend the same domain rather than adding a second one.
  */
 export function createWorkflowsDomain(options: WorkflowsDomainOptions) {
-  const store = options.store ?? createWorkflowPostgresStore(options.db);
+  const store = options.store;
   const service: WorkflowService = createWorkflowService({
     store,
     ports: options.ports,

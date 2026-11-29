@@ -1,24 +1,25 @@
-import { createClickHouseAnalyticsStorage, startClickHouseEnsure } from "./adapters/clickhouse";
 import { createAnalyticsRoutes } from "./api";
 import { registerAnalyticsListeners } from "./listeners";
-import { getAnalyticsQueue } from "./queue";
-import { createReplayBlobStorage } from "./replay-storage";
+import type { AnalyticsStorage } from "./ports";
+import type { getAnalyticsQueue } from "./queue";
+import type { ReplayBlobStorage } from "./replay-storage";
 import type { AnalyticsRouteDeps } from "./routes/deps";
 import { createAnalyticsService } from "./service";
 import { startAnalyticsWorker } from "./worker";
 
-export async function createAnalyticsDomain(
-  getAudiencePerformance: AnalyticsRouteDeps["getAudiencePerformance"],
-) {
-  // Deliberately not awaited: ClickHouse is a sink. Boot must succeed without it,
-  // and the schema ensure retries in the background (readiness via `/health`).
-  void startClickHouseEnsure();
-
-  const storage = createClickHouseAnalyticsStorage();
-  const queue = getAnalyticsQueue();
+/**
+ * The analytics domain (ClickHouse sink). Its adapters are built by the composition root
+ * (`bootstrap.ts`), which also kicks off the schema ensure at boot.
+ */
+export async function createAnalyticsDomain(deps: {
+  storage: AnalyticsStorage;
+  replayStorage: ReplayBlobStorage | null;
+  queue: ReturnType<typeof getAnalyticsQueue>;
+  getAudiencePerformance: AnalyticsRouteDeps["getAudiencePerformance"];
+}) {
+  const { storage, replayStorage, queue } = deps;
   const service = createAnalyticsService(storage, queue);
-  const replayStorage = createReplayBlobStorage();
-  const routes = createAnalyticsRoutes(service, replayStorage, getAudiencePerformance);
+  const routes = createAnalyticsRoutes(service, replayStorage, deps.getAudiencePerformance);
   const worker = startAnalyticsWorker(storage);
 
   registerAnalyticsListeners(service);

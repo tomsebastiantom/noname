@@ -21,7 +21,13 @@ import { parseTaskNotify, taskNotifyVariables } from "./domains/agent/task-notif
 import { createZitadelAgentProvisioner } from "./domains/agent/zitadel-provisioning";
 import { createAIPipelineDomain } from "./domains/ai-generation";
 import { createAnalyticsDomain } from "./domains/analytics";
-import { getClickHouseReadiness } from "./domains/analytics/adapters/clickhouse";
+import {
+  createClickHouseAnalyticsStorage,
+  getClickHouseReadiness,
+  startClickHouseEnsure,
+} from "./domains/analytics/adapters/clickhouse";
+import { getAnalyticsQueue } from "./domains/analytics/queue";
+import { createReplayBlobStorage } from "./domains/analytics/replay-storage";
 import {
   createAttestationDomain,
   createVaultSigner,
@@ -72,6 +78,7 @@ import {
 import { createMachineDomain } from "./domains/machines";
 import { createPostgresMachineStorage } from "./domains/machines/adapters/postgres";
 import { createNotificationsDomain, parseTransitionNotify } from "./domains/notifications";
+import { createNotificationsStorage } from "./domains/notifications/adapters/postgres";
 import {
   digestVariables,
   listDueDigestGroups,
@@ -99,8 +106,12 @@ import {
   vaultConfigFromEnv,
 } from "./domains/secrets";
 import { createTenantDomain } from "./domains/tenant";
+import { createCatalogBuildStore } from "./domains/tenant/adapters/build-store";
+import { createCatalogBundleStorage, r2ConfigFromEnv } from "./domains/tenant/adapters/r2";
 import { createTenantDirectoryDomain } from "./domains/tenant-registry";
+import { createTenantDirectoryPostgresStore } from "./domains/tenant-registry/adapters/postgres";
 import { createTenantProvisioningDomain } from "./domains/tenant-registry/provisioning";
+import { createTenantProvisioningStore } from "./domains/tenant-registry/provisioning/adapters/postgres";
 import { createZitadelProvisioner } from "./domains/tenant-registry/provisioning/adapters/zitadel";
 import {
   enqueueProvisioning,
@@ -109,7 +120,7 @@ import {
 import { tenantProvisioning as tenantProvisioningTable } from "./domains/tenant-registry/provisioning/schema";
 import { tenantDirectory as tenantDirectoryTable } from "./domains/tenant-registry/schema";
 import { createWebhooksDomain, registerWebhookOutboundRouter } from "./domains/webhooks";
-import { createWorkflowsDomain } from "./domains/workflows";
+import { createWorkflowPostgresStore, createWorkflowsDomain } from "./domains/workflows";
 import { createDatabase } from "./drizzle";
 import { setAgentGrantResolver } from "./shared/agent-grant-resolver";
 import { setAgentIdentityResolver } from "./shared/agent-registry-resolver";
@@ -310,6 +321,7 @@ export async function createApp(): Promise<Hono> {
 
   const notifications = createNotificationsDomain({
     db,
+    storage: createNotificationsStorage(db),
     secrets: secrets.service,
     content: docs.service.content,
     tenantSettings: docs.service.tenantSettings,
@@ -351,9 +363,14 @@ export async function createApp(): Promise<Hono> {
   const flags = createFlagDomain({ storage: createPostgresFlagStorage(db) });
   app.route("/api/flags", flags.routes);
 
-  const analytics = await createAnalyticsDomain((filters) =>
-    audiences.service.getExperiencePerformance(filters),
-  );
+  // ClickHouse is a sink: boot must succeed without it, and the schema ensure retries in the background.
+  void startClickHouseEnsure();
+  const analytics = await createAnalyticsDomain({
+    storage: createClickHouseAnalyticsStorage(),
+    replayStorage: createReplayBlobStorage(),
+    queue: getAnalyticsQueue(),
+    getAudiencePerformance: (filters) => audiences.service.getExperiencePerformance(filters),
+  });
   app.route("/api/analytics", analytics.routes);
 
   const evidence = createEvidenceDomain({
@@ -503,7 +520,7 @@ export async function createApp(): Promise<Hono> {
       }) => Promise<{ exportId: string; downloadUrl: string; rowCount: number; expiresAt: string }>)
     | null = null;
   const workflows = createWorkflowsDomain({
-    db,
+    store: createWorkflowPostgresStore(db),
     ports: {
       notify: (orgId, input) =>
         notifications.service.notify(orgId, {
@@ -638,7 +655,7 @@ export async function createApp(): Promise<Hono> {
   }
 
   const tenantDirectory = createTenantDirectoryDomain({
-    db,
+    store: createTenantDirectoryPostgresStore(db),
     verdict: (input) => verdictService.lookup(input),
     acknowledge: (input) => verdictService.acknowledge(input),
     rollback: (input) => releaseDomain.pointer.rollback(input.orgId, input.actorId),
@@ -725,13 +742,15 @@ export async function createApp(): Promise<Hono> {
     verdict: (input) => verdictService.lookup(input),
   });
   const tenant = createTenantDomain({
+    storage: createCatalogBundleStorage(r2ConfigFromEnv() ?? undefined),
+    buildStore: createCatalogBuildStore(),
     tenantSettings: docs.service.tenantSettings,
     clientBundle: (orgId) => releaseDomain.pointer.clientBundle(orgId),
   });
   app.route("/api/tenants", tenant.routes);
   const platformCredentials = createPlatformAccessDomain({ evidence: evidence.service });
   const tenantProvisioning = createTenantProvisioningDomain({
-    db,
+    store: createTenantProvisioningStore(db),
     // The queue owns the run; the request only records intent and returns 202.
     enqueue: enqueueProvisioning,
     provisioner: createZitadelProvisioner(),

@@ -1,5 +1,3 @@
-import type { Database } from "../../drizzle";
-import { createTenantDirectoryPostgresStore } from "./adapters/postgres";
 import { createTenantDirectoryRoutes } from "./api";
 import type { TenantDirectoryService, TenantDirectoryStore } from "./ports";
 import { createTenantDirectoryService } from "./service";
@@ -8,8 +6,8 @@ export type { TenantDirectoryEntry, TenantDirectoryService, TenantSelectability 
 export { TENANT_STATUSES, type TenantStatus } from "./schema";
 
 export function createTenantDirectoryDomain(deps: {
-  db: Database;
-  store?: TenantDirectoryStore;
+  /** Built by the composition root (`bootstrap.ts`). */
+  store: TenantDirectoryStore;
   verdict?: (input: {
     orgId: string;
     checksVersion?: string | null;
@@ -26,7 +24,7 @@ export function createTenantDirectoryDomain(deps: {
     actorId: string;
   }) => Promise<{ recorded: true }>;
 }) {
-  const store = deps.store ?? createTenantDirectoryPostgresStore(deps.db);
+  const store = deps.store;
   const service: TenantDirectoryService = createTenantDirectoryService(store);
   return {
     service,

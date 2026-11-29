@@ -1,7 +1,7 @@
 import type { Database } from "../../drizzle";
 import type { ContentDocumentService, TenantSettingsService } from "../documents/ports";
 import type { SecretsService } from "../secrets/ports";
-import { createNotificationsStorage } from "./adapters/postgres";
+import type { NotificationsStorage } from "./adapters/postgres";
 import { createAdmission } from "./admission";
 import { redisBreakerStore, redisCounter } from "./admission-redis";
 import { createNotificationsRoutes } from "./api";
@@ -36,6 +36,8 @@ export { parseTransitionNotify } from "./transition-notify";
 
 export interface NotificationsDomainDeps {
   db: Database;
+  /** Built by the composition root (`bootstrap.ts`). */
+  storage: NotificationsStorage;
   secrets: Pick<SecretsService, "resolveCommsCredentials"> &
     Partial<Pick<SecretsService, "resolveCommsProviderChain">>;
   content: Pick<ContentDocumentService, "findById" | "findByType" | "resolve">;
@@ -46,7 +48,7 @@ export interface NotificationsDomainDeps {
 }
 
 export function createNotificationsDomain(deps: NotificationsDomainDeps) {
-  const storage = createNotificationsStorage(deps.db);
+  const storage = deps.storage;
   // RFC-COMMS-001 §5.1: two lanes, two pools. A broadcast cannot starve a receipt.
   const queue = (lane: "tx" | "bulk") => getCommsQueue(lane);
   // RFC-COMMS-001: the gate is enabled with the contact store; `COMMS_TEST_MODE=1` redirects every
