@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
-import type { TenantSettingsService, TenantSettingsView } from "../../documents/ports";
-import type { TenantCatalogService } from "../ports";
+import type { TenantSettingsService, TenantSettingsView } from "../../../documents/ports";
+import type { TenantCatalogService } from "../../ports";
 import { registerTenantBootstrapRoutes } from "./bootstrap";
 
 function settings(overrides: Partial<TenantSettingsView> = {}): TenantSettingsService {

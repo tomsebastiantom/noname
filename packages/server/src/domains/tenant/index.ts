@@ -1,8 +1,8 @@
 import type { TenantSettingsService } from "../documents/ports";
 import type { CatalogBuildStore } from "./adapters/build-store";
 import type { CatalogBundleStorage } from "./adapters/r2";
-import { createTenantRoutes } from "./api";
-import type { ClientBundleResolver } from "./routes/deps";
+import { createTenantRoutes } from "./http/api";
+import type { ClientBundleResolver } from "./ports";
 import { createTenantCatalogService } from "./service";
 import { startCatalogBuildWorker } from "./worker";
 

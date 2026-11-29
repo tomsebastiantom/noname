@@ -1,9 +1,9 @@
 import { PERMISSIONS } from "@noname/auth";
 import type { Hono } from "hono";
-import { notFound, ok } from "../../../shared/respond";
-import { resolveRouteOrgId } from "../../../shared/site-id";
-import { denyUnless } from "../../auth/deny-unless";
-import { generatePublishableKey } from "../../documents/services/tenant-settings.service";
+import { notFound, ok } from "../../../../shared/respond";
+import { resolveRouteOrgId } from "../../../../shared/site-id";
+import { denyUnless } from "../../../auth/deny-unless";
+import { generatePublishableKey } from "../../../documents/services/tenant-settings.service";
 import type { TenantRouteDeps } from "./deps";
 
 /** Publishable-key issuance/rotation (TENANT_MANAGE). Key returned once. */

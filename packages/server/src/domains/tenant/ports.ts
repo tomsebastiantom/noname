@@ -44,3 +44,11 @@ export interface TenantCatalogService {
   /** Clear the tenant's own remote entry (the release pointer, if any, is untouched). */
   removeComponent(orgId: string, name: string): Promise<void>;
 }
+
+/** Resolves the client bundle URL a tenant should load (D1 C1). Null means "keep the stored manifest". */
+export type ClientBundleResolver = (orgId: string) => Promise<{
+  url: string;
+  hash: string;
+  version: string;
+  platformVersion: string;
+} | null>;

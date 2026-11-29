@@ -1,7 +1,7 @@
 import type { Hono } from "hono";
-import { notFound, ok } from "../../../shared/respond";
-import { resolveRouteOrgId } from "../../../shared/site-id";
-import type { TenantBootstrap } from "../ports";
+import { notFound, ok } from "../../../../shared/respond";
+import { resolveRouteOrgId } from "../../../../shared/site-id";
+import type { TenantBootstrap } from "../../ports";
 import type { TenantRouteDeps } from "./deps";
 
 /**

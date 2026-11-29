@@ -2,9 +2,8 @@ import { randomUUID } from "node:crypto";
 import { injectTraceCarrier } from "../../shared/bullmq-trace";
 import type { TenantSettingsService } from "../documents/ports";
 import type { CatalogBuildStore } from "./adapters/build-store";
-import type { TenantCatalogService, TenantManifest } from "./ports";
+import type { ClientBundleResolver, TenantCatalogService, TenantManifest } from "./ports";
 import { getCatalogBuildQueue } from "./queue";
-import type { ClientBundleResolver } from "./routes/deps";
 
 export interface TenantCatalogDeps {
   buildStore: CatalogBuildStore;

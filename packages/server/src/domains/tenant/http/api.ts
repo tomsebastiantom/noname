@@ -1,9 +1,9 @@
 import { Hono } from "hono";
-import type { TenantSettingsService } from "../documents/ports";
-import type { TenantCatalogService } from "./ports";
+import type { TenantSettingsService } from "../../documents/ports";
+import type { ClientBundleResolver, TenantCatalogService } from "../ports";
 import { registerTenantBootstrapRoutes } from "./routes/bootstrap";
 import { registerTenantComponentRoutes } from "./routes/components";
-import type { ClientBundleResolver, TenantRouteDeps } from "./routes/deps";
+import type { TenantRouteDeps } from "./routes/deps";
 import { registerTenantPublishableKeyRoutes } from "./routes/publishable-key";
 import { registerTenantResolveRoutes } from "./routes/resolve";
 
