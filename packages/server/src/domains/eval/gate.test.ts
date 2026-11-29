@@ -1,6 +1,7 @@
+import type { EvalGateResult } from "@noname/eval";
 import { describe, expect, it } from "vitest";
 import type { EvidenceRecordInput, EvidenceService } from "../evidence/ports";
-import { type EvalGateResult, recordGateDecision } from "./gate";
+import { recordGateDecision } from "./gate";
 
 function evidenceSpy(): { service: EvidenceService; recorded: EvidenceRecordInput[] } {
   const recorded: EvidenceRecordInput[] = [];

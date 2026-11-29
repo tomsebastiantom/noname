@@ -5,7 +5,8 @@ import { createEvalRoutes } from "./http/api";
 import type { EvalResultStore, EvalRoleContext } from "./ports";
 import { startEvalWorker } from "./worker";
 
-export type { EvalGateDecision, EvalGateInput, EvalGateResult } from "./gate";
+export type { EvalGateResult } from "@noname/eval";
+export type { EvalGateDecision, EvalGateInput } from "./gate";
 export { recordGateDecision } from "./gate";
 export type { EvalJobData } from "./job";
 export type { EvalResultStore, EvalRoleContext } from "./ports";

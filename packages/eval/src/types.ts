@@ -58,10 +58,31 @@ export type EvalResult = {
   runId: string;
   /** Hash of the catalogue + configured levels; changes when expectations change. */
   checksVersion: string;
+
   /** True when the result was served from the content-addressed cache rather than recomputed. */
   reused?: boolean;
   /** Cache key this result was stored under, when caching was active. */
   cacheKey?: string;
+};
+
+/**
+ * The subset of a run that crosses the wire to the gate sink.
+ *
+ * Declared here, derived from `EvalResult`, so the CLI, the server's gate and its request schema cannot
+ * each invent their own envelope (they had four).
+ */
+export type EvalGateCheck = Pick<CheckResult, "id" | "status" | "level" | "subject">;
+
+export type EvalGateResult = {
+  runId: string;
+  checksVersion: string;
+  passed: boolean;
+  reused?: boolean;
+  counts: Pick<EvalResult["counts"], "pass" | "fail" | "skip" | "unverified"> & {
+    flaky?: number;
+    reused?: number;
+  };
+  checks: EvalGateCheck[];
 };
 
 /**

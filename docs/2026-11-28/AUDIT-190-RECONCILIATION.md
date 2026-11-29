@@ -25,10 +25,10 @@ generated from the status JSON; the summary is computed from the rows.
 | Severity | Findings | Fixed | Partial | Open | Unverified |
 |---|---|---|---|---|---|
 | S1 | 37 | 8 | 11 | 18 | 0 |
-| S2 | 94 | 17 | 8 | 69 | 0 |
+| S2 | 94 | 18 | 8 | 68 | 0 |
 | S3 | 54 | 2 | 3 | 49 | 0 |
 | S4 | 5 | 0 | 1 | 4 | 0 |
-| **total** | **190** | **27** | **23** | **140** | **0** |
+| **total** | **190** | **28** | **23** | **139** | **0** |
 
 ## S1 (37)
 
@@ -106,7 +106,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `EVAL-04` | eval | AX | Duplicated source of truth (cache identity ≠ assertion) | index.ts:49-59 | **FIXED** | Fixed 2026-11-29: the cache fingerprint now includes the check's source (sha256 of run.toString()), needs and an optional meta.version, so editing an assertion body changes the key. Tests: packages/eval/src/checks-version.test.ts (body change, stability, version bump) - the first and third fail on the parent. |
 | `EVAL-05` | eval | SCALE | Hidden cap (coverage never asserted) | checks/routes.ts:97 | **FIXED** | Fixed 2026-11-29: when `maxRoutes` or the deterministic sample hides declared routes, the check emits `R1.coverage` (skip, warn) stating `checked X of Y declared routes`; with full coverage no extra result appears. Emits list updated. Tests: checks/routes.test.ts (truncated and full-coverage cases). |
 | `EVAL-06` | eval | OPS | Inconsistent error taxonomy | checks/routes.ts:230-237 | **FIXED** | Fixed 2026-11-29: eval failures carry a `kind` (`http` \| `timeout` \| `network` \| `invalid-json`). The HTTP observer sets it, bounds every request with a 10s AbortSignal and reports the timeout reason; check details include the kind. Tests: observers/http.test.ts (503/TimeoutError/TypeError/unparseable/success). |
-| `EVAL-07` | eval | DX | Duplicated source of truth (run envelope ×4) | domains/eval/gate.ts:25 | **OPEN** | Envelope declared four times (server gate, eval types, eval HTTP api, CLI); no shared runSchema; gate drops detail. |
+| `EVAL-07` | eval | DX | Duplicated source of truth (run envelope ×4) | domains/eval/gate.ts:25 | **FIXED** | Fixed 2026-11-29: one declaration — `EvalGateResult`/`EvalGateCheck` live in `@noname/eval`, derived from `EvalResult`; the server gate imports it, the domain surface re-exports the package type, and the wire schema `gateRunResultSchema` is annotated `z.ZodType<EvalGateResult>` so a field added on one side fails typecheck. Tests: eval/http/schema.test.ts (valid run, bad status/level, negative counts). |
 | `EVAL-08` | eval | AX | God module (identity inside a measurement package) | domains/tenant-registry/provisioning/adapters/zitadel.ts:1 | **PARTIAL** | Provisioning no longer imports eval, but eval still mints/caches machine credentials itself. |
 | `EVAL-09` | eval | SEC | Convention over enforcement (cache trusts its writers) | domains/eval/api.ts:212-228 | **OPEN** | PUT stores the raw unknown body after only a counts check; `/checks/:key` accepts any ≤300-char key. |
 | `EXT-03` | extensions | SEC/AX | Declarations without enforcement (no grant) | extensions/src/index.ts:15-21 | **OPEN** | Verified 2026-11-29: `ExtensionModule` has no permissions/grant/hostApiVersion; the capability gate is still a boolean `isExtensionInstalled`. |

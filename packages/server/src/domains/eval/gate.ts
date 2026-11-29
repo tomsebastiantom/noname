@@ -1,3 +1,4 @@
+import type { EvalGateResult } from "@noname/eval";
 import { recordEvalResult } from "../../shared/metrics";
 import type { EvidenceService } from "../evidence/ports";
 
@@ -8,22 +9,6 @@ import type { EvidenceService } from "../evidence/ports";
  * blocked and why, while per-check detail goes to metrics. This is the correction the critical review asked
  * for, and it is the shape the release-gate RFC consumes.
  */
-
-export type EvalGateResult = {
-  runId: string;
-  checksVersion: string;
-  passed: boolean;
-  reused?: boolean;
-  counts: {
-    pass: number;
-    fail: number;
-    skip: number;
-    unverified: number;
-    flaky?: number;
-    reused?: number;
-  };
-  checks: Array<{ id: string; status: string; level: string; subject?: string }>;
-};
 
 export type EvalGateInput = {
   orgId: string;

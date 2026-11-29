@@ -1,5 +1,5 @@
 import { PERMISSIONS } from "@noname/auth";
-import type { AssertionConfig } from "@noname/eval";
+import type { AssertionConfig, EvalGateResult } from "@noname/eval";
 import { Hono } from "hono";
 import { z } from "zod";
 import { getBullmqQueue } from "../../../shared/bullmq-queue";
@@ -22,31 +22,35 @@ import type { EvalResultStore, EvalRoleContext } from "../ports";
  * `/record` is the gate sink: the CLI posts a completed run, the server writes exactly one Evidence decision
  * and records metrics. Evidence writes stay server-side -- the audit kernel has one writer path.
  */
-const gateResultSchema = z.object({
-  tenantSlug: z.string().min(1),
-  result: z.object({
-    runId: z.string().min(1),
-    checksVersion: z.string().min(1),
-    passed: z.boolean(),
-    reused: z.boolean().optional(),
-    counts: z.object({
-      pass: z.number().int().min(0),
-      fail: z.number().int().min(0),
-      skip: z.number().int().min(0),
-      unverified: z.number().int().min(0),
-      flaky: z.number().int().min(0).optional(),
-    }),
-    checks: z
-      .array(
-        z.object({
-          id: z.string().min(1),
-          status: z.enum(["pass", "fail", "skip"]),
-          level: z.enum(["warn", "error"]),
-          subject: z.string().optional(),
-        }),
-      )
-      .max(1000),
+// The result schema is typed by the shared result: adding a field to one side without the other fails
+// typecheck instead of drifting silently.
+export const gateRunResultSchema: z.ZodType<EvalGateResult> = z.object({
+  runId: z.string().min(1),
+  checksVersion: z.string().min(1),
+  passed: z.boolean(),
+  reused: z.boolean().optional(),
+  counts: z.object({
+    pass: z.number().int().min(0),
+    fail: z.number().int().min(0),
+    skip: z.number().int().min(0),
+    unverified: z.number().int().min(0),
+    flaky: z.number().int().min(0).optional(),
   }),
+  checks: z
+    .array(
+      z.object({
+        id: z.string().min(1),
+        status: z.enum(["pass", "fail", "skip"]),
+        level: z.enum(["warn", "error"]),
+        subject: z.string().optional(),
+      }),
+    )
+    .max(1000),
+});
+
+export const gateResultSchema = z.object({
+  tenantSlug: z.string().min(1),
+  result: gateRunResultSchema,
 });
 
 const runRequestSchema = z.object({

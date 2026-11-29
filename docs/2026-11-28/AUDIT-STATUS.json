@@ -232,8 +232,8 @@
     "Fixed 2026-11-29: eval failures carry a `kind` (`http` | `timeout` | `network` | `invalid-json`). The HTTP observer sets it, bounds every request with a 10s AbortSignal and reports the timeout reason; check details include the kind. Tests: observers/http.test.ts (503/TimeoutError/TypeError/unparseable/success)."
   ],
   "EVAL-07": [
-    "OPEN",
-    "Envelope declared four times (server gate, eval types, eval HTTP api, CLI); no shared runSchema; gate drops detail."
+    "FIXED",
+    "Fixed 2026-11-29: one declaration — `EvalGateResult`/`EvalGateCheck` live in `@noname/eval`, derived from `EvalResult`; the server gate imports it, the domain surface re-exports the package type, and the wire schema `gateRunResultSchema` is annotated `z.ZodType<EvalGateResult>` so a field added on one side fails typecheck. Tests: eval/http/schema.test.ts (valid run, bad status/level, negative counts)."
   ],
   "EVAL-08": [
     "PARTIAL",
