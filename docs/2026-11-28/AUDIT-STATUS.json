@@ -440,8 +440,8 @@
     "`workersEnabled()` still defaults true, 11 modules self-gate, bootstrap awaits schedules.start() on every boot."
   ],
   "SRV-C-11": [
-    "OPEN",
-    "`onAuthProviderPublished` is still a module-level `| null`; reports handler read behind a runtime throw."
+    "PARTIAL",
+    "2026-11-29: the silent half is fixed — the auth-provider publish hook is a late-bound handler (`shared/late-bound.ts`) that throws if used before composition wires it, instead of a module-level nullable that dropped the call. Tests: shared/late-bound.test.ts. Remaining: `reportsExportHandler` is still a module-level slot read behind a runtime throw (loud, but static state)."
   ],
   "SRV-C-12": [
     "PARTIAL",
@@ -577,7 +577,7 @@
   ],
   "SRV-DO-09": [
     "OPEN",
-    "Verified 2026-11-29: six schedule definitions and three retention gates are hardcoded; comms_deliveries/schedule_runs/document_ops have no delete path."
+    "Parked 2026-11-29 (decision section 19): retention windows for `comms_deliveries`, `schedule_runs` and `document_ops` are a product choice; defaulting deletion without approval is not acceptable. The sweep infrastructure (`shared/retention.ts`) already exists and is env-configurable."
   ],
   "SRV-DO-10": [
     "OPEN",

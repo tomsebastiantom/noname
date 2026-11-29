@@ -133,6 +133,7 @@ import { BULLMQ_QUEUES } from "./shared/bullmq-queues";
 import { ConflictError, ServiceUnavailableError } from "./shared/domain-error";
 import { handleDomainError } from "./shared/error-handler";
 import { eventBus } from "./shared/event-bus";
+import { createLateBoundHandler } from "./shared/late-bound";
 import { isDraining, registerShutdownTask } from "./shared/lifecycle";
 import {
   observeHttpRequest,
@@ -301,8 +302,10 @@ export async function createApp(): Promise<Hono> {
   }
   const storage = createPostgresDocumentStorage(db);
 
-  let onAuthProviderPublished: ((orgId: string, type: string, id: string) => Promise<void>) | null =
-    null;
+  // Wired after the auth domain is built (it depends on documents); a publish that arrives before then
+  // used to be dropped silently. The late-bound handler throws instead.
+  const authProviderPublished =
+    createLateBoundHandler<[string, string, string]>("auth provider publish");
 
   const authorization = createAuthorization();
 
@@ -311,9 +314,7 @@ export async function createApp(): Promise<Hono> {
     assetBinary: createAssetStorage(r2),
     authorization,
     onContentPublished: async (orgId, type, id) => {
-      if (onAuthProviderPublished) {
-        await onAuthProviderPublished(orgId, type, id);
-      }
+      await authProviderPublished.run(orgId, type, id);
     },
   });
 
@@ -364,7 +365,7 @@ export async function createApp(): Promise<Hono> {
     // first message rather than being conjured by it.
     contacts: notifications.storage,
   });
-  onAuthProviderPublished = auth.onAuthProviderPublished;
+  authProviderPublished.set(auth.onAuthProviderPublished);
 
   const audiences = createAudienceDomain({ storage: createPostgresAudienceStorage(db) });
   registerCommerceActivityTypes(audiences.service.activityTypes);

@@ -321,3 +321,20 @@ What purge should guarantee is a product decision:
 Recommendation: (a) now, with erasure as a separate, explicitly approved operation. Implementing (a) touches
 the resolve path and needs your sign-off because it changes what a purged tenant serves; parked until then.
 - **Discovered (2026-11-29):** `packages/server/drizzle.config.ts` referenced `src/domains/webhooks/inbound-schema.ts`, which does not exist. `drizzle-kit generate` silently tolerated it, so regenerating migrations could have skipped inbound-webhook tables. Removed; a guard test now fails on any config entry whose file is missing.
+
+## 19. Decision: retention windows for history tables (SRV-DO-09)
+
+Three tables have no delete path at all: comms_deliveries, schedule_runs, document_ops. The sweep
+infrastructure exists (shared/retention.ts, env-configurable windows, three gates already registered), so
+adding them is mechanical — but the window is policy (how long history is kept, and whether audit-bearing
+rows may ever be deleted). Options:
+
+(a) **90 days** for deliveries and runs, **180** for document ops — active tables, history rarely read
+    beyond a quarter; recommended for the operational pair, with document ops longer because they are the
+    undo/audit trail;
+(b) **365 days** for all three — safest for investigations, larger tables;
+(c) env-only (RETENTION_*_DAYS required, no default) — no deletion until an operator opts in, which
+    keeps the finding half-open.
+
+Recommendation: (a) for comms_deliveries/schedule_runs, (b) for document_ops, all env-overridable.
+No sweep is added until this is decided; defaulting deletion without approval would be a data-loss shortcut.

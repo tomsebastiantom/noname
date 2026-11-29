@@ -26,9 +26,9 @@ generated from the status JSON; the summary is computed from the rows.
 |---|---|---|---|---|---|
 | S1 | 37 | 8 | 11 | 18 | 0 |
 | S2 | 94 | 15 | 8 | 71 | 0 |
-| S3 | 54 | 2 | 2 | 50 | 0 |
+| S3 | 54 | 2 | 3 | 49 | 0 |
 | S4 | 5 | 0 | 1 | 4 | 0 |
-| **total** | **190** | **25** | **22** | **143** | **0** |
+| **total** | **190** | **25** | **23** | **142** | **0** |
 
 ## S1 (37)
 
@@ -156,7 +156,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `SRV-DO-06` | server-06-data-and-release | OPS | Configuration sprawl (three schema lists) | packages/server/drizzle.config.ts:22 | **FIXED** | Fixed 2026-11-29: the runtime `drizzle.ts` schema now includes every module the migration config lists (21 = 21). The config also referenced `webhooks/inbound-schema.ts`, a file that no longer exists — removed. A guard test parses both files and fails on drift or on a reference to a missing schema file. Tests: packages/server/src/schema-lists.test.ts. |
 | `SRV-DO-07` | server-06-data-and-release | OPS | Ambiguous ownership (one journal, 18 owners) | packages/server/drizzle/0009_outstanding_jasper_sitwell.sql:1 | **OPEN** | Verified 2026-11-29: migrations still add NOT NULL columns without backfill and rebuild indexes non-concurrently; `classify` files ADD COLUMN as expand and is not in `verify`. |
 | `SRV-DO-08` | server-06-data-and-release | OPS | Duplicated source of truth (DDL in app code) | domains/analytics/adapters/clickhouse.ts:73 | **OPEN** | Verified 2026-11-29: ClickHouse schema is created/altered by app code (eight idempotent ALTERs) with no SQL ledger. |
-| `SRV-DO-09` | server-06-data-and-release | SCALE | Missing primitive (retention is opt-in) | shared/retention.ts:55 | **OPEN** | Verified 2026-11-29: six schedule definitions and three retention gates are hardcoded; comms_deliveries/schedule_runs/document_ops have no delete path. |
+| `SRV-DO-09` | server-06-data-and-release | SCALE | Missing primitive (retention is opt-in) | shared/retention.ts:55 | **OPEN** | Parked 2026-11-29 (decision section 19): retention windows for `comms_deliveries`, `schedule_runs` and `document_ops` are a product choice; defaulting deletion without approval is not acceptable. The sweep infrastructure (`shared/retention.ts`) already exists and is env-configurable. |
 | `SRV-DO-10` | server-06-data-and-release | SCALE | Index designed per column, not per query | domains/schedules/schema.ts:50 | **OPEN** | Verified 2026-11-29: `schedule_runs` has no schedule_id index though the store filters it; several other hot indexes are missing/partial as cited. |
 | `SHD-01` | shared | DDD | Shared kernel by accident: another context's vocabulary | comms-providers.ts:1-26 | **OPEN** | Provider ids still ship from the pure kernel; catalog/server still `z.enum(COMMS_PROVIDERS)`; contracts has no home. |
 | `SHD-02` | shared | AX | Duplicated code: the copies the helper was created to delete survive | forms-api.ts:21 | **OPEN** | Hostname splitting still hand-written in two places (`cart.ts:28`, `publishable-key.ts:17`); no lint rule. |
@@ -208,7 +208,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `SRV-C-08` | server-01-composition | AX | Shared kernel by accident | documents/ports 54 importers / 12 domains | **OPEN** | documents ports now have 57 non-test importers; no kernel module exists. |
 | `SRV-C-09` | server-01-composition | OPS | Observability assembled per call site | 2 of 13 queues carry a trace carrier | **OPEN** | Only agent and tenant inject carriers; `publish` is still `DomainEventName \| string`; start has no OTel preload. |
 | `SRV-C-10` | server-01-composition | OPS | Lifecycle split root vs. factories | 11 in-domain gates + 1 in root | **OPEN** | `workersEnabled()` still defaults true, 11 modules self-gate, bootstrap awaits schedules.start() on every boot. |
-| `SRV-C-11` | server-01-composition | SM | Late-bound seams | 2 nullable seams, 4 forward references | **OPEN** | `onAuthProviderPublished` is still a module-level `\| null`; reports handler read behind a runtime throw. |
+| `SRV-C-11` | server-01-composition | SM | Late-bound seams | 2 nullable seams, 4 forward references | **PARTIAL** | 2026-11-29: the silent half is fixed — the auth-provider publish hook is a late-bound handler (`shared/late-bound.ts`) that throws if used before composition wires it, instead of a module-level nullable that dropped the call. Tests: shared/late-bound.test.ts. Remaining: `reportsExportHandler` is still a module-level slot read behind a runtime throw (loud, but static state). |
 | `SRV-ID-10` | server-02-identity-tenancy | SCALE | Identity resolution has no cache; several reads are capped truncations | guards.ts:196-210; adapters/zitadel/users.ts:125; auth/service.ts:303 | **OPEN** | Machine-token guard lists project authorizations per request; users.ts still limit:100 offset:0. |
 | `SRV-ID-11` | server-02-identity-tenancy | SCALE/AX | Key-set + credential plumbing duplicated per adapter, with unequal safety | adapters/zitadel/jwks.ts:118-126 vs edge-assertion.ts:164; 3 secrets / 4 loa | **OPEN** | Unknown kid forces a refresh with no min interval; ZITADEL credentials still come from four paths. |
 | `SRV-CX-12` | server-03-content-experience | DX | Optional bounds → silent truncation / layer bypass | content.ts:45 | **OPEN** | Content list route passes no limit into a silent 200/500 cap; flags list has no LIMIT. |
