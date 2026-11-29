@@ -10,9 +10,6 @@ import { LOGIN_EVENT } from "./auth/session";
 import { initMfRuntime } from "./mf-init";
 import { registry as platformRegistry } from "./platform/registry";
 
-/** One definition, in `@noname/documents`; re-exported so existing imports keep their path. */
-export type { CatalogManifestRemote };
-
 export interface TenantBootstrap {
   platform: { version: string; hash: string };
   /** Built-in extensions to merge (e.g. "commerce"). Loaded via code-split imports. */
