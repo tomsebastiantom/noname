@@ -22,7 +22,7 @@ const DB_EXCEPTIONS = new Set(["auth"]);
 
 export const BUDGETS = {
   transactionFilesInAdapters: 7,
-  largePortFiles: 10,
+  largePortFiles: 9,
   adapterFactoryCallsOutsideRoot: 0,
 };
 
@@ -81,8 +81,9 @@ export function findBudgetViolations(
     });
   }
   const largePorts = files.filter(
-    (f) => new RegExp(`${sep}ports\\.ts$`).test(f) && lineCount(f) > 120,
-  );
+    (f) =>
+      new RegExp(`${sep}ports\\.ts$`).test(f) || new RegExp(`${sep}ports${sep}[a-z-]+\\.ts$`).test(f),
+  ).filter((f) => lineCount(f) > 120);
   if (largePorts.length > budgets.largePortFiles) {
     violations.push({
       rule: "ports-over-120-lines",

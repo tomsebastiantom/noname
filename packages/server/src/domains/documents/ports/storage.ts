@@ -1,0 +1,117 @@
+import type { WriteAudit } from "@noname/auth";
+import type { ContentTypeSchema } from "@noname/documents";
+import type { DocumentDTO, DocumentOpDTO } from "./common";
+import type { ContentSnapshotDTO, ContentTypeDTO, DocumentEnvironment } from "./content";
+import type {
+  CreateDocumentInput,
+  DocumentFilters,
+  PublishedContentFilters,
+} from "./content-queries";
+import type { TenantSettingsDTO } from "./tenant";
+import type { TenantSettingsUpsert } from "./tenant-service";
+
+export interface DocumentStorage {
+  // content type schema registry
+  createContentType(
+    orgId: string,
+    name: string,
+    schema: ContentTypeSchema,
+  ): Promise<ContentTypeDTO>;
+  findContentTypes(orgId: string): Promise<ContentTypeDTO[]>;
+  findContentTypeByName(orgId: string, name: string): Promise<ContentTypeDTO | null>;
+  updateContentType(
+    orgId: string,
+    name: string,
+    schema: ContentTypeSchema,
+  ): Promise<ContentTypeDTO>;
+
+  // tenant settings
+  getTenantSettings(orgId: string): Promise<TenantSettingsDTO | null>;
+  findOrgIdByStoreSlug(slug: string): Promise<string | null>;
+  findOrgIdByOAuthConnectionId(connectionId: string): Promise<string | null>;
+  upsertTenantSettings(orgId: string, data: TenantSettingsUpsert): Promise<TenantSettingsDTO>;
+
+  // generic document CRUD (unified table)
+  createDocument(input: CreateDocumentInput): Promise<DocumentDTO>;
+  listDocuments(orgId: string, filters?: DocumentFilters): Promise<DocumentDTO[]>;
+  listPublishedContent(filters: PublishedContentFilters): Promise<DocumentDTO[]>;
+  // preview changesets (PREVIEW-IMPLEMENTATION-PLAN P0)
+  createSnapshot(orgId: string, label: string, createdBy: string): Promise<ContentSnapshotDTO>;
+  getSnapshot(orgId: string, id: string): Promise<ContentSnapshotDTO | null>;
+  listSnapshots(orgId: string): Promise<ContentSnapshotDTO[]>;
+  /**
+   * Copy the given documents into `preview` under one snapshot. The drafts are **not** mutated.
+   * Archives any previously published preview sibling of the same (type, key, segment).
+   */
+  publishToPreview(
+    orgId: string,
+    snapshotId: string,
+    documentIds: string[],
+  ): Promise<{ published: number }>;
+  /** Copy the snapshot's documents to live in one transaction, then mark it promoted. */
+  promoteSnapshot(orgId: string, snapshotId: string): Promise<{ promoted: number }>;
+
+  findDocument(
+    orgId: string,
+    type: string,
+    key: string,
+    segment?: string,
+    /** Defaults to `live`: a preview document must never be returned to a live read. */
+    environment?: DocumentEnvironment,
+  ): Promise<DocumentDTO | null>;
+  /**
+   * Document identity is `(orgId, id)`.
+   *
+   * Every read/write below takes `orgId` so the tenant boundary is enforced in
+   * SQL: a document belonging to another org is indistinguishable from a missing
+   * one. Previously these took only `id`, which meant tenancy held only by
+   * convention — each of ~30 call sites had to remember to re-check `orgId`, and
+   * two of them did not.
+   */
+  findDocumentById(orgId: string, id: string): Promise<DocumentDTO | null>;
+  /**
+   * The snapshot's copy of a document, matched by identity rather than id: a preview publish creates
+   * a new preview row, so a reference stored as a live id must be mapped through (type, key, segment).
+   */
+  findSnapshotDocument(
+    orgId: string,
+    snapshotId: string,
+    type: string,
+    key: string,
+    segment: string,
+  ): Promise<DocumentDTO | null>;
+  updateDocument(
+    orgId: string,
+    id: string,
+    data: Record<string, unknown>,
+    meta?: Record<string, unknown>,
+    collectionId?: string | null,
+  ): Promise<DocumentDTO>;
+  findCollectionSlug(orgId: string, collectionId: string): Promise<string | null>;
+  findCollectionIdBySlug(orgId: string, slug: string): Promise<string | null>;
+  publishDocument(orgId: string, id: string): Promise<DocumentDTO>;
+  archiveDocument(orgId: string, id: string): Promise<DocumentDTO>;
+  deleteDocument(orgId: string, id: string): Promise<void>;
+  findAssetByHash(orgId: string, hash: string): Promise<DocumentDTO | null>;
+  findDocumentsWithDataMentioning(orgId: string, needle: string): Promise<DocumentDTO[]>;
+  findDocumentsBySearchText(orgId: string, type: string, query: string): Promise<DocumentDTO[]>;
+  recordDocumentOp(input: {
+    orgId: string;
+    documentId: string;
+    operation: string;
+    audit: WriteAudit;
+    payload?: Record<string, unknown>;
+    clientId?: string;
+    clientSeq?: number;
+  }): Promise<{ serverVersion: number } | null>;
+  listDocumentOps(input: {
+    orgId: string;
+    documentId: string;
+    fromVersion?: number;
+    limit?: number;
+  }): Promise<DocumentOpDTO[]>;
+}
+
+// ---------------------------------------------------------------------------
+// Service interfaces.
+// ---------------------------------------------------------------------------

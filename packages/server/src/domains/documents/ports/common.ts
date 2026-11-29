@@ -1,0 +1,76 @@
+import type { ContentFieldSchema, ContentTypeSchema, FieldType } from "@noname/documents";
+import type { ContentEntryRef, MediaRef } from "../refs";
+import type { DocumentEnvironment } from "./content";
+
+// Unified documents domain ports.
+//
+// `content`, `content_type`, `tenant_settings`, `layout`, `asset`, `page`,
+// `page_tree` are separate document-TYPES. They keep SEPARATE TypeScript
+// DTOs/ports, separate versions, separate statuses, and separate event names —
+// only the storage table is shared. A generic `DocumentStorage` implements every
+// type behind one interface so the shared machinery lives once.
+
+export type DocumentType =
+  | "content"
+  | "content_type"
+  | "page"
+  | "page_tree"
+  | "tenant_settings"
+  | "asset"
+  | "layout"
+  | "backend-logic";
+
+export type DocumentStatus = "draft" | "published" | "archived";
+
+export interface DocumentDTO {
+  id: string;
+  orgId: string;
+  type: string;
+  key: string;
+  version: number;
+  segment: string;
+  /** `live` or `preview` (PREVIEW-IMPLEMENTATION-PLAN P0). Reads default to `live`. */
+  environment: DocumentEnvironment;
+  /** The preview changeset this row was published into; null for live rows and drafts. */
+  snapshotId: string | null;
+  status: DocumentStatus;
+  // Layout variant lineage (version of default this overrides was based on).
+  // Null for content / layout default.
+  baseVersion: number | null;
+  data: Record<string, unknown>;
+  meta: Record<string, unknown>;
+  collectionId: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+/** Append-only edit log row (`document_ops`). */
+
+export interface DocumentOpDTO {
+  id: string;
+  orgId: string;
+  documentId: string;
+  serverVersion: number;
+  operation: string;
+  actorType: string;
+  actorId: string;
+  onBehalfOf: string | null;
+  taskId: string | null;
+  clientId: string | null;
+  clientSeq: number | null;
+  payload: Record<string, unknown> | null;
+  createdAt: Date;
+}
+
+export type ContentEntryDTO = DocumentDTO;
+
+// ---------------------------------------------------------------------------
+// CONTENT TYPE SCHEMA — schema-first content modeling (@noname/documents).
+// ---------------------------------------------------------------------------
+
+export type { ContentFieldSchema, ContentTypeSchema, FieldType };
+/** @deprecated Use ContentFieldSchema from @noname/documents */
+
+export type FieldDefinition = ContentFieldSchema;
+
+export type { ContentEntryRef, MediaRef };

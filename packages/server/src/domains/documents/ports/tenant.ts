@@ -1,0 +1,104 @@
+import type { CatalogManifestRemote } from "@noname/documents";
+import type { CommsProviderName } from "@noname/shared";
+import type { MediaRef } from "../refs";
+
+export interface TenantSeoConfig {
+  metaTitleTemplate?: string;
+  metaDescription?: string;
+  ogImage?: MediaRef;
+  twitterCard?: string;
+  canonicalDomain?: string;
+}
+
+export interface TenantLlmIntegration {
+  provider?: "openai" | "anthropic";
+  allowPlatformFallback?: boolean;
+}
+
+export interface TenantCommsIntegration {
+  emailProvider?: CommsProviderName;
+  fromEmail?: string;
+  fromName?: string;
+  /** Mailgun verified sending domain (e.g. mg.example.com). Not a secret. */
+  mailgunDomain?: string;
+}
+
+export interface TenantOAuthConnection {
+  connectionId: string;
+}
+
+export interface TenantIntegrations {
+  googleAnalyticsId?: string | null;
+  facebookPixelId?: string | null;
+  hotjarId?: string | null;
+  tiktokPixelId?: string | null;
+  llm?: TenantLlmIntegration;
+  comms?: TenantCommsIntegration;
+  /** Nango OAuth pointers keyed by integration unique_key — tokens stay in Nango. */
+  nango?: Record<string, TenantOAuthConnection>;
+}
+
+export type TeamMemberRole = "admin" | "editor";
+
+export interface TenantLoginConfig {
+  layout?: "centered" | "split";
+  title?: string | null;
+  subtitle?: string | null;
+}
+
+export interface TenantAuthConfig {
+  providers: string[];
+  idpIds: Record<string, string>;
+  allowPassword: boolean;
+  allowSignUp?: boolean;
+  allowPasswordReset?: boolean;
+  requireMfaForAdmin?: boolean;
+  providerLabels?: Record<string, string>;
+  /** Media refs — same shape as content `icon` / SEO `ogImage` fields. URLs resolved at read time. */
+  providerIconAssets?: Record<string, MediaRef>;
+  /** Login-page copy/layout; branding values are separate (see `TenantBrandingConfig`). */
+  login?: TenantLoginConfig;
+}
+
+export interface TenantBrandingConfig {
+  displayName?: string | null;
+  brandSubtitle?: string | null;
+  logoUrl?: string | null;
+  footerText?: string | null;
+}
+
+export interface TenantSettingsDTO {
+  id: string;
+  orgId: string;
+  slug: string | null;
+  locales: string[];
+  defaultLocale: string;
+  seo: TenantSeoConfig;
+  integrations: TenantIntegrations;
+  auth: TenantAuthConfig;
+  branding: TenantBrandingConfig;
+  /**
+   * Enabled first-party extension bundles (e.g. "commerce"). This is tenant configuration, not a
+   * deployment artifact: the client mounts these at boot and the server uses them for extension
+   * dispatch. It replaced the Redis-stored catalog manifest (`extensions` field) on 2026-11-28 —
+   * see docs/2026-11-28/BOOTSTRAP-AND-MANIFEST.md.
+   */
+  extensions: string[];
+  /**
+   * The tenant's own Module-Federation remote entry (custom component catalog), written by the catalog
+   * build worker. It is the fallback when no release pointer projects a `client_bundle`; releases win.
+   * Not client-writable: the PUT route never accepts it.
+   */
+  privateEntry: CatalogManifestRemote | null;
+  /**
+   * Publishable key (`pk_test_*` / `pk_live_*`) for anonymous storefront
+   * access. Public by design (sent by browsers) — capability is limited
+   * server-side per explicit public path. Null until issued.
+   * See PUBLIC-ACCESS-MODEL.md. Generic: not commerce/store-coupled.
+   */
+  publishableKey: string | null;
+}
+
+// ---------------------------------------------------------------------------
+// CONTENT type — authored business data.
+// ---------------------------------------------------------------------------
