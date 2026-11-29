@@ -1,4 +1,3 @@
-import { createServiceAccountToken } from "@noname/eval";
 import { zitadelIssuer } from "../../../auth/adapters/zitadel/issuer";
 
 /**
@@ -271,5 +270,3 @@ export function createZitadelProvisioner(): ProvisionerPort {
     },
   };
 }
-
-export { createServiceAccountToken };
