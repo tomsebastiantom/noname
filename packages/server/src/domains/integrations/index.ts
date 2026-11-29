@@ -1,15 +1,12 @@
-import { Hono } from "hono";
 import type { TenantSettingsService } from "../documents/ports";
 import type { SecretsService } from "../secrets/ports";
 import { nangoAdapterFromEnv } from "./adapters/nango";
 import { startExtensionDeliveryWorker } from "./extension-dispatcher";
+import { createIntegrationsRoutes } from "./http/api";
 import type { IntegrationOAuthPort, IntegrationsService } from "./ports";
 import type { ProviderEventReceiptStore } from "./provider-event-receipts";
 import { startProviderEventWorker } from "./provider-event-worker";
 import type { ProviderEventMapping } from "./provider-events";
-import { registerIntegrationsCommsRoutes } from "./routes/comms";
-import { registerIntegrationsLlmRoutes } from "./routes/llm";
-import { registerIntegrationsNangoRoutes } from "./routes/nango";
 import { createIntegrationsService } from "./service";
 
 export { createNangoAdapter, nangoAdapterFromEnv } from "./adapters/nango";
@@ -58,16 +55,7 @@ export function createIntegrationsDomain(deps: IntegrationsDomainDeps) {
       providerEventReceipts: deps.providerEventReceipts,
     });
 
-  const routes = new Hono();
-  registerIntegrationsLlmRoutes(routes, {
-    service,
-    tenantSettings: deps.tenantSettings,
-  });
-  registerIntegrationsCommsRoutes(routes, {
-    service,
-    tenantSettings: deps.tenantSettings,
-  });
-  registerIntegrationsNangoRoutes(routes, {
+  const routes = createIntegrationsRoutes({
     service,
     tenantSettings: deps.tenantSettings,
     oauth,

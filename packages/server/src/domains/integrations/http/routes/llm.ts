@@ -1,12 +1,12 @@
 import { PERMISSIONS } from "@noname/auth";
 import type { Hono } from "hono";
 import { z } from "zod";
-import { parseBody } from "../../../shared/parse-body";
-import { notFound, ok } from "../../../shared/respond";
-import { resolveRouteOrgId } from "../../../shared/site-id";
-import { requireHumanPermission } from "../../auth/guards";
-import type { TenantSettingsService } from "../../documents/ports";
-import type { IntegrationsService } from "../ports";
+import { parseBody } from "../../../../shared/parse-body";
+import { notFound, ok } from "../../../../shared/respond";
+import { resolveRouteOrgId } from "../../../../shared/site-id";
+import { requireHumanPermission } from "../../../auth/guards";
+import type { TenantSettingsService } from "../../../documents/ports";
+import type { IntegrationsService } from "../../ports";
 
 const llmUpdateSchema = z.object({
   provider: z.enum(["openai", "anthropic"]),
