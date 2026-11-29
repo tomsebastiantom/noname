@@ -8,6 +8,7 @@ import type {
   AudienceMembershipService,
   ExperienceDecisionDimensions,
 } from "../audiences/ports";
+import { redactAuthProviderSecrets } from "../documents";
 import type {
   ContentDocumentService,
   LayoutDocumentService,
@@ -632,5 +633,10 @@ async function mergeContentIntoSpec(
   const stateModel = await ctx.content.resolve(orgId, parsed.type, parsed.id, locale, ctx.preview);
   if (!stateModel) return spec;
 
-  return resolveSpecWithState(spec, stateModel);
+  // Provider credentials live in content data; never merge them into a public spec.
+  const safeState = redactAuthProviderSecrets({
+    type: parsed.type,
+    data: (stateModel as { data?: unknown }).data,
+  });
+  return resolveSpecWithState(spec, safeState as typeof stateModel);
 }

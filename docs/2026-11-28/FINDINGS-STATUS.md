@@ -287,3 +287,19 @@ returns an error instead of silently bypassing the dataset permission). Options 
 Recommendation: (a) + (b). The fail-closed behaviour is deliberate and documented; no workflow export
 works until the decision lands.
 - **Environment note (2026-11-29):** the wrangler dev worker now crashes internally roughly every 10 minutes (no error text, `Exit status 1` after a WS upgrade; its own log points at a workers-sdk bug). The live gate passes after each restart; the flake is not from application code. Restarting `pnpm --filter @noname/workers dev` is the workaround.
+
+## 17. Decision: auth-provider secret in op history (SRV-ID-04 remainder)
+
+The content API no longer returns provider credentials, but GET /api/documents/document/:id/ops returns
+historical op payloads; a patch that set client_secret still contains it. Redacting those payloads
+would break client-side replay, so options:
+
+(a) **move the credential out of content** into the secrets domain (encrypted at rest), so no history can
+    contain it — the architectural fix and the recommendation;
+(b) exclude uth_provider documents from the ops endpoint (history unavailable for that type; the auth
+    settings UI does not use the content editor, so the practical impact is small) — viable interim;
+(c) strip secret keys from op payload responses — breaks replay for those documents;
+(d) accept the leak — not acceptable.
+
+Recommendation: (a), with (b) as the interim if the migration takes time. The current status stays
+PARTIAL, not FIXED.

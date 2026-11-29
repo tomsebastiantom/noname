@@ -127,7 +127,9 @@ export function buildGenericOAuthPayload(entry: AuthProviderEntryData): Record<s
 }
 
 /** Fields of a provider entry that are credentials, never display data. */
-const SECRET_FIELDS = ["clientSecret", "privateKey"] as const;
+// Stored as snake_case in the document data (the seeding content-type schema uses `client_secret`);
+// the camelCase spellings are kept as a defensive second pass.
+const SECRET_FIELDS = ["client_secret", "clientSecret", "private_key", "privateKey"] as const;
 
 /**
  * Strip credentials from an auth-provider content entry before it leaves the API.

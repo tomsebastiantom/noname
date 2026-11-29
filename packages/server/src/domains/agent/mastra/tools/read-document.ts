@@ -1,6 +1,7 @@
 import { createTool } from "@mastra/core/tools";
 import { z } from "zod";
 import type { AuthorizationPort } from "../../../auth/ports";
+import { redactAuthProviderSecrets } from "../../../documents";
 import type { DocumentDTO, DocumentStorage } from "../../../documents/ports";
 import type { AgentRunContext } from "../context";
 import { agentCanViewDocument, isEditorScopedLayout } from "../scope";
@@ -22,7 +23,7 @@ function summarizeDocument(doc: DocumentDTO) {
     collectionId: doc.collectionId,
     updatedAt: doc.updatedAt.toISOString(),
     title,
-    data: doc.data,
+    data: redactAuthProviderSecrets({ type: doc.type, data: doc.data }).data,
   };
 }
 
