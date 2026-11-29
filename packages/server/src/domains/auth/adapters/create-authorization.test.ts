@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createKetoAuthorizationAdapter } from "./adapters/keto/authorization";
 import { createAuthorization, createTupleWriter } from "./create-authorization";
+import { createKetoAuthorizationAdapter } from "./keto/authorization";
 
-vi.mock("./adapters/keto/authorization", () => ({
+vi.mock("./keto/authorization", () => ({
   createKetoAuthorizationAdapter: vi.fn(() => ({
     check: vi.fn(),
     grant: vi.fn(),

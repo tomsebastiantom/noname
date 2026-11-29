@@ -1,6 +1,6 @@
-import { createKetoAuthorizationAdapter } from "./adapters/keto/authorization";
-import { ketoReadUrl, ketoWriteUrl } from "./authorization-config";
-import type { AuthorizationPort } from "./ports";
+import { ketoReadUrl, ketoWriteUrl } from "../authorization-config";
+import type { AuthorizationPort } from "../ports";
+import { createKetoAuthorizationAdapter } from "./keto/authorization";
 
 function ketoAdapter(): AuthorizationPort {
   return createKetoAuthorizationAdapter({
