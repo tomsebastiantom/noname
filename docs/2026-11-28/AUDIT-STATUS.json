@@ -292,8 +292,8 @@
     "Catalog merge is last-writer-wins with a hardcoded Pagination exception; extension handlers Object.assign over platform ones."
   ],
   "EXT-11": [
-    "OPEN",
-    "One `commerceListings` key per listing, never evicted; product catalog is a module Map without request sequencing."
+    "PARTIAL",
+    "2026-11-29: the product cache is bounded (LRU, 500 entries) with recency-refreshing reads instead of an unbounded Map that grew with every product a long-lived tab saw. Tests: extensions/commerce/product-catalog.test.ts. Remaining: listing state keeps one `commerceListings` entry per listing key for the page's lifetime (bounded by distinct listings rendered, but never evicted)."
   ],
   "EXT-12": [
     "OPEN",
@@ -465,7 +465,7 @@
   ],
   "SRV-CM-05": [
     "OPEN",
-    "One 957-line notifications service remains; ports expose ~27 mixed methods."
+    "Parked 2026-11-29 (decision section 32): the notifications service is 957 lines across message/delivery/consent/template concerns with a ~27-method port; splitting it needs a slice plan and a review of the public surface."
   ],
   "SRV-CM-06": [
     "FIXED",

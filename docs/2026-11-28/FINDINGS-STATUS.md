@@ -516,3 +516,16 @@ getVaultToken) — a library with Vault I/O and token minting. The CLI is the on
 (c) status quo.
 
 Recommendation: (a), with (b) as the interim shape. Parked because (a) changes package dependencies.
+
+## 32. Decision: notifications service split (SRV-CM-05)
+
+`notifications/service.ts` is 957 lines and its port exposes ~27 methods mixing message composition, delivery,
+consent and templates. A split is a multi-round refactor; the slices I would take, in order:
+
+1. **delivery** (retry, queue, status transitions) — the retry path already has its own tests;
+2. **consent/fatigue** (gate mode, quiet hours, preferences) — mostly pure today;
+3. **composition** (templates, variables, locale) — the largest behavioural surface; do it last.
+
+Recommendation: that order, one slice per issue, keeping the public service as the facade until the slice's
+callers move. Parked because the first slice changes the domain's public surface and the register should not
+drift while it happens.
