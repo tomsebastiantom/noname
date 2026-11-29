@@ -1,7 +1,7 @@
 import type { InboundRefHit } from "../refs/inbound";
 import type { ResolvedDocumentRef } from "../refs/resolve";
 import type { AssetDocumentService } from "./assets";
-import type { DocumentEnvironment } from "./content";
+import type { DocumentEnvironment } from "./common";
 import type { ContentDocumentService, ContentTypeDocumentService } from "./content-services";
 import type { LayoutDocumentService } from "./layout";
 import type { PageTreeService } from "./pages";

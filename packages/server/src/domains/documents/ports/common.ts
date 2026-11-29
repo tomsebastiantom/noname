@@ -1,6 +1,5 @@
 import type { ContentFieldSchema, ContentTypeSchema, FieldType } from "@noname/documents";
 import type { ContentEntryRef, MediaRef } from "../refs";
-import type { DocumentEnvironment } from "./content";
 
 // Unified documents domain ports.
 //
@@ -10,6 +9,8 @@ import type { DocumentEnvironment } from "./content";
 // only the storage table is shared. A generic `DocumentStorage` implements every
 // type behind one interface so the shared machinery lives once.
 
+export type DocumentEnvironment = "live" | "preview";
+
 export type DocumentType =
   | "content"
   | "content_type"
@@ -18,7 +19,10 @@ export type DocumentType =
   | "tenant_settings"
   | "asset"
   | "layout"
-  | "backend-logic";
+  | "backend-logic"
+  | "auth_provider"
+  | "form"
+  | "notification_email";
 
 export type DocumentStatus = "draft" | "published" | "archived";
 

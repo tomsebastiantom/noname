@@ -21,10 +21,6 @@ export interface ResolvedRoute {
   locale: string;
 }
 
-// ---------------------------------------------------------------------------
-// Unified storage (type registry).
-// ---------------------------------------------------------------------------
-
 export interface UpsertPageInput {
   layoutRef: string;
   contentRef?: string | null;

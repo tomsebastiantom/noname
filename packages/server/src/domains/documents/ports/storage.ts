@@ -1,12 +1,9 @@
 import type { WriteAudit } from "@noname/auth";
 import type { ContentTypeSchema } from "@noname/documents";
-import type { DocumentDTO, DocumentOpDTO } from "./common";
-import type { ContentSnapshotDTO, ContentTypeDTO, DocumentEnvironment } from "./content";
-import type {
-  CreateDocumentInput,
-  DocumentFilters,
-  PublishedContentFilters,
-} from "./content-queries";
+import type { DocumentDTO, DocumentEnvironment, DocumentOpDTO } from "./common";
+import type { ContentSnapshotDTO, ContentTypeDTO } from "./content";
+import type { DocumentFilters, PublishedContentFilters } from "./content-queries";
+import type { CreateDocumentInput } from "./content-services";
 import type { TenantSettingsDTO } from "./tenant";
 import type { TenantSettingsUpsert } from "./tenant-service";
 
@@ -111,7 +108,3 @@ export interface DocumentStorage {
     limit?: number;
   }): Promise<DocumentOpDTO[]>;
 }
-
-// ---------------------------------------------------------------------------
-// Service interfaces.
-// ---------------------------------------------------------------------------

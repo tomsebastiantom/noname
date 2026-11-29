@@ -4,6 +4,7 @@ import type {
   DocumentDTO,
   DocumentFilters,
   DocumentStorage,
+  DocumentType,
 } from "../documents/ports";
 
 /**
@@ -37,7 +38,7 @@ export function memoryStorage(): DocumentStorage & { rows: DocumentDTO[] } {
       const row: DocumentDTO = {
         id: randomUUID(),
         orgId: input.orgId,
-        type: input.type,
+        type: input.type as DocumentType,
         key: input.key,
         version:
           rows.filter(

@@ -10,10 +10,6 @@ export interface ContentTypeDTO {
   updatedAt: Date;
 }
 
-// ---------------------------------------------------------------------------
-// TENANT SETTINGS — per-tenant locale + SEO + integrations config.
-// ---------------------------------------------------------------------------
-
 export interface ContentValidator {
   validate(
     schema: ContentTypeSchema | null,
@@ -22,12 +18,6 @@ export interface ContentValidator {
     targetLocale?: string,
   ): { valid: boolean; errors?: string[] };
 }
-
-// ---------------------------------------------------------------------------
-// LAYOUT type — json-render templates with per-segment variants.
-// ---------------------------------------------------------------------------
-
-export type DocumentEnvironment = "live" | "preview";
 
 export interface PublicContentSearchField {
   key: string;

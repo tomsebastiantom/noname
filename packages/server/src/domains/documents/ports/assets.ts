@@ -26,10 +26,6 @@ export interface UploadAssetInput {
   hash?: string;
 }
 
-// ---------------------------------------------------------------------------
-// PAGE / PAGE_TREE types — routing layer.
-// ---------------------------------------------------------------------------
-
 export interface AssetDocumentService {
   create(orgId: string, input: UploadAssetInput): Promise<AssetDTO>;
   get(orgId: string, assetId: string): Promise<AssetDTO | null>;

@@ -1,6 +1,5 @@
 import type { WriteAudit } from "@noname/auth";
-import type { DocumentDTO } from "./common";
-import type { DocumentEnvironment } from "./content";
+import type { DocumentDTO, DocumentEnvironment } from "./common";
 
 export type LayoutStatus = "draft" | "published" | "archived";
 
@@ -50,10 +49,6 @@ export interface ResolvedLayout {
   shellRef: string | null;
   conflicts: string[];
 }
-
-// ---------------------------------------------------------------------------
-// ASSET type — media metadata (binary lives in R2).
-// ---------------------------------------------------------------------------
 
 export interface LayoutDocumentService {
   create(orgId: string, input: CreateLayoutInput): Promise<LayoutDTO>;

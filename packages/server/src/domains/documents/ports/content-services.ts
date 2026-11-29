@@ -1,7 +1,7 @@
 import type { WriteAudit } from "@noname/auth";
 import type { ContentTypeSchema } from "@noname/documents";
-import type { ContentEntryDTO } from "./common";
-import type { ContentContentOpts, ContentTypeDTO, DocumentEnvironment } from "./content";
+import type { ContentEntryDTO, DocumentEnvironment, DocumentStatus } from "./common";
+import type { ContentContentOpts, ContentTypeDTO } from "./content";
 
 export interface ContentTypeDocumentService {
   create(orgId: string, name: string, schema: ContentTypeSchema): Promise<ContentTypeDTO>;
@@ -43,4 +43,18 @@ export interface ContentDocumentService {
     /** Preview session: read the preview row (optionally the snapshot's copy) instead of the live one. */
     options?: { environment?: DocumentEnvironment; snapshotId?: string | null },
   ): Promise<Record<string, unknown> | null>;
+}
+
+export interface CreateDocumentInput {
+  orgId: string;
+  type: string;
+  key: string;
+  data: Record<string, unknown>;
+  segment?: string;
+  /** Defaults to `live`; `preview` is the content seam's namespace. */
+  environment?: DocumentEnvironment;
+  status?: DocumentStatus;
+  baseVersion?: number | null;
+  meta?: Record<string, unknown>;
+  collectionId?: string | null;
 }

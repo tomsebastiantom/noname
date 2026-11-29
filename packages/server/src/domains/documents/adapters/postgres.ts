@@ -10,6 +10,7 @@ import type {
   DocumentEnvironment,
   DocumentOpDTO,
   DocumentStorage,
+  DocumentType,
   PublishedContentFilters,
   TenantSettingsDTO,
 } from "../ports";
@@ -734,7 +735,7 @@ function mapDocument(row: DocumentRow): DocumentDTO {
   return {
     id: row.id,
     orgId: row.orgId,
-    type: row.type,
+    type: row.type as DocumentType,
     key: row.key,
     version: row.version,
     segment: row.segment,
