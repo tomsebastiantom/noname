@@ -1,5 +1,10 @@
 # Verification pipeline plan — between fixes, across agents, without melting the CPU — 2026-11-27
 
+> **Status 2026-11-28 — snapshot, not a live register.** This document records the measured state of 2026-11-27
+> and is not updated. F1–F4 in §13 are all closed; for evidence per finding read
+> [FINDINGS-STATUS.md](../2026-11-28/FINDINGS-STATUS.md). D1–D3 remain deferred (D3's watcher is measurably
+> unreliable — see the status file).
+
 > **Date:** 2026-11-27 · **Scope:** how this repo verifies a change today (lint · typecheck · unit · browser), why running that pipeline from several agents at once saturates the machine, and what to change — with a browser E2E tier that can actually be a gate.
 > **Status:** analysis and plan only. **No code, config, dependency or manifest was changed.** Every number quoted as "measured" was produced in this session; every number quoted as "expected" is a prediction and is labelled as such.
 > **Method:** read `package.json`, `biome.json`, `vitest.config.ts`, `tsconfig.json` × 17, `scripts/smoke-browser.mjs`, `packages/eval/src/checks/browser.ts`; timed the three fixed costs of the pipeline; probed which CLI flags this installation actually accepts; compared against current external documentation (linked).

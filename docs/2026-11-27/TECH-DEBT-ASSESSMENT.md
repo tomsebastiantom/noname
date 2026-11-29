@@ -1,5 +1,10 @@
 # Tech debt assessment — 2026-11-27
 
+> **Status 2026-11-28 — snapshot, not a live register.** This document records the measured state of 2026-11-27
+> and is not updated. For what is fixed, partial, open or deferred — with evidence per finding — read
+> [FINDINGS-STATUS.md](../2026-11-28/FINDINGS-STATUS.md). R4a (dead rich-text vocabulary + validator) is closed;
+> R1/R2/R3/R5/R6 and R4b remain open.
+
 > **Date:** 2026-11-27 · **Mode:** Tech Debt Assessment · **Scope:** the whole repository — all 17 workspace
 > packages, 26 `packages/server/src/domains/*` domains, 1,291 tracked `*.ts`/`*.tsx` files
 > (`git ls-files 'packages/**/*.ts' 'packages/**/*.tsx'`; untracked build output, including

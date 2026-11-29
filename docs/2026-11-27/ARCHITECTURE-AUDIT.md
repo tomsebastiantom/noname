@@ -1,4 +1,9 @@
-﻿# Architecture audit — 2026-11-27
+# Architecture audit — 2026-11-27
+
+> **Status 2026-11-28 — snapshot, not a live register.** This document records the measured state of 2026-11-27
+> and is not updated. For what is fixed, partial, open or deferred — with evidence per finding — read
+> [FINDINGS-STATUS.md](../2026-11-28/FINDINGS-STATUS.md). The issuer duplication (line 211) is already closed;
+> everything else here is still open and owned by B3/B5/B8/B9.
 
 > **Date:** 2026-11-27 · **Mode:** Architecture Audit · **Scope:** the whole workspace — 17 packages, 26
 > `packages/server/src/domains/*` domains, 1,291 tracked `*.ts`/`*.tsx` files. Runtime edges were traced to

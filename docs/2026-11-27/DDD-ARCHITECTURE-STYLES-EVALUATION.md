@@ -1,4 +1,8 @@
-﻿# Architecture style conformance — Layered vs Onion vs Hexagonal — 2026-11-27
+# Architecture style conformance — Layered vs Onion vs Hexagonal — 2026-11-27
+
+> **Status 2026-11-28 — snapshot, not a live register.** This document records the measured state of 2026-11-27
+> and is not updated. For what is fixed, partial, open or deferred — with evidence per finding — read
+> [FINDINGS-STATUS.md](../2026-11-28/FINDINGS-STATUS.md). **All 14 checks here remain open**; they are B3/B4/B7.
 
 > **Date:** 2026-11-27 · **Skills:** `ddd-architecture-layered` (4 层), `ddd-architecture-onion` (同心圆), `ddd-architecture-hexagonal` (端口适配器) · **Scope:** `packages/server` — 26 domains, 490 production files under `src/domains` — plus `packages/verticals`, `packages/workers`, `packages/contracts` where they carry layer decisions.
 > **Status:** evaluation only. New file. No source file changed and no earlier analysis document modified.

@@ -1,5 +1,10 @@
 # Repository-wide architecture, code-smell and DDD audit — 2026-11-26
 
+> **Status 2026-11-28 — separate register, not re-scoped.** The 190 findings here were **not** worked through;
+> only two S1s overlapped the later security bundle (preview-cookie and unsubscribe secrets) and are closed.
+> Treat the rest as open, and do not infer status from this document. The live status layer is
+> [FINDINGS-STATUS.md](../../2026-11-28/FINDINGS-STATUS.md).
+
 **Goal:** every package in the workspace analysed for bad architecture patterns, code smells, DDD
 conformance (server) and long-term scalability; each finding traced to a **root cause**, each root cause
 given a **holistic fix**, and each fix checked against how mature open-source systems solve the same

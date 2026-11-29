@@ -1,4 +1,9 @@
-﻿# DDD architecture evaluation — 2026-11-27
+# DDD architecture evaluation — 2026-11-27
+
+> **Status 2026-11-28 — snapshot, not a live register.** This document records the measured state of 2026-11-27
+> and is not updated. For what is fixed, partial, open or deferred — with evidence per finding — read
+> [FINDINGS-STATUS.md](../2026-11-28/FINDINGS-STATUS.md). A9 (the carve-out) is now written down in
+> `CONTEXT.md`; A6 is documented but the rename is pending. A1–A5, A7 and A8 remain open.
 
 > **Date:** 2026-11-27 · **Skill:** `ddd-architecture-awesome` (DDD applicability → complexity ladder → pattern boundaries → anti-patterns → implementation order) · **Scope:** the whole `packages/server` tree (26 domains, 541 files) plus `packages/verticals` (commerce), `packages/documents` and `packages/contracts` where they own domain vocabulary.
 > **Status:** evaluation only. No source file changed, and no existing analysis document was modified — this is a new file.

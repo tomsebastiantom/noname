@@ -1,5 +1,10 @@
 # ANALYSIS — dev-only shortcuts that are wrong in production
 
+> **Status 2026-11-28 — snapshot, not a live register.** This document records the measured state of 2026-11-27
+> and is not updated. For what is fixed, partial, open or deferred — with evidence per finding — read
+> [FINDINGS-STATUS.md](../2026-11-28/FINDINGS-STATUS.md). F1 and F2 are closed; F3–F12 are deliberately open for
+> a dev-only deployment.
+
 **Date:** 2026-11-27 **Scope:** whole repo — 1,924 tracked files scanned (`git ls-files`, so no `node_modules`)
 **Status:** analysis only. Nothing changed. Every row below was read, not inferred from a grep hit.
 

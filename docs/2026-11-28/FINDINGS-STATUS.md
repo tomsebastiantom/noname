@@ -1,0 +1,116 @@
+# Findings status — what is fixed, and where
+
+> **Date:** 2026-11-28 · **Purpose:** a single, current answer to "which finding is closed?"
+> **Update this file, not the snapshots.** The register documents dated 2026-11-27 are the measured state of
+> that day; editing them would destroy the evidence. Each one carries a banner pointing here.
+
+**Status vocabulary**
+
+| Status | Meaning |
+|---|---|
+| **FIXED** | the finding's symptom is gone on the live tree; the commit and/or gate is named |
+| **PARTIAL** | one documented half landed; the other is named in "Open" |
+| **OPEN** | untouched; the bundle that owns it is named |
+| **DEFERRED** | intentionally not now: volume- or design-triggered (the trigger is named) |
+| **N-A** | the thing the finding describes no longer exists |
+
+The ordered plan is in [REMEDIATION-ACTION-PLAN](../2026-11-27/REMEDIATION-ACTION-PLAN.md) §9; the most recent
+architecture decision is [BOOTSTRAP-AND-MANIFEST](BOOTSTRAP-AND-MANIFEST.md).
+
+---
+
+## 1. Data layer — PostgreSQL / Redis ([register](../2026-11-27/DATA-LAYER-POSTGRES-REDIS.md))
+
+| ID | Finding | Status | Evidence |
+|---|---|---|---|
+| P2 | No timeouts, no slow log, nothing observable | **FIXED** | `30s/5s/60s/500ms/on` live; `pg_stat_statements` 1.10; `scripts/pg-guardrails.mjs` |
+| P8 | `schedule_runs` recent-runs read = Seq Scan + Sort | **FIXED** | Index Scan 0.61–0.95 ms; `0029` + concurrent step |
+| P9 | Churn tables never vacuumed | **FIXED** | `comms_deliveries` autovacuum 0.02 |
+| R1 | Queue state not persisted at all | **FIXED** | PVC + snapshots; job survived pod delete |
+| R2 | One instance for queue + cache, noeviction | **FIXED** | `dragonfly-cache` split (cache_mode, 256 MiB) + `CACHE_REDIS_URL` |
+| R3 | One proactor thread, 100 m CPU, PING in slow log | **PARTIAL** | 2 threads + cpu 1; PING gone. Re-measure: slow log now shows `INFO`/`LREM` 11–18 ms |
+| R4 | 81k connections / 123k PINGs from the probe | **FIXED** | `tcpSocket` probe, 20 s |
+| R6 | Counters inherit infinite retry | **FIXED** | cache connection (`maxRetriesPerRequest: 1`), queues keep `null` |
+| R7 | A rate-limit key can become permanent | **FIXED** | TTL also set when `PTTL < 0` |
+| R8 | Caches without a TTL never self-heal | **N-A** | the manifest is composed now, not cached (2026-11-28) |
+| R9 | No TTL jitter | **FIXED** | `jitteredTtlMs` on the eval result cache |
+| R5 | Fan-out is at-most-once | **DEFERRED** | needs Streams + consumer group (B9) |
+| P1, P3, P4, P5, P6, P7, P10 | trigram index, uuidv7, FKs, PgBouncer, counts, keyset, partitioning | **DEFERRED** | triggers: documents > 10k rows, replicas, 100 GB |
+
+## 2. Tech debt ([register](../2026-11-27/TECH-DEBT-ASSESSMENT.md))
+
+| ID | Finding | Status | Evidence |
+|---|---|---|---|
+| R4a | Dead rich-text vocabulary + the validator it fed | **FIXED** | `documents/richtext.ts` and `documents/validator.ts` deleted (zero importers) |
+| R3 | Collab protocol has two live owners | **OPEN** | B5 remainder |
+| R5 | 27-unit runtime cycle | **OPEN** | B3 |
+| R2 | `server/shared` 407-site hub / tenant binding | **OPEN** | B3 |
+| R1 | 148 functions over 50 lines | **OPEN** | B4 |
+| R6 | Money persisted twice | **OPEN** | B4 |
+| R4b | 19% of exports unused | **OPEN** | B9 |
+
+## 3. Architecture audit ([register](../2026-11-27/ARCHITECTURE-AUDIT.md))
+
+The register labels its findings with debt-style IDs; the labels below are the document's own.
+
+| Finding (line) | Status | Evidence |
+|---|---|---|
+| 27-unit cycle, 663/820 imports bypass a surface (160) | **OPEN** | B3 |
+| A runtime domain imports `@noname/eval` → `playwright-core` (190) | **OPEN** | B5 remainder (`createServiceAccountToken` → `@noname/auth`) |
+| ZITADEL issuer decision re-stated in seven modules (211) | **FIXED** | 11 sites now call `zitadelIssuer()`; literal only in its owner |
+| `domains/tenant` is not the tenant domain (229) | **PARTIAL** | recorded in `CONTEXT.md`; the rename is pending (B6) |
+| Eval sweep's cache is a hard-wired Redis collaborator (249) | **OPEN** | B8 |
+| Provisioning binds fs/network/env at module scope (265) | **OPEN** | B8 |
+| Client editor shell + registry form a value cycle (285) | **OPEN** | B9 |
+| `@noname/seeding` declares the client and never imports it (300) | **OPEN** | B9 |
+
+## 4. DDD evaluation ([register](../2026-11-27/DDD-ARCHITECTURE-EVALUATION.md))
+
+| ID | Finding | Status |
+|---|---|---|
+| A1 | Anemic domain model | **OPEN** — B4 |
+| A2 | Aggregate root is an event recorder | **OPEN** — B4 |
+| A3 | CRUD thinking / untyped payload / money pair | **OPEN** — B4 |
+| A4 | God port | **OPEN** — B4 |
+| A5 | Infrastructure inside domain modules | **OPEN** — B3/B8 |
+| A6 | `org` / `tenant` / a module that is neither | **PARTIAL** — vocabulary in `CONTEXT.md`; rename pending |
+| A7 | No invariant owner for cross-aggregate flows | **OPEN** — B4 |
+| A8 | One bounded context (source cycle) | **OPEN** — B3 |
+| A9 | The carve-out was never written down | **FIXED** — 26-domain classification in `CONTEXT.md` |
+
+## 5. Style conformance ([register](../2026-11-27/DDD-ARCHITECTURE-STYLES-EVALUATION.md))
+
+**All 14 checks remain open.** The failures are the same defects as B3/B4/B7: domain depends on `hono`/`drizzle`,
+no application layer, DTOs in the domain, port granularity, exception translation in 15 adapters, default
+construction, dependency direction. Nothing in this pack was touched.
+
+## 6. Dev-only shortcuts ([register](../2026-11-27/ANALYSIS-DEV-ONLY-SHORTCUTS.md))
+
+| ID | Finding | Status |
+|---|---|---|
+| F1 | Preview cookie signed by a repo-known literal | **FIXED** — production guard + boot refusal |
+| F2 | Unsubscribe HMAC fallback | **FIXED** — already threw in production; verified |
+| F3–F12 | Production env contract, hosting, localhost links | **OPEN** — out of scope for a dev-only deployment |
+
+## 7. Verification pipeline ([register](../2026-11-27/VERIFICATION-PIPELINE-PLAN.md) §13)
+
+| ID | Finding | Status |
+|---|---|---|
+| F1 | Port documentation contradicts itself | **FIXED** — `:3100` everywhere; seeds too |
+| F2 | 211 test files never type-checked | **FIXED** — `tsconfig.test.json` + `typecheck:test` (189 pre-existing errors are the ratchet) |
+| F3 | No readiness signal; restart leaves the port held | **FIXED** — `scripts/dev.mjs` |
+| F4 | Nothing gates a merge | **FIXED** — `scripts/verify-ui.mjs`, 5/5 green, red with a trace |
+
+## 8. The 2026-11-26 repository audit (190 findings / 37 S1)
+
+**Not re-scoped, and not touched** except where B0 overlapped two S1s (the preview-cookie and unsubscribe
+secrets). Treat every other finding in [the 2026-11-26 pack](../2026-11-26/code-audit/README.md) as **open** until
+a finding-by-finding pass is done there.
+
+## 9. Work done that was not in any register
+
+Recorded so it is not attributed to the wrong finding: the catalog manifest became a computed
+`GET /bootstrap` (`extensions` moved to tenant settings, `PUT /catalog` and the Redis store deleted,
+`marketplace` dropped), the publishable key is no longer cached in `sessionStorage` and self-heals on 401, the
+seed default moved `:3000 → :3100`, and `getManifest` no longer fails the storefront when a cache read fails.
+See [BOOTSTRAP-AND-MANIFEST](BOOTSTRAP-AND-MANIFEST.md).

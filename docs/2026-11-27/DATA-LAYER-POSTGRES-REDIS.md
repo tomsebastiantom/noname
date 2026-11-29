@@ -1,4 +1,10 @@
-﻿# Data layer review — PostgreSQL and Redis/Dragonfly — 2026-11-27
+# Data layer review — PostgreSQL and Redis/Dragonfly — 2026-11-27
+
+> **Status 2026-11-28 — snapshot, not a live register.** This document records the measured state of 2026-11-27
+> and is not updated. For what is fixed, partial, open or deferred — with evidence per finding — read
+> [FINDINGS-STATUS.md](../2026-11-28/FINDINGS-STATUS.md). P2/P8/P9 and R1/R2/R4/R6/R7/R9 are closed; R3 needs a
+> re-measure; R8 is no longer applicable (the manifest became a computed document, see
+> [BOOTSTRAP-AND-MANIFEST](../2026-11-28/BOOTSTRAP-AND-MANIFEST.md)); P1/P3–P7/P10 and R5 are deferred on their triggers.
 
 > **Date:** 2026-11-27 · **Skills:** `postgresql` (JSONB/CTE/index/tuning/replication) and `redis` (structures, caching patterns, pub/sub, scripting) · **Scope:** `packages/server` data access — 29 Drizzle migrations (65 tables, 140 index statements; live: 63 tables, 196 indexes), 77 raw `sql` blocks — plus the Redis client sites, `docker-compose.yml` and `deploy/base/infra/dragonfly.yaml`.
 > **Status:** v2 — **measured against the live k3s stack, not just the source.** New file; no source, schema or manifest changed, and no earlier analysis document modified.
