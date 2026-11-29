@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import { StorageError } from "../../../shared/domain-error";
-import { isPostgresUniqueViolation } from "../../../shared/postgres-errors";
+import { isPostgresUniqueViolation, translatePostgresError } from "../../../shared/postgres-errors";
 import type {
   FormSubmissionsRepository,
   NewSubmissionInput,
@@ -88,7 +88,7 @@ export function createPostgresFormSubmissionsRepository(db: Database): FormSubmi
           const existing = await findByClientKey(input.orgId, input.formId, input.clientKey);
           if (existing) return existing;
         }
-        throw err;
+        throw translatePostgresError(err, { orgId: input.orgId, formId: input.formId });
       }
     },
 

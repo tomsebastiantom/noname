@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { isPostgresUniqueViolation, retryOnUniqueViolation } from "./postgres-errors";
+import { ConflictError } from "./domain-error";
+import {
+  isPostgresUniqueViolation,
+  retryOnUniqueViolation,
+  translatePostgresError,
+} from "./postgres-errors";
 
 /**
  * `document_ops.server_version` is computed as `max(server_version) + 1`, so two concurrent writers can
@@ -78,5 +83,23 @@ describe("retryOnUniqueViolation", () => {
     // The original error surfaces, not a wrapper: the caller can still tell it was a 23505.
     expect(isPostgresUniqueViolation(caught)).toBe(true);
     expect(fn).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe("translatePostgresError", () => {
+  it("maps a unique violation to ConflictError, reading through DrizzleQueryError.cause", () => {
+    const translated = translatePostgresError({ cause: { code: "23505" } }, { orgId: "org-1" });
+    expect(translated).toBeInstanceOf(ConflictError);
+    expect((translated as ConflictError).details).toEqual({ orgId: "org-1" });
+  });
+
+  it("returns non-unique errors unchanged, preserving identity", () => {
+    const original = new Error("connection reset");
+    expect(translatePostgresError(original)).toBe(original);
+  });
+
+  it("does not treat another constraint code as a conflict", () => {
+    const original = { code: "23503" };
+    expect(translatePostgresError(original)).toBe(original);
   });
 });

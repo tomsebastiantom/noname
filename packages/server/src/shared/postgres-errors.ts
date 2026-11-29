@@ -1,3 +1,5 @@
+import { ConflictError } from "./domain-error";
+
 /** Postgres unique violation via drizzle-orm/postgres-js (DrizzleQueryError.cause.code). */
 export function isPostgresUniqueViolation(err: unknown): boolean {
   const candidates: unknown[] = [err];
@@ -32,4 +34,18 @@ export async function retryOnUniqueViolation<T>(fn: () => Promise<T>, attempts =
   }
   // Unreachable: the loop either returns or throws. Kept so the return type is exhaustive.
   throw lastError;
+}
+
+/**
+ * Translate a driver error into the domain's vocabulary at the adapter boundary.
+ *
+ * Only constraints with a domain meaning are mapped; anything else is returned unchanged so the
+ * caller still sees the original error (identity preserved, no lossy wrapping). A unique violation
+ * means the caller tried to create a row whose key already exists — a conflict, not a storage fault.
+ */
+export function translatePostgresError(error: unknown, details?: Record<string, unknown>): unknown {
+  if (isPostgresUniqueViolation(error)) {
+    return new ConflictError("A record with the same unique values already exists", details);
+  }
+  return error;
 }
