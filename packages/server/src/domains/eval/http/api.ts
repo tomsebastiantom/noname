@@ -48,7 +48,29 @@ export const gateRunResultSchema: z.ZodType<EvalGateResult> = z.object({
     .max(1000),
 });
 
-export const gateResultSchema = z.object({
+/**
+ * A check-result cache key is a check id (`R1.resolve`, `M4.machines`, …). The route used to accept any
+ * string up to 300 characters, so unrelated keys could be written into the same cache the eval runner reads.
+ */
+export const CHECK_KEY_RE = /^[A-Za-z][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+)*$/;
+export const CHECK_KEY_MAX = 100;
+
+export function isValidCheckKey(key: string): boolean {
+  return key.length <= CHECK_KEY_MAX && CHECK_KEY_RE.test(key);
+}
+
+/** The stored shape is a list of check results; anything else is rejected instead of stored verbatim. */
+export const checkResultEntrySchema = z.object({
+  id: z.string().min(1).max(120),
+  status: z.enum(["pass", "fail", "skip"]),
+  level: z.enum(["warn", "error"]),
+  subject: z.string().max(200).optional(),
+  detail: z.string().max(2000).optional(),
+});
+
+export const checkResultsCacheSchema = z.array(checkResultEntrySchema).min(1).max(1000);
+
+const gateResultSchema = z.object({
   tenantSlug: z.string().min(1),
   result: gateRunResultSchema,
 });
@@ -193,7 +215,7 @@ export function createEvalRoutes(deps: {
     if (denied) return denied;
 
     const key = c.req.param("key");
-    if (key.length > 300) return c.json({ error: "Invalid cache key" }, 400);
+    if (!isValidCheckKey(key)) return c.json({ error: "Invalid check key" }, 400);
     return ok(c, { results: await deps.results.get(key) });
   });
 
@@ -202,10 +224,11 @@ export function createEvalRoutes(deps: {
     if (denied) return denied;
 
     const key = c.req.param("key");
-    if (key.length > 300) return c.json({ error: "Invalid cache key" }, 400);
+    if (!isValidCheckKey(key)) return c.json({ error: "Invalid check key" }, 400);
 
-    const body = (await c.req.json().catch(() => null)) as unknown;
-    const results = Array.isArray(body) ? body : null;
+    const parsedBody = checkResultsCacheSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsedBody.success) return c.json({ error: "Invalid check results" }, 400);
+    const results = parsedBody.data;
     const allPass =
       results !== null &&
       results.length > 0 &&

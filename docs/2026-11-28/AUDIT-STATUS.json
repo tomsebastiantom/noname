@@ -240,8 +240,8 @@
     "Provisioning no longer imports eval, but eval still mints/caches machine credentials itself."
   ],
   "EVAL-09": [
-    "OPEN",
-    "PUT stores the raw unknown body after only a counts check; `/checks/:key` accepts any ≤300-char key."
+    "FIXED",
+    "Fixed 2026-11-29: `/checks/:key` accepts only a check id (`[A-Za-z][A-Za-z0-9_-]*(\\.[A-Za-z0-9_-]+)*`, max 100 chars) and the PUT body is validated as a non-empty list of check results (known status/level, bounded id/subject/detail) instead of storing a raw `unknown` after a counts check. Tests: eval/http/check-cache.test.ts."
   ],
   "EVAL-10": [
     "OPEN",

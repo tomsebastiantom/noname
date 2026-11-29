@@ -25,10 +25,10 @@ generated from the status JSON; the summary is computed from the rows.
 | Severity | Findings | Fixed | Partial | Open | Unverified |
 |---|---|---|---|---|---|
 | S1 | 37 | 8 | 11 | 18 | 0 |
-| S2 | 94 | 31 | 12 | 51 | 0 |
+| S2 | 94 | 32 | 12 | 50 | 0 |
 | S3 | 54 | 9 | 8 | 37 | 0 |
 | S4 | 5 | 1 | 1 | 3 | 0 |
-| **total** | **190** | **49** | **32** | **109** | **0** |
+| **total** | **190** | **50** | **32** | **108** | **0** |
 
 ## S1 (37)
 
@@ -108,7 +108,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `EVAL-06` | eval | OPS | Inconsistent error taxonomy | checks/routes.ts:230-237 | **FIXED** | Fixed 2026-11-29: eval failures carry a `kind` (`http` \| `timeout` \| `network` \| `invalid-json`). The HTTP observer sets it, bounds every request with a 10s AbortSignal and reports the timeout reason; check details include the kind. Tests: observers/http.test.ts (503/TimeoutError/TypeError/unparseable/success). |
 | `EVAL-07` | eval | DX | Duplicated source of truth (run envelope ×4) | domains/eval/gate.ts:25 | **FIXED** | Fixed 2026-11-29: one declaration — `EvalGateResult`/`EvalGateCheck` live in `@noname/eval`, derived from `EvalResult`; the server gate imports it, the domain surface re-exports the package type, and the wire schema `gateRunResultSchema` is annotated `z.ZodType<EvalGateResult>` so a field added on one side fails typecheck. Tests: eval/http/schema.test.ts (valid run, bad status/level, negative counts). |
 | `EVAL-08` | eval | AX | God module (identity inside a measurement package) | domains/tenant-registry/provisioning/adapters/zitadel.ts:1 | **PARTIAL** | Provisioning no longer imports eval, but eval still mints/caches machine credentials itself. |
-| `EVAL-09` | eval | SEC | Convention over enforcement (cache trusts its writers) | domains/eval/api.ts:212-228 | **OPEN** | PUT stores the raw unknown body after only a counts check; `/checks/:key` accepts any ≤300-char key. |
+| `EVAL-09` | eval | SEC | Convention over enforcement (cache trusts its writers) | domains/eval/api.ts:212-228 | **FIXED** | Fixed 2026-11-29: `/checks/:key` accepts only a check id (`[A-Za-z][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*`, max 100 chars) and the PUT body is validated as a non-empty list of check results (known status/level, bounded id/subject/detail) instead of storing a raw `unknown` after a counts check. Tests: eval/http/check-cache.test.ts. |
 | `EXT-03` | extensions | SEC/AX | Declarations without enforcement (no grant) | extensions/src/index.ts:15-21 | **OPEN** | Verified 2026-11-29: `ExtensionModule` has no permissions/grant/hostApiVersion; the capability gate is still a boolean `isExtensionInstalled`. |
 | `EXT-04` | extensions | AX/DDD | Ambiguous ownership — two writers, one blob | redis-manifest-store.ts:19-29 | **OPEN** | Verified 2026-11-29: install state is one mutable JSON document written read-modify-write by two writers (documents adapter and tenant worker) with no revision/CAS. |
 | `EXT-05` | extensions | AX/OPS | Lifecycle is a flag flip; no teardown | catalog-loader.ts:105-117 | **OPEN** | Verified 2026-11-29: extension lifecycle is a module-scope `wiredLifecycle` set plus a `window.addEventListener`; listeners are never removed and there is no teardown. |
