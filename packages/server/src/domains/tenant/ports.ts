@@ -1,8 +1,5 @@
 import type { CatalogManifestRemote } from "@noname/documents";
 
-/** One definition, in `@noname/documents`; re-exported so existing imports keep their path. */
-export type { CatalogManifestRemote };
-
 /**
  * The manifest is a **computed view**, not a stored document (docs/2026-11-28/BOOTSTRAP-AND-MANIFEST.md).
  *

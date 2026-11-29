@@ -1,9 +1,4 @@
-import {
-  validateWorkflowDocument,
-  WORKFLOW_LIMITS,
-  type WorkflowDriver,
-  type WorkflowIssue,
-} from "./document";
+import { validateWorkflowDocument, type WorkflowDriver, type WorkflowIssue } from "./document";
 import type {
   ExportHandler,
   SubWorkflowRequest,
@@ -431,9 +426,6 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
     },
   };
 }
-
-/** The limits the manifest publishes, re-exported so a caller need not import the grammar. */
-export { WORKFLOW_LIMITS };
 
 /** A run may be resumed by an awaited event only when it is waiting for that exact name. */
 export function awaitsEvent(run: WorkflowRunRow, event: string): boolean {

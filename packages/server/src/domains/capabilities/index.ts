@@ -6,7 +6,6 @@ export {
   type IdempotencyClaim,
 } from "./idempotency";
 export {
-  type CapabilityContext,
   type CapabilityDefinition,
   type CapabilityHandler,
   type CapabilityKind,

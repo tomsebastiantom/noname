@@ -20,7 +20,7 @@ import { listProjectAuthorizations } from "../adapters/zitadel/authorizations";
 import { resolveZitadelJwk } from "../adapters/zitadel/jwks";
 import { zitadelProjectIdOrNull } from "../adapters/zitadel/project-id";
 import type { AuthSubject } from "../ports";
-import { bearerToken, resolveAccessToken } from "./token-source";
+import { resolveAccessToken } from "./token-source";
 import { verifiedTokenPayload } from "./verified-token";
 
 export { bearerToken, resolveAccessToken } from "./token-source";
@@ -252,6 +252,3 @@ export async function requireHumanPermission(
 export function isStoreAdmin(permissions: Iterable<PermissionKey>): boolean {
   return hasPermission(permissions, PERMISSIONS.AUTH_MANAGE);
 }
-
-/** Re-exported for callers that only need the raw token. */
-export { bearerToken as rawBearerToken };
