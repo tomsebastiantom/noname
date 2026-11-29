@@ -1,5 +1,7 @@
 import type { FormDefinition } from "@noname/documents";
-import { apiFetch, unwrapData } from "../lib/api";
+import { apiHeaders } from "../auth/session";
+import { unwrapData } from "../lib/api";
+import { getPublishableKey } from "./publishable-key";
 
 /**
  * Anonymous forms transport.
@@ -8,42 +10,50 @@ import { apiFetch, unwrapData } from "../lib/api";
  * path without a JWT and the origin validates the key against the edge-resolved org. No form-specific route, no new
  * credential type. The submit call is a command, so it carries `Idempotency-Key` (the same value as the form's
  * semantic `clientKey`, so a re-rendered form cannot double-submit).
+ *
+ * This deliberately does not use `apiFetch`: that helper redirects to `/login` on 401, and for an anonymous call a 401
+ * means "the key rotated", not "sign in". The key is re-read from the boot document once and the call retried
+ * (docs/2026-11-28/BOOTSTRAP-AND-MANIFEST.md).
  */
-
-const PUBLISHABLE_KEY_STORAGE = "noname:publishable_key";
-
-/** Reads (and caches) the tenant's publishable key from the public catalog manifest. */
-export async function getPublishableKey(force = false): Promise<string | null> {
-  if (typeof sessionStorage === "undefined") return null;
-  const cached = sessionStorage.getItem(PUBLISHABLE_KEY_STORAGE);
-  if (cached && !force) return cached;
-  if (force) sessionStorage.removeItem(PUBLISHABLE_KEY_STORAGE);
-  const slug = window.location.hostname.split(".")[0] ?? "";
-  try {
-    const res = await fetch(`/api/tenants/${encodeURIComponent(slug)}/catalog`);
-    const body = (await res.json()) as { data?: { publishableKey?: string | null } };
-    const key = body.data?.publishableKey ?? null;
-    if (key) sessionStorage.setItem(PUBLISHABLE_KEY_STORAGE, key);
-    return key;
-  } catch {
-    return null;
-  }
-}
 
 async function postCapability<T>(
   name: string,
   input: unknown,
   options: { idempotencyKey?: string } = {},
 ): Promise<T> {
+  const call = (key: string | null) => {
+    const headers = new Headers(apiHeaders());
+    headers.set("Content-Type", "application/json");
+    if (key) headers.set("x-publishable-key", key);
+    if (options.idempotencyKey) headers.set("Idempotency-Key", options.idempotencyKey);
+    return fetch(`/api/capabilities/${name}`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ input }),
+    });
+  };
+
   const key = await getPublishableKey();
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
-  if (key) headers["x-publishable-key"] = key;
-  if (options.idempotencyKey) headers["Idempotency-Key"] = options.idempotencyKey;
-  const body = await apiFetch<{ data?: T }>(`/api/capabilities/${name}`, {
-    method: "POST",
-    headers,
-    body: JSON.stringify({ input }),
-  });
+  let res = await call(key);
+
+  if (res.status === 401 && key) {
+    // The key rotated while this tab was open: refetch the boot document once and retry once.
+    const refreshed = await getPublishableKey(true);
+    if (refreshed && refreshed !== key) res = await call(refreshed);
+  }
+
+  if (!res.ok) {
+    let message = `HTTP ${res.status}`;
+    try {
+      const body = (await res.json()) as { error?: string; message?: string };
+      message = body.error ?? body.message ?? message;
+    } catch {
+      // Non-JSON body — keep the status message.
+    }
+    throw new Error(message);
+  }
+
+  const body = (await res.json()) as { data?: T };
   return unwrapData<T>(body);
 }
 

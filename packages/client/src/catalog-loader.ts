@@ -13,14 +13,13 @@ import { registry as platformRegistry } from "./platform/registry";
 /** One definition, in `@noname/documents`; re-exported so existing imports keep their path. */
 export type { CatalogManifestRemote };
 
-export interface CatalogManifest {
+export interface TenantBootstrap {
   platform: { version: string; hash: string };
   /** Built-in extensions to merge (e.g. "commerce"). Loaded via code-split imports. */
-  extensions?: string[];
+  extensions: string[];
   /** Publishable key for anonymous storefront access. Public by design. */
-  publishableKey?: string | null;
+  publishableKey: string | null;
   private?: CatalogManifestRemote;
-  marketplace?: CatalogManifestRemote[];
 }
 
 export interface LoadedCatalogs {
@@ -35,18 +34,15 @@ let catalogCache: {
   lifecycles: Array<{ name: string; onLogin: () => void }>;
 } | null = null;
 
-/** Stable fingerprint for catalog manifest change detection (admin soft-nav refresh). */
-export function manifestFingerprint(manifest: CatalogManifest): string {
+/** Stable fingerprint for bootstrap change detection (admin soft-nav refresh). */
+export function manifestFingerprint(manifest: TenantBootstrap): string {
   return manifestCacheKey(manifest);
 }
 
-function manifestCacheKey(manifest: CatalogManifest): string {
+function manifestCacheKey(manifest: TenantBootstrap): string {
   const parts = [manifest.platform.hash];
-  for (const ext of manifest.extensions ?? []) {
+  for (const ext of manifest.extensions) {
     parts.push(`ext:${ext}`);
-  }
-  for (const pkg of manifest.marketplace ?? []) {
-    parts.push(`${pkg.name}:${pkg.hash}`);
   }
   if (manifest.private) {
     // Include the release id/version so a pointer move invalidates the client cache even when the hash is reused.
@@ -143,7 +139,7 @@ async function loadExtensionRegistries(extensions: string[]): Promise<{
   return { registries, actionHandlerFactories, lifecycles };
 }
 
-export async function loadCatalogs(manifest: CatalogManifest): Promise<LoadedCatalogs> {
+export async function loadCatalogs(manifest: TenantBootstrap): Promise<LoadedCatalogs> {
   const cacheKey = manifestCacheKey(manifest);
   if (catalogCache?.key === cacheKey) {
     for (const lifecycle of catalogCache.lifecycles) {
@@ -161,21 +157,11 @@ export async function loadCatalogs(manifest: CatalogManifest): Promise<LoadedCat
     registries: extensionRegistries,
     actionHandlerFactories,
     lifecycles,
-  } = await loadExtensionRegistries(manifest.extensions ?? []);
+  } = await loadExtensionRegistries(manifest.extensions);
   const registries: NamedRegistry[] = [
     { name: "platform", registry: platformRegistry },
     ...extensionRegistries,
   ];
-
-  const marketplace = manifest.marketplace ?? [];
-  const marketplaceRegistries = await Promise.all(
-    marketplace.map((pkg) => loadRemoteRegistry(pkg.name, pkg.url, "marketplace")),
-  );
-  for (const [index, registry] of marketplaceRegistries.entries()) {
-    if (registry) {
-      registries.push({ name: marketplace[index]!.name, registry });
-    }
-  }
 
   if (manifest.private) {
     const { name, url } = manifest.private;

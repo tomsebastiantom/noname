@@ -11,7 +11,8 @@ import {
   redirectToLoginAfterUnauthorized,
 } from "../auth/session";
 import { fetchAuthSessionStatus, sessionCanDraft } from "../auth/team-users";
-import { type CatalogManifest, loadCatalogs, manifestFingerprint } from "../catalog-loader";
+import { type TenantBootstrap, loadCatalogs, manifestFingerprint } from "../catalog-loader";
+import { setPublishableKey } from "../core/publishable-key";
 import { ApiAuthError, isAuthError } from "../lib/api";
 import { adminShellPropsFromSpec, assertAdminPanelSpec } from "./admin-layout";
 import {
@@ -42,18 +43,18 @@ export type { EdgeSchemaResponse };
 
 const SCHEMA_FETCH_TIMEOUT_MS = 20_000;
 
-async function fetchTenantCatalogManifest(
+async function fetchTenantBootstrap(
   slug: string,
   headers: HeadersInit,
-): Promise<CatalogManifest | null> {
+): Promise<TenantBootstrap | null> {
   try {
     const res = await fetchWithTimeout(
-      `/api/tenants/${slug}/catalog`,
+      `/api/tenants/${slug}/bootstrap`,
       { headers },
       SCHEMA_FETCH_TIMEOUT_MS,
     );
     if (!res.ok) return null;
-    const body = (await res.json()) as { data?: CatalogManifest };
+    const body = (await res.json()) as { data?: TenantBootstrap };
     return body?.data ?? null;
   } catch {
     return null;
@@ -208,8 +209,11 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
     setError(null);
 
     const headers = apiHeaders();
-    const manifestPromise = fetchTenantCatalogManifest(storeSlug, headers).then((manifest) => {
+    const manifestPromise = fetchTenantBootstrap(storeSlug, headers).then((manifest) => {
       if (!manifest) return null;
+      // The boot document carries the public key; keep it in memory for anonymous calls so a
+      // rotation is picked up on the next page load instead of living in sessionStorage forever.
+      setPublishableKey(manifest.publishableKey ?? null);
       const hash = manifestFingerprint(manifest);
       const previousHash = catalogHashRef.current;
       catalogHashRef.current = hash;
