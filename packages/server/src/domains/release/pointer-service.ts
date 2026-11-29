@@ -115,15 +115,18 @@ export function createReleasePointerService(
         });
       }
 
-      // The previous owner, for a row written before the ownership column (D16 rollout window). The
-      // backfill covers existing rows; this only runs for a pointer written by an older server.
-      const previousReleaseOrgId =
-        current.previousReleaseOrgId ?? (await releases.getAnyOrg(current.previousReleaseId)).orgId;
+      // The column is NOT NULL since the contract migration; a null here means a corrupt row, and
+      // guessing the owner with a cross-org lookup is the escape hatch this design removed.
+      if (!current.previousReleaseOrgId) {
+        throw new ConflictError(`Pointer for ${orgId} is missing the previous release owner`, {
+          orgId,
+        });
+      }
 
       const updated = await store.set({
         orgId,
         releaseId: current.previousReleaseId,
-        releaseOrgId: previousReleaseOrgId,
+        releaseOrgId: current.previousReleaseOrgId,
         previousReleaseId: current.releaseId,
         previousReleaseOrgId: current.releaseOrgId,
         updatedBy: actor,
@@ -153,15 +156,10 @@ export function createReleasePointerService(
           const channel = await channels.get(orgId, pointer.channel);
           if (!channel) return null;
           release = await releases.get(orgId, channel.releaseId);
-        } else if (pointer.releaseOrgId) {
-          // One query. The pointer records the release's owner, so there is no org-scoped lookup that
-          // fails for a platform-owned release and no silent fallback to the default manifest.
-          release = await releases.get(pointer.releaseOrgId, pointer.releaseId);
         } else {
-          // Expand-phase row written by a server that predates the ownership column (D16). The backfill
-          // covers static data; this covers a pointer written mid-rollout, and it disappears with the
-          // contract migration.
-          release = await releases.getAnyOrg(pointer.releaseId);
+          // One query. The pointer records the release's owner, so there is no org-scoped lookup that
+          // fails for a platform-owned release and no fallback to guess it.
+          release = await releases.get(pointer.releaseOrgId, pointer.releaseId);
         }
       } catch {
         return null;
@@ -217,14 +215,10 @@ export function createReleasePointerService(
       const current = await store.get(orgId);
       if (!current) throw new ConflictError(`Tenant ${orgId} has no release pointer`, { orgId });
 
-      // A row written before the ownership column (D16 rollout window) has no owner; resolve it once.
-      const releaseOrgId =
-        current.releaseOrgId ?? (await releases.getAnyOrg(current.releaseId)).orgId;
-
       return store.set({
         orgId,
         releaseId: current.releaseId,
-        releaseOrgId,
+        releaseOrgId: current.releaseOrgId,
         previousReleaseId: current.previousReleaseId,
         previousReleaseOrgId: current.previousReleaseOrgId,
         updatedBy: actor,

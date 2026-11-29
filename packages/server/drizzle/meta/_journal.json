@@ -218,6 +218,13 @@
       "when": 1795926198585,
       "tag": "0030_woozy_pete_wisdom",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1795959241028,
+      "tag": "0031_windy_amphibian",
+      "breakpoints": true
     }
   ]
 }

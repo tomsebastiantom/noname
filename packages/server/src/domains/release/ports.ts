@@ -94,11 +94,8 @@ export interface EnvironmentService {
 export type TenantReleasePointerDTO = {
   orgId: string;
   releaseId: string;
-  /**
-   * Owning org of `releaseId` — the platform org for a wave release, else the tenant. Null only for a
-   * row written by a server that predates the expand migration (D16 rollout window).
-   */
-  releaseOrgId: string | null;
+  /** Owning org of `releaseId` — the platform org for a wave release, else the tenant. */
+  releaseOrgId: string;
   previousReleaseId: string | null;
   previousReleaseOrgId: string | null;
   /** D3 ring; when set it wins over releaseId on catalog reads. */

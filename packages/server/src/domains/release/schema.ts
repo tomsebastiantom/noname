@@ -116,11 +116,10 @@ export const tenantReleasePointers = pgTable("tenant_release_pointers", {
    * Owning org of `release_id`. A wave release is owned by the platform org while many tenants point at
    * it, so the pointer cannot assume owner == org.
    *
-   * Nullable during the expand phase (D16): the backfill populates every existing row and new code
-   * always writes it, but a server still on the previous release writes rows without it. The NOT NULL
-   * contract lands in a later migration, once no running writer omits it.
+   * NOT NULL since the contract migration: every writer sets it, and the expand migration backfilled
+   * the rows that predated it (D16: expand → backfill → contract).
    */
-  releaseOrgId: text("release_org_id"),
+  releaseOrgId: text("release_org_id").notNull(),
   previousReleaseId: uuid("previous_release_id").references(() => releases.id),
   /** Owner of `previous_release_id`; null when there is no previous release (or row predates backfill). */
   previousReleaseOrgId: text("previous_release_org_id"),

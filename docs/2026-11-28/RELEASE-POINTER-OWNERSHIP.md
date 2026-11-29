@@ -1,7 +1,7 @@
 # Release pointers must record release ownership — 2026-11-28
 
-> **Status:** implemented and verified 2026-11-28. Unit/integration tests, full suite, live projection
-> and fail-closed behaviour are recorded in §9.
+> **Status:** implemented and verified 2026-11-28; contract migration applied 2026-11-29. Unit/integration
+> tests, full suite, live projection and fail-closed behaviour are recorded in §9.
 > **Found while:** verifying the bootstrap change ([BOOTSTRAP-AND-MANIFEST](BOOTSTRAP-AND-MANIFEST.md)).
 > **Interim fix:** `6b2fbfc`. **This change:** the root-cause fix.
 
@@ -68,9 +68,10 @@ It stopped the bleeding and was verified live, but it leaves the ambiguity:
 
 Store ownership with the reference, on the row that makes the reference.
 
-**Schema** (`tenant_release_pointers`, expand phase per D16): `release_org_id text` and
-`previous_release_org_id text` — **nullable**, backfilled in the same migration; the `NOT NULL`
-contract is a later migration (see §8).
+**Schema** (`tenant_release_pointers`, D16): `release_org_id text` and `previous_release_org_id text`.
+Expand + backfill in `0030`, then the contract `0031` sets `release_org_id NOT NULL` — the deployment has
+a single writer and no rolling window, so the contract could follow once the backfilled count was zero
+(§8). `previous_release_org_id` stays nullable by design: null means "no previous release".
 
 **Contract** (`PointerStore.set`): one `PointerWrite` object — release id and owner, previous id and
 owner, actor, channel — instead of five positional arguments, so a caller cannot write a pointer
@@ -78,8 +79,7 @@ whose owner disagrees with the release it references.
 
 **Read** (`clientBundle`): for a pinned pointer, one query,
 `releases.get(pointer.releaseOrgId, pointer.releaseId)` — no probe, no false "not found", no silent
-fallback. A null owner is possible only for a row written by a server that predates the column
-(D16 rollout window); that row is read by id, and the contract migration removes the branch.
+fallback and, since the contract migration, no null case either.
 Channel pointers resolve their release through the tenant: `channel-service.activate` is org-scoped
 today, so a channel cannot reference a platform-owned release; if that changes, the channel gets the
 same owner column and the branch collapses.
@@ -94,7 +94,7 @@ release's owner; `clearChannel()` keeps it.
    ownership; the row states it.
 2. **Write and read agree.** `promote` already resolved the release's owner to validate
    `platformOrgId`; it now records the value it validated.
-3. **One query on the hot read**, and only for the legacy/null case is a second lookup possible.
+3. **One query on the hot read** — the null-owner fallback existed only for the expand window and is gone.
 4. **The ambiguity cannot recur for pinned pointers**: there is no code path where a reader can pick
    the wrong org, because there is no pick. A wrong stored owner now fails closed instead of
    accidentally working (verified in §9).
@@ -114,29 +114,30 @@ release's owner; `clearChannel()` keeps it.
 
 `0030_woozy_pete_wisdom.sql` is the **expand** step: add both columns nullable, backfill
 `release_org_id` from `releases` and `previous_release_org_id` from the previous release. The
-classifier reports `expand, backfill` — no destructive or unclassified statement.
+classifier reports `expand, backfill`.
 
-Rolling deploy, as D16 requires:
+`0031_windy_amphibian.sql` is the **contract**: `release_org_id SET NOT NULL`. It landed in the next
+migration because this deployment has a single writer and no rolling window — the backfill left zero
+null owners (`SELECT count(*) … WHERE release_org_id IS NULL` → 0) and the running API already writes
+the column. On a multi-replica rollout the contract waits until step 2 is complete everywhere.
 
-1. apply 0030 (old and new servers both work: old servers insert NULL owners, new code writes them);
-2. roll out the new writer code everywhere;
-3. a later migration sets `release_org_id NOT NULL` and drops the null-owner read branch.
-
-Until step 3, a pointer written by an old server mid-rollout is read by id (`getAnyOrg`) — the only
-remaining `getAnyOrg` read, and it is for a **null** owner, not a mismatched one. A wrong non-null
-owner fails closed (§9), so the original silent downgrade cannot return.
+The classifier reports `SET NOT NULL` as `unknown` (its taxonomy has no category for it) but the set is
+PROMOTABLE with **0 destructive** statements, and the only `getAnyOrg` read left is the channel path,
+which is org-scoped by construction.
 
 ## 9. Verification
 
 | Check | Result |
 |---|---|
 | Migration applied; every existing pointer has an owner | `SELECT count(*) … WHERE release_org_id IS NULL` → **0** |
-| Classifier | `0030` → `expand`, `backfill` only; overall **PROMOTABLE**, 0 destructive |
-| Unit tests (release domain) | **80 passed** — includes promote stores owner, rollback swaps both owners, `clientBundle` reads with the stored owner and never calls `getAnyOrg`, assign/clear channel keep the owner |
+| Contract migration (`0031`) | `release_org_id` → `is_nullable = NO`; the null-owner read/rollback/clearChannel branches were removed with it |
+| Classifier | `0030` → `expand`, `backfill`; `0031` → `SET NOT NULL` reported as `unknown` (no category for it); overall **PROMOTABLE**, 0 destructive |
+| Unit tests (release domain) | **80 passed** — promote stores owner, rollback swaps both owners, `clientBundle` reads with the stored owner and never calls `getAnyOrg`, assign/clear channel keep the owner |
+| Scoped tests after the contract | **17 files / 110 tests passed** (release + tenant + client key/forms) |
 | Wrong stored owner (live) | `/bootstrap` returns `1/init`, no `private`, HTTP 200 — **fails closed**, no cross-org fallback |
 | Platform-owned pointer (live) | `/bootstrap` returns `platform.version=verdict-test`, the digest and the release URL |
 | Server typecheck | **0 errors** |
-| Full workspace typecheck + suite | **311 files / 1,717 tests passed**, 13 integration skipped, exit 0 |
+| Full workspace typecheck + suite (before the contract) | **311 files / 1,717 tests passed**, 13 integration skipped, exit 0 |
 | Formatting | `biome check` clean on the changed files |
 
 ## 10. Lesson
