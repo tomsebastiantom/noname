@@ -32,6 +32,12 @@ export function createSchedulesDomain(deps: {
     routes: createScheduleRoutes(service),
     /** Called once at startup, after the service exists. */
     start: async () => {
+      // History must not claim work is still running after a crash; failure to clean is not fatal.
+      try {
+        await service.failStaleRuns();
+      } catch (error) {
+        console.error("[schedules] stale-run cleanup failed", error);
+      }
       await registerSchedules(service);
       startScheduleWorker(service);
     },

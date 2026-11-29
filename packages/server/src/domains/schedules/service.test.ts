@@ -1,0 +1,34 @@
+import { describe, expect, it, vi } from "vitest";
+import { createScheduleService } from "./service";
+
+describe("failStaleRuns", () => {
+  it("marks runs older than the cutoff and returns the count", async () => {
+    const markStaleRuns = vi.fn().mockResolvedValue(3);
+    const service = createScheduleService({
+      store: { markStaleRuns } as never,
+      handlers: {},
+    });
+
+    const before = Date.now();
+    const cleaned = await service.failStaleRuns(60_000);
+
+    expect(cleaned).toBe(3);
+    const cutoff = markStaleRuns.mock.calls[0]?.[0] as Date;
+    expect(cutoff.getTime()).toBeGreaterThanOrEqual(before - 60_000 - 1_000);
+    expect(cutoff.getTime()).toBeLessThanOrEqual(Date.now() - 60_000 + 1_000);
+  });
+
+  it("defaults the cutoff to six hours ago", async () => {
+    const markStaleRuns = vi.fn().mockResolvedValue(0);
+    const service = createScheduleService({
+      store: { markStaleRuns } as never,
+      handlers: {},
+    });
+
+    await service.failStaleRuns();
+
+    const cutoff = markStaleRuns.mock.calls[0]?.[0] as Date;
+    const sixHoursAgo = Date.now() - 6 * 60 * 60 * 1000;
+    expect(Math.abs(cutoff.getTime() - sixHoursAgo)).toBeLessThan(1_000);
+  });
+});

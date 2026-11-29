@@ -45,6 +45,8 @@ export type ScheduleService = {
   execute(id: string): Promise<ScheduleResult>;
   /** Creates one default schedule per definition that has none, so a capability works out of the box. */
   ensureDefaults(): Promise<number>;
+  /** Marks runs left `running` by a dead process; returns how many were cleaned. */
+  failStaleRuns(olderThanMs?: number): Promise<number>;
 };
 
 const CRON_FIELDS = 5;
@@ -224,6 +226,10 @@ export function createScheduleService(deps: {
         created += 1;
       }
       return created;
+    },
+
+    async failStaleRuns(olderThanMs = 6 * 60 * 60 * 1000) {
+      return store.markStaleRuns(new Date(Date.now() - olderThanMs));
     },
   };
 }
