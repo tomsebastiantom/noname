@@ -57,6 +57,7 @@ import { createEdgeDomain } from "./domains/edge";
 import { createEvalDomain } from "./domains/eval";
 import { createEvalResultStore } from "./domains/eval/adapters/redis-results";
 import { createEvidenceDomain, createPlatformAuditRoutes } from "./domains/evidence";
+import { createEvidencePostgresService } from "./domains/evidence/adapters/postgres";
 import { createFlagDomain } from "./domains/flags";
 import { createPostgresFlagStorage } from "./domains/flags/adapters/postgres";
 import {
@@ -376,7 +377,7 @@ export async function createApp(): Promise<Hono> {
   app.route("/api/analytics", analytics.routes);
 
   const evidence = createEvidenceDomain({
-    db,
+    service: createEvidencePostgresService(db),
     routeOptions: {
       auditPermission: PERMISSIONS.AUDIT_READ,
       permissionsByRecordType: {

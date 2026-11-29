@@ -1,5 +1,3 @@
-import type { Database } from "../../drizzle";
-import { createEvidencePostgresService } from "./adapters/postgres";
 import { createEvidenceRoutes, type EvidenceRouteOptions } from "./http/routes";
 import type { EvidenceService } from "./ports";
 
@@ -18,11 +16,10 @@ export type {
 } from "./ports";
 
 export function createEvidenceDomain(deps: {
-  db: Database;
-  service?: EvidenceService;
+  /** Built by the composition root: `adapters/postgres.ts` owns the SQL. */
+  service: EvidenceService;
   routeOptions?: EvidenceRouteOptions;
 }) {
-  const service = deps.service ?? createEvidencePostgresService(deps.db);
-  return { service, routes: createEvidenceRoutes(service, deps.routeOptions) };
+  return { service: deps.service, routes: createEvidenceRoutes(deps.service, deps.routeOptions) };
 }
 export { createPlatformAuditRoutes } from "./http/platform-audit";
