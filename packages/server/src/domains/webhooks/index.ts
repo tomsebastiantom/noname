@@ -1,8 +1,8 @@
 import type { SecretsService } from "../secrets/ports";
 import type { WebhooksStorage } from "./adapters/postgres";
+import { createWebhooksRoutes } from "./http/routes/inbound";
 import { startWebhookOutboundWorker } from "./outbound-worker";
 import { getWebhookOutboundQueue } from "./queue";
-import { createWebhooksRoutes } from "./routes/inbound";
 import { createWebhooksService } from "./service";
 
 export { WebhookEvents } from "./events";

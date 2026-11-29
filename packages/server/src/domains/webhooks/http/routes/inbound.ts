@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import type { WebhooksService } from "../ports";
+import type { WebhooksService } from "../../ports";
 import { registerWebhookSubscriptionRoutes } from "./subscriptions";
 
 export function createWebhooksRoutes(service: WebhooksService) {

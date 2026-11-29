@@ -1,11 +1,11 @@
 import { PERMISSIONS } from "@noname/auth";
 import type { Hono } from "hono";
 import { z } from "zod";
-import { getOrgId } from "../../../shared/org";
-import { parseBody } from "../../../shared/parse-body";
-import { created, ok } from "../../../shared/respond";
-import { requireHumanPermission } from "../../auth/guards";
-import type { WebhooksService } from "../ports";
+import { getOrgId } from "../../../../shared/org";
+import { parseBody } from "../../../../shared/parse-body";
+import { created, ok } from "../../../../shared/respond";
+import { requireHumanPermission } from "../../../auth/guards";
+import type { WebhooksService } from "../../ports";
 
 const upsertSubscriptionSchema = z.object({
   url: z.string().url().max(2048),
