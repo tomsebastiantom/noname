@@ -8,7 +8,6 @@ import {
   serializeCollabAgentTaskServerMessage,
   serializeCollabPresenceServerMessage,
 } from "@noname/documents";
-import type { WSContext } from "hono/ws";
 import type { Database } from "../../drizzle";
 import { NotFoundError, ValidationError } from "../../shared/domain-error";
 import { validateSpec } from "../documents";
@@ -23,6 +22,7 @@ import { awaitCollabDocHandle } from "./await-collab-doc-handle";
 import type { CollabAutomergeChunkStore } from "./collab-automerge-chunk-store";
 import { onCollabRelayMessage, publishCollabRelay } from "./collab-redis-relay";
 import { resolveLayoutCollabDocumentId } from "./layout-collab-document-id";
+import type { CollabSocket } from "./ports";
 import { PostgresAutomergeStorageAdapter } from "./postgres-automerge-storage";
 import { LayoutCollabNetworkAdapter } from "./repo-network-hub";
 
@@ -40,10 +40,8 @@ const WS_OPEN = 1;
  */
 const RELAY_KIND_LAYOUT_SNAPSHOT = "layout-snapshot";
 
-function isCollabSocketOpen(ws: WSContext): boolean {
-  const raw = ws.raw;
-  if (!raw || typeof raw !== "object") return false;
-  return (raw as { readyState?: number }).readyState === WS_OPEN;
+function isCollabSocketOpen(ws: CollabSocket): boolean {
+  return ws.readyState === WS_OPEN;
 }
 
 function pruneDeadPeers(room: Room): boolean {
@@ -60,7 +58,7 @@ function pruneDeadPeers(room: Room): boolean {
 type PeerMeta = {
   peerId: string;
   userId: string;
-  ws: WSContext;
+  ws: CollabSocket;
   peerKind: "human" | "agent";
   displayName: string | null;
   selectedElementId: string | null;
@@ -394,7 +392,7 @@ export function createLayoutCollabRoomManager(deps: LayoutCollabRoomManagerDeps)
     }));
   }
 
-  function sendPresenceSync(room: Room, peerId: string, ws: WSContext): void {
+  function sendPresenceSync(room: Room, peerId: string, ws: CollabSocket): void {
     const recipient = room.peerMeta.get(peerId);
     if (!recipient) return;
     try {
@@ -484,7 +482,7 @@ export function createLayoutCollabRoomManager(deps: LayoutCollabRoomManagerDeps)
     layoutDocumentId: string;
     userId: string;
     peerId: string;
-    ws: WSContext;
+    ws: CollabSocket;
     peerKind?: "human" | "agent";
     displayName?: string | null;
   }): Promise<void> {
@@ -513,7 +511,12 @@ export function createLayoutCollabRoomManager(deps: LayoutCollabRoomManagerDeps)
     broadcastPresenceSync(room);
   }
 
-  function leavePeer(orgId: string, layoutDocumentId: string, peerId: string, ws: WSContext): void {
+  function leavePeer(
+    orgId: string,
+    layoutDocumentId: string,
+    peerId: string,
+    ws: CollabSocket,
+  ): void {
     const room = rooms.get(roomKey(orgId, layoutDocumentId));
     if (!room) return;
 
@@ -576,7 +579,7 @@ export function createLayoutCollabRoomManager(deps: LayoutCollabRoomManagerDeps)
     layoutDocumentId: string,
     _peerId: string,
     data: Uint8Array,
-    ws: WSContext,
+    ws: CollabSocket,
   ): void {
     void loadRoom(orgId, layoutDocumentId)
       .then((room) => {

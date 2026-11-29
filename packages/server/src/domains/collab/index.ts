@@ -1,4 +1,3 @@
-import { Hono } from "hono";
 import type { Database } from "../../drizzle";
 import type { AuthorizationPort } from "../auth/authorization-port";
 import type {
@@ -7,9 +6,9 @@ import type {
   LayoutDocumentService,
 } from "../documents/ports";
 import type { CollabAutomergeChunkStore } from "./collab-automerge-chunk-store";
+import { createCollabRoutes } from "./http/api";
 import { createLayoutCollabRoomManager } from "./layout-room";
 import { createRichTextYjsRoomManager } from "./richtext-yjs-room";
-import { registerCollabRoutes } from "./routes";
 
 export type CollabDomainDeps = {
   storage: DocumentStorage;
@@ -32,8 +31,7 @@ export function createCollabDomain(deps: CollabDomainDeps) {
     content: deps.content,
     storage: deps.storage,
   });
-  const routes = new Hono();
-  registerCollabRoutes(routes, { ...deps, rooms, richtextRooms });
+  const routes = createCollabRoutes({ ...deps, rooms, richtextRooms });
   return { routes, rooms, richtextRooms };
 }
 

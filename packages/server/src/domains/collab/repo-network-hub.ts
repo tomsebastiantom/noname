@@ -11,7 +11,7 @@ import {
   type JoinMessage,
   ProtocolV1,
 } from "@automerge/automerge-repo-network-websocket";
-import type { WSContext } from "hono/ws";
+import type { CollabSocket } from "./ports";
 
 function isJoinMessage(message: FromClientMessage): message is JoinMessage {
   return message.type === "join";
@@ -30,8 +30,8 @@ function selectProtocol(versions: readonly string[] | undefined): string | null 
 
 /** automerge-repo network hub for one layout room (server-side peer). */
 export class LayoutCollabNetworkAdapter extends NetworkAdapter {
-  private sockets = new Map<PeerId, WSContext>();
-  private socketByPeer = new Map<WSContext, PeerId>();
+  private sockets = new Map<PeerId, CollabSocket>();
+  private socketByPeer = new Map<CollabSocket, PeerId>();
   private ready = false;
   private readyResolver!: () => void;
   private readonly readyPromise = new Promise<void>((resolve) => {
@@ -71,7 +71,7 @@ export class LayoutCollabNetworkAdapter extends NetworkAdapter {
     socket.send(toArrayBuffer(encoded));
   }
 
-  receiveMessage(messageBytes: Uint8Array, ws: WSContext): void {
+  receiveMessage(messageBytes: Uint8Array, ws: CollabSocket): void {
     let message: FromClientMessage;
     try {
       message = cbor.decode(messageBytes) as FromClientMessage;
@@ -128,7 +128,7 @@ export class LayoutCollabNetworkAdapter extends NetworkAdapter {
     }
   }
 
-  forEachSocket(callback: (peerId: PeerId, ws: WSContext) => void): void {
+  forEachSocket(callback: (peerId: PeerId, ws: CollabSocket) => void): void {
     for (const [peerId, ws] of this.sockets) {
       callback(peerId, ws);
     }
@@ -138,7 +138,7 @@ export class LayoutCollabNetworkAdapter extends NetworkAdapter {
     return this.sockets.size;
   }
 
-  unregisterSocket(ws: WSContext): void {
+  unregisterSocket(ws: CollabSocket): void {
     const peerId = this.socketByPeer.get(ws);
     if (!peerId) return;
     this.unregisterPeer(peerId);

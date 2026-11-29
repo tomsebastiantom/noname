@@ -1,9 +1,9 @@
-import type { WSContext } from "hono/ws";
 import * as decoding from "lib0/decoding";
 import * as encoding from "lib0/encoding";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as syncProtocol from "y-protocols/sync";
 import * as Y from "yjs";
+import type { CollabSocket } from "./ports";
 import { createRichTextYjsRoomManager } from "./richtext-yjs-room";
 
 const relayHandlers = new Map<
@@ -25,7 +25,7 @@ vi.mock("./collab-redis-relay", () => ({
 
 const ROOM_NAME = "org1:doc1:body:en-US";
 
-function fakeWs(): WSContext {
+function fakeWs(): CollabSocket {
   const messages: Uint8Array[] = [];
   return {
     raw: {},
@@ -34,7 +34,7 @@ function fakeWs(): WSContext {
     },
     // exposed for assertions in tests below
     __messages: messages,
-  } as unknown as WSContext & { __messages: Uint8Array[] };
+  } as unknown as CollabSocket & { __messages: Uint8Array[] };
 }
 
 function extractDocUpdateFromSyncMessage(bytes: Uint8Array): Uint8Array | null {
@@ -81,7 +81,7 @@ describe("createRichTextYjsRoomManager — cross-replica relay", () => {
       storage: { findDocumentById: vi.fn().mockResolvedValue(null) },
     });
 
-    const ws = fakeWs() as WSContext & { __messages: Uint8Array[] };
+    const ws = fakeWs() as CollabSocket & { __messages: Uint8Array[] };
     manager.joinPeer(ROOM_NAME, ws);
     ws.__messages.length = 0; // discard the initial sync-step-1/awareness handshake messages
 

@@ -3,22 +3,21 @@ import { upgradeWebSocket } from "@hono/node-server";
 import type { AuthActor } from "@noname/auth";
 import { parseCollabPresenceClientMessage } from "@noname/documents";
 import type { Hono } from "hono";
-import type { WSContext } from "hono/ws";
-import { getOrgId } from "../../shared/org";
-import { ok } from "../../shared/respond";
-import type { AuthorizationPort } from "../auth/authorization-port";
-import { requireAuthenticatedActor } from "../auth/guards";
-import type { DocumentStorage, LayoutDocumentService } from "../documents/ports";
-import { mintCollabTicket, verifyCollabTicket } from "./collab-ticket";
-import { canEditLayoutDocument } from "./layout-access";
-import type { LayoutCollabRoomManager } from "./layout-room";
-import { canEditContentDocument } from "./richtext-access";
+import { getOrgId } from "../../../shared/org";
+import { ok } from "../../../shared/respond";
+import type { AuthorizationPort } from "../../auth/authorization-port";
+import { requireAuthenticatedActor } from "../../auth/guards";
+import type { DocumentStorage, LayoutDocumentService } from "../../documents/ports";
+import { mintCollabTicket, verifyCollabTicket } from "../collab-ticket";
+import { canEditLayoutDocument } from "../layout-access";
+import type { LayoutCollabRoomManager } from "../layout-room";
+import { canEditContentDocument } from "../richtext-access";
 import {
   mintRichTextCollabTicket,
   parseRichTextCollabRoomName,
   verifyRichTextCollabTicket,
-} from "./richtext-collab-ticket";
-import type { RichTextYjsRoomManager } from "./richtext-yjs-room";
+} from "../richtext-collab-ticket";
+import type { RichTextYjsRoomManager } from "../richtext-yjs-room";
 
 export type CollabRoutesDeps = {
   storage: DocumentStorage;
@@ -304,5 +303,3 @@ export function registerCollabRoutes(routes: Hono, deps: CollabRoutesDeps): void
     })),
   );
 }
-
-void (null as WSContext | null);

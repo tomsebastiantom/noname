@@ -1,5 +1,4 @@
 import { serializeRichTextFieldValue } from "@noname/documents";
-import type { WSContext } from "hono/ws";
 import * as decoding from "lib0/decoding";
 import * as encoding from "lib0/encoding";
 import * as awarenessProtocol from "y-protocols/awareness";
@@ -7,6 +6,7 @@ import * as syncProtocol from "y-protocols/sync";
 import * as Y from "yjs";
 import type { ContentDocumentService, DocumentStorage } from "../documents/ports";
 import { onCollabRelayMessage, publishCollabRelay } from "./collab-redis-relay";
+import type { CollabSocket } from "./ports";
 import { parseRichTextCollabRoomName } from "./richtext-collab-ticket";
 import { RichTextYjsEditor } from "./richtext-yjs-editor";
 import { sendAutomergeBytes } from "./ws-bytes";
@@ -36,7 +36,7 @@ type RoomMeta = {
 type YjsRoom = {
   doc: Y.Doc;
   awareness: awarenessProtocol.Awareness;
-  conns: Map<object, WSContext>;
+  conns: Map<object, CollabSocket>;
   meta: RoomMeta;
   persistTimer: ReturnType<typeof setTimeout> | null;
   persisting: boolean;
@@ -59,7 +59,7 @@ function readBinaryMessage(data: unknown): Uint8Array | null {
   return null;
 }
 
-function sendBinary(ws: WSContext, message: Uint8Array): void {
+function sendBinary(ws: CollabSocket, message: Uint8Array): void {
   sendAutomergeBytes((data) => ws.send(data), message);
 }
 
@@ -90,7 +90,7 @@ function onAwarenessUpdate(
   }
 }
 
-function handleSyncMessage(room: YjsRoom, ws: WSContext, decoder: decoding.Decoder): void {
+function handleSyncMessage(room: YjsRoom, ws: CollabSocket, decoder: decoding.Decoder): void {
   const encoder = encoding.createEncoder();
   encoding.writeVarUint(encoder, messageSync);
   syncProtocol.readSyncMessage(decoder, encoder, room.doc, ws);
@@ -99,14 +99,14 @@ function handleSyncMessage(room: YjsRoom, ws: WSContext, decoder: decoding.Decod
   }
 }
 
-function sendSyncStep1(room: YjsRoom, ws: WSContext): void {
+function sendSyncStep1(room: YjsRoom, ws: CollabSocket): void {
   const encoder = encoding.createEncoder();
   encoding.writeVarUint(encoder, messageSync);
   syncProtocol.writeSyncStep1(encoder, room.doc);
   sendBinary(ws, encoding.toUint8Array(encoder));
 }
 
-function sendAwarenessState(room: YjsRoom, ws: WSContext): void {
+function sendAwarenessState(room: YjsRoom, ws: CollabSocket): void {
   if (room.awareness.getLocalState() === null) return;
   const encoder = encoding.createEncoder();
   encoding.writeVarUint(encoder, messageAwareness);
@@ -236,22 +236,18 @@ export function createRichTextYjsRoomManager(deps: RichTextYjsRoomManagerDeps) {
   });
 
   return {
-    joinPeer(roomName: string, ws: WSContext): void {
-      const raw = ws.raw;
-      if (!raw) return;
+    joinPeer(roomName: string, ws: CollabSocket): void {
       const room = getOrCreateRoom(roomName);
       if (!room) return;
-      room.conns.set(raw, ws);
+      room.conns.set(ws, ws);
       sendSyncStep1(room, ws);
       sendAwarenessState(room, ws);
     },
 
-    leavePeer(roomName: string, ws: WSContext): void {
-      const raw = ws.raw;
-      if (!raw) return;
+    leavePeer(roomName: string, ws: CollabSocket): void {
       const room = rooms.get(roomName);
       if (!room) return;
-      room.conns.delete(raw);
+      room.conns.delete(ws);
       awarenessProtocol.removeAwarenessStates(
         room.awareness,
         Array.from(room.awareness.getStates().keys()),
@@ -265,13 +261,12 @@ export function createRichTextYjsRoomManager(deps: RichTextYjsRoomManagerDeps) {
       }
     },
 
-    handleMessage(roomName: string, ws: WSContext, data: unknown): void {
+    handleMessage(roomName: string, ws: CollabSocket, data: unknown): void {
       const bytes = readBinaryMessage(data);
       if (!bytes) return;
       const room = rooms.get(roomName);
       if (!room) return;
-      const raw = ws.raw;
-      if (!raw || !room.conns.has(raw)) return;
+      if (!room.conns.has(ws)) return;
 
       const decoder = decoding.createDecoder(bytes);
       const messageType = decoding.readVarUint(decoder);
