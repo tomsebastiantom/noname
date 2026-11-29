@@ -13,6 +13,7 @@
     "lint": "biome lint",
     "format": "biome format --write",
     "check": "biome check",
+    "check:surface": "node scripts/check-import-surface.mjs",
     "fix": "biome check --write",
     "verify": "pnpm check && pnpm -r typecheck && pnpm test",
     "typecheck": "pnpm -r typecheck",

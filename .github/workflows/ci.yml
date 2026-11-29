@@ -50,6 +50,9 @@ jobs:
             exit 1
           fi
 
+      - name: Boundary - auth HTTP internals are private
+        run: pnpm check:surface
+
       - name: Hygiene - no doubled-slash relative imports
         run: |
           if git grep -n -E "from ['\"][^'\"]*//" -- packages apps scripts; then
