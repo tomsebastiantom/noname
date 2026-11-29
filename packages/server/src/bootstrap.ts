@@ -106,7 +106,7 @@ import {
 } from "./domains/secrets";
 import { createTenantDomain } from "./domains/tenant";
 import { createCatalogBuildStore } from "./domains/tenant/adapters/build-store";
-import { createCatalogBundleStorage, r2ConfigFromEnv } from "./domains/tenant/adapters/r2";
+import { createCatalogBundleStorage } from "./domains/tenant/adapters/r2";
 import { createTenantDirectoryDomain } from "./domains/tenant-registry";
 import { createTenantDirectoryPostgresStore } from "./domains/tenant-registry/adapters/postgres";
 import { createTenantProvisioningDomain } from "./domains/tenant-registry/provisioning";
@@ -141,6 +141,7 @@ import { buildReadiness, type ObservabilityInput } from "./shared/observability"
 import { orgMiddleware } from "./shared/org";
 import { orgTracingMiddleware } from "./shared/org-tracing";
 import { assertProductionSecrets } from "./shared/production-secrets";
+import { r2ConfigFromEnv } from "./shared/r2";
 import { redisCounter } from "./shared/redis-counter";
 import { getRedisFanoutStatus } from "./shared/redis-fanout-status";
 import { requestIdMiddleware } from "./shared/request-id";
@@ -177,6 +178,8 @@ async function deleteZitadelOrg(orgId: string): Promise<void> {
 }
 
 export async function createApp(): Promise<Hono> {
+  // One read of the bucket configuration; adapters receive it, they never read the env themselves.
+  const r2 = r2ConfigFromEnv();
   // First statement on purpose: a production process that cannot sign a preview session, an unsubscribe
   // link or an edge assertion must exit non-zero here — before the database pool is created, before a port
   // is bound — rather than serve traffic with a secret that is committed to this repository.
@@ -301,7 +304,7 @@ export async function createApp(): Promise<Hono> {
 
   const docs = createDocumentsDomain({
     storage,
-    assetBinary: createAssetStorage(),
+    assetBinary: createAssetStorage(r2),
     authorization,
     onContentPublished: async (orgId, type, id) => {
       if (onAuthProviderPublished) {
@@ -371,7 +374,7 @@ export async function createApp(): Promise<Hono> {
   void startClickHouseEnsure();
   const analytics = await createAnalyticsDomain({
     storage: createClickHouseAnalyticsStorage(),
-    replayStorage: createReplayBlobStorage(),
+    replayStorage: createReplayBlobStorage(r2),
     queue: getAnalyticsQueue(),
     getAudiencePerformance: (filters) => audiences.service.getExperiencePerformance(filters),
   });
@@ -748,7 +751,7 @@ export async function createApp(): Promise<Hono> {
     verdict: (input) => verdictService.lookup(input),
   });
   const tenant = createTenantDomain({
-    storage: createCatalogBundleStorage(r2ConfigFromEnv() ?? undefined),
+    storage: createCatalogBundleStorage(r2 ?? undefined),
     buildStore: createCatalogBuildStore(),
     tenantSettings: docs.service.tenantSettings,
     clientBundle: (orgId) => releaseDomain.pointer.clientBundle(orgId),
@@ -832,7 +835,7 @@ export async function createApp(): Promise<Hono> {
   // through the forms repository so reports never owns another domain's SQL.
   const reports = createReportsDomain({
     repository: createPostgresReportExportRepository(db),
-    storage: createReportsObjectStorage(),
+    storage: createReportsObjectStorage({ r2 }),
     submissions: {
       form: async (orgId, formId) => {
         const form = await formsService.get(orgId, formId);

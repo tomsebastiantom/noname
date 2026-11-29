@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { ServiceUnavailableError } from "../../../shared/domain-error";
+import { type R2Config, r2ConfigFromEnv } from "../../../shared/r2";
 import type { AssetVariant } from "../ports";
-import { createR2AssetStorage, r2ConfigFromEnv } from "./r2";
+import { createR2AssetStorage } from "./r2";
 
 // The documents domain only depends on this port, never on a concrete bucket.
 export interface AssetBinaryStorage {
@@ -10,8 +11,8 @@ export interface AssetBinaryStorage {
 }
 // staging/prod point at Cloudflare R2. The domain only depends on the
 // AssetBinaryStorage port — there is no on-disk fallback anymore.
-export function createAssetStorage(): AssetBinaryStorage {
-  const cfg = r2ConfigFromEnv();
+export function createAssetStorage(config?: R2Config | null): AssetBinaryStorage {
+  const cfg = config ?? r2ConfigFromEnv();
   if (!cfg) {
     throw new ServiceUnavailableError(
       "Asset storage requires R2/S3 config. For local dev run s3rver " +

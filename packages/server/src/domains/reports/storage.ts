@@ -7,11 +7,9 @@ import {
   GetObjectCommand,
   HeadObjectCommand,
   PutObjectCommand,
-  S3Client,
 } from "@aws-sdk/client-s3";
 import { ServiceUnavailableError } from "../../shared/domain-error";
-import type { R2Config } from "../documents/contracts";
-import { r2ConfigFromEnv } from "../documents/contracts";
+import { createS3Client, type R2Config, r2ConfigFromEnv } from "../../shared/r2";
 import type { ObjectStorage } from "./ports";
 
 /** The byte-level operations an S3-compatible bucket gives us; the port adds key validation. */
@@ -55,16 +53,7 @@ export function createS3ObjectStorage(driver: ObjectStorageDriver): ObjectStorag
  * an export is reached only through our signed link, never through a public bucket path.
  */
 export function createR2ObjectStorage(config: R2Config): ObjectStorage {
-  const client = new S3Client({
-    region: config.region ?? "auto",
-    endpoint: config.endpoint,
-    // s3rver (local dev) needs path-style; R2's real endpoint does not.
-    forcePathStyle: /localhost|127\.0\.0\.1/.test(config.endpoint),
-    credentials: {
-      accessKeyId: config.accessKeyId,
-      secretAccessKey: config.secretAccessKey,
-    },
-  });
+  const client = createS3Client(config);
   return createS3ObjectStorage({
     async put(key, body, contentType) {
       await client.send(

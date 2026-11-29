@@ -1,5 +1,5 @@
 export { iconUrlFromAsset } from "@noname/documents";
-export { createR2AssetStorage, type R2Config, r2ConfigFromEnv } from "./assets/r2";
+export { createR2AssetStorage } from "./assets/r2";
 export {
   AUTH_PROVIDER_CONTENT_TYPE,
   type AuthProviderDisplayData,

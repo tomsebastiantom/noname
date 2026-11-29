@@ -1,6 +1,7 @@
 import { gunzipSync } from "node:zlib";
-import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
-import { createR2AssetStorage, type R2Config, r2ConfigFromEnv } from "../documents/contracts";
+import { GetObjectCommand } from "@aws-sdk/client-s3";
+import { createS3Client, type R2Config, r2ConfigFromEnv } from "../../shared/r2";
+import { createR2AssetStorage } from "../documents/assets/r2";
 import { isGzipBuffer, replayChunkExtension, replayStorageKeyPrefix } from "./replay-ingest";
 
 export interface ReplayBlobStorage {
@@ -14,26 +15,9 @@ export interface ReplayBlobStorage {
   getChunk(storageKey: string): Promise<string | null>;
 }
 
-function createS3Client(cfg: R2Config): S3Client {
-  const isLocal = /localhost|127\.0\.0\.1/.test(cfg.endpoint);
-  let region = cfg.region;
-  if (region == null) {
-    region = isLocal ? "us-east-1" : "auto";
-  }
-  return new S3Client({
-    region,
-    endpoint: cfg.endpoint,
-    credentials: {
-      accessKeyId: cfg.accessKeyId,
-      secretAccessKey: cfg.secretAccessKey,
-    },
-    forcePathStyle: isLocal,
-  });
-}
-
 /** S3/R2 blob store for rrweb chunks — same docker s3rver / prod R2 as assets. */
-export function createReplayBlobStorage(): ReplayBlobStorage | null {
-  const cfg = r2ConfigFromEnv();
+export function createReplayBlobStorage(config?: R2Config | null): ReplayBlobStorage | null {
+  const cfg = config ?? r2ConfigFromEnv();
   if (!cfg) return null;
 
   const assets = createR2AssetStorage(cfg);
