@@ -344,8 +344,8 @@
     "Re-scoped 2026-11-29: seeding now writes evidence through the evidence service port, but still opens its own database connection (`createDatabase(DATABASE_URL)` in the commerce profile)."
   ],
   "SEED-02": [
-    "OPEN",
-    "Icon upload runs unconditionally, commerce rotates the publishable key, no `seed_runs` table."
+    "PARTIAL",
+    "2026-11-29: two of the three non-idempotent steps are fixed — the publishable key is reused when the tenant already has one (rotation invalidated every open storefront on a re-run) and an existing IdP icon is reused instead of uploaded again. Tests: seeding/idempotency.test.ts (reuse vs issue; icon id). Remaining: there is still no `seed_runs` record, so the overall run has no durable notion of what already happened."
   ],
   "SEED-03": [
     "FIXED",

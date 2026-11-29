@@ -13,6 +13,7 @@ import { createEvidencePostgresService } from "../../../../server/src/domains/ev
 import { createDatabase } from "../../../../server/src/drizzle";
 import { loginWithCredentials } from "../../../../server/src/seed";
 import { seedDemoOrderEvidence as seedDemoOrderEvidenceThroughPort } from "../../../../verticals/src/commerce";
+import { resolvePublishableKey } from "../../idempotency";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../../../../..");
 const DEMO_ORG_ID = process.env.ZITADEL_DEMO_ORG_ID ?? "";
@@ -722,14 +723,27 @@ async function runCommerceSeed() {
     extensions: ["commerce"],
   });
 
-  // Publishable key for anonymous storefront access (logged by fingerprint only).
-  const { data: rotated } = await api<{ data: { publishableKey?: string } }>(
-    "POST",
-    `/api/tenants/${DEMO_STORE_SLUG}/publishable-key/rotate`,
-    {},
+  // Publishable key for anonymous storefront access (logged by fingerprint only). A re-run must not rotate
+  // it: that invalidates every open storefront, so the key is issued only when the tenant has none.
+  const { data: bootstrap } = await api<{ data: { publishableKey?: string | null } }>(
+    "GET",
+    `/api/tenants/${DEMO_STORE_SLUG}/bootstrap`,
   );
-  const fingerprint = (rotated?.publishableKey ?? "").slice(0, 12);
-  console.log(`Publishable key issued (fingerprint ${fingerprint}...).`);
+  const resolved = await resolvePublishableKey(bootstrap?.publishableKey, async () => {
+    const { data: rotated } = await api<{ data: { publishableKey?: string } }>(
+      "POST",
+      `/api/tenants/${DEMO_STORE_SLUG}/publishable-key/rotate`,
+      {},
+    );
+    return rotated?.publishableKey ?? null;
+  });
+  const rotated = { publishableKey: resolved.key ?? "" };
+  const fingerprint = (rotated.publishableKey ?? "").slice(0, 12);
+  console.log(
+    resolved.rotated
+      ? `Publishable key issued (fingerprint ${fingerprint}...).`
+      : `Publishable key already present (fingerprint ${fingerprint}...); not rotated.`,
+  );
 
   // Seed every machine the commerce capabilities drive, then prove the stored rows match the files.
   for (const file of SEEDED_MACHINE_FILES) {

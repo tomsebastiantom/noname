@@ -20,6 +20,7 @@ import {
   loginWithCredentials,
   upsertUserTeamRole,
 } from "../../../../server/src/seed";
+import { existingIconDocumentId } from "../../idempotency";
 import {
   authProviderContentType,
   editorPrefsContentType,
@@ -530,17 +531,18 @@ async function ensureBuiltinAuthProviders(options: { googleEnabled: boolean }): 
   );
 
   for (const builtin of builtins) {
-    const icon = await uploadIdpIcon(builtin.file);
+    const row = existing.find(
+      (entry) => String(entry.data.provider_key ?? "").toLowerCase() === builtin.key,
+    );
+    // Reuse the icon already attached to the provider; upload only when it is missing.
+    const existingIcon = existingIconDocumentId(row?.data.icon);
+    const iconId = existingIcon ?? (await uploadIdpIcon(builtin.file)).id;
     const payload = {
       name: builtin.name,
       provider_key: builtin.key,
       enabled: builtin.enabled,
-      icon: icon.id ? { documentId: icon.id } : undefined,
+      icon: iconId ? { documentId: iconId } : undefined,
     };
-
-    const row = existing.find(
-      (entry) => String(entry.data.provider_key ?? "").toLowerCase() === builtin.key,
-    );
 
     if (row) {
       await api("PUT", `/api/documents/auth_provider/${row.id}`, payload);

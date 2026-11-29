@@ -25,10 +25,10 @@ generated from the status JSON; the summary is computed from the rows.
 | Severity | Findings | Fixed | Partial | Open | Unverified |
 |---|---|---|---|---|---|
 | S1 | 37 | 8 | 11 | 18 | 0 |
-| S2 | 94 | 31 | 10 | 53 | 0 |
+| S2 | 94 | 31 | 11 | 52 | 0 |
 | S3 | 54 | 9 | 8 | 37 | 0 |
 | S4 | 5 | 1 | 1 | 3 | 0 |
-| **total** | **190** | **49** | **30** | **111** | **0** |
+| **total** | **190** | **49** | **31** | **110** | **0** |
 
 ## S1 (37)
 
@@ -120,7 +120,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `LAY-02` | layout-defaults | DDD | Product spec carries tenant identity (brand data in a shared default) | specs.ts:43-64 vs RFC :773 | **FIXED** | Fixed 2026-11-29: `loginSpec` no longer hardcodes `brandTitle: "Noname"` / `brandSubtitle: "Platform demo"` — branding is tenant data applied by the login-branding overlay, and the catalogue ships no platform copy. Tests: layout-defaults/login-spec-branding.test.ts (no platform strings/brand props; AuthLayout shape kept); the live login path still passes. |
 | `LAY-04` | layout-defaults | OPS | No update path: a published default is never re-synced | layout-defaults.ts:77-85; index.ts:57 | **FIXED** | Fixed 2026-11-29: a published layout whose `meta.seed.hash` differs from the catalogue spec is reported as `outdated` instead of `present` (published rows are never overwritten; rows without provenance cannot be compared and stay present). `LayoutDefaultsReport` gains `outdated`. Tests: documents/services/layout-defaults.test.ts (stale hash -> outdated, matching hash -> present). |
 | `SEED-01` | seeding | SEC | Context boundary violated by direct table/HTTP knowledge | commerce/index.ts:698-708 | **PARTIAL** | Re-scoped 2026-11-29: seeding now writes evidence through the evidence service port, but still opens its own database connection (`createDatabase(DATABASE_URL)` in the commerce profile). |
-| `SEED-02` | seeding | OPS | Hidden temporal coupling — a re-run is not a no-op | platform/index.ts:531-532 | **OPEN** | Icon upload runs unconditionally, commerce rotates the publishable key, no `seed_runs` table. |
+| `SEED-02` | seeding | OPS | Hidden temporal coupling — a re-run is not a no-op | platform/index.ts:531-532 | **PARTIAL** | 2026-11-29: two of the three non-idempotent steps are fixed — the publishable key is reused when the tenant already has one (rotation invalidated every open storefront on a re-run) and an existing IdP icon is reused instead of uploaded again. Tests: seeding/idempotency.test.ts (reuse vs issue; icon id). Remaining: there is still no `seed_runs` record, so the overall run has no durable notion of what already happened. |
 | `SEED-03` | seeding | OPS | Boolean-blindness — `dryRun` is a field, not a behaviour | index.ts:13 | **FIXED** | Fixed 2026-11-29: `dryRun` is gone from `SeedContext`, `createSeedContext` and the CLI call — it was a required boolean that no seeding write path consulted, so a caller could believe the seed was previewable. No half-feature dry run was invented. Tests: seeding/index.test.ts asserts the created context carries no `dryRun`. |
 | `SRV-C-03` | server-01-composition | DDD | Event as notification; no outbox | redis-fanout.ts:23-26; 17/34 void publishes | **OPEN** | Verified 2026-11-29: no outbox; 18 of 45 `eventBus.publish` calls are fire-and-forget `void`, so an event can be lost with the mutation that caused it. |
 | `SRV-C-04` | server-01-composition | AX | Inappropriate intimacy (table + adapter) | 11 files: 6 adapter, 5 schema | **PARTIAL** | Cross-domain *table* imports intact (4 auth/scope files + tenant-registry adapter import documents schema), while adapter imports fell 6→1. |
