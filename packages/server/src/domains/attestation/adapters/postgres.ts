@@ -1,5 +1,6 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
+import { translatePostgresError } from "../../../shared/postgres-errors";
 import type {
   AttestationKind,
   NewReleaseAttestation,
@@ -113,7 +114,11 @@ export function createReleaseAttestationPostgresStore(db: Database): ReleaseAtte
             signingPublicKey: next.signingPublicKey,
             createdAt: next.createdAt,
           })
-          .returning();
+          .returning()
+          // The unique (orgId, sequence) index is the last line of defence behind the advisory lock.
+          .catch((error: unknown) => {
+            throw translatePostgresError(error, { orgId });
+          });
 
         if (!inserted) {
           throw new Error(`release attestation insert returned no row for org ${orgId}`);
