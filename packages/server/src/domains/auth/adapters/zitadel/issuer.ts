@@ -1,6 +1,5 @@
-const DEFAULT_ZITADEL_ISSUER = "http://localhost:8080";
-
-export function zitadelIssuer(): string {
-  const configured = process.env.ZITADEL_ISSUER?.trim();
-  return configured || DEFAULT_ZITADEL_ISSUER;
-}
+/**
+ * Compatibility re-export: the issuer decision moved to `shared/zitadel-issuer` so non-auth layers
+ * do not deep-import this adapter. Keep this file while auth-internal imports still point here.
+ */
+export { zitadelIssuer } from "../../../../shared/zitadel-issuer";

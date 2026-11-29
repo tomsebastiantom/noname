@@ -12,12 +12,12 @@ import {
   ValidationError,
 } from "../../shared/domain-error";
 import { recordAgentTokenRateLimited } from "../../shared/metrics";
+import { zitadelIssuer } from "../../shared/zitadel-issuer";
 import {
   exchangeDelegatedToken,
   serviceAccountToken,
   ZitadelTokenError,
 } from "../../shared/zitadel-token";
-import { zitadelIssuer } from "../auth/adapters/zitadel/issuer";
 import type { AuthorizationPort } from "../auth/ports";
 import type { AgentRegistryStorage, RegisteredAgentRow } from "./adapters/registry-postgres";
 import { ORCHESTRATE_TOOL_IDS } from "./mastra/guards";

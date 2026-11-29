@@ -1,5 +1,5 @@
 import { allowProjectIdFallbackFromEnv, resolveAuthContextFromVerifiedPayload } from "@noname/auth";
-import { zitadelIssuer } from "../auth/adapters/zitadel/issuer";
+import { zitadelIssuer } from "../../shared/zitadel-issuer";
 import { zitadelProjectIdOrNull } from "../auth/adapters/zitadel/project-id";
 import type { AuthorizationPort } from "../auth/ports";
 import { verifyTokenPayload } from "../auth/verified-token";

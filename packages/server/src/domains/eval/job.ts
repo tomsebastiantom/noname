@@ -17,7 +17,7 @@ import {
   readTenantEvalKey,
 } from "@noname/eval";
 import { recordEvalReuse } from "../../shared/metrics";
-import { zitadelIssuer } from "../auth/adapters/zitadel/issuer";
+import { zitadelIssuer } from "../../shared/zitadel-issuer";
 import type { EvidenceService } from "../evidence/ports";
 import { recordGateDecision } from "./gate";
 import type { EvalResultStore } from "./ports";

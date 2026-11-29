@@ -5,8 +5,8 @@
  * the same token does. Cache briefly so a request burst does not hammer the IdP; verification still fails closed
  * when the lookup fails.
  */
-import { zitadelIssuer } from "../domains/auth/adapters/zitadel/issuer";
 import { recordAgentUserInfo } from "./metrics";
+import { zitadelIssuer } from "./zitadel-issuer";
 
 const cache = new Map<string, { expiresAt: number; claims: Record<string, unknown> }>();
 const TTL_MS = 60_000;

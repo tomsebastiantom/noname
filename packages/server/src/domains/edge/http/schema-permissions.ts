@@ -5,8 +5,8 @@ import {
   resolveAuthContextFromVerifiedPayload,
 } from "@noname/auth";
 import type { Context } from "hono";
+import { zitadelIssuer } from "../../../shared/zitadel-issuer";
 import { listProjectAuthorizations } from "../../auth/adapters/zitadel/authorizations";
-import { zitadelIssuer } from "../../auth/adapters/zitadel/issuer";
 import { zitadelProjectIdOrNull } from "../../auth/adapters/zitadel/project-id";
 import { getAssertedIdentity, requireAuthenticatedUser } from "../../auth/http/middleware";
 
