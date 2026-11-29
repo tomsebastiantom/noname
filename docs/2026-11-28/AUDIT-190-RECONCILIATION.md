@@ -25,10 +25,10 @@ generated from the status JSON; the summary is computed from the rows.
 | Severity | Findings | Fixed | Partial | Open | Unverified |
 |---|---|---|---|---|---|
 | S1 | 37 | 8 | 11 | 18 | 0 |
-| S2 | 94 | 33 | 15 | 46 | 0 |
+| S2 | 94 | 33 | 16 | 45 | 0 |
 | S3 | 54 | 10 | 11 | 33 | 0 |
 | S4 | 5 | 1 | 1 | 3 | 0 |
-| **total** | **190** | **52** | **38** | **100** | **0** |
+| **total** | **190** | **52** | **39** | **99** | **0** |
 
 ## S1 (37)
 
@@ -112,7 +112,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `EXT-03` | extensions | SEC/AX | Declarations without enforcement (no grant) | extensions/src/index.ts:15-21 | **OPEN** | Verified 2026-11-29: `ExtensionModule` has no permissions/grant/hostApiVersion; the capability gate is still a boolean `isExtensionInstalled`. |
 | `EXT-04` | extensions | AX/DDD | Ambiguous ownership — two writers, one blob | redis-manifest-store.ts:19-29 | **OPEN** | Verified 2026-11-29: install state is one mutable JSON document written read-modify-write by two writers (documents adapter and tenant worker) with no revision/CAS. |
 | `EXT-05` | extensions | AX/OPS | Lifecycle is a flag flip; no teardown | catalog-loader.ts:105-117 | **OPEN** | Verified 2026-11-29: extension lifecycle is a module-scope `wiredLifecycle` set plus a `window.addEventListener`; listeners are never removed and there is no teardown. |
-| `EXT-06` | extensions | SCALE/SEC | Tenant source compiled in-process; timeout does not cancel | bundler.ts:214-228 | **OPEN** | Verified 2026-11-29: `withBuildTimeout` rejects on a timer without closing the compiler; rspack runs in-process at concurrency 2 by default. |
+| `EXT-06` | extensions | SCALE/SEC | Tenant source compiled in-process; timeout does not cancel | bundler.ts:214-228 | **PARTIAL** | 2026-11-29: the catalog build timeout now disposes the compiler — `withBuildTimeout(promise, onTimeout, ms)` rejects with a typed `BuildTimeoutError` and runs the caller's disposer (`compiler.close`), so a timed-out build no longer keeps consuming a worker after the caller was told it failed. Tests: tenant/adapters/build-timeout.test.ts (timeout disposes once; success and compile error do not dispose). Remaining: rspack still runs in-process at `CATALOG_WORKER_CONCURRENCY` (default 2). |
 | `EXT-07` | extensions | SCALE/SM | Cart read-modify-write + broadcast amplification | cart.ts:209-214 | **OPEN** | Verified 2026-11-29: `saveCartItems` posts the whole client-computed array derived from a prior read with no revision; the update event has 5 dispatch sites and 2 listeners. |
 | `EXT-08` | extensions | AX/SM | Three hand-rolled HTTP clients; no timeout | cart.ts:9-21 | **FIXED** | Fixed 2026-11-29: all thirteen bare `fetch` calls in the extension clients (cart, orders-admin-api, product-content-api) go through `extensionFetch`, which applies a 15s `AbortSignal.timeout` and names the budget on timeout. Tests: extensions/shared/fetch.test.ts (signal present; timeout message) plus a server-side guard that no bare `fetch(` remains in the package. |
 | `FIX-01` | fixtures | AX | Ambiguous ownership — one payload, two manifests, two lifecycles | package.json:16-18 | **OPEN** | @noname/fixtures is still a server devDependency and a seeding runtime dependency; no ownership note. |

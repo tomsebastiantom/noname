@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { ModuleFederationPlugin } from "@module-federation/enhanced/rspack";
 import { rspack } from "@rspack/core";
 import { ValidationError } from "../../../shared/domain-error";
+import { withBuildTimeout } from "./build-timeout";
 
 const MAX_SOURCE_BYTES = 100_000;
 const BUILD_TIMEOUT_MS = 120_000;
@@ -93,7 +94,8 @@ export async function bundleCatalog(input: BundleInput): Promise<BundleOutput> {
   const existing = pendingBuilds.get(key);
   if (existing) return existing;
 
-  const buildPromise = withBuildTimeout(runBuild(input, hash));
+  const build = runBuildWithDisposer(input, hash);
+  const buildPromise = withBuildTimeout(build.promise, build.dispose, BUILD_TIMEOUT_MS);
   pendingBuilds.set(key, buildPromise);
 
   try {
@@ -103,7 +105,23 @@ export async function bundleCatalog(input: BundleInput): Promise<BundleOutput> {
   }
 }
 
-async function runBuild(input: BundleInput, hash: string): Promise<BundleOutput> {
+function runBuildWithDisposer(
+  input: BundleInput,
+  hash: string,
+): { promise: Promise<BundleOutput>; dispose: () => Promise<void> } {
+  let dispose: () => Promise<void> = async () => undefined;
+  const promise = runBuild(input, hash, (next) => {
+    dispose = next;
+  });
+  // The disposer is registered synchronously by runBuild before its promise can settle.
+  return { promise, dispose: () => dispose() };
+}
+
+async function runBuild(
+  input: BundleInput,
+  hash: string,
+  registerDisposer: (dispose: () => Promise<void>) => void = () => undefined,
+): Promise<BundleOutput> {
   const tmpDir = mkdtempSync(join(tmpdir(), "noname-catalog-"));
   const virtualEntry = join(tmpDir, "entry.ts");
 
@@ -154,6 +172,18 @@ async function runBuild(input: BundleInput, hash: string): Promise<BundleOutput>
     },
     devtool: false,
   });
+
+  registerDisposer(
+    () =>
+      new Promise<void>((resolve) => {
+        // Closing releases the watch/compilation state; a late callback after a timeout still needs it.
+        try {
+          compiler.close(() => resolve());
+        } catch {
+          resolve();
+        }
+      }),
+  );
 
   return new Promise<BundleOutput>((resolve, reject) => {
     compiler.run((err, stats) => {
@@ -209,20 +239,4 @@ function cleanup(dir: string): void {
   } catch {
     // best effort
   }
-}
-
-function withBuildTimeout<T>(promise: Promise<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("Catalog build timed out")), BUILD_TIMEOUT_MS);
-    promise.then(
-      (value) => {
-        clearTimeout(timer);
-        resolve(value);
-      },
-      (err) => {
-        clearTimeout(timer);
-        reject(err);
-      },
-    );
-  });
 }

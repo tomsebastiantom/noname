@@ -272,8 +272,8 @@
     "Verified 2026-11-29: extension lifecycle is a module-scope `wiredLifecycle` set plus a `window.addEventListener`; listeners are never removed and there is no teardown."
   ],
   "EXT-06": [
-    "OPEN",
-    "Verified 2026-11-29: `withBuildTimeout` rejects on a timer without closing the compiler; rspack runs in-process at concurrency 2 by default."
+    "PARTIAL",
+    "2026-11-29: the catalog build timeout now disposes the compiler — `withBuildTimeout(promise, onTimeout, ms)` rejects with a typed `BuildTimeoutError` and runs the caller's disposer (`compiler.close`), so a timed-out build no longer keeps consuming a worker after the caller was told it failed. Tests: tenant/adapters/build-timeout.test.ts (timeout disposes once; success and compile error do not dispose). Remaining: rspack still runs in-process at `CATALOG_WORKER_CONCURRENCY` (default 2)."
   ],
   "EXT-07": [
     "OPEN",
