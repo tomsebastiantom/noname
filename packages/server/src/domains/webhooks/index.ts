@@ -1,6 +1,5 @@
-import type { Database } from "../../drizzle";
 import type { SecretsService } from "../secrets/ports";
-import { createWebhooksStorage } from "./adapters/postgres";
+import type { WebhooksStorage } from "./adapters/postgres";
 import { startWebhookOutboundWorker } from "./outbound-worker";
 import { getWebhookOutboundQueue } from "./queue";
 import { createWebhooksRoutes } from "./routes/inbound";
@@ -12,13 +11,14 @@ export type { WebhookOutboundDeliveryDTO, WebhookSubscriptionDTO, WebhooksServic
 export { createWebhooksService } from "./service";
 
 export interface WebhooksDomainDeps {
-  db: Database;
+  /** Built by the composition root (`bootstrap.ts`). */
+  storage: WebhooksStorage;
   secrets: Pick<SecretsService, "putOrgSecret" | "hasOrgSecret" | "getOrgSecret">;
   service?: ReturnType<typeof createWebhooksService>;
 }
 
 export function createWebhooksDomain(deps: WebhooksDomainDeps) {
-  const storage = createWebhooksStorage(deps.db);
+  const storage = deps.storage;
   const outboundQueue = getWebhookOutboundQueue();
   const service =
     deps.service ??

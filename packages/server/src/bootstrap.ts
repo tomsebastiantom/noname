@@ -20,6 +20,7 @@ import { createMastraExecutor } from "./domains/agent/mastra/executor";
 import { parseTaskNotify, taskNotifyVariables } from "./domains/agent/task-notify";
 import { createZitadelAgentProvisioner } from "./domains/agent/zitadel-provisioning";
 import { createAIPipelineDomain } from "./domains/ai-generation";
+import { createAIGenerationStorage } from "./domains/ai-generation/adapters/postgres";
 import { createAnalyticsDomain } from "./domains/analytics";
 import {
   createClickHouseAnalyticsStorage,
@@ -52,6 +53,7 @@ import { createCollabDomain } from "./domains/collab";
 import { createCollabAutomergeChunkStore } from "./domains/collab/collab-automerge-chunk-store";
 import { createDocumentsDomain } from "./domains/documents";
 import { createPostgresDocumentStorage } from "./domains/documents/adapters/postgres";
+import { createAssetStorage } from "./domains/documents/assets/binary";
 import { createStorefrontContentRoutes } from "./domains/documents/routes/storefront-content";
 import { ensureLayoutDefaults } from "./domains/documents/services/layout-defaults";
 import { createEdgeDomain } from "./domains/edge";
@@ -120,6 +122,7 @@ import {
 import { tenantProvisioning as tenantProvisioningTable } from "./domains/tenant-registry/provisioning/schema";
 import { tenantDirectory as tenantDirectoryTable } from "./domains/tenant-registry/schema";
 import { createWebhooksDomain, registerWebhookOutboundRouter } from "./domains/webhooks";
+import { createWebhooksStorage } from "./domains/webhooks/adapters/postgres";
 import { createWorkflowPostgresStore, createWorkflowsDomain } from "./domains/workflows";
 import { createDatabase } from "./drizzle";
 import { setAgentGrantResolver } from "./shared/agent-grant-resolver";
@@ -299,6 +302,7 @@ export async function createApp(): Promise<Hono> {
 
   const docs = createDocumentsDomain({
     storage,
+    assetBinary: createAssetStorage(),
     authorization,
     onContentPublished: async (orgId, type, id) => {
       if (onAuthProviderPublished) {
@@ -465,7 +469,7 @@ export async function createApp(): Promise<Hono> {
   });
 
   const webhooks = createWebhooksDomain({
-    db,
+    storage: createWebhooksStorage(db),
     secrets: secrets.service,
   });
 
@@ -547,7 +551,10 @@ export async function createApp(): Promise<Hono> {
 
   app.route("/api/machines", machines.routes);
 
-  const aiPipeline = createAIPipelineDomain({ db, secrets: secrets.service });
+  const aiPipeline = createAIPipelineDomain({
+    storage: createAIGenerationStorage(db),
+    secrets: secrets.service,
+  });
 
   const agentExecutor = createCompositeAgentExecutor({
     legacy: createLegacyAgentExecutor({

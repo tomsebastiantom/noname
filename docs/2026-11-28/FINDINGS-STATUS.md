@@ -80,13 +80,14 @@ The register labels its findings with debt-style IDs; the labels below are the d
 
 ## 5. Style conformance ([register](../2026-11-27/DDD-ARCHITECTURE-STYLES-EVALUATION.md))
 
-**The composition-root check (row 7) is PARTIAL — all domain *defaults* are gone.** Seventeen domain factories now
+**The composition-root check (row 7) is PARTIAL — all domain *defaults* are gone.** Twenty domain factories now
 receive their adapters/stores from `bootstrap.ts`: `flags`, `attestation`, `release`, `secrets`, `auth`, `collab`,
-`audiences`, `documents`, `machines`, `agent`, `reports`, `tenant-registry` (directory), `tenant-registry/provisioning`,
-`tenant`, `workflows`, `notifications` (storage) and `analytics`. Residuals, recorded rather than claimed closed:
-`notifications` still takes `db` to build its schedule/digest/broadcast repository closures; the stateless comms
-webhook registry builds its seven parsers at module scope; `auth/create-authorization.ts` is an adapter factory
-(called by the root) rather than a domain default.
+`audiences`, `documents` (storage + asset binary), `machines`, `agent`, `reports`, `tenant-registry` (directory),
+`tenant-registry/provisioning`, `tenant`, `workflows`, `notifications` (storage), `analytics`, `webhooks`,
+`ai-generation`. Residuals, recorded rather than claimed closed: `notifications` still takes `db` to build its
+schedule/digest/broadcast repository closures; the stateless comms webhook registry builds its seven parsers at
+module scope; `auth/create-authorization.ts` is an adapter factory (called by the root) rather than a domain
+default.
 
 **The other 12 checks remain open.** They are the same defects as B3/B4/B7: domain depends on
 `hono`/`drizzle`, no application layer, DTOs in the domain, port granularity, exception translation in 15

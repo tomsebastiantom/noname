@@ -1,17 +1,17 @@
-import type { Database } from "../../drizzle";
 import type { SecretsService } from "../secrets/ports";
-import { createAIGenerationStorage } from "./adapters/postgres";
+import type { AIGenerationStorage } from "./adapters/postgres";
 import type { AIPipeline } from "./ports";
 import { createAIPipeline } from "./service";
 
 export interface AIPipelineDomainDeps {
-  db?: Database;
+  /** Built by the composition root (`bootstrap.ts`). */
+  storage?: AIGenerationStorage;
   service?: AIPipeline;
   secrets?: Pick<SecretsService, "resolveLLMProvider">;
 }
 
 export function createAIPipelineDomain(deps: AIPipelineDomainDeps = {}) {
-  const storage = deps.db ? createAIGenerationStorage(deps.db) : undefined;
+  const storage = deps.storage;
   const service =
     deps.service ??
     createAIPipeline({

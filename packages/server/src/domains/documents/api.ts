@@ -1,7 +1,6 @@
 import { Hono } from "hono";
 import type { AuthorizationPort } from "../auth/authorization-port";
 import type { AssetBinaryStorage } from "./assets/binary";
-import { createAssetStorage } from "./assets/binary";
 import type { DocumentService, DocumentStorage } from "./ports";
 import { registerAssetRoutes } from "./routes/assets";
 import { registerContentRoutes } from "./routes/content";
@@ -17,11 +16,11 @@ import { registerTenantSettingsRoutes } from "./routes/tenant-settings";
 export function createDocumentsRoutes(
   service: DocumentService,
   storage: DocumentStorage,
-  binary: AssetBinaryStorage | undefined,
+  binary: AssetBinaryStorage,
   authorization: AuthorizationPort,
 ) {
   const routes = new Hono();
-  const assetBinary = binary ?? createAssetStorage();
+  const assetBinary = binary;
   const deps: DocumentsRouteDeps = { service, storage, authorization };
 
   registerContentTypeRoutes(routes, deps);

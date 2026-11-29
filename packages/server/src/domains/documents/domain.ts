@@ -1,4 +1,3 @@
-import type { Database } from "../../drizzle";
 import type { AuthorizationPort } from "../auth/authorization-port";
 import { createDocumentsRoutes } from "./api";
 import type { AssetBinaryStorage } from "./assets/binary";
@@ -10,7 +9,8 @@ export interface DocumentsDomainDeps {
   /** Built by the composition root (`bootstrap.ts`). */
   storage: DocumentStorage;
   validator?: ContentValidator;
-  assetBinary?: AssetBinaryStorage;
+  /** Built by the composition root (`bootstrap.ts`). */
+  assetBinary: AssetBinaryStorage;
   authorization: AuthorizationPort;
   onContentPublished?: (orgId: string, type: string, id: string) => Promise<void>;
 }
