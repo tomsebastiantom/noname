@@ -1,7 +1,7 @@
 import type { Hono } from "hono";
-import { parseBody } from "../../../shared/parse-body";
-import { notFound, ok } from "../../../shared/respond";
-import { resolveRouteOrgId } from "../../../shared/site-id";
+import { parseBody } from "../../../../shared/parse-body";
+import { notFound, ok } from "../../../../shared/respond";
+import { resolveRouteOrgId } from "../../../../shared/site-id";
 import type { AuthRouteDeps } from "./deps";
 import { loginBodySchema, mfaVerifyBodySchema } from "./schemas";
 

@@ -1,6 +1,7 @@
 import { Hono } from "hono";
-import type { TenantSettingsService } from "../documents/ports";
-import type { AuthService } from "./ports";
+import type { TenantSettingsService } from "../../documents/ports";
+import type { AuthService } from "../ports";
+import type { ScopeService } from "../scope/service";
 import { registerAuthAccountRoutes } from "./routes/account";
 import { registerAuthConfigRoutes } from "./routes/config";
 import type { AuthRouteDeps } from "./routes/deps";
@@ -10,7 +11,6 @@ import { registerAuthOAuthRoutes } from "./routes/oauth";
 import { registerAuthScopeRoutes } from "./routes/scope";
 import { registerAuthSessionRoutes } from "./routes/session";
 import { registerAuthTeamRoutes } from "./routes/team";
-import type { ScopeService } from "./scope/service";
 
 export function createAuthRoutes(
   service: AuthService,

@@ -1,8 +1,8 @@
 import type { Hono } from "hono";
-import { parseBody } from "../../../shared/parse-body";
-import { notFound, ok } from "../../../shared/respond";
-import { resolveRouteOrgId } from "../../../shared/site-id";
-import { requireAuthenticatedUser } from "../guards";
+import { parseBody } from "../../../../shared/parse-body";
+import { notFound, ok } from "../../../../shared/respond";
+import { resolveRouteOrgId } from "../../../../shared/site-id";
+import { requireAuthenticatedUser } from "../../guards";
 import type { AuthRouteDeps } from "./deps";
 import { mfaEnrollmentConfirmSchema } from "./schemas";
 

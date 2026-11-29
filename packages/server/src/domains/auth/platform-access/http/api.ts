@@ -1,16 +1,16 @@
 import { PERMISSIONS } from "@noname/auth";
 import { Hono } from "hono";
 import { z } from "zod";
-import { ok } from "../../../shared/respond";
-import type { EvidenceService } from "../../evidence/ports";
-import { requirePlatformOperator } from "../platform-guard";
+import { ok } from "../../../../shared/respond";
+import type { EvidenceService } from "../../../evidence/ports";
+import { requirePlatformOperator } from "../../platform-guard";
 import {
   CREDENTIAL_ACTIONS,
   CREDENTIAL_SUBJECT_TYPE,
   type CredentialAction,
   type CredentialEventInput,
-} from "./actions";
-import { type CredentialGrant, readRecordedGrants, reconcileGrants } from "./service";
+} from "../actions";
+import { type CredentialGrant, readRecordedGrants, reconcileGrants } from "../service";
 
 const eventSchema = z.object({
   action: z.enum(Object.values(CREDENTIAL_ACTIONS) as [CredentialAction, ...CredentialAction[]]),

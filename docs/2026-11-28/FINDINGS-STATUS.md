@@ -89,13 +89,16 @@ schedule/digest/broadcast repository closures; the stateless comms webhook regis
 module scope; `auth/create-authorization.ts` is an adapter factory (called by the root) rather than a domain
 default.
 
-**S1 is partially addressed:** the `flags`, `machines`, `agent`, `tenant`, `attestation`, `analytics`,
-`notifications`, `webhooks`, `documents`, `reports`, `eval`, `capabilities`, `forms`, `release`, `audiences`, `tenant-registry` (both its directory and provisioning APIs) `preview`, `schedules`, `edge`, `evidence`, `workflows`, `integrations` and `collab` (via a transport-neutral `CollabSocket` port) domains now keep their HTTP layers (`api.ts` where
-present, `routes/`; flags also moved its SSE listener) under `domains/<name>/http/`, so every `hono`
-import in those domains is confined to that folder. The tenant move lifted `ClientBundleResolver` into
-`tenant/ports.ts`; the analytics move relocated its Hono-`Context` helpers and two HTTP tests; the
-documents move also replaced a bootstrap deep import of a route file with a domain-barrel export. The
-other domains still keep `api.ts`/`routes/` at the domain root.
+**S1 is partially addressed:** twenty-three domains keep their HTTP layers under
+`domains/<name>/http/` — `flags`, `machines`, `agent`, `tenant`, `attestation`, `analytics`,
+`notifications`, `webhooks`, `documents`, `reports`, `eval`, `capabilities`, `forms`, `release`,
+`audiences`, `tenant-registry`, `preview`, `schedules`, `edge`, `evidence`, `workflows`,
+`integrations` and `collab` (the last via a transport-neutral `CollabSocket` port). `auth` moved its
+route modules (including `platform-access`) there too. Every `hono` import in those domains is
+confined to `http/` except auth's shared Context-coupled middleware, which is blocked on the decision
+in §10. The tenant move lifted `ClientBundleResolver` into `tenant/ports.ts`; the analytics move
+relocated its Hono-`Context` helpers and two HTTP tests; the documents move replaced a bootstrap deep
+import of a route file with a domain-barrel export.
 
 **The other 12 checks remain open.** They are the same defects as B3/B4/B7: domain depends on
 `hono`/`drizzle`, no application layer, DTOs in the domain, port granularity, exception translation in 15
@@ -153,3 +156,4 @@ See [BOOTSTRAP-AND-MANIFEST](BOOTSTRAP-AND-MANIFEST.md).
 - **CI added:** `.github/workflows/ci.yml` runs `pnpm verify` (biome check, workspace typecheck, the full vitest suite) on push to `main` and on pull requests. `main` was not lint-clean when this landed (13 biome findings, mostly formatting drift); they are fixed in the same commit, so the workflow is green from its first run.
 - **Not yet in CI:** the architecture boundary rule (B3 step 5 / B7). It is red on today's tree by design; it lands after the boundary pass closes. The tool choice is still open (dependency-cruiser install vs a repo-owned script).
 | `schedules` mutation methods accept `actorId` and discard it | `domains/schedules/service.ts` (`remove`, `setPaused`, `setDryRun`) | **DISCOVERED (pre-existing)** -- the audit trail for who paused/removed a schedule is dropped; needs a decision on the audit sink before wiring it |
+| Auth's shared HTTP middleware (`guards`, `deny-unless`, `platform-guard`, `token-source`, `verified-token`, `edge-assertion`) is deep-imported by ~55 call sites. The constraint is the import surface, not a cycle: the six files import only `shared/*`, `auth/adapters/*` and `@noname/auth`, but the auth barrel drags in `documents/ports`, `notifications` and `drizzle`, so exporting them through it would make every HTTP route transitively import the composition root | `domains/auth/*.ts` | **BLOCKED ON DECISION** -- (a) move to `auth/http/` and let callers deep-import it (violates the surface rule), (b) create a `shared/http/` middleware module that depends only on auth ports and permission types (cleanest; new folder, no install), (c) pass guard capabilities through route deps. Recommendation: (b). |

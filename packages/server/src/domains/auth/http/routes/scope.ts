@@ -1,8 +1,8 @@
 import type { Hono } from "hono";
-import { parseBody } from "../../../shared/parse-body";
-import { created, notFound, ok } from "../../../shared/respond";
-import { resolveRouteOrgId } from "../../../shared/site-id";
-import type { ScopeService } from "../scope/service";
+import { parseBody } from "../../../../shared/parse-body";
+import { created, notFound, ok } from "../../../../shared/respond";
+import { resolveRouteOrgId } from "../../../../shared/site-id";
+import type { ScopeService } from "../../scope/service";
 import { type AuthRouteDeps, requireScopeOrAuthManage } from "./deps";
 import { scopeCatalogSchema } from "./schemas";
 

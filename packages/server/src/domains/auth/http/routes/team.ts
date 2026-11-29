@@ -1,7 +1,7 @@
 import type { Hono } from "hono";
-import { parseBody } from "../../../shared/parse-body";
-import { created, notFound, ok } from "../../../shared/respond";
-import { resolveRouteOrgId } from "../../../shared/site-id";
+import { parseBody } from "../../../../shared/parse-body";
+import { created, notFound, ok } from "../../../../shared/respond";
+import { resolveRouteOrgId } from "../../../../shared/site-id";
 import { type AuthRouteDeps, requireScopeOrAuthManage } from "./deps";
 import { assertCanAssignRole } from "./role-guards";
 import { staffInviteSchema, teamRoleUpdateSchema } from "./schemas";

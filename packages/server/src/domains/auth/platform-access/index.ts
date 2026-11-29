@@ -1,7 +1,7 @@
 import type { EvidenceService } from "../../evidence/ports";
 import { listProjectAuthorizations } from "../adapters/zitadel/authorizations";
 import type { CredentialEventInput } from "./actions";
-import { createPlatformAccessRoutes } from "./api";
+import { createPlatformAccessRoutes } from "./http/api";
 import {
   type CredentialGrant,
   readRecordedGrants,
