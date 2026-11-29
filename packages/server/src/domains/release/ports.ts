@@ -106,6 +106,8 @@ export type ClientBundleRef = {
   url: string;
   hash: string;
   version: string;
+  /** The release's platform version — what `bootstrap.platform.version` reports. */
+  platformVersion: string;
 };
 
 export interface PointerStore {

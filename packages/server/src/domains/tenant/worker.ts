@@ -4,8 +4,9 @@ import { BULLMQ_QUEUES } from "../../shared/bullmq-queues";
 import { registerBullmqWorker } from "../../shared/bullmq-workers";
 import { getRedisConnection } from "../../shared/redis";
 import { workerConcurrency, workersEnabled } from "../../shared/worker-runtime";
+import type { TenantSettingsService } from "../documents/ports";
 import { bundleCatalog } from "./adapters/bundler";
-import type { ManifestStore } from "./adapters/manifest-store";
+import type { CatalogBuildStore } from "./adapters/build-store";
 import type { CatalogBundleStorage } from "./adapters/r2";
 import type { CatalogBuildJobData } from "./queue";
 
@@ -13,7 +14,8 @@ const tracer = trace.getTracer("tenant-catalog-worker");
 
 export function startCatalogBuildWorker(
   storage: CatalogBundleStorage,
-  manifestStore: ManifestStore,
+  buildStore: CatalogBuildStore,
+  tenantSettings?: Pick<TenantSettingsService, "get" | "upsert">,
 ): Worker<CatalogBuildJobData> | null {
   if (!workersEnabled()) return null;
 
@@ -33,7 +35,7 @@ export function startCatalogBuildWorker(
             span.setAttribute("tenant.org_id", orgId);
             span.setAttribute("tenant.component", name);
 
-            await manifestStore.setBuildStatus(buildId, "running");
+            await buildStore.setBuildStatus(buildId, "running");
 
             try {
               const output = await bundleCatalog({
@@ -55,21 +57,30 @@ export function startCatalogBuildWorker(
                 "application/javascript",
               );
 
-              await manifestStore.addComponent(orgId, {
-                name: orgId,
-                url: entryUrl,
-                hash: output.hash,
-                version: 1,
-              });
+              // The build output is the tenant's own remote entry. It is durable in tenant settings now
+              // (a release pointer, if one exists, still wins on read).
+              if (tenantSettings) {
+                const current = await tenantSettings.get(orgId);
+                const { id: _id, orgId: _currentOrg, ...rest } = current;
+                await tenantSettings.upsert(orgId, {
+                  ...rest,
+                  privateEntry: {
+                    name: orgId,
+                    url: entryUrl,
+                    hash: output.hash,
+                    version: 1,
+                  },
+                });
+              }
 
-              await manifestStore.setBuildStatus(buildId, "completed", {
+              await buildStore.setBuildStatus(buildId, "completed", {
                 remoteEntry: { filename: output.remoteEntry.filename, url: entryUrl },
                 hash: output.hash,
               });
             } catch (err) {
               span.recordException(err as Error);
               span.setStatus({ code: SpanStatusCode.ERROR });
-              await manifestStore.setBuildStatus(buildId, "failed", {
+              await buildStore.setBuildStatus(buildId, "failed", {
                 error: err instanceof Error ? err.message : "unknown error",
               });
               throw err;

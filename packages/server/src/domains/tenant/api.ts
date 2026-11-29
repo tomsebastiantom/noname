@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import type { TenantSettingsService } from "../documents/ports";
 import type { TenantCatalogService } from "./ports";
-import { registerTenantCatalogRoutes } from "./routes/catalog";
+import { registerTenantBootstrapRoutes } from "./routes/bootstrap";
 import { registerTenantComponentRoutes } from "./routes/components";
 import type { ClientBundleResolver, TenantRouteDeps } from "./routes/deps";
 import { registerTenantPublishableKeyRoutes } from "./routes/publishable-key";
@@ -16,7 +16,7 @@ export function createTenantRoutes(
   const deps: TenantRouteDeps = { service, tenantSettings, clientBundle };
 
   registerTenantResolveRoutes(routes, deps);
-  registerTenantCatalogRoutes(routes, deps);
+  registerTenantBootstrapRoutes(routes, deps);
   registerTenantComponentRoutes(routes, deps);
   registerTenantPublishableKeyRoutes(routes, deps);
 

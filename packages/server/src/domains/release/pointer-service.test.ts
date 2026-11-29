@@ -189,6 +189,7 @@ describe("tenant release pointer", () => {
       url: "tenants/org-1/releases/r_1/remoteEntry.js",
       hash: "sha256:r_1",
       version: "r_1",
+      platformVersion: "v1",
     });
   });
 

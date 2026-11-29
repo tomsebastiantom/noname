@@ -1,60 +1,173 @@
 import { describe, expect, it } from "vitest";
-import type { ManifestStore } from "./adapters/manifest-store";
-import type { CatalogManifest } from "./ports";
+import type { TenantSettingsService, TenantSettingsView } from "../documents/ports";
+import type { ClientBundleRef } from "../release/ports";
+import type { CatalogBuildStore } from "./adapters/build-store";
+import type { TenantManifest } from "./ports";
 import { createTenantCatalogService } from "./service";
 
-const STORED: CatalogManifest = { platform: { version: "1", hash: "abc123" }, extensions: [] };
-const DEFAULT_MANIFEST: CatalogManifest = {
+const DEFAULT_MANIFEST: TenantManifest = {
   platform: { version: "1", hash: "init" },
   extensions: [],
 };
 
-function store(overrides: Partial<ManifestStore> = {}): ManifestStore {
+const buildStore: CatalogBuildStore = {
+  async setBuildStatus() {},
+  async getBuildStatus() {
+    return null;
+  },
+};
+
+function settings(overrides: Partial<TenantSettingsView> = {}): TenantSettingsService {
+  const view: TenantSettingsView = {
+    id: "doc-1",
+    orgId: "org-1",
+    slug: "yogastore",
+    locales: ["en-US"],
+    defaultLocale: "en-US",
+    seo: {},
+    integrations: {},
+    auth: {} as TenantSettingsView["auth"],
+    branding: {},
+    extensions: [],
+    privateEntry: null,
+    publishableKey: null,
+    ...overrides,
+  };
   return {
     async get() {
+      return view;
+    },
+    async upsert() {
+      return { ...view, id: "doc-1" };
+    },
+    async resolveStoreSlug() {
       return null;
     },
-    async set() {},
-    async addComponent() {},
-    async removeComponent() {},
-    async setBuildStatus() {},
-    async getBuildStatus() {
+    async findOrgIdByOAuthConnectionId() {
       return null;
     },
-    ...overrides,
   };
 }
 
-describe("getManifest", () => {
-  it("returns the stored manifest", async () => {
-    const service = createTenantCatalogService(
-      store({
-        async get() {
-          return STORED;
-        },
-      }),
-    );
-
-    await expect(service.getManifest("org-1")).resolves.toEqual(STORED);
+function bundle(overrides: Partial<ClientBundleRef> = {}): () => Promise<ClientBundleRef> {
+  return async () => ({
+    releaseId: "r_1",
+    url: "tenants/org-1/releases/r_1/remoteEntry.js",
+    hash: "sha256:r_1",
+    version: "r_1",
+    platformVersion: "v7",
+    ...overrides,
   });
+}
 
-  it("returns the default manifest on a miss", async () => {
-    const service = createTenantCatalogService(store());
+describe("getManifest (composed, never stored)", () => {
+  it("returns the default manifest with no settings and no release", async () => {
+    const service = createTenantCatalogService({ buildStore });
 
     await expect(service.getManifest("org-1")).resolves.toEqual(DEFAULT_MANIFEST);
   });
 
-  it("treats a cache outage as a miss instead of failing the request", async () => {
-    // The cache connection rejects fast while Redis is down (maxRetriesPerRequest: 1). A tenant
-    // manifest is a cache, so that rejection must not turn into a failed storefront request.
-    const service = createTenantCatalogService(
-      store({
-        async get() {
-          throw new Error("Reached the max retries per request limit (which is 1)");
-        },
+  it("reports the tenant's extensions from settings", async () => {
+    const service = createTenantCatalogService({
+      buildStore,
+      tenantSettings: settings({ extensions: ["commerce"] }),
+    });
+
+    await expect(service.getManifest("org-1")).resolves.toEqual({
+      platform: { version: "1", hash: "init" },
+      extensions: ["commerce"],
+    });
+  });
+
+  it("projects platform and private from the release pointer", async () => {
+    const service = createTenantCatalogService({
+      buildStore,
+      tenantSettings: settings({ extensions: ["commerce"] }),
+      clientBundle: bundle(),
+    });
+
+    await expect(service.getManifest("org-1")).resolves.toEqual({
+      platform: { version: "v7", hash: "sha256:r_1" },
+      extensions: ["commerce"],
+      private: {
+        name: "release",
+        url: "tenants/org-1/releases/r_1/remoteEntry.js",
+        hash: "sha256:r_1",
+        version: "r_1",
+      },
+    });
+  });
+
+  it("falls back to the tenant's own built entry when there is no release", async () => {
+    const service = createTenantCatalogService({
+      buildStore,
+      tenantSettings: settings({
+        privateEntry: { name: "org-1", url: "tenants/org-1/remoteEntry.js", hash: "h1", version: 1 },
       }),
-    );
+    });
+
+    const manifest = await service.getManifest("org-1");
+    expect(manifest.private).toEqual({
+      name: "org-1",
+      url: "tenants/org-1/remoteEntry.js",
+      hash: "h1",
+      version: 1,
+    });
+  });
+
+  it("prefers the release over the tenant's own entry", async () => {
+    const service = createTenantCatalogService({
+      buildStore,
+      tenantSettings: settings({
+        privateEntry: { name: "org-1", url: "tenants/org-1/remoteEntry.js", hash: "h1", version: 1 },
+      }),
+      clientBundle: bundle(),
+    });
+
+    const manifest = await service.getManifest("org-1");
+    expect(manifest.private?.name).toBe("release");
+  });
+
+  it("degrades to the default manifest when settings fail", async () => {
+    // A settings outage must not fail the storefront boot; the manifest is a view over data that
+    // may be briefly unavailable.
+    const service = createTenantCatalogService({
+      buildStore,
+      tenantSettings: {
+        ...settings(),
+        async get() {
+          throw new Error("settings unavailable");
+        },
+      },
+    });
 
     await expect(service.getManifest("org-1")).resolves.toEqual(DEFAULT_MANIFEST);
+  });
+});
+
+describe("removeComponent", () => {
+  it("clears privateEntry with an explicit null (a release pointer is untouched)", async () => {
+    let written: unknown = undefined;
+    const service = createTenantCatalogService({
+      buildStore,
+      tenantSettings: {
+        ...settings({
+          privateEntry: {
+            name: "org-1",
+            url: "tenants/org-1/remoteEntry.js",
+            hash: "h1",
+            version: 1,
+          },
+        }),
+        async upsert(_orgId, data) {
+          written = data;
+          return { ...settings().get("org-1") } as never;
+        },
+      },
+    });
+
+    await service.removeComponent("org-1", "org-1");
+
+    expect((written as { privateEntry: unknown }).privateEntry).toBeNull();
   });
 });

@@ -1,38 +1,74 @@
 import { randomUUID } from "node:crypto";
 import { injectTraceCarrier } from "../../shared/bullmq-trace";
-import type { ManifestStore } from "./adapters/manifest-store";
-import type { CatalogManifest, TenantCatalogService } from "./ports";
+import type { TenantSettingsService } from "../documents/ports";
+import type { CatalogBuildStore } from "./adapters/build-store";
+import type { TenantCatalogService, TenantManifest } from "./ports";
 import { getCatalogBuildQueue } from "./queue";
+import type { ClientBundleResolver } from "./routes/deps";
 
-export function createTenantCatalogService(manifestStore: ManifestStore): TenantCatalogService {
+export interface TenantCatalogDeps {
+  buildStore: CatalogBuildStore;
+  /** Optional in tests: without it the manifest reports no extensions. */
+  tenantSettings?: Pick<TenantSettingsService, "get" | "upsert">;
+  /** Release pointer projection; without it `private` falls back to the tenant's own built entry. */
+  clientBundle?: ClientBundleResolver;
+}
+
+const DEFAULT_PLATFORM = { version: "1", hash: "init" };
+
+/**
+ * The manifest is composed, never read from a store (docs/2026-11-28/BOOTSTRAP-AND-MANIFEST.md):
+ *
+ *   platform   ← release pointer (platformVersion + client_bundle digest), else `1/init`
+ *   extensions ← tenant settings (authoritative, in-process cached)
+ *   private    ← release pointer's client_bundle, else the tenant's own built entry
+ *
+ * Every read is defensive: a settings or release failure degrades to the default manifest instead of
+ * failing the storefront boot. That is the same rule the old cache had, applied to real sources.
+ */
+export function createTenantCatalogService(deps: TenantCatalogDeps): TenantCatalogService {
+  const { buildStore, tenantSettings, clientBundle } = deps;
+
+  async function settingsFor(orgId: string) {
+    if (!tenantSettings) return null;
+    try {
+      return await tenantSettings.get(orgId);
+    } catch {
+      return null;
+    }
+  }
+
+  async function bundleFor(orgId: string) {
+    if (!clientBundle) return null;
+    try {
+      return await clientBundle(orgId);
+    } catch {
+      return null;
+    }
+  }
+
   return {
-    async getManifest(orgId): Promise<CatalogManifest> {
-      // The manifest is a cache, so a Redis outage must not become a tenant outage. The cache
-      // connection rejects fast (see shared/redis.ts) instead of queueing; catching that here turns
-      // a failed read into the same default a miss produces, which is what keeps the storefront up
-      // while Redis is briefly unavailable.
-      let existing: CatalogManifest | null = null;
-      try {
-        existing = await manifestStore.get(orgId);
-      } catch {
-        existing = null;
-      }
-      if (existing) return existing;
+    async getManifest(orgId): Promise<TenantManifest> {
+      const [settings, bundle] = await Promise.all([settingsFor(orgId), bundleFor(orgId)]);
+
+      // A release owns the bundle when one is assigned; the tenant's own built entry is the fallback.
+      const remote = bundle
+        ? { name: "release", url: bundle.url, hash: bundle.hash, version: bundle.version }
+        : (settings?.privateEntry ?? undefined);
 
       return {
-        platform: { version: "1", hash: "init" },
-        extensions: [],
+        platform: bundle
+          ? { version: bundle.platformVersion, hash: bundle.hash }
+          : { ...DEFAULT_PLATFORM },
+        extensions: settings?.extensions ?? [],
+        ...(remote ? { private: remote } : {}),
       };
-    },
-
-    async setManifest(orgId, manifest) {
-      await manifestStore.set(orgId, manifest);
     },
 
     async publishComponent(orgId, name, source) {
       const buildId = randomUUID();
 
-      await manifestStore.setBuildStatus(buildId, "pending");
+      await buildStore.setBuildStatus(buildId, "pending");
 
       const queue = getCatalogBuildQueue();
       await queue.add(
@@ -54,11 +90,15 @@ export function createTenantCatalogService(manifestStore: ManifestStore): Tenant
     },
 
     async getBuildStatus(_orgId, buildId) {
-      return manifestStore.getBuildStatus(buildId);
+      return buildStore.getBuildStatus(buildId);
     },
 
     async removeComponent(orgId, _name) {
-      await manifestStore.removeComponent(orgId, _name);
+      if (!tenantSettings) return;
+      // Clearing `privateEntry` is an explicit null, not an omission — the adapter distinguishes them.
+      const current = await tenantSettings.get(orgId);
+      const { id: _id, orgId: _currentOrg, ...rest } = current;
+      await tenantSettings.upsert(orgId, { ...rest, privateEntry: null });
     },
   };
 }

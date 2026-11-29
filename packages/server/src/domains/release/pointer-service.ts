@@ -152,6 +152,7 @@ export function createReleasePointerService(
         url: artifact.ref,
         hash: artifact.digest,
         version: release.id,
+        platformVersion: release.platformVersion,
       };
     },
 

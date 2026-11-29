@@ -9,7 +9,7 @@ export const PUBLIC_ROUTES: PublicRoute[] = [
   /** Anonymous storefront schema; proxy validates any supplied JWT optionally. */
   { method: "GET", pattern: /^\/api\/edge\/schema\/[^/]+$/ },
   { method: "GET", pattern: /^\/api\/tenants\/resolve\/[^/]+$/ },
-  { method: "GET", pattern: /^\/api\/tenants\/[^/]+\/catalog$/ },
+  { method: "GET", pattern: /^\/api\/tenants\/[^/]+\/bootstrap$/ },
   { method: "GET", pattern: /^\/api\/auth\/[^/]+\/config$/ },
   { method: "GET", pattern: /^\/api\/auth\/[^/]+\/idp\/[^/]+\/start$/ },
   /** Anonymous storefront flag metadata (safe fields only — no targeting config). */
