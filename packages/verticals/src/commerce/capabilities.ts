@@ -612,7 +612,16 @@ const checkoutInput = z.object({
   metadata: z.record(z.string(), z.string().max(200)).default({}),
 });
 
-const orderStates = ["paid", "cancelled", "fulfilled"] as const;
+// Must match the cart machine's order states (extensions/src/commerce/machines/cart.json). A stale
+// copy here made `isOrderInstance` reject `refund_pending`, so a refund could not be confirmed.
+const orderStates = [
+  "paid",
+  "cancelled",
+  "fulfilled",
+  "refund_pending",
+  "refunded",
+  "payment_failed",
+] as const;
 const orderSearchInput = z.object({
   search: z.string().trim().max(120).optional(),
   status: z.enum(orderStates).optional(),
@@ -1053,7 +1062,7 @@ export function createCommerceCapabilities(deps: {
       const input = refundOrderInput.parse(rawInput);
       const instance = await deps.machines.getInstance(context.orgId, input.orderId);
       if (!instance || !isOrderInstance(instance)) throw new Error("Order not found");
-      if (instance.currentState !== "paid") {
+      if (instance.currentState !== "paid" && instance.currentState !== "refund_pending") {
         throw new Error("Only a paid order can be refunded");
       }
 
@@ -1066,57 +1075,120 @@ export function createCommerceCapabilities(deps: {
         throw new Error("Order has no provider payment reference; refund cannot be confirmed");
       }
 
-      const snapshot = orderSnapshot(instance);
-      const currency = snapshot?.currency ?? readString(orderContext.checkoutCurrency) ?? "CAD";
-      const capturedMinor =
-        snapshot?.totalMinor ??
-        (Number.isSafeInteger(orderContext.checkoutAmount)
-          ? Number(orderContext.checkoutAmount)
-          : null);
-      const amountMinor = input.amountMinor ?? capturedMinor ?? undefined;
-      if (amountMinor !== undefined) {
-        if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0) {
-          throw new Error("Refund amount must be a positive integer in minor units");
-        }
-        if (capturedMinor !== null && amountMinor > capturedMinor) {
-          throw new Error("Refund amount exceeds the captured amount");
-        }
-      }
-
       const providerName = (readString(orderContext.checkoutProvider) ?? "stripe").toLowerCase();
       const provider = deps.refundProviders?.[providerName];
       if (!provider) throw new Error("Refund provider is not configured");
 
+      /**
+       * The state write comes first, and that order is the whole point.
+       *
+       * This used to call the provider and then transition the order, so a failed commit left an
+       * external refund with no recorded state — money out, order still "paid". Now the order enters
+       * `refund_pending` *before* the network call, the provider idempotency key is derived from that
+       * pending revision (a retry of the same command cannot double-refund), and the provider result
+       * completes the transition. A resume after a crash sees `refund_pending`, reuses the stored
+       * revision and amount, and confirms; the provider webhook (`REFUND_CONFIRMED`) is a second path
+       * to the same completion.
+       */
+      let refundRevision: number;
+      let amountMinor: number | undefined;
+      let currency: string;
+      if (instance.currentState === "refund_pending") {
+        const storedRevision = orderContext.refundRevision;
+        if (!Number.isSafeInteger(storedRevision)) {
+          throw new Error(
+            "Refund is pending without a recorded revision; confirm it from the provider",
+          );
+        }
+        refundRevision = storedRevision as number;
+        amountMinor = Number.isSafeInteger(orderContext.refundAmountMinor)
+          ? (orderContext.refundAmountMinor as number)
+          : undefined;
+        currency = readString(orderContext.refundCurrency) ?? "CAD";
+      } else {
+        const snapshot = orderSnapshot(instance);
+        currency = snapshot?.currency ?? readString(orderContext.checkoutCurrency) ?? "CAD";
+        const capturedMinor =
+          snapshot?.totalMinor ??
+          (Number.isSafeInteger(orderContext.checkoutAmount)
+            ? Number(orderContext.checkoutAmount)
+            : null);
+        amountMinor = input.amountMinor ?? capturedMinor ?? undefined;
+        if (amountMinor !== undefined) {
+          if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0) {
+            throw new Error("Refund amount must be a positive integer in minor units");
+          }
+          if (capturedMinor !== null && amountMinor > capturedMinor) {
+            throw new Error("Refund amount exceeds the captured amount");
+          }
+        }
+
+        refundRevision = instance.revision ?? 1;
+        await deps.machines.transition(
+          context.orgId,
+          input.orderId,
+          "REFUND_ORDER",
+          {
+            actorId: context.actorId,
+            refundRevision,
+            refundAmountMinor: amountMinor,
+            refundCurrency: currency,
+            refundReason: input.reason,
+            operationId: context.idempotencyKey,
+          },
+          input.expectedRevision,
+        );
+      }
+
       const orderRef = readString(orderContext.orderRef) ?? `order:${instance.id}`;
-      const result = await provider.createRefund(
-        {
-          orgId: context.orgId,
-          integrationId: providerName,
-          paymentReference,
-          amountMinor,
-          // Stable per revision: a retry of the same command cannot double-refund.
-          idempotencyKey: `commerce-refund:${instance.id}:${instance.revision ?? 1}`,
-          machineInstanceId: instance.id,
-          orderRef,
-        },
-        deps.integrations.proxyProvider,
+      let result: Awaited<ReturnType<RefundProviderAdapter["createRefund"]>>;
+      try {
+        result = await provider.createRefund(
+          {
+            orgId: context.orgId,
+            integrationId: providerName,
+            paymentReference,
+            amountMinor,
+            // Stable per pending revision: a retry of the same command cannot double-refund.
+            idempotencyKey: `commerce-refund:${instance.id}:${refundRevision}`,
+            machineInstanceId: instance.id,
+            orderRef,
+          },
+          deps.integrations.proxyProvider,
+        );
+      } catch (cause) {
+        // Return the order to `paid` so the failure is visible and retryable. If this transition
+        // itself fails the order stays `refund_pending`, which the provider webhook can resolve.
+        try {
+          const pending = await deps.machines.getInstance(context.orgId, input.orderId);
+          if (pending && isOrderInstance(pending) && pending.currentState === "refund_pending") {
+            await deps.machines.transition(
+              context.orgId,
+              input.orderId,
+              "REFUND_FAILED",
+              { refundError: cause instanceof Error ? cause.message : String(cause) },
+              pending.revision ?? input.expectedRevision,
+            );
+          }
+        } catch {
+          // Keep the original failure: the pending state is recoverable via the webhook.
+        }
+        throw cause;
+      }
+
+      const pending = await deps.machines.getInstance(context.orgId, input.orderId);
+      if (!pending || !isOrderInstance(pending)) throw new Error("Order not found");
+      await deps.machines.transition(
+        context.orgId,
+        input.orderId,
+        "REFUND_CONFIRMED",
+        { refundReference: result.refundReference, refundAmountMinor: amountMinor },
+        pending.revision ?? input.expectedRevision,
       );
 
-      return changeOrderState(
-        deps.machines,
-        context,
-        input.orderId,
-        input.expectedRevision,
-        "REFUND_ORDER",
-        {
-          actorId: context.actorId,
-          amountMinor,
-          currency,
-          refundReference: result.refundReference,
-          reason: input.reason,
-          operationId: context.idempotencyKey,
-        },
-      );
+      const confirmed = await deps.machines.getInstance(context.orgId, input.orderId);
+      if (confirmed && isOrderInstance(confirmed)) return toOrderSummary(confirmed);
+      throw new Error("Order transition result is unavailable");
     },
     "commerce.inventory.reserve": async (rawInput, context) => {
       const input = z

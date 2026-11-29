@@ -684,12 +684,12 @@
     "Unknown kid forces a refresh with no min interval; ZITADEL credentials still come from four paths."
   ],
   "VER-01": [
-    "OPEN",
-    "Re-scoped 2026-11-29: `commerce/capabilities.ts:615` hardcodes `orderStates = [paid, cancelled, fulfilled]` while `extensions/src/commerce/machines/cart.json` defines six states including `refund_pending`, `refunded`, `payment_failed`. The hardcoded list is already stale."
+    "PARTIAL",
+    "2026-11-29: the hardcoded `orderStates` list was stale (missing refund_pending/refunded/payment_failed), which made `isOrderInstance` reject an order the moment a refund started; it now matches cart.json. The duplication itself (a code copy of the machine's state list) remains and is the remaining half."
   ],
   "VER-02": [
-    "OPEN",
-    "Re-scoped 2026-11-29: the refund capability calls `provider.createRefund(...)` before `changeOrderState` commits the transition; a failed commit leaves an external refund with no order state change."
+    "FIXED",
+    "Fixed 2026-11-29: refund now commits `refund_pending` first (REFUND_ORDER carries the refund revision/amount), calls the provider with an idempotency key derived from that revision, then completes with REFUND_CONFIRMED or returns to `paid` with REFUND_FAILED. A resume reuses the stored revision; the provider webhook is a second completion path. Tests: refund-flow.test.ts (order-before-provider, failure, resume); all fail on the parent."
   ],
   "VER-03": [
     "OPEN",

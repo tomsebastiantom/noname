@@ -24,11 +24,11 @@ generated from the status JSON; the summary is computed from the rows.
 
 | Severity | Findings | Fixed | Partial | Open | Unverified |
 |---|---|---|---|---|---|
-| S1 | 37 | 7 | 10 | 20 | 0 |
+| S1 | 37 | 8 | 11 | 18 | 0 |
 | S2 | 94 | 6 | 8 | 80 | 0 |
 | S3 | 54 | 0 | 1 | 53 | 0 |
 | S4 | 5 | 0 | 1 | 4 | 0 |
-| **total** | **190** | **13** | **20** | **157** | **0** |
+| **total** | **190** | **14** | **21** | **155** | **0** |
 
 ## S1 (37)
 
@@ -66,8 +66,8 @@ generated from the status JSON; the summary is computed from the rows.
 | `SRV-DO-02` | server-06-data-and-release | AX | Leaky abstraction / hidden temporal coupling | domains/edge/service.ts:259 | **OPEN** | Verified 2026-11-29: `edge/service.ts` still calls `analytics.ingestServerEvent(...)` inline in the render path (hidden coupling to another domain). |
 | `SRV-DO-03` | server-06-data-and-release | OPS | Dead code (verifier never called) | domains/evidence/chain.ts:89 | **OPEN** | Verified 2026-11-29: `verifyAuditChain` exists but is referenced only by its own tests; no route, worker or startup check runs it. |
 | `SRV-DO-05` | server-06-data-and-release | SEC | Dead declaration (capability never checked) | domains/reports/datasets.ts:30 | **PARTIAL** | 2026-11-29: enforcement moved to the service seam — createExport and downloadLink take the actor permissions and throw 403 without the dataset permission, so HTTP export and link minting are gated. The workflow export seam carries no actor permissions and now fails closed (visible error) pending decision §16. |
-| `VER-01` | verticals | DDD/AX | Duplicated source of truth (order lifecycle) | capabilities.ts:615 vs cart.json:33-42 | **OPEN** | Re-scoped 2026-11-29: `commerce/capabilities.ts:615` hardcodes `orderStates = [paid, cancelled, fulfilled]` while `extensions/src/commerce/machines/cart.json` defines six states including `refund_pending`, `refunded`, `payment_failed`. The hardcoded list is already stale. |
-| `VER-02` | verticals | AX/OPS | Hidden temporal coupling (irreversible effect before commit) | capabilities.ts:1091-1119 | **OPEN** | Re-scoped 2026-11-29: the refund capability calls `provider.createRefund(...)` before `changeOrderState` commits the transition; a failed commit leaves an external refund with no order state change. |
+| `VER-01` | verticals | DDD/AX | Duplicated source of truth (order lifecycle) | capabilities.ts:615 vs cart.json:33-42 | **PARTIAL** | 2026-11-29: the hardcoded `orderStates` list was stale (missing refund_pending/refunded/payment_failed), which made `isOrderInstance` reject an order the moment a refund started; it now matches cart.json. The duplication itself (a code copy of the machine's state list) remains and is the remaining half. |
+| `VER-02` | verticals | AX/OPS | Hidden temporal coupling (irreversible effect before commit) | capabilities.ts:1091-1119 | **FIXED** | Fixed 2026-11-29: refund now commits `refund_pending` first (REFUND_ORDER carries the refund revision/amount), calls the provider with an idempotency key derived from that revision, then completes with REFUND_CONFIRMED or returns to `paid` with REFUND_FAILED. A resume reuses the stored revision; the provider webhook is a second completion path. Tests: refund-flow.test.ts (order-before-provider, failure, resume); all fail on the parent. |
 | `WRK-01` | workers | SEC | Secret in history, never rotated | docs/2026-07-13/AUTH.md:72,81,112; git show 147b900:packages/workers/.dev.va | **OPEN — SAFETY** | Verified 2026-11-29: the literals are in the current tree (docker-compose, config, deploy overlay, seeding, init scripts, smoke) and in history (147b900). 13 docs redacted; runtime files untouched pending rotation (FINDINGS-STATUS §14). |
 | `WRK-02` | workers | SEC | Trust ordering: caller picks the signed org | resolve-proxy-org.ts:13-24; proxy.ts:179,194 | **FIXED** | Re-scoped 2026-11-29: the worker resolves slug -> org through `/api/tenants/resolve` (`resolve-slug.ts`) and builds the HMAC identity from the resolved org; the caller no longer chooses the signed org. |
 | `WRK-03` | workers | SCALE | Cache key is attacker-controlled request text | storefront.ts:24; cache.ts:6,39-41 | **OPEN** | Re-scoped 2026-11-29: the storefront cache key is `bot-schema:${siteId}:${pathname}` — both request-controlled text with no allowlist/validation, so arbitrary keys can be written to KV. |
