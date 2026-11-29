@@ -44,6 +44,7 @@ import { createStorefrontContentRoutes } from "./domains/documents/routes/storef
 import { ensureLayoutDefaults } from "./domains/documents/services/layout-defaults";
 import { createEdgeDomain } from "./domains/edge";
 import { createEvalDomain } from "./domains/eval";
+import { createEvalResultStore } from "./domains/eval/adapters/redis-results";
 import { createEvidenceDomain } from "./domains/evidence";
 import { createPlatformAuditRoutes } from "./domains/evidence/platform-audit";
 import { createFlagDomain } from "./domains/flags";
@@ -973,6 +974,8 @@ export async function createApp(): Promise<Hono> {
     tenants: tenant.service,
     evidence: evidence.service,
     listRoles: listEvalRoles,
+    // The composition root owns the sweep cache adapter (audit F5); the domain never builds it.
+    results: createEvalResultStore(),
   });
   app.route("/api/eval", evalDomain.routes);
 

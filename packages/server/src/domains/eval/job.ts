@@ -20,7 +20,7 @@ import { recordEvalReuse } from "../../shared/metrics";
 import { zitadelIssuer } from "../auth/adapters/zitadel/issuer";
 import type { EvidenceService } from "../evidence/ports";
 import { recordGateDecision } from "./gate";
-import { createEvalResultStore } from "./results";
+import type { EvalResultStore } from "./ports";
 
 /**
  * One eval job = one tenant sweep, run off the request path.
@@ -47,6 +47,12 @@ export type EvalJobDeps = {
   apiBase?: string;
   browserEndpoint?: string;
   siteBase?: string;
+  /**
+   * The sweep's result cache. Required: the composition root (`bootstrap.ts`) constructs the adapter
+   * and passes it here, so a mis-wired worker fails to compile instead of silently losing run-level
+   * and check-level caching (audit F5). A gate run still never touches it.
+   */
+  results: EvalResultStore;
 };
 
 const MACHINES_DIR = fileURLToPath(
@@ -106,8 +112,7 @@ async function evaluateForJob(job: EvalJobData, deps: EvalJobDeps): Promise<Eval
       ? `${job.sampleLimit}:${new Date().toISOString().slice(0, 10)}`
       : "";
 
-  // The worker reuses only for sweeps. A gate job never reads or writes the cache.
-  const store = mode === "sweep" && releaseId ? createEvalResultStore() : null;
+  const store = mode === "sweep" && releaseId ? deps.results : null;
   let cacheKey: string | undefined;
   let cacheBaseKey: string | undefined;
   let checkCache: CheckCache | undefined;

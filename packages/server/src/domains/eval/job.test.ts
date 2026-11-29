@@ -2,6 +2,14 @@ import type { EvalResult } from "@noname/eval";
 import { describe, expect, it } from "vitest";
 import type { EvidenceRecordInput, EvidenceService } from "../evidence/ports";
 import { executeEvalJob } from "./job";
+import type { EvalResultStore } from "./ports";
+
+const memoryStore: EvalResultStore = {
+  async get() {
+    return null;
+  },
+  async put() {},
+};
 
 function evidenceSpy(): { service: EvidenceService; recorded: EvidenceRecordInput[] } {
   const recorded: EvidenceRecordInput[] = [];
@@ -35,7 +43,7 @@ describe("executeEvalJob", () => {
     const { service, recorded } = evidenceSpy();
     const decision = await executeEvalJob(
       { orgId: "org-1", tenantSlug: "yogastore" },
-      { evidence: service, run: async () => passed },
+      { evidence: service, results: memoryStore, run: async () => passed },
     );
 
     expect(decision).toEqual({ decision: "pass", evidenceId: "ev-job" });
@@ -52,7 +60,7 @@ describe("executeEvalJob", () => {
     const { service, recorded } = evidenceSpy();
     const decision = await executeEvalJob(
       { orgId: "org-1", tenantSlug: "yogastore" },
-      { evidence: service, run: async () => blocked },
+      { evidence: service, results: memoryStore, run: async () => blocked },
     );
 
     expect(decision.decision).toBe("blocked");

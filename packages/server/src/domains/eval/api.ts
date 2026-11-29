@@ -13,14 +13,14 @@ import type { EvidenceService } from "../evidence/ports";
 import type { TenantCatalogService } from "../tenant/ports";
 import { recordGateDecision } from "./gate";
 import type { EvalJobData } from "./job";
-import type { EvalResultStore } from "./results";
+import type { EvalResultStore } from "./ports";
 
 /**
  * Machine-only eval endpoints.
  *
  * `/context` exposes what a check cannot import (capability registry, installed extensions).
  * `/record` is the gate sink: the CLI posts a completed run, the server writes exactly one Evidence decision
- * and records metrics. Evidence writes stay server-side — the audit kernel has one writer path.
+ * and records metrics. Evidence writes stay server-side -- the audit kernel has one writer path.
  */
 const gateResultSchema = z.object({
   tenantSlug: z.string().min(1),
@@ -60,7 +60,7 @@ const runRequestSchema = z.object({
 });
 
 export type EvalRoleContext = {
-  /** role key → permissions that role grants. A map, not a union: audience coverage must be per role. */
+  /** role key -> permissions that role grants. A map, not a union: audience coverage must be per role. */
   roles: Record<string, string[]>;
 };
 
@@ -74,10 +74,10 @@ export function createEvalRoutes(deps: {
   capabilities: CapabilityRegistry;
   tenants: Pick<TenantCatalogService, "getManifest">;
   evidence: EvidenceService;
-  /** Reads the org's roles from the identity provider. Null means unavailable, never “no roles”. */
+  /** Reads the org's roles from the identity provider. Null means unavailable, never "no roles". */
   listRoles?: (orgId: string) => Promise<EvalRoleContext | null>;
-  /** Content-addressed result store. Absent → cache endpoints are unavailable. */
-  results?: EvalResultStore;
+  /** Content-addressed result store -- the composition root always provides it. */
+  results: EvalResultStore;
 }) {
   const routes = new Hono();
 
@@ -160,7 +160,6 @@ export function createEvalRoutes(deps: {
   routes.get("/results/:key", async (c) => {
     const denied = await denyUnless(c, PERMISSIONS.MACHINES_READ);
     if (denied) return denied;
-    if (!deps.results) return c.json({ error: "Eval result store unavailable" }, 503);
 
     const key = c.req.param("key");
     if (!/^[a-f0-9]{64}$/.test(key)) return c.json({ error: "Invalid cache key" }, 400);
@@ -171,7 +170,6 @@ export function createEvalRoutes(deps: {
   routes.put("/results/:key", async (c) => {
     const denied = await denyUnless(c, PERMISSIONS.MACHINES_READ);
     if (denied) return denied;
-    if (!deps.results) return c.json({ error: "Eval result store unavailable" }, 503);
 
     const key = c.req.param("key");
     if (!/^[a-f0-9]{64}$/.test(key)) return c.json({ error: "Invalid cache key" }, 400);
@@ -194,7 +192,6 @@ export function createEvalRoutes(deps: {
   routes.get("/checks/:key", async (c) => {
     const denied = await denyUnless(c, PERMISSIONS.MACHINES_READ);
     if (denied) return denied;
-    if (!deps.results) return c.json({ error: "Eval result store unavailable" }, 503);
 
     const key = c.req.param("key");
     if (key.length > 300) return c.json({ error: "Invalid cache key" }, 400);
@@ -204,7 +201,6 @@ export function createEvalRoutes(deps: {
   routes.put("/checks/:key", async (c) => {
     const denied = await denyUnless(c, PERMISSIONS.MACHINES_READ);
     if (denied) return denied;
-    if (!deps.results) return c.json({ error: "Eval result store unavailable" }, 503);
 
     const key = c.req.param("key");
     if (key.length > 300) return c.json({ error: "Invalid cache key" }, 400);

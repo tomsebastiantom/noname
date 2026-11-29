@@ -28,7 +28,7 @@ architecture decision is [BOOTSTRAP-AND-MANIFEST](BOOTSTRAP-AND-MANIFEST.md).
 | P9 | Churn tables never vacuumed | **FIXED** | `comms_deliveries` autovacuum 0.02 |
 | R1 | Queue state not persisted at all | **FIXED** | PVC + snapshots; job survived pod delete |
 | R2 | One instance for queue + cache, noeviction | **FIXED** | `dragonfly-cache` split (cache_mode, 256 MiB) + `CACHE_REDIS_URL` |
-| R3 | One proactor thread, 100 m CPU, PING in slow log | **PARTIAL** | 2 threads + cpu 1; PING gone. Re-measure: slow log now shows `INFO`/`LREM` 11–18 ms |
+| R3 | One proactor thread, 100 m CPU, PING in slow log | **PARTIAL** | 2 threads + `cpu: "1"`; `PING` gone from the slow log. Re-measured 2026-11-28: slow log now shows BullMQ `XADD` at **16.3 ms / 23.3 ms** — the single-thread cost moved to real commands. Stays open until those are re-measured under a quiet host |
 | R4 | 81k connections / 123k PINGs from the probe | **FIXED** | `tcpSocket` probe, 20 s |
 | R6 | Counters inherit infinite retry | **FIXED** | cache connection (`maxRetriesPerRequest: 1`), queues keep `null` |
 | R7 | A rate-limit key can become permanent | **FIXED** | TTL also set when `PTTL < 0` |
@@ -59,7 +59,7 @@ The register labels its findings with debt-style IDs; the labels below are the d
 | A runtime domain imports `@noname/eval` → `playwright-core` (190) | **OPEN** | B5 remainder (`createServiceAccountToken` → `@noname/auth`) |
 | ZITADEL issuer decision re-stated in seven modules (211) | **FIXED** | 11 sites now call `zitadelIssuer()`; literal only in its owner |
 | `domains/tenant` is not the tenant domain (229) | **PARTIAL** | recorded in `CONTEXT.md`; the rename is pending (B6) |
-| Eval sweep's cache is a hard-wired Redis collaborator (249) | **OPEN** | B8 |
+| Eval sweep's cache is a hard-wired Redis collaborator (249) | **FIXED** | port `eval/ports.ts`, Redis adapter `eval/adapters/redis-results.ts` (lazy client), constructed only in `bootstrap.ts`; the sweep-reuse acceptance test is `job.sweep-cache.test.ts` |
 | Provisioning binds fs/network/env at module scope (265) | **OPEN** | B8 |
 | Client editor shell + registry form a value cycle (285) | **OPEN** | B9 |
 | `@noname/seeding` declares the client and never imports it (300) | **OPEN** | B9 |
@@ -100,6 +100,14 @@ construction, dependency direction. Nothing in this pack was touched.
 | F2 | 211 test files never type-checked | **FIXED** — `tsconfig.test.json` + `typecheck:test` (189 pre-existing errors are the ratchet) |
 | F3 | No readiness signal; restart leaves the port held | **FIXED** — `scripts/dev.mjs` |
 | F4 | Nothing gates a merge | **FIXED** — `scripts/verify-ui.mjs`, 5/5 green, red with a trace |
+
+**D3 (watcher replacement) — tested 2026-11-28 and rejected.** `node --import tsx --watch --env-file=…` was
+evaluated as a replacement for `tsx watch`. It fails the first check: Node's native watcher follows imports
+into `node_modules` and restart-loops on dependency files (`zod`, `ws`, `debug`, `drizzle-orm`), so the API
+never becomes healthy. `--watch-path=src` did **not** restrict it — the restart loop continued on
+`node_modules/drizzle-orm/*.js`. The experiment was removed; `tsx watch` stays, with its known restart
+flakiness (the API can fail to rebind `:3100` after an edit; restart by port when it does). D3 remains open
+as "no working replacement found on Node 24 + Windows".
 
 ## 8. The 2026-11-26 repository audit (190 findings / 37 S1)
 
