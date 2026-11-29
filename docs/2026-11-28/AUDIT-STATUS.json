@@ -372,8 +372,8 @@
     "Hostname splitting still hand-written in two places (`cart.ts:28`, `publishable-key.ts:17`); no lint rule."
   ],
   "SHD-03": [
-    "OPEN",
-    "`isCommsEmailProviderName` and `isPreviewHost` have zero production consumers."
+    "FIXED",
+    "Fixed 2026-11-29: `isCommsEmailProviderName` and `isPreviewHost` were exported but had only the barrel and their own tests as consumers; both are deleted, along with their barrel exports and the test that exercised the dead guard. Proof: workspace `pnpm -r typecheck` 0 and all suites green after removal (a consumer would fail to compile)."
   ],
   "SHD-04": [
     "OPEN",

@@ -26,9 +26,9 @@ generated from the status JSON; the summary is computed from the rows.
 |---|---|---|---|---|---|
 | S1 | 37 | 8 | 11 | 18 | 0 |
 | S2 | 94 | 18 | 8 | 68 | 0 |
-| S3 | 54 | 3 | 3 | 48 | 0 |
+| S3 | 54 | 4 | 3 | 47 | 0 |
 | S4 | 5 | 0 | 1 | 4 | 0 |
-| **total** | **190** | **29** | **23** | **138** | **0** |
+| **total** | **190** | **30** | **23** | **137** | **0** |
 
 ## S1 (37)
 
@@ -219,7 +219,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `SRV-EX-12` | server-05-execution | OPS | Unbounded fan-out | workflows/api.ts:169-193; bootstrap.ts:533 | **OPEN** | Parked 2026-11-29 (decision section 20): bounding the events route needs either a queue-backed hand-off or a sweep for waiting runs that were not delivered; a naive timeout would strand claimed runs with no retry path. |
 | `SRV-DO-11` | server-06-data-and-release | DX | Primitive obsession (unvalidated query params) | domains/analytics/query-filters.ts:7 | **FIXED** | Fixed 2026-11-29: request dates and limits are parsed by `parseOptionalDate`/`parseLimit` (invalid date or non-positive limit -> 400; inverted range and future `to` rejected; limit capped at 500) instead of `new Date(raw)` and `body.limit` flowing into the query layer. Tests: analytics/http/query-filters.test.ts. |
 | `SRV-DO-12` | server-06-data-and-release | AX | Hidden temporal coupling (process role from env) | domains/eval/index.ts:26 | **OPEN** | Eval/analytics workers still start inside domain factories; RUN_WORKERS defaults true; no runWorkers flag. |
-| `SHD-03` | shared | SM | Dead code in the public surface (2 of 12 exports unused) | store-slug.ts:42 | **OPEN** | `isCommsEmailProviderName` and `isPreviewHost` have zero production consumers. |
+| `SHD-03` | shared | SM | Dead code in the public surface (2 of 12 exports unused) | store-slug.ts:42 | **FIXED** | Fixed 2026-11-29: `isCommsEmailProviderName` and `isPreviewHost` were exported but had only the barrel and their own tests as consumers; both are deleted, along with their barrel exports and the test that exercised the dead guard. Proof: workspace `pnpm -r typecheck` 0 and all suites green after removal (a consumer would fail to compile). |
 | `SHD-04` | shared | AX | Ambiguous ownership: two "shared" concepts, one name | 6 files vs 66 files | **OPEN** | Server `shared/` and the kernel share one name; no `src/platform`. |
 | `SHD-05` | shared | SM | Two functions over one concern that do not compose | store-slug.ts:48-55 | **FIXED** | Fixed 2026-11-29: `storeSlugFromHost` returns null for a reserved label (`www`, `api`, `admin`, ...), including under a `preview.` prefix, so an infrastructure host can no longer resolve to a tenant that `assertValidStoreSlug` would refuse to create. Tests: shared/store-slug.test.ts (reserved labels, preview.admin, platform host). |
 | `SIG-02` | signing | SEC | One lenient codec serves both key paste and signature verification | base64.ts:21-34 | **OPEN** | Lenient base64 decoder still normalizes and strips padding; still used for signatures. |

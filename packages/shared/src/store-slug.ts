@@ -38,12 +38,6 @@ export function assertValidStoreSlug(slug: string): void {
   }
 }
 
-/** `preview.<slug>.<tld>` serves the same store with the preview environment (RFC-REVIEW-LINK-OPTIONS). */
-export function isPreviewHost(host: string): boolean {
-  const hostname = host.split(":")[0]?.trim() ?? "";
-  return hostname.split(".")[0] === "preview";
-}
-
 /**
  * First subdomain label from a Host header or hostname (strips port; skips a `preview.` prefix).
  *

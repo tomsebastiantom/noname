@@ -12,12 +12,10 @@ export {
   type CommsEmailProviderName,
   type CommsProviderName,
   type CommsSmsProviderName,
-  isCommsEmailProviderName,
   isCommsProviderName,
 } from "./comms-providers";
 export {
   assertValidStoreSlug,
-  isPreviewHost,
   normalizeStoreSlug,
   storeSlugFromHost,
 } from "./store-slug";
