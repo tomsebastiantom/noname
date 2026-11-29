@@ -380,8 +380,8 @@
     "Server `shared/` and the kernel share one name; no `src/platform`."
   ],
   "SHD-05": [
-    "OPEN",
-    "`storeSlugFromHost` returns the first label without consulting RESERVED_STORE_SLUGS."
+    "FIXED",
+    "Fixed 2026-11-29: `storeSlugFromHost` returns null for a reserved label (`www`, `api`, `admin`, ...), including under a `preview.` prefix, so an infrastructure host can no longer resolve to a tenant that `assertValidStoreSlug` would refuse to create. Tests: shared/store-slug.test.ts (reserved labels, preview.admin, platform host)."
   ],
   "SIG-01": [
     "OPEN",

@@ -35,6 +35,16 @@ describe("storeSlugFromHost", () => {
     expect(storeSlugFromHost("localhost:5173")).toBeNull();
   });
 
+  it("never resolves an infrastructure label to a tenant", () => {
+    expect(storeSlugFromHost("www.yoga.example.com")).toBeNull();
+    expect(storeSlugFromHost("api.yoga.example.com")).toBeNull();
+    expect(storeSlugFromHost("admin.localhost:5173")).toBeNull();
+    // A preview host still cannot alias a reserved label.
+    expect(storeSlugFromHost("preview.admin.localhost")).toBeNull();
+    // The platform host is not reserved.
+    expect(storeSlugFromHost("platform.localhost")).toBe("platform");
+  });
+
   it("maps a preview host to the tenant's slug", () => {
     expect(storeSlugFromHost("preview.yogastore.localhost:5173")).toBe("yogastore");
     expect(storeSlugFromHost("preview.yoga.example.com")).toBe("yoga");

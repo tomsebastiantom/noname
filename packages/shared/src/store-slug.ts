@@ -44,13 +44,20 @@ export function isPreviewHost(host: string): boolean {
   return hostname.split(".")[0] === "preview";
 }
 
-/** First subdomain label from a Host header or hostname (strips port; skips a `preview.` prefix). */
+/**
+ * First subdomain label from a Host header or hostname (strips port; skips a `preview.` prefix).
+ *
+ * A reserved label is never a tenant: `www.example.com` and `api.example.com` are infrastructure, and
+ * returning the label made them resolve to tenants that cannot exist (the same labels
+ * `assertValidStoreSlug` refuses to create).
+ */
 export function storeSlugFromHost(host: string): string | null {
   const hostname = host.split(":")[0]?.trim() ?? "";
   const labels = hostname.split(".");
   const first = labels[0];
   if (!first || first === "localhost" || first === "127") return null;
   // A preview host is the tenant's slug one label deeper: preview.yoga.localhost -> yoga.
-  if (first === "preview") return labels[1] || null;
-  return first;
+  const candidate = first === "preview" ? labels[1] : first;
+  if (!candidate || RESERVED_STORE_SLUGS.has(candidate)) return null;
+  return candidate;
 }
