@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
 import { Hono } from "hono";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { eventBus } from "../../../../shared/event-bus";
 import { ORG_ID_KEY, USER_ID_KEY } from "../../../../shared/org";
+import { resetEvaluationThrottle } from "../../evaluation";
 import type { FlagDTO, FlagStorage } from "../../ports";
 import { createFlagService } from "../../service";
 import { registerFlagEvaluateRoutes } from "./evaluate";
@@ -40,6 +41,10 @@ function mockStorage(flag: FlagDTO): FlagStorage {
 }
 
 describe("flag evaluation subject and context", () => {
+  beforeEach(() => {
+    // The write throttle is process-wide; each case must start from a clean window.
+    resetEvaluationThrottle();
+  });
   it("uses an explicit global subject when context is absent and persists only its kind", async () => {
     const flag = mockFlag();
     const storage = mockStorage(flag);

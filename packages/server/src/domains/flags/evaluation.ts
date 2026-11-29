@@ -157,14 +157,65 @@ export async function recordEvaluation(
  * this is the hot per-request evaluation path, so flag count should not translate 1:1 into
  * DB round-trips. The event publish is batched for the same reason: one Redis publish per request
  * rather than one per flag. */
+/**
+ * Identical evaluations are recorded once per window.
+ *
+ * Every anonymous storefront request evaluates flags, and every evaluation inserted a row — a read path
+ * writing to the database at request rate. The signature is what an operator would call "the same answer for
+ * the same subject", so repeats inside the window are the noise; a different subject or a changed answer is
+ * still recorded.
+ */
+const EVALUATION_WRITE_WINDOW_MS = 60_000;
+const MAX_THROTTLE_ENTRIES = 5_000;
+const recentlyRecorded = new Map<string, number>();
+
+function evaluationSignature(
+  orgId: string,
+  flagKey: string,
+  ctx: FlagEvaluationContext,
+  result: EvaluationResult,
+): string {
+  return [
+    orgId,
+    flagKey,
+    ctx.subject.kind,
+    ctx.subject.key,
+    JSON.stringify(result.value),
+    result.reason,
+    result.matchedRule ?? "",
+  ].join("\u0000");
+}
+
+function shouldRecord(signature: string, now: number): boolean {
+  const seenAt = recentlyRecorded.get(signature);
+  if (seenAt !== undefined && now - seenAt < EVALUATION_WRITE_WINDOW_MS) return false;
+  recentlyRecorded.set(signature, now);
+  if (recentlyRecorded.size > MAX_THROTTLE_ENTRIES) {
+    const oldest = recentlyRecorded.keys().next().value;
+    if (oldest !== undefined) recentlyRecorded.delete(oldest);
+  }
+  return true;
+}
+
+/** Test seam: the throttle is process-wide on purpose. */
+export function resetEvaluationThrottle(): void {
+  recentlyRecorded.clear();
+}
+
 export async function recordEvaluations(
   storage: FlagStorage,
   evaluated: { flag: FlagDTO; ctx: FlagEvaluationContext; result: EvaluationResult }[],
 ): Promise<void> {
-  await storage.recordEvaluations(
-    evaluated.map(({ flag, ctx, result }) => toEvaluationRecord(flag, ctx, result)),
+  const now = Date.now();
+  const fresh = evaluated.filter(({ flag, ctx, result }) =>
+    shouldRecord(evaluationSignature(ctx.orgId, flag.key, ctx, result), now),
   );
-  publishEvaluated(evaluated);
+  if (fresh.length === 0) return;
+
+  await storage.recordEvaluations(
+    fresh.map(({ flag, ctx, result }) => toEvaluationRecord(flag, ctx, result)),
+  );
+  publishEvaluated(fresh);
 
   // Retention trigger. This is the only place evaluations are written, so it is the natural hook —
   // but it is deliberately not awaited: `sweepFlagEvaluations` is time-gated to at most one run per

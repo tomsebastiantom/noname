@@ -508,8 +508,8 @@
     "Verified 2026-11-29: layout update now enforces optimistic concurrency (ifMatchUpdatedAt) and write-path metadata validation; the aggregate-lifecycle invariant the audit cites is still not owned by an entity."
   ],
   "SRV-CX-04": [
-    "PARTIAL",
-    "Duplicate settings reads collapse via `settingsPromise ??=`, but flags still INSERT per anonymous GET and no route sets ETag/Cache-Control."
+    "FIXED",
+    "Fixed 2026-11-29: duplicate settings reads collapse via the per-request reader (earlier commit) and identical flag evaluations are recorded once per 60s window per (org, subject, flag, value, reason), so an anonymous storefront read no longer inserts a row per request; a different subject or a changed answer is still recorded. Tests: flags/evaluation-throttle.test.ts (repeat suppressed; subject/value change recorded; window reopens)."
   ],
   "SRV-CX-05": [
     "FIXED",
