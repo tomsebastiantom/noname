@@ -82,7 +82,7 @@ function isEmptyValue(value: unknown): boolean {
 function routesFromTree(
   tree: PageTreeResponse,
   maxRoutes: number,
-): Array<{ route: string; pageId?: string }> {
+): { routes: Array<{ route: string; pageId?: string }>; declared: number } {
   const pages = tree.data?.pages ?? [];
   const routes = new Map<string, { route: string; pageId?: string }>();
   for (const page of pages) {
@@ -94,7 +94,8 @@ function routesFromTree(
       routes.set(route, { route, pageId: page.pageId });
     }
   }
-  return [...routes.values()].sort((a, b) => a.route.localeCompare(b.route)).slice(0, maxRoutes);
+  const all = [...routes.values()].sort((a, b) => a.route.localeCompare(b.route));
+  return { routes: all.slice(0, maxRoutes), declared: all.length };
 }
 
 const routes: Check["run"] = async (ctx) => {
@@ -113,7 +114,7 @@ const routes: Check["run"] = async (ctx) => {
     ];
   }
 
-  const routeList = routesFromTree(tree.data, ctx.maxRoutes);
+  const { routes: routeList, declared } = routesFromTree(tree.data, ctx.maxRoutes);
   if (routeList.length === 0) {
     return [
       {
@@ -138,6 +139,17 @@ const routes: Check["run"] = async (ctx) => {
   const scopedRoutes = sampleSet
     ? routeList.filter((entry) => sampleSet.has(entry.route))
     : routeList;
+
+  if (declared > scopedRoutes.length) {
+    const sampled = sampleSet ? " (deterministic sample)" : "";
+    results.push({
+      id: "R1.coverage",
+      status: "skip",
+      level: "warn",
+      subject: "page_tree",
+      detail: `checked ${scopedRoutes.length} of ${declared} declared routes${sampled}; the rest are outside this run's cap or sample`,
+    });
+  }
 
   // The page's declared template is what R2 compares the resolved spec against. If this read fails, R2
   // must skip the comparison rather than silently pass it.
@@ -386,7 +398,7 @@ export const routeChecks: Check[] = [
       tier: 1,
       defaultLevel: "error",
       needs: ["api"],
-      emits: ["R1.resolve", "R1.fallback", "R2.blocks", "R3.content"],
+      emits: ["R1.resolve", "R1.fallback", "R1.coverage", "R2.blocks", "R3.content"],
       description: "every published route resolves to its own page, not to the fallback template",
     },
     run: routes,

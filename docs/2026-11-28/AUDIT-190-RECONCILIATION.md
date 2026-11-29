@@ -25,10 +25,10 @@ generated from the status JSON; the summary is computed from the rows.
 | Severity | Findings | Fixed | Partial | Open | Unverified |
 |---|---|---|---|---|---|
 | S1 | 37 | 8 | 11 | 18 | 0 |
-| S2 | 94 | 15 | 8 | 71 | 0 |
+| S2 | 94 | 16 | 8 | 70 | 0 |
 | S3 | 54 | 2 | 3 | 49 | 0 |
 | S4 | 5 | 0 | 1 | 4 | 0 |
-| **total** | **190** | **25** | **23** | **142** | **0** |
+| **total** | **190** | **26** | **23** | **141** | **0** |
 
 ## S1 (37)
 
@@ -104,7 +104,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `EVAL-01` | eval | DDD | Boolean-blindness (a verdict is one boolean) | index.ts:159 | **PARTIAL** | Verified 2026-11-29: the gate verdict is still a single `passed: boolean`, but `@noname/eval` derives it from `CheckResult[]`, so the evidence exists behind the boolean. |
 | `EVAL-03` | eval | AX | Leaky abstraction (no Observation seam) | checks/browser.ts:37 | **OPEN** | Verified 2026-11-29: no `Observation` seam in `@noname/eval`; checks call live ports (7 visits + 14 getJson) and the browser observer still `waitForTimeout(2500)`. |
 | `EVAL-04` | eval | AX | Duplicated source of truth (cache identity ≠ assertion) | index.ts:49-59 | **FIXED** | Fixed 2026-11-29: the cache fingerprint now includes the check's source (sha256 of run.toString()), needs and an optional meta.version, so editing an assertion body changes the key. Tests: packages/eval/src/checks-version.test.ts (body change, stability, version bump) - the first and third fail on the parent. |
-| `EVAL-05` | eval | SCALE | Hidden cap (coverage never asserted) | checks/routes.ts:97 | **OPEN** | Verified 2026-11-29: routes are truncated by `.slice(0, maxRoutes)` with no expected-vs-measured assertion. |
+| `EVAL-05` | eval | SCALE | Hidden cap (coverage never asserted) | checks/routes.ts:97 | **FIXED** | Fixed 2026-11-29: when `maxRoutes` or the deterministic sample hides declared routes, the check emits `R1.coverage` (skip, warn) stating `checked X of Y declared routes`; with full coverage no extra result appears. Emits list updated. Tests: checks/routes.test.ts (truncated and full-coverage cases). |
 | `EVAL-06` | eval | OPS | Inconsistent error taxonomy | checks/routes.ts:230-237 | **OPEN** | Verified 2026-11-29: a non-OK response maps to `fail/error` with no error kind, and a thrown fetch collapses to `status: 0`. |
 | `EVAL-07` | eval | DX | Duplicated source of truth (run envelope ×4) | domains/eval/gate.ts:25 | **OPEN** | Envelope declared four times (server gate, eval types, eval HTTP api, CLI); no shared runSchema; gate drops detail. |
 | `EVAL-08` | eval | AX | God module (identity inside a measurement package) | domains/tenant-registry/provisioning/adapters/zitadel.ts:1 | **PARTIAL** | Provisioning no longer imports eval, but eval still mints/caches machine credentials itself. |
@@ -216,7 +216,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `SRV-CM-11` | server-04-comms-integrations | SM | Duplicated code · long switch | adapters/email/index.ts:18 | **OPEN** | Three parallel provider switches remain across 32 adapter files; no descriptor. |
 | `SRV-CM-12` | server-04-comms-integrations | DDD | Context boundary violated | integrations/service.ts:367 | **OPEN** | `proxyProvider` forwards caller-chosen endpoint/method/headers with no allowlist. |
 | `SRV-EX-11` | server-05-execution | SM | Divergent change | document.ts:24-36,249-275,288-330; runner.ts:383-541 | **OPEN** | Five lockstep workflow step lists remain; compileTransformExpression still in the contract module. |
-| `SRV-EX-12` | server-05-execution | OPS | Unbounded fan-out | workflows/api.ts:169-193; bootstrap.ts:533 | **OPEN** | The events route awaits `deliverEvent` inline with no timeout. |
+| `SRV-EX-12` | server-05-execution | OPS | Unbounded fan-out | workflows/api.ts:169-193; bootstrap.ts:533 | **OPEN** | Parked 2026-11-29 (decision section 20): bounding the events route needs either a queue-backed hand-off or a sweep for waiting runs that were not delivered; a naive timeout would strand claimed runs with no retry path. |
 | `SRV-DO-11` | server-06-data-and-release | DX | Primitive obsession (unvalidated query params) | domains/analytics/query-filters.ts:7 | **FIXED** | Fixed 2026-11-29: request dates and limits are parsed by `parseOptionalDate`/`parseLimit` (invalid date or non-positive limit -> 400; inverted range and future `to` rejected; limit capped at 500) instead of `new Date(raw)` and `body.limit` flowing into the query layer. Tests: analytics/http/query-filters.test.ts. |
 | `SRV-DO-12` | server-06-data-and-release | AX | Hidden temporal coupling (process role from env) | domains/eval/index.ts:26 | **OPEN** | Eval/analytics workers still start inside domain factories; RUN_WORKERS defaults true; no runWorkers flag. |
 | `SHD-03` | shared | SM | Dead code in the public surface (2 of 12 exports unused) | store-slug.ts:42 | **OPEN** | `isCommsEmailProviderName` and `isPreviewHost` have zero production consumers. |

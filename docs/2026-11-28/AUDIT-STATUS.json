@@ -224,8 +224,8 @@
     "Fixed 2026-11-29: the cache fingerprint now includes the check's source (sha256 of run.toString()), needs and an optional meta.version, so editing an assertion body changes the key. Tests: packages/eval/src/checks-version.test.ts (body change, stability, version bump) - the first and third fail on the parent."
   ],
   "EVAL-05": [
-    "OPEN",
-    "Verified 2026-11-29: routes are truncated by `.slice(0, maxRoutes)` with no expected-vs-measured assertion."
+    "FIXED",
+    "Fixed 2026-11-29: when `maxRoutes` or the deterministic sample hides declared routes, the check emits `R1.coverage` (skip, warn) stating `checked X of Y declared routes`; with full coverage no extra result appears. Emits list updated. Tests: checks/routes.test.ts (truncated and full-coverage cases)."
   ],
   "EVAL-06": [
     "OPEN",
@@ -637,7 +637,7 @@
   ],
   "SRV-EX-12": [
     "OPEN",
-    "The events route awaits `deliverEvent` inline with no timeout."
+    "Parked 2026-11-29 (decision section 20): bounding the events route needs either a queue-backed hand-off or a sweep for waiting runs that were not delivered; a naive timeout would strand claimed runs with no retry path."
   ],
   "SRV-ID-01": [
     "PARTIAL",

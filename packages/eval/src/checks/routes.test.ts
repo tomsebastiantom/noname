@@ -21,6 +21,7 @@ function clientWith(options: {
   template?: string;
   elements?: Record<string, Element>;
   layouts?: Array<{ key: string; elements: Record<string, Element> }>;
+  pages?: Array<{ slug: string; pageId: string }>;
 }): EvalClient {
   const routing =
     options.routing === undefined ? [{ key: "home", layoutRef: "home" }] : options.routing;
@@ -32,7 +33,14 @@ function clientWith(options: {
       if (path === "/api/documents/page_tree/main") {
         return {
           ok: true as const,
-          data: { data: { pages: [{ slug: { "en-US": "/home" }, pageId: "home" }] } } as T,
+          data: {
+            data: {
+              pages: (options.pages ?? [{ slug: "/home", pageId: "home" }]).map((page) => ({
+                slug: { "en-US": page.slug },
+                pageId: page.pageId,
+              })),
+            },
+          } as T,
         };
       }
       if (path === "/api/documents/routing/pages") {
@@ -68,6 +76,29 @@ function clientWith(options: {
 async function run(client: EvalClient) {
   return evaluateChecks(routeChecks, context(client));
 }
+
+describe("R1.coverage", () => {
+  it("says how many routes it actually checked when the cap hides the rest", async () => {
+    const pages = Array.from({ length: 5 }, (_, index) => ({
+      slug: `/page-${index}`,
+      pageId: `page-${index}`,
+    }));
+    const result = await evaluateChecks(routeChecks, {
+      ...context(clientWith({ pages })),
+      maxRoutes: 2,
+    });
+
+    const coverage = result.checks.find((check) => check.id === "R1.coverage");
+    expect(coverage?.status).toBe("skip");
+    expect(coverage?.detail).toMatch(/checked 2 of 5 declared routes/);
+  });
+
+  it("emits no coverage result when every declared route is checked", async () => {
+    const result = await run(clientWith({}));
+
+    expect(result.checks.some((check) => check.id === "R1.coverage")).toBe(false);
+  });
+});
 
 describe("R1.resolve / R2.blocks", () => {
   it("passes when the resolved template matches the page declaration", async () => {

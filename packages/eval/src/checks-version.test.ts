@@ -1,13 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { evaluateChecks } from "./index";
-import type { Check, CheckContext, CheckResult } from "./types";
+import type { Check, CheckContext, CheckMeta, CheckResult } from "./types";
 
-const meta = {
+const meta: CheckMeta = {
   id: "T1.example",
-  tier: "static" as const,
-  defaultLevel: "error" as const,
-  needs: [] as const,
+  tier: 1,
+  defaultLevel: "error",
+  needs: [],
   emits: ["T1.example.ok"],
+  description: "test-only check",
 };
 
 function check(run: Check["run"], version?: string): Check {
@@ -23,16 +24,14 @@ async function versionOf(candidate: Check): Promise<string> {
 }
 
 const pass = async (): Promise<CheckResult[]> => [
-  { id: "T1.example.ok", name: "ok", status: "pass", level: "error", detail: {} },
+  { id: "T1.example.ok", status: "pass", level: "error", detail: "ok" },
 ];
 
 describe("checksVersion", () => {
   it("changes when the assertion body changes, even with identical metadata", async () => {
     const before = await versionOf(check(pass));
     const after = await versionOf(
-      check(async () => [
-        { id: "T1.example.ok", name: "ok", status: "pass", level: "error", detail: {} },
-      ]),
+      check(async () => [{ id: "T1.example.ok", status: "pass", level: "error", detail: "ok" }]),
     );
 
     expect(after).not.toBe(before);

@@ -338,3 +338,17 @@ rows may ever be deleted). Options:
 
 Recommendation: (a) for comms_deliveries/schedule_runs, (b) for document_ops, all env-overridable.
 No sweep is added until this is decided; defaulting deletion without approval would be a data-loss shortcut.
+
+## 20. Decision: bounded workflow event delivery (SRV-EX-12)
+
+POST /api/workflows/events awaits deliverEvent inline, which claims and advances up to 50 runs with no
+time budget; a slow tenant holds the request. Options:
+
+(a) enqueue an event-delivery job (BullMQ) and answer 202 — bounded request, at-least-once delivery, needs a
+    queue + worker; recommended;
+(b) add a waiting-run sweep so the route may deliver a bounded prefix and leave the rest for the tick —
+    requires that sweep to exist (it does not today);
+(c) a request timeout only — unsafe: claimed runs would be stranded with no retry path.
+
+Recommendation: (a). Parking because it adds a queue/worker and changes the route's contract (sync result ->
+accepted), which is a product-visible decision.
