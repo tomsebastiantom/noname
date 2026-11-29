@@ -25,10 +25,10 @@ generated from the status JSON; the summary is computed from the rows.
 | Severity | Findings | Fixed | Partial | Open | Unverified |
 |---|---|---|---|---|---|
 | S1 | 37 | 7 | 9 | 21 | 0 |
-| S2 | 94 | 6 | 3 | 39 | 46 |
-| S3 | 54 | 0 | 0 | 0 | 54 |
+| S2 | 94 | 6 | 3 | 48 | 37 |
+| S3 | 54 | 0 | 0 | 3 | 51 |
 | S4 | 5 | 0 | 0 | 0 | 5 |
-| **total** | **190** | **13** | **12** | **60** | **105** |
+| **total** | **190** | **13** | **12** | **72** | **93** |
 
 ## S1 (37)
 
@@ -102,19 +102,19 @@ generated from the status JSON; the summary is computed from the rows.
 | `DOC-03` | documents | AX | Duplicated source of truth (union re-enumerated) | schema.ts:2-14 | **FIXED** | Verified 2026-11-29: `domains/documents/schema.ts` no longer re-enumerates a document-type union; the type is text with a documented comment, and `DocumentType` lives once in `ports/common.ts`. |
 | `DOC-04` | documents | SM | Duplicated code, diverged; dead code | richtext.ts:10-36 | **FIXED** | Verified 2026-11-29: `documents/richtext.ts` no longer exists (deleted as dead code in B5). |
 | `EVAL-01` | eval | DDD | Boolean-blindness (a verdict is one boolean) | index.ts:159 | **PARTIAL** | Verified 2026-11-29: the gate verdict is still a single `passed: boolean`, but `@noname/eval` derives it from `CheckResult[]`, so the evidence exists behind the boolean. |
-| `EVAL-03` | eval | AX | Leaky abstraction (no Observation seam) | checks/browser.ts:37 | **UNVERIFIED** | — |
-| `EVAL-04` | eval | AX | Duplicated source of truth (cache identity ≠ assertion) | index.ts:49-59 | **UNVERIFIED** | — |
-| `EVAL-05` | eval | SCALE | Hidden cap (coverage never asserted) | checks/routes.ts:97 | **UNVERIFIED** | — |
-| `EVAL-06` | eval | OPS | Inconsistent error taxonomy | checks/routes.ts:230-237 | **UNVERIFIED** | — |
+| `EVAL-03` | eval | AX | Leaky abstraction (no Observation seam) | checks/browser.ts:37 | **OPEN** | Verified 2026-11-29: no `Observation` seam in `@noname/eval`; checks call live ports (7 visits + 14 getJson) and the browser observer still `waitForTimeout(2500)`. |
+| `EVAL-04` | eval | AX | Duplicated source of truth (cache identity ≠ assertion) | index.ts:49-59 | **OPEN** | Verified 2026-11-29: `checksVersionOf` hashes only `{id, defaultLevel, emits}` + config, so an edited assertion body or threshold leaves the cache key identical. |
+| `EVAL-05` | eval | SCALE | Hidden cap (coverage never asserted) | checks/routes.ts:97 | **OPEN** | Verified 2026-11-29: routes are truncated by `.slice(0, maxRoutes)` with no expected-vs-measured assertion. |
+| `EVAL-06` | eval | OPS | Inconsistent error taxonomy | checks/routes.ts:230-237 | **OPEN** | Verified 2026-11-29: a non-OK response maps to `fail/error` with no error kind, and a thrown fetch collapses to `status: 0`. |
 | `EVAL-07` | eval | DX | Duplicated source of truth (run envelope ×4) | domains/eval/gate.ts:25 | **UNVERIFIED** | — |
 | `EVAL-08` | eval | AX | God module (identity inside a measurement package) | domains/tenant-registry/provisioning/adapters/zitadel.ts:1 | **UNVERIFIED** | — |
 | `EVAL-09` | eval | SEC | Convention over enforcement (cache trusts its writers) | domains/eval/api.ts:212-228 | **UNVERIFIED** | — |
-| `EXT-03` | extensions | SEC/AX | Declarations without enforcement (no grant) | extensions/src/index.ts:15-21 | **UNVERIFIED** | — |
-| `EXT-04` | extensions | AX/DDD | Ambiguous ownership — two writers, one blob | redis-manifest-store.ts:19-29 | **UNVERIFIED** | — |
+| `EXT-03` | extensions | SEC/AX | Declarations without enforcement (no grant) | extensions/src/index.ts:15-21 | **OPEN** | Verified 2026-11-29: `ExtensionModule` has no permissions/grant/hostApiVersion; the capability gate is still a boolean `isExtensionInstalled`. |
+| `EXT-04` | extensions | AX/DDD | Ambiguous ownership — two writers, one blob | redis-manifest-store.ts:19-29 | **OPEN** | Verified 2026-11-29: install state is one mutable JSON document written read-modify-write by two writers (documents adapter and tenant worker) with no revision/CAS. |
 | `EXT-05` | extensions | AX/OPS | Lifecycle is a flag flip; no teardown | catalog-loader.ts:105-117 | **OPEN** | Verified 2026-11-29: extension lifecycle is a module-scope `wiredLifecycle` set plus a `window.addEventListener`; listeners are never removed and there is no teardown. |
-| `EXT-06` | extensions | SCALE/SEC | Tenant source compiled in-process; timeout does not cancel | bundler.ts:214-228 | **UNVERIFIED** | — |
-| `EXT-07` | extensions | SCALE/SM | Cart read-modify-write + broadcast amplification | cart.ts:209-214 | **UNVERIFIED** | — |
-| `EXT-08` | extensions | AX/SM | Three hand-rolled HTTP clients; no timeout | cart.ts:9-21 | **UNVERIFIED** | — |
+| `EXT-06` | extensions | SCALE/SEC | Tenant source compiled in-process; timeout does not cancel | bundler.ts:214-228 | **OPEN** | Verified 2026-11-29: `withBuildTimeout` rejects on a timer without closing the compiler; rspack runs in-process at concurrency 2 by default. |
+| `EXT-07` | extensions | SCALE/SM | Cart read-modify-write + broadcast amplification | cart.ts:209-214 | **OPEN** | Verified 2026-11-29: `saveCartItems` posts the whole client-computed array derived from a prior read with no revision; the update event has 5 dispatch sites and 2 listeners. |
+| `EXT-08` | extensions | AX/SM | Three hand-rolled HTTP clients; no timeout | cart.ts:9-21 | **OPEN** | Verified 2026-11-29: cart/extension clients use raw `fetch` with no `AbortSignal`; no timeout handling exists in `packages/extensions/src`. |
 | `FIX-01` | fixtures | AX | Ambiguous ownership — one payload, two manifests, two lifecycles | package.json:16-18 | **UNVERIFIED** | — |
 | `LAY-01` | layout-defaults | DX/AX | No validation of defaults against the catalogue props | index.ts:50; layout-helpers.ts:14-18; manifest.ts:128 | **UNVERIFIED** | — |
 | `LAY-02` | layout-defaults | DDD | Product spec carries tenant identity (brand data in a shared default) | specs.ts:43-64 vs RFC :773 | **UNVERIFIED** | — |
@@ -188,9 +188,9 @@ generated from the status JSON; the summary is computed from the rows.
 | `CLI2-01` | cli | SM | Dead code / two argument parsers in one package | index.ts:76-94 | **UNVERIFIED** | — |
 | `CLI2-02` | cli | AX | Inconsistent error taxonomy — seven `fetch` sites, three failure policies | eval.ts:201-217 | **UNVERIFIED** | — |
 | `CLI-10` | client | AX | One admin screen mounts two independent json-render stores | admin-platform-view.tsx:71 + :43-48; admin-layout.ts:49-61 | **UNVERIFIED** | — |
-| `CON-04` | contracts | AX | The shared envelope is a convention, not a contract | respond.ts:4-18 | **UNVERIFIED** | — |
-| `CON-05` | contracts | AX | `LayoutRenderAs` declared four times | edge.ts:22 vs 3 hand copies | **UNVERIFIED** | — |
-| `CON-06` | contracts | DX | Drift test asserts the schema, never the producer | service.test.ts:310 | **UNVERIFIED** | — |
+| `CON-04` | contracts | AX | The shared envelope is a convention, not a contract | respond.ts:4-18 | **OPEN** | Verified 2026-11-29: the envelope is hard-coded in `shared/respond.ts`; the client re-declares `ApiErrorBody` and throws a bare `Error` on missing data; `@noname/contracts` exports no envelope schema. |
+| `CON-05` | contracts | AX | `LayoutRenderAs` declared four times | edge.ts:22 vs 3 hand copies | **OPEN** | Verified 2026-11-29: the canonical edge type is hand-copied three times (client `use-app-page-loader`, `layout-defaults`, `documents/ports/layout.ts`). |
+| `CON-06` | contracts | DX | Drift test asserts the schema, never the producer | service.test.ts:310 | **OPEN** | Verified 2026-11-29: edge tests parse the in-memory object directly; no JSON round-trip or strict key-set assertion exists. |
 | `DOC-05` | documents | DDD | Ubiquitous-language drift (two fallback rules) | locale.ts:13-15 | **UNVERIFIED** | — |
 | `EVAL-11` | eval | SM/DX | Duplicated code (CLI re-runs the worker's orchestration) | commands/eval.ts:181-232 | **UNVERIFIED** | — |
 | `EXT-09` | extensions | AX/DDD | Server assets in a client package, read by path | eval/job.ts:51-53 | **UNVERIFIED** | — |
