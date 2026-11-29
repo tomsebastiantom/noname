@@ -7,7 +7,6 @@ describe("seed profile runner", () => {
     const context = createSeedContext({
       profile: "full",
       runId: "test-run",
-      dryRun: false,
       now: new Date("2026-09-14T00:00:00.000Z"),
     });
     const result = await runSeedProfile({
@@ -37,7 +36,6 @@ describe("seed profile runner", () => {
     const context = createSeedContext({
       profile: "platform",
       runId: "test-run",
-      dryRun: false,
       now: new Date(),
     });
     await expect(
@@ -53,7 +51,6 @@ describe("seed profile runner", () => {
     const context = createSeedContext({
       profile: "full",
       runId: "test-run",
-      dryRun: false,
       now: new Date(),
     });
     await expect(
@@ -66,5 +63,19 @@ describe("seed profile runner", () => {
         ],
       }),
     ).rejects.toThrow('Seed dependency cycle detected at "a"');
+  });
+});
+
+describe("seed context", () => {
+  it("carries no dryRun field the seeder never reads", () => {
+    const context = createSeedContext({
+      profile: "platform",
+      runId: "run-1",
+      now: new Date("2026-11-29T00:00:00Z"),
+    });
+
+    // A boolean that no write path consults is worse than no dry run at all: callers believed the seed
+    // could be previewed. The field is gone rather than silently ignored.
+    expect("dryRun" in context).toBe(false);
   });
 });

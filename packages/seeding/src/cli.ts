@@ -30,7 +30,6 @@ runSeedProfile({
   context: createSeedContext({
     profile,
     runId: `${profile}-${Date.now()}`,
-    dryRun: false,
     now: new Date(),
     apiBase,
     storeSlug,

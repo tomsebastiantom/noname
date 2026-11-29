@@ -25,10 +25,10 @@ generated from the status JSON; the summary is computed from the rows.
 | Severity | Findings | Fixed | Partial | Open | Unverified |
 |---|---|---|---|---|---|
 | S1 | 37 | 8 | 11 | 18 | 0 |
-| S2 | 94 | 30 | 9 | 55 | 0 |
+| S2 | 94 | 31 | 9 | 54 | 0 |
 | S3 | 54 | 8 | 7 | 39 | 0 |
 | S4 | 5 | 1 | 1 | 3 | 0 |
-| **total** | **190** | **47** | **28** | **115** | **0** |
+| **total** | **190** | **48** | **28** | **114** | **0** |
 
 ## S1 (37)
 
@@ -121,7 +121,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `LAY-04` | layout-defaults | OPS | No update path: a published default is never re-synced | layout-defaults.ts:77-85; index.ts:57 | **FIXED** | Fixed 2026-11-29: a published layout whose `meta.seed.hash` differs from the catalogue spec is reported as `outdated` instead of `present` (published rows are never overwritten; rows without provenance cannot be compared and stay present). `LayoutDefaultsReport` gains `outdated`. Tests: documents/services/layout-defaults.test.ts (stale hash -> outdated, matching hash -> present). |
 | `SEED-01` | seeding | SEC | Context boundary violated by direct table/HTTP knowledge | commerce/index.ts:698-708 | **PARTIAL** | Re-scoped 2026-11-29: seeding now writes evidence through the evidence service port, but still opens its own database connection (`createDatabase(DATABASE_URL)` in the commerce profile). |
 | `SEED-02` | seeding | OPS | Hidden temporal coupling — a re-run is not a no-op | platform/index.ts:531-532 | **OPEN** | Icon upload runs unconditionally, commerce rotates the publishable key, no `seed_runs` table. |
-| `SEED-03` | seeding | OPS | Boolean-blindness — `dryRun` is a field, not a behaviour | index.ts:13 | **OPEN** | Verified 2026-11-29: `dryRun` is a required option field that no seeding code reads (only the type, the CLI's `false`, and tests); it is a field, not a behaviour. |
+| `SEED-03` | seeding | OPS | Boolean-blindness — `dryRun` is a field, not a behaviour | index.ts:13 | **FIXED** | Fixed 2026-11-29: `dryRun` is gone from `SeedContext`, `createSeedContext` and the CLI call — it was a required boolean that no seeding write path consulted, so a caller could believe the seed was previewable. No half-feature dry run was invented. Tests: seeding/index.test.ts asserts the created context carries no `dryRun`. |
 | `SRV-C-03` | server-01-composition | DDD | Event as notification; no outbox | redis-fanout.ts:23-26; 17/34 void publishes | **OPEN** | Verified 2026-11-29: no outbox; 18 of 45 `eventBus.publish` calls are fire-and-forget `void`, so an event can be lost with the mutation that caused it. |
 | `SRV-C-04` | server-01-composition | AX | Inappropriate intimacy (table + adapter) | 11 files: 6 adapter, 5 schema | **PARTIAL** | Cross-domain *table* imports intact (4 auth/scope files + tenant-registry adapter import documents schema), while adapter imports fell 6→1. |
 | `SRV-C-05` | server-01-composition | SM | Inconsistent error taxonomy + swallowing | 123 plain Error; 160/176 silent catches | **OPEN** | Verified 2026-11-29: 197 `throw new Error(` in server src (up from 123) and 106 `catch {` blocks; the error taxonomy is still inconsistent. |

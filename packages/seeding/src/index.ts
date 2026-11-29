@@ -10,7 +10,6 @@ export type SeedContext = {
   orgId?: string;
   storeSlug?: string;
   apiBase?: string;
-  dryRun: boolean;
   now: Date;
   logger: SeedLogger;
   metadata: Record<string, unknown>;

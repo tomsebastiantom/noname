@@ -348,8 +348,8 @@
     "Icon upload runs unconditionally, commerce rotates the publishable key, no `seed_runs` table."
   ],
   "SEED-03": [
-    "OPEN",
-    "Verified 2026-11-29: `dryRun` is a required option field that no seeding code reads (only the type, the CLI's `false`, and tests); it is a field, not a behaviour."
+    "FIXED",
+    "Fixed 2026-11-29: `dryRun` is gone from `SeedContext`, `createSeedContext` and the CLI call — it was a required boolean that no seeding write path consulted, so a caller could believe the seed was previewable. No half-feature dry run was invented. Tests: seeding/index.test.ts asserts the created context carries no `dryRun`."
   ],
   "SEED-04": [
     "OPEN",
