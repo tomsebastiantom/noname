@@ -494,7 +494,6 @@ export async function createApp(): Promise<Hono> {
     layout: docs.service.layout,
     content: docs.service.content,
     authorization,
-    db,
     chunkStore: createCollabAutomergeChunkStore(db),
   });
   app.route("/api/collab", collab.routes);

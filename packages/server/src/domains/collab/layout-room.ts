@@ -8,7 +8,6 @@ import {
   serializeCollabAgentTaskServerMessage,
   serializeCollabPresenceServerMessage,
 } from "@noname/documents";
-import type { Database } from "../../drizzle";
 import { NotFoundError, ValidationError } from "../../shared/domain-error";
 import { validateSpec } from "../documents";
 import type { LayoutDocumentService } from "../documents/ports";
@@ -102,7 +101,6 @@ function reimportRoomSpecFromDb(room: Room, dbSpec: Record<string, unknown>): vo
 
 export type LayoutCollabRoomManagerDeps = {
   layout: LayoutDocumentService;
-  db: Database;
   /** Built by the composition root (`bootstrap.ts`). */
   chunkStore: CollabAutomergeChunkStore;
 };
