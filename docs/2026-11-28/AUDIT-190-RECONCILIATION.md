@@ -26,9 +26,9 @@ generated from the status JSON; the summary is computed from the rows.
 |---|---|---|---|---|---|
 | S1 | 37 | 8 | 11 | 18 | 0 |
 | S2 | 94 | 32 | 12 | 50 | 0 |
-| S3 | 54 | 9 | 8 | 37 | 0 |
+| S3 | 54 | 9 | 9 | 36 | 0 |
 | S4 | 5 | 1 | 1 | 3 | 0 |
-| **total** | **190** | **50** | **32** | **108** | **0** |
+| **total** | **190** | **50** | **33** | **107** | **0** |
 
 ## S1 (37)
 
@@ -192,7 +192,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `CON-05` | contracts | AX | `LayoutRenderAs` declared four times | edge.ts:22 vs 3 hand copies | **OPEN** | Verified 2026-11-29: the canonical edge type is hand-copied three times (client `use-app-page-loader`, `layout-defaults`, `documents/ports/layout.ts`). |
 | `CON-06` | contracts | DX | Drift test asserts the schema, never the producer | service.test.ts:310 | **OPEN** | Verified 2026-11-29: edge tests parse the in-memory object directly; no JSON round-trip or strict key-set assertion exists. |
 | `DOC-05` | documents | DDD | Ubiquitous-language drift (two fallback rules) | locale.ts:13-15 | **FIXED** | Fixed 2026-11-29: `pickLocalizedValue` falls back exact locale -> tenant default -> base language -> lexicographically first key, instead of insertion order (which JSONB does not preserve); the forms label fallback sorts its keys too. Tests: documents/locale-deterministic.test.ts (base-language preference, order-independent fallback, exact/default precedence, forms fallback). |
-| `EVAL-11` | eval | SM/DX | Duplicated code (CLI re-runs the worker's orchestration) | commands/eval.ts:181-232 | **OPEN** | The same cache-reuse block is duplicated in the CLI and server job; no shared `runEval`. |
+| `EVAL-11` | eval | SM/DX | Duplicated code (CLI re-runs the worker's orchestration) | commands/eval.ts:181-232 | **PARTIAL** | 2026-11-29: the cache-reuse rule (new runId, reused count, optional cache key) lives in one exported `reuseCachedRun` and both callers (CLI and server job) use it instead of building the same object by hand. Tests: eval/cache-reuse.test.ts. Remaining: the surrounding orchestration (build client, load hashes, evaluate, store) is still duplicated — a shared `runEval` is a larger extraction. |
 | `EXT-09` | extensions | AX/DDD | Server assets in a client package, read by path | eval/job.ts:51-53 | **OPEN** | Parked 2026-11-29 (decision section 26): eval and seeding resolve the commerce machine JSON by walking `import.meta.url` into another package's src. The clean fix (extensions exports the definitions as data) needs server and seeding to depend on @noname/extensions, or the definitions to move to a package both already depend on; adding a workspace dependency needs an install this run does not perform. |
 | `EXT-10` | extensions | SM | Last-writer-wins merge; silent handler override | catalog-loader.ts:60-83 | **OPEN** | Catalog merge is last-writer-wins with a hardcoded Pagination exception; extension handlers Object.assign over platform ones. |
 | `EXT-11` | extensions | SCALE/SM | Extension state has no owner or eviction | actions.ts:33-47 | **OPEN** | One `commerceListings` key per listing, never evicted; product catalog is a module Map without request sequencing. |

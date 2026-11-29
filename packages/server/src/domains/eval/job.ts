@@ -15,6 +15,7 @@ import {
   isCacheableRun,
   loadRouteHashes,
   readTenantEvalKey,
+  reuseCachedRun,
 } from "@noname/eval";
 import { recordEvalReuse } from "../../shared/metrics";
 import { zitadelIssuer } from "../../shared/zitadel-issuer";
@@ -154,15 +155,8 @@ async function evaluateForJob(job: EvalJobData, deps: EvalJobDeps): Promise<Eval
 
   let result: EvalResult;
   if (cached) {
-    result = {
-      ...cached,
-      // A reused result is a new run: keeping the cached runId would collide with the original Evidence
-      // idempotency key and make the second decision look like the first one.
-      runId: randomUUID(),
-      reused: true,
-      cacheKey,
-      counts: { ...cached.counts, reused: cached.checks.length },
-    };
+    // A reused result is a new run; the helper holds the rule (new runId, reused count).
+    result = reuseCachedRun(cached, randomUUID(), cacheKey);
   } else {
     try {
       result = await evaluate({

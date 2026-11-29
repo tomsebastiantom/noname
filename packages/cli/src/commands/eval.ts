@@ -17,6 +17,7 @@ import {
   isCacheableRun,
   loadRouteHashes,
   readTenantEvalKey,
+  reuseCachedRun,
 } from "@noname/eval";
 
 /**
@@ -242,13 +243,7 @@ export async function evalCommand(argv: string[]): Promise<number> {
 
   let result: EvalResult;
   if (cached) {
-    result = {
-      ...cached,
-      runId: randomUUID(),
-      reused: true,
-      cacheKey,
-      counts: { ...cached.counts, reused: cached.checks.length },
-    };
+    result = reuseCachedRun(cached, randomUUID(), cacheKey);
   } else {
     try {
       result = await evaluate({

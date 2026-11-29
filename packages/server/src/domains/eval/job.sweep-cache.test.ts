@@ -22,6 +22,13 @@ vi.mock("@noname/eval", () => ({
   evalRunKey: () => "run-key",
   evaluate: (...args: unknown[]) => evaluate(...args),
   isCacheableRun: () => true,
+  reuseCachedRun: (cached: any, runId: string, cacheKey?: string) => ({
+    ...cached,
+    runId,
+    reused: true,
+    ...(cacheKey ? { cacheKey } : {}),
+    counts: { ...cached.counts, reused: cached.checks.length },
+  }),
   loadRouteHashes: async () => ({ "/": "hash" }),
   readTenantEvalKey: async () => ({}),
 }));

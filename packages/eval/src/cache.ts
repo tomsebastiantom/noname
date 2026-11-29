@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { CheckResult } from "./types";
+import type { CheckResult, EvalResult } from "./types";
 
 /**
  * Content-addressed cache for eval results.
@@ -149,4 +149,19 @@ export function isCacheableRun(result: {
   counts: { fail: number; unverified: number };
 }): boolean {
   return result.passed && result.counts.fail === 0 && result.counts.unverified === 0;
+}
+
+/**
+ * A reused result is a **new run**: the cached `runId` would collide with the original Evidence idempotency key
+ * and make the second decision look like the first. Both callers built this object by hand (the CLI and the
+ * server job), which is one place too many for a rule about run identity.
+ */
+export function reuseCachedRun(cached: EvalResult, runId: string, cacheKey?: string): EvalResult {
+  return {
+    ...cached,
+    runId,
+    reused: true,
+    ...(cacheKey === undefined ? {} : { cacheKey }),
+    counts: { ...cached.counts, reused: cached.checks.length },
+  };
 }

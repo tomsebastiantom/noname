@@ -503,3 +503,16 @@ the database stops a script or a future query from doing so. Options:
 
 Recommendation: (a) if the deploy can carry two roles, otherwise (b) as a real, testable guard. Parked because
 it changes database permissions at deploy time, which is the owner's call.
+
+## 31. Decision: eval credential minting (EVAL-08)
+
+@noname/eval still mints and caches machine credentials (createServiceAccountToken, eadTenantEvalKey,
+getVaultToken) — a library with Vault I/O and token minting. The CLI is the only caller. Options:
+
+(a) **move minting to the caller/orchestration** (a server/src/seed.ts-style surface, or a small eval-cli support
+    package) and have eval accept a token — correct layering, needs a CLI dependency change;
+(b) keep it in eval but behind an injected port (the library stays callable, the I/O moves out) — no dependency
+    change, still a library that knows about Vault;
+(c) status quo.
+
+Recommendation: (a), with (b) as the interim shape. Parked because (a) changes package dependencies.

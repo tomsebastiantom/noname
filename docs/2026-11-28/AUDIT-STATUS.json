@@ -248,8 +248,8 @@
     "Verified 2026-11-29: `eval/schema.ts` has no run table; the decision is written through the evidence service."
   ],
   "EVAL-11": [
-    "OPEN",
-    "The same cache-reuse block is duplicated in the CLI and server job; no shared `runEval`."
+    "PARTIAL",
+    "2026-11-29: the cache-reuse rule (new runId, reused count, optional cache key) lives in one exported `reuseCachedRun` and both callers (CLI and server job) use it instead of building the same object by hand. Tests: eval/cache-reuse.test.ts. Remaining: the surrounding orchestration (build client, load hashes, evaluate, store) is still duplicated — a shared `runEval` is a larger extraction."
   ],
   "EXT-01": [
     "OPEN",

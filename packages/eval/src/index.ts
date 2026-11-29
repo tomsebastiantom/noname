@@ -15,6 +15,7 @@ export {
   hashValue,
   isCacheableResult,
   isCacheableRun,
+  reuseCachedRun,
 } from "./cache";
 export { actionChecks } from "./checks/actions";
 export { browserChecks } from "./checks/browser";
