@@ -2,7 +2,7 @@ import { PERMISSIONS } from "@noname/auth";
 import type { Hono } from "hono";
 import { notFound, ok } from "../../../../shared/respond";
 import { resolveRouteOrgId } from "../../../../shared/site-id";
-import { denyUnless } from "../../../auth/http/deny-unless";
+import { denyUnless } from "../../../auth/http/middleware";
 import { generatePublishableKey } from "../../../documents/services/tenant-settings.service";
 import type { TenantRouteDeps } from "./deps";
 

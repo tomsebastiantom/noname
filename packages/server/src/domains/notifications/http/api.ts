@@ -5,7 +5,7 @@ import { getOrgId, getUserId } from "../../../shared/org";
 import { parseBody } from "../../../shared/parse-body";
 import { requirePublicActor } from "../../../shared/public-actor";
 import { ok } from "../../../shared/respond";
-import { requireAuthenticatedUser, requireHumanPermission } from "../../auth/http/guards";
+import { requireAuthenticatedUser, requireHumanPermission } from "../../auth/http/middleware";
 import type { TenantSettingsService } from "../../documents/ports";
 import type { NotificationsService } from "../ports";
 import { notificationPreferencesUpdateSchema } from "../preferences";

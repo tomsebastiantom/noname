@@ -3,8 +3,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { getOrgId, getUserId } from "../../../shared/org";
 import { created, ok } from "../../../shared/respond";
-import { denyUnless } from "../../auth/http/deny-unless";
-import { requirePlatformOperator } from "../../auth/http/platform-guard";
+import { denyUnless, requirePlatformOperator } from "../../auth/http/middleware";
 import { assertMigrationsPromotable } from "../migration-policy";
 import type {
   ChannelService,

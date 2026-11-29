@@ -3,9 +3,11 @@ import type { Hono } from "hono";
 import { getOrgId } from "../../../../shared/org";
 import { auditFromContext, clientOpFromRequest } from "../../../../shared/request-audit";
 import { created, notFound, ok } from "../../../../shared/respond";
-import { denyUnless } from "../../../auth/http/deny-unless";
-import { denyUnlessCollectionAccess } from "../../../auth/http/deny-unless-document-access";
-import { requireActorPermission } from "../../../auth/http/guards";
+import {
+  denyUnless,
+  denyUnlessCollectionAccess,
+  requireActorPermission,
+} from "../../../auth/http/middleware";
 import type { CreateLayoutInput } from "../../ports";
 import { parseCollectionId } from "../../shared/document-collection";
 import type { DocumentsRouteDeps } from "./deps";

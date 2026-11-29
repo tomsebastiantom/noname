@@ -4,7 +4,7 @@ import { PERMISSIONS } from "@noname/auth";
 import { Hono } from "hono";
 import { getOrgId } from "../../../shared/org";
 import { created, notFound, ok } from "../../../shared/respond";
-import { requireHumanPermission } from "../../auth/http/guards";
+import { requireHumanPermission } from "../../auth/http/middleware";
 import type { ReportsService } from "../ports";
 
 export function createReportsRoutes(service: ReportsService): Hono {

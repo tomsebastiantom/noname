@@ -2,7 +2,7 @@ import { PERMISSIONS } from "@noname/auth";
 import { Hono } from "hono";
 import { z } from "zod";
 import { ok } from "../../../shared/respond";
-import { requirePlatformOperator } from "../../auth/http/platform-guard";
+import { requirePlatformOperator } from "../../auth/http/middleware";
 import type { EvidenceService } from "../ports";
 
 const querySchema = z.object({

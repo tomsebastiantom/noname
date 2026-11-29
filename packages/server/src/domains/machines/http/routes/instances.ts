@@ -5,7 +5,7 @@ import { getOrgId, getUserId } from "../../../../shared/org";
 import { parseLimitOffset } from "../../../../shared/pagination";
 import { requirePublicActor } from "../../../../shared/public-actor";
 import { created, notFound, ok } from "../../../../shared/respond";
-import { denyUnless } from "../../../auth/http/deny-unless";
+import { denyUnless } from "../../../auth/http/middleware";
 import type { MachineRouteDeps } from "./deps";
 
 /**

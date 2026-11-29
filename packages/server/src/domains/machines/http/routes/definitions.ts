@@ -3,7 +3,7 @@ import type { Hono } from "hono";
 import { getOrgId } from "../../../../shared/org";
 import { parseLimitOffset } from "../../../../shared/pagination";
 import { created, ok } from "../../../../shared/respond";
-import { denyUnless } from "../../../auth/http/deny-unless";
+import { denyUnless } from "../../../auth/http/middleware";
 import type { MachineDefinition } from "../../ports";
 import type { MachineRouteDeps } from "./deps";
 

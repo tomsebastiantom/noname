@@ -3,7 +3,7 @@ import { type Context, Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { getOrgId } from "../../../shared/org";
 import { created, error, ok } from "../../../shared/respond";
-import { requireHumanPermission } from "../../auth/http/guards";
+import { requireHumanPermission } from "../../auth/http/middleware";
 import {
   PREVIEW_SESSION_TTL_MS,
   type PreviewSessionPayload,

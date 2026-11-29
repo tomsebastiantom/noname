@@ -4,7 +4,7 @@ import { z } from "zod";
 import { getOrgId } from "../../../shared/org";
 import { parseBody } from "../../../shared/parse-body";
 import { created, notFound, ok } from "../../../shared/respond";
-import { requireHumanPermission } from "../../auth/http/guards";
+import { requireHumanPermission } from "../../auth/http/middleware";
 import type { FormsService, SubmissionStatus } from "../ports";
 import type { FormSubmissionsService } from "../submissions.service";
 

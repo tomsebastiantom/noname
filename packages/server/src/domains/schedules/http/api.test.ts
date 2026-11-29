@@ -6,7 +6,7 @@ vi.mock("../../auth/http/platform-guard", () => ({
   requirePlatformOperator: vi.fn(),
 }));
 
-import { requirePlatformOperator } from "../../auth/http/platform-guard";
+import { requirePlatformOperator } from "../../auth/http/middleware";
 import type { ScheduleService } from "../service";
 import { createScheduleRoutes } from "./api";
 

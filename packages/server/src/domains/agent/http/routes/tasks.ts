@@ -3,7 +3,7 @@ import type { Context, Hono } from "hono";
 import { ServiceUnavailableError, ValidationError } from "../../../../shared/domain-error";
 import { getOrgId } from "../../../../shared/org";
 import { created, ok } from "../../../../shared/respond";
-import { requireHumanPermission } from "../../../auth/http/guards";
+import { requireHumanPermission } from "../../../auth/http/middleware";
 import type { AgentRegistryStorage } from "../../adapters/registry-postgres";
 import type { AgentTaskFilters, AgentTaskType } from "../../ports";
 import { revertAgentTaskLayoutPatches } from "../../revert-layout-patch";

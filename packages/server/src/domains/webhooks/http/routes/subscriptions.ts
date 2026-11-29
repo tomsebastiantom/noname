@@ -4,7 +4,7 @@ import { z } from "zod";
 import { getOrgId } from "../../../../shared/org";
 import { parseBody } from "../../../../shared/parse-body";
 import { created, ok } from "../../../../shared/respond";
-import { requireHumanPermission } from "../../../auth/http/guards";
+import { requireHumanPermission } from "../../../auth/http/middleware";
 import type { WebhooksService } from "../../ports";
 
 const upsertSubscriptionSchema = z.object({

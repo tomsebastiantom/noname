@@ -5,7 +5,7 @@ import { getOrgId, getUserId } from "../../../shared/org";
 import { parseBody } from "../../../shared/parse-body";
 import { requirePublicActor } from "../../../shared/public-actor";
 import { error, ok } from "../../../shared/respond";
-import { denyUnless } from "../../auth/http/deny-unless";
+import { denyUnless } from "../../auth/http/middleware";
 import type { TenantSettingsService } from "../../documents/ports";
 import { type CapabilityIdempotencyStore, hashCapabilityRequest } from "../idempotency";
 import type { CapabilityContext, CapabilityRegistry } from "../registry";

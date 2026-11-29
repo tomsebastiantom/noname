@@ -1,6 +1,6 @@
 import { type AuthActor, actorHasPermission, PERMISSIONS } from "@noname/auth";
 import type { AuthorizationPort } from "../auth/authorization-port";
-import { authSubjectFromActor, isStoreAdmin } from "../auth/http/guards";
+import { authSubjectFromActor, isStoreAdmin } from "../auth/http/middleware";
 import type { DocumentStorage } from "../documents/ports";
 
 /** Same hybrid Keto check as HTTP layout write — for collab ticket + WS join. */
