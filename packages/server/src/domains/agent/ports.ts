@@ -88,7 +88,6 @@ export type ZitadelAgentRow = {
  */
 export type AgentProvisionerPort = {
   ensureAgentActor(
-    orgId: string,
     agent: ZitadelAgentRow,
   ): Promise<{ key: ServiceAccountKey; zitadelUserId: string }>;
   deprovisionAgentActor(agent: { id: string; zitadelAgentUserId: string | null }): Promise<void>;

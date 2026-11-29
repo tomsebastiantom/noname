@@ -1,19 +1,17 @@
-import type { Database } from "../../drizzle";
-import { createPostgresReportExportRepository } from "./adapters/postgres";
 import {
   createDatasetRegistry,
   createFormsSubmissionsDataset,
   type SubmissionRowSource,
 } from "./datasets";
-import type { ObjectStorage, ReportsService } from "./ports";
+import type { ObjectStorage, ReportExportRepository, ReportsService } from "./ports";
 import { createReportsRoutes } from "./routes";
 import { createReportsService } from "./service";
-import { createReportsObjectStorage } from "./storage";
 
 export interface ReportsDomainDeps {
-  db: Database;
+  /** Built by the composition root (`bootstrap.ts`). */
+  repository: ReportExportRepository;
+  storage: ObjectStorage;
   submissions: SubmissionRowSource;
-  storage?: ObjectStorage;
 }
 
 /**
@@ -21,9 +19,9 @@ export interface ReportsDomainDeps {
  * `export` step is a consumer of this domain, never the other way round.
  */
 export function createReportsDomain(deps: ReportsDomainDeps) {
-  const repository = createPostgresReportExportRepository(deps.db);
+  const repository = deps.repository;
   const registry = createDatasetRegistry([createFormsSubmissionsDataset(deps.submissions)]);
-  const storage = deps.storage ?? createReportsObjectStorage();
+  const storage = deps.storage;
   const service: ReportsService = createReportsService({ repository, storage, registry });
   const routes = createReportsRoutes(service);
   return { repository, storage, registry, service, routes };

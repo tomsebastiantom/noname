@@ -81,7 +81,7 @@ function agentRow(overrides: Partial<ZitadelAgentRow> = {}): ZitadelAgentRow {
 
 describe("createZitadelAgentProvisioner", () => {
   it("provisions a machine user, persists the key and returns the user id", async () => {
-    const result = await provisioner().ensureAgentActor("org-1", agentRow());
+    const result = await provisioner().ensureAgentActor(agentRow());
 
     expect(result.key.key).toBe("private-key");
     expect(result.zitadelUserId).toBe("u1");
@@ -102,10 +102,7 @@ describe("createZitadelAgentProvisioner", () => {
   it("reuses a key that is younger than the rotation age without any network call", async () => {
     writeFileSync(join(agentKeyDir, "agent-1.json"), JSON.stringify(KEY));
 
-    const result = await provisioner().ensureAgentActor(
-      "org-1",
-      agentRow({ zitadelAgentUserId: "u1" }),
-    );
+    const result = await provisioner().ensureAgentActor(agentRow({ zitadelAgentUserId: "u1" }));
 
     expect(result).toEqual({ key: KEY, zitadelUserId: "u1" });
     expect(calls).toHaveLength(0);
@@ -128,7 +125,6 @@ describe("createZitadelAgentProvisioner", () => {
     });
 
     const result = await provisioner({ now: () => Date.now() + 40 * DAY_MS }).ensureAgentActor(
-      "org-1",
       agentRow({ zitadelAgentUserId: "u1" }),
     );
 
@@ -156,8 +152,8 @@ describe("createZitadelAgentProvisioner", () => {
       fetchImpl,
     });
 
-    await provisioner().ensureAgentActor("org-1", agentRow());
-    await second.ensureAgentActor("org-1", agentRow({ id: "agent-2", slug: "other" }));
+    await provisioner().ensureAgentActor(agentRow());
+    await second.ensureAgentActor(agentRow({ id: "agent-2", slug: "other" }));
 
     expect(readFileSync(join(agentKeyDir, "agent-1.json"), "utf8")).toContain("private-key");
     expect(() => readFileSync(join(agentKeyDir, "agent-2.json"), "utf8")).toThrow();
@@ -172,7 +168,7 @@ describe("createZitadelAgentProvisioner", () => {
       fetchImpl,
     });
 
-    await expect(broken.ensureAgentActor("org-1", agentRow())).rejects.toThrow();
+    await expect(broken.ensureAgentActor(agentRow())).rejects.toThrow();
   });
 
   it("fails with a typed error when ZITADEL returns no key details", async () => {
@@ -180,8 +176,6 @@ describe("createZitadelAgentProvisioner", () => {
       String(input).endsWith("/management/v1/users/machine") ? json({ userId: "u1" }) : json({}),
     );
 
-    await expect(provisioner().ensureAgentActor("org-1", agentRow())).rejects.toThrow(
-      /returned no key/,
-    );
+    await expect(provisioner().ensureAgentActor(agentRow())).rejects.toThrow(/returned no key/);
   });
 });

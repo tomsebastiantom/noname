@@ -1,5 +1,3 @@
-import type { Database } from "../../drizzle";
-import { createReleaseAttestationPostgresStore } from "./adapters/postgres";
 import { createAttestationRoutes } from "./api";
 import type { ReleaseAttestationService, ReleaseAttestationStore } from "./ports";
 import { createReleaseAttestationService } from "./service";
@@ -61,12 +59,12 @@ export {
  * per-org signer.
  */
 export function createAttestationDomain(deps: {
-  db: Database;
-  store?: ReleaseAttestationStore;
+  /** Built by the composition root (`bootstrap.ts`). */
+  store: ReleaseAttestationStore;
   signer?: AttestationSigner;
   now?: () => Date;
 }): { service: ReleaseAttestationService; routes: ReturnType<typeof createAttestationRoutes> } {
-  const store = deps.store ?? createReleaseAttestationPostgresStore(deps.db);
+  const store = deps.store;
   const service = createReleaseAttestationService(store, deps.now, deps.signer);
   return { service, routes: createAttestationRoutes(service) };
 }

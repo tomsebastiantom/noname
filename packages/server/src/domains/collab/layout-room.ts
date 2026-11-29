@@ -12,7 +12,7 @@ import {
   specToAutomergeDoc,
 } from "./automerge-spec";
 import { awaitCollabDocHandle } from "./await-collab-doc-handle";
-import { createCollabAutomergeChunkStore } from "./collab-automerge-chunk-store";
+import type { CollabAutomergeChunkStore } from "./collab-automerge-chunk-store";
 import { onCollabRelayMessage, publishCollabRelay } from "./collab-redis-relay";
 import { resolveLayoutCollabDocumentId } from "./layout-collab-document-id";
 import { PostgresAutomergeStorageAdapter } from "./postgres-automerge-storage";
@@ -105,6 +105,8 @@ function reimportRoomSpecFromDb(room: Room, dbSpec: Record<string, unknown>): vo
 export type LayoutCollabRoomManagerDeps = {
   layout: LayoutDocumentService;
   db: Database;
+  /** Built by the composition root (`bootstrap.ts`). */
+  chunkStore: CollabAutomergeChunkStore;
 };
 
 export function createLayoutCollabRoomManager(deps: LayoutCollabRoomManagerDeps) {
@@ -294,7 +296,7 @@ export function createLayoutCollabRoomManager(deps: LayoutCollabRoomManagerDeps)
 
     const network = new LayoutCollabNetworkAdapter();
     const serverPeerId = `layout-server:${key}` as PeerId;
-    const chunkStore = createCollabAutomergeChunkStore(deps.db);
+    const chunkStore = deps.chunkStore;
     const repo = new Repo({
       network: [network],
       peerId: serverPeerId,

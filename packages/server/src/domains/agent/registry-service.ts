@@ -219,10 +219,7 @@ export function createAgentRegistryService(deps: {
         );
       }
 
-      const { key: actorKey, zitadelUserId } = await deps.provisioner.ensureAgentActor(
-        orgId,
-        agent,
-      );
+      const { key: actorKey, zitadelUserId } = await deps.provisioner.ensureAgentActor(agent);
       // Persistence stays here: the port returns the id, it does not write the registry.
       await deps.storage
         .setZitadelAgentUserId(orgId, agent.id, zitadelUserId)

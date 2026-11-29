@@ -1,6 +1,5 @@
 import type { Database } from "../../drizzle";
 import type { AuthorizationPort } from "../auth/authorization-port";
-import { createPostgresDocumentStorage } from "./adapters/postgres";
 import { createDocumentsRoutes } from "./api";
 import type { AssetBinaryStorage } from "./assets/binary";
 import type { ContentValidator, DocumentStorage } from "./ports";
@@ -8,8 +7,8 @@ import { createDocumentsService } from "./service";
 import { contentValidator } from "./validation/validator";
 
 export interface DocumentsDomainDeps {
-  db: Database;
-  storage?: DocumentStorage;
+  /** Built by the composition root (`bootstrap.ts`). */
+  storage: DocumentStorage;
   validator?: ContentValidator;
   assetBinary?: AssetBinaryStorage;
   authorization: AuthorizationPort;
@@ -17,7 +16,7 @@ export interface DocumentsDomainDeps {
 }
 
 export function createDocumentsDomain(deps: DocumentsDomainDeps) {
-  const storage = deps.storage ?? createPostgresDocumentStorage(deps.db);
+  const storage = deps.storage;
   const service = createDocumentsService(storage, deps.validator ?? contentValidator, {
     onContentPublished: deps.onContentPublished,
   });

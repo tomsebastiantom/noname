@@ -141,7 +141,6 @@ export function createZitadelAgentProvisioner(deps: ZitadelProvisionerDeps): Age
    * machine user receives the narrow `IAM_ADMIN_IMPERSONATOR` role.
    */
   async function ensureAgentActor(
-    orgId: string,
     agent: ZitadelAgentRow,
   ): Promise<{ key: ServiceAccountKey; zitadelUserId: string }> {
     const keyPath = join(agentKeyDir, `${agent.id}.json`);

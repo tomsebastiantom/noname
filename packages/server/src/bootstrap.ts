@@ -12,6 +12,8 @@ import { eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import type { DomainEventName } from "./domain-events";
 import { createAgentDomain } from "./domains/agent";
+import { createPostgresAgentTaskStorage } from "./domains/agent/adapters/postgres";
+import { createAgentRegistryStorage } from "./domains/agent/adapters/registry-postgres";
 import { createCompositeAgentExecutor } from "./domains/agent/composite-executor";
 import { createLegacyAgentExecutor } from "./domains/agent/legacy-executor";
 import { createMastraExecutor } from "./domains/agent/mastra/executor";
@@ -25,7 +27,9 @@ import {
   createVaultSigner,
   vaultSigningConfigFromEnv,
 } from "./domains/attestation";
+import { createReleaseAttestationPostgresStore } from "./domains/attestation/adapters/postgres";
 import { createAudienceDomain } from "./domains/audiences";
+import { createPostgresAudienceStorage } from "./domains/audiences/adapters/postgres";
 import { createAuthDomain, createAuthorization } from "./domains/auth";
 import { listProjectAuthorizations } from "./domains/auth/adapters/zitadel/authorizations";
 import { zitadelIssuer } from "./domains/auth/adapters/zitadel/issuer";
@@ -39,6 +43,7 @@ import {
   registerCapabilityRoutes,
 } from "./domains/capabilities";
 import { createCollabDomain } from "./domains/collab";
+import { createCollabAutomergeChunkStore } from "./domains/collab/collab-automerge-chunk-store";
 import { createDocumentsDomain } from "./domains/documents";
 import { createPostgresDocumentStorage } from "./domains/documents/adapters/postgres";
 import { createStorefrontContentRoutes } from "./domains/documents/routes/storefront-content";
@@ -49,6 +54,7 @@ import { createEvalResultStore } from "./domains/eval/adapters/redis-results";
 import { createEvidenceDomain } from "./domains/evidence";
 import { createPlatformAuditRoutes } from "./domains/evidence/platform-audit";
 import { createFlagDomain } from "./domains/flags";
+import { createPostgresFlagStorage } from "./domains/flags/adapters/postgres";
 import {
   createFormSubmissionsService,
   createFormsRoutes,
@@ -64,6 +70,7 @@ import {
   registerExtensionDispatcher,
 } from "./domains/integrations";
 import { createMachineDomain } from "./domains/machines";
+import { createPostgresMachineStorage } from "./domains/machines/adapters/postgres";
 import { createNotificationsDomain, parseTransitionNotify } from "./domains/notifications";
 import {
   digestVariables,
@@ -73,11 +80,24 @@ import {
 import { listDueScheduled, markScheduledProcessed } from "./domains/notifications/scheduled";
 import { createPreviewRoutes } from "./domains/preview";
 import { createReleaseDomain } from "./domains/release";
+import {
+  createPostgresChannelStore,
+  createPostgresEnvironmentStore,
+  createPostgresPointerStore,
+  createPostgresReleaseStore,
+} from "./domains/release/adapters/postgres";
 import { createGateVerdictService } from "./domains/release/verdict";
 import { createReportsDomain } from "./domains/reports";
+import { createPostgresReportExportRepository } from "./domains/reports/adapters/postgres";
+import { createReportsObjectStorage } from "./domains/reports/storage";
 import { createSchedulesDomain } from "./domains/schedules";
 import type { ScheduleHandler } from "./domains/schedules/definitions";
-import { createSecretsDomain } from "./domains/secrets";
+import {
+  createEnvFallbackSecretStore,
+  createSecretsDomain,
+  createVaultSecretStore,
+  vaultConfigFromEnv,
+} from "./domains/secrets";
 import { createTenantDomain } from "./domains/tenant";
 import { createTenantDirectoryDomain } from "./domains/tenant-registry";
 import { createTenantProvisioningDomain } from "./domains/tenant-registry/provisioning";
@@ -267,7 +287,6 @@ export async function createApp(): Promise<Hono> {
   const authorization = createAuthorization();
 
   const docs = createDocumentsDomain({
-    db,
     storage,
     authorization,
     onContentPublished: async (orgId, type, id) => {
@@ -277,7 +296,15 @@ export async function createApp(): Promise<Hono> {
     },
   });
 
+  const vaultConfig = vaultConfigFromEnv();
+  if (!vaultConfig) {
+    console.warn("[secrets] VAULT_ADDR/VAULT_TOKEN not set - using env fallback (no org BYOK)");
+  }
+  const secretStore = vaultConfig
+    ? createVaultSecretStore(vaultConfig)
+    : createEnvFallbackSecretStore();
   const secrets = createSecretsDomain({
+    store: secretStore,
     tenantSettings: docs.service.tenantSettings,
   });
 
@@ -292,6 +319,7 @@ export async function createApp(): Promise<Hono> {
   });
 
   const auth = createAuthDomain({
+    authorization,
     audit: async (input) => {
       await evidence.service.audit({
         orgId: input.orgId,
@@ -315,12 +343,12 @@ export async function createApp(): Promise<Hono> {
   });
   onAuthProviderPublished = auth.onAuthProviderPublished;
 
-  const audiences = createAudienceDomain({ db });
+  const audiences = createAudienceDomain({ storage: createPostgresAudienceStorage(db) });
   registerCommerceActivityTypes(audiences.service.activityTypes);
   const commerceAudienceActivityProjector = createCommerceActivityProjector(audiences.service);
   app.route("/api/audiences", audiences.routes);
 
-  const flags = createFlagDomain({ db });
+  const flags = createFlagDomain({ storage: createPostgresFlagStorage(db) });
   app.route("/api/flags", flags.routes);
 
   const analytics = await createAnalyticsDomain((filters) =>
@@ -349,7 +377,7 @@ export async function createApp(): Promise<Hono> {
   });
   const commerceOrderProjector = createCommerceOrderProjector(evidence.service);
   const machines = createMachineDomain({
-    db,
+    storage: createPostgresMachineStorage(db),
     tenantSettings: docs.service.tenantSettings,
     guards: createCommerceMachineGuards(),
     hooks: {
@@ -447,6 +475,7 @@ export async function createApp(): Promise<Hono> {
     content: docs.service.content,
     authorization,
     db,
+    chunkStore: createCollabAutomergeChunkStore(db),
   });
   app.route("/api/collab", collab.routes);
 
@@ -523,7 +552,8 @@ export async function createApp(): Promise<Hono> {
   });
 
   const agent = createAgentDomain({
-    db,
+    registryStorage: createAgentRegistryStorage(db),
+    taskStorage: createPostgresAgentTaskStorage(db),
     authorization,
     // The composition root owns ZITADEL provisioning: paths, fetch, issuer and rotation age are
     // resolved here, once, instead of at module import (audit: provisioning bound env/fs at module scope).
@@ -641,7 +671,7 @@ export async function createApp(): Promise<Hono> {
     );
   }
   const attestation = createAttestationDomain({
-    db,
+    store: createReleaseAttestationPostgresStore(db),
     ...(signingConfig ? { signer: createVaultSigner(signingConfig) } : {}),
   });
   // Warm the assertion key set at boot so the first authenticated request does not pay for a fetch, and a bad
@@ -655,7 +685,11 @@ export async function createApp(): Promise<Hono> {
     }
   });
   const releaseDomain = createReleaseDomain({
-    db,
+    // Every store is built here, once (audit S8).
+    storage: createPostgresReleaseStore(db),
+    channelStore: createPostgresChannelStore(db),
+    environmentStore: createPostgresEnvironmentStore(db),
+    pointerStore: createPostgresPointerStore(db),
     evidence: evidence.service,
     // A release that becomes `ready` gets its build attestation first; see domains/release/service.ts.
     attest: (release) =>
@@ -772,7 +806,8 @@ export async function createApp(): Promise<Hono> {
   // The export object: row + stored file + signed link. One dataset for now (forms submissions), read
   // through the forms repository so reports never owns another domain's SQL.
   const reports = createReportsDomain({
-    db,
+    repository: createPostgresReportExportRepository(db),
+    storage: createReportsObjectStorage(),
     submissions: {
       form: async (orgId, formId) => {
         const form = await formsService.get(orgId, formId);

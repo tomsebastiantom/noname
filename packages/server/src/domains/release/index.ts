@@ -1,11 +1,4 @@
-import type { Database } from "../../drizzle";
 import type { EvidenceService } from "../evidence/ports";
-import {
-  createPostgresChannelStore,
-  createPostgresEnvironmentStore,
-  createPostgresPointerStore,
-  createPostgresReleaseStore,
-} from "./adapters/postgres";
 import { createReleaseRoutes } from "./api";
 import { createChannelService } from "./channel-service";
 import { createEnvironmentService } from "./environment-service";
@@ -13,7 +6,10 @@ import type { ApprovalHook } from "./pointer-service";
 import { createReleasePointerService } from "./pointer-service";
 import type {
   ChannelService,
+  ChannelStore,
   EnvironmentService,
+  EnvironmentStore,
+  PointerStore,
   ReleaseDTO,
   ReleasePointerService,
   ReleaseRetention,
@@ -52,9 +48,12 @@ export { createReleaseRetention } from "./retention";
 export { createReleaseService } from "./service";
 
 export function createReleaseDomain(deps: {
-  db: Database;
   evidence?: EvidenceService;
-  storage?: ReleaseStore;
+  /** All four stores are built by the composition root (`bootstrap.ts`). */
+  storage: ReleaseStore;
+  channelStore: ChannelStore;
+  environmentStore: EnvironmentStore;
+  pointerStore: PointerStore;
   /**
    * Writes the build attestation for a release as it becomes `ready`. Supplying it is what makes
    * "a ready release always has a record" enforceable rather than aspirational.
@@ -72,11 +71,11 @@ export function createReleaseDomain(deps: {
     reason?: string;
   }>;
 }) {
-  const storage = deps.storage ?? createPostgresReleaseStore(deps.db);
+  const storage = deps.storage;
   const service: ReleaseService = createReleaseService(storage, {
     ...(deps.attest ? { attest: deps.attest } : {}),
   });
-  const channelStore = createPostgresChannelStore(deps.db);
+  const channelStore = deps.channelStore;
   const channels: ChannelService = createChannelService(
     channelStore,
     service,
@@ -84,12 +83,12 @@ export function createReleaseDomain(deps: {
     deps.approve,
   );
   const environments: EnvironmentService = createEnvironmentService(
-    createPostgresEnvironmentStore(deps.db),
+    deps.environmentStore,
     service,
     deps.evidence,
   );
   const pointer: ReleasePointerService = createReleasePointerService(
-    createPostgresPointerStore(deps.db),
+    deps.pointerStore,
     channelStore,
     service,
     deps.evidence,
@@ -97,8 +96,8 @@ export function createReleaseDomain(deps: {
   );
   const retention: ReleaseRetention = createReleaseRetention(
     storage,
-    createPostgresEnvironmentStore(deps.db),
-    createPostgresPointerStore(deps.db),
+    deps.environmentStore,
+    deps.pointerStore,
     channelStore,
   );
   return {

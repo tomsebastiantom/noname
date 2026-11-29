@@ -80,9 +80,16 @@ The register labels its findings with debt-style IDs; the labels below are the d
 
 ## 5. Style conformance ([register](../2026-11-27/DDD-ARCHITECTURE-STYLES-EVALUATION.md))
 
-**All 14 checks remain open.** The failures are the same defects as B3/B4/B7: domain depends on `hono`/`drizzle`,
-no application layer, DTOs in the domain, port granularity, exception translation in 15 adapters, default
-construction, dependency direction. Nothing in this pack was touched.
+**The composition-root check (row 7) is PARTIAL.** Eleven domain factories now receive their adapters/stores
+from `bootstrap.ts` instead of falling back to `create…(deps.db)`: `flags`, `attestation`, `release`, `secrets`,
+`auth`, `collab`, `audiences`, `documents`, `machines`, `agent`, `reports`. Still constructing outside the root:
+`tenant-registry` (directory + provisioning stores), `tenant` (`createCatalogBuildStore`), `analytics`,
+`workflows`, `notifications` (storage and webhook registry), and `auth/create-authorization.ts` (the keto
+adapter factory). The stateless comms webhook registry is the recorded exception among these.
+
+**The other 12 checks remain open.** They are the same defects as B3/B4/B7: domain depends on
+`hono`/`drizzle`, no application layer, DTOs in the domain, port granularity, exception translation in 15
+adapters, default construction in the remaining places listed above, dependency direction.
 
 ## 6. Dev-only shortcuts ([register](../2026-11-27/ANALYSIS-DEV-ONLY-SHORTCUTS.md))
 

@@ -10,13 +10,15 @@ import type { NotificationsService } from "../notifications/ports";
 import { teamRoleAssignments } from "./adapters/zitadel/authorizations";
 import { zitadelProjectId } from "./adapters/zitadel/project-id";
 import { createAuthRoutes } from "./api";
-import { createAuthorization } from "./create-authorization";
+import type { AuthorizationPort } from "./authorization-port";
 import { createAuthProviderPublishHandler } from "./providers/publish";
 import { createScopeService } from "./scope/service";
 import { createAuthService } from "./service";
 
 export function createAuthDomain(deps: {
   db: Database;
+  /** Built by the composition root (`bootstrap.ts`). */
+  authorization: AuthorizationPort;
   tenantSettings: TenantSettingsService;
   assets: AssetDocumentService;
   content: Pick<ContentDocumentService, "findByType">;
@@ -33,7 +35,7 @@ export function createAuthDomain(deps: {
   }) => Promise<void>;
 }) {
   const service = createAuthService(deps);
-  const authorization = createAuthorization();
+  const authorization = deps.authorization;
   const scope = createScopeService({
     db: deps.db,
     storage: deps.storage,

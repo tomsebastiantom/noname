@@ -6,10 +6,9 @@ import type { AuthorizationPort } from "../auth/authorization-port";
 import { verifyTokenPayload } from "../auth/verified-token";
 import type { LayoutCollabRoomManager } from "../collab/layout-room";
 import type { LayoutDocumentService } from "../documents/ports";
-import { createPostgresAgentTaskStorage } from "./adapters/postgres";
-import { createAgentRegistryStorage } from "./adapters/registry-postgres";
+import type { AgentRegistryStorage } from "./adapters/registry-postgres";
 import { createAgentRoutes } from "./api";
-import type { AgentProvisionerPort } from "./ports";
+import type { AgentProvisionerPort, AgentTaskStorage } from "./ports";
 import { createAgentRegistryService } from "./registry-service";
 import { createAgentService } from "./service";
 import type { AgentExecutor } from "./tools";
@@ -17,7 +16,9 @@ import type { AgentWorkerHooks } from "./worker";
 import { startAgentWorker } from "./worker";
 
 export interface AgentDomainDeps {
-  db: Database;
+  /** Both stores are built by the composition root (`bootstrap.ts`). */
+  registryStorage: AgentRegistryStorage;
+  taskStorage: AgentTaskStorage;
   executor: AgentExecutor;
   authorization: AuthorizationPort;
   /** Built by bootstrap.ts; required so a missing wire fails to compile. */
@@ -31,8 +32,8 @@ export interface AgentDomainDeps {
 }
 
 export function createAgentDomain(deps: AgentDomainDeps) {
-  const registryStorage = createAgentRegistryStorage(deps.db);
-  const taskStorage = createPostgresAgentTaskStorage(deps.db);
+  const registryStorage = deps.registryStorage;
+  const taskStorage = deps.taskStorage;
   const taskService = createAgentService(taskStorage);
   const registry = createAgentRegistryService({
     storage: registryStorage,
