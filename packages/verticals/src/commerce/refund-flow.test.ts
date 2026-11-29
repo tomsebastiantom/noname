@@ -39,7 +39,11 @@ function paidOrder(overrides: Record<string, unknown> = {}): Order {
   };
 }
 
-function harness(order: Order, refundProviders?: Record<string, RefundProviderAdapter>) {
+function harness(
+  order: Order,
+  refundProviders?: Record<string, RefundProviderAdapter>,
+  sequence: string[] = [],
+) {
   let current = order;
   const calls: Array<{ event: string; params: Record<string, unknown>; expected: number }> = [];
   const transition = vi.fn(
@@ -51,6 +55,7 @@ function harness(order: Order, refundProviders?: Record<string, RefundProviderAd
       expectedRevision: number,
     ) => {
       calls.push({ event, params, expected: expectedRevision });
+      sequence.push(event);
       const nextState =
         event === "REFUND_ORDER"
           ? "refund_pending"
@@ -77,7 +82,7 @@ function harness(order: Order, refundProviders?: Record<string, RefundProviderAd
     ...(refundProviders ? { refundProviders } : {}),
   });
 
-  return { capabilities, transition, calls, currentOrder: () => current };
+  return { capabilities, transition, calls, sequence, currentOrder: () => current };
 }
 
 describe("commerce.orders.refund", () => {
@@ -90,22 +95,25 @@ describe("commerce.orders.refund", () => {
     expect(transition).not.toHaveBeenCalled();
   });
 
-  it("records refund_pending before calling the provider, then confirms it", async () => {
-    const order: string[] = [];
+  it("records refund_pending before calling the provider, then confirms a succeeded refund", async () => {
+    const sequence: string[] = [];
     const createRefund = vi.fn(async () => {
-      order.push("provider");
-      return { refundReference: "re_1", status: "pending" };
+      sequence.push("provider");
+      return { refundReference: "re_1", status: "succeeded" };
     });
-    const { capabilities, calls, transition } = harness(paidOrder(), {
-      stripe: { createRefund } as RefundProviderAdapter,
-    });
+    const { capabilities, calls, currentOrder } = harness(
+      paidOrder(),
+      { stripe: { createRefund } as RefundProviderAdapter },
+      sequence,
+    );
 
     const result = await capabilities["commerce.orders.refund"](
       { orderId: ORDER_ID, expectedRevision: 1, amountMinor: 500, reason: "customer request" },
       CONTEXT,
     );
 
-    // State first: the transition that makes the refund recoverable precedes the network effect.
+    // The commit happens before the network effect — the point of the fix.
+    expect(sequence).toEqual(["REFUND_ORDER", "provider", "REFUND_CONFIRMED"]);
     expect(calls[0]).toMatchObject({
       event: "REFUND_ORDER",
       expected: 1,
@@ -127,17 +135,13 @@ describe("commerce.orders.refund", () => {
       }),
       expect.anything(),
     );
-    expect(calls.at(-1)).toMatchObject({
-      event: "REFUND_CONFIRMED",
-      params: { refundReference: "re_1" },
-    });
-    expect(transition).toHaveBeenCalledTimes(2);
     expect(result).toMatchObject({ id: ORDER_ID, status: "refunded" });
+    expect(currentOrder().currentState).toBe("refunded");
   });
 
-  it("returns the order to paid when the provider fails, and rethrows", async () => {
+  it("keeps the order pending and the key stable when the provider outcome is unknown", async () => {
     const createRefund = vi.fn(async () => {
-      throw new Error("card declined");
+      throw new Error("socket hang up");
     });
     const { capabilities, calls, currentOrder } = harness(paidOrder(), {
       stripe: { createRefund } as RefundProviderAdapter,
@@ -145,15 +149,50 @@ describe("commerce.orders.refund", () => {
 
     await expect(
       capabilities["commerce.orders.refund"]({ orderId: ORDER_ID, expectedRevision: 1 }, CONTEXT),
-    ).rejects.toThrow(/card declined/);
+    ).rejects.toThrow(/outcome is unknown/i);
+
+    // No REFUND_FAILED: advancing the revision would re-key a retry and could double-refund.
+    expect(calls.map((call) => call.event)).toEqual(["REFUND_ORDER"]);
+    expect(currentOrder().currentState).toBe("refund_pending");
+    expect(currentOrder().context.refundRevision).toBe(1);
+  });
+
+  it("does not confirm a refund the provider reports as pending", async () => {
+    const createRefund = vi.fn(async () => ({ refundReference: "re_1", status: "pending" }));
+    const { capabilities, calls, currentOrder } = harness(paidOrder(), {
+      stripe: { createRefund } as RefundProviderAdapter,
+    });
+
+    const result = await capabilities["commerce.orders.refund"](
+      { orderId: ORDER_ID, expectedRevision: 1 },
+      CONTEXT,
+    );
+
+    expect(calls.map((call) => call.event)).toEqual(["REFUND_ORDER"]);
+    expect(currentOrder().currentState).toBe("refund_pending");
+    expect(result).toMatchObject({ status: "refund_pending" });
+  });
+
+  it("returns the order to paid when the provider definitively reports failure", async () => {
+    const createRefund = vi.fn(async () => ({ refundReference: "re_1", status: "failed" }));
+    const { capabilities, calls, currentOrder } = harness(paidOrder(), {
+      stripe: { createRefund } as RefundProviderAdapter,
+    });
+
+    const result = await capabilities["commerce.orders.refund"](
+      { orderId: ORDER_ID, expectedRevision: 1 },
+      CONTEXT,
+    );
 
     expect(calls.map((call) => call.event)).toEqual(["REFUND_ORDER", "REFUND_FAILED"]);
     expect(currentOrder().currentState).toBe("paid");
+    expect(result).toMatchObject({ status: "paid" });
   });
 
   it("resumes a pending refund with the same idempotency key instead of transitioning again", async () => {
     const pending = paidOrder({ refundRevision: 1, refundAmountMinor: 500, refundCurrency: "CAD" });
     pending.currentState = "refund_pending";
+    pending.revision = 2;
     const createRefund = vi.fn(async () => ({ refundReference: "re_1", status: "succeeded" }));
     const { capabilities, calls } = harness(pending, {
       stripe: { createRefund } as RefundProviderAdapter,
@@ -173,6 +212,24 @@ describe("commerce.orders.refund", () => {
       }),
       expect.anything(),
     );
+    expect(result).toMatchObject({ status: "refunded" });
+  });
+
+  it("returns an already-refunded order without calling the provider again", async () => {
+    const refunded = paidOrder({ refundRevision: 1 });
+    refunded.currentState = "refunded";
+    refunded.revision = 3;
+    const createRefund = vi.fn();
+    const { capabilities } = harness(refunded, {
+      stripe: { createRefund } as unknown as RefundProviderAdapter,
+    });
+
+    const result = await capabilities["commerce.orders.refund"](
+      { orderId: ORDER_ID, expectedRevision: 3 },
+      CONTEXT,
+    );
+
+    expect(createRefund).not.toHaveBeenCalled();
     expect(result).toMatchObject({ status: "refunded" });
   });
 

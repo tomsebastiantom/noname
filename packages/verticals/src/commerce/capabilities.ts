@@ -612,7 +612,7 @@ const checkoutInput = z.object({
   metadata: z.record(z.string(), z.string().max(200)).default({}),
 });
 
-// Must match the cart machine's order states (extensions/src/commerce/machines/cart.json). A stale
+// Must match the cart machine's order states (packages/extensions/src/commerce/machines/cart.json). A stale
 // copy here made `isOrderInstance` reject `refund_pending`, so a refund could not be confirmed.
 const orderStates = [
   "paid",
@@ -1062,6 +1062,7 @@ export function createCommerceCapabilities(deps: {
       const input = refundOrderInput.parse(rawInput);
       const instance = await deps.machines.getInstance(context.orgId, input.orderId);
       if (!instance || !isOrderInstance(instance)) throw new Error("Order not found");
+      if (instance.currentState === "refunded") return toOrderSummary(instance);
       if (instance.currentState !== "paid" && instance.currentState !== "refund_pending") {
         throw new Error("Only a paid order can be refunded");
       }
@@ -1157,38 +1158,52 @@ export function createCommerceCapabilities(deps: {
           deps.integrations.proxyProvider,
         );
       } catch (cause) {
-        // Return the order to `paid` so the failure is visible and retryable. If this transition
-        // itself fails the order stays `refund_pending`, which the provider webhook can resolve.
-        try {
-          const pending = await deps.machines.getInstance(context.orgId, input.orderId);
-          if (pending && isOrderInstance(pending) && pending.currentState === "refund_pending") {
-            await deps.machines.transition(
-              context.orgId,
-              input.orderId,
-              "REFUND_FAILED",
-              { refundError: cause instanceof Error ? cause.message : String(cause) },
-              pending.revision ?? input.expectedRevision,
-            );
-          }
-        } catch {
-          // Keep the original failure: the pending state is recoverable via the webhook.
-        }
-        throw cause;
+        // The provider call fails ambiguously (timeout, 5xx, a body we cannot parse): it may have
+        // created the refund. Keep `refund_pending` and its original revision so a retry rebuilds the
+        // same idempotency key, and let the provider's refund.* webhook deliver the definitive
+        // outcome (`REFUND_FAILED` returns the order to `paid`). Advancing the revision here would
+        // re-key the retry and create a second refund.
+        throw new Error(
+          `Refund outcome is unknown; retry is safe (same idempotency key): ${
+            cause instanceof Error ? cause.message : String(cause)
+          }`,
+          { cause },
+        );
       }
 
       const pending = await deps.machines.getInstance(context.orgId, input.orderId);
       if (!pending || !isOrderInstance(pending)) throw new Error("Order not found");
-      await deps.machines.transition(
-        context.orgId,
-        input.orderId,
-        "REFUND_CONFIRMED",
-        { refundReference: result.refundReference, refundAmountMinor: amountMinor },
-        pending.revision ?? input.expectedRevision,
-      );
 
-      const confirmed = await deps.machines.getInstance(context.orgId, input.orderId);
-      if (confirmed && isOrderInstance(confirmed)) return toOrderSummary(confirmed);
-      throw new Error("Order transition result is unavailable");
+      const status = result.status.trim().toLowerCase();
+      if (status === "succeeded") {
+        await deps.machines.transition(
+          context.orgId,
+          input.orderId,
+          "REFUND_CONFIRMED",
+          { refundReference: result.refundReference, refundAmountMinor: amountMinor },
+          pending.revision ?? input.expectedRevision,
+        );
+        const confirmed = await deps.machines.getInstance(context.orgId, input.orderId);
+        if (confirmed && isOrderInstance(confirmed)) return toOrderSummary(confirmed);
+        throw new Error("Order transition result is unavailable");
+      }
+
+      if (status === "failed") {
+        await deps.machines.transition(
+          context.orgId,
+          input.orderId,
+          "REFUND_FAILED",
+          { refundError: result.refundReference ? undefined : "provider reported failure" },
+          pending.revision ?? input.expectedRevision,
+        );
+        const reverted = await deps.machines.getInstance(context.orgId, input.orderId);
+        if (reverted && isOrderInstance(reverted)) return toOrderSummary(reverted);
+        throw new Error("Order transition result is unavailable");
+      }
+
+      // Pending (or an unknown status): the order stays `refund_pending`; the webhook is the only
+      // authority that may confirm it. Returning the summary keeps the caller informed without lying.
+      return toOrderSummary(pending);
     },
     "commerce.inventory.reserve": async (rawInput, context) => {
       const input = z
