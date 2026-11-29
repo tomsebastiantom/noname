@@ -1,13 +1,12 @@
-import type { Database } from "../../drizzle";
 import type { EvidenceService } from "../evidence/ports";
 import { SCHEDULE_DEFINITIONS, type ScheduleHandler } from "./definitions";
 import { createScheduleRoutes } from "./http/api";
+import type { ScheduleStore } from "./ports";
 import { createScheduleService } from "./service";
 import { registerSchedules, startScheduleWorker } from "./worker";
 
 export { SCHEDULE_DEFINITIONS } from "./definitions";
 export type { ScheduleRun, ScheduleView } from "./service";
-export { failStaleRuns } from "./service";
 
 /**
  * The schedules domain: definitions in code, state in the database, execution on the existing queue.
@@ -16,12 +15,12 @@ export { failStaleRuns } from "./service";
  * domain that owns the behaviour owns the handler, and this one only knows "run it, record it".
  */
 export function createSchedulesDomain(deps: {
-  db: Database;
+  store: ScheduleStore;
   evidence: EvidenceService;
   handlers: Record<string, ScheduleHandler>;
 }) {
   const service = createScheduleService({
-    db: deps.db,
+    store: deps.store,
     handlers: deps.handlers,
     onMissingHandler: (name, reason) => {
       console.error(`[schedules] ${name} is defined but unavailable: ${reason}`);

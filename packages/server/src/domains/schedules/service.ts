@@ -1,5 +1,3 @@
-import { and, desc, eq, lt } from "drizzle-orm";
-import type { Database } from "../../drizzle";
 import { ConflictError, NotFoundError } from "../../shared/domain-error";
 import {
   SCHEDULE_DEFINITIONS,
@@ -7,7 +5,7 @@ import {
   type ScheduleHandler,
   type ScheduleResult,
 } from "./definitions";
-import { scheduleRuns, schedules } from "./schema";
+import type { ScheduleRow, ScheduleRunRow, ScheduleStore } from "./ports";
 
 export type ScheduleRun = {
   startedAt: string;
@@ -61,11 +59,11 @@ function assertPattern(pattern: string): string {
 }
 
 export function createScheduleService(deps: {
-  db: Database;
+  store: ScheduleStore;
   handlers: Record<string, ScheduleHandler>;
   onMissingHandler?: (name: string, reason: string) => void;
 }): ScheduleService {
-  const { db, handlers } = deps;
+  const { store, handlers } = deps;
 
   for (const definition of SCHEDULE_DEFINITIONS) {
     if (!handlers[definition.name]) {
@@ -81,12 +79,12 @@ export function createScheduleService(deps: {
   };
 
   async function rowOf(id: string) {
-    const [row] = await db.select().from(schedules).where(eq(schedules.id, id));
+    const row = await store.findById(id);
     if (!row) throw new NotFoundError("Schedule", id);
     return row;
   }
 
-  function toRun(row: typeof scheduleRuns.$inferSelect): ScheduleRun {
+  function toRun(row: ScheduleRunRow): ScheduleRun {
     return {
       startedAt: row.startedAt.toISOString(),
       finishedAt: row.finishedAt?.toISOString() ?? null,
@@ -97,7 +95,7 @@ export function createScheduleService(deps: {
     };
   }
 
-  function toView(row: typeof schedules.$inferSelect, lastRun: ScheduleRun | null): ScheduleView {
+  function toView(row: ScheduleRow, lastRun: ScheduleRun | null): ScheduleView {
     return {
       id: row.id,
       definition: row.definition,
@@ -114,12 +112,8 @@ export function createScheduleService(deps: {
 
   return {
     async list() {
-      const rows = await db.select().from(schedules).orderBy(desc(schedules.createdAt));
-      const recent = await db
-        .select()
-        .from(scheduleRuns)
-        .orderBy(desc(scheduleRuns.startedAt))
-        .limit(400);
+      const rows = await store.list();
+      const recent = await store.recentRuns(400);
 
       const latest = new Map<string, ScheduleRun>();
       for (const run of recent) {
@@ -134,57 +128,39 @@ export function createScheduleService(deps: {
 
     async create({ definition, pattern, label, actorId }) {
       definitionOf(definition);
-      const [row] = await db
-        .insert(schedules)
-        .values({
-          definition,
-          pattern: assertPattern(pattern),
-          label: label?.trim() || null,
-          createdBy: actorId,
-        })
-        .returning();
-      if (!row) throw new Error("could not create the schedule");
+      const row = await store.insertSchedule({
+        definition,
+        pattern: assertPattern(pattern),
+        label: label?.trim() || null,
+        createdBy: actorId,
+      });
       return toView(row, null);
     },
 
     async remove(id) {
       await rowOf(id);
       // Runs keep their own copy of `definition`, so history survives the schedule that produced it.
-      await db.delete(schedules).where(eq(schedules.id, id));
+      await store.deleteSchedule(id);
     },
 
     async setPaused(id, paused) {
       await rowOf(id);
-      await db
-        .update(schedules)
-        .set({ paused: paused ? "true" : "false" })
-        .where(eq(schedules.id, id));
+      await store.updateSchedule(id, { paused: paused ? "true" : "false" });
     },
 
     async setPattern(id, pattern) {
       await rowOf(id);
-      await db
-        .update(schedules)
-        .set({ pattern: assertPattern(pattern) })
-        .where(eq(schedules.id, id));
+      await store.updateSchedule(id, { pattern: assertPattern(pattern) });
     },
 
     async setDryRun(id, dryRun) {
       await rowOf(id);
-      await db
-        .update(schedules)
-        .set({ dryRun: dryRun ? "true" : "false" })
-        .where(eq(schedules.id, id));
+      await store.updateSchedule(id, { dryRun: dryRun ? "true" : "false" });
     },
 
     async runs(id, limit = 50) {
       const row = await rowOf(id);
-      const rows = await db
-        .select()
-        .from(scheduleRuns)
-        .where(eq(scheduleRuns.scheduleId, row.id))
-        .orderBy(desc(scheduleRuns.startedAt))
-        .limit(Math.min(Math.max(limit, 1), 200));
+      const rows = await store.runsFor(row.id, Math.min(Math.max(limit, 1), 200));
       return rows.map(toRun);
     },
 
@@ -194,7 +170,7 @@ export function createScheduleService(deps: {
 
       const handler = handlers[row.definition];
       if (!handler) {
-        await db.insert(scheduleRuns).values({
+        await store.insertRun({
           scheduleId: row.id,
           definition: row.definition,
           status: "skipped",
@@ -207,48 +183,38 @@ export function createScheduleService(deps: {
       }
 
       const dryRun = row.dryRun === "true";
-      const [run] = await db
-        .insert(scheduleRuns)
-        .values({
-          scheduleId: row.id,
-          definition: row.definition,
-          status: "running",
-          dryRun: row.dryRun,
-        })
-        .returning();
-      if (!run) throw new Error("could not record the run");
+      const run = await store.insertRun({
+        scheduleId: row.id,
+        definition: row.definition,
+        status: "running",
+        dryRun: row.dryRun,
+      });
 
       try {
         const result = await handler({ dryRun });
-        await db
-          .update(scheduleRuns)
-          .set({
-            status: "ok",
-            items: result.items,
-            dryRun: result.dryRun ? "true" : "false",
-            finishedAt: new Date(),
-          })
-          .where(eq(scheduleRuns.id, run.id));
+        await store.updateRun(run.id, {
+          status: "ok",
+          items: result.items,
+          dryRun: result.dryRun ? "true" : "false",
+          finishedAt: new Date(),
+        });
         return result;
       } catch (cause) {
-        await db
-          .update(scheduleRuns)
-          .set({
-            status: "failed",
-            error: cause instanceof Error ? cause.message : String(cause),
-            finishedAt: new Date(),
-          })
-          .where(eq(scheduleRuns.id, run.id));
+        await store.updateRun(run.id, {
+          status: "failed",
+          error: cause instanceof Error ? cause.message : String(cause),
+          finishedAt: new Date(),
+        });
         throw cause;
       }
     },
 
     async ensureDefaults() {
-      const existing = await db.select().from(schedules);
+      const existing = await store.list();
       let created = 0;
       for (const definition of SCHEDULE_DEFINITIONS) {
         if (existing.some((row) => row.definition === definition.name)) continue;
-        await db.insert(schedules).values({
+        await store.insertSchedule({
           definition: definition.name,
           pattern: definition.defaultPattern,
           dryRun: definition.dryRunDefault ? "true" : "false",
@@ -260,22 +226,4 @@ export function createScheduleService(deps: {
       return created;
     },
   };
-}
-
-/** Marks runs left in `running` (the process died mid-run) so history does not claim work is still happening. */
-export async function failStaleRuns(
-  db: Database,
-  olderThanMs = 6 * 60 * 60 * 1000,
-): Promise<number> {
-  const cutoff = new Date(Date.now() - olderThanMs);
-  const rows = await db
-    .update(scheduleRuns)
-    .set({
-      status: "failed",
-      error: "run did not finish (process stopped)",
-      finishedAt: new Date(),
-    })
-    .where(and(eq(scheduleRuns.status, "running"), lt(scheduleRuns.startedAt, cutoff)))
-    .returning({ id: scheduleRuns.id });
-  return rows.length;
 }

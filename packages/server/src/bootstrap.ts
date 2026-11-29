@@ -96,6 +96,7 @@ import { createReportsDomain } from "./domains/reports";
 import { createPostgresReportExportRepository } from "./domains/reports/adapters/postgres";
 import { createReportsObjectStorage } from "./domains/reports/storage";
 import { createSchedulesDomain } from "./domains/schedules";
+import { createScheduleStore } from "./domains/schedules/adapters/postgres-store";
 import type { ScheduleHandler } from "./domains/schedules/definitions";
 import {
   createEnvFallbackSecretStore,
@@ -890,7 +891,7 @@ export async function createApp(): Promise<Hono> {
   };
 
   const schedules = createSchedulesDomain({
-    db,
+    store: createScheduleStore(db),
     evidence: evidence.service,
     handlers: {
       "tenant-retention-purge": retentionHandler,
