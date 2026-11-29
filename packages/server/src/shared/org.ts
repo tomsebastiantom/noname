@@ -73,6 +73,10 @@ export const orgMiddleware: MiddlewareHandler = async (c, next) => {
     }
   } else if (configuredSecret) {
     return c.json({ error: "Request must come through edge worker" }, 401);
+  } else if (process.env.NODE_ENV === "production") {
+    // Fail closed: without the shared secret, `x-org-id` / `x-user-id` / `x-role` are unauthenticated
+    // caller input, so a production deployment must never trust them. Local dev and tests keep working.
+    return c.json({ error: "WORKER_SERVER_SECRET is not configured" }, 503);
   }
 
   /**
