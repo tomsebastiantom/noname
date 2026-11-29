@@ -55,7 +55,6 @@ export function createAuthDomain(deps: {
 }
 
 export { createAuthorization, createTupleWriter } from "./adapters/create-authorization";
-export { loginWithCredentials } from "./adapters/zitadel/client";
 export { denyUnless } from "./http/deny-unless";
 export {
   denyUnlessCollectionAccess,

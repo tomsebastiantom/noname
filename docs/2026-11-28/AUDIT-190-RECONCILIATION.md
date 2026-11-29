@@ -25,10 +25,10 @@ generated from the status JSON; the summary is computed from the rows.
 | Severity | Findings | Fixed | Partial | Open | Unverified |
 |---|---|---|---|---|---|
 | S1 | 37 | 8 | 11 | 18 | 0 |
-| S2 | 94 | 31 | 9 | 54 | 0 |
+| S2 | 94 | 31 | 10 | 53 | 0 |
 | S3 | 54 | 9 | 7 | 38 | 0 |
 | S4 | 5 | 1 | 1 | 3 | 0 |
-| **total** | **190** | **49** | **28** | **113** | **0** |
+| **total** | **190** | **49** | **29** | **112** | **0** |
 
 ## S1 (37)
 
@@ -127,7 +127,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `SRV-C-05` | server-01-composition | SM | Inconsistent error taxonomy + swallowing | 123 plain Error; 160/176 silent catches | **OPEN** | Verified 2026-11-29: 197 `throw new Error(` in server src (up from 123) and 106 `catch {` blocks; the error taxonomy is still inconsistent. |
 | `SRV-C-06` | server-01-composition | AX | Static global state / temporal coupling | 14 module-scope let, 9 setters | **OPEN** | Verified 2026-11-29: 44 module-scope `let` declarations in server src (up from 14); static global state has grown. |
 | `SRV-ID-04` | server-02-identity-tenancy | SEC | Inappropriate intimacy — identity credential inside a content aggregate | documents/content-types/auth-provider/content.ts:73; documents/routes/conten | **PARTIAL** | 2026-11-29 (corrected): the persisted keys are snake_case (`client_secret`), and the first redaction attempt matched camelCase — a no-op the review caught. The redactor now strips `client_secret`/`clientSecret`/`private_key`/`privateKey`, and it is applied to content API responses, the agent read-document summary and the edge resolved-spec merge. Remaining: the secret still lives in the content data column, and `GET /document/:id/ops` returns historical op payloads that can contain it (decision section 17). |
-| `SRV-ID-05` | server-02-identity-tenancy | AX/DDD | Ambiguous ownership — auth is a utility library *and* adapter hub | 5 files / 11 imports; 53 importers | **OPEN** | Verified 2026-11-29: the auth barrel still re-exports the ZITADEL adapter (`auth/index.ts:58`) while importing domain ports; no identity/authorization split exists. |
+| `SRV-ID-05` | server-02-identity-tenancy | AX/DDD | Ambiguous ownership — auth is a utility library *and* adapter hub | 5 files / 11 imports; 53 importers | **PARTIAL** | 2026-11-29: the auth domain barrel no longer re-exports the ZITADEL login adapter (`loginWithCredentials`); seeding reaches it through the dedicated `server/src/seed.ts` surface, and the composition factory (`createAuthorization`) stays as the wiring entry. Tests: auth/surface.test.ts (no ZITADEL adapter export, no login helper). Remaining: auth is still both a utility library and the place composition factories live — splitting identity/authorization is its own change. |
 | `SRV-ID-06` | server-02-identity-tenancy | DDD | Two writers for tenant lifecycle; `ready` is the default | tenant-registry/adapters/postgres.ts:53; bootstrap.ts:886-889 | **FIXED** | Fixed 2026-11-29: both writers now default to `pending` — the directory adapter (`?? "pending"`) and the column default (migration 0032), so a tenant is not eligible for releases merely because a row exists. The platform upsert route accepts an explicit `provisioningState` so onboarding and backfill state their intent. Tests: tenant-registry/adapters/postgres.test.ts (pending by default, explicit state kept). |
 | `SRV-ID-07` | server-02-identity-tenancy | OPS | Purge removes the control plane and leaves the data plane serving | bootstrap.ts:566-596 vs tenant/routes/resolve.ts:21-23 | **OPEN** | Verified 2026-11-29: `purgeTenant` deletes only ZITADEL + provisioning/directory rows; documents and the Redis manifest survive and `/resolve/:slug` keeps serving the slug. |
 | `SRV-ID-08` | server-02-identity-tenancy | OPS | Transaction script with no compensation envelope for an external aggregate | provisioning/service.ts:255-273; provisioning/adapters/zitadel.ts:77-84 | **OPEN** | Verified 2026-11-29: `ensureOrg` still lists up to 100 orgs and matches by name with no stored external org id, so retries re-create; retry classification is regex over error text. |
