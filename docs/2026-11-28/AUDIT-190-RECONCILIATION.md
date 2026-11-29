@@ -25,10 +25,10 @@ generated from the status JSON; the summary is computed from the rows.
 | Severity | Findings | Fixed | Partial | Open | Unverified |
 |---|---|---|---|---|---|
 | S1 | 37 | 8 | 11 | 18 | 0 |
-| S2 | 94 | 32 | 12 | 50 | 0 |
+| S2 | 94 | 32 | 13 | 49 | 0 |
 | S3 | 54 | 9 | 11 | 34 | 0 |
 | S4 | 5 | 1 | 1 | 3 | 0 |
-| **total** | **190** | **50** | **35** | **105** | **0** |
+| **total** | **190** | **50** | **36** | **104** | **0** |
 
 ## S1 (37)
 
@@ -91,7 +91,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `CLI-01` | client | AX | Duplicated source of truth — the route table is the real composition root | platform-routes.ts:35 (29 entries), layout-catalogue.test.ts:6 | **OPEN** | `ROUTE_TABLE` is still a hand-written 29-template literal (`client/src/platform-routes.ts:35`). |
 | `CLI-02` | client | AX | Ambiguous ownership of authorization metadata (route vs component) | 29 routes × 1 boolean; 21 components × 22 useAdminRouteAccess sites | **OPEN** | `PlatformRouteEntry` has no permission field; 22 components still call `useAdminRouteAccess("<literal>")`. |
 | `CLI-04` | client | AX | Cyclic dependency `core ⇄ admin`; no data-access layer | 106 admin→core import lines (36 files) vs 12 core→admin (8 files) | **OPEN** | `core/actions` still imports `../../admin`; no `src/data/` layer exists. |
-| `CLI-05` | client | AX | Loose layering: `platform/` is both bottom layer and top; storefront ships admin | platform/registry.ts:3,10; rspack.config.mjs:117-120 | **OPEN** | Static `adminComponents` import remains; no admin cacheGroup; production devtool still `source-map`. |
+| `CLI-05` | client | AX | Loose layering: `platform/` is both bottom layer and top; storefront ships admin | platform/registry.ts:3,10; rspack.config.mjs:117-120 | **PARTIAL** | 2026-11-29: production builds no longer publish source maps (`devtool: false`; dev keeps cheap maps) and the admin surface has its own cacheable chunk — verified by a real production build (0 `.map` files, `admin.<hash>.js` + `vendor.<hash>.js` emitted). Tests: client/build-config.test.ts. Remaining: the shell still imports the admin registry statically, so the admin chunk is part of the initial entrypoint (the build warns at 1.45 MiB); lazy-loading the admin surface is its own change. |
 | `CLI-06` | client | AX | Ambiguous ownership: 7 state mechanisms, 6 truths with two writers | 19 module lets; browser-observability.ts:12 vs catalog-ui-shell.tsx:79 | **OPEN** | Module-level `editorShellStore` plus per-mount stores remain; no bridge flags. |
 | `CLI-07` | client | DX | The test gate cannot see this package | vitest.config.ts:7,18; 0 tests in core/, auth/, platform/ | **PARTIAL** | CI now runs `pnpm verify`; `vitest.config.ts` still omits `*.test.tsx` and coverage stays server-only. |
 | `CLI-08` | client | AX | Error containment implemented once, for one surface | 1 boundary in 291 files (editor-gate.tsx:12) | **OPEN** | Still only one error boundary (`editor-gate.tsx`); no route/block boundaries. |

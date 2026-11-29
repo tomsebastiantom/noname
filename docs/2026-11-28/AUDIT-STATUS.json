@@ -124,8 +124,8 @@
     "`core/actions` still imports `../../admin`; no `src/data/` layer exists."
   ],
   "CLI-05": [
-    "OPEN",
-    "Static `adminComponents` import remains; no admin cacheGroup; production devtool still `source-map`."
+    "PARTIAL",
+    "2026-11-29: production builds no longer publish source maps (`devtool: false`; dev keeps cheap maps) and the admin surface has its own cacheable chunk — verified by a real production build (0 `.map` files, `admin.<hash>.js` + `vendor.<hash>.js` emitted). Tests: client/build-config.test.ts. Remaining: the shell still imports the admin registry statically, so the admin chunk is part of the initial entrypoint (the build warns at 1.45 MiB); lazy-loading the admin surface is its own change."
   ],
   "CLI-06": [
     "OPEN",

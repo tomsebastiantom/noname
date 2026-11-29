@@ -18,7 +18,9 @@ export default {
   target: "web",
   mode: isDev ? "development" : "production",
   // Full source maps cost 30-50% of a dev compile for debugger fidelity that a local loop rarely needs.
-  devtool: isDev ? "eval-cheap-module-source-map" : "source-map",
+  // Dev wants cheap maps; production must not publish them — "source-map" shipped the full source tree
+  // to every visitor. If error reporting needs maps, use "hidden-source-map" and upload them.
+  devtool: isDev ? "eval-cheap-module-source-map" : false,
   devServer: {
     port: 5173,
     hot: true,
@@ -124,6 +126,13 @@ export default {
     splitChunks: {
       chunks: "all",
       cacheGroups: {
+        // The admin surface changes independently of the storefront; its own chunk keeps storefront
+        // visitors from re-downloading admin code on every release.
+        admin: {
+          test: /[\\/]src[\\/]admin[\\/]/,
+          name: "admin",
+          chunks: "all",
+        },
         editor: {
           test: /[\\/]src[\\/]editor[\\/]/,
           name: "editor",
