@@ -45,13 +45,13 @@ method is scoped by it.
 from.** It is `packages/server/src/domains/tenant` today.
 
 - **Not:** tenant provisioning, and not the tenant record. Those are `tenant-registry`.
-- **Where:** `packages/server/src/domains/tenant/index.ts` builds the manifest store, the R2 bundle
-  storage, the routes and the catalog build worker; the manifest type is
-  `packages/server/src/domains/tenant/ports.ts:6-14`; builds run in
-  `packages/server/src/domains/tenant/worker.ts:14,39`; the read route is
-  `GET /api/tenants/:id/catalog` (`packages/server/src/domains/tenant/routes/catalog.ts:12`, mounted at
-  `packages/server/src/bootstrap.ts:692`).
-- **Identifier:** `orgId` (the manifest is cached per org) and `buildId`.
+- **Where:** `packages/server/src/domains/tenant/index.ts` builds the build-status store, the R2 bundle
+  storage, the routes and the catalog build worker. The manifest is **composed, never stored**: the
+  types are `TenantManifest`/`TenantBootstrap` in `packages/server/src/domains/tenant/ports.ts`, the
+  composition is `tenant/service.ts:getManifest` (release pointer + tenant settings), and the public
+  read is `GET /api/tenants/:id/bootstrap` (`tenant/routes/bootstrap.ts`, mounted at
+  `bootstrap.ts:692`). See `docs/2026-11-28/BOOTSTRAP-AND-MANIFEST.md`.
+- **Identifier:** `orgId` (the manifest is per org) and `buildId`.
 - **The name is historical.** The directory is called `tenant` because it was written when "tenant"
   meant both things; it is not the tenant record. The rename to `domains/publishing` is decided and
   **pending** — see the last section.
@@ -163,10 +163,11 @@ Decided, deliberately not done in this pass.
   `TenantDomainDeps`, `TenantRouteDeps`).
 - Every import of `domains/tenant`: the composition root is the first
   (`packages/server/src/bootstrap.ts:79,688`), and the mount at `bootstrap.ts:692` decides whether the
-  public path `/api/tenants/:id/catalog` also changes. **Not verified** whether the plan wants the URL
+  public path `/api/tenants/:id/bootstrap` also changes. **Not verified** whether the plan wants the URL
   to change; renaming the directory does not require renaming the route.
-- Manifest references stay, only the module path moves: `CatalogManifest` and `CatalogManifestRemote`
-  (`tenant/ports.ts:1-14`), `manifest-store`, `r2`, `bundler`, and `routes/{catalog,components,publishable-key,resolve}.ts`.
+- Manifest references stay, only the module path moves: `TenantManifest`/`TenantBootstrap` and
+  `CatalogManifestRemote` (`tenant/ports.ts`), `build-store`, `r2`, `bundler`, and
+  `routes/{bootstrap,components,publishable-key,resolve}.ts`.
 
 **What does not change**
 
