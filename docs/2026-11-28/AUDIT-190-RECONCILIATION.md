@@ -25,10 +25,10 @@ generated from the status JSON; the summary is computed from the rows.
 | Severity | Findings | Fixed | Partial | Open | Unverified |
 |---|---|---|---|---|---|
 | S1 | 37 | 8 | 11 | 18 | 0 |
-| S2 | 94 | 18 | 8 | 68 | 0 |
+| S2 | 94 | 18 | 9 | 67 | 0 |
 | S3 | 54 | 4 | 3 | 47 | 0 |
 | S4 | 5 | 0 | 1 | 4 | 0 |
-| **total** | **190** | **30** | **23** | **137** | **0** |
+| **total** | **190** | **30** | **24** | **136** | **0** |
 
 ## S1 (37)
 
@@ -159,7 +159,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `SRV-DO-09` | server-06-data-and-release | SCALE | Missing primitive (retention is opt-in) | shared/retention.ts:55 | **OPEN** | Parked 2026-11-29 (decision section 19): retention windows for `comms_deliveries`, `schedule_runs` and `document_ops` are a product choice; defaulting deletion without approval is not acceptable. The sweep infrastructure (`shared/retention.ts`) already exists and is env-configurable. |
 | `SRV-DO-10` | server-06-data-and-release | SCALE | Index designed per column, not per query | domains/schedules/schema.ts:50 | **OPEN** | Verified 2026-11-29: `schedule_runs` has no schedule_id index though the store filters it; several other hot indexes are missing/partial as cited. |
 | `SHD-01` | shared | DDD | Shared kernel by accident: another context's vocabulary | comms-providers.ts:1-26 | **OPEN** | Provider ids still ship from the pure kernel; catalog/server still `z.enum(COMMS_PROVIDERS)`; contracts has no home. |
-| `SHD-02` | shared | AX | Duplicated code: the copies the helper was created to delete survive | forms-api.ts:21 | **OPEN** | Hostname splitting still hand-written in two places (`cart.ts:28`, `publishable-key.ts:17`); no lint rule. |
+| `SHD-02` | shared | AX | Duplicated code: the copies the helper was created to delete survive | forms-api.ts:21 | **PARTIAL** | 2026-11-29: the client copy is gone — the bootstrap lookup derives its slug via `storeSlugFromHost` (`bootstrapSlugFromHost`), so a preview host resolves the tenant and a reserved host resolves nothing; tests in client/core/publishable-key.test.ts. Remaining: `extensions/src/commerce/cart.ts` still splits the hostname by hand; `@noname/extensions` does not depend on `@noname/shared`, and adding that workspace dependency requires an install, so it is left with the half documented rather than a shim. |
 | `SIG-01` | signing | AX | Leaky abstraction: the package owns the signature, not the bytes | index.ts:1-27 | **OPEN** | No canonicalizer/DSSE PAE in `@noname/signing`; canonical JSON lives in server shared. |
 | `VER-03` | verticals | AX | Loose layering (boundary is a package, not a domain) | 6 core files; instances.ts:25 | **OPEN** | CART_MACHINE and cart-only sets survive in machines routes, bootstrap, dispatcher, workflows, eval, auth. |
 | `VER-04` | verticals | AX | No composition contract (object literal + string joins) | capabilities.ts:243-311; bootstrap.ts:906 | **OPEN** | Commerce contribution is still an untyped literal joined by eight `handlers["commerce.x"]!` assertions; no VerticalManifest. |

@@ -368,8 +368,8 @@
     "Provider ids still ship from the pure kernel; catalog/server still `z.enum(COMMS_PROVIDERS)`; contracts has no home."
   ],
   "SHD-02": [
-    "OPEN",
-    "Hostname splitting still hand-written in two places (`cart.ts:28`, `publishable-key.ts:17`); no lint rule."
+    "PARTIAL",
+    "2026-11-29: the client copy is gone — the bootstrap lookup derives its slug via `storeSlugFromHost` (`bootstrapSlugFromHost`), so a preview host resolves the tenant and a reserved host resolves nothing; tests in client/core/publishable-key.test.ts. Remaining: `extensions/src/commerce/cart.ts` still splits the hostname by hand; `@noname/extensions` does not depend on `@noname/shared`, and adding that workspace dependency requires an install, so it is left with the half documented rather than a shim."
   ],
   "SHD-03": [
     "FIXED",

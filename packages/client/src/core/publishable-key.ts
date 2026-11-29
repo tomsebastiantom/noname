@@ -1,3 +1,4 @@
+import { storeSlugFromHost } from "@noname/shared";
 import type { TenantBootstrap } from "../catalog-loader";
 
 /**
@@ -12,9 +13,18 @@ let currentKey: string | null = null;
 /** One in-flight refetch shared by every caller that noticed the same stale key. */
 let inFlight: Promise<string | null> | null = null;
 
+/**
+ * The tenant slug for this page. Delegated to the shared parser so a preview host
+ * (`preview.<slug>.<tld>`) resolves the tenant, not the literal label "preview", and reserved
+ * labels do not resolve at all.
+ */
+export function bootstrapSlugFromHost(hostname: string): string {
+  return storeSlugFromHost(hostname) ?? "";
+}
+
 function slugFromLocation(): string {
   if (typeof window === "undefined") return "";
-  return window.location.hostname.split(".")[0] ?? "";
+  return bootstrapSlugFromHost(window.location.hostname);
 }
 
 async function fetchKey(): Promise<string | null> {
