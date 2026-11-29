@@ -47,6 +47,7 @@ export interface ContentDocumentService {
 
 export interface CreateDocumentInput {
   orgId: string;
+  /** A built-in kind or a tenant-defined content type name (e.g. `product`). */
   type: string;
   key: string;
   data: Record<string, unknown>;

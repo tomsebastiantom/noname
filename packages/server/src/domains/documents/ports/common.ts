@@ -22,6 +22,7 @@ export type DocumentType =
   | "backend-logic"
   | "auth_provider"
   | "form"
+  | "form_version"
   | "notification_email";
 
 export type DocumentStatus = "draft" | "published" | "archived";
