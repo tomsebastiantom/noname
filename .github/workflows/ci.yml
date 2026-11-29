@@ -1,0 +1,41 @@
+name: CI
+
+# The gates the repo already has, run on every push and pull request.
+# The architecture boundary rule (B3/B7) is not part of this workflow yet: it is red on
+# today's tree by design and lands once the boundary pass closes.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    # Windows is where the repo is developed; Ubuntu is the cheapest green runner for a
+    # TypeScript-only verify. The dev stack (Postgres/Redis/edge) is not needed here.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.12.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify (biome check, workspace typecheck, tests)
+        run: pnpm verify
