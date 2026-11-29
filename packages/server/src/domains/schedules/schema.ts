@@ -68,6 +68,11 @@ export const scheduleRuns = pgTable(
      * falls back to seq scan + top-N sort even with `enable_seqscan=off`.
      */
     index("schedule_runs_started_idx").on(table.startedAt.desc().nullsFirst()),
+    /**
+     * \`runsFor\` filters by schedule and orders by start time (newest first); without this the read falls
+     * back to the definition index or a sort over every run of every schedule.
+     */
+    index("schedule_runs_schedule_started_idx").on(table.scheduleId, table.startedAt.desc()),
   ],
 );
 

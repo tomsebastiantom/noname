@@ -409,3 +409,19 @@ otherwise. Options:
 
 Recommendation: (a), or (b) if the deployment story is that web pods never work. Parked because both
 change how a deployment is configured.
+
+
+## 25. Decision: activity receipt retention (SRV-CX-09)
+
+Processed activity receipts are cleared (`subject_user_id` null, `facts` {}), which is deliberate — the
+schema says so — but it destroys the basis for recomputing membership when an audience definition changes.
+Assignments and assignment history survive; the predicate inputs do not. Options:
+
+(a) **retain a minimal, hashed derivation basis** — subject hash, the facts the definition used, definition
+    version — with a retention window matching the receipt policy (recommended): recomputable, no raw PII;
+(b) retain the raw basis (subject id + facts) under the same retention window — simplest, keeps PII at rest;
+(c) add a recompute job that replays from the source events instead of receipts — correct only when every
+    source event is still available, which is not guaranteed.
+
+Recommendation: (a). Parking because (a)/(b) change what personal data is retained, which is the owner's
+call.

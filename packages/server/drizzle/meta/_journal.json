@@ -239,6 +239,13 @@
       "when": 1795979199620,
       "tag": "0033_fearless_marten_broadcloak",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1795986668187,
+      "tag": "0034_ancient_stingray",
+      "breakpoints": true
     }
   ]
 }

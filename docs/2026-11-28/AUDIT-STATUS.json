@@ -529,7 +529,7 @@
   ],
   "SRV-CX-09": [
     "OPEN",
-    "Verified 2026-11-29: activity receipts are destroyed on completion (status processed, subject nulled, facts emptied) and no recompute/backfill path exists."
+    "Parked 2026-11-29 (decision section 25): receipts are cleared on completion (subject and facts), so membership cannot be re-derived; retaining the basis is a privacy/retention decision."
   ],
   "SRV-CX-10": [
     "FIXED",
@@ -580,8 +580,8 @@
     "Parked 2026-11-29 (decision section 19): retention windows for `comms_deliveries`, `schedule_runs` and `document_ops` are a product choice; defaulting deletion without approval is not acceptable. The sweep infrastructure (`shared/retention.ts`) already exists and is env-configurable."
   ],
   "SRV-DO-10": [
-    "OPEN",
-    "Verified 2026-11-29: `schedule_runs` has no schedule_id index though the store filters it; several other hot indexes are missing/partial as cited."
+    "PARTIAL",
+    "2026-11-29: `schedule_runs` now has (schedule_id, started_at DESC) (migration 0034) for the per-schedule history read. Remaining: comms_deliveries single-column index, evidence (org_id, recorded_at), the non-partial comms_scheduled due index, machine_transitions partial index on id only, and the ClickHouse ORDER BY — each needs its own predicate/window decision."
   ],
   "SRV-DO-11": [
     "FIXED",

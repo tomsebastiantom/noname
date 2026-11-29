@@ -1,0 +1,1 @@
+CREATE INDEX "schedule_runs_schedule_started_idx" ON "schedule_runs" USING btree ("schedule_id","started_at" DESC NULLS LAST);
