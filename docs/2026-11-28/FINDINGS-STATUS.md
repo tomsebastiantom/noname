@@ -43,7 +43,7 @@ architecture decision is [BOOTSTRAP-AND-MANIFEST](BOOTSTRAP-AND-MANIFEST.md).
 |---|---|---|---|
 | R4a | Dead rich-text vocabulary + the validator it fed | **FIXED** | `documents/richtext.ts` and `documents/validator.ts` deleted (zero importers) |
 | R3 | Collab protocol has two live owners | **PARTIAL** | the presence pair is unified in `documents/collab-presence.ts` (types + parsers + serializers), both sides re-export; the automerge-spec, tiptap-list, ws-pair and doc-handle pairs remain |
-| R5 | 27-unit runtime cycle | **OPEN** | B3 |
+| R5 | 27-unit runtime cycle | **PARTIAL** | the `auth → release` edge is cut (`requirePlatformOperator` moved to `domains/auth`; `release → auth` remains one-way); `auth ↔ documents` and `collab ↔ agent` remain |
 | R2 | `server/shared` 407-site hub / tenant binding | **OPEN** | B3 |
 | R1 | 148 functions over 50 lines | **OPEN** | B4 |
 | R6 | Money persisted twice | **OPEN** | B4 |
@@ -55,7 +55,7 @@ The register labels its findings with debt-style IDs; the labels below are the d
 
 | Finding (line) | Status | Evidence |
 |---|---|---|
-| 27-unit cycle, 663/820 imports bypass a surface (160) | **OPEN** | B3 |
+| 27-unit cycle, 663/820 imports bypass a surface (160) | **PARTIAL** | one of the three named edges cut (`auth → release`); the other two and the import-surface pass remain |
 | A runtime domain imports `@noname/eval` → `playwright-core` (190) | **PARTIAL** | the provisioning adapter's dead re-export is gone (`tenant-registry` no longer imports eval), but the helper has not moved and the duplicate RFC 7523 exchange remains — decision needed on its home (see §10) |
 | ZITADEL issuer decision re-stated in seven modules (211) | **FIXED** | 11 sites now call `zitadelIssuer()`; literal only in its owner |
 | `domains/tenant` is not the tenant domain (229) | **PARTIAL** | recorded in `CONTEXT.md`; the rename is pending (B6) |

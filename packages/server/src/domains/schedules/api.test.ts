@@ -2,11 +2,11 @@ import { PERMISSIONS } from "@noname/auth";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../release/platform-guard", () => ({
+vi.mock("../auth/platform-guard", () => ({
   requirePlatformOperator: vi.fn(),
 }));
 
-import { requirePlatformOperator } from "../release/platform-guard";
+import { requirePlatformOperator } from "../auth/platform-guard";
 import { createScheduleRoutes } from "./api";
 import type { ScheduleService } from "./service";
 

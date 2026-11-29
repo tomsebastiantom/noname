@@ -4,8 +4,8 @@ import { z } from "zod";
 import { getOrgId, getUserId } from "../../shared/org";
 import { created, ok } from "../../shared/respond";
 import { denyUnless } from "../auth/deny-unless";
+import { requirePlatformOperator } from "../auth/platform-guard";
 import { assertMigrationsPromotable } from "./migration-policy";
-import { requirePlatformOperator } from "./platform-guard";
 import type {
   ChannelService,
   EnvironmentService,

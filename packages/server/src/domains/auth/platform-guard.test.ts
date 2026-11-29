@@ -1,16 +1,16 @@
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../auth/guards", () => ({
+vi.mock("./guards", () => ({
   requireAuthenticatedUser: vi.fn(),
 }));
 
-vi.mock("../auth/adapters/zitadel/authorizations", () => ({
+vi.mock("./adapters/zitadel/authorizations", () => ({
   listProjectAuthorizations: vi.fn(),
 }));
 
-import { listProjectAuthorizations } from "../auth/adapters/zitadel/authorizations";
-import { requireAuthenticatedUser } from "../auth/guards";
+import { listProjectAuthorizations } from "./adapters/zitadel/authorizations";
+import { requireAuthenticatedUser } from "./guards";
 import { requirePlatformOperator } from "./platform-guard";
 
 const PLATFORM_ORG = "platform-org";

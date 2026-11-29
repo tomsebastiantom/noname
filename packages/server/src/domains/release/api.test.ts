@@ -17,7 +17,7 @@ vi.mock("../auth/adapters/zitadel/authorizations", () => ({
   listProjectAuthorizations: vi.fn(async () => []),
 }));
 
-vi.mock("./platform-guard", () => ({
+vi.mock("../auth/platform-guard", () => ({
   requirePlatformOperator: vi.fn(),
 }));
 
@@ -25,8 +25,8 @@ vi.mock("./migration-policy", () => ({
   assertMigrationsPromotable: vi.fn(),
 }));
 
+import { requirePlatformOperator } from "../auth/platform-guard";
 import { createReleaseRoutes } from "./api";
-import { requirePlatformOperator } from "./platform-guard";
 
 const PLATFORM_ORG = "platform-org";
 const RELEASE = {
