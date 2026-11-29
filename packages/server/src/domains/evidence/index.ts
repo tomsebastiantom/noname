@@ -1,8 +1,9 @@
 import type { Database } from "../../drizzle";
 import { createEvidencePostgresService } from "./adapters/postgres";
+import { createEvidenceRoutes, type EvidenceRouteOptions } from "./http/routes";
 import type { EvidenceService } from "./ports";
-import { createEvidenceRoutes, type EvidenceRouteOptions } from "./routes";
 
+export { createEvidenceRoutes } from "./http/routes";
 export type {
   EvidenceActivity,
   EvidenceActivityInput,
@@ -15,7 +16,6 @@ export type {
   EvidenceRecordInput,
   EvidenceService,
 } from "./ports";
-export { createEvidenceRoutes } from "./routes";
 
 export function createEvidenceDomain(deps: {
   db: Database;
@@ -25,3 +25,4 @@ export function createEvidenceDomain(deps: {
   const service = deps.service ?? createEvidencePostgresService(deps.db);
   return { service, routes: createEvidenceRoutes(service, deps.routeOptions) };
 }
+export { createPlatformAuditRoutes } from "./http/platform-audit";

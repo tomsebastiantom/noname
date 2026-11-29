@@ -58,8 +58,7 @@ import { ensureLayoutDefaults } from "./domains/documents/services/layout-defaul
 import { createEdgeDomain } from "./domains/edge";
 import { createEvalDomain } from "./domains/eval";
 import { createEvalResultStore } from "./domains/eval/adapters/redis-results";
-import { createEvidenceDomain } from "./domains/evidence";
-import { createPlatformAuditRoutes } from "./domains/evidence/platform-audit";
+import { createEvidenceDomain, createPlatformAuditRoutes } from "./domains/evidence";
 import { createFlagDomain } from "./domains/flags";
 import { createPostgresFlagStorage } from "./domains/flags/adapters/postgres";
 import {

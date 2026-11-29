@@ -1,10 +1,10 @@
 import { PERMISSIONS, type PermissionKey } from "@noname/auth";
 import { type Context, Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
-import type { EvidenceService } from "./ports";
+import type { EvidenceService } from "../ports";
 import { createEvidenceRoutes, type EvidenceRouteOptions } from "./routes";
 
-vi.mock("../auth/guards", () => {
+vi.mock("../../auth/guards", () => {
   const check = vi.fn(async (context: Context, permission: PermissionKey) => {
     if (context.req.header("x-order-view") === "allowed") {
       return { userId: "user-test", userToken: "token", permissions: [permission] };
