@@ -200,8 +200,8 @@
     "Verified 2026-11-29: `documents/richtext.ts` no longer exists (deleted as dead code in B5)."
   ],
   "DOC-05": [
-    "OPEN",
-    "Storefront locale read still takes the first inserted value; forms keeps a second chain."
+    "FIXED",
+    "Fixed 2026-11-29: `pickLocalizedValue` falls back exact locale -> tenant default -> base language -> lexicographically first key, instead of insertion order (which JSONB does not preserve); the forms label fallback sorts its keys too. Tests: documents/locale-deterministic.test.ts (base-language preference, order-independent fallback, exact/default precedence, forms fallback)."
   ],
   "DOC-06": [
     "OPEN",

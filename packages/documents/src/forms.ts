@@ -81,7 +81,12 @@ export function resolveFieldLabel(
   const base = wanted?.split("-")[0];
   if (base && label[base]) return label[base] as string;
   if (label[fallbackLocale]) return label[fallbackLocale] as string;
-  return Object.values(label).find((value) => value.trim().length > 0) ?? "";
+  // Deterministic, not insertion order: JSONB does not preserve it.
+  for (const key of Object.keys(label).sort()) {
+    const value = label[key];
+    if (typeof value === "string" && value.trim().length > 0) return value;
+  }
+  return "";
 }
 
 /** The default-locale label, for messages, exports and generated specs. */

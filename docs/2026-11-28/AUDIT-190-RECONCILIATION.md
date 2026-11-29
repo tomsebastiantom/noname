@@ -26,9 +26,9 @@ generated from the status JSON; the summary is computed from the rows.
 |---|---|---|---|---|---|
 | S1 | 37 | 8 | 11 | 18 | 0 |
 | S2 | 94 | 25 | 10 | 59 | 0 |
-| S3 | 54 | 5 | 4 | 45 | 0 |
+| S3 | 54 | 6 | 4 | 44 | 0 |
 | S4 | 5 | 0 | 1 | 4 | 0 |
-| **total** | **190** | **38** | **26** | **126** | **0** |
+| **total** | **190** | **39** | **26** | **125** | **0** |
 
 ## S1 (37)
 
@@ -191,7 +191,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `CON-04` | contracts | AX | The shared envelope is a convention, not a contract | respond.ts:4-18 | **OPEN** | Verified 2026-11-29: the envelope is hard-coded in `shared/respond.ts`; the client re-declares `ApiErrorBody` and throws a bare `Error` on missing data; `@noname/contracts` exports no envelope schema. |
 | `CON-05` | contracts | AX | `LayoutRenderAs` declared four times | edge.ts:22 vs 3 hand copies | **OPEN** | Verified 2026-11-29: the canonical edge type is hand-copied three times (client `use-app-page-loader`, `layout-defaults`, `documents/ports/layout.ts`). |
 | `CON-06` | contracts | DX | Drift test asserts the schema, never the producer | service.test.ts:310 | **OPEN** | Verified 2026-11-29: edge tests parse the in-memory object directly; no JSON round-trip or strict key-set assertion exists. |
-| `DOC-05` | documents | DDD | Ubiquitous-language drift (two fallback rules) | locale.ts:13-15 | **OPEN** | Storefront locale read still takes the first inserted value; forms keeps a second chain. |
+| `DOC-05` | documents | DDD | Ubiquitous-language drift (two fallback rules) | locale.ts:13-15 | **FIXED** | Fixed 2026-11-29: `pickLocalizedValue` falls back exact locale -> tenant default -> base language -> lexicographically first key, instead of insertion order (which JSONB does not preserve); the forms label fallback sorts its keys too. Tests: documents/locale-deterministic.test.ts (base-language preference, order-independent fallback, exact/default precedence, forms fallback). |
 | `EVAL-11` | eval | SM/DX | Duplicated code (CLI re-runs the worker's orchestration) | commands/eval.ts:181-232 | **OPEN** | The same cache-reuse block is duplicated in the CLI and server job; no shared `runEval`. |
 | `EXT-09` | extensions | AX/DDD | Server assets in a client package, read by path | eval/job.ts:51-53 | **OPEN** | Eval and seeding still resolve `extensions/src/commerce/machines` by path; inventory final states unreachable. |
 | `EXT-10` | extensions | SM | Last-writer-wins merge; silent handler override | catalog-loader.ts:60-83 | **OPEN** | Catalog merge is last-writer-wins with a hardcoded Pagination exception; extension handlers Object.assign over platform ones. |
