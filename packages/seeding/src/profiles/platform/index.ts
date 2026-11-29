@@ -21,6 +21,7 @@ import {
   upsertUserTeamRole,
 } from "../../../../server/src/seed";
 import { existingIconDocumentId } from "../../idempotency";
+import { schemaDrifted } from "../../schema-digest";
 import {
   authProviderContentType,
   editorPrefsContentType,
@@ -605,12 +606,20 @@ async function ensureEditorPrefsContentType(): Promise<void> {
 }
 
 async function ensurePageContentType(): Promise<void> {
-  const { data: types } = await api<{ data: { name: string }[] }>(
+  const { data: types } = await api<{ data: { name: string; schema?: unknown }[] }>(
     "GET",
     "/api/documents/content-types",
   );
-  if (types.some((t) => t.name === "page")) {
-    console.log("Page content type already exists.");
+  const existing = types.find((t) => t.name === "page");
+  if (existing) {
+    // "Exists" is not "correct": a changed seed schema never reached a tenant, and there was no way to tell
+    // drift from a match. Compare the schema and re-sync when it differs.
+    if (!schemaDrifted(existing.schema, pageContentType)) {
+      console.log("Page content type already current.");
+      return;
+    }
+    await api("PUT", "/api/documents/content-types/page", { schema: pageContentType });
+    console.log("Page content type re-synced (seed schema changed).");
     return;
   }
   await api("POST", "/api/documents/content-types", { name: "page", schema: pageContentType });
