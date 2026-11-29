@@ -3,7 +3,7 @@ import type { Context } from "hono";
 import { Hono } from "hono";
 import { z } from "zod";
 import { ok } from "../../../shared/respond";
-import { requirePlatformOperator } from "../../auth/platform-guard";
+import { requirePlatformOperator } from "../../auth/http/platform-guard";
 import type { ScheduleService } from "../service";
 
 /**

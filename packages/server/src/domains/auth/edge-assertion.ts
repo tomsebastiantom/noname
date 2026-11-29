@@ -4,7 +4,6 @@ import {
   importEdgePublicKeyJwk,
   verifyEdgeAssertion,
 } from "@noname/auth";
-import type { Context } from "hono";
 
 /**
  * Origin side of the edge identity assertion (docs/2026-11-21/RFC-EDGE-IDENTITY-ASSERTION.md, stage 2).
@@ -231,11 +230,6 @@ export async function warmEdgeAssertionKeys(
   lastFetchAttemptAt = 0;
   const set = await loadKeySet(config, { force: true });
   return set !== null;
-}
-
-/** The asserted identity attached to this request, if the edge provided a valid one. */
-export function getAssertedIdentity(c: Context): EdgeAssertionClaims | null {
-  return (c.get(ASSERTED_IDENTITY_KEY) as EdgeAssertionClaims | undefined) ?? null;
 }
 
 /** Test seam: the key cache is module state. */

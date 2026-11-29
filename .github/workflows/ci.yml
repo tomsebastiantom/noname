@@ -41,3 +41,17 @@ jobs:
 
       - name: Verify (biome check, workspace typecheck, tests)
         run: pnpm verify
+
+      - name: Boundary - Hono only under domains/*/http/
+        run: |
+          if git grep -n -E 'from "(hono|@hono)' -- packages/server/src/domains | grep -v '/http/'; then
+            echo "::error::Hono imports must stay under domains/*/http/"
+            exit 1
+          fi
+
+      - name: Hygiene - no doubled-slash relative imports
+        run: |
+          if git grep -n -E 'from "\.\.//' -- packages apps scripts; then
+            echo "::error::malformed relative import (doubled slash)"
+            exit 1
+          fi

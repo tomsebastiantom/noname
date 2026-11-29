@@ -1,10 +1,10 @@
 import { PERMISSIONS, zitadelProjectRolesClaimKey } from "@noname/auth";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { installTestJwks, signTestToken } from "../testing/test-tokens";
 import { requirePermission } from "./guards";
-import { installTestJwks, signTestToken } from "./testing/test-tokens";
 
-vi.mock("./adapters/zitadel/project-id", () => ({
+vi.mock("../adapters/zitadel/project-id", () => ({
   zitadelProjectIdOrNull: vi.fn(() => "proj-123"),
 }));
 

@@ -1,7 +1,7 @@
 import { PERMISSIONS } from "@noname/auth";
 import type { Context } from "hono";
 import { getOrgId } from "../../../shared/org";
-import { requirePermission } from "../../auth/guards";
+import { requirePermission } from "../../auth/http/guards";
 
 /** Events, dashboards — analyst role. */
 export async function denyUnlessAnalyticsView(c: Context): Promise<Response | null> {

@@ -3,8 +3,8 @@ import { streamSSE } from "hono/streaming";
 import { getOrgId, getUserId } from "../../../../shared/org";
 import { ok } from "../../../../shared/respond";
 import { subscribe, userTopic } from "../../../../shared/sse-manager";
-import { requireAuthenticatedUser, resolveAccessToken } from "../../../auth/guards";
-import { verifiedTokenPayload } from "../../../auth/verified-token";
+import { requireAuthenticatedUser, resolveAccessToken } from "../../../auth/http/guards";
+import { verifiedTokenPayload } from "../../../auth/http/verified-token";
 import { mintStreamTicket, verifyStreamTicket } from "../../stream-ticket";
 
 async function resolveStreamAuth(

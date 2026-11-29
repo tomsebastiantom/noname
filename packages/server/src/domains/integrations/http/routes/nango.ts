@@ -4,7 +4,7 @@ import { z } from "zod";
 import { parseBody } from "../../../../shared/parse-body";
 import { notFound, ok } from "../../../../shared/respond";
 import { resolveRouteOrgId } from "../../../../shared/site-id";
-import { requireHumanPermission } from "../../../auth/guards";
+import { requireHumanPermission } from "../../../auth/http/guards";
 import type { TenantSettingsService } from "../../../documents/ports";
 import { integrationIdSchema } from "../../integration-id";
 import type { IntegrationOAuthPort, IntegrationsService } from "../../ports";

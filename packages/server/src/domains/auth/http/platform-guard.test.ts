@@ -5,11 +5,11 @@ vi.mock("./guards", () => ({
   requireAuthenticatedUser: vi.fn(),
 }));
 
-vi.mock("./adapters/zitadel/authorizations", () => ({
+vi.mock("../adapters/zitadel/authorizations", () => ({
   listProjectAuthorizations: vi.fn(),
 }));
 
-import { listProjectAuthorizations } from "./adapters/zitadel/authorizations";
+import { listProjectAuthorizations } from "../adapters/zitadel/authorizations";
 import { requireAuthenticatedUser } from "./guards";
 import { requirePlatformOperator } from "./platform-guard";
 

@@ -63,11 +63,11 @@ export type {
   ResourcePermission,
 } from "./authorization-port";
 export { createAuthorization, createTupleWriter } from "./create-authorization";
-export { denyUnless } from "./deny-unless";
+export { denyUnless } from "./http/deny-unless";
 export {
   denyUnlessCollectionAccess,
   denyUnlessDocumentAccess,
-} from "./deny-unless-document-access";
+} from "./http/deny-unless-document-access";
 export {
   authSubjectFromActor,
   requireActorPermission,
@@ -75,7 +75,7 @@ export {
   requireAuthenticatedUser,
   requireHumanPermission,
   requirePermission,
-} from "./guards";
-export { type PlatformOperator, requirePlatformOperator } from "./platform-guard";
+} from "./http/guards";
+export { type PlatformOperator, requirePlatformOperator } from "./http/platform-guard";
 export type { AuthService, LoginCredentials, LoginResult } from "./ports";
 export { createAuthProviderPublishHandler } from "./providers/publish";

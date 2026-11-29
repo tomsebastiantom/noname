@@ -8,7 +8,7 @@ import { notFound, ok } from "../../../../shared/respond";
 import { resolveRouteOrgId } from "../../../../shared/site-id";
 import { zitadelIssuer } from "../../adapters/zitadel/issuer";
 import { zitadelProjectIdOrNull } from "../../adapters/zitadel/project-id";
-import { requireAuthenticatedUser } from "../../guards";
+import { requireAuthenticatedUser } from "../guards";
 import type { AuthRouteDeps } from "./deps";
 
 export function registerAuthSessionRoutes(routes: Hono, deps: AuthRouteDeps): void {

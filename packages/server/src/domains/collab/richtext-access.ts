@@ -1,6 +1,6 @@
 import { type AuthActor, actorHasPermission, PERMISSIONS } from "@noname/auth";
 import type { AuthorizationPort } from "../auth/authorization-port";
-import { authSubjectFromActor, isStoreAdmin } from "../auth/guards";
+import { authSubjectFromActor, isStoreAdmin } from "../auth/http/guards";
 import type { DocumentStorage } from "../documents/ports";
 
 const BLOCKED_DOCUMENT_TYPES = new Set([

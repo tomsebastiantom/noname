@@ -2,7 +2,7 @@ import { PERMISSIONS } from "@noname/auth";
 import type { Hono } from "hono";
 import { noContent, notFound, ok } from "../../../../shared/respond";
 import { resolveRouteOrgId } from "../../../../shared/site-id";
-import { denyUnless } from "../../../auth/deny-unless";
+import { denyUnless } from "../../../auth/http/deny-unless";
 import type { TenantRouteDeps } from "./deps";
 
 export function registerTenantComponentRoutes(routes: Hono, deps: TenantRouteDeps): void {

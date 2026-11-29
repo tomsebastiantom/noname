@@ -2,7 +2,7 @@ import { PERMISSIONS } from "@noname/auth";
 import { Hono } from "hono";
 import { NotFoundError } from "../../../shared/domain-error";
 import { getOrgId } from "../../../shared/org";
-import { denyUnless } from "../../auth/deny-unless";
+import { denyUnless } from "../../auth/http/deny-unless";
 import { renderRecordBundle } from "../bundle";
 import type { ReleaseAttestationService } from "../ports";
 

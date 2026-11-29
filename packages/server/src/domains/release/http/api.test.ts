@@ -2,14 +2,14 @@ import { PERMISSIONS } from "@noname/auth";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../auth/guards", () => ({
+vi.mock("../../auth/http/guards", () => ({
   requireAuthenticatedUser: vi.fn(),
   requireActorPermission: vi.fn(),
   requirePermission: vi.fn(),
   requireHumanPermission: vi.fn(),
 }));
 
-vi.mock("../../auth/deny-unless", () => ({
+vi.mock("../../auth/http/deny-unless", () => ({
   denyUnless: vi.fn(async () => undefined),
 }));
 
@@ -17,7 +17,7 @@ vi.mock("../../auth/adapters/zitadel/authorizations", () => ({
   listProjectAuthorizations: vi.fn(async () => []),
 }));
 
-vi.mock("../../auth/platform-guard", () => ({
+vi.mock("../../auth/http/platform-guard", () => ({
   requirePlatformOperator: vi.fn(),
 }));
 
@@ -25,7 +25,7 @@ vi.mock("../migration-policy", () => ({
   assertMigrationsPromotable: vi.fn(),
 }));
 
-import { requirePlatformOperator } from "../../auth/platform-guard";
+import { requirePlatformOperator } from "../../auth/http/platform-guard";
 import { createReleaseRoutes } from "./api";
 
 const PLATFORM_ORG = "platform-org";

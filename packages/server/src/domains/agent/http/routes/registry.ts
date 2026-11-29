@@ -4,7 +4,7 @@ import { z } from "zod";
 import { getOrgId } from "../../../../shared/org";
 import { parseBody } from "../../../../shared/parse-body";
 import { created, ok } from "../../../../shared/respond";
-import { requireHumanPermission } from "../../../auth/guards";
+import { requireHumanPermission } from "../../../auth/http/guards";
 import type { AgentRegistryService } from "../../registry-service";
 
 const registerAgentSchema = z.object({

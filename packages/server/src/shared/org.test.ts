@@ -1,7 +1,7 @@
 import { type EdgeAssertionClaims, importEdgePrivateKey, signEdgeAssertion } from "@noname/auth";
 import { Hono } from "hono";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { getAssertedIdentity, resetAssertionKeyCache } from "../domains/auth/edge-assertion";
+import { getAssertedIdentity, resetAssertionKeyCache } from "../domains/auth/http/edge-assertion";
 import { orgMiddleware } from "./org";
 
 /**

@@ -6,7 +6,7 @@ import type { Hono } from "hono";
 import { getOrgId } from "../../../shared/org";
 import { ok } from "../../../shared/respond";
 import type { AuthorizationPort } from "../../auth/authorization-port";
-import { requireAuthenticatedActor } from "../../auth/guards";
+import { requireAuthenticatedActor } from "../../auth/http/guards";
 import type { DocumentStorage, LayoutDocumentService } from "../../documents/ports";
 import { mintCollabTicket, verifyCollabTicket } from "../collab-ticket";
 import { canEditLayoutDocument } from "../layout-access";

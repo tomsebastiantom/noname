@@ -2,7 +2,7 @@ import { PERMISSIONS } from "@noname/auth";
 import type { Hono } from "hono";
 import { getOrgId } from "../../../../shared/org";
 import { ok } from "../../../../shared/respond";
-import { denyUnless } from "../../../auth/deny-unless";
+import { denyUnless } from "../../../auth/http/deny-unless";
 import type { TenantAuthConfig } from "../../ports";
 import { mergeAuthConfig, normalizeAuthConfig } from "../../tenant/auth-config";
 import type { DocumentsRouteDeps } from "./deps";

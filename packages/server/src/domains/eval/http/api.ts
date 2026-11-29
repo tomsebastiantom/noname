@@ -7,7 +7,7 @@ import { BULLMQ_QUEUES } from "../../../shared/bullmq-queues";
 import { recordEvalReuse } from "../../../shared/metrics";
 import { getOrgId } from "../../../shared/org";
 import { ok } from "../../../shared/respond";
-import { denyUnless } from "../../auth/deny-unless";
+import { denyUnless } from "../../auth/http/deny-unless";
 import type { CapabilityRegistry } from "../../capabilities/registry";
 import type { EvidenceService } from "../../evidence/ports";
 import type { TenantCatalogService } from "../../tenant/ports";

@@ -13,7 +13,7 @@
 import { PERMISSIONS } from "@noname/auth";
 import { Hono } from "hono";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { resetZitadelJwksCache } from "./adapters/zitadel/jwks";
+import { resetZitadelJwksCache } from "../adapters/zitadel/jwks";
 import { requireActorPermission } from "./guards";
 
 const ISSUER = "https://issuer.test";

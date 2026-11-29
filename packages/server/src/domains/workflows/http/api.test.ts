@@ -8,7 +8,7 @@ const { requireAuthMock, requirePermissionMock } = vi.hoisted(() => ({
   requirePermissionMock: vi.fn(),
 }));
 
-vi.mock("../../auth/guards", () => ({
+vi.mock("../../auth/http/guards", () => ({
   requireAuthenticatedUser: requireAuthMock,
   requirePermission: requirePermissionMock,
 }));
