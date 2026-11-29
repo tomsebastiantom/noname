@@ -8,7 +8,9 @@ describe("createLayoutService update If-Match", () => {
     const layout = {
       ...documentRow("layout-1", "layout"),
       key: "home",
-      data: { spec: { root: "r", elements: { r: { type: "Stack", props: {}, children: [] } } } },
+      data: {
+        spec: { root: "r", elements: { r: { type: "StackBase", props: {}, children: [] } } },
+      },
     };
     layout.updatedAt = new Date("2026-08-05T12:00:00.000Z");
 
@@ -35,7 +37,9 @@ describe("createLayoutService update If-Match", () => {
     const layout = {
       ...documentRow("layout-1", "layout"),
       key: "home",
-      data: { spec: { root: "r", elements: { r: { type: "Stack", props: {}, children: [] } } } },
+      data: {
+        spec: { root: "r", elements: { r: { type: "StackBase", props: {}, children: [] } } },
+      },
     };
     layout.updatedAt = new Date("2026-08-05T12:00:00.000Z");
 
@@ -46,7 +50,7 @@ describe("createLayoutService update If-Match", () => {
     };
 
     const service = createLayoutService(storage as never);
-    const nextSpec = { root: "r", elements: { r: { type: "Stack", props: {}, children: [] } } };
+    const nextSpec = { root: "r", elements: { r: { type: "StackBase", props: {}, children: [] } } };
 
     const result = await service.update(
       ORG,
@@ -64,11 +68,11 @@ describe("createLayoutService document_ops payload", () => {
   it("records JSON Patch payload on layout update", async () => {
     const previousSpec = {
       root: "r",
-      elements: { r: { type: "Stack", props: { title: "Hi" }, children: [] } },
+      elements: { r: { type: "StackBase", props: { title: "Hi" }, children: [] } },
     };
     const nextSpec = {
       root: "r",
-      elements: { r: { type: "Stack", props: { title: "Bye" }, children: [] } },
+      elements: { r: { type: "StackBase", props: { title: "Bye" }, children: [] } },
     };
     const layout = {
       ...documentRow("layout-1", "layout"),

@@ -5,11 +5,11 @@ describe("document-op-payload", () => {
   it("builds RFC 6902 patches for spec edits", () => {
     const previous = {
       root: "r",
-      elements: { r: { type: "Stack", props: { title: "Hi" }, children: [] } },
+      elements: { r: { type: "StackBase", props: { title: "Hi" }, children: [] } },
     };
     const next = {
       root: "r",
-      elements: { r: { type: "Stack", props: { title: "Bye" }, children: [] } },
+      elements: { r: { type: "StackBase", props: { title: "Bye" }, children: [] } },
     };
 
     const payload = buildSpecPatchPayload(previous, next, "2026-08-06T12:00:00.000Z");
@@ -24,18 +24,18 @@ describe("document-op-payload", () => {
   it("replays patches to recover the saved spec", () => {
     const base = {
       root: "r",
-      elements: { r: { type: "Stack", props: { title: "Hi" }, children: [] } },
+      elements: { r: { type: "StackBase", props: { title: "Hi" }, children: [] } },
     };
     const step1 = {
       root: "r",
       elements: {
-        r: { type: "Stack", props: { title: "Step 1" }, children: [] },
+        r: { type: "StackBase", props: { title: "Step 1" }, children: [] },
       },
     };
     const step2 = {
       root: "r",
       elements: {
-        r: { type: "Stack", props: { title: "Step 2" }, children: [] },
+        r: { type: "StackBase", props: { title: "Step 2" }, children: [] },
       },
     };
 

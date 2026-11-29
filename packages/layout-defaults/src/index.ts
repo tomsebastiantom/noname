@@ -40,6 +40,8 @@ import {
   visualEditorShellSpec,
 } from "./specs";
 
+export { type LayoutSpecValidation, validateLayoutSpec } from "./validate-spec";
+
 export type LayoutOwner = "product" | "tenant";
 export type LayoutSurface = "tenant" | "platform";
 export type LayoutRenderAs = "standalone" | "shell" | "panel" | "editor";

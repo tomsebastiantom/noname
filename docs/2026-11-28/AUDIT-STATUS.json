@@ -316,8 +316,8 @@
     "Four verbatim five-element email frames remain, with divergent fallbacks."
   ],
   "LAY-01": [
-    "OPEN",
-    "`validateSpec` only checks object-ness; published specs stay `Record<string, unknown>`."
+    "FIXED",
+    "Fixed 2026-11-29: the API boundary validates the spec against the catalogue (layout-defaults `validateLayoutSpec`: every element type must exist and static props must satisfy the component schema; dynamic bindings defer the prop check). `validateSpec` now uses it, so a typo'd block type or bad prop is rejected at create/update/publish instead of rendering an empty area. Tests: layout-defaults/validate-spec.test.ts (all seeded tenant layouts pass; unknown type rejected; dynamic binding accepted); earlier fixtures using the non-existent `Stack` type were corrected to `StackBase`."
   ],
   "LAY-02": [
     "OPEN",

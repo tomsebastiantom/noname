@@ -1,3 +1,4 @@
+import { validateLayoutSpec } from "@noname/layout-defaults";
 import { ValidationError } from "../../../shared/domain-error";
 import { LayoutDocument } from "../entity";
 import type { LayoutDTO, LayoutRenderAs } from "../ports";
@@ -12,8 +13,9 @@ export function validateTemplateName(name: string): void {
 }
 
 export function validateSpec(spec: Record<string, unknown>): void {
-  if (!spec || typeof spec !== "object" || Array.isArray(spec)) {
-    throw new ValidationError("spec", "spec must be an object");
+  const validation = validateLayoutSpec(spec);
+  if (!validation.ok) {
+    throw new ValidationError("spec", validation.issues.join("; "));
   }
 }
 
