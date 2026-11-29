@@ -24,11 +24,11 @@ truth**, and the summary is computed from it.
 
 | Severity | Findings | Fixed | Partial | Open | Unverified |
 |---|---|---|---|---|---|
-| S1 | 37 | 6 | 7 | 17 | 7 |
+| S1 | 37 | 6 | 9 | 17 | 5 |
 | S2 | 94 | 0 | 0 | 0 | 94 |
 | S3 | 54 | 0 | 0 | 0 | 54 |
 | S4 | 5 | 0 | 0 | 0 | 5 |
-| **total** | **190** | **6** | **7** | **17** | **160** |
+| **total** | **190** | **6** | **9** | **17** | **158** |
 
 ## S1 (37)
 
@@ -36,7 +36,7 @@ truth**, and the summary is computed from it.
 |---|---|---|---|---|---|---|
 | `AUTH-02` | auth | SEC | Fail-open default (subtractive grant) | permissions.ts:94-104 | **PARTIAL** | Verified 2026-11-29: `PLATFORM_ONLY_PERMISSIONS` deny-list excludes platform powers, but the model stays subtractive — a new platform-only permission is auto-granted until listed. |
 | `BSDK-01` | browser-sdk | SEC | Redaction decided per module: raw URL in two, raw text in replay | analytics.ts:89; errors.ts:73; replay.ts:107-111 | **FIXED** | Verified 2026-11-29: the cited modules (analytics.ts/errors.ts/replay.ts) no longer exist; the SDK is index.ts + types.ts. The per-module redaction split is gone with them. |
-| `BSDK-02` | browser-sdk | SEC | 8 of 32 option leaves never consulted; consumer disables DNT | types.ts:139-186 vs index.ts | **UNVERIFIED** | — |
+| `BSDK-02` | browser-sdk | SEC | 8 of 32 option leaves never consulted; consumer disables DNT | types.ts:139-186 vs index.ts | **PARTIAL** | Verified 2026-11-29: `breadcrumbsEnabled` (types.ts:149) and `respectGPC` (types.ts:182) are declared and never referenced by the implementation; other option leaves are consumed. |
 | `CAT-01` | catalog | AX | Loose layering (layer bypass): validator not on the write path | layout-helpers.ts:14-18 vs index.ts:95-111 | **PARTIAL** | Verified 2026-11-29: layout create/update validate metadata before persisting; the catalog schema validator is not the write gate. |
 | `CAT-02` | catalog | AX | Duplicated source of truth: schemas do not generate types | 21 hand-written prop shapes vs 63 schemas | **OPEN** | Verified 2026-11-29: components/actions are hand-written; no type generation from the zod schemas. |
 | `CLI-03` | client | SEC | Trust boundary not stated: remote component code runs in the origin with no integrity check | catalog-loader.ts:96-97; mf-init.ts:40 vs package.json:19 | **OPEN** | Verified 2026-11-29: remote components run in the origin; no integrity or origin restriction. |
@@ -61,16 +61,16 @@ truth**, and the summary is computed from it.
 | `SRV-CM-04` | server-04-comms-integrations | SM | Duplicated code · inconsistent semantics | sendgrid-webhook.ts:98 | **OPEN** | Verified 2026-11-29: each provider normalizes its own events; the shared port normalizes shape only. |
 | `SRV-EX-01` | server-05-execution | AX | Duplicated source of truth | workflows/ports.ts:32; machines/ports.ts:27; agent/ports.ts:25; capabilities | **OPEN** | Verified 2026-11-29: `MachineDefinition`, `WorkflowDefinitionRow`, `CreateDefinitionInput` remain separate declarations with overlapping fields. |
 | `SRV-EX-02` | server-05-execution | AX | Long `switch` on a type tag | agent/composite-executor.ts:10-15; legacy-executor.ts:51; bootstrap.ts:497 | **PARTIAL** | Verified 2026-11-29: the composite executor is now a two-branch dispatch (`orchestrate` -> mastra, else legacy); the long type-tag switch is gone, the tag branch remains. |
-| `SRV-EX-04` | server-05-execution | OPS | Hidden temporal coupling | workflows/service.ts:107-117,354-361 | **UNVERIFIED** | — |
+| `SRV-EX-04` | server-05-execution | OPS | Hidden temporal coupling | workflows/service.ts:107-117,354-361 | **PARTIAL** | Verified 2026-11-29: the sweep's resume path is now bounded (`withTimeout` per item, lease-based reclaim on expiry) instead of relying on unbounded temporal coupling. |
 | `SRV-DO-01` | server-06-data-and-release | SCALE | Invariant enforced in the adapter / hidden I/O | domains/audiences/service.ts:261 | **PARTIAL** | Verified 2026-11-29: `cleanupExpiredExperienceDecisions()` still runs inside the resolve/decision path (hidden I/O); invariant checks throw domain errors. |
 | `SRV-DO-02` | server-06-data-and-release | AX | Leaky abstraction / hidden temporal coupling | domains/edge/service.ts:259 | **OPEN** | Verified 2026-11-29: `edge/service.ts` still calls `analytics.ingestServerEvent(...)` inline in the render path (hidden coupling to another domain). |
 | `SRV-DO-03` | server-06-data-and-release | OPS | Dead code (verifier never called) | domains/evidence/chain.ts:89 | **OPEN** | Verified 2026-11-29: `verifyAuditChain` exists but is referenced only by its own tests; no route, worker or startup check runs it. |
 | `SRV-DO-05` | server-06-data-and-release | SEC | Dead declaration (capability never checked) | domains/reports/datasets.ts:30 | **OPEN — SECURITY** | Verified 2026-11-29: `dataset.permission` is declared and never read; the route only requires REPORTS_EXPORT/READ, so a caller can export high-PII datasets (e.g. forms.submissions) regardless of the dataset's own permission. Coarse gate holds; granularity is missing. |
-| `VER-01` | verticals | DDD/AX | Duplicated source of truth (order lifecycle) | capabilities.ts:615 vs cart.json:33-42 | **UNVERIFIED** | — |
-| `VER-02` | verticals | AX/OPS | Hidden temporal coupling (irreversible effect before commit) | capabilities.ts:1091-1119 | **UNVERIFIED** | — |
+| `VER-01` | verticals | DDD/AX | Duplicated source of truth (order lifecycle) | capabilities.ts:615 vs cart.json:33-42 | **UNVERIFIED** | Evidence moved: the package is now `packages/verticals/src/commerce/*`; the cited `capabilities.ts:615` / `cart.json` pair no longer exists at those paths and needs re-scoping. |
+| `VER-02` | verticals | AX/OPS | Hidden temporal coupling (irreversible effect before commit) | capabilities.ts:1091-1119 | **UNVERIFIED** | Evidence moved: `capabilities.ts:1091-1119` no longer exists at that path; needs re-scoping. |
 | `WRK-01` | workers | SEC | Secret in history, never rotated | docs/2026-07-13/AUTH.md:72,81,112; git show 147b900:packages/workers/.dev.va | **UNVERIFIED** | — |
-| `WRK-02` | workers | SEC | Trust ordering: caller picks the signed org | resolve-proxy-org.ts:13-24; proxy.ts:179,194 | **UNVERIFIED** | — |
-| `WRK-03` | workers | SCALE | Cache key is attacker-controlled request text | storefront.ts:24; cache.ts:6,39-41 | **UNVERIFIED** | — |
+| `WRK-02` | workers | SEC | Trust ordering: caller picks the signed org | resolve-proxy-org.ts:13-24; proxy.ts:179,194 | **UNVERIFIED** | Evidence moved: `resolve-proxy-org.ts` / `proxy.ts` no longer exist in `packages/workers/src`; needs re-scoping. |
+| `WRK-03` | workers | SCALE | Cache key is attacker-controlled request text | storefront.ts:24; cache.ts:6,39-41 | **UNVERIFIED** | Evidence moved: `storefront.ts` no longer exists; `cache.ts` is module-scope Map + KV. Needs re-scoping. |
 
 ## S2 (94)
 
