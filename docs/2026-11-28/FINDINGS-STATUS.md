@@ -90,12 +90,14 @@ module scope; `auth/create-authorization.ts` is an adapter factory (called by th
 default.
 
 **S1 is FIXED:** all twenty-four domains keep their HTTP layers under `domains/<name>/http/`, and the
-repo-wide check `node` scan confirms **zero `hono` imports outside `http/`** (see `scripts`-level gate
-in CI). `auth`'s shared middleware also moved there, behind `auth/http/middleware.ts` as the single
-entry point; its 66 call sites now import `auth/http/<file>`. Notable per-domain seams: `tenant` lifted
-`ClientBundleResolver` into `ports.ts`; `analytics` relocated its Hono-`Context` helpers; `collab`
-introduced the transport-neutral `CollabSocket` port; `documents` and `evidence` replaced bootstrap
-deep imports with barrel exports.
+check confirms **zero `hono` imports outside `http/` within `packages/server/src/domains`** (enforced as
+a CI step). `shared/`, `bootstrap.ts`, the server entry and `workers` still import Hono — they are HTTP
+infrastructure, not domains, and are outside S1's scope. `auth`'s shared middleware also moved there,
+behind `auth/http/middleware.ts`; its call sites import `auth/http/<file>`, while `bootstrap.ts` and
+`agent/index.ts` import the pure halves from the core modules. Notable per-domain seams: `tenant`
+lifted `ClientBundleResolver` into `ports.ts`; `analytics` relocated its Hono-`Context` helpers;
+`collab` introduced the transport-neutral `CollabSocket` port; `documents` and `evidence` replaced
+bootstrap deep imports with barrel exports.
 
 **The other 12 checks remain open.** They are the same defects as B3/B4/B7: domain depends on
 `hono`/`drizzle`, no application layer, DTOs in the domain, port granularity, exception translation in 15
@@ -153,4 +155,4 @@ See [BOOTSTRAP-AND-MANIFEST](BOOTSTRAP-AND-MANIFEST.md).
 - **CI added:** `.github/workflows/ci.yml` runs `pnpm verify` (biome check, workspace typecheck, the full vitest suite) on push to `main` and on pull requests. `main` was not lint-clean when this landed (13 biome findings, mostly formatting drift); they are fixed in the same commit, so the workflow is green from its first run.
 - **Not yet in CI:** the architecture boundary rule (B3 step 5 / B7). It is red on today's tree by design; it lands after the boundary pass closes. The tool choice is still open (dependency-cruiser install vs a repo-owned script).
 | `schedules` mutation methods accept `actorId` and discard it | `domains/schedules/service.ts` (`remove`, `setPaused`, `setDryRun`) | **DISCOVERED (pre-existing)** -- the audit trail for who paused/removed a schedule is dropped; needs a decision on the audit sink before wiring it |
-| Auth's shared HTTP middleware (`guards`, `deny-unless`, `platform-guard`, `token-source`, `verified-token`, `edge-assertion`) is deep-imported by 66 call sites. The constraint is the import surface, not a cycle: the files import only `shared/*`, `auth/adapters/*` and `@noname/auth`, but the auth barrel drags in `documents/ports`, `notifications` and `drizzle`, so exporting them through it would make every HTTP route transitively import the composition root | `domains/auth/*.ts` | **RESOLVED** -- the files moved to `auth/http/`, all 66 call sites now import `auth/http/<file>`, and `auth/http/middleware.ts` is the single entry point for future callers. No `shared/http` module was needed; the auth barrel stays out of the path. |
+| Auth's shared HTTP middleware (`guards`, `deny-unless`, `platform-guard`, `token-source`, `verified-token`, `edge-assertion`) is deep-imported by 66 call sites. The constraint is the import surface, not a cycle: the files import only `shared/*`, `auth/adapters/*` and `@noname/auth`, but the auth barrel drags in `documents/ports`, `notifications` and `drizzle`, so exporting them through it would make every HTTP route transitively import the composition root | `domains/auth/*.ts` | **RESOLVED** -- the files moved to `auth/http/`, the call sites now import `auth/http/<file>`; `bootstrap.ts` and `agent/index.ts` import the pure halves from the core modules, and `auth/http/middleware.ts` is the single entry point for future callers. No `shared/http` module was needed; the auth barrel stays out of the path. |

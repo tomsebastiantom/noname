@@ -1,8 +1,9 @@
 name: CI
 
 # The gates the repo already has, run on every push and pull request.
-# The architecture boundary rule (B3/B7) is not part of this workflow yet: it is red on
-# today's tree by design and lands once the boundary pass closes.
+# The domain boundary rule is enforced below and is green: hono may appear only under
+# domains/*/http/. The wider architecture rule (deep-import surface, dependency-cruiser) is
+# still open (B3 step 1/5).
 
 on:
   push:
@@ -44,14 +45,14 @@ jobs:
 
       - name: Boundary - Hono only under domains/*/http/
         run: |
-          if git grep -n -E 'from "(hono|@hono)' -- packages/server/src/domains | grep -v '/http/'; then
+          if git grep -n -E "from ['\"](hono|@hono)|import\(['\"]hono" -- packages/server/src/domains | grep -v '/http/'; then
             echo "::error::Hono imports must stay under domains/*/http/"
             exit 1
           fi
 
       - name: Hygiene - no doubled-slash relative imports
         run: |
-          if git grep -n -E 'from "\.\.//' -- packages apps scripts; then
+          if git grep -n -E "from ['\"][^'\"]*//" -- packages apps scripts; then
             echo "::error::malformed relative import (doubled slash)"
             exit 1
           fi
