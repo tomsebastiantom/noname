@@ -1,4 +1,4 @@
-import { createWorkflowsRoutes } from "./api";
+import { createWorkflowsRoutes } from "./http/api";
 import type { ExportHandler, WorkflowRunnerPorts, WorkflowRunStore } from "./ports";
 import { createWorkflowService, type WorkflowService, type WorkflowServiceDeps } from "./service";
 

@@ -1,14 +1,14 @@
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { WorkflowService } from "../service";
 import { createWorkflowsRoutes } from "./api";
-import type { WorkflowService } from "./service";
 
 const { requireAuthMock, requirePermissionMock } = vi.hoisted(() => ({
   requireAuthMock: vi.fn(),
   requirePermissionMock: vi.fn(),
 }));
 
-vi.mock("../auth/guards", () => ({
+vi.mock("../../auth/guards", () => ({
   requireAuthenticatedUser: requireAuthMock,
   requirePermission: requirePermissionMock,
 }));

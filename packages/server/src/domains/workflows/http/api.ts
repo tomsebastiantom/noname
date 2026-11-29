@@ -3,12 +3,12 @@ import type { Context } from "hono";
 import { Hono } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
-import { getOrgId } from "../../shared/org";
-import { notFound, ok } from "../../shared/respond";
-import { requireAuthenticatedUser, requirePermission } from "../auth/guards";
-import { workflowCapabilities } from "./capabilities";
-import { EVENT_NAME_PATTERN, validateWorkflowDocument, WORKFLOW_DRIVERS } from "./document";
-import type { WorkflowOperation, WorkflowService } from "./service";
+import { getOrgId } from "../../../shared/org";
+import { notFound, ok } from "../../../shared/respond";
+import { requireAuthenticatedUser, requirePermission } from "../../auth/guards";
+import { workflowCapabilities } from "../capabilities";
+import { EVENT_NAME_PATTERN, validateWorkflowDocument, WORKFLOW_DRIVERS } from "../document";
+import type { WorkflowOperation, WorkflowService } from "../service";
 
 /**
  * `/api/workflows`.
