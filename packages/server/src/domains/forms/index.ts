@@ -6,6 +6,7 @@ export {
 } from "./activity";
 export { hashClientAddress, registerFormCapabilities } from "./capabilities";
 export { FormEvents } from "./events";
+export { createFormsRoutes } from "./http/routes";
 export { registerFormOutboundRouter } from "./outbound";
 export {
   type CreateFormInput,
@@ -23,7 +24,6 @@ export {
   type SubmissionStatus,
   type UpdateFormInput,
 } from "./ports";
-export { createFormsRoutes } from "./routes";
 export { createFormsService } from "./service";
 export {
   createFormSubmissionsService,
