@@ -1,4 +1,4 @@
-import { createTenantDirectoryRoutes } from "./api";
+import { createTenantDirectoryRoutes } from "./http/api";
 import type { TenantDirectoryService, TenantDirectoryStore } from "./ports";
 import { createTenantDirectoryService } from "./service";
 

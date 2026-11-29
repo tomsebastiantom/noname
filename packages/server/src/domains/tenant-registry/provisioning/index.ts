@@ -1,4 +1,4 @@
-import { createPlatformOperatorRoutes, createTenantProvisioningRoutes } from "./api";
+import { createPlatformOperatorRoutes, createTenantProvisioningRoutes } from "./http/api";
 import type { ProvisioningService, ProvisioningStore } from "./ports";
 import type { DirectoryPort, LayoutDefaultsResult } from "./service";
 import { createTenantProvisioningService } from "./service";

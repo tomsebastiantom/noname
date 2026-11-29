@@ -1,10 +1,10 @@
 import { PERMISSIONS } from "@noname/auth";
 import { Hono } from "hono";
 import { z } from "zod";
-import { ok } from "../../shared/respond";
-import { requirePlatformOperator } from "../auth/platform-guard";
-import type { TenantDirectoryService } from "./ports";
-import { TENANT_STATUSES } from "./schema";
+import { ok } from "../../../shared/respond";
+import { requirePlatformOperator } from "../../auth/platform-guard";
+import type { TenantDirectoryService } from "../ports";
+import { TENANT_STATUSES } from "../schema";
 
 const listQuery = z.object({
   status: z.enum(TENANT_STATUSES).optional(),
