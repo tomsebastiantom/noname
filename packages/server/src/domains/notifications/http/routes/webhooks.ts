@@ -1,6 +1,6 @@
 import type { Hono } from "hono";
-import { ok } from "../../../shared/respond";
-import type { NotificationsService } from "../ports";
+import { ok } from "../../../../shared/respond";
+import type { NotificationsService } from "../../ports";
 
 function mapWebhookError(err: unknown): Response {
   const message = err instanceof Error ? err.message : "webhook rejected";

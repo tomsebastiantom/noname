@@ -4,7 +4,6 @@ import type { SecretsService } from "../secrets/ports";
 import type { NotificationsStorage } from "./adapters/postgres";
 import { createAdmission } from "./admission";
 import { redisBreakerStore, redisCounter } from "./admission-redis";
-import { createNotificationsRoutes } from "./api";
 import { createBreaker } from "./breaker";
 import { getCommsBroadcastQueue } from "./broadcast-queue";
 import {
@@ -17,6 +16,7 @@ import { startCommsBroadcastWorker } from "./broadcast-worker";
 import { appendDigestItem } from "./digest";
 import { createFatigueCap } from "./fatigue";
 import { createCommsGate } from "./gate";
+import { createNotificationsRoutes } from "./http/api";
 import { getCommsQueue } from "./queue";
 import { cancelScheduled, listScheduled, scheduleSend } from "./scheduled";
 import { createNotificationsService } from "./service";

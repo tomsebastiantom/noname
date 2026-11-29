@@ -1,18 +1,18 @@
 import { PERMISSIONS } from "@noname/auth";
 import { Hono } from "hono";
 import { z } from "zod";
-import { getOrgId, getUserId } from "../../shared/org";
-import { parseBody } from "../../shared/parse-body";
-import { requirePublicActor } from "../../shared/public-actor";
-import { ok } from "../../shared/respond";
-import { requireAuthenticatedUser, requireHumanPermission } from "../auth/guards";
-import type { TenantSettingsService } from "../documents/ports";
-import type { NotificationsService } from "./ports";
-import { notificationPreferencesUpdateSchema } from "./preferences";
+import { getOrgId, getUserId } from "../../../shared/org";
+import { parseBody } from "../../../shared/parse-body";
+import { requirePublicActor } from "../../../shared/public-actor";
+import { ok } from "../../../shared/respond";
+import { requireAuthenticatedUser, requireHumanPermission } from "../../auth/guards";
+import type { TenantSettingsService } from "../../documents/ports";
+import type { NotificationsService } from "../ports";
+import { notificationPreferencesUpdateSchema } from "../preferences";
+import { verifyUnsubscribeToken } from "../unsubscribe-token";
 import { registerNotificationsStreamRoutes } from "./routes/stream";
 import { registerCommsWebhookRoutes } from "./routes/webhooks";
-import { renderUnsubscribePage } from "./unsubscribe";
-import { verifyUnsubscribeToken } from "./unsubscribe-token";
+import { renderUnsubscribePage } from "./unsubscribe-page";
 
 const listDeliveriesSchema = z.object({
   status: z.string().optional(),

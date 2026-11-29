@@ -89,8 +89,8 @@ schedule/digest/broadcast repository closures; the stateless comms webhook regis
 module scope; `auth/create-authorization.ts` is an adapter factory (called by the root) rather than a domain
 default.
 
-**S1 is partially addressed:** the `flags`, `machines`, `agent`, `tenant`, `attestation` and `analytics`
-domains now keep their HTTP layers (`api.ts`, `routes/`, and flags' SSE listener) under
+**S1 is partially addressed:** the `flags`, `machines`, `agent`, `tenant`, `attestation`, `analytics` and
+`notifications` domains now keep their HTTP layers (`api.ts`, `routes/`, and flags' SSE listener) under
 `domains/<name>/http/`, so every `hono` import in those domains is confined to that folder. The tenant
 move lifted `ClientBundleResolver` into `tenant/ports.ts`; the analytics move also had to relocate its
 Hono-`Context` helpers (`read-guards`, `query-filters`) and two HTTP tests, which were core-coupled.
