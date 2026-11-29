@@ -1,5 +1,7 @@
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
+import { ConflictError } from "../../../shared/domain-error";
+import { isPostgresUniqueViolation, translatePostgresError } from "../../../shared/postgres-errors";
 import type { NewReportExport, ReportExportDTO, ReportExportRepository } from "../ports";
 import { reportExportDownloads, reportExports } from "../schema";
 
@@ -24,25 +26,50 @@ function map(row: Row): ReportExportDTO {
 }
 
 export function createPostgresReportExportRepository(db: Database): ReportExportRepository {
+  async function findByIdempotency(orgId: string, key: string): Promise<ReportExportDTO | null> {
+    const [row] = await db
+      .select()
+      .from(reportExports)
+      .where(
+        and(
+          eq(reportExports.orgId, orgId),
+          eq(reportExports.idempotencyKey, key),
+          isNull(reportExports.deletedAt),
+        ),
+      )
+      .limit(1);
+    return row ? map(row) : null;
+  }
+
   return {
     async create(input: NewReportExport) {
-      const [row] = await db
-        .insert(reportExports)
-        .values({
-          id: input.id,
-          orgId: input.orgId,
-          dataset: input.dataset,
-          spec: input.spec,
-          rowCount: input.rowCount,
-          checksumSha256: input.checksumSha256,
-          storageKey: input.storageKey,
-          createdBy: input.createdBy,
-          idempotencyKey: input.idempotencyKey,
-          workflowRunId: input.workflowRunId,
-        })
-        .returning();
-      if (!row) throw new Error("failed to create report export");
-      return map(row);
+      try {
+        const [row] = await db
+          .insert(reportExports)
+          .values({
+            id: input.id,
+            orgId: input.orgId,
+            dataset: input.dataset,
+            spec: input.spec,
+            rowCount: input.rowCount,
+            checksumSha256: input.checksumSha256,
+            storageKey: input.storageKey,
+            createdBy: input.createdBy,
+            idempotencyKey: input.idempotencyKey,
+            workflowRunId: input.workflowRunId,
+          })
+          .returning();
+        if (!row) throw new ConflictError("Failed to create report export", { orgId: input.orgId });
+        return map(row);
+      } catch (error) {
+        // A retried step races on the partial unique (orgId, idempotencyKey) index; the first row
+        // wins and the retry returns it instead of failing or creating a second file.
+        if (input.idempotencyKey && isPostgresUniqueViolation(error)) {
+          const existing = await findByIdempotency(input.orgId, input.idempotencyKey);
+          if (existing) return existing;
+        }
+        throw translatePostgresError(error, { orgId: input.orgId });
+      }
     },
     async findById(orgId, id) {
       const [row] = await db
@@ -52,20 +79,8 @@ export function createPostgresReportExportRepository(db: Database): ReportExport
         .limit(1);
       return row ? map(row) : null;
     },
-    async findByIdempotency(orgId, key) {
-      const [row] = await db
-        .select()
-        .from(reportExports)
-        .where(
-          and(
-            eq(reportExports.orgId, orgId),
-            eq(reportExports.idempotencyKey, key),
-            isNull(reportExports.deletedAt),
-          ),
-        )
-        .limit(1);
-      return row ? map(row) : null;
-    },
+    findByIdempotency,
+
     async list(orgId, limit = 50) {
       const rows = await db
         .select()
