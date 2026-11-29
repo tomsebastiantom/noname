@@ -3,7 +3,7 @@ import { z } from "zod";
 import { recordDocumentOp } from "../../../../shared/document-audit";
 import { StorageError } from "../../../../shared/domain-error";
 import type { AuthorizationPort } from "../../../auth/authorization-port";
-import type { LayoutCollabRoomManager } from "../../../collab/layout-room";
+import type { LayoutCollabRoomManager } from "../../../collab";
 import { buildSpecPatchPayload } from "../../../documents/document-op-payload";
 import type { DocumentStorage, LayoutDocumentService, LayoutDTO } from "../../../documents/ports";
 import {

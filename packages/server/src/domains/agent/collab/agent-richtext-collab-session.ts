@@ -1,11 +1,11 @@
 import type { RichTextDocument } from "@noname/documents";
-import { scheduleCollabTicketRefresh } from "../../collab/collab-ticket-refresh";
-import { mintRichTextCollabTicket } from "../../collab/richtext-collab-ticket";
 import {
+  mintRichTextCollabTicket,
   RichTextCollabWsClient,
+  RichTextYjsEditor,
   richTextCollabWsUrl,
-} from "../../collab/richtext-collab-ws-client";
-import { RichTextYjsEditor } from "../../collab/richtext-yjs-editor";
+  scheduleCollabTicketRefresh,
+} from "../../collab";
 
 export type AgentRichTextCollabSessionOptions = {
   orgId: string;

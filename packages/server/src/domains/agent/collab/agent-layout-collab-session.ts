@@ -5,11 +5,12 @@ import {
   type AutomergeSpecDoc,
   applyLocalSpecToDraft,
   automergeDocToSpec,
-} from "../../collab/automerge-spec";
-import { awaitCollabDocHandle } from "../../collab/await-collab-doc-handle";
-import { mintCollabTicket } from "../../collab/collab-ticket";
-import { resolveLayoutCollabDocumentId } from "../../collab/layout-collab-document-id";
-import { LayoutCollabWsClient, layoutCollabWsUrl } from "../../collab/layout-collab-ws-client";
+  awaitCollabDocHandle,
+  LayoutCollabWsClient,
+  layoutCollabWsUrl,
+  mintCollabTicket,
+  resolveLayoutCollabDocumentId,
+} from "../../collab";
 import { validateSpec } from "../../documents";
 import { formatCollabApplyError } from "./collab-apply-error";
 

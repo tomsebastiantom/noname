@@ -1,10 +1,9 @@
 import { allowProjectIdFallbackFromEnv, resolveAuthContextFromVerifiedPayload } from "@noname/auth";
-import type { Database } from "../../drizzle";
 import { zitadelIssuer } from "../auth/adapters/zitadel/issuer";
 import { zitadelProjectIdOrNull } from "../auth/adapters/zitadel/project-id";
 import type { AuthorizationPort } from "../auth/authorization-port";
 import { verifyTokenPayload } from "../auth/verified-token";
-import type { LayoutCollabRoomManager } from "../collab/layout-room";
+import type { LayoutCollabRoomManager } from "../collab";
 import type { LayoutDocumentService } from "../documents/ports";
 import type { AgentRegistryStorage } from "./adapters/registry-postgres";
 import { createAgentRoutes } from "./api";

@@ -43,7 +43,7 @@ architecture decision is [BOOTSTRAP-AND-MANIFEST](BOOTSTRAP-AND-MANIFEST.md).
 |---|---|---|---|
 | R4a | Dead rich-text vocabulary + the validator it fed | **FIXED** | `documents/richtext.ts` and `documents/validator.ts` deleted (zero importers) |
 | R3 | Collab protocol has two live owners | **PARTIAL** | the presence pair is unified in `documents/collab-presence.ts` (types + parsers + serializers), both sides re-export; the automerge-spec, tiptap-list, ws-pair and doc-handle pairs remain |
-| R5 | 27-unit runtime cycle | **PARTIAL** | two of the three pairs cut: `auth → release` (`requirePlatformOperator` moved to `domains/auth`) and `collab → agent` (the rich-text Yjs editor moved to `domains/collab`). `auth ↔ documents` remains, blocked on where the tenant-auth vocabulary lives |
+| R5 | 27-unit runtime cycle | **PARTIAL** | two of the three pairs cut: `auth → release` (`requirePlatformOperator` moved to `domains/auth`) and `collab → agent` (the rich-text Yjs editor moved to `domains/collab`). `auth ↔ documents` remains, blocked on where the tenant-auth vocabulary lives. The collab barrel now exposes the agent-facing surface (14 symbols), so agent no longer deep-imports collab internals |
 | R2 | `server/shared` 407-site hub / tenant binding | **OPEN** | B3 |
 | R1 | 148 functions over 50 lines | **OPEN** | B4 |
 | R6 | Money persisted twice | **OPEN** | B4 |

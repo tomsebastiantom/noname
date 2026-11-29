@@ -1,4 +1,4 @@
-import type { LayoutCollabRoomManager } from "../collab/layout-room";
+import type { LayoutCollabRoomManager } from "../collab";
 import type { LayoutDocumentService } from "../documents/ports";
 import { normalizeLayoutSpec } from "../documents/services/normalize-layout-spec";
 import {

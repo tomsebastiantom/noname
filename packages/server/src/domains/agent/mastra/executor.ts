@@ -6,7 +6,7 @@ import type { AIPipeline } from "../../ai-generation/ports";
 import { orchestrateSystemPrompt } from "../../ai-generation/prompts/orchestrate-system";
 import type { AnalyticsService } from "../../analytics/ports";
 import type { AuthorizationPort } from "../../auth/authorization-port";
-import type { LayoutCollabRoomManager } from "../../collab/layout-room";
+import type { LayoutCollabRoomManager } from "../../collab";
 import type {
   ContentDocumentService,
   DocumentStorage,

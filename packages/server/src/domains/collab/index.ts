@@ -36,3 +36,20 @@ export function createCollabDomain(deps: CollabDomainDeps) {
   registerCollabRoutes(routes, { ...deps, rooms, richtextRooms });
   return { routes, rooms, richtextRooms };
 }
+
+// Public surface of the collab domain (B3 step 1): agent sessions import these
+// from the domain barrel instead of reaching into collab internals.
+export {
+  type AutomergeSpecDoc,
+  applyLocalSpecToDraft,
+  automergeDocToSpec,
+} from "./automerge-spec";
+export { awaitCollabDocHandle } from "./await-collab-doc-handle";
+export { mintCollabTicket } from "./collab-ticket";
+export { scheduleCollabTicketRefresh } from "./collab-ticket-refresh";
+export { resolveLayoutCollabDocumentId } from "./layout-collab-document-id";
+export { LayoutCollabWsClient, layoutCollabWsUrl } from "./layout-collab-ws-client";
+export type { LayoutCollabRoomManager } from "./layout-room";
+export { mintRichTextCollabTicket } from "./richtext-collab-ticket";
+export { RichTextCollabWsClient, richTextCollabWsUrl } from "./richtext-collab-ws-client";
+export { RichTextYjsEditor } from "./richtext-yjs-editor";
