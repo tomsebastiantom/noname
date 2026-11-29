@@ -89,6 +89,10 @@ schedule/digest/broadcast repository closures; the stateless comms webhook regis
 module scope; `auth/create-authorization.ts` is an adapter factory (called by the root) rather than a domain
 default.
 
+**S1 is partially addressed:** the `flags` domain's HTTP layer (`api.ts` + `routes/`) and its SSE
+listener now live under `domains/flags/http/`, so every `hono` import in that domain is confined to
+that folder. The other domains still keep `api.ts`/`routes/` at the domain root.
+
 **The other 12 checks remain open.** They are the same defects as B3/B4/B7: domain depends on
 `hono`/`drizzle`, no application layer, DTOs in the domain, port granularity, exception translation in 15
 adapters, dependency direction.

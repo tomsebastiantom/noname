@@ -1,6 +1,6 @@
-import { eventBus } from "../../shared/event-bus";
-import { broadcast, flagsTopic } from "../../shared/sse-manager";
-import { FlagEvents } from "./events";
+import { eventBus } from "../../../shared/event-bus";
+import { broadcast, flagsTopic } from "../../../shared/sse-manager";
+import { FlagEvents } from "../events";
 
 function broadcastFlagChange(data: unknown): void {
   const payload = data as { orgId?: string; key?: string };

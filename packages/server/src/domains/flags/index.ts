@@ -1,5 +1,5 @@
-import { createFlagRoutes } from "./api";
-import { registerFlagListeners } from "./listeners";
+import { createFlagRoutes } from "./http/api";
+import { registerFlagListeners } from "./http/listeners";
 import type { FlagStorage } from "./ports";
 import { createFlagService } from "./service";
 

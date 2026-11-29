@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import type { FlagService } from "./ports";
+import type { FlagService } from "../ports";
 import { registerFlagCrudRoutes } from "./routes/crud";
 import type { FlagRouteDeps } from "./routes/deps";
 import { registerFlagEvaluateRoutes } from "./routes/evaluate";

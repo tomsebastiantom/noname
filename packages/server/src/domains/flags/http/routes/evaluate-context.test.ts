@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
-import { eventBus } from "../../shared/event-bus";
-import { ORG_ID_KEY, USER_ID_KEY } from "../../shared/org";
-import type { FlagDTO, FlagStorage } from "./ports";
-import { registerFlagEvaluateRoutes } from "./routes/evaluate";
-import { createFlagService } from "./service";
+import { eventBus } from "../../../../shared/event-bus";
+import { ORG_ID_KEY, USER_ID_KEY } from "../../../../shared/org";
+import type { FlagDTO, FlagStorage } from "../../ports";
+import { createFlagService } from "../../service";
+import { registerFlagEvaluateRoutes } from "./evaluate";
 
 function mockFlag(overrides: Partial<FlagDTO> = {}): FlagDTO {
   return {
