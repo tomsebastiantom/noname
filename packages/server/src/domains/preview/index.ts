@@ -1,4 +1,4 @@
-export { createPreviewRoutes, readPreviewSession } from "./routes";
+export { createPreviewRoutes, readPreviewSession } from "./http/routes";
 export {
   PREVIEW_COOKIE,
   PREVIEW_SESSION_TTL_MS,

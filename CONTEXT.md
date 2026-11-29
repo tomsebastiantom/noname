@@ -69,9 +69,9 @@ Two different mechanisms, often confused; both are real in the code, so both are
   1. a **content environment**: documents carry `environment: "preview"` next to `live`, and a
      snapshot is copied into it, then promoted (`publishToPreview` / `promoteSnapshot`,
      `packages/server/src/domains/documents/ports.ts:388-394`);
-  2. a **session**: `packages/server/src/domains/preview/routes.ts:30` mints a signed, httpOnly cookie
+  2. a **session**: `packages/server/src/domains/preview/http/routes.ts:30` mints a signed, httpOnly cookie
      scoped to one org (and optionally one snapshot) that switches the visitor's environment
-     (`packages/server/src/domains/preview/routes.ts:40-63`).
+     (`packages/server/src/domains/preview/http/routes.ts:40-63`).
   **Not** a second deployment, and not a permission: the preview cookie adds no access, and the admin
   preview path still requires `TENANT_MANAGE` (`packages/server/src/domains/edge/api.ts:22-30`).
 
@@ -121,7 +121,7 @@ stay that way.
 | `integrations` | Generic | provider adapters (OAuth, LLM, comms) and their event receipts | no | Normalises provider payloads at the edge of the domain (`integrations/provider-events.ts`); no domain rules. |
 | `machines` | Supporting | state-machine engine and transitions used by commerce and provider events | no | Guarded transitions exist (`registerGuard`, `machines/index.ts:5`); state lives in rows, not in a root. |
 | `notifications` | Supporting | message, delivery, consent, digest and broadcast plumbing | no | Kept a script here per the plan's four. The code audit argues a `Delivery` aggregate is needed (`SRV-CM-02`); that is a disagreement recorded, not a decision taken. |
-| `preview` | Generic | mints and reads the signed preview cookie | no | Three modules, one concern (`preview/token.ts`, `preview/routes.ts`); no persistence. |
+| `preview` | Generic | mints and reads the signed preview cookie | no | Three modules, one concern (`preview/token.ts`, `preview/http/routes.ts`); no persistence. |
 | `release` | Supporting | release artifacts, channels, environments, pointers, retention | no | State is a closed union and promotion goes through the pointer service; the plan does not argue an aggregate for it. |
 | `reports` | Generic | dataset registry and export to object storage | no | A dataset is a query plus a writer (`reports/datasets.ts`, `reports/storage.ts`). |
 | `schedules` | Generic | cron definitions in code, run state in the database | no | Explicitly allowed to stay a script; handlers are injected so it need not import the domains it runs (`schedules/index.ts:15-29`). |

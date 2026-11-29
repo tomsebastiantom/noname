@@ -3,10 +3,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { requireActorMock } = vi.hoisted(() => ({ requireActorMock: vi.fn() }));
 
-vi.mock("../auth/guards", () => ({ requireHumanPermission: requireActorMock }));
+vi.mock("../../auth/guards", () => ({ requireHumanPermission: requireActorMock }));
 
+import { signPreviewSession } from "../token";
 import { createPreviewRoutes, readPreviewSession } from "./routes";
-import { signPreviewSession } from "./token";
 
 function api() {
   const app = new Hono();

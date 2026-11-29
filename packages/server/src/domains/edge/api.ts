@@ -5,7 +5,7 @@ import { error, notFound, ok } from "../../shared/respond";
 import { resolveSiteIdToOrgId } from "../../shared/site-id";
 import { isAudienceKey } from "../audiences/audience-key";
 import type { TenantSettingsService } from "../documents/ports";
-import { readPreviewSession } from "../preview/routes";
+import { readPreviewSession } from "../preview";
 import type { EdgeService } from "./ports";
 import { resolveSchemaPermissions } from "./schema-permissions";
 
