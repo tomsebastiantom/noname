@@ -22,6 +22,9 @@ export function createReportsService(deps: ReportsServiceDeps): ReportsService {
   const now = () => deps.now?.() ?? new Date();
 
   return {
+    datasetPermission(datasetKey) {
+      return deps.registry.get(datasetKey)?.permission ?? null;
+    },
     async createExport(orgId, createdBy, input) {
       const dataset = deps.registry.get(input.dataset);
       if (!dataset) {

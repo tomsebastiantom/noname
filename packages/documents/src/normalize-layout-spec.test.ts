@@ -14,8 +14,7 @@ describe("normalizeLayoutSpec", () => {
     };
     const normalized = normalizeLayoutSpec(spec);
     expect(
-      (normalized.elements as Record<string, { props: { content: string } }>)["intro"]!.props
-        .content,
+      (normalized.elements as Record<string, { props: { content: string } }>).intro!.props.content,
     ).toBe("Agent works finally");
   });
 
@@ -30,9 +29,8 @@ describe("normalizeLayoutSpec", () => {
       },
     };
     const normalized = normalizeLayoutSpec(spec);
-    const props = (normalized.elements as Record<string, { props: Record<string, unknown> }>)[
-      "intro"
-    ]!.props;
+    const props = (normalized.elements as Record<string, { props: Record<string, unknown> }>).intro!
+      .props;
     expect(props.content).toBe("Agent works finally");
     expect(props.text).toBeUndefined();
   });

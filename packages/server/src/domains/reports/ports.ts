@@ -98,6 +98,8 @@ export interface ReportFiltersInput {
 }
 
 export interface ReportsService {
+  /** The permission a dataset declares, or null when the key is unknown. The route enforces it. */
+  datasetPermission(datasetKey: string): PermissionKey | null;
   createExport(
     orgId: string,
     createdBy: string,

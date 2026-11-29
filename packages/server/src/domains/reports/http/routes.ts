@@ -19,6 +19,12 @@ export function createReportsRoutes(service: ReportsService): Hono {
     if (!body || typeof body.dataset !== "string") {
       return c.json({ error: "dataset is required" }, 400);
     }
+    // The route gate is coarse (REPORTS_EXPORT); the dataset declares its own permission, and until now
+    // nothing checked it, so a caller could export high-PII datasets they had no right to.
+    const datasetPermission = service.datasetPermission(body.dataset);
+    if (!datasetPermission) return c.json({ error: `Unknown dataset: ${body.dataset}` }, 400);
+    const datasetAccess = await requireHumanPermission(c, datasetPermission);
+    if (datasetAccess instanceof Response) return datasetAccess;
     const createdBy = "userId" in actor ? actor.userId : "service";
     const result = await service.createExport(orgId, createdBy, {
       dataset: body.dataset,

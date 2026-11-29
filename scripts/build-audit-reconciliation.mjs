@@ -33,7 +33,13 @@ const statusOf = (id) => STATUS[id]?.[0] ?? "UNVERIFIED";
 const noteOf = (id) => STATUS[id]?.[1] ?? "—";
 
 const bucket = (s) =>
-  s.startsWith("FIXED") ? "FIXED" : s === "PARTIAL" ? "PARTIAL" : s.startsWith("OPEN") ? "OPEN" : "UNVERIFIED";
+  s.startsWith("FIXED")
+    ? "FIXED"
+    : s === "PARTIAL"
+      ? "PARTIAL"
+      : s.startsWith("OPEN")
+        ? "OPEN"
+        : "UNVERIFIED";
 
 const order = [...new Set(rows.map((r) => r.sev))].sort();
 const bySev = new Map(order.map((s) => [s, rows.filter((r) => r.sev === s)]));

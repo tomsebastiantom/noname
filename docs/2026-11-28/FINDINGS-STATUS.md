@@ -261,7 +261,7 @@ run remains stopped on the two safety blockers.
 **Remediation queue after the safety decisions** (security first, each a normal issue with test + gates):
 
 1. `SRV-ID-04` — `clientSecret` stored in the auth-provider content aggregate (no redaction path).
-2. `SRV-DO-05` — `dataset.permission` declared and never checked on report exports.
+2. ~~`SRV-DO-05` — `dataset.permission` declared and never checked on report exports.~~ **FIXED 2026-11-29** (route enforces the dataset permission; `reports/http/routes.test.ts`).
 3. `VER-02` — refund provider call before the state commit (financial consistency).
 4. `SRV-CX-06` — unbounded `DELETE` on the audiences ledger read path.
 5. `WRK-08` — JWKS cache constructed per request (`warmedIssuers` always empty).

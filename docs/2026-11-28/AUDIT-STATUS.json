@@ -560,8 +560,8 @@
     "Verified 2026-11-29: `integrityHash` is declared (ports + column) and never computed; no GRANT/REVOKE roles exist, so immutability is convention-only."
   ],
   "SRV-DO-05": [
-    "OPEN — SECURITY",
-    "Verified 2026-11-29: `dataset.permission` is declared and never read; the route only requires REPORTS_EXPORT/READ, so a caller can export high-PII datasets (e.g. forms.submissions) regardless of the dataset's own permission. Coarse gate holds; granularity is missing."
+    "FIXED",
+    "Fixed 2026-11-29: the reports route resolves the dataset's declared permission through the service and enforces it in addition to REPORTS_EXPORT; unknown datasets are rejected before any work. Tests: reports/http/routes.test.ts (three cases)."
   ],
   "SRV-DO-06": [
     "OPEN",
