@@ -15,6 +15,22 @@
     "FIXED",
     "Re-scoped 2026-11-29: no `throw` remains in the edge-assertion modules; invalid or missing configuration returns null and the middleware answers 401 (fail closed)."
   ],
+  "AUTH-05": [
+    "OPEN",
+    "Transport helper still lives in `@noname/auth` (`fetch-with-timeout.ts`), imported by 7 non-auth files."
+  ],
+  "AUTH-06": [
+    "OPEN",
+    "`resolveAuthContextFromAccessToken` still exported with zero production callers."
+  ],
+  "AUTH-07": [
+    "OPEN",
+    "Token extraction accepts header/query/cookie unconditionally and returns the raw cookie on decode failure."
+  ],
+  "AUTH-08": [
+    "OPEN",
+    "Action contract `permission` is still `string`; validation checks roles only, never `isPermissionKey`."
+  ],
   "BSDK-01": [
     "FIXED",
     "Verified 2026-11-29: the cited modules (analytics.ts/errors.ts/replay.ts) no longer exist; the SDK is index.ts + types.ts. The per-module redaction split is gone with them."
@@ -47,6 +63,14 @@
     "OPEN",
     "Re-scoped 2026-11-29: `modules/trace.ts` uses module-scope `let` state and patches `window.fetch` with no restore/`destroy` anywhere."
   ],
+  "BSDK-09": [
+    "OPEN",
+    "SDK stays private 0.0.1 with no version constant or `x-sdk-version`."
+  ],
+  "BSDK-10": [
+    "OPEN",
+    "20 catch sites remain (flags still conceal) against one 76-line analytics test."
+  ],
   "CAT-01": [
     "PARTIAL",
     "Verified 2026-11-29: layout create/update validate metadata before persisting; the catalog schema validator is not the write gate."
@@ -55,9 +79,85 @@
     "OPEN",
     "Verified 2026-11-29: components/actions are hand-written; no type generation from the zod schemas."
   ],
+  "CAT-03": [
+    "OPEN",
+    "Client merges the 36 shadcn defs itself (`client/src/platform/catalog.ts:11`); `catalogComponentSchemas` still omits them; no vocabulary-equality test."
+  ],
+  "CAT-04": [
+    "OPEN",
+    "`manifest-store.ts` is gone; the single `privateEntry` slot remains, `removeComponent` ignores `_name`, worker still hardcodes version 1."
+  ],
+  "CAT-05": [
+    "OPEN",
+    "Projection reads only `props.action` (`edge/filter-spec.ts:75`); the six action contracts still intersect none of ACTION_PERMISSIONS."
+  ],
+  "CAT-06": [
+    "OPEN",
+    "`ProductGrid.seedConfig` still restates schema defaults; `orders-admin.tsx:102` is the only render-time `props.parse`."
+  ],
+  "CAT-07": [
+    "OPEN",
+    "Name branches survive in filter-spec, drop-utils, admin-layout; no declared `capabilities` field."
+  ],
+  "CAT-08": [
+    "OPEN",
+    "No schema↔renderer parity test; EditorSaveBar is registered without a schema."
+  ],
+  "CAT-09": [
+    "OPEN",
+    "Dead `defineCatalog` module + component-schemas remain with zero importers; no orphan rule."
+  ],
+  "CLI-01": [
+    "OPEN",
+    "`ROUTE_TABLE` is still a hand-written 29-template literal (`client/src/platform-routes.ts:35`)."
+  ],
+  "CLI-02": [
+    "OPEN",
+    "`PlatformRouteEntry` has no permission field; 22 components still call `useAdminRouteAccess(\"<literal>\")`."
+  ],
   "CLI-03": [
     "OPEN",
     "Verified 2026-11-29: remote components run in the origin; no integrity or origin restriction."
+  ],
+  "CLI-04": [
+    "OPEN",
+    "`core/actions` still imports `../../admin`; no `src/data/` layer exists."
+  ],
+  "CLI-05": [
+    "OPEN",
+    "Static `adminComponents` import remains; no admin cacheGroup; production devtool still `source-map`."
+  ],
+  "CLI-06": [
+    "OPEN",
+    "Module-level `editorShellStore` plus per-mount stores remain; no bridge flags."
+  ],
+  "CLI-07": [
+    "PARTIAL",
+    "CI now runs `pnpm verify`; `vitest.config.ts` still omits `*.test.tsx` and coverage stays server-only."
+  ],
+  "CLI-08": [
+    "OPEN",
+    "Still only one error boundary (`editor-gate.tsx`); no route/block boundaries."
+  ],
+  "CLI-09": [
+    "OPEN",
+    "`@noname/contracts` imported once against 203 `apiFetch` sites and 38 hand-declared payload types."
+  ],
+  "CLI-10": [
+    "OPEN",
+    "AdminPlatformView and CatalogUiShell each keep a store; title still copied."
+  ],
+  "CLI2-01": [
+    "OPEN",
+    "16 `.option()` calls feed a hand-rolled parseArgs knowing 15 names."
+  ],
+  "CLI2-02": [
+    "OPEN",
+    "Seven bare fetches remain with no timeout and mixed swallow policies; no `src/http.ts`."
+  ],
+  "CLI2-03": [
+    "OPEN",
+    "Stale \"depends on a server module\" comment remains; `init` only prints."
   ],
   "CON-01": [
     "OPEN",
@@ -66,6 +166,10 @@
   "CON-02": [
     "OPEN",
     "Re-scoped 2026-11-29: `packages/client/src/platform/admin-panel-prefetch.ts:9-12` declares a local `EdgeSchemaResponse` ({layout, renderAs}) that duplicates the shared contract shape."
+  ],
+  "CON-03": [
+    "OPEN",
+    "Contracts still export only the edge family; flags typed locally with inline URL literals."
   ],
   "CON-04": [
     "OPEN",
@@ -167,6 +271,42 @@
     "OPEN",
     "Verified 2026-11-29: `dryRun` is a required option field that no seeding code reads (only the type, the CLI's `false`, and tests); it is a field, not a behaviour."
   ],
+  "SHD-01": [
+    "OPEN",
+    "Provider ids still ship from the pure kernel; catalog/server still `z.enum(COMMS_PROVIDERS)`; contracts has no home."
+  ],
+  "SHD-02": [
+    "OPEN",
+    "Hostname splitting still hand-written in two places (`cart.ts:28`, `publishable-key.ts:17`); no lint rule."
+  ],
+  "SHD-03": [
+    "OPEN",
+    "`isCommsEmailProviderName` and `isPreviewHost` have zero production consumers."
+  ],
+  "SHD-04": [
+    "OPEN",
+    "Server `shared/` and the kernel share one name; no `src/platform`."
+  ],
+  "SHD-05": [
+    "OPEN",
+    "`storeSlugFromHost` returns the first label without consulting RESERVED_STORE_SLUGS."
+  ],
+  "SIG-01": [
+    "OPEN",
+    "No canonicalizer/DSSE PAE in `@noname/signing`; canonical JSON lives in server shared."
+  ],
+  "SIG-02": [
+    "OPEN",
+    "Lenient base64 decoder still normalizes and strips padding; still used for signatures."
+  ],
+  "SIG-03": [
+    "OPEN",
+    "Key lifecycle helpers (`isKeyActive`, `ROTATION_OVERLAP_MS`) have no production caller."
+  ],
+  "SIG-04": [
+    "OPEN",
+    "`KEY_ID_PREFIX=\"ed25519\"` and `algorithm:\"Ed25519\"` still coexist with `SIGNING_ALGORITHM=\"ed25519\"`."
+  ],
   "SRV-C-01": [
     "OPEN",
     "Verified 2026-11-29: `bootstrap.ts` is 1007 lines and mounts 30 route groups; the root still owns domain wiring and invariants (god module)."
@@ -179,6 +319,10 @@
     "OPEN",
     "Verified 2026-11-29: no outbox; 18 of 45 `eventBus.publish` calls are fire-and-forget `void`, so an event can be lost with the mutation that caused it."
   ],
+  "SRV-C-04": [
+    "PARTIAL",
+    "Cross-domain *table* imports intact (4 auth/scope files + tenant-registry adapter import documents schema), while adapter imports fell 6→1."
+  ],
   "SRV-C-05": [
     "OPEN",
     "Verified 2026-11-29: 197 `throw new Error(` in server src (up from 123) and 106 `catch {` blocks; the error taxonomy is still inconsistent."
@@ -186,6 +330,30 @@
   "SRV-C-06": [
     "OPEN",
     "Verified 2026-11-29: 44 module-scope `let` declarations in server src (up from 14); static global state has grown."
+  ],
+  "SRV-C-07": [
+    "OPEN",
+    "`shared/metrics.ts` still imports the analytics ClickHouse adapter; 7 non-test shared files import `../domains`."
+  ],
+  "SRV-C-08": [
+    "OPEN",
+    "documents ports now have 57 non-test importers; no kernel module exists."
+  ],
+  "SRV-C-09": [
+    "OPEN",
+    "Only agent and tenant inject carriers; `publish` is still `DomainEventName | string`; start has no OTel preload."
+  ],
+  "SRV-C-10": [
+    "OPEN",
+    "`workersEnabled()` still defaults true, 11 modules self-gate, bootstrap awaits schedules.start() on every boot."
+  ],
+  "SRV-C-11": [
+    "OPEN",
+    "`onAuthProviderPublished` is still a module-level `| null`; reports handler read behind a runtime throw."
+  ],
+  "SRV-C-12": [
+    "PARTIAL",
+    "Mojibake survives in 5 of 561 non-test files (was 245)."
   ],
   "SRV-CM-01": [
     "FIXED (provisional)",
@@ -203,6 +371,10 @@
     "OPEN",
     "Verified 2026-11-29: each provider normalizes its own events; the shared port normalizes shape only."
   ],
+  "SRV-CM-05": [
+    "OPEN",
+    "One 957-line notifications service remains; ports expose ~27 mixed methods."
+  ],
   "SRV-CM-06": [
     "OPEN",
     "Verified 2026-11-29: the Resend adapter calls `fetch` directly with no timeout/abort and derives a default sender from credentials."
@@ -210,6 +382,26 @@
   "SRV-CM-07": [
     "OPEN",
     "Verified 2026-11-29: retry updates the delivery row to `queued` and then adds the queue job as two unreconciled steps (no outbox)."
+  ],
+  "SRV-CM-08": [
+    "OPEN",
+    "`readGateMode`/`readTriggerMap` still cast `settings.integrations`; writer type still narrow."
+  ],
+  "SRV-CM-09": [
+    "OPEN",
+    "`execute()` checks only `paused` before inserting a running row (no lease); comms schedules still dryRunDefault:true."
+  ],
+  "SRV-CM-10": [
+    "OPEN",
+    "`resolveCommsCredentials` does up to five secret reads per send; vault maps any non-OK to null."
+  ],
+  "SRV-CM-11": [
+    "OPEN",
+    "Three parallel provider switches remain across 32 adapter files; no descriptor."
+  ],
+  "SRV-CM-12": [
+    "OPEN",
+    "`proxyProvider` forwards caller-chosen endpoint/method/headers with no allowlist."
   ],
   "SRV-CX-01": [
     "FIXED",
@@ -222,6 +414,10 @@
   "SRV-CX-03": [
     "PARTIAL",
     "Verified 2026-11-29: layout update now enforces optimistic concurrency (ifMatchUpdatedAt) and write-path metadata validation; the aggregate-lifecycle invariant the audit cites is still not owned by an entity."
+  ],
+  "SRV-CX-04": [
+    "PARTIAL",
+    "Duplicate settings reads collapse via `settingsPromise ??=`, but flags still INSERT per anonymous GET and no route sets ETag/Cache-Control."
   ],
   "SRV-CX-05": [
     "FIXED",
@@ -250,6 +446,10 @@
   "SRV-CX-11": [
     "OPEN",
     "Verified 2026-11-29: the collab ticket is verified once at open with no heartbeat/expiry check and no sweep; rooms are removed only on close."
+  ],
+  "SRV-CX-12": [
+    "OPEN",
+    "Content list route passes no limit into a silent 200/500 cap; flags list has no LIMIT."
   ],
   "SRV-DO-01": [
     "PARTIAL",
@@ -291,6 +491,14 @@
     "OPEN",
     "Verified 2026-11-29: `schedule_runs` has no schedule_id index though the store filters it; several other hot indexes are missing/partial as cited."
   ],
+  "SRV-DO-11": [
+    "OPEN",
+    "Query filters call `new Date(raw)` unchecked; routes pass body dates and `limit` straight through."
+  ],
+  "SRV-DO-12": [
+    "OPEN",
+    "Eval/analytics workers still start inside domain factories; RUN_WORKERS defaults true; no runWorkers flag."
+  ],
   "SRV-EX-01": [
     "OPEN",
     "Verified 2026-11-29: `MachineDefinition`, `WorkflowDefinitionRow`, `CreateDefinitionInput` remain separate declarations with overlapping fields."
@@ -331,6 +539,14 @@
     "OPEN",
     "Verified 2026-11-29: the machine actor builder emits only `{type,on}`; entry/exit and transition actions are declared and normalized but never executed or rejected."
   ],
+  "SRV-EX-11": [
+    "OPEN",
+    "Five lockstep workflow step lists remain; compileTransformExpression still in the contract module."
+  ],
+  "SRV-EX-12": [
+    "OPEN",
+    "The events route awaits `deliverEvent` inline with no timeout."
+  ],
   "SRV-ID-01": [
     "PARTIAL",
     "Verified 2026-11-29: site→org (`shared/site-id.ts`) and header identity (`shared/org.ts`) are each owned, but nothing asserts they agree; a single `requireActingOrg(c)` guard is missing."
@@ -367,6 +583,14 @@
     "OPEN",
     "Verified 2026-11-29: the ZITADEL client maps failures to `UnauthorizedError(body.message)` and `error-handler` renders `err.message` verbatim; no error mapping module exists."
   ],
+  "SRV-ID-10": [
+    "OPEN",
+    "Machine-token guard lists project authorizations per request; users.ts still limit:100 offset:0."
+  ],
+  "SRV-ID-11": [
+    "OPEN",
+    "Unknown kid forces a refresh with no min interval; ZITADEL credentials still come from four paths."
+  ],
   "VER-01": [
     "OPEN",
     "Re-scoped 2026-11-29: `commerce/capabilities.ts:615` hardcodes `orderStates = [paid, cancelled, fulfilled]` while `extensions/src/commerce/machines/cart.json` defines six states including `refund_pending`, `refunded`, `payment_failed`. The hardcoded list is already stale."
@@ -374,6 +598,34 @@
   "VER-02": [
     "OPEN",
     "Re-scoped 2026-11-29: the refund capability calls `provider.createRefund(...)` before `changeOrderState` commits the transition; a failed commit leaves an external refund with no order state change."
+  ],
+  "VER-03": [
+    "OPEN",
+    "CART_MACHINE and cart-only sets survive in machines routes, bootstrap, dispatcher, workflows, eval, auth."
+  ],
+  "VER-04": [
+    "OPEN",
+    "Commerce contribution is still an untyped literal joined by eight `handlers[\"commerce.x\"]!` assertions; no VerticalManifest."
+  ],
+  "VER-05": [
+    "OPEN",
+    "The vertical re-declares `CommerceProviderEventMapping` instead of importing the server mapping."
+  ],
+  "VER-06": [
+    "OPEN",
+    "Three snapshot validators persist with divergent schemaVersion/capturedAt rules."
+  ],
+  "VER-07": [
+    "OPEN",
+    "`amount` still beside `amountMinor`; currency a bare string; `fromMinorUnits` unused."
+  ],
+  "VER-08": [
+    "OPEN",
+    "`paidAt`/`refundedAt` still `new Date()` at normalization; projection prefers that stamp over persisted updatedAt."
+  ],
+  "VER-09": [
+    "OPEN",
+    "Flow test hand-maps events to states in its fake; coverage is server-only; no machine-contract test."
   ],
   "WRK-01": [
     "OPEN — SAFETY",
@@ -386,5 +638,33 @@
   "WRK-03": [
     "OPEN",
     "Re-scoped 2026-11-29: the storefront cache key is `bot-schema:${siteId}:${pathname}` — both request-controlled text with no allowlist/validation, so arbitrary keys can be written to KV."
+  ],
+  "WRK-04": [
+    "OPEN",
+    "HMAC payload lacks iat/nonce; assertion lane all-five-or-null; wrangler vars commented out."
+  ],
+  "WRK-05": [
+    "OPEN",
+    "Four route tables remain, none generated from a manifest."
+  ],
+  "WRK-06": [
+    "OPEN",
+    "Local 2-field `EdgeSchemaPayload` cast from body.data; contracts absent from workers deps."
+  ],
+  "WRK-07": [
+    "OPEN",
+    "Upstream throws collapse to one 502 with no Retry-After; null schema still returns 200 shell."
+  ],
+  "WRK-08": [
+    "OPEN",
+    "`createCachedGetKey` constructed per request, so `warmedIssuers` is empty each time; no single-flight."
+  ],
+  "WRK-09": [
+    "OPEN",
+    "Tombstone renderer persists; both TTLs are 60; slug re-export remains."
+  ],
+  "WRK-10": [
+    "OPEN",
+    "`/health` is a constant; 8 console sites carry no request id/span."
   ]
 }
