@@ -99,6 +99,15 @@ export function startCommsWorker(
           if (!row) {
             throw new NotFoundError("Delivery", deliveryId);
           }
+          // A retried delivery is still "failed" until the worker starts it; this is the transition the
+          // retry path used to perform before enqueueing.
+          if (row.status === "failed") {
+            await deps.storage.updateDelivery(deliveryId, {
+              status: "queued",
+              error: null,
+              attemptCount: 0,
+            });
+          }
 
           // Push does not use Vault comms credentials: the transport is chosen by platform and
           // configured from the environment (RFC-COMMS-002 §7). A dead device is terminal.

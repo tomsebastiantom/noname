@@ -472,8 +472,8 @@
     "Fixed 2026-11-29: every email adapter now sends through `providerFetch` (one helper bounding the call at 15s) instead of bare `fetch`, so a hung provider cannot hold the send path open; the sender still comes from tenant config, there is no magic default. Tests: notifications/adapters/email/provider-fetch.test.ts (abort signal present; a non-answering provider is aborted at the timeout)."
   ],
   "SRV-CM-07": [
-    "OPEN",
-    "Verified 2026-11-29: retry updates the delivery row to `queued` and then adds the queue job as two unreconciled steps (no outbox)."
+    "FIXED",
+    "Fixed 2026-11-29: `retryDelivery` is a single enqueue with jobId `retry:<deliveryId>` and removeOnComplete/Fail — a double click while pending is a no-op, and the worker owns the row transition (a failed row becomes queued when the job starts). The old pair (mark queued, then enqueue) could strand a queued delivery with no job after a crash in between. Tests: notifications/retry-delivery.test.ts (no pre-write; deterministic job id; non-failed and content-less deliveries refused)."
   ],
   "SRV-CM-08": [
     "FIXED",

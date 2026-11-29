@@ -25,10 +25,10 @@ generated from the status JSON; the summary is computed from the rows.
 | Severity | Findings | Fixed | Partial | Open | Unverified |
 |---|---|---|---|---|---|
 | S1 | 37 | 8 | 11 | 18 | 0 |
-| S2 | 94 | 28 | 10 | 56 | 0 |
+| S2 | 94 | 29 | 10 | 55 | 0 |
 | S3 | 54 | 8 | 6 | 40 | 0 |
 | S4 | 5 | 1 | 1 | 3 | 0 |
-| **total** | **190** | **45** | **28** | **117** | **0** |
+| **total** | **190** | **46** | **28** | **116** | **0** |
 
 ## S1 (37)
 
@@ -142,7 +142,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `SRV-CX-11` | server-03-content-experience | SEC | Authorization evaluated once per socket | collab/routes.ts:173 | **FIXED** | Fixed 2026-11-29: both websocket routes schedule a close at the ticket's `exp` (4401 'collab ticket expired'), cap the timer at 24h, and clear it on an early close, so a socket can no longer outlive its ticket; the room is then left through the normal onClose path. Tests: collab/http/routes.test.ts (expiry close, already-expired close, early close cancels). Revocation before expiry is not re-checked — the ticket is the credential, as documented. |
 | `SRV-CM-05` | server-04-comms-integrations | AX | God module · transaction script | service.ts:224 | **OPEN** | One 957-line notifications service remains; ports expose ~27 mixed methods. |
 | `SRV-CM-06` | server-04-comms-integrations | SCALE | Hidden I/O · magic default | adapters/email/resend.ts:23 | **FIXED** | Fixed 2026-11-29: every email adapter now sends through `providerFetch` (one helper bounding the call at 15s) instead of bare `fetch`, so a hung provider cannot hold the send path open; the sender still comes from tenant config, there is no magic default. Tests: notifications/adapters/email/provider-fetch.test.ts (abort signal present; a non-answering provider is aborted at the timeout). |
-| `SRV-CM-07` | server-04-comms-integrations | SEC | Layer bypass | service.ts:596 | **OPEN** | Verified 2026-11-29: retry updates the delivery row to `queued` and then adds the queue job as two unreconciled steps (no outbox). |
+| `SRV-CM-07` | server-04-comms-integrations | SEC | Layer bypass | service.ts:596 | **FIXED** | Fixed 2026-11-29: `retryDelivery` is a single enqueue with jobId `retry:<deliveryId>` and removeOnComplete/Fail — a double click while pending is a no-op, and the worker owns the row transition (a failed row becomes queued when the job starts). The old pair (mark queued, then enqueue) could strand a queued delivery with no job after a crash in between. Tests: notifications/retry-delivery.test.ts (no pre-write; deterministic job id; non-failed and content-less deliveries refused). |
 | `SRV-CM-08` | server-04-comms-integrations | AX | Shared kernel by accident | service.ts:922 | **FIXED** | Fixed 2026-11-29: `TenantCommsIntegration` now declares `gateMode` (and owns the `CommsGateMode` union); `readGateMode` takes `{ integrations?: TenantIntegrations }` and reads the field directly — no `unknown` casts — and the gate module imports the owner's type instead of re-declaring it. `triggerMap` no longer exists in the code, so that half is moot. The regression gate is `pnpm -r typecheck` plus the existing gate-mode/fatigue behaviour tests. |
 | `SRV-CM-09` | server-04-comms-integrations | OPS | Hidden temporal coupling | schedules/service.ts:191 | **FIXED** | Fixed 2026-11-29: schedule execution is claimed atomically (migration 0033 adds `locked_until`/`locked_by`; `claimSchedule` is an UPDATE ... WHERE free-or-expired RETURNING, `releaseSchedule` only clears its own lease). `execute()` claims before inserting the run and releases in a finally, so two replicas cannot run the same schedule and a dead replica's lease expires. Tests: schedules/lease.test.ts (skip when claimed elsewhere; release on success and failure). |
 | `SRV-EX-03` | server-05-execution | OPS | Ambiguous ownership | workflows/service.ts:179; runner.ts:595,469 | **FIXED** | Fixed 2026-11-29: a `workflow` step looks up the child it already started by (parentRunId, parentStepId) — new port method `findChildRun` in the postgres and memory stores — and `decideChildRun` reuses a finished child, refuses to duplicate a running one, and creates a fresh child only after a failure. Tests: workflows/subworkflow-retry.test.ts. |

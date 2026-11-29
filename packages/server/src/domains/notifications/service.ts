@@ -597,17 +597,14 @@ export function createNotificationsService(deps: {
         throw new ConflictError("Delivery has no stored content to retry");
       }
 
-      await storage.updateDelivery(deliveryId, {
-        status: "queued",
-        error: null,
-        attemptCount: 0,
-      });
-
-      // Retry returns to the lane the message belongs to, not to a default queue.
-      const job = await queue(laneForPurpose(row.purpose)).add("send", {
-        deliveryId: row.id,
-        orgId,
-      });
+      // One step, not a pair: the row update used to happen before the enqueue, so a crash in between left
+      // a "queued" delivery that no worker would ever pick up. The job id makes a double click a no-op while
+      // the job is pending, and the worker owns the row transition when it starts.
+      const job = await queue(laneForPurpose(row.purpose)).add(
+        "send",
+        { deliveryId: row.id, orgId },
+        { jobId: `retry:${row.id}`, removeOnComplete: true, removeOnFail: true },
+      );
 
       return { deliveryId: row.id, jobId: job.id ?? row.id };
     },
