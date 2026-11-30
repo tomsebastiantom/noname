@@ -1,7 +1,7 @@
 import type { Spec } from "@json-render/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchAuthSessionStatus, PERMISSIONS, sessionHasPermission } from "../../auth/team-users";
-import { formatApiError } from "../../lib/api";
+import { ApiFailureError, formatApiError } from "../../lib/api";
 import {
   getLayoutForTemplate,
   parseSpecJson,
@@ -16,6 +16,8 @@ export function useLayoutDraft(templateName: string, displaySpec: Spec, segment 
   const [draft, setDraft] = useState<LayoutDraft | null>(null);
   const [storedSpec, setStoredSpec] = useState<Spec | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  /** The failure's machine-readable code, when the server classified it. */
+  const [loadErrorCode, setLoadErrorCode] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [dirty, setDirty] = useState(false);
   const [canPublish, setCanPublish] = useState(false);
@@ -57,6 +59,7 @@ export function useLayoutDraft(templateName: string, displaySpec: Spec, segment 
       } catch (err) {
         if (!cancelled) {
           setLoadError(formatApiError(err, "Could not load layout for editing"));
+          setLoadErrorCode(err instanceof ApiFailureError ? err.code : null);
           setDraft(null);
           setStoredSpec(cloneSpec(displaySpecRef.current));
         }
@@ -163,6 +166,7 @@ export function useLayoutDraft(templateName: string, displaySpec: Spec, segment 
       draft,
       storedSpec,
       loadError,
+      loadErrorCode,
       loading,
       dirty,
       canPublish,
@@ -176,6 +180,7 @@ export function useLayoutDraft(templateName: string, displaySpec: Spec, segment 
       draft,
       storedSpec,
       loadError,
+      loadErrorCode,
       loading,
       dirty,
       canPublish,

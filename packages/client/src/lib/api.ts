@@ -42,10 +42,6 @@ export function isAuthError(err: unknown): boolean {
   return err instanceof ApiFailureError && err.code === "UNAUTHORIZED";
 }
 
-export function isAuthErrorMessage(message: string | null | undefined): boolean {
-  return Boolean(message?.includes("Please sign in to edit"));
-}
-
 /** Turn browser "Failed to fetch" into something actionable in the UI. */
 export function formatApiError(err: unknown, context?: string): string {
   const prefix = context ? `${context}: ` : "";
