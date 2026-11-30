@@ -3,7 +3,8 @@ import { isRichTextDocument } from "@noname/documents";
 import { useEffect, useState } from "react";
 import { RichTextRenderer } from "../shared/RichTextRenderer";
 import type { ComponentCtx } from "../types";
-import { CART_UPDATED_EVENT, CartRequestError, getCart } from "./cart";
+import { CartRequestError, getCart } from "./cart";
+import { notifyCartChanged, refreshCart, subscribeCart } from "./cart-store";
 import { OrdersAdmin } from "./orders-admin";
 import { cacheProduct, formatProductPrice, getCachedProduct } from "./product-catalog";
 import {
@@ -92,7 +93,7 @@ export function ProductCard({ props }: ComponentCtx<ProductCardProps>) {
         action: "addToCart",
         params: { productId: props.productId, quantity: 1, currency: props.currency ?? "CAD" },
       });
-      window.dispatchEvent(new Event(CART_UPDATED_EVENT));
+      notifyCartChanged(null);
       setStatus(labels.addedToCart);
     } catch (err) {
       setStatus(err instanceof Error ? err.message : labels.addFailed);
@@ -199,7 +200,7 @@ export function ProductInfo({ props }: ComponentCtx<ProductInfoProps>) {
         action: "addToCart",
         params: { productId: props.productId, quantity, currency: props.currency },
       });
-      window.dispatchEvent(new Event(CART_UPDATED_EVENT));
+      notifyCartChanged(null);
       setStatus(props.addedToCartMessage);
     } catch {
       setStatus(props.addFailedMessage);
@@ -330,15 +331,15 @@ export function CartSummary({ props }: ComponentCtx<CartSummaryProps>) {
       }
     };
     void load();
-    window.addEventListener(CART_UPDATED_EVENT, load);
-    return () => window.removeEventListener(CART_UPDATED_EVENT, load);
+    // One subscription per mounted component, and the store coalesces the read (EXT-07).
+    return subscribeCart(() => void refreshCart(getCart).then((next) => next && setCart(next)));
   }, [props.signInRequiredLabel]);
 
   async function updateItem(productId: string, quantity: number) {
     setUpdatingProduct(productId);
     try {
       await execute({ action: "updateCartItem", params: { productId, quantity } });
-      window.dispatchEvent(new Event(CART_UPDATED_EVENT));
+      notifyCartChanged(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Cart update failed");
     } finally {

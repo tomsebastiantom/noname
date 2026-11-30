@@ -276,8 +276,8 @@
     "2026-11-29: the catalog build timeout now disposes the compiler — `withBuildTimeout(promise, onTimeout, ms)` rejects with a typed `BuildTimeoutError` and runs the caller's disposer (`compiler.close`), so a timed-out build no longer keeps consuming a worker after the caller was told it failed. Tests: tenant/adapters/build-timeout.test.ts (timeout disposes once; success and compile error do not dispose). Remaining: rspack still runs in-process at `CATALOG_WORKER_CONCURRENCY` (default 2)."
   ],
   "EXT-07": [
-    "OPEN",
-    "Verified 2026-11-29: `saveCartItems` posts the whole client-computed array derived from a prior read with no revision; the update event has 5 dispatch sites and 2 listeners."
+    "PARTIAL",
+    "2026-11-30: the fan-out is one store. `commerce/cart-store.ts` owns the cart: `subscribeCart` (subscribe once), `refreshCart` (concurrent callers share one in-flight request; a notification during a read schedules exactly one follow-up, not one per subscriber), and `notifyCartChanged`. The `CART_UPDATED_EVENT` window event is deleted, so the five dispatch sites and both listeners are gone; the drawer and the summary subscribe to the store instead of each issuing `getCart()`. Tests: extensions/commerce/cart-store.test.ts (one in-flight read for concurrent subscribers, one delivery per change, clean unsubscribe, exactly one follow-up when a change lands mid-read). Remaining: the write side — `addProductToCart`/`setCartItemQuantity` still post the whole item array computed client-side with no revision, so two tabs can still lose an update; the delta endpoint with `expectedRevision` is not implemented."
   ],
   "EXT-08": [
     "FIXED",

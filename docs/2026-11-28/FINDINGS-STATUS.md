@@ -664,3 +664,24 @@ Options:
 Recommendation: (a), with (b) as the interim stance while the host is built — it is the only option whose invariant
 is *no string from a manifest is ever evaluated in the platform origin*. Parked: it is a product decision about how
 extensions are authored, plus a protocol design, and the audit's own RFC (RFC-PACK-001 T2) owns the contract.
+
+## 41. Decision: pack revocation (EXT-02 remainder)
+
+Integrity is now end-to-end: the build service signs `(name, version, hash)` with one platform key, and the client
+refuses anything it cannot verify against the key pinned in its bundle. What is not real yet is **revocation**:
+deleting a component clears `manifest.private`, but the published object stays fetchable at its known URL, so
+"disable" does not stop the artifact being served.
+
+Options:
+
+(a) **private bucket + short-TTL signed URLs**: store the object key in the manifest entry and mint the URL when the
+    manifest is composed (TTL ≈ one page load). Revocation becomes "delete the object or stop minting". Requires the
+    bucket policy change and a storage adapter that can sign, i.e. a deploy-contract change.
+(b) **version gate only**: keep public URLs but refuse to *register* a pack whose version is not in a server-issued
+    allowlist. Does not stop a direct fetch; narrows nothing an attacker who can host the URL cares about.
+(c) **immutable, content-addressed URLs + no revocation**: accept that published artifacts live forever and rely on
+    signing (already implemented) so only the platform's own builds can be valid.
+
+Recommendation: (a). It is the only option where "disable" is an action that takes effect, and the signing work
+already makes the URL itself replaceable. Parked because it changes how bytes are served (bucket policy, URL TTL,
+and the dev storage adapter), which is an operations decision rather than a code one.

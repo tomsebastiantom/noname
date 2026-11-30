@@ -5,7 +5,8 @@ import { useEffect, useRef, useState } from "react";
 import { RichTextRenderer } from "../shared/RichTextRenderer";
 import type { ComponentCtx } from "../types";
 import type { StorefrontListingState } from "./actions";
-import { CART_UPDATED_EVENT, getCart } from "./cart";
+import { getCart } from "./cart";
+import { notifyCartChanged, subscribeCart } from "./cart-store";
 import { formatProductPrice, getCachedProduct } from "./product-catalog";
 
 const LISTING_STATE = "/commerceListings";
@@ -58,10 +59,9 @@ export function CartDrawer({ props }: ComponentCtx<CartDrawerProps>) {
   const refreshRef = useRef(refreshCart);
   refreshRef.current = refreshCart;
   useEffect(() => {
-    const onCartUpdated = () => void refreshRef.current();
-    window.addEventListener(CART_UPDATED_EVENT, onCartUpdated);
+    // Subscribe once; the store issues at most one read per committed change (EXT-07).
     void refreshRef.current();
-    return () => window.removeEventListener(CART_UPDATED_EVENT, onCartUpdated);
+    return subscribeCart(() => void refreshRef.current());
   }, []);
 
   const items = cart?.context.items ?? [];
@@ -76,7 +76,7 @@ export function CartDrawer({ props }: ComponentCtx<CartDrawerProps>) {
     setUpdatingProduct(productId);
     try {
       await execute({ action: "updateCartItem", params: { productId, quantity } });
-      window.dispatchEvent(new Event(CART_UPDATED_EVENT));
+      notifyCartChanged(null);
     } catch {
       setError(props.errorLabel);
     } finally {
@@ -398,7 +398,7 @@ function ListingProductCard({
         action: "addToCart",
         params: { productId: item.productId, quantity: 1, currency: item.currency },
       });
-      window.dispatchEvent(new Event(CART_UPDATED_EVENT));
+      notifyCartChanged(null);
       setStatus(addedToCartMessage);
     } catch {
       setStatus(addFailedMessage);

@@ -10,7 +10,7 @@ import { Hono } from "hono";
 import { mintEdgeAssertion } from "../assertion";
 import { parseToken, unauthenticatedResponse } from "../auth";
 import { hmacHeaders } from "../hmac";
-import { logLine, type RequestContext, requestContextOf } from "../request-context";
+import { logLine, requestContextOf } from "../request-context";
 import type { EdgeContext, Env } from "../types";
 import { classifyUpstreamFailure, upstreamUnavailableResponse } from "../upstream";
 import { forwardedCookieHeader } from "./cookie-forward";
@@ -44,12 +44,7 @@ import {
  * only GET/HEAD retry, only on a thrown network error, and never on an HTTP response (a 500 from the origin is an
  * answer, not a transport failure).
  */
-async function fetchUpstream(
-  context: RequestContext,
-  target: string,
-  init: RequestInit,
-  method: string,
-): Promise<Response> {
+async function fetchUpstream(target: string, init: RequestInit, method: string): Promise<Response> {
   const retryable = method === "GET" || method === "HEAD";
   const attempts = retryable ? 3 : 1;
   let lastError: unknown;
@@ -328,7 +323,7 @@ export function createApiProxyRoutes() {
         }
       }
 
-      const response = await fetchUpstream(requestContextOf(c), target, init, c.req.method);
+      const response = await fetchUpstream(target, init, c.req.method);
       return new Response(response.body, {
         status: response.status,
         statusText: response.statusText,

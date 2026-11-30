@@ -6,8 +6,6 @@ const CART_GUEST_KEY = "noname:cart_guest";
 
 const PUBLISHABLE_KEY_KEY = "noname:publishable_key";
 
-export const CART_UPDATED_EVENT = "noname:cart-updated";
-
 function authHeaders(): HeadersInit {
   const token = sessionStorage.getItem(STORAGE_TOKEN);
   const headers: Record<string, string> = { "Content-Type": "application/json" };
@@ -48,7 +46,7 @@ interface ApiEnvelope<T> {
   data?: T;
 }
 
-interface MachineInstance {
+export interface MachineInstance {
   id: string;
   currentState: string;
   context: { items?: CartItem[]; total?: number; currency?: string };
