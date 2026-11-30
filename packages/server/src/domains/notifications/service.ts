@@ -19,6 +19,7 @@ import { toDeliveryDTO, toDeliveryEventDTO, toInboxItemDTO } from "./adapters/po
 import { supportsPushPlatform } from "./adapters/push";
 import { PUSH_MAX_BODY_CHARS, truncatePushText } from "./adapters/push/ports";
 import type { Admission } from "./admission";
+import { createConsentOperations } from "./consent-operations";
 import type { CommsChannel, CommsContactStorage, ConsentPurpose } from "./contacts";
 import { normalizeEmail, normalizePhone } from "./contacts";
 import type { DigestItem } from "./digest";
@@ -45,7 +46,6 @@ import {
   resolveTemplateId,
 } from "./outbound";
 import type {
-  GateObserveReportDTO,
   ListDeliveriesQuery,
   NotificationCategory,
   NotificationsService,
@@ -140,6 +140,14 @@ export function createNotificationsService(deps: {
   enqueueBroadcast?: (id: string) => Promise<void>;
 }): NotificationsService {
   const { secrets, storage, queue, content, tenantSettings } = deps;
+  const consentOps = createConsentOperations({
+    storage,
+    gate: deps.gate,
+    // The gate mode is the tenant's; reading it is the caller's job so the ledger needs no settings access.
+    gateMode: async (orgId: string) =>
+      readGateMode(tenantSettings ? await tenantSettings.get(orgId) : null),
+  });
+
   const queueDeps = { secrets, storage, queue, admit: deps.admit };
 
   return {
@@ -754,74 +762,21 @@ export function createNotificationsService(deps: {
       );
     },
 
-    /** "Why can't I send to this person?" — the gate's answer, not a second opinion. */
-    async explainContact(orgId, contactId, query) {
-      if (!deps.gate) {
-        return {
-          ok: true,
-          reason: null,
-          channel: query.channel,
-          purpose: query.purpose,
-        };
-      }
-      const decision = await deps.gate(orgId, {
-        channel: query.channel,
-        purpose: query.purpose,
-        contactId,
-      });
-      return {
-        ok: decision.ok,
-        reason: decision.ok ? null : decision.reason,
-        channel: query.channel,
-        purpose: query.purpose,
-      };
+    // The consent operations live in their own module; the service is the facade.
+    explainContact(orgId, contactId, query) {
+      return consentOps.explain(orgId, contactId, query);
     },
 
-    /** Observe-mode rollout report: what enforce would have blocked, by reason. */
-    async observeReport(orgId): Promise<GateObserveReportDTO> {
-      const settings = tenantSettings ? await tenantSettings.get(orgId) : null;
-      const mode = readGateMode(settings);
-      const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-      const wouldSkip = await storage.countContactEvents(orgId, "would_skip", since);
-      return {
-        mode,
-        since: since.toISOString(),
-        wouldSkip: wouldSkip.sort((a, b) => b.count - a.count),
-      };
+    observeReport(orgId) {
+      return consentOps.observeReport(orgId);
     },
 
-    /** Operator action: withdraw marketing consent. Transactional and service mail keep flowing. */
-    async withdrawMarketingConsent(orgId, contactId) {
-      const contact = await storage.findContactById(orgId, contactId);
-      if (!contact) {
-        throw new NotFoundError("Contact", contactId);
-      }
-      await storage.appendConsent({
-        orgId,
-        contactId,
-        purpose: "marketing",
-        state: "withdrawn",
-        textVersion: "operator",
-        source: "operator",
-      });
-      await storage.recordContactEvent({
-        orgId,
-        contactId,
-        type: "consent_withdrawn",
-        reason: "operator",
-      });
-      return { ok: true as const, contactId };
+    withdrawMarketingConsent(orgId, contactId) {
+      return consentOps.withdrawMarketingConsent(orgId, contactId);
     },
 
-    /** Soft delete: the address is nulled, the id and its history stay for the audit trail. */
-    async deleteContact(orgId, contactId) {
-      const contact = await storage.findContactById(orgId, contactId);
-      if (!contact) {
-        throw new NotFoundError("Contact", contactId);
-      }
-      await storage.softDeleteContact(orgId, contactId);
-      await storage.recordContactEvent({ orgId, contactId, type: "deleted", reason: "operator" });
-      return { ok: true as const, contactId };
+    deleteContact(orgId, contactId) {
+      return consentOps.deleteContact(orgId, contactId);
     },
 
     /** Device registration (RFC-COMMS-002 §4). Idempotent; a token moves to whichever user last claimed it. */
