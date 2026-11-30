@@ -684,8 +684,8 @@
     "2026-11-29: an unknown `kid` now forces at most one JWKS refetch per 30s per process (`MIN_FORCE_REFRESH_MS`), so a stream of unknown kids cannot amplify against ZITADEL; a known kid is still served from cache and rotation lands after the floor. Tests: auth/adapters/zitadel/jwks.test.ts. Remaining: ZITADEL credentials are still read from four separate places."
   ],
   "VER-01": [
-    "PARTIAL",
-    "2026-11-29: the hardcoded `orderStates` list was stale (missing refund_pending/refunded/payment_failed), which made `isOrderInstance` reject an order the moment a refund started; it now matches cart.json. The duplication itself (a code copy of the machine's state list) remains and is the remaining half."
+    "FIXED",
+    "Fixed 2026-11-30: the order-state list has one declaration, beside the machine it describes. It was a copy inside `capabilities.ts`, and the copy went stale — `refund_pending` was missing, so `isOrderInstance` rejected such an order and a refund could not be confirmed. `machines/index.ts` now exports `cartOrderStates` (+ `CartOrderState`) next to `cartMachineDefinition`, and `capabilities.ts` imports it instead of restating it. My first attempt filtered a candidate list against the definition, which is still a copy — the list moved rather than disappeared; the committed shape is one literal in the module that owns the definition. Tests: machines/order-states.test.ts (every listed state is declared by the machine, every terminal order outcome plus `refund_pending` is covered, no pre-order cart state is claimed) — the missing-`refund_pending` case fails on the parent."
   ],
   "VER-02": [
     "FIXED",

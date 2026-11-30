@@ -24,3 +24,22 @@ export const commerceMachineDefinitions: readonly CommerceMachineDefinition[] = 
   cartMachineDefinition,
   inventoryMachineDefinition,
 ];
+
+/**
+ * The cart states that represent a placed order.
+ *
+ * This is the one declaration of "which states are orders". It used to be a copy inside `capabilities.ts`, and the copy
+ * went stale: `refund_pending` was missing, so `isOrderInstance` rejected such an order and a refund could not be
+ * confirmed. It sits beside the definition so a state that is renamed or removed is one edit away, and the test below
+ * fails if this list and the machine ever disagree (VER-01).
+ */
+export const cartOrderStates = [
+  "paid",
+  "cancelled",
+  "fulfilled",
+  "refund_pending",
+  "refunded",
+  "payment_failed",
+] as const;
+
+export type CartOrderState = (typeof cartOrderStates)[number];

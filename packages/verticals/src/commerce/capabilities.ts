@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { type CheckoutSnapshot, readCheckoutSnapshot } from "./checkout-snapshot";
 import type { MachineInstanceDTO, MachineInstanceSearch } from "./machine-contract";
+import { cartOrderStates } from "./machines";
 import {
   currencyExponent,
   DEFAULT_CHECKOUT_CURRENCIES,
@@ -555,16 +556,8 @@ const checkoutInput = z.object({
   metadata: z.record(z.string(), z.string().max(200)).default({}),
 });
 
-// Must match the cart machine's order states (packages/verticals/src/commerce/machines/cart.json). A stale
-// copy here made `isOrderInstance` reject `refund_pending`, so a refund could not be confirmed.
-const orderStates = [
-  "paid",
-  "cancelled",
-  "fulfilled",
-  "refund_pending",
-  "refunded",
-  "payment_failed",
-] as const;
+// Declared with the machine definition, not copied here (VER-01).
+const orderStates = cartOrderStates;
 const orderSearchInput = z.object({
   search: z.string().trim().max(120).optional(),
   status: z.enum(orderStates).optional(),
