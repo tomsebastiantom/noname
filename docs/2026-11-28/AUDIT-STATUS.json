@@ -40,8 +40,8 @@
     "Verified 2026-11-29: `breadcrumbsEnabled` (types.ts:149) and `respectGPC` (types.ts:182) are declared and never referenced by the implementation; other option leaves are consumed."
   ],
   "BSDK-03": [
-    "OPEN",
-    "Re-scoped 2026-11-29: `init()` still throws on DNT/GPC (`index.ts` privacy check), so opt-out is modelled as an exception."
+    "FIXED",
+    "Fixed 2026-11-29: opt-out (DNT/GPC or a bot) returns a disabled SDK (`enabled: false`, explicit no-op modules) instead of throwing, so callers no longer wrap init in a try/catch or confuse 'opted out' with 'broken'; the client skips wiring when disabled. Tests: browser-sdk/init-optout.test.ts (DNT and bot return disabled, no request is sent)."
   ],
   "BSDK-04": [
     "OPEN",

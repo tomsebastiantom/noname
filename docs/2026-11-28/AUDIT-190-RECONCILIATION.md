@@ -25,10 +25,10 @@ generated from the status JSON; the summary is computed from the rows.
 | Severity | Findings | Fixed | Partial | Open | Unverified |
 |---|---|---|---|---|---|
 | S1 | 37 | 8 | 11 | 18 | 0 |
-| S2 | 94 | 34 | 15 | 45 | 0 |
+| S2 | 94 | 35 | 15 | 44 | 0 |
 | S3 | 54 | 11 | 11 | 32 | 0 |
 | S4 | 5 | 3 | 0 | 2 | 0 |
-| **total** | **190** | **56** | **37** | **97** | **0** |
+| **total** | **190** | **57** | **37** | **96** | **0** |
 
 ## S1 (37)
 
@@ -79,7 +79,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `AUTH-01` | auth | AX | Duplicated source of truth (6 declarations) | role/permission lists in 2 code + 4 doc homes | **FIXED** | Verified 2026-11-29: role/permission vocabulary has one code owner (`packages/auth/src/permissions.ts`); the remaining copies are frozen dated docs, not live sources. |
 | `AUTH-03` | auth | OPS | Inconsistent error taxonomy / error swallowing | verify.ts:145-154, userinfo.ts:45-50 | **OPEN** | Re-scoped 2026-11-29: `packages/workers/src/auth.ts` catch blocks return null (lines ~24, ~70), so a JWKS/verify failure is indistinguishable from 'no token'; the cited verify.ts/userinfo.ts no longer exist. |
 | `AUTH-04` | auth | SEC | Contract violation: throws instead of failing closed | edge-assertion.ts:134-139 | **FIXED** | Re-scoped 2026-11-29: no `throw` remains in the edge-assertion modules; invalid or missing configuration returns null and the middleware answers 401 (fail closed). |
-| `BSDK-03` | browser-sdk | AX | Opt-out is modelled as an exception | index.ts:25,31,35 | **OPEN** | Re-scoped 2026-11-29: `init()` still throws on DNT/GPC (`index.ts` privacy check), so opt-out is modelled as an exception. |
+| `BSDK-03` | browser-sdk | AX | Opt-out is modelled as an exception | index.ts:25,31,35 | **FIXED** | Fixed 2026-11-29: opt-out (DNT/GPC or a bot) returns a disabled SDK (`enabled: false`, explicit no-op modules) instead of throwing, so callers no longer wrap init in a try/catch or confuse 'opted out' with 'broken'; the client skips wiring when disabled. Tests: browser-sdk/init-optout.test.ts (DNT and bot return disabled, no request is sent). |
 | `BSDK-04` | browser-sdk | SCALE | Two unbounded client buffers, no fetch timeout | transport.ts:36,84; errors.ts:94 | **OPEN** | Re-scoped 2026-11-29: `core/transport.ts` buffers without a cap and fetches without an AbortController timeout. |
 | `BSDK-05` | browser-sdk | DDD | Session identity is a mutable field read two ways | index.ts:129; replay.ts:12 | **OPEN** | Re-scoped 2026-11-29: `currentUser`/`userIdentified`/`analyticsContext` are mutable module-closure fields read both directly and through getters. |
 | `BSDK-06` | browser-sdk | AX | The replay sampler owns the id the render path needs | replay.ts:21-23,164-173; proxy.ts:82-87 | **FIXED** | Re-scoped 2026-11-29: the replay module receives `sessionId` from `index.ts`; the id is no longer owned by the sampler. |

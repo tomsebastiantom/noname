@@ -123,6 +123,8 @@ export interface ReplayModule {
 }
 
 export interface BrowserSDK {
+  /** False when the visitor opted out (DNT/GPC) or is a bot: every method is a no-op. */
+  readonly enabled: boolean;
   analytics: AnalyticsModule;
   errors: ErrorsModule;
   trace: TraceModule;

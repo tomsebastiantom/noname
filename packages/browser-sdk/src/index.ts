@@ -1,6 +1,7 @@
 import { setDebug } from "./core/logger";
 import { isBot, respectDNT } from "./core/privacy";
 import { getOrCreateSession } from "./core/session";
+import { disabledBrowserSDK } from "./disabled";
 import { createAnalyticsModule } from "./modules/analytics";
 import { createErrorsModule } from "./modules/errors";
 import { createFlagsModule } from "./modules/flags";
@@ -27,12 +28,9 @@ export async function init(options: BrowserSDKOptions): Promise<BrowserSDK> {
 
   setDebug(options.debug ?? false);
 
-  if (isBot()) {
-    throw new Error("browser-sdk: bot detected, refusing to initialize");
-  }
-
-  if (options.privacy?.respectDNT !== false && respectDNT()) {
-    throw new Error("browser-sdk: DNT/GPC signal detected, refusing to initialize");
+  // Opt-out is a normal outcome, not an error: the caller gets a disabled SDK it can hold without a try/catch.
+  if (isBot() || (options.privacy?.respectDNT !== false && respectDNT())) {
+    return disabledBrowserSDK();
   }
 
   const session = getOrCreateSession();
@@ -122,6 +120,7 @@ export async function init(options: BrowserSDKOptions): Promise<BrowserSDK> {
   );
 
   const sdk: BrowserSDK = {
+    enabled: true,
     analytics: {
       track: analytics.track.bind(analytics),
       pageView: analytics.pageView.bind(analytics),

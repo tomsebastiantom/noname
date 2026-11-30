@@ -107,6 +107,7 @@ export function initBrowserObservability(): Promise<void> {
         replay: { sampleRate: isLocalDevHost() ? 1 : 0 },
         trace: { propagateFetch: true },
       });
+      if (!sdk.enabled) return;
       installFlagBridge();
       void loadLayoutFlagKeys(orgId);
       syncObservabilityUserFromSession();
