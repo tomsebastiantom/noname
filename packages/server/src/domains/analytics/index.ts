@@ -1,3 +1,5 @@
+import { registerReadinessProbe } from "../../shared/readiness";
+import { getClickHouseReadiness } from "./adapters/clickhouse";
 import { createAnalyticsRoutes } from "./http/api";
 import { registerAnalyticsListeners } from "./listeners";
 import type { AnalyticsStorage, AudiencePerformanceLookup } from "./ports";
@@ -22,6 +24,9 @@ export async function createAnalyticsDomain(deps: {
   const worker = startAnalyticsWorker(storage);
 
   registerAnalyticsListeners(service);
+
+  // The domain that owns the client reports its readiness; `shared` only reads it (SRV-C-07).
+  registerReadinessProbe("clickhouse", getClickHouseReadiness);
 
   return { storage, service, routes, worker };
 }

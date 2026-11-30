@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
-import { ASSERTED_IDENTITY_KEY } from "../../auth/edge-assertion";
+import { ASSERTED_IDENTITY_KEY } from "../../../shared/edge-assertion";
 import type { EdgeService } from "../ports";
 import { createEdgeRoutes } from "./api";
 

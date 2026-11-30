@@ -1,6 +1,6 @@
 import client from "prom-client";
-import { getClickHouseReadiness } from "../domains/analytics/adapters/clickhouse";
 import { isDraining } from "./lifecycle";
+import { readinessOf } from "./readiness";
 import { getRedisFanoutStatus } from "./redis-fanout-status";
 
 /**
@@ -176,7 +176,7 @@ new client.Gauge({
   help: "1 when ClickHouse ingest is ready.",
   registers: [registry],
   collect() {
-    this.set(getClickHouseReadiness().ready ? 1 : 0);
+    this.set(readinessOf("clickhouse").ready ? 1 : 0);
   },
 });
 
@@ -185,7 +185,7 @@ new client.Gauge({
   help: "Attempts made to ensure the ClickHouse table exists.",
   registers: [registry],
   collect() {
-    this.set(getClickHouseReadiness().attempts);
+    this.set(readinessOf("clickhouse").attempts ?? 0);
   },
 });
 

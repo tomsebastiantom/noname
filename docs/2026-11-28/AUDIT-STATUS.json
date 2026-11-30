@@ -424,8 +424,8 @@
     "Verified 2026-11-29: 44 module-scope `let` declarations in server src (up from 14); static global state has grown."
   ],
   "SRV-C-07": [
-    "PARTIAL",
-    "2026-11-30: the runtime cycle through identity is gone. The edge-assertion verifier (`domains/auth/edge-assertion.ts`, 248 lines, depending only on `@noname/auth` and `@noname/signing`) moved to `shared/edge-assertion.ts`; `shared/org.ts` now imports it from `shared`, and the auth domain (middleware, Hono-bound `getAssertedIdentity`) imports it like any other cross-cutting module. Its tests moved with it. Remaining: `shared/metrics.ts` still imports the ClickHouse adapter for two readiness gauges — the fix is a readiness-probe registry (the owning domain registers, `shared` reads), which I started but did not land; the `type`-only upward imports (`agent-registry-resolver`, `document-audit`) are erased at compile time and are not part of the runtime cycle."
+    "FIXED",
+    "Fixed 2026-11-30: `shared/` no longer imports `domains/` at runtime, so the `shared → domains → shared` cycle is broken at its only two runtime edges. (1) The edge-assertion verifier moved to `shared/edge-assertion.ts` (it depended only on `@noname/auth` and `@noname/signing`), and the auth domain imports it like any other cross-cutting module. (2) `shared/metrics.ts` no longer imports the ClickHouse adapter: `shared/readiness.ts` holds a probe registry that the owning domain registers at composition (`analytics/index.ts` registers `getClickHouseReadiness`), a missing or throwing probe reports not-ready (a readiness gauge must fail closed), and both gauges read it. Tests: shared/readiness.test.ts (not-ready without a probe, reads a registered one, a throwing probe does not fail the scrape) and shared/layer-direction.test.ts (no value import of `../domains` in non-test sources — it fails on the parent, which had the adapter import)."
   ],
   "SRV-C-08": [
     "OPEN",
