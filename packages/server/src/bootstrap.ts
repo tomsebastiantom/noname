@@ -111,6 +111,7 @@ import { createExtensionInstallStore } from "./domains/tenant/adapters/postgres-
 import { createCatalogBundleStorage } from "./domains/tenant/adapters/r2";
 import { createExtensionInstallService } from "./domains/tenant/extension-install-service";
 import { registerExtensionInstallRoutes } from "./domains/tenant/http/routes/extension-installs";
+import { createPackSigner, packSigningConfigFromEnv } from "./domains/tenant/pack-signing";
 import { createTenantDirectoryDomain } from "./domains/tenant-registry";
 import { createTenantDirectoryPostgresStore } from "./domains/tenant-registry/adapters/postgres";
 import { createTenantProvisioningDomain } from "./domains/tenant-registry/provisioning";
@@ -774,10 +775,12 @@ export async function createApp(): Promise<Hono> {
       });
     },
   });
+  const packSigning = packSigningConfigFromEnv();
   const tenant = createTenantDomain({
     storage: createCatalogBundleStorage(r2 ?? undefined),
     buildStore: createCatalogBuildStore(),
     extensionInstalls,
+    signPack: packSigning ? createPackSigner(packSigning) : undefined,
     tenantSettings: docs.service.tenantSettings,
     clientBundle: (orgId) => releaseDomain.pointer.clientBundle(orgId),
   });

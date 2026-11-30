@@ -1,6 +1,6 @@
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { HtmlRspackPlugin } from "@rspack/core";
+import { HtmlRspackPlugin, rspack } from "@rspack/core";
 
 const dir = dirname(fileURLToPath(import.meta.url));
 const extensionsDir = join(dir, "../extensions/src");

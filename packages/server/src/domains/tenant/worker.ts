@@ -8,6 +8,7 @@ import type { TenantSettingsService } from "../documents/ports";
 import type { CatalogBuildStore } from "./adapters/build-store";
 import { bundleCatalog } from "./adapters/bundler";
 import type { CatalogBundleStorage } from "./adapters/r2";
+import type { PackSigner } from "./pack-signing";
 import type { CatalogBuildJobData } from "./queue";
 
 const tracer = trace.getTracer("tenant-catalog-worker");
@@ -16,6 +17,7 @@ export function startCatalogBuildWorker(
   storage: CatalogBundleStorage,
   buildStore: CatalogBuildStore,
   tenantSettings?: Pick<TenantSettingsService, "get" | "upsert">,
+  signPack?: PackSigner,
 ): Worker<CatalogBuildJobData> | null {
   if (!workersEnabled()) return null;
 
@@ -62,14 +64,16 @@ export function startCatalogBuildWorker(
               if (tenantSettings) {
                 const current = await tenantSettings.get(orgId);
                 const { id: _id, orgId: _currentOrg, ...rest } = current;
+                const pack = { name: orgId, url: entryUrl, hash: output.hash, version: 1 };
+                // Signed over (name, version, hash): the loader verifies this before executing anything (EXT-02).
+                const signature = await signPack?.({
+                  name: pack.name,
+                  hash: pack.hash,
+                  version: pack.version,
+                });
                 await tenantSettings.upsert(orgId, {
                   ...rest,
-                  privateEntry: {
-                    name: orgId,
-                    url: entryUrl,
-                    hash: output.hash,
-                    version: 1,
-                  },
+                  privateEntry: signature ? { ...pack, signature } : pack,
                 });
               }
 

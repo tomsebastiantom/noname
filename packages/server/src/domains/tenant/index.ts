@@ -14,6 +14,12 @@ export interface TenantDomainDeps {
   tenantSettings?: TenantSettingsService;
   clientBundle?: ClientBundleResolver;
   extensionInstalls: ExtensionInstallService;
+  /** Signs a built catalog pack; absent means unsigned entries (EXT-02). */
+  signPack?: (pack: {
+    name: string;
+    hash: string;
+    version: number | string;
+  }) => Promise<{ keyId: string; value: string }>;
 }
 
 export function createTenantDomain(deps: TenantDomainDeps) {
@@ -27,7 +33,7 @@ export function createTenantDomain(deps: TenantDomainDeps) {
     clientBundle: deps.clientBundle,
   });
   const routes = createTenantRoutes(service, deps.tenantSettings, deps.clientBundle);
-  const worker = startCatalogBuildWorker(storage, buildStore, deps.tenantSettings);
+  const worker = startCatalogBuildWorker(storage, buildStore, deps.tenantSettings, deps.signPack);
 
   return { service, routes, worker };
 }
