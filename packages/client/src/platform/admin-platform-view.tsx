@@ -20,11 +20,14 @@ function AdminPanelContent({
   panelKey,
   registry,
   actionHandlerFactories,
+  store,
 }: Readonly<{
   panelSpec: Spec | null;
   panelKey: string;
   registry: ComponentRegistry;
   actionHandlerFactories: ExtensionActionHandlerFactory[];
+  /** The shell's store: one screen, one state. */
+  store: ReturnType<typeof createStateStore>;
 }>) {
   const deferredSpec = useDeferredValue(panelSpec);
   const deferredKey = useDeferredValue(panelKey);
@@ -45,6 +48,7 @@ function AdminPanelContent({
         spec={deferredSpec}
         registry={registry}
         actionHandlerFactories={actionHandlerFactories}
+        store={store}
       />
     </div>
   );
@@ -97,6 +101,7 @@ export function AdminPlatformView({
           panelKey={panelKey}
           registry={registry}
           actionHandlerFactories={actionHandlerFactories}
+          store={shellStore}
         />
       </AdminShell>
     </JSONUIProvider>

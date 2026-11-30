@@ -144,8 +144,8 @@
     "Parked 2026-11-29 (decision section 33): `@noname/contracts` is imported once against 203 `apiFetch` sites and 38 hand-declared payload types; adopting it is a multi-round sweep of client call sites."
   ],
   "CLI-10": [
-    "OPEN",
-    "AdminPlatformView and CatalogUiShell each keep a store; title still copied."
+    "PARTIAL",
+    "2026-11-30: the admin screen renders on one store. `AdminPlatformView` created a `shellStore`, and its child `CatalogUiShell` created another — so shell state could not be written by a panel, and the page title was copied from the panel spec into the shell props (`mergeAdminShellWithPanelChrome`) because nothing owned it. `CatalogUiShell` now takes an optional `store` and renders on it (`providedStore ?? createdStore`), and `AdminPlatformView` passes its own, so shell and panel share one document's state. Tests: server/admin-single-store.test.ts (the panel renders on `shellStore`; the shell accepts a store instead of always creating one) — fails on the parent. The admin flow still passes the live gate (all six paths, including `/admin` and `/admin/orders`), which is the evidence the shared store did not break rendering. Remaining: the title is still copied up — with a shared store the panel could write it, but moving ownership of the title is a UI decision about which component renders it."
   ],
   "CLI2-01": [
     "FIXED",

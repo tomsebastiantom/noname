@@ -34,13 +34,21 @@ export function CatalogUiShell({
   spec,
   registry,
   actionHandlerFactories = [],
+  store: providedStore,
 }: Readonly<{
   spec: Spec;
   registry: ComponentRegistry;
   actionHandlerFactories?: ExtensionActionHandlerFactory[];
+  /**
+   * The state store to render on. A screen that owns a shell passes its store, so the shell and the content are one
+   * document's state rather than two — the admin screen used to mount two independent stores (CLI-10).
+   */
+  store?: ReturnType<typeof createStateStore>;
 }>) {
   const flags = useSyncExternalStore(subscribeFlags, getFlagsSnapshot, getFlagsSnapshot);
-  const store = useMemo(() => createStateStore({}), []);
+  const createdStore = useMemo(() => createStateStore({}), []);
+  // One store per screen: the provided one when a shell owns it, otherwise one this component creates.
+  const store = providedStore ?? createdStore;
   // Every block rendered from the spec carries data-block-type / data-block-id (B1.structure's input).
   const markedRegistry = useMemo(() => withBlockMarkers(registry), [registry]);
 
