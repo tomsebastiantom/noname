@@ -11,7 +11,7 @@ import {
 } from "drizzle-orm/pg-core";
 
 /**
- * A report export is an object with a row, a file and a lifetime (RFC-REPORTS-001 Â§4) â€” not a response.
+ * A report export is an object with a row, a file and a lifetime (RFC-REPORTS-001 Â§4) — not a response.
  * The row keeps the resolved spec ("what was in that email"), the checksum and a pointer at the file.
  */
 export const reportExports = pgTable(

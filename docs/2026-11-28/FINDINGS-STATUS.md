@@ -553,3 +553,15 @@ service directly, so the API-only seeder carries schema/HTTP knowledge. Options:
 (c) keep the direct connection and document it (status quo).
 
 Recommendation: (a). Parked because it changes the seeding runbook (two commands) rather than code.
+
+## 35. Decision: `server/src/shared` vs the kernel name (SHD-04)
+
+The server's shared directory and the published kernel are both called "shared", so an import path alone does not
+tell a reader which one is meant. Options:
+
+(a) **rename the server directory** (`src/platform` or `src/server-shared`) and update every importer — a
+    mechanical sweep across the server; the import-surface gate budgets stay valid but its paths move;
+(b) rename the kernel package (`@noname/kernel`) — wider blast radius across packages;
+(c) leave the names and document the distinction — cheapest, the ambiguity stays.
+
+Recommendation: (a). Parked because it is a repo-wide import sweep rather than a correction.

@@ -48,7 +48,7 @@ const noChannels = {
 
 type ApprovalCall = Parameters<NonNullable<Parameters<typeof createReleasePointerService>[4]>>[0];
 
-describe("approval hook â€” tenant promotion", () => {
+describe("approval hook — tenant promotion", () => {
   it("approves with the release's checks catalogue before the pointer moves", async () => {
     const { store, rows } = memoryPointerStore();
     const calls: ApprovalCall[] = [];
@@ -150,7 +150,7 @@ describe("approval hook â€” tenant promotion", () => {
   });
 });
 
-describe("approval hook â€” channel move", () => {
+describe("approval hook — channel move", () => {
   function channelStore() {
     const rows = new Map<string, ReleaseChannelDTO>();
     const store: ChannelStore = {

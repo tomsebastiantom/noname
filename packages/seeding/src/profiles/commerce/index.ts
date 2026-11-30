@@ -122,7 +122,7 @@ const commerceSpec = {
           checkoutLabel: "Checkout",
           viewCartLabel: "View cart",
           hideCartLabel: "Hide cart",
-          loadingLabel: "Loading cartâ€¦",
+          loadingLabel: "Loading cart…",
           emptyLabel: "Your cart is empty",
           itemLabel: "item",
           itemsLabel: "items",
@@ -145,7 +145,7 @@ const commerceSpec = {
         title: "Your cart",
         openLabel: "Open cart",
         closeLabel: "Close cart",
-        loadingLabel: "Loading cartâ€¦",
+        loadingLabel: "Loading cart…",
         emptyLabel: "Your cart is empty",
         errorLabel: "Your cart could not be updated",
         subtotalLabel: "Subtotal",
@@ -170,7 +170,7 @@ const commerceSpec = {
         },
         {
           addToCart: "Add to Cart",
-          adding: "Addingâ€¦",
+          adding: "Adding…",
           addedToCart: "Added to cart",
           addFailed: "Could not add to cart",
         },
@@ -202,7 +202,7 @@ const productDetailSpec = {
         decreaseQuantityLabel: "Decrease quantity",
         increaseQuantityLabel: "Increase quantity",
         addToCartLabel: "Add to Cart",
-        addingLabel: "Addingâ€¦",
+        addingLabel: "Adding…",
         addedToCartMessage: "Added to cart",
         addFailedMessage: "Could not add to cart",
       },
@@ -214,7 +214,7 @@ const productDetailSpec = {
         checkoutLabel: "Checkout",
         viewCartLabel: "View cart",
         hideCartLabel: "Hide cart",
-        loadingLabel: "Loading cartâ€¦",
+        loadingLabel: "Loading cart…",
         emptyLabel: "Your cart is empty",
         itemLabel: "item",
         itemsLabel: "items",
@@ -254,12 +254,12 @@ const collectionSpec = {
         imageField: "image",
         descriptionField: "description",
         title: "All products",
-        loadingLabel: "Loading productsâ€¦",
+        loadingLabel: "Loading products…",
         emptyLabel: "No products found",
         errorLabel: "Products could not be loaded",
         priceUnavailableLabel: "Price unavailable",
         addToCartLabel: "Add to Cart",
-        addingLabel: "Addingâ€¦",
+        addingLabel: "Adding…",
         addedToCartMessage: "Added to cart",
         addFailedMessage: "Could not add to cart",
       },
@@ -279,7 +279,7 @@ const collectionSpec = {
         title: "Your cart",
         openLabel: "Open cart",
         closeLabel: "Close cart",
-        loadingLabel: "Loading cartâ€¦",
+        loadingLabel: "Loading cart…",
         emptyLabel: "Your cart is empty",
         errorLabel: "Your cart could not be updated",
         subtotalLabel: "Subtotal",
@@ -295,7 +295,7 @@ const collectionSpec = {
       type: "CheckoutButton",
       props: {
         checkoutLabel: "Continue to checkout",
-        loadingLabel: "Preparing checkoutâ€¦",
+        loadingLabel: "Preparing checkout…",
         errorLabel: "Could not start checkout",
         variant: "outline",
       },
@@ -327,12 +327,12 @@ const searchSpec = {
         title: "Search products",
         searchPlaceholder: "Search products",
         searchButtonLabel: "Search",
-        loadingLabel: "Searchingâ€¦",
+        loadingLabel: "Searching…",
         emptyLabel: "No products found",
         errorLabel: "Products could not be loaded",
         priceUnavailableLabel: "Price unavailable",
         addToCartLabel: "Add to Cart",
-        addingLabel: "Addingâ€¦",
+        addingLabel: "Adding…",
         addedToCartMessage: "Added to cart",
         addFailedMessage: "Could not add to cart",
       },
@@ -352,7 +352,7 @@ const searchSpec = {
         title: "Your cart",
         openLabel: "Open cart",
         closeLabel: "Close cart",
-        loadingLabel: "Loading cartâ€¦",
+        loadingLabel: "Loading cart…",
         emptyLabel: "Your cart is empty",
         errorLabel: "Your cart could not be updated",
         subtotalLabel: "Subtotal",
@@ -412,7 +412,7 @@ async function obtainSeedAdminToken(): Promise<void> {
   const clientId = process.env.ZITADEL_CLIENT_ID?.trim();
   if (!clientId) {
     console.warn(
-      "ZITADEL_CLIENT_ID not set â€” seed mutations need admin JWT (run pnpm init:zitadel)",
+      "ZITADEL_CLIENT_ID not set — seed mutations need admin JWT (run pnpm init:zitadel)",
     );
     return;
   }
@@ -433,7 +433,7 @@ async function obtainSeedAdminToken(): Promise<void> {
     });
     if (result.status !== "success") {
       console.warn(
-        "Seed admin login requires MFA â€” complete MFA manually or disable for seed user",
+        "Seed admin login requires MFA — complete MFA manually or disable for seed user",
       );
       return;
     }
@@ -453,7 +453,7 @@ async function api<T>(method: string, path: string, body?: unknown): Promise<T> 
   });
   if (!res.ok) {
     const text = await res.text();
-    throw new Error(`${method} ${path} â†’ ${res.status}: ${text}`);
+    throw new Error(`${method} ${path} → ${res.status}: ${text}`);
   }
   return res.json() as Promise<T>;
 }
@@ -469,7 +469,7 @@ type MachineDefinitionShape = {
  *
  * This list is the whole contract: a file that exists but is not listed here is never written to
  * `machine_definitions`, so the engine cannot load it no matter what the code expects. That is exactly
- * what happened to `inventory.json` â€” `inventory_reservation` existed in the database only because
+ * what happened to `inventory.json` — `inventory_reservation` existed in the database only because
  * somebody inserted it by hand, which means a fresh environment (or CI) would have no inventory machine
  * at all and `commerce.inventory.reserve` would fail there while passing locally.
  *
@@ -480,13 +480,13 @@ export const SEEDED_MACHINE_FILES = ["cart.json", "inventory.json"] as const;
 
 /**
  * The stored `machine_definitions` row is the definition the engine actually loads, and this
- * seeding step is the only thing that ever writes it â€” so "the code and the database agree" is an
+ * seeding step is the only thing that ever writes it — so "the code and the database agree" is an
  * assumption, not an invariant.
  *
  * That assumption has silently broken before: the stored row held four states while `cart.json`
  * declared nine, which made `commerce.orders.cancel`, `.fulfill` and `.refund` unreachable through
  * the real path. Nothing reported it, because a definition that lacks a transition does not error
- * at seed time â€” it only rejects the event much later, when an operator action fails in the
+ * at seed time — it only rejects the event much later, when an operator action fails in the
  * browser. Earlier "verification" of those capabilities had passed only because it wrote to the
  * tables with direct SQL, bypassing the machine layer entirely.
  *
@@ -687,9 +687,7 @@ async function ensureCommercePageRouting(productId: string): Promise<void> {
   }
 
   await api("PUT", "/api/documents/page_tree/main", { pages });
-  console.log(
-    `Page routing: ${routes.map((route) => `${route.path} â†’ ${route.key}`).join(", ")}`,
-  );
+  console.log(`Page routing: ${routes.map((route) => `${route.path} → ${route.key}`).join(", ")}`);
 }
 
 async function seedDemoOrderEvidence(): Promise<void> {
@@ -706,14 +704,14 @@ async function seedDemoOrderEvidence(): Promise<void> {
 
 async function runCommerceSeed() {
   if (!DEMO_ORG_ID) {
-    throw new Error("ZITADEL_DEMO_ORG_ID is empty â€” run: pnpm init:zitadel");
+    throw new Error("ZITADEL_DEMO_ORG_ID is empty — run: pnpm init:zitadel");
   }
 
   console.log(`Seeding commerce extension demo for org ${DEMO_ORG_ID} via ${API_BASE} ...`);
 
   const health = await fetch(`${API_BASE}/health`);
   if (!health.ok) {
-    throw new Error("API server not reachable â€” start with: pnpm dev");
+    throw new Error("API server not reachable — start with: pnpm dev");
   }
 
   await obtainSeedAdminToken();
@@ -808,7 +806,7 @@ async function runCommerceSeed() {
     const price = productProps?.price;
     if (title !== "Blue Sneakers" || typeof price !== "number") {
       throw new Error(
-        `${label} ${componentName} not resolved at ${url} â€” title: ${String(title ?? "missing")}, price: ${String(price ?? "missing")}`,
+        `${label} ${componentName} not resolved at ${url} — title: ${String(title ?? "missing")}, price: ${String(price ?? "missing")}`,
       );
     }
   };

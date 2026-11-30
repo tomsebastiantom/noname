@@ -444,8 +444,8 @@
     "2026-11-29: the silent half is fixed — the auth-provider publish hook is a late-bound handler (`shared/late-bound.ts`) that throws if used before composition wires it, instead of a module-level nullable that dropped the call. Tests: shared/late-bound.test.ts. Remaining: `reportsExportHandler` is still a module-level slot read behind a runtime throw (loud, but static state)."
   ],
   "SRV-C-12": [
-    "PARTIAL",
-    "Mojibake survives in 5 of 561 non-test files (was 245)."
+    "FIXED",
+    "Fixed 2026-11-29: the mojibake left in server and seeding sources (UTF-8 read as Windows-1252: 'a-euro' for an em dash, and double-mangled variants) is repaired across every affected file, and a source-encoding guard fails if any such sequence reappears in packages/. Tests: server/src/encoding-guard.test.ts."
   ],
   "SRV-CM-01": [
     "FIXED (provisional)",

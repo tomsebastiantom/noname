@@ -30,8 +30,8 @@ const WS_OPEN = 1;
 
 /**
  * Cross-replica relay kind for layout Automerge snapshots. Automerge merges are commutative and
- * idempotent, so â€” unlike the layout room's own peer-to-peer sync protocol (join/peer handshake
- * over `LayoutCollabNetworkAdapter`) â€” replicas don't need to negotiate a peer session with each
+ * idempotent, so — unlike the layout room's own peer-to-peer sync protocol (join/peer handshake
+ * over `LayoutCollabNetworkAdapter`) — replicas don't need to negotiate a peer session with each
  * other at all: each replica just publishes its full local `Automerge.save()` snapshot on every
  * local change, and any other replica with local peers for that room merges it straight in.
  * Merging an already-known snapshot is a no-op (no new ops to apply), so this naturally
@@ -78,7 +78,7 @@ type Room = {
   /** Last spec known to match Postgres; detects external HTTP writes (e.g. agent). */
   baselineSpec: Record<string, unknown>;
   reimporting: boolean;
-  /** True while merging a snapshot relayed from another replica â€” suppresses re-publishing it. */
+  /** True while merging a snapshot relayed from another replica — suppresses re-publishing it. */
   applyingRelay: boolean;
 };
 
@@ -344,7 +344,7 @@ export function createLayoutCollabRoomManager(deps: LayoutCollabRoomManagerDeps)
     return room;
   }
 
-  // Registered once per process â€” merges layout snapshots relayed from other replicas into this
+  // Registered once per process — merges layout snapshots relayed from other replicas into this
   // replica's local room, if one exists (no local room means no local peers to relay to; that
   // replica's own room already has the change and will persist it on its own debounce timer).
   onCollabRelayMessage(RELAY_KIND_LAYOUT_SNAPSHOT, ({ roomName, data }) => {
@@ -435,7 +435,7 @@ export function createLayoutCollabRoomManager(deps: LayoutCollabRoomManagerDeps)
     }
   }
 
-  /** Drop closed human/agent sockets for the same user â€” live tabs stay connected. */
+  /** Drop closed human/agent sockets for the same user — live tabs stay connected. */
   function evictDeadPeersForUser(
     room: Room,
     userId: string,

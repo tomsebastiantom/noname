@@ -51,7 +51,7 @@ function fixtures(releasesById: Map<string, ReleaseDTO>) {
   /**
    * Mirrors the Postgres adapter: `get` is org-scoped (`findById` filters by `orgId`), `getAnyOrg` is not.
    * The fake has to enforce that, otherwise "tenant-scoped promote refuses a foreign release" passes for the wrong
-   * reason â€” it would only prove that *some* lookup happened.
+   * reason — it would only prove that *some* lookup happened.
    */
   const releases = {
     async get(orgId, id) {
