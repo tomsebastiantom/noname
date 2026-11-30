@@ -47,3 +47,32 @@ export function fromMinorUnits(amountMinor: number, currency: string, exponent?:
   }
   return amountMinor / 10 ** digits;
 }
+
+/**
+ * An amount in minor units with its currency and exponent — one value, not three scalars travelling together.
+ *
+ * The order projection used to emit `amount` (a major-unit-looking name) beside `amountMinor`, both holding the
+ * same integer, so a consumer could pick the wrong one and a currency could be paired with a foreign exponent.
+ */
+export type Money = {
+  readonly amountMinor: number;
+  readonly currency: string;
+  readonly minorUnitExponent: number;
+};
+
+export function money(amountMinor: number, currency: string, exponent?: number): Money {
+  if (!Number.isSafeInteger(amountMinor) || amountMinor < 0) {
+    throw new Error("Amount must be a non-negative integer in minor units");
+  }
+  const normalized = normalizeCurrency(currency);
+  const minorUnitExponent = exponent ?? currencyExponent(normalized);
+  if (!Number.isInteger(minorUnitExponent) || minorUnitExponent < 0 || minorUnitExponent > 3) {
+    throw new Error("Invalid currency exponent");
+  }
+  return { amountMinor, currency: normalized, minorUnitExponent };
+}
+
+/** Human-readable decimal form, derived from the value object (never stored beside it). */
+export function moneyMajor(money: Money): number {
+  return fromMinorUnits(money.amountMinor, money.currency, money.minorUnitExponent);
+}

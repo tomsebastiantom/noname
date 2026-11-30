@@ -1,3 +1,5 @@
+import { money } from "./money";
+
 export type CommerceEvidencePort = {
   appendRecord(input: {
     orgId: string;
@@ -106,6 +108,10 @@ async function projectPaidOrder(
   const amountMinor =
     snapshot?.totalMinor ?? numeric(context.checkoutAmount) ?? numeric(transition.params.amount);
   const exponent = snapshot?.minorUnitExponent ?? 2;
+  // A payment receipt without an amount is not evidence; fail instead of emitting a record with a hole.
+  if (typeof amountMinor !== "number") {
+    throw new Error("Commerce payment projection requires a checkout amount");
+  }
   const correlationId =
     readString(transition.params.correlationId) ??
     readString(context.correlationId) ??
@@ -127,10 +133,8 @@ async function projectPaidOrder(
       machineInstanceId: transition.instance.id,
       machineName: transition.instance.machineName,
       paymentRef,
-      amount: amountMinor,
-      amountMinor,
-      currency,
-      minorUnitExponent: exponent,
+      // One money value: no `amount` alias beside `amountMinor`.
+      ...money(amountMinor, currency, exponent),
       lineItems: snapshot?.lines ?? [],
       detailCompleteness: snapshot ? "complete" : "partial",
       paymentStatus: "paid",
@@ -155,10 +159,7 @@ async function projectPaidOrder(
       paymentRef,
       orderRef,
       machineInstanceId: transition.instance.id,
-      amount: transition.params.amount ?? amountMinor,
-      amountMinor,
-      currency,
-      minorUnitExponent: exponent,
+      ...money(amountMinor, currency, exponent),
       status: "succeeded",
     },
   });

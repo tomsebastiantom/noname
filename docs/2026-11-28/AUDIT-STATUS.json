@@ -708,8 +708,8 @@
     "Three snapshot validators persist with divergent schemaVersion/capturedAt rules."
   ],
   "VER-07": [
-    "OPEN",
-    "`amount` still beside `amountMinor`; currency a bare string; `fromMinorUnits` unused."
+    "PARTIAL",
+    "2026-11-29: commerce evidence carries one `Money` value (`amountMinor`, normalized `currency`, `minorUnitExponent`, validated together) instead of an `amount` alias beside `amountMinor`; a payment projection with no amount now fails instead of emitting a record with a hole, and `fromMinorUnits` has a production caller (`moneyMajor`). Tests: verticals/money-value.test.ts (value object, integer/negative rejection, derived major amount) and order-projection.test.ts (no `amount` key; missing amount throws). Remaining: the client's `formatMinorAmount` still divides by the exponent independently of `fromMinorUnits`, so the two conversions can drift."
   ],
   "VER-08": [
     "OPEN",

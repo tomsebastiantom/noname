@@ -192,3 +192,58 @@ describe("commerce order evidence projection", () => {
     expect(appended?.causationId).not.toBe(appended?.correlationId);
   });
 });
+
+describe("commerce evidence money (VER-07)", () => {
+  function projectWith(params: Record<string, unknown>, context: Record<string, unknown> = {}) {
+    const store = evidence();
+    const project = createCommerceOrderProjector(store);
+    return {
+      store,
+      run: project({
+        orgId: "org-test",
+        instance: {
+          id: "machine-1",
+          machineName: "cart",
+          currentState: "paid",
+          context: {
+            orderRef: "order-1",
+            paidAt: "2026-09-10T12:00:00.000Z",
+            checkoutCurrency: "CAD",
+            ...context,
+          },
+          revision: 1,
+          updatedAt: new Date("2026-09-12T12:00:00Z"),
+        },
+        event: "PAYMENT_SUCCEEDED",
+        fromState: "awaiting_payment",
+        toState: "paid",
+        params,
+      }),
+    };
+  }
+
+  it("emits one money value, not an `amount` alias beside the minor amount", async () => {
+    const { store, run } = projectWith({ paymentRef: "pi-1", amount: 4200 });
+    await run;
+
+    const [orderCall] = store.appendRecord.mock.calls[0] as [{ data: Record<string, unknown> }];
+    const orderData = orderCall.data;
+    expect(orderData).not.toHaveProperty("amount");
+    expect(orderData).toMatchObject({
+      amountMinor: 4200,
+      currency: "CAD",
+      minorUnitExponent: 2,
+    });
+
+    const [receiptCall] = store.appendRecord.mock.calls[1] as [{ data: Record<string, unknown> }];
+    const receiptData = receiptCall.data;
+    expect(receiptData).not.toHaveProperty("amount");
+    expect(receiptData).toMatchObject({ amountMinor: 4200, currency: "CAD" });
+  });
+
+  it("refuses to emit a payment receipt with no amount", async () => {
+    const { run } = projectWith({ paymentRef: "pi-2" });
+
+    await expect(run).rejects.toThrow(/requires a checkout amount/);
+  });
+});
