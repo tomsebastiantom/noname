@@ -1,4 +1,5 @@
 import type { Spec } from "@json-render/core";
+import { flowsHorizontally } from "@noname/catalog/capabilities";
 import { componentAcceptsChildren } from "../../lib/catalog-slots";
 import { getElement } from "../../lib/spec-utils";
 
@@ -40,12 +41,6 @@ export function resolveDropParentId(spec: Spec, target: EventTarget | null): str
   return undefined;
 }
 
-function stackIsRow(spec: Spec, parentId: string): boolean {
-  const el = getElement(spec, parentId);
-  const direction = (el?.props as { direction?: string } | undefined)?.direction;
-  return direction === "row" || direction === "row-reverse";
-}
-
 function domNodeForKey(root: HTMLElement, elementId: string): HTMLElement | null {
   const node = root.querySelector(`[data-jr-key="${CSS.escape(elementId)}"]`);
   return node instanceof HTMLElement ? node : null;
@@ -63,7 +58,8 @@ export function resolveInsertIndex(
   const children = parent?.children ?? [];
   if (children.length === 0) return 0;
 
-  const horizontal = parent?.type === "GridBase" || stackIsRow(spec, parentId);
+  // The axis is a capability the block declares, not a name the editor knows (CAT-07).
+  const horizontal = flowsHorizontally(parent?.type, parent?.props as Record<string, unknown>);
 
   for (let i = 0; i < children.length; i++) {
     const childNode = domNodeForKey(root, children[i]!);
@@ -114,7 +110,7 @@ export function dropIndicatorRect(
 
   const parentEl = getElement(spec, placement.parentId);
   const children = parentEl?.children ?? [];
-  const horizontal = parentEl?.type === "GridBase" || stackIsRow(spec, placement.parentId);
+  const horizontal = flowsHorizontally(parentEl?.type, parentEl?.props as Record<string, unknown>);
 
   const toLocal = (rect: DOMRect) => ({
     top: rect.top - canvasRect.top + root.scrollTop,
@@ -224,7 +220,7 @@ export function dropGhostRect(
 
   const parentEl = getElement(spec, placement.parentId);
   const children = parentEl?.children ?? [];
-  const horizontal = parentEl?.type === "GridBase" || stackIsRow(spec, placement.parentId);
+  const horizontal = flowsHorizontally(parentEl?.type, parentEl?.props as Record<string, unknown>);
 
   const toLocal = (rect: DOMRect) => ({
     top: rect.top - canvasRect.top + root.scrollTop,

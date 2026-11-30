@@ -24,6 +24,11 @@ export const coreComponentSchemas = {
       gap: z.number().min(0).default(16),
     }),
     slots: ["default"],
+    /**
+     * Children flow horizontally by construction: a grid places its cells across columns. The editor asked
+     * `type === "GridBase"` to learn this, which made renaming the block a find-and-replace (CAT-07).
+     */
+    capabilities: { childAxis: "horizontal" as const },
     description: "CSS Grid container for layout",
   },
   StackBase: {
@@ -33,6 +38,11 @@ export const coreComponentSchemas = {
       align: z.enum(["start", "center", "end", "stretch"]).default("stretch"),
     }),
     slots: ["default"],
+    /**
+     * A stack's axis is *not* fixed — `props.direction` decides it — so it declares the capability as dynamic and the
+     * editor reads the prop. Declaring nothing would have pushed the name back into the editor.
+     */
+    capabilities: { childAxis: "from-props" as const },
     description: "Flexbox stack container",
   },
   TextBase: {
