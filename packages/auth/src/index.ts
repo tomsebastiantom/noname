@@ -52,7 +52,11 @@ export {
   DEFAULT_FETCH_TIMEOUT_MS,
   fetchWithTimeout,
 } from "./fetch-with-timeout";
-export { accessTokenFromRequest } from "./http/request-token";
+export {
+  accessTokenFromRequest,
+  type TokenPolicy,
+  type TokenSource,
+} from "./http/request-token";
 export { orgIdFromTokenPayload } from "./jwt/claims";
 export { decodeAccessTokenPayload, userIdFromAccessToken } from "./jwt/decode";
 export {

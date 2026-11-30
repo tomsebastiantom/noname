@@ -24,8 +24,8 @@
     "Fixed 2026-11-29: `resolveAuthContextFromAccessToken` is deleted — it decoded the token itself, resolved roles from an unverified payload, and had zero production callers. `resolveAuthContextFromVerifiedPayload` is the only resolver; the barrel, the file and its README row are updated (no re-export left). Tests: auth/oidc/surface.test.ts (the removed export is absent; the verified resolver remains)."
   ],
   "AUTH-07": [
-    "OPEN",
-    "Token extraction accepts header/query/cookie unconditionally and returns the raw cookie on decode failure."
+    "FIXED",
+    "Fixed 2026-11-30: token extraction requires a policy. `accessTokenFromRequest(request, { sources })` reads only the transports the caller names, in the caller's precedence order — the old signature accepted `Authorization`, `?access_token=` and an `access_token` cookie unconditionally, so a header-only surface also accepted a query token (logged by every proxy in the path) and a cookie. A cookie that cannot be percent-decoded now yields `null` instead of being returned raw, so a malformed value is not a credential. The edge states its decision once, in `workers/src/token-policy.ts` (`header`, `cookie`, `query` — the query is for EventSource), and every edge call site passes it; a surface that should not accept a query token simply does not name it. Tests: auth/http/request-token.test.ts (a disallowed transport is refused while an allowed one works, precedence follows the policy, an undecodable cookie is null, a non-Bearer header is not a token) — the transport-policy and decode cases fail on the parent."
   ],
   "AUTH-08": [
     "PARTIAL",

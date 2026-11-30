@@ -2,6 +2,7 @@ import { parseJwt } from "@cfworker/jwt";
 import { accessTokenFromRequest, resolveIdentityFromTokenPayload } from "@noname/auth";
 import { createCachedGetKey } from "./jwks-cache";
 import { createRequestContext, logLine } from "./request-context";
+import { EDGE_TOKEN_POLICY } from "./token-policy";
 import type { EdgeContext, Env } from "./types";
 
 /**
@@ -69,7 +70,7 @@ export async function parseToken(
   env: Env,
   deps: { verify?: VerifyJwt } = {},
 ): Promise<TokenOutcome> {
-  const token = accessTokenFromRequest(request);
+  const token = accessTokenFromRequest(request, EDGE_TOKEN_POLICY);
   if (!token) return { kind: "none" };
 
   let result: Awaited<ReturnType<VerifyJwt>>;

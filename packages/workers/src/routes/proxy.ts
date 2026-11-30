@@ -11,6 +11,7 @@ import { mintEdgeAssertion } from "../assertion";
 import { parseToken, unauthenticatedResponse } from "../auth";
 import { hmacHeaders } from "../hmac";
 import { logLine, requestContextOf } from "../request-context";
+import { EDGE_TOKEN_POLICY } from "../token-policy";
 import type { EdgeContext, Env } from "../types";
 import { classifyUpstreamFailure, upstreamUnavailableResponse } from "../upstream";
 import { forwardedCookieHeader } from "./cookie-forward";
@@ -152,7 +153,7 @@ export function createApiProxyRoutes() {
         if (!jwt || !canDraft(jwt.roles ?? [])) {
           return c.json({ error: EDIT_MODE_FORBIDDEN_ERROR }, 403);
         }
-      } else if (optionalAuth && accessTokenFromRequest(c.req.raw)) {
+      } else if (optionalAuth && accessTokenFromRequest(c.req.raw, EDGE_TOKEN_POLICY)) {
         // Public schemas and publishable-key checkout remain anonymous, but a
         // presented credential must validate before its identity is HMAC-signed.
         const outcome = await parseToken(c.req.raw, c.env);
@@ -264,7 +265,7 @@ export function createApiProxyRoutes() {
         if (authorization) {
           headers.set("Authorization", authorization);
         } else {
-          const token = accessTokenFromRequest(c.req.raw);
+          const token = accessTokenFromRequest(c.req.raw, EDGE_TOKEN_POLICY);
           if (token) headers.set("Authorization", `Bearer ${token}`);
         }
       }
