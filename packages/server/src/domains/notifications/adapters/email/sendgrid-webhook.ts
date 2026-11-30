@@ -99,7 +99,8 @@ export function createSendGridWebhookAdapter(): CommsWebhookAdapter {
       }
 
       const events = parseSendGridWebhookBody(input.rawBody);
-      return events[0] ?? null;
+      // A SendGrid POST is a batch: the old `events[0] ?? null` applied one and dropped the rest (SRV-CM-04).
+      return events.length > 0 ? { kind: "events", events } : null;
     },
   };
 }

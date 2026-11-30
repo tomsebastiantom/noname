@@ -77,7 +77,8 @@ export function createBrevoWebhookAdapter(): CommsWebhookAdapter {
         return null;
       }
 
-      return parseBrevoWebhook(body as Record<string, unknown>);
+      const event = parseBrevoWebhook(body as Record<string, unknown>);
+      return event ? { kind: "events", events: [event] } : null;
     },
   };
 }

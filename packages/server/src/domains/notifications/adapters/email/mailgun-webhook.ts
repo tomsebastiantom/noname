@@ -111,7 +111,8 @@ export function createMailgunWebhookAdapter(): CommsWebhookAdapter {
         }
       }
 
-      return parseMailgunWebhook(record);
+      const event = parseMailgunWebhook(record);
+      return event ? { kind: "events", events: [event] } : null;
     },
   };
 }

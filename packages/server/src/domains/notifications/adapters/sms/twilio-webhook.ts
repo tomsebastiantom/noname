@@ -4,6 +4,7 @@ import type {
   CommsWebhookAdapter,
   CommsWebhookParseInput,
   CommsWebhookParseResult,
+  NormalizedCommsWebhookEvent,
 } from "../webhooks/types";
 
 function readAuthToken(): string | null {
@@ -42,7 +43,9 @@ function parseFormBody(rawBody: string): Record<string, string> {
   return result;
 }
 
-export function parseTwilioSmsStatus(params: Record<string, string>): CommsWebhookParseResult {
+export function parseTwilioSmsStatus(
+  params: Record<string, string>,
+): NormalizedCommsWebhookEvent | null {
   const messageSid = params.MessageSid;
   const messageStatus = params.MessageStatus;
   if (!messageSid || !messageStatus) {
@@ -80,7 +83,8 @@ export function createTwilioWebhookAdapter(): CommsWebhookAdapter {
         return null;
       }
 
-      return parseTwilioSmsStatus(params);
+      const event = parseTwilioSmsStatus(params);
+      return event ? { kind: "events", events: [event] } : null;
     },
   };
 }

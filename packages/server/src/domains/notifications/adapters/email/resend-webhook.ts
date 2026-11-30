@@ -127,7 +127,8 @@ export function createResendWebhookAdapter(): CommsWebhookAdapter {
         return null;
       }
 
-      return parseResendWebhook(input.rawBody, headers);
+      const event = parseResendWebhook(input.rawBody, headers);
+      return event ? { kind: "events", events: [event] } : null;
     },
   };
 }

@@ -39,7 +39,16 @@ export async function handleProviderWebhook(
     throw new UnauthorizedError(`Invalid ${provider} webhook signature or payload`);
   }
 
-  return applyCommsWebhookEvent(storage, parsed);
+  // Every event in the POST, in arrival order: a batch must not become a sample (SRV-CM-04).
+  const results = [];
+  for (const event of parsed.events) {
+    results.push(await applyCommsWebhookEvent(storage, event));
+  }
+  return {
+    received: true as const,
+    matched: results.some((result) => result.matched),
+    duplicate: results.length > 0 && results.every((result) => result.duplicate === true),
+  };
 }
 
 export async function handleResendWebhook(

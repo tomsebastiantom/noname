@@ -68,7 +68,8 @@ export function createPostmarkWebhookAdapter(): CommsWebhookAdapter {
         return null;
       }
 
-      return parsePostmarkWebhook(body as Record<string, unknown>);
+      const event = parsePostmarkWebhook(body as Record<string, unknown>);
+      return event ? { kind: "events", events: [event] } : null;
     },
   };
 }

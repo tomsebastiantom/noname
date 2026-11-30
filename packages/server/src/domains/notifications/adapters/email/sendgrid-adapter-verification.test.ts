@@ -19,7 +19,11 @@ describe("sendgrid webhook verification", () => {
     vi.stubEnv("SENDGRID_WEBHOOK_PUBLIC_KEY", "");
 
     const parsed = createSendGridWebhookAdapter().parse({ headers: {}, rawBody });
-    expect(parsed).toMatchObject({ provider: "sendgrid", eventType: "delivered" });
+    // A list, because one POST may carry a batch (SRV-CM-04).
+    expect(parsed).toMatchObject({
+      kind: "events",
+      events: [expect.objectContaining({ provider: "sendgrid", eventType: "delivered" })],
+    });
   });
 
   it("rejects unsigned events in production", () => {
@@ -36,6 +40,9 @@ describe("sendgrid webhook verification", () => {
     vi.stubEnv("SENDGRID_WEBHOOK_PUBLIC_KEY", "");
 
     const parsed = createSendGridWebhookAdapter().parse({ headers: {}, rawBody });
-    expect(parsed).toMatchObject({ provider: "sendgrid" });
+    expect(parsed).toMatchObject({
+      kind: "events",
+      events: [expect.objectContaining({ provider: "sendgrid" })],
+    });
   });
 });

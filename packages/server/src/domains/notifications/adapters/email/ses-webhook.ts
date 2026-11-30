@@ -4,6 +4,7 @@ import type {
   CommsWebhookAdapter,
   CommsWebhookParseInput,
   CommsWebhookParseResult,
+  NormalizedCommsWebhookEvent,
 } from "../webhooks/types";
 
 function readSesEventType(message: Record<string, unknown>): string | null {
@@ -40,7 +41,7 @@ function readSesOccurredAt(message: Record<string, unknown>): Date {
 }
 
 /** Parses inner SES JSON from an SNS Notification (no signature check). */
-export function parseSesEventMessage(message: unknown): CommsWebhookParseResult {
+export function parseSesEventMessage(message: unknown): NormalizedCommsWebhookEvent | null {
   if (!message || typeof message !== "object" || Array.isArray(message)) {
     return null;
   }
@@ -69,7 +70,11 @@ export function parseSesEventMessage(message: unknown): CommsWebhookParseResult 
 
 export function parseSesSnsEnvelope(rawBody: string): {
   sns: Record<string, unknown>;
-  inner: CommsWebhookParseResult;
+  /** The SNS envelope carries one SES event, or a subscription confirmation. */
+  inner:
+    | NormalizedCommsWebhookEvent
+    | { kind: "subscription_confirmation"; subscribeUrl: string }
+    | null;
 } | null {
   let sns: unknown;
   try {
@@ -138,7 +143,10 @@ export function createSesWebhookAdapter(): CommsWebhookAdapter {
         return null;
       }
 
-      return parsed.inner;
+      // One SES event per SNS envelope; the plural result is the contract (SRV-CM-04).
+      return parsed.inner && !("kind" in parsed.inner)
+        ? { kind: "events", events: [parsed.inner] }
+        : null;
     },
   };
 }

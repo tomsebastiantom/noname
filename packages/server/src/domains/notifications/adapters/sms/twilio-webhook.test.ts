@@ -77,9 +77,14 @@ describe("twilio-webhook", () => {
       webhookUrl: WEBHOOK_URL,
     });
     expect(result).toMatchObject({
-      provider: "twilio",
-      providerMessageId: "SM456",
-      eventType: "failed",
+      kind: "events",
+      events: [
+        expect.objectContaining({
+          provider: "twilio",
+          providerMessageId: "SM456",
+          eventType: "failed",
+        }),
+      ],
     });
     vi.unstubAllEnvs();
   });
