@@ -4,13 +4,8 @@ import { createCachedGetKey } from "./jwks-cache";
 import type { EdgeContext, Env } from "./types";
 
 /**
- * Audiences the edge treats as a signed-in caller.
- *
- * ZITADEL puts the OIDC client id, the project id and the resource owner in `aud`. Accepting every identifier we own
- * keeps the edge from silently downgrading a valid platform-operator token to anonymous — which is exactly what
- * happened when only the tenant client was accepted: the API saw an unsigned call and answered 401.
+ * The `aud` claim, or an empty list when it cannot be read.
  */
-/** The `aud` claim, or an empty list when it cannot be read. */
 function audiencesOf(token: string): string[] {
   try {
     const segment = token.split(".")[1] ?? "";
@@ -28,6 +23,7 @@ function audiencesOf(token: string): string[] {
 
 /**
  * `@cfworker/jwt` validates against a single audience, so pick the one this token actually carries.
+ *
  * Verification still fails closed when nothing matches: we fall back to the tenant client, which the token does not
  * carry, and the parse result is invalid.
  */
@@ -43,50 +39,118 @@ function acceptableAudiences(env: Env): string[] {
     .filter((value): value is string => Boolean(value));
 }
 
-/** Returns identity from JWT, or null when no/invalid token (no redirect). */
-export async function tryParseJwt(request: Request, env: Env): Promise<EdgeContext | null> {
-  const token = accessTokenFromRequest(request);
-  if (!token) return null;
+/**
+ * What happened to the token on this request.
+ *
+ * The old `tryParseJwt` returned `EdgeContext | null`, so "the caller is anonymous" and "we could not verify the
+ * token because the JWKS fetch failed" were the same value (AUTH-03). An operator could not see a verification
+ * outage, and the two cases could not be answered differently.
+ */
+export type TokenOutcome =
+  | { kind: "none" }
+  | {
+      kind: "invalid";
+      reason: "invalid_token" | "verification_error" | "identity_error";
+      detail: string;
+    }
+  | { kind: "ok"; context: EdgeContext };
 
+type VerifyJwt = (input: {
+  jwt: string;
+  issuer: string;
+  audience: string;
+  resolveKey: ReturnType<typeof createCachedGetKey>;
+}) => Promise<{ valid: boolean; payload?: unknown; reason?: string }>;
+
+/** Injectable so the outcome mapping is testable without minting real tokens. */
+export async function parseToken(
+  request: Request,
+  env: Env,
+  deps: { verify?: VerifyJwt } = {},
+): Promise<TokenOutcome> {
+  const token = accessTokenFromRequest(request);
+  if (!token) return { kind: "none" };
+
+  let result: Awaited<ReturnType<VerifyJwt>>;
   try {
-    const result = await parseJwt({
+    const verify = deps.verify ?? (parseJwt as unknown as VerifyJwt);
+    result = await verify({
       jwt: token,
       issuer: env.ZITADEL_ISSUER,
       audience: matchedAudience(token, env),
       resolveKey: createCachedGetKey(env),
     });
+  } catch (cause) {
+    // A thrown verification is infrastructure (JWKS fetch, clock, malformed key), not an anonymous caller.
+    return {
+      kind: "invalid",
+      reason: "verification_error",
+      detail: cause instanceof Error ? cause.message : String(cause),
+    };
+  }
 
-    if (!result.valid) return null;
+  if (!result.valid) {
+    return {
+      kind: "invalid",
+      reason: "invalid_token",
+      detail: result.reason ?? "token did not validate",
+    };
+  }
 
-    const payload = result.payload as unknown as Record<string, unknown>;
-    const projectId = env.ZITADEL_PROJECT_ID?.trim() || undefined;
-    return resolveIdentityFromTokenPayload(token, payload, {
-      projectId,
-      issuer: env.ZITADEL_ISSUER,
-      // Local dev only: survives a stale ZITADEL_PROJECT_ID. Must never be set in
-      // deployed vars — see RoleLookupOptions.allowProjectIdFallback.
-      allowProjectIdFallback: env.ZITADEL_ALLOW_PROJECT_ID_FALLBACK === "true",
-    });
-  } catch {
-    return null;
+  const payload = result.payload as unknown as Record<string, unknown>;
+  const projectId = env.ZITADEL_PROJECT_ID?.trim() || undefined;
+  try {
+    return {
+      kind: "ok",
+      context: await resolveIdentityFromTokenPayload(token, payload, {
+        projectId,
+        issuer: env.ZITADEL_ISSUER,
+        // Local dev only: survives a stale ZITADEL_PROJECT_ID. Must never be set in
+        // deployed vars — see RoleLookupOptions.allowProjectIdFallback.
+        allowProjectIdFallback: env.ZITADEL_ALLOW_PROJECT_ID_FALLBACK === "true",
+      }),
+    };
+  } catch (cause) {
+    return {
+      kind: "invalid",
+      reason: "identity_error",
+      detail: cause instanceof Error ? cause.message : String(cause),
+    };
   }
 }
 
-export async function validateJwt(request: Request, env: Env): Promise<EdgeContext | Response> {
-  const ctx = await tryParseJwt(request, env);
-  if (ctx) return ctx;
-  return unauthenticatedResponse(request, env);
-}
+/** The response for a caller the edge could not authenticate. */
+export function unauthenticatedResponse(
+  request: Request,
+  env: Env,
+  outcome: Exclude<TokenOutcome, { kind: "ok" }> = { kind: "none" },
+): Response {
+  if (outcome.kind === "invalid") {
+    // Visible on purpose: a verification failure is an incident, an anonymous request is not.
+    console.warn(
+      `[edge/auth] token rejected (${outcome.reason}): ${outcome.detail} for ${new URL(request.url).pathname}`,
+    );
+  }
 
-function unauthenticatedResponse(request: Request, env: Env): Response {
   const url = new URL(request.url);
   // fetch() cannot follow cross-origin login redirects — API clients need 401 JSON.
   if (url.pathname.startsWith("/api/")) {
-    return Response.json({ error: "Unauthorized — sign in required" }, { status: 401 });
+    return Response.json(
+      outcome.kind === "invalid"
+        ? { error: "Unauthorized — token rejected", code: outcome.reason }
+        : { error: "Unauthorized — sign in required", code: "unauthenticated" },
+      { status: 401 },
+    );
   }
   const authRequestId = encodeURIComponent(url.pathname + url.search);
   return Response.redirect(
     `${env.ZITADEL_ISSUER}/ui/v2/login/login?authRequest=${authRequestId}`,
     302,
   );
+}
+
+/** Identity for a request, or the response to send instead. */
+export async function validateJwt(request: Request, env: Env): Promise<EdgeContext | Response> {
+  const outcome = await parseToken(request, env);
+  return outcome.kind === "ok" ? outcome.context : unauthenticatedResponse(request, env, outcome);
 }

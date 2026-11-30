@@ -1,6 +1,6 @@
 import { EDGE_ASSERTION_HEADER } from "@noname/auth";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { tryParseJwt } from "../auth";
+import { parseToken } from "../auth";
 import { createApiProxyRoutes } from "./proxy";
 
 /**
@@ -8,7 +8,8 @@ import { createApiProxyRoutes } from "./proxy";
  * which let the schema route forward a credential while being classified as "optional auth".
  */
 vi.mock("../auth", () => ({
-  tryParseJwt: vi.fn(),
+  parseToken: vi.fn(),
+  unauthenticatedResponse: vi.fn(() => Response.json({ error: "Unauthorized" }, { status: 401 })),
   validateJwt: vi.fn(),
 }));
 vi.mock("../assertion", () => ({
@@ -57,10 +58,13 @@ async function forwardedHeaders(
 describe("proxy identity contract", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(tryParseJwt).mockResolvedValue({
-      orgId: "org-1",
-      userId: "account-1",
-      role: "shopper",
+    vi.mocked(parseToken).mockResolvedValue({
+      kind: "ok",
+      context: {
+        orgId: "org-1",
+        userId: "account-1",
+        role: "shopper",
+      },
     });
   });
 
@@ -101,11 +105,14 @@ describe("proxy identity contract", () => {
 
 describe("edge identity assertion forwarding", () => {
   beforeEach(() => {
-    vi.mocked(tryParseJwt).mockResolvedValue({
-      orgId: "org-1",
-      userId: "account-1",
-      role: "shopper",
-      roles: ["shopper"],
+    vi.mocked(parseToken).mockResolvedValue({
+      kind: "ok",
+      context: {
+        orgId: "org-1",
+        userId: "account-1",
+        role: "shopper",
+        roles: ["shopper"],
+      },
     });
   });
 

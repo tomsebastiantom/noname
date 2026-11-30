@@ -8,8 +8,8 @@
     "Verified 2026-11-29: `PLATFORM_ONLY_PERMISSIONS` deny-list excludes platform powers, but the model stays subtractive — a new platform-only permission is auto-granted until listed."
   ],
   "AUTH-03": [
-    "OPEN",
-    "Re-scoped 2026-11-29: `packages/workers/src/auth.ts` catch blocks return null (lines ~24, ~70), so a JWKS/verify failure is indistinguishable from 'no token'; the cited verify.ts/userinfo.ts no longer exist."
+    "FIXED",
+    "Fixed 2026-11-29: the edge distinguishes why a token failed. `parseToken` returns `none | invalid(reason: invalid_token|verification_error|identity_error, detail) | ok(context)` instead of collapsing everything into null, verification failures are logged, and `unauthenticatedResponse` answers API callers with 401 `{error, code}` (browser navigations still redirect). The proxy path parses once instead of probing and then validating. Tests: workers/auth.test.ts (no token; thrown verification; invalid token reason; 401 vs 302)."
   ],
   "AUTH-04": [
     "FIXED",

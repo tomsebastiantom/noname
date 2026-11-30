@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { tryParseJwt } from "../auth";
+import { parseToken } from "../auth";
 import { createApiProxyRoutes } from "./proxy";
 import { PUBLIC_ROUTES } from "./public-routes";
 
 vi.mock("../auth", () => ({
-  tryParseJwt: vi.fn(),
+  parseToken: vi.fn(),
+  unauthenticatedResponse: vi.fn(() => Response.json({ error: "Unauthorized" }, { status: 401 })),
   validateJwt: vi.fn(),
 }));
 vi.mock("./resolve-proxy-org", () => ({
@@ -29,7 +30,7 @@ function mockOrigin() {
 describe("API proxy optional authentication", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(tryParseJwt).mockResolvedValue(null);
+    vi.mocked(parseToken).mockResolvedValue({ kind: "none" });
   });
 
   it("keeps storefront schema anonymously available with an empty signed identity", async () => {
@@ -47,10 +48,13 @@ describe("API proxy optional authentication", () => {
 
   it("carries an admin preview audience through to the origin unchanged", async () => {
     const fetchMock = mockOrigin();
-    vi.mocked(tryParseJwt).mockResolvedValue({
-      orgId: "org-1",
-      userId: "admin-1",
-      role: "admin",
+    vi.mocked(parseToken).mockResolvedValue({
+      kind: "ok",
+      context: {
+        orgId: "org-1",
+        userId: "admin-1",
+        role: "admin",
+      },
     });
     const app = createApiProxyRoutes();
     const response = await app.request(
@@ -76,10 +80,13 @@ describe("API proxy optional authentication", () => {
 
   it("validates optional JWT, signs an assertion, and forwards no bearer token", async () => {
     const fetchMock = mockOrigin();
-    vi.mocked(tryParseJwt).mockResolvedValue({
-      orgId: "org-1",
-      userId: "account-1",
-      role: "shopper",
+    vi.mocked(parseToken).mockResolvedValue({
+      kind: "ok",
+      context: {
+        orgId: "org-1",
+        userId: "account-1",
+        role: "shopper",
+      },
     });
     const app = createApiProxyRoutes();
     const response = await app.request(
@@ -94,7 +101,7 @@ describe("API proxy optional authentication", () => {
     );
 
     expect(response.status).toBe(200);
-    expect(tryParseJwt).toHaveBeenCalledOnce();
+    expect(parseToken).toHaveBeenCalledOnce();
     const [target, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     const headers = new Headers(init.headers);
     expect(headers.get("x-user-id")).toBe("account-1");
@@ -109,10 +116,13 @@ describe("API proxy optional authentication", () => {
 
   it("forwards the browser session ID to authenticated render confirmation", async () => {
     const fetchMock = mockOrigin();
-    vi.mocked(tryParseJwt).mockResolvedValue({
-      orgId: "org-1",
-      userId: "account-1",
-      role: "shopper",
+    vi.mocked(parseToken).mockResolvedValue({
+      kind: "ok",
+      context: {
+        orgId: "org-1",
+        userId: "account-1",
+        role: "shopper",
+      },
     });
     const app = createApiProxyRoutes();
     const response = await app.request(
@@ -138,10 +148,13 @@ describe("API proxy optional authentication", () => {
 
   it("carries optional verified identity for signed-in capability checkout", async () => {
     const fetchMock = mockOrigin();
-    vi.mocked(tryParseJwt).mockResolvedValue({
-      orgId: "org-1",
-      userId: "account-1",
-      role: "shopper",
+    vi.mocked(parseToken).mockResolvedValue({
+      kind: "ok",
+      context: {
+        orgId: "org-1",
+        userId: "account-1",
+        role: "shopper",
+      },
     });
     const app = createApiProxyRoutes();
     const response = await app.request(
@@ -253,7 +266,7 @@ describe("edge public routes never trust an unverifiable credential (audit 0.3)"
   beforeEach(() => {
     vi.clearAllMocks();
     // A credential is presented, but it does not verify.
-    vi.mocked(tryParseJwt).mockResolvedValue(null);
+    vi.mocked(parseToken).mockResolvedValue({ kind: "none" });
   });
 
   for (const { method, pattern } of PUBLIC_ROUTES) {
@@ -317,7 +330,7 @@ describe("edge public routes never trust an unverifiable credential (audit 0.3)"
 describe("API proxy upstream retry", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(tryParseJwt).mockResolvedValue(null);
+    vi.mocked(parseToken).mockResolvedValue({ kind: "none" });
   });
 
   it("retries a GET when the upstream connection drops", async () => {

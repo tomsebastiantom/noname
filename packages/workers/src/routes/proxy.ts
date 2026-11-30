@@ -8,9 +8,9 @@ import {
 } from "@noname/auth";
 import { Hono } from "hono";
 import { mintEdgeAssertion } from "../assertion";
-import { tryParseJwt, validateJwt } from "../auth";
+import { parseToken, unauthenticatedResponse } from "../auth";
 import { hmacHeaders } from "../hmac";
-import type { Env } from "../types";
+import type { EdgeContext, Env } from "../types";
 import { forwardedCookieHeader } from "./cookie-forward";
 import { refusesCrossSitePreviewExit } from "./preview-exit-guard";
 import {
@@ -105,13 +105,10 @@ function hasPublishableKey(req: Request): boolean {
   return Boolean(req.headers.get("x-publishable-key")?.trim());
 }
 
-async function resolveJwt(
-  req: Request,
-  env: Env,
-): Promise<Awaited<ReturnType<typeof tryParseJwt>> | Response> {
-  const existing = await tryParseJwt(req, env);
-  if (existing) return existing;
-  return validateJwt(req, env);
+async function resolveJwt(req: Request, env: Env): Promise<EdgeContext | Response> {
+  // One parse per request: the old path parsed the token twice (optional probe, then validate).
+  const outcome = await parseToken(req, env);
+  return outcome.kind === "ok" ? outcome.context : unauthenticatedResponse(req, env, outcome);
 }
 
 export function createApiProxyRoutes() {
@@ -140,7 +137,8 @@ export function createApiProxyRoutes() {
       const apiOrigin = c.env.API_ORIGIN;
       const target = `${apiOrigin}${pathname}${search}`;
 
-      let jwt: Awaited<ReturnType<typeof tryParseJwt>> = null;
+      let jwt: Extract<Awaited<ReturnType<typeof parseToken>>, { kind: "ok" }>["context"] | null =
+        null;
 
       /**
        * `GET /api/tenants/resolve/:slug` is a **public tenant lookup**: the login page calls it before it has any
@@ -160,9 +158,11 @@ export function createApiProxyRoutes() {
       } else if (optionalAuth && accessTokenFromRequest(c.req.raw)) {
         // Public schemas and publishable-key checkout remain anonymous, but a
         // presented credential must validate before its identity is HMAC-signed.
-        const auth = await tryParseJwt(c.req.raw, c.env);
-        if (!auth) return c.json({ error: "Unauthorized — invalid optional credential" }, 401);
-        jwt = auth;
+        const outcome = await parseToken(c.req.raw, c.env);
+        if (outcome.kind !== "ok") {
+          return unauthenticatedResponse(c.req.raw, c.env, outcome);
+        }
+        jwt = outcome.context;
       } else if (
         !publicLookup &&
         !isPublic &&
