@@ -3,6 +3,7 @@ import type { Hono } from "hono";
 import { getOrgId } from "../../../../shared/org";
 import { ok } from "../../../../shared/respond";
 import { denyUnless } from "../../../auth/http/middleware";
+import { validateExtensionList } from "../../../tenant/extensions";
 import type { TenantAuthConfig } from "../../ports";
 import { mergeAuthConfig, normalizeAuthConfig } from "../../tenant/auth-config";
 import type { DocumentsRouteDeps } from "./deps";
@@ -47,13 +48,28 @@ export function registerTenantSettingsRoutes(routes: Hono, deps: DocumentsRouteD
       };
     }>();
     const current = await tenantSettings.get(orgId);
+    let extensions = current.extensions;
+    if (body.extensions !== undefined) {
+      const validation = validateExtensionList(body.extensions);
+      if (!validation.ok) {
+        return c.json(
+          {
+            error: `unknown extension(s): ${validation.unknown.join(", ")}`,
+            code: "unknown_extension",
+          },
+          400,
+        );
+      }
+      extensions = validation.extensions;
+    }
+
     const upserted = await tenantSettings.upsert(orgId, {
       slug: "slug" in body ? body.slug! : current.slug,
       locales: body.locales ?? current.locales,
       defaultLocale: body.defaultLocale ?? current.defaultLocale,
       seo: (body.seo ?? current.seo) as never,
       integrations: (body.integrations ?? current.integrations) as never,
-      extensions: body.extensions ?? current.extensions,
+      extensions,
       branding: body.branding ? { ...current.branding, ...body.branding } : current.branding,
       auth: body.auth
         ? mergeAuthConfig(normalizeAuthConfig(current.auth), body.auth as Partial<TenantAuthConfig>)
