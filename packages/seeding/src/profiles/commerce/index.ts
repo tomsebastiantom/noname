@@ -3,9 +3,10 @@
  * publishes a storefront-style layout (Hero, ProductCard), and seeds cart machine.
  * Run after pnpm seed:demo with API server up: pnpm seed:demo:commerce
  */
+import { signHmacIdentity } from "@noname/auth";
 import { specProps } from "@noname/documents";
 import "dotenv/config";
-import { createHmac, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -379,26 +380,18 @@ interface ContentEntryRow {
   status: string;
 }
 
-function signHmac(payload: string): string {
-  const secret = process.env.WORKER_SERVER_SECRET || "";
-  if (!secret) return "";
-  return createHmac("sha256", secret).update(payload).digest("base64");
-}
-
-function orgHeaders(): Record<string, string> {
+async function orgHeaders(): Promise<Record<string, string>> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     "x-org-id": DEMO_ORG_ID,
   };
-  // Sign request with HMAC when WORKER_SERVER_SECRET is set (matches server middleware)
   const userId = process.env.ZITADEL_DEMO_ADMIN_EMAIL?.trim() ?? "admin@zitadel.localhost";
-  const role = "admin";
-  const payload = `${DEMO_ORG_ID}:${userId}:${role}`;
-  const hmac = signHmac(payload);
-  if (hmac) {
-    headers["x-user-id"] = userId;
-    headers["x-role"] = role;
-    headers["x-auth-hmac"] = hmac;
+  const secret = process.env.WORKER_SERVER_SECRET?.trim();
+  if (secret) {
+    Object.assign(
+      headers,
+      await signHmacIdentity({ orgId: DEMO_ORG_ID, userId, role: "admin" }, secret),
+    );
   }
   if (seedAdminToken) {
     headers.Authorization = `Bearer ${seedAdminToken}`;
@@ -448,7 +441,7 @@ async function obtainSeedAdminToken(): Promise<void> {
 async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
     method,
-    headers: orgHeaders(),
+    headers: await orgHeaders(),
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!res.ok) {
@@ -759,7 +752,7 @@ async function runCommerceSeed() {
   const storefrontKey = rotated?.publishableKey;
   if (!storefrontKey) throw new Error("Publishable key was not returned by the tenant API");
   const catalogResponse = await fetch(`${API_BASE}/api/storefront/content/product?limit=10`, {
-    headers: { ...orgHeaders(), "x-publishable-key": storefrontKey },
+    headers: { ...(await orgHeaders()), "x-publishable-key": storefrontKey },
   });
   if (!catalogResponse.ok) {
     throw new Error(`Published storefront content fetch failed: ${catalogResponse.status}`);

@@ -1,5 +1,4 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
-import type { EdgeAssertionClaims } from "@noname/auth";
+import { type EdgeAssertionClaims, HMAC_ISSUED_AT_HEADER, verifyHmacIdentity } from "@noname/auth";
 import type { Context, MiddlewareHandler } from "hono";
 import {
   ASSERTED_IDENTITY_KEY,
@@ -32,18 +31,6 @@ function workerSecret(): string {
   return process.env.WORKER_SERVER_SECRET || secret;
 }
 
-function verifyHmac(orgId: string, userId: string, role: string, providedHmac: string): boolean {
-  const configuredSecret = workerSecret();
-  if (!configuredSecret) return false;
-  const payload = `${orgId}:${userId}:${role}`;
-  const expected = createHmac("sha256", configuredSecret).update(payload).digest("base64");
-  try {
-    return timingSafeEqual(Buffer.from(expected), Buffer.from(providedHmac));
-  } catch {
-    return false;
-  }
-}
-
 export const orgMiddleware: MiddlewareHandler = async (c, next) => {
   // These public service callbacks validate Nango's own HMAC in their route handlers.
   //
@@ -65,11 +52,19 @@ export const orgMiddleware: MiddlewareHandler = async (c, next) => {
   const userId = c.req.header("x-user-id") || "";
   const role = c.req.header("x-role") || "";
   const hmac = c.req.header("x-auth-hmac") || "";
+  const issuedAt = c.req.header(HMAC_ISSUED_AT_HEADER);
   const configuredSecret = workerSecret();
 
   if (hmac) {
-    if (!verifyHmac(orgId, userId, role, hmac)) {
-      return c.json({ error: "Invalid auth signature" }, 401);
+    // Signature over org:user:role:iat with a bounded window — a captured header cannot be replayed (WRK-04).
+    const verdict = await verifyHmacIdentity(
+      { orgId, userId, role },
+      hmac,
+      issuedAt,
+      configuredSecret,
+    );
+    if (!verdict.ok) {
+      return c.json({ error: "Invalid auth signature", reason: verdict.reason }, 401);
     }
   } else if (configuredSecret) {
     return c.json({ error: "Request must come through edge worker" }, 401);

@@ -25,13 +25,32 @@ let cachedPrivate: CachedKey | null = null;
 let cachedPublic: { cacheKey: string; jwk: Record<string, unknown> } | null = null;
 
 function config(env: Env) {
-  const privateKey = env.EDGE_ASSERTION_PRIVATE_KEY?.trim();
-  const publicKey = env.EDGE_ASSERTION_PUBLIC_KEY?.trim();
-  const keyId = env.EDGE_ASSERTION_KID?.trim();
-  const issuer = env.EDGE_ASSERTION_ISSUER?.trim();
-  const audience = env.EDGE_ASSERTION_AUDIENCE?.trim();
-  if (!privateKey || !publicKey || !keyId || !issuer || !audience) return null;
-  return { privateKey, publicKey, keyId, issuer, audience };
+  const values = {
+    privateKey: env.EDGE_ASSERTION_PRIVATE_KEY?.trim(),
+    publicKey: env.EDGE_ASSERTION_PUBLIC_KEY?.trim(),
+    keyId: env.EDGE_ASSERTION_KID?.trim(),
+    issuer: env.EDGE_ASSERTION_ISSUER?.trim(),
+    audience: env.EDGE_ASSERTION_AUDIENCE?.trim(),
+  };
+  const configured = Object.values(values).filter((value) => Boolean(value)).length;
+  // All five or none (WRK-04). A partially configured deployment used to look unconfigured, so the edge silently
+  // kept minting HMAC identities and the stronger lane was never on — a downgrade nobody would notice.
+  if (configured === 0) return null;
+  if (configured < 5) {
+    const missing = Object.entries(values)
+      .filter(([, value]) => !value)
+      .map(([name]) => name);
+    throw new Error(
+      `edge assertion is partially configured (missing: ${missing.join(", ")}); set all five values or none`,
+    );
+  }
+  return values as {
+    privateKey: string;
+    publicKey: string;
+    keyId: string;
+    issuer: string;
+    audience: string;
+  };
 }
 
 export function edgeAssertionConfigured(env: Env): boolean {

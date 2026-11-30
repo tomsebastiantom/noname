@@ -152,7 +152,7 @@ export async function seedDemoTeamAndScope(options: {
   orgId: string;
   adminSub: string;
   storeSlug: string;
-  orgHeaders: () => Record<string, string>;
+  orgHeaders: () => Promise<Record<string, string>>;
 }): Promise<void> {
   const projectId = process.env.ZITADEL_PROJECT_ID?.trim();
   if (!projectId) {

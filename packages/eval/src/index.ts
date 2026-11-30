@@ -179,3 +179,9 @@ export async function evaluate(ctx: CheckContext): Promise<EvalResult> {
 export function computeChecksVersion(config?: AssertionConfig): string {
   return checksVersionOf(CHECK_REGISTRY, config);
 }
+
+/**
+ * Re-exported for the CLI: the CLI depends on this package (not on `@noname/auth`) and must sign the same
+ * timestamped identity the API verifies.
+ */
+export { signHmacIdentity } from "@noname/auth";

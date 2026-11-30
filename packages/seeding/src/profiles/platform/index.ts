@@ -4,10 +4,11 @@
  * Requires: pnpm init:zitadel (sets ZITADEL org id as org_id)
  */
 import "dotenv/config";
-import { createHmac, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { signHmacIdentity } from "@noname/auth";
 import {
   agentTaskCompleteEmailSpec,
   formConfirmationEmailSpec,
@@ -48,26 +49,19 @@ const API_BASE = process.env.API_BASE ?? "http://127.0.0.1:3100";
 
 let seedAdminToken: string | null = null;
 
-function signHmac(payload: string): string {
-  const secret = process.env.WORKER_SERVER_SECRET || "";
-  if (!secret) return "";
-  return createHmac("sha256", secret).update(payload).digest("base64");
-}
-
-function orgHeaders(): Record<string, string> {
+async function orgHeaders(): Promise<Record<string, string>> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     "x-org-id": demoOrgId,
   };
   const userId = process.env.ZITADEL_DEMO_ADMIN_EMAIL?.trim() ?? "admin@zitadel.localhost";
-  const role = "admin";
-  const payload = `${demoOrgId}:${userId}:${role}`;
-  const hmac = signHmac(payload);
-  if (hmac) {
-    headers["x-user-id"] = userId;
-    headers["x-role"] = role;
-    headers["x-auth-hmac"] = hmac;
-  }
+  const secret = process.env.WORKER_SERVER_SECRET?.trim();
+  // Timestamped signature: the API rejects an identity without a current issue time (WRK-04).
+  if (secret)
+    Object.assign(
+      headers,
+      await signHmacIdentity({ orgId: demoOrgId, userId, role: "admin" }, secret),
+    );
   if (seedAdminToken) {
     headers.Authorization = `Bearer ${seedAdminToken}`;
   }
@@ -133,7 +127,7 @@ async function obtainSeedAdminToken(): Promise<void> {
 async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
     method,
-    headers: orgHeaders(),
+    headers: await orgHeaders(),
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!res.ok) {
@@ -501,7 +495,7 @@ async function uploadIdpIcon(fileName: string): Promise<UploadedAssetRow> {
   const form = new FormData();
   form.append("file", new Blob([bytes], { type: "image/svg+xml" }), fileName);
 
-  const fullHeaders = orgHeaders();
+  const fullHeaders = await orgHeaders();
   const headers: Record<string, string> = {};
   for (const [k, v] of Object.entries(fullHeaders)) {
     if (k !== "Content-Type") headers[k] = v;

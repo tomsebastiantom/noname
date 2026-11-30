@@ -1,4 +1,4 @@
-import { createHmac, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,6 +18,7 @@ import {
   loadRouteHashes,
   readTenantEvalKey,
   reuseCachedRun,
+  signHmacIdentity,
 } from "@noname/eval";
 
 /**
@@ -76,22 +77,15 @@ function parseArgs(argv: string[]): Options {
   };
 }
 
-/** Same HMAC shape the server middleware expects. */
-function hmacHeaders(orgId: string, userId: string): Record<string, string> {
-  const secret = process.env.WORKER_SERVER_SECRET?.trim() ?? "";
-  if (!orgId) {
-    throw new Error("tenant org is missing — run `pnpm init:tenant-eval --org <org>` first");
-  }
-  const headers: Record<string, string> = { "x-org-id": orgId };
-  if (!secret) return headers;
-  const hmac = createHmac("sha256", secret).update(`${orgId}:${userId}:service`).digest("base64");
-  return { ...headers, "x-user-id": userId, "x-role": "service", "x-auth-hmac": hmac };
-}
-
 async function resolveTenantOrg(apiBase: string, tenant: string): Promise<string> {
   const lookupOrg = process.env.ZITADEL_DEMO_ORG_ID?.trim();
   const response = await fetch(`${apiBase}/api/tenants/resolve/${encodeURIComponent(tenant)}`, {
-    headers: lookupOrg ? hmacHeaders(lookupOrg, "eval-worker") : {},
+    headers: lookupOrg
+      ? await signHmacIdentity(
+          { orgId: lookupOrg, userId: "eval-worker", role: "service" },
+          process.env.WORKER_SERVER_SECRET?.trim() ?? "",
+        )
+      : {},
   });
   if (!response.ok) {
     throw new Error(`could not resolve tenant "${tenant}" (${response.status})`);
@@ -147,7 +141,13 @@ export async function evalCommand(argv: string[]): Promise<number> {
       issuer: process.env.ZITADEL_ISSUER ?? "http://localhost:8080",
       projectId,
     });
-    authHeaders = { ...hmacHeaders(orgId, userId), Authorization: `Bearer ${accessToken}` };
+    authHeaders = {
+      ...(await signHmacIdentity(
+        { orgId, userId, role: "service" },
+        process.env.WORKER_SERVER_SECRET?.trim() ?? "",
+      )),
+      Authorization: `Bearer ${accessToken}`,
+    };
   } catch (cause) {
     console.error(cause instanceof Error ? cause.message : String(cause));
     return 2;

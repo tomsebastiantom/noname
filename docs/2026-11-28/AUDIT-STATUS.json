@@ -732,8 +732,8 @@
     "Fixed 2026-11-29: the bot-schema cache key is `bot-schema:<16-hex>:<16-hex>` — SHA-256 digests of the normalized site id and path — so no request text enters the key space and key length is constant regardless of input. Path normalization (lower-case, query/fragment-free, collapsed/trailing-slash-free) means the same page shares one entry, the KV write is fire-and-forget so a bot page does not wait for it, and the isolate Map is bounded at 500 entries. Tests: workers/cache.test.ts (fixed shape, no request text, normalization, distinctness, bounded length, memory ceiling)."
   ],
   "WRK-04": [
-    "OPEN",
-    "HMAC payload lacks iat/nonce; assertion lane all-five-or-null; wrangler vars commented out."
+    "FIXED",
+    "Fixed 2026-11-29: the edge→origin identity envelope is one timestamped format with one implementation. `signHmacIdentity`/`verifyHmacIdentity` in `@noname/auth` sign `org:user:role:iat` and the API rejects a missing or stale issue time (300s window) — a captured header no longer replays forever. The worker, the API, the eval job, the CLI and both seeders all use the shared signer (the seeding helpers became async to carry the fresh timestamp), and a partially configured assertion lane now throws instead of silently keeping HMAC. Tests: auth/edge/hmac-identity.test.ts (replay outside the window, timestamp-less rejection, tamper, no-secret refusal), server/shared/org-identity-guard.test.ts (stale and timestamp-less rejections through the middleware), workers/assertion-config.test.ts (partial config fails closed). Live: the gate passes 6/6 only after both the edge and the API were restarted onto the new protocol — the old edge produced a 401 retry storm, which is exactly the drift the shared signer removes."
   ],
   "WRK-05": [
     "OPEN",

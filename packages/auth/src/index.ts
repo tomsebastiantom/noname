@@ -17,6 +17,16 @@ export {
   STAFF_PERMISSION_ANY,
 } from "./capabilities";
 export {
+  HMAC_HEADER,
+  HMAC_IDENTITY_MAX_SKEW_SECONDS,
+  HMAC_ISSUED_AT_HEADER,
+  type HmacIdentity,
+  type HmacVerification,
+  hmacIdentityPayload,
+  signHmacIdentity,
+  verifyHmacIdentity,
+} from "./edge/hmac-identity";
+export {
   assertionClaimsExpiry,
   EDGE_ASSERTION_ALG,
   EDGE_ASSERTION_HEADER,

@@ -25,10 +25,10 @@ generated from the status JSON; the summary is computed from the rows.
 | Severity | Findings | Fixed | Partial | Open | Unverified |
 |---|---|---|---|---|---|
 | S1 | 37 | 11 | 12 | 14 | 0 |
-| S2 | 94 | 40 | 19 | 35 | 0 |
+| S2 | 94 | 41 | 19 | 34 | 0 |
 | S3 | 54 | 12 | 15 | 27 | 0 |
 | S4 | 5 | 3 | 0 | 2 | 0 |
-| **total** | **190** | **66** | **46** | **78** | **0** |
+| **total** | **190** | **67** | **46** | **77** | **0** |
 
 ## S1 (37)
 
@@ -166,7 +166,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `VER-05` | verticals | DX/AX | Leaky abstraction (ports declared by the consumer) | capabilities.ts:329-345 vs provider-events.ts:35-49 | **OPEN** | The vertical re-declares `CommerceProviderEventMapping` instead of importing the server mapping. |
 | `VER-06` | verticals | SM | Duplicated code already diverged (3 validators, 3 DTO copies) | capabilities.ts:561,656; order-projection.ts:257 | **OPEN** | Three snapshot validators persist with divergent schemaVersion/capturedAt rules. |
 | `VER-07` | verticals | DDD | Primitive obsession (money as two bare scalars) | order-projection.ts:158; capabilities.ts:524 | **PARTIAL** | 2026-11-29: commerce evidence carries one `Money` value (`amountMinor`, normalized `currency`, `minorUnitExponent`, validated together) instead of an `amount` alias beside `amountMinor`; a payment projection with no amount now fails instead of emitting a record with a hole, and `fromMinorUnits` has a production caller (`moneyMajor`). Tests: verticals/money-value.test.ts (value object, integer/negative rejection, derived major amount) and order-projection.test.ts (no `amount` key; missing amount throws). Remaining: the client's `formatMinorAmount` still divides by the exponent independently of `fromMinorUnits`, so the two conversions can drift. |
-| `WRK-04` | workers | SEC | Identity envelope has two versions, neither required | hmac.ts:27-33; assertion.ts:27-35 | **OPEN** | HMAC payload lacks iat/nonce; assertion lane all-five-or-null; wrangler vars commented out. |
+| `WRK-04` | workers | SEC | Identity envelope has two versions, neither required | hmac.ts:27-33; assertion.ts:27-35 | **FIXED** | Fixed 2026-11-29: the edge→origin identity envelope is one timestamped format with one implementation. `signHmacIdentity`/`verifyHmacIdentity` in `@noname/auth` sign `org:user:role:iat` and the API rejects a missing or stale issue time (300s window) — a captured header no longer replays forever. The worker, the API, the eval job, the CLI and both seeders all use the shared signer (the seeding helpers became async to carry the fresh timestamp), and a partially configured assertion lane now throws instead of silently keeping HMAC. Tests: auth/edge/hmac-identity.test.ts (replay outside the window, timestamp-less rejection, tamper, no-secret refusal), server/shared/org-identity-guard.test.ts (stale and timestamp-less rejections through the middleware), workers/assertion-config.test.ts (partial config fails closed). Live: the gate passes 6/6 only after both the edge and the API were restarted onto the new protocol — the old edge produced a 401 retry storm, which is exactly the drift the shared signer removes. |
 | `WRK-05` | workers | AX | Four copies of "what this path is" | public-routes.ts:8-49 + 3 more | **OPEN** | Four route tables remain, none generated from a manifest. |
 | `WRK-06` | workers | DX | Edge schema re-declared, `@noname/contracts` not imported | storefront.ts:14-17; package.json:14-22 | **OPEN** | Parked 2026-11-29 (decision section 36): the edge re-declares `EdgeSchemaPayload` and casts `body.data` because `@noname/workers` does not depend on `@noname/contracts`; adding it needs an install. |
 | `WRK-07` | workers | OPS | No origin-unavailable strategy; each route invents a fallback | proxy.ts:309-313; storefront.ts:104-107 | **OPEN** | Upstream throws collapse to one 502 with no Retry-After; null schema still returns 200 shell. |

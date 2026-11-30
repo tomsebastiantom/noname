@@ -1,5 +1,6 @@
-import { createHmac, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { signHmacIdentity } from "@noname/auth";
 import {
   type AssertionConfig,
   type CheckCache,
@@ -84,17 +85,15 @@ async function evaluateForJob(job: EvalJobData, deps: EvalJobDeps): Promise<Eval
     projectId,
   });
 
-  const hmac = createHmac("sha256", secret)
-    .update(`${job.orgId}:${userId}:service`)
-    .digest("base64");
+  const identityHeaders = await signHmacIdentity(
+    { orgId: job.orgId, userId, role: "service" },
+    secret,
+  );
 
   const client = createHttpClient({
     apiBase: deps.apiBase ?? process.env.EVAL_API_BASE ?? "http://127.0.0.1:3000",
     headers: {
-      "x-org-id": job.orgId,
-      "x-user-id": userId,
-      "x-role": "service",
-      "x-auth-hmac": hmac,
+      ...identityHeaders,
       Authorization: `Bearer ${accessToken}`,
     },
   });

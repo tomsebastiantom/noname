@@ -1,4 +1,4 @@
-import { createHmac } from "node:crypto";
+import { signHmacIdentity } from "@noname/auth";
 import { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { orgMiddleware } from "./org";
@@ -37,10 +37,53 @@ describe("orgMiddleware identity guard", () => {
   it("accepts a correctly signed identity in production", async () => {
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("WORKER_SERVER_SECRET", "test-secret");
-    const hmac = createHmac("sha256", "test-secret").update("org-1:user-1:admin").digest("base64");
+    const signed = await signHmacIdentity(
+      { orgId: "org-1", userId: "user-1", role: "admin" },
+      "test-secret",
+    );
 
-    const res = await app().request("/x", { headers: headers({ "x-auth-hmac": hmac }) });
+    const res = await app().request("/x", {
+      headers: headers({
+        "x-auth-hmac": signed["x-auth-hmac"]!,
+        "x-auth-iat": signed["x-auth-iat"]!,
+      }),
+    });
     expect(res.status).toBe(200);
+  });
+
+  it("rejects a replayed identity outside the signing window", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("WORKER_SERVER_SECRET", "test-secret");
+    const issuedAtSeconds = Math.floor(Date.now() / 1000) - 3_600;
+    const signed = await signHmacIdentity(
+      { orgId: "org-1", userId: "user-1", role: "admin" },
+      "test-secret",
+      { issuedAtSeconds },
+    );
+
+    const res = await app().request("/x", {
+      headers: headers({
+        "x-auth-hmac": signed["x-auth-hmac"]!,
+        "x-auth-iat": signed["x-auth-iat"]!,
+      }),
+    });
+    expect(res.status).toBe(401);
+    expect(await res.json()).toMatchObject({ reason: "stale" });
+  });
+
+  it("rejects a timestamp-less signature instead of treating it as legacy-valid", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("WORKER_SERVER_SECRET", "test-secret");
+    const signed = await signHmacIdentity(
+      { orgId: "org-1", userId: "user-1", role: "admin" },
+      "test-secret",
+    );
+
+    const res = await app().request("/x", {
+      headers: headers({ "x-auth-hmac": signed["x-auth-hmac"]! }),
+    });
+    expect(res.status).toBe(401);
+    expect(await res.json()).toMatchObject({ reason: "malformed" });
   });
 
   it("rejects an unsigned identity in production when the secret is configured", async () => {

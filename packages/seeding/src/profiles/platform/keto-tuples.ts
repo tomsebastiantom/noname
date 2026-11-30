@@ -144,8 +144,10 @@ async function fetchJsonOptional<T>(
   return res.json() as Promise<T>;
 }
 
-async function collectDocumentIds(orgHeaders: () => Record<string, string>): Promise<string[]> {
-  const headers = orgHeaders();
+async function collectDocumentIds(
+  orgHeaders: () => Promise<Record<string, string>>,
+): Promise<string[]> {
+  const headers = await orgHeaders();
   const ids = new Set<string>();
 
   const { data: layouts } = await fetchJson<{ data: DocumentRow[] }>(
@@ -188,7 +190,7 @@ async function collectDocumentIds(orgHeaders: () => Record<string, string>): Pro
 export async function seedOrgEditorAccess(options: {
   orgId: string;
   editorSubs: string[];
-  orgHeaders: () => Record<string, string>;
+  orgHeaders: () => Promise<Record<string, string>>;
 }): Promise<void> {
   await assertKetoReady();
 
@@ -211,7 +213,7 @@ export async function seedOrgEditorAccess(options: {
 }
 
 export async function seedMarketingScopeDemo(options: {
-  orgHeaders: () => Record<string, string>;
+  orgHeaders: () => Promise<Record<string, string>>;
   storeSlug: string;
   marketingCollection?: string;
   marketingTeam?: string;
@@ -224,7 +226,7 @@ export async function seedMarketingScopeDemo(options: {
   const collection = options.marketingCollection ?? "marketing";
   const team = options.marketingTeam ?? "marketing-team";
   const template = options.layoutTemplate ?? "home";
-  const headers = options.orgHeaders();
+  const headers = await options.orgHeaders();
   const storeSlug = options.storeSlug;
   const scopeBase = `${API_BASE}/api/auth/${storeSlug}/scope`;
 
