@@ -125,7 +125,7 @@
   ],
   "CLI-05": [
     "PARTIAL",
-    "2026-11-29: production builds no longer publish source maps (`devtool: false`; dev keeps cheap maps) and the admin surface has its own cacheable chunk — verified by a real production build (0 `.map` files, `admin.<hash>.js` + `vendor.<hash>.js` emitted). Tests: client/build-config.test.ts. Remaining: the shell still imports the admin registry statically, so the admin chunk is part of the initial entrypoint (the build warns at 1.45 MiB); lazy-loading the admin surface is its own change."
+    "2026-11-30: the admin surface is deferred, not merely chunked. `main.tsx` imported `AdminPlatformView` statically — so the `admin` cacheGroup split the bytes but every storefront visitor still fetched them; it is a `lazy(() => import(...))` now, rendered inside the `Suspense` added for CLI-08. Measured on the production build: `main.js` 442 KiB, `admin.js` 271 KiB as its own lazy chunk (the entrypoint size warning moved from the entry to `admin.*.js`). `devtool: false` in production and the editor/admin/vendor cache groups were already in place. Tests: server/admin-chunk-deferred.test.ts (no static import of the view, a dynamic import, and a Suspense owner for it) — fails on the parent. Remaining: the admin **component registry** is still static (`platform/registry.ts` spreads `adminComponents`), so admin components remain in the initial graph even though the view does not; splitting that needs the registry to be composed per surface, which is the finding's larger half."
   ],
   "CLI-06": [
     "OPEN",

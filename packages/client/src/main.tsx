@@ -2,7 +2,6 @@ import "./index.css";
 import { lazy, type ReactNode, Suspense, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { AuthBar } from "./core/components/AuthBar";
-import { AdminPlatformView } from "./platform/admin-platform-view";
 import { initBrowserObservability } from "./platform/browser-observability";
 import { CatalogUiShell } from "./platform/catalog-ui-shell";
 import { SurfaceBoundary } from "./platform/surface-boundary";
@@ -41,6 +40,14 @@ async function exitEnvironmentPreview(): Promise<void> {
 }
 
 const EditPageView = lazy(() => import("./editor").then((m) => ({ default: m.EditPageView })));
+
+/**
+ * The admin surface is a separate chunk in the build, but a static import still fetched it for every storefront
+ * visitor — the chunk was split without being deferred. It loads only when a panel route renders it.
+ */
+const AdminPlatformView = lazy(() =>
+  import("./platform/admin-platform-view").then((m) => ({ default: m.AdminPlatformView })),
+);
 
 function App() {
   const route = useAppRoute();
