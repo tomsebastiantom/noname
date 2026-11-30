@@ -100,7 +100,7 @@
 ## 13. `docs/2026-07-31/ARCHITECTURE-AUDIT.md`
 
 **Classification:** current.  
-**Implementation status:** Package boundaries, route splits, catalog action patterns, shared contracts, event styles, and consolidated timeout helper match current source. Evidence: `packages/auth/src/index.ts`, `packages/documents/src/index.ts`, `packages/shared/src/index.ts`, `packages/client/src/admin/registry.ts`, `packages/client/src/platform/use-app-page-loader.ts`, `packages/server/src/shared/error-handler.ts`, and `packages/auth/src/fetch-with-timeout.ts`.  
+**Implementation status:** Package boundaries, route splits, catalog action patterns, shared contracts, event styles, and consolidated timeout helper match current source. Evidence: `packages/auth/src/index.ts`, `packages/documents/src/index.ts`, `packages/shared/src/index.ts`, `packages/client/src/admin/registry.ts`, `packages/client/src/platform/use-app-page-loader.ts`, `packages/server/src/platform/error-handler.ts`, and `packages/auth/src/fetch-with-timeout.ts`.  
 **Stale claims:** The audit is date-scoped and some “P2” wording is necessarily a snapshot; no material contradiction was found within the repository.  
 **Disposition:** Leave, with its date/status banner.
 
@@ -128,7 +128,7 @@
 ## 17. `docs/2026-07-31/ERROR-HANDLING.md`
 
 **Classification:** current.  
-**Implementation status:** Typed domain errors, centralized `app.onError`, `parseBody`, response helpers, permission guards, and shared timeout helper exist. Evidence: `packages/server/src/shared/domain-error.ts`, `packages/server/src/shared/error-handler.ts`, `packages/server/src/bootstrap.ts`, `packages/server/src/shared/parse-body.ts`, `packages/server/src/shared/respond.ts`, and `packages/auth/src/fetch-with-timeout.ts`.  
+**Implementation status:** Typed domain errors, centralized `app.onError`, `parseBody`, response helpers, permission guards, and shared timeout helper exist. Evidence: `packages/server/src/platform/domain-error.ts`, `packages/server/src/platform/error-handler.ts`, `packages/server/src/bootstrap.ts`, `packages/server/src/platform/parse-body.ts`, `packages/server/src/platform/respond.ts`, and `packages/auth/src/fetch-with-timeout.ts`.  
 **Stale claims:** “Route handlers do not catch these” is a convention rather than a guarantee; auth still has route-level parsing/catch patterns noted by the audit. This is not a material contradiction because the document says “service/domain” and “prefer.”  
 **Disposition:** Leave as the current convention; clarify “all” versus “preferred” if enforcement is desired.
 

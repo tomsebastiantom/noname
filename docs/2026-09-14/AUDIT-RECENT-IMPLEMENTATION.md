@@ -30,7 +30,7 @@ No assigned document, source file, or manifest other than this report was modifi
 
 **Classification:** historical.  
 **Implementation status:** The cleanup plan records completed edge, server, ports/errors, and client refactors, with live verification notes. The checked items and progress log are historical evidence; the final guest-cart caveat and deferred product work remain useful context.  
-**Evidence paths:** `packages/client/src/platform`; `packages/server/src/shared`; `packages/workers/src`; `packages/server/src/domains/machines`; `packages/extensions/src/commerce`; `docs/2026-09-14/AUTHORITATIVE-ROADMAP-CURRENT.md`; history `d983a9d`, `c28b897`.  
+**Evidence paths:** `packages/client/src/platform`; `packages/server/src/platform`; `packages/workers/src`; `packages/server/src/domains/machines`; `packages/extensions/src/commerce`; `docs/2026-09-14/AUTHORITATIVE-ROADMAP-CURRENT.md`; history `d983a9d`, `c28b897`.  
 **Stale claims:** Unchecked sections 1–3 and the old “before new domain” framing can be mistaken for open work; several line-number references are historical.  
 **Disposition:** Keep unchanged as a dated cleanup record and point readers to the authoritative roadmap for remaining work.
 
@@ -62,7 +62,7 @@ No assigned document, source file, or manifest other than this report was modifi
 
 **Classification:** historical.  
 **Implementation status:** The explicit narrow-path and per-call scope ideas remain implemented layers, but its no-auth-header guest lane was replaced by publishable-key verification.  
-**Evidence paths:** `packages/server/src/domains/machines/routes/instances.ts`; `packages/workers/src/routes/public-routes.ts`; `packages/server/src/shared/require-public-actor.ts`; `packages/extensions/src/commerce/cart.ts`; `docs/2026-09-07/PUBLIC-ACCESS-MODEL.md`.  
+**Evidence paths:** `packages/server/src/domains/machines/routes/instances.ts`; `packages/workers/src/routes/public-routes.ts`; `packages/server/src/platform/require-public-actor.ts`; `packages/extensions/src/commerce/cart.ts`; `docs/2026-09-07/PUBLIC-ACCESS-MODEL.md`.  
 **Stale claims:** The opening anonymous-grant mechanism and raw-fetch explanation are superseded by the publishable-key model and current extension/client boundaries.  
 **Disposition:** Keep as historical security evolution with its superseded banner; do not use as the public-access authority.
 
@@ -86,7 +86,7 @@ No assigned document, source file, or manifest other than this report was modifi
 
 **Classification:** current.  
 **Implementation status:** The signed dispatcher, canonical event boundary, BullMQ delivery policy, manifest install check, and local stub verification are represented in the implementation record; remote installation remains future.  
-**Evidence paths:** `packages/server/src/domains`; `packages/verticals/src/commerce`; `packages/extensions/src`; `packages/server/src/shared/bullmq-queues.ts`; current roadmap.  
+**Evidence paths:** `packages/server/src/domains`; `packages/verticals/src/commerce`; `packages/extensions/src`; `packages/server/src/platform/bullmq-queues.ts`; current roadmap.  
 **Stale claims:** The live verification says scaffolding was removed, so it is evidence of a contract proof, not a permanent deployed extension backend.  
 **Disposition:** Leave, but label the stub proof and remote-backend gates prominently when reused.
 
@@ -94,7 +94,7 @@ No assigned document, source file, or manifest other than this report was modifi
 
 **Classification:** design-reference.  
 **Implementation status:** The generic invoke/effect contract is proposed separately from the completed flat-state machine execution. The machine engine remains pure and current checkout uses capability routes/provider workers rather than this unimplemented invoke runtime.  
-**Evidence paths:** `packages/server/src/domains/machines`; `packages/server/src/domains/capabilities`; `packages/server/src/shared/bullmq-queues.ts`; `docs/2026-09-12/CHECKOUT-RELIABILITY-IMPLEMENTATION-DETAILS.md`.  
+**Evidence paths:** `packages/server/src/domains/machines`; `packages/server/src/domains/capabilities`; `packages/server/src/platform/bullmq-queues.ts`; `docs/2026-09-12/CHECKOUT-RELIABILITY-IMPLEMENTATION-DETAILS.md`.  
 **Stale claims:** “implement after dispatcher proves the contract” remains future; it must not be read as shipped.  
 **Disposition:** Leave as design reference.
 
@@ -102,7 +102,7 @@ No assigned document, source file, or manifest other than this report was modifi
 
 **Classification:** current.  
 **Implementation status:** Explicit public paths, publishable-key binding to the edge-resolved org, `requirePublicActor`, JWT-only sensitive transitions, and gateway-only access match source and live guest-commerce verification.  
-**Evidence paths:** `packages/server/src/shared/require-public-actor.ts`; `packages/server/src/domains/machines/routes/instances.ts`; `packages/workers/src/routes/public-routes.ts`; `packages/extensions/src/commerce/cart.ts`; `docs/2026-09-12/CHECKOUT-RELIABILITY-LIVE-VERIFICATION.md`.  
+**Evidence paths:** `packages/server/src/platform/require-public-actor.ts`; `packages/server/src/domains/machines/routes/instances.ts`; `packages/workers/src/routes/public-routes.ts`; `packages/extensions/src/commerce/cart.ts`; `docs/2026-09-12/CHECKOUT-RELIABILITY-LIVE-VERIFICATION.md`.  
 **Stale claims:** The route example remains cart-specific; new public capabilities must be checked against current capability-route authorization rather than assumed from the list.  
 **Disposition:** Leave as binding current pattern.
 
@@ -134,7 +134,7 @@ No assigned document, source file, or manifest other than this report was modifi
 
 **Classification:** current.  
 **Implementation status:** XState is the transition authority, BullMQ is durable provider work, and the event bus is fan-out; deterministic receipts/job IDs and one-transition behavior are implemented.  
-**Evidence paths:** `packages/server/src/domains/machines`; `packages/server/src/domains/integrations/provider-event-receipts*`; `packages/server/src/shared/event-bus.ts`; `packages/server/src/shared/bullmq-queues.ts`; checkout reliability tests/verification.  
+**Evidence paths:** `packages/server/src/domains/machines`; `packages/server/src/domains/integrations/provider-event-receipts*`; `packages/server/src/platform/event-bus.ts`; `packages/server/src/platform/bullmq-queues.ts`; checkout reliability tests/verification.  
 **Stale claims:** “migration must implement” is now a completed milestone for the flat-state scope; future snapshot/compound-state language remains valid.  
 **Disposition:** Leave as current binding architecture, updating imperative tense where convenient.
 
@@ -150,7 +150,7 @@ No assigned document, source file, or manifest other than this report was modifi
 
 **Classification:** design-reference.  
 **Implementation status:** The example correctly distinguishes XState state decisions from durable timers/effects. Current cart/payment uses flat-state XState, Postgres, and BullMQ; the full invoked durable workflow shown is not implemented.  
-**Evidence paths:** `packages/server/src/domains/machines`; `packages/server/src/shared/bullmq-queues.ts`; `packages/verticals/src/commerce`; `docs/2026-09-14/AUTHORITATIVE-ROADMAP-CURRENT.md`.  
+**Evidence paths:** `packages/server/src/domains/machines`; `packages/server/src/platform/bullmq-queues.ts`; `packages/verticals/src/commerce`; `docs/2026-09-14/AUTHORITATIVE-ROADMAP-CURRENT.md`.  
 **Stale claims:** The example’s “recommended” durable runtime options are future alternatives, not selected infrastructure.  
 **Disposition:** Leave as design/reference example.
 

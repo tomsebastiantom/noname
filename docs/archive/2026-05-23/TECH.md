@@ -891,7 +891,7 @@ Edge validation stops invalid requests before they travel to the origin server. 
 The API server does **not** re-validate JWTs. The edge worker validates against ZITADEL JWKS, then signs trusted headers with HMAC:
 
 ```typescript
-// packages/server/src/shared/tenant.ts — current implementation
+// packages/server/src/platform/tenant.ts — current implementation
 // Worker forwards: x-tenant-id, x-user-id, x-role, x-auth-hmac
 // Server verifies HMAC with WORKER_SERVER_SECRET via timingSafeEqual
 

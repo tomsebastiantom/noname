@@ -55,7 +55,7 @@ Evidence below uses repository paths and, where useful, commit IDs. “Leave/mar
 
 **Factual implementation status:** The repository does use Postgres, Dragonfly/Redis, ClickHouse, Hono, XState, BullMQ, Drizzle, json-render, Rspack/R2-compatible storage, Nango, ZITADEL, and OpenTelemetry-related packages. However, this file is a proposed complete stack and has contradictory build-vs-buy rows.
 
-**Evidence:** `docker-compose.yml`; `packages/server/package.json`; `packages/client/package.json`; `packages/workers/package.json`; `packages/browser-sdk/package.json`; `pnpm-workspace.yaml`; `packages/server/src/domains/`; `packages/server/src/shared/`.
+**Evidence:** `docker-compose.yml`; `packages/server/package.json`; `packages/client/package.json`; `packages/workers/package.json`; `packages/browser-sdk/package.json`; `pnpm-workspace.yaml`; `packages/server/src/domains/`; `packages/server/src/platform/`.
 
 **Stale claims:** It says Logto is the auth service, says the custom editor replaces GrapesJS while also listing GrapesJS as something built, says the client/editor and all phase-0 infrastructure are complete, and contains malformed/incomplete rows (the email row at line 43 and `?` local-development entries). Current auth is ZITADEL plus Ory Keto, not Logto; current package boundaries include more than the described server/client/CLI map.
 
@@ -67,7 +67,7 @@ Evidence below uses repository paths and, where useful, commit IDs. “Leave/mar
 
 **Factual implementation status:** It documents a target split API/edge/client architecture and many later-realized concepts. Current source has an API server, edge worker, client bundle, documents/context/flags/tenant domains, HMAC auth, OpenTelemetry, and bot SSR, but not every endpoint, renderer path, commerce adapter, or ML pipeline asserted here.
 
-**Evidence:** `packages/server/src/index.ts`; `packages/server/src/domains/`; `packages/workers/src/renderer.ts`; `packages/workers/src/routes/bot-ssr.ts`; `packages/workers/src/routes/storefront.ts`; `packages/client/src/main.tsx`; `packages/server/src/shared/org.ts`; `packages/server/src/shared/hmac.contract.test.ts`; `packages/server/src/tracing.ts`; commit `1fb334a` (bot HTML streaming) and `98edf4` (edge personalization).
+**Evidence:** `packages/server/src/index.ts`; `packages/server/src/domains/`; `packages/workers/src/renderer.ts`; `packages/workers/src/routes/bot-ssr.ts`; `packages/workers/src/routes/storefront.ts`; `packages/client/src/main.tsx`; `packages/server/src/platform/org.ts`; `packages/server/src/platform/hmac.contract.test.ts`; `packages/server/src/tracing.ts`; commit `1fb334a` (bot HTML streaming) and `98edf4` (edge personalization).
 
 **Stale claims:** The document says the API server has no SSR/React and describes React edge SSR as future-style architecture (some is now true, some is implemented in worker); it claims commerce/Shopify/Stripe adapters, ML retraining, ClickHouse/BigQuery warehouse behavior, `src/...` paths that do not match the monorepo, and performance numbers without tests. Its Logto and two-tenant auth sections are superseded by ZITADEL/Ory decisions.
 
@@ -91,7 +91,7 @@ Evidence below uses repository paths and, where useful, commit IDs. “Leave/mar
 
 **Factual implementation status:** A broad architectural build plan. Several foundations are now implemented (DDD domains, event bus, agent/analytics queues, tracing, edge/client packages), while commerce, Nango integration scripts, and portions of the proposed state/ML system remain future or have changed shape.
 
-**Evidence:** `packages/server/src/domains/`; `packages/server/src/shared/event-bus.ts`; `packages/server/src/shared/bullmq-queues.ts`; `packages/server/src/domains/agent/`; `packages/server/src/domains/analytics/`; `packages/server/src/tracing.ts`; `packages/workers/src/`; `packages/client/src/editor/`; `packages/server/src/domains/integrations/`.
+**Evidence:** `packages/server/src/domains/`; `packages/server/src/platform/event-bus.ts`; `packages/server/src/platform/bullmq-queues.ts`; `packages/server/src/domains/agent/`; `packages/server/src/domains/analytics/`; `packages/server/src/tracing.ts`; `packages/workers/src/`; `packages/client/src/editor/`; `packages/server/src/domains/integrations/`.
 
 **Stale claims:** It repeatedly says the API is Hono + Node + Postgres + Redis only, says ClickHouse/local-dev behavior and BullMQ are future in places, names removed `src/server`/`src/commerce` paths, presents GrapesJS as the merchant editor, and claims a custom JSX-to-JSON layer and generic machine wrapper not matching current code. It also contains encoding corruption and contradictory auth/editor decisions.
 
@@ -139,7 +139,7 @@ Evidence below uses repository paths and, where useful, commit IDs. “Leave/mar
 
 **Factual implementation status:** A conceptual architecture stress test. It demonstrates how auth/rate limiting/workflows could map onto json-render/XState/Nango; it is not evidence that those capabilities were implemented through that exact path.
 
-**Evidence:** `packages/server/src/domains/auth/`; `packages/server/src/domains/machines/`; `packages/server/src/domains/integrations/`; `packages/workers/src/auth.ts`; `packages/server/src/shared/org.ts`; `packages/server/src/domains/flags/`.
+**Evidence:** `packages/server/src/domains/auth/`; `packages/server/src/domains/machines/`; `packages/server/src/domains/integrations/`; `packages/workers/src/auth.ts`; `packages/server/src/platform/org.ts`; `packages/server/src/domains/flags/`.
 
 **Stale claims:** “Build auth entirely on our platform (no Logto)” conflicts with the current ZITADEL/Ory design and implementation. The examples use malformed control characters and old provider assumptions. Current rate limiting/auth details are infrastructure/domain code, not proof of the proposed catalog-handler approach.
 
@@ -211,7 +211,7 @@ Evidence below uses repository paths and, where useful, commit IDs. “Leave/mar
 
 **Factual implementation status:** A decision record that external FaaS was deferred. Current compose/source do have Nango, BullMQ, XState, and integration infrastructure, but whether all described execution flows are wired is more limited than the conceptual diagrams.
 
-**Evidence:** `packages/server/src/domains/integrations/`; `packages/server/src/domains/machines/`; `packages/server/src/domains/agent/queue.ts`; `packages/server/src/shared/bullmq-queues.ts`; `docker-compose.yml`; git commit `bcac167` (Nango compose).
+**Evidence:** `packages/server/src/domains/integrations/`; `packages/server/src/domains/machines/`; `packages/server/src/domains/agent/queue.ts`; `packages/server/src/platform/bullmq-queues.ts`; `docker-compose.yml`; git commit `bcac167` (Nango compose).
 
 **Stale claims:** “Current async work uses BullMQ” is directionally true, but the document claims Nango/XState wrapper execution and user functions as available patterns that are not all present. Its “today” flows should not be treated as shipped integration behavior.
 
@@ -259,7 +259,7 @@ Evidence below uses repository paths and, where useful, commit IDs. “Leave/mar
 
 **Factual implementation status:** The file explicitly says it was superseded by ZITADEL/HMAC changes and points to `docs/2026-07-13/AUTH.md`. Its summary mostly describes the newer architecture, but its pending identity/client statements are old.
 
-**Evidence:** `docs/2026-07-13/AUTH.md`; `packages/server/src/domains/auth/`; `packages/server/src/shared/org.ts`; `packages/workers/src/auth.ts`; `packages/workers/src/hmac.ts`; `packages/client/src/auth/`.
+**Evidence:** `docs/2026-07-13/AUTH.md`; `packages/server/src/domains/auth/`; `packages/server/src/platform/org.ts`; `packages/workers/src/auth.ts`; `packages/workers/src/hmac.ts`; `packages/client/src/auth/`.
 
 **Stale claims:** `tenant_id` migration pending, SPA login not wired, and the old status table are contradicted by current auth/client code and the canonical auth doc. It should not be used instead of the July-13 or current auth implementation.
 
@@ -295,7 +295,7 @@ Evidence below uses repository paths and, where useful, commit IDs. “Leave/mar
 
 **Factual implementation status:** The implementation-status section says all tracing steps completed. Current manifests, compose, tracing bootstrap, AI spans, BullMQ propagation, Jaeger, and tests support that statement.
 
-**Evidence:** `packages/server/src/tracing.ts`; `packages/server/package.json`; `docker-compose.yml`; `packages/server/src/shared/bullmq-trace.ts`; `packages/server/src/domains/agent/service.ts`; `packages/server/src/domains/agent/worker.ts`; `packages/server/src/domains/ai-pipeline/service.ts`; `packages/server/src/domains/analytics/jaeger-client.test.ts`; git history around `fdfdd6a` and subsequent tracing changes.
+**Evidence:** `packages/server/src/tracing.ts`; `packages/server/package.json`; `docker-compose.yml`; `packages/server/src/platform/bullmq-trace.ts`; `packages/server/src/domains/agent/service.ts`; `packages/server/src/domains/agent/worker.ts`; `packages/server/src/domains/ai-pipeline/service.ts`; `packages/server/src/domains/analytics/jaeger-client.test.ts`; git history around `fdfdd6a` and subsequent tracing changes.
 
 **Stale claims:** The early recommendation/implementation checklist is historical within the same file; the frontend OTel SDK section is a proposal and current browser tracing is hand-rolled in `packages/browser-sdk/src/modules/trace.ts`. The claim that every listed Hono/Drizzle/BullMQ span is automatically present still depends on runtime configuration and should be verified operationally.
 
@@ -403,7 +403,7 @@ Evidence below uses repository paths and, where useful, commit IDs. “Leave/mar
 
 **Factual implementation status:** This is the canonical ZITADEL OIDC, edge JWT validation, worker-to-server HMAC, dev-mode, and identity reference. Current compose, worker, server middleware, client PKCE/auth code, and auth tests support the core description.
 
-**Evidence:** `docker-compose.yml`; `packages/workers/src/auth.ts`; `packages/workers/src/hmac.ts`; `packages/workers/src/renderer.ts`; `packages/server/src/shared/org.ts`; `packages/server/src/shared/hmac.contract.test.ts`; `packages/client/src/auth/`; `packages/server/src/domains/auth/`; `docs/2026-07-13/AUTH.md` cross-reference to the later identity decision.
+**Evidence:** `docker-compose.yml`; `packages/workers/src/auth.ts`; `packages/workers/src/hmac.ts`; `packages/workers/src/renderer.ts`; `packages/server/src/platform/org.ts`; `packages/server/src/platform/hmac.contract.test.ts`; `packages/client/src/auth/`; `packages/server/src/domains/auth/`; `docs/2026-07-13/AUTH.md` cross-reference to the later identity decision.
 
 **Stale claims:** The document contains development credentials/secrets and says production hardening is pending; those are current dev facts but must never be treated as production configuration. Its org-claim details are intentionally deferred to the linked 2026-07-25 identity decision, so this file is not the complete current identity contract.
 

@@ -99,7 +99,7 @@ Decision record: [`2026-08-07/ACTION-PLAN.md`](./2026-08-07/ACTION-PLAN.md) #10.
 
 ## 2026-08-07 — Redis fan-out degrade alerting (`/health` + error-log heartbeat)
 
-New `packages/server/src/shared/redis-fanout-status.ts`, wired into all three existing Redis pub/sub fan-outs (`event-bus.ts`, `sse-manager.ts`, `collab-redis-relay.ts`): each now `console.error`s (was a silent `catch {}`) and self-registers so `/health` reports `{ redis: { degraded, subsystems } }`, plus a 5-minute repeat error-log while any subsystem stays down. Automated unit test (`redis-fanout-status.test.ts`) covers the registry/aggregation/heartbeat logic against fake timers and fake `isActive` functions — it does not cover a real Redis outage or a real log/alerting pipeline picking the line up.
+New `packages/server/src/platform/redis-fanout-status.ts`, wired into all three existing Redis pub/sub fan-outs (`event-bus.ts`, `sse-manager.ts`, `collab-redis-relay.ts`): each now `console.error`s (was a silent `catch {}`) and self-registers so `/health` reports `{ redis: { degraded, subsystems } }`, plus a 5-minute repeat error-log while any subsystem stays down. Automated unit test (`redis-fanout-status.test.ts`) covers the registry/aggregation/heartbeat logic against fake timers and fake `isActive` functions — it does not cover a real Redis outage or a real log/alerting pipeline picking the line up.
 
 **API (server-side):**
 - [ ] Hit `GET /health` with Redis up: confirm `redis.degraded === false` and all three subsystem keys (`event-bus`, `sse`, `collab-relay`) are `true`.

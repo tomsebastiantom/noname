@@ -134,7 +134,7 @@ graph LR
 
 **Strengths**
 - Domain-oriented directory structure is consistent at top level (`index.ts/service.ts/ports.ts/routes/schema/adapters` appear in most domains).
-- Central error types exist (`DomainError`, `NotFoundError`, `ValidationError`, etc.) in [`shared/domain-error.ts`](../../packages/server/src/shared/domain-error.ts) and a single Hono error mapper in [`shared/error-handler.ts`](../../packages/server/src/shared/error-handler.ts).
+- Central error types exist (`DomainError`, `NotFoundError`, `ValidationError`, etc.) in [`shared/domain-error.ts`](../../packages/server/src/platform/domain-error.ts) and a single Hono error mapper in [`shared/error-handler.ts`](../../packages/server/src/platform/error-handler.ts).
 - Bootstrap registers observability/readiness/metrics endpoints and lifecycle hooks.
 
 **Risks / smells**
@@ -422,7 +422,7 @@ graph LR
 | A-02 | S1 | Contracts under-adopted across HTTP boundaries | `@noname/contracts` has 2 src files / 92 lines; only server/client depend on it | Drift between server responses and client assumptions accumulates silently | Add contract-per-surface starting with flags/audiences/documents/notifications; enforce in route tests |
 | A-03 | S2 | Server is a dependency hub with tooling/support packages | server deps include `eval`, `fixtures`, `layout-defaults` | Runtime core becomes coupled to non-runtime concerns | Move tooling-only deps behind dev/test entrypoints or explicit plugin/bootstrap modules |
 | A-04 | S2 | Domain boundary erosion by cross-domain internal imports | cross-domain import samples from `agent/mastra/*` to analytics/auth/collab/documents/integrations/machines/secrets | "Modular monolith" turns into reachable-anything monolith | Allow imports only through domain public ports/index; add architecture lint/test |
-| A-05 | S2 | Shared-kernel ambiguity | `@noname/shared` (package) vs `packages/server/src/shared` (66 files) | Developers place helpers in wrong layer; accidental coupling | Rename server shared to `platform`/`infra` and document package admission rules with a check |
+| A-05 | S2 | Shared-kernel ambiguity | `@noname/shared` (package) vs `packages/server/src/platform` (66 files) | Developers place helpers in wrong layer; accidental coupling | Rename server shared to `platform`/`infra` and document package admission rules with a check |
 
 ### 5.2 Code quality / maintainability
 

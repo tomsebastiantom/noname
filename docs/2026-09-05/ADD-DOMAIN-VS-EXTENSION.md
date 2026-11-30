@@ -41,7 +41,7 @@ Mirror `domains/auth` + `adapters/` per [`INTEGRATIONS-VAULT-NANGO-AGENTS-ROADMA
 4. `routes/*.ts` + `api.ts` — thin Hono adapters, Zod validate, call `service.ts`.
 5. `index.ts` — `createXDomain(deps): { routes, service, worker? }`.
 6. Wire in `packages/server/src/bootstrap.ts` `createApp()` + `app.route("/api/x", x.routes)`.
-7. Background work: `queue.ts` + `worker.ts` with `workersEnabled()` + `workerConcurrency()` per [`worker-runtime.ts`](../../packages/server/src/shared/worker-runtime.ts).
+7. Background work: `queue.ts` + `worker.ts` with `workersEnabled()` + `workerConcurrency()` per [`worker-runtime.ts`](../../packages/server/src/platform/worker-runtime.ts).
 8. Events via `shared/event-bus`, never direct import of another domain service internals.
 
 ---

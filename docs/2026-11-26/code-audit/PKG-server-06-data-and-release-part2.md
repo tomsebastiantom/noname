@@ -183,7 +183,7 @@
 - **Evidence:** `../../../packages/server/src/domains/eval/index.ts:26` (`worker:
   startEvalWorker(deps.evidence)` inside `createEvalDomain`), called from `bootstrap.ts:964-970`; same
   shape at `domains/analytics/index.ts:22`; default at
-  `../../../packages/server/src/shared/worker-runtime.ts:21-23` (`envFlag("RUN_WORKERS", true)`); pool size
+  `../../../packages/server/src/platform/worker-runtime.ts:21-23` (`envFlag("RUN_WORKERS", true)`); pool size
   at `../../../packages/server/src/drizzle.ts:20` (`postgres(connectionString, { max: 10 })`); eval lock at
   `domains/eval/worker.ts:24` (`lockDuration: 120_000`). The k8s base sets it correctly —
   `deploy/base/app/api.yaml:66` (`false`) and `:123` (`true`) — so the separation is a property of one

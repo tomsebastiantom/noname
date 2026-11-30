@@ -50,7 +50,7 @@ serialize a payload, which is the subject of `SIG-01`.
   header claims one implementation for both families; that is true for Ed25519, false for the payload format.
 - **Evidence:** [`index.ts:1-27`](../../../packages/signing/src/index.ts:1) exports no canonicalizer and no digest.
   The only canonical JSON implementation is
-  [`packages/server/src/shared/canonical-json.ts:1`](../../../packages/server/src/shared/canonical-json.ts:1) —
+  [`packages/server/src/platform/canonical-json.ts:1`](../../../packages/server/src/platform/canonical-json.ts:1) —
   `import { createHash } from "node:crypto"` — a Node-only import, used by
   [`attestation/canonical.ts:1-6`](../../../packages/server/src/domains/attestation/canonical.ts:1) and
   [`evidence/chain.ts:1`](../../../packages/server/src/domains/evidence/chain.ts:1). The DSSE PAE *format* — the
@@ -67,7 +67,7 @@ serialize a payload, which is the subject of `SIG-01`.
   canonicalization because the signed bytes *are* the wire bytes. There is therefore **one** canonicalizer, not
   two, and no divergence to file as S1. Its conformance on the five axes the brief asks about:
 
-  | Axis | Implementation ([`canonical-json.ts:17-68`](../../../packages/server/src/shared/canonical-json.ts:17)) | RFC 8785 (JCS) |
+  | Axis | Implementation ([`canonical-json.ts:17-68`](../../../packages/server/src/platform/canonical-json.ts:17)) | RFC 8785 (JCS) |
   |---|---|---|
   | Sorting | `Object.keys(record).sort()` — JS default is UTF-16 code units | Matches (JCS sorts by UTF-16 code units) |
   | Unicode normalization | none applied; non-ASCII emitted literally | Correct (JCS forbids normalization); test at `canonical.test.ts:21-23` |

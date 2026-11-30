@@ -29,7 +29,7 @@ identities (ZITADEL service accounts), never fake users.
 
 | Fact | File |
 |---|---|
-| Agent token is HMAC-SHA256 over base64url JSON, prefix `nag.` | `packages/server/src/shared/agent-token.ts` |
+| Agent token is HMAC-SHA256 over base64url JSON, prefix `nag.` | `packages/server/src/platform/agent-token.ts` |
 | Claims: `agentId`, `agentSlug`, `orgId`, **`onBehalfOf`**, `permissions`, `exp` | same, lines 5–12 |
 | Verification **requires** `onBehalfOf` to be a string | same, line 43 |
 | Token mints only from an owned agent + acting user token | `domains/agent/registry-service.ts:131-157` |

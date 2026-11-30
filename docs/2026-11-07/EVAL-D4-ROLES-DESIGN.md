@@ -46,7 +46,7 @@ Rules:
 1. **The runner is a service token, never an admin session.** Eval must work unattended (CI, cron, queue worker,
    agent tool) with no human JWT available.
 2. **`x-user-id` is the service id, not a person.** Set it to `eval-worker` and `x-role` to `service`. The HMAC is
-   still required by `orgMiddleware` ([`org.ts:62-68`](../../packages/server/src/shared/org.ts#L62-L68)); it is a
+   still required by `orgMiddleware` ([`org.ts:62-68`](../../packages/server/src/platform/org.ts#L62-L68)); it is a
    transport attestation, not a login.
 3. **The service token is read-only and org-scoped.** `MACHINES_READ` (plus any read permission a route truly
    needs), short TTL, one service id. It never carries `MACHINES_DEFINE`, `RELEASES_WRITE`, or an admin scope.
@@ -62,7 +62,7 @@ Rules:
 |---|---|
 | **Least privilege** | An admin JWT can write everything; a bug in eval becomes a write risk. The machine is read-only |
 | **Unattended operation** | No human session exists in a cron/CI/agent run; an admin token would have to be minted from a person’s credentials |
-| **Auditability** | Evidence/logs should say `eval-worker`, not “Tom did it”. A machine actor makes “who ran this?” answerable ([`service-token.ts`](../../packages/server/src/shared/service-token.ts)) |
+| **Auditability** | Evidence/logs should say `eval-worker`, not “Tom did it”. A machine actor makes “who ran this?” answerable ([`service-token.ts`](../../packages/server/src/platform/service-token.ts)) |
 | **Per-org scope** | The token carries `orgId`; an admin session is broader |
 | **Expiry/rotation** | `exp` is part of the signed claims; a leaked token dies quickly |
 | **The admin trap** | `ROLE_PERMISSIONS.admin = ALL_PERMISSIONS`, so using admin *as the subject* would always pass. Keeping the caller machine-scoped makes the separation explicit |

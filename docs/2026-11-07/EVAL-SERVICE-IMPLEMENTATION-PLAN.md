@@ -39,9 +39,9 @@ These are not preferences; they are how this repository works today.
 | Ports and adapters | `DocumentStorage`, `MachineRouteDeps`, `EdgeService` ([`documents/ports.ts`](../../packages/server/src/domains/documents/ports.ts)) | Eval defines ports (`EvalClient`, `BrowserObserver`, `SpecObserver`); adapters live outside |
 | No cross-domain DB access | Domains take services/ports, not the Drizzle client | Eval must **never** import Drizzle or server adapters |
 | Hono + `respond` helpers | Routes in `domains/*/routes` | Any eval API route follows the same shape |
-| BullMQ with hashed queue names | [`bullmq-queues.ts`](../../packages/server/src/shared/bullmq-queues.ts) | New queue name must be `"{eval-runs}"` (Dragonfly hashtag requirement) |
-| Worker gating | `RUN_WORKERS`, `workerConcurrency()` ([`worker-runtime.ts`](../../packages/server/src/shared/worker-runtime.ts)) | Eval worker obeys the same flags, plus its own entrypoint |
-| prom-client registry | [`metrics.ts`](../../packages/server/src/shared/metrics.ts) | Metrics are registered there with `noname_` names |
+| BullMQ with hashed queue names | [`bullmq-queues.ts`](../../packages/server/src/platform/bullmq-queues.ts) | New queue name must be `"{eval-runs}"` (Dragonfly hashtag requirement) |
+| Worker gating | `RUN_WORKERS`, `workerConcurrency()` ([`worker-runtime.ts`](../../packages/server/src/platform/worker-runtime.ts)) | Eval worker obeys the same flags, plus its own entrypoint |
+| prom-client registry | [`metrics.ts`](../../packages/server/src/platform/metrics.ts) | Metrics are registered there with `noname_` names |
 | Evidence service | [`evidence/ports.ts`](../../packages/server/src/domains/evidence/ports.ts) | Gate-decision Evidence goes through the service; per-check detail is metrics |
 | Colocated Vitest | `*.test.ts` next to source; `vitest.config.ts` | New checks get unit tests with fake observations |
 | Auth actors + permissions | `denyUnless` rejects agents ([`deny-unless.ts`](../../packages/server/src/domains/auth/deny-unless.ts)); `MACHINES_DEFINE` guards both read and write ([`definitions.ts`](../../packages/server/src/domains/machines/routes/definitions.ts)) | Eval needs a machine/service actor and a read permission split |
@@ -60,9 +60,9 @@ These are not preferences; they are how this repository works today.
 | Typecheck | **Fails** (10 errors): `Check` shape mismatch; nullable browser context | `pnpm --filter @noname/eval typecheck` |
 | DOM markers | **None** (`data-block-*`, `data-eval-ready` absent) | `grep` over `packages/client/src` |
 | A11y | **No `axe-core` dependency** | package manifests |
-| Queue | **No eval queue**; `BULLMQ_QUEUES` has 7 unrelated queues | [`bullmq-queues.ts`](../../packages/server/src/shared/bullmq-queues.ts) |
+| Queue | **No eval queue**; `BULLMQ_QUEUES` has 7 unrelated queues | [`bullmq-queues.ts`](../../packages/server/src/platform/bullmq-queues.ts) |
 | Evidence | `platform.eval.run` not written anywhere | `grep` |
-| Metrics | No `eval_*` instruments | [`metrics.ts`](../../packages/server/src/shared/metrics.ts) |
+| Metrics | No `eval_*` instruments | [`metrics.ts`](../../packages/server/src/platform/metrics.ts) |
 | Modes | None | — |
 | Service identity | Agents are rejected; no machine actor in `AuthActor` | [`actors.ts`](../../packages/auth/src/actors.ts), [`deny-unless.ts`](../../packages/server/src/domains/auth/deny-unless.ts) |
 | Catalog schema | Exists, but duplicated and React-coupled (`client/src/component-schemas.ts`, `client/src/core/catalog-schemas.ts`, `extensions/src/commerce/catalog-schemas.ts`) | those files |
@@ -363,8 +363,8 @@ Each phase is shippable and ends with a falsification. No phase starts before th
 | Read/write permission conflation | [`machines/routes/definitions.ts`](../../packages/server/src/domains/machines/routes/definitions.ts) |
 | Renderer passes `element` | `@json-render/react` `ComponentRenderProps` (index.d.ts) |
 | Catalog schema duplication | `client/src/component-schemas.ts`, `client/src/core/catalog-schemas.ts`, `extensions/src/commerce/catalog-schemas.ts` |
-| Queue naming convention | [`shared/bullmq-queues.ts`](../../packages/server/src/shared/bullmq-queues.ts) |
-| Metrics registry | [`shared/metrics.ts`](../../packages/server/src/shared/metrics.ts) |
+| Queue naming convention | [`shared/bullmq-queues.ts`](../../packages/server/src/platform/bullmq-queues.ts) |
+| Metrics registry | [`shared/metrics.ts`](../../packages/server/src/platform/metrics.ts) |
 | Evidence port | [`domains/evidence/ports.ts`](../../packages/server/src/domains/evidence/ports.ts) |
 | Domain factory composition | [`bootstrap.ts`](../../packages/server/src/bootstrap.ts) |
 | Reference field shape | [`documents/src/schema.ts:11-23`](../../packages/documents/src/schema.ts#L11-L23) |

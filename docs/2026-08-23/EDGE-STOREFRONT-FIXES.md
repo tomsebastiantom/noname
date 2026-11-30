@@ -30,7 +30,7 @@ Pattern: only **anonymous storefront traffic** failed. Logged-in proxy traffic (
 ## Root cause 1 — Unsigned internal edge→API call (all the 400s)
 
 Server `.env` sets `WORKER_SERVER_SECRET`, so upstream `orgMiddleware`
-(`packages/server/src/shared/org.ts`) rejects any request without a valid HMAC:
+(`packages/server/src/platform/org.ts`) rejects any request without a valid HMAC:
 `401 "Request must come through edge worker"`.
 
 The edge worker's own slug→org helper `resolveSiteId`

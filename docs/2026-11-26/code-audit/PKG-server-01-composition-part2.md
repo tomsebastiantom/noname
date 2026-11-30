@@ -15,10 +15,10 @@ defined in part 1 §2.
 - **Symptom:** the layer everything depends on depends back on its dependents; a domain test loads
   ClickHouse/Redis/pg code it never asked for.
 - **Evidence:** **7 of 42** non-test `shared/` files import `../domains/…`:
-  [`metrics.ts:2`](../../../packages/server/src/shared/metrics.ts:2) `getClickHouseReadiness` from
+  [`metrics.ts:2`](../../../packages/server/src/platform/metrics.ts:2) `getClickHouseReadiness` from
   `domains/analytics/adapters/clickhouse` (state at `clickhouse.ts:127`),
-  [`org.ts:9`](../../../packages/server/src/shared/org.ts:9) `../domains/auth/edge-assertion`,
-  [`agent-registry-resolver.ts:1`](../../../packages/server/src/shared/agent-registry-resolver.ts:1)
+  [`org.ts:9`](../../../packages/server/src/platform/org.ts:9) `../domains/auth/edge-assertion`,
+  [`agent-registry-resolver.ts:1`](../../../packages/server/src/platform/agent-registry-resolver.ts:1)
   `domains/agent/adapters/registry-postgres`, plus `document-audit.ts:2-3`, `task-audit.ts:2`,
   `public-actor.ts:2`, `site-id.ts:2`.
 - **Root cause:** LRC-1 inverted — because nothing declares ports, `shared/` reaches into whatever
@@ -27,7 +27,7 @@ defined in part 1 §2.
   (`shared → domains → shared`, the return leg being 99 `domain-error` imports).
 - **Impact at 10×:** load time and test isolation degrade with each new reverse edge.
 - **Fix:** consumer-owned ports — `metrics.ts` takes a `ReadinessSource { ready(); attempts() }` registered
-  exactly like [`setQueueDepthCollector`](../../../packages/server/src/shared/metrics.ts:196) already is;
+  exactly like [`setQueueDepthCollector`](../../../packages/server/src/platform/metrics.ts:196) already is;
   `agent-registry-resolver` declares a structural `RegisteredAgent` instead of importing the adapter's row;
   `edge-assertion` moves to `shared/http/` (a header verifier) or `shared/org.ts` takes a verifier callback.
 - **OSS precedent:** the dependency inversion Fastify's `decorate`/`addHook` achieves — plugins expose
@@ -45,7 +45,7 @@ defined in part 1 §2.
   `tenant-registry`, `schedules`). Meanwhile `shared/` mixes five pure utilities (`csv.ts`, `slugify.ts`,
   `pagination.ts`, `respond.ts`, `parse-body.ts`) with the actual kernel (`domain-error.ts`, `event-bus.ts`,
   `metrics.ts`, `redis*.ts`), and
-  [`document-audit.ts:5-21`](../../../packages/server/src/shared/document-audit.ts:5) is a pass-through
+  [`document-audit.ts:5-21`](../../../packages/server/src/platform/document-audit.ts:5) is a pass-through
   wrapper around `storage.recordDocumentOp` (a cast, no logic) — the signature of a boundary nobody decided.
 - **Root cause:** LRC-1 (no admission rule for `shared/`).
 - **Impact now:** any change to `TenantSettingsService` has a 54-file blast radius; `shared/` grows by
@@ -70,18 +70,18 @@ defined in part 1 §2.
 - **Evidence:** carriers are injected in **2 of 13** queues —
   [`agent/service.ts:40`](../../../packages/server/src/domains/agent/service.ts:40) and
   [`tenant/service.ts:36`](../../../packages/server/src/domains/tenant/service.ts:36) use
-  [`injectTraceCarrier`](../../../packages/server/src/shared/bullmq-trace.ts:9); the other 11 in
-  [`bullmq-queues.ts:2-20`](../../../packages/server/src/shared/bullmq-queues.ts:2) drop the span.
+  [`injectTraceCarrier`](../../../packages/server/src/platform/bullmq-trace.ts:9); the other 11 in
+  [`bullmq-queues.ts:2-20`](../../../packages/server/src/platform/bullmq-queues.ts:2) drop the span.
   `currentRequestId()` has **3** call sites (`release/{channel,environment,pointer}-service.ts`).
   Instrumentation starts after what it patches: [`tracing.ts:9`](../../../packages/server/src/tracing.ts:9)
   builds the SDK at module scope and [`index.ts:4`](../../../packages/server/src/index.ts:4) calls
   `startTracing()` in the module body, but ESM evaluates every static import first (`./bootstrap` at line 8
   → `drizzle.ts:1-2` → `postgres`; `event-bus` → `redis-fanout` → `ioredis`), and `package.json` starts with
   `node dist/index.js` — no preload. Cardinality:
-  [`metrics.ts:71-76`](../../../packages/server/src/shared/metrics.ts:71) labels subscriber failures by
+  [`metrics.ts:71-76`](../../../packages/server/src/platform/metrics.ts:71) labels subscriber failures by
   `event`, fed from `publish(event: DomainEventName | string, …)`
-  ([`event-bus.ts:58`](../../../packages/server/src/shared/event-bus.ts:58)) — the union is erased; and
-  [`metrics.ts:329`](../../../packages/server/src/shared/metrics.ts:329)
+  ([`event-bus.ts:58`](../../../packages/server/src/platform/event-bus.ts:58)) — the union is erased; and
+  [`metrics.ts:329`](../../../packages/server/src/platform/metrics.ts:329)
   `recordAgentTokenRejection(reason: string)` is a free string at type level (today's 7 call sites are
   constants). The name union is not closed:
   [`provider-event-worker.ts:54`](../../../packages/server/src/domains/integrations/provider-event-worker.ts:54)
@@ -94,7 +94,7 @@ defined in part 1 §2.
   dashboards cover 2 of 13 queue families.
 - **Impact at 10×:** trace volume grows while coverage stays ~15%; cardinality safety stays a convention.
 - **Fix:** carry context in the transport, once — `add()` in
-  [`bullmq-queue.ts`](../../../packages/server/src/shared/bullmq-queue.ts) injects `injectTraceCarrier()`,
+  [`bullmq-queue.ts`](../../../packages/server/src/platform/bullmq-queue.ts) injects `injectTraceCarrier()`,
   workers extract in one shared job wrapper — then delete the 4 hand-written call sites. Type
   `publish`/`subscribe` to `DomainEventName` only, add the two provider events to `DOMAIN_EVENT_SOURCES`,
   and start OTel via preload (`node --import ./dist/otel-preload.js dist/index.js`).
@@ -167,7 +167,7 @@ defined in part 1 §2.
   â†’ recipients reverse index";
   [`provider-events.ts:2`](../../../packages/server/src/domains/integrations/provider-events.ts:2)
   "Nango-forwarded provider events â€” transport + attribution ONLY";
-  [`bullmq-queues.ts:16`](../../../packages/server/src/shared/bullmq-queues.ts:16) "Scheduled platform work �
+  [`bullmq-queues.ts:16`](../../../packages/server/src/platform/bullmq-queues.ts:16) "Scheduled platform work �
   one repeatable job". The repo's own [`../../../.gitattributes:5`](../../../.gitattributes:5) contains "â€""
   inside an explanatory comment — proof the corruption is committed text, not a terminal.
 - **Root cause:** LRC-7.

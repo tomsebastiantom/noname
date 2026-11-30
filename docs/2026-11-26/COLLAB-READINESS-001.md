@@ -53,7 +53,7 @@ A green run now prints **0 stderr blocks**.
 
 ## 3. The real bug the noise was hiding
 
-Chasing that stack trace led into `packages/server/src/shared/redis-fanout.ts`, where readiness was:
+Chasing that stack trace led into `packages/server/src/platform/redis-fanout.ts`, where readiness was:
 
 ```ts
 const next = connections.size > 0 && ready.size === connections.size;

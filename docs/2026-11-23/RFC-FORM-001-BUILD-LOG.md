@@ -78,7 +78,7 @@ gated on a separate decision.
 | `packages/client/src/core/forms-state.ts` · `forms-api.ts` · `actions/forms.ts` | State paths, capability transport (publishable key + `Idempotency-Key`), action handlers. |
 | `packages/workers/src/routes/proxy.ts` | Forwards the client address as `x-client-address` (rate limiting only, never identity). |
 | `packages/server/src/domains/capabilities/{registry,routes}.ts` | `CapabilityContext.clientAddress`. |
-| `packages/server/src/shared/redis-counter.ts` | Fixed-window counter (fail-open at the call site). |
+| `packages/server/src/platform/redis-counter.ts` | Fixed-window counter (fail-open at the call site). |
 | `packages/server/src/domains/schedules/definitions.ts` | `forms-retention-purge` schedule (dry-run by default, 500 rows/run). |
 | `packages/server/src/bootstrap.ts` · `drizzle.ts` · `drizzle.config.ts` · `domain-events.ts` | Wiring, schema registration, `FormEvents` in the analytics event sources. |
 | `packages/client/src/admin/components/forms/FormsAdmin.tsx` | The operator surface: **list** (create, publish, archive, submissions), **editor** (title/description/settings + a field table with type, required, options, reorder, remove), **submissions** (filter, expand to label→answer, CSV, delete). |

@@ -176,7 +176,7 @@ Per-user/org inbox persistence, preference-aware `notify()` in-app fan-out, Redi
 - `packages/server/src/domains/notifications/schema.ts` — `comms_inbox_items`.
 - `packages/server/src/domains/notifications/service.ts` — insert, preference gate, `broadcast`, and event payload.
 - `packages/server/src/domains/notifications/routes/stream.ts` — ticket minting, ticket verification, SSE connection/heartbeat, legacy token fallback.
-- `packages/server/src/shared/sse-manager.ts` — local map and Redis fan-out.
+- `packages/server/src/platform/sse-manager.ts` — local map and Redis fan-out.
 - `packages/client/src/core/hooks/useCommsInboxStream.ts` — client ticket mint and EventSource.
 - `packages/client/src/core/components/CommsInboxPanel.tsx`, `packages/client/src/core/components/AccountNotificationsInbox.tsx`, `packages/client/src/admin/components/integrations/CommsInboxAdmin.tsx` — separate shared/admin/account UI components.
 - `packages/server/src/domains/notifications/stream-ticket.test.ts`, `service.test.ts` — stream and inbox coverage.

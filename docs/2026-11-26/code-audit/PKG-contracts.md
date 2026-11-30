@@ -49,7 +49,7 @@ Local root causes (`LRC-C1…C6`); each is a candidate for `02-SYSTEMIC-ROOT-CAU
 | `CON-01` | S1 | AX | Leaky abstraction: the schema never runs at the boundary | [`api.ts:96-102`](../../../packages/client/src/lib/api.ts:96) | LRC-C1 |
 | `CON-02` | S2 | AX | Duplicated source of truth survives the fix that claimed it | [`admin-panel-prefetch.ts:9-12`](../../../packages/client/src/platform/admin-panel-prefetch.ts:9) | LRC-C2 |
 | `CON-03` | S2 | AX | Ambiguous ownership: routes and paths have no contract home | 2 importers vs 297 routes | LRC-C3 |
-| `CON-04` | S3 | AX | The shared envelope is a convention, not a contract | [`respond.ts:4-18`](../../../packages/server/src/shared/respond.ts:4) | LRC-C4 |
+| `CON-04` | S3 | AX | The shared envelope is a convention, not a contract | [`respond.ts:4-18`](../../../packages/server/src/platform/respond.ts:4) | LRC-C4 |
 | `CON-05` | S3 | AX | `LayoutRenderAs` declared four times | [`edge.ts:22`](../../../packages/contracts/src/edge.ts:22) vs 3 hand copies | LRC-C5 |
 | `CON-06` | S3 | DX | Drift test asserts the schema, never the producer | [`service.test.ts:310`](../../../packages/server/src/domains/edge/service.test.ts:310) | LRC-C6 |
 
@@ -146,7 +146,7 @@ Local root causes (`LRC-C1…C6`); each is a candidate for `02-SYSTEMIC-ROOT-CAU
 ### `CON-04` — The `{ data }` / `{ error }` envelope every route uses is not a contract
 - **Symptom:** the only true cross-route contract is a convention implemented twice: `ok()`/`error()` on the
   server and `unwrapData`/`ApiErrorBody` on the client. Neither is in `@noname/contracts`.
-- **Evidence:** [`respond.ts:4-18`](../../../packages/server/src/shared/respond.ts:4) wraps every success as
+- **Evidence:** [`respond.ts:4-18`](../../../packages/server/src/platform/respond.ts:4) wraps every success as
   `{ data }` and every failure as `{ error }`; [`api.ts:3-6`](../../../packages/client/src/lib/api.ts:3) declares
   `ApiErrorBody` locally and [`api.ts:126-137`](../../../packages/client/src/lib/api.ts:126) unwraps
   `{ data?: T }`, throwing a bare `Error("Missing data in API response")` when the convention breaks. All 297

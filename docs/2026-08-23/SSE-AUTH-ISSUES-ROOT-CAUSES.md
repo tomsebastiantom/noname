@@ -34,7 +34,7 @@ Flag evaluation worked; only the SSE channel failed.
    edge answered `400 "org id required (JWT, URL path, or Host)"` before the server ever
    saw the request.
 4. Server-side the route independently requires a header org:
-   `requireHeaderOrgId` (`packages/server/src/shared/org.ts`) returns
+   `requireHeaderOrgId` (`packages/server/src/platform/org.ts`) returns
    `400 { error: "org id required" }`.
 5. The SDK retried forever: `es.onerror` closed the connection and reconnected after 5 s.
 
@@ -88,7 +88,7 @@ Edge coverage added in `public-routes.test.ts`.
   server sources (`shared/org.ts`, `shared/tenant.ts`) by relative path. Server files use
   Node built-ins, incompatible with the workers package's worker-types-only tsconfig
   (`types: ["@cloudflare/workers-types"]`, `rootDir: "src"`).
-- **Fix:** Moved to `packages/server/src/shared/hmac.contract.test.ts` where node types and
+- **Fix:** Moved to `packages/server/src/platform/hmac.contract.test.ts` where node types and
   the verification middleware live. It still imports the real edge signer straight from
   workers source, so both sides of the sign↔verify contract stay covered. Also fixed
   `noUncheckedIndexedAccess` issues in the moved test.
@@ -161,5 +161,5 @@ Fixed during review:
 | Edge public routes | `packages/workers/src/routes/public-routes.ts` |
 | Edge proxy bypass | `packages/workers/src/routes/proxy.ts` |
 | Browser SDK SSE | `packages/browser-sdk/src/modules/flags.ts` |
-| Sign↔verify contract | `packages/server/src/shared/hmac.contract.test.ts` |
-| Org middleware | `packages/server/src/shared/org.ts` |
+| Sign↔verify contract | `packages/server/src/platform/hmac.contract.test.ts` |
+| Org middleware | `packages/server/src/platform/org.ts` |

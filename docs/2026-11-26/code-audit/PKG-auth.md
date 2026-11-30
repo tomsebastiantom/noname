@@ -141,7 +141,7 @@ ZITADEL only decides *membership*. That split is prose only — see `AUTH-01`.
   ([`edge-assertion.ts:137`](../../../packages/auth/src/edge-assertion.ts:137)); the decoder calls `atob`
   unguarded ([`base64.ts:21-31`](../../../packages/signing/src/base64.ts:21)). `atob("!!!")` throws
   `InvalidCharacterError` (verified: `node -e "atob('!!!')"`). The middleware awaits the wrapper with no `try`
-  ([`org.ts:85-99`](../../../packages/server/src/shared/org.ts:85)). No test covers it: the only malformed case
+  ([`org.ts:85-99`](../../../packages/server/src/platform/org.ts:85)). No test covers it: the only malformed case
   has **two** segments and fails at the length check
   ([`edge-assertion.test.ts:177-182`](../../../packages/auth/src/edge-assertion.test.ts:177)). `static-only`.
 - **Root cause:** **LRC-D** — "fail closed" is implemented by early returns in the *checks*, not by making the

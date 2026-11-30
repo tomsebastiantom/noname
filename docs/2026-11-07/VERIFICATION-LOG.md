@@ -90,7 +90,7 @@ split from `MACHINES_DEFINE`, and a CLI that can use the token. The eval service
 without borrowing a person's JWT — and cannot write them.
 
 **Code.** `packages/auth/src/{permissions,actors,write-audit,index}.ts`,
-`packages/server/src/shared/service-token.ts` (new), `domains/auth/guards.ts`,
+`packages/server/src/platform/service-token.ts` (new), `domains/auth/guards.ts`,
 `domains/machines/routes/definitions.ts`, `domains/collab/routes.ts`,
 `scripts/mint-service-token.ts` (new), `packages/cli/src/index.ts` (`--token` registered),
 `shared/service-token.test.ts` (new).
@@ -100,7 +100,7 @@ without borrowing a person's JWT — and cannot write them.
 | Check | Command | Observed |
 |---|---|---|
 | Types | `pnpm --filter @noname/{auth,server,cli} typecheck` | all clean |
-| Token + guard tests | `pnpm vitest run packages/server/src/shared/service-token.test.ts` | **8/8 passed**: round-trip, tampered payload, expiry, unknown permission, no secret, allowed read, denied write, wrong org |
+| Token + guard tests | `pnpm vitest run packages/server/src/platform/service-token.test.ts` | **8/8 passed**: round-trip, tampered payload, expiry, unknown permission, no secret, allowed read, denied write, wrong org |
 | Read integration | `pnpm exec tsx scripts/mint-service-token.ts --org <org>` then `noname eval --tenant yogastore --token <token>` | **7 pass / 0 fail / 2 skip** — `M4.machines` and `M5.vocabulary` now pass for both seeded definitions (`cart`, `inventory_reservation`) |
 | Write denial | `POST /api/machines/definitions` with the same token + HMAC headers | **403 `Forbidden`** — a read token cannot define |
 | Browser smoke | `.tools/verify-storefront.mjs` | storefront 200, `/login` 200, 0 console errors |
@@ -496,7 +496,7 @@ the audit kernel.
 
 **Code.** `packages/eval` unchanged; `packages/cli` (`--mode dev|gate|agent`, gate POST, unverified output),
 `packages/server/src/domains/eval/{gate,api,index}.ts`, `bootstrap.ts` (evidence dep),
-`packages/server/src/shared/metrics.ts` (`noname_eval_*`), `gate.test.ts`.
+`packages/server/src/platform/metrics.ts` (`noname_eval_*`), `gate.test.ts`.
 
 ### Verification
 

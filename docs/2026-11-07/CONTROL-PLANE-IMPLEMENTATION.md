@@ -32,7 +32,7 @@
 
 | Change | File |
 |---|---|
-| `x-request-id` middleware (accept upstream, else UUID; echo; span attribute) | `packages/server/src/shared/request-id.ts` (new), registered in `bootstrap.ts` **before** `orgMiddleware` |
+| `x-request-id` middleware (accept upstream, else UUID; echo; span attribute) | `packages/server/src/platform/request-id.ts` (new), registered in `bootstrap.ts` **before** `orgMiddleware` |
 | Release promote/rollback/switch write **audit** events instead of `data.actor` | `domains/release/pointer-service.ts`, `domains/release/environment-service.ts`, `domains/release/channel-service.ts` |
 | Tenant audit permission | `packages/auth/src/permissions.ts` (`AUDIT_READ`), route options in `bootstrap.ts` |
 | Audit query already exists | `domains/evidence/routes.ts` → `GET /api/evidence/audit` |

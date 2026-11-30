@@ -30,7 +30,7 @@ never-add list that includes *domain types, DTOs*, React, HTTP wrappers and conf
   mentions in `contracts/src/edge.ts` and `shared/src/index.ts`).
 - **Must never do:** grow into a `utils/` drawer, own a domain's enums, or import anything. A single `"."` export
   with one file per concept is what makes it auditable at this size.
-- **Name collision:** there is a second, unrelated "shared" — `packages/server/src/shared` — with **66 tracked
+- **Name collision:** there is a second, unrelated "shared" — `packages/server/src/platform` — with **66 tracked
   files (42 non-test)**: db, redis, metrics, event bus, canonical JSON. Two different concepts share one word
   (`SHD-04`).
 
@@ -131,7 +131,7 @@ Local root causes (`LRC-S1…S5`).
 - **Do not:** keep them "in case a consumer appears" — that is the drawer rule the README forbids.
 
 ### `SHD-04` — Two different "shared" concepts with one name: a 4-file kernel and a 66-file server platform layer
-- **Symptom:** `@noname/shared` and `packages/server/src/shared` are unrelated, both named "shared", and one is
+- **Symptom:** `@noname/shared` and `packages/server/src/platform` are unrelated, both named "shared", and one is
   16× the size of the other. An import line or a diff hunk does not tell a reader which concept is meant, and the
   kernel's README points at a general "shared packages" rationale
   ([`README.md:7`](../../../packages/shared/README.md:7)) that does not distinguish them either.
@@ -146,7 +146,7 @@ Local root causes (`LRC-S1…S5`).
   the worker).
 - **Impact at 10×:** the word stops carrying information, so every placement decision is re-argued and
   cross-package imports creep into the server layer.
-- **Fix:** rename `packages/server/src/shared` → `packages/server/src/platform` (mechanical: one import-rewrite
+- **Fix:** rename `packages/server/src/platform` → `packages/server/src/platform` (mechanical: one import-rewrite
   pass, no behaviour change) and state the kernel's scope in one sentence at the top of its README. Invariant:
   *the directory name answers "whose layer is this?", not "who uses it?".*
 - **OSS precedent:** Nx requires every lib to declare a `scope:`/`type:` tag because the directory label *is* the

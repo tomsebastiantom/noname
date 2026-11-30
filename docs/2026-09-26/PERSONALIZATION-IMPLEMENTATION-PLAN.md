@@ -119,7 +119,7 @@ Measurement is targeted and observational: report served/exposure counts and out
 5. Cart reads/updates/checkout need ownership review. The generic cart event route must reject browser or publishable-key attempts to send provider-only `PAYMENT_SUCCEEDED`/`PAYMENT_FAILED` events.
 6. Capability checkout is public to support publishable-key checkout. Signed-in checkout needs deliberate optional-JWT handling; a raw `Authorization` header reaching the origin is not verified identity.
 7. `packages/verticals/src/commerce/order-projection.ts` writes idempotent order/payment Evidence on success, but does not associate the paid cart with an account or update an audience.
-8. `packages/server/src/domains/machines/engine.ts` persists the new state before awaiting `onTransitionComplete`. Provider jobs retry, but a retry that submits `PAYMENT_SUCCEEDED` to an already-paid final cart can fail before projection re-runs. `packages/server/src/shared/event-bus.ts` is not a durable substitute: handler errors are swallowed and Redis Pub/Sub is not an outbox.
+8. `packages/server/src/domains/machines/engine.ts` persists the new state before awaiting `onTransitionComplete`. Provider jobs retry, but a retry that submits `PAYMENT_SUCCEEDED` to an already-paid final cart can fail before projection re-runs. `packages/server/src/platform/event-bus.ts` is not a durable substitute: handler errors are swallowed and Redis Pub/Sub is not an outbox.
 9. `packages/workers/src/routes/storefront.ts` caches bot schema by site + path. `packages/workers/src/renderer.ts:fetchSchema()` keys by tenant + segment (no user dimension; no current callsite found). Neither is safe for private account-specific results as-is.
 10. Existing tests cover HMAC, checkout mapping, and order Evidence, but not proxy JWT-to-HMAC identity propagation, audience storage, edge experience selection, cart-instance ownership, or audience-attributed exposure/outcome reporting.
 11. `packages/server/src/domains/analytics/` already accepts `schemaId`/`variantId`, ingests server and browser events, and calculates impression/conversion counts by variant; it has no audience/rule/binding dimensions or trusted post-exposure attribution. `packages/client/src/admin/components/analytics/AnalyticsEventsAdmin.tsx` is a generic event/aggregation view, so extend this pipeline rather than creating a second analytics system.
@@ -430,7 +430,7 @@ pnpm exec vitest run `
   packages/server/src/domains/analytics/routes/audience-performance.test.ts `
   packages/server/src/domains/analytics/browser-ingest.test.ts `
   packages/server/src/domains/flags/evaluate-context.test.ts `
-  packages/server/src/shared/hmac.contract.test.ts `
+  packages/server/src/platform/hmac.contract.test.ts `
   packages/workers/src/routes/proxy.test.ts `
   packages/verticals/src/commerce/capabilities.test.ts `
   packages/verticals/src/commerce/checkout-flow.test.ts `

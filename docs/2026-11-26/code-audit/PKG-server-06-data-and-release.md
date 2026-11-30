@@ -49,7 +49,7 @@ across orgs; mutate an audit row; or make one domain's schema change undeployabl
 | `SRV-DO-06` | S2 | OPS | Configuration sprawl (three schema lists) | `../../../packages/server/drizzle.config.ts:22` | RC-D5 |
 | `SRV-DO-07` | S2 | OPS | Ambiguous ownership (one journal, 18 owners) | `../../../packages/server/drizzle/0009_outstanding_jasper_sitwell.sql:1` | RC-D5 |
 | `SRV-DO-08` | S2 | OPS | Duplicated source of truth (DDL in app code) | `../../../packages/server/src/domains/analytics/adapters/clickhouse.ts:73` | RC-D6 |
-| `SRV-DO-09` | S2 | SCALE | Missing primitive (retention is opt-in) | `../../../packages/server/src/shared/retention.ts:55` | RC-D1 |
+| `SRV-DO-09` | S2 | SCALE | Missing primitive (retention is opt-in) | `../../../packages/server/src/platform/retention.ts:55` | RC-D1 |
 | `SRV-DO-10` | S2 | SCALE | Index designed per column, not per query | `../../../packages/server/src/domains/schedules/schema.ts:50` | RC-D5 |
 | `SRV-DO-11` | S3 | DX | Primitive obsession (unvalidated query params) | `../../../packages/server/src/domains/analytics/query-filters.ts:7` | RC-D4 |
 | `SRV-DO-12` | S3 | AX | Hidden temporal coupling (process role from env) | `../../../packages/server/src/domains/eval/index.ts:26` | RC-D2 |

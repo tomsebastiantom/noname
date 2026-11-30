@@ -66,7 +66,7 @@ locally reasonable.
 ### 🟡 Warning
 
 **[R2] Change Propagation — `server/shared` is a 407-site change hub, and tenant binding is the payload (Warning)**
-Symptom: 407 cross-domain import statements target `packages/server/src/shared/*`. The three hottest are
+Symptom: 407 cross-domain import statements target `packages/server/src/platform/*`. The three hottest are
 `shared/domain-error` (111 sites), `shared/respond` (56) and `shared/org` (45). `shared/org` is where
 `getOrgId` lives, i.e. the tenant decision is re-stated at 45 call sites instead of being resolved once.
 Source: Fowler — Refactoring — Shotgun Surgery; Hunt & Thomas — The Pragmatic Programmer — Orthogonality.

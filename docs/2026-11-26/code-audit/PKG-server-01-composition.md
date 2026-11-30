@@ -108,12 +108,12 @@ not deep-import server domain internals from seed profiles" — used by three se
   [`worker.ts:11-24`](../../../packages/server/src/worker.ts:11)), publishing runs a handler on the
   publishing replica **and** on every other replica; handlers that are not idempotent duplicate rows and
   outbound HTTP.
-- **Evidence:** [`event-bus.ts:57-62`](../../../packages/server/src/shared/event-bus.ts:57) — "Always
+- **Evidence:** [`event-bus.ts:57-62`](../../../packages/server/src/platform/event-bus.ts:57) — "Always
   deliver locally first. Redis is cross-replica fan-out, not the local delivery path" — then
   `await fanout?.publish(…)`; the receiving side
-  ([`42-52`](../../../packages/server/src/shared/event-bus.ts:42)) calls the same `dispatchLocal`. The
+  ([`42-52`](../../../packages/server/src/platform/event-bus.ts:42)) calls the same `dispatchLocal`. The
   sibling bus does the opposite and says why:
-  [`sse-manager.ts:110-118`](../../../packages/server/src/shared/sse-manager.ts:110) — "broadcasting
+  [`sse-manager.ts:110-118`](../../../packages/server/src/platform/sse-manager.ts:110) — "broadcasting
   locally as well would double-deliver". Counted: 34 publish sites, 12 subscribe sites, **23 handler
   registrations per process** (analytics subscribes to **all 43** names in `ALL_DOMAIN_EVENTS`, i.e. every
   event this server publishes —
@@ -138,7 +138,7 @@ not deep-import server domain internals from seed profiles" — used by three se
 - **Impact at 10×:** duplicate side effects scale with replica count; each new subscriber must rediscover
   this and add its own dedupe key.
 - **Fix:** make the contract singular — add `eventId` to
-  [`PublishedMessage`](../../../packages/server/src/shared/event-bus.ts:10), pass `(payload, meta)` and
+  [`PublishedMessage`](../../../packages/server/src/platform/event-bus.ts:10), pass `(payload, meta)` and
   require `scope: "cluster" | "replica"`. `cluster` subscribers claim through Redis (`SET NX
   eventId:subscriber`) or run as BullMQ jobs with `jobId = eventId`; `replica` subscribers are cache
   evictions (tenant-settings is the only legitimate one —
@@ -154,12 +154,12 @@ not deep-import server domain internals from seed profiles" — used by three se
 ### `SRV-C-03` — at-most-once delivery, no outbox; one event type needed a hand-built relay
 - **Symptom:** a crash, deploy or Redis outage silently drops events for every family except
   `machine.transition`, which has a compensating republisher. Nothing records that an event was owed.
-- **Evidence:** [`redis-fanout.ts:23-26`](../../../packages/server/src/shared/redis-fanout.ts:23) — "What
+- **Evidence:** [`redis-fanout.ts:23-26`](../../../packages/server/src/platform/redis-fanout.ts:23) — "What
   this deliberately does **not** add is an outbox or replay. Fan-out remains at-most-once… Durable delivery
-  is an architectural change". [`event-bus.ts:16-31`](../../../packages/server/src/shared/event-bus.ts:16)
+  is an architectural change". [`event-bus.ts:16-31`](../../../packages/server/src/platform/event-bus.ts:16)
   counts and logs a subscriber failure, never retries. **17 of 34** publish sites are `void
   eventBus.publish(…)`, including
-  [`aggregate-root.ts:19-22`](../../../packages/server/src/shared/aggregate-root.ts:19), so callers cannot
+  [`aggregate-root.ts:19-22`](../../../packages/server/src/platform/aggregate-root.ts:19), so callers cannot
   observe the outcome. Compensation is per-event:
   [`machines/transition-relay.ts:13`](../../../packages/server/src/domains/machines/transition-relay.ts:13)
   ("`eventBus.publish` was lost forever"), started at
@@ -217,20 +217,20 @@ not deep-import server domain internals from seed profiles" — used by three se
 - **Symptom:** for a quarter of failures clients cannot tell "invalid" from "not found" from "the IdP said
   no" — all arrive as `500 {"error":"Internal server error"}` with no `code`; swallowed failures are
   uncountable.
-- **Evidence:** taxonomy is [`domain-error.ts:3-52`](../../../packages/server/src/shared/domain-error.ts:3)
+- **Evidence:** taxonomy is [`domain-error.ts:3-52`](../../../packages/server/src/platform/domain-error.ts:3)
   (6 subclasses); the mapper is
-  [`error-handler.ts:6-21`](../../../packages/server/src/shared/error-handler.ts:6) — only `DomainError` and
+  [`error-handler.ts:6-21`](../../../packages/server/src/platform/error-handler.ts:6) — only `DomainError` and
   Postgres `23505`, everything else falls to
   [`bootstrap.ts:168-173`](../../../packages/server/src/bootstrap.ts:168). Counted: **123** `throw new
   Error(` (113 in `domains/`, 5 `shared/`, 5 `bootstrap.ts`) versus **360** taxonomy throws
   (`ValidationError` 145, `ServiceUnavailableError` 75, `NotFoundError` 52, `StorageError` 40,
   `ConflictError` 33, `UnauthorizedError` 9, `DomainError` 6) → **25% unclassified**. Two classes sit
-  outside it: [`zitadel-token.ts:22`](../../../packages/server/src/shared/zitadel-token.ts:22)
+  outside it: [`zitadel-token.ts:22`](../../../packages/server/src/platform/zitadel-token.ts:22)
   `ZitadelTokenError` (carries the IdP `status` 401/403/502 but is not a `DomainError`) and
   [`notifications/adapters/provider-error.ts:8`](../../../packages/server/src/domains/notifications/adapters/provider-error.ts:8).
   Swallowing in `domains/`: **176** `catch` blocks, **160** with neither a `throw` nor a `.inc(` in the next
   four lines; only **3** failure sites are instrumented
-  ([`metrics.ts:71-90`](../../../packages/server/src/shared/metrics.ts:71)).
+  ([`metrics.ts:71-90`](../../../packages/server/src/platform/metrics.ts:71)).
 - **Root cause:** LRC-5.
 - **Impact now:** returning `null` from `handleDomainError` is a universal escape hatch, so `throw new
   Error` is always "valid"; a catch that logs is indistinguishable from one that ignores.
@@ -249,8 +249,8 @@ not deep-import server domain internals from seed profiles" — used by three se
 - **Symptom:** correctness depends on import order and on the root having called the right setter before the
   first request; neither is checkable by the type system.
 - **Evidence:** 14 module-scope `let` —
-  [`agent-grant-resolver.ts:16`](../../../packages/server/src/shared/agent-grant-resolver.ts:16),
-  [`agent-registry-resolver.ts:14`](../../../packages/server/src/shared/agent-registry-resolver.ts:14),
+  [`agent-grant-resolver.ts:16`](../../../packages/server/src/platform/agent-grant-resolver.ts:16),
+  [`agent-registry-resolver.ts:14`](../../../packages/server/src/platform/agent-registry-resolver.ts:14),
   `event-bus.ts:13,14`, `lifecycle.ts:14`, `metrics.ts:110,197`, `redis-counter.ts:10`,
   `redis-fanout-status.ts:6`, `sse-manager.ts:39,40`, `index.ts:68`, `tracing.ts:36`, `worker.ts:34`. 6
   mutable module collections: `agent-userinfo.ts:10` (a `Map` keyed by `token.slice(-40)`, TTL checked on
@@ -261,8 +261,8 @@ not deep-import server domain internals from seed profiles" — used by three se
   documented, not enforced — [`load-env.ts:18-20`](../../../packages/server/src/load-env.ts:18) "must be
   imported before any module that reads `process.env` at import time (for example `shared/org.ts`, which
   captures `WORKER_SERVER_SECRET` at module scope)", matching
-  [`org.ts:29`](../../../packages/server/src/shared/org.ts:29). A missing resolver **fails closed but
-  silently**: [`agent-grant-resolver.ts:31`](../../../packages/server/src/shared/agent-grant-resolver.ts:31)
+  [`org.ts:29`](../../../packages/server/src/platform/org.ts:29). A missing resolver **fails closed but
+  silently**: [`agent-grant-resolver.ts:31`](../../../packages/server/src/platform/agent-grant-resolver.ts:31)
   `if (!resolver) return null` → every agent token rejected as `no_grant`.
 - **Root cause:** LRC-6.
 - **Impact now:** a test importing `shared/agent-*` in isolation runs a silently different system;
@@ -285,12 +285,12 @@ domains, observability, lifecycle ownership, late-bound seams, encoding corrupti
 ## 4. What is already right (protect it)
 
 - **`shared/redis-fanout.ts` is the best module in scope:** liveness from connection events rather than
-  object identity ([`9-14`](../../../packages/server/src/shared/redis-fanout.ts:9)), bounded publish that
-  never rejects ([`16-21`](../../../packages/server/src/shared/redis-fanout.ts:16)), and the absence of an
-  outbox written down ([`23-26`](../../../packages/server/src/shared/redis-fanout.ts:23)). Keep the code;
+  object identity ([`9-14`](../../../packages/server/src/platform/redis-fanout.ts:9)), bounded publish that
+  never rejects ([`16-21`](../../../packages/server/src/platform/redis-fanout.ts:16)), and the absence of an
+  outbox written down ([`23-26`](../../../packages/server/src/platform/redis-fanout.ts:23)). Keep the code;
   change its consumer contract.
 - **`shared/observability.ts` keeps readiness pure and structural** — "Structural, so `shared/` does not
-  take a dependency on a domain module" ([`20`](../../../packages/server/src/shared/observability.ts:20)) —
+  take a dependency on a domain module" ([`20`](../../../packages/server/src/platform/observability.ts:20)) —
   with 60 lines of tests. Any kernel extraction (`SRV-C-08`) must preserve this.
 - **The route-pattern metric label is already cardinality-safe and says so**
   ([`bootstrap.ts:151-166`](../../../packages/server/src/bootstrap.ts:151), "never the raw URL"). Do not
@@ -319,16 +319,16 @@ domains, observability, lifecycle ownership, late-bound seams, encoding corrupti
    string literal passed to `eventBus.publish(` appears in `DOMAIN_EVENT_SOURCES` and `publish` has no
    `| string` (2 literals — `SRV-C-09`); no file contains `U+FFFD`, `â€` or `â†’` (245 files — `SRV-C-12`).
 2. **Biome import ban, per directory.** In the existing root [`biome.json`](../../../biome.json) add an
-   `overrides` entry for `packages/server/src/shared/**` enabling `style.noRestrictedImports` with
+   `overrides` entry for `packages/server/src/platform/**` enabling `style.noRestrictedImports` with
    `patterns: [{ group: ["../domains/**"] }]` — `SRV-C-07` becomes unmergeable at pre-commit.
 3. **Delivery-contract test.** Extend
-   [`shared/event-bus.test.ts`](../../../packages/server/src/shared/event-bus.test.ts) with "a `scope:
+   [`shared/event-bus.test.ts`](../../../packages/server/src/platform/event-bus.test.ts) with "a `scope:
    cluster` subscriber runs once when two replicas dispatch the same `eventId`" and "publishing does not
    invoke local handlers twice when fan-out is active" — the assertions the module cannot pass today
    (`SRV-C-02`).
 4. **Error-taxonomy gate.** In `architecture.test.ts`, assert no file under `packages/server/src/domains/**`
    matches `throw new Error(` (allow-list the pre-boot assertions in `bootstrap.ts`/`drizzle.ts`); add
-   `packages/server/src/shared/domain-error.test.ts` (new) with `expectTypeOf` that `mapError` returns a
+   `packages/server/src/platform/domain-error.test.ts` (new) with `expectTypeOf` that `mapError` returns a
    non-`500` status for every member of `AppErrorKind` (fails today at 113 sites — `SRV-C-05`).
 5. **CI wiring.** All of the above runs under the existing `pnpm test`; add `pnpm --filter @noname/server
    test` to the required checks beside `pnpm lint`, so the guards run on the same commit as the smoke tests.

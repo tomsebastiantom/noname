@@ -77,14 +77,14 @@ The current source deliberately owns commerce across `packages/verticals/src/com
 ### 10. `docs/2026-08-23/SSE-AUTH-ISSUES-ROOT-CAUSES.md`
 - **Classification:** historical.
 - **Implementation status:** Signed flag stream tickets, edge bypass/public route, abort-aware stream loop, contract-test relocation, and stale-test cleanup are present and covered by current source/tests.
-- **Evidence:** `packages/server/src/domains/flags/routes/stream.ts`, `packages/browser-sdk/src/modules/flags.ts`, `packages/workers/src/routes/{proxy.ts,public-routes.ts}`, `packages/server/src/shared/hmac.contract.test.ts`, stream tests.
+- **Evidence:** `packages/server/src/domains/flags/routes/stream.ts`, `packages/browser-sdk/src/modules/flags.ts`, `packages/workers/src/routes/{proxy.ts,public-routes.ts}`, `packages/server/src/platform/hmac.contract.test.ts`, stream tests.
 - **Stale claims:** Commit ID and 140/509 test totals describe the August run, not today’s baseline.
 - **Disposition:** Leave as historical incident report.
 
 ### 11. `docs/2026-08-23/SHARED-SECRET-STRATEGY.md`
 - **Classification:** design-reference.
 - **Implementation status:** Still a proposal: no canonical `env/.env.shared`, `secrets:sync`, `secrets:check`, or fingerprint logging was found. Independent `WORKER_SERVER_SECRET` use remains in worker/server/seeding code.
-- **Evidence:** `packages/workers/src/types.ts`, `packages/workers/src/hmac.ts`, `packages/server/src/shared/org.ts`, `packages/seeding/src/profiles/*`, package manifests/scripts.
+- **Evidence:** `packages/workers/src/types.ts`, `packages/workers/src/hmac.ts`, `packages/server/src/platform/org.ts`, `packages/seeding/src/profiles/*`, package manifests/scripts.
 - **Stale claims:** None if “Proposal—not yet implemented” remains true; acceptance criteria are unfulfilled.
 - **Disposition:** Leave as proposal; do not label it implemented.
 
@@ -209,7 +209,7 @@ The current source deliberately owns commerce across `packages/verticals/src/com
 ### 28. `docs/MANUAL-VERIFICATION-CHECKLIST.md`
 - **Classification:** current.
 - **Implementation status:** Correctly functions as a living, dated manual-verification log. Items remain open checks rather than claims that all behavior is shipped; source paths for workers, Redis fan-out, collab, and rich text are present.
-- **Evidence:** `packages/server/src/shared/worker-runtime.ts`, `redis-fanout-status.ts`, collab/rich-text sources and tests, worker manifests.
+- **Evidence:** `packages/server/src/platform/worker-runtime.ts`, `redis-fanout-status.ts`, collab/rich-text sources and tests, worker manifests.
 - **Stale claims:** Individual August entries and linked decision records are historical; unchecked manual checks must not be mistaken for defects or completed verification.
 - **Disposition:** Leave as living checklist; append new results rather than rewriting old entries.
 

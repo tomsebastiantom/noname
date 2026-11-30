@@ -239,7 +239,7 @@ requirement will actively defend a bug. The forged-credential test (`4e48dc0`) i
 it asserts the *property* (forged claims never become identity) rather than the mechanism.
 
 **Correction (2026-10-15).** An earlier draft of this section claimed
-`packages/server/src/shared/shared.test.ts:5` is racy, asserting a "scheduling accident" because
+`packages/server/src/platform/shared.test.ts:5` is racy, asserting a "scheduling accident" because
 `publish` is fire-and-forget. That was wrong and is retracted here rather than quietly deleted.
 `publish` awaits `dispatchLocal`, which awaits each handler, so the assertion *is* deterministic and
 correct. The observed failure was a **timeout**, not a failed assertion: the test's dynamic
