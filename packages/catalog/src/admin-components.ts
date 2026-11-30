@@ -778,3 +778,16 @@ export {
   mediaFieldLabelsSchema,
   referenceFieldLabelsSchema,
 } from "./shared";
+
+/**
+ * Inferred prop types for the admin component family.
+ *
+ * The renderer used to declare these by hand, and the two disagreed: `description` is optional there and
+ * required-nullable in the schema (CAT-02). A consumer now imports the schema's own type.
+ */
+export type AdminComponentProps<K extends keyof typeof adminComponentSchemas> =
+  (typeof adminComponentSchemas)[K] extends { props: infer P }
+    ? P extends { _output: infer O }
+      ? O
+      : never
+    : never;

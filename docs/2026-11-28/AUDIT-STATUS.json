@@ -76,8 +76,8 @@
     "Verified 2026-11-29: layout create/update validate metadata before persisting; the catalog schema validator is not the write gate."
   ],
   "CAT-02": [
-    "OPEN",
-    "Verified 2026-11-29: components/actions are hand-written; no type generation from the zod schemas."
+    "PARTIAL",
+    "2026-11-30: the schema is the type source for the two components whose copies had already drifted, and the duplicated schemas are deleted. (1) `@noname/catalog` exports inferred prop types — `AdminComponentProps<K>`/`CommerceComponentProps<K>` derived from each component's zod schema, plus `HeroProps`. (2) The client's registerComponent catalog restated `Hero` and `ProductCard` by hand (with the dead `ctaLabel` spelling) — both entries are deleted and the catalog consumes `commerceComponentSchemas` instead. (3) The commerce renderer's hand-written `HeroProps` is replaced by the inferred one. Tests: catalog/schema-derived-types.test.ts (hero props parse from the live schema, the dead spelling is rejected, the admin shell's required field is required). Remaining: the other 20 hand-written prop declarations (9 inline `ComponentCtx<{…}>` and 11 named `*Props`) still restate their schemas; converting them is mechanical but wide, and the guard that would catch a new hand-written copy does not exist yet."
   ],
   "CAT-03": [
     "OPEN",

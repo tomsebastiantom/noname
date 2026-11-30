@@ -1,28 +1,8 @@
 import { shadcnComponentDefinitions } from "@json-render/shadcn/catalog";
+import { commerceComponentSchemas } from "@noname/catalog";
 import { z } from "zod";
 
 const baseComponentSchemas = {
-  Hero: {
-    props: z.object({
-      title: z.string(),
-      subtitle: z.string().nullable(),
-      image: z.string().nullable(),
-      ctaLabel: z.string().nullable(),
-      ctaAction: z.string().nullable(),
-    }),
-    slots: [],
-    description: "Full-width hero banner with title, image, and CTA",
-  },
-  ProductCard: {
-    props: z.object({
-      title: z.string(),
-      price: z.number(),
-      image: z.string().nullable(),
-      description: z.string().nullable(),
-    }),
-    slots: [],
-    description: "Product card with image, title, price, and description",
-  },
   GridBase: {
     props: z.object({
       columns: z.number().min(1).max(6).default(3),
@@ -75,4 +55,7 @@ export const componentSchemas = {
   // Our base schemas are canonical — spread after shadcn so they win name conflicts.
   ...shadcnComponentDefinitions,
   ...baseComponentSchemas,
+  // Commerce components come from the catalogue; restating them here is how ctaLabel/ctaText drifted (CAT-02).
+  Hero: commerceComponentSchemas.Hero,
+  ProductCard: commerceComponentSchemas.ProductCard,
 };

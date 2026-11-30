@@ -110,3 +110,5 @@ export function validateCatalogElement(element: ElementLike): CatalogValidation 
     .join("; ");
   return { ok: false, reason: `invalid props for "${type}": ${issues}` };
 }
+export type { AdminComponentProps } from "./admin-components";
+export type { CommerceComponentProps, HeroProps } from "./commerce-props";

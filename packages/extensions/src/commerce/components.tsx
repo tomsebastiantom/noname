@@ -21,14 +21,8 @@ function renderDescription(description: unknown) {
   return <RichTextRenderer document={description} className="mt-1 text-sm text-muted-foreground" />;
 }
 
-type HeroProps = {
-  title: string;
-  subtitle: string | null;
-  ctaText: string | null;
-  imageAlt: string | null;
-  image: string | null;
-  ctaAction: string | null;
-};
+// Inferred from the catalogue schema: a hand-written copy is how `ctaLabel`/`ctaText` drifted (CAT-02).
+type HeroProps = import("@noname/catalog").HeroProps;
 
 export function Hero({ props, emit }: ComponentCtx<HeroProps>) {
   const labels = props;

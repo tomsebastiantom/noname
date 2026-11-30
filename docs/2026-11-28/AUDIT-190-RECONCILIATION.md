@@ -24,11 +24,11 @@ generated from the status JSON; the summary is computed from the rows.
 
 | Severity | Findings | Fixed | Partial | Open | Unverified |
 |---|---|---|---|---|---|
-| S1 | 37 | 11 | 14 | 12 | 0 |
+| S1 | 37 | 11 | 15 | 11 | 0 |
 | S2 | 94 | 48 | 22 | 24 | 0 |
 | S3 | 54 | 20 | 21 | 13 | 0 |
 | S4 | 5 | 5 | 0 | 0 | 0 |
-| **total** | **190** | **84** | **57** | **49** | **0** |
+| **total** | **190** | **84** | **58** | **48** | **0** |
 
 ## S1 (37)
 
@@ -38,7 +38,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `BSDK-01` | browser-sdk | SEC | Redaction decided per module: raw URL in two, raw text in replay | analytics.ts:89; errors.ts:73; replay.ts:107-111 | **FIXED** | Verified 2026-11-29: the cited modules (analytics.ts/errors.ts/replay.ts) no longer exist; the SDK is index.ts + types.ts. The per-module redaction split is gone with them. |
 | `BSDK-02` | browser-sdk | SEC | 8 of 32 option leaves never consulted; consumer disables DNT | types.ts:139-186 vs index.ts | **PARTIAL** | Verified 2026-11-29: `breadcrumbsEnabled` (types.ts:149) and `respectGPC` (types.ts:182) are declared and never referenced by the implementation; other option leaves are consumed. |
 | `CAT-01` | catalog | AX | Loose layering (layer bypass): validator not on the write path | layout-helpers.ts:14-18 vs index.ts:95-111 | **PARTIAL** | Verified 2026-11-29: layout create/update validate metadata before persisting; the catalog schema validator is not the write gate. |
-| `CAT-02` | catalog | AX | Duplicated source of truth: schemas do not generate types | 21 hand-written prop shapes vs 63 schemas | **OPEN** | Verified 2026-11-29: components/actions are hand-written; no type generation from the zod schemas. |
+| `CAT-02` | catalog | AX | Duplicated source of truth: schemas do not generate types | 21 hand-written prop shapes vs 63 schemas | **PARTIAL** | 2026-11-30: the schema is the type source for the two components whose copies had already drifted, and the duplicated schemas are deleted. (1) `@noname/catalog` exports inferred prop types — `AdminComponentProps<K>`/`CommerceComponentProps<K>` derived from each component's zod schema, plus `HeroProps`. (2) The client's registerComponent catalog restated `Hero` and `ProductCard` by hand (with the dead `ctaLabel` spelling) — both entries are deleted and the catalog consumes `commerceComponentSchemas` instead. (3) The commerce renderer's hand-written `HeroProps` is replaced by the inferred one. Tests: catalog/schema-derived-types.test.ts (hero props parse from the live schema, the dead spelling is rejected, the admin shell's required field is required). Remaining: the other 20 hand-written prop declarations (9 inline `ComponentCtx<{…}>` and 11 named `*Props`) still restate their schemas; converting them is mechanical but wide, and the guard that would catch a new hand-written copy does not exist yet. |
 | `CLI-03` | client | SEC | Trust boundary not stated: remote component code runs in the origin with no integrity check | catalog-loader.ts:96-97; mf-init.ts:40 vs package.json:19 | **OPEN** | Verified 2026-11-29: remote components run in the origin; no integrity or origin restriction. |
 | `CON-01` | contracts | AX | Leaky abstraction: the schema never runs at the boundary | api.ts:96-102 | **PARTIAL** | 2026-11-29: the boundary parses where a schema exists. The client bundle can now consume `@noname/contracts` at runtime (`rspack` includes `contracts/src` and aliases the package), the transport gained `apiFetchDataParsed(url, schema)`, and both edge consumers use it — the page loader parses `edgeSchemaResponseSchema` and the admin panel prefetch `safeParse`s it, so a drifted payload fails with the field path instead of becoming undefined. Tests: client/lib/api-parsed.test.ts (valid, missing field, wrong shape, missing envelope) and client/lib/boundary-parse.test.ts (no cast remains at those sites). Live: 6/6 paths, including storefront/admin loads that go through the parse. Remaining: the other ~296 routes still cast; that allowlist is CON-03's work. |
 | `DOC-01` | documents | DDD | Missing value object — no schema version | schema.ts:30-32 | **OPEN** | Verified 2026-11-29: no `schemaVersion` anywhere under `domains/documents`; rows carry an optimistic `version` only. |
