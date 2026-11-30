@@ -51,7 +51,7 @@ export const EDITOR_COMPONENT_OVERRIDES: Record<string, EditorComponentOverride>
   ProductGrid: {
     label: "Product grid",
     preferredParentType: "StackBase",
-    seedConfig: { minColumnWidthPx: 260, gap: 20 },
+    // `minColumnWidthPx`/`gap` come from the schema's defaults; only labels are seeded here.
     seedLabels: { title: "Featured products", description: null },
   },
   ProductCard: {
@@ -94,7 +94,6 @@ export const EDITOR_COMPONENT_OVERRIDES: Record<string, EditorComponentOverride>
   CartDrawer: {
     label: "Cart drawer",
     preferredParentType: "StackBase",
-    seedConfig: { currency: "CAD" },
     seedLabels: {
       title: "Your cart",
       openLabel: "Open cart",
@@ -113,7 +112,6 @@ export const EDITOR_COMPONENT_OVERRIDES: Record<string, EditorComponentOverride>
   CheckoutButton: {
     label: "Checkout button",
     preferredParentType: "StackBase",
-    seedConfig: { variant: "primary" },
     seedLabels: {
       checkoutLabel: "Checkout",
       loadingLabel: "Preparing checkout…",
