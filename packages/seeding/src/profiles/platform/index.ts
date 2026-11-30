@@ -447,46 +447,49 @@ async function ensureNotificationEmailTemplates(): Promise<void> {
 
 async function ensureAuthProviderContentType(): Promise<void> {
   const iconField = authProviderContentType.fields.find((f) => f.key === "icon");
-  const { data: types } = await api<{ data: { name: string }[] }>(
-    "GET",
-    "/api/documents/content-types",
-  );
-  const existing = types.find((t) => t.name === "auth_provider");
-
-  if (existing) {
-    const { data: typeDef } = await api<{ data: { schema: typeof authProviderContentType } }>(
-      "GET",
-      "/api/documents/content-types/auth_provider",
-    );
-    const hasIcon = typeDef.schema.fields.some((f) => f.key === "icon");
-    const oauthOptional = [
-      "client_id",
-      "client_secret",
-      "authorization_endpoint",
-      "token_endpoint",
-      "user_endpoint",
-    ].every((key) => {
-      const field = typeDef.schema.fields.find((f) => f.key === key);
-      return !field || field.required === false;
-    });
-    if ((!hasIcon && iconField) || !oauthOptional) {
+  await ensure<{ name: string }>({
+    label: "content type",
+    key: "auth_provider",
+    list: async () => {
+      const { data: types } = await api<{ data: { name: string }[] }>(
+        "GET",
+        "/api/documents/content-types",
+      );
+      return types;
+    },
+    identify: (type) => type.name,
+    // Current = the icon field exists as the schema declares it, and the OAuth fields are optional.
+    needsUpdate: async () => {
+      const { data: typeDef } = await api<{ data: { schema: typeof authProviderContentType } }>(
+        "GET",
+        "/api/documents/content-types/auth_provider",
+      );
+      const hasIcon = typeDef.schema.fields.some((f) => f.key === "icon");
+      const oauthOptional = [
+        "client_id",
+        "client_secret",
+        "authorization_endpoint",
+        "token_endpoint",
+        "user_endpoint",
+      ].every((key) => {
+        const field = typeDef.schema.fields.find((f) => f.key === key);
+        return !field || field.required === false;
+      });
+      return Boolean((!hasIcon && iconField) || !oauthOptional);
+    },
+    create: async () => {
+      await api("POST", "/api/documents/content-types", {
+        name: "auth_provider",
+        schema: authProviderContentType,
+      });
+    },
+    update: async () => {
       await api("PUT", "/api/documents/content-types/auth_provider", {
         schema: authProviderContentType,
       });
-      console.log("auth_provider content type schema synced.");
-    } else {
-      console.log("auth_provider content type already exists.");
-    }
-    return;
-  }
-
-  await api("POST", "/api/documents/content-types", {
-    name: "auth_provider",
-    schema: authProviderContentType,
+    },
   });
-  console.log("auth_provider content type created.");
 }
-
 interface UploadedAssetRow {
   id: string;
   key: string;
