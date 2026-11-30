@@ -51,6 +51,7 @@ import { createCollabAutomergeChunkStore } from "./domains/collab/collab-automer
 import { createDocumentsDomain, createStorefrontContentRoutes } from "./domains/documents";
 import { createPostgresDocumentStorage } from "./domains/documents/adapters/postgres";
 import { createAssetStorage } from "./domains/documents/assets/binary";
+import { documents as documentsTable } from "./domains/documents/schema";
 import { ensureLayoutDefaults } from "./domains/documents/services/layout-defaults";
 import { createEdgeDomain } from "./domains/edge";
 import { createEvalDomain } from "./domains/eval";
@@ -651,7 +652,17 @@ export async function createApp(): Promise<Hono> {
       );
     }
 
-    // The IdP org goes first: if that fails, the rows still explain what exists rather than leaving an orphan identity.
+    // Order matters, and the old order was wrong: the IdP org was deleted first, so a failure afterwards left the org
+    // gone and the rows present — a failed purge that had already destroyed the only recoverable reference.
+    //
+    // Data plane first, then the irreversible external delete, then the control rows. Every step is idempotent, so a
+    // retry resumes instead of repeating.
+    //
+    // The documents table is what made the old list stale: it holds the `tenant_settings` row that `/resolve/:slug`
+    // reads, plus every content, layout and asset row the storefront serves. Purging the IdP while those survived is why
+    // a purged tenant kept answering (SRV-ID-07).
+    await db.delete(documentsTable).where(eq(documentsTable.orgId, orgId));
+
     await deleteZitadelOrg(orgId);
 
     await db.delete(tenantProvisioningTable).where(eq(tenantProvisioningTable.orgId, orgId));

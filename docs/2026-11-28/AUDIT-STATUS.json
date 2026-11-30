@@ -664,8 +664,8 @@
     "Fixed 2026-11-29: both writers now default to `pending` — the directory adapter (`?? \"pending\"`) and the column default (migration 0032), so a tenant is not eligible for releases merely because a row exists. The platform upsert route accepts an explicit `provisioningState` so onboarding and backfill state their intent. Tests: tenant-registry/adapters/postgres.test.ts (pending by default, explicit state kept)."
   ],
   "SRV-ID-07": [
-    "OPEN",
-    "Verified 2026-11-29: `purgeTenant` deletes only ZITADEL + provisioning/directory rows; documents and the Redis manifest survive and `/resolve/:slug` keeps serving the slug."
+    "PARTIAL",
+    "2026-11-30: purge now removes the data plane. `purgeTenant` deleted the IdP org and the provisioning/directory rows but not the tenant's `documents` rows — which include the `tenant_settings` row that `/resolve/:slug` reads, so a purged store kept answering storefront traffic. It now deletes `documents` for the org, and does so **before** `deleteZitadelOrg`, because the old order destroyed the only recoverable reference and could then fail. Tests: server/tenant-purge-order.test.ts (documents deleted; the delete precedes the IdP call; the control rows still removed) — it fails on the parent, which deleted neither. Remaining: the Redis catalog manifest the finding also names no longer exists (the manifest is composed from settings and the release pointer since the manifest-store removal), so that half is stale; and the purge itself is still a sequence of independent statements rather than one transaction with a retry record — a failure between steps resumes on retry because every step is idempotent, but nothing records the attempt."
   ],
   "SRV-ID-08": [
     "PARTIAL",
