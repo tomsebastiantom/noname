@@ -26,9 +26,9 @@ generated from the status JSON; the summary is computed from the rows.
 |---|---|---|---|---|---|
 | S1 | 37 | 8 | 12 | 17 | 0 |
 | S2 | 94 | 38 | 18 | 38 | 0 |
-| S3 | 54 | 11 | 11 | 32 | 0 |
+| S3 | 54 | 11 | 12 | 31 | 0 |
 | S4 | 5 | 3 | 0 | 2 | 0 |
-| **total** | **190** | **60** | **41** | **89** | **0** |
+| **total** | **190** | **60** | **42** | **88** | **0** |
 
 ## S1 (37)
 
@@ -188,7 +188,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `CLI2-01` | cli | SM | Dead code / two argument parsers in one package | index.ts:76-94 | **OPEN** | 16 `.option()` calls feed a hand-rolled parseArgs knowing 15 names. |
 | `CLI2-02` | cli | AX | Inconsistent error taxonomy — seven `fetch` sites, three failure policies | eval.ts:201-217 | **OPEN** | Seven bare fetches remain with no timeout and mixed swallow policies; no `src/http.ts`. |
 | `CLI-10` | client | AX | One admin screen mounts two independent json-render stores | admin-platform-view.tsx:71 + :43-48; admin-layout.ts:49-61 | **OPEN** | AdminPlatformView and CatalogUiShell each keep a store; title still copied. |
-| `CON-04` | contracts | AX | The shared envelope is a convention, not a contract | respond.ts:4-18 | **OPEN** | Verified 2026-11-29: the envelope is hard-coded in `shared/respond.ts`; the client re-declares `ApiErrorBody` and throws a bare `Error` on missing data; `@noname/contracts` exports no envelope schema. |
+| `CON-04` | contracts | AX | The shared envelope is a convention, not a contract | respond.ts:4-18 | **PARTIAL** | 2026-11-29: the envelope is a schema, not a convention. `@noname/contracts/envelope` declares `apiSuccessSchema`, `apiErrorSchema` (with an optional machine-readable `code`) and `apiDeletedSchema` plus `parseApiData`; the server's `ok`/`created`/`error`/`notFound`/`deleted` parse their own output on the way out, and the client's `unwrapData`/error reader parse with the same schemas — a bare array now fails as "not a { data } envelope" instead of a bare "Missing data". Tests: contracts/envelope.test.ts (bare payloads rejected) and server/shared/respond.test.ts (every helper's output satisfies the contract, code preserved, 201/503 statuses). Remaining: routes do not pass a `code` yet, so clients still fall back to matching the human message in a few places. |
 | `CON-05` | contracts | AX | `LayoutRenderAs` declared four times | edge.ts:22 vs 3 hand copies | **OPEN** | Verified 2026-11-29: the canonical edge type is hand-copied three times (client `use-app-page-loader`, `layout-defaults`, `documents/ports/layout.ts`). |
 | `CON-06` | contracts | DX | Drift test asserts the schema, never the producer | service.test.ts:310 | **OPEN** | Verified 2026-11-29: edge tests parse the in-memory object directly; no JSON round-trip or strict key-set assertion exists. |
 | `DOC-05` | documents | DDD | Ubiquitous-language drift (two fallback rules) | locale.ts:13-15 | **FIXED** | Fixed 2026-11-29: `pickLocalizedValue` falls back exact locale -> tenant default -> base language -> lexicographically first key, instead of insertion order (which JSONB does not preserve); the forms label fallback sorts its keys too. Tests: documents/locale-deterministic.test.ts (base-language preference, order-independent fallback, exact/default precedence, forms fallback). |

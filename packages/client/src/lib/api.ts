@@ -1,9 +1,9 @@
+import { apiErrorSchema, apiSuccessSchema } from "@noname/contracts";
+import type { z } from "zod";
 import { apiHeaders, redirectToLoginAfterUnauthorized } from "../auth/session";
 
-export interface ApiErrorBody {
-  error?: string;
-  message?: string;
-}
+/** The error envelope, from the contract (falls back to the legacy `message` key for older routes). */
+export type ApiErrorBody = z.infer<typeof apiErrorSchema> & { message?: string };
 
 const AUTH_REQUIRED_MESSAGE =
   "Please sign in to edit this page (admin@zitadel.localhost on yogastore.localhost:5173).";
@@ -71,8 +71,15 @@ async function readApiError(res: Response): Promise<never> {
   }
   let message = `HTTP ${res.status}`;
   try {
-    const body = (await res.json()) as ApiErrorBody;
-    message = body.error ?? body.message ?? message;
+    const json = (await res.json()) as unknown;
+    const parsed = apiErrorSchema.safeParse(json);
+    if (parsed.success) {
+      message = parsed.data.error;
+    } else if (json && typeof json === "object" && "message" in json) {
+      // Older/proxy responses still use `message`; the contract prefers `error`.
+      const legacy = (json as { message?: unknown }).message;
+      if (typeof legacy === "string") message = legacy;
+    }
   } catch {
     // Non-JSON error body — keep status message.
   }
@@ -123,12 +130,17 @@ export async function apiFetchOptional<T>(url: string, init: RequestInit = {}): 
   return (await res.json()) as T;
 }
 
-/** Unwrap `{ data: T }` envelope from API responses. */
-export function unwrapData<T>(body: { data?: T }): T {
-  if (body.data === undefined) {
-    throw new Error("Missing data in API response");
+/**
+ * Unwrap `{ data: T }` from an API response, using the contract's envelope schema.
+ *
+ * A bare array or a differently-named key now fails as "not an envelope" rather than a bare "Missing data".
+ */
+export function unwrapData<T>(body: unknown): T {
+  const parsed = apiSuccessSchema.safeParse(body);
+  if (!parsed.success) {
+    throw new Error("Response is not a { data } envelope");
   }
-  return body.data;
+  return parsed.data.data as T;
 }
 
 /**
@@ -152,7 +164,13 @@ export async function apiFetchDataParsed<T>(
   try {
     return schema.parse(unwrapData(await apiFetch<{ data?: unknown }>(url, init)));
   } catch (error) {
-    if (error instanceof Error && /Missing data in API response/.test(error.message)) throw error;
+    // Envelope failures are already precise; do not wrap them as a payload mismatch.
+    if (
+      error instanceof Error &&
+      /not a \{ data \} envelope|Missing data in API response/.test(error.message)
+    ) {
+      throw error;
+    }
     throw new Error(
       `API response from ${url} did not match its contract: ${describeParseError(error)}`,
     );

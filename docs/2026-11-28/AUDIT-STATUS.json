@@ -172,8 +172,8 @@
     "2026-11-29: flags, the finding's own example, now has one contract — `@noname/contracts/flags` declares the type/status enums, the wire DTO, the public projection and the route paths. The server's `FlagType`/`FlagStatus` come from it; the client's `FlagRow` is the contract type and `listFlags()` parses it, as does the public-flags load. Tests: server/flags/contract.test.ts (service output and public projection parse; an unknown status is rejected) and client/admin/flags-contract.test.ts (a row missing status rejects instead of rendering empty). Remaining: audiences and reports still cast inline, and the ~158 client path literals need migrating to the route constants one family at a time."
   ],
   "CON-04": [
-    "OPEN",
-    "Verified 2026-11-29: the envelope is hard-coded in `shared/respond.ts`; the client re-declares `ApiErrorBody` and throws a bare `Error` on missing data; `@noname/contracts` exports no envelope schema."
+    "PARTIAL",
+    "2026-11-29: the envelope is a schema, not a convention. `@noname/contracts/envelope` declares `apiSuccessSchema`, `apiErrorSchema` (with an optional machine-readable `code`) and `apiDeletedSchema` plus `parseApiData`; the server's `ok`/`created`/`error`/`notFound`/`deleted` parse their own output on the way out, and the client's `unwrapData`/error reader parse with the same schemas — a bare array now fails as \"not a { data } envelope\" instead of a bare \"Missing data\". Tests: contracts/envelope.test.ts (bare payloads rejected) and server/shared/respond.test.ts (every helper's output satisfies the contract, code preserved, 201/503 statuses). Remaining: routes do not pass a `code` yet, so clients still fall back to matching the human message in a few places."
   ],
   "CON-05": [
     "OPEN",

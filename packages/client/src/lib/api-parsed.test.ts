@@ -55,11 +55,11 @@ describe("apiFetchDataParsed", () => {
     );
   });
 
-  it("still reports a missing envelope as a missing envelope", async () => {
+  it("names the envelope when the body has none", async () => {
     respond({});
 
     await expect(apiFetchDataParsed("/api/edge/schema/x", contract)).rejects.toThrow(
-      /Missing data in API response/,
+      /not a \{ data \} envelope/,
     );
   });
 });
