@@ -1,7 +1,6 @@
 import { createTool } from "@mastra/core/tools";
 import { layoutSpecsEqual, normalizeLayoutSpec } from "@noname/documents";
 import { z } from "zod";
-import { recordDocumentOp } from "../../../../platform/document-audit";
 import { StorageError } from "../../../../platform/domain-error";
 import type { AuthorizationPort } from "../../../auth/ports";
 import type { LayoutCollabRoomManager } from "../../../collab";
@@ -84,7 +83,7 @@ export function createPatchLayoutDraftTool(
       async function recordCollabAudit(previousSpec: Record<string, unknown>): Promise<void> {
         if (!audit) return;
         const row = await deps.layout.get(orgId, layoutDocumentId);
-        await recordDocumentOp(deps.storage, {
+        await deps.storage.recordDocumentOp({
           orgId,
           documentId: layoutDocumentId,
           operation: "update",

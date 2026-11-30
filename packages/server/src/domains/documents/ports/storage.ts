@@ -1,5 +1,6 @@
 import type { WriteAudit } from "@noname/auth";
 import type { ContentTypeSchema } from "@noname/documents";
+import type { DocumentOpPayload } from "../document-op-payload";
 import type { DocumentDTO, DocumentEnvironment, DocumentOpDTO } from "./common";
 import type { ContentSnapshotDTO, ContentTypeDTO } from "./content";
 import type { DocumentFilters, PublishedContentFilters } from "./content-queries";
@@ -105,7 +106,8 @@ export interface DocumentStorage {
     documentId: string;
     operation: string;
     audit: WriteAudit;
-    payload?: Record<string, unknown>;
+    /** The op payload the domain builds; the adapter stores it verbatim. */
+    payload?: DocumentOpPayload;
     clientId?: string;
     clientSeq?: number;
   }): Promise<{ serverVersion: number } | null>;

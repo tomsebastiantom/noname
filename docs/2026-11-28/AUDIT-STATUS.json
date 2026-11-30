@@ -428,8 +428,8 @@
     "Fixed 2026-11-30: `shared/` no longer imports `domains/` at runtime, so the `shared → domains → shared` cycle is broken at its only two runtime edges. (1) The edge-assertion verifier moved to `shared/edge-assertion.ts` (it depended only on `@noname/auth` and `@noname/signing`), and the auth domain imports it like any other cross-cutting module. (2) `shared/metrics.ts` no longer imports the ClickHouse adapter: `shared/readiness.ts` holds a probe registry that the owning domain registers at composition (`analytics/index.ts` registers `getClickHouseReadiness`), a missing or throwing probe reports not-ready (a readiness gauge must fail closed), and both gauges read it. Tests: shared/readiness.test.ts (not-ready without a probe, reads a registered one, a throwing probe does not fail the scrape) and shared/layer-direction.test.ts (no value import of `../domains` in non-test sources — it fails on the parent, which had the adapter import)."
   ],
   "SRV-C-08": [
-    "OPEN",
-    "documents ports now have 57 non-test importers; no kernel module exists."
+    "PARTIAL",
+    "2026-11-30: the boundary nobody decided is gone. `platform/document-audit.ts` was a pass-through — a cast over `storage.recordDocumentOp` with no logic — and its existence signalled that a wrapper was invented where the port was already the contract. The port now takes the typed `DocumentOpPayload`, so the cast has nothing to do; the wrapper is deleted and all three callers (content service, layouts service, the agent's layout-draft tool) call `storage.recordDocumentOp` directly. Remaining: the structural half — `documents/ports` (54 files, 12 domains) and `auth` guards (40 files, 22 domains) are the real kernel while `platform/` still mixes five pure utilities with kernel infrastructure; extracting an explicit kernel is parked as decision section 42."
   ],
   "SRV-C-09": [
     "PARTIAL",

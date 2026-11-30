@@ -1,6 +1,5 @@
 import { LAYOUT_CATALOGUE_VERSION, type LayoutDefault, layoutEntry } from "@noname/layout-defaults";
 import { flushEvents } from "../../../platform/aggregate-root";
-import { recordDocumentOp } from "../../../platform/document-audit";
 import { ConflictError, ValidationError } from "../../../platform/domain-error";
 import {
   buildLayoutDataPatchPayload,
@@ -66,7 +65,7 @@ export function createLayoutService(storage: DocumentStorage): LayoutDocumentSer
       });
       flushEvents(entity);
       if (audit) {
-        await recordDocumentOp(storage, {
+        await storage.recordDocumentOp({
           orgId,
           documentId: saved.id,
           operation: "create",
@@ -129,7 +128,7 @@ export function createLayoutService(storage: DocumentStorage): LayoutDocumentSer
           nextData,
           existing.updatedAt.toISOString(),
         );
-        await recordDocumentOp(storage, {
+        await storage.recordDocumentOp({
           orgId,
           documentId: id,
           operation: "update",
@@ -207,7 +206,7 @@ export function createLayoutService(storage: DocumentStorage): LayoutDocumentSer
       entity.publish(audit);
       flushEvents(entity);
       if (audit) {
-        await recordDocumentOp(storage, {
+        await storage.recordDocumentOp({
           orgId,
           documentId: id,
           operation: "publish",
@@ -228,7 +227,7 @@ export function createLayoutService(storage: DocumentStorage): LayoutDocumentSer
       entity.archive(audit);
       flushEvents(entity);
       if (audit) {
-        await recordDocumentOp(storage, {
+        await storage.recordDocumentOp({
           orgId,
           documentId: id,
           operation: "archive",

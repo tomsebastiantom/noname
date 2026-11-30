@@ -1,5 +1,4 @@
 import { flushEvents } from "../../../platform/aggregate-root";
-import { recordDocumentOp } from "../../../platform/document-audit";
 import { buildDataPatchPayload, type DocumentOpPayload } from "../document-op-payload";
 import { ContentDocument } from "../entity";
 import type { AssetDTO, ContentDocumentService, DocumentStorage } from "../ports";
@@ -59,7 +58,7 @@ export function createContentService(
       });
       flushEvents(entity);
       if (audit) {
-        await recordDocumentOp(storage, {
+        await storage.recordDocumentOp({
           orgId,
           documentId: saved.id,
           operation: "create",
@@ -132,7 +131,7 @@ export function createContentService(
       entity.update(updated.data, audit);
       flushEvents(entity);
       if (audit) {
-        await recordDocumentOp(storage, {
+        await storage.recordDocumentOp({
           orgId,
           documentId: updated.id,
           operation: "update",
@@ -156,7 +155,7 @@ export function createContentService(
       await storage.deleteDocument(orgId, existing.id);
       flushEvents(entity);
       if (audit) {
-        await recordDocumentOp(storage, {
+        await storage.recordDocumentOp({
           orgId,
           documentId: existing.id,
           operation: "delete",
@@ -173,7 +172,7 @@ export function createContentService(
       entity.publish(audit);
       flushEvents(entity);
       if (audit) {
-        await recordDocumentOp(storage, {
+        await storage.recordDocumentOp({
           orgId,
           documentId: existing.id,
           operation: "publish",

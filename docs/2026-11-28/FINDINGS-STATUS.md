@@ -685,3 +685,24 @@ Options:
 Recommendation: (a). It is the only option where "disable" is an action that takes effect, and the signing work
 already makes the URL itself replaceable. Parked because it changes how bytes are served (bucket policy, URL TTL,
 and the dev storage adapter), which is an operations decision rather than a code one.
+
+## 42. Decision: where the kernel lives (SRV-C-08 remainder)
+
+The pass-through wrapper is deleted. What remains is structural: the two things every context needs — tenant
+settings/content/layout access and request authorisation — are owned by `domains/documents` (54 files, 12 domains)
+and `domains/auth` (40 files, 22 domains), while `platform/` mixes five pure utilities (`csv`, `slugify`, `pagination`,
+`respond`, `parse-body`) with kernel infrastructure (`domain-error`, `event-bus`, `metrics`, `redis*`).
+
+Options:
+
+(a) **extract a `kernel/` inside the server**: the port types every domain needs (`TenantSettingsService`,
+    `DocumentStorage` read surface, the guard signatures) move to `platform/kernel/`; `documents` and `auth`
+    implement them. The blast radius of a kernel change becomes the kernel's own review; the cost is a wide move
+    plus re-typed imports across ~90 files.
+(b) **split `platform/` into `kernel/` and `util/`** and leave the ports where they are: smaller, but the coupling
+    the finding names (two god domains) stays.
+(c) **do nothing structural**: accept the coupling and keep the wrapper deleted.
+
+Recommendation: (a), in one move, with the guard from `SHD-04` extended to assert `platform/util/` imports no domain.
+Parked because it is ~90 files of type-only churn with no behaviour change, and it competes with findings that
+change behaviour; the deletion here already removes the accidental seam the finding pointed at.
