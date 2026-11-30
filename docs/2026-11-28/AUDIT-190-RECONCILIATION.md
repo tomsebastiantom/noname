@@ -24,11 +24,11 @@ generated from the status JSON; the summary is computed from the rows.
 
 | Severity | Findings | Fixed | Partial | Open | Unverified |
 |---|---|---|---|---|---|
-| S1 | 37 | 11 | 12 | 14 | 0 |
+| S1 | 37 | 11 | 13 | 13 | 0 |
 | S2 | 94 | 47 | 21 | 26 | 0 |
 | S3 | 54 | 18 | 19 | 17 | 0 |
 | S4 | 5 | 5 | 0 | 0 | 0 |
-| **total** | **190** | **81** | **52** | **57** | **0** |
+| **total** | **190** | **81** | **53** | **56** | **0** |
 
 ## S1 (37)
 
@@ -44,7 +44,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `DOC-01` | documents | DDD | Missing value object — no schema version | schema.ts:30-32 | **OPEN** | Verified 2026-11-29: no `schemaVersion` anywhere under `domains/documents`; rows carry an optimistic `version` only. |
 | `EVAL-02` | eval | OPS/SCALE | Missing primitive (no deadline or budget) | domains/eval/worker.ts:22-25 | **OPEN** | Verified 2026-11-29: the eval worker has no per-job deadline or budget; a sweep can run unbounded. |
 | `EVAL-10` | eval | OPS | Ambiguous ownership (a policy row is the only run history) | domains/eval/job.ts:55-62 | **OPEN** | Verified 2026-11-29: `eval/schema.ts` has no run table; the decision is written through the evidence service. |
-| `EXT-01` | extensions | SEC/AX | Missing trust boundary (no extension host) | catalog-loader.ts:96-98 | **OPEN** | Verified 2026-11-29: no extension host/sandbox; remotes load via module-federation `loadRemote`. |
+| `EXT-01` | extensions | SEC/AX | Missing trust boundary (no extension host) | catalog-loader.ts:96-98 | **PARTIAL** | 2026-11-30: the arbitrary-URL vector is closed — the manifest contract has no `marketplace[]` field any more, so one `PUT /catalog` can no longer make every visitor and admin of a tenant execute code from a URL of the caller's choosing; the only remote the client loads is `manifest.private`, which the server derives from the release pointer or the tenant's own build, and the remote loader still goes through the registry merge so a remote cannot silently replace platform components. Guard: server/no-manifest-url-execution.test.ts (no marketplace field, exactly one remote call site fed by `private`, merge preserved). Remaining: the host. A tenant-built bundle still runs in the platform origin with the session reachable, and there is no CSP; the fix is the host module + iframe sandbox + versioned postMessage protocol, parked as decision section 40. |
 | `EXT-02` | extensions | SEC | No artifact integrity (hash is a cache key) | catalog-loader.ts:43-56 | **OPEN** | Verified 2026-11-29: the manifest hash feeds the cache key only; no artifact verification. |
 | `LAY-03` | layout-defaults | SM/DX | Silent data loss in `specProps` (duplicate key, last wins) | specs.ts:56 + :61; catalog-props.ts:9-14 | **FIXED** | Verified 2026-11-29: `specProps` throws on duplicate keys; the login spec really passed `providers` twice and the stale array is removed. Test in `packages/documents/src/catalog-props.test.ts`. Commit 6dca782. |
 | `SRV-C-01` | server-01-composition | AX | God module (root owns domain invariants) | bootstrap.ts:142-992, 30 routes, 26 domains | **OPEN** | Verified 2026-11-29: `bootstrap.ts` is 1007 lines and mounts 30 route groups; the root still owns domain wiring and invariants (god module). |

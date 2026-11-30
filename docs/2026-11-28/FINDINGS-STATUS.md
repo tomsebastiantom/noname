@@ -641,3 +641,26 @@ Options:
 
 Recommendation: (c), with the monthly window owned by the operator (calendar month, UTC). Parked because the
 budget number is a product decision and the reset policy needs to be written down.
+
+## 40. Decision: the extension host (EXT-01 remainder)
+
+The arbitrary-URL path is gone. What remains is structural: a tenant's built catalog bundle is loaded as a module
+federation remote **in the platform origin**, so it can read the session storage bearer, rewrite the DOM and call
+the API as the user. There is no CSP. `@noname/extensions` has no host module (`host.ts`).
+
+Options:
+
+(a) **host module + iframe sandbox** (the audit's fix): every extension capability call goes through
+    `{ capability, content, navigate, telemetry }`, checked against a server-verified grant; remote code runs in an
+    `allow-scripts` iframe over a versioned `postMessage` protocol. Strongest boundary; changes how extensions are
+    authored and shipped, and needs a protocol version plus a grant model (product work).
+(b) **build-time bundling only**: remove remote federation entirely and require extensions to be bundled into the
+    platform build (no tenant-supplied JS at all). Simplest boundary — nothing remote runs in the origin — but it
+    ends per-tenant catalog bundles.
+(c) **server registry with signed artifacts**: manifest URLs become registry ids resolved server-side to signed
+    artifacts, still loaded as remotes, plus a CSP. Keeps the current authoring model; does not give isolation, so
+    it reduces supply-chain risk, not blast radius.
+
+Recommendation: (a), with (b) as the interim stance while the host is built — it is the only option whose invariant
+is *no string from a manifest is ever evaluated in the platform origin*. Parked: it is a product decision about how
+extensions are authored, plus a protocol design, and the audit's own RFC (RFC-PACK-001 T2) owns the contract.
