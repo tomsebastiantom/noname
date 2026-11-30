@@ -1,6 +1,7 @@
 import { Worker } from "bullmq";
 import { BULLMQ_QUEUES } from "../../platform/bullmq-queues";
 import { registerBullmqWorker } from "../../platform/bullmq-workers";
+import { evalJobFailures } from "../../platform/metrics";
 import { getRedisConnection } from "../../platform/redis";
 import { workerConcurrency, workersEnabled } from "../../platform/worker-runtime";
 import type { EvidenceService } from "../evidence/ports";
@@ -31,6 +32,12 @@ export function startEvalWorker(deps: EvalWorkerDeps): Worker<EvalJobData> | nul
       lockDuration: 120_000,
     },
   );
+
+  // A failed job used to be visible only in Redis; the counter makes "did the sweep run, and did it fail?" answerable
+  // (EVAL-02).
+  worker.on("failed", () => {
+    evalJobFailures.inc({ queue: BULLMQ_QUEUES.EVAL });
+  });
 
   registerBullmqWorker(worker);
   return worker;

@@ -788,3 +788,25 @@ Shape for the fix: the send port carries a request identity (`send(credentials, 
 the worker derives it from the delivery id (already unique per attempt-set), and each adapter forwards it where the
 provider supports one, ignoring it where it does not. That is a signature change across nine adapters plus their tests —
 S-effort per the finding, but a full round's worth of edits, which is why it is here rather than squeezed in.
+
+## 47. Decision: can a vertical contribute its own permissions and roles? (VER-03 item 7)
+
+`@noname/auth` declares `COMMERCE_ORDERS_VIEW` (and one sibling) plus two commerce roles. That is the last of
+`VER-03`'s seven commerce hard-codes, and it is not a move like the other six: a permission is a **vocabulary** the
+authorization layer must know statically (it is embedded in role definitions, tokens and the client's `PERMISSIONS`
+map), so "the vertical owns its permissions" means the auth package learning about verticals at build time.
+
+Options:
+
+(a) leave the permissions in `@noname/auth` and document commerce as a **platform capability**, not a vertical —
+    honest, and probably true: order visibility is not something a third-party vertical should mint;
+(b) let a vertical contribute permissions through a registry the auth layer merges at startup — flexible, but a
+    permission that exists only at runtime cannot appear in a typed client constant or in a role definition written
+    before startup;
+(c) move the commerce permissions to the vertical and have auth accept an extension list — the clean layering answer,
+    at the cost of auth no longer being able to name the permissions it enforces.
+
+Recommendation: **(a)**, with the finding's item 7 re-scoped rather than fixed. The other six items were places where
+core duplicated a *string* the vertical already owned; a permission is the opposite — core is the owner, and commerce
+names it. Treating "core names commerce" as a defect uniformly would push the authorization model apart for symmetry
+rather than for a reason.

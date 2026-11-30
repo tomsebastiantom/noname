@@ -104,6 +104,19 @@ export const transitionRelayRepublished = new client.Counter({
   registers: [registry],
 });
 
+/**
+ * Eval jobs that ended failed, by queue lane.
+ *
+ * A failed eval job was previously visible only in Redis (EVAL-02). "Did the sweep run, and did it fail?" is the question
+ * an operator asks first, and a counter answers it without attaching to a queue.
+ */
+export const evalJobFailures = new client.Counter({
+  name: "noname_eval_job_failures_total",
+  help: "Eval jobs that ended failed, by queue name.",
+  labelNames: ["queue"] as const,
+  registers: [registry],
+});
+
 // ---------------------------------------------------------------- gauges
 
 /** Last database probe result, written by the `/ready` handler so the gauge reflects a real check. */
