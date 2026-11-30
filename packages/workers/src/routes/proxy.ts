@@ -19,8 +19,12 @@ import {
   isWebSocketUpgrade,
   proxyWebSocketToOrigin,
 } from "./proxy-websocket";
-import { routeIsPublic } from "./public-routes";
-import { isResolveSlugRoute, policyFor, prefersOptionalAuth } from "./route-manifest";
+import {
+  isPublicRoute,
+  isResolveSlugRoute,
+  policyFor,
+  prefersOptionalAuth,
+} from "./route-manifest";
 
 /** `/api/edge/schema/:siteId` — the schema response is permission-projected and needs the caller's token. */
 
@@ -114,7 +118,7 @@ export function createApiProxyRoutes() {
       const search = optionalAuth
         ? stripAccessToken(stripOrgFromSearch(pathname, incoming.search))
         : stripOrgFromSearch(pathname, incoming.search);
-      const isPublic = routeIsPublic(c.req.method, pathname);
+      const isPublic = isPublicRoute(c.req.method, pathname);
       // The exit endpoint is public by design (it only clears the caller's own preview cookie); a
       // cross-site POST to it is refused here, where the public origin is known.
       if (refusesCrossSitePreviewExit(c.req.method, pathname, c.req.header("sec-fetch-site"))) {

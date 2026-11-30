@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isPublicRoute } from "./public-routes";
+import { isPublicRoute } from "./route-manifest";
 
 describe("edge public routes", () => {
   it("allows anonymous analytics ingest POST", () => {

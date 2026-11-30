@@ -7,8 +7,6 @@ import { classifyUpstreamFailure, type UpstreamFailure } from "./upstream";
 
 const SLUG_CACHE_TTL = 300;
 
-export { storeSlugFromHost };
-
 /**
  * What happened when resolving a store slug.
  *

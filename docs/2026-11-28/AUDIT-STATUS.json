@@ -752,8 +752,8 @@
     "Fixed 2026-11-29: `createCachedGetKey` built its warmed-issuer set per call and the auth path calls it per request, so the set was always empty. The warmer is now a module-scope singleton (one per isolate) with warm/forget and a testable factory; stale-key recovery still forgets. Tests: jwks-warmer.test.ts (single fetch per issuer, independent issuers, refetch after forget, failed fetch not marked warm)."
   ],
   "WRK-09": [
-    "OPEN",
-    "Tombstone renderer persists; both TTLs are 60; slug re-export remains."
+    "FIXED",
+    "Fixed 2026-11-30: the edge's over-reported surface is gone — the tombstone `renderer.ts` deleted, `public-routes.ts` reduced to a re-export and then deleted (callers import the manifest predicate), the `isPublicGet`/`isPublicPost` aliases deleted, the two equal cache-TTL constants collapsed to one policy, the dead `c.header(...)` writes before a raw `Response` removed, and the redundant `storeSlugFromHost` re-export dropped (callers import `@noname/shared`). Tests: server/edge-surface-guard.test.ts (no tombstone module, no alias/re-export module, one cache lifetime, no dead header writes) — each assertion fails on the parent."
   ],
   "WRK-10": [
     "OPEN",

@@ -1,5 +1,6 @@
+import { storeSlugFromHost } from "@noname/shared";
 import { describe, expect, it, vi } from "vitest";
-import { resolveSite, storeSlugFromHost } from "./resolve-slug";
+import { resolveSite } from "./resolve-slug";
 import type { Env } from "./types";
 
 describe("storeSlugFromHost", () => {

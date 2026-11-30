@@ -1,7 +1,7 @@
 import type { Env } from "./types";
 
+/** Positive cache lifetime, in seconds. A miss is cached for the same window: one policy, not two constants. */
 const DEFAULT_CACHE_TTL = 60;
-const MISS_CACHE_TTL = 60;
 /** Isolate memory is small and long-lived; an unbounded Map is a slow leak on a busy edge (W8). */
 const MAX_MEM_ENTRIES = 500;
 
@@ -56,7 +56,7 @@ export async function setCache(
 }
 
 export async function setMissCache(env: Env, key: string): Promise<void> {
-  await setCache(env, key, { __miss: true }, MISS_CACHE_TTL);
+  await setCache(env, key, { __miss: true }, DEFAULT_CACHE_TTL);
 }
 
 export function isMiss<T>(value: T | null): boolean {

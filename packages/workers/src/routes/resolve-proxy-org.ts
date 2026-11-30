@@ -1,4 +1,5 @@
-import { resolveSite, storeSlugFromHost } from "../resolve-slug";
+import { storeSlugFromHost } from "@noname/shared";
+import { resolveSite } from "../resolve-slug";
 import type { Env } from "../types";
 import { siteIdFromPath } from "./site-id-from-path";
 

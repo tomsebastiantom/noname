@@ -133,8 +133,6 @@ export function createStorefrontRoutes() {
       const schema = fetched.schema;
       const layout = schema.layout ?? null;
       const seo = extractSeoFromLayout(layout);
-      c.header("Cache-Control", "public, max-age=300");
-      c.header("Vary", "User-Agent");
       try {
         const stream = await renderBotStream(seo, siteId);
         return new Response(stream, {
