@@ -1,3 +1,5 @@
+import { DomainError } from "../../../shared/domain-error";
+
 /**
  * A provider rejected the send, or the transport to it failed.
  *
@@ -5,7 +7,7 @@
  * `status === null` means the request never produced an HTTP response (DNS, timeout, socket), which
  * is retryable on another provider; an HTTP status is retryable only for 429 and 5xx.
  */
-export class ProviderSendError extends Error {
+export class ProviderSendError extends DomainError {
   readonly provider: string;
   readonly status: number | null;
 
@@ -15,10 +17,11 @@ export class ProviderSendError extends Error {
     message: string,
     options?: { cause?: unknown },
   ) {
-    super(message, options);
+    super(message, "PROVIDER_REJECTED", 502, { provider, providerStatus: status });
     this.name = "ProviderSendError";
     this.provider = provider;
     this.status = status;
+    if (options?.cause !== undefined) this.cause = options.cause;
   }
 
   get retryable(): boolean {

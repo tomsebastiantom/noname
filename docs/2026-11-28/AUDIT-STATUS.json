@@ -416,8 +416,8 @@
     "Cross-domain *table* imports intact (4 auth/scope files + tenant-registry adapter import documents schema), while adapter imports fell 6→1."
   ],
   "SRV-C-05": [
-    "OPEN",
-    "Verified 2026-11-29: 197 `throw new Error(` in server src (up from 123) and 106 `catch {` blocks; the error taxonomy is still inconsistent."
+    "PARTIAL",
+    "2026-11-30: the two classes that sat outside the taxonomy are inside it. `ZitadelTokenError` extends `DomainError` and maps the IdP's own status (401/403 pass through, anything else becomes 503 `IDENTITY_UNAVAILABLE`), so an identity rejection no longer arrives as a bare 500; `ProviderSendError` extends it with 502 `PROVIDER_REJECTED` while keeping its `retryable` fact and its cause. `error-taxonomy.test.ts` also ratchets the raw `throw new Error(` count under `domains/` (113), so new code cannot grow the gap — it is a ceiling that only goes down. Remaining: the 113 raw throws themselves (converting them is a domain-by-domain sweep) and the 160 silent catch blocks, which need failure counters at the site that knows what failed."
   ],
   "SRV-C-06": [
     "OPEN",

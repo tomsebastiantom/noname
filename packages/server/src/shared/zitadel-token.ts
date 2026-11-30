@@ -1,4 +1,6 @@
 import { createSign } from "node:crypto";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
+import { DomainError } from "./domain-error";
 
 /**
  * ZITADEL service-account credentials and OAuth token exchange.
@@ -18,15 +20,27 @@ export type ServiceAccountKey = {
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
-/** Typed IdP failure so callers can map credential errors (401/403) separately from IdP outages (503). */
-export class ZitadelTokenError extends Error {
+/**
+ * Typed IdP failure so callers can map credential errors (401/403) separately from IdP outages (503).
+ *
+ * It extends `DomainError` so the shared mapper answers with the IdP's status and a code instead of falling through
+ * to a bare 500 — a quarter of failures used to arrive as "Internal server error" with nothing to act on (SRV-C-05).
+ */
+export class ZitadelTokenError extends DomainError {
   constructor(
     message: string,
     public readonly status: number,
     public readonly errorCode: string | null = null,
     public readonly description: string | null = null,
   ) {
-    super(message);
+    super(
+      message,
+      errorCode ??
+        (status === 401 || status === 403 ? "IDENTITY_REJECTED" : "IDENTITY_UNAVAILABLE"),
+      // 401/403 are the caller's problem; anything else is the IdP's.
+      (status === 401 || status === 403 ? status : 503) as ContentfulStatusCode,
+      { idpStatus: status, errorCode, description },
+    );
     this.name = "ZitadelTokenError";
   }
 }
