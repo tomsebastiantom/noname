@@ -116,16 +116,19 @@ export interface NotificationsStorage extends CommsContactStorage {
   transitionDeliveryStatus(input: {
     orgId: string;
     id: string;
-    expected: CommsDeliveryRow["status"];
+    /** One or more states the delivery may currently be in for this transition to be legal. */
+    expected: CommsDeliveryRow["status"] | CommsDeliveryRow["status"][];
     next: CommsDeliveryRow["status"];
+    /** Fields recorded with the transition (provider, message id, sentAt, error). */
+    patch?: Partial<
+      Pick<CommsDeliveryRow, "provider" | "providerMessageId" | "error" | "sentAt" | "attemptCount">
+    >;
   }): Promise<boolean>;
+  /** Non-status fields only: a status change goes through `transitionDeliveryStatus` (SRV-CM-02). */
   updateDelivery(
     id: string,
     patch: Partial<
-      Pick<
-        CommsDeliveryRow,
-        "status" | "provider" | "providerMessageId" | "error" | "sentAt" | "attemptCount"
-      >
+      Pick<CommsDeliveryRow, "provider" | "providerMessageId" | "error" | "sentAt" | "attemptCount">
     >,
   ): Promise<void>;
   findDelivery(orgId: string, id: string): Promise<CommsDeliveryRow | null>;
@@ -223,15 +226,16 @@ export function createNotificationsStorage(db: Database): NotificationsStorage {
       return mapRow(row);
     },
 
-    async transitionDeliveryStatus({ orgId, id, expected, next }) {
+    async transitionDeliveryStatus({ orgId, id, expected, next, patch }) {
+      const from = Array.isArray(expected) ? expected : [expected];
       const updated = await db
         .update(commsDeliveries)
-        .set({ status: next })
+        .set({ ...(patch ?? {}), status: next })
         .where(
           and(
             eq(commsDeliveries.id, id),
             eq(commsDeliveries.orgId, orgId),
-            eq(commsDeliveries.status, expected),
+            inArray(commsDeliveries.status, from),
           ),
         )
         .returning({ id: commsDeliveries.id });
@@ -240,7 +244,6 @@ export function createNotificationsStorage(db: Database): NotificationsStorage {
 
     async updateDelivery(id, patch) {
       const set: Record<string, unknown> = {};
-      if (patch.status !== undefined) set.status = patch.status;
       if (patch.provider !== undefined) set.provider = patch.provider;
       if (patch.providerMessageId !== undefined) set.providerMessageId = patch.providerMessageId;
       if (patch.error !== undefined) set.error = patch.error;

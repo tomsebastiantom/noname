@@ -102,10 +102,13 @@ export function startCommsWorker(
           // A retried delivery is still "failed" until the worker starts it; this is the transition the
           // retry path used to perform before enqueueing.
           if (row.status === "failed") {
-            await deps.storage.updateDelivery(deliveryId, {
-              status: "queued",
-              error: null,
-              attemptCount: 0,
+            // A retry is a transition, not an assignment: the row must still be `failed` for it to apply.
+            await deps.storage.transitionDeliveryStatus({
+              orgId,
+              id: deliveryId,
+              expected: "failed",
+              next: "queued",
+              patch: { error: null, attemptCount: 0 },
             });
           }
 
@@ -128,9 +131,12 @@ export function startCommsWorker(
                 address: row.toAddress,
                 reason: "unregistered",
               });
-              await deps.storage.updateDelivery(deliveryId, {
-                status: "failed",
-                error: "device unregistered",
+              await deps.storage.transitionDeliveryStatus({
+                orgId,
+                id: deliveryId,
+                expected: ["queued", "sending"],
+                next: "failed",
+                patch: { error: "device unregistered" },
               });
               await eventBus.publish(CommsEvents.FAILED, {
                 orgId,
@@ -140,12 +146,17 @@ export function startCommsWorker(
               return;
             }
 
-            await deps.storage.updateDelivery(deliveryId, {
-              status: "sent",
-              provider: result.provider,
-              providerMessageId: result.messageId,
-              sentAt: new Date(),
-              error: null,
+            await deps.storage.transitionDeliveryStatus({
+              orgId,
+              id: deliveryId,
+              expected: ["queued", "sending"],
+              next: "sent",
+              patch: {
+                provider: result.provider,
+                providerMessageId: result.messageId,
+                sentAt: new Date(),
+                error: null,
+              },
             });
             await eventBus.publish(CommsEvents.SENT, {
               orgId,
@@ -198,13 +209,18 @@ export function startCommsWorker(
             throw lastError ?? new ServiceUnavailableError("No provider could deliver the message");
           }
 
-          await deps.storage.updateDelivery(deliveryId, {
-            status: "sent",
+          await deps.storage.transitionDeliveryStatus({
+            orgId,
+            id: deliveryId,
+            expected: ["queued", "sending"],
+            next: "sent",
             // The row records the provider that actually delivered, not the one we hoped for.
-            provider: sent.provider,
-            providerMessageId: sent.messageId,
-            sentAt: new Date(),
-            error: null,
+            patch: {
+              provider: sent.provider,
+              providerMessageId: sent.messageId,
+              sentAt: new Date(),
+              error: null,
+            },
           });
 
           await eventBus.publish(CommsEvents.SENT, {
@@ -218,9 +234,12 @@ export function startCommsWorker(
           const isFinalAttempt = attemptCount >= (job.opts.attempts ?? 1);
 
           if (isFinalAttempt) {
-            await deps.storage.updateDelivery(deliveryId, {
-              status: "failed",
-              error: message,
+            await deps.storage.transitionDeliveryStatus({
+              orgId,
+              id: deliveryId,
+              expected: ["queued", "sending", "sent"],
+              next: "failed",
+              patch: { error: message },
             });
             await eventBus.publish(CommsEvents.FAILED, {
               orgId,
