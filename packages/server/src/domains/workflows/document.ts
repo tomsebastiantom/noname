@@ -139,10 +139,19 @@ const exportParameters = z.strictObject({
   format: z.literal("csv").optional(),
 });
 
+/**
+ * The sources `resolve` can actually read.
+ *
+ * The enum used to be one vertical's vocabulary (`audience`, `cart`, `order`, `contact`) of which only `audience` was
+ * wired: the other three parsed and then failed at run time with "not wired yet". A generic workflow language should
+ * name what the runner implements — when a source is added, it is added here in the same change that wires it (VER-03).
+ */
+export const RESOLVE_SOURCES = ["audience"] as const;
+
 const resolveParameters = z.strictObject({
   /** Name the fact is stored under in `facts`. */
   fact: z.string().regex(FACT_NAME_RE),
-  from: z.enum(["audience", "cart", "order", "contact"]),
+  from: z.enum(RESOLVE_SOURCES),
   /** Expression identifying the subject of the lookup (e.g. `$.cartId`); absent uses the run input. */
   key: z.string().min(1).max(256).optional(),
 });

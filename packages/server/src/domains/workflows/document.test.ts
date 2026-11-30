@@ -21,7 +21,7 @@ const cartRecovery = {
   trigger: { event: "cart.abandoned" },
   steps: [
     { id: "wait1", wait: { hours: 1 } },
-    { id: "alive", resolve: { fact: "cart", from: "cart", key: "$.cartId" } },
+    { id: "alive", resolve: { fact: "audience", from: "audience", key: "vip" } },
     { id: "summary", transform: { expr: "$string(facts.cart)" } },
     {
       id: "lines",
