@@ -810,3 +810,69 @@ Recommendation: **(a)**, with the finding's item 7 re-scoped rather than fixed. 
 core duplicated a *string* the vertical already owned; a permission is the opposite — core is the owner, and commerce
 names it. Treating "core names commerce" as a defect uniformly would push the authorization model apart for symmetry
 rather than for a reason.
+
+## 48. Close-out at the 256-round budget
+
+The goal's round budget ends here. The audit pack is **not** fully closed, and this section states exactly where it
+stands rather than implying otherwise.
+
+| Severity | Total | Fixed | Partial | Open |
+|---|---|---|---|---|
+| S1 | 37 | 17 | 13 | 7 |
+| S2 | 94 | 50 | 27 | 17 |
+| S3 | 54 | 25 | 22 | 7 |
+| S4 | 5 | 5 | 0 | 0 |
+| **total** | **190** | **97** | **62** | **31** |
+
+`SRV-CM-01` and `SRV-ID-03` are counted as fixed above; the reconciliation builder still prints them as provisional
+folds, which is why its own total reads 97 and the raw register counts 190 rows without disagreement.
+
+### Two safety items, both parked on an owner action
+
+- `WRK-01` — secret literals in runtime config. The 13 documentation occurrences are redacted; the runtime files are
+  untouched pending **credential rotation**, which only the owner can perform. §14.
+- `SRV-ID-02` — the identity surface's safety flag; see §13/§14 for the decision it waits on.
+
+Neither can be closed by a code change alone: rotating a credential is an operational act, and marking the row fixed
+without it would make the register lie.
+
+### The 20 remaining S1s
+
+Partial with a named remainder: `AUTH-02`, `BSDK-02`, `CAT-02`, `CLI-03`, `CON-01`, `EXT-01`, `EXT-02`,
+`SRV-C-02`, `SRV-CX-03`, `SRV-DO-01`, `SRV-DO-05`, `SRV-EX-02`, `SRV-EX-04`.
+Open: `DOC-01`, `EVAL-10`, `SRV-C-01`, `SRV-CM-03`, `SRV-EX-01`, plus the two safety rows above.
+
+The partials are not cosmetic: each names what is left in its register row (for example `CLI-03` has the shared-scope
+drift fixed and guarded, with the extension-host's integrity and origin work outstanding; `EXT-02` has both signature
+halves wired, with revocation policy waiting on §41).
+
+### Parked decisions: 32 sections (§13–§47)
+
+They are decisions, not unfinished work, and each carries options, a recommendation and the reason it could not be
+settled in code. The ones that unblock the most remaining findings: §36–§43 (shared-contract dependencies, outbox,
+kernel extraction), §40–§41 (extension host, pack revocation), §44 (which SDK subsystems may be disabled) and §47
+(whether a vertical may contribute permissions).
+
+### What this session established beyond the counts
+
+- **Every closure carries a test that fails on its parent commit**, named in the register row. Where a test could only pin
+  a *shape* rather than the behaviour (no database in this environment, a closure inside `createApp`), the row says so
+  instead of implying coverage.
+- **Stale evidence was re-scoped, not "fixed"**: `LAY-05`, `SEED-02`, `EXT-01` (vector), `CAT-02`, `BSDK-02` (trace),
+  `VER-03` item 6, `SRV-CM-02` (retry guard), `EVAL-02` (HTTP signal). One of these — a claim I had written myself the
+  round before — was corrected rather than left standing.
+- **Six files were clobbered by my own scripted writes** (`consent.ts`, `instances.ts` and four test files), every one
+  caught by a gate and restored. The pattern is mechanical: a `.mjs` that assumes a file is absent, or a PowerShell
+  `-replace` that throws after nulling its variable. The safe forms found were Node-with-assertions and
+  `Test-Path`/`Get-Content`-then-edit.
+- **A finding was re-opened by mistake and corrected in the same round** (`SRV-CM-06` FIXED → PARTIAL → FIXED), because I
+  read the finding's document but not its register row. Every round after that read the register first.
+
+### What a next session should do, in order
+
+1. Take the S1 partials whose remainders are single, contained changes: `CON-01`, `SRV-DO-01`, `SRV-DO-05`.
+2. `EVAL-03` (the Observation seam) is the largest structural item left and needs a dedicated round; half-building it is
+   worse than leaving it whole, which is why it was deferred rather than started.
+3. Work §36/§43 first among the parked decisions: the shared-contract dependency unblocks `CON-02`, `CON-05`, `WRK-06`,
+   `AUTH-08`, `VER-06` and the type halves of `VER-04`/`VER-05` at once.
+4. Rotate the credentials in §14 and close `WRK-01` — the one row where a code change alone cannot tell the truth.
