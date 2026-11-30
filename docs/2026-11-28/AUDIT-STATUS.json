@@ -193,7 +193,7 @@
   ],
   "DOC-03": [
     "FIXED",
-    "Fixed 2026-11-29: `FIELD_BEHAVIOUR` in `@noname/documents` is the one table (`satisfies Record<FieldType, FieldBehaviour>`), so a new field type is a compile error until it has an editor; the client's `isEditableField` and the server's search predicate derive from it, and the validator's switch ends in a `never` exhaustiveness gate. The three missing inputs exist now: enum → select from `field.options`, date → date input, array/mediaList → JSON textarea (parsed on save). Tests: documents/field-types.test.ts (all 12 types present and editable, editors named, searchable set unchanged)."
+    "Fixed 2026-11-29: `FIELD_BEHAVIOUR` in `@noname/documents` is the one table (`satisfies Record<FieldType, FieldBehaviour>`), so a new field type is a compile error until it has an editor; the client's `isEditableField`, the server's search predicate and the validator's `never` exhaustiveness gate derive from it. The three missing inputs exist: enum → select from `field.options`, date → date input, array/mediaList → JSON textarea (parsed on save). Tests: documents/field-types.test.ts. Live acceptance: gate path 6 loads `/admin/content/notification_email` and asserts `select#category` with transactional/operational/marketing (6/6 paths pass)."
   ],
   "DOC-04": [
     "FIXED",

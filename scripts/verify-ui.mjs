@@ -21,7 +21,7 @@ import { pathToFileURL } from "node:url";
 const BASE = (process.env.BASE_URL ?? "http://yogastore.localhost:5173").replace(/\/+$/, "");
 const API_HEALTH_URL = process.env.API_HEALTH_URL ?? "http://127.0.0.1:3100/health";
 const ARTIFACTS = ".playwright-mcp/e2e-artifacts";
-const PATH_COUNT = 5;
+const PATH_COUNT = 6;
 const NAV_TIMEOUT_MS = 60_000;
 const TEXT_TIMEOUT_MS = 30_000;
 const URL_TIMEOUT_MS = 60_000;
@@ -411,7 +411,7 @@ async function main() {
   }
 
   // ---------------------------------------------------------------------------------------------
-  // the five acceptance paths — one browser context/tab, serialized
+  // the six acceptance paths — one browser context/tab, serialized
   // ---------------------------------------------------------------------------------------------
 
   const checks = [
@@ -483,6 +483,32 @@ async function main() {
         await ensurePanel(".editor-props-panel", "visual editor props panel", /properties|props/i);
 
         return "canvas + layers + properties panel visible";
+      },
+    },
+    {
+      name: "/admin/content/notification_email renders the enum field as a select",
+      async run() {
+        // The seeded type has an enum field (category). It had no input at all until the field-type registry
+        // landed, so this select is the user-visible contract for DOC-03.
+        await goto("/admin/content/notification_email");
+        await waitForSelector("form", "content entry editor form");
+
+        const category = page.locator("form select#category");
+        if ((await category.count()) < 1) {
+          assertion(`enum field rendered no select#category; ${failureContext()}`);
+        }
+
+        const options = await category.locator("option").allInnerTexts();
+        for (const expected of ["transactional", "operational", "marketing"]) {
+          if (!options.includes(expected)) {
+            assertion(
+              `select#category is missing the "${expected}" option (has: ${options.join(", ")}); ${failureContext()}`,
+            );
+          }
+        }
+
+        await snapshotBody();
+        return `select#category with ${options.length - 1} options`;
       },
     },
   ];
