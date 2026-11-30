@@ -58,7 +58,7 @@ export function evalOptionsFromFlags(flags: EvalCliFlags): EvalCliOptions {
     tenant: flags.tenant?.trim() || process.env.DEMO_STORE_SLUG || "yogastore",
     apiBase: flags.apiBase?.trim() || process.env.API_BASE || "http://localhost:3000",
     machinesDir:
-      flags.machinesDir?.trim() || join(ROOT, "packages/extensions/src/commerce/machines"),
+      flags.machinesDir?.trim() || join(ROOT, "packages/verticals/src/commerce/machines"),
     maxRoutes: positiveInt(flags.maxRoutes, 20),
     browserEndpoint: flags.browserEndpoint?.trim() || process.env.EVAL_CDP_ENDPOINT || undefined,
     siteBase: flags.site?.trim() || undefined,

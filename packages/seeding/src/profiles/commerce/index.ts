@@ -5,18 +5,18 @@
  */
 import { signHmacIdentity } from "@noname/auth";
 import { specProps } from "@noname/documents";
+import {
+  cartMachineDefinition,
+  inventoryMachineDefinition,
+} from "@noname/verticals/commerce/machines";
 import "dotenv/config";
 import { randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { createEvidencePostgresService } from "../../../../server/src/domains/evidence/adapters/postgres";
 import { createDatabase } from "../../../../server/src/drizzle";
 import { loginWithCredentials } from "../../../../server/src/seed";
 import { seedDemoOrderEvidence as seedDemoOrderEvidenceThroughPort } from "../../../../verticals/src/commerce";
 import { resolvePublishableKey } from "../../idempotency";
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../../../../..");
 const DEMO_ORG_ID = process.env.ZITADEL_DEMO_ORG_ID ?? "";
 const DEMO_STORE_SLUG = "yogastore";
 
@@ -736,11 +736,10 @@ async function runCommerceSeed() {
       : `Publishable key already present (fingerprint ${fingerprint}...); not rotated.`,
   );
 
-  // Seed every machine the commerce capabilities drive, then prove the stored rows match the files.
+  // Seed every machine the commerce capabilities drive, then prove the stored rows match the imported
+  // definitions. Imported, not read by path: a move cannot silently break the seeder (EXT-09).
   for (const file of SEEDED_MACHINE_FILES) {
-    const definition = JSON.parse(
-      readFileSync(join(ROOT, `packages/extensions/src/commerce/machines/${file}`), "utf8"),
-    ) as MachineDefinitionShape;
+    const definition = machineDefinitionFor(file);
     await api("POST", "/api/machines/definitions", definition);
     await verifyStoredMachineDefinition(definition);
     console.log(`Machine definition seeded and verified (${definition.name}) from ${file}.`);
@@ -852,3 +851,11 @@ async function runCommerceSeed() {
 }
 
 export { runCommerceSeed };
+
+/** The imported definition for a seeded machine file name. */
+export function machineDefinitionFor(
+  file: (typeof SEEDED_MACHINE_FILES)[number],
+): MachineDefinitionShape {
+  const definition = file === "cart.json" ? cartMachineDefinition : inventoryMachineDefinition;
+  return definition as unknown as MachineDefinitionShape;
+}

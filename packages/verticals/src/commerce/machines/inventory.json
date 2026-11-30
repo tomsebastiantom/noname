@@ -17,12 +17,6 @@
     },
     "decremented": {
       "final": true
-    },
-    "released": {
-      "final": true
-    },
-    "expired": {
-      "final": true
     }
   }
 }

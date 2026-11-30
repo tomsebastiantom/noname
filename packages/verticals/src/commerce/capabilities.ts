@@ -612,7 +612,7 @@ const checkoutInput = z.object({
   metadata: z.record(z.string(), z.string().max(200)).default({}),
 });
 
-// Must match the cart machine's order states (packages/extensions/src/commerce/machines/cart.json). A stale
+// Must match the cart machine's order states (packages/verticals/src/commerce/machines/cart.json). A stale
 // copy here made `isOrderInstance` reject `refund_pending`, so a refund could not be confirmed.
 const orderStates = [
   "paid",

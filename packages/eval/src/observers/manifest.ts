@@ -27,7 +27,13 @@ export async function loadManifestObservation(ctx: CheckContext): Promise<Manife
   let files: MachineDefinition[];
 
   try {
-    files = readMachineFiles(ctx.machinesDir);
+    files =
+      ctx.machineDefinitions !== undefined
+        ? ctx.machineDefinitions.map((definition) => ({
+            name: definition.name,
+            states: definition.states,
+          }))
+        : readMachineFiles(ctx.machinesDir);
   } catch (cause) {
     return {
       files: [],

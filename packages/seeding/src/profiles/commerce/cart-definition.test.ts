@@ -1,6 +1,4 @@
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { cartMachineDefinition } from "@noname/verticals/commerce/machines";
 import { describe, expect, it } from "vitest";
 
 /**
@@ -22,15 +20,11 @@ import { describe, expect, it } from "vitest";
  * commerce code drives is not.
  */
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../../../../..");
-
 type Transition = { target: string; guard?: { type: string } };
 type StateNode = { on?: Record<string, Transition>; final?: boolean };
 type CartDefinition = { name: string; initial: string; states: Record<string, StateNode> };
 
-const definition = JSON.parse(
-  readFileSync(join(ROOT, "packages/extensions/src/commerce/machines/cart.json"), "utf8"),
-) as CartDefinition;
+const definition = cartMachineDefinition as unknown as CartDefinition;
 
 /** States the commerce capabilities address by name (order search, cancel, fulfill, refund). */
 const REQUIRED_STATES = [

@@ -284,8 +284,8 @@
     "Fixed 2026-11-29: all thirteen bare `fetch` calls in the extension clients (cart, orders-admin-api, product-content-api) go through `extensionFetch`, which applies a 15s `AbortSignal.timeout` and names the budget on timeout. Tests: extensions/shared/fetch.test.ts (signal present; timeout message) plus a server-side guard that no bare `fetch(` remains in the package."
   ],
   "EXT-09": [
-    "OPEN",
-    "Parked 2026-11-29 (decision section 26): eval and seeding resolve the commerce machine JSON by walking `import.meta.url` into another package's src. The clean fix (extensions exports the definitions as data) needs server and seeding to depend on @noname/extensions, or the definitions to move to a package both already depend on; adding a workspace dependency needs an install this run does not perform."
+    "FIXED",
+    "Fixed 2026-11-29: the commerce machines are server-owned. `cart.json`/`inventory.json` moved from `packages/extensions/src/commerce/machines` to `packages/verticals/src/commerce/machines`, exported as typed data (`@noname/verticals/commerce/machines`); the eval job and the seeder import them instead of counting `../` into another package's source tree, and the observer accepts supplied definitions (`CheckContext.machineDefinitions`) so only a user-supplied `--machines-dir` still reads the filesystem. The unreachable `released`/`expired` final states are deleted from the inventory machine. Tests: eval/observers/manifest.test.ts (supplied definitions are used without touching disk; a bad directory still reports the error) and the seeding machine tests, which compare the imported set instead of a disk listing."
   ],
   "EXT-10": [
     "FIXED",

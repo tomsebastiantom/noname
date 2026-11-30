@@ -6,7 +6,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./commerce": "./src/commerce/index.ts"
+    "./commerce": "./src/commerce/index.ts",
+    "./commerce/machines": "./src/commerce/machines/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

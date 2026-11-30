@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { fileURLToPath } from "node:url";
 import { signHmacIdentity } from "@noname/auth";
 import {
   type AssertionConfig,
@@ -18,6 +17,7 @@ import {
   readTenantEvalKey,
   reuseCachedRun,
 } from "@noname/eval";
+import { commerceMachineDefinitions } from "@noname/verticals/commerce/machines";
 import { recordEvalReuse } from "../../shared/metrics";
 import { zitadelIssuer } from "../../shared/zitadel-issuer";
 import type { EvidenceService } from "../evidence/ports";
@@ -56,10 +56,6 @@ export type EvalJobDeps = {
    */
   results: EvalResultStore;
 };
-
-const MACHINES_DIR = fileURLToPath(
-  new URL("../../../../../extensions/src/commerce/machines", import.meta.url),
-);
 
 export async function executeEvalJob(job: EvalJobData, deps: EvalJobDeps) {
   const result = deps.run ? await deps.run() : await evaluateForJob(job, deps);
@@ -161,7 +157,8 @@ async function evaluateForJob(job: EvalJobData, deps: EvalJobDeps): Promise<Eval
       result = await evaluate({
         client,
         tenantSlug: job.tenantSlug,
-        machinesDir: process.env.EVAL_MACHINES_DIR ?? MACHINES_DIR,
+        machinesDir: process.env.EVAL_MACHINES_DIR ?? "",
+        machineDefinitions: commerceMachineDefinitions,
         maxRoutes: 50,
         canReadDefinitions: true,
         browser,

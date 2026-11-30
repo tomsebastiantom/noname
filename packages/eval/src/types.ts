@@ -164,6 +164,13 @@ export type CheckContext = {
   tenantSlug: string;
   /** Local machine definition files — the source of truth the DB must match. */
   machinesDir: string;
+  /**
+   * Definitions supplied by the caller instead of read from disk.
+   *
+   * The server job and the seeder import them from `@noname/verticals`; only a user-supplied `--machines-dir`
+   * still needs the filesystem (EXT-09).
+   */
+  machineDefinitions?: readonly MachineDefinition[];
   maxRoutes: number;
   /**
    * Whether the caller supplied a credential that can satisfy `MACHINES_DEFINE`. False means the
