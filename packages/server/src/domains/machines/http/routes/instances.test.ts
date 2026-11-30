@@ -143,7 +143,12 @@ describe("public cart ownership boundary", () => {
     const update = await test.app.request(`/cart/${cartId}/addToCart`, {
       method: "POST",
       headers: requestHeaders("account-2", false),
-      body: JSON.stringify({ items: [], ownerUserId: "account-2", guest: true }),
+      body: JSON.stringify({
+        items: [],
+        ownerUserId: "account-2",
+        guest: true,
+        expectedRevision: 1,
+      }),
     });
 
     expect(read.status).toBe(404);
@@ -159,7 +164,11 @@ describe("public cart ownership boundary", () => {
     const publicUpdate = await test.app.request(`/cart/${cartId}/addToCart`, {
       method: "POST",
       headers: requestHeaders(undefined, true),
-      body: JSON.stringify({ items: [{ productId: "p1", quantity: 1 }], guest: false }),
+      body: JSON.stringify({
+        items: [{ productId: "p1", quantity: 1 }],
+        guest: false,
+        expectedRevision: 1,
+      }),
     });
     const claim = await test.app.request(`/cart/${cartId}/claim`, {
       method: "POST",
@@ -174,9 +183,15 @@ describe("public cart ownership boundary", () => {
     expect(publicUpdate.status).toBe(200);
     expect(claim.status).toBe(200);
     expect(publicReadAfterClaim.status).toBe(404);
-    expect(test.transition).toHaveBeenNthCalledWith(1, "org-1", cartId, "addToCart", {
-      items: [{ productId: "p1", quantity: 1 }],
-    });
+    // The revision is passed to the engine, not left in the params: that is what refuses a stale write.
+    expect(test.transition).toHaveBeenNthCalledWith(
+      1,
+      "org-1",
+      cartId,
+      "addToCart",
+      { items: [{ productId: "p1", quantity: 1 }] },
+      1,
+    );
   });
 
   it.each([
@@ -228,6 +243,23 @@ describe("public cart ownership boundary", () => {
       body: JSON.stringify({}),
     });
     expect(response.status).toBe(400);
+    expect(test.transition).not.toHaveBeenCalled();
+  });
+});
+
+describe("cart mutation revisions (EXT-07)", () => {
+  it("refuses a cart mutation that does not state its revision", async () => {
+    const test = fixture();
+    await seedCart(test.instances, { guest: true, items: [] });
+
+    const response = await test.app.request(`/cart/${cartId}/addToCart`, {
+      method: "POST",
+      headers: requestHeaders(undefined, true),
+      body: JSON.stringify({ items: [{ productId: "p1", quantity: 1 }] }),
+    });
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ code: "revision_required" });
     expect(test.transition).not.toHaveBeenCalled();
   });
 });

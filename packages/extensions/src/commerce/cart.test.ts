@@ -44,6 +44,8 @@ describe("storefront cart item actions", () => {
     expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))).toEqual({
       items: [],
       currency: "CAD",
+      // The revision the change was computed from: a stale one is refused, not applied (EXT-07).
+      expectedRevision: 1,
     });
   });
 
@@ -64,6 +66,7 @@ describe("storefront cart item actions", () => {
     expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))).toEqual({
       items: [{ productId: "sku-1", quantity: 5 }],
       currency: "CAD",
+      expectedRevision: 1,
     });
   });
 

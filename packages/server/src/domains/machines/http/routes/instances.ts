@@ -148,7 +148,27 @@ export function registerMachineInstanceRoutes(routes: Hono, deps: MachineRouteDe
       const guest = await requirePublicActor(c, orgId, tenantSettings);
       if (!guest || !isUnownedGuest(cart)) return notFound(c);
     }
-    const instance = await engine.transition(orgId, id, event, withoutServerContextFields(body));
+    const { expectedRevision, ...rest } = body as {
+      expectedRevision?: unknown;
+      [key: string]: unknown;
+    };
+    const revision =
+      typeof expectedRevision === "number" && Number.isInteger(expectedRevision)
+        ? expectedRevision
+        : undefined;
+    if (revision === undefined) {
+      return c.json(
+        { error: "expectedRevision is required for cart mutations", code: "revision_required" },
+        400,
+      );
+    }
+    const instance = await engine.transition(
+      orgId,
+      id,
+      event,
+      withoutServerContextFields(rest),
+      revision,
+    );
     return ok(c, instance);
   });
 
@@ -186,7 +206,29 @@ export function registerMachineInstanceRoutes(routes: Hono, deps: MachineRouteDe
       if (!CLIENT_CART_EVENTS.has(event)) {
         return c.json({ error: "Unsupported cart event; use the scoped cart route" }, 400);
       }
-      const instance = await engine.transition(orgId, id, event, withoutServerContextFields(body));
+      const { expectedRevision, ...rest } = body as {
+        expectedRevision?: unknown;
+        [key: string]: unknown;
+      };
+      // A cart mutation names the revision it was computed from: two tabs posting whole snapshots otherwise lose
+      // one of the changes silently (EXT-07).
+      const revision =
+        typeof expectedRevision === "number" && Number.isInteger(expectedRevision)
+          ? expectedRevision
+          : undefined;
+      if (revision === undefined) {
+        return c.json(
+          { error: "expectedRevision is required for cart mutations", code: "revision_required" },
+          400,
+        );
+      }
+      const instance = await engine.transition(
+        orgId,
+        id,
+        event,
+        withoutServerContextFields(rest),
+        revision,
+      );
       return ok(c, instance);
     }
     const instance = await engine.transition(orgId, id, event, body);

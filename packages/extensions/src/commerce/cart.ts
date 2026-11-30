@@ -49,6 +49,8 @@ interface ApiEnvelope<T> {
 export interface MachineInstance {
   id: string;
   currentState: string;
+  /** Optimistic-concurrency revision; a mutation states the one it was computed from (EXT-07). */
+  revision?: number;
   context: { items?: CartItem[]; total?: number; currency?: string };
 }
 
@@ -181,11 +183,13 @@ async function saveCartItems(
   instanceId: string,
   items: CartItem[],
   currency: string,
+  expectedRevision: number,
 ): Promise<void> {
   const res = await extensionFetch(`/api/machines/cart/${instanceId}/addToCart`, {
     method: "POST",
     headers: authHeaders(),
-    body: JSON.stringify({ items, currency }),
+    // The revision is what makes this a delta rather than an overwrite: a stale one is refused, not applied.
+    body: JSON.stringify({ items, currency, expectedRevision }),
   });
   const updated = await parseJson<MachineInstance>(res);
   if (!Array.isArray(updated.context.items)) throw new Error("Cart update failed");
@@ -213,7 +217,7 @@ export async function addProductToCart(
     .reduce((total, item) => total + item.quantity, 0);
   const retained = items.filter((item) => item.productId !== productId);
   retained.push({ productId, quantity: Math.min(999, existingQuantity + quantity) });
-  await saveCartItems(cart.id, retained, normalizedCurrency);
+  await saveCartItems(cart.id, retained, normalizedCurrency, cart.revision ?? 1);
 }
 
 export async function setCartItemQuantity(productId: string, quantity: number): Promise<void> {
@@ -225,5 +229,10 @@ export async function setCartItemQuantity(productId: string, quantity: number): 
   const previous = Array.isArray(cart.context.items) ? cart.context.items : [];
   const retained = previous.filter((item) => item.productId !== productId);
   if (quantity > 0) retained.push({ productId, quantity });
-  await saveCartItems(cart.id, retained, (cart.context.currency ?? "CAD").toUpperCase());
+  await saveCartItems(
+    cart.id,
+    retained,
+    (cart.context.currency ?? "CAD").toUpperCase(),
+    cart.revision ?? 1,
+  );
 }
