@@ -256,8 +256,8 @@
     "2026-11-30: the arbitrary-URL vector is closed — the manifest contract has no `marketplace[]` field any more, so one `PUT /catalog` can no longer make every visitor and admin of a tenant execute code from a URL of the caller's choosing; the only remote the client loads is `manifest.private`, which the server derives from the release pointer or the tenant's own build, and the remote loader still goes through the registry merge so a remote cannot silently replace platform components. Guard: server/no-manifest-url-execution.test.ts (no marketplace field, exactly one remote call site fed by `private`, merge preserved). Remaining: the host. A tenant-built bundle still runs in the platform origin with the session reachable, and there is no CSP; the fix is the host module + iframe sandbox + versioned postMessage protocol, parked as decision section 40."
   ],
   "EXT-02": [
-    "OPEN",
-    "Verified 2026-11-29: the manifest hash feeds the cache key only; no artifact verification."
+    "PARTIAL",
+    "2026-11-30: the verification side exists. `CatalogManifestRemote` carries a detached `signature` (`keyId` + base64url Ed25519 over a length-prefixed `(name, version, hash)` tuple), and `@noname/auth` exports `verifyCatalogPack` (canonical base64url only, version bound so a replay under a new version fails, `unsigned`/`no_key`/`bad_signature`/`malformed` outcomes); the catalog loader verifies a remote against the deployment's pinned key and REFUSES to register it, logging `pack.integrity_failed (<reason>)`. Tests: auth/catalog-pack.test.ts (valid signature, tampered hash, unsigned, no pinned key, version replay). Remaining: the **build service does not sign yet** — the worker still writes `privateEntry` without a signature, so with a pinned key configured every tenant bundle would be refused; and revocation is still only a manifest edit (the published object stays fetchable). Signing at build + a private bucket with short-TTL signed URLs is the server half."
   ],
   "EXT-03": [
     "FIXED",

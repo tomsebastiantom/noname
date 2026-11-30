@@ -1,5 +1,6 @@
 import type { ComponentRegistry } from "@json-render/react";
 import { loadRemote, registerRemotes } from "@module-federation/runtime";
+import { verifyCatalogPack } from "@noname/auth";
 import type { CatalogManifestRemote } from "@noname/documents";
 import { type ExtensionActionHandlerFactory, extensionLoaders } from "@noname/extensions";
 import { LOGIN_EVENT } from "./auth/session";
@@ -72,6 +73,13 @@ async function loadRemoteRegistry(
  * `resetCatalogCache` could not undo it (EXT-05).
  */
 const wiredLifecycle = new Map<string, () => void>();
+
+/** The deployment's trusted pack-signing key (SPKI base64) from the boot document, if configured. */
+function pinnedPackKey(): string | null {
+  const value = (window as unknown as { __NONAME_PACK_PUBLIC_KEY__?: unknown })
+    .__NONAME_PACK_PUBLIC_KEY__;
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
 
 /** The host API generation this client provides; an extension must declare it (EXT-03). */
 export const HOST_API_VERSION = "1";
@@ -167,8 +175,16 @@ export async function loadCatalogs(manifest: TenantBootstrap): Promise<LoadedCat
 
   if (manifest.private) {
     const { name, url } = manifest.private;
-    const registry = await loadRemoteRegistry(name, url, name);
-    if (registry) registries.push({ name, registry });
+    // Integrity before execution: a pack that is not signed by the trusted key is not registered at all (EXT-02).
+    const integrity = await verifyCatalogPack(manifest.private, pinnedPackKey());
+    if (!integrity.ok) {
+      console.error(
+        `[catalog-loader] pack.integrity_failed (${integrity.reason}); refusing to load "${name}"`,
+      );
+    } else {
+      const registry = await loadRemoteRegistry(name, url, name);
+      if (registry) registries.push({ name, registry });
+    }
   }
 
   wireExtensionLifecycles(lifecycles);

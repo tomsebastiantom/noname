@@ -17,6 +17,12 @@ export {
   STAFF_PERMISSION_ANY,
 } from "./capabilities";
 export {
+  catalogPackSignatureInput,
+  type PackVerification,
+  type SignedPack,
+  verifyCatalogPack,
+} from "./catalog-pack";
+export {
   HMAC_HEADER,
   HMAC_IDENTITY_MAX_SKEW_SECONDS,
   HMAC_ISSUED_AT_HEADER,
