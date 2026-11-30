@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { base64UrlToText, fromBase64, textToBase64Url, toBase64Url } from "./base64";
+import {
+  base64UrlToText,
+  fromBase64,
+  fromBase64UrlStrict,
+  isCanonicalBase64Url,
+  textToBase64Url,
+  toBase64Url,
+} from "./base64";
 import {
   exportPublicJwk,
   generateKeyPair,
@@ -17,11 +24,25 @@ describe("base64 helpers", () => {
     expect(Array.from(fromBase64(toBase64Url(bytes)))).toEqual(Array.from(bytes));
   });
 
-  it("accepts standard base64 as well as base64url", () => {
+  it("accepts every pasted spelling for key material", () => {
     // Operators paste values from Vault and openssl, which use the standard alphabet and padding.
     expect(Array.from(fromBase64("+/8="))).toEqual([0xfb, 0xff]);
     expect(Array.from(fromBase64("-_8"))).toEqual([0xfb, 0xff]);
     expect(Array.from(fromBase64("+/8"))).toEqual([0xfb, 0xff]);
+  });
+
+  it("decodes a signature only in canonical base64url", () => {
+    // A signature field has one spelling: several spellings would make a byte comparison of the stored value unsafe.
+    expect(Array.from(fromBase64UrlStrict("-_8"))).toEqual([0xfb, 0xff]);
+    for (const nonCanonical of ["+/8=", "+/8", "-_8=", "a"]) {
+      expect(() => fromBase64UrlStrict(nonCanonical)).toThrow(/base64url/);
+    }
+  });
+
+  it("recognises canonical base64url without decoding it", () => {
+    expect(isCanonicalBase64Url("-_8")).toBe(true);
+    expect(isCanonicalBase64Url("+/8=")).toBe(false);
+    expect(isCanonicalBase64Url("a")).toBe(false);
   });
 
   it("round-trips text", () => {

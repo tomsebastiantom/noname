@@ -1,7 +1,9 @@
 export {
   base64UrlToText,
   fromBase64,
-  fromBase64Url,
+  fromBase64UrlStrict,
+  InvalidBase64Error,
+  isCanonicalBase64Url,
   textToBase64Url,
   toArrayBuffer,
   toBase64Url,

@@ -26,9 +26,9 @@ generated from the status JSON; the summary is computed from the rows.
 |---|---|---|---|---|---|
 | S1 | 37 | 11 | 12 | 14 | 0 |
 | S2 | 94 | 45 | 20 | 29 | 0 |
-| S3 | 54 | 17 | 16 | 21 | 0 |
+| S3 | 54 | 18 | 16 | 20 | 0 |
 | S4 | 5 | 3 | 0 | 2 | 0 |
-| **total** | **190** | **76** | **48** | **66** | **0** |
+| **total** | **190** | **77** | **48** | **65** | **0** |
 
 ## S1 (37)
 
@@ -222,7 +222,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `SHD-03` | shared | SM | Dead code in the public surface (2 of 12 exports unused) | store-slug.ts:42 | **FIXED** | Fixed 2026-11-29: `isCommsEmailProviderName` and `isPreviewHost` were exported but had only the barrel and their own tests as consumers; both are deleted, along with their barrel exports and the test that exercised the dead guard. Proof: workspace `pnpm -r typecheck` 0 and all suites green after removal (a consumer would fail to compile). |
 | `SHD-04` | shared | AX | Ambiguous ownership: two "shared" concepts, one name | 6 files vs 66 files | **OPEN** | Server `shared/` and the kernel share one name; no `src/platform`. |
 | `SHD-05` | shared | SM | Two functions over one concern that do not compose | store-slug.ts:48-55 | **FIXED** | Fixed 2026-11-29: `storeSlugFromHost` returns null for a reserved label (`www`, `api`, `admin`, ...), including under a `preview.` prefix, so an infrastructure host can no longer resolve to a tenant that `assertValidStoreSlug` would refuse to create. Tests: shared/store-slug.test.ts (reserved labels, preview.admin, platform host). |
-| `SIG-02` | signing | SEC | One lenient codec serves both key paste and signature verification | base64.ts:21-34 | **OPEN** | Lenient base64 decoder still normalizes and strips padding; still used for signatures. |
+| `SIG-02` | signing | SEC | One lenient codec serves both key paste and signature verification | base64.ts:21-34 | **FIXED** | Fixed 2026-11-30: two decoders with opposite contracts. `fromBase64` stays lenient and is documented for operator-pasted key material (Vault, openssl, Wrangler all paste different alphabets and padding); `fromBase64UrlStrict` accepts canonical base64url only (no padding, no `+`/`/`, rejects an impossible length) and is used for machine signature fields — the attestation signature and every JWS segment in the edge assertion, which are the values a byte comparison or a replay check would key on. `isCanonicalBase64Url` reports the property, and the misleading `fromBase64Url` alias is deleted. Tests: signing/signing.test.ts (leniency kept for key material; a signature accepts only canonical base64url and rejects `+/8=`, `+/8`, `-_8=`, `a`). |
 | `SIG-03` | signing | SM | Speculative generality: 4 of 5 key-lifecycle exports have no consumer | keys.ts:12-62 | **FIXED** | Fixed 2026-11-30: the key-lifecycle vocabulary is enforced at the two points that matter. `isValidKeyId` now gates the assertion `kid` (a malformed id is `bad_header` and never becomes a JWKS map key or a refetch trigger — the test fixtures themselves used hand-made ids like `ed25519:jwks-test`, which the parent accepted); `isKeyActive` gates signing (a retired key or one whose `validFrom` is in the future throws instead of signing, with `retireAt` carried through from Vault); the unused `ROTATION_OVERLAP_MS` export is deleted (the overlap convention belongs to the rotation decision §14, not to an export nobody reads). Tests: auth/edge-assertion.test.ts (malformed kid rejected without a fetch), attestation/signing-lifecycle.test.ts (retired and not-yet-valid keys refuse to sign). |
 | `VER-08` | verticals | OPS | Event modelled as a notification after the fact | capabilities.ts:387,459; order-projection.ts:104 | **OPEN** | `paidAt`/`refundedAt` still `new Date()` at normalization; projection prefers that stamp over persisted updatedAt. |
 | `VER-09` | verticals | DX | Test-only seams prove the doubles, not the machine | checkout-flow.test.ts:29-36; vitest.config.ts:18 | **OPEN** | Flow test hand-maps events to states in its fake; coverage is server-only; no machine-contract test. |

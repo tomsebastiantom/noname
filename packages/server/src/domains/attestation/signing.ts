@@ -1,6 +1,6 @@
 import {
   createKeyId,
-  fromBase64,
+  fromBase64UrlStrict,
   generateKeyPair,
   importPrivateKeyPkcs8,
   importPublicKeySpki,
@@ -113,7 +113,7 @@ export async function verifyPayloadSignature(input: {
     return await verifyBytes(
       publicKey,
       dssePae(DSSE_PAYLOAD_TYPE, input.payload),
-      fromBase64(input.signature),
+      fromBase64UrlStrict(input.signature),
     );
   } catch {
     return false;

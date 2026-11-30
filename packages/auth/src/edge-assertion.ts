@@ -1,6 +1,6 @@
 import {
   exportPublicJwk,
-  fromBase64,
+  fromBase64UrlStrict,
   importPrivateKeyPkcs8,
   importPublicKeyJwk,
   importPublicKeySpki,
@@ -121,8 +121,8 @@ export async function verifyEdgeAssertion(
   let header: { alg?: unknown; typ?: unknown; kid?: unknown };
   let claims: EdgeAssertionClaims;
   try {
-    header = JSON.parse(new TextDecoder().decode(fromBase64(headerPart)));
-    claims = JSON.parse(new TextDecoder().decode(fromBase64(payloadPart)));
+    header = JSON.parse(new TextDecoder().decode(fromBase64UrlStrict(headerPart)));
+    claims = JSON.parse(new TextDecoder().decode(fromBase64UrlStrict(payloadPart)));
   } catch {
     return { ok: false, reason: "bad_header" };
   }
@@ -134,7 +134,7 @@ export async function verifyEdgeAssertion(
   const valid = await verifyBytes(
     publicKey,
     new TextEncoder().encode(`${headerPart}.${payloadPart}`),
-    fromBase64(signaturePart),
+    fromBase64UrlStrict(signaturePart),
   );
   if (!valid) return { ok: false, reason: "bad_signature" };
 
