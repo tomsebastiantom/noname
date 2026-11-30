@@ -312,8 +312,8 @@
     "Fixed 2026-11-29: the package declared a `\".\"` export whose module was `export {};` — an importable path that exported nothing. The export and the empty module are deleted; `./notifications` is the surface, and the package now has a test asserting its exports point at real modules and no empty root module exists."
   ],
   "FIX-04": [
-    "OPEN",
-    "Four verbatim five-element email frames remain, with divergent fallbacks."
+    "FIXED",
+    "Fixed 2026-11-29: one `emailFrame(preview, content)` builder supplies the five-element frame (html→head+body, head→preview, body→container→content) for all four email specs; each spec declares only its preview and content, so the greeting fallback (“there” vs “Hi”) is visible at the call site instead of buried in a copy. Tests: fixtures/notifications/email-frame.test.ts (same frame keys, container wired to content, distinct previews, fallbacks named)."
   ],
   "LAY-01": [
     "FIXED",

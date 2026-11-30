@@ -27,8 +27,8 @@ generated from the status JSON; the summary is computed from the rows.
 | S1 | 37 | 8 | 11 | 18 | 0 |
 | S2 | 94 | 34 | 15 | 45 | 0 |
 | S3 | 54 | 11 | 11 | 32 | 0 |
-| S4 | 5 | 1 | 1 | 3 | 0 |
-| **total** | **190** | **54** | **38** | **98** | **0** |
+| S4 | 5 | 2 | 1 | 2 | 0 |
+| **total** | **190** | **55** | **38** | **97** | **0** |
 
 ## S1 (37)
 
@@ -236,7 +236,7 @@ generated from the status JSON; the summary is computed from the rows.
 |---|---|---|---|---|---|---|
 | `CLI2-03` | cli | DX | Comments as deodorant; a command that only prints | eval.ts:104-111 | **OPEN** | Stale "depends on a server module" comment remains; `init` only prints. |
 | `DOC-06` | documents | DX | Speculative generality — a shared helper nobody shares | catalog-props.ts:5-14 | **FIXED** | Fixed 2026-11-29: the seeder's private `specProps` (silent labels-win merge) is deleted; the commerce profile imports the shared @noname/documents implementation, which rejects keys present in both config and labels. Tests: seeding/profiles/commerce/spec-props.test.ts (single owner + the profile builds without duplicates). |
-| `FIX-04` | fixtures | SM | Duplicated code — four copies of the same 5-element email frame | email-specs.ts:2-21 | **OPEN** | Four verbatim five-element email frames remain, with divergent fallbacks. |
+| `FIX-04` | fixtures | SM | Duplicated code — four copies of the same 5-element email frame | email-specs.ts:2-21 | **FIXED** | Fixed 2026-11-29: one `emailFrame(preview, content)` builder supplies the five-element frame (html→head+body, head→preview, body→container→content) for all four email specs; each spec declares only its preview and content, so the greeting fallback (“there” vs “Hi”) is visible at the call site instead of buried in a copy. Tests: fixtures/notifications/email-frame.test.ts (same frame keys, container wired to content, distinct previews, fallbacks named). |
 | `SRV-C-12` | server-01-composition | DX | Encoding corruption | 245 of 542 files | **PARTIAL** | Mojibake survives in 5 of 561 non-test files (was 245). |
 | `SIG-04` | signing | DDD | Ubiquitous-language drift: three spellings of the algorithm name | "ed25519" vs "Ed25519" | **OPEN** | `KEY_ID_PREFIX="ed25519"` and `algorithm:"Ed25519"` still coexist with `SIGNING_ALGORITHM="ed25519"`. |
 
