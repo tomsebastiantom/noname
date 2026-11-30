@@ -2,7 +2,7 @@ import type { Hono } from "hono";
 import { parseBody } from "../../../../platform/parse-body";
 import { created, notFound, ok } from "../../../../platform/respond";
 import { resolveRouteOrgId } from "../../../../platform/site-id";
-import { type AuthRouteDeps, requireScopeOrAuthManage } from "./deps";
+import { type AuthRouteDeps, assertActingOrg, requireScopeOrAuthManage } from "./deps";
 import { assertCanAssignRole } from "./role-guards";
 import { staffInviteSchema, teamRoleUpdateSchema } from "./schemas";
 
@@ -12,6 +12,8 @@ export function registerAuthTeamRoutes(routes: Hono, deps: AuthRouteDeps): void 
   routes.get("/:orgId/users", async (c) => {
     const orgId = await resolveRouteOrgId(tenantSettings, c.req.param("orgId"));
     if (!orgId) return notFound(c);
+    const crossTenant = assertActingOrg(c, orgId);
+    if (crossTenant) return crossTenant;
     const auth = await requireScopeOrAuthManage(c);
     if (auth instanceof Response) return auth;
 
@@ -21,6 +23,8 @@ export function registerAuthTeamRoutes(routes: Hono, deps: AuthRouteDeps): void 
   routes.post("/:orgId/users/invite", async (c) => {
     const orgId = await resolveRouteOrgId(tenantSettings, c.req.param("orgId"));
     if (!orgId) return notFound(c);
+    const crossTenant = assertActingOrg(c, orgId);
+    if (crossTenant) return crossTenant;
     const auth = await requireScopeOrAuthManage(c);
     if (auth instanceof Response) return auth;
 
@@ -32,6 +36,8 @@ export function registerAuthTeamRoutes(routes: Hono, deps: AuthRouteDeps): void 
   routes.put("/:orgId/users/:userId/role", async (c) => {
     const orgId = await resolveRouteOrgId(tenantSettings, c.req.param("orgId"));
     if (!orgId) return notFound(c);
+    const crossTenant = assertActingOrg(c, orgId);
+    if (crossTenant) return crossTenant;
     const auth = await requireScopeOrAuthManage(c);
     if (auth instanceof Response) return auth;
 

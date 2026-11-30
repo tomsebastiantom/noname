@@ -36,3 +36,32 @@ export async function resolveSiteIdToOrgId(
 
   return tenantSettings.resolveStoreSlug(slug);
 }
+
+/**
+ * Whether the authenticated caller may act for the org a route resolved.
+ *
+ * Permission keys are platform-wide (`@noname/auth`: "same for every store"), and the target org comes from a path
+ * segment, so a permission check alone let tenant A's admin point tenant B's login at an IdP they control. The
+ * counter-example that proved the pattern existed was `release/platform-guard.ts`; this is the shared form of it.
+ *
+ * - **Platform operators** may act for any tenant: the platform org is the one place cross-tenant authority lives.
+ * - **Everyone else** may act only for their own org, which is the org the edge attestation or JWT names.
+ *
+ * A caller with no authenticated org is refused: "unknown caller" is not "any tenant".
+ */
+export function actingOrgDecision(input: {
+  callerOrgId: string;
+  targetOrgId: string;
+  platformOrgId?: string | null;
+  permissions?: Iterable<string>;
+}): "allow" | "cross_tenant_forbidden" {
+  const target = input.targetOrgId.trim();
+  const caller = input.callerOrgId.trim();
+  if (!target || !caller) return "cross_tenant_forbidden";
+  if (caller === target) return "allow";
+
+  const platform = input.platformOrgId?.trim();
+  if (platform && caller === platform) return "allow";
+
+  return "cross_tenant_forbidden";
+}

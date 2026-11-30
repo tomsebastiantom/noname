@@ -2,7 +2,7 @@ import type { Hono } from "hono";
 import { parseBody } from "../../../../platform/parse-body";
 import { notFound, ok } from "../../../../platform/respond";
 import { resolveRouteOrgId } from "../../../../platform/site-id";
-import { type AuthRouteDeps, requireAuthManage } from "./deps";
+import { type AuthRouteDeps, assertActingOrg, requireAuthManage } from "./deps";
 import { authConfigUpdateSchema } from "./schemas";
 
 export function registerAuthConfigRoutes(routes: Hono, deps: AuthRouteDeps): void {
@@ -11,12 +11,16 @@ export function registerAuthConfigRoutes(routes: Hono, deps: AuthRouteDeps): voi
   routes.get("/:orgId/config", async (c) => {
     const orgId = await resolveRouteOrgId(tenantSettings, c.req.param("orgId"));
     if (!orgId) return notFound(c);
+    const crossTenant = assertActingOrg(c, orgId);
+    if (crossTenant) return crossTenant;
     return ok(c, await service.getConfig(orgId));
   });
 
   routes.put("/:orgId/config", async (c) => {
     const orgId = await resolveRouteOrgId(tenantSettings, c.req.param("orgId"));
     if (!orgId) return notFound(c);
+    const crossTenant = assertActingOrg(c, orgId);
+    if (crossTenant) return crossTenant;
     const auth = await requireAuthManage(c);
     if (auth instanceof Response) return auth;
 
