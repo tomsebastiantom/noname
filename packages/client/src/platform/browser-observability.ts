@@ -1,4 +1,5 @@
 import { type AnalyticsAttributionContext, type BrowserSDK, init } from "@noname/browser-sdk";
+import { flagsRoutes, publicFlagsSchema } from "@noname/contracts";
 import { resolveOrgIdFromHostname } from "../auth/org";
 import {
   apiHeaders,
@@ -6,7 +7,7 @@ import {
   sessionUserEmail,
   sessionUserId,
 } from "../auth/session";
-import { apiFetchData } from "../lib/api";
+import { apiFetchDataParsed } from "../lib/api";
 
 let sdk: BrowserSDK | null = null;
 let flagsSnapshot: Record<string, unknown> = {};
@@ -61,16 +62,7 @@ function installFlagBridge(): void {
 
 async function loadLayoutFlagKeys(_orgId: string): Promise<void> {
   try {
-    const flags =
-      await apiFetchData<
-        Array<{
-          key: string;
-          type?: string;
-          status?: string;
-          schemaId: string | null;
-          variantId: string | null;
-        }>
-      >("/api/flags/public");
+    const flags = await apiFetchDataParsed(flagsRoutes.public, publicFlagsSchema);
     const keys = new Set<string>();
     for (const flag of flags) {
       if (flag.schemaId || flag.variantId) {

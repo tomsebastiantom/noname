@@ -25,10 +25,10 @@ generated from the status JSON; the summary is computed from the rows.
 | Severity | Findings | Fixed | Partial | Open | Unverified |
 |---|---|---|---|---|---|
 | S1 | 37 | 8 | 12 | 17 | 0 |
-| S2 | 94 | 38 | 17 | 39 | 0 |
+| S2 | 94 | 38 | 18 | 38 | 0 |
 | S3 | 54 | 11 | 11 | 32 | 0 |
 | S4 | 5 | 3 | 0 | 2 | 0 |
-| **total** | **190** | **60** | **40** | **90** | **0** |
+| **total** | **190** | **60** | **41** | **89** | **0** |
 
 ## S1 (37)
 
@@ -97,7 +97,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `CLI-08` | client | AX | Error containment implemented once, for one surface | 1 boundary in 291 files (editor-gate.tsx:12) | **OPEN** | Still only one error boundary (`editor-gate.tsx`); no route/block boundaries. |
 | `CLI-09` | client | DX | Duplicated source of truth: 170 fetch sites re-declare server payloads | 1 imported contract vs 31 hand-declared payload types; 7 of 14 sampled exist | **OPEN** | Parked 2026-11-29 (decision section 33): `@noname/contracts` is imported once against 203 `apiFetch` sites and 38 hand-declared payload types; adopting it is a multi-round sweep of client call sites. |
 | `CON-02` | contracts | AX | Duplicated source of truth survives the fix that claimed it | admin-panel-prefetch.ts:9-12 | **PARTIAL** | 2026-11-29: the two client copies are deleted — `admin-panel-prefetch.ts` imports `EdgeSchemaResponse` from the contract (so `renderAs` is the enum, not any string) and `use-app-page-loader.ts` no longer re-declares `LayoutRenderAs`; the server's documents port imports `LayoutRenderAs` from the contract too. The wire payload is validated at the boundary (`assertAdminPanelSpec(unknown)`). A gate fails on any new local declaration outside `packages/contracts`. Tests: client/platform/admin-spec-contract.test.ts. Remaining: `packages/layout-defaults` and `packages/eval` still declare the enum because they cannot import `@noname/contracts` without adding a dependency (install blocked this run); they are listed in the gate's allowlist. |
-| `CON-03` | contracts | AX | Ambiguous ownership: routes and paths have no contract home | 2 importers vs 297 routes | **OPEN** | Contracts still export only the edge family; flags typed locally with inline URL literals. |
+| `CON-03` | contracts | AX | Ambiguous ownership: routes and paths have no contract home | 2 importers vs 297 routes | **PARTIAL** | 2026-11-29: flags, the finding's own example, now has one contract — `@noname/contracts/flags` declares the type/status enums, the wire DTO, the public projection and the route paths. The server's `FlagType`/`FlagStatus` come from it; the client's `FlagRow` is the contract type and `listFlags()` parses it, as does the public-flags load. Tests: server/flags/contract.test.ts (service output and public projection parse; an unknown status is rejected) and client/admin/flags-contract.test.ts (a row missing status rejects instead of rendering empty). Remaining: audiences and reports still cast inline, and the ~158 client path literals need migrating to the route constants one family at a time. |
 | `DOC-02` | documents | AX | Duplicated source of truth | manifest.ts:8-14 | **FIXED** | Verified 2026-11-29: `CatalogManifestRemote` has exactly one declaration (`packages/documents/src/manifest.ts:8`); the tenant re-export was deleted in an earlier pass. |
 | `DOC-03` | documents | AX | Duplicated source of truth (union re-enumerated) | schema.ts:2-14 | **FIXED** | Fixed 2026-11-29: `FIELD_BEHAVIOUR` in `@noname/documents` is the one table (`satisfies Record<FieldType, FieldBehaviour>`), so a new field type is a compile error until it has an editor; the client's `isEditableField`, the server's search predicate and the validator's `never` exhaustiveness gate derive from it. The three missing inputs exist: enum → select from `field.options`, date → date input, array/mediaList → JSON textarea (parsed on save). Tests: documents/field-types.test.ts. Live acceptance: gate path 6 loads `/admin/content/notification_email` and asserts `select#category` with transactional/operational/marketing (6/6 paths pass). |
 | `DOC-04` | documents | SM | Duplicated code, diverged; dead code | richtext.ts:10-36 | **FIXED** | Verified 2026-11-29: `documents/richtext.ts` no longer exists (deleted as dead code in B5). |

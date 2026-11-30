@@ -1,17 +1,14 @@
-import { apiFetchData, apiFetchVoid } from "../lib/api";
+import { type FlagDto, flagDtoSchema, flagsRoutes } from "@noname/contracts";
+import { apiFetchDataParsed, apiFetchVoid } from "../lib/api";
 
-export interface FlagRow {
-  id: string;
-  key: string;
-  type: string;
-  description: string;
-  defaultValue: unknown;
-  targeting: Array<{ priority: number; condition: unknown; value: unknown }>;
-  status: string;
-}
+/**
+ * A flag as the API returns it. The local copy typed `type`/`status` as `string`, so a renamed status on the
+ * server compiled here and rendered an empty row.
+ */
+export type FlagRow = FlagDto;
 
 export async function listFlags(): Promise<FlagRow[]> {
-  return apiFetchData<FlagRow[]>("/api/flags");
+  return apiFetchDataParsed(flagsRoutes.list, flagDtoSchema.array());
 }
 
 export async function setBooleanFlagValue(flagId: string, next: boolean): Promise<void> {

@@ -1,5 +1,7 @@
-export type FlagType = "boolean" | "multivariate" | "percentage";
-export type FlagStatus = "active" | "inactive" | "archived";
+// One home for the vocabulary: the contract package, which the client parses against (CON-03).
+import type { FlagStatus, FlagType } from "@noname/contracts";
+
+export type { FlagStatus, FlagType };
 
 export type EvaluationSubject = {
   kind: "account" | "session" | "global";
