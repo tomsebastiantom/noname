@@ -1,3 +1,5 @@
+import { boundLatestMessage } from "../prompt-bounds";
+
 export type ConversationTurn = {
   role: "user" | "assistant";
   content: string;
@@ -32,7 +34,8 @@ export function parseConversationHistory(input: Record<string, unknown>): Conver
 
 /** Mastra gets one user string per task — prepend prior turns so "yes" retains context. */
 export function buildOrchestrateUserPrompt(prompt: string, history: ConversationTurn[]): string {
-  const latest = prompt.trim();
+  // The newest message is concatenated here, so it needs its own bound (SRV-EX-09).
+  const latest = boundLatestMessage(prompt);
   if (history.length === 0) return latest;
 
   const transcript = history

@@ -6,6 +6,7 @@ import { created, ok } from "../../../../shared/respond";
 import { requireHumanPermission } from "../../../auth/http/middleware";
 import type { AgentRegistryStorage } from "../../adapters/registry-postgres";
 import type { AgentTaskFilters, AgentTaskType } from "../../ports";
+import { boundPrompt } from "../../prompt-bounds";
 import { revertAgentTaskLayoutPatches } from "../../revert-layout-patch";
 import {
   canReviewAgentTask,
@@ -84,6 +85,20 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
     if (body.type === "orchestrate" && !registeredAgentId) {
       return c.json({ error: "orchestrate tasks require registeredAgentId" }, 400);
     }
+    // A prompt is input, not configuration: bound it before it reaches the queue (SRV-EX-09).
+    const bounded = boundPrompt(body.prompt);
+    if (!bounded.ok) {
+      return c.json(
+        {
+          error:
+            bounded.reason === "empty"
+              ? "prompt is required"
+              : `prompt is too long (${bounded.length} > ${bounded.limit} characters)`,
+          code: "invalid_prompt",
+        },
+        400,
+      );
+    }
     const audit = writeAuditFromActor({
       type: "human",
       userId: auth.userId,
@@ -93,7 +108,7 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
       orgId,
       {
         type: body.type as AgentTaskType,
-        prompt: body.prompt,
+        prompt: bounded.prompt,
         input: body.input,
         registeredAgentId,
       },

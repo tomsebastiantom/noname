@@ -624,8 +624,8 @@
     "Parked 2026-11-29 (decision section 23): the five `human_approval` labels are declarative only — no approval mechanism exists, and `resolveActiveTools` filters only `denied`, so those tools execute freely. Fixing it is a product decision (approval workflow, block, or reclassify)."
   ],
   "SRV-EX-09": [
-    "OPEN",
-    "Verified 2026-11-29: `body.prompt` reaches the service with no length bound and no per-org token/cost ceiling; the accumulator records but never enforces."
+    "PARTIAL",
+    "2026-11-29: agent input is bounded. `boundPrompt` rejects an empty or oversized prompt at `POST /tasks` (400 with `code: invalid_prompt` and both numbers, default 32 000 chars), and the orchestrate prompt trims the newest message to 8 000 chars before it is concatenated onto the history. Tests: server/agent/prompt-bounds.test.ts. Remaining: spend is still unbounded — there is no per-org or per-run token ceiling, and tokens are recorded after the call, so the cost envelope needs a usage aggregate and an operator-set budget (decision section 39)."
   ],
   "SRV-EX-10": [
     "FIXED",

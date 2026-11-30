@@ -25,10 +25,10 @@ generated from the status JSON; the summary is computed from the rows.
 | Severity | Findings | Fixed | Partial | Open | Unverified |
 |---|---|---|---|---|---|
 | S1 | 37 | 11 | 12 | 14 | 0 |
-| S2 | 94 | 44 | 19 | 31 | 0 |
+| S2 | 94 | 44 | 20 | 30 | 0 |
 | S3 | 54 | 15 | 16 | 23 | 0 |
 | S4 | 5 | 3 | 0 | 2 | 0 |
-| **total** | **190** | **73** | **47** | **70** | **0** |
+| **total** | **190** | **73** | **48** | **69** | **0** |
 
 ## S1 (37)
 
@@ -150,7 +150,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `SRV-EX-06` | server-05-execution | SM | Duplicated code | agent/service.ts:43 + 10 queue files; runner.ts:201,699 | **OPEN** | Verified 2026-11-29: retry is a hand-rolled loop with no delay/jitter, and BullMQ retry literals remain; no shared RetryPolicy. |
 | `SRV-EX-07` | server-05-execution | SCALE | Magic number in a caller | bootstrap.ts:872; service.ts:336; schedules/worker.ts:56 | **FIXED** | 2026-11-29: both halves closed — the scheduler uses the exported `WORKFLOW_SWEEP_LIMIT` (500) instead of the literal 50, and scheduled handlers now hold an execution lease, so replicas no longer duplicate the sweep. Tests: workflows/sweep-limit.test.ts and schedules/lease.test.ts. |
 | `SRV-EX-08` | server-05-execution | SEC | Leaky abstraction | mastra/tools/nango-trigger.ts:17; mastra/guards.ts:34 | **OPEN** | Parked 2026-11-29 (decision section 23): the five `human_approval` labels are declarative only — no approval mechanism exists, and `resolveActiveTools` filters only `denied`, so those tools execute freely. Fixing it is a product decision (approval workflow, block, or reclassify). |
-| `SRV-EX-09` | server-05-execution | SCALE | Missing value object | mastra/executor.ts:122-123; routes/tasks.ts:69-101 | **OPEN** | Verified 2026-11-29: `body.prompt` reaches the service with no length bound and no per-org token/cost ceiling; the accumulator records but never enforces. |
+| `SRV-EX-09` | server-05-execution | SCALE | Missing value object | mastra/executor.ts:122-123; routes/tasks.ts:69-101 | **PARTIAL** | 2026-11-29: agent input is bounded. `boundPrompt` rejects an empty or oversized prompt at `POST /tasks` (400 with `code: invalid_prompt` and both numbers, default 32 000 chars), and the orchestrate prompt trims the newest message to 8 000 chars before it is concatenated onto the history. Tests: server/agent/prompt-bounds.test.ts. Remaining: spend is still unbounded — there is no per-org or per-run token ceiling, and tokens are recorded after the call, so the cost envelope needs a usage aggregate and an operator-set budget (decision section 39). |
 | `SRV-EX-10` | server-05-execution | SM | Comments as deodorant | machines/engine.ts:415-477 vs ports.ts:9-20 | **FIXED** | Fixed 2026-11-29: the machine normalizer now rejects entry/exit/transition actions (the engine has no action runner; they were normalized and silently never executed) and the normalized shape no longer carries dead fields. Tests: machines/machine-actions.test.ts (entry, exit, transition actions rejected; action-free machine unchanged). |
 | `SRV-DO-04` | server-06-data-and-release | SEC | Convention over enforcement | domains/evidence/schema.ts:29 | **PARTIAL** | 2026-11-29: `integrity_hash` is computed at write (canonical JSON + SHA-256 with a domain separator, total over partial callers) and `evidenceRecordMatches` verifies a stored digest, so tampering is checkable instead of the column being decoration. Tests: evidence/integrity.test.ts (key-order stability, content/subject changes, verify/reject). Remaining: immutability is still convention-only — no DB roles/GRANTs restrict UPDATE/DELETE on evidence tables (deployment work, decision section 30). |
 | `SRV-DO-06` | server-06-data-and-release | OPS | Configuration sprawl (three schema lists) | packages/server/drizzle.config.ts:22 | **FIXED** | Fixed 2026-11-29: the runtime `drizzle.ts` schema now includes every module the migration config lists (21 = 21). The config also referenced `webhooks/inbound-schema.ts`, a file that no longer exists — removed. A guard test parses both files and fails on drift or on a reference to a missing schema file. Tests: packages/server/src/schema-lists.test.ts. |

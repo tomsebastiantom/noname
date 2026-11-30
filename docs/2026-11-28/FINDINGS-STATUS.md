@@ -625,3 +625,19 @@ Options:
     layering wrong.
 
 Recommendation: (a). Parked because it is blocked by the no-install rule, not by uncertainty.
+
+## 39. Decision: agent run resource envelope (SRV-EX-09 remainder)
+
+The loop is bounded (`maxSteps`); the input now is too. The **spend** is not: `totalUsage.totalTokens` is summed
+after the model call and stored on the task, and no per-org or per-run ceiling exists.
+
+Options:
+
+(a) **per-org monthly budget** (`AGENT_TOKEN_BUDGET`) checked before enqueue against a usage aggregate over the
+    tasks table, refusing with 429 + `Retry-After`; needs one aggregate query and a defined window/reset;
+(b) per-run ceiling passed into the model call as `max_tokens` plus a post-run ledger; simpler, does not bound a
+    tenant's total;
+(c) both: per-run ceiling as the hard stop, monthly budget as the policy.
+
+Recommendation: (c), with the monthly window owned by the operator (calendar month, UTC). Parked because the
+budget number is a product decision and the reset policy needs to be written down.
