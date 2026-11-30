@@ -7,6 +7,8 @@ import { getCatalogBuildQueue } from "./queue";
 
 export interface TenantCatalogDeps {
   buildStore: CatalogBuildStore;
+  /** The install aggregate — the manifest projects its enabled rows (EXT-04). */
+  extensionInstalls: { enabledNames(orgId: string): Promise<string[]> };
   /** Optional in tests: without it the manifest reports no extensions. */
   tenantSettings?: Pick<TenantSettingsService, "get" | "upsert">;
   /** Release pointer projection; without it `private` falls back to the tenant's own built entry. */
@@ -26,7 +28,7 @@ const DEFAULT_PLATFORM = { version: "1", hash: "init" };
  * failing the storefront boot. That is the same rule the old cache had, applied to real sources.
  */
 export function createTenantCatalogService(deps: TenantCatalogDeps): TenantCatalogService {
-  const { buildStore, tenantSettings, clientBundle } = deps;
+  const { buildStore, extensionInstalls, tenantSettings, clientBundle } = deps;
 
   async function settingsFor(orgId: string) {
     if (!tenantSettings) return null;
@@ -48,7 +50,11 @@ export function createTenantCatalogService(deps: TenantCatalogDeps): TenantCatal
 
   return {
     async getManifest(orgId): Promise<TenantManifest> {
-      const [settings, bundle] = await Promise.all([settingsFor(orgId), bundleFor(orgId)]);
+      const [settings, bundle, extensions] = await Promise.all([
+        settingsFor(orgId),
+        bundleFor(orgId),
+        extensionInstalls.enabledNames(orgId).catch(() => [] as string[]),
+      ]);
 
       // A release owns the bundle when one is assigned; the tenant's own built entry is the fallback.
       const remote = bundle
@@ -59,7 +65,7 @@ export function createTenantCatalogService(deps: TenantCatalogDeps): TenantCatal
         platform: bundle
           ? { version: bundle.platformVersion, hash: bundle.hash }
           : { ...DEFAULT_PLATFORM },
-        extensions: settings?.extensions ?? [],
+        extensions,
         ...(remote ? { private: remote } : {}),
       };
     },

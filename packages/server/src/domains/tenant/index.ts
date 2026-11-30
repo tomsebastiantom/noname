@@ -1,6 +1,7 @@
 import type { TenantSettingsService } from "../documents/ports";
 import type { CatalogBuildStore } from "./adapters/build-store";
 import type { CatalogBundleStorage } from "./adapters/r2";
+import type { ExtensionInstallService } from "./extension-install-service";
 import { createTenantRoutes } from "./http/api";
 import type { ClientBundleResolver } from "./ports";
 import { createTenantCatalogService } from "./service";
@@ -12,6 +13,7 @@ export interface TenantDomainDeps {
   buildStore: CatalogBuildStore;
   tenantSettings?: TenantSettingsService;
   clientBundle?: ClientBundleResolver;
+  extensionInstalls: ExtensionInstallService;
 }
 
 export function createTenantDomain(deps: TenantDomainDeps) {
@@ -20,6 +22,7 @@ export function createTenantDomain(deps: TenantDomainDeps) {
   const buildStore = deps.buildStore;
   const service = createTenantCatalogService({
     buildStore,
+    extensionInstalls: deps.extensionInstalls,
     tenantSettings: deps.tenantSettings,
     clientBundle: deps.clientBundle,
   });

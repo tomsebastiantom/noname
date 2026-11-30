@@ -107,7 +107,10 @@ import {
 } from "./domains/secrets";
 import { createTenantDomain } from "./domains/tenant";
 import { createCatalogBuildStore } from "./domains/tenant/adapters/build-store";
+import { createExtensionInstallStore } from "./domains/tenant/adapters/postgres-installs";
 import { createCatalogBundleStorage } from "./domains/tenant/adapters/r2";
+import { createExtensionInstallService } from "./domains/tenant/extension-install-service";
+import { registerExtensionInstallRoutes } from "./domains/tenant/http/routes/extension-installs";
 import { createTenantDirectoryDomain } from "./domains/tenant-registry";
 import { createTenantDirectoryPostgresStore } from "./domains/tenant-registry/adapters/postgres";
 import { createTenantProvisioningDomain } from "./domains/tenant-registry/provisioning";
@@ -756,13 +759,32 @@ export async function createApp(): Promise<Hono> {
     selectability: (orgId) => tenantDirectory.service.selectability(orgId),
     verdict: (input) => verdictService.lookup(input),
   });
+  const extensionInstalls = createExtensionInstallService(createExtensionInstallStore(db), {
+    // Every enable/disable lands in the tamper-evident audit chain, with the actor and the new revision.
+    onChanged: async (change) => {
+      await evidence.service.audit({
+        orgId: change.orgId,
+        action: change.enabled ? "extension.enabled" : "extension.disabled",
+        actorType: change.actor ? "user" : "system",
+        actorId: change.actor ?? undefined,
+        subjectType: "extension",
+        subjectId: change.name,
+        metadata: { revision: change.revision },
+        idempotencyKey: `extension:${change.orgId}:${change.name}:${change.revision}`,
+      });
+    },
+  });
   const tenant = createTenantDomain({
     storage: createCatalogBundleStorage(r2 ?? undefined),
     buildStore: createCatalogBuildStore(),
+    extensionInstalls,
     tenantSettings: docs.service.tenantSettings,
     clientBundle: (orgId) => releaseDomain.pointer.clientBundle(orgId),
   });
   app.route("/api/tenants", tenant.routes);
+  const extensionRoutes = new Hono();
+  registerExtensionInstallRoutes(extensionRoutes as never, { installs: extensionInstalls });
+  app.route("/api/catalog/extensions", extensionRoutes);
   const platformCredentials = createPlatformAccessDomain({ evidence: evidence.service });
   const tenantProvisioning = createTenantProvisioningDomain({
     store: createTenantProvisioningStore(db),

@@ -5,6 +5,13 @@ import type { CatalogBuildStore } from "./adapters/build-store";
 import type { TenantManifest } from "./ports";
 import { createTenantCatalogService } from "./service";
 
+/** No installs unless a test says otherwise — the manifest projects this, not the settings document. */
+const noInstalls = {
+  async enabledNames() {
+    return [] as string[];
+  },
+};
+
 const DEFAULT_MANIFEST: TenantManifest = {
   platform: { version: "1", hash: "init" },
   extensions: [],
@@ -62,15 +69,21 @@ function bundle(overrides: Partial<ClientBundleRef> = {}): () => Promise<ClientB
 
 describe("getManifest (composed, never stored)", () => {
   it("returns the default manifest with no settings and no release", async () => {
-    const service = createTenantCatalogService({ buildStore });
+    const service = createTenantCatalogService({ buildStore, extensionInstalls: noInstalls });
 
     await expect(service.getManifest("org-1")).resolves.toEqual(DEFAULT_MANIFEST);
   });
 
-  it("reports the tenant's extensions from settings", async () => {
+  it("reports the enabled installs, not the settings document", async () => {
     const service = createTenantCatalogService({
       buildStore,
-      tenantSettings: settings({ extensions: ["commerce"] }),
+      extensionInstalls: {
+        async enabledNames() {
+          return ["commerce"];
+        },
+      },
+      // A stale settings field must not resurrect an extension that is not installed.
+      tenantSettings: settings({ extensions: [] }),
     });
 
     await expect(service.getManifest("org-1")).resolves.toEqual({
@@ -82,7 +95,11 @@ describe("getManifest (composed, never stored)", () => {
   it("projects platform and private from the release pointer", async () => {
     const service = createTenantCatalogService({
       buildStore,
-      tenantSettings: settings({ extensions: ["commerce"] }),
+      extensionInstalls: {
+        async enabledNames() {
+          return ["commerce"];
+        },
+      },
       clientBundle: bundle(),
     });
 
@@ -101,6 +118,7 @@ describe("getManifest (composed, never stored)", () => {
   it("falls back to the tenant's own built entry when there is no release", async () => {
     const service = createTenantCatalogService({
       buildStore,
+      extensionInstalls: noInstalls,
       tenantSettings: settings({
         privateEntry: {
           name: "org-1",
@@ -123,6 +141,7 @@ describe("getManifest (composed, never stored)", () => {
   it("prefers the release over the tenant's own entry", async () => {
     const service = createTenantCatalogService({
       buildStore,
+      extensionInstalls: noInstalls,
       tenantSettings: settings({
         privateEntry: {
           name: "org-1",
@@ -143,6 +162,7 @@ describe("getManifest (composed, never stored)", () => {
     // may be briefly unavailable.
     const service = createTenantCatalogService({
       buildStore,
+      extensionInstalls: noInstalls,
       tenantSettings: {
         ...settings(),
         async get() {
@@ -160,6 +180,7 @@ describe("removeComponent", () => {
     let written: unknown;
     const service = createTenantCatalogService({
       buildStore,
+      extensionInstalls: noInstalls,
       tenantSettings: {
         ...settings({
           privateEntry: {

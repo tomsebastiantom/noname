@@ -709,10 +709,9 @@ async function runCommerceSeed() {
 
   await obtainSeedAdminToken();
 
-  // Enabling an extension is a tenant-settings write (docs/2026-11-28/BOOTSTRAP-AND-MANIFEST.md).
-  await api("PUT", "/api/documents/tenant_settings/default", {
-    extensions: ["commerce"],
-  });
+  // Enabling an extension is an install, not a settings write (EXT-04). Idempotent: enabling an already-enabled
+  // install is a no-op server-side, and the response carries the current revision.
+  await api("POST", "/api/catalog/extensions/commerce/enable", {});
 
   // Publishable key for anonymous storefront access (logged by fingerprint only). A re-run must not rotate
   // it: that invalidates every open storefront, so the key is issued only when the tenant has none.

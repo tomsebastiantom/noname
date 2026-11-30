@@ -41,7 +41,7 @@ describe("tenant settings extensions (EXT-04)", () => {
     denyUnlessMock.mockResolvedValue(undefined);
   });
 
-  it("rejects an unknown extension instead of writing it", async () => {
+  it("refuses to write extensions through the settings document", async () => {
     const tenantSettings = settings();
 
     const response = await app(tenantSettings).request("/tenant_settings/default", {
@@ -51,38 +51,23 @@ describe("tenant settings extensions (EXT-04)", () => {
     });
 
     expect(response.status).toBe(400);
-    expect(await response.json()).toMatchObject({ code: "unknown_extension" });
+    expect(await response.json()).toMatchObject({ code: "extensions_moved" });
     expect(tenantSettings.upsert).not.toHaveBeenCalled();
   });
 
-  it("accepts a known extension list", async () => {
-    const tenantSettings = settings({ extensions: [] });
-
-    const response = await app(tenantSettings).request("/tenant_settings/default", {
-      method: "PUT",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ extensions: ["commerce"] }),
-    });
-
-    expect(response.status).toBe(200);
-    expect(tenantSettings.upsert).toHaveBeenCalledWith(
-      "org-1",
-      expect.objectContaining({ extensions: ["commerce"] }),
-    );
-  });
-
-  it("leaves the current list alone when the field is omitted", async () => {
+  it("leaves the stored list alone while updating other settings", async () => {
     const tenantSettings = settings({ extensions: ["commerce"] });
 
-    await app(tenantSettings).request("/tenant_settings/default", {
+    const response = await app(tenantSettings).request("/tenant_settings/default", {
       method: "PUT",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ defaultLocale: "fr-FR" }),
     });
 
+    expect(response.status).toBe(200);
     expect(tenantSettings.upsert).toHaveBeenCalledWith(
       "org-1",
-      expect.objectContaining({ extensions: ["commerce"] }),
+      expect.objectContaining({ extensions: ["commerce"], defaultLocale: "fr-FR" }),
     );
   });
 });
