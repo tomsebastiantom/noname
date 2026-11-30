@@ -40,7 +40,7 @@ Rationale: [`docs/2026-07-31/SHARED-PACKAGES.md`](../../docs/2026-07-31/SHARED-P
 | `http/request-token.ts` | `accessTokenFromRequest` |
 | `fetch-with-timeout.ts` | `fetchWithTimeout`, `DEFAULT_FETCH_TIMEOUT_MS` |
 | `oidc/userinfo.ts` | `fetchUserinfo`, `rolesFromUserinfo` |
-| `oidc/resolve-auth-context.ts` | `resolveAuthContextFromAccessToken`, `permissionsFromJwt`, `teamRoleFromJwt`, … |
+| `oidc/resolve-auth-context.ts` | `resolveAuthContextFromVerifiedPayload`, `permissionsFromJwt`, `teamRoleFromJwt`, … |
 
 Import everything from `@noname/auth` (single `"."` export).
 

@@ -54,7 +54,6 @@ export {
 export {
   type AuthContextOptions,
   permissionsFromJwt,
-  resolveAuthContextFromAccessToken,
   resolveAuthContextFromVerifiedPayload,
   resolveIdentityFromTokenPayload,
   resolveRolesFromTokenPayload,

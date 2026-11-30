@@ -603,3 +603,7 @@ Proposed slices:
 
 Recommendation: this order. Parked because slice 1 changes how repositories write (they need the caller's
 transaction) and needs a migration plus an ADR on which events are allowed to be best-effort.
+
+### §36 addendum: the same blocker as WRK-06
+
+The workers package has the same problem as `layout-defaults`/`eval`: it re-declares an edge payload type (`EdgeSchemaPayload`) because it cannot import `@noname/contracts` without an install. Recommendation unchanged — add the dependency, then delete the copy.

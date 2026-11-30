@@ -1,5 +1,4 @@
 import { orgIdFromTokenPayload } from "../jwt/claims";
-import { decodeAccessTokenPayload } from "../jwt/decode";
 import { type RoleLookupOptions, rolesFromTokenPayload } from "../jwt/roles";
 import {
   expandPermissions,
@@ -78,23 +77,11 @@ export async function resolveIdentityFromTokenPayload(
   };
 }
 
-/** Resolve roles/permissions from JWT, falling back to OIDC userinfo when roles are omitted. */
-export async function resolveAuthContextFromAccessToken(
-  accessToken: string,
-  options?: AuthContextOptions,
-): Promise<{ roles: PlatformRole[]; permissions: PermissionKey[] }> {
-  const payload = decodeAccessTokenPayload(accessToken);
-  if (!payload) return { roles: [], permissions: [] };
-
-  const roles = await resolveRolesFromTokenPayload(accessToken, payload, options);
-  return { roles, permissions: expandPermissions(roles) };
-}
-
 /**
- * Same as {@link resolveAuthContextFromAccessToken} but for a payload that has
- * already been signature-verified. Callers that derive permissions from a raw
- * token must verify it first (`verifyAccessToken`) and use this overload so the
- * unverified decode path is never the source of truth.
+ * Roles and permissions from a payload that has already been signature-verified.
+ *
+ * This is the only resolver: there used to be a sibling that decoded the token itself, which invited exactly the
+ * unverified-decode path a permission check must never take.
  */
 export async function resolveAuthContextFromVerifiedPayload(
   accessToken: string,

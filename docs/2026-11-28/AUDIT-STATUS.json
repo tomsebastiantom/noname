@@ -20,8 +20,8 @@
     "Transport helper still lives in `@noname/auth` (`fetch-with-timeout.ts`), imported by 7 non-auth files."
   ],
   "AUTH-06": [
-    "OPEN",
-    "`resolveAuthContextFromAccessToken` still exported with zero production callers."
+    "FIXED",
+    "Fixed 2026-11-29: `resolveAuthContextFromAccessToken` is deleted — it decoded the token itself, resolved roles from an unverified payload, and had zero production callers. `resolveAuthContextFromVerifiedPayload` is the only resolver; the barrel, the file and its README row are updated (no re-export left). Tests: auth/oidc/surface.test.ts (the removed export is absent; the verified resolver remains)."
   ],
   "AUTH-07": [
     "OPEN",
@@ -104,8 +104,8 @@
     "No schema↔renderer parity test; EditorSaveBar is registered without a schema."
   ],
   "CAT-09": [
-    "OPEN",
-    "Dead `defineCatalog` module + component-schemas remain with zero importers; no orphan rule."
+    "PARTIAL",
+    "2026-11-29: re-scoped as stale — both cited modules are live (`client/src/catalog.ts` is imported by `platform/registry.ts`, which also uses `component-schemas.ts`), so the specific dead code no longer exists. Remaining: there is still no orphan-detection rule, so the next dead module will not be caught."
   ],
   "CLI-01": [
     "PARTIAL",
@@ -741,7 +741,7 @@
   ],
   "WRK-06": [
     "OPEN",
-    "Local 2-field `EdgeSchemaPayload` cast from body.data; contracts absent from workers deps."
+    "Parked 2026-11-29 (decision section 36): the edge re-declares `EdgeSchemaPayload` and casts `body.data` because `@noname/workers` does not depend on `@noname/contracts`; adding it needs an install."
   ],
   "WRK-07": [
     "OPEN",

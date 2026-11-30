@@ -26,9 +26,9 @@ generated from the status JSON; the summary is computed from the rows.
 |---|---|---|---|---|---|
 | S1 | 37 | 11 | 12 | 14 | 0 |
 | S2 | 94 | 40 | 18 | 36 | 0 |
-| S3 | 54 | 11 | 14 | 29 | 0 |
+| S3 | 54 | 12 | 15 | 27 | 0 |
 | S4 | 5 | 3 | 0 | 2 | 0 |
-| **total** | **190** | **65** | **44** | **81** | **0** |
+| **total** | **190** | **66** | **45** | **79** | **0** |
 
 ## S1 (37)
 
@@ -168,7 +168,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `VER-07` | verticals | DDD | Primitive obsession (money as two bare scalars) | order-projection.ts:158; capabilities.ts:524 | **OPEN** | `amount` still beside `amountMinor`; currency a bare string; `fromMinorUnits` unused. |
 | `WRK-04` | workers | SEC | Identity envelope has two versions, neither required | hmac.ts:27-33; assertion.ts:27-35 | **OPEN** | HMAC payload lacks iat/nonce; assertion lane all-five-or-null; wrangler vars commented out. |
 | `WRK-05` | workers | AX | Four copies of "what this path is" | public-routes.ts:8-49 + 3 more | **OPEN** | Four route tables remain, none generated from a manifest. |
-| `WRK-06` | workers | DX | Edge schema re-declared, `@noname/contracts` not imported | storefront.ts:14-17; package.json:14-22 | **OPEN** | Local 2-field `EdgeSchemaPayload` cast from body.data; contracts absent from workers deps. |
+| `WRK-06` | workers | DX | Edge schema re-declared, `@noname/contracts` not imported | storefront.ts:14-17; package.json:14-22 | **OPEN** | Parked 2026-11-29 (decision section 36): the edge re-declares `EdgeSchemaPayload` and casts `body.data` because `@noname/workers` does not depend on `@noname/contracts`; adding it needs an install. |
 | `WRK-07` | workers | OPS | No origin-unavailable strategy; each route invents a fallback | proxy.ts:309-313; storefront.ts:104-107 | **OPEN** | Upstream throws collapse to one 502 with no Retry-After; null schema still returns 200 shell. |
 
 ## S3 (54)
@@ -176,7 +176,7 @@ generated from the status JSON; the summary is computed from the rows.
 | ID | Package | Class | Finding | Evidence cited | Status | Verification |
 |---|---|---|---|---|---|---|
 | `AUTH-05` | auth | AX | Loose layering: network runtime in the policy package | fetch-with-timeout.ts:1-19 | **OPEN** | Transport helper still lives in `@noname/auth` (`fetch-with-timeout.ts`), imported by 7 non-auth files. |
-| `AUTH-06` | auth | SM | Dead code / test-only seam | resolve-auth-context.ts:82-91 | **OPEN** | `resolveAuthContextFromAccessToken` still exported with zero production callers. |
+| `AUTH-06` | auth | SM | Dead code / test-only seam | resolve-auth-context.ts:82-91 | **FIXED** | Fixed 2026-11-29: `resolveAuthContextFromAccessToken` is deleted — it decoded the token itself, resolved roles from an unverified payload, and had zero production callers. `resolveAuthContextFromVerifiedPayload` is the only resolver; the barrel, the file and its README row are updated (no re-export left). Tests: auth/oidc/surface.test.ts (the removed export is absent; the verified resolver remains). |
 | `AUTH-07` | auth | SEC | Ambiguous trust input (three transports, no policy) | request-token.ts:6-27 | **OPEN** | Token extraction accepts header/query/cookie unconditionally and returns the raw cookie on decode failure. |
 | `AUTH-08` | auth | DX | Primitive obsession: consumers cannot use the vocabulary type | action-contracts.ts:13-58 | **OPEN** | Action contract `permission` is still `string`; validation checks roles only, never `isPermissionKey`. |
 | `BSDK-09` | browser-sdk | AX | No version pin or embed contract | package.json:3-4; rspack.config.mjs:98 | **OPEN** | SDK stays private 0.0.1 with no version constant or `x-sdk-version`. |
@@ -184,7 +184,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `CAT-06` | catalog | SM | Duplicated defaults (three writers, one reader) | commerce.ts:31-88 vs editor-overrides.ts:16-17 | **OPEN** | `ProductGrid.seedConfig` still restates schema defaults; `orders-admin.tsx:102` is the only render-time `props.parse`. |
 | `CAT-07` | catalog | SM | Long `if` chain on a type tag (names tested outside the catalogue) | 13 branch sites in 8 files | **OPEN** | Name branches survive in filter-spec, drop-utils, admin-layout; no declared `capabilities` field. |
 | `CAT-08` | catalog | DX | Missing structural tests (the RFC's own acceptance row is absent) | layout-catalogue.test.ts:6-40; LAYOUT-CATALOGUE-RFC.md:766 | **OPEN** | No schema↔renderer parity test; EditorSaveBar is registered without a schema. |
-| `CAT-09` | catalog | AX | Dead code still claiming canonical status | client/src/catalog.ts + component-schemas.ts, 0 importers | **OPEN** | Dead `defineCatalog` module + component-schemas remain with zero importers; no orphan rule. |
+| `CAT-09` | catalog | AX | Dead code still claiming canonical status | client/src/catalog.ts + component-schemas.ts, 0 importers | **PARTIAL** | 2026-11-29: re-scoped as stale — both cited modules are live (`client/src/catalog.ts` is imported by `platform/registry.ts`, which also uses `component-schemas.ts`), so the specific dead code no longer exists. Remaining: there is still no orphan-detection rule, so the next dead module will not be caught. |
 | `CLI2-01` | cli | SM | Dead code / two argument parsers in one package | index.ts:76-94 | **OPEN** | 16 `.option()` calls feed a hand-rolled parseArgs knowing 15 names. |
 | `CLI2-02` | cli | AX | Inconsistent error taxonomy — seven `fetch` sites, three failure policies | eval.ts:201-217 | **OPEN** | Seven bare fetches remain with no timeout and mixed swallow policies; no `src/http.ts`. |
 | `CLI-10` | client | AX | One admin screen mounts two independent json-render stores | admin-platform-view.tsx:71 + :43-48; admin-layout.ts:49-61 | **OPEN** | AdminPlatformView and CatalogUiShell each keep a store; title still copied. |
