@@ -1,6 +1,7 @@
 import { PERMISSIONS } from "@noname/auth";
 import type { Hono } from "hono";
 import { z } from "zod";
+import { assertActingOrg } from "../../../../platform/acting-org";
 import { parseBody } from "../../../../platform/parse-body";
 import { notFound, ok } from "../../../../platform/respond";
 import { resolveRouteOrgId } from "../../../../platform/site-id";
@@ -25,12 +26,16 @@ export function registerIntegrationsLlmRoutes(routes: Hono, deps: IntegrationsRo
   routes.get("/:orgId/llm", async (c) => {
     const orgId = await resolveRouteOrgId(tenantSettings, c.req.param("orgId"));
     if (!orgId) return notFound(c);
+    const crossTenant = assertActingOrg(c, orgId);
+    if (crossTenant) return crossTenant;
     return ok(c, await service.getLlmConfig(orgId));
   });
 
   routes.put("/:orgId/llm", async (c) => {
     const orgId = await resolveRouteOrgId(tenantSettings, c.req.param("orgId"));
     if (!orgId) return notFound(c);
+    const crossTenant = assertActingOrg(c, orgId);
+    if (crossTenant) return crossTenant;
     const auth = await requireHumanPermission(c, PERMISSIONS.INTEGRATIONS_MANAGE);
     if (auth instanceof Response) return auth;
 

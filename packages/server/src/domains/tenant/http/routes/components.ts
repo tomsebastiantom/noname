@@ -1,5 +1,6 @@
 import { PERMISSIONS } from "@noname/auth";
 import type { Hono } from "hono";
+import { assertActingOrg } from "../../../../platform/acting-org";
 import { noContent, notFound, ok } from "../../../../platform/respond";
 import { resolveRouteOrgId } from "../../../../platform/site-id";
 import { denyUnless } from "../../../auth/http/middleware";
@@ -13,6 +14,8 @@ export function registerTenantComponentRoutes(routes: Hono, deps: TenantRouteDep
     if (denied) return denied;
     const orgId = await resolveRouteOrgId(tenantSettings, c.req.param("id"));
     if (!orgId) return notFound(c);
+    const crossTenant = assertActingOrg(c, orgId);
+    if (crossTenant) return crossTenant;
     const body = await c.req.json<{ name: string; source: string }>();
 
     if (!body?.name || !body?.source) {
@@ -28,6 +31,8 @@ export function registerTenantComponentRoutes(routes: Hono, deps: TenantRouteDep
     if (denied) return denied;
     const orgId = await resolveRouteOrgId(tenantSettings, c.req.param("id"));
     if (!orgId) return notFound(c);
+    const crossTenant = assertActingOrg(c, orgId);
+    if (crossTenant) return crossTenant;
     const buildId = c.req.param("buildId");
 
     const status = await service.getBuildStatus(orgId, buildId);
@@ -43,6 +48,8 @@ export function registerTenantComponentRoutes(routes: Hono, deps: TenantRouteDep
     if (denied) return denied;
     const orgId = await resolveRouteOrgId(tenantSettings, c.req.param("id"));
     if (!orgId) return notFound(c);
+    const crossTenant = assertActingOrg(c, orgId);
+    if (crossTenant) return crossTenant;
     const name = c.req.param("name");
 
     await service.removeComponent(orgId, name);

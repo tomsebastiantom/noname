@@ -1,8 +1,9 @@
 import type { Hono } from "hono";
+import { assertActingOrg } from "../../../../platform/acting-org";
 import { parseBody } from "../../../../platform/parse-body";
 import { notFound, ok } from "../../../../platform/respond";
 import { resolveRouteOrgId } from "../../../../platform/site-id";
-import { type AuthRouteDeps, assertActingOrg, requireAuthManage } from "./deps";
+import { type AuthRouteDeps, requireAuthManage } from "./deps";
 import { authConfigUpdateSchema } from "./schemas";
 
 export function registerAuthConfigRoutes(routes: Hono, deps: AuthRouteDeps): void {

@@ -2,6 +2,7 @@ import { PERMISSIONS } from "@noname/auth";
 import { COMMS_PROVIDERS } from "@noname/shared";
 import type { Hono } from "hono";
 import { z } from "zod";
+import { assertActingOrg } from "../../../../platform/acting-org";
 import { parseBody } from "../../../../platform/parse-body";
 import { notFound, ok } from "../../../../platform/respond";
 import { resolveRouteOrgId } from "../../../../platform/site-id";
@@ -31,12 +32,16 @@ export function registerIntegrationsCommsRoutes(
   routes.get("/:orgId/comms", async (c) => {
     const orgId = await resolveRouteOrgId(tenantSettings, c.req.param("orgId"));
     if (!orgId) return notFound(c);
+    const crossTenant = assertActingOrg(c, orgId);
+    if (crossTenant) return crossTenant;
     return ok(c, await service.getCommsConfig(orgId));
   });
 
   routes.put("/:orgId/comms", async (c) => {
     const orgId = await resolveRouteOrgId(tenantSettings, c.req.param("orgId"));
     if (!orgId) return notFound(c);
+    const crossTenant = assertActingOrg(c, orgId);
+    if (crossTenant) return crossTenant;
     const auth = await requireHumanPermission(c, PERMISSIONS.INTEGRATIONS_MANAGE);
     if (auth instanceof Response) return auth;
 
