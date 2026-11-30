@@ -352,8 +352,8 @@
     "Fixed 2026-11-29: `dryRun` is gone from `SeedContext`, `createSeedContext` and the CLI call — it was a required boolean that no seeding write path consulted, so a caller could believe the seed was previewable. No half-feature dry run was invented. Tests: seeding/index.test.ts asserts the created context carries no `dryRun`."
   ],
   "SEED-04": [
-    "PARTIAL",
-    "2026-11-29: the page content type now has a drift detector — a deterministic schema digest (sorted keys, array order preserved) is compared against the stored schema, and a changed seed schema is PUT back instead of being skipped because the name existed. Tests: seeding/schema-digest.test.ts. Remaining: the bespoke `needsSync` predicates for other seeded resources are unchanged."
+    "FIXED",
+    "Fixed 2026-11-30: content-type drift is derived, not remembered. `schemaDrifted` (a stable digest over sorted keys, order-significant for fields) already existed and `page` already used it; the other three — `notification_email` (a `spec`/`html_body` field check), `auth_provider` (the `hasIcon`/`oauthOptional` composite) and `editor_prefs` (three `!fieldKeys.has(...)` tests) — now compare the digest too, and all three go through the `ensure` primitive instead of their own list/match/branch. `iconField` and the inline predicates are deleted. Tests: seeding/schema-digest.test.ts (stability across key order, drift on a field change, array order significant) plus seeding/content-type-drift.test.ts (no `fieldKeys.has(` or `oauthOptional` in the profile, at least four `schemaDrifted` call sites, all four seeded content types named) — the guard fails on the parent, which had three predicates and one type with none."
   ],
   "SEED-05": [
     "PARTIAL",

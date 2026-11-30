@@ -361,13 +361,12 @@ async function ensureNotificationEmailContentType(): Promise<void> {
       return types;
     },
     identify: (type) => type.name,
-    // The schema drifted once (json-render spec replaced html_body); the comparer states what "current" means.
+    // Derived, not remembered: the schema carries no version, so the digest is what "unchanged" means.
     needsUpdate: async () => {
       const { data: typeDef } = await api<{
         data: { schema: typeof notificationEmailContentType };
       }>("GET", "/api/documents/content-types/notification_email");
-      const fieldKeys = new Set(typeDef.schema.fields.map((field) => field.key));
-      return !fieldKeys.has("spec") || fieldKeys.has("html_body");
+      return schemaDrifted(typeDef.schema, notificationEmailContentType);
     },
     create: async () => {
       await api("POST", "/api/documents/content-types", {
@@ -447,7 +446,6 @@ async function ensureNotificationEmailTemplates(): Promise<void> {
 }
 
 async function ensureAuthProviderContentType(): Promise<void> {
-  const iconField = authProviderContentType.fields.find((f) => f.key === "icon");
   await ensure<{ name: string }>({
     label: "content type",
     key: "auth_provider",
@@ -459,24 +457,13 @@ async function ensureAuthProviderContentType(): Promise<void> {
       return types;
     },
     identify: (type) => type.name,
-    // Current = the icon field exists as the schema declares it, and the OAuth fields are optional.
+    // Same rule as every other content type: the digest, not a hand-picked field list.
     needsUpdate: async () => {
       const { data: typeDef } = await api<{ data: { schema: typeof authProviderContentType } }>(
         "GET",
         "/api/documents/content-types/auth_provider",
       );
-      const hasIcon = typeDef.schema.fields.some((f) => f.key === "icon");
-      const oauthOptional = [
-        "client_id",
-        "client_secret",
-        "authorization_endpoint",
-        "token_endpoint",
-        "user_endpoint",
-      ].every((key) => {
-        const field = typeDef.schema.fields.find((f) => f.key === key);
-        return !field || field.required === false;
-      });
-      return Boolean((!hasIcon && iconField) || !oauthOptional);
+      return schemaDrifted(typeDef.schema, authProviderContentType);
     },
     create: async () => {
       await api("POST", "/api/documents/content-types", {
@@ -573,40 +560,38 @@ interface ContentEntryRow {
 }
 
 async function ensureEditorPrefsContentType(): Promise<void> {
-  const { data: types } = await api<{ data: { name: string }[] }>(
-    "GET",
-    "/api/documents/content-types",
-  );
-  const existing = types.find((t) => t.name === "editor_prefs");
-
-  if (existing) {
-    const { data: typeDef } = await api<{ data: { schema: typeof editorPrefsContentType } }>(
-      "GET",
-      "/api/documents/content-types/editor_prefs",
-    );
-    const fieldKeys = new Set(typeDef.schema.fields.map((field) => field.key));
-    const needsSync =
-      !fieldKeys.has("layout") ||
-      !fieldKeys.has("layersTreeCollapsed") ||
-      !fieldKeys.has("agentChatClearedAt");
-    if (needsSync) {
+  await ensure<{ name: string }>({
+    label: "content type",
+    key: "editor_prefs",
+    list: async () => {
+      const { data: types } = await api<{ data: { name: string }[] }>(
+        "GET",
+        "/api/documents/content-types",
+      );
+      return types;
+    },
+    identify: (type) => type.name,
+    // Derived from the schema: the three hand-picked field checks this replaced went stale silently.
+    needsUpdate: async () => {
+      const { data: typeDef } = await api<{ data: { schema: typeof editorPrefsContentType } }>(
+        "GET",
+        "/api/documents/content-types/editor_prefs",
+      );
+      return schemaDrifted(typeDef.schema, editorPrefsContentType);
+    },
+    create: async () => {
+      await api("POST", "/api/documents/content-types", {
+        name: "editor_prefs",
+        schema: editorPrefsContentType,
+      });
+    },
+    update: async () => {
       await api("PUT", "/api/documents/content-types/editor_prefs", {
         schema: editorPrefsContentType,
       });
-      console.log("editor_prefs content type schema synced.");
-    } else {
-      console.log("editor_prefs content type already exists.");
-    }
-    return;
-  }
-
-  await api("POST", "/api/documents/content-types", {
-    name: "editor_prefs",
-    schema: editorPrefsContentType,
+    },
   });
-  console.log("editor_prefs content type created.");
 }
-
 async function ensurePageContentType(): Promise<void> {
   const { data: types } = await api<{ data: { name: string; schema?: unknown }[] }>(
     "GET",
