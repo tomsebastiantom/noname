@@ -585,3 +585,21 @@ Options:
 
 Recommendation: (a). Parked only because it is blocked by the no-install rule for this run, not by a design
 question.
+
+## 37. Decision: transactional outbox for domain events (SRV-C-03)
+
+Domain events are published in-process and fanned out through Redis with no durable record; 18 of 45 publishes are
+`void`, so a crash between the mutation and the publish loses the event silently.
+
+Proposed slices:
+
+1. **outbox table** (`domain_events_outbox`: id, orgId, type, payload, createdAt, publishedAt, attempts) plus a
+    `publishInTx(tx, event)` helper; migrate the highest-value events first (commerce order lifecycle, workflow
+    transitions) so those become at-least-once;
+2. a relay in the existing schedules framework (bounded batch, `FOR UPDATE SKIP LOCKED`, mark published) — it can
+    reuse the schedule/lease machinery already in `schedules`;
+3. convert the remaining `void publish` sites; until then they are listed and counted by a guard so the number
+    only shrinks.
+
+Recommendation: this order. Parked because slice 1 changes how repositories write (they need the caller's
+transaction) and needs a migration plus an ADR on which events are allowed to be best-effort.

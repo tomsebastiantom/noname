@@ -1,11 +1,7 @@
 import type { ComponentRegistry } from "@json-render/react";
 import { loadRemote, registerRemotes } from "@module-federation/runtime";
 import type { CatalogManifestRemote } from "@noname/documents";
-import {
-  type ExtensionActionHandlerFactory,
-  type ExtensionLifecycle,
-  extensionLoaders,
-} from "@noname/extensions";
+import { type ExtensionActionHandlerFactory, extensionLoaders } from "@noname/extensions";
 import { LOGIN_EVENT } from "./auth/session";
 import { mergeRegistries, type NamedRegistry } from "./catalog-merge";
 import { initMfRuntime } from "./mf-init";
@@ -69,18 +65,44 @@ async function loadRemoteRegistry(
   }
 }
 
-/** Extensions whose lifecycle hooks are already wired (dedup across reloads). */
-const wiredLifecycle = new Set<string>();
+/**
+ * Extensions whose lifecycle hooks are wired, with the teardown that removes each listener.
+ *
+ * This was a `Set<string>` plus a bare `addEventListener`, so a listener outlived every consumer and
+ * `resetCatalogCache` could not undo it (EXT-05).
+ */
+const wiredLifecycle = new Map<string, () => void>();
 
 /**
  * Platform-owned wiring for extension lifecycle callbacks. Domains declare
  * (`ExtensionLifecycle`), the loader subscribes once — no window code in domains.
  */
-function wireExtensionLifecycle(name: string, lifecycle?: ExtensionLifecycle): void {
-  if (!lifecycle?.onLogin || wiredLifecycle.has(name) || typeof window === "undefined") return;
-  wiredLifecycle.add(name);
-  const onLogin = lifecycle.onLogin;
-  window.addEventListener(LOGIN_EVENT, () => onLogin());
+/**
+ * Wire each extension's `onLogin` once and keep the matching remover.
+ *
+ * Idempotent across catalog reloads, and reversible: `disposeExtensionLifecycles` removes exactly the listeners
+ * this module added.
+ */
+export function wireExtensionLifecycles(
+  lifecycles: ReadonlyArray<{ name: string; onLogin: () => void }>,
+): void {
+  if (typeof window === "undefined") return;
+  for (const { name, onLogin } of lifecycles) {
+    if (wiredLifecycle.has(name)) continue;
+    const handler = () => onLogin();
+    window.addEventListener(LOGIN_EVENT, handler);
+    wiredLifecycle.set(name, () => window.removeEventListener(LOGIN_EVENT, handler));
+  }
+}
+
+/** Remove every lifecycle listener this module wired. */
+export function disposeExtensionLifecycles(): void {
+  if (typeof window === "undefined") {
+    wiredLifecycle.clear();
+    return;
+  }
+  for (const teardown of wiredLifecycle.values()) teardown();
+  wiredLifecycle.clear();
 }
 
 async function loadExtensionRegistries(extensions: string[]): Promise<{
@@ -114,7 +136,7 @@ export async function loadCatalogs(manifest: TenantBootstrap): Promise<LoadedCat
   const cacheKey = manifestCacheKey(manifest);
   if (catalogCache?.key === cacheKey) {
     for (const lifecycle of catalogCache.lifecycles) {
-      wireExtensionLifecycle(lifecycle.name, lifecycle);
+      wireExtensionLifecycles([lifecycle]);
     }
     return {
       registry: catalogCache.registry,
@@ -140,9 +162,7 @@ export async function loadCatalogs(manifest: TenantBootstrap): Promise<LoadedCat
     if (registry) registries.push({ name, registry });
   }
 
-  for (const lifecycle of lifecycles) {
-    wireExtensionLifecycle(lifecycle.name, lifecycle);
-  }
+  wireExtensionLifecycles(lifecycles);
 
   const merged = mergeRegistries(registries);
   for (const conflict of merged.conflicts) {
@@ -155,7 +175,8 @@ export async function loadCatalogs(manifest: TenantBootstrap): Promise<LoadedCat
   return { registry, actionHandlerFactories };
 }
 
-/** Clear memoized catalog (tests or hot reload). */
+/** Clear memoized catalog (tests or hot reload), including the lifecycle listeners it wired. */
 export function resetCatalogCache(): void {
   catalogCache = null;
+  disposeExtensionLifecycles();
 }
