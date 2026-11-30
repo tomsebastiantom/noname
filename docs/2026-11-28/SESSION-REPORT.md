@@ -1,88 +1,113 @@
-# Session report — audit remediation (2026-11-29)
+# Session report — audit remediation
 
 > Scope: the 2026-11-26 code-audit pack (190 findings) and the 2026-11-27 plan, against `C:\Workspace\noname`.
 > Live status: [AUDIT-STATUS.json](AUDIT-STATUS.json) → generated register
-> [AUDIT-190-RECONCILIATION.md](AUDIT-190-RECONCILIATION.md). This report is a narrative index, not a
-> second source of truth: if it disagrees with the register, the register wins.
+> [AUDIT-190-RECONCILIATION.md](AUDIT-190-RECONCILIATION.md). This report is a narrative index, not a second source
+> of truth: if it disagreees with the register, the register wins.
+>
+> Checkpoint: round 170 (2026-11-29). Earlier revisions of this file described round ~50; the numbers below were
+> recomputed from the register rather than carried forward.
 
 ## Headline
 
-- The pack is **fully reconciled**: all 190 findings verified against today's code (0 unverified).
-- **30 fixed**, **24 partial**, **136 open** — every row carries `file:line` evidence.
-- **The safety blockers are still open** (`SRV-ID-02` tuple ids, `WRK-01` committed credentials). Their
-  fixes need the owner's decisions (§13/§14 in `FINDINGS-STATUS.md`); the run's stop condition stands
-  until then.
-- 38 commits this phase: 16 code/test changes, the rest reconciliation and documentation. Every code
-  commit lists its gates and the tests that fail on its parent.
+- **190 findings reconciled, 0 unverified** — every row carries `file:line` evidence or the reason it is parked.
+- **66 fixed · 46 partial · 78 open.** Partials name their remainder in the register.
+- Two safety items remain open and are **owner decisions**, not engineering: `SRV-ID-02` (tuple ids) and `WRK-01`
+  (committed credentials) — §13 and §14 of `FINDINGS-STATUS.md`.
+- **28 parked decisions** with options and a recommendation (§13–§37 plus ①③④⑤⑥), collected at the end of this file.
+- Verification is mechanical: `pnpm -r typecheck`, `pnpm check` (Biome, whole tree), package suites
+  (`server` + `client` + `workers` + `contracts`), and `node scripts/verify-ui.mjs` — a **live browser gate with six
+  acceptance paths** against the running stack. Every code commit in this phase lists the gates it passed and names
+  the test that fails on its parent.
 
-## Fixed in this phase (30)
+## Fixed by family
 
-| Finding | Commit | What changed |
+| Family | Fixed | Partial | Open | Notes |
+|---|---|---|---|---|
+| `SRV-CX` (commerce execution) | 9 | 2 | 1 | refund/follow-up ordering, receipt retention parked (§25) |
+| `SRV-CM` (comms) | 6 | 2 | 4 | retry path, notify gating; service split parked (§32) |
+| `BSDK` (browser SDK) | 6 | 2 | 2 | opt-out, buffers, identity, teardown, flag status |
+| `EVAL` | 5 | 3 | 3 | cache reuse, validation; credential minting parked (§31) |
+| `DOC` | 5 | 0 | 1 | schema versioning still open |
+| `LAY` | 5 | 0 | 1 | layout defaults registry |
+| `AUTH` | 4 | 1 | 3 | dead resolver, error taxonomy (`AUTH-06`, `AUTH-03`) |
+| `SRV-DO` (documents/evidence) | 4 | 4 | 4 | evidence hash, chain verifier; retention parked (§19) |
+| `SRV-EX` | 4 | 3 | 5 | timeout disposal, verification |
+| `FIX` | 4 | 0 | 0 | fixtures: ownership, triggers, email frame |
+| `SRV-ID` (identity) | 3 | 5 | 3 | **safety `SRV-ID-02` open (decision §13)** |
+| `EXT` | 3 | 2 | 7 | merge precedence, lifecycle teardown, fetch bounds |
+| `WRK` (edge) | 3 | 0 | 7 | cache key, auth outcome; identity envelope next |
+| `CON` (contracts) | 0 | 6 | 0 | envelope, flags, edge parse + drift test |
+| `SEED` | 1 | 4 | 1 | idempotency, drift detection |
+| `SHD`, `VER`, `CAT`, `CLI`, `CLI2`, `SIG` | 0–2 each | — | rest | mostly architectural slices, see register |
+
+## What this phase actually changed (themes)
+
+1. **The boundary is the contract.** Client responses now parse where a schema exists (`apiFetchDataParsed`), the
+   envelope is a schema (`apiSuccessData`, `apiErrorSchema`), and the edge response schema is **strict** so an added
+   field fails a test. `CON-01/03/04/06`.
+2. **Errors say which error.** Opt-out is a state not an exception (`BSDK-03`), a rejected token is not an anonymous
+   caller (`AUTH-03`), a failed flag load is not "no flags" (`BSDK-07`), and analytics is off the serving path
+   (`SRV-DO-02`).
+3. **One owner per fact.** Session identity (`BSDK-05`), field-type behaviour (`DOC-03`), money (`VER-07`), catalog
+   merge precedence (`EXT-10`), fixture triggers (`FIX-02`), cache-reuse rule (`EVAL-11`).
+4. **Dead code and footguns deleted, not deprecated** — `deterministicSeedId`, `tryParseJwt`,
+   `resolveAuthContextFromAccessToken`, the `amount` alias, the local `EdgeSchemaResponse` copies.
+5. **Gates got teeth.** Six live browser paths (including the enum select), source guards for encoding, bare `fetch`,
+   contract declarations, and the deleted auth surface.
+
+## Live gate
+
+`node scripts/verify-ui.mjs` — one browser context, serialized, five original paths plus:
+
+6. `/admin/content/notification_email renders the enum field as a select` — asserts `select#category` with
+   `transactional / operational / marketing`. This path exists because that input **did not exist**: an enum field
+   was silently omitted from the editor, so a required one made entry creation impossible.
+
+The gate fails loudly (never skips). When the edge worker dies (a known wrangler/workers-sdk crash every ~10 min in
+this environment) it must be restarted before the gate is meaningful; that has happened repeatedly and is recorded
+each time.
+
+## Discovered during the run (see `FINDINGS-STATUS.md` §10)
+
+- The `notification_email` editor locked the page: the email preview rendered `<html>`/`<head>` inside the admin DOM.
+  Fixed by rendering the spec to a document string and showing it in a sandboxed iframe — found only because the
+  DOC-03 live acceptance check could not run until it was fixed.
+- `@noname/contracts` could not be consumed by the client build; fixed by including `contracts/src` in rspack and
+  aliasing the package (this unblocked CON-01).
+- `packages/browser-sdk/dist` is gitignored but the client consumes the built package: a clean checkout must build it
+  before the client typechecks. Pre-existing build-order requirement.
+- The server's `src/shared` and the kernel share one name — renaming either is a repo-wide import sweep (§35).
+
+## Decisions parked for the owner (28)
+
+Each has options and a recommendation in `FINDINGS-STATUS.md`. The ones that block the most work:
+
+| § | Topic | Recommendation |
 |---|---|---|
-| `SRV-ID-02` (safety) | — | **open** — needs decision §13 |
-| `WRK-01` (safety) | — | **open** — needs decision §14 |
-| `SRV-DO-05` | `bf8e61f`→`de32b33` | dataset permission enforced at the reports service seam; workflow path fails closed (§16) |
-| `SRV-ID-04` | `d1c070d`→`9b8164e` | provider secrets redacted with the real snake_case keys, plus agent/edge paths (partial: storage relocation §17) |
-| `VER-02` | `45b0137`→`20ebc7b` | refund commits state before the provider call; ambiguous outcome keeps the revision and key |
-| `VER-01` | — | partial (state list corrected, duplication remains) |
-| `SRV-ID-06` | `e2ef830` | tenants start `pending`, not `ready` (adapter + migration 0032) |
-| `SRV-CX-06` | `c4738bf` | expired-decision delete bounded (LIMIT 200) |
-| `SRV-CX-07` | `160583d` | refs resolved in one batched query (base + snapshot) |
-| `SRV-CX-08` | `00de278` | one tenant-settings read per request via the cached reader |
-| `SRV-DO-06` | `07907e4` | one schema list for migrations/runtime; phantom config entry removed |
-| `SRV-CM-09` | `dd28554` | schedule execution lease (migration 0033) |
-| `SRV-EX-07` | `dd28554` | sweep limit constant + lease (completed by `SRV-CM-09`) |
-| `SRV-ID-09` | `6acfd2e` | ZITADEL errors mapped to safe messages |
-| `SRV-CM-10` | `53fd3f4` | Vault read failures fail closed (partial: comms cache) |
-| `WRK-08` | `9ce8be1` | JWKS warmed once per isolate |
-| `EVAL-04` | `05e7906` | cache key fingerprints the assertion source |
-| `EVAL-05` | `cdfbe19` | coverage result when routes are truncated |
-| `EVAL-06` | `c5e0402` | eval failures classified and bounded |
-| `EVAL-07` | `1e1f6cd` | one gate-result envelope, schema bound to the type |
-| `SHD-05` | `1689609` | reserved hosts never resolve to tenants |
-| `SHD-03` | `31bee19` | two dead exports deleted |
-| `SHD-02` | `8267df1` | client slug via the shared parser (partial: extensions cart) |
-| plus S1/S2 rows recorded fixed during reconciliation | see register | `AUTH-01/04`, `DOC-02/03/04`, `BSDK-06`, `WRK-02`, `SRV-C-04`-adjacent rows… |
+| §13 | Safety: tuple ids (`SRV-ID-02`) | **needs the owner** — safety stop stands |
+| §14 | Safety: credential rotation (`WRK-01`) | **needs the owner** — safety stop stands |
+| §19 | Retention windows (documents, evidence, audit) | set windows explicitly; no invented defaults |
+| §22 | ClickHouse schema ownership | one schema file owned by analytics |
+| §30 | Evidence immutability at the DB | revoke UPDATE/DELETE from the app role |
+| §32 | Notifications service split | delivery → consent → composition, facade first |
+| §33 | Contracts adoption (~203 sites) | tenant bootstrap, content entry, flag first |
+| §36 | `@noname/contracts` dependency for `layout-defaults`, `eval`, `workers` | add it; then delete the copies |
+| §37 | Transactional outbox (`SRV-C-03`) | outbox + relay, commerce/workflow events first |
 
-The register is the authority for the full list; this table is the narrative.
+The remainder (§16–§18, §20, §21, §23–§29, §31, §35, ①③④⑤⑥) cover workflow export permissions, provider-secret
+relocation, purge vs data plane, event delivery, comms vocabulary, approval flow, worker role, receipt retention,
+machine definitions, label vocabulary, proxy allowlists, typed events/OTel, eval credential minting, shared naming
+and the original six plan decisions.
 
-## Partial, with the remainder named (24)
+## What is left, honestly
 
-Examples: `SRV-DO-05` (workflow seam, §16), `SRV-ID-04` (secret still stored in content, §17), `VER-01`
-(state list duplicated), `SRV-CM-10` (comms credential reads uncached), `SRV-C-11` (reports handler still
-module state), `SRV-EX-07`, `SHD-02` (extensions cart), `SRV-CX-02` (ports split, `DocumentStorage` still
-one repository). Each row's verification cell names the file that still needs work.
-
-## Parked decisions (owner input required)
-
-| # | Decision | Recommendation |
-|---|---|---|
-| §13 | Keto tuple ids org-prefixed + migration | (a) org-prefixed |
-| §14 | Rotate exposed credentials; env-driven vs rotated literals | rotate, then env-driven |
-| §16 | Workflow export permissions | (a) run actor permissions + (b) definition-time check |
-| §17 | Provider secret relocation / op history | (a) secrets domain |
-| §18 | Purge vs data plane | (a) block serving without deleting data |
-| §19 | Retention windows | 90/90/180 days, env-overridable |
-| §20 | Bounded event delivery | (a) queue + 202 |
-| ①–⑥ | vocabulary, R3 deps, token helper, scope store, type-scoped repos | see `FINDINGS-STATUS.md` |
-
-## Discovered during the work
-
-1. `drizzle.config.ts` referenced `webhooks/inbound-schema.ts`, which does not exist; `drizzle-kit
-   generate` tolerated it silently. Removed, guard test added (`SRV-DO-06`).
-2. `isOrderInstance` rejected `refund_pending` — a refund could not be confirmed; surfaced while fixing
-   `VER-02` (`VER-01`).
-3. The auth-provider redactor initially matched camelCase while the data is snake_case — caught by review;
-   fixed with real keys and realistic fixtures.
-4. Wrangler's dev server crashes internally about every 10 minutes in this environment (no error text,
-   WS-related; workers-sdk's own log). Live gate passes after a restart; not application code.
-5. One server test file fails intermittently under parallel workers and passes on a sequential rerun;
-   recorded as flakiness, not reproduced deterministically.
-
-## How to resume
-
-1. Read `AUDIT-STATUS.json`; pick the next row by severity, or the §15/§17 queue.
-2. Change status **only** with evidence, then `node scripts/build-audit-reconciliation.mjs`.
-3. One issue per loop: failing test on the parent → fix → scoped gates (`pnpm check`, `pnpm -r typecheck`,
-   package tests) → `node scripts/verify-ui.mjs` → `/code-review` → conventional commit → push.
-4. Do not run `pnpm install`, do not destroy data, do not force-push. Park decisions instead of guessing.
+- **78 open**: the largest remaining pieces are architectural slices that need a decision or a multi-round change —
+  the execution kernel (`SRV-EX-01`), the notifications god module (`SRV-CM-05`), contracts adoption (`CON-03`,
+  `CLI-09`), the outbox (`SRV-C-03`), the four workers route tables (`WRK-05`), and 2,175 lines of untested admin
+  TSX (`EXT-12`) which this environment cannot test without a DOM harness.
+- **46 partial**: each names its remainder; most need one of the parked decisions or a dependency install.
+- **Two safety items**: `SRV-ID-02` and `WRK-01` cannot be closed without the owner's decision (§13/§14), and the
+  run's stop condition for those paths stands until then.
+- The remediation method (one issue, root-cause fix, a test that fails on the parent, scoped gates, live browser
+  verification, documented decisions) is unchanged and continues from round 171.
