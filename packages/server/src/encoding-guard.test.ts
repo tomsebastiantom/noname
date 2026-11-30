@@ -2,24 +2,35 @@ import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 
 /**
- * UTF-8 read as Windows-1252 leaves tell-tale sequences ("â€”" for "—", "Ã¢" for "â"). They are harmless to a
- * computer and wrong to every reader, and they accumulate one copy-paste at a time.
+ * UTF-8 read as Windows-1252 leaves tell-tale sequences. They are harmless to a computer and wrong to every
+ * reader, and they accumulate one copy-paste at a time.
  *
- * This guard keeps the tree clean; if a test genuinely needs the bytes, write them as escapes (`\u00e2`) so the
- * literal does not appear.
+ * The needles are built from code points so this file cannot trip its own guard; a test that genuinely needs the
+ * bytes must do the same.
  */
-describe("source encoding", () => {
-  it("has no mojibake sequences in packages/", () => {
-    let output = "";
+const NEEDLES = [
+  String.fromCodePoint(0xe2, 0x20ac), // the first two chars of the classic em-dash mojibake
+  String.fromCodePoint(0xc3, 0xa2), // the "a-circumflex + cent" pair (0xC3 0xA2)
+];
+
+function offenders(): string[] {
+  const found: string[] = [];
+  for (const needle of NEEDLES) {
     try {
-      output = execFileSync("git", ["grep", "-n", "â€\\|Ã¢", "--", "packages"], {
+      const output = execFileSync("git", ["grep", "-n", "-F", needle, "--", "packages"], {
         encoding: "utf8",
       });
+      found.push(...output.split("\n").filter(Boolean));
     } catch (cause) {
       // git grep exits 1 when there is no match — the passing case.
       if ((cause as { status?: number }).status !== 1) throw cause;
     }
+  }
+  return found;
+}
 
-    expect(output.split("\n").filter(Boolean)).toEqual([]);
+describe("source encoding", () => {
+  it("has no mojibake sequences in packages/", () => {
+    expect(offenders()).toEqual([]);
   });
 });
