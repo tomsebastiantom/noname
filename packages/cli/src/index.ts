@@ -77,7 +77,6 @@ program
   .option("--api-base <url>", "API base URL", process.env.API_BASE ?? "http://localhost:3000")
   .option("--machines-dir <dir>", "directory holding machine definition JSON files")
   .option("--max-routes <n>", "cap the number of routes checked", "20")
-  .option("--token <token>", "service or user token allowed to read machine definitions")
   .option("--browser-endpoint <ws>", "Playwright server endpoint for tier 2 checks")
   .option("--site <url>", "storefront origin for browser checks")
   .option("--config <file>", "assertion config JSON (levels, assertMatrix)")
@@ -92,10 +91,11 @@ program
   .option("--browser-fleet <v>", "browser fleet version for the cache key", "unknown")
   .option("--mode <mode>", "dev | gate | agent", "dev")
   .option("--json", "machine-readable output")
-  .action(async () => {
-    // Checks live in @noname/eval; this command only parses arguments and prints.
+  .action(async (flags: import("./commands/eval-options").EvalCliFlags) => {
+    // Checks live in @noname/eval; this command only applies defaults and prints.
     const { evalCommand } = await import("./commands/eval");
-    process.exitCode = await evalCommand(process.argv.slice(2));
+    const { evalOptionsFromFlags } = await import("./commands/eval-options");
+    process.exitCode = await evalCommand(evalOptionsFromFlags(flags));
   });
 
 program.parse(process.argv);

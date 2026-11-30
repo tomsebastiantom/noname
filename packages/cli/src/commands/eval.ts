@@ -1,7 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 // The repository root `.env` is the single source of truth for identity (written by `pnpm init:zitadel`).
 // Load it before anything reads process.env; dotenv never overrides values already in the environment.
 import "dotenv/config";
@@ -20,62 +18,15 @@ import {
   reuseCachedRun,
   signHmacIdentity,
 } from "@noname/eval";
+import type { EvalCliOptions } from "./eval-options";
 
 /**
  * `noname eval` — the thin CLI adapter (mode "dev" in the RFC's terms).
  *
- * It owns argument parsing, credentials and printing. It owns no check logic: everything comes from
- * `@noname/eval`, so the CLI and the future publish gate cannot disagree about what "verified" means.
+ * It owns credentials and printing; commander owns argument parsing (see `eval-options.ts`). It owns no check
+ * logic: everything comes from `@noname/eval`, so the CLI and the future publish gate cannot disagree about what
+ * "verified" means.
  */
-
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../../../..");
-
-type Options = {
-  tenant: string;
-  apiBase: string;
-  machinesDir: string;
-  maxRoutes: number;
-  json: boolean;
-  browserEndpoint?: string;
-  siteBase?: string;
-  configPath?: string;
-  mode: "dev" | "gate" | "agent";
-  drafts: boolean;
-  noCache: boolean;
-  sampleLimit: number;
-  releaseId: string;
-  platformVersion: string;
-  browserFleetVersion: string;
-};
-
-function parseArgs(argv: string[]): Options {
-  const get = (name: string, fallback: string): string => {
-    const prefixed = `--${name}=`;
-    const inline = argv.find((arg) => arg.startsWith(prefixed));
-    if (inline) return inline.slice(prefixed.length);
-    const index = argv.indexOf(`--${name}`);
-    const next = index >= 0 ? argv[index + 1] : undefined;
-    return next && !next.startsWith("--") ? next : fallback;
-  };
-
-  return {
-    tenant: get("tenant", process.env.DEMO_STORE_SLUG ?? "yogastore"),
-    apiBase: get("api-base", process.env.API_BASE ?? "http://localhost:3000"),
-    machinesDir: get("machines-dir", join(ROOT, "packages/extensions/src/commerce/machines")),
-    maxRoutes: Number(get("max-routes", "20")),
-    browserEndpoint: get("browser-endpoint", process.env.EVAL_CDP_ENDPOINT ?? "") || undefined,
-    siteBase: get("site", "") || undefined,
-    configPath: get("config", "") || undefined,
-    mode: get("mode", "dev") as Options["mode"],
-    drafts: argv.includes("--drafts"),
-    noCache: argv.includes("--no-cache"),
-    sampleLimit: Number(get("sample", "0")) || 0,
-    releaseId: get("release", process.env.EVAL_RELEASE_ID ?? "") || "",
-    platformVersion: get("platform-version", process.env.EVAL_PLATFORM_VERSION ?? "unknown"),
-    browserFleetVersion: get("browser-fleet", process.env.EVAL_BROWSER_FLEET ?? "unknown"),
-    json: argv.includes("--json"),
-  };
-}
 
 async function resolveTenantOrg(apiBase: string, tenant: string): Promise<string> {
   const lookupOrg = process.env.ZITADEL_DEMO_ORG_ID?.trim();
@@ -115,8 +66,7 @@ function format(results: CheckResult[]): string {
     .join("\n");
 }
 
-export async function evalCommand(argv: string[]): Promise<number> {
-  const options = parseArgs(argv);
+export async function evalCommand(options: EvalCliOptions): Promise<number> {
   if (!["dev", "gate", "agent"].includes(options.mode)) {
     console.error(`unknown --mode "${options.mode}" (expected dev, gate or agent)`);
     return 2;

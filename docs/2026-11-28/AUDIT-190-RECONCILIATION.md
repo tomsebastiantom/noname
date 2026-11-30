@@ -26,9 +26,9 @@ generated from the status JSON; the summary is computed from the rows.
 |---|---|---|---|---|---|
 | S1 | 37 | 11 | 12 | 14 | 0 |
 | S2 | 94 | 43 | 19 | 32 | 0 |
-| S3 | 54 | 12 | 16 | 26 | 0 |
+| S3 | 54 | 13 | 16 | 25 | 0 |
 | S4 | 5 | 3 | 0 | 2 | 0 |
-| **total** | **190** | **69** | **47** | **74** | **0** |
+| **total** | **190** | **70** | **47** | **73** | **0** |
 
 ## S1 (37)
 
@@ -185,7 +185,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `CAT-07` | catalog | SM | Long `if` chain on a type tag (names tested outside the catalogue) | 13 branch sites in 8 files | **OPEN** | Name branches survive in filter-spec, drop-utils, admin-layout; no declared `capabilities` field. |
 | `CAT-08` | catalog | DX | Missing structural tests (the RFC's own acceptance row is absent) | layout-catalogue.test.ts:6-40; LAYOUT-CATALOGUE-RFC.md:766 | **OPEN** | No schema↔renderer parity test; EditorSaveBar is registered without a schema. |
 | `CAT-09` | catalog | AX | Dead code still claiming canonical status | client/src/catalog.ts + component-schemas.ts, 0 importers | **PARTIAL** | 2026-11-29: re-scoped as stale — both cited modules are live (`client/src/catalog.ts` is imported by `platform/registry.ts`, which also uses `component-schemas.ts`), so the specific dead code no longer exists. Remaining: there is still no orphan-detection rule, so the next dead module will not be caught. |
-| `CLI2-01` | cli | SM | Dead code / two argument parsers in one package | index.ts:76-94 | **OPEN** | 16 `.option()` calls feed a hand-rolled parseArgs knowing 15 names. |
+| `CLI2-01` | cli | SM | Dead code / two argument parsers in one package | index.ts:76-94 | **FIXED** | Fixed 2026-11-29: commander is the only argument parser. The hand-rolled `parseArgs` (15 names) is deleted, `evalCommand` takes a typed `EvalCliOptions`, `evalOptionsFromFlags` applies defaults and env fallbacks, the advertised-but-unread `--token` is removed, and `--sample` (declared and read) is visible in `--help`. Unknown flags now fail loudly: `noname eval --token abc` prints `error: unknown option '--token'`. Tests: cli/commands/eval-options.test.ts (defaults, env fallbacks, explicit flags, bad numbers; guards that no `--token` remains and no second argv parser exists). |
 | `CLI2-02` | cli | AX | Inconsistent error taxonomy — seven `fetch` sites, three failure policies | eval.ts:201-217 | **OPEN** | Seven bare fetches remain with no timeout and mixed swallow policies; no `src/http.ts`. |
 | `CLI-10` | client | AX | One admin screen mounts two independent json-render stores | admin-platform-view.tsx:71 + :43-48; admin-layout.ts:49-61 | **OPEN** | AdminPlatformView and CatalogUiShell each keep a store; title still copied. |
 | `CON-04` | contracts | AX | The shared envelope is a convention, not a contract | respond.ts:4-18 | **PARTIAL** | 2026-11-29: the envelope is a schema, not a convention. `@noname/contracts/envelope` declares `apiSuccessSchema`, `apiErrorSchema` (with an optional machine-readable `code`) and `apiDeletedSchema` plus `parseApiData`; the server's `ok`/`created`/`error`/`notFound`/`deleted` parse their own output on the way out, and the client's `unwrapData`/error reader parse with the same schemas — a bare array now fails as "not a { data } envelope" instead of a bare "Missing data". Tests: contracts/envelope.test.ts (bare payloads rejected) and server/shared/respond.test.ts (every helper's output satisfies the contract, code preserved, 201/503 statuses). Remaining: routes do not pass a `code` yet, so clients still fall back to matching the human message in a few places. |

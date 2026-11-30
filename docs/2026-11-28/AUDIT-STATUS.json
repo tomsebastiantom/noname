@@ -148,8 +148,8 @@
     "AdminPlatformView and CatalogUiShell each keep a store; title still copied."
   ],
   "CLI2-01": [
-    "OPEN",
-    "16 `.option()` calls feed a hand-rolled parseArgs knowing 15 names."
+    "FIXED",
+    "Fixed 2026-11-29: commander is the only argument parser. The hand-rolled `parseArgs` (15 names) is deleted, `evalCommand` takes a typed `EvalCliOptions`, `evalOptionsFromFlags` applies defaults and env fallbacks, the advertised-but-unread `--token` is removed, and `--sample` (declared and read) is visible in `--help`. Unknown flags now fail loudly: `noname eval --token abc` prints `error: unknown option '--token'`. Tests: cli/commands/eval-options.test.ts (defaults, env fallbacks, explicit flags, bad numbers; guards that no `--token` remains and no second argv parser exists)."
   ],
   "CLI2-02": [
     "OPEN",
