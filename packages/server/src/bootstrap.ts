@@ -39,7 +39,6 @@ import { createAudienceDomain } from "./domains/audiences";
 import { createPostgresAudienceStorage } from "./domains/audiences/adapters/postgres";
 import { createAuthDomain, createAuthorization } from "./domains/auth";
 import { listProjectAuthorizations } from "./domains/auth/adapters/zitadel/authorizations";
-import { warmEdgeAssertionKeys } from "./domains/auth/edge-assertion";
 import { createPlatformAccessDomain } from "./domains/auth/platform-access";
 import { CREDENTIAL_ACTIONS } from "./domains/auth/platform-access/actions";
 import {
@@ -136,6 +135,7 @@ import { setAgentIdentityResolver } from "./shared/agent-registry-resolver";
 import { getBullmqQueue } from "./shared/bullmq-queue";
 import { BULLMQ_QUEUES } from "./shared/bullmq-queues";
 import { ConflictError, ServiceUnavailableError } from "./shared/domain-error";
+import { warmEdgeAssertionKeys } from "./shared/edge-assertion";
 import { handleDomainError } from "./shared/error-handler";
 import { eventBus } from "./shared/event-bus";
 import { createLateBoundHandler } from "./shared/late-bound";

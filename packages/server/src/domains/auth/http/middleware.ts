@@ -16,7 +16,7 @@ export {
   resetAssertionKeyCache,
   verifyAssertionHeader,
   warmEdgeAssertionKeys,
-} from "../edge-assertion";
+} from "../../../shared/edge-assertion";
 export { denyUnless } from "./deny-unless";
 export {
   denyUnlessCollectionAccess,
