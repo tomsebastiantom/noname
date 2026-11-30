@@ -16,6 +16,8 @@ export interface Env {
   /** Local dev only. Never set in deployed vars — see RoleLookupOptions. */
   ZITADEL_ALLOW_PROJECT_ID_FALLBACK?: string;
   WORKER_SERVER_SECRET: string;
+  /** Reported by /health so an incident can name the deployment (WRK-10). */
+  EDGE_BUILD_ID?: string;
   /**
    * Stage 2 identity assertion (docs/2026-11-21/RFC-EDGE-IDENTITY-ASSERTION.md). When all five are present the
    * edge mints a 60-second Ed25519 assertion per request and publishes the public key at `/.well-known/jwks.json`.

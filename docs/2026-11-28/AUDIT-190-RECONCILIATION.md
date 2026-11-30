@@ -26,9 +26,9 @@ generated from the status JSON; the summary is computed from the rows.
 |---|---|---|---|---|---|
 | S1 | 37 | 11 | 12 | 14 | 0 |
 | S2 | 94 | 47 | 21 | 26 | 0 |
-| S3 | 54 | 18 | 17 | 19 | 0 |
+| S3 | 54 | 18 | 18 | 18 | 0 |
 | S4 | 5 | 5 | 0 | 0 | 0 |
-| **total** | **190** | **81** | **50** | **59** | **0** |
+| **total** | **190** | **81** | **51** | **58** | **0** |
 
 ## S1 (37)
 
@@ -228,7 +228,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `VER-09` | verticals | DX | Test-only seams prove the doubles, not the machine | checkout-flow.test.ts:29-36; vitest.config.ts:18 | **OPEN** | Flow test hand-maps events to states in its fake; coverage is server-only; no machine-contract test. |
 | `WRK-08` | workers | SCALE | Process-lifetime state built per request; no coalescing | auth.ts:56; jwks-cache.ts:71; proxy.ts:40-53 | **FIXED** | Fixed 2026-11-29: `createCachedGetKey` built its warmed-issuer set per call and the auth path calls it per request, so the set was always empty. The warmer is now a module-scope singleton (one per isolate) with warm/forget and a testable factory; stale-key recovery still forgets. Tests: jwks-warmer.test.ts (single fetch per issuer, independent issuers, refetch after forget, failed fetch not marked warm). |
 | `WRK-09` | workers | SM | Vestigial surface after deletions | renderer.ts:1-3; public-routes.ts:55-60 | **FIXED** | Fixed 2026-11-30: the edge's over-reported surface is gone — the tombstone `renderer.ts` deleted, `public-routes.ts` reduced to a re-export and then deleted (callers import the manifest predicate), the `isPublicGet`/`isPublicPost` aliases deleted, the two equal cache-TTL constants collapsed to one policy, the dead `c.header(...)` writes before a raw `Response` removed, and the redundant `storeSlugFromHost` re-export dropped (callers import `@noname/shared`). Tests: server/edge-surface-guard.test.ts (no tombstone module, no alias/re-export module, one cache lifetime, no dead header writes) — each assertion fails on the parent. |
-| `WRK-10` | workers | OPS | No request context to log against | 8 console.* sites, 0 request ids | **OPEN** | `/health` is a constant; 8 console sites carry no request id/span. |
+| `WRK-10` | workers | OPS | No request context to log against | 8 console.* sites, 0 request ids | **PARTIAL** | 2026-11-30: the edge describes its own requests. `request-context.ts` stamps a request id (or parses an inbound `traceparent`, rejecting malformed and all-zero ids), the site slug from the host, the org source and the identity lane; the worker wrapper emits one JSON line per request (status-derived level, duration, id, site, lane) and returns `x-request-id`; `/health` now reports `identityLane` and `buildId`. The Hono app moved to `app.ts` so it stays directly testable while `index.ts` is the runtime wrapper. Tests: workers/request-context.test.ts (traceparent parsing, id uniqueness, every log field, level routing) and workers/health.test.ts (lane, build id, request-id echo). Remaining: no span is emitted from the edge (there is no OpenTelemetry SDK in the worker), and the eight in-route `console.*` sites still format their own lines rather than taking the request context. |
 
 ## S4 (5)
 

@@ -1,26 +1,39 @@
-import { Hono } from "hono";
-import { edgeJwks } from "./assertion";
-import { createApiProxyRoutes } from "./routes/proxy";
-import { createStaticRoutes } from "./routes/static";
-import { createStorefrontRoutes } from "./routes/storefront";
+import { storeSlugFromHost } from "@noname/shared";
+import app from "./app";
+import { createRequestContext, logLine } from "./request-context";
 import type { Env } from "./types";
 
-const app = new Hono<{ Bindings: Env }>();
+const worker = {
+  fetch(request: Request, env: Env, executionCtx: ExecutionContext): Promise<Response> {
+    const url = new URL(request.url);
+    const siteId = storeSlugFromHost(url.host);
+    const context = createRequestContext(request.method, url.pathname, {
+      traceparent: request.headers.get("traceparent"),
+      siteId,
+      orgSource: siteId ? "host" : "none",
+      lane: env.EDGE_ASSERTION_PRIVATE_KEY ? "assertion" : "hmac",
+    });
 
-app.get("/health", (c) => c.json({ status: "ok", version: "0.0.1" }));
+    return Promise.resolve(app.fetch(request, env, executionCtx))
+      .then((response) => {
+        logLine(context, {
+          level: response.status >= 500 ? "error" : "info",
+          message: "request",
+          durationMs: Date.now() - context.startedAt,
+        });
+        response.headers.set("x-request-id", context.requestId);
+        return response;
+      })
+      .catch((error: unknown) => {
+        logLine(context, {
+          level: "error",
+          message: "request failed",
+          durationMs: Date.now() - context.startedAt,
+          error: error instanceof Error ? error.message : String(error),
+        });
+        throw error;
+      });
+  },
+};
 
-/**
- * Public key for the per-request identity assertion (docs/2026-11-21/RFC-EDGE-IDENTITY-ASSERTION.md).
- * Public by definition, so it is served openly; a consumer only ever needs this to verify.
- */
-app.get("/.well-known/jwks.json", async (c) => {
-  const jwks = await edgeJwks(c.env);
-  if (!jwks) return c.json({ error: "identity assertion is not configured" }, 404);
-  return c.json(jwks, 200, { "cache-control": "public, max-age=300" });
-});
-
-app.route("/api", createApiProxyRoutes());
-app.route("/", createStaticRoutes());
-app.route("/", createStorefrontRoutes());
-
-export default app;
+export default worker;

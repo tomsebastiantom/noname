@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import app from "./index";
+import app from "./app";
 import type { Env } from "./types";
 
 const KID = "ed25519:jwks-test";
