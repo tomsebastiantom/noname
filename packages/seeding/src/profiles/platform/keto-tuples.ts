@@ -3,10 +3,10 @@
  * Run full demo: pnpm seed:demo
  */
 import "dotenv/config";
+import { SEED_API_BASE as API_BASE } from "../../identity";
 
 const KETO_READ = process.env.KETO_READ_URL?.trim() || "localhost:4466";
 const KETO_WRITE = process.env.KETO_WRITE_URL?.trim() || "localhost:4467";
-const API_BASE = process.env.API_BASE ?? "http://127.0.0.1:3100";
 
 function ketoBase(url: string): string {
   if (url.startsWith("http://") || url.startsWith("https://")) return url.replace(/\/$/, "");

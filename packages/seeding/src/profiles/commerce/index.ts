@@ -16,11 +16,10 @@ import { createDatabase } from "../../../../server/src/drizzle";
 import { loginWithCredentials } from "../../../../server/src/seed";
 import { seedDemoOrderEvidence as seedDemoOrderEvidenceThroughPort } from "../../../../verticals/src/commerce";
 import { resolvePublishableKey } from "../../idempotency";
+import { SEED_API_BASE as API_BASE, resolveSeedIdentity } from "../../identity";
+import type { SeedContext } from "../../index";
 
 const DEMO_ORG_ID = process.env.ZITADEL_DEMO_ORG_ID ?? "";
-const DEMO_STORE_SLUG = "yogastore";
-
-const API_BASE = process.env.API_BASE ?? "http://127.0.0.1:3100";
 
 const publicRead = { read: ["public"], write: [] };
 
@@ -695,12 +694,15 @@ async function seedDemoOrderEvidence(): Promise<void> {
   console.log("Demo order evidence seeded (demo-order-1001).");
 }
 
-async function runCommerceSeed() {
-  if (!DEMO_ORG_ID) {
+async function runCommerceSeed(context: SeedContext) {
+  const identity = resolveSeedIdentity();
+  const storeSlug = context.storeSlug?.trim() || identity.storeSlug;
+  const orgId = context.orgId?.trim() || identity.orgId || DEMO_ORG_ID;
+  if (!orgId) {
     throw new Error("ZITADEL_DEMO_ORG_ID is empty — run: pnpm init:zitadel");
   }
 
-  console.log(`Seeding commerce extension demo for org ${DEMO_ORG_ID} via ${API_BASE} ...`);
+  console.log(`Seeding commerce extension demo for org ${orgId} via ${API_BASE} ...`);
 
   const health = await fetch(`${API_BASE}/health`);
   if (!health.ok) {
@@ -717,12 +719,12 @@ async function runCommerceSeed() {
   // it: that invalidates every open storefront, so the key is issued only when the tenant has none.
   const { data: bootstrap } = await api<{ data: { publishableKey?: string | null } }>(
     "GET",
-    `/api/tenants/${DEMO_STORE_SLUG}/bootstrap`,
+    `/api/tenants/${storeSlug}/bootstrap`,
   );
   const resolved = await resolvePublishableKey(bootstrap?.publishableKey, async () => {
     const { data: rotated } = await api<{ data: { publishableKey?: string } }>(
       "POST",
-      `/api/tenants/${DEMO_STORE_SLUG}/publishable-key/rotate`,
+      `/api/tenants/${storeSlug}/publishable-key/rotate`,
       {},
     );
     return rotated?.publishableKey ?? null;
@@ -777,10 +779,7 @@ async function runCommerceSeed() {
 
   const { data: productSchema } = await api<{
     data: { layout: ResolvedLayout; templateName?: string };
-  }>(
-    "GET",
-    `/api/edge/schema/${DEMO_STORE_SLUG}?url=${encodeURIComponent("/products/demo-sneakers")}`,
-  );
+  }>("GET", `/api/edge/schema/${storeSlug}?url=${encodeURIComponent("/products/demo-sneakers")}`);
 
   type ResolvedLayout = {
     elements?: Record<string, { type?: string; props?: Record<string, unknown> }>;
@@ -804,7 +803,7 @@ async function runCommerceSeed() {
 
   const { data: homeSchema } = await api<{
     data: { layout: ResolvedLayout };
-  }>("GET", `/api/edge/schema/${DEMO_STORE_SLUG}?url=${encodeURIComponent("/")}`);
+  }>("GET", `/api/edge/schema/${storeSlug}?url=${encodeURIComponent("/")}`);
   assertProductData(homeSchema.layout, "product1", "ProductCard", "Home", "/");
   assertProductData(
     productSchema.layout,
@@ -820,11 +819,11 @@ async function runCommerceSeed() {
   const [collectionSchema, searchSchema] = await Promise.all([
     api<{ data: { layout: ResolvedLayout; templateName: string } }>(
       "GET",
-      `/api/edge/schema/${DEMO_STORE_SLUG}?url=${encodeURIComponent("/collections/all")}`,
+      `/api/edge/schema/${storeSlug}?url=${encodeURIComponent("/collections/all")}`,
     ),
     api<{ data: { layout: ResolvedLayout; templateName: string } }>(
       "GET",
-      `/api/edge/schema/${DEMO_STORE_SLUG}?url=${encodeURIComponent("/search")}`,
+      `/api/edge/schema/${storeSlug}?url=${encodeURIComponent("/search")}`,
     ),
   ]);
   if (

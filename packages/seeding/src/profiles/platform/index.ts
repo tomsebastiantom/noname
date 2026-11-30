@@ -24,6 +24,8 @@ import {
 } from "../../../../server/src/seed";
 import { ensure } from "../../ensure";
 import { existingIconDocumentId } from "../../idempotency";
+import { SEED_API_BASE as API_BASE, resolveSeedIdentity } from "../../identity";
+import type { SeedContext } from "../../index";
 import { schemaDrifted } from "../../schema-digest";
 import {
   authProviderContentType,
@@ -44,9 +46,6 @@ function reloadSeedEnv(): void {
 }
 
 let demoOrgId = "";
-const DEMO_STORE_SLUG = "yogastore";
-
-const API_BASE = process.env.API_BASE ?? "http://127.0.0.1:3100";
 
 let seedAdminToken: string | null = null;
 
@@ -223,9 +222,11 @@ async function syncKetoOrgEditorAccess(): Promise<void> {
   }
 }
 
-async function runPlatformSeed() {
+async function runPlatformSeed(context: SeedContext) {
   reloadSeedEnv();
-  demoOrgId = process.env.ZITADEL_DEMO_ORG_ID?.trim() ?? "";
+  const identity = resolveSeedIdentity();
+  const storeSlug = context.storeSlug?.trim() || identity.storeSlug;
+  demoOrgId = context.orgId?.trim() || identity.orgId;
 
   if (!demoOrgId) {
     throw new Error("ZITADEL_DEMO_ORG_ID is empty — run: pnpm init:zitadel");
@@ -254,7 +255,7 @@ async function runPlatformSeed() {
   await ensureDemoFlag();
 
   await api("PUT", "/api/documents/tenant_settings/default", {
-    slug: "yogastore",
+    slug: storeSlug,
     locales: ["en-US"],
     defaultLocale: "en-US",
   });
@@ -304,7 +305,7 @@ async function runPlatformSeed() {
 
   const { data: schema } = await api<{ data: { layout: unknown } }>(
     "GET",
-    `/api/edge/schema/${DEMO_STORE_SLUG}?url=${encodeURIComponent("/")}`,
+    `/api/edge/schema/${storeSlug}?url=${encodeURIComponent("/")}`,
   );
 
   if (!schema.layout) {
@@ -320,7 +321,7 @@ async function runPlatformSeed() {
         await seedDemoTeamAndScope({
           orgId: demoOrgId,
           adminSub,
-          storeSlug: DEMO_STORE_SLUG,
+          storeSlug: storeSlug,
           orgHeaders,
         });
       } catch (err) {

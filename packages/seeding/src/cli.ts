@@ -1,13 +1,15 @@
 import "dotenv/config";
 import { createSeedRunLedger, describePreviousRun } from "../../server/src/domains/seed/run-ledger";
 import { createDatabase } from "../../server/src/drizzle";
+import { resolveSeedIdentity } from "./identity";
 import { createSeedContext, runSeedProfile } from "./index";
 import { runCommerceSeed } from "./profiles/commerce/index";
 import { runPlatformSeed } from "./profiles/platform/index";
 
 const profile = process.argv[2] ?? "platform";
-const apiBase = process.env.API_BASE ?? "http://127.0.0.1:3100";
-const storeSlug = "yogastore";
+const identity = resolveSeedIdentity();
+const apiBase = identity.apiBase;
+const storeSlug = identity.storeSlug;
 
 const steps =
   profile === "platform"

@@ -361,7 +361,7 @@
   ],
   "SEED-06": [
     "PARTIAL",
-    "Slug/API_BASE still re-declared in several profiles and `runPlatformSeed()` takes no context; the fabricated catalog hash is gone."
+    "2026-11-30: the demo's identity has one source. `seeding/identity.ts` resolves `{ apiBase, storeSlug, orgId }` from the environment with the defaults in one place; the four `const API_BASE = process.env.API_BASE ?? …` declarations are gone (the profile modules import `SEED_API_BASE`), the four `\"yogastore\"` slug declarations/literals are gone (the CLI passes the resolved slug in `SeedContext`, and both profile entries read `context.storeSlug`), and `runPlatformSeed(context)`/`runCommerceSeed(context)` now take the context the runner always had — the shape was inert because no step could receive it. Tests: seeding/identity.test.ts (env values, trimmed overrides, defaults, empty org preserved rather than invented). Remaining: the org id is still a module constant inside the profiles for their dozens of internal uses, so the context org reaches the entry check but not every call; and the catalog hashes are still fabricated (`demo`, `commerce-demo`), which needs a decision about what a seeded release's hash should be."
   ],
   "SHD-01": [
     "OPEN",
