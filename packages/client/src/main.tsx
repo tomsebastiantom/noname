@@ -5,6 +5,7 @@ import { AuthBar } from "./core/components/AuthBar";
 import { AdminPlatformView } from "./platform/admin-platform-view";
 import { initBrowserObservability } from "./platform/browser-observability";
 import { CatalogUiShell } from "./platform/catalog-ui-shell";
+import { SurfaceBoundary } from "./platform/surface-boundary";
 import { useAppPageLoader } from "./platform/use-app-page-loader";
 import { useAppRoute } from "./platform/use-app-route";
 import { isLoginTemplate } from "./platform-routes";
@@ -110,14 +111,16 @@ function App() {
   let mainContent: ReactNode = null;
   if (panelRoute && adminBaseShellProps) {
     mainContent = (
-      <AdminPlatformView
-        key="admin"
-        baseShellProps={adminBaseShellProps}
-        panelSpec={adminPanelSpec}
-        panelKey={template}
-        registry={registry}
-        actionHandlerFactories={actionHandlerFactories}
-      />
+      <SurfaceBoundary surface="admin">
+        <AdminPlatformView
+          key="admin"
+          baseShellProps={adminBaseShellProps}
+          panelSpec={adminPanelSpec}
+          panelKey={template}
+          registry={registry}
+          actionHandlerFactories={actionHandlerFactories}
+        />
+      </SurfaceBoundary>
     );
   } else if (editorRoute && spec && editorShellSpec && layoutTemplateName) {
     mainContent = (
@@ -142,12 +145,14 @@ function App() {
           isLoginTemplate(template) ? "flex min-h-0 flex-1 flex-col overflow-hidden" : undefined
         }
       >
-        <CatalogUiShell
-          key={shellRouteKey}
-          spec={spec}
-          registry={registry}
-          actionHandlerFactories={actionHandlerFactories}
-        />
+        <SurfaceBoundary surface="storefront">
+          <CatalogUiShell
+            key={shellRouteKey}
+            spec={spec}
+            registry={registry}
+            actionHandlerFactories={actionHandlerFactories}
+          />
+        </SurfaceBoundary>
       </div>
     );
   }

@@ -13,6 +13,7 @@ import { navigateApp } from "./app-navigation";
 import { withBlockMarkers } from "./block-markers";
 import { getFlagsSnapshot, subscribeFlags } from "./browser-observability";
 import { handlers as createHandlers } from "./registry";
+import { SurfaceBoundary } from "./surface-boundary";
 
 /**
  * Renders a layout spec with json-render providers and catalog action handlers.
@@ -105,7 +106,9 @@ export function CatalogUiShell({
       handlers={actionHandlers}
       navigate={navigate}
     >
-      <Renderer spec={spec} registry={markedRegistry} />
+      <SurfaceBoundary surface="catalog-renderer">
+        <Renderer spec={spec} registry={markedRegistry} />
+      </SurfaceBoundary>
     </JSONUIProvider>
   );
 }

@@ -136,8 +136,8 @@
     "CI now runs `pnpm verify`; `vitest.config.ts` still omits `*.test.tsx` and coverage stays server-only."
   ],
   "CLI-08": [
-    "OPEN",
-    "Still only one error boundary (`editor-gate.tsx`); no route/block boundaries."
+    "PARTIAL",
+    "2026-11-30: render failures are contained per surface. `platform/surface-boundary.tsx` is a reusable boundary that logs the surface, keeps the shell alive and offers Reload / Back to site; `main.tsx` wraps the admin view and the storefront catalog shell, and `CatalogUiShell` wraps its `<Renderer>` so a throwing marketplace component cannot take the chrome with it. Tests: server/client-boundary-guard.test.ts (the boundary offers a way out; each surface is wrapped; the renderer is wrapped inside the shell). Remaining: the storefront path still has no Suspense fallback while its spec loads (it uses a `loading` boolean), which is the second half of the finding."
   ],
   "CLI-09": [
     "OPEN",
