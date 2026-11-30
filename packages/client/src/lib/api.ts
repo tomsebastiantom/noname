@@ -8,26 +8,38 @@ export type ApiErrorBody = z.infer<typeof apiErrorSchema> & { message?: string }
 const AUTH_REQUIRED_MESSAGE =
   "Please sign in to edit this page (admin@zitadel.localhost on yogastore.localhost:5173).";
 
-/** Thrown when the API returns 401 — session missing or expired. */
-export class ApiAuthError extends Error {
-  constructor(message = AUTH_REQUIRED_MESSAGE) {
+/** A failure the server classified: the envelope's `code` is carried, never the message alone. */
+export class ApiFailureError extends Error {
+  constructor(
+    message: string,
+    readonly code: string,
+    readonly status: number,
+  ) {
     super(message);
+    this.name = "ApiFailureError";
+  }
+}
+
+/** Thrown when the API returns 401 — session missing or expired. */
+export class ApiAuthError extends ApiFailureError {
+  constructor(message = AUTH_REQUIRED_MESSAGE, code = "UNAUTHORIZED") {
+    super(message, code, 401);
     this.name = "ApiAuthError";
   }
 }
 
 /** Thrown when the API returns 409 — optimistic-lock conflict. */
-export class ApiConflictError extends Error {
-  constructor(message: string) {
-    super(message);
+export class ApiConflictError extends ApiFailureError {
+  constructor(message: string, code = "CONFLICT") {
+    super(message, code, 409);
     this.name = "ApiConflictError";
   }
 }
 
 export function isAuthError(err: unknown): boolean {
   if (err instanceof ApiAuthError) return true;
-  if (err instanceof Error && err.message.includes("Please sign in to edit")) return true;
-  return false;
+  // The code, not the wording: a message is not a contract.
+  return err instanceof ApiFailureError && err.code === "UNAUTHORIZED";
 }
 
 export function isAuthErrorMessage(message: string | null | undefined): boolean {
@@ -70,23 +82,19 @@ async function readApiError(res: Response): Promise<never> {
     throw new ApiAuthError();
   }
   let message = `HTTP ${res.status}`;
+  let code = res.status === 409 ? "CONFLICT" : `HTTP_${res.status}`;
   try {
     const json = (await res.json()) as unknown;
     const parsed = apiErrorSchema.safeParse(json);
     if (parsed.success) {
       message = parsed.data.error;
-    } else if (json && typeof json === "object" && "message" in json) {
-      // Older/proxy responses still use `message`; the contract prefers `error`.
-      const legacy = (json as { message?: unknown }).message;
-      if (typeof legacy === "string") message = legacy;
+      code = parsed.data.code;
     }
   } catch {
-    // Non-JSON error body — keep status message.
+    // Non-JSON error body — the status is all there is.
   }
-  if (res.status === 409) {
-    throw new ApiConflictError(message);
-  }
-  throw new Error(message);
+  if (res.status === 409) throw new ApiConflictError(message, code);
+  throw new ApiFailureError(message, code, res.status);
 }
 
 /** Authenticated fetch — throws with server error message when `!res.ok`. */

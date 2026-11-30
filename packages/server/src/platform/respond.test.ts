@@ -29,15 +29,24 @@ describe("response helpers emit the contract's envelope", () => {
     expect((result as { status: number }).status).toBe(201);
   });
 
-  it("wraps failures in { error } and keeps the status", () => {
-    expect(apiErrorSchema.parse(bodyOf(notFound(context())))).toEqual({ error: "not found" });
-
+  it("wraps failures in { error, code } and keeps the status", () => {
+    // A route that names a code keeps it.
     const failure = error(context(), "boom", 503, "unavailable");
     expect(apiErrorSchema.parse(bodyOf(failure))).toEqual({
       error: "boom",
       code: "unavailable",
     });
     expect((failure as { status: number }).status).toBe(503);
+
+    // A route that does not still gets a stable discriminator, so a client never matches on the message.
+    expect(apiErrorSchema.parse(bodyOf(notFound(context())))).toEqual({
+      error: "not found",
+      code: "NOT_FOUND",
+    });
+    expect(apiErrorSchema.parse(bodyOf(error(context(), "boom", 503))).code).toBe(
+      "SERVICE_UNAVAILABLE",
+    );
+    expect(apiErrorSchema.parse(bodyOf(error(context(), "boom"))).code).toBe("INTERNAL_ERROR");
   });
 
   it("emits the delete envelope, not a bare flag", () => {

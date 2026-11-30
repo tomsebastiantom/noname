@@ -9,9 +9,10 @@ describe("the transport envelope", () => {
     expect(apiSuccessSchema.safeParse({ items: [] }).success).toBe(false);
   });
 
-  it("accepts an error with an optional code", () => {
-    expect(apiErrorSchema.safeParse({ error: "not found" }).success).toBe(true);
+  it("requires a machine-readable code on every error", () => {
     expect(apiErrorSchema.safeParse({ error: "conflict", code: "conflict" }).success).toBe(true);
+    // A body without a code is no longer a valid envelope: the client would have nothing to branch on but the message.
+    expect(apiErrorSchema.safeParse({ error: "not found" }).success).toBe(false);
     expect(apiErrorSchema.safeParse({ message: "legacy" }).success).toBe(false);
     expect(apiErrorSchema.safeParse({}).success).toBe(false);
   });

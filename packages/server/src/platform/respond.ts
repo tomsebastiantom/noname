@@ -17,8 +17,28 @@ export function created<T>(c: Context, data: T) {
 }
 
 export function notFound(c: Context, message = "not found") {
-  return c.json(apiErrorSchema.parse({ error: message }), 404);
+  return error(c, message, 404);
 }
+
+/**
+ * The code for a failure a route did not classify.
+ *
+ * A route may pass a specific code; when it does not, the client still gets a stable discriminator derived from the
+ * status instead of having to match the message (CON-04).
+ */
+const CODE_BY_STATUS: Record<number, string> = {
+  400: "BAD_REQUEST",
+  401: "UNAUTHORIZED",
+  403: "FORBIDDEN",
+  404: "NOT_FOUND",
+  409: "CONFLICT",
+  422: "UNPROCESSABLE",
+  429: "RATE_LIMITED",
+  500: "INTERNAL_ERROR",
+  502: "BAD_GATEWAY",
+  503: "SERVICE_UNAVAILABLE",
+  504: "GATEWAY_TIMEOUT",
+};
 
 export function error(
   c: Context,
@@ -26,7 +46,9 @@ export function error(
   status: ContentfulStatusCode = 500,
   code?: ApiError["code"],
 ) {
-  return c.json(apiErrorSchema.parse(code ? { error: message, code } : { error: message }), status);
+  const resolved =
+    code ?? CODE_BY_STATUS[status] ?? (status >= 500 ? "INTERNAL_ERROR" : "REQUEST_FAILED");
+  return c.json(apiErrorSchema.parse({ error: message, code: resolved }), status);
 }
 
 export function noContent(c: Context) {
