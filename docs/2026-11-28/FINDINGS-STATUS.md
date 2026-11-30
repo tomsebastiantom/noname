@@ -751,3 +751,25 @@ Options:
 
 Recommendation: (b). It matches the invariant the rest of this session has held to (no option that does nothing), and
 it avoids a foot-gun where a privacy instruction silently changes rendering.
+
+## 45. `SRV-CM-04`: attempted and reverted — the shape it needs
+
+I started the plural-webhook contract (`CommsWebhookParseResult` carrying `events: []` so SendGrid's batch stops being
+sampled down to `events[0]`), got as far as the type change plus the receiver loop, and **reverted it**: six adapters each
+return their event through a differently-shaped `parse`, and my scripted rewrites wrapped the wrong `return` in three of
+them. A half-migrated webhook contract is worse than the bug, because the failure moves from "some events dropped" to
+"some providers 500", so nothing was left in `main`.
+
+What the attempt established, for the next one:
+
+- the change is **seven adapters + `provider-webhooks.ts` + their tests**, not a mechanical wrap — `ses-webhook.ts` and
+  `twilio-webhook.ts` build their result inline while the four email adapters call a `parseXxx` helper;
+- `provider-webhooks.ts` must apply every event and report `matched` if any matched, `duplicate` only if all were;
+- `insertDeliveryEvent` still checks-then-inserts against a unique index, so concurrent retries of one event race into a
+  500 instead of `{ duplicate: true }` — that half is independent of the contract change and can land first;
+- the per-provider dedupe keys (`SES`/`Postmark` use `messageId:type`, which collapses a second open of the same message)
+  need an occurrence discriminator, and that is a **vocabulary** question: what identifies "the same event" for a
+  provider that sends no event id.
+
+Recommendation for sequencing: `insertDeliveryEvent` race safety and the dedupe-key review first (both small and
+independent), then the plural contract in one dedicated pass with each adapter edited by hand.
