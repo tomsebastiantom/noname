@@ -25,10 +25,10 @@ generated from the status JSON; the summary is computed from the rows.
 | Severity | Findings | Fixed | Partial | Open | Unverified |
 |---|---|---|---|---|---|
 | S1 | 37 | 8 | 11 | 18 | 0 |
-| S2 | 94 | 38 | 15 | 41 | 0 |
+| S2 | 94 | 38 | 16 | 40 | 0 |
 | S3 | 54 | 11 | 11 | 32 | 0 |
 | S4 | 5 | 3 | 0 | 2 | 0 |
-| **total** | **190** | **60** | **37** | **93** | **0** |
+| **total** | **190** | **60** | **38** | **92** | **0** |
 
 ## S1 (37)
 
@@ -84,7 +84,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `BSDK-05` | browser-sdk | DDD | Session identity is a mutable field read two ways | index.ts:129; replay.ts:12 | **FIXED** | Fixed 2026-11-29: identity has one owner. `createIdentity(initialSessionId)` holds the session id and the optional account behind accessors; the mutable `session.id` field and the two module variables (`currentUser`, `userIdentified`) are gone, and the replay module takes a session-id getter so a re-identified session is not left with a stale id. Tests: browser-sdk/core/identity.test.ts (identify/previous id, first-attach flag, clear resets) and a server-side guard that the SDK index has no mutable identity fields. Both fail on the parent. |
 | `BSDK-06` | browser-sdk | AX | The replay sampler owns the id the render path needs | replay.ts:21-23,164-173; proxy.ts:82-87 | **FIXED** | Re-scoped 2026-11-29: the replay module receives `sessionId` from `index.ts`; the id is no longer owned by the sampler. |
 | `BSDK-07` | browser-sdk | SEC | Flag failure is indistinguishable from "no flags" | flags.ts:46,60,174-177 | **FIXED** | Fixed 2026-11-29: the flags module reports its load outcome (`getStatus(): loading\|ready\|failed\|disabled` and `getLastError()`), so a failed evaluation no longer looks like an org with no flags; `isReady()` is terminal for both ready and failed, and SSE connects only on a ready load. The client logs the failure reason before falling back to defaults deliberately. Tests: browser-sdk/modules/flags.test.ts (503 → failed + reason + empty set; 200 → ready with values). |
-| `BSDK-08` | browser-sdk | AX | Module-scope state, un-restored `fetch` patch, empty `destroy()` | trace.ts:5-9,116-167 | **OPEN** | Re-scoped 2026-11-29: `modules/trace.ts` uses module-scope `let` state and patches `window.fetch` with no restore/`destroy` anywhere. |
+| `BSDK-08` | browser-sdk | AX | Module-scope state, un-restored `fetch` patch, empty `destroy()` | trace.ts:5-9,116-167 | **PARTIAL** | 2026-11-29: `destroy()` now tears down — the trace module restores the original `window.fetch` (only if its patch is still the current one, so a later patch is not clobbered), flushes queued spans, and the SDK clears the account. Tests: browser-sdk/modules/trace.test.ts (restores on dispose; does not clobber a later patch; no-op when propagation is off) plus a guard that destroy calls trace.dispose/identity.clearUser. Remaining: the trace module still keeps its ids/service name in module-scope variables, so two SDK instances in one page share them. |
 | `CAT-03` | catalog | AX | Ambiguous ownership of the vocabulary (two truths) | 36 shadcn types rendered, unknown to the catalog | **OPEN** | Client merges the 36 shadcn defs itself (`client/src/platform/catalog.ts:11`); `catalogComponentSchemas` still omits them; no vocabulary-equality test. |
 | `CAT-04` | catalog | AX | No registration/versioning contract | manifest-store.ts:44-63; worker.ts:58-63 | **OPEN** | `manifest-store.ts` is gone; the single `privateEntry` slot remains, `removeComponent` ignores `_name`, worker still hardcodes version 1. |
 | `CAT-05` | catalog | SEC | Fail-open projection + convention-typed action props | filter-spec.ts:69-84; 0 overlap between two permission tables | **OPEN** | Projection reads only `props.action` (`edge/filter-spec.ts:75`); the six action contracts still intersect none of ACTION_PERMISSIONS. |

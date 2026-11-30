@@ -19,3 +19,12 @@ describe("browser SDK identity ownership", () => {
     expect(index).toMatch(/identity\.getSessionId\(\)/);
   });
 });
+
+describe("browser SDK teardown", () => {
+  it("destroy undoes the fetch patch and clears the account", () => {
+    const index = readFileSync(new URL("../../browser-sdk/src/index.ts", import.meta.url), "utf8");
+
+    expect(index).toMatch(/destroy\(\) \{[\s\S]*?trace\.dispose\(\)/);
+    expect(index).toMatch(/destroy\(\) \{[\s\S]*?identity\.clearUser\(\)/);
+  });
+});

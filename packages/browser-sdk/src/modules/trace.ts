@@ -52,7 +52,7 @@ export function createTraceModule(options: {
   getHeaders?: () => Record<string, string>;
   batchSize?: number;
   flushIntervalMs?: number;
-}): TraceModule & { flush: () => Promise<void> } {
+}): TraceModule & { flush: () => Promise<void>; dispose: () => void } {
   traceId = generateTraceId();
   currentSpanId = generateSpanId();
   propagateFetch = options.propagateFetch ?? false;
@@ -113,6 +113,8 @@ export function createTraceModule(options: {
     }
   }
 
+  let restoreFetch: (() => void) | null = null;
+
   if (typeof window !== "undefined" && propagateFetch) {
     const origFetch = window.fetch;
     window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
@@ -164,6 +166,12 @@ export function createTraceModule(options: {
           throw err;
         });
     };
+
+    const patched = window.fetch;
+    // Restore only if nothing else patched over us in the meantime; clobbering a later patch would be worse.
+    restoreFetch = () => {
+      if (window.fetch === patched) window.fetch = origFetch;
+    };
   }
 
   return {
@@ -209,6 +217,12 @@ export function createTraceModule(options: {
 
     flush() {
       return batcher?.flush() ?? Promise.resolve();
+    },
+
+    dispose() {
+      restoreFetch?.();
+      restoreFetch = null;
+      void batcher?.flush();
     },
   };
 }

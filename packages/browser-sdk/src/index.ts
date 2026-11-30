@@ -187,8 +187,10 @@ export async function init(options: BrowserSDKOptions): Promise<BrowserSDK> {
       errors.setUser(null);
     },
     destroy() {
-      // No persistent cleanup needed — sessionStorage is auto-cleaned
-      // Event listeners are window-scoped and die with the page
+      // Undo what the SDK patched or holds: the fetch wrapper, the account, and any queued spans.
+      trace.dispose();
+      identity.clearUser();
+      errors.setUser(null);
     },
   };
 
