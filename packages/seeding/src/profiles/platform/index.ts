@@ -12,6 +12,7 @@ import {
   agentTaskCompleteEmailSpec,
   formConfirmationEmailSpec,
   formSubmittedEmailSpec,
+  NOTIFICATION_TRIGGERS,
   welcomeEmailSpec,
 } from "@noname/fixtures/notifications";
 import { config as loadEnv } from "dotenv";
@@ -399,16 +400,16 @@ async function ensureNotificationEmailTemplates(): Promise<void> {
       category: "transactional",
     },
     {
-      // The forms fan-out alerts the operator with `notify({ trigger: "form.submitted" })`; the trigger resolves to
-      // the template whose key matches, so the key must be the trigger.
-      template_key: "form-submitted",
+      // The forms fan-out alerts the operator with `notify({ trigger: NOTIFICATION_TRIGGERS.formSubmitted })`;
+      // the trigger resolves to the template whose key matches, so the key is the shared constant.
+      template_key: NOTIFICATION_TRIGGERS.formSubmitted,
       subject: "New form submission",
       spec: formSubmittedEmailSpec,
       category: "operational",
     },
     {
-      // A form opts into this by setting settings.confirmationTrigger = "form-confirmation".
-      template_key: "form-confirmation",
+      // A form opts into this by setting settings.confirmationTrigger to the same constant.
+      template_key: NOTIFICATION_TRIGGERS.formConfirmation,
       subject: "Thanks for your answer",
       spec: formConfirmationEmailSpec,
       category: "transactional",
@@ -713,7 +714,7 @@ async function ensureDemoForm(): Promise<void> {
       fields,
       settings: {
         successMessage: "Thanks â€” we will be in touch.",
-        confirmationTrigger: "form-confirmation",
+        confirmationTrigger: NOTIFICATION_TRIGGERS.formConfirmation,
         notifyEmails: ["ops@example.com"],
       },
     });
@@ -725,7 +726,7 @@ async function ensureDemoForm(): Promise<void> {
       fields,
       settings: {
         successMessage: "Thanks â€” we will be in touch.",
-        confirmationTrigger: "form-confirmation",
+        confirmationTrigger: NOTIFICATION_TRIGGERS.formConfirmation,
         notifyEmails: ["ops@example.com"],
       },
     });

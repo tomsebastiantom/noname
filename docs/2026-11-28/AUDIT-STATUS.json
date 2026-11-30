@@ -304,8 +304,8 @@
     "Fixed 2026-11-29: `packages/fixtures/README.md` now states the ownership contract (data only, not shipped; server uses it as a devDependency, seeding as a runtime dependency, and any other runtime import is a design error) and a test pins the dependency placement to it. The placement itself was already correct; the decision was missing."
   ],
   "FIX-02": [
-    "OPEN",
-    "Fixture comments name `form.submitted` while the seeder stores hyphenated keys; no shared constant."
+    "FIXED",
+    "Fixed 2026-11-29: one spelling for notification triggers — `NOTIFICATION_TRIGGERS` in `@noname/fixtures/notifications` (hyphenated, matching what the forms fan-out emits). The seeder uses it for `template_key` and `confirmationTrigger`, and the fixture comments no longer name a dotted `form.submitted`/`form.confirmation`. Tests: fixtures/notifications/triggers.test.ts (keys hyphenated; seeder pins the constants; no dotted names in comments)."
   ],
   "FIX-03": [
     "FIXED",

@@ -50,7 +50,7 @@ export const agentTaskCompleteEmailSpec = {
 } as const;
 
 /**
- * Operator alert: "someone submitted your form". Trigger `form.submitted` resolves to this template by key.
+ * Operator alert: "someone submitted your form". Resolved by the shared trigger key in `./triggers.ts`.
  * Variables come from the forms fan-out: `form_title`, `respondent`.
  */
 export const formSubmittedEmailSpec = {
@@ -83,7 +83,8 @@ export const formSubmittedEmailSpec = {
 } as const;
 
 /**
- * Respondent confirmation. A form opts in by setting `settings.confirmationTrigger = "form.confirmation"`.
+ * Respondent confirmation. A form opts in by setting `settings.confirmationTrigger` to the shared
+ * `form-confirmation` key (`./triggers.ts`).
  * Variables: `name`, `form_title`.
  */
 export const formConfirmationEmailSpec = {
