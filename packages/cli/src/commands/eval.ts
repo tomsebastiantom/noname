@@ -18,6 +18,7 @@ import {
   reuseCachedRun,
   signHmacIdentity,
 } from "@noname/eval";
+import { cliFetch, cliFetchJson } from "../lib/http";
 import type { EvalCliOptions } from "./eval-options";
 
 /**
@@ -30,19 +31,20 @@ import type { EvalCliOptions } from "./eval-options";
 
 async function resolveTenantOrg(apiBase: string, tenant: string): Promise<string> {
   const lookupOrg = process.env.ZITADEL_DEMO_ORG_ID?.trim();
-  const response = await fetch(`${apiBase}/api/tenants/resolve/${encodeURIComponent(tenant)}`, {
-    headers: lookupOrg
-      ? await signHmacIdentity(
-          { orgId: lookupOrg, userId: "eval-worker", role: "service" },
-          process.env.WORKER_SERVER_SECRET?.trim() ?? "",
-        )
-      : {},
-  });
-  if (!response.ok) {
-    throw new Error(`could not resolve tenant "${tenant}" (${response.status})`);
-  }
-  const body = (await response.json()) as { data?: { orgId?: string } };
-  const orgId = body.data?.orgId?.trim();
+  const body = await cliFetchJson<{ data?: { orgId?: string } }>(
+    `${apiBase}/api/tenants/resolve/${encodeURIComponent(tenant)}`,
+    {
+      headers: lookupOrg
+        ? await signHmacIdentity(
+            { orgId: lookupOrg, userId: "eval-worker", role: "service" },
+            process.env.WORKER_SERVER_SECRET?.trim() ?? "",
+          )
+        : {},
+    },
+    { policy: "fatal", what: `resolve tenant "${tenant}"` },
+  );
+  // A fatal call either returns a body or throws, so a null here is a contract violation, not a miss.
+  const orgId = body?.data?.orgId?.trim() ?? "";
   if (!orgId) throw new Error(`tenant "${tenant}" has no org id`);
   return orgId;
 }
@@ -148,37 +150,32 @@ export async function evalCommand(options: EvalCliOptions): Promise<number> {
       const base = options.apiBase.replace(/\/$/, "");
       checkCache = {
         async get(key: string): Promise<CheckResult[] | null> {
-          try {
-            const response = await fetch(`${base}/api/eval/checks/${encodeURIComponent(key)}`, {
-              headers: authHeaders,
-            });
-            if (!response.ok) return null;
-            const body = (await response.json()) as { data?: { results?: CheckResult[] } };
-            return body.data?.results ?? null;
-          } catch {
-            return null;
-          }
+          const body = await cliFetchJson<{ data?: { results?: CheckResult[] } }>(
+            `${base}/api/eval/checks/${encodeURIComponent(key)}`,
+            { headers: authHeaders },
+            { policy: "degrade", what: "read check cache" },
+          );
+          return body?.data?.results ?? null;
         },
         async put(key: string, results: CheckResult[]): Promise<void> {
-          await fetch(`${base}/api/eval/checks/${encodeURIComponent(key)}`, {
-            method: "PUT",
-            headers: { ...authHeaders, "content-type": "application/json" },
-            body: JSON.stringify(results),
-          }).catch(() => undefined);
+          await cliFetch(
+            `${base}/api/eval/checks/${encodeURIComponent(key)}`,
+            {
+              method: "PUT",
+              headers: { ...authHeaders, "content-type": "application/json" },
+              body: JSON.stringify(results),
+            },
+            { policy: "degrade", what: "write check cache" },
+          );
         },
       };
 
-      try {
-        const response = await fetch(`${base}/api/eval/results/${cacheKey}`, {
-          headers: authHeaders,
-        });
-        if (response.ok) {
-          const body = (await response.json()) as { data?: { result?: EvalResult } };
-          if (body.data?.result?.passed) cached = body.data.result;
-        }
-      } catch {
-        cached = null;
-      }
+      const body = await cliFetchJson<{ data?: { result?: EvalResult } }>(
+        `${base}/api/eval/results/${cacheKey}`,
+        { headers: authHeaders },
+        { policy: "degrade", what: "read result cache" },
+      );
+      if (body?.data?.result?.passed) cached = body.data.result;
     }
   }
 
@@ -220,47 +217,52 @@ export async function evalCommand(options: EvalCliOptions): Promise<number> {
 
     if (cacheKey) result = { ...result, cacheKey };
     if (!noCache && cacheKey && isCacheableRun(result)) {
-      void fetch(`${options.apiBase.replace(/\/$/, "")}/api/eval/results/${cacheKey}`, {
-        method: "PUT",
-        headers: { ...authHeaders, "content-type": "application/json" },
-        body: JSON.stringify(result),
-      }).catch(() => undefined);
+      void cliFetch(
+        `${options.apiBase.replace(/\/$/, "")}/api/eval/results/${cacheKey}`,
+        {
+          method: "PUT",
+          headers: { ...authHeaders, "content-type": "application/json" },
+          body: JSON.stringify(result),
+        },
+        { policy: "degrade", what: "write result cache" },
+      );
     }
   }
 
   // Report reuse/computed so the server can expose the saving as metrics (gate reuse must stay 0).
   const reusedCount = result.counts.reused ?? 0;
-  void fetch(`${options.apiBase.replace(/\/$/, "")}/api/eval/reuse`, {
-    method: "POST",
-    headers: { ...authHeaders, "content-type": "application/json" },
-    body: JSON.stringify({
-      reused: reusedCount,
-      computed: Math.max(0, result.checks.length - reusedCount),
-      gate: options.mode === "gate",
-    }),
-  }).catch(() => undefined);
+  void cliFetch(
+    `${options.apiBase.replace(/\/$/, "")}/api/eval/reuse`,
+    {
+      method: "POST",
+      headers: { ...authHeaders, "content-type": "application/json" },
+      body: JSON.stringify({
+        reused: reusedCount,
+        computed: Math.max(0, result.checks.length - reusedCount),
+        gate: options.mode === "gate",
+      }),
+    },
+    { policy: "degrade", what: "report reuse telemetry" },
+  );
 
   let evidenceId: string | undefined;
   let decision: string | undefined;
   if (options.mode === "gate") {
     try {
-      const response = await fetch(`${options.apiBase.replace(/\/$/, "")}/api/eval/record`, {
-        method: "POST",
-        headers: {
-          ...authHeaders,
-          "content-type": "application/json",
-        },
-        body: JSON.stringify({ tenantSlug: options.tenant, result }),
-      });
-      if (!response.ok) {
-        console.error(`gate record failed: HTTP ${response.status}`);
-        return 1;
-      }
-      const body = (await response.json()) as {
+      // The gate record is the one write whose failure blocks the pipeline: fatal policy, no silent success.
+      const body = await cliFetchJson<{
         data?: { evidenceId?: string; decision?: string };
-      };
-      evidenceId = body.data?.evidenceId;
-      decision = body.data?.decision;
+      }>(
+        `${options.apiBase.replace(/\/$/, "")}/api/eval/record`,
+        {
+          method: "POST",
+          headers: { ...authHeaders, "content-type": "application/json" },
+          body: JSON.stringify({ tenantSlug: options.tenant, result }),
+        },
+        { policy: "fatal", what: "record gate decision" },
+      );
+      evidenceId = body?.data?.evidenceId;
+      decision = body?.data?.decision;
     } catch (cause) {
       console.error(
         `gate record failed: ${cause instanceof Error ? cause.message : String(cause)}`,

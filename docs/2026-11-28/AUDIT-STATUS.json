@@ -152,8 +152,8 @@
     "Fixed 2026-11-29: commander is the only argument parser. The hand-rolled `parseArgs` (15 names) is deleted, `evalCommand` takes a typed `EvalCliOptions`, `evalOptionsFromFlags` applies defaults and env fallbacks, the advertised-but-unread `--token` is removed, and `--sample` (declared and read) is visible in `--help`. Unknown flags now fail loudly: `noname eval --token abc` prints `error: unknown option '--token'`. Tests: cli/commands/eval-options.test.ts (defaults, env fallbacks, explicit flags, bad numbers; guards that no `--token` remains and no second argv parser exists)."
   ],
   "CLI2-02": [
-    "OPEN",
-    "Seven bare fetches remain with no timeout and mixed swallow policies; no `src/http.ts`."
+    "FIXED",
+    "Fixed 2026-11-29: the CLI's seven fetch sites go through one client (`cli/lib/http.ts`) with an explicit policy — `fatal` for tenant resolution and the gate record, `degrade` (warn + null) for check-cache read/write, result-cache read/write and reuse telemetry — and every call carries a 10s `AbortSignal.timeout`. Failures name the call (`resolve tenant \"x\": HTTP 404`, `record gate decision: invalid JSON body`), and no bare `fetch(` remains in the eval command. Tests: cli/lib/http.test.ts (success, fatal throw, degraded warn+null, timeout signal, invalid JSON) plus a guard that the command has no raw fetch."
   ],
   "CLI2-03": [
     "OPEN",
