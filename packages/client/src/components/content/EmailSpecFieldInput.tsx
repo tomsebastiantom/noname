@@ -1,7 +1,14 @@
 import type { Spec } from "@json-render/core";
 import { JSONUIProvider, Renderer } from "@json-render/react-email";
+import { useMemo } from "react";
+import { renderToStaticMarkup } from "react-dom/server.browser";
 import { Label } from "../ui/label";
 
+/**
+ * Email specs are `<html>` documents. Rendering one inline put `<html>`/`<head>` inside the admin page:
+ * React reported invalid nesting, and the notification_email editor locked up in development. The preview now
+ * renders inside an iframe — a real document — via a portal.
+ */
 const PREVIEW_STATE = {
   name: "Preview User",
   storeName: "Demo Store",
@@ -32,6 +39,20 @@ export function EmailSpecFieldInput({
   onChange: (value: string) => void;
 }) {
   const spec = parseSpecJson(value);
+  const previewHtml = useMemo(() => {
+    if (!spec) return "";
+    // An email spec is a whole document (<html><head>…). Rendering it as markup and letting the browser parse
+    // it inside an iframe is the only shape that does not nest <html> in the page or in another <body>.
+    try {
+      return renderToStaticMarkup(
+        <JSONUIProvider initialState={PREVIEW_STATE}>
+          <Renderer spec={spec} loading={false} />
+        </JSONUIProvider>,
+      );
+    } catch {
+      return "";
+    }
+  }, [spec]);
 
   return (
     <div className="flex flex-col gap-3">
@@ -57,11 +78,12 @@ export function EmailSpecFieldInput({
       {spec ? (
         <div className="rounded-md border border-input bg-muted/30 p-3">
           <p className="mb-2 text-xs font-medium text-muted-foreground">Preview (sample state)</p>
-          <div className="overflow-auto rounded border bg-white p-2 text-sm">
-            <JSONUIProvider initialState={PREVIEW_STATE}>
-              <Renderer spec={spec} loading={false} />
-            </JSONUIProvider>
-          </div>
+          <iframe
+            title="Email preview"
+            sandbox=""
+            srcDoc={previewHtml}
+            className="h-[420px] w-full rounded border bg-white text-sm"
+          />
         </div>
       ) : value.trim() ? (
         <p className="text-xs text-destructive">
