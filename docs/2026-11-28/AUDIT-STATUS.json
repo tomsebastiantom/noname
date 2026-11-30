@@ -548,8 +548,8 @@
     "Verified 2026-11-29: `cleanupExpiredExperienceDecisions()` still runs inside the resolve/decision path (hidden I/O); invariant checks throw domain errors."
   ],
   "SRV-DO-02": [
-    "OPEN",
-    "Verified 2026-11-29: `edge/service.ts` still calls `analytics.ingestServerEvent(...)` inline in the render path (hidden coupling to another domain)."
+    "FIXED",
+    "Fixed 2026-11-29: the edge render path no longer awaits analytics. `ingestOffPath` dispatches `experience.served` / `experience.rendered` without awaiting and logs a failure, so a ClickHouse slowdown is not page latency and a sink outage cannot fail a render or a decision mark. Tests: server/edge/service.test.ts (a rejecting sink still serves the page; a never-settling ingest does not block the response; `recordExperienceRendered` resolves true with a failing sink)."
   ],
   "SRV-DO-03": [
     "FIXED",

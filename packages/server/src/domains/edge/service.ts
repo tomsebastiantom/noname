@@ -83,6 +83,27 @@ function nothingVisibleAfterProjection(
   return !projected || (rootChildrenBefore > 0 && rootChildCount(projected) === 0);
 }
 
+/**
+ * Analytics is a side effect of serving, not part of serving (SRV-DO-02).
+ *
+ * These ingests were awaited inline in the render path, so a ClickHouse slowdown became page latency and a sink
+ * outage failed the render. They are dispatched and never awaited: a failed ingest is logged and the page is
+ * served, because losing an analytics row is cheaper than losing a page.
+ */
+function ingestOffPath(
+  analytics: AnalyticsService,
+  event: string,
+  payload: Parameters<AnalyticsService["ingestServerEvent"]>[1],
+): void {
+  try {
+    void Promise.resolve(analytics.ingestServerEvent(event, payload)).catch((cause: unknown) => {
+      console.error(`[edge] analytics ingest "${event}" failed: ${String(cause)}`);
+    });
+  } catch (cause) {
+    console.error(`[edge] analytics ingest "${event}" threw synchronously: ${String(cause)}`);
+  }
+}
+
 export function createEdgeService(
   layout: LayoutDocumentService,
   content: ContentDocumentService,
@@ -257,7 +278,7 @@ export function createEdgeService(
       const dropped = visibility.dropped;
 
       if (experience) {
-        await analytics.ingestServerEvent("experience.served", {
+        ingestOffPath(analytics, "experience.served", {
           orgId: siteId,
           sessionId: sessionId ?? "",
           audienceKey: experience.audienceKey,
@@ -300,7 +321,7 @@ export function createEdgeService(
       if (!marked) return false;
 
       const dimensions = marked.dimensions;
-      await analytics.ingestServerEvent("experience.rendered", {
+      ingestOffPath(analytics, "experience.rendered", {
         orgId: siteId,
         sessionId: dimensions.sessionId,
         audienceKey: dimensions.audienceKey,

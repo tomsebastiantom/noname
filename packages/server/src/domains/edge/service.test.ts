@@ -58,7 +58,7 @@ const dimensions = {
   variantId: "summer-sale",
 };
 
-function createService() {
+function createService(analyticsOverride?: Partial<AnalyticsService>) {
   const resolvedVariants: string[] = [];
   const resolvedOptions: Array<{ environment?: string } | undefined> = [];
   const layout = {
@@ -112,6 +112,7 @@ function createService() {
   } as unknown as FlagService;
   const analytics = {
     ingestServerEvent: vi.fn(async () => undefined),
+    ...analyticsOverride,
   } as unknown as AnalyticsService;
 
   return {
@@ -320,5 +321,50 @@ describe("Edge admin audience preview (RFC-PREVIEW-001)", () => {
           .join("; ")}`,
       );
     }
+  });
+});
+
+describe("Edge serving never depends on analytics (SRV-DO-02)", () => {
+  const request = {
+    url: "https://shop.example/products/sku-1?ref=email",
+    verifiedUserId: "user-1",
+    sessionId,
+  };
+
+  it("serves the page when the analytics sink rejects", async () => {
+    const { service } = createService({
+      ingestServerEvent: vi.fn(async () => {
+        throw new Error("clickhouse down");
+      }),
+    });
+
+    const result = await service.getSchema("org-1", request);
+
+    // Losing an analytics row is cheaper than losing a page.
+    expect(result.siteId).toBe("org-1");
+    expect(result.renderAs).toBeTruthy();
+  });
+
+  it("does not wait for an ingest that never settles", async () => {
+    const { service } = createService({
+      ingestServerEvent: vi.fn(() => new Promise<never>(() => undefined)),
+    });
+
+    // Awaited inline, this test would hang until the suite timeout.
+    const result = await service.getSchema("org-1", request);
+
+    expect(result.siteId).toBe("org-1");
+  });
+
+  it("marks a decision rendered even when analytics fails", async () => {
+    const { service } = createService({
+      ingestServerEvent: vi.fn(async () => {
+        throw new Error("sink down");
+      }),
+    });
+
+    await expect(
+      service.recordExperienceRendered("org-1", "user-1", sessionId, decisionId),
+    ).resolves.toBe(true);
   });
 });

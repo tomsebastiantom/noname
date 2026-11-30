@@ -24,11 +24,11 @@ generated from the status JSON; the summary is computed from the rows.
 
 | Severity | Findings | Fixed | Partial | Open | Unverified |
 |---|---|---|---|---|---|
-| S1 | 37 | 9 | 12 | 16 | 0 |
+| S1 | 37 | 10 | 12 | 15 | 0 |
 | S2 | 94 | 38 | 18 | 38 | 0 |
 | S3 | 54 | 11 | 14 | 29 | 0 |
 | S4 | 5 | 3 | 0 | 2 | 0 |
-| **total** | **190** | **61** | **44** | **85** | **0** |
+| **total** | **190** | **62** | **44** | **84** | **0** |
 
 ## S1 (37)
 
@@ -63,7 +63,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `SRV-EX-02` | server-05-execution | AX | Long `switch` on a type tag | agent/composite-executor.ts:10-15; legacy-executor.ts:51; bootstrap.ts:497 | **PARTIAL** | Verified 2026-11-29: the composite executor is now a two-branch dispatch (`orchestrate` -> mastra, else legacy); the long type-tag switch is gone, the tag branch remains. |
 | `SRV-EX-04` | server-05-execution | OPS | Hidden temporal coupling | workflows/service.ts:107-117,354-361 | **PARTIAL** | Verified 2026-11-29: the sweep's resume path is now bounded (`withTimeout` per item, lease-based reclaim on expiry) instead of relying on unbounded temporal coupling. |
 | `SRV-DO-01` | server-06-data-and-release | SCALE | Invariant enforced in the adapter / hidden I/O | domains/audiences/service.ts:261 | **PARTIAL** | Verified 2026-11-29: `cleanupExpiredExperienceDecisions()` still runs inside the resolve/decision path (hidden I/O); invariant checks throw domain errors. |
-| `SRV-DO-02` | server-06-data-and-release | AX | Leaky abstraction / hidden temporal coupling | domains/edge/service.ts:259 | **OPEN** | Verified 2026-11-29: `edge/service.ts` still calls `analytics.ingestServerEvent(...)` inline in the render path (hidden coupling to another domain). |
+| `SRV-DO-02` | server-06-data-and-release | AX | Leaky abstraction / hidden temporal coupling | domains/edge/service.ts:259 | **FIXED** | Fixed 2026-11-29: the edge render path no longer awaits analytics. `ingestOffPath` dispatches `experience.served` / `experience.rendered` without awaiting and logs a failure, so a ClickHouse slowdown is not page latency and a sink outage cannot fail a render or a decision mark. Tests: server/edge/service.test.ts (a rejecting sink still serves the page; a never-settling ingest does not block the response; `recordExperienceRendered` resolves true with a failing sink). |
 | `SRV-DO-03` | server-06-data-and-release | OPS | Dead code (verifier never called) | domains/evidence/chain.ts:89 | **FIXED** | Fixed 2026-11-29: the audit-chain verifier now has an operational caller — a scheduled `evidence-chain-verify` job walks each tenant's chain from sequence 1 (paged, bounded, read-only) and logs the org, sequence and reason of the first break. A new port method `listAuditChainPage` provides ascending paged rows. Tests: server/evidence/chain-verify.test.ts (clean chain pages; an edited event reports hash_mismatch; a deleted front is a sequence_gap — only detectable because the walk starts at 1; legacy unchained rows skipped; per-run cap reports truncation) and the schedule definitions guard still passes. |
 | `SRV-DO-05` | server-06-data-and-release | SEC | Dead declaration (capability never checked) | domains/reports/datasets.ts:30 | **PARTIAL** | 2026-11-29: enforcement moved to the service seam — createExport and downloadLink take the actor permissions and throw 403 without the dataset permission, so HTTP export and link minting are gated. The workflow export seam carries no actor permissions and now fails closed (visible error) pending decision §16. |
 | `VER-01` | verticals | DDD/AX | Duplicated source of truth (order lifecycle) | capabilities.ts:615 vs cart.json:33-42 | **PARTIAL** | 2026-11-29: the hardcoded `orderStates` list was stale (missing refund_pending/refunded/payment_failed), which made `isOrderInstance` reject an order the moment a refund started; it now matches cart.json. The duplication itself (a code copy of the machine's state list) remains and is the remaining half. |
