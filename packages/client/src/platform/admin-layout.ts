@@ -12,14 +12,31 @@ export function adminShellPropsFromSpec(spec: Spec): ShellProps | null {
 }
 
 /** Panel layouts must not include AdminShell — chrome lives in the shell layout. */
-export function assertAdminPanelSpec(spec: Spec): Spec {
-  const rootEl = spec.elements[spec.root];
+/**
+ * Validate that a wire payload is a json-render spec before anyone treats it as one.
+ *
+ * The contract types `layout` as an untyped record (its shape belongs to json-render), so this is the
+ * boundary where it becomes a `Spec` — or is rejected.
+ */
+export function assertAdminPanelSpec(spec: unknown): Spec {
+  if (!spec || typeof spec !== "object") {
+    throw new Error("Admin panel layout is not an object");
+  }
+  const candidate = spec as Partial<Spec>;
+  if (
+    typeof candidate.root !== "string" ||
+    !candidate.elements ||
+    typeof candidate.elements !== "object"
+  ) {
+    throw new Error("Admin panel layout is not a spec (missing root or elements)");
+  }
+  const rootEl = candidate.elements[candidate.root];
   if (rootEl?.type === "AdminShell") {
     throw new Error(
       "Admin panel layout must be panel-only (no AdminShell). Publish chrome in a shell layout.",
     );
   }
-  return spec;
+  return candidate as Spec;
 }
 
 /** Panel page title/description from the primary panel component. */

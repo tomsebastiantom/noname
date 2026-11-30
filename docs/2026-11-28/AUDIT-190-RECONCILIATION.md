@@ -25,10 +25,10 @@ generated from the status JSON; the summary is computed from the rows.
 | Severity | Findings | Fixed | Partial | Open | Unverified |
 |---|---|---|---|---|---|
 | S1 | 37 | 8 | 11 | 18 | 0 |
-| S2 | 94 | 38 | 16 | 40 | 0 |
+| S2 | 94 | 38 | 17 | 39 | 0 |
 | S3 | 54 | 11 | 11 | 32 | 0 |
 | S4 | 5 | 3 | 0 | 2 | 0 |
-| **total** | **190** | **60** | **38** | **92** | **0** |
+| **total** | **190** | **60** | **39** | **91** | **0** |
 
 ## S1 (37)
 
@@ -96,7 +96,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `CLI-07` | client | DX | The test gate cannot see this package | vitest.config.ts:7,18; 0 tests in core/, auth/, platform/ | **PARTIAL** | CI now runs `pnpm verify`; `vitest.config.ts` still omits `*.test.tsx` and coverage stays server-only. |
 | `CLI-08` | client | AX | Error containment implemented once, for one surface | 1 boundary in 291 files (editor-gate.tsx:12) | **OPEN** | Still only one error boundary (`editor-gate.tsx`); no route/block boundaries. |
 | `CLI-09` | client | DX | Duplicated source of truth: 170 fetch sites re-declare server payloads | 1 imported contract vs 31 hand-declared payload types; 7 of 14 sampled exist | **OPEN** | Parked 2026-11-29 (decision section 33): `@noname/contracts` is imported once against 203 `apiFetch` sites and 38 hand-declared payload types; adopting it is a multi-round sweep of client call sites. |
-| `CON-02` | contracts | AX | Duplicated source of truth survives the fix that claimed it | admin-panel-prefetch.ts:9-12 | **OPEN** | Re-scoped 2026-11-29: `packages/client/src/platform/admin-panel-prefetch.ts:9-12` declares a local `EdgeSchemaResponse` ({layout, renderAs}) that duplicates the shared contract shape. |
+| `CON-02` | contracts | AX | Duplicated source of truth survives the fix that claimed it | admin-panel-prefetch.ts:9-12 | **PARTIAL** | 2026-11-29: the two client copies are deleted — `admin-panel-prefetch.ts` imports `EdgeSchemaResponse` from the contract (so `renderAs` is the enum, not any string) and `use-app-page-loader.ts` no longer re-declares `LayoutRenderAs`; the server's documents port imports `LayoutRenderAs` from the contract too. The wire payload is validated at the boundary (`assertAdminPanelSpec(unknown)`). A gate fails on any new local declaration outside `packages/contracts`. Tests: client/platform/admin-spec-contract.test.ts. Remaining: `packages/layout-defaults` and `packages/eval` still declare the enum because they cannot import `@noname/contracts` without adding a dependency (install blocked this run); they are listed in the gate's allowlist. |
 | `CON-03` | contracts | AX | Ambiguous ownership: routes and paths have no contract home | 2 importers vs 297 routes | **OPEN** | Contracts still export only the edge family; flags typed locally with inline URL literals. |
 | `DOC-02` | documents | AX | Duplicated source of truth | manifest.ts:8-14 | **FIXED** | Verified 2026-11-29: `CatalogManifestRemote` has exactly one declaration (`packages/documents/src/manifest.ts:8`); the tenant re-export was deleted in an earlier pass. |
 | `DOC-03` | documents | AX | Duplicated source of truth (union re-enumerated) | schema.ts:2-14 | **FIXED** | Verified 2026-11-29: `domains/documents/schema.ts` no longer re-enumerates a document-type union; the type is text with a documented comment, and `DocumentType` lives once in `ports/common.ts`. |

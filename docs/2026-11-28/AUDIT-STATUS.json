@@ -164,8 +164,8 @@
     "Verified 2026-11-29: `@noname/contracts` is type-only in the server; schemas parse only in the package's own tests."
   ],
   "CON-02": [
-    "OPEN",
-    "Re-scoped 2026-11-29: `packages/client/src/platform/admin-panel-prefetch.ts:9-12` declares a local `EdgeSchemaResponse` ({layout, renderAs}) that duplicates the shared contract shape."
+    "PARTIAL",
+    "2026-11-29: the two client copies are deleted — `admin-panel-prefetch.ts` imports `EdgeSchemaResponse` from the contract (so `renderAs` is the enum, not any string) and `use-app-page-loader.ts` no longer re-declares `LayoutRenderAs`; the server's documents port imports `LayoutRenderAs` from the contract too. The wire payload is validated at the boundary (`assertAdminPanelSpec(unknown)`). A gate fails on any new local declaration outside `packages/contracts`. Tests: client/platform/admin-spec-contract.test.ts. Remaining: `packages/layout-defaults` and `packages/eval` still declare the enum because they cannot import `@noname/contracts` without adding a dependency (install blocked this run); they are listed in the gate's allowlist."
   ],
   "CON-03": [
     "OPEN",

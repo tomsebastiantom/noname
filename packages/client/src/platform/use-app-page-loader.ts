@@ -29,17 +29,10 @@ import {
 } from "./browser-observability";
 import { registry as platformRegistry } from "./registry";
 
-export type LayoutRenderAs = "standalone" | "shell" | "panel" | "editor";
 export type AdminShellProps = Record<string, unknown>;
 
-/**
- * The wire contract is `@noname/contracts`' — this module no longer keeps its own copy (it used to,
- * and the copy lagged the server). Imported for local use and re-exported for components that import
- * it from here.
- */
-import type { EdgeSchemaResponse } from "@noname/contracts";
-
-export type { EdgeSchemaResponse };
+/** The wire contract and its render modes come from `@noname/contracts`; this module declares neither. */
+import type { EdgeSchemaResponse, LayoutRenderAs } from "@noname/contracts";
 
 const SCHEMA_FETCH_TIMEOUT_MS = 20_000;
 

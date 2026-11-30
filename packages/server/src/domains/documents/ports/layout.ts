@@ -13,7 +13,7 @@ export interface LayoutDTO extends DocumentDTO {
   type: "layout";
 }
 
-export type LayoutRenderAs = "standalone" | "shell" | "panel" | "editor";
+import type { LayoutRenderAs } from "@noname/contracts";
 
 export interface CreateLayoutInput {
   templateName: string;

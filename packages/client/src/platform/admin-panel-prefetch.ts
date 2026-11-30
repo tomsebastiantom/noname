@@ -1,15 +1,11 @@
 import type { Spec } from "@json-render/core";
 import { fetchWithTimeout } from "@noname/auth";
+import type { EdgeSchemaResponse } from "@noname/contracts";
 import { apiHeaders } from "../auth/session";
 import { platformTemplateFromPath } from "../platform-routes";
 import { assertAdminPanelSpec } from "./admin-layout";
 
 const SCHEMA_FETCH_TIMEOUT_MS = 20_000;
-
-type EdgeSchemaResponse = {
-  layout?: Spec;
-  renderAs?: string;
-};
 
 const panelCache = new Map<string, Spec>();
 const inflight = new Map<string, Promise<Spec | null>>();
