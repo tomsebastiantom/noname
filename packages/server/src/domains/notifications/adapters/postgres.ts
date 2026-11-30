@@ -308,29 +308,8 @@ export function createNotificationsStorage(db: Database): NotificationsStorage {
     },
 
     async insertDeliveryEvent(input) {
-      if (input.providerEventId) {
-        const [existing] = await db
-          .select()
-          .from(commsDeliveryEvents)
-          .where(eq(commsDeliveryEvents.providerEventId, input.providerEventId))
-          .limit(1);
-        if (existing) {
-          return {
-            row: {
-              id: existing.id,
-              orgId: existing.orgId,
-              deliveryId: existing.deliveryId,
-              eventType: existing.eventType,
-              occurredAt: existing.occurredAt,
-              providerEventId: existing.providerEventId,
-              rawPayload: existing.rawPayload ?? {},
-              createdAt: existing.createdAt,
-            },
-            duplicate: true,
-          };
-        }
-      }
-
+      // One statement decides it: the unique index on `provider_event_id` is the arbiter, so a concurrent retry of the
+      // same event loses the insert instead of failing the request (SRV-CM-04).
       const [row] = await db
         .insert(commsDeliveryEvents)
         .values({
@@ -342,8 +321,33 @@ export function createNotificationsStorage(db: Database): NotificationsStorage {
           providerEventId: input.providerEventId ?? null,
           rawPayload: input.rawPayload ?? {},
         })
+        .onConflictDoNothing({ target: commsDeliveryEvents.providerEventId })
         .returning();
-      if (!row) throw new StorageError("Failed to insert comms delivery event");
+
+      if (!row) {
+        // The conflict means a row already exists for this provider event; it is the duplicate, not an error.
+        const [existing] = input.providerEventId
+          ? await db
+              .select()
+              .from(commsDeliveryEvents)
+              .where(eq(commsDeliveryEvents.providerEventId, input.providerEventId))
+              .limit(1)
+          : [];
+        if (!existing) throw new StorageError("Failed to insert comms delivery event");
+        return {
+          row: {
+            id: existing.id,
+            orgId: existing.orgId,
+            deliveryId: existing.deliveryId,
+            eventType: existing.eventType,
+            occurredAt: existing.occurredAt,
+            providerEventId: existing.providerEventId,
+            rawPayload: existing.rawPayload ?? {},
+            createdAt: existing.createdAt,
+          },
+          duplicate: true,
+        };
+      }
       return {
         row: {
           id: row.id,

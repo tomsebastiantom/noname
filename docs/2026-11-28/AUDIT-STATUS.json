@@ -460,8 +460,8 @@
     "Verified 2026-11-29: no outbox for comms; delivery insert + queue add remain two unreconciled steps."
   ],
   "SRV-CM-04": [
-    "OPEN",
-    "Verified 2026-11-29: each provider normalizes its own events; the shared port normalizes shape only."
+    "PARTIAL",
+    "2026-11-30: the dedupe race is closed. `insertDeliveryEvent` selected by `provider_event_id` and then inserted, so two concurrent retries of one provider event both missed the SELECT and the loser hit the unique index — a 500 to the provider, which then retries again. The write is now one statement with `onConflictDoNothing({ target: providerEventId })` and reports the existing row as `{ duplicate: true }`; the read-before-write is deleted, so the unique index is the only arbiter. Tests: notifications/delivery-event-dedupe.test.ts (the insert is conflict-tolerant, the conflict is reported as a duplicate rather than an error, and no read precedes the write) — all three fail on the parent. There is no database in this environment, so the guard pins the statement that makes the race a no-op rather than the race itself. Remaining: the provider-semantics half — SendGrid still applies one event of a batch (`events[0]`), SES/Postmark dedupe keys still collapse a second open of the same message, and the parse contract is still single-event; see §45 for the shape and sequencing of that change."
   ],
   "SRV-CM-05": [
     "OPEN",
