@@ -5,6 +5,7 @@ import { RichTextRenderer } from "../shared/RichTextRenderer";
 import type { ComponentCtx } from "../types";
 import { CartRequestError, getCart } from "./cart";
 import { notifyCartChanged, refreshCart, subscribeCart } from "./cart-store";
+import { cartTotal } from "./cart-totals";
 import { OrdersAdmin } from "./orders-admin";
 import { cacheProduct, formatProductPrice, getCachedProduct } from "./product-catalog";
 import {
@@ -360,11 +361,9 @@ export function CartSummary({ props }: ComponentCtx<CartSummaryProps>) {
 
   const items = cart?.context.items ?? [];
   const pricedItems = items.map((item) => ({ ...item, product: getCachedProduct(item.productId) }));
-  const total = pricedItems.reduce(
-    (sum, item) => sum + (item.product?.price ?? 0) * item.quantity,
-    0,
-  );
   const currency = cart?.context.currency?.toUpperCase() ?? "CAD";
+  // Exact minor-unit accumulation; `unpriced` exists for a notice and is asserted by the totals tests (EXT-12).
+  const { total } = cartTotal(items, (productId) => getCachedProduct(productId), currency);
   return (
     <aside className="sticky bottom-4 z-10 mx-auto mt-8 w-full max-w-3xl rounded-xl border bg-card/95 p-5 shadow-lg backdrop-blur">
       {expanded && (

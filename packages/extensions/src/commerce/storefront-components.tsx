@@ -7,6 +7,7 @@ import type { ComponentCtx } from "../types";
 import type { StorefrontListingState } from "./actions";
 import { getCart } from "./cart";
 import { notifyCartChanged, subscribeCart } from "./cart-store";
+import { cartTotal } from "./cart-totals";
 import { formatProductPrice, getCachedProduct } from "./product-catalog";
 
 const LISTING_STATE = "/commerceListings";
@@ -66,11 +67,8 @@ export function CartDrawer({ props }: ComponentCtx<CartDrawerProps>) {
 
   const items = cart?.context.items ?? [];
   const pricedItems = items.map((item) => ({ item, product: getCachedProduct(item.productId) }));
-  const total = pricedItems.reduce(
-    (sum, row) => sum + (row.product?.price ?? 0) * row.item.quantity,
-    0,
-  );
   const currency = cart?.context.currency?.toUpperCase() ?? props.currency;
+  const { total } = cartTotal(items, (productId) => getCachedProduct(productId), currency);
 
   async function updateItem(productId: string, quantity: number) {
     setUpdatingProduct(productId);
