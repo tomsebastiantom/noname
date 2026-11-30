@@ -47,6 +47,8 @@ export function cachedProductCount(): number {
   return products.size;
 }
 
+import { fromMinorUnits } from "./money";
+
 export function formatProductPrice(price: number, currency: string, locale?: string): string {
   return new Intl.NumberFormat(locale, {
     style: "currency",
@@ -62,13 +64,10 @@ export function formatMinorAmount(
   locale?: string,
 ): string {
   if (!Number.isSafeInteger(amountMinor)) return "—";
-  const minorUnitExponent =
-    exponent ??
-    new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions()
-      .maximumFractionDigits ??
-    2;
-  if (!Number.isInteger(minorUnitExponent) || minorUnitExponent < 0 || minorUnitExponent > 3) {
+  try {
+    // One conversion: the same one the cart totals use, so a displayed total and a computed one agree (VER-07).
+    return formatProductPrice(fromMinorUnits(amountMinor, currency, exponent), currency, locale);
+  } catch {
     return "—";
   }
-  return formatProductPrice(amountMinor / 10 ** minorUnitExponent, currency, locale);
 }

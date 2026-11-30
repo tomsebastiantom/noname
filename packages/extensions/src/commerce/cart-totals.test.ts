@@ -65,7 +65,9 @@ describe("cart totals", () => {
   });
 
   it("uses the currency's exponent, not a hard-coded 2", () => {
-    expect(currencyExponent("JPY")).toBe(2);
+    // The exponent comes from the currency, not a hard-coded 2: JPY has none, KWD has three.
+    expect(currencyExponent("JPY")).toBe(0);
+    expect(currencyExponent("KWD")).toBe(3);
     expect(currencyExponent("cad")).toBe(2);
     expect(toMinorUnits("12.5", "CAD")).toBe(1250);
     expect(toMinorUnits("12.499", "CAD")).toBeNull();

@@ -27,27 +27,11 @@ export type CartTotal = {
   unpriced: string[];
 };
 
-const CURRENCY_EXPONENT: Record<string, number> = {
-  // The currencies the checkout path supports (see `money.ts` in the verticals); anything else is 2.
-};
+import { currencyExponent, toMinorUnits } from "./money";
 
-export function currencyExponent(currency: string): number {
-  return CURRENCY_EXPONENT[currency.toUpperCase()] ?? 2;
-}
+export { currencyExponent, toMinorUnits };
 
 /** `12.50` → 1250; `12.499` and non-numeric input are rejected rather than rounded silently. */
-export function toMinorUnits(price: number | string, currency: string): number | null {
-  const exponent = currencyExponent(currency);
-  const text = typeof price === "number" ? price.toString() : price.trim();
-  if (!/^-?\d+(\.\d+)?$/.test(text)) return null;
-
-  const [whole, fraction = ""] = text.split(".");
-  if (fraction.length > exponent) return null;
-
-  const minor = `${whole}${fraction.padEnd(exponent, "0")}`;
-  const value = Number(minor);
-  return Number.isSafeInteger(value) ? value : null;
-}
 
 export function cartTotal(
   items: readonly PricedCartItem[],
