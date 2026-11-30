@@ -22,6 +22,7 @@ import {
   loginWithCredentials,
   upsertUserTeamRole,
 } from "../../../../server/src/seed";
+import { ensure } from "../../ensure";
 import { existingIconDocumentId } from "../../idempotency";
 import { schemaDrifted } from "../../schema-digest";
 import {
@@ -348,35 +349,37 @@ async function runPlatformSeed() {
 }
 
 async function ensureNotificationEmailContentType(): Promise<void> {
-  const { data: types } = await api<{ data: { name: string }[] }>(
-    "GET",
-    "/api/documents/content-types",
-  );
-  const existing = types.find((t) => t.name === "notification_email");
-
-  if (existing) {
-    const { data: typeDef } = await api<{ data: { schema: typeof notificationEmailContentType } }>(
-      "GET",
-      "/api/documents/content-types/notification_email",
-    );
-    const fieldKeys = new Set(typeDef.schema.fields.map((field) => field.key));
-    const needsSync = !fieldKeys.has("spec") || fieldKeys.has("html_body");
-    if (needsSync) {
+  await ensure<{ name: string }>({
+    label: "content type",
+    key: "notification_email",
+    list: async () => {
+      const { data: types } = await api<{ data: { name: string }[] }>(
+        "GET",
+        "/api/documents/content-types",
+      );
+      return types;
+    },
+    identify: (type) => type.name,
+    // The schema drifted once (json-render spec replaced html_body); the comparer states what "current" means.
+    needsUpdate: async () => {
+      const { data: typeDef } = await api<{
+        data: { schema: typeof notificationEmailContentType };
+      }>("GET", "/api/documents/content-types/notification_email");
+      const fieldKeys = new Set(typeDef.schema.fields.map((field) => field.key));
+      return !fieldKeys.has("spec") || fieldKeys.has("html_body");
+    },
+    create: async () => {
+      await api("POST", "/api/documents/content-types", {
+        name: "notification_email",
+        schema: notificationEmailContentType,
+      });
+    },
+    update: async () => {
       await api("PUT", "/api/documents/content-types/notification_email", {
         schema: notificationEmailContentType,
       });
-      console.log("notification_email content type schema synced (json-render spec).");
-    } else {
-      console.log("notification_email content type already exists.");
-    }
-    return;
-  }
-
-  await api("POST", "/api/documents/content-types", {
-    name: "notification_email",
-    schema: notificationEmailContentType,
+    },
   });
-  console.log("notification_email content type created.");
 }
 
 async function ensureNotificationEmailTemplates(): Promise<void> {

@@ -357,7 +357,7 @@
   ],
   "SEED-05": [
     "PARTIAL",
-    "2026-11-29: the unused `deterministicSeedId` export is deleted (nothing called it; a test now asserts the surface does not expose it). Remaining: eleven hand-rolled `ensure*` helpers in the platform profile still share no primitive — replacing them with one `ensure(kind, key, write)` changes write ordering and needs its own review."
+    "2026-11-30: the primitive exists and one helper is converted. `seeding/ensure.ts` is `ensure({ label, key, list, identify, needsUpdate, create, update, publish })`: the resource declares its identity, its comparer and its publish policy once, and an **ambiguous identity throws** instead of taking the first match — which is how the eleven helpers came to disagree about which row was \"the\" resource. `ensureNotificationEmailContentType` now uses it, so \"match by name\" and \"rewrite when the schema drifted\" are declared rather than re-derived. Tests: seeding/ensure.test.ts (creates+publishes, leaves a current row alone, rewrites a drifted one, refuses two rows with one identity, a null identity is a different resource). Remaining: ten helpers in the platform profile and the commerce profile's `publishCommerceLayout` still hand-roll the same procedure, and the second helper shape (`upsertLayout(..., { skipIfExists })`) has not been folded in — converting them is mechanical per helper but each has its own matcher to declare."
   ],
   "SEED-06": [
     "PARTIAL",
