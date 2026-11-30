@@ -131,6 +131,49 @@ export function unwrapData<T>(body: { data?: T }): T {
   return body.data;
 }
 
+/**
+ * Any response schema: `{ parse(value) }`. Structural so the transport needs no zod dependency of its own —
+ * the contract package supplies the instance.
+ */
+export type ResponseSchema<T> = { parse(value: unknown): T };
+
+/**
+ * `apiFetch` + unwrap `{ data }` + **parse**.
+ *
+ * `apiFetchData` returns `(await res.json()) as T`: a type cannot fail at runtime, so a renamed or removed
+ * server field became `undefined` in the client instead of an error at the boundary. This entry point keeps the
+ * schema's guarantee where a schema exists; routes still on the cast are the shrinking allowlist from CON-03.
+ */
+export async function apiFetchDataParsed<T>(
+  url: string,
+  schema: ResponseSchema<T>,
+  init: RequestInit = {},
+): Promise<T> {
+  try {
+    return schema.parse(unwrapData(await apiFetch<{ data?: unknown }>(url, init)));
+  } catch (error) {
+    if (error instanceof Error && /Missing data in API response/.test(error.message)) throw error;
+    throw new Error(
+      `API response from ${url} did not match its contract: ${describeParseError(error)}`,
+    );
+  }
+}
+
+function describeParseError(error: unknown): string {
+  if (error && typeof error === "object" && "issues" in error) {
+    const issues = (error as { issues?: Array<{ path?: unknown[]; message?: string }> }).issues;
+    if (Array.isArray(issues)) {
+      return issues
+        .slice(0, 3)
+        .map(
+          (issue) => `${(issue.path ?? []).join(".") || "(root)"}: ${issue.message ?? "invalid"}`,
+        )
+        .join("; ");
+    }
+  }
+  return error instanceof Error ? error.message : String(error);
+}
+
 /** `apiFetch` + unwrap `{ data: T }`. */
 export async function apiFetchData<T>(url: string, init: RequestInit = {}): Promise<T> {
   return unwrapData(await apiFetch<{ data?: T }>(url, init));

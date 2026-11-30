@@ -74,6 +74,7 @@ export default {
           join(dir, "src"),
           extensionsDir,
           join(dir, "../auth/src"),
+          join(dir, "../contracts/src"),
           join(dir, "../shared/src"),
           join(dir, "../documents/src"),
           join(dir, "../catalog/src"),
@@ -106,6 +107,7 @@ export default {
       "@": join(dir, "src"),
       "@/": join(dir, "src/"),
       "@noname/browser-sdk": join(dir, "../browser-sdk/dist/index.js"),
+      "@noname/contracts": join(dir, "../contracts/src/index.ts"),
       "@noname/extensions": join(dir, "../extensions/src/index.ts"),
       "@noname/extensions/commerce/catalog-schemas": join(
         dir,

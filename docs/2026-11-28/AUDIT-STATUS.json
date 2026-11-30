@@ -160,8 +160,8 @@
     "Stale \"depends on a server module\" comment remains; `init` only prints."
   ],
   "CON-01": [
-    "OPEN",
-    "Verified 2026-11-29: `@noname/contracts` is type-only in the server; schemas parse only in the package's own tests."
+    "PARTIAL",
+    "2026-11-29: the boundary parses where a schema exists. The client bundle can now consume `@noname/contracts` at runtime (`rspack` includes `contracts/src` and aliases the package), the transport gained `apiFetchDataParsed(url, schema)`, and both edge consumers use it — the page loader parses `edgeSchemaResponseSchema` and the admin panel prefetch `safeParse`s it, so a drifted payload fails with the field path instead of becoming undefined. Tests: client/lib/api-parsed.test.ts (valid, missing field, wrong shape, missing envelope) and client/lib/boundary-parse.test.ts (no cast remains at those sites). Live: 6/6 paths, including storefront/admin loads that go through the parse. Remaining: the other ~296 routes still cast; that allowlist is CON-03's work."
   ],
   "CON-02": [
     "PARTIAL",

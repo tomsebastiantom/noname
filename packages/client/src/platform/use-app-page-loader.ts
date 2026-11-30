@@ -32,7 +32,11 @@ import { registry as platformRegistry } from "./registry";
 export type AdminShellProps = Record<string, unknown>;
 
 /** The wire contract and its render modes come from `@noname/contracts`; this module declares neither. */
-import type { EdgeSchemaResponse, LayoutRenderAs } from "@noname/contracts";
+import {
+  type EdgeSchemaResponse,
+  edgeSchemaResponseSchema,
+  type LayoutRenderAs,
+} from "@noname/contracts";
 
 const SCHEMA_FETCH_TIMEOUT_MS = 20_000;
 
@@ -235,7 +239,7 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
       `/api/edge/schema/${storeSlug}?${schemaQuery}`,
       { headers: schemaHeaders },
       SCHEMA_FETCH_TIMEOUT_MS,
-    ).then((res) => {
+    ).then(async (res) => {
       if (res.status === 401) {
         redirectToLoginAfterUnauthorized();
         throw new ApiAuthError();
@@ -247,17 +251,18 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
             : `HTTP ${res.status}`,
         );
       }
-      return res.json() as Promise<{ data?: EdgeSchemaResponse }>;
+      // Parse at the boundary: a drifted server payload fails here with the path, not as undefined later.
+      return edgeSchemaResponseSchema.parse(((await res.json()) as { data?: unknown }).data);
     });
 
     try {
       const [manifest, body] = await Promise.all([manifestPromise, specPromise]);
       if (isStale()) return;
 
-      const tree = body?.data?.layout as Spec | undefined;
+      const tree = body.layout as Spec | null;
       if (!tree) throw new Error("No layout spec returned");
-      setPreview(body?.data?.preview ?? null);
-      setPreviewMode(body?.data?.previewMode ?? null);
+      setPreview(body.preview);
+      setPreviewMode(body.previewMode);
 
       if (manifest) {
         const loaded = await loadCatalogs(manifest);
@@ -266,15 +271,15 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
         setActionHandlerFactories(loaded.actionHandlerFactories);
       }
 
-      const renderAs = body?.data?.renderAs ?? "standalone";
-      const resolvedTemplateName = body?.data?.templateName ?? template;
+      const renderAs = body.renderAs;
+      const resolvedTemplateName = body.templateName ?? template;
       setLayoutTemplateName(resolvedTemplateName);
-      setPageContentRef(body?.data?.contentRef ?? null);
+      setPageContentRef(body.contentRef);
       setLayoutRenderAs(renderAs);
 
       if (renderAs === "editor") {
-        const shellTree = body?.data?.shell as Spec | undefined;
-        const shellRef = body?.data?.shellRef ?? null;
+        const shellTree = body.shell as Spec | null;
+        const shellRef = body.shellRef;
         if (!shellTree || !shellRef) {
           throw new Error("Editor layout missing shellRef or shell spec");
         }
@@ -289,8 +294,8 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
         setShellKey(`${template}:${pathname}:edit`);
         contentRef.current = tree;
       } else if (renderAs === "panel") {
-        const shellTree = body?.data?.shell as Spec | undefined;
-        const shellRef = body?.data?.shellRef ?? null;
+        const shellTree = body.shell as Spec | null;
+        const shellRef = body.shellRef;
         if (!shellTree || !shellRef) {
           throw new Error("Panel layout missing shellRef or shell spec");
         }
@@ -330,10 +335,10 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
         contentRef.current = tree;
       }
 
-      const experience = body?.data?.experience;
-      const requestContext = body?.data?.requestContext;
+      const experience = body.experience;
+      const requestContext = body.requestContext;
       // Either preview kind tags the session: an audience QA override or a preview-environment session.
-      const preview = Boolean(body?.data?.preview) || body?.data?.previewMode === "preview";
+      const preview = Boolean(body.preview) || body.previewMode === "preview";
       void syncBrowserObservabilityContext(
         {
           schemaId: experience?.schemaId ?? null,
@@ -348,7 +353,7 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
           // Server-confirmed truth, not the URL: an editor-lane or rejected preview returns null.
           preview,
         },
-        body?.data?.flags,
+        body.flags,
         { preview },
       );
 

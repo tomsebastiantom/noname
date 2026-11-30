@@ -24,11 +24,11 @@ generated from the status JSON; the summary is computed from the rows.
 
 | Severity | Findings | Fixed | Partial | Open | Unverified |
 |---|---|---|---|---|---|
-| S1 | 37 | 8 | 11 | 18 | 0 |
+| S1 | 37 | 8 | 12 | 17 | 0 |
 | S2 | 94 | 38 | 17 | 39 | 0 |
 | S3 | 54 | 11 | 11 | 32 | 0 |
 | S4 | 5 | 3 | 0 | 2 | 0 |
-| **total** | **190** | **60** | **39** | **91** | **0** |
+| **total** | **190** | **60** | **40** | **90** | **0** |
 
 ## S1 (37)
 
@@ -40,7 +40,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `CAT-01` | catalog | AX | Loose layering (layer bypass): validator not on the write path | layout-helpers.ts:14-18 vs index.ts:95-111 | **PARTIAL** | Verified 2026-11-29: layout create/update validate metadata before persisting; the catalog schema validator is not the write gate. |
 | `CAT-02` | catalog | AX | Duplicated source of truth: schemas do not generate types | 21 hand-written prop shapes vs 63 schemas | **OPEN** | Verified 2026-11-29: components/actions are hand-written; no type generation from the zod schemas. |
 | `CLI-03` | client | SEC | Trust boundary not stated: remote component code runs in the origin with no integrity check | catalog-loader.ts:96-97; mf-init.ts:40 vs package.json:19 | **OPEN** | Verified 2026-11-29: remote components run in the origin; no integrity or origin restriction. |
-| `CON-01` | contracts | AX | Leaky abstraction: the schema never runs at the boundary | api.ts:96-102 | **OPEN** | Verified 2026-11-29: `@noname/contracts` is type-only in the server; schemas parse only in the package's own tests. |
+| `CON-01` | contracts | AX | Leaky abstraction: the schema never runs at the boundary | api.ts:96-102 | **PARTIAL** | 2026-11-29: the boundary parses where a schema exists. The client bundle can now consume `@noname/contracts` at runtime (`rspack` includes `contracts/src` and aliases the package), the transport gained `apiFetchDataParsed(url, schema)`, and both edge consumers use it — the page loader parses `edgeSchemaResponseSchema` and the admin panel prefetch `safeParse`s it, so a drifted payload fails with the field path instead of becoming undefined. Tests: client/lib/api-parsed.test.ts (valid, missing field, wrong shape, missing envelope) and client/lib/boundary-parse.test.ts (no cast remains at those sites). Live: 6/6 paths, including storefront/admin loads that go through the parse. Remaining: the other ~296 routes still cast; that allowlist is CON-03's work. |
 | `DOC-01` | documents | DDD | Missing value object — no schema version | schema.ts:30-32 | **OPEN** | Verified 2026-11-29: no `schemaVersion` anywhere under `domains/documents`; rows carry an optimistic `version` only. |
 | `EVAL-02` | eval | OPS/SCALE | Missing primitive (no deadline or budget) | domains/eval/worker.ts:22-25 | **OPEN** | Verified 2026-11-29: the eval worker has no per-job deadline or budget; a sweep can run unbounded. |
 | `EVAL-10` | eval | OPS | Ambiguous ownership (a policy row is the only run history) | domains/eval/job.ts:55-62 | **OPEN** | Verified 2026-11-29: `eval/schema.ts` has no run table; the decision is written through the evidence service. |

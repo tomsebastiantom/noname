@@ -1,6 +1,6 @@
 import type { Spec } from "@json-render/core";
 import { fetchWithTimeout } from "@noname/auth";
-import type { EdgeSchemaResponse } from "@noname/contracts";
+import { edgeSchemaResponseSchema } from "@noname/contracts";
 import { apiHeaders } from "../auth/session";
 import { platformTemplateFromPath } from "../platform-routes";
 import { assertAdminPanelSpec } from "./admin-layout";
@@ -40,9 +40,14 @@ async function fetchAdminPanelSpec(storeSlug: string, template: string): Promise
   );
   if (!res.ok) return null;
 
-  const body = (await res.json()) as { data?: EdgeSchemaResponse };
-  const tree = body?.data?.layout;
-  if (!tree || body?.data?.renderAs !== "panel") return null;
+  // Parse at the boundary: a renamed or dropped server field fails here instead of becoming undefined below.
+  const parsed = edgeSchemaResponseSchema.safeParse(
+    ((await res.json()) as { data?: unknown }).data,
+  );
+  if (!parsed.success) return null;
+
+  const tree = parsed.data.layout;
+  if (!tree || parsed.data.renderAs !== "panel") return null;
 
   try {
     return assertAdminPanelSpec(tree);
