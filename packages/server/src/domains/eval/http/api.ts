@@ -4,6 +4,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { getBullmqQueue } from "../../../shared/bullmq-queue";
 import { BULLMQ_QUEUES } from "../../../shared/bullmq-queues";
+import { injectTraceCarrier } from "../../../shared/bullmq-trace";
 import { recordEvalReuse } from "../../../shared/metrics";
 import { getOrgId } from "../../../shared/org";
 import { ok } from "../../../shared/respond";
@@ -165,6 +166,7 @@ export function createEvalRoutes(deps: {
 
     const queue = getBullmqQueue<EvalJobData>(BULLMQ_QUEUES.EVAL);
     const job = await queue.add("eval.run", {
+      ...injectTraceCarrier(),
       orgId: getOrgId(c),
       tenantSlug: parsed.data.tenantSlug,
       config: parsed.data.config as AssertionConfig | undefined,

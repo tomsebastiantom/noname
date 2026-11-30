@@ -26,9 +26,9 @@ generated from the status JSON; the summary is computed from the rows.
 |---|---|---|---|---|---|
 | S1 | 37 | 11 | 12 | 14 | 0 |
 | S2 | 94 | 46 | 20 | 28 | 0 |
-| S3 | 54 | 18 | 16 | 20 | 0 |
+| S3 | 54 | 18 | 17 | 19 | 0 |
 | S4 | 5 | 4 | 0 | 1 | 0 |
-| **total** | **190** | **79** | **48** | **63** | **0** |
+| **total** | **190** | **79** | **49** | **62** | **0** |
 
 ## S1 (37)
 
@@ -206,7 +206,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `SEED-06` | seeding | AX | Configuration sprawl — demo identity re-derived per module | cli.ts:8 | **PARTIAL** | Slug/API_BASE still re-declared in several profiles and `runPlatformSeed()` takes no context; the fabricated catalog hash is gone. |
 | `SRV-C-07` | server-01-composition | AX | Cyclic dependency (shared → domains) | 7 of 42 shared/ files | **OPEN** | `shared/metrics.ts` still imports the analytics ClickHouse adapter; 7 non-test shared files import `../domains`. |
 | `SRV-C-08` | server-01-composition | AX | Shared kernel by accident | documents/ports 54 importers / 12 domains | **OPEN** | documents ports now have 57 non-test importers; no kernel module exists. |
-| `SRV-C-09` | server-01-composition | OPS | Observability assembled per call site | 2 of 13 queues carry a trace carrier | **OPEN** | Parked 2026-11-29 (decision section 29): only agent/tenant inject event carriers, `publish` still accepts `DomainEventName \| string`, and start has no OTel preload. Making the event name typed means touching every publisher; the preload is a deployment change. |
+| `SRV-C-09` | server-01-composition | OPS | Observability assembled per call site | 2 of 13 queues carry a trace carrier | **PARTIAL** | 2026-11-30: two of the three gaps are closed. (1) Trace carriers are now injected at **every** queue producer — agent, analytics ingest (both call sites), eval run, extension delivery, provider events, comms broadcast, comms send, comms retry, tenant builds, provisioning and both webhook deliveries — instead of two of thirteen, and a guard test walks `domains/` and fails if an `.add("…")` lacks a carrier. (2) The event-bus failure counter label is bounded: a known domain event keeps its name, anything else counts as `other`, so a typo cannot mint unbounded time series. Tests: server/trace-coverage-guard.test.ts and shared/metric-labels.test.ts. Remaining: `startTracing()` still runs in a module body after ESM has evaluated the imports it instruments (no preload), and `currentRequestId()` reaches three call sites, so request ids are not on every log line. |
 | `SRV-C-10` | server-01-composition | OPS | Lifecycle split root vs. factories | 11 in-domain gates + 1 in root | **OPEN** | `workersEnabled()` still defaults true, 11 modules self-gate, bootstrap awaits schedules.start() on every boot. |
 | `SRV-C-11` | server-01-composition | SM | Late-bound seams | 2 nullable seams, 4 forward references | **PARTIAL** | 2026-11-29: the silent half is fixed — the auth-provider publish hook is a late-bound handler (`shared/late-bound.ts`) that throws if used before composition wires it, instead of a module-level nullable that dropped the call. Tests: shared/late-bound.test.ts. Remaining: `reportsExportHandler` is still a module-level slot read behind a runtime throw (loud, but static state). |
 | `SRV-ID-10` | server-02-identity-tenancy | SCALE | Identity resolution has no cache; several reads are capped truncations | guards.ts:196-210; adapters/zitadel/users.ts:125; auth/service.ts:303 | **PARTIAL** | 2026-11-29: machine-token project authorizations are cached for 30s per (org, project, user) with a bounded map and no caching of failures, so a busy service account no longer makes one ZITADEL round trip per request. Tests: auth/machine-authorizations.test.ts. Remaining: the user list still pages with limit:100 offset:0 and the MFA status is fetched one user at a time. |

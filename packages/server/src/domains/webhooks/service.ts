@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { Queue } from "bullmq";
+import { injectTraceCarrier } from "../../shared/bullmq-trace";
 import { ConflictError, NotFoundError, ValidationError } from "../../shared/domain-error";
 import type { SecretsService } from "../secrets/ports";
 import type { WebhooksStorage } from "./adapters/postgres";
@@ -130,6 +131,7 @@ export function createWebhooksService(deps: {
             deliveryId,
             orgId,
             subscriptionId: sub.id,
+            ...injectTraceCarrier(),
             url: sub.url,
             eventType,
             eventId: resolvedEventId,
@@ -185,6 +187,7 @@ export function createWebhooksService(deps: {
           deliveryId: row.id,
           orgId,
           subscriptionId: row.subscriptionId,
+          ...injectTraceCarrier(),
           url: subscription.url,
           eventType: row.eventType,
           eventId: row.eventId,

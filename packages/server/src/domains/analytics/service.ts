@@ -1,4 +1,5 @@
 import type { Queue } from "bullmq";
+import { injectTraceCarrier } from "../../shared/bullmq-trace";
 import type { AnalyticsEventDTO, AnalyticsService, AnalyticsStorage } from "./ports";
 import { type AnalyticsJobData, analyticsIngestBatchSize, chunkAnalyticsEvents } from "./queue";
 
@@ -62,7 +63,7 @@ export function createAnalyticsService(
   return {
     async track(orgId, input) {
       const event = buildFrontendEvent(orgId, input);
-      await queue.add("ingest", { events: [event] });
+      await queue.add("ingest", { events: [event], ...injectTraceCarrier() });
       return { eventId: event.eventId, accepted: true };
     },
 
@@ -98,7 +99,7 @@ export function createAnalyticsService(
       if (AUDIT_EVENTS.has(eventType)) {
         await storage.ingest(event);
       } else {
-        await queue.add("ingest", { events: [event] });
+        await queue.add("ingest", { events: [event], ...injectTraceCarrier() });
       }
     },
 

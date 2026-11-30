@@ -1,4 +1,5 @@
 import { type CommsProviderName, isCommsProviderName } from "@noname/shared";
+import { injectTraceCarrier } from "../../shared/bullmq-trace";
 import { NotFoundError, ServiceUnavailableError } from "../../shared/domain-error";
 import type { TenantSettingsService } from "../documents/ports";
 import type { SecretsService } from "../secrets/ports";
@@ -43,7 +44,7 @@ export function createIntegrationsService(deps: {
   const enqueueProviderEvent =
     deps.enqueueProviderEvent ??
     (async (event, jobId) => {
-      await getProviderEventQueue().add("process", { event }, { jobId });
+      await getProviderEventQueue().add("process", { event, ...injectTraceCarrier() }, { jobId });
     });
 
   async function getLlmConfig(orgId: string): Promise<LlmIntegrationPublic> {

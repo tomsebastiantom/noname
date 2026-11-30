@@ -432,8 +432,8 @@
     "documents ports now have 57 non-test importers; no kernel module exists."
   ],
   "SRV-C-09": [
-    "OPEN",
-    "Parked 2026-11-29 (decision section 29): only agent/tenant inject event carriers, `publish` still accepts `DomainEventName | string`, and start has no OTel preload. Making the event name typed means touching every publisher; the preload is a deployment change."
+    "PARTIAL",
+    "2026-11-30: two of the three gaps are closed. (1) Trace carriers are now injected at **every** queue producer — agent, analytics ingest (both call sites), eval run, extension delivery, provider events, comms broadcast, comms send, comms retry, tenant builds, provisioning and both webhook deliveries — instead of two of thirteen, and a guard test walks `domains/` and fails if an `.add(\"…\")` lacks a carrier. (2) The event-bus failure counter label is bounded: a known domain event keeps its name, anything else counts as `other`, so a typo cannot mint unbounded time series. Tests: server/trace-coverage-guard.test.ts and shared/metric-labels.test.ts. Remaining: `startTracing()` still runs in a module body after ESM has evaluated the imports it instruments (no preload), and `currentRequestId()` reaches three call sites, so request ids are not on every log line."
   ],
   "SRV-C-10": [
     "OPEN",

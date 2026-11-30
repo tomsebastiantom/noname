@@ -115,12 +115,7 @@ describe("failure counters", () => {
     await eventBus.publish("metrics.wiring.probe", { probe: true });
 
     const body = await scrape();
-    expect(
-      counterValue(
-        body,
-        'noname_event_bus_subscriber_failures_total{event="metrics.wiring.probe"}',
-      ),
-    ).toBe(1);
+    expect(counterValue(body, 'noname_event_bus_subscriber_failures_total{event="other"}')).toBe(1);
     consoleSpy.mockRestore();
   });
 

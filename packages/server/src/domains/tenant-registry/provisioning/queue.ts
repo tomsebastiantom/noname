@@ -1,6 +1,7 @@
 import { Worker } from "bullmq";
 import { closeBullmqQueue, getBullmqQueue } from "../../../shared/bullmq-queue";
 import { BULLMQ_QUEUES } from "../../../shared/bullmq-queues";
+import { injectTraceCarrier } from "../../../shared/bullmq-trace";
 import { registerBullmqWorker } from "../../../shared/bullmq-workers";
 import { getRedisConnection } from "../../../shared/redis";
 import { workerConcurrency, workersEnabled } from "../../../shared/worker-runtime";
@@ -24,7 +25,7 @@ export function getProvisioningQueue() {
 export async function enqueueProvisioning(orgId: string): Promise<void> {
   await getProvisioningQueue().add(
     "provision",
-    { orgId },
+    { orgId, ...injectTraceCarrier() },
     {
       // BullMQ 5 refuses ":" in a custom job id � it is reserved for its own key layout.
       jobId: `provisioning-${orgId}`,

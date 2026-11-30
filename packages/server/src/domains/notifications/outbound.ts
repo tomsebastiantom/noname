@@ -1,4 +1,5 @@
 import type { Queue } from "bullmq";
+import { injectTraceCarrier } from "../../shared/bullmq-trace";
 import { ServiceUnavailableError } from "../../shared/domain-error";
 import { eventBus } from "../../shared/event-bus";
 import type { TenantSettingsService } from "../documents/ports";
@@ -48,7 +49,11 @@ async function enqueueSend(
   const options = decision.ok ? base : { ...base, delay: decision.retryAfterMs };
   return deps
     .queue(lane)
-    .add("send", { deliveryId, orgId }, Object.keys(options).length > 0 ? options : undefined);
+    .add(
+      "send",
+      { deliveryId, orgId, ...injectTraceCarrier() },
+      Object.keys(options).length > 0 ? options : undefined,
+    );
 }
 
 export function readTriggerMap(integrations: Record<string, unknown>): CommsTriggerMap {

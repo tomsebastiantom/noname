@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { Worker } from "bullmq";
 import { getBullmqQueue } from "../../shared/bullmq-queue";
 import { BULLMQ_QUEUES } from "../../shared/bullmq-queues";
+import { injectTraceCarrier } from "../../shared/bullmq-trace";
 import { registerBullmqWorker } from "../../shared/bullmq-workers";
 import { getRedisConnection } from "../../shared/redis";
 import { signOutboundWebhook } from "../../shared/webhook-signing";
@@ -89,7 +90,7 @@ export function registerExtensionDispatcher(deps: {
   const enqueue =
     deps.enqueue ??
     ((job: ExtensionDeliveryJob) => {
-      void getExtensionDeliveryQueue().add("deliver", job);
+      void getExtensionDeliveryQueue().add("deliver", { ...job, ...injectTraceCarrier() });
     });
 
   deps.subscribe(PROVIDER_EVENT_RECEIVED, async (rawPayload) => {

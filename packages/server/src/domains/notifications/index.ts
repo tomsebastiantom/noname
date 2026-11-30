@@ -1,3 +1,4 @@
+import { injectTraceCarrier } from "../../shared/bullmq-trace";
 import type { ContentDocumentService, TenantSettingsService } from "../documents/ports";
 import type { SecretsService } from "../secrets/ports";
 import type { NotificationsStorage } from "./adapters/postgres";
@@ -84,7 +85,11 @@ export function createNotificationsDomain(deps: NotificationsDomainDeps) {
   };
   const broadcastQueue = getCommsBroadcastQueue();
   const enqueueBroadcast = async (id: string) => {
-    await broadcastQueue.add("broadcast", { broadcastId: id }, { jobId: `broadcast_${id}` });
+    await broadcastQueue.add(
+      "broadcast",
+      { broadcastId: id, ...injectTraceCarrier() },
+      { jobId: `broadcast_${id}` },
+    );
   };
   // RFC-COMMS-001 §5.4: a dead provider costs one failed attempt per tenant, not one per message.
   const breaker = createBreaker({ store: redisBreakerStore });

@@ -1,4 +1,5 @@
 import type { Queue } from "bullmq";
+import { injectTraceCarrier } from "../../shared/bullmq-trace";
 import {
   ConflictError,
   NotFoundError,
@@ -602,7 +603,7 @@ export function createNotificationsService(deps: {
       // the job is pending, and the worker owns the row transition when it starts.
       const job = await queue(laneForPurpose(row.purpose)).add(
         "send",
-        { deliveryId: row.id, orgId },
+        { deliveryId: row.id, orgId, ...injectTraceCarrier() },
         { jobId: `retry:${row.id}`, removeOnComplete: true, removeOnFail: true },
       );
 
