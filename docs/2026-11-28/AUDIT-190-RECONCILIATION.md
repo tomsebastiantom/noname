@@ -26,9 +26,9 @@ generated from the status JSON; the summary is computed from the rows.
 |---|---|---|---|---|---|
 | S1 | 37 | 11 | 12 | 14 | 0 |
 | S2 | 94 | 43 | 19 | 32 | 0 |
-| S3 | 54 | 12 | 15 | 27 | 0 |
+| S3 | 54 | 12 | 16 | 26 | 0 |
 | S4 | 5 | 3 | 0 | 2 | 0 |
-| **total** | **190** | **69** | **46** | **75** | **0** |
+| **total** | **190** | **69** | **47** | **74** | **0** |
 
 ## S1 (37)
 
@@ -175,10 +175,10 @@ generated from the status JSON; the summary is computed from the rows.
 
 | ID | Package | Class | Finding | Evidence cited | Status | Verification |
 |---|---|---|---|---|---|---|
-| `AUTH-05` | auth | AX | Loose layering: network runtime in the policy package | fetch-with-timeout.ts:1-19 | **OPEN** | Transport helper still lives in `@noname/auth` (`fetch-with-timeout.ts`), imported by 7 non-auth files. |
+| `AUTH-05` | auth | AX | Loose layering: network runtime in the policy package | fetch-with-timeout.ts:1-19 | **OPEN** | Parked 2026-11-29 (decision section 38): `fetchWithTimeout` (and the body caps) live in `@noname/auth` and are imported by seven non-auth files across client, server and workers, so importing a permission constant also pulls transport policy. The finding's fix — a small `@noname/http` package — needs a workspace package plus dependency entries, which requires an install. |
 | `AUTH-06` | auth | SM | Dead code / test-only seam | resolve-auth-context.ts:82-91 | **FIXED** | Fixed 2026-11-29: `resolveAuthContextFromAccessToken` is deleted — it decoded the token itself, resolved roles from an unverified payload, and had zero production callers. `resolveAuthContextFromVerifiedPayload` is the only resolver; the barrel, the file and its README row are updated (no re-export left). Tests: auth/oidc/surface.test.ts (the removed export is absent; the verified resolver remains). |
 | `AUTH-07` | auth | SEC | Ambiguous trust input (three transports, no policy) | request-token.ts:6-27 | **OPEN** | Token extraction accepts header/query/cookie unconditionally and returns the raw cookie on decode failure. |
-| `AUTH-08` | auth | DX | Primitive obsession: consumers cannot use the vocabulary type | action-contracts.ts:13-58 | **OPEN** | Action contract `permission` is still `string`; validation checks roles only, never `isPermissionKey`. |
+| `AUTH-08` | auth | DX | Primitive obsession: consumers cannot use the vocabulary type | action-contracts.ts:13-58 | **PARTIAL** | Fixed 2026-11-29: the action-contract validator now checks the permission against the vocabulary (`isPermissionKey`), the same way it already checked roles — a typo fails at import with an `unknown permission` error instead of surfacing later as a capability mismatch. Tests: eval/contracts.test.ts (valid contract; misspelled permission rejected; empty permission rejected; unknown role still rejected). Remaining: the table still types `permission` as `string` because `@noname/catalog` does not depend on `@noname/auth` (adding it needs an install), so the compile-time half of the fix is parked (§36 addendum). |
 | `BSDK-09` | browser-sdk | AX | No version pin or embed contract | package.json:3-4; rspack.config.mjs:98 | **OPEN** | SDK stays private 0.0.1 with no version constant or `x-sdk-version`. |
 | `BSDK-10` | browser-sdk | DX | 20 catch handlers, 1 test file for 15 sources | counted; analytics.test.ts only | **OPEN** | 20 catch sites remain (flags still conceal) against one 76-line analytics test. |
 | `CAT-06` | catalog | SM | Duplicated defaults (three writers, one reader) | commerce.ts:31-88 vs editor-overrides.ts:16-17 | **OPEN** | `ProductGrid.seedConfig` still restates schema defaults; `orders-admin.tsx:102` is the only render-time `props.parse`. |

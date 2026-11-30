@@ -607,3 +607,21 @@ transaction) and needs a migration plus an ADR on which events are allowed to be
 ### §36 addendum: the same blocker as WRK-06
 
 The workers package has the same problem as `layout-defaults`/`eval`: it re-declares an edge payload type (`EdgeSchemaPayload`) because it cannot import `@noname/contracts` without an install. Recommendation unchanged — add the dependency, then delete the copy.
+
+## 38. Decision: outbound HTTP policy has no package (AUTH-05)
+
+`fetchWithTimeout` and its body caps live in `@noname/auth` and are imported by seven non-auth files (client
+prefetch + loader, server JWKS adapter, workers JWKS cache, resolve-slug, proxy, storefront). Importing a
+permission constant therefore drags in transport policy, and timeouts are chosen per call site (20 s client,
+10 s default, a JWKS-specific value on the server).
+
+Options:
+
+(a) **create `@noname/http`** (fetchWithTimeout + body caps + one default budget) and move the seven imports —
+    the finding's recommendation; needs a new workspace package and dependency entries, i.e. an install;
+(b) move it into `@noname/shared` — no install for consumers that already depend on shared, but shared's README
+    deliberately forbids fetch wrappers, and the client would then pull it from the package it uses most;
+(c) keep it in auth and stop exporting it from the barrel (subpath import) — reduces barrel weight, keeps the
+    layering wrong.
+
+Recommendation: (a). Parked because it is blocked by the no-install rule, not by uncertainty.

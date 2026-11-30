@@ -1,4 +1,4 @@
-import { isPlatformRole } from "@noname/auth";
+import { isPermissionKey, isPlatformRole } from "@noname/auth";
 import { type ActionContract, actionContracts } from "@noname/catalog";
 
 /**
@@ -12,6 +12,12 @@ export function validateActionContracts(contracts: Record<string, ActionContract
   const problems: string[] = [];
 
   for (const [action, contract] of Object.entries(contracts)) {
+    // A permission is part of the vocabulary, not a free-form string: a typo used to compile and surface later as a
+    // capability mismatch instead of a vocabulary error (AUTH-08).
+    if (typeof contract.permission !== "string" || !isPermissionKey(contract.permission)) {
+      problems.push(`"${action}": unknown permission "${String(contract.permission)}"`);
+    }
+
     if (!Array.isArray(contract.audience) || contract.audience.length === 0) {
       problems.push(`"${action}": audience is required`);
       continue;

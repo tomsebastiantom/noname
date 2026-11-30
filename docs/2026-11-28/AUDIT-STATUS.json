@@ -17,7 +17,7 @@
   ],
   "AUTH-05": [
     "OPEN",
-    "Transport helper still lives in `@noname/auth` (`fetch-with-timeout.ts`), imported by 7 non-auth files."
+    "Parked 2026-11-29 (decision section 38): `fetchWithTimeout` (and the body caps) live in `@noname/auth` and are imported by seven non-auth files across client, server and workers, so importing a permission constant also pulls transport policy. The finding's fix — a small `@noname/http` package — needs a workspace package plus dependency entries, which requires an install."
   ],
   "AUTH-06": [
     "FIXED",
@@ -28,8 +28,8 @@
     "Token extraction accepts header/query/cookie unconditionally and returns the raw cookie on decode failure."
   ],
   "AUTH-08": [
-    "OPEN",
-    "Action contract `permission` is still `string`; validation checks roles only, never `isPermissionKey`."
+    "PARTIAL",
+    "Fixed 2026-11-29: the action-contract validator now checks the permission against the vocabulary (`isPermissionKey`), the same way it already checked roles — a typo fails at import with an `unknown permission` error instead of surfacing later as a capability mismatch. Tests: eval/contracts.test.ts (valid contract; misspelled permission rejected; empty permission rejected; unknown role still rejected). Remaining: the table still types `permission` as `string` because `@noname/catalog` does not depend on `@noname/auth` (adding it needs an install), so the compile-time half of the fix is parked (§36 addendum)."
   ],
   "BSDK-01": [
     "FIXED",
