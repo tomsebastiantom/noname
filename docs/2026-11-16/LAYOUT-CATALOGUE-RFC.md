@@ -344,7 +344,9 @@ deletes the old data once; after it, the catalogue + shared core is the only mod
 
 New package `@noname/layout-defaults`:
 
-- depends only on `@noname/shared` (plain data; no server, no client, no seeding);
+- depends on `@noname/shared`, `@noname/catalog` (login form messages) and `@noname/documents` (`specProps`);
+  no server, no client, no seeding. The original "only `@noname/shared`" claim was aspirational and is corrected
+  here rather than by moving the helpers, because both are plain data (LAY-05);
 - exports `LAYOUT_CATALOGUE`, `LAYOUT_CATALOGUE_VERSION`, `entriesForSurface(surface)`,
   `productEntry(key)`;
 - is imported by `@noname/server` (resolution, provisioning, reconcile), `@noname/seeding` (demo seed),
