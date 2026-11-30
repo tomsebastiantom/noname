@@ -56,8 +56,8 @@
     "Re-scoped 2026-11-29: the replay module receives `sessionId` from `index.ts`; the id is no longer owned by the sampler."
   ],
   "BSDK-07": [
-    "OPEN",
-    "Re-scoped 2026-11-29: `modules/flags.ts` catches and returns empty results, so a flag failure is indistinguishable from 'no flags'."
+    "FIXED",
+    "Fixed 2026-11-29: the flags module reports its load outcome (`getStatus(): loading|ready|failed|disabled` and `getLastError()`), so a failed evaluation no longer looks like an org with no flags; `isReady()` is terminal for both ready and failed, and SSE connects only on a ready load. The client logs the failure reason before falling back to defaults deliberately. Tests: browser-sdk/modules/flags.test.ts (503 → failed + reason + empty set; 200 → ready with values)."
   ],
   "BSDK-08": [
     "OPEN",

@@ -108,6 +108,13 @@ export function initBrowserObservability(): Promise<void> {
         trace: { propagateFetch: true },
       });
       if (!sdk.enabled) return;
+      // Distinguish "the org has no flags" from "flags could not load"; the latter falls back to defaults on
+      // purpose, and an operator should be able to see why in the console.
+      if (sdk.flags.getStatus() === "failed") {
+        console.warn(
+          `[observability] flags unavailable: ${sdk.flags.getLastError() ?? "unknown error"}`,
+        );
+      }
       installFlagBridge();
       void loadLayoutFlagKeys(orgId);
       syncObservabilityUserFromSession();

@@ -166,6 +166,8 @@ export async function init(options: BrowserSDKOptions): Promise<BrowserSDK> {
       onAnyUpdate: flags.onAnyUpdate.bind(flags),
       evaluate: flags.evaluate.bind(flags),
       isReady: flags.isReady.bind(flags),
+      getStatus: flags.getStatus.bind(flags),
+      getLastError: flags.getLastError.bind(flags),
     },
     replay: {
       start: replay.start.bind(replay),

@@ -55,7 +55,9 @@ const noopFlags: FlagsModule = {
   onUpdate: () => () => undefined,
   onAnyUpdate: () => () => undefined,
   evaluate: async () => undefined,
-  isReady: () => false,
+  isReady: () => true,
+  getStatus: () => "disabled" as const,
+  getLastError: () => null,
 };
 
 const noopReplay: ReplayModule = {

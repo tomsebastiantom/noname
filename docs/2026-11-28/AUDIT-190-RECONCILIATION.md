@@ -25,10 +25,10 @@ generated from the status JSON; the summary is computed from the rows.
 | Severity | Findings | Fixed | Partial | Open | Unverified |
 |---|---|---|---|---|---|
 | S1 | 37 | 8 | 11 | 18 | 0 |
-| S2 | 94 | 37 | 15 | 42 | 0 |
+| S2 | 94 | 38 | 15 | 41 | 0 |
 | S3 | 54 | 11 | 11 | 32 | 0 |
 | S4 | 5 | 3 | 0 | 2 | 0 |
-| **total** | **190** | **59** | **37** | **94** | **0** |
+| **total** | **190** | **60** | **37** | **93** | **0** |
 
 ## S1 (37)
 
@@ -83,7 +83,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `BSDK-04` | browser-sdk | SCALE | Two unbounded client buffers, no fetch timeout | transport.ts:36,84; errors.ts:94 | **FIXED** | Fixed 2026-11-29: both client buffers are bounded — the analytics batcher drops the oldest past `maxBufferSize` and counts drops (a failed flush is counted too), and the error queue/dedup map are capped (200 queued reports, 500 dedup identities). Every send (analytics retry, error POST, beacon fallback) carries a 10s `AbortSignal.timeout`. Tests: browser-sdk/core/transport.test.ts (ceiling drops oldest and accounts; failed flush counted; send carries a timeout signal). |
 | `BSDK-05` | browser-sdk | DDD | Session identity is a mutable field read two ways | index.ts:129; replay.ts:12 | **FIXED** | Fixed 2026-11-29: identity has one owner. `createIdentity(initialSessionId)` holds the session id and the optional account behind accessors; the mutable `session.id` field and the two module variables (`currentUser`, `userIdentified`) are gone, and the replay module takes a session-id getter so a re-identified session is not left with a stale id. Tests: browser-sdk/core/identity.test.ts (identify/previous id, first-attach flag, clear resets) and a server-side guard that the SDK index has no mutable identity fields. Both fail on the parent. |
 | `BSDK-06` | browser-sdk | AX | The replay sampler owns the id the render path needs | replay.ts:21-23,164-173; proxy.ts:82-87 | **FIXED** | Re-scoped 2026-11-29: the replay module receives `sessionId` from `index.ts`; the id is no longer owned by the sampler. |
-| `BSDK-07` | browser-sdk | SEC | Flag failure is indistinguishable from "no flags" | flags.ts:46,60,174-177 | **OPEN** | Re-scoped 2026-11-29: `modules/flags.ts` catches and returns empty results, so a flag failure is indistinguishable from 'no flags'. |
+| `BSDK-07` | browser-sdk | SEC | Flag failure is indistinguishable from "no flags" | flags.ts:46,60,174-177 | **FIXED** | Fixed 2026-11-29: the flags module reports its load outcome (`getStatus(): loading\|ready\|failed\|disabled` and `getLastError()`), so a failed evaluation no longer looks like an org with no flags; `isReady()` is terminal for both ready and failed, and SSE connects only on a ready load. The client logs the failure reason before falling back to defaults deliberately. Tests: browser-sdk/modules/flags.test.ts (503 → failed + reason + empty set; 200 → ready with values). |
 | `BSDK-08` | browser-sdk | AX | Module-scope state, un-restored `fetch` patch, empty `destroy()` | trace.ts:5-9,116-167 | **OPEN** | Re-scoped 2026-11-29: `modules/trace.ts` uses module-scope `let` state and patches `window.fetch` with no restore/`destroy` anywhere. |
 | `CAT-03` | catalog | AX | Ambiguous ownership of the vocabulary (two truths) | 36 shadcn types rendered, unknown to the catalog | **OPEN** | Client merges the 36 shadcn defs itself (`client/src/platform/catalog.ts:11`); `catalogComponentSchemas` still omits them; no vocabulary-equality test. |
 | `CAT-04` | catalog | AX | No registration/versioning contract | manifest-store.ts:44-63; worker.ts:58-63 | **OPEN** | `manifest-store.ts` is gone; the single `privateEntry` slot remains, `removeComponent` ignores `_name`, worker still hardcodes version 1. |

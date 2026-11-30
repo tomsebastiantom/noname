@@ -1,4 +1,4 @@
-import type { FlagEvaluationClientContext, FlagsModule } from "../types";
+import type { FlagEvaluationClientContext, FlagStatus, FlagsModule } from "../types";
 
 type FlagValue = unknown;
 type FlagMap = Map<string, FlagValue>;
@@ -20,7 +20,8 @@ export function createFlagsModule(
   const listeners: ChangeCallback = [];
   const anyListeners: AnyChangeCallback = [];
   let es: EventSource | null = null;
-  let ready = false;
+  let status: FlagStatus = "loading";
+  let lastError: string | null = null;
   let contextOverride: Partial<FlagEvaluationClientContext> = {};
 
   async function evaluate(
@@ -43,13 +44,20 @@ export function createFlagsModule(
         }),
       });
 
-      if (!res.ok) return;
+      if (!res.ok) {
+        // Keep the cached values, but record that this is not a confirmed answer.
+        status = "failed";
+        lastError = `flag evaluation failed (HTTP ${res.status})`;
+        return;
+      }
 
       const body = (await res.json()) as {
         data?: { evaluations: Array<{ flagKey: string; value: unknown }> };
         evaluations?: Array<{ flagKey: string; value: unknown }>;
       };
       const evaluations = body.data?.evaluations ?? body.evaluations ?? [];
+      status = "ready";
+      lastError = null;
       for (const ev of evaluations) {
         const old = cache.get(ev.flagKey);
         cache.set(ev.flagKey, ev.value);
@@ -57,8 +65,10 @@ export function createFlagsModule(
           notify(ev.flagKey, ev.value);
         }
       }
-    } catch {
-      // Flags are best-effort — use cache
+    } catch (error) {
+      // Best-effort: keep the cache, but say so.
+      status = "failed";
+      lastError = error instanceof Error ? error.message : String(error);
     }
   }
 
@@ -166,14 +176,23 @@ export function createFlagsModule(
     },
 
     isReady() {
-      return ready;
+      // "Failed" is a terminal answer (use defaults deliberately); only "loading" is not ready.
+      return status !== "loading";
+    },
+
+    getStatus() {
+      return status;
+    },
+
+    getLastError() {
+      return lastError;
     },
   };
 
   // Initial bulk fetch — blocking
-  evaluate().then(() => {
-    ready = true;
-    void connectSSE();
+  void evaluate().then(() => {
+    // Only stream once flags are actually ready; a failure should not look like a live subscription.
+    if (status === "ready") void connectSSE();
   });
 
   return mod;

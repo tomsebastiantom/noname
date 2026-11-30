@@ -104,6 +104,12 @@ export interface PerformanceModule {
   reportNavigation(): void;
 }
 
+/**
+ * The outcome of the initial flag fetch. "failed" means the flags could not be loaded, which must not look the
+ * same as "the org has no flags" — the difference decides whether a caller uses defaults deliberately.
+ */
+export type FlagStatus = "loading" | "ready" | "failed" | "disabled";
+
 export interface FlagsModule {
   get(key: string): unknown;
   getAll(): Record<string, unknown>;
@@ -112,6 +118,10 @@ export interface FlagsModule {
   onAnyUpdate(callback: (key: string, value: unknown) => void): () => void;
   evaluate(context?: FlagEvaluationClientContext): Promise<void>;
   isReady(): boolean;
+  /** Whether flags loaded, failed, are still loading, or the SDK is disabled. */
+  getStatus(): FlagStatus;
+  /** The failure reason when `getStatus()` is "failed". */
+  getLastError(): string | null;
 }
 
 export interface ReplayModule {
