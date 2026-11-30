@@ -107,6 +107,18 @@ export interface NotificationsStorage extends CommsContactStorage {
       headers?: Record<string, string> | null;
     },
   ): Promise<CommsDeliveryRow>;
+  /**
+   * Move a delivery to a new status only if it is still in the expected one.
+   *
+   * Returns `false` when nothing matched — a stale or illegal transition, which the caller reports rather than
+   * overwriting a newer state (SRV-CM-02).
+   */
+  transitionDeliveryStatus(input: {
+    orgId: string;
+    id: string;
+    expected: CommsDeliveryRow["status"];
+    next: CommsDeliveryRow["status"];
+  }): Promise<boolean>;
   updateDelivery(
     id: string,
     patch: Partial<
@@ -209,6 +221,21 @@ export function createNotificationsStorage(db: Database): NotificationsStorage {
         .returning();
       if (!row) throw new StorageError("Failed to insert comms delivery");
       return mapRow(row);
+    },
+
+    async transitionDeliveryStatus({ orgId, id, expected, next }) {
+      const updated = await db
+        .update(commsDeliveries)
+        .set({ status: next })
+        .where(
+          and(
+            eq(commsDeliveries.id, id),
+            eq(commsDeliveries.orgId, orgId),
+            eq(commsDeliveries.status, expected),
+          ),
+        )
+        .returning({ id: commsDeliveries.id });
+      return updated.length > 0;
     },
 
     async updateDelivery(id, patch) {

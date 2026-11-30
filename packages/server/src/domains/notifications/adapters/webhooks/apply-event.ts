@@ -1,3 +1,4 @@
+import { type DeliveryStatus, nextDeliveryStatus } from "../../delivery-state";
 import { suppressionChannelFor, suppressionReasonForEvent } from "../../suppression";
 import type { NotificationsStorage } from "../postgres";
 import type { NormalizedCommsWebhookEvent } from "./types";
@@ -24,10 +25,27 @@ export async function applyCommsWebhookEvent(
     rawPayload: normalized.rawPayload,
   });
 
-  if (normalized.eventType === "bounced" || normalized.eventType === "failed") {
-    await storage.updateDelivery(delivery.id, { status: "failed" });
-  } else if (normalized.eventType === "delivered" && delivery.status === "sent") {
-    await storage.updateDelivery(delivery.id, { status: "delivered" });
+  // Providers deliver callbacks unordered: an `undelivered` for a message that already arrived must not overwrite it.
+  // The transition function decides legality; the guarded write makes "the row moved under us" a no-op rather than a
+  // blind patch (SRV-CM-02).
+  const event =
+    normalized.eventType === "bounced"
+      ? ("bounced" as const)
+      : normalized.eventType === "delivered"
+        ? ("delivered" as const)
+        : normalized.eventType === "failed"
+          ? ("failed" as const)
+          : null;
+  if (event && delivery.status) {
+    const next = nextDeliveryStatus(delivery.status as DeliveryStatus, event);
+    if (next) {
+      await storage.transitionDeliveryStatus({
+        orgId: delivery.orgId,
+        id: delivery.id,
+        expected: delivery.status,
+        next,
+      });
+    }
   }
 
   // RFC-COMMS-001 §4.3: a hard bounce or a complaint is terminal for the address. Recording it and
