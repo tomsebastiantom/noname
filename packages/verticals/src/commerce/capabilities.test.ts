@@ -324,6 +324,7 @@ describe("commerce order capabilities", () => {
         paidAt: "2026-10-01T18:00:00.000Z",
         checkoutCurrency: "USD",
         checkoutSnapshot: {
+          schemaVersion: 1,
           currency: "USD",
           minorUnitExponent: 2,
           totalMinor: 1234,
@@ -404,7 +405,13 @@ describe("commerce order capabilities", () => {
       currentState: "paid" as string,
       context: {
         orderRef: `order:${instanceId}`,
-        checkoutSnapshot: { currency: "CAD", minorUnitExponent: 2, totalMinor: 1000, lines: [] },
+        checkoutSnapshot: {
+          schemaVersion: 1,
+          currency: "CAD",
+          minorUnitExponent: 2,
+          totalMinor: 1000,
+          lines: [],
+        },
       },
       revision: 2,
       createdAt: new Date("2026-10-01T12:00:00Z"),
@@ -469,7 +476,13 @@ describe("commerce order capabilities", () => {
       context: {
         orderRef: `order:${instanceId}`,
         paymentRef: "pi_order",
-        checkoutSnapshot: { currency: "CAD", minorUnitExponent: 2, totalMinor: 500, lines: [] },
+        checkoutSnapshot: {
+          schemaVersion: 1,
+          currency: "CAD",
+          minorUnitExponent: 2,
+          totalMinor: 500,
+          lines: [],
+        },
       },
       revision: 2,
       createdAt: new Date("2026-10-01T12:00:00Z"),

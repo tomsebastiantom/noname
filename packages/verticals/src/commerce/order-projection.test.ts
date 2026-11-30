@@ -33,6 +33,7 @@ describe("commerce order evidence projection", () => {
           checkoutAmount: 4200,
           checkoutCurrency: "CAD",
           checkoutSnapshot: {
+            schemaVersion: 1,
             currency: "CAD",
             minorUnitExponent: 2,
             totalMinor: 4200,

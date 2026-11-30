@@ -1,3 +1,4 @@
+import { type CheckoutSnapshot, readCheckoutSnapshot } from "./checkout-snapshot";
 import { money } from "./money";
 
 export type CommerceEvidencePort = {
@@ -255,31 +256,9 @@ async function projectOrderOperation(
   });
 }
 
-function readSnapshot(value: unknown): {
-  currency: string;
-  minorUnitExponent: number;
-  totalMinor: number;
-  lines: Array<Record<string, unknown>>;
-} | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const snapshot = value as Record<string, unknown>;
-  if (
-    typeof snapshot.currency !== "string" ||
-    !Number.isInteger(snapshot.minorUnitExponent) ||
-    !Number.isSafeInteger(snapshot.totalMinor) ||
-    !Array.isArray(snapshot.lines)
-  ) {
-    return null;
-  }
-  return {
-    currency: snapshot.currency,
-    minorUnitExponent: Number(snapshot.minorUnitExponent),
-    totalMinor: Number(snapshot.totalMinor),
-    lines: snapshot.lines.filter(
-      (line): line is Record<string, unknown> =>
-        Boolean(line) && typeof line === "object" && !Array.isArray(line),
-    ),
-  };
+function readSnapshot(value: unknown): CheckoutSnapshot | null {
+  const read = readCheckoutSnapshot(value);
+  return read.ok ? read.snapshot : null;
 }
 
 function readDate(value: unknown): Date | undefined {

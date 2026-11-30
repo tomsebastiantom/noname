@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { type CheckoutSnapshot, readCheckoutSnapshot } from "./checkout-snapshot";
 import {
   currencyExponent,
   DEFAULT_CHECKOUT_CURRENCIES,
@@ -81,15 +82,6 @@ type CommerceCatalog = {
     orgId: string,
     type: string,
   ): Promise<Array<{ data: Record<string, unknown>; status?: string }>>;
-};
-
-type CheckoutSnapshot = {
-  schemaVersion: 1;
-  currency: string;
-  minorUnitExponent: number;
-  totalMinor: number;
-  lines: Array<Record<string, unknown>>;
-  capturedAt: string;
 };
 
 export interface CheckoutSessionRequest {
@@ -559,31 +551,8 @@ async function buildCheckoutSnapshot(
 }
 
 function readOrderSnapshot(value: unknown): CheckoutSnapshot | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const snapshot = value as Record<string, unknown>;
-  const normalizedCurrency =
-    typeof snapshot.currency === "string" ? normalizeCurrency(snapshot.currency) : null;
-  if (
-    snapshot.schemaVersion !== 1 ||
-    !normalizedCurrency ||
-    !Number.isInteger(snapshot.minorUnitExponent) ||
-    !Number.isSafeInteger(snapshot.totalMinor) ||
-    !Array.isArray(snapshot.lines) ||
-    typeof snapshot.capturedAt !== "string"
-  ) {
-    return null;
-  }
-  return {
-    schemaVersion: 1,
-    currency: normalizedCurrency,
-    minorUnitExponent: Number(snapshot.minorUnitExponent),
-    totalMinor: Number(snapshot.totalMinor),
-    lines: snapshot.lines.filter(
-      (line): line is Record<string, unknown> =>
-        Boolean(line) && typeof line === "object" && !Array.isArray(line),
-    ),
-    capturedAt: snapshot.capturedAt,
-  };
+  const read = readCheckoutSnapshot(value);
+  return read.ok ? read.snapshot : null;
 }
 
 function encodeStripeCheckoutForm(request: CheckoutSessionRequest): string {
@@ -663,27 +632,9 @@ type OrderSnapshot = {
 };
 
 function orderSnapshot(instance: MachineInstance): OrderSnapshot | null {
-  const value = instance.context?.checkoutSnapshot;
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const snapshot = value as Record<string, unknown>;
-  if (
-    typeof snapshot.currency !== "string" ||
-    !Number.isInteger(snapshot.minorUnitExponent) ||
-    !Number.isSafeInteger(snapshot.totalMinor) ||
-    !Array.isArray(snapshot.lines)
-  ) {
-    return null;
-  }
-  return {
-    currency: snapshot.currency,
-    minorUnitExponent: Number(snapshot.minorUnitExponent),
-    totalMinor: Number(snapshot.totalMinor),
-    lines: snapshot.lines.filter(
-      (line): line is Record<string, unknown> =>
-        Boolean(line) && typeof line === "object" && !Array.isArray(line),
-    ),
-    capturedAt: typeof snapshot.capturedAt === "string" ? snapshot.capturedAt : undefined,
-  };
+  // The same parser the list and the projection use: one rule for "is this snapshot valid".
+  const read = readCheckoutSnapshot(instance.context?.checkoutSnapshot);
+  return read.ok ? read.snapshot : null;
 }
 
 export function createCommerceMachineGuards() {

@@ -704,8 +704,8 @@
     "The vertical re-declares `CommerceProviderEventMapping` instead of importing the server mapping."
   ],
   "VER-06": [
-    "OPEN",
-    "Three snapshot validators persist with divergent schemaVersion/capturedAt rules."
+    "PARTIAL",
+    "2026-11-30: one checkout-snapshot schema. `verticals/commerce/checkout-snapshot.ts` exports the zod schema (version literal, normalized currency, bounded exponent, integer total, lines, optional `capturedAt`), `readCheckoutSnapshot` (absent vs invalid, strict — an added field is a contract change) and `buildCheckoutSnapshot` (derives the exponent from the currency); all three divergent readers in capabilities/order-projection delegate to it, and the local `CheckoutSnapshot` copies are deleted. Tests: verticals/commerce/checkout-snapshot.test.ts (the schema-version rule all three readers disagreed on, capturedAt optionality, one currency normalization, added-field rejection, absent vs invalid); fixtures that predated the schema now state `schemaVersion: 1`. Remaining: the three machine-DTO copies (`MachineInstance`, `MachineSearchQuery`, `CommerceTransitionComplete.instance`) and the `Promise<MachineInstance | unknown>` port return, which is the other half of the finding."
   ],
   "VER-07": [
     "PARTIAL",
