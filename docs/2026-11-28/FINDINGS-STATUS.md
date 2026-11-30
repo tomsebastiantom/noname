@@ -811,126 +811,121 @@ core duplicated a *string* the vertical already owned; a permission is the oppos
 names it. Treating "core names commerce" as a defect uniformly would push the authorization model apart for symmetry
 rather than for a reason.
 
-## 48. Close-out at the 256-round budget
+## 48. Where the pack stands (generated)
 
-The goal's round budget ends here. The audit pack is **not** fully closed, and this section states exactly where it
-stands rather than implying otherwise.
+98 of 190 findings are fixed, 61 are partial with a named remainder, 31 are open, and none is unverified. This section is regenerated from `AUDIT-STATUS.json` by `scripts/build-closeout-sections.mjs` — the numbers are computed, not typed.
 
 | Severity | Total | Fixed | Partial | Open |
 |---|---|---|---|---|
 | S1 | 37 | 17 | 13 | 7 |
-| S2 | 94 | 50 | 27 | 17 |
+| S2 | 94 | 51 | 26 | 17 |
 | S3 | 54 | 25 | 22 | 7 |
 | S4 | 5 | 5 | 0 | 0 |
-| **total** | **190** | **97** | **62** | **31** |
+| **total** | **190** | **98** | **61** | **31** |
 
-`SRV-CM-01` and `SRV-ID-03` are counted as fixed above; the reconciliation builder still prints them as provisional
-folds, which is why its own total reads 97 and the raw register counts 190 rows without disagreement.
+### S1 (7 open, 13 partial)
 
-### Two safety items, both parked on an owner action
+Open: `DOC-01`, `EVAL-10`, `SRV-C-01`, `SRV-CM-03`, `SRV-EX-01`, `SRV-ID-02`, `WRK-01`.
 
-- `WRK-01` — secret literals in runtime config. The 13 documentation occurrences are redacted; the runtime files are
-  untouched pending **credential rotation**, which only the owner can perform. §14.
-- `SRV-ID-02` — the identity surface's safety flag; see §13/§14 for the decision it waits on.
+Partial: `AUTH-02`, `BSDK-02`, `CAT-02`, `CLI-03`, `CON-01`, `EXT-01`, `EXT-02`, `SRV-C-02`, `SRV-CX-03`, `SRV-DO-01`, `SRV-DO-05`, `SRV-EX-02`, `SRV-EX-04`.
 
-Neither can be closed by a code change alone: rotating a credential is an operational act, and marking the row fixed
-without it would make the register lie.
+Two of them are safety items that a code change cannot close:
 
-### The 20 remaining S1s
+- `WRK-01` — secret literals in runtime config. The 13 documentation occurrences are redacted; the runtime files are untouched pending credential rotation (§14).
+- `SRV-ID-02` — the identity lane's safety flag; see §13 for the decision it waits on.
 
-Partial with a named remainder: `AUTH-02`, `BSDK-02`, `CAT-02`, `CLI-03`, `CON-01`, `EXT-01`, `EXT-02`,
-`SRV-C-02`, `SRV-CX-03`, `SRV-DO-01`, `SRV-DO-05`, `SRV-EX-02`, `SRV-EX-04`.
-Open: `DOC-01`, `EVAL-10`, `SRV-C-01`, `SRV-CM-03`, `SRV-EX-01`, plus the two safety rows above.
+### Parked decisions
 
-The partials are not cosmetic: each names what is left in its register row (for example `CLI-03` has the shared-scope
-drift fixed and guarded, with the extension-host's integrity and origin work outstanding; `EXT-02` has both signature
-halves wired, with revocation policy waiting on §41).
+30 decision sections (§13–§47) hold the choices that could not be settled in code, each with options and a recommendation.
 
-### Parked decisions: 32 sections (§13–§47)
+### How a row is closed
 
-They are decisions, not unfinished work, and each carries options, a recommendation and the reason it could not be
-settled in code. The ones that unblock the most remaining findings: §36–§43 (shared-contract dependencies, outbox,
-kernel extraction), §40–§41 (extension host, pack revocation), §44 (which SDK subsystems may be disabled) and §47
-(whether a vertical may contribute permissions).
+A closure names a test that fails on its parent commit, or states plainly that only a shape could be pinned and why. A row is never marked fixed on a test that passes on the parent — one such claim (`CLI-01`) was caught by review this round and reverted to PARTIAL.
 
-### What this session established beyond the counts
-
-- **Every closure carries a test that fails on its parent commit**, named in the register row. Where a test could only pin
-  a *shape* rather than the behaviour (no database in this environment, a closure inside `createApp`), the row says so
-  instead of implying coverage.
-- **Stale evidence was re-scoped, not "fixed"**: `LAY-05`, `SEED-02`, `EXT-01` (vector), `CAT-02`, `BSDK-02` (trace),
-  `VER-03` item 6, `SRV-CM-02` (retry guard), `EVAL-02` (HTTP signal). One of these — a claim I had written myself the
-  round before — was corrected rather than left standing.
-- **Six files were clobbered by my own scripted writes** (`consent.ts`, `instances.ts` and four test files), every one
-  caught by a gate and restored. The pattern is mechanical: a `.mjs` that assumes a file is absent, or a PowerShell
-  `-replace` that throws after nulling its variable. The safe forms found were Node-with-assertions and
-  `Test-Path`/`Get-Content`-then-edit.
-- **A finding was re-opened by mistake and corrected in the same round** (`SRV-CM-06` FIXED → PARTIAL → FIXED), because I
-  read the finding's document but not its register row. Every round after that read the register first.
-
-### What a next session should do, in order
-
-1. Take the S1 partials whose remainders are single, contained changes: `CON-01`, `SRV-DO-01`, `SRV-DO-05`.
-2. `EVAL-03` (the Observation seam) is the largest structural item left and needs a dedicated round; half-building it is
-   worse than leaving it whole, which is why it was deferred rather than started.
-3. Work §36/§43 first among the parked decisions: the shared-contract dependency unblocks `CON-02`, `CON-05`, `WRK-06`,
-   `AUTH-08`, `VER-06` and the type halves of `VER-04`/`VER-05` at once.
-4. Rotate the credentials in §14 and close `WRK-01` — the one row where a code change alone cannot tell the truth.
 
 ## 49. Why 61 findings are PARTIAL, and which need the owner
 
-A PARTIAL row means: **the contained half is fixed, and the rest is named in the row**. It does not mean "nearly done", and
-it does not usually mean "waiting on the owner".
+A PARTIAL row means: **the contained half is fixed, and the rest is named in the row**. It does not mean "nearly done", and it does not usually mean "waiting on the owner".
 
 | Category | Count | What unblocks it |
 |---|---|---|
-| Plain remaining work | 37 | another round |
+| Plain remaining work | 36 | another round |
 | Needs an owner decision | 14 | a choice among options already written down |
-| Blocked by the no-install rule | 8 | permission to run `pnpm install` once |
+| Blocked by the no-install rule | 9 | permission to run `pnpm install` once |
 | Needs an operational act | 2 | DDL / DB roles, not code |
 
-Classification is mechanical: a remainder naming GRANTs, DDL, credential rotation or the ClickHouse `ORDER BY` is
-"operational"; otherwise a remainder naming an install or a missing workspace dependency is "no-install"; otherwise a
-finding named inside a Decision section is "needs a decision"; everything else is plain work. The order matters — an
-install is the action that unblocks those rows, even where a decision section also mentions them.
+Classification is mechanical: a remainder naming GRANTs, DDL, credential rotation or the ClickHouse `ORDER BY` is "operational"; otherwise a remainder naming an install or a missing workspace dependency is "no-install"; otherwise a finding named inside a Decision section is "needs a decision"; everything else is plain work.
 
 ### Needs an owner decision (14)
 
 BSDK-02 (§44), EVAL-08 (§31), EXT-01 (§40), EXT-02 (§41), LAY-06 (§27), SRV-C-08 (§42), SRV-C-09 (§29), SRV-CM-05 (§32), SRV-CM-12 (§28), SRV-DO-05 (§16), SRV-EX-09 (§39), SRV-ID-04 (§17), SRV-ID-07 (§18), VER-03 (§47)
 
-\`VER-05\` belongs here too (§43 names it in prose, not in its heading, so the mechanical rule lists it under work): its
-type half waits on the same shared-contract dependency as \`CAT-05\`.
+### Blocked by the no-install rule (9)
 
-### Blocked by the no-install rule (8)
+AUTH-08, CAT-05, CLI-01, CON-02, CON-05, SHD-02, VER-06, VER-07, WRK-10
 
-AUTH-08, CAT-05, CON-02, CON-05, SHD-02, VER-06, VER-07, WRK-10
-
-Each needs a package to gain a workspace dependency (or an SDK added). I can edit the `package.json`; installing is the
-step the standing rule forbids, and a package.json without the install breaks the build. One `pnpm install` clears all of
-these.
+Each needs a package to gain a workspace dependency (or an SDK added). I can edit the `package.json`; installing is the step the standing rule forbids, and a package.json without the install breaks the build. One `pnpm install` clears all of these.
 
 ### Needs an operational act (2)
 
 SRV-DO-04, SRV-DO-10
 
-### Plain work (37)
+### Plain work (36)
 
-AUTH-02, BSDK-10, CAT-02, CAT-04, CAT-06, CAT-07, CLI-01, CLI-02, CLI-03, CLI-05, CLI-10, CON-01, CON-03, CON-06, EVAL-11, EXT-06, EXT-11, EXT-12, SEED-02, SEED-05, SEED-06, SRV-C-02, SRV-C-04, SRV-C-05, SRV-C-11, SRV-CM-10, SRV-CX-02, SRV-CX-03, SRV-DO-01, SRV-EX-02, SRV-EX-04, SRV-EX-11, SRV-ID-05, SRV-ID-08, SRV-ID-10, SRV-ID-11, VER-05
+AUTH-02, BSDK-10, CAT-02, CAT-04, CAT-06, CAT-07, CLI-02, CLI-03, CLI-05, CLI-10, CON-01, CON-03, CON-06, EVAL-11, EXT-06, EXT-11, EXT-12, SEED-02, SEED-05, SEED-06, SRV-C-02, SRV-C-04, SRV-C-05, SRV-C-11, SRV-CM-10, SRV-CX-02, SRV-CX-03, SRV-DO-01, SRV-EX-02, SRV-EX-04, SRV-EX-11, SRV-ID-05, SRV-ID-08, SRV-ID-10, SRV-ID-11, VER-05
 
 ### Also open, and why
 
-- `WRK-01` (SAFETY) — runtime secret literals: documentation is redacted; the values still need rotating (§14).
-- `SRV-ID-02` (SAFETY) — parked with the same class of identity decision.
-- `DOC-01`, `SRV-C-01`, `SRV-CM-03`, `SRV-EX-01` — open, each a whole change rather than a remainder.
+31 rows are open outright: `AUTH-05`, `BSDK-09`, `CAT-03`, `CLI-04`, `CLI-06`, `CLI-09`, `DOC-01`, `EVAL-03`, `EVAL-10`, `SEED-01`, `SHD-01`, `SRV-C-01`, `SRV-C-03`, `SRV-C-06`, `SRV-C-10`, `SRV-CM-03`, `SRV-CX-09`, `SRV-DO-07`, `SRV-DO-08`, `SRV-DO-09`, `SRV-DO-12`, `SRV-EX-01`, `SRV-EX-06`, `SRV-EX-08`, `SRV-EX-12`, `SRV-ID-02`, `VER-04`, `VER-08`, `VER-09`, `WRK-01`, `WRK-06`. Each is either a whole change (`EVAL-03`, `SRV-C-01`, `SRV-EX-11`, `CLI-04`), a safety item (`WRK-01`, `SRV-ID-02`), or an install/decision gate listed above.
 
-### The rule the register is held to
+## 50. Grouping the remaining work (generated)
 
-`packages/server/src/audit-register.test.ts` enforces: a state is exactly one of `FIXED | PARTIAL | OPEN | UNVERIFIED`
-(a qualifier such as "provisional" or "SAFETY" belongs in the evidence); every PARTIAL carries a `Remaining:` sentence;
-every row carries substantive evidence; the row count stays 190, because the pack is frozen and a new issue goes to the
-Discovered sections.
+92 rows remain unfixed (61 partial, 31 open). They are not 92 independent jobs: they cluster by shared mechanism, and a cluster can often be closed in one round because the design decision and the test shape are the same.
 
-Fifteen rows were corrected against that rule while answering this question: thirteen had no `Remaining:` sentence, and
-four used a qualifier as their state. One, `EVAL-01`, was already satisfied — the verdict carries `counts` and
-`checks`, the record stores `failingCheckIds`, and `gate.test.ts` asserts both — so it was re-scoped with that evidence
-rather than "fixed" again.
+| Cluster | Rows | Members |
+|---|---|---|
+| One declaration per concept | 7 | `SRV-EX-01`, `VER-04`, `VER-09`, `CAT-04`, `SEED-06`, `LAY-06`, `SRV-DO-01` |
+| Parse at the boundary | 4 | `CON-06`, `CAT-03`, `CON-03`, `CON-01` |
+| Declare a capability | 3 | `CAT-07`, `CAT-02`, `CAT-06` |
+| One owner for a lifecycle or ledger | 6 | `EVAL-11`, `SEED-05`, `SRV-CX-03`, `DOC-01`, `SRV-CM-05`, `EVAL-10` |
+| Bound a resource | 8 | `SRV-C-11`, `CLI-06`, `EXT-11`, `SRV-CM-10`, `SRV-ID-10`, `SRV-C-06`, `SRV-C-10`, `EXT-06` |
+| One owner for identity and credentials | 4 | `SRV-ID-11`, `AUTH-02`, `SRV-ID-08`, `SRV-ID-05` |
+| Client layering | 4 | `CLI-04`, `CLI-02`, `CLI-05`, `CLI-10` |
+| Observability completeness | 2 | `BSDK-09`, `SRV-C-09` |
+| Error taxonomy sweep | 1 | `SRV-C-05` |
+| Migration and retry hygiene | 2 | `SRV-EX-06`, `SRV-DO-07` |
+| Single large items | 3 | `EVAL-03`, `SRV-EX-11`, `SRV-C-01` |
+| Gated or singleton (below) | 48 | see the list |
+
+### Order within each cluster
+
+- **One declaration per concept** — SRV-EX-01 + VER-04 first (the corpus's own "no vertical contract" root cause), then VER-09 as the contract test, then CAT-04 (pack versioning), then SEED-06 + LAY-06.
+- **Parse at the boundary** — CON-06 (two records) → CAT-03 (vocabulary parity) → CON-03 (route constants) → CON-01's 296 casts, batched by family.
+- **Declare a capability** — CAT-07 (three capabilities: chrome, sessionBound, paginationAware) → CAT-02 (20 declarations, mechanical) → CAT-06 (render-time parse).
+- **One owner for a lifecycle or ledger** — EVAL-11 (extract runEval) → SEED-05 (nine helpers) → SRV-CX-03 + DOC-01 as one model change → SRV-CM-05 remainder → EVAL-10.
+- **Bound a resource** — SRV-C-11 + CLI-06 (module slots) → EXT-11 + SRV-CM-10 (caches) → SRV-ID-10 (paging) → SRV-C-06 + SRV-C-10 (boot) → EXT-06 (worker pool).
+- **One owner for identity and credentials** — SRV-ID-11 (one reader) → AUTH-02 (additive permissions) → SRV-ID-08 (compensation) → SRV-ID-05 (split).
+- **Client layering** — CLI-04 (introduce src/data/, move one fetcher family) → CLI-02 (permission field) → CLI-05 (registry composition) → CLI-10 (title).
+- **Observability completeness** — BSDK-09 (trivial) → SRV-C-09 (preload + request id propagation).
+- **Error taxonomy sweep** — Three domains per round, each with a counter at the site that knows what failed.
+- **Migration and retry hygiene** — SRV-EX-06 (one RetryPolicy) → SRV-DO-07 (expand/contract per migration).
+- **Single large items** — EVAL-03 (Observation seam) → SRV-EX-11 (discriminated union) → SRV-C-01 (bootstrap split, needs §42).
+
+### Sequencing across clusters
+
+1. **One declaration per concept** first: it is the root cause the corpus itself names, and its comparison harness is reused by three later clusters.
+2. **Parse at the boundary** next: CAT-03's parity test is a one-round win that makes the CON sweep mechanical.
+3. **Capability** and **lifecycle** alternate; both need a small design statement before code, so they should not share a round.
+4. **Bound a resource** is the cheapest cluster and absorbs the slack at the end of a round.
+5. **Error taxonomy** is the only cluster batched by domain rather than by concept.
+6. The three **single large items** get dedicated rounds, in the listed order.
+
+### What grouping does not change
+
+The loop is still one issue in flight. A cluster is a plan, not a licence to commit several issues at once. What it changes is that consecutive rounds share a design vocabulary, so the second row in a cluster is faster than the first and its test reuses the first's harness.
+
+### The 48 gated or singleton rows
+
+`AUTH-05`, `AUTH-08`, `BSDK-02`, `BSDK-10`, `CAT-05`, `CLI-01`, `CLI-03`, `CLI-09`, `CON-02`, `CON-05`, `EVAL-08`, `EXT-01`, `EXT-02`, `EXT-12`, `SEED-01`, `SEED-02`, `SHD-01`, `SHD-02`, `SRV-C-02`, `SRV-C-03`, `SRV-C-04`, `SRV-C-08`, `SRV-CM-03`, `SRV-CM-12`, `SRV-CX-02`, `SRV-CX-09`, `SRV-DO-04`, `SRV-DO-05`, `SRV-DO-08`, `SRV-DO-09`, `SRV-DO-10`, `SRV-DO-12`, `SRV-EX-02`, `SRV-EX-04`, `SRV-EX-08`, `SRV-EX-09`, `SRV-EX-12`, `SRV-ID-02`, `SRV-ID-04`, `SRV-ID-07`, `VER-03`, `VER-05`, `VER-06`, `VER-07`, `VER-08`, `WRK-01`, `WRK-06`, `WRK-10`
+
+Each is gated on the owner (see §49) or is a small singleton that will be taken in sequence. None of them is forgotten: this list is generated from the register, so a row cannot fall out of the plan by being overlooked.
