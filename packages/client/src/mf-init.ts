@@ -37,10 +37,12 @@ export function initMfRuntime(): void {
       },
     },
     "@json-render/core": {
-      version: "0.19.0",
+      // Kept equal to the installed package: a lower advertised version lets a remote resolve against a minor it was
+      // not built for (CLI-03).
+      version: "0.20.0",
       shareConfig: {
         singleton: true,
-        requiredVersion: "^0.19.0",
+        requiredVersion: "^0.20.0",
         eager: true,
       },
       get: async () => {
@@ -49,10 +51,11 @@ export function initMfRuntime(): void {
       },
     },
     "@json-render/react": {
-      version: "0.19.0",
+      // Equal to the installed package, like the rest of the share table (CLI-03).
+      version: "0.20.0",
       shareConfig: {
         singleton: true,
-        requiredVersion: "^0.19.0",
+        requiredVersion: "^0.20.0",
         eager: true,
       },
       get: async () => {

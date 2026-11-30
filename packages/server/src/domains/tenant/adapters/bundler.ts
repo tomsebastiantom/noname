@@ -53,11 +53,11 @@ const sharedDeps = {
   },
   "@json-render/core": {
     singleton: true,
-    requiredVersion: "^0.19.0",
+    requiredVersion: "^0.20.0",
   },
   "@json-render/react": {
     singleton: true,
-    requiredVersion: "^0.19.0",
+    requiredVersion: "^0.20.0",
   },
 };
 
