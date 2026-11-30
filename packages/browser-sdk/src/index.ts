@@ -1,6 +1,6 @@
 import { createIdentity } from "./core/identity";
 import { setDebug } from "./core/logger";
-import { isBot, respectDNT } from "./core/privacy";
+import { isBot, trackingForbidden } from "./core/privacy";
 import { getOrCreateSession } from "./core/session";
 import { disabledBrowserSDK } from "./disabled";
 import { createAnalyticsModule } from "./modules/analytics";
@@ -30,7 +30,8 @@ export async function init(options: BrowserSDKOptions): Promise<BrowserSDK> {
   setDebug(options.debug ?? false);
 
   // Opt-out is a normal outcome, not an error: the caller gets a disabled SDK it can hold without a try/catch.
-  if (isBot() || (options.privacy?.respectDNT !== false && respectDNT())) {
+  // GPC and DNT are consulted separately, so a caller can honour one without the other (BSDK-02).
+  if (isBot() || trackingForbidden(options.privacy)) {
     return disabledBrowserSDK();
   }
 

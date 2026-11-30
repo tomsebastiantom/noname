@@ -95,7 +95,6 @@ export function initBrowserObservability(): Promise<void> {
     try {
       sdk = await init({
         getHeaders,
-        privacy: { respectDNT: false },
         replay: { sampleRate: isLocalDevHost() ? 1 : 0 },
         trace: { propagateFetch: true },
       });

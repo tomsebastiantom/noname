@@ -37,7 +37,7 @@
   ],
   "BSDK-02": [
     "PARTIAL",
-    "Verified 2026-11-29: `breadcrumbsEnabled` (types.ts:149) and `respectGPC` (types.ts:182) are declared and never referenced by the implementation; other option leaves are consumed."
+    "2026-11-30: the privacy signals are honoured, separately. `privacy.ts` exports `dntRequested`, `gpcRequested` and `trackingForbidden({respectDNT, respectGPC})` instead of one folded function, so `privacy.respectGPC` now has an effect and a caller can honour one signal without the other; both default to respecting the signal, because an opt-out is the safe default for telemetry. The SDK consults the pair at construction, and the platform's own wiring no longer passes `respectDNT: false` — that line turned the only privacy gate off. Tests: browser-sdk/core/privacy.test.ts (each signal read separately, either one forbids tracking by default, one honoured while the other is waived, a missing navigator is not an opt-out) — the GPC cases fail on the parent. Remaining: the eight `enabled` leaves in the options bag (`analytics.enabled`, `errors.enabled`, `errors.breadcrumbsEnabled`, `trace.enabled`, `performance.enabled`, `flags.enabled`, `replay.enabled`) are still accepted and never consulted, so \"disable telemetry\" by option remains a no-op; that needs one normalized config that every factory reads, which is the finding's root cause."
   ],
   "BSDK-03": [
     "FIXED",
