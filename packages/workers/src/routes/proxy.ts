@@ -20,9 +20,9 @@ import {
   proxyWebSocketToOrigin,
 } from "./proxy-websocket";
 import { routeIsPublic } from "./public-routes";
+import { isResolveSlugRoute, policyFor, prefersOptionalAuth } from "./route-manifest";
 
 /** `/api/edge/schema/:siteId` — the schema response is permission-projected and needs the caller's token. */
-const EDGE_SCHEMA_PATH = /^\/api\/edge\/schema\/[^/]+$/;
 
 import { resolveProxyOrg } from "./resolve-proxy-org";
 import {
@@ -55,10 +55,6 @@ async function fetchUpstream(target: string, init: RequestInit, method: string):
   throw lastError;
 }
 
-function isResolveSlugPath(pathname: string): boolean {
-  return /^\/api\/tenants\/resolve\/[^/]+$/.test(pathname);
-}
-
 function hasStreamTicket(url: URL): boolean {
   if (!url.searchParams.has("stream_ticket")) return false;
   return url.pathname === "/api/flags/stream" || url.pathname === "/api/notifications/stream";
@@ -72,20 +68,15 @@ function hasCollabTicket(url: URL): boolean {
  * Routes that accept a caller without a credential.
  *
  * After stage 2 of docs/2026-11-21/RFC-EDGE-IDENTITY-ASSERTION.md both lanes have the *same* contract: the edge
- * verifies whatever credential is present, signs an identity assertion, and forwards **no** bearer token. The
- * schema read used to be the exception because the origin needed the token to resolve permissions; it now resolves
- * them from the asserted role set, so the exception is gone rather than merely hidden in a boolean.
+ * verifies whatever credential is present, signs an identity assertion, and forwards **no** bearer token. Which
+ * paths those are is declared in the route manifest, not re-derived here.
  */
 function acceptsAnonymousCaller(method: string, pathname: string): boolean {
-  if (method === "GET" && EDGE_SCHEMA_PATH.test(pathname)) return true;
-  return method === "POST" && pathname.toLowerCase() === "/api/capabilities/commerce.checkout";
+  return prefersOptionalAuth(method, pathname);
 }
 
 function forwardsSessionId(method: string, pathname: string): boolean {
-  return (
-    (method === "GET" && /^\/api\/edge\/schema\/[^/]+$/.test(pathname)) ||
-    (method === "POST" && pathname === "/api/edge/experience/rendered")
-  );
+  return policyFor(method, pathname)?.forwardSessionId ?? false;
 }
 
 function stripAccessToken(search: string): string {
@@ -147,7 +138,7 @@ export function createApiProxyRoutes() {
        * the edge try to resolve a JWT that cannot exist yet and fail the request outright (observed: 500, while the
        * proxy's own failure path returns 502 — so the throw was before the fetch).
        */
-      const publicLookup = isResolveSlugPath(pathname);
+      const publicLookup = isResolveSlugRoute(pathname);
 
       if (editMode) {
         const auth = await resolveJwt(c.req.raw, c.env);
@@ -204,7 +195,7 @@ export function createApiProxyRoutes() {
         );
       }
 
-      if (resolution.kind === "missing" && !isResolveSlugPath(pathname)) {
+      if (resolution.kind === "missing" && !isResolveSlugRoute(pathname)) {
         if (streamTicketBypass || collabTicketBypass || flagsTicketBypass || publishableKeyBypass) {
           return c.json({ error: "Invalid ticket, key, or org id required" }, 401);
         }

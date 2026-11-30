@@ -1,23 +1,19 @@
-/** Paths where org comes from edge Host/JWT — strip client orgId before API forward. */
+import { policyFor } from "./route-manifest";
 
-const STRIP_BODY_ORG_POST = [
-  /^\/api\/analytics\/track$/,
-  /^\/api\/analytics\/error$/,
-  /^\/api\/analytics\/replay$/,
-  /^\/api\/flags\/evaluate$/,
-] as const;
-
-const STRIP_QUERY_ORG_GET = [/^\/api\/flags\/stream$/] as const;
-
+/**
+ * Strip a client-supplied `orgId` before forwarding to the origin.
+ *
+ * Whether a path strips the body or the query is part of the route manifest now; these helpers only apply it.
+ */
 export function shouldStripBodyOrg(pathname: string, method: string): boolean {
-  return method === "POST" && STRIP_BODY_ORG_POST.some((re) => re.test(pathname));
+  return policyFor(method, pathname)?.stripOrg === "body";
 }
 
 export function shouldStripQueryOrg(pathname: string, method: string): boolean {
-  return method === "GET" && STRIP_QUERY_ORG_GET.some((re) => re.test(pathname));
+  return policyFor(method, pathname)?.stripOrg === "query";
 }
 
-/** Remove orgId from public SDK JSON bodies — edge already resolved org into x-org-id. */
+/** Remove orgId from public SDK JSON bodies — the edge already resolved the org into `x-org-id`. */
 export function stripOrgFromPublicJsonBody(pathname: string, bodyText: string): string {
   if (!bodyText.trim()) return bodyText;
 
@@ -28,6 +24,7 @@ export function stripOrgFromPublicJsonBody(pathname: string, bodyText: string): 
     return bodyText;
   }
 
+  // Flag evaluation carries the org inside `context`; everything else at the top level.
   if (pathname === "/api/flags/evaluate" && parsed && typeof parsed === "object") {
     const body = parsed as Record<string, unknown>;
     if (body.context && typeof body.context === "object" && body.context !== null) {
@@ -49,7 +46,7 @@ export function stripOrgFromPublicJsonBody(pathname: string, bodyText: string): 
   return bodyText;
 }
 
-/** Drop orgId query param — server uses x-org-id from edge only. */
+/** Drop the orgId query param — the server trusts only the edge's `x-org-id`. */
 export function stripOrgFromSearch(pathname: string, search: string): string {
   if (!search || !shouldStripQueryOrg(pathname, "GET")) {
     return search;

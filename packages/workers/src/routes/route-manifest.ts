@@ -1,0 +1,388 @@
+/**
+ * What a path *is* — one table.
+ *
+ * Four tables used to answer this independently (`PUBLIC_ROUTES`, the proxy's path checks, `siteIdFromPath`,
+ * `strip-public-org`), so adding a tenant-scoped route meant editing four files and missing one failed silently: a
+ * path could be public for auth, yet resolve its org from Host instead of the path, while leaving a client `orgId`
+ * in the forwarded body (WRK-05).
+ *
+ * Every entry declares the whole policy. The concerns derive from this table; none of them re-derives the path.
+ */
+export interface RoutePolicy {
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "*";
+  pattern: RegExp;
+  /** Skip the JWT requirement entirely (anonymous caller). */
+  public: boolean;
+  /** A presented credential must still validate, but is not required. */
+  optionalAuth: boolean;
+  /** Where the tenant comes from: a path capture named `siteId`, the Host header, or the JWT. */
+  orgFrom: "path" | "host" | "jwt" | "none";
+  /** Drop a client-supplied `orgId` before forwarding (the edge resolved the org). */
+  stripOrg: "body" | "query" | "none";
+  /** The slug-resolution entry point itself: no org required, no org to sign. */
+  resolveSlug: boolean;
+  /** Forward the browser session id to the origin (schema reads and render attribution). */
+  forwardSessionId: boolean;
+}
+
+const GET = "GET" as const;
+const POST = "POST" as const;
+
+export const ROUTE_POLICIES: readonly RoutePolicy[] = [
+  // --- storefront + tenant discovery (anonymous) -------------------------------------------------
+  {
+    method: GET,
+    pattern: /^\/api\/edge\/schema\/(?<siteId>[^/]+)$/,
+    public: true,
+    optionalAuth: true,
+    orgFrom: "path",
+    stripOrg: "none",
+    resolveSlug: false,
+    forwardSessionId: true,
+  },
+  {
+    method: GET,
+    pattern: /^\/api\/tenants\/resolve\/(?<siteId>[^/]+)$/,
+    public: true,
+    optionalAuth: false,
+    orgFrom: "none",
+    stripOrg: "none",
+    resolveSlug: true,
+    forwardSessionId: false,
+  },
+  {
+    method: GET,
+    pattern: /^\/api\/tenants\/(?<siteId>[^/]+)\/bootstrap$/,
+    public: true,
+    optionalAuth: false,
+    orgFrom: "path",
+    stripOrg: "none",
+    resolveSlug: false,
+    forwardSessionId: false,
+  },
+
+  // --- auth flows (anonymous; org from the path segment) -----------------------------------------
+  {
+    method: GET,
+    pattern: /^\/api\/auth\/(?<siteId>[^/]+)\/config$/,
+    public: true,
+    optionalAuth: false,
+    orgFrom: "path",
+    stripOrg: "none",
+    resolveSlug: false,
+    forwardSessionId: false,
+  },
+  {
+    method: GET,
+    pattern: /^\/api\/auth\/(?<siteId>[^/]+)\/idp\/[^/]+\/start$/,
+    public: true,
+    optionalAuth: false,
+    orgFrom: "path",
+    stripOrg: "none",
+    resolveSlug: false,
+    forwardSessionId: false,
+  },
+  {
+    method: POST,
+    pattern: /^\/api\/auth\/(?<siteId>[^/]+)\/login$/,
+    public: true,
+    optionalAuth: false,
+    orgFrom: "path",
+    stripOrg: "none",
+    resolveSlug: false,
+    forwardSessionId: false,
+  },
+  {
+    method: POST,
+    pattern: /^\/api\/auth\/(?<siteId>[^/]+)\/register$/,
+    public: true,
+    optionalAuth: false,
+    orgFrom: "path",
+    stripOrg: "none",
+    resolveSlug: false,
+    forwardSessionId: false,
+  },
+  {
+    method: POST,
+    pattern: /^\/api\/auth\/(?<siteId>[^/]+)\/password-reset\/request$/,
+    public: true,
+    optionalAuth: false,
+    orgFrom: "path",
+    stripOrg: "none",
+    resolveSlug: false,
+    forwardSessionId: false,
+  },
+  {
+    method: POST,
+    pattern: /^\/api\/auth\/(?<siteId>[^/]+)\/password-reset\/confirm$/,
+    public: true,
+    optionalAuth: false,
+    orgFrom: "path",
+    stripOrg: "none",
+    resolveSlug: false,
+    forwardSessionId: false,
+  },
+  {
+    method: POST,
+    pattern: /^\/api\/auth\/(?<siteId>[^/]+)\/mfa\/verify$/,
+    public: true,
+    optionalAuth: false,
+    orgFrom: "path",
+    stripOrg: "none",
+    resolveSlug: false,
+    forwardSessionId: false,
+  },
+  {
+    method: POST,
+    pattern: /^\/api\/auth\/(?<siteId>[^/]+)\/callback$/,
+    public: true,
+    optionalAuth: false,
+    orgFrom: "path",
+    stripOrg: "none",
+    resolveSlug: false,
+    forwardSessionId: false,
+  },
+
+  // --- browser SDK ingest (anonymous; org from Host, client orgId stripped) -----------------------
+  {
+    method: POST,
+    pattern: /^\/api\/analytics\/track$/,
+    public: true,
+    optionalAuth: false,
+    orgFrom: "host",
+    stripOrg: "body",
+    resolveSlug: false,
+    forwardSessionId: false,
+  },
+  {
+    method: POST,
+    pattern: /^\/api\/analytics\/error$/,
+    public: true,
+    optionalAuth: false,
+    orgFrom: "host",
+    stripOrg: "body",
+    resolveSlug: false,
+    forwardSessionId: false,
+  },
+  {
+    method: POST,
+    pattern: /^\/api\/analytics\/replay$/,
+    public: true,
+    optionalAuth: false,
+    orgFrom: "host",
+    stripOrg: "body",
+    resolveSlug: false,
+    forwardSessionId: false,
+  },
+  {
+    method: POST,
+    pattern: /^\/api\/flags\/evaluate$/,
+    public: true,
+    optionalAuth: false,
+    orgFrom: "host",
+    stripOrg: "body",
+    resolveSlug: false,
+    forwardSessionId: false,
+  },
+
+  // --- flags: public metadata, SSE, ticket minting -----------------------------------------------
+  {
+    method: GET,
+    pattern: /^\/api\/flags\/public$/,
+    public: true,
+    optionalAuth: false,
+    orgFrom: "host",
+    stripOrg: "none",
+    resolveSlug: false,
+    forwardSessionId: false,
+  },
+  {
+    method: GET,
+    pattern: /^\/api\/flags\/stream$/,
+    public: true,
+    optionalAuth: false,
+    orgFrom: "host",
+    stripOrg: "query",
+    resolveSlug: false,
+    forwardSessionId: false,
+  },
+  {
+    method: POST,
+    pattern: /^\/api\/flags\/stream\/ticket$/,
+    public: true,
+    optionalAuth: false,
+    orgFrom: "host",
+    stripOrg: "none",
+    resolveSlug: false,
+    forwardSessionId: false,
+  },
+
+  // --- provider callbacks (public; the provider's own signature is the credential) ---------------
+  {
+    method: POST,
+    pattern: /^\/api\/webhooks\/inbound\/[^/]+$/,
+    public: true,
+    optionalAuth: false,
+    orgFrom: "none",
+    stripOrg: "none",
+    resolveSlug: false,
+    forwardSessionId: false,
+  },
+  {
+    method: POST,
+    pattern: /^\/api\/notifications\/webhooks\/[^/]+$/,
+    public: true,
+    optionalAuth: false,
+    orgFrom: "none",
+    stripOrg: "none",
+    resolveSlug: false,
+    forwardSessionId: false,
+  },
+  {
+    method: GET,
+    pattern: /^\/api\/notifications\/unsubscribe\/[^/]+$/,
+    public: true,
+    optionalAuth: false,
+    orgFrom: "none",
+    stripOrg: "none",
+    resolveSlug: false,
+    forwardSessionId: false,
+  },
+  {
+    method: POST,
+    pattern: /^\/api\/notifications\/unsubscribe\/[^/]+$/,
+    public: true,
+    optionalAuth: false,
+    orgFrom: "none",
+    stripOrg: "none",
+    resolveSlug: false,
+    forwardSessionId: false,
+  },
+  {
+    method: POST,
+    pattern: /^\/api\/notifications\/contact\/timezone$/,
+    public: true,
+    optionalAuth: false,
+    orgFrom: "host",
+    stripOrg: "none",
+    resolveSlug: false,
+    forwardSessionId: false,
+  },
+  {
+    method: POST,
+    pattern: /^\/api\/integrations\/nango\/webhook$/,
+    public: true,
+    optionalAuth: false,
+    orgFrom: "none",
+    stripOrg: "none",
+    resolveSlug: false,
+    forwardSessionId: false,
+  },
+  {
+    method: POST,
+    pattern: /^\/api\/integrations\/nango\/incoming$/,
+    public: true,
+    optionalAuth: false,
+    orgFrom: "none",
+    stripOrg: "none",
+    resolveSlug: false,
+    forwardSessionId: false,
+  },
+
+  // --- capabilities: publishable key at origin; **checkout only** also accepts an optional JWT ----
+  {
+    method: POST,
+    pattern: /^\/api\/capabilities\/commerce\.checkout$/,
+    public: true,
+    optionalAuth: true,
+    orgFrom: "host",
+    stripOrg: "none",
+    resolveSlug: false,
+    forwardSessionId: false,
+  },
+  {
+    method: POST,
+    pattern: /^\/api\/capabilities\/[^/]+$/,
+    public: true,
+    optionalAuth: false,
+    orgFrom: "host",
+    stripOrg: "none",
+    resolveSlug: false,
+    forwardSessionId: false,
+  },
+
+  // --- render attribution (authenticated; forwards the session id) --------------------------------
+  {
+    method: POST,
+    pattern: /^\/api\/edge\/experience\/rendered$/,
+    public: false,
+    optionalAuth: false,
+    orgFrom: "host",
+    stripOrg: "none",
+    resolveSlug: false,
+    forwardSessionId: true,
+  },
+
+  // --- preview exit: deletes only the caller's own cookie ------------------------------------------
+  {
+    method: POST,
+    pattern: /^\/api\/preview\/exit$/,
+    public: true,
+    optionalAuth: false,
+    orgFrom: "none",
+    stripOrg: "none",
+    resolveSlug: false,
+    forwardSessionId: false,
+  },
+
+  // --- operational endpoints --------------------------------------------------------------------
+  {
+    method: GET,
+    pattern: /^\/health$/,
+    public: true,
+    optionalAuth: false,
+    orgFrom: "none",
+    stripOrg: "none",
+    resolveSlug: false,
+    forwardSessionId: false,
+  },
+  {
+    method: GET,
+    pattern: /^\/\.well-known\/jwks\.json$/,
+    public: true,
+    optionalAuth: false,
+    orgFrom: "none",
+    stripOrg: "none",
+    resolveSlug: false,
+    forwardSessionId: false,
+  },
+];
+
+/** The policy for this method+path, or `null` when the route is authenticated (the default). */
+export function policyFor(method: string, pathname: string): RoutePolicy | null {
+  const upper = method.toUpperCase();
+  for (const policy of ROUTE_POLICIES) {
+    if (policy.method !== "*" && policy.method !== upper) continue;
+    if (policy.pattern.test(pathname)) return policy;
+  }
+  return null;
+}
+
+/** The `siteId` capture for a policy that takes the org from the path. */
+export function siteIdFromPolicy(policy: RoutePolicy, pathname: string): string {
+  if (policy.orgFrom !== "path") return "";
+  const match = policy.pattern.exec(pathname);
+  return match?.groups?.siteId?.trim() ?? "";
+}
+
+export function isPublicRoute(method: string, pathname: string): boolean {
+  return policyFor(method, pathname)?.public ?? false;
+}
+
+export function isResolveSlugRoute(pathname: string): boolean {
+  return policyFor(GET, pathname)?.resolveSlug ?? false;
+}
+
+export function prefersOptionalAuth(method: string, pathname: string): boolean {
+  return policyFor(method, pathname)?.optionalAuth ?? false;
+}

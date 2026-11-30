@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { parseToken } from "../auth";
 import { createApiProxyRoutes } from "./proxy";
-import { PUBLIC_ROUTES } from "./public-routes";
+import { ROUTE_POLICIES } from "./route-manifest";
 
 vi.mock("../auth", () => ({
   parseToken: vi.fn(),
@@ -219,12 +219,12 @@ describe("API proxy optional authentication", () => {
 /**
  * Audit 0.3 — regression coverage for the forged-JWT path (report 05 §7.3).
  *
- * The original chain was: a PUBLIC_ROUTES entry skipped the edge JWT check, so a
+ * The original chain was: a ROUTE_POLICIES entry skipped the edge JWT check, so a
  * token whose payload *claimed* `admin` was decoded and its claims were HMAC-signed
  * into `x-user-id`/`x-role`, and the origin trusts those headers as verified identity.
  *
  * The invariant is therefore: an unverifiable credential must never be trusted.
- * Iterating `PUBLIC_ROUTES` (rather than a hand-picked list) means a newly added
+ * Iterating `ROUTE_POLICIES` (rather than a hand-picked list) means a newly added
  * public route is covered automatically; `samplePathFor` throws on a pattern it
  * cannot sample so an unsupported shape fails loudly instead of being skipped.
  */
@@ -234,7 +234,12 @@ describe("edge public routes never trust an unverifiable credential (audit 0.3)"
       .replace(/^\^/, "")
       .replace(/\$$/, "")
       .replace(/\\\//g, "/")
-      .replace(/\[\^\/\]\+/g, "sample");
+      .replace(/\[\^\/\]\+/g, "sample")
+      .replace(/\\\./g, ".")
+      // Named captures (`(?<siteId>…)`) are part of the route manifest now; sample their body.
+      .replace(/\(\?<[a-zA-Z]+>/g, "(")
+      .replace(/\(/g, "")
+      .replace(/\)/g, "");
     if (path.includes("[") || path.includes("\\") || /[(){}|^$*+?]/.test(path)) {
       throw new Error(`cannot derive a sample path from ${String(pattern)}; extend samplePathFor`);
     }
@@ -269,7 +274,7 @@ describe("edge public routes never trust an unverifiable credential (audit 0.3)"
     vi.mocked(parseToken).mockResolvedValue({ kind: "none" });
   });
 
-  for (const { method, pattern } of PUBLIC_ROUTES) {
+  for (const { method, pattern } of ROUTE_POLICIES) {
     const path = samplePathFor(pattern);
 
     it(`${method} ${path} does not sign forged role claims into identity`, async () => {

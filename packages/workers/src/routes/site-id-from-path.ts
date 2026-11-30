@@ -1,14 +1,15 @@
-/** /api/edge/schema/:siteId, /api/tenants/:siteId/..., or /api/auth/:siteId/... */
+import { policyFor, type RoutePolicy, siteIdFromPolicy } from "./route-manifest";
+
+/**
+ * `/api/edge/schema/:siteId`, `/api/tenants/:siteId/…`, `/api/auth/:siteId/…` — the tenant segment.
+ *
+ * Derived from the route manifest instead of three hand-split shapes, so a path that declares its org comes from
+ * the path cannot be missed here (WRK-05).
+ */
 export function siteIdFromPath(pathname: string): string {
-  const parts = pathname.split("/").filter(Boolean);
-  if (parts[0] === "api" && parts[1] === "edge" && parts[2] === "schema" && parts[3]) {
-    return parts[3];
-  }
-  if (parts[0] === "api" && parts[1] === "tenants" && parts[2] && parts[2] !== "resolve") {
-    return parts[2];
-  }
-  if (parts[0] === "api" && parts[1] === "auth" && parts[2]) {
-    return parts[2];
+  for (const method of ["GET", "POST"] as const) {
+    const policy: RoutePolicy | null = policyFor(method, pathname);
+    if (policy?.orgFrom === "path") return siteIdFromPolicy(policy, pathname);
   }
   return "";
 }
