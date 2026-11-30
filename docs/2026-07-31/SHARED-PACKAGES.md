@@ -95,7 +95,7 @@ If any answer is no → keep logic in server domain or use the API.
 | Extension UI + catalog | `@noname/extensions` — client MF bundle |
 | Browser telemetry | `@noname/browser-sdk` — client only |
 | Flags, analytics, machines, tenant, agent | Server only; admin UI via HTTP |
-| Cross-domain server helpers | `packages/server/src/shared/` (not an npm package) |
+| Cross-domain server helpers | `packages/server/src/platform/` (not an npm package) |
 
 ---
 
@@ -128,7 +128,7 @@ If any answer is no → keep logic in server domain or use the API.
 | CMS labels, locale, ref parsing | `@noname/documents` |
 | React components or hooks | `@noname/client` |
 | HTTP clients, `fetch` wrappers | Consumer package or `@noname/auth` |
-| Config, env readers | Server domain or `packages/server/src/shared/` |
+| Config, env readers | Server domain or `packages/server/src/platform/` |
 
 **Before adding a new export:** grep for duplicates. Two copies → fix drift locally or defer.
 

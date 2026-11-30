@@ -9,7 +9,7 @@
 
 ## Current shape (one paragraph)
 
-pnpm monorepo: **`@noname/server`** (Hono monolith) is the system of record; **`@noname/client`** and **`@noname/workers`** call it over HTTP; **`@noname/auth`**, **`@noname/documents`**, and **`@noname/shared`** are cross-runtime libraries. Server boot wires domains manually — **documents** is the hub via **`documents/contracts.ts`**. Cross-cutting code lives in `packages/server/src/shared/`. **`domain-events.ts`** + `ALL_DOMAIN_EVENTS` feed analytics. Auth at **`/api/auth/:orgId/*`**; tenant catalog at **`/api/tenants/:id/*`**.
+pnpm monorepo: **`@noname/server`** (Hono monolith) is the system of record; **`@noname/client`** and **`@noname/workers`** call it over HTTP; **`@noname/auth`**, **`@noname/documents`**, and **`@noname/shared`** are cross-runtime libraries. Server boot wires domains manually — **documents** is the hub via **`documents/contracts.ts`**. Cross-cutting code lives in `packages/server/src/platform/`. **`domain-events.ts`** + `ALL_DOMAIN_EVENTS` feed analytics. Auth at **`/api/auth/:orgId/*`**; tenant catalog at **`/api/tenants/:id/*`**.
 
 **Full good/bad pattern audit:** [`ARCHITECTURE-AUDIT.md`](./ARCHITECTURE-AUDIT.md)
 

@@ -1,8 +1,8 @@
 import { Worker } from "bullmq";
-import { BULLMQ_QUEUES } from "../../shared/bullmq-queues";
-import { registerBullmqWorker } from "../../shared/bullmq-workers";
-import { getRedisConnection } from "../../shared/redis";
-import { workersEnabled } from "../../shared/worker-runtime";
+import { BULLMQ_QUEUES } from "../../platform/bullmq-queues";
+import { registerBullmqWorker } from "../../platform/bullmq-workers";
+import { getRedisConnection } from "../../platform/redis";
+import { workersEnabled } from "../../platform/worker-runtime";
 import type { BroadcastJobData } from "./broadcast-queue";
 import type { NotificationsService } from "./ports";
 

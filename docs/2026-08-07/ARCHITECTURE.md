@@ -163,7 +163,7 @@ The editor session context is actually well-designed (stable action ref, split d
 
 ## Shared packages / cross-cutting
 
-- **HMAC sign/verify duplicated across runtimes with no shared contract test.** Worker (`packages/workers/src/hmac.ts:27-37`) and server (`packages/server/src/shared/org.ts:27-36`) independently implement the same `orgId:userId:role` HMAC-SHA256 scheme. No shared test vectors — a change to one side alone would silently break edge auth.
+- **HMAC sign/verify duplicated across runtimes with no shared contract test.** Worker (`packages/workers/src/hmac.ts:27-37`) and server (`packages/server/src/platform/org.ts:27-36`) independently implement the same `orgId:userId:role` HMAC-SHA256 scheme. No shared test vectors — a change to one side alone would silently break edge auth.
 - **`catalogProps` helper triplicated**: `packages/client/src/schemas/shared.ts:4-11`, `packages/extensions/src/catalog-props.ts:4-11` (identical, with a comment explaining why it can't be imported — extensions can't depend on client), and a third, simplified inline copy in `scripts/seed/demo.ts:36-39`.
 - **Scripts import server/client internals directly**, crossing package boundaries that don't exist for anyone else: `scripts/seed/demo.ts`, `demo-users.ts`, `demo-commerce.ts`, `test-integrations-vault.ts` all import from `packages/server/src/domains/auth/adapters/zitadel/*` and `packages/client/src/core/login-form-labels` by relative path instead of a published interface. `scripts/seed/demo.ts` itself is 2,191 lines.
 

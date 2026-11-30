@@ -17,7 +17,7 @@ notifications,forms}`, `packages/verticals/src/commerce`, `deploy/**`, `scripts/
   timestamp in the original 36-table baseline is `timestamp` (no time zone) while only migrations from
   0010 onward use `timestamptz`. Isolation is a code convention (`org_id` in every `WHERE`), enforced at
   exactly one place — the edge HMAC header — which is itself optional when `WORKER_SERVER_SECRET` is
-  unset ([`shared/org.ts:64-76`](../../../packages/server/src/shared/org.ts)).
+  unset ([`shared/org.ts:64-76`](../../../packages/server/src/platform/org.ts)).
 - **Analytics is the best-built subsystem in the reviewed scope, and still not safe under abuse.**
   Browser batch → BullMQ job carrying a 500-event batch → one ClickHouse `INSERT` per job, 5 attempts
   with exponential backoff, 90-day TTL, org-scoped reads. But `MergeTree` with no dedup on `event_id`, a
@@ -247,7 +247,7 @@ only indexed JSONB path in the schema; everything else that reads JSONB is a seq
 | 59 tables / 8 FKs / no RLS | `packages/server/drizzle/0000_baseline.sql:491`, all `0*.sql`; repo-wide search for `pgPolicy|CREATE POLICY` returns nothing |
 | `org_id text`, no FK to registry | `packages/server/drizzle/0000_baseline.sql:9`, `0010_neat_beyonder.sql:1-10` |
 | Naive timestamps in baseline | `packages/server/drizzle/0000_baseline.sql:13,45` vs `0010_neat_beyonder.sql:9` (`timestamptz`) |
-| Conditional identity trust | `packages/server/src/shared/org.ts:64-76` |
+| Conditional identity trust | `packages/server/src/platform/org.ts:64-76` |
 | Read guards per route | `packages/server/src/domains/analytics/routes/query.ts:45-148` |
 | Global client-op dedup | `packages/server/drizzle/0000_baseline.sql:495`; `packages/server/src/domains/documents/adapters/postgres.ts:369-383` |
 | Untenanted transitions | `packages/server/src/domains/machines/adapters/postgres.ts:315-333`; `0000_baseline.sql:156` |
@@ -265,7 +265,7 @@ only indexed JSONB path in the schema; everything else that reads JSONB is a seq
 | Broken schema config | `packages/server/drizzle.config.ts:11,18`; `packages/server/dist/domains/webhooks/inbound-schema.d.ts` |
 | No backups / PgBouncer | `deploy/**`, `scripts/**` (no `pg_dump|pgbackrest|wal-g|backup` match); `docs/2026-11-21/DECISIONS-AND-SCOPE.md:60` |
 | Single-node infra + limits | `deploy/base/infra/postgres.yaml:44,53,89`; `clickhouse.yaml:16,25,57` |
-| Retention coverage | `packages/server/src/shared/retention.ts:5-19`; `forms/adapters/postgres.ts:146-168` |
+| Retention coverage | `packages/server/src/platform/retention.ts:5-19`; `forms/adapters/postgres.ts:146-168` |
 
 ---
 

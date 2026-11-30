@@ -1,4 +1,4 @@
-import { DomainError, UnauthorizedError } from "../../../../shared/domain-error";
+import { DomainError, UnauthorizedError } from "../../../../platform/domain-error";
 
 /**
  * Map a ZITADEL failure to an error the API may show a caller.

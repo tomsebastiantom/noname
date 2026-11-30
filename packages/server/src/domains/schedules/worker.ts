@@ -1,8 +1,8 @@
 import { Worker } from "bullmq";
-import { BULLMQ_QUEUES } from "../../shared/bullmq-queues";
-import { registerBullmqWorker } from "../../shared/bullmq-workers";
-import { getRedisConnection } from "../../shared/redis";
-import { workerConcurrency, workersEnabled } from "../../shared/worker-runtime";
+import { BULLMQ_QUEUES } from "../../platform/bullmq-queues";
+import { registerBullmqWorker } from "../../platform/bullmq-workers";
+import { getRedisConnection } from "../../platform/redis";
+import { workerConcurrency, workersEnabled } from "../../platform/worker-runtime";
 import { getScheduleQueue } from "./queue";
 import type { ScheduleService } from "./service";
 

@@ -1,7 +1,10 @@
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
-import { ConflictError } from "../../../shared/domain-error";
-import { isPostgresUniqueViolation, translatePostgresError } from "../../../shared/postgres-errors";
+import { ConflictError } from "../../../platform/domain-error";
+import {
+  isPostgresUniqueViolation,
+  translatePostgresError,
+} from "../../../platform/postgres-errors";
 import type { NewReportExport, ReportExportDTO, ReportExportRepository } from "../ports";
 import { reportExportDownloads, reportExports } from "../schema";
 

@@ -2,7 +2,7 @@ import {
   createRetentionGate,
   positiveNumberEnv,
   retentionMsFromEnvDays,
-} from "../../shared/retention";
+} from "../../platform/retention";
 import type { CapabilityIdempotencyStore } from "./idempotency";
 
 /**

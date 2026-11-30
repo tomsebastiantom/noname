@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { eventBus } from "../../../shared/event-bus";
+import { eventBus } from "../../../platform/event-bus";
 import { PageEvents, PageTreeEvents } from "../events";
 import type { DocumentDTO, DocumentStorage } from "../ports";
 import { documentRow, ORG } from "../test-helpers";

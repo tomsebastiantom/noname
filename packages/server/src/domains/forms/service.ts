@@ -5,8 +5,8 @@ import {
   validateFormDefinition,
   validatePublishableForm,
 } from "@noname/documents";
-import { ConflictError, NotFoundError, ValidationError } from "../../shared/domain-error";
-import { slugify } from "../../shared/slugify";
+import { ConflictError, NotFoundError, ValidationError } from "../../platform/domain-error";
+import { slugify } from "../../platform/slugify";
 import type { DocumentDTO, DocumentStorage } from "../documents/ports";
 import {
   type CreateFormInput,

@@ -71,7 +71,7 @@ The volume of literal `any` is genuinely low — better than the "off" lint rule
 
 - **163** raw `throw new Error(...)` call sites in server vs. **127** typed `DomainError` subclasses.
 - The central HTTP error handler only special-cases `DomainError` and Postgres unique-constraint violations:
-  ```6:21:packages/server/src/shared/error-handler.ts
+  ```6:21:packages/server/src/platform/error-handler.ts
   export function handleDomainError(err: unknown, c: Context): Response | null {
     if (err instanceof DomainError) { ... }
     if (isPostgresUniqueViolation(err)) { ... }
@@ -117,9 +117,9 @@ Roughly half of JSON-body endpoints (23 `parseBody` call sites vs. 27 `c.req.jso
 
 ## Secrets hygiene
 
-- **`packages/workers/.dev.vars` is tracked in git** and contains a real-looking `WORKER_SERVER_SECRET` (32 characters, not a placeholder pattern like `change-me`). This secret signs the edge→API HMAC trust boundary (`workers/src/hmac.ts`, `server/src/shared/org.ts`).
+- **`packages/workers/.dev.vars` is tracked in git** and contains a real-looking `WORKER_SERVER_SECRET` (32 characters, not a placeholder pattern like `change-me`). This secret signs the edge→API HMAC trust boundary (`workers/src/hmac.ts`, `server/src/platform/org.ts`).
 
-  **This is a local-dev-only value, not a production incident.** `packages/server/src/shared/org.ts` reads it from `process.env.WORKER_SERVER_SECRET` at runtime and explicitly gates the dev bypass on `NODE_ENV !== "production"` — nothing in the code path suggests this literal value is deployed anywhere real. The team's own [`VAULT-CLIENT-SECRETS.md`](../2026-08-04/VAULT-CLIENT-SECRETS.md) plan already specifies the correct production setup: `WORKER_SERVER_SECRET` should be stored in Vault at `noname/platform/worker_server_secret` and injected at deploy — **never in git, never as a `wrangler.toml`/`.dev.vars` literal.** That's the right design; the gap is purely that the *dev convenience* file for it is checked in, and there's no automated check confirming the Vault path is actually wired end-to-end yet.
+  **This is a local-dev-only value, not a production incident.** `packages/server/src/platform/org.ts` reads it from `process.env.WORKER_SERVER_SECRET` at runtime and explicitly gates the dev bypass on `NODE_ENV !== "production"` — nothing in the code path suggests this literal value is deployed anywhere real. The team's own [`VAULT-CLIENT-SECRETS.md`](../2026-08-04/VAULT-CLIENT-SECRETS.md) plan already specifies the correct production setup: `WORKER_SERVER_SECRET` should be stored in Vault at `noname/platform/worker_server_secret` and injected at deploy — **never in git, never as a `wrangler.toml`/`.dev.vars` literal.** That's the right design; the gap is purely that the *dev convenience* file for it is checked in, and there's no automated check confirming the Vault path is actually wired end-to-end yet.
 
   Recommended fix (hygiene, not incident response): add `.dev.vars` to `.gitignore`, commit a `.dev.vars.example` with a placeholder value, and have each developer generate their own local secret (matching value on the server side via `packages/server/.env`). Rotating the specific committed value is good practice before removing it from tracking, but there's no need to treat this as a security incident, notify anyone, or rewrite git history — it never protected anything in production.
 - `packages/workers/wrangler.toml` commits real-looking Zitadel client/project IDs (`ZITADEL_CLIENT_ID`, `ZITADEL_PROJECT_ID`) directly, with a comment saying they're meant to be per-developer via `pnpm init:zitadel` — but they're checked in as literal values, so every developer either shares them or has to remember to regenerate and *not* commit the diff.

@@ -1,6 +1,6 @@
 import type { EdgeAssertionClaims } from "@noname/auth";
 import type { Context } from "hono";
-import { ASSERTED_IDENTITY_KEY } from "../../../shared/edge-assertion";
+import { ASSERTED_IDENTITY_KEY } from "../../../platform/edge-assertion";
 
 /**
  * Context-bound helpers for the edge identity assertion. The verification and the key cache live in

@@ -244,7 +244,7 @@ Walking `README.md:14-88` as written:
 | `@noname/documents` subpath `"./richtext-html"` | — | 0 |
 | `@noname/seeding` `exports` map | — | 0 (nothing imports the package) |
 | `packages/verticals` → `@noname/server` dep + tsconfig alias | — | 0 (illegal *and* unused) |
-| `packages/server/src/shared/tenant.ts` | ~55 lines | 0 in production (dead second HMAC verifier — report 05 §8) |
+| `packages/server/src/platform/tenant.ts` | ~55 lines | 0 in production (dead second HMAC verifier — report 05 §8) |
 
 Largest source files (maintainability risk): `AudiencesAdmin.tsx` 865 lines, `RichTextTipTapEditor.tsx` 678, `admin/schemas/components.ts` 647, `EditorCanvas.tsx` 555, `editor/lib/spec-utils.ts` 437, `LayerTreePanel.tsx` 398, `PropsPanel.tsx` 392, `WebhookSubscriptionsAdmin.tsx` 367, `use-app-page-loader.ts` 366.
 

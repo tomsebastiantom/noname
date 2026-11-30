@@ -1,10 +1,10 @@
 import { PERMISSIONS } from "@noname/auth";
 import type { Hono } from "hono";
-import { ConflictError } from "../../../../shared/domain-error";
-import { getOrgId, getUserId } from "../../../../shared/org";
-import { parseLimitOffset } from "../../../../shared/pagination";
-import { requirePublicActor } from "../../../../shared/public-actor";
-import { created, notFound, ok } from "../../../../shared/respond";
+import { ConflictError } from "../../../../platform/domain-error";
+import { getOrgId, getUserId } from "../../../../platform/org";
+import { parseLimitOffset } from "../../../../platform/pagination";
+import { requirePublicActor } from "../../../../platform/public-actor";
+import { created, notFound, ok } from "../../../../platform/respond";
 import { denyUnless } from "../../../auth/http/middleware";
 import type { MachineRouteDeps } from "./deps";
 

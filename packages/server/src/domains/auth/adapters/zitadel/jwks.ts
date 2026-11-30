@@ -14,7 +14,7 @@
 
 import type { AccessTokenHeader } from "@noname/auth";
 import { fetchWithTimeout } from "@noname/auth";
-import { zitadelIssuer } from "../../../../shared/zitadel-issuer";
+import { zitadelIssuer } from "../../../../platform/zitadel-issuer";
 
 /** `kid` is part of JWKS but absent from the DOM `JsonWebKey` type. */
 export type SigningJwk = JsonWebKey & { kid?: string };

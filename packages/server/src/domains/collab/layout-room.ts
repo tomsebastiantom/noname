@@ -8,7 +8,7 @@ import {
   serializeCollabAgentTaskServerMessage,
   serializeCollabPresenceServerMessage,
 } from "@noname/documents";
-import { NotFoundError, ValidationError } from "../../shared/domain-error";
+import { NotFoundError, ValidationError } from "../../platform/domain-error";
 import { validateSpec } from "../documents";
 import type { LayoutDocumentService } from "../documents/ports";
 import {

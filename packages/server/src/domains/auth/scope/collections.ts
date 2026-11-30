@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { ValidationError } from "../../../shared/domain-error";
+import { ValidationError } from "../../../platform/domain-error";
 import { contentCollections, documents } from "../../documents/schema";
 import type { ScopeDeps } from "./deps";
 import {

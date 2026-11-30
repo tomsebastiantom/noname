@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ConflictError } from "../../../shared/domain-error";
+import { ConflictError } from "../../../platform/domain-error";
 import { createPostgresFlagStorage } from "./postgres";
 
 function storageWithInsertError(error: unknown) {

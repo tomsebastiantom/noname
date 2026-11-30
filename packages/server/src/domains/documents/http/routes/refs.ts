@@ -1,6 +1,6 @@
 import type { Hono } from "hono";
-import { getOrgId } from "../../../../shared/org";
-import { ok } from "../../../../shared/respond";
+import { getOrgId } from "../../../../platform/org";
+import { ok } from "../../../../platform/respond";
 import { parseRefIdsParam } from "../../refs/resolve";
 import type { DocumentsRouteDeps } from "./deps";
 

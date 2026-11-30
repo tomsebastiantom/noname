@@ -1,5 +1,5 @@
 import { SESClient, SendEmailCommand, type SendEmailCommandOutput } from "@aws-sdk/client-ses";
-import { ServiceUnavailableError, ValidationError } from "../../../../shared/domain-error";
+import { ServiceUnavailableError, ValidationError } from "../../../../platform/domain-error";
 import type { CommsCredentials } from "../../../secrets/ports";
 import type { EmailSenderPort, SendEmailInput } from "../../ports";
 import { ProviderSendError } from "../provider-error";

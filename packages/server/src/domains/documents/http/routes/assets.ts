@@ -1,7 +1,7 @@
 import { PERMISSIONS } from "@noname/auth";
 import type { Hono } from "hono";
-import { getOrgId } from "../../../../shared/org";
-import { created, deleted, notFound, ok } from "../../../../shared/respond";
+import { getOrgId } from "../../../../platform/org";
+import { created, deleted, notFound, ok } from "../../../../platform/respond";
 import { denyUnless } from "../../../auth/http/middleware";
 import type { AssetBinaryStorage } from "../../assets/binary";
 import { processImage, sha256 } from "../../assets/binary";

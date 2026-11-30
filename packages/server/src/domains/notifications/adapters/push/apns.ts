@@ -1,6 +1,6 @@
 import { createSign } from "node:crypto";
 import { connect } from "node:http2";
-import { ServiceUnavailableError } from "../../../../shared/domain-error";
+import { ServiceUnavailableError } from "../../../../platform/domain-error";
 import { ProviderSendError } from "../provider-error";
 import {
   PUSH_MAX_BODY_CHARS,

@@ -1,4 +1,4 @@
-import { ServiceUnavailableError } from "../../../../shared/domain-error";
+import { ServiceUnavailableError } from "../../../../platform/domain-error";
 import type {
   AuthNamespace,
   AuthorizationCheckInput,

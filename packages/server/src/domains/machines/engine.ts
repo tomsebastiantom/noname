@@ -1,7 +1,7 @@
 import { assign, createActor, createMachine } from "xstate";
-import { ConflictError, NotFoundError, ValidationError } from "../../shared/domain-error";
-import { eventBus } from "../../shared/event-bus";
-import { postCommitHookFailures } from "../../shared/metrics";
+import { ConflictError, NotFoundError, ValidationError } from "../../platform/domain-error";
+import { eventBus } from "../../platform/event-bus";
+import { postCommitHookFailures } from "../../platform/metrics";
 import { MachineEvents } from "./events";
 import { normalizeMachineDefinition } from "./machine-config";
 import type {

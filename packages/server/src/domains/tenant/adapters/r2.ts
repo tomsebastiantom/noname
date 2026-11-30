@@ -1,6 +1,6 @@
 import { PutObjectCommand } from "@aws-sdk/client-s3";
-import { ServiceUnavailableError } from "../../../shared/domain-error";
-import { createS3Client, type R2Config, r2ConfigFromEnv } from "../../../shared/r2";
+import { ServiceUnavailableError } from "../../../platform/domain-error";
+import { createS3Client, type R2Config, r2ConfigFromEnv } from "../../../platform/r2";
 
 export interface CatalogBundleStorage {
   put(key: string, bytes: Buffer, contentType: string): Promise<string>;

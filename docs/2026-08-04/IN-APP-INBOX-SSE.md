@@ -107,7 +107,7 @@ Scoped to authenticated user + org (not integrations admin permission).
 | Area | Path |
 |------|------|
 | Service + broadcast | `packages/server/src/domains/notifications/service.ts` |
-| SSE manager | `packages/server/src/shared/sse-manager.ts` |
+| SSE manager | `packages/server/src/platform/sse-manager.ts` |
 | Stream route | `packages/server/src/domains/notifications/routes/stream.ts` |
 | Shared UI | `packages/client/src/core/components/CommsInboxPanel.tsx` |
 | Storefront page | `packages/client/src/core/components/AccountNotificationsInbox.tsx` |

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { eventBus } from "../../shared/event-bus";
+import { eventBus } from "../../platform/event-bus";
 import { MachineEvents } from "./events";
 import type { MachineStorage, PendingTransition } from "./ports";
 import { createTransitionRelay } from "./transition-relay";

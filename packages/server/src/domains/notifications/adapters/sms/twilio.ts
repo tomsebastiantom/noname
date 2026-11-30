@@ -1,4 +1,4 @@
-import { ServiceUnavailableError } from "../../../../shared/domain-error";
+import { ServiceUnavailableError } from "../../../../platform/domain-error";
 import { sendViaProvider } from "../http";
 import type { SmsSenderPort } from "./ports";
 

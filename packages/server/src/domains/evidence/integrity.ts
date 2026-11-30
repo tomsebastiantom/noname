@@ -1,4 +1,4 @@
-import { canonicalizeJson, sha256Hex } from "../../shared/canonical-json";
+import { canonicalizeJson, sha256Hex } from "../../platform/canonical-json";
 import type { EvidenceRecordInput } from "./ports";
 
 /**

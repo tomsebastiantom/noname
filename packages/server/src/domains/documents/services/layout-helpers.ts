@@ -1,6 +1,6 @@
 import type { LayoutRenderAs } from "@noname/contracts";
 import { validateLayoutSpec } from "@noname/layout-defaults";
-import { ValidationError } from "../../../shared/domain-error";
+import { ValidationError } from "../../../platform/domain-error";
 import { LayoutDocument } from "../entity";
 import type { LayoutDTO } from "../ports";
 

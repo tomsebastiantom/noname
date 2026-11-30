@@ -1,6 +1,6 @@
-import { mapWithConcurrency } from "../../shared/concurrency";
-import { ServiceUnavailableError, ValidationError } from "../../shared/domain-error";
-import { zitadelProjectId } from "../../shared/zitadel-project-id";
+import { mapWithConcurrency } from "../../platform/concurrency";
+import { ServiceUnavailableError, ValidationError } from "../../platform/domain-error";
+import { zitadelProjectId } from "../../platform/zitadel-project-id";
 import {
   idpIdForProvider,
   isBuiltinLoginProvider,

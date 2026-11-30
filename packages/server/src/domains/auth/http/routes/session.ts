@@ -4,10 +4,10 @@ import {
   resolveAuthContextFromVerifiedPayload,
 } from "@noname/auth";
 import type { Hono } from "hono";
-import { notFound, ok } from "../../../../shared/respond";
-import { resolveRouteOrgId } from "../../../../shared/site-id";
-import { zitadelIssuer } from "../../../../shared/zitadel-issuer";
-import { zitadelProjectIdOrNull } from "../../../../shared/zitadel-project-id";
+import { notFound, ok } from "../../../../platform/respond";
+import { resolveRouteOrgId } from "../../../../platform/site-id";
+import { zitadelIssuer } from "../../../../platform/zitadel-issuer";
+import { zitadelProjectIdOrNull } from "../../../../platform/zitadel-project-id";
 import { requireAuthenticatedUser } from "../guards";
 import type { AuthRouteDeps } from "./deps";
 

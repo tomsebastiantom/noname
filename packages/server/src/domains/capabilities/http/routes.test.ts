@@ -6,7 +6,7 @@ import type { CapabilityIdempotencyStore, IdempotencyClaim } from "../idempotenc
 import { createCapabilityRegistry } from "../registry";
 import { registerCapabilityRoutes } from "./routes";
 
-vi.mock("../../../shared/zitadel-project-id", () => ({
+vi.mock("../../../platform/zitadel-project-id", () => ({
   zitadelProjectIdOrNull: () => "proj-123",
 }));
 

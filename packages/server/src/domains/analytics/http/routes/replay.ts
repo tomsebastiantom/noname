@@ -1,6 +1,6 @@
 import type { Hono } from "hono";
-import { parseLimitOffset } from "../../../../shared/pagination";
-import { notFound, ok } from "../../../../shared/respond";
+import { parseLimitOffset } from "../../../../platform/pagination";
+import { notFound, ok } from "../../../../platform/respond";
 import { assertReplayStorageKey } from "../../replay-ingest";
 import { listReplaySessions, parseReplayUserFilter } from "../../replay-sessions";
 import { denyUnlessSessionReplay, requireTrustedOrgId } from "../read-guards";

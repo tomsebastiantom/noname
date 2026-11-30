@@ -1,10 +1,10 @@
 import { PERMISSIONS } from "@noname/auth";
 import { Hono } from "hono";
 import { z } from "zod";
-import { getOrgId, getUserId } from "../../../shared/org";
-import { parseBody } from "../../../shared/parse-body";
-import { requirePublicActor } from "../../../shared/public-actor";
-import { ok } from "../../../shared/respond";
+import { getOrgId, getUserId } from "../../../platform/org";
+import { parseBody } from "../../../platform/parse-body";
+import { requirePublicActor } from "../../../platform/public-actor";
+import { ok } from "../../../platform/respond";
 import { requireAuthenticatedUser, requireHumanPermission } from "../../auth/http/middleware";
 import type { TenantSettingsService } from "../../documents/ports";
 import type { NotificationsService } from "../ports";

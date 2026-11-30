@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { ConflictError, ValidationError } from "../../shared/domain-error";
+import { ConflictError, ValidationError } from "../../platform/domain-error";
 import { createMachineEngine, registerGuard } from "./engine";
 import type {
   MachineDefinition,

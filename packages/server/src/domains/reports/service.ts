@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { PermissionKey } from "@noname/auth";
-import { csvDocument } from "../../shared/csv";
-import { DomainError, NotFoundError } from "../../shared/domain-error";
+import { csvDocument } from "../../platform/csv";
+import { DomainError, NotFoundError } from "../../platform/domain-error";
 import type {
   DatasetRegistry,
   ObjectStorage,

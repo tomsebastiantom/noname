@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { Queue } from "bullmq";
-import { injectTraceCarrier } from "../../shared/bullmq-trace";
-import { ConflictError, NotFoundError, ValidationError } from "../../shared/domain-error";
+import { injectTraceCarrier } from "../../platform/bullmq-trace";
+import { ConflictError, NotFoundError, ValidationError } from "../../platform/domain-error";
 import type { SecretsService } from "../secrets/ports";
 import type { WebhooksStorage } from "./adapters/postgres";
 import { toOutboundDeliveryDTO, toSubscriptionDTO } from "./adapters/postgres";

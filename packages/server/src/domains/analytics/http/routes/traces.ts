@@ -1,6 +1,6 @@
 import type { Hono } from "hono";
-import { parseLimitOffset } from "../../../../shared/pagination";
-import { notFound, ok } from "../../../../shared/respond";
+import { parseLimitOffset } from "../../../../platform/pagination";
+import { notFound, ok } from "../../../../platform/respond";
 import { getJaegerTraceForOrg, listJaegerTracesForOrg } from "../../jaeger-client";
 import { denyUnlessTracesView, requireTrustedOrgId } from "../read-guards";
 

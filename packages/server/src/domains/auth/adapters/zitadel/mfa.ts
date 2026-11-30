@@ -1,5 +1,5 @@
-import { ServiceUnavailableError } from "../../../../shared/domain-error";
-import { zitadelIssuer } from "../../../../shared/zitadel-issuer";
+import { ServiceUnavailableError } from "../../../../platform/domain-error";
+import { zitadelIssuer } from "../../../../platform/zitadel-issuer";
 import { jsonRequestBody } from "./json-body";
 import { v2Request } from "./management";
 

@@ -1,8 +1,8 @@
 import { PERMISSIONS, type PermissionKey, writeAuditFromActor } from "@noname/auth";
 import type { Context, Hono } from "hono";
-import { ServiceUnavailableError, ValidationError } from "../../../../shared/domain-error";
-import { getOrgId } from "../../../../shared/org";
-import { created, ok } from "../../../../shared/respond";
+import { ServiceUnavailableError, ValidationError } from "../../../../platform/domain-error";
+import { getOrgId } from "../../../../platform/org";
+import { created, ok } from "../../../../platform/respond";
 import { requireHumanPermission } from "../../../auth/http/middleware";
 import type { AgentRegistryStorage } from "../../adapters/registry-postgres";
 import type { AgentTaskFilters, AgentTaskType } from "../../ports";

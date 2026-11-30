@@ -40,7 +40,7 @@ Capability descriptors confirmed present in `packages/verticals/src/commerce/cap
 | Machine definitions registered | **Yes** | `machine_definitions` contains `cart` and `inventory_reservation` |
 | Inventory reserve works through the real HTTP path | **Yes** | `POST http://localhost:8787/api/capabilities/commerce.inventory.reserve` → `200` `{"reserved":true,...}` with HMAC+JWT headers, against a fixture row |
 | Authorization fails closed on the direct server port | **Yes** | `POST http://localhost:3000/...` → `401` without a full edge/session context |
-| Authorization mechanism understood | **Yes** | `packages/server/src/shared/org.ts` verifies `HMAC(secret, "orgId:userId:role")`; the seeding script uses the same signing (`packages/seeding/src/profiles/commerce/index.ts:387-412`) |
+| Authorization mechanism understood | **Yes** | `packages/server/src/platform/org.ts` verifies `HMAC(secret, "orgId:userId:role")`; the seeding script uses the same signing (`packages/seeding/src/profiles/commerce/index.ts:387-412`) |
 | Database left in its original state | **Yes** | `paid|2`, `active|53`, `awaiting_payment|6` — the two pre-existing paid orders untouched |
 | Admin `/admin/orders` renders in a browser | **Partially** | page was opened via Chrome; refund control existence is **code-inspected**, not asserted from a DOM snapshot |
 

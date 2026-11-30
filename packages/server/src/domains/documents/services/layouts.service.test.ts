@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { ConflictError } from "../../../shared/domain-error";
+import { ConflictError } from "../../../platform/domain-error";
 import { documentRow, ORG } from "../test-helpers";
 import { createLayoutService } from "./layouts.service";
 

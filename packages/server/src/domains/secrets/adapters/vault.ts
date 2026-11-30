@@ -1,4 +1,4 @@
-import { ServiceUnavailableError } from "../../../shared/domain-error";
+import { ServiceUnavailableError } from "../../../platform/domain-error";
 import type { GetOrgSecretInput, PutOrgSecretInput, SecretStorePort, VaultConfig } from "../ports";
 
 function orgPath(prefix: string, orgId: string, kind: string, provider: string): string {

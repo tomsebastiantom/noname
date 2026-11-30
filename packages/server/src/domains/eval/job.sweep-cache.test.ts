@@ -33,7 +33,7 @@ vi.mock("@noname/eval", () => ({
   readTenantEvalKey: async () => ({}),
 }));
 
-vi.mock("../../shared/metrics", () => ({
+vi.mock("../../platform/metrics", () => ({
   recordEvalReuse: reuseSpy,
   recordEvalResult: vi.fn(),
 }));

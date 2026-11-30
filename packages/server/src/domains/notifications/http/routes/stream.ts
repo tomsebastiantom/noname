@@ -1,9 +1,9 @@
 import type { Context, Hono } from "hono";
 import { streamSSE } from "hono/streaming";
-import { getOrgId, getUserId } from "../../../../shared/org";
-import { ok } from "../../../../shared/respond";
-import { subscribe, userTopic } from "../../../../shared/sse-manager";
-import { mintStreamTicket, verifyStreamTicket } from "../../../../shared/stream-ticket";
+import { getOrgId, getUserId } from "../../../../platform/org";
+import { ok } from "../../../../platform/respond";
+import { subscribe, userTopic } from "../../../../platform/sse-manager";
+import { mintStreamTicket, verifyStreamTicket } from "../../../../platform/stream-ticket";
 import {
   requireAuthenticatedUser,
   resolveAccessToken,

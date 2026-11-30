@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, gt, gte, isNotNull, like, lt, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
-import { ConflictError } from "../../../shared/domain-error";
+import { ConflictError } from "../../../platform/domain-error";
 import { nextAuditLink } from "../chain";
 import { evidenceRecordIntegrityHash } from "../integrity";
 import type {

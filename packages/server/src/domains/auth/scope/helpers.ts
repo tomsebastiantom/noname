@@ -1,7 +1,7 @@
 import { canJoinTeamEditorSlot, canJoinTeamPublisherSlot, type StaffRole } from "@noname/auth";
 import { and, eq } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
-import { NotFoundError, ValidationError } from "../../../shared/domain-error";
+import { NotFoundError, ValidationError } from "../../../platform/domain-error";
 import type { DocumentStorage } from "../../documents/ports";
 import { contentCollections, contentTeams } from "../../documents/schema";
 import { normalizeCollectionSlug } from "../../documents/shared/document-collection";

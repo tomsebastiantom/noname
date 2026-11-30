@@ -376,8 +376,8 @@
     "Fixed 2026-11-29: `isCommsEmailProviderName` and `isPreviewHost` were exported but had only the barrel and their own tests as consumers; both are deleted, along with their barrel exports and the test that exercised the dead guard. Proof: workspace `pnpm -r typecheck` 0 and all suites green after removal (a consumer would fail to compile)."
   ],
   "SHD-04": [
-    "OPEN",
-    "Server `shared/` and the kernel share one name; no `src/platform`."
+    "FIXED",
+    "Fixed 2026-11-30: the server's cross-cutting layer is named for its role. `packages/server/src/shared` (42 non-test files: db/redis adapters, metrics, event bus, canonical JSON, request context) is now `packages/server/src/platform`, so it no longer shares a name with `@noname/shared` — the 6-file kernel that has no relation to it and that only one of those files imports. 494 import specifiers in 254 files, 8 dynamic/mock specifier strings and 55 prose references (code comments, READMEs, ADRs) were rewritten; the frozen audit pack keeps its original text because it records what the code looked like when audited. Verified by the full suite and the live gate."
   ],
   "SHD-05": [
     "FIXED",

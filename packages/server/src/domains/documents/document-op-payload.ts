@@ -1,5 +1,5 @@
 import { diffToPatches, type Spec } from "@json-render/core";
-import { ValidationError } from "../../shared/domain-error";
+import { ValidationError } from "../../platform/domain-error";
 
 /** RFC 6902 operation stored in `document_ops.payload`. */
 export type JsonPatchOp = {

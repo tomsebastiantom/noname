@@ -1,5 +1,5 @@
-import { flushEvents } from "../../shared/aggregate-root";
-import { ConflictError } from "../../shared/domain-error";
+import { flushEvents } from "../../platform/aggregate-root";
+import { ConflictError } from "../../platform/domain-error";
 import { FeatureFlag } from "./entity";
 import { evaluateFlag, normalizeEvaluationContext, recordEvaluations } from "./evaluation";
 import { requireFlag } from "./flag-guards";

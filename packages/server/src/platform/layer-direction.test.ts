@@ -8,10 +8,10 @@ import { describe, expect, it } from "vitest";
  * imports are erased by the compiler and are not part of the runtime cycle; tests are excluded (a shared test may
  * import the domain it asserts about).
  */
-describe("shared does not import domains at runtime", () => {
+describe("platform does not import domains at runtime", () => {
   it("has no value import of ../domains in non-test sources", () => {
     const offenders: string[] = [];
-    for (const file of sourceFiles("packages/server/src/shared")) {
+    for (const file of sourceFiles("packages/server/src/platform")) {
       if (file.endsWith(".test.ts")) continue;
       const source = readFileSync(file, "utf8");
       for (const match of source.matchAll(

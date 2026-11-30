@@ -1,4 +1,4 @@
-import { ServiceUnavailableError } from "../../../shared/domain-error";
+import { ServiceUnavailableError } from "../../../platform/domain-error";
 
 /**
  * One adapter registry instead of a `switch` per channel.

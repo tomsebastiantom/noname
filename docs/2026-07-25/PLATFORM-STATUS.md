@@ -43,7 +43,7 @@ Multi-tenant storefront + admin on **json-render specs** and a **documents** CMS
 | **Tenant MF remotes** | Proven in dev, code reverted — docs only | [`TENANT-MF-REIMPL.md`](./TENANT-MF-REIMPL.md) |
 | **Tenant MF Git source** | Planned | [`TENANT-MF-GIT.md`](./TENANT-MF-GIT.md) |
 | **Domain doc sync** | `documents-domain.md` aligned with refs + resolve API | [`documents-domain.md`](../2026-07-10/documents-domain.md) |
-| **Validation errors** | `ValidationError` → HTTP 400 (not 500) | `packages/server/src/shared/error-handler.ts` |
+| **Validation errors** | `ValidationError` → HTTP 400 (not 500) | `packages/server/src/platform/error-handler.ts` |
 
 ---
 

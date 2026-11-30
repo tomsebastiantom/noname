@@ -1,5 +1,5 @@
 import { type WriteAudit, withWriteAudit } from "@noname/auth";
-import { AggregateRoot } from "../../shared/aggregate-root";
+import { AggregateRoot } from "../../platform/aggregate-root";
 import { AgentEvents } from "./events";
 import { mergeOrchestrateProgress } from "./orchestrate-progress";
 import type { AgentTaskDTO, AgentTaskStatus, AgentTaskType } from "./ports";

@@ -26,7 +26,7 @@ Longer rationale: [`docs/2026-07-31/SHARED-PACKAGES.md`](../../docs/2026-07-31/S
 | CMS labels, locale, ref parsing | `@noname/documents` |
 | React components, hooks, actions | `@noname/client` |
 | HTTP / `fetch` wrappers | Consumer package or `@noname/auth` |
-| Config, env, feature flags | Server domain or `packages/server/src/shared/` |
+| Config, env, feature flags | Server domain or `packages/server/src/platform/` |
 | “Might be useful someday” | Inline locally; wait for a third consumer |
 | Re-exports of server domain code | Import the domain or call HTTP |
 

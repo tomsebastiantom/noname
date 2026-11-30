@@ -1,5 +1,5 @@
 import { coerceScalarString } from "@noname/shared";
-import { ValidationError } from "../../../../shared/domain-error";
+import { ValidationError } from "../../../../platform/domain-error";
 import { documentIdFromRef } from "../../refs";
 
 export const AUTH_PROVIDER_CONTENT_TYPE = "auth_provider";

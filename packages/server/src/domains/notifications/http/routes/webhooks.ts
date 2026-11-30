@@ -1,5 +1,5 @@
 import type { Hono } from "hono";
-import { ok } from "../../../../shared/respond";
+import { ok } from "../../../../platform/respond";
 import type { NotificationsService } from "../../ports";
 
 function mapWebhookError(err: unknown): Response {

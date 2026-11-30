@@ -130,34 +130,34 @@ import {
   WORKFLOW_SWEEP_LIMIT,
 } from "./domains/workflows";
 import { createDatabase } from "./drizzle";
-import { setAgentGrantResolver } from "./shared/agent-grant-resolver";
-import { setAgentIdentityResolver } from "./shared/agent-registry-resolver";
-import { getBullmqQueue } from "./shared/bullmq-queue";
-import { BULLMQ_QUEUES } from "./shared/bullmq-queues";
-import { ConflictError, ServiceUnavailableError } from "./shared/domain-error";
-import { warmEdgeAssertionKeys } from "./shared/edge-assertion";
-import { handleDomainError } from "./shared/error-handler";
-import { eventBus } from "./shared/event-bus";
-import { createLateBoundHandler } from "./shared/late-bound";
-import { isDraining, registerShutdownTask } from "./shared/lifecycle";
+import { setAgentGrantResolver } from "./platform/agent-grant-resolver";
+import { setAgentIdentityResolver } from "./platform/agent-registry-resolver";
+import { getBullmqQueue } from "./platform/bullmq-queue";
+import { BULLMQ_QUEUES } from "./platform/bullmq-queues";
+import { ConflictError, ServiceUnavailableError } from "./platform/domain-error";
+import { warmEdgeAssertionKeys } from "./platform/edge-assertion";
+import { handleDomainError } from "./platform/error-handler";
+import { eventBus } from "./platform/event-bus";
+import { createLateBoundHandler } from "./platform/late-bound";
+import { isDraining, registerShutdownTask } from "./platform/lifecycle";
 import {
   observeHttpRequest,
   recordDatabaseProbe,
   registry,
   renderMetrics,
   setQueueDepthCollector,
-} from "./shared/metrics";
-import { buildReadiness, type ObservabilityInput } from "./shared/observability";
-import { orgMiddleware } from "./shared/org";
-import { orgTracingMiddleware } from "./shared/org-tracing";
-import { assertProductionSecrets } from "./shared/production-secrets";
-import { r2ConfigFromEnv } from "./shared/r2";
-import { redisCounter } from "./shared/redis-counter";
-import { getRedisFanoutStatus } from "./shared/redis-fanout-status";
-import { requestIdMiddleware } from "./shared/request-id";
-import { workersEnabled } from "./shared/worker-runtime";
-import { zitadelIssuer } from "./shared/zitadel-issuer";
-import { zitadelProjectIdOrNull } from "./shared/zitadel-project-id";
+} from "./platform/metrics";
+import { buildReadiness, type ObservabilityInput } from "./platform/observability";
+import { orgMiddleware } from "./platform/org";
+import { orgTracingMiddleware } from "./platform/org-tracing";
+import { assertProductionSecrets } from "./platform/production-secrets";
+import { r2ConfigFromEnv } from "./platform/r2";
+import { redisCounter } from "./platform/redis-counter";
+import { getRedisFanoutStatus } from "./platform/redis-fanout-status";
+import { requestIdMiddleware } from "./platform/request-id";
+import { workersEnabled } from "./platform/worker-runtime";
+import { zitadelIssuer } from "./platform/zitadel-issuer";
+import { zitadelProjectIdOrNull } from "./platform/zitadel-project-id";
 
 /**
  * Builds the full domain graph (services, routes, and — unless `RUN_WORKERS=false` — background

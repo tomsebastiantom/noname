@@ -1,5 +1,5 @@
-import { eventBus } from "../../../shared/event-bus";
-import { broadcast, flagsTopic } from "../../../shared/sse-manager";
+import { eventBus } from "../../../platform/event-bus";
+import { broadcast, flagsTopic } from "../../../platform/sse-manager";
 import { FlagEvents } from "../events";
 
 function broadcastFlagChange(data: unknown): void {

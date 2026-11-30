@@ -2,7 +2,7 @@ import {
   canonicalizeJson,
   digestOf as digestWithDomain,
   sha256Hex,
-} from "../../shared/canonical-json";
+} from "../../platform/canonical-json";
 
 /**
  * Release-specific digest surface.

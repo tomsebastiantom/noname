@@ -1,4 +1,4 @@
-import { registerReadinessProbe } from "../../shared/readiness";
+import { registerReadinessProbe } from "../../platform/readiness";
 import { getClickHouseReadiness } from "./adapters/clickhouse";
 import { createAnalyticsRoutes } from "./http/api";
 import { registerAnalyticsListeners } from "./listeners";

@@ -32,7 +32,7 @@ Event bus (`shared/event-bus.ts:50`) and SSE broadcast (`shared/sse-manager.ts:3
 
 ### Event bus swallows handler errors (MEDIUM, maintainability-adjacent)
 
-```13:20:packages/server/src/shared/event-bus.ts
+```13:20:packages/server/src/platform/event-bus.ts
 async function dispatchLocal(event: string, payload: unknown): Promise<void> {
   for (const h of handlers.get(event) || []) {
     try { await h(payload); } catch { /* fire-and-forget */ }

@@ -1,4 +1,4 @@
-import { ValidationError } from "../../shared/domain-error";
+import { ValidationError } from "../../platform/domain-error";
 import type { Condition, TargetingRule } from "./ports";
 
 export function validateFlagKey(key: string): void {

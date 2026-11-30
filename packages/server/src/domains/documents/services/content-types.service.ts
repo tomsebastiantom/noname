@@ -1,5 +1,5 @@
-import { ConflictError, NotFoundError } from "../../../shared/domain-error";
-import { eventBus } from "../../../shared/event-bus";
+import { ConflictError, NotFoundError } from "../../../platform/domain-error";
+import { eventBus } from "../../../platform/event-bus";
 import { ContentTypeEvents } from "../events";
 import type { ContentTypeDocumentService, DocumentStorage } from "../ports";
 import { validateContentTypeName, validateSchema } from "./content-type-validation";

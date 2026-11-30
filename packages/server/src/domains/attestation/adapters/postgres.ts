@@ -1,6 +1,6 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
-import { translatePostgresError } from "../../../shared/postgres-errors";
+import { translatePostgresError } from "../../../platform/postgres-errors";
 import type {
   AttestationKind,
   NewReleaseAttestation,

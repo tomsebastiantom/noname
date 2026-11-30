@@ -1,6 +1,6 @@
 import { type CommsProviderName, isCommsProviderName } from "@noname/shared";
-import { injectTraceCarrier } from "../../shared/bullmq-trace";
-import { NotFoundError, ServiceUnavailableError } from "../../shared/domain-error";
+import { injectTraceCarrier } from "../../platform/bullmq-trace";
+import { NotFoundError, ServiceUnavailableError } from "../../platform/domain-error";
 import type { TenantSettingsService } from "../documents/ports";
 import type { SecretsService } from "../secrets/ports";
 import { parseIntegrationId } from "./integration-id";

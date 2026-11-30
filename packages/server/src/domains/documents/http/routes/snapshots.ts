@@ -1,7 +1,7 @@
 import { PERMISSIONS, type PermissionKey } from "@noname/auth";
 import type { Context, Hono } from "hono";
-import { getOrgId } from "../../../../shared/org";
-import { created, notFound, ok } from "../../../../shared/respond";
+import { getOrgId } from "../../../../platform/org";
+import { created, notFound, ok } from "../../../../platform/respond";
 import { requireActorPermission } from "../../../auth/http/middleware";
 import type { DocumentsRouteDeps } from "./deps";
 

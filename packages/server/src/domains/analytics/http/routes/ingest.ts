@@ -1,7 +1,7 @@
 import { gzipSync } from "node:zlib";
 import type { Hono } from "hono";
-import { getUserId, requireHeaderOrgId } from "../../../../shared/org";
-import { created } from "../../../../shared/respond";
+import { getUserId, requireHeaderOrgId } from "../../../../platform/org";
+import { created } from "../../../../platform/respond";
 import {
   enrichEventMeta,
   parseErrorIngest,

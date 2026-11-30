@@ -1,4 +1,4 @@
-import { ConflictError, NotFoundError } from "../../shared/domain-error";
+import { ConflictError, NotFoundError } from "../../platform/domain-error";
 import type { CreateReleaseInput, ReleaseDTO, ReleaseService, ReleaseStore } from "./ports";
 import { validateCreateRelease } from "./validation";
 

@@ -7,9 +7,9 @@ import {
   resolveRolesFromTokenPayload,
 } from "@noname/auth";
 import type { Context } from "hono";
-import { ValidationError } from "../../../../shared/domain-error";
-import { zitadelIssuer } from "../../../../shared/zitadel-issuer";
-import { zitadelProjectIdOrNull } from "../../../../shared/zitadel-project-id";
+import { ValidationError } from "../../../../platform/domain-error";
+import { zitadelIssuer } from "../../../../platform/zitadel-issuer";
+import { zitadelProjectIdOrNull } from "../../../../platform/zitadel-project-id";
 import { requireAuthenticatedUser } from "../guards";
 
 export async function assignerPlatformRoles(c: Context): Promise<PlatformRole[]> {

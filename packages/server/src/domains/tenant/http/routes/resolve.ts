@@ -1,6 +1,6 @@
 import type { Hono } from "hono";
-import { notFound, ok } from "../../../../shared/respond";
-import { PLATFORM_HOST_SLUG } from "../../../../shared/site-id";
+import { notFound, ok } from "../../../../platform/respond";
+import { PLATFORM_HOST_SLUG } from "../../../../platform/site-id";
 import type { TenantRouteDeps } from "./deps";
 
 export function registerTenantResolveRoutes(routes: Hono, deps: TenantRouteDeps): void {

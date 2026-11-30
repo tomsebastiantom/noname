@@ -1,4 +1,4 @@
-import { zitadelIssuer } from "../../../../shared/zitadel-issuer";
+import { zitadelIssuer } from "../../../../platform/zitadel-issuer";
 
 /**
  * IdP provisioning for phases 2–3 of the tenant RFC.

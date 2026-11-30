@@ -1,4 +1,4 @@
-import { NotFoundError, ValidationError } from "../../shared/domain-error";
+import { NotFoundError, ValidationError } from "../../platform/domain-error";
 import type { AgentTaskDTO, AgentTaskStorage } from "./ports";
 
 export async function requireAgentTask(

@@ -1,8 +1,8 @@
 import type { Hono } from "hono";
-import { ValidationError } from "../../../../shared/domain-error";
-import { parseBody } from "../../../../shared/parse-body";
-import { notFound, ok } from "../../../../shared/respond";
-import { resolveRouteOrgId } from "../../../../shared/site-id";
+import { ValidationError } from "../../../../platform/domain-error";
+import { parseBody } from "../../../../platform/parse-body";
+import { notFound, ok } from "../../../../platform/respond";
+import { resolveRouteOrgId } from "../../../../platform/site-id";
 import { isSupportedLoginProvider } from "../../../documents/contracts";
 import type { AuthRouteDeps } from "./deps";
 import { oauthCallbackBodySchema, oauthStartQuerySchema } from "./schemas";

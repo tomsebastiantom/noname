@@ -120,7 +120,7 @@ pnpm seed:demo
 | Area | Path |
 |------|------|
 | OTel bootstrap | `packages/server/src/tracing.ts` |
-| Org tag on HTTP | `packages/server/src/shared/org-tracing.ts` |
+| Org tag on HTTP | `packages/server/src/platform/org-tracing.ts` |
 | Browser trace + export | `packages/browser-sdk/src/modules/trace.ts` |
 | Browser observability wiring | `packages/client/src/platform/browser-observability.ts` |
 | Span ingest + OTel re-export | `packages/server/src/domains/analytics/browser-span-ingest.ts`, `browser-span-export.ts` |

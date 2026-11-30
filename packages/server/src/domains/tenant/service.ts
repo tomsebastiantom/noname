@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { injectTraceCarrier } from "../../shared/bullmq-trace";
+import { injectTraceCarrier } from "../../platform/bullmq-trace";
 import type { TenantSettingsService } from "../documents/ports";
 import type { CatalogBuildStore } from "./adapters/build-store";
 import type { ClientBundleResolver, TenantCatalogService, TenantManifest } from "./ports";

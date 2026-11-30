@@ -1,4 +1,4 @@
-import { eventBus } from "../../../shared/event-bus";
+import { eventBus } from "../../../platform/event-bus";
 import { PageEvents, PageTreeEvents } from "../events";
 import type { DocumentStorage, PageDTO, PageTreeDTO, PageTreeService } from "../ports";
 import { isPublished } from "../shared/document-status";

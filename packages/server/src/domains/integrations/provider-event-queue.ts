@@ -1,5 +1,5 @@
-import { getBullmqQueue } from "../../shared/bullmq-queue";
-import { BULLMQ_QUEUES } from "../../shared/bullmq-queues";
+import { getBullmqQueue } from "../../platform/bullmq-queue";
+import { BULLMQ_QUEUES } from "../../platform/bullmq-queues";
 import type { ProviderForwardedEvent } from "./provider-events";
 
 export interface ProviderEventJob {

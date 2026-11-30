@@ -7,13 +7,13 @@ import { serve } from "@hono/node-server";
 import { WebSocketServer } from "ws";
 import { createApp } from "./bootstrap";
 import { initCollabRedisRelay } from "./domains/collab/collab-redis-relay";
-import { closeAllBullmqQueues } from "./shared/bullmq-queue";
-import { closeAllBullmqWorkers } from "./shared/bullmq-workers";
-import { initEventBus } from "./shared/event-bus";
-import { beginDraining, runShutdownTasks } from "./shared/lifecycle";
-import { listenWithRetry } from "./shared/listen-with-retry";
-import { startRedisFanoutMonitor } from "./shared/redis-fanout-status";
-import { initSseManager } from "./shared/sse-manager";
+import { closeAllBullmqQueues } from "./platform/bullmq-queue";
+import { closeAllBullmqWorkers } from "./platform/bullmq-workers";
+import { initEventBus } from "./platform/event-bus";
+import { beginDraining, runShutdownTasks } from "./platform/lifecycle";
+import { listenWithRetry } from "./platform/listen-with-retry";
+import { startRedisFanoutMonitor } from "./platform/redis-fanout-status";
+import { initSseManager } from "./platform/sse-manager";
 
 // API entrypoint — binds HTTP. Set RUN_WORKERS=false here (paired with a separate replica set
 // running worker.ts, which doesn't set it) to run this as an API-only process; see

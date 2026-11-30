@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { assertValidStoreSlug, normalizeStoreSlug } from "@noname/shared";
-import { ValidationError } from "../../../shared/domain-error";
-import { eventBus } from "../../../shared/event-bus";
+import { ValidationError } from "../../../platform/domain-error";
+import { eventBus } from "../../../platform/event-bus";
 import { TenantSettingsEvents } from "../events";
 import type { DocumentStorage, TenantSettingsService, TenantSettingsView } from "../ports";
 import { defaultTenantSettings } from "./tenant-defaults";

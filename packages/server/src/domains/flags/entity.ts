@@ -1,4 +1,4 @@
-import { AggregateRoot } from "../../shared/aggregate-root";
+import { AggregateRoot } from "../../platform/aggregate-root";
 import { FlagEvents } from "./events";
 import type { FlagDTO, FlagStatus, FlagType, TargetingRule } from "./ports";
 

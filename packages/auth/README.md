@@ -24,7 +24,7 @@ Rationale: [`docs/2026-07-31/SHARED-PACKAGES.md`](../../docs/2026-07-31/SHARED-P
 | ZITADEL management API, route handlers | `@noname/server` `domains/auth/` |
 | CMS types, ref/label helpers | `@noname/documents` |
 | Generic slug/string helpers | `@noname/shared` |
-| DB, Redis, env-specific config | Server domain or `packages/server/src/shared/` |
+| DB, Redis, env-specific config | Server domain or `packages/server/src/platform/` |
 
 ---
 

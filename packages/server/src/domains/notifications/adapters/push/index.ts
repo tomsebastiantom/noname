@@ -1,4 +1,4 @@
-import { ServiceUnavailableError } from "../../../../shared/domain-error";
+import { ServiceUnavailableError } from "../../../../platform/domain-error";
 import { createAdapterRegistry } from "../provider-registry";
 import { createApnsPushSender } from "./apns";
 import { createFcmPushSender } from "./fcm";

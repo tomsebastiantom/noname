@@ -1,4 +1,4 @@
-import { flushEvents } from "../../shared/aggregate-root";
+import { flushEvents } from "../../platform/aggregate-root";
 import type { AgentTask } from "./entity";
 import type { AgentTaskStorage } from "./ports";
 

@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { ConflictError } from "../../shared/domain-error";
+import { ConflictError } from "../../platform/domain-error";
 import { assertMigrationsPromotable, migrationFilesFor } from "./migration-policy";
 import type { ReleaseDTO, ReleaseState } from "./ports";
 

@@ -62,7 +62,7 @@ All verdicts were verified against code, not against other documents.
 
 **Auth followed.** Edge validates via `@cfworker/jwt` (`workers/src/auth.ts:12-17`) with a JWKS cache (`jwks-cache.ts`). Compose runs ZITADEL **and Keto** (`docker-compose.yml`), so authorization is ZITADEL + Ory Keto, not ZITADEL alone — the doc understates this.
 
-**HMAC followed.** `workers/src/hmac.ts:21-40` signs `orgId:userId:role`; `server/src/shared/org.ts:27-37` verifies with `timingSafeEqual`; contract pinned only by a test (`shared/hmac.contract.test.ts`).
+**HMAC followed.** `workers/src/hmac.ts:21-40` signs `orgId:userId:role`; `server/src/platform/org.ts:27-37` verifies with `timingSafeEqual`; contract pinned only by a test (`shared/hmac.contract.test.ts`).
 
 **PII clause abandoned.** The API server accepts and forwards plaintext credentials and MFA secrets: `domains/auth/routes/login.ts:19` (`password`), `adapters/zitadel/client.ts:105,115`, `adapters/zitadel/users.ts:73-77`, `routes/account.ts:57`, `adapters/zitadel/mfa.ts:49-62` (returns TOTP secrets).
 

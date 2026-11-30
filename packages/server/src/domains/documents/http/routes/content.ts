@@ -1,9 +1,9 @@
 import { PERMISSIONS } from "@noname/auth";
 import type { Hono } from "hono";
-import { ValidationError } from "../../../../shared/domain-error";
-import { getOrgId } from "../../../../shared/org";
-import { auditFromContext, clientOpFromRequest } from "../../../../shared/request-audit";
-import { created, deleted, notFound, ok } from "../../../../shared/respond";
+import { ValidationError } from "../../../../platform/domain-error";
+import { getOrgId } from "../../../../platform/org";
+import { auditFromContext, clientOpFromRequest } from "../../../../platform/request-audit";
+import { created, deleted, notFound, ok } from "../../../../platform/respond";
 import { denyUnlessCollectionAccess, requireActorPermission } from "../../../auth/http/middleware";
 import { redactAuthProviderSecrets } from "../../content-types/auth-provider/content";
 import { extractCollectionFromBody } from "../../shared/document-collection";

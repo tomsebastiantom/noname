@@ -5,7 +5,7 @@ import { getOrgId, getRole, getUserId, orgMiddleware } from "./org";
 
 /**
  * Contract test: edge worker signing (packages/workers/src/hmac.ts) must stay
- * byte-compatible with server verification (packages/server/src/shared/org.ts).
+ * byte-compatible with server verification (packages/server/src/platform/org.ts).
  * If either side changes payload format, algorithm, encoding, or header names,
  * this test fails. Lives on the server side because verification middleware and
  * node types live here; the signer is imported straight from the workers source.

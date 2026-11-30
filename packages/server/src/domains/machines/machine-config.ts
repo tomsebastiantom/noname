@@ -1,4 +1,4 @@
-import { ValidationError } from "../../shared/domain-error";
+import { ValidationError } from "../../platform/domain-error";
 import type { GuardDefinition, MachineDefinition, MachineState, MachineTransition } from "./ports";
 
 export interface NormalizedMachineState {

@@ -17,7 +17,7 @@ import { processProviderEventJob } from "./provider-event-worker";
 import type { ProviderEventMapping, ProviderForwardedEvent } from "./provider-events";
 
 const { publish } = vi.hoisted(() => ({ publish: vi.fn(async () => undefined) }));
-vi.mock("../../shared/event-bus", () => ({ eventBus: { publish } }));
+vi.mock("../../platform/event-bus", () => ({ eventBus: { publish } }));
 
 const providerEvent: ProviderForwardedEvent = {
   orgId: "tenant-a",

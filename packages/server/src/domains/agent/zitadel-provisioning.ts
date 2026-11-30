@@ -1,13 +1,13 @@
 import * as nodeFs from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ServiceUnavailableError } from "../../shared/domain-error";
-import { recordAgentKeyRotation } from "../../shared/metrics";
+import { ServiceUnavailableError } from "../../platform/domain-error";
+import { recordAgentKeyRotation } from "../../platform/metrics";
 import {
   type FetchLike,
   type ServiceAccountKey,
   serviceAccountToken,
-} from "../../shared/zitadel-token";
+} from "../../platform/zitadel-token";
 import type { AgentProvisionerPort, ZitadelAgentRow } from "./ports";
 
 /**

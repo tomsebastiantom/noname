@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 import { Readable } from "node:stream";
 import { PERMISSIONS } from "@noname/auth";
 import { Hono } from "hono";
-import { getOrgId } from "../../../shared/org";
-import { created, notFound, ok } from "../../../shared/respond";
+import { getOrgId } from "../../../platform/org";
+import { created, notFound, ok } from "../../../platform/respond";
 import { requireHumanPermission } from "../../auth/http/middleware";
 import type { ReportsService } from "../ports";
 

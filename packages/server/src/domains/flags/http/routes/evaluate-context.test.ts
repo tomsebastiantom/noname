@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { eventBus } from "../../../../shared/event-bus";
-import { ORG_ID_KEY, USER_ID_KEY } from "../../../../shared/org";
+import { eventBus } from "../../../../platform/event-bus";
+import { ORG_ID_KEY, USER_ID_KEY } from "../../../../platform/org";
 import { resetEvaluationThrottle } from "../../evaluation";
 import type { FlagDTO, FlagStorage } from "../../ports";
 import { createFlagService } from "../../service";

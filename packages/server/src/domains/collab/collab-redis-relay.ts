@@ -1,4 +1,4 @@
-import { createRedisFanout, type RedisFanout } from "../../shared/redis-fanout";
+import { createRedisFanout, type RedisFanout } from "../../platform/redis-fanout";
 
 const CHANNEL = "noname:collab-relay";
 

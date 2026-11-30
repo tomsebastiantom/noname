@@ -1,6 +1,6 @@
-import { flushEvents } from "../../shared/aggregate-root";
-import { injectTraceCarrier } from "../../shared/bullmq-trace";
-import { taskAuditRecord } from "../../shared/task-audit";
+import { flushEvents } from "../../platform/aggregate-root";
+import { injectTraceCarrier } from "../../platform/bullmq-trace";
+import { taskAuditRecord } from "../../platform/task-audit";
 import { AgentTask } from "./entity";
 import type { AgentService, AgentTaskStorage } from "./ports";
 import { getAgentQueue } from "./queue";

@@ -18,8 +18,8 @@ import {
   reuseCachedRun,
 } from "@noname/eval";
 import { commerceMachineDefinitions } from "@noname/verticals/commerce/machines";
-import { recordEvalReuse } from "../../shared/metrics";
-import { zitadelIssuer } from "../../shared/zitadel-issuer";
+import { recordEvalReuse } from "../../platform/metrics";
+import { zitadelIssuer } from "../../platform/zitadel-issuer";
 import type { EvidenceService } from "../evidence/ports";
 import { recordGateDecision } from "./gate";
 import type { EvalResultStore } from "./ports";

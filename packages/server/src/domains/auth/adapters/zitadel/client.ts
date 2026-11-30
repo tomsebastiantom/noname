@@ -1,8 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fetchUserinfo as fetchUserinfoFromIssuer } from "@noname/auth";
-import { ServiceUnavailableError, UnauthorizedError } from "../../../../shared/domain-error";
-import { zitadelIssuer } from "../../../../shared/zitadel-issuer";
+import { ServiceUnavailableError, UnauthorizedError } from "../../../../platform/domain-error";
+import { zitadelIssuer } from "../../../../platform/zitadel-issuer";
 import { zitadelLoginError } from "./errors";
 
 /** Scope required for end-user tokens to call ZITADEL user APIs (e.g. TOTP enrollment). */

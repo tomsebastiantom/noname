@@ -1,7 +1,10 @@
 import { and, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
-import { StorageError } from "../../../shared/domain-error";
-import { isPostgresUniqueViolation, translatePostgresError } from "../../../shared/postgres-errors";
+import { StorageError } from "../../../platform/domain-error";
+import {
+  isPostgresUniqueViolation,
+  translatePostgresError,
+} from "../../../platform/postgres-errors";
 import type {
   FormSubmissionsRepository,
   NewSubmissionInput,

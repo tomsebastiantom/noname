@@ -2,8 +2,8 @@ import type { PermissionKey } from "@noname/auth";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { z } from "zod";
-import { getOrgId } from "../../../shared/org";
-import { error, ok } from "../../../shared/respond";
+import { getOrgId } from "../../../platform/org";
+import { error, ok } from "../../../platform/respond";
 import { requireActorPermission, requirePermission } from "../../auth/http/middleware";
 import type { EvidenceService } from "../ports";
 

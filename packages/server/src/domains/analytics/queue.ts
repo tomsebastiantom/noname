@@ -1,5 +1,5 @@
-import { closeBullmqQueue, getBullmqQueue } from "../../shared/bullmq-queue";
-import { BULLMQ_QUEUES } from "../../shared/bullmq-queues";
+import { closeBullmqQueue, getBullmqQueue } from "../../platform/bullmq-queue";
+import { BULLMQ_QUEUES } from "../../platform/bullmq-queues";
 import type { AnalyticsEventDTO } from "./ports";
 
 /**

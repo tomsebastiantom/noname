@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, isNull, lte, or, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
-import { ConflictError, StorageError, ValidationError } from "../../../shared/domain-error";
+import { ConflictError, StorageError, ValidationError } from "../../../platform/domain-error";
 import type {
   MachineDefinition,
   MachineInstanceDTO,

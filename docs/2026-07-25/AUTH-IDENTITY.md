@@ -52,7 +52,7 @@ HMAC payload: `orgId:userId:role`
 |-------|----------|--------|
 | ZITADEL in compose | `docker-compose.yml` | ✅ |
 | OIDC SPA | `pnpm init:zitadel` → `.env` | ✅ `ZITADEL_CLIENT_ID`, `ZITADEL_DEMO_ORG_ID` |
-| Edge JWT + HMAC | `packages/workers`, `packages/server/src/shared/org.ts` | ✅ |
+| Edge JWT + HMAC | `packages/workers`, `packages/server/src/platform/org.ts` | ✅ |
 | DB column | Drizzle `orgId: text("org_id")` | ✅ |
 | Client → edge | rspack proxy → `localhost:8787`; **no `x-org-id`** from browser | ✅ |
 | Client OIDC config | `pnpm init:zitadel` → `packages/client/public/oidc.json` | ✅ runtime fetch, not bundler |

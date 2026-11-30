@@ -1,5 +1,5 @@
-import { flushEvents } from "../../../shared/aggregate-root";
-import { recordDocumentOp } from "../../../shared/document-audit";
+import { flushEvents } from "../../../platform/aggregate-root";
+import { recordDocumentOp } from "../../../platform/document-audit";
 import { buildDataPatchPayload, type DocumentOpPayload } from "../document-op-payload";
 import { ContentDocument } from "../entity";
 import type { AssetDTO, ContentDocumentService, DocumentStorage } from "../ports";

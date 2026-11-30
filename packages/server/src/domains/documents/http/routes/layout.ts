@@ -1,8 +1,8 @@
 import { PERMISSIONS } from "@noname/auth";
 import type { Hono } from "hono";
-import { getOrgId } from "../../../../shared/org";
-import { auditFromContext, clientOpFromRequest } from "../../../../shared/request-audit";
-import { created, notFound, ok } from "../../../../shared/respond";
+import { getOrgId } from "../../../../platform/org";
+import { auditFromContext, clientOpFromRequest } from "../../../../platform/request-audit";
+import { created, notFound, ok } from "../../../../platform/respond";
 import {
   denyUnless,
   denyUnlessCollectionAccess,

@@ -1,6 +1,6 @@
 import { type DocHandle, Repo } from "@automerge/automerge-repo/slim";
 import { serializeCollabPresenceClientMessage } from "@noname/documents";
-import { ServiceUnavailableError } from "../../../shared/domain-error";
+import { ServiceUnavailableError } from "../../../platform/domain-error";
 import {
   type AutomergeSpecDoc,
   applyLocalSpecToDraft,

@@ -1,7 +1,7 @@
 import { PERMISSIONS } from "@noname/auth";
 import { Hono } from "hono";
 import { z } from "zod";
-import { ok } from "../../../shared/respond";
+import { ok } from "../../../platform/respond";
 import { requirePlatformOperator } from "../../auth/http/middleware";
 import type { TenantDirectoryService } from "../ports";
 import { PROVISIONING_STATES } from "../provisioning/schema";

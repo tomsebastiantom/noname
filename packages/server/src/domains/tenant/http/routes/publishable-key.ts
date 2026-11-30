@@ -1,7 +1,7 @@
 import { PERMISSIONS } from "@noname/auth";
 import type { Hono } from "hono";
-import { notFound, ok } from "../../../../shared/respond";
-import { resolveRouteOrgId } from "../../../../shared/site-id";
+import { notFound, ok } from "../../../../platform/respond";
+import { resolveRouteOrgId } from "../../../../platform/site-id";
 import { denyUnless } from "../../../auth/http/middleware";
 import { generatePublishableKey } from "../../../documents/services/tenant-settings.service";
 import type { TenantRouteDeps } from "./deps";

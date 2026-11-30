@@ -1,7 +1,7 @@
 import { Hono } from "hono";
-import { getOrgId } from "../../../../shared/org";
-import { requirePublicActor } from "../../../../shared/public-actor";
-import { error, notFound, ok } from "../../../../shared/respond";
+import { getOrgId } from "../../../../platform/org";
+import { requirePublicActor } from "../../../../platform/public-actor";
+import { error, notFound, ok } from "../../../../platform/respond";
 import type {
   ContentTypeDocumentService,
   DocumentStorage,

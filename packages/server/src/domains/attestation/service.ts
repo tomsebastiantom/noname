@@ -1,4 +1,4 @@
-import { ConflictError } from "../../shared/domain-error";
+import { ConflictError } from "../../platform/domain-error";
 import type {
   NewReleaseAttestation,
   RecordApprovalInput,

@@ -1,9 +1,9 @@
 import { PERMISSIONS } from "@noname/auth";
 import type { Hono } from "hono";
 import { z } from "zod";
-import { parseBody } from "../../../../shared/parse-body";
-import { notFound, ok } from "../../../../shared/respond";
-import { resolveRouteOrgId } from "../../../../shared/site-id";
+import { parseBody } from "../../../../platform/parse-body";
+import { notFound, ok } from "../../../../platform/respond";
+import { resolveRouteOrgId } from "../../../../platform/site-id";
 import { requireHumanPermission } from "../../../auth/http/middleware";
 import type { TenantSettingsService } from "../../../documents/ports";
 import { integrationIdSchema } from "../../integration-id";

@@ -1,5 +1,5 @@
-import { eventBus } from "../../shared/event-bus";
-import { transitionRelayRepublished } from "../../shared/metrics";
+import { eventBus } from "../../platform/event-bus";
+import { transitionRelayRepublished } from "../../platform/metrics";
 import { MachineEvents } from "./events";
 import type { MachineStorage } from "./ports";
 

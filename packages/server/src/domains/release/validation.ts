@@ -1,4 +1,4 @@
-import { ValidationError } from "../../shared/domain-error";
+import { ValidationError } from "../../platform/domain-error";
 import type { CreateReleaseInput, ReleaseArtifactInput, ReleaseArtifactKind } from "./ports";
 
 const KINDS: readonly ReleaseArtifactKind[] = [

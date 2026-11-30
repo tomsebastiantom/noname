@@ -29,7 +29,7 @@ Two WebSocket clients editing the same document will only stay in sync if they c
 
 ### SSE client registry is in-process
 
-```16:packages/server/src/shared/sse-manager.ts
+```16:packages/server/src/platform/sse-manager.ts
 const clients = new Map<OrgId, Map<StreamId, ClientEntry>>();
 ```
 
@@ -46,7 +46,7 @@ Redis pub/sub does forward broadcast messages between instances (lines 44–56),
 
 ### Event bus silently degrades to single-instance mode without Redis
 
-```42:44:packages/server/src/shared/event-bus.ts
+```42:44:packages/server/src/platform/event-bus.ts
 } catch {
   publisher = null;  // falls back to in-process only
 }

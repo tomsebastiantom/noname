@@ -9,14 +9,14 @@ import {
   resolveAuthContextFromVerifiedPayload,
 } from "@noname/auth";
 import type { Context } from "hono";
-import { resolveAgentGrant } from "../../../shared/agent-grant-resolver";
-import { verifyZitadelAgentToken } from "../../../shared/agent-jwt";
-import { resolveAgentIdentity } from "../../../shared/agent-registry-resolver";
-import { resolveAgentUserInfo } from "../../../shared/agent-userinfo";
-import { recordAgentTokenRejection } from "../../../shared/metrics";
-import { getOrgId, getUserId } from "../../../shared/org";
-import { zitadelIssuer } from "../../../shared/zitadel-issuer";
-import { zitadelProjectIdOrNull } from "../../../shared/zitadel-project-id";
+import { resolveAgentGrant } from "../../../platform/agent-grant-resolver";
+import { verifyZitadelAgentToken } from "../../../platform/agent-jwt";
+import { resolveAgentIdentity } from "../../../platform/agent-registry-resolver";
+import { resolveAgentUserInfo } from "../../../platform/agent-userinfo";
+import { recordAgentTokenRejection } from "../../../platform/metrics";
+import { getOrgId, getUserId } from "../../../platform/org";
+import { zitadelIssuer } from "../../../platform/zitadel-issuer";
+import { zitadelProjectIdOrNull } from "../../../platform/zitadel-project-id";
 import { listProjectAuthorizations } from "../adapters/zitadel/authorizations";
 import { resolveZitadelJwk } from "../adapters/zitadel/jwks";
 import { cachedProjectRoles } from "../machine-authorizations";

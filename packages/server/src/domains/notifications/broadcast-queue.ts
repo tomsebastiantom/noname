@@ -1,5 +1,5 @@
-import { closeBullmqQueue, getBullmqQueue } from "../../shared/bullmq-queue";
-import { BULLMQ_QUEUES } from "../../shared/bullmq-queues";
+import { closeBullmqQueue, getBullmqQueue } from "../../platform/bullmq-queue";
+import { BULLMQ_QUEUES } from "../../platform/bullmq-queues";
 
 /** RFC-COMMS-004 §3 — one job per queued broadcast; the worker drains it in batches. */
 export interface BroadcastJobData {

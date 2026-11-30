@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
-import { ConflictError } from "../../shared/domain-error";
+import { ConflictError } from "../../platform/domain-error";
 import { classifyMigrations } from "./migrations/classify";
 import type { ReleaseDTO } from "./ports";
 

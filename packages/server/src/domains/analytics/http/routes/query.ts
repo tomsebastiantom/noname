@@ -1,6 +1,6 @@
 import type { Hono } from "hono";
-import { parseLimitOffset } from "../../../../shared/pagination";
-import { ok } from "../../../../shared/respond";
+import { parseLimitOffset } from "../../../../platform/pagination";
+import { ok } from "../../../../platform/respond";
 import { suppressSmallAudiencePerformance } from "../../audience-performance";
 import type { AnalyticsGroupBy } from "../../ports";
 import { dateRangeFromQuery, parseLimit, parseOptionalDate } from "../query-filters";

@@ -1,7 +1,7 @@
 import { PERMISSIONS } from "@noname/auth";
 import { Hono } from "hono";
-import { getOrgId, getUserId } from "../../../../shared/org";
-import { created, error, ok } from "../../../../shared/respond";
+import { getOrgId, getUserId } from "../../../../platform/org";
+import { created, error, ok } from "../../../../platform/respond";
 import { denyUnless } from "../../../auth/http/middleware";
 import type { AudienceRuleService, DomainActivity } from "../../activity-rules";
 import type {

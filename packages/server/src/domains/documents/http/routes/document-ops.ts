@@ -1,6 +1,6 @@
 import type { Hono } from "hono";
-import { getOrgId } from "../../../../shared/org";
-import { notFound, ok } from "../../../../shared/respond";
+import { getOrgId } from "../../../../platform/org";
+import { notFound, ok } from "../../../../platform/respond";
 import { requireActorPermission } from "../../../auth/http/middleware";
 import { draftWritePermissionForDocumentType } from "../../shared/document-draft-permission";
 import type { DocumentsRouteDeps } from "./deps";

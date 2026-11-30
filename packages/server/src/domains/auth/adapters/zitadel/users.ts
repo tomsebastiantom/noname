@@ -3,7 +3,7 @@ import {
   ConflictError,
   ServiceUnavailableError,
   ValidationError,
-} from "../../../../shared/domain-error";
+} from "../../../../platform/domain-error";
 import { getManagementToken, v2Request } from "./management";
 
 interface ZitadelUserRow {
@@ -182,7 +182,7 @@ export async function inviteHumanUser(
 }
 
 /** @internal test hook */
-export { zitadelIssuer } from "../../../../shared/zitadel-issuer";
+export { zitadelIssuer } from "../../../../platform/zitadel-issuer";
 
 /** @internal test hook */
 export async function managementTokenForTests(): Promise<string> {

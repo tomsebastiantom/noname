@@ -1,6 +1,6 @@
 import { and, eq, inArray } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
-import { ConflictError } from "../../../shared/domain-error";
+import { ConflictError } from "../../../platform/domain-error";
 import { type ExtensionInstall, extensionInstalls } from "../schema";
 
 /**

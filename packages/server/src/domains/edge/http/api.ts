@@ -1,8 +1,8 @@
 import { PERMISSIONS } from "@noname/auth";
 import { Hono } from "hono";
-import { getOrgId, getUserId } from "../../../shared/org";
-import { error, notFound, ok } from "../../../shared/respond";
-import { resolveSiteIdToOrgId } from "../../../shared/site-id";
+import { getOrgId, getUserId } from "../../../platform/org";
+import { error, notFound, ok } from "../../../platform/respond";
+import { resolveSiteIdToOrgId } from "../../../platform/site-id";
 import { isAudienceKey } from "../../audiences/audience-key";
 import type { TenantSettingsService } from "../../documents/ports";
 import { readPreviewSession } from "../../preview";

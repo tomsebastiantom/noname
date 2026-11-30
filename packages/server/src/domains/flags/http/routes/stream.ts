@@ -1,9 +1,9 @@
 import type { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
-import { requireHeaderOrgId } from "../../../../shared/org";
-import { ok } from "../../../../shared/respond";
-import { flagsTopic, subscribe } from "../../../../shared/sse-manager";
-import { mintStreamTicket, verifyStreamTicket } from "../../../../shared/stream-ticket";
+import { requireHeaderOrgId } from "../../../../platform/org";
+import { ok } from "../../../../platform/respond";
+import { flagsTopic, subscribe } from "../../../../platform/sse-manager";
+import { mintStreamTicket, verifyStreamTicket } from "../../../../platform/stream-ticket";
 
 /**
  * Anonymous storefront SSE — EventSource cannot send Authorization or x-org-id

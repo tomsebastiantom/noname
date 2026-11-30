@@ -10,14 +10,14 @@ import {
   ServiceUnavailableError,
   UnauthorizedError,
   ValidationError,
-} from "../../shared/domain-error";
-import { recordAgentTokenRateLimited } from "../../shared/metrics";
-import { zitadelIssuer } from "../../shared/zitadel-issuer";
+} from "../../platform/domain-error";
+import { recordAgentTokenRateLimited } from "../../platform/metrics";
+import { zitadelIssuer } from "../../platform/zitadel-issuer";
 import {
   exchangeDelegatedToken,
   serviceAccountToken,
   ZitadelTokenError,
-} from "../../shared/zitadel-token";
+} from "../../platform/zitadel-token";
 import type { AuthorizationPort } from "../auth/ports";
 import type { AgentRegistryStorage, RegisteredAgentRow } from "./adapters/registry-postgres";
 import { ORCHESTRATE_TOOL_IDS } from "./mastra/guards";

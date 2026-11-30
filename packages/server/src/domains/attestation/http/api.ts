@@ -1,7 +1,7 @@
 import { PERMISSIONS } from "@noname/auth";
 import { Hono } from "hono";
-import { NotFoundError } from "../../../shared/domain-error";
-import { getOrgId } from "../../../shared/org";
+import { NotFoundError } from "../../../platform/domain-error";
+import { getOrgId } from "../../../platform/org";
 import { denyUnless } from "../../auth/http/middleware";
 import { renderRecordBundle } from "../bundle";
 import type { ReleaseAttestationService } from "../ports";

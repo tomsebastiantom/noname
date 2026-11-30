@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { ValidationError } from "../../shared/domain-error";
-import { eventBus } from "../../shared/event-bus";
+import { ValidationError } from "../../platform/domain-error";
+import { eventBus } from "../../platform/event-bus";
 import { sweepFlagEvaluations } from "./evaluation-retention";
 import { FlagEvents } from "./events";
 import type {

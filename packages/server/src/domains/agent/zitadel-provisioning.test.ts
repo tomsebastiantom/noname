@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { FetchLike } from "../../shared/zitadel-token";
+import type { FetchLike } from "../../platform/zitadel-token";
 import type { ZitadelAgentRow } from "./ports";
 import { createZitadelAgentProvisioner } from "./zitadel-provisioning";
 
@@ -16,7 +16,7 @@ const { tokenSpy } = vi.hoisted(() => ({
   tokenSpy: vi.fn(async () => ({ accessToken: "mgmt-token" })),
 }));
 
-vi.mock("../../shared/zitadel-token", () => ({ serviceAccountToken: tokenSpy }));
+vi.mock("../../platform/zitadel-token", () => ({ serviceAccountToken: tokenSpy }));
 
 type Call = { url: string; method: string; body: string | null };
 

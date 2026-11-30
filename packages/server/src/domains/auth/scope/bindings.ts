@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { mapWithConcurrency } from "../../../shared/concurrency";
+import { mapWithConcurrency } from "../../../platform/concurrency";
 import { contentCollections, contentTeams } from "../../documents/schema";
 import type { ScopeDeps } from "./deps";
 import {

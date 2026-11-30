@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { ServiceUnavailableError } from "../../../shared/domain-error";
-import { type R2Config, r2ConfigFromEnv } from "../../../shared/r2";
+import { ServiceUnavailableError } from "../../../platform/domain-error";
+import { type R2Config, r2ConfigFromEnv } from "../../../platform/r2";
 import type { AssetVariant } from "../ports";
 import { createR2AssetStorage } from "./r2";
 

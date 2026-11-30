@@ -1,5 +1,5 @@
 import type { Database } from "../../drizzle";
-import { zitadelProjectId } from "../../shared/zitadel-project-id";
+import { zitadelProjectId } from "../../platform/zitadel-project-id";
 import type {
   AssetDocumentService,
   ContentDocumentService,

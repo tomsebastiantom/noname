@@ -1,7 +1,7 @@
 import { PERMISSIONS } from "@noname/auth";
 import type { Hono } from "hono";
-import { getOrgId, getUserId, requireHeaderOrgId } from "../../../../shared/org";
-import { ok } from "../../../../shared/respond";
+import { getOrgId, getUserId, requireHeaderOrgId } from "../../../../platform/org";
+import { ok } from "../../../../platform/respond";
 import { denyUnless } from "../../../auth/http/middleware";
 import type { EvaluationSubject, FlagEvaluationContext } from "../../ports";
 import type { FlagRouteDeps } from "./deps";

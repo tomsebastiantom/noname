@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { eventBus } from "../../shared/event-bus";
+import { eventBus } from "../../platform/event-bus";
 import { AgentTask } from "./entity";
 import type { AgentTaskDTO, AgentTaskStorage } from "./ports";
 import { persistAgentTask } from "./task-lifecycle";

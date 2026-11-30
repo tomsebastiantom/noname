@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ModuleFederationPlugin } from "@module-federation/enhanced/rspack";
 import { rspack } from "@rspack/core";
-import { ValidationError } from "../../../shared/domain-error";
+import { ValidationError } from "../../../platform/domain-error";
 import { withBuildTimeout } from "./build-timeout";
 
 const MAX_SOURCE_BYTES = 100_000;

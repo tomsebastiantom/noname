@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { Worker } from "bullmq";
-import { getBullmqQueue } from "../../shared/bullmq-queue";
-import { BULLMQ_QUEUES } from "../../shared/bullmq-queues";
-import { injectTraceCarrier } from "../../shared/bullmq-trace";
-import { registerBullmqWorker } from "../../shared/bullmq-workers";
-import { getRedisConnection } from "../../shared/redis";
-import { signOutboundWebhook } from "../../shared/webhook-signing";
-import { workerConcurrency, workersEnabled } from "../../shared/worker-runtime";
+import { getBullmqQueue } from "../../platform/bullmq-queue";
+import { BULLMQ_QUEUES } from "../../platform/bullmq-queues";
+import { injectTraceCarrier } from "../../platform/bullmq-trace";
+import { registerBullmqWorker } from "../../platform/bullmq-workers";
+import { getRedisConnection } from "../../platform/redis";
+import { signOutboundWebhook } from "../../platform/webhook-signing";
+import { workerConcurrency, workersEnabled } from "../../platform/worker-runtime";
 import { PROVIDER_EVENT_RECEIVED, type ProviderForwardedEvent } from "./provider-events";
 
 export interface ExtensionBackend {

@@ -1,7 +1,7 @@
 import type { Hono } from "hono";
-import { parseBody } from "../../../../shared/parse-body";
-import { created, notFound, ok } from "../../../../shared/respond";
-import { resolveRouteOrgId } from "../../../../shared/site-id";
+import { parseBody } from "../../../../platform/parse-body";
+import { created, notFound, ok } from "../../../../platform/respond";
+import { resolveRouteOrgId } from "../../../../platform/site-id";
 import type { AuthRouteDeps } from "./deps";
 import {
   passwordResetConfirmSchema,

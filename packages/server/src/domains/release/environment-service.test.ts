@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ConflictError } from "../../shared/domain-error";
+import { ConflictError } from "../../platform/domain-error";
 import type { EvidenceAuditInput, EvidenceService } from "../evidence/ports";
 import { createEnvironmentService } from "./environment-service";
 import type {

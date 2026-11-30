@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { NotFoundError } from "../../shared/domain-error";
+import { NotFoundError } from "../../platform/domain-error";
 import type { AnalyticsService } from "../analytics/ports";
 import type {
   AudienceExperienceDeliveryService,

@@ -1,7 +1,7 @@
 import { gzipSync } from "node:zlib";
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
-import { orgMiddleware } from "../../../shared/org";
+import { orgMiddleware } from "../../../platform/org";
 import { enrichEventMeta, parseErrorIngest, parseTrackIngest } from "../browser-ingest";
 import type { AnalyticsService } from "../ports";
 import type { ReplayBlobStorage } from "../replay-storage";

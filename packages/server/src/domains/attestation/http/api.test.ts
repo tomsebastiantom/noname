@@ -5,7 +5,7 @@ vi.mock("../../auth/http/deny-unless", () => ({
   denyUnless: vi.fn(async () => undefined),
 }));
 
-import { orgMiddleware } from "../../../shared/org";
+import { orgMiddleware } from "../../../platform/org";
 import { canonicalizeJson } from "../canonical";
 import type { ReleaseAttestationRecord, ReleaseAttestationService } from "../ports";
 import { buildApprovalStatement, buildBuildStatement, statementDigest } from "../statement";

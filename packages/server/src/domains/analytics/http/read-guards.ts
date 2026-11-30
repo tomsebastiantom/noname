@@ -1,6 +1,6 @@
 import { PERMISSIONS } from "@noname/auth";
 import type { Context } from "hono";
-import { getOrgId } from "../../../shared/org";
+import { getOrgId } from "../../../platform/org";
 import { requirePermission } from "../../auth/http/middleware";
 
 /** Events, dashboards — analyst role. */
