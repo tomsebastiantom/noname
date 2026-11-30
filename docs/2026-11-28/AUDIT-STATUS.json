@@ -156,8 +156,8 @@
     "Fixed 2026-11-29: the CLI's seven fetch sites go through one client (`cli/lib/http.ts`) with an explicit policy — `fatal` for tenant resolution and the gate record, `degrade` (warn + null) for check-cache read/write, result-cache read/write and reuse telemetry — and every call carries a 10s `AbortSignal.timeout`. Failures name the call (`resolve tenant \"x\": HTTP 404`, `record gate decision: invalid JSON body`), and no bare `fetch(` remains in the eval command. Tests: cli/lib/http.test.ts (success, fatal throw, degraded warn+null, timeout signal, invalid JSON) plus a guard that the command has no raw fetch."
   ],
   "CLI2-03": [
-    "OPEN",
-    "Stale \"depends on a server module\" comment remains; `init` only prints."
+    "FIXED",
+    "Fixed 2026-11-30: the stale block describing a dependency on a server module is deleted (the dependency is gone and the comment sat above `format`, which has nothing to do with credentials); `init` now performs the setup it used to advertise — `pnpm install` plus copying `.env.example` to `.env` with `COPYFILE_EXCL` so an existing env file is never overwritten — and `dev` delegates to the workspace's `pnpm dev` instead of starting compose implicitly, which contradicted the documented `pnpm rancher` infra step. Tests: server/cli-surface-guard.test.ts (no such comment, no `compose up -d` in the CLI, and no command whose body only prints)."
   ],
   "CON-01": [
     "PARTIAL",

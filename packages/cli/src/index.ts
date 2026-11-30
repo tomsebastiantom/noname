@@ -13,9 +13,24 @@ program
 
 program
   .command("init")
-  .description("Scaffold a new project in the current directory")
+  .description("Prepare a checkout: install dependencies and create .env from the example")
   .action(async () => {
-    console.log("Run from the repo root: pnpm install && cp .env.example .env");
+    await execa("pnpm", ["install"], { stdio: "inherit" });
+    try {
+      await execa(
+        "node",
+        [
+          "-e",
+          "require('node:fs').copyFileSync('.env.example', '.env', require('node:fs').constants.COPYFILE_EXCL)",
+        ],
+        {
+          stdio: "inherit",
+        },
+      );
+      console.log("Created .env from .env.example");
+    } catch {
+      console.log(".env already exists; leaving it untouched");
+    }
   });
 
 /**
@@ -43,11 +58,11 @@ async function composeEngine(): Promise<"podman" | "docker"> {
 
 program
   .command("dev")
-  .description("Start the development server (Postgres + Dragonfly via podman or docker compose)")
+  .description("Start the development stack (delegates to the workspace own `pnpm dev`)")
   .action(async () => {
-    const engine = await composeEngine();
-    await execa(engine, ["compose", "up", "-d"], { stdio: "inherit" });
-    await execa("pnpm", ["--filter", "@noname/server", "dev"], { stdio: "inherit" });
+    // Infrastructure is a separate, documented step (`pnpm rancher`): starting compose here made one command
+    // mean two different things depending on what was already running (CLI2-03).
+    await execa("pnpm", ["dev"], { stdio: "inherit" });
   });
 
 program

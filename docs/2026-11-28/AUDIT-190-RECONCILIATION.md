@@ -27,8 +27,8 @@ generated from the status JSON; the summary is computed from the rows.
 | S1 | 37 | 11 | 12 | 14 | 0 |
 | S2 | 94 | 46 | 21 | 27 | 0 |
 | S3 | 54 | 18 | 17 | 19 | 0 |
-| S4 | 5 | 4 | 0 | 1 | 0 |
-| **total** | **190** | **79** | **50** | **61** | **0** |
+| S4 | 5 | 5 | 0 | 0 | 0 |
+| **total** | **190** | **80** | **50** | **60** | **0** |
 
 ## S1 (37)
 
@@ -234,7 +234,7 @@ generated from the status JSON; the summary is computed from the rows.
 
 | ID | Package | Class | Finding | Evidence cited | Status | Verification |
 |---|---|---|---|---|---|---|
-| `CLI2-03` | cli | DX | Comments as deodorant; a command that only prints | eval.ts:104-111 | **OPEN** | Stale "depends on a server module" comment remains; `init` only prints. |
+| `CLI2-03` | cli | DX | Comments as deodorant; a command that only prints | eval.ts:104-111 | **FIXED** | Fixed 2026-11-30: the stale block describing a dependency on a server module is deleted (the dependency is gone and the comment sat above `format`, which has nothing to do with credentials); `init` now performs the setup it used to advertise — `pnpm install` plus copying `.env.example` to `.env` with `COPYFILE_EXCL` so an existing env file is never overwritten — and `dev` delegates to the workspace's `pnpm dev` instead of starting compose implicitly, which contradicted the documented `pnpm rancher` infra step. Tests: server/cli-surface-guard.test.ts (no such comment, no `compose up -d` in the CLI, and no command whose body only prints). |
 | `DOC-06` | documents | DX | Speculative generality — a shared helper nobody shares | catalog-props.ts:5-14 | **FIXED** | Fixed 2026-11-29: the seeder's private `specProps` (silent labels-win merge) is deleted; the commerce profile imports the shared @noname/documents implementation, which rejects keys present in both config and labels. Tests: seeding/profiles/commerce/spec-props.test.ts (single owner + the profile builds without duplicates). |
 | `FIX-04` | fixtures | SM | Duplicated code — four copies of the same 5-element email frame | email-specs.ts:2-21 | **FIXED** | Fixed 2026-11-29: one `emailFrame(preview, content)` builder supplies the five-element frame (html→head+body, head→preview, body→container→content) for all four email specs; each spec declares only its preview and content, so the greeting fallback (“there” vs “Hi”) is visible at the call site instead of buried in a copy. Tests: fixtures/notifications/email-frame.test.ts (same frame keys, container wired to content, distinct previews, fallbacks named). |
 | `SRV-C-12` | server-01-composition | DX | Encoding corruption | 245 of 542 files | **FIXED** | Fixed 2026-11-29: the mojibake left in server and seeding sources (UTF-8 read as Windows-1252: 'a-euro' for an em dash, and double-mangled variants) is repaired across every affected file, and a source-encoding guard fails if any such sequence reappears in packages/. Tests: server/src/encoding-guard.test.ts. |

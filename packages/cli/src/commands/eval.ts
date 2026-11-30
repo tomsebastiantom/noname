@@ -49,14 +49,6 @@ async function resolveTenantOrg(apiBase: string, tenant: string): Promise<string
   return orgId;
 }
 
-/**
- * Some routes require an actual permission (`MACHINES_DEFINE`), which is resolved from a verified JWT's
- * project roles — an HMAC role string is not enough. The seeder hits the same requirement and solves it
- * the same way, so we reuse its helper rather than minting a second credential flow.
- *
- * Debt: this makes the CLI depend on a server module. When an agent/machine credential exists, this
- * should switch to a service-account assertion and drop the import.
- */
 function format(results: CheckResult[]): string {
   const width = Math.max(...results.map((r) => r.id.length), 12);
   return results
