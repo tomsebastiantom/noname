@@ -700,8 +700,8 @@
     "Commerce contribution is still an untyped literal joined by eight `handlers[\"commerce.x\"]!` assertions; no VerticalManifest."
   ],
   "VER-05": [
-    "OPEN",
-    "The vertical re-declares `CommerceProviderEventMapping` instead of importing the server mapping."
+    "PARTIAL",
+    "2026-11-30: the registries refuse collisions. Both were plain maps (`registry.set(key, mapping)` in provider-events and `guards.set(name, guard)` in the machine engine), so two verticals claiming one provider event, or two modules claiming one guard name, overwrote each other with no diagnostic — and which implementation ran depended on registration order. A different implementation claiming a claimed key now throws `ConflictError` naming the key (the taxonomy ratchet forbids raw `Error`, so it is a domain error by construction); re-registering the **same** implementation stays a no-op, because bootstrap and tests legitimately run registration twice. Tests: integrations/registry-ownership.test.ts (a different handler for a claimed key is refused, the same registration twice is a no-op, a sibling event type is accepted, the message names the key, and the mirror cases for guards) — the refusal cases fail on the parent. One test had to change shape rather than the invariant: provider-event-worker.test.ts registered a fresh guard closure in `beforeEach`, which is exactly the duplicate the registry now refuses, so it registers once in `beforeAll`. Remaining: the type half — the vertical still re-declares `ProviderEventMapping` structurally (it cannot import `@noname/server`) and `Guard` inline, so the two definitions can drift until the shared-contract dependency exists (§43)."
   ],
   "VER-06": [
     "PARTIAL",

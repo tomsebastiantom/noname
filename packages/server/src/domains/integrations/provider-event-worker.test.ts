@@ -3,7 +3,7 @@ import {
   createCommerceOrderProjector,
   createCommerceProviderEventMappings,
 } from "@noname/verticals/commerce";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMachineEngine, registerGuard } from "../machines/engine";
 import type {
   MachineDefinition,
@@ -170,7 +170,8 @@ function stripeCheckoutEvent(
 }
 
 describe("Commerce payment provider integration", () => {
-  beforeEach(() => {
+  // Registration is once per process now (VER-05): a duplicate name is a collision, not a refresh.
+  beforeAll(() => {
     registerGuard(
       "commerce.payment.matches-checkout",
       createCommerceMachineGuards()["commerce.payment.matches-checkout"],

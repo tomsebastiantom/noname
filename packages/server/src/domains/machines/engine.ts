@@ -16,7 +16,22 @@ import type {
 
 const guards = new Map<string, Guard>();
 
+/**
+ * A guard name may be claimed once.
+ *
+ * The map was last-write-wins, so two verticals defining `ownsInstance` left the second one's rule in place for every
+ * machine — with no diagnostic at registration and no way to tell which ran (VER-05).
+ */
 export function registerGuard(name: string, guard: Guard): void {
+  const existing = guards.get(name);
+  // The same function registered twice is bootstrap (or a test) running twice; a *different* guard claiming the name is
+  // the collision that used to silently change every machine referencing it (VER-05).
+  if (existing) {
+    if (existing === guard) return;
+    throw new ConflictError(
+      `machine guard "${name}" is already registered; refusing to overwrite it (each guard name must be unique)`,
+    );
+  }
   guards.set(name, guard);
 }
 

@@ -9,6 +9,8 @@
  * matter how many integrations exist.
  */
 
+import { ConflictError } from "../../platform/domain-error";
+
 /** Nango-forwarded provider event, attributed to an org + connection. */
 export interface ProviderForwardedEvent {
   orgId: string;
@@ -81,13 +83,30 @@ export function createMachineEventMapping(): ProviderEventMapping {
 
 export function createProviderEventRegistry(mappings: ProviderEventMapping[] = []) {
   const registry = new Map<string, ProviderEventMapping>();
-  for (const mapping of mappings) {
-    registry.set(`${mapping.integrationId}/${mapping.eventType}`, mapping);
+  const keyOf = (mapping: ProviderEventMapping) => `${mapping.integrationId}/${mapping.eventType}`;
+
+  /**
+   * A key may be claimed once. Two registrations for the same provider event meant the second silently replaced the
+   * first, so which vertical handled an event depended on registration order (VER-05).
+   */
+  function claim(mapping: ProviderEventMapping): void {
+    const key = keyOf(mapping);
+    const existing = registry.get(key);
+    if (existing) {
+      // Re-registering the same object is bootstrap running twice; a different one is a collision worth refusing.
+      if (existing === mapping || existing.normalize === mapping.normalize) return;
+      throw new ConflictError(
+        `provider event "${key}" is already registered; refusing to overwrite it (integration "${mapping.integrationId}", event "${mapping.eventType}")`,
+      );
+    }
+    registry.set(key, mapping);
   }
+
+  for (const mapping of mappings) claim(mapping);
 
   return {
     register(mapping: ProviderEventMapping): void {
-      registry.set(`${mapping.integrationId}/${mapping.eventType}`, mapping);
+      claim(mapping);
     },
     normalize(event: ProviderForwardedEvent): NormalizedProviderEvent | null {
       const mapping =
