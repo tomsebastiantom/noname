@@ -61,6 +61,7 @@ export function createTraceModule(options: {
     }
   }
 
+  let disposeUnload: () => void = () => {};
   const endpoint = options.endpoint ?? "/api/analytics/spans";
   const getHeaders = options.getHeaders ?? (() => ({}));
   let batcher: Batcher<BrowserSpanExport> | null = null;
@@ -78,7 +79,7 @@ export function createTraceModule(options: {
       { batchSize: options.batchSize ?? 20, flushIntervalMs: options.flushIntervalMs ?? 5000 },
     );
 
-    onUnload(() => {
+    disposeUnload = onUnload(() => {
       const batch = batcher?.drainForBeacon() ?? [];
       if (batch.length > 0) {
         sendBeacon(endpoint, JSON.stringify({ spans: batch }));
@@ -220,6 +221,7 @@ export function createTraceModule(options: {
     },
 
     dispose() {
+      disposeUnload();
       restoreFetch?.();
       restoreFetch = null;
       void batcher?.flush();

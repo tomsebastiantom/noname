@@ -188,8 +188,11 @@ export async function init(options: BrowserSDKOptions): Promise<BrowserSDK> {
       errors.setUser(null);
     },
     destroy() {
-      // Undo what the SDK patched or holds: the fetch wrapper, the account, and any queued spans.
+      // Undo what the SDK patched, held or subscribed: the fetch wrapper, every unload hook, the account, queued spans.
       trace.dispose();
+      analytics.dispose();
+      errors.dispose();
+      replay.dispose();
       identity.clearUser();
       errors.setUser(null);
     },

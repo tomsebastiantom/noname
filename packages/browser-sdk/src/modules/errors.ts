@@ -36,7 +36,7 @@ export function createErrorsModule(
   getHeaders: () => Record<string, string>,
   dedupWindowMs = 60_000,
   captureConsoleError = true,
-): ErrorsModule {
+): ErrorsModule & { dispose: () => void } {
   const dedupMap = new Map<string, ErrorDedupEntry>();
   const breadcrumbs: ErrorReport["breadcrumbs"] = [];
   let user: ErrorReport["user"];
@@ -115,7 +115,7 @@ export function createErrorsModule(
     });
   }
 
-  onUnload(() => {
+  const unregisterUnload = onUnload(() => {
     if (queuedErrors.length > 0) {
       sendBeacon(endpoint, JSON.stringify({ reports: queuedErrors }));
     }
@@ -172,5 +172,5 @@ export function createErrorsModule(
     }
   }
 
-  return mod;
+  return { ...mod, dispose: unregisterUnload };
 }

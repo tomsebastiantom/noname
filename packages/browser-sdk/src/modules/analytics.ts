@@ -33,7 +33,7 @@ export function createAnalyticsModule(
   getTraceContext?: () => { traceId: string; spanId: string },
   batchSize = 50,
   flushIntervalMs = 5000,
-): AnalyticsModule {
+): AnalyticsModule & { dispose: () => void } {
   // Browser events report telemetry only. Experience attribution is supplied by trusted server events.
   const toPayload = (batch: AnalyticsEvent[]) =>
     batch.map((e) => ({
@@ -49,7 +49,7 @@ export function createAnalyticsModule(
     { batchSize, flushIntervalMs },
   );
 
-  onUnload(() => {
+  const unregisterUnload = onUnload(() => {
     const batch = batcher.drainForBeacon();
     if (batch.length > 0) {
       sendBeacon(endpoint, JSON.stringify(toPayload(batch)));
@@ -103,5 +103,5 @@ export function createAnalyticsModule(
     },
   };
 
-  return mod;
+  return { ...mod, dispose: unregisterUnload };
 }

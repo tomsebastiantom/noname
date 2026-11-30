@@ -13,7 +13,7 @@ export async function createReplayModule(
   sampleRate: number,
   maskAllInputs: boolean,
   maxDurationMs: number,
-): Promise<ReplayModule> {
+): Promise<ReplayModule & { dispose: () => void }> {
   if (typeof window === "undefined") {
     return noopModule();
   }
@@ -67,7 +67,7 @@ export async function createReplayModule(
     lastFlushTime = Date.now();
   }
 
-  onUnload(() => flush());
+  const unregisterUnload = onUnload(() => flush());
 
   function startRecording() {
     if (stopFn || recording) return;
@@ -156,11 +156,12 @@ export async function createReplayModule(
   }
 
   startRecording();
-  return mod;
+  return { ...mod, dispose: unregisterUnload };
 }
 
-function noopModule(): ReplayModule {
+function noopModule(): ReplayModule & { dispose: () => void } {
   return {
+    dispose() {},
     start() {},
     stop() {},
     mask() {},
