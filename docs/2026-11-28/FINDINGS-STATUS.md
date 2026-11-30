@@ -876,3 +876,61 @@ kernel extraction), §40–§41 (extension host, pack revocation), §44 (which S
 3. Work §36/§43 first among the parked decisions: the shared-contract dependency unblocks `CON-02`, `CON-05`, `WRK-06`,
    `AUTH-08`, `VER-06` and the type halves of `VER-04`/`VER-05` at once.
 4. Rotate the credentials in §14 and close `WRK-01` — the one row where a code change alone cannot tell the truth.
+
+## 49. Why 61 findings are PARTIAL, and which need the owner
+
+A PARTIAL row means: **the contained half is fixed, and the rest is named in the row**. It does not mean "nearly done", and
+it does not usually mean "waiting on the owner".
+
+| Category | Count | What unblocks it |
+|---|---|---|
+| Plain remaining work | 37 | another round |
+| Needs an owner decision | 14 | a choice among options already written down |
+| Blocked by the no-install rule | 8 | permission to run `pnpm install` once |
+| Needs an operational act | 2 | DDL / DB roles, not code |
+
+Classification is mechanical: a remainder naming GRANTs, DDL, credential rotation or the ClickHouse `ORDER BY` is
+"operational"; otherwise a remainder naming an install or a missing workspace dependency is "no-install"; otherwise a
+finding named inside a Decision section is "needs a decision"; everything else is plain work. The order matters — an
+install is the action that unblocks those rows, even where a decision section also mentions them.
+
+### Needs an owner decision (14)
+
+BSDK-02 (§44), EVAL-08 (§31), EXT-01 (§40), EXT-02 (§41), LAY-06 (§27), SRV-C-08 (§42), SRV-C-09 (§29), SRV-CM-05 (§32), SRV-CM-12 (§28), SRV-DO-05 (§16), SRV-EX-09 (§39), SRV-ID-04 (§17), SRV-ID-07 (§18), VER-03 (§47)
+
+\`VER-05\` belongs here too (§43 names it in prose, not in its heading, so the mechanical rule lists it under work): its
+type half waits on the same shared-contract dependency as \`CAT-05\`.
+
+### Blocked by the no-install rule (8)
+
+AUTH-08, CAT-05, CON-02, CON-05, SHD-02, VER-06, VER-07, WRK-10
+
+Each needs a package to gain a workspace dependency (or an SDK added). I can edit the `package.json`; installing is the
+step the standing rule forbids, and a package.json without the install breaks the build. One `pnpm install` clears all of
+these.
+
+### Needs an operational act (2)
+
+SRV-DO-04, SRV-DO-10
+
+### Plain work (37)
+
+AUTH-02, BSDK-10, CAT-02, CAT-04, CAT-06, CAT-07, CLI-01, CLI-02, CLI-03, CLI-05, CLI-10, CON-01, CON-03, CON-06, EVAL-11, EXT-06, EXT-11, EXT-12, SEED-02, SEED-05, SEED-06, SRV-C-02, SRV-C-04, SRV-C-05, SRV-C-11, SRV-CM-10, SRV-CX-02, SRV-CX-03, SRV-DO-01, SRV-EX-02, SRV-EX-04, SRV-EX-11, SRV-ID-05, SRV-ID-08, SRV-ID-10, SRV-ID-11, VER-05
+
+### Also open, and why
+
+- `WRK-01` (SAFETY) — runtime secret literals: documentation is redacted; the values still need rotating (§14).
+- `SRV-ID-02` (SAFETY) — parked with the same class of identity decision.
+- `DOC-01`, `SRV-C-01`, `SRV-CM-03`, `SRV-EX-01` — open, each a whole change rather than a remainder.
+
+### The rule the register is held to
+
+`packages/server/src/audit-register.test.ts` enforces: a state is exactly one of `FIXED | PARTIAL | OPEN | UNVERIFIED`
+(a qualifier such as "provisional" or "SAFETY" belongs in the evidence); every PARTIAL carries a `Remaining:` sentence;
+every row carries substantive evidence; the row count stays 190, because the pack is frozen and a new issue goes to the
+Discovered sections.
+
+Fifteen rows were corrected against that rule while answering this question: thirteen had no `Remaining:` sentence, and
+four used a qualifier as their state. One, `EVAL-01`, was already satisfied — the verdict carries `counts` and
+`checks`, the record stores `failingCheckIds`, and `gate.test.ts` asserts both — so it was re-scoped with that evidence
+rather than "fixed" again.

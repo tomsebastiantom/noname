@@ -5,7 +5,7 @@
   ],
   "AUTH-02": [
     "PARTIAL",
-    "Verified 2026-11-29: `PLATFORM_ONLY_PERMISSIONS` deny-list excludes platform powers, but the model stays subtractive — a new platform-only permission is auto-granted until listed."
+    "Verified 2026-11-29: `PLATFORM_ONLY_PERMISSIONS` deny-list excludes platform powers, but the model stays subtractive — a new platform-only permission is auto-granted until listed. Remaining: the model is still subtractive — a new platform-only permission is auto-granted until someone adds it to `PLATFORM_ONLY_PERMISSIONS`. Inverting it to an explicit grant list changes every seeded role, so it is its own change."
   ],
   "AUTH-03": [
     "FIXED",
@@ -113,7 +113,7 @@
   ],
   "CLI-02": [
     "PARTIAL",
-    "2026-11-29: re-scoped, not changed — permissions for admin surfaces already live in `ADMIN_ROUTE_PERMISSIONS` (`@noname/auth`), the hook takes a typed `AdminRouteId`, and `capabilities.test.ts` asserts seeded nav ids have a rule. The route table itself still has no permission field, and 22 components pass literals (type-checked, but not derived from the table)."
+    "2026-11-29: re-scoped, not changed — permissions for admin surfaces already live in `ADMIN_ROUTE_PERMISSIONS` (`@noname/auth`), the hook takes a typed `AdminRouteId`, and `capabilities.test.ts` asserts seeded nav ids have a rule. The route table itself still has no permission field, and 22 components pass literals (type-checked, but not derived from the table). Remaining: `ROUTE_TABLE` still has no permission field, and 22 admin components still pass permission literals (type-checked, but not derived from the table)."
   ],
   "CLI-03": [
     "PARTIAL",
@@ -177,7 +177,7 @@
   ],
   "CON-05": [
     "PARTIAL",
-    "2026-11-29: re-affirmed with the blocker named. The client, the server port and its helper now import `LayoutRenderAs` from `@noname/contracts`; `packages/layout-defaults` and `packages/eval` still declare it because neither depends on the contracts package, and adding that dependency needs `pnpm install` (forbidden this run). Decision section 36."
+    "2026-11-29: re-affirmed with the blocker named. The client, the server port and its helper now import `LayoutRenderAs` from `@noname/contracts`; `packages/layout-defaults` and `packages/eval` still declare it because neither depends on the contracts package, and adding that dependency needs `pnpm install` (forbidden this run). Decision section 36. Remaining: `packages/layout-defaults` and `packages/eval` still declare `LayoutRenderAs`; both need `@noname/contracts`, which needs an install (§36)."
   ],
   "CON-06": [
     "PARTIAL",
@@ -208,8 +208,8 @@
     "Fixed 2026-11-29: the seeder's private `specProps` (silent labels-win merge) is deleted; the commerce profile imports the shared @noname/documents implementation, which rejects keys present in both config and labels. Tests: seeding/profiles/commerce/spec-props.test.ts (single owner + the profile builds without duplicates)."
   ],
   "EVAL-01": [
-    "PARTIAL",
-    "Verified 2026-11-29: the gate verdict is still a single `passed: boolean`, but `@noname/eval` derives it from `CheckResult[]`, so the evidence exists behind the boolean."
+    "FIXED",
+    "Fixed 2026-11-30, evidence re-scoped rather than newly written: the finding's premise (\"the gate verdict is still a single `passed: boolean`\") is stale. `EvalGateResult` carries `runId`, `checksVersion`, `passed`, `counts` (pass/fail/skip/unverified plus flaky and reused) and the whole `checks` array; `recordGateDecision` derives `failingCheckIds` from those checks and stores `decision`, `counts`, `failingCheckIds`, `flakyChecks`, `reused`, `reusedCount` and `checkCount` in the evidence record, so a blocked release can be explained from the record alone. `domains/eval/gate.test.ts` already asserts the failing-id list and the counts. The only consumer that reads the bare boolean is the CLI exit code, which is what a boolean is for. No code change was needed: the doubt in the finding is answered by the type, the record and the test."
   ],
   "EVAL-02": [
     "FIXED",
@@ -237,7 +237,7 @@
   ],
   "EVAL-08": [
     "PARTIAL",
-    "Provisioning no longer imports eval, but eval still mints/caches machine credentials itself."
+    "Provisioning no longer imports eval, but eval still mints/caches machine credentials itself. Remaining: eval still mints and caches machine credentials itself rather than receiving them from the provisioning flow (§31)."
   ],
   "EVAL-09": [
     "FIXED",
@@ -405,7 +405,7 @@
   ],
   "SRV-C-02": [
     "PARTIAL",
-    "Verified 2026-11-29: three `eventBus.subscribe` sites in bootstrap plus a separate SSE hub; event ownership remains split."
+    "Verified 2026-11-29: three `eventBus.subscribe` sites in bootstrap plus a separate SSE hub; event ownership remains split. Remaining: three `eventBus.subscribe` sites in bootstrap plus a separate SSE hub — event ownership is still split across the composition root."
   ],
   "SRV-C-03": [
     "OPEN",
@@ -413,7 +413,7 @@
   ],
   "SRV-C-04": [
     "PARTIAL",
-    "Cross-domain *table* imports intact (4 auth/scope files + tenant-registry adapter import documents schema), while adapter imports fell 6→1."
+    "Cross-domain *table* imports intact (4 auth/scope files + tenant-registry adapter import documents schema), while adapter imports fell 6→1. Remaining: cross-domain *table* imports remain (4 auth/scope files plus the tenant-registry adapter importing the documents schema); adapter imports fell 6→1."
   ],
   "SRV-C-05": [
     "PARTIAL",
@@ -448,8 +448,8 @@
     "Fixed 2026-11-29: the mojibake left in server and seeding sources (UTF-8 read as Windows-1252: 'a-euro' for an em dash, and double-mangled variants) is repaired across every affected file, and a source-encoding guard fails if any such sequence reappears in packages/. Tests: server/src/encoding-guard.test.ts."
   ],
   "SRV-CM-01": [
-    "FIXED (provisional)",
-    "Verified 2026-11-29: sendgrid/brevo/postmark/mailgun accepted unsigned events with the key unset. `webhook-verification.ts` + guards; production rejects, `COMMS_ALLOW_UNVERIFIED_WEBHOOKS=true` is the local escape. Commit 96160cb."
+    "FIXED",
+    "Provisional: Verified 2026-11-29: sendgrid/brevo/postmark/mailgun accepted unsigned events with the key unset. `webhook-verification.ts` + guards; production rejects, `COMMS_ALLOW_UNVERIFIED_WEBHOOKS=true` is the local escape. Commit 96160cb."
   ],
   "SRV-CM-02": [
     "FIXED",
@@ -501,11 +501,11 @@
   ],
   "SRV-CX-02": [
     "PARTIAL",
-    "Verified 2026-11-29: `documents/ports.ts` is split into per-aggregate files with a barrel (B4 slice), but `DocumentStorage` remains a 30-method repository (parked on decision for type-scoped repositories)."
+    "Verified 2026-11-29: `documents/ports.ts` is split into per-aggregate files with a barrel (B4 slice), but `DocumentStorage` remains a 30-method repository (parked on decision for type-scoped repositories). Remaining: `DocumentStorage` is still a 30-method repository; splitting it into type-scoped repositories is parked on that decision."
   ],
   "SRV-CX-03": [
     "PARTIAL",
-    "Verified 2026-11-29: layout update now enforces optimistic concurrency (ifMatchUpdatedAt) and write-path metadata validation; the aggregate-lifecycle invariant the audit cites is still not owned by an entity."
+    "Verified 2026-11-29: layout update now enforces optimistic concurrency (ifMatchUpdatedAt) and write-path metadata validation; the aggregate-lifecycle invariant the audit cites is still not owned by an entity. Remaining: draft/published separation — a published row is still edited in place and the aggregate owns no lifecycle, so \"what was live at time T\" cannot be reconstructed."
   ],
   "SRV-CX-04": [
     "FIXED",
@@ -545,7 +545,7 @@
   ],
   "SRV-DO-01": [
     "PARTIAL",
-    "Verified 2026-11-29: `cleanupExpiredExperienceDecisions()` still runs inside the resolve/decision path (hidden I/O); invariant checks throw domain errors."
+    "Verified 2026-11-29: `cleanupExpiredExperienceDecisions()` still runs inside the resolve/decision path (hidden I/O); invariant checks throw domain errors. Remaining: `cleanupExpiredExperienceDecisions()` still runs inside the resolve/decision path — hidden I/O on a read path."
   ],
   "SRV-DO-02": [
     "FIXED",
@@ -561,7 +561,7 @@
   ],
   "SRV-DO-05": [
     "PARTIAL",
-    "2026-11-29: enforcement moved to the service seam — createExport and downloadLink take the actor permissions and throw 403 without the dataset permission, so HTTP export and link minting are gated. The workflow export seam carries no actor permissions and now fails closed (visible error) pending decision §16."
+    "2026-11-29: enforcement moved to the service seam — createExport and downloadLink take the actor permissions and throw 403 without the dataset permission, so HTTP export and link minting are gated. The workflow export seam carries no actor permissions and now fails closed (visible error) pending decision §16. Remaining: the workflow export seam carries no actor permissions; it fails closed (a visible error) pending §16."
   ],
   "SRV-DO-06": [
     "FIXED",
@@ -597,7 +597,7 @@
   ],
   "SRV-EX-02": [
     "PARTIAL",
-    "Verified 2026-11-29: the composite executor is now a two-branch dispatch (`orchestrate` -> mastra, else legacy); the long type-tag switch is gone, the tag branch remains."
+    "Verified 2026-11-29: the composite executor is now a two-branch dispatch (`orchestrate` -> mastra, else legacy); the long type-tag switch is gone, the tag branch remains. Remaining: the tag branch survives in the composite dispatch (the long switch is gone, the branch is not)."
   ],
   "SRV-EX-03": [
     "FIXED",
@@ -605,7 +605,7 @@
   ],
   "SRV-EX-04": [
     "PARTIAL",
-    "Verified 2026-11-29: the sweep's resume path is now bounded (`withTimeout` per item, lease-based reclaim on expiry) instead of relying on unbounded temporal coupling."
+    "Verified 2026-11-29: the sweep's resume path is now bounded (`withTimeout` per item, lease-based reclaim on expiry) instead of relying on unbounded temporal coupling. Remaining: the timeout still does not stop the work — `withTimeout` races a promise with no `AbortSignal`, so the loser keeps calling effects while another worker reclaims the lease, and `saveRun`'s CAS protects the row rather than the effect; closing it needs a cancellation token through the effect port (`notify` takes only an idempotency key)."
   ],
   "SRV-EX-05": [
     "FIXED",
@@ -644,12 +644,12 @@
     "Fixed 2026-11-30: every authenticated route that resolves a tenant from the URL now joins it to the caller's org. `platform/acting-org.ts` owns `assertActingOrg` (own org allows, the platform operator allows, an unauthenticated caller is refused, lookalike ids stay distinct) and answers 404 so a caller learns nothing about another tenant's existence. Applied across the auth domain (config 2, team 3, scope 24) and the integration and tenant handlers that check a platform-wide permission (comms 2, llm 2, nango 2, components 3, publishable-key 1) — 39 resolutions. `platform/acting-org-coverage.test.ts` enforces the rule tree-wide: an authenticated route must guard every org it resolves, and the six anonymous entry points (login, registration/password reset, session, OAuth, MFA, the boot document) are listed and asserted to be genuinely public, because joining there would refuse every signup. Tests: platform/acting-org.test.ts, auth/config.test.ts (cross-tenant read and write refused, own tenant allowed), and the coverage rule."
   ],
   "SRV-ID-02": [
-    "OPEN — SAFETY",
-    "Verified 2026-11-29: tuples use `objectId: collection.slug`; `(orgId, slug)` is per-org unique, so two tenants with the same slug share one Keto object. Blocked on the owner decision (FINDINGS-STATUS §13)."
+    "OPEN",
+    "SAFETY: Verified 2026-11-29: tuples use `objectId: collection.slug`; `(orgId, slug)` is per-org unique, so two tenants with the same slug share one Keto object. Blocked on the owner decision (FINDINGS-STATUS §13)."
   ],
   "SRV-ID-03": [
-    "FIXED (provisional)",
-    "Verified 2026-11-29: identity headers were trusted with no secret. Production now returns 503 when `WORKER_SERVER_SECRET` is unset; 4 tests in `shared/org-identity-guard.test.ts`. Commit 132c99b."
+    "FIXED",
+    "Provisional: Verified 2026-11-29: identity headers were trusted with no secret. Production now returns 503 when `WORKER_SERVER_SECRET` is unset; 4 tests in `shared/org-identity-guard.test.ts`. Commit 132c99b."
   ],
   "SRV-ID-04": [
     "PARTIAL",
@@ -720,8 +720,8 @@
     "Flow test hand-maps events to states in its fake; coverage is server-only; no machine-contract test."
   ],
   "WRK-01": [
-    "OPEN — SAFETY",
-    "Verified 2026-11-29: the literals are in the current tree (docker-compose, config, deploy overlay, seeding, init scripts, smoke) and in history (147b900). 13 docs redacted; runtime files untouched pending rotation (FINDINGS-STATUS §14)."
+    "OPEN",
+    "SAFETY: Verified 2026-11-29: the literals are in the current tree (docker-compose, config, deploy overlay, seeding, init scripts, smoke) and in history (147b900). 13 docs redacted; runtime files untouched pending rotation (FINDINGS-STATUS §14)."
   ],
   "WRK-02": [
     "FIXED",
