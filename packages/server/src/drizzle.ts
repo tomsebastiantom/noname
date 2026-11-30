@@ -16,6 +16,7 @@ import * as notificationsSchema from "./domains/notifications/schema";
 import * as releaseSchema from "./domains/release/schema";
 import * as reportsSchema from "./domains/reports/schema";
 import * as schedulesSchema from "./domains/schedules/schema";
+import * as seedRunsSchema from "./domains/seed/schema";
 import * as tenantInstallsSchema from "./domains/tenant/schema";
 import * as tenantProvisioningSchema from "./domains/tenant-registry/provisioning/schema";
 import * as tenantRegistrySchema from "./domains/tenant-registry/schema";
@@ -45,6 +46,7 @@ export function createDatabase(connectionString: string) {
       ...attestationSchema,
       ...tenantRegistrySchema,
       ...tenantInstallsSchema,
+      ...seedRunsSchema,
       ...tenantProvisioningSchema,
       ...schedulesSchema,
       ...reportsSchema,

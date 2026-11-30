@@ -345,7 +345,7 @@
   ],
   "SEED-02": [
     "PARTIAL",
-    "2026-11-29: two of the three non-idempotent steps are fixed — the publishable key is reused when the tenant already has one (rotation invalidated every open storefront on a re-run) and an existing IdP icon is reused instead of uploaded again. Tests: seeding/idempotency.test.ts (reuse vs issue; icon id). Remaining: there is still no `seed_runs` record, so the overall run has no durable notion of what already happened."
+    "2026-11-30, evidence re-scoped: both unbounded side effects were already fixed — the IdP icon uploads only when the provider has no icon, and the publishable key goes through `resolvePublishableKey`, which rotates only when the tenant has none. What remained was the durable record, and it exists now: migration 0036 adds `seed_runs` (id = `<profile>-<ISO timestamp>`, profile, status, step results, started/finished, ok); the CLI opens the run before any work, closes it as `succeeded` with `runSeedProfile`'s step results or `failed` with the error, and prints what the previous attempt reached before starting. Tests: server/domains/seed/run-ledger.test.ts (a succeeded run names its completed steps, a failed run names how far it got and what failed, an empty run says so). Remaining: the runner does not yet *skip* steps recorded as completed in a previous run — the ledger makes the state visible and resumable by hand, not automatic, which needs a decision on whether a step's effects are safe to assume (a partially applied step would be skipped wrongly)."
   ],
   "SEED-03": [
     "FIXED",

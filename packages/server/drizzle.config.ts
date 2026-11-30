@@ -23,6 +23,7 @@ export default defineConfig({
     "./src/domains/reports/schema.ts",
     "./src/domains/workflows/schema.ts",
     "./src/domains/tenant/schema.ts",
+    "./src/domains/seed/schema.ts",
   ],
   out: "./drizzle",
   dialect: "postgresql",

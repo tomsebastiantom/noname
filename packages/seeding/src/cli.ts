@@ -1,4 +1,6 @@
 import "dotenv/config";
+import { createSeedRunLedger, describePreviousRun } from "../../server/src/domains/seed/run-ledger";
+import { createDatabase } from "../../server/src/drizzle";
 import { createSeedContext, runSeedProfile } from "./index";
 import { runCommerceSeed } from "./profiles/commerce/index";
 import { runPlatformSeed } from "./profiles/platform/index";
@@ -24,17 +26,53 @@ if (!steps) {
   process.exit(2);
 }
 
+const runId = `${profile}-${new Date().toISOString()}`;
+// The ledger is optional: a seed against a remote stack without database access still runs, it just cannot say what
+// the previous attempt reached.
+const ledger = process.env.DATABASE_URL
+  ? createSeedRunLedger(createDatabase(process.env.DATABASE_URL))
+  : null;
+
+if (ledger) {
+  const previous = await ledger.last(profile).catch(() => null);
+  if (previous) console.log(describePreviousRun(profile, previous));
+  await ledger.start({ id: runId, profile }).catch((error: unknown) => {
+    console.warn(
+      `Could not record the run (continuing): ${error instanceof Error ? error.message : String(error)}`,
+    );
+  });
+}
+
 runSeedProfile({
   profile,
   steps,
   context: createSeedContext({
     profile,
-    runId: `${profile}-${Date.now()}`,
+    runId,
     now: new Date(),
     apiBase,
     storeSlug,
   }),
-}).catch((error: unknown) => {
-  console.error(error instanceof Error ? error.message : String(error));
-  process.exit(1);
-});
+})
+  .then(async (result) => {
+    await ledger
+      ?.finish({ id: runId, status: "succeeded", steps: result.steps })
+      .catch(() => undefined);
+  })
+  .catch(async (error: unknown) => {
+    console.error(error instanceof Error ? error.message : String(error));
+    await ledger
+      ?.finish({
+        id: runId,
+        status: "failed",
+        steps: [
+          {
+            id: profile,
+            status: "failed",
+            error: error instanceof Error ? error.message : String(error),
+          },
+        ],
+      })
+      .catch(() => undefined);
+    process.exit(1);
+  });

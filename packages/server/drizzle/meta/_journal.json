@@ -253,6 +253,13 @@
       "when": 1796016602277,
       "tag": "0035_brief_jackal",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1796042303977,
+      "tag": "0036_familiar_roxanne_simpson",
+      "breakpoints": true
     }
   ]
 }
