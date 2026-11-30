@@ -11,6 +11,7 @@ import { mintEdgeAssertion } from "../assertion";
 import { parseToken, unauthenticatedResponse } from "../auth";
 import { hmacHeaders } from "../hmac";
 import type { EdgeContext, Env } from "../types";
+import { classifyUpstreamFailure, upstreamUnavailableResponse } from "../upstream";
 import { forwardedCookieHeader } from "./cookie-forward";
 import { refusesCrossSitePreviewExit } from "./preview-exit-guard";
 import {
@@ -23,7 +24,7 @@ import { routeIsPublic } from "./public-routes";
 /** `/api/edge/schema/:siteId` — the schema response is permission-projected and needs the caller's token. */
 const EDGE_SCHEMA_PATH = /^\/api\/edge\/schema\/[^/]+$/;
 
-import { resolveProxyOrgId } from "./resolve-proxy-org";
+import { resolveProxyOrg } from "./resolve-proxy-org";
 import {
   shouldStripBodyOrg,
   stripOrgFromPublicJsonBody,
@@ -177,7 +178,7 @@ export function createApiProxyRoutes() {
       }
 
       const host = c.req.header("x-forwarded-host") ?? c.req.header("host") ?? "";
-      const orgId = await resolveProxyOrgId(
+      const resolution = await resolveProxyOrg(
         c.env,
         pathname,
         host,
@@ -185,17 +186,37 @@ export function createApiProxyRoutes() {
         c.req.header("x-org-id") ?? undefined,
       );
 
-      if (!orgId && !isResolveSlugPath(pathname)) {
+      if (resolution.kind === "unavailable") {
+        // An origin outage is not a missing tenant, and not a 400.
+        return new Response(
+          JSON.stringify({
+            error: "Origin unavailable while resolving tenant",
+            code: "origin_unavailable",
+          }),
+          {
+            status: 503,
+            headers: {
+              "Retry-After": String(resolution.retryAfterSeconds),
+              "Cache-Control": "no-store",
+              "Content-Type": "application/json",
+            },
+          },
+        );
+      }
+
+      if (resolution.kind === "missing" && !isResolveSlugPath(pathname)) {
         if (streamTicketBypass || collabTicketBypass || flagsTicketBypass || publishableKeyBypass) {
           return c.json({ error: "Invalid ticket, key, or org id required" }, 401);
         }
         return c.json({ error: "org id required (JWT, URL path, or Host)" }, 400);
       }
 
-      if (!orgId) {
-        // resolve-slug path with no org — preserve null, do not sign empty org as valid
-        return c.json({ error: "org id required (JWT, URL path, or Host)" }, 400);
+      if (resolution.kind === "missing") {
+        // resolve-slug path with no org — do not sign an empty org as valid.
+        return c.json({ error: "org id required (JWT, URL path, or Host)" }, 404);
       }
+
+      const orgId = resolution.orgId;
 
       const signed = await hmacHeaders(orgId, jwt?.userId ?? "", jwt?.role ?? "", c.env);
 
@@ -316,7 +337,8 @@ export function createApiProxyRoutes() {
       // An unreachable or misbehaving origin must degrade into a gateway error.
       // An escaped throw here previously killed the `wrangler dev` worker process.
       console.error("[proxy] upstream request failed", error);
-      return c.json({ error: "Upstream unavailable" }, 502);
+      // One strategy for every route: 503 with a Retry-After, never a bare 502 with no recovery hint.
+      return upstreamUnavailableResponse(classifyUpstreamFailure(error), "Upstream unavailable");
     }
   });
 

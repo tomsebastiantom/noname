@@ -3,8 +3,13 @@ import { storeSlugFromHost } from "@noname/shared";
 import { Hono } from "hono";
 import { botSchemaCacheKey, getCached, setCache } from "../cache";
 import { hmacHeaders } from "../hmac";
-import { resolveSiteId } from "../resolve-slug";
+import { resolveSite } from "../resolve-slug";
 import type { Env } from "../types";
+import {
+  classifyUpstreamFailure,
+  type UpstreamFailure,
+  upstreamUnavailableResponse,
+} from "../upstream";
 import { extractSeoFromLayout, isBotUserAgent, renderBotHtml, renderBotStream } from "./bot-ssr";
 
 const INDEX_HTML_KEY = "_assets/index.html";
@@ -16,22 +21,29 @@ interface EdgeSchemaPayload {
   templateName?: string;
 }
 
+type StorefrontSchema =
+  | { kind: "ok"; schema: EdgeSchemaPayload }
+  | { kind: "missing" }
+  | { kind: "unavailable"; failure: UpstreamFailure };
+
 async function fetchStorefrontSchema(
   env: Env,
   siteId: string,
   pathname: string,
-): Promise<EdgeSchemaPayload | null> {
+): Promise<StorefrontSchema> {
   // Hashed, normalized key: no request text in the key space (WRK-03).
   const cacheKey = await botSchemaCacheKey(siteId, pathname);
   try {
     const cached = await getCached<EdgeSchemaPayload>(env, cacheKey);
-    if (cached) return cached;
+    if (cached) return { kind: "ok", schema: cached };
   } catch {
     // cache miss — fetch origin
   }
 
-  const orgId = await resolveSiteId(env, siteId);
-  if (!orgId) return null;
+  const resolution = await resolveSite(env, siteId);
+  if (resolution.kind === "unavailable") return resolution;
+  if (resolution.kind === "missing") return { kind: "missing" };
+  const orgId = resolution.orgId;
 
   // Bot HTML is intentionally anonymous and shared-cache-safe. Only resolve the published default.
   const signed = await hmacHeaders(orgId, "", "", env);
@@ -44,17 +56,25 @@ async function fetchStorefrontSchema(
     );
     if (!res.ok) {
       console.warn(`[storefront] bot schema ${siteId}${pathname} upstream ${res.status}`);
-      return null;
+      return {
+        kind: "unavailable",
+        failure: {
+          code: "origin_unavailable",
+          retryAfterSeconds: 15,
+          detail: `HTTP ${res.status}`,
+        },
+      };
     }
 
     const body = (await res.json()) as { data?: EdgeSchemaPayload };
     const data = body.data ?? null;
+    if (!data) return { kind: "missing" };
     // Fire and forget: the bot page should not wait for a KV write.
-    if (data) void setCache(env, cacheKey, data, BOT_SCHEMA_CACHE_TTL);
-    return data;
+    void setCache(env, cacheKey, data, BOT_SCHEMA_CACHE_TTL);
+    return { kind: "ok", schema: data };
   } catch (err) {
     console.warn(`[storefront] bot schema fetch timeout/fail ${siteId}${pathname}`, err);
-    return null;
+    return { kind: "unavailable", failure: classifyUpstreamFailure(err) };
   }
 }
 
@@ -102,12 +122,16 @@ export function createStorefrontRoutes() {
     const userAgent = c.req.header("User-Agent");
 
     if (isBotUserAgent(userAgent)) {
-      const schema = await fetchStorefrontSchema(c.env, siteId, pathname);
-      if (!schema) {
-        const shell = await serveIndexHtml(c.env);
-        if (shell) return shell;
+      const fetched = await fetchStorefrontSchema(c.env, siteId, pathname);
+      if (fetched.kind === "unavailable") {
+        // A crawler must not index a soft-404 shell because the API restarted.
+        return upstreamUnavailableResponse(fetched.failure, "Storefront temporarily unavailable");
       }
-      const layout = schema?.layout ?? null;
+      if (fetched.kind === "missing") {
+        return c.text("No storefront at this address", 404);
+      }
+      const schema = fetched.schema;
+      const layout = schema.layout ?? null;
       const seo = extractSeoFromLayout(layout);
       c.header("Cache-Control", "public, max-age=300");
       c.header("Vary", "User-Agent");

@@ -744,8 +744,8 @@
     "Parked 2026-11-29 (decision section 36): the edge re-declares `EdgeSchemaPayload` and casts `body.data` because `@noname/workers` does not depend on `@noname/contracts`; adding it needs an install."
   ],
   "WRK-07": [
-    "OPEN",
-    "Upstream throws collapse to one 502 with no Retry-After; null schema still returns 200 shell."
+    "FIXED",
+    "Fixed 2026-11-29: the edge has one origin-unavailable strategy. `upstream.ts` classifies a failure (timeout vs outage) and produces a 503 with `Retry-After` and `Cache-Control: no-store`; the proxy's catch block uses it instead of a bare 502; tenant resolution returns `found | missing | unavailable` so a 5xx is no longer reported as an unknown tenant, and the bot storefront answers 503 during an outage and 404 for an unknown host instead of a cached 200 shell. Tests: workers/upstream.test.ts (classification, headers/status) and resolve-slug/resolve-proxy-org/proxy tests (unavailable vs missing; outage is never negative-cached; the proxy answers 503 + Retry-After)."
   ],
   "WRK-08": [
     "FIXED",

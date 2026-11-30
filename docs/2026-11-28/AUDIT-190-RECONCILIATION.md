@@ -25,10 +25,10 @@ generated from the status JSON; the summary is computed from the rows.
 | Severity | Findings | Fixed | Partial | Open | Unverified |
 |---|---|---|---|---|---|
 | S1 | 37 | 11 | 12 | 14 | 0 |
-| S2 | 94 | 41 | 19 | 34 | 0 |
+| S2 | 94 | 42 | 19 | 33 | 0 |
 | S3 | 54 | 12 | 15 | 27 | 0 |
 | S4 | 5 | 3 | 0 | 2 | 0 |
-| **total** | **190** | **67** | **46** | **77** | **0** |
+| **total** | **190** | **68** | **46** | **76** | **0** |
 
 ## S1 (37)
 
@@ -169,7 +169,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `WRK-04` | workers | SEC | Identity envelope has two versions, neither required | hmac.ts:27-33; assertion.ts:27-35 | **FIXED** | Fixed 2026-11-29: the edge→origin identity envelope is one timestamped format with one implementation. `signHmacIdentity`/`verifyHmacIdentity` in `@noname/auth` sign `org:user:role:iat` and the API rejects a missing or stale issue time (300s window) — a captured header no longer replays forever. The worker, the API, the eval job, the CLI and both seeders all use the shared signer (the seeding helpers became async to carry the fresh timestamp), and a partially configured assertion lane now throws instead of silently keeping HMAC. Tests: auth/edge/hmac-identity.test.ts (replay outside the window, timestamp-less rejection, tamper, no-secret refusal), server/shared/org-identity-guard.test.ts (stale and timestamp-less rejections through the middleware), workers/assertion-config.test.ts (partial config fails closed). Live: the gate passes 6/6 only after both the edge and the API were restarted onto the new protocol — the old edge produced a 401 retry storm, which is exactly the drift the shared signer removes. |
 | `WRK-05` | workers | AX | Four copies of "what this path is" | public-routes.ts:8-49 + 3 more | **OPEN** | Four route tables remain, none generated from a manifest. |
 | `WRK-06` | workers | DX | Edge schema re-declared, `@noname/contracts` not imported | storefront.ts:14-17; package.json:14-22 | **OPEN** | Parked 2026-11-29 (decision section 36): the edge re-declares `EdgeSchemaPayload` and casts `body.data` because `@noname/workers` does not depend on `@noname/contracts`; adding it needs an install. |
-| `WRK-07` | workers | OPS | No origin-unavailable strategy; each route invents a fallback | proxy.ts:309-313; storefront.ts:104-107 | **OPEN** | Upstream throws collapse to one 502 with no Retry-After; null schema still returns 200 shell. |
+| `WRK-07` | workers | OPS | No origin-unavailable strategy; each route invents a fallback | proxy.ts:309-313; storefront.ts:104-107 | **FIXED** | Fixed 2026-11-29: the edge has one origin-unavailable strategy. `upstream.ts` classifies a failure (timeout vs outage) and produces a 503 with `Retry-After` and `Cache-Control: no-store`; the proxy's catch block uses it instead of a bare 502; tenant resolution returns `found \| missing \| unavailable` so a 5xx is no longer reported as an unknown tenant, and the bot storefront answers 503 during an outage and 404 for an unknown host instead of a cached 200 shell. Tests: workers/upstream.test.ts (classification, headers/status) and resolve-slug/resolve-proxy-org/proxy tests (unavailable vs missing; outage is never negative-cached; the proxy answers 503 + Retry-After). |
 
 ## S3 (54)
 

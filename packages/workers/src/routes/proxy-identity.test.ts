@@ -16,7 +16,7 @@ vi.mock("../assertion", () => ({
   mintEdgeAssertion: vi.fn(async () => null),
 }));
 vi.mock("./resolve-proxy-org", () => ({
-  resolveProxyOrgId: vi.fn(async () => "org-1"),
+  resolveProxyOrg: vi.fn(async () => ({ kind: "resolved", orgId: "org-1" })),
 }));
 
 import { mintEdgeAssertion } from "../assertion";

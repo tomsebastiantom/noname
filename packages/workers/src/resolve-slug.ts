@@ -3,22 +3,32 @@ import { storeSlugFromHost } from "@noname/shared";
 import { getCached, isMiss, setCache, setMissCache, slugCacheKey } from "./cache";
 import { hmacHeaders } from "./hmac";
 import type { Env } from "./types";
+import { classifyUpstreamFailure, type UpstreamFailure } from "./upstream";
 
 const SLUG_CACHE_TTL = 300;
 
 export { storeSlugFromHost };
 
-/** Resolve store slug to org id — KV cache, then API. Negative-caches misses 60s. */
-export async function resolveSiteId(env: Env, siteId: string): Promise<string | null> {
+/**
+ * What happened when resolving a store slug.
+ *
+ * `missing` and `unavailable` used to be the same `null`, so an origin outage looked like an unknown tenant: the
+ * storefront served a 200 shell (WRK-07).
+ */
+export type SiteResolution =
+  | { kind: "found"; orgId: string }
+  | { kind: "missing" }
+  | { kind: "unavailable"; failure: UpstreamFailure };
+
+/** Resolve store slug to org id — KV cache, then API. Negative-caches only a definitive miss. */
+export async function resolveSite(env: Env, siteId: string): Promise<SiteResolution> {
   const slug = siteId.trim().toLowerCase();
-  if (!slug) return null;
+  if (!slug) return { kind: "missing" };
 
   const cached = await getCached<{ orgId: string }>(env, slugCacheKey(slug));
-  if (cached?.orgId) return cached.orgId;
-  if (isMiss(cached)) return null;
+  if (cached?.orgId) return { kind: "found", orgId: cached.orgId };
+  if (isMiss(cached)) return { kind: "missing" };
 
-  // Upstream orgMiddleware rejects unsigned calls when WORKER_SERVER_SECRET is set —
-  // internal edge→API service calls must carry the same HMAC the proxy adds.
   let res: Response;
   try {
     res = await fetchWithTimeout(
@@ -26,35 +36,40 @@ export async function resolveSiteId(env: Env, siteId: string): Promise<string | 
       { headers: await hmacHeaders("", "", "", env) },
     );
   } catch (error) {
-    // An origin outage must never throw out of the worker — an unguarded await
-    // here previously killed the wrangler dev process outright. Deliberately do
-    // NOT negative-cache: a transient outage must be retried on the next request
-    // rather than serving a stale miss for the whole miss-cache window.
-    console.warn(`[resolve-slug] ${slug} upstream unreachable — not caching, will retry`, error);
-    return null;
+    // An origin outage must never throw out of the worker — an unguarded await here previously killed the
+    // wrangler dev process outright — and it must not be cached as a miss.
+    console.warn(`[resolve-slug] ${slug} upstream unreachable — not caching, will retry`);
+    return { kind: "unavailable", failure: classifyUpstreamFailure(error) };
+  }
+
+  if (res.status === 404) {
+    // Only a definitive "no such slug" is worth negative-caching.
+    await setMissCache(env, slugCacheKey(slug));
+    return { kind: "missing" };
   }
   if (!res.ok) {
-    // Only a definitive "no such slug" is worth negative-caching. An origin
-    // outage (5xx) previously poisoned the cache for the whole miss window, so a
-    // brief API restart turned into ~60s of 400s for a perfectly valid tenant.
-    if (res.status === 404) {
-      await setMissCache(env, slugCacheKey(slug));
-      return null;
-    }
+    // A 5xx previously poisoned the cache for the whole miss window, so a brief API restart became ~60s of 400s
+    // for a perfectly valid tenant.
     console.warn(`[resolve-slug] ${slug} upstream ${res.status} — not caching, will retry`);
-    return null;
+    return {
+      kind: "unavailable",
+      failure: {
+        code: "origin_unavailable",
+        retryAfterSeconds: 15,
+        detail: `HTTP ${res.status}`,
+      },
+    };
   }
 
   const body = (await res.json()) as { data?: { orgId?: string } };
   const orgId = body.data?.orgId ?? null;
-  if (orgId) {
-    await setCache(env, slugCacheKey(slug), { orgId }, SLUG_CACHE_TTL);
-  }
-  return orgId;
+  if (!orgId) return { kind: "missing" };
+  await setCache(env, slugCacheKey(slug), { orgId }, SLUG_CACHE_TTL);
+  return { kind: "found", orgId };
 }
 
-export async function resolveOrgIdFromHost(env: Env, host: string): Promise<string | null> {
+export async function resolveSiteFromHost(env: Env, host: string): Promise<SiteResolution> {
   const slug = storeSlugFromHost(host);
-  if (!slug) return null;
-  return resolveSiteId(env, slug);
+  if (!slug) return { kind: "missing" };
+  return resolveSite(env, slug);
 }

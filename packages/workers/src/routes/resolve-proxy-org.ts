@@ -1,25 +1,44 @@
-import { resolveOrgIdFromHost, resolveSiteId } from "../resolve-slug";
+import { resolveSite, storeSlugFromHost } from "../resolve-slug";
 import type { Env } from "../types";
 import { siteIdFromPath } from "./site-id-from-path";
 
-/** Tenant org for edge → API proxy. Host/path slug beats JWT org (ZITADEL claim ≠ app tenant). */
-export async function resolveProxyOrgId(
+/**
+ * Tenant org for the edge → API proxy. Host/path slug beats a JWT org (the ZITADEL claim is not the app tenant).
+ *
+ * Returns an outcome instead of an empty string: "no tenant here" and "the origin is down" must not collapse into
+ * the same 400 (WRK-07).
+ */
+export type ProxyOrgResolution =
+  | { kind: "resolved"; orgId: string }
+  | { kind: "missing" }
+  | { kind: "unavailable"; retryAfterSeconds: number };
+
+export async function resolveProxyOrg(
   env: Env,
   pathname: string,
   host: string,
   jwtOrgId: string | undefined,
   headerOrgId: string | undefined,
-): Promise<string> {
+): Promise<ProxyOrgResolution> {
   const fromPath = siteIdFromPath(pathname);
   if (fromPath) {
-    const resolved = await resolveSiteId(env, fromPath);
-    if (resolved) return resolved;
+    const resolution = await resolveSite(env, fromPath);
+    if (resolution.kind === "found") return { kind: "resolved", orgId: resolution.orgId };
+    if (resolution.kind === "unavailable") {
+      return { kind: "unavailable", retryAfterSeconds: resolution.failure.retryAfterSeconds };
+    }
   }
 
-  const fromHost = await resolveOrgIdFromHost(env, host);
-  if (fromHost) return fromHost;
+  const slug = storeSlugFromHost(host);
+  if (slug) {
+    const resolution = await resolveSite(env, slug);
+    if (resolution.kind === "found") return { kind: "resolved", orgId: resolution.orgId };
+    if (resolution.kind === "unavailable") {
+      return { kind: "unavailable", retryAfterSeconds: resolution.failure.retryAfterSeconds };
+    }
+  }
 
-  if (jwtOrgId?.trim()) return jwtOrgId.trim();
-
-  return headerOrgId?.trim() ?? "";
+  if (jwtOrgId?.trim()) return { kind: "resolved", orgId: jwtOrgId.trim() };
+  if (headerOrgId?.trim()) return { kind: "resolved", orgId: headerOrgId.trim() };
+  return { kind: "missing" };
 }

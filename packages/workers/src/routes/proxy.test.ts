@@ -9,7 +9,7 @@ vi.mock("../auth", () => ({
   validateJwt: vi.fn(),
 }));
 vi.mock("./resolve-proxy-org", () => ({
-  resolveProxyOrgId: vi.fn(async () => "org-1"),
+  resolveProxyOrg: vi.fn(async () => ({ kind: "resolved", orgId: "org-1" })),
 }));
 
 const env = {
@@ -364,7 +364,10 @@ describe("API proxy upstream retry", () => {
       env,
     );
 
-    expect(response.status).toBe(502);
+    // One strategy for every route: 503 with a Retry-After instead of a bare 502 (WRK-07).
+    expect(response.status).toBe(503);
+    expect(response.headers.get("retry-after")).toBeTruthy();
+    expect(await response.json()).toMatchObject({ code: "origin_unavailable" });
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(String(errorSpy.mock.calls[0]?.[0])).toContain("[proxy] upstream request failed");
     errorSpy.mockRestore();
