@@ -73,7 +73,7 @@ function fieldTypeForZod(schema: z.ZodType, key: string): EditFieldType | null {
   if (type === "boolean") return "boolean";
   if (type === "enum") return "enum";
   if (type === "string") {
-    if (isActionFieldKey(key)) return "action";
+    if (isActionFieldKey(key, type)) return "action";
     if (/description|content|subtitle|body/i.test(key)) return "longText";
     if (/^(image|src|logoUrl|icon|thumbnail|photo)$/i.test(key)) return "media";
     return "text";

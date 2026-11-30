@@ -1,4 +1,9 @@
-import { actionContract, actionContracts, catalogHasAction } from "@noname/catalog";
+import {
+  actionContract,
+  actionContracts,
+  catalogActionProps,
+  catalogHasAction,
+} from "@noname/catalog";
 import type { Check, CheckResult } from "../types";
 
 /**
@@ -37,8 +42,20 @@ type EvalContextResponse = {
   };
 };
 
+/**
+ * The action an element declares.
+ *
+ * Eval read `props.action` only, so a CTA that emits through its declared `ctaAction` was invisible to the scan — the
+ * same blind spot the projector had (CAT-05). The component's declaration decides; `action` is the legacy key.
+ */
 function actionOf(element: LayoutElement): string {
-  return typeof element.props?.action === "string" ? element.props.action.trim() : "";
+  const props = element.props ?? {};
+  const keys = [...catalogActionProps(String(element.type ?? "")), "action"];
+  for (const key of keys) {
+    const value = props[key];
+    if (typeof value === "string" && value.trim()) return value.trim();
+  }
+  return "";
 }
 
 const actions: Check["run"] = async (ctx) => {

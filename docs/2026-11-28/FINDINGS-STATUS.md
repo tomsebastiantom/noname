@@ -706,3 +706,26 @@ Options:
 Recommendation: (a), in one move, with the guard from `SHD-04` extended to assert `platform/util/` imports no domain.
 Parked because it is ~90 files of type-only churn with no behaviour change, and it competes with findings that
 change behaviour; the deletion here already removes the accidental seam the finding pointed at.
+
+## 43. Decision: the server cannot read the catalogue's action declarations (CAT-05 remainder)
+
+The declaration exists and the editor and eval consume it. The **projector** — the one place that decides whether a
+control reaches an under-privileged session — cannot: `packages/server` does not depend on `@noname/catalog`, and
+this run forbids `pnpm install`, which is the only way to add a workspace dependency.
+
+Options:
+
+(a) **add `@noname/catalog` to `@noname/server`**: the projector calls `catalogActionProps(type)` and the wiring
+    matches the other two consumers. One dependency line plus one install; the catalogue is pure data with no
+    runtime deps of its own.
+(b) **carry the declaration in the spec**: the layout document already carries each element's `type`; the writer
+    could stamp `actionProps` onto the element from the catalogue, and the server reads the element's own field.
+    No dependency, but it duplicates the declaration into every stored document — the drift this finding is about.
+(c) **keep `props.action` on the server** and accept that a CTA with a declared non-`action` prop is only caught by
+    eval, not by projection.
+
+Recommendation: (a). It is one dependency and it makes the three consumers read one declaration; (b) trades a
+dependency for stored duplication, (c) leaves the UX gap the finding describes.
+
+Blocked on: permission to add a workspace dependency (the same block as CON-05, AUTH-08, CON-02, SHD-02, VER-06,
+WRK-10).

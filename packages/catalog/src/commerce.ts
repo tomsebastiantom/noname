@@ -148,6 +148,8 @@ export const commerceComponentSchemas = {
       image: z.string().nullable(),
       ctaAction: z.string().nullable(),
     }),
+    /** Props whose value names an action: the projector, the editor and eval read this instead of guessing by suffix. */
+    actionProps: ["ctaAction"],
     description: "Full-width hero banner with title, image, and CTA",
   },
   ProductGrid: {

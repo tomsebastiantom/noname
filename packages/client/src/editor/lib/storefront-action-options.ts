@@ -1,3 +1,4 @@
+import { catalogActionProps } from "@noname/catalog";
 import { commerceActionSchemas } from "@noname/extensions/commerce/catalog-schemas";
 import { coreActionSchemas } from "../../core/catalog-schemas";
 
@@ -35,6 +36,18 @@ export function storefrontEditorActionOptions(): StorefrontActionOption[] {
   return cachedOptions;
 }
 
-export function isActionFieldKey(key: string): boolean {
-  return key === "action" || key === "ctaAction" || key.endsWith("Action");
+/**
+ * Whether a prop names an action.
+ *
+ * The suffix was the type: any prop ending in `Action` was an action field, and any component naming its prop
+ * something else was invisible (CAT-05). When the component is known, its declaration decides; the suffix remains only
+ * as the fallback for a component that has not declared one.
+ */
+export function isActionFieldKey(key: string, componentType?: string): boolean {
+  if (key === "action") return true;
+  if (componentType) {
+    const declared = catalogActionProps(componentType);
+    if (declared.length > 0) return declared.includes(key);
+  }
+  return key.endsWith("Action");
 }

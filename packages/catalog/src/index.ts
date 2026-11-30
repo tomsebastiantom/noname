@@ -112,3 +112,16 @@ export function validateCatalogElement(element: ElementLike): CatalogValidation 
 }
 export type { AdminComponentProps } from "./admin-components";
 export type { CommerceComponentProps, HeroProps } from "./commerce-props";
+/**
+ * The props a component declares as action references (CAT-05).
+ *
+ * A definition had no way to say "this prop names an action", so the projector looked at `props.action` only, the
+ * editor guessed by a `…Action` suffix, and eval read `props.action` too — a CTA whose action the session may not run
+ * still reached the browser, and any other prop name was invisible to both checks.
+ */
+export function catalogActionProps(type: string): readonly string[] {
+  const entry = (catalogComponentSchemas as Record<string, unknown>)[type] as
+    | { actionProps?: readonly string[] }
+    | undefined;
+  return entry?.actionProps ?? [];
+}
