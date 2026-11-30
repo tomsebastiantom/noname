@@ -1,5 +1,6 @@
 import { createSign } from "node:crypto";
 import { ServiceUnavailableError } from "../../../../platform/domain-error";
+import { providerCall } from "../provider-call";
 import { ProviderSendError } from "../provider-error";
 import {
   PUSH_MAX_BODY_CHARS,
@@ -69,7 +70,7 @@ async function accessToken(): Promise<string> {
   if (cached && cached.expiresAt > Date.now() + 60_000) return cached.token;
   const account = readServiceAccount();
   const assertion = buildFcmJwt(account, Math.floor(Date.now() / 1000));
-  const response = await fetch("https://oauth2.googleapis.com/token", {
+  const response = await providerCall("https://oauth2.googleapis.com/token", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({

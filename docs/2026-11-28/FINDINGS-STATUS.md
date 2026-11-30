@@ -773,3 +773,18 @@ What the attempt established, for the next one:
 
 Recommendation for sequencing: `insertDeliveryEvent` race safety and the dedupe-key review first (both small and
 independent), then the plural contract in one dedicated pass with each adapter edited by hand.
+
+## 46. Discovered: provider requests carry no idempotency key (from SRV-CM-06)
+
+While closing the transport half of `SRV-CM-06` I confirmed the other half is a separate gap: no outbound provider request
+carries an idempotency header (`grep Idempotency` finds only the storage column). Resend accepts `Idempotency-Key`, SES
+keys off the message id, Twilio's `Messages.json` does not accept one at all.
+
+That means the *duplicate send* the finding describes is now bounded — the abort precedes the stall, so the window is
+closed — but if a duplicate happens anyway (a provider retry, a failover to a second provider, an operator re-run) nothing
+provider-side absorbs it: the delivery row's status is the only guard, and it lives on our side of the boundary.
+
+Shape for the fix: the send port carries a request identity (`send(credentials, input, { deadlineMs, idempotencyKey })`),
+the worker derives it from the delivery id (already unique per attempt-set), and each adapter forwards it where the
+provider supports one, ignoring it where it does not. That is a signature change across nine adapters plus their tests —
+S-effort per the finding, but a full round's worth of edits, which is why it is here rather than squeezed in.

@@ -1,5 +1,6 @@
 import { ServiceUnavailableError } from "../../../../platform/domain-error";
 import { sendViaProvider } from "../http";
+import { providerCall } from "../provider-call";
 import type { SmsSenderPort } from "./ports";
 
 export function createTwilioSmsSender(): SmsSenderPort {
@@ -33,7 +34,7 @@ export function createTwilioSmsSender(): SmsSenderPort {
       }
 
       const response = await sendViaProvider("twilio", "Twilio", () =>
-        fetch(
+        providerCall(
           `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(accountSid)}/Messages.json`,
           {
             method: "POST",

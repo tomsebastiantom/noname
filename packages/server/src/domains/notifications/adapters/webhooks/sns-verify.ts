@@ -1,4 +1,5 @@
 import { createVerify, X509Certificate } from "node:crypto";
+import { providerCall } from "../provider-call";
 
 const SNS_CERT_HOST =
   /^sns\.([a-z]{2}(?:-gov)?-(?:central|north|south|east|west|northeast|northwest|southeast|southwest)-[1-9]|cn-(?:north|northwest)-1)\.amazonaws\.com(?:\.cn)?$/;
@@ -77,7 +78,8 @@ export async function verifySnsMessage(
     }
   }
 
-  const response = await fetch(signingCertUrl);
+  // An unbounded certificate fetch can hold a webhook request open as long as the peer wants.
+  const response = await providerCall(signingCertUrl);
   if (!response.ok) {
     return false;
   }

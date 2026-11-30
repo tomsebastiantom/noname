@@ -13,7 +13,7 @@ import { getPushSender } from "./adapters/push";
 import type { Breaker } from "./breaker";
 import { isRetryableProviderError } from "./delivery";
 import { CommsEvents } from "./events";
-import { type CommsJobData, type CommsLane, queueNameFor } from "./queue";
+import { COMMS_LOCK_DURATION_MS, type CommsJobData, type CommsLane, queueNameFor } from "./queue";
 
 const tracer = trace.getTracer("notifications-worker");
 
@@ -262,6 +262,10 @@ export function startCommsWorker(
         lane === "tx" ? "COMMS_TX_WORKER_CONCURRENCY" : "COMMS_BULK_WORKER_CONCURRENCY",
         lane === "tx" ? 8 : 4,
       ),
+      // Longer than a provider call's 15 s deadline, so an abort always happens before BullMQ declares a stall and
+      // re-runs the job — the duplicate-send path (SRV-CM-06).
+      lockDuration: COMMS_LOCK_DURATION_MS,
+      stalledInterval: COMMS_LOCK_DURATION_MS / 2,
       removeOnComplete: { count: 500 },
       removeOnFail: { count: 200 },
     },

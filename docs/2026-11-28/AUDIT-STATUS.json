@@ -469,7 +469,7 @@
   ],
   "SRV-CM-06": [
     "FIXED",
-    "Fixed 2026-11-29: every email adapter now sends through `providerFetch` (one helper bounding the call at 15s) instead of bare `fetch`, so a hung provider cannot hold the send path open; the sender still comes from tenant config, there is no magic default. Tests: notifications/adapters/email/provider-fetch.test.ts (abort signal present; a non-answering provider is aborted at the timeout)."
+    "Fixed 2026-11-29 for email: every email adapter sends through `providerFetch` (one helper bounding the call at 15 s) instead of bare `fetch`, with `notifications/adapters/email/provider-fetch.test.ts` covering the abort. Extended 2026-11-30: Twilio, FCM's token exchange, the SNS signing-certificate fetch and the SNS subscription confirmation still called bare `fetch`, so one hung connection could hold a worker slot until BullMQ's 30 s default lock expired and another worker re-ran the job while the first request completed — a duplicate real message. Those four now go through `adapters/provider-call.ts` (`PROVIDER_TIMEOUT_MS = 15_000`, no adapter calls `fetch` directly) and the comms worker sets `lockDuration: COMMS_LOCK_DURATION_MS` (60 s) with `stalledInterval` at half, so an abort always precedes a stall. Tests: adapters/provider-call.test.ts (shared deadline in a sane range, the lock at more than twice the deadline, an unreachable endpoint rejects rather than hanging) — the lock assertion fails on the parent. Residual recorded as discovered `D-01`: no request carries a provider idempotency header, so a duplicate is absorbed only by the delivery row's own state."
   ],
   "SRV-CM-07": [
     "FIXED",

@@ -4,6 +4,7 @@ import {
   ValidationError,
 } from "../../platform/domain-error";
 import type { NotificationsStorage } from "./adapters/postgres";
+import { providerCall } from "./adapters/provider-call";
 import { applyCommsWebhookEvent } from "./adapters/webhooks/apply-event";
 import { getCommsWebhookAdapter } from "./adapters/webhooks/registry";
 import { isCommsDeliveryWebhookEvent } from "./adapters/webhooks/types";
@@ -31,7 +32,7 @@ export async function handleProviderWebhook(
   }
 
   if ("kind" in parsed && parsed.kind === "subscription_confirmation") {
-    await fetch(parsed.subscribeUrl, { method: "GET" });
+    await providerCall(parsed.subscribeUrl, { method: "GET" });
     return { received: true, matched: false, subscribed: true };
   }
 

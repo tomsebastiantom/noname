@@ -27,6 +27,13 @@ export function queueNameFor(lane: CommsLane): string {
   return lane === "tx" ? BULLMQ_QUEUES.COMMS_TX : BULLMQ_QUEUES.COMMS_BULK;
 }
 
+/**
+ * The worker's lock must be **longer** than a provider call's deadline (15 s), or BullMQ declares the job stalled and
+ * re-runs it while the first request may still complete — a duplicate send with nothing provider-side to absorb it
+ * (SRV-CM-06). 60 s gives four times the deadline.
+ */
+export const COMMS_LOCK_DURATION_MS = 60_000;
+
 const JOB_OPTIONS = {
   attempts: 5,
   backoff: { type: "exponential" as const, delay: 5000 },
