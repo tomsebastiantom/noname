@@ -32,6 +32,7 @@ import {
 import type { FatigueCap } from "./fatigue";
 import type { CommsGate, Deliverability as GateDecision } from "./gate";
 import { overridesInObserve, resolveGateMode } from "./gate-mode";
+import { createInboxProjection } from "./inbox-projection";
 import {
   applyMarketingEmailCompliance,
   buildUnsubscribeUrl,
@@ -140,6 +141,8 @@ export function createNotificationsService(deps: {
   enqueueBroadcast?: (id: string) => Promise<void>;
 }): NotificationsService {
   const { secrets, storage, queue, content, tenantSettings } = deps;
+  const inbox = createInboxProjection({ storage });
+
   const consentOps = createConsentOperations({
     storage,
     gate: deps.gate,
@@ -618,22 +621,21 @@ export function createNotificationsService(deps: {
       return { deliveryId: row.id, jobId: job.id ?? row.id };
     },
 
-    async listInbox(orgId, userId, query) {
-      const rows = await storage.listInboxItems(orgId, userId, query);
-      return rows.map(toInboxItemDTO);
+    // The inbox is a read model over deliveries; it lives in its own module (SRV-CM-05).
+    listInbox(orgId, userId, query) {
+      return inbox.list(orgId, userId, query);
     },
 
-    async markInboxRead(orgId, userId, itemId) {
-      const row = await storage.markInboxRead(orgId, userId, itemId);
-      return row ? toInboxItemDTO(row) : null;
+    markInboxRead(orgId, userId, itemId) {
+      return inbox.markRead(orgId, userId, itemId);
     },
 
     countUnreadInbox(orgId, userId) {
-      return storage.countUnreadInboxItems(orgId, userId);
+      return inbox.countUnread(orgId, userId);
     },
 
     markAllInboxRead(orgId, userId) {
-      return storage.markAllInboxRead(orgId, userId);
+      return inbox.markAllRead(orgId, userId);
     },
 
     /**
