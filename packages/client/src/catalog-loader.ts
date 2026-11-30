@@ -73,6 +73,9 @@ async function loadRemoteRegistry(
  */
 const wiredLifecycle = new Map<string, () => void>();
 
+/** The host API generation this client provides; an extension must declare it (EXT-03). */
+export const HOST_API_VERSION = "1";
+
 /**
  * Platform-owned wiring for extension lifecycle callbacks. Domains declare
  * (`ExtensionLifecycle`), the loader subscribes once — no window code in domains.
@@ -119,6 +122,12 @@ async function loadExtensionRegistries(extensions: string[]): Promise<{
     if (!loader) continue;
     try {
       const mod = await loader();
+      // Refuse a module built against a host API we do not provide, instead of running it half-wired (EXT-03).
+      if (mod.hostApiVersion !== HOST_API_VERSION) {
+        throw new Error(
+          `extension "${name}" targets host API ${mod.hostApiVersion}; this host provides ${HOST_API_VERSION}`,
+        );
+      }
       registries.push({ name, registry: mod.registry, overrides: mod.catalogOverrides });
       if (mod.handlers) actionHandlerFactories.push(mod.handlers);
       if (mod.lifecycle?.onLogin) {

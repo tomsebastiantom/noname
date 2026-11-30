@@ -147,7 +147,7 @@ export const commerceActions = {
   },
   loadOrdersAdmin: async (input?: Parameters<typeof fetchCommerceOrders>[0]) =>
     fetchCommerceOrders(input),
-  loadOrderDetail: async (orderId: string) => fetchCommerceOrder(orderId),
+  loadOrderDetail: async ({ orderId }: { orderId: string }) => fetchCommerceOrder(orderId),
   cancelOrder: async (input: Parameters<typeof cancelCommerceOrder>[0]) =>
     cancelCommerceOrder(input),
   fulfillOrder: async (input: Parameters<typeof fulfillCommerceOrder>[0]) =>

@@ -163,7 +163,7 @@ export function OrdersAdmin({ props: rawProps }: ComponentCtx<OrdersAdminProps>)
 
     setDetailLoading(true);
     try {
-      setSelected(await commerceActions.loadOrderDetail(orderId));
+      setSelected(await commerceActions.loadOrderDetail({ orderId }));
     } catch {
       // Keep the last authorized detail snapshot if a refresh is unavailable.
     } finally {
@@ -180,7 +180,7 @@ export function OrdersAdmin({ props: rawProps }: ComponentCtx<OrdersAdminProps>)
     setActionSuccess(null);
     closeActionForms();
     try {
-      const order = await commerceActions.loadOrderDetail(row.id);
+      const order = await commerceActions.loadOrderDetail({ orderId: row.id });
       setSelected(order);
     } catch (cause) {
       setDetailError(errorMessage(cause, props.forbiddenLabel));
@@ -237,7 +237,7 @@ export function OrdersAdmin({ props: rawProps }: ComponentCtx<OrdersAdminProps>)
       setCancelReason("");
       setCancelFormOpen(false);
       try {
-        setSelected(await commerceActions.loadOrderDetail(updated.id));
+        setSelected(await commerceActions.loadOrderDetail({ orderId: updated.id }));
       } catch (detailCause) {
         setDetailError(errorMessage(detailCause, props.forbiddenLabel));
       }
@@ -273,7 +273,7 @@ export function OrdersAdmin({ props: rawProps }: ComponentCtx<OrdersAdminProps>)
       setTrackingNumber("");
       setFulfillFormOpen(false);
       try {
-        setSelected(await commerceActions.loadOrderDetail(updated.id));
+        setSelected(await commerceActions.loadOrderDetail({ orderId: updated.id }));
       } catch (detailCause) {
         setDetailError(errorMessage(detailCause, props.forbiddenLabel));
       }
@@ -307,7 +307,7 @@ export function OrdersAdmin({ props: rawProps }: ComponentCtx<OrdersAdminProps>)
       setRefundAmountMinor(undefined);
       setRefundFormOpen(false);
       try {
-        setSelected(await commerceActions.loadOrderDetail(updated.id));
+        setSelected(await commerceActions.loadOrderDetail({ orderId: updated.id }));
       } catch (detailCause) {
         setDetailError(errorMessage(detailCause, props.forbiddenLabel));
       }

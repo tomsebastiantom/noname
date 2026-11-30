@@ -297,4 +297,47 @@ export const commerceActionSchemas = {
   mergeGuestCart: {
     description: "Claim the guest cart for the signed-in user (also runs on login)",
   },
+  loadOrdersAdmin: {
+    params: z
+      .object({
+        search: z.string().optional(),
+        status: z.enum(["paid", "cancelled", "fulfilled", "refunded", "refund_pending"]).optional(),
+        currency: z.string().optional(),
+        createdAfter: z.string().optional(),
+        limit: z.number().int().min(1).max(100).optional(),
+      })
+      .optional(),
+    description: "Load a page of commerce orders for the admin panel",
+  },
+  loadOrderDetail: {
+    params: z.object({ orderId: z.string().min(1) }),
+    description: "Load one commerce order, including its evidence links",
+  },
+  cancelOrder: {
+    params: z.object({
+      orderId: z.string().min(1),
+      expectedRevision: z.number().int().min(0),
+      reason: z.string().min(1),
+    }),
+    description: "Cancel a paid order at the expected revision",
+  },
+  fulfillOrder: {
+    params: z.object({
+      orderId: z.string().min(1),
+      expectedRevision: z.number().int().min(0),
+      fulfillmentReference: z.string().optional(),
+      carrier: z.string().optional(),
+      trackingNumber: z.string().optional(),
+    }),
+    description: "Mark a paid order fulfilled at the expected revision",
+  },
+  refundOrder: {
+    params: z.object({
+      orderId: z.string().min(1),
+      expectedRevision: z.number().int().min(0),
+      amountMinor: z.number().int().min(0).optional(),
+      reason: z.string().optional(),
+    }),
+    description: "Refund a paid order at the expected revision",
+  },
 };

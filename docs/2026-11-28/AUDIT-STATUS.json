@@ -260,8 +260,8 @@
     "Verified 2026-11-29: the manifest hash feeds the cache key only; no artifact verification."
   ],
   "EXT-03": [
-    "OPEN",
-    "Verified 2026-11-29: `ExtensionModule` has no permissions/grant/hostApiVersion; the capability gate is still a boolean `isExtensionInstalled`."
+    "FIXED",
+    "Fixed 2026-11-29: an extension declares its authority. `ExtensionModule` now requires `hostApiVersion` and `permissions`, commerce exports both (permissions derived from its action contracts), and the client refuses a module built against a host API it does not provide instead of running it half-wired. The gap the finding measured is closed: the five order mutations are declared (`loadOrdersAdmin`, `loadOrderDetail`, `cancelOrder`, `fulfillOrder`, `refundOrder`), so declared actions and exported handlers are the same set, and `loadOrderDetail` now takes the declared params object rather than a bare string. Tests: extensions/commerce/manifest.test.ts (every handler declared, every declaration handled, host version and permissions present, overrides explicit, contract permissions covered)."
   ],
   "EXT-04": [
     "OPEN",

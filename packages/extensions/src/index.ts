@@ -14,6 +14,16 @@ export interface ExtensionLifecycle {
 
 export interface ExtensionModule {
   registry: ComponentRegistry;
+  /**
+   * Version of the host API this extension was built against. A host that does not support it must refuse to load
+   * the extension rather than run it half-wired.
+   */
+  hostApiVersion: string;
+  /**
+   * Permissions this extension asks the host to enforce. Declared, never inferred: "what may this extension do?"
+   * now has an answer in code (EXT-03).
+   */
+  permissions: readonly string[];
   handlers?: ExtensionActionHandlerFactory;
   componentSchemas?: Record<string, unknown>;
   actionSchemas?: Record<string, unknown>;
