@@ -44,8 +44,8 @@
     "Fixed 2026-11-29: opt-out (DNT/GPC or a bot) returns a disabled SDK (`enabled: false`, explicit no-op modules) instead of throwing, so callers no longer wrap init in a try/catch or confuse 'opted out' with 'broken'; the client skips wiring when disabled. Tests: browser-sdk/init-optout.test.ts (DNT and bot return disabled, no request is sent)."
   ],
   "BSDK-04": [
-    "OPEN",
-    "Re-scoped 2026-11-29: `core/transport.ts` buffers without a cap and fetches without an AbortController timeout."
+    "FIXED",
+    "Fixed 2026-11-29: both client buffers are bounded — the analytics batcher drops the oldest past `maxBufferSize` and counts drops (a failed flush is counted too), and the error queue/dedup map are capped (200 queued reports, 500 dedup identities). Every send (analytics retry, error POST, beacon fallback) carries a 10s `AbortSignal.timeout`. Tests: browser-sdk/core/transport.test.ts (ceiling drops oldest and accounts; failed flush counted; send carries a timeout signal)."
   ],
   "BSDK-05": [
     "OPEN",

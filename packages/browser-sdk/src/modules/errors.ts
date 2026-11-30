@@ -18,6 +18,11 @@ const PATTERN_IGNORE = [
 ];
 
 const MAX_BREADCRUMBS = 20;
+/** Queued-for-unload reports and dedup identities are bounded: a page that throws in a loop must not grow them. */
+const MAX_QUEUED_ERRORS = 200;
+const MAX_DEDUP_ENTRIES = 500;
+/** Error POSTs get a deadline; a hung endpoint must not leave the request pending forever. */
+const ERROR_SEND_TIMEOUT_MS = 10_000;
 
 interface ErrorDedupEntry {
   count: number;
@@ -89,15 +94,22 @@ export function createErrorsModule(
     }
 
     dedupMap.set(key, { count: (existing?.count || 0) + 1, lastSent: now });
+    while (dedupMap.size > MAX_DEDUP_ENTRIES) {
+      const oldest = dedupMap.keys().next().value;
+      if (oldest === undefined) break;
+      dedupMap.delete(oldest);
+    }
     report.count = (existing?.count || 0) + 1;
 
     queuedErrors.push(report);
+    while (queuedErrors.length > MAX_QUEUED_ERRORS) queuedErrors.shift();
 
     fetch(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json", ...getHeaders() },
       body: JSON.stringify({ report }),
       keepalive: true,
+      signal: AbortSignal.timeout(ERROR_SEND_TIMEOUT_MS),
     }).catch(() => {
       // Error reporting failure — queue for retry on unload
     });
