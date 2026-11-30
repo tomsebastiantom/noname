@@ -68,8 +68,8 @@
     "SDK stays private 0.0.1 with no version constant or `x-sdk-version`."
   ],
   "BSDK-10": [
-    "OPEN",
-    "20 catch sites remain (flags still conceal) against one 76-line analytics test."
+    "PARTIAL",
+    "2026-11-30: the silently-degrading path is fixed and tested, and the SDK's untested half is smaller. With `sessionStorage` blocked (private mode) the session module fell through to \"create a new session\", so every call returned a different id, every event was attributed to a new session, and the joins the analytics exist for were reset per event. The session now falls back to an in-memory id that is stable for the page's lifetime and survives a blocked write; `touchSession` keeps the caller's id. Tests: core/session.test.ts (one id while storage works, one id when storage throws, a blocked write does not change the id already held) — the blocked-storage cases fail on the parent. SDK test files are now 10 for 15 sources, covering privacy, trace identity/teardown, lifecycle and sessions. Remaining: the two flags handlers that conceal a real failure (`flags.ts:60` blind retry, `:126` swallowed evaluate) are BSDK-07's parked decision, and `transport.ts`/`replay-compress.ts` still have no tests."
   ],
   "CAT-01": [
     "PARTIAL",
