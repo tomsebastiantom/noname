@@ -52,6 +52,13 @@ export const SCHEDULE_DEFINITIONS: ScheduleDefinition[] = [
     dryRunDefault: true,
   },
   {
+    name: "evidence-chain-verify",
+    description:
+      "Walk every tenant's tamper-evident audit chain from sequence 1 and report the first break (SRV-DO-03). Read-only: even in dry-run it verifies and logs the first mismatch, because there is nothing to act on.",
+    defaultPattern: "0 5 * * *",
+    dryRunDefault: true,
+  },
+  {
     name: "workflows-resume",
     description:
       "Advance workflow runs whose `next_step_at` has passed (RFC-WORKFLOW-002 §5): bounded per tick, oldest deadline first. Dry-run by default, like every schedule — a deployed runner does not start moving runs until an operator enables it.",

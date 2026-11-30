@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, isNotNull, like, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, isNotNull, like, lt, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import { ConflictError } from "../../../shared/domain-error";
 import { nextAuditLink } from "../chain";
@@ -277,6 +277,22 @@ export function createEvidencePostgresService(db: Database): EvidenceService {
      * exactly what a tenant-scoped token must never be able to do. The route guards that; this method does not
      * pretend to.
      */
+    async listAuditChainPage(orgId, afterSequence, limit) {
+      const rows = await db
+        .select()
+        .from(evidenceAuditEvents)
+        .where(
+          and(
+            eq(evidenceAuditEvents.orgId, orgId),
+            isNotNull(evidenceAuditEvents.sequence),
+            gt(evidenceAuditEvents.sequence, afterSequence),
+          ),
+        )
+        .orderBy(asc(evidenceAuditEvents.sequence))
+        .limit(Math.min(Math.max(limit, 1), MAX_LIMIT));
+      return rows.map(mapAudit);
+    },
+
     async listAuditAcross(query) {
       const conditions = [];
       if (query.orgId) conditions.push(eq(evidenceAuditEvents.orgId, query.orgId));

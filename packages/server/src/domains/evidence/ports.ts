@@ -115,4 +115,13 @@ export interface EvidenceService {
   listAudit(orgId: string, subjectType?: string, subjectId?: string): Promise<EvidenceAuditEvent[]>;
   /** Cross-org audit query. Only the platform audit surface may call this. */
   listAuditAcross(query: EvidenceAuditQuery): Promise<EvidenceAuditEvent[]>;
+  /**
+   * Audit rows for one org with `sequence > afterSequence`, ascending — the chain verifier pages forward from 1.
+   * Rows written before the chain existed (no sequence) are excluded.
+   */
+  listAuditChainPage(
+    orgId: string,
+    afterSequence: number,
+    limit: number,
+  ): Promise<EvidenceAuditEvent[]>;
 }

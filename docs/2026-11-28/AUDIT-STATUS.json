@@ -552,8 +552,8 @@
     "Verified 2026-11-29: `edge/service.ts` still calls `analytics.ingestServerEvent(...)` inline in the render path (hidden coupling to another domain)."
   ],
   "SRV-DO-03": [
-    "OPEN",
-    "Verified 2026-11-29: `verifyAuditChain` exists but is referenced only by its own tests; no route, worker or startup check runs it."
+    "FIXED",
+    "Fixed 2026-11-29: the audit-chain verifier now has an operational caller — a scheduled `evidence-chain-verify` job walks each tenant's chain from sequence 1 (paged, bounded, read-only) and logs the org, sequence and reason of the first break. A new port method `listAuditChainPage` provides ascending paged rows. Tests: server/evidence/chain-verify.test.ts (clean chain pages; an edited event reports hash_mismatch; a deleted front is a sequence_gap — only detectable because the walk starts at 1; legacy unchained rows skipped; per-run cap reports truncation) and the schedule definitions guard still passes."
   ],
   "SRV-DO-04": [
     "PARTIAL",

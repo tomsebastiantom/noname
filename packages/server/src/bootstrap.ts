@@ -58,6 +58,7 @@ import { createEvalDomain } from "./domains/eval";
 import { createEvalResultStore } from "./domains/eval/adapters/redis-results";
 import { createEvidenceDomain, createPlatformAuditRoutes } from "./domains/evidence";
 import { createEvidencePostgresService } from "./domains/evidence/adapters/postgres";
+import { verifyAuditChains } from "./domains/evidence/chain-verify";
 import { createFlagDomain } from "./domains/flags";
 import { createPostgresFlagStorage } from "./domains/flags/adapters/postgres";
 import {
@@ -959,6 +960,22 @@ export async function createApp(): Promise<Hono> {
         if (dryRun) return { items: due.length, dryRun };
         const result = await workflows.service.resumeDue();
         return { items: result.resumed + result.failed, dryRun };
+      },
+      // SRV-DO-03: the tamper-evident audit chain had a verifier nothing ran. This walks each tenant's chain
+      // from sequence 1 and logs the first break. Read-only, so dry-run still verifies (there is nothing to act on).
+      "evidence-chain-verify": async ({ dryRun }) => {
+        const tenants = await tenantDirectory.service.list({ limit: 500 });
+        const summary = await verifyAuditChains({
+          listOrgIds: async () => tenants.map((tenant) => tenant.orgId),
+          listChainPage: (orgId, afterSequence, limit) =>
+            evidence.service.listAuditChainPage(orgId, afterSequence, limit),
+          onMismatch: ({ orgId, brokenAtSequence, reason }) => {
+            console.error(
+              `[schedules] audit chain broken for ${orgId} at sequence ${brokenAtSequence} (${reason})`,
+            );
+          },
+        });
+        return { items: dryRun ? summary.orgsChecked : summary.eventsChecked, dryRun };
       },
       // Terminal runs older than the retention window are deleted with their timeline. Bounded per
       // run; dry-run by default, so a deployment cannot delete audit history until enabled.
