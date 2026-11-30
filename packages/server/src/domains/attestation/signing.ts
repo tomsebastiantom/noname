@@ -1,5 +1,7 @@
 import {
   createKeyId,
+  DSSE_PAYLOAD_TYPE,
+  dssePae,
   ED25519,
   fromBase64UrlStrict,
   generateKeyPair,
@@ -29,7 +31,6 @@ import {
  * docs/2026-11-20/RFC-RELEASE-RECORD-VERIFIER.md §4).
  */
 
-export const DSSE_PAYLOAD_TYPE = "application/vnd.in-toto+json";
 export const SIGNING_ALGORITHM: typeof ED25519 = ED25519;
 
 export type OrgSigningKey = {
@@ -60,22 +61,6 @@ export interface AttestationSigner {
    * "signing enabled" configuration is worse than a failed release.
    */
   sign(input: { orgId: string; payload: Uint8Array }): Promise<AttestationSignature | null>;
-}
-
-/**
- * DSSE pre-authentication encoding:
- *   "DSSEv1 " + len(type) + " " + type + " " + len(payload) + " " + payload
- * Lengths are byte lengths in ASCII decimal. Signing this instead of the raw payload prevents type-confusion
- * attacks where a payload is reinterpreted under another media type.
- */
-export function dssePae(payloadType: string, payload: Uint8Array): Uint8Array {
-  const prefix = new TextEncoder().encode(
-    `DSSEv1 ${new TextEncoder().encode(payloadType).length} ${payloadType} ${payload.length} `,
-  );
-  const encoded = new Uint8Array(prefix.length + payload.length);
-  encoded.set(prefix, 0);
-  encoded.set(payload, prefix.length);
-  return encoded;
 }
 
 /** Generates a fresh per-org key. Call once at provisioning; store the result in Vault. */

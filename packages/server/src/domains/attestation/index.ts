@@ -26,8 +26,6 @@ export {
   createOrgSigningKey,
   createStaticSigner,
   createVaultSigner,
-  DSSE_PAYLOAD_TYPE,
-  dssePae,
   type OrgSigningKey,
   SIGNING_ALGORITHM,
   signPayload,

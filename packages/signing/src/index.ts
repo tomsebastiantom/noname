@@ -8,6 +8,8 @@ export {
   toArrayBuffer,
   toBase64Url,
 } from "./base64";
+export { canonicalizeJson } from "./canonical";
+export { DSSE_PAYLOAD_TYPE, dssePae } from "./dsse";
 export {
   ED25519,
   exportPublicJwk,

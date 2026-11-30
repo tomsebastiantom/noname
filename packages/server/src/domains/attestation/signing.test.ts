@@ -1,11 +1,9 @@
-import { ED25519 } from "@noname/signing";
+import { DSSE_PAYLOAD_TYPE, dssePae, ED25519 } from "@noname/signing";
 import { describe, expect, it, vi } from "vitest";
 import {
   createOrgSigningKey,
   createStaticSigner,
   createVaultSigner,
-  DSSE_PAYLOAD_TYPE,
-  dssePae,
   type OrgSigningKey,
   signPayload,
   verifyPayloadSignature,

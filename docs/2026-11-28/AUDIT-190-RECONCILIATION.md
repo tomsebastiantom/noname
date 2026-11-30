@@ -25,10 +25,10 @@ generated from the status JSON; the summary is computed from the rows.
 | Severity | Findings | Fixed | Partial | Open | Unverified |
 |---|---|---|---|---|---|
 | S1 | 37 | 11 | 12 | 14 | 0 |
-| S2 | 94 | 45 | 20 | 29 | 0 |
+| S2 | 94 | 46 | 20 | 28 | 0 |
 | S3 | 54 | 18 | 16 | 20 | 0 |
 | S4 | 5 | 4 | 0 | 1 | 0 |
-| **total** | **190** | **78** | **48** | **64** | **0** |
+| **total** | **190** | **79** | **48** | **63** | **0** |
 
 ## S1 (37)
 
@@ -160,7 +160,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `SRV-DO-10` | server-06-data-and-release | SCALE | Index designed per column, not per query | domains/schedules/schema.ts:50 | **PARTIAL** | 2026-11-29: `schedule_runs` now has (schedule_id, started_at DESC) (migration 0034) for the per-schedule history read. Remaining: comms_deliveries single-column index, evidence (org_id, recorded_at), the non-partial comms_scheduled due index, machine_transitions partial index on id only, and the ClickHouse ORDER BY — each needs its own predicate/window decision. |
 | `SHD-01` | shared | DDD | Shared kernel by accident: another context's vocabulary | comms-providers.ts:1-26 | **OPEN** | Parked 2026-11-29 (decision section 21): moving the comms-provider vocabulary to `@noname/contracts` needs catalog to gain that workspace dependency, which requires an install this run does not perform. |
 | `SHD-02` | shared | AX | Duplicated code: the copies the helper was created to delete survive | forms-api.ts:21 | **PARTIAL** | 2026-11-29: the client copy is gone — the bootstrap lookup derives its slug via `storeSlugFromHost` (`bootstrapSlugFromHost`), so a preview host resolves the tenant and a reserved host resolves nothing; tests in client/core/publishable-key.test.ts. Remaining: `extensions/src/commerce/cart.ts` still splits the hostname by hand; `@noname/extensions` does not depend on `@noname/shared`, and adding that workspace dependency requires an install, so it is left with the half documented rather than a shim. |
-| `SIG-01` | signing | AX | Leaky abstraction: the package owns the signature, not the bytes | index.ts:1-27 | **OPEN** | No canonicalizer/DSSE PAE in `@noname/signing`; canonical JSON lives in server shared. |
+| `SIG-01` | signing | AX | Leaky abstraction: the package owns the signature, not the bytes | index.ts:1-27 | **FIXED** | Fixed 2026-11-30: the signing package owns the bytes, not only the signature. `canonicalizeJson` (RFC 8785-style, plain objects only, sorted keys) and the DSSE pre-authentication encoding (`dssePae`, `DSSE_PAYLOAD_TYPE`) live in `@noname/signing` and are exported from its barrel; the server's `shared/canonical-json` keeps only the Node-only `sha256Hex`/`digestOf` and imports the serialisation, and the attestation domain imports the PAE from the package instead of defining it. Tests: signing/byte-contract.test.ts (key-order stability, -0, non-finite/Date rejection, PAE length framing) and server/signing-runtime-guard.test.ts (no `node:` import in the package's sources; the barrel exports the byte contract). |
 | `VER-03` | verticals | AX | Loose layering (boundary is a package, not a domain) | 6 core files; instances.ts:25 | **OPEN** | CART_MACHINE and cart-only sets survive in machines routes, bootstrap, dispatcher, workflows, eval, auth. |
 | `VER-04` | verticals | AX | No composition contract (object literal + string joins) | capabilities.ts:243-311; bootstrap.ts:906 | **OPEN** | Commerce contribution is still an untyped literal joined by eight `handlers["commerce.x"]!` assertions; no VerticalManifest. |
 | `VER-05` | verticals | DX/AX | Leaky abstraction (ports declared by the consumer) | capabilities.ts:329-345 vs provider-events.ts:35-49 | **OPEN** | The vertical re-declares `CommerceProviderEventMapping` instead of importing the server mapping. |

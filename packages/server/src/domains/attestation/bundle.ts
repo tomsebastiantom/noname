@@ -1,5 +1,5 @@
+import { DSSE_PAYLOAD_TYPE } from "@noname/signing";
 import type { ReleaseAttestationRecord } from "./ports";
-import { DSSE_PAYLOAD_TYPE } from "./signing";
 import { statementBytes } from "./statement";
 
 /**
