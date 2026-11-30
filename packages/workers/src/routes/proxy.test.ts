@@ -374,7 +374,9 @@ describe("API proxy upstream retry", () => {
     expect(response.headers.get("retry-after")).toBeTruthy();
     expect(await response.json()).toMatchObject({ code: "origin_unavailable" });
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(String(errorSpy.mock.calls[0]?.[0])).toContain("[proxy] upstream request failed");
+    // The line is structured now: the message is a field, and the request id comes with it (WRK-10).
+    expect(String(errorSpy.mock.calls[0]?.[0])).toContain('"message":"upstream request failed"');
+    expect(String(errorSpy.mock.calls[0]?.[0])).toContain('"requestId"');
     errorSpy.mockRestore();
   });
 });

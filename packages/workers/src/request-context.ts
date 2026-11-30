@@ -98,3 +98,38 @@ export function logLine(
   else if (entry.level === "warn") console.warn(text);
   else console.info(text);
 }
+
+/** The context the request middleware stamped; routes read it instead of re-deriving their own fields. */
+export const REQUEST_CONTEXT_KEY = "requestContext";
+
+type ContextLike = { get(key: string): unknown };
+
+export function requestContextOf(c: ContextLike): RequestContext {
+  const context = c.get(REQUEST_CONTEXT_KEY) as RequestContext | undefined;
+  if (context) return context;
+  // A route reached outside the middleware (a unit test, a direct call) still gets a well-formed line.
+  return createRequestContext("UNKNOWN", "unknown");
+}
+
+/**
+ * A log line for work that has no request: a KV failure inside a cache fill, an origin lookup from a scheduled path.
+ * It carries a scope and the same JSON shape, so one log pipeline reads both.
+ */
+export function logInfrastructure(
+  scope: string,
+  level: "warn" | "error",
+  message: string,
+  error?: unknown,
+): void {
+  const entry = {
+    level,
+    scope,
+    message,
+    ...(error !== undefined
+      ? { error: error instanceof Error ? error.message : String(error) }
+      : {}),
+  };
+  const text = JSON.stringify(entry);
+  if (level === "error") console.error(text);
+  else console.warn(text);
+}

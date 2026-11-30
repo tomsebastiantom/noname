@@ -1,6 +1,7 @@
 import { parseJwt } from "@cfworker/jwt";
 import { accessTokenFromRequest, resolveIdentityFromTokenPayload } from "@noname/auth";
 import { createCachedGetKey } from "./jwks-cache";
+import { createRequestContext, logLine } from "./request-context";
 import type { EdgeContext, Env } from "./types";
 
 /**
@@ -127,9 +128,10 @@ export function unauthenticatedResponse(
 ): Response {
   if (outcome.kind === "invalid") {
     // Visible on purpose: a verification failure is an incident, an anonymous request is not.
-    console.warn(
-      `[edge/auth] token rejected (${outcome.reason}): ${outcome.detail} for ${new URL(request.url).pathname}`,
-    );
+    logLine(createRequestContext("UNKNOWN", new URL(request.url).pathname), {
+      level: "warn",
+      message: `token rejected (${outcome.reason}): ${outcome.detail}`,
+    });
   }
 
   const url = new URL(request.url);

@@ -2,6 +2,7 @@ import { fetchWithTimeout } from "@noname/auth";
 import { storeSlugFromHost } from "@noname/shared";
 import { getCached, isMiss, setCache, setMissCache, slugCacheKey } from "./cache";
 import { hmacHeaders } from "./hmac";
+import { logInfrastructure } from "./request-context";
 import type { Env } from "./types";
 import { classifyUpstreamFailure, type UpstreamFailure } from "./upstream";
 
@@ -36,7 +37,12 @@ export async function resolveSite(env: Env, siteId: string): Promise<SiteResolut
   } catch (error) {
     // An origin outage must never throw out of the worker — an unguarded await here previously killed the
     // wrangler dev process outright — and it must not be cached as a miss.
-    console.warn(`[resolve-slug] ${slug} upstream unreachable — not caching, will retry`);
+    logInfrastructure(
+      "resolve-slug",
+      "warn",
+      `${slug} upstream unreachable — not caching, will retry`,
+      error,
+    );
     return { kind: "unavailable", failure: classifyUpstreamFailure(error) };
   }
 
@@ -48,7 +54,11 @@ export async function resolveSite(env: Env, siteId: string): Promise<SiteResolut
   if (!res.ok) {
     // A 5xx previously poisoned the cache for the whole miss window, so a brief API restart became ~60s of 400s
     // for a perfectly valid tenant.
-    console.warn(`[resolve-slug] ${slug} upstream ${res.status} — not caching, will retry`);
+    logInfrastructure(
+      "resolve-slug",
+      "warn",
+      `${slug} upstream ${res.status} — not caching, will retry`,
+    );
     return {
       kind: "unavailable",
       failure: {

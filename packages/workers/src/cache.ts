@@ -1,3 +1,4 @@
+import { logInfrastructure } from "./request-context";
 import type { Env } from "./types";
 
 /** Positive cache lifetime, in seconds. A miss is cached for the same window: one policy, not two constants. */
@@ -36,7 +37,7 @@ export async function getCached<T>(env: Env, key: string): Promise<T | null> {
     const cached = await env.KV.get(key, "json");
     return cached as T | null;
   } catch (err) {
-    console.warn(`[cache] KV.get ${key} failed`, err);
+    logInfrastructure("cache", "warn", `KV.get ${key} failed`, err);
     return null;
   }
 }
@@ -51,7 +52,7 @@ export async function setCache(
   try {
     await env.KV.put(key, JSON.stringify(value), { expirationTtl: withJitter(ttl) });
   } catch (err) {
-    console.warn(`[cache] KV.put ${key} failed`, err);
+    logInfrastructure("cache", "warn", `KV.put ${key} failed`, err);
   }
 }
 

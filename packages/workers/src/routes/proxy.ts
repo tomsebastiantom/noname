@@ -10,6 +10,7 @@ import { Hono } from "hono";
 import { mintEdgeAssertion } from "../assertion";
 import { parseToken, unauthenticatedResponse } from "../auth";
 import { hmacHeaders } from "../hmac";
+import { logLine, type RequestContext, requestContextOf } from "../request-context";
 import type { EdgeContext, Env } from "../types";
 import { classifyUpstreamFailure, upstreamUnavailableResponse } from "../upstream";
 import { forwardedCookieHeader } from "./cookie-forward";
@@ -43,7 +44,12 @@ import {
  * only GET/HEAD retry, only on a thrown network error, and never on an HTTP response (a 500 from the origin is an
  * answer, not a transport failure).
  */
-async function fetchUpstream(target: string, init: RequestInit, method: string): Promise<Response> {
+async function fetchUpstream(
+  context: RequestContext,
+  target: string,
+  init: RequestInit,
+  method: string,
+): Promise<Response> {
   const retryable = method === "GET" || method === "HEAD";
   const attempts = retryable ? 3 : 1;
   let lastError: unknown;
@@ -322,7 +328,7 @@ export function createApiProxyRoutes() {
         }
       }
 
-      const response = await fetchUpstream(target, init, c.req.method);
+      const response = await fetchUpstream(requestContextOf(c), target, init, c.req.method);
       return new Response(response.body, {
         status: response.status,
         statusText: response.statusText,
@@ -331,7 +337,11 @@ export function createApiProxyRoutes() {
     } catch (error) {
       // An unreachable or misbehaving origin must degrade into a gateway error.
       // An escaped throw here previously killed the `wrangler dev` worker process.
-      console.error("[proxy] upstream request failed", error);
+      logLine(requestContextOf(c), {
+        level: "error",
+        message: "upstream request failed",
+        error: error instanceof Error ? error.message : String(error),
+      });
       // One strategy for every route: 503 with a Retry-After, never a bare 502 with no recovery hint.
       return upstreamUnavailableResponse(classifyUpstreamFailure(error), "Upstream unavailable");
     }

@@ -1,11 +1,47 @@
+import { storeSlugFromHost } from "@noname/shared";
 import { Hono } from "hono";
 import { edgeJwks } from "./assertion";
+import { createRequestContext, logLine, REQUEST_CONTEXT_KEY } from "./request-context";
 import { createApiProxyRoutes } from "./routes/proxy";
 import { createStaticRoutes } from "./routes/static";
 import { createStorefrontRoutes } from "./routes/storefront";
 import type { Env } from "./types";
 
-const app = new Hono<{ Bindings: Env }>();
+type Variables = { requestContext: import("./request-context").RequestContext };
+
+const app = new Hono<{ Bindings: Env; Variables: Variables }>();
+
+/**
+ * One line per request, with the id, site, org source and lane attached (WRK-10). The context is stored on the
+ * request so route log sites report the same id instead of inventing their own message.
+ */
+app.use("*", async (c, next) => {
+  const siteId = storeSlugFromHost(new URL(c.req.url).host);
+  const context = createRequestContext(c.req.method, new URL(c.req.url).pathname, {
+    traceparent: c.req.header("traceparent"),
+    siteId,
+    orgSource: siteId ? "host" : "none",
+    lane: c.env.EDGE_ASSERTION_PRIVATE_KEY ? "assertion" : "hmac",
+  });
+  c.set(REQUEST_CONTEXT_KEY, context);
+
+  await next();
+
+  // The id is for the client and the log pipeline; an upgrade response cannot carry it.
+  if (c.res.status !== 101) {
+    try {
+      c.res.headers.set("x-request-id", context.requestId);
+    } catch {
+      // Immutable (or already-consumed) headers: the log line below still has the id.
+    }
+  }
+
+  logLine(context, {
+    level: c.res.status >= 500 ? "error" : "info",
+    message: "request",
+    durationMs: Date.now() - context.startedAt,
+  });
+});
 
 /**
  * Health answers two operational questions the edge could not: which identity lane is live (assertion, HMAC or

@@ -14,7 +14,7 @@ describe("storeSlugFromHost", () => {
 });
 
 describe("resolveSite", () => {
-  // The outage paths below log by design (`[resolve-slug] ... not caching, will retry`). Silence them
+  // The outage paths below log by design (scope `resolve-slug`, "not caching, will retry"). Silence them
   // so a green run stays clean, and assert the line where the log is the contract.
   const silenceWarn = () => vi.spyOn(console, "warn").mockImplementation(() => undefined);
 
@@ -89,7 +89,7 @@ describe("resolveSite", () => {
     // A transient outage must not be negative-cached, or the next request would
     // serve a stale miss for the full window after the origin recovered.
     expect(put).not.toHaveBeenCalled();
-    expect(String(warnSpy.mock.calls[0]?.[0])).toContain("[resolve-slug]");
+    expect(String(warnSpy.mock.calls[0]?.[0])).toContain('"scope":"resolve-slug"');
 
     warnSpy.mockRestore();
     vi.unstubAllGlobals();
@@ -115,7 +115,7 @@ describe("resolveSite", () => {
       failure: { code: "origin_unavailable" },
     });
     expect(put).not.toHaveBeenCalled();
-    expect(String(warnSpy.mock.calls[0]?.[0])).toContain("[resolve-slug]");
+    expect(String(warnSpy.mock.calls[0]?.[0])).toContain('"scope":"resolve-slug"');
 
     warnSpy.mockRestore();
     vi.unstubAllGlobals();

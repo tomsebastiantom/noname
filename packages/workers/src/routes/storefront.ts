@@ -3,6 +3,7 @@ import { storeSlugFromHost } from "@noname/shared";
 import { Hono } from "hono";
 import { botSchemaCacheKey, getCached, setCache } from "../cache";
 import { hmacHeaders } from "../hmac";
+import { logLine, type RequestContext, requestContextOf } from "../request-context";
 import { resolveSite } from "../resolve-slug";
 import type { Env } from "../types";
 import {
@@ -27,6 +28,7 @@ type StorefrontSchema =
   | { kind: "unavailable"; failure: UpstreamFailure };
 
 async function fetchStorefrontSchema(
+  context: RequestContext,
   env: Env,
   siteId: string,
   pathname: string,
@@ -55,7 +57,11 @@ async function fetchStorefrontSchema(
       SCHEMA_TIMEOUT_MS,
     );
     if (!res.ok) {
-      console.warn(`[storefront] bot schema ${siteId}${pathname} upstream ${res.status}`);
+      logLine(context, {
+        level: "warn",
+        message: "bot schema upstream failure",
+        error: String(res.status),
+      });
       return {
         kind: "unavailable",
         failure: {
@@ -73,7 +79,11 @@ async function fetchStorefrontSchema(
     void setCache(env, cacheKey, data, BOT_SCHEMA_CACHE_TTL);
     return { kind: "ok", schema: data };
   } catch (err) {
-    console.warn(`[storefront] bot schema fetch timeout/fail ${siteId}${pathname}`, err);
+    logLine(context, {
+      level: "warn",
+      message: "bot schema fetch timeout/fail",
+      error: err instanceof Error ? err.message : String(err),
+    });
     return { kind: "unavailable", failure: classifyUpstreamFailure(err) };
   }
 }
@@ -122,7 +132,7 @@ export function createStorefrontRoutes() {
     const userAgent = c.req.header("User-Agent");
 
     if (isBotUserAgent(userAgent)) {
-      const fetched = await fetchStorefrontSchema(c.env, siteId, pathname);
+      const fetched = await fetchStorefrontSchema(requestContextOf(c), c.env, siteId, pathname);
       if (fetched.kind === "unavailable") {
         // A crawler must not index a soft-404 shell because the API restarted.
         return upstreamUnavailableResponse(fetched.failure, "Storefront temporarily unavailable");
@@ -143,7 +153,11 @@ export function createStorefrontRoutes() {
           },
         });
       } catch (error) {
-        console.warn(`[storefront] React bot render failed ${siteId}${pathname}`, error);
+        logLine(requestContextOf(c), {
+          level: "warn",
+          message: "React bot render failed",
+          error: error instanceof Error ? error.message : String(error),
+        });
         return c.html(renderBotHtml(seo, siteId));
       }
     }
