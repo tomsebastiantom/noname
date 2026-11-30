@@ -692,8 +692,8 @@
     "Fixed 2026-11-29: refund now commits `refund_pending` first (REFUND_ORDER carries the refund revision/amount), calls the provider with an idempotency key derived from that revision, then completes with REFUND_CONFIRMED or returns to `paid` with REFUND_FAILED. A resume reuses the stored revision; the provider webhook is a second completion path. Tests: refund-flow.test.ts (order-before-provider, failure, resume); all fail on the parent."
   ],
   "VER-03": [
-    "OPEN",
-    "CART_MACHINE and cart-only sets survive in machines routes, bootstrap, dispatcher, workflows, eval, auth."
+    "PARTIAL",
+    "2026-11-30: items 1 and 2 of seven are closed — core no longer spells the cart machine. `@noname/verticals/commerce/machines` now exports `CART_MACHINE_NAME` (taken from `cartMachineDefinition.name`) and `CART_PAID_STATE`; the provider-event worker compares `instance.machineName !== CART_MACHINE_NAME` and `instance.currentState !== CART_PAID_STATE` instead of the literals `\"cart\"`/`\"paid\"`, and the scoped route lane's `const CART_MACHINE = \"cart\"` now reads `CART_MACHINE_NAME`. The worker's narrowing was rewritten as an explicit `!instance || …` because a non-literal comparison no longer narrows. Tests: machines/cart-vocabulary.test.ts (the constants agree with the machine definition and the paid state exists on it; neither core file spells `\"cart\"` or compares against `\"paid\"`) — all three fail on the parent. Remaining: item 3 (six commerce record/subject types mapped to `COMMERCE_ORDERS_VIEW` inside the evidence domain's options), item 4 (`COMMERCE_BACKEND_URL` → a hard-coded `{ extension: \"commerce\", events: [...] }` in the extension dispatcher), item 5 (`z.enum([\"audience\", \"cart\", \"order\", \"contact\"])` in the workflow document language), item 6 (the eval job's relative path into `extensions/src/commerce/machines` — though it now also imports the typed definitions, so this may be stale), and item 7 (two commerce permissions and two roles in `@noname/auth`). Each is a core-domain edit with its own review surface."
   ],
   "VER-04": [
     "OPEN",

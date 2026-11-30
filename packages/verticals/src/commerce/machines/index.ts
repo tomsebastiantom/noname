@@ -20,6 +20,16 @@ export type CommerceMachineDefinition = {
 export const cartMachineDefinition = cartJson as CommerceMachineDefinition;
 export const inventoryMachineDefinition = inventoryJson as CommerceMachineDefinition;
 
+/**
+ * The cart machine's name and the state that means "checkout completed".
+ *
+ * Core code used to spell both by hand (`machineName !== "cart"`, `currentState !== "paid"`) in the provider-event worker
+ * and the scoped route lane, so renaming a state in `cart.json` left core comparing against a string that no longer
+ * existed (VER-03). These are the same declaration, read by both sides.
+ */
+export const CART_MACHINE_NAME = cartMachineDefinition.name;
+export const CART_PAID_STATE = "paid" as const;
+
 export const commerceMachineDefinitions: readonly CommerceMachineDefinition[] = [
   cartMachineDefinition,
   inventoryMachineDefinition,

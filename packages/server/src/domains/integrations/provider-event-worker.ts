@@ -1,3 +1,4 @@
+import { CART_MACHINE_NAME, CART_PAID_STATE } from "@noname/verticals/commerce/machines";
 import { Worker } from "bullmq";
 import { BULLMQ_QUEUES } from "../../platform/bullmq-queues";
 import { registerBullmqWorker } from "../../platform/bullmq-workers";
@@ -102,8 +103,9 @@ export async function recoverPersistedPaidCartProjection(
 
   const instance = await machines.getInstance(normalized.orgId, normalized.machineInstanceId);
   if (
-    instance?.machineName !== "cart" ||
-    instance.currentState !== "paid" ||
+    !instance ||
+    instance.machineName !== CART_MACHINE_NAME ||
+    instance.currentState !== CART_PAID_STATE ||
     instance.context.paymentRef !== paymentRef
   ) {
     return false;

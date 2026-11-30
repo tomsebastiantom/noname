@@ -1,4 +1,5 @@
 import { PERMISSIONS } from "@noname/auth";
+import { CART_MACHINE_NAME } from "@noname/verticals/commerce/machines";
 import type { Hono } from "hono";
 import { ConflictError } from "../../../../platform/domain-error";
 import { getOrgId, getUserId } from "../../../../platform/org";
@@ -22,7 +23,8 @@ import type { MachineRouteDeps } from "./deps";
  *
  * Generic machine routes below stay JWT-only end to end.
  */
-const CART_MACHINE = "cart";
+/** The vertical owns the name; core asks rather than spells it (VER-03). */
+const CART_MACHINE = CART_MACHINE_NAME;
 
 const CLIENT_CART_EVENTS = new Set(["addToCart", "clear"]);
 const SERVER_CONTEXT_FIELDS = new Set(["ownerUserId", "guest"]);
