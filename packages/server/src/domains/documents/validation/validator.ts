@@ -68,8 +68,11 @@ function fieldValueSchema(field: FieldDefinition): z.ZodType<unknown> {
       base = z.array(itemSchema);
       break;
     }
-    default:
-      base = z.any();
+    default: {
+      // Exhaustiveness gate: adding a FieldType member without a validator branch fails here.
+      const unhandled: never = field.type;
+      throw new Error(`Unhandled field type: ${String(unhandled)}`);
+    }
   }
   return base;
 }

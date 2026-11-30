@@ -1,11 +1,11 @@
 import { coerceScalarString } from "@noname/shared";
+import { FIELD_BEHAVIOUR } from "./field-types";
 import { isRichTextDocument, parseRichTextFieldValue, richTextToPlainText } from "./richtext";
 import type { ContentTypeSchema, FieldType } from "./schema";
 
-const SEARCHABLE_FIELD_TYPES = new Set<FieldType>(["text", "longText", "richText"]);
-
 export function isSearchableContentField(type: FieldType): boolean {
-  return SEARCHABLE_FIELD_TYPES.has(type);
+  // Derived from the field-type registry; this list used to be re-enumerated here.
+  return FIELD_BEHAVIOUR[type]?.searchable ?? false;
 }
 
 function plainTextFromRichTextValue(value: unknown): string {

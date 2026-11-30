@@ -144,6 +144,75 @@ export function ContentEntryFieldInput({
     );
   }
 
+  if (field.type === "enum") {
+    const options = field.options ?? [];
+    return (
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor={field.key}>
+          {field.label}
+          {field.required ? " *" : ""}
+        </Label>
+        <select
+          id={field.key}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          onFocus={onFieldFocus}
+          required={field.required}
+          className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
+        >
+          <option value="">{field.required ? "Choose…" : "—"}</option>
+          {options.map((option) => (
+            <option key={option} value={option}>
+              {option}
+            </option>
+          ))}
+        </select>
+      </div>
+    );
+  }
+
+  if (field.type === "date") {
+    return (
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor={field.key}>
+          {field.label}
+          {field.required ? " *" : ""}
+        </Label>
+        <Input
+          id={field.key}
+          type="date"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          onFocus={onFieldFocus}
+          required={field.required}
+        />
+      </div>
+    );
+  }
+
+  if (field.type === "array" || field.type === "mediaList") {
+    return (
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor={field.key}>
+          {field.label}
+          {field.required ? " *" : ""}
+        </Label>
+        <textarea
+          id={field.key}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          onFocus={onFieldFocus}
+          rows={4}
+          required={field.required}
+          spellCheck={false}
+          placeholder={field.type === "mediaList" ? '["asset-id", …]' : "[…]"}
+          className="w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-xs"
+        />
+        <p className="text-xs text-muted-foreground">JSON list; a richer editor is still due.</p>
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col gap-1.5">
       <Label htmlFor={field.key}>

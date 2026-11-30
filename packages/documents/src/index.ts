@@ -20,6 +20,14 @@ export {
   isSearchableContentField,
   normalizeSearchText,
 } from "./content-search";
+export {
+  FIELD_BEHAVIOUR,
+  type FieldBehaviour,
+  type FieldEditor,
+  fieldEditorFor,
+  isEditableFieldType,
+  isSearchableFieldType,
+} from "./field-types";
 export type {
   FormConsentAnswer,
   FormDefinition,

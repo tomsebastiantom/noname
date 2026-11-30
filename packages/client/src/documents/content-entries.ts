@@ -10,6 +10,9 @@ import { assetUrlFromData } from "../lib/asset-url";
 import { clientOpHeaders } from "../lib/client-op";
 
 export type { ContentFieldSchema, ContentTypeSchema } from "@noname/documents";
+
+import { isEditableFieldType } from "@noname/documents";
+
 export { documentIdFromFieldValue, entryLabel } from "@noname/documents";
 
 export interface ContentTypeSummary {
@@ -75,6 +78,14 @@ export function splitSavePayload(
       } catch {
         parsed = raw;
       }
+    } else if (field.type === "array" || field.type === "mediaList") {
+      if (raw === "") continue;
+      try {
+        parsed = JSON.parse(raw) as unknown;
+      } catch {
+        // Let the API produce the validation message; sending the raw text keeps it a 400, not a silent drop.
+        parsed = raw;
+      }
     } else if (field.type === "media" || field.type === "reference") {
       if (raw === "") continue;
       try {
@@ -102,16 +113,9 @@ export function splitSavePayload(
 }
 
 export function isEditableField(type: string): boolean {
-  return (
-    type === "text" ||
-    type === "longText" ||
-    type === "richText" ||
-    type === "number" ||
-    type === "boolean" ||
-    type === "media" ||
-    type === "reference" ||
-    type === "json"
-  );
+  // Derived from the field-type registry: the hand-written list omitted enum/array/mediaList, so those
+  // fields could not be authored at all.
+  return isEditableFieldType(type);
 }
 
 export async function listContentTypes(): Promise<ContentTypeSummary[]> {
