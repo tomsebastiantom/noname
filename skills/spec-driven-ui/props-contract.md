@@ -111,7 +111,7 @@ Use descriptive camelCase at the top level:
 | Component | Props |
 |-----------|-------|
 | **Button** | `label`, `variant`, `action` |
-| **Text** | `value`, `variant`, `align` |
+| **Text** | `content`, `variant`, `align` |
 | **Image** | `src`, `alt`, `fit`, `width`, `height` |
 | **Grid** | `columns`, `gap` |
 | **Stack** | `direction`, `gap`, `align` |

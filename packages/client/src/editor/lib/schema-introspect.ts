@@ -139,18 +139,18 @@ export function fieldsFromZodShape(shape: Record<string, z.ZodType>): EditFieldD
   return fields;
 }
 
+/**
+ * The props shape of a catalogue entry.
+ *
+ * Props are flat (RFC-CLEANUP-001 removed the `config`/`labels` split). This function used to special-case that split
+ * for entries that no longer exist; a component whose schema has a `config` or `labels` prop is now treated as the
+ * ordinary flat object it is (CAT-09).
+ */
 export function parseCatalogPropsSchema(propsSchema: z.ZodType): {
   configShape: Record<string, z.ZodType>;
   labelsShape: Record<string, z.ZodType>;
 } | null {
   const root = objectShape(propsSchema);
   if (!root) return null;
-  // Flat props (no split): return full shape for both; split props: split by config/labels
-  if (root.config && root.labels) {
-    const configShape = objectShape(root.config);
-    const labelsShape = objectShape(root.labels);
-    if (!configShape || !labelsShape) return null;
-    return { configShape, labelsShape };
-  }
   return { configShape: root, labelsShape: root };
 }
