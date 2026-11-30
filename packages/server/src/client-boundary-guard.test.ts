@@ -21,6 +21,12 @@ describe("render boundaries", () => {
     expect(main).toMatch(/<SurfaceBoundary surface="storefront">/);
   });
 
+  it("the storefront path has a Suspense owner with a fallback", () => {
+    const main = readFileSync(new URL("main.tsx", root), "utf8");
+    // The `loading` boolean covers data loading; it does not give a lazy surface a fallback.
+    expect(main).toMatch(/<Suspense[\s\S]*?\{\s*mainContent\s*\}/);
+  });
+
   it("the catalog renderer is bounded inside the shell", () => {
     const shell = readFileSync(new URL("platform/catalog-ui-shell.tsx", root), "utf8");
     expect(shell).toMatch(/<SurfaceBoundary surface="catalog-renderer">/);

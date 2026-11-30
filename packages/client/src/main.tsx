@@ -201,7 +201,15 @@ function App() {
             aria-label="Loading page"
           />
         ) : null}
-        {mainContent}
+        <Suspense
+          fallback={
+            <div className="flex flex-1 items-center justify-center p-12 text-muted-foreground">
+              Loading this page…
+            </div>
+          }
+        >
+          {mainContent}
+        </Suspense>
       </div>
     </AppShell>
   );
