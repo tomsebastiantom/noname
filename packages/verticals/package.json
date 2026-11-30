@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./commerce": "./src/commerce/index.ts",
+    "./commerce/evidence": "./src/commerce/evidence.ts",
     "./commerce/machines": "./src/commerce/machines/index.ts",
     "./commerce/machine-contract": "./src/commerce/machine-contract.ts"
   },
