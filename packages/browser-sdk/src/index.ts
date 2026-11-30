@@ -1,3 +1,4 @@
+import { createIdentity } from "./core/identity";
 import { setDebug } from "./core/logger";
 import { isBot, respectDNT } from "./core/privacy";
 import { getOrCreateSession } from "./core/session";
@@ -47,11 +48,10 @@ export async function init(options: BrowserSDKOptions): Promise<BrowserSDK> {
     locale: null,
     preview: false,
   };
-  let currentUser: ObservabilityUser | null = null;
-  let userIdentified = false;
+  const identity = createIdentity(session.id);
 
   const getAnalyticsContext = () => ({
-    sessionId: session.id,
+    sessionId: identity.getSessionId(),
     ...analyticsContext,
   });
 
@@ -73,7 +73,7 @@ export async function init(options: BrowserSDKOptions): Promise<BrowserSDK> {
     options.analytics?.endpoint ?? DEFAULT_ANALYTICS_ENDPOINT,
     getAnalyticsContext,
     getHeaders,
-    () => currentUser,
+    () => identity.getUser(),
     () => getCurrentTraceContext(),
     options.analytics?.batchSize,
     options.analytics?.flushIntervalMs,
@@ -81,7 +81,7 @@ export async function init(options: BrowserSDKOptions): Promise<BrowserSDK> {
 
   const errors = createErrorsModule(
     options.errors?.endpoint ?? DEFAULT_ERRORS_ENDPOINT,
-    () => session.id,
+    () => identity.getSessionId(),
     () => getCurrentTraceContext(),
     getHeaders,
     options.errors?.dedupWindowMs,
@@ -98,7 +98,7 @@ export async function init(options: BrowserSDKOptions): Promise<BrowserSDK> {
   const flags = createFlagsModule(
     options.flags?.endpoint ?? DEFAULT_FLAGS_ENDPOINT,
     () => ({
-      subject: { kind: "session" as const, key: session.id },
+      subject: { kind: "session" as const, key: identity.getSessionId() },
       schemaId: analyticsContext.schemaId,
       variantId: analyticsContext.variantId,
       contextProperties: Object.fromEntries(
@@ -113,7 +113,7 @@ export async function init(options: BrowserSDKOptions): Promise<BrowserSDK> {
 
   const replay = await createReplayModule(
     options.replay?.endpoint ?? DEFAULT_REPLAY_ENDPOINT,
-    session.id,
+    () => identity.getSessionId(),
     options.replay?.sampleRate ?? 0.05,
     options.replay?.maskAllInputs ?? true,
     options.replay?.maxDurationMs ?? 600_000,
@@ -125,7 +125,7 @@ export async function init(options: BrowserSDKOptions): Promise<BrowserSDK> {
       track: analytics.track.bind(analytics),
       pageView: analytics.pageView.bind(analytics),
       identify(id: string) {
-        session.id = id;
+        identity.identify(id);
       },
       setContext(context) {
         analyticsContext = {
@@ -175,17 +175,13 @@ export async function init(options: BrowserSDKOptions): Promise<BrowserSDK> {
       getSessionId: replay.getSessionId.bind(replay),
     },
     setUser(user: ObservabilityUser) {
-      if (currentUser?.id === user.id) return;
-      currentUser = user;
+      if (identity.getUser()?.id === user.id) return;
+      const first = identity.setUser(user);
       errors.setUser(user);
-      if (!userIdentified) {
-        userIdentified = true;
-        analytics.track("user_identified");
-      }
+      if (first) analytics.track("user_identified");
     },
     clearUser() {
-      currentUser = null;
-      userIdentified = false;
+      identity.clearUser();
       errors.setUser(null);
     },
     destroy() {

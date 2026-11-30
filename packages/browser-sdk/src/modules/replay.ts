@@ -9,7 +9,7 @@ const FULL_SNAPSHOT_MS = 4 * 60 * 1000;
 
 export async function createReplayModule(
   endpoint: string,
-  sessionId: string,
+  getSessionId: () => string,
   sampleRate: number,
   maskAllInputs: boolean,
   maxDurationMs: number,
@@ -53,7 +53,7 @@ export async function createReplayModule(
     const chunk = buffer;
     buffer = [];
     const payload = {
-      sessionId,
+      sessionId: getSessionId(),
       timestamp: Date.now(),
       events: chunk,
     };
@@ -142,9 +142,7 @@ export async function createReplayModule(
       maskSelectors.delete(selector);
     },
 
-    getSessionId() {
-      return sessionId;
-    },
+    getSessionId,
   };
 
   if (typeof document !== "undefined") {

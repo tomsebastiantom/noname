@@ -48,8 +48,8 @@
     "Fixed 2026-11-29: both client buffers are bounded — the analytics batcher drops the oldest past `maxBufferSize` and counts drops (a failed flush is counted too), and the error queue/dedup map are capped (200 queued reports, 500 dedup identities). Every send (analytics retry, error POST, beacon fallback) carries a 10s `AbortSignal.timeout`. Tests: browser-sdk/core/transport.test.ts (ceiling drops oldest and accounts; failed flush counted; send carries a timeout signal)."
   ],
   "BSDK-05": [
-    "OPEN",
-    "Re-scoped 2026-11-29: `currentUser`/`userIdentified`/`analyticsContext` are mutable module-closure fields read both directly and through getters."
+    "FIXED",
+    "Fixed 2026-11-29: identity has one owner. `createIdentity(initialSessionId)` holds the session id and the optional account behind accessors; the mutable `session.id` field and the two module variables (`currentUser`, `userIdentified`) are gone, and the replay module takes a session-id getter so a re-identified session is not left with a stale id. Tests: browser-sdk/core/identity.test.ts (identify/previous id, first-attach flag, clear resets) and a server-side guard that the SDK index has no mutable identity fields. Both fail on the parent."
   ],
   "BSDK-06": [
     "FIXED",
