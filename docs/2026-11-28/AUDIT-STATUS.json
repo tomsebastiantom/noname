@@ -132,8 +132,8 @@
     "Module-level `editorShellStore` plus per-mount stores remain; no bridge flags."
   ],
   "CLI-07": [
-    "PARTIAL",
-    "2026-11-30: the runner and the coverage figure match what CI claims to verify. `vitest.config.ts` includes `*.test.tsx` as well as `*.test.ts` (a `.tsx` test the runner does not include is a test nobody runs), and coverage no longer measures the server only — it covers every package's `src`, excluding tests and `.d.ts`, with the finite `testTimeout` kept. Tests: server/test-config.test.ts (both extensions included, coverage spans `./packages/*/src`, a positive timeout remains) — fails on the parent, which had one extension and a server-only figure. Remaining: there is still no coverage *threshold*, so the number is reported but nothing fails when it drops; and no `*.test.tsx` exists yet because the client tests run in node without a DOM (that is the extension-host work, §40)."
+    "FIXED",
+    "Fixed 2026-11-30: the test configuration now enforces what CI claims to verify. `vitest.config.ts` includes `*.test.tsx` as well as `*.test.ts` (a `.tsx` test the runner does not include is a test nobody runs); coverage spans every package's `src` instead of `packages/server/src` alone; and it carries a **global threshold** — 38 statements / 35 branches / 35 functions / 39 lines — measured on a full instrumented run (38.3 / 36.04 / 35.48 / 39.61) and set just below it, so the figure is a gate rather than a report. Tests: server/test-config.test.ts (both extensions, every package measured, all four thresholds present and non-zero, finite timeout) — fails on the parent. The threshold mechanism was verified to fail a run (a floor forced to 99% exited non-zero with the expected ERROR lines), and a full instrumented run passes at the floor."
   ],
   "CLI-08": [
     "FIXED",

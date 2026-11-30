@@ -21,6 +21,25 @@ describe("test configuration", () => {
     expect(coverageBlock).toContain('"./packages/*/src/**/*.test.ts"');
   });
 
+  it("enforces a coverage floor instead of only reporting it", () => {
+    const coverageBlock = config.slice(config.indexOf("coverage: {"));
+    const thresholds = /thresholds:\s*\{([\s\S]*?)\}/.exec(coverageBlock);
+    expect(thresholds).not.toBeNull();
+
+    const floors = [...(thresholds?.[1] ?? "").matchAll(/(\w+):\s*(\d+)/g)].map((match) => [
+      match[1],
+      Number(match[2]),
+    ]);
+    // All four dimensions, and none of them zero (a zero floor is a report, not a gate).
+    expect(floors.map(([key]) => key).sort()).toEqual([
+      "branches",
+      "functions",
+      "lines",
+      "statements",
+    ]);
+    for (const [, floor] of floors) expect(floor).toBeGreaterThan(0);
+  });
+
   it("keeps a finite test timeout", () => {
     // A "no timeout" would hide a hang; the allowance exists for parallel load, not to remove the ceiling.
     const timeout = /testTimeout:\s*([\d_]+)/.exec(config);

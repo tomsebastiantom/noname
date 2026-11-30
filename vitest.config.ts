@@ -25,6 +25,15 @@ export default defineConfig({
         "./packages/*/src/**/*.d.ts",
         "./packages/server/src/drizzle.ts",
       ],
+      // A floor, measured 2026-11-30 across every package (38.3 / 36.04 / 35.48 / 39.61) and set just below it, so
+      // the number is enforced rather than reported. It may only rise: raising it is the point, lowering it needs a
+      // reason in the commit message.
+      thresholds: {
+        statements: 38,
+        branches: 35,
+        functions: 35,
+        lines: 39,
+      },
     },
   },
 });
