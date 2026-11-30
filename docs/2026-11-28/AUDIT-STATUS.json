@@ -728,8 +728,8 @@
     "Re-scoped 2026-11-29: the worker resolves slug -> org through `/api/tenants/resolve` (`resolve-slug.ts`) and builds the HMAC identity from the resolved org; the caller no longer chooses the signed org."
   ],
   "WRK-03": [
-    "OPEN",
-    "Re-scoped 2026-11-29: the storefront cache key is `bot-schema:${siteId}:${pathname}` — both request-controlled text with no allowlist/validation, so arbitrary keys can be written to KV."
+    "FIXED",
+    "Fixed 2026-11-29: the bot-schema cache key is `bot-schema:<16-hex>:<16-hex>` — SHA-256 digests of the normalized site id and path — so no request text enters the key space and key length is constant regardless of input. Path normalization (lower-case, query/fragment-free, collapsed/trailing-slash-free) means the same page shares one entry, the KV write is fire-and-forget so a bot page does not wait for it, and the isolate Map is bounded at 500 entries. Tests: workers/cache.test.ts (fixed shape, no request text, normalization, distinctness, bounded length, memory ceiling)."
   ],
   "WRK-04": [
     "OPEN",

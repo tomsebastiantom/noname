@@ -1,7 +1,7 @@
 import { fetchWithTimeout } from "@noname/auth";
 import { storeSlugFromHost } from "@noname/shared";
 import { Hono } from "hono";
-import { getCached, setCache } from "../cache";
+import { botSchemaCacheKey, getCached, setCache } from "../cache";
 import { hmacHeaders } from "../hmac";
 import { resolveSiteId } from "../resolve-slug";
 import type { Env } from "../types";
@@ -21,7 +21,8 @@ async function fetchStorefrontSchema(
   siteId: string,
   pathname: string,
 ): Promise<EdgeSchemaPayload | null> {
-  const cacheKey = `bot-schema:${siteId.toLowerCase()}:${pathname.toLowerCase()}`;
+  // Hashed, normalized key: no request text in the key space (WRK-03).
+  const cacheKey = await botSchemaCacheKey(siteId, pathname);
   try {
     const cached = await getCached<EdgeSchemaPayload>(env, cacheKey);
     if (cached) return cached;
@@ -48,7 +49,8 @@ async function fetchStorefrontSchema(
 
     const body = (await res.json()) as { data?: EdgeSchemaPayload };
     const data = body.data ?? null;
-    if (data) await setCache(env, cacheKey, data, BOT_SCHEMA_CACHE_TTL);
+    // Fire and forget: the bot page should not wait for a KV write.
+    if (data) void setCache(env, cacheKey, data, BOT_SCHEMA_CACHE_TTL);
     return data;
   } catch (err) {
     console.warn(`[storefront] bot schema fetch timeout/fail ${siteId}${pathname}`, err);

@@ -24,11 +24,11 @@ generated from the status JSON; the summary is computed from the rows.
 
 | Severity | Findings | Fixed | Partial | Open | Unverified |
 |---|---|---|---|---|---|
-| S1 | 37 | 10 | 12 | 15 | 0 |
+| S1 | 37 | 11 | 12 | 14 | 0 |
 | S2 | 94 | 39 | 18 | 37 | 0 |
 | S3 | 54 | 11 | 14 | 29 | 0 |
 | S4 | 5 | 3 | 0 | 2 | 0 |
-| **total** | **190** | **63** | **44** | **83** | **0** |
+| **total** | **190** | **64** | **44** | **82** | **0** |
 
 ## S1 (37)
 
@@ -70,7 +70,7 @@ generated from the status JSON; the summary is computed from the rows.
 | `VER-02` | verticals | AX/OPS | Hidden temporal coupling (irreversible effect before commit) | capabilities.ts:1091-1119 | **FIXED** | Fixed 2026-11-29: refund now commits `refund_pending` first (REFUND_ORDER carries the refund revision/amount), calls the provider with an idempotency key derived from that revision, then completes with REFUND_CONFIRMED or returns to `paid` with REFUND_FAILED. A resume reuses the stored revision; the provider webhook is a second completion path. Tests: refund-flow.test.ts (order-before-provider, failure, resume); all fail on the parent. |
 | `WRK-01` | workers | SEC | Secret in history, never rotated | docs/2026-07-13/AUTH.md:72,81,112; git show 147b900:packages/workers/.dev.va | **OPEN — SAFETY** | Verified 2026-11-29: the literals are in the current tree (docker-compose, config, deploy overlay, seeding, init scripts, smoke) and in history (147b900). 13 docs redacted; runtime files untouched pending rotation (FINDINGS-STATUS §14). |
 | `WRK-02` | workers | SEC | Trust ordering: caller picks the signed org | resolve-proxy-org.ts:13-24; proxy.ts:179,194 | **FIXED** | Re-scoped 2026-11-29: the worker resolves slug -> org through `/api/tenants/resolve` (`resolve-slug.ts`) and builds the HMAC identity from the resolved org; the caller no longer chooses the signed org. |
-| `WRK-03` | workers | SCALE | Cache key is attacker-controlled request text | storefront.ts:24; cache.ts:6,39-41 | **OPEN** | Re-scoped 2026-11-29: the storefront cache key is `bot-schema:${siteId}:${pathname}` — both request-controlled text with no allowlist/validation, so arbitrary keys can be written to KV. |
+| `WRK-03` | workers | SCALE | Cache key is attacker-controlled request text | storefront.ts:24; cache.ts:6,39-41 | **FIXED** | Fixed 2026-11-29: the bot-schema cache key is `bot-schema:<16-hex>:<16-hex>` — SHA-256 digests of the normalized site id and path — so no request text enters the key space and key length is constant regardless of input. Path normalization (lower-case, query/fragment-free, collapsed/trailing-slash-free) means the same page shares one entry, the KV write is fire-and-forget so a bot page does not wait for it, and the isolate Map is bounded at 500 entries. Tests: workers/cache.test.ts (fixed shape, no request text, normalization, distinctness, bounded length, memory ceiling). |
 
 ## S2 (94)
 

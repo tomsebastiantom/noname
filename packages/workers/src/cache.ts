@@ -2,6 +2,8 @@ import type { Env } from "./types";
 
 const DEFAULT_CACHE_TTL = 60;
 const MISS_CACHE_TTL = 60;
+/** Isolate memory is small and long-lived; an unbounded Map is a slow leak on a busy edge (W8). */
+const MAX_MEM_ENTRIES = 500;
 
 const memCache = new Map<string, { value: unknown; expiresAt: number }>();
 
@@ -15,6 +17,15 @@ function normalizeSlug(slug: string): string {
 function withJitter(ttl: number): number {
   const jitter = Math.floor(Math.random() * Math.min(30, Math.max(5, ttl * 0.1)));
   return ttl + jitter;
+}
+
+function rememberInMemory(key: string, value: unknown, ttlSeconds: number): void {
+  memCache.set(key, { value, expiresAt: Date.now() + ttlSeconds * 1000 });
+  while (memCache.size > MAX_MEM_ENTRIES) {
+    const oldest = memCache.keys().next().value;
+    if (oldest === undefined) break;
+    memCache.delete(oldest);
+  }
 }
 
 export async function getCached<T>(env: Env, key: string): Promise<T | null> {
@@ -36,7 +47,7 @@ export async function setCache(
   value: unknown,
   ttl: number = DEFAULT_CACHE_TTL,
 ): Promise<void> {
-  memCache.set(key, { value, expiresAt: Date.now() + withJitter(ttl) * 1000 });
+  rememberInMemory(key, value, withJitter(ttl));
   try {
     await env.KV.put(key, JSON.stringify(value), { expirationTtl: withJitter(ttl) });
   } catch (err) {
@@ -54,4 +65,38 @@ export function isMiss<T>(value: T | null): boolean {
 
 export function slugCacheKey(slug: string): string {
   return `slug:${normalizeSlug(slug)}`;
+}
+
+/** Test seam for the memory bound. */
+export function memCacheSize(): number {
+  return memCache.size;
+}
+
+/**
+ * Bot-schema cache key.
+ *
+ * It used to be `bot-schema:${siteId}:${pathname}` — request text straight into a KV key (WRK-03), so a crawler
+ * could mint unbounded keys and any odd character in a path travelled into storage. The key is now two short
+ * digests of normalized inputs: fixed length, no request text, and identical URLs share an entry.
+ */
+export async function botSchemaCacheKey(siteId: string, pathname: string): Promise<string> {
+  const site = normalizeSlug(siteId);
+  const path = normalizePath(pathname);
+  const [siteHash, pathHash] = await Promise.all([digest16(site), digest16(path)]);
+  return `bot-schema:${siteHash}:${pathHash}`;
+}
+
+/** Lower-cased, query-free, trailing-slash-free — the same page keeps one entry. */
+export function normalizePath(pathname: string): string {
+  const withoutQuery = pathname.split("?")[0]?.split("#")[0] ?? "/";
+  const collapsed = (withoutQuery.replace(/\/{2,}/g, "/") || "/").toLowerCase();
+  return collapsed.length > 1 && collapsed.endsWith("/") ? collapsed.slice(0, -1) : collapsed;
+}
+
+async function digest16(value: string): Promise<string> {
+  const data = new TextEncoder().encode(value);
+  const hash = await crypto.subtle.digest("SHA-256", data);
+  return Array.from(new Uint8Array(hash).slice(0, 8))
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
 }
