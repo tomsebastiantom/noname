@@ -4,6 +4,7 @@ import { getBullmqQueue } from "../../platform/bullmq-queue";
 import { BULLMQ_QUEUES } from "../../platform/bullmq-queues";
 import { injectTraceCarrier } from "../../platform/bullmq-trace";
 import { registerBullmqWorker } from "../../platform/bullmq-workers";
+import { ValidationError } from "../../platform/domain-error";
 import { getRedisConnection } from "../../platform/redis";
 import { signOutboundWebhook } from "../../platform/webhook-signing";
 import { workerConcurrency, workersEnabled } from "../../platform/worker-runtime";
@@ -45,21 +46,52 @@ export function extensionDispatchSecret(): string {
 }
 
 /**
- * Platform-hosted extension backends (env-configured, one URL per extension
- * for all stores — never per-tenant). Remote backends get an install record
- * later; the dispatch contract below does not change.
+ * Platform-hosted extension backends, declared as configuration.
+ *
+ * `EXTENSION_BACKENDS` is a JSON array of `{ extension, url, events }`; one URL per extension for all stores, never
+ * per-tenant. It replaced a hard-coded commerce registration (one env var mapping to one extension and one event), which
+ * made the core dispatcher the place a vertical's name, URL and event were written down (VER-03).
+ *
+ * A malformed value throws: a dispatcher that silently drops a backend stops delivering with nothing to see.
  */
-export function resolveExtensionBackends(): ExtensionBackend[] {
-  const backends: ExtensionBackend[] = [];
-  const commerceUrl = process.env.COMMERCE_BACKEND_URL?.trim();
-  if (commerceUrl) {
-    backends.push({
-      extension: "commerce",
-      url: commerceUrl,
-      events: ["stripe/checkout.session.completed"],
-    });
+export function resolveExtensionBackends(
+  raw = process.env.EXTENSION_BACKENDS?.trim(),
+): ExtensionBackend[] {
+  if (!raw) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (cause) {
+    throw new ValidationError("EXTENSION_BACKENDS", `not valid JSON: ${(cause as Error).message}`);
   }
-  return backends;
+  if (!Array.isArray(parsed)) {
+    throw new ValidationError(
+      "EXTENSION_BACKENDS",
+      "must be a JSON array of { extension, url, events }",
+    );
+  }
+  return parsed.map((entry, index) => {
+    if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
+      throw new ValidationError(`EXTENSION_BACKENDS[${index}]`, "must be an object");
+    }
+    const { extension, url, events } = entry as Record<string, unknown>;
+    if (typeof extension !== "string" || !extension.trim()) {
+      throw new ValidationError(
+        `EXTENSION_BACKENDS[${index}].extension`,
+        "must be a non-empty string",
+      );
+    }
+    if (typeof url !== "string" || !/^https?:\/\//.test(url)) {
+      throw new ValidationError(`EXTENSION_BACKENDS[${index}].url`, "must be an http(s) URL");
+    }
+    if (!Array.isArray(events) || events.some((event) => typeof event !== "string")) {
+      throw new ValidationError(
+        `EXTENSION_BACKENDS[${index}].events`,
+        "must be a list of event names",
+      );
+    }
+    return { extension: extension.trim(), url, events: events as string[] };
+  });
 }
 
 export function getExtensionDeliveryQueue() {
