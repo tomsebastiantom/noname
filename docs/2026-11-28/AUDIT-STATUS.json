@@ -212,8 +212,8 @@
     "Verified 2026-11-29: the gate verdict is still a single `passed: boolean`, but `@noname/eval` derives it from `CheckResult[]`, so the evidence exists behind the boolean."
   ],
   "EVAL-02": [
-    "OPEN",
-    "Verified 2026-11-29: the eval worker has no per-job deadline or budget; a sweep can run unbounded."
+    "PARTIAL",
+    "2026-11-30: a check can no longer hold the worker, and the queue retries. `@noname/eval/deadline` adds `withDeadline(work, ms, label)` (clearing its timer on a fast result), `evaluateChecks` runs every attempt under `config.checkDeadlineMs` (default `DEFAULT_CHECK_DEADLINE_MS = 300_000`, generous on purpose), and a `DeadlineExceededError` becomes a `skip` at the check's level with a `check timed out:` detail — which the existing counts treat as **unverified**, so a hung check cannot fail a release. The enqueue now passes `attempts: 2` with exponential backoff, a `jobId` of `eval:<org>:<tenant>:<mode>:<release|live>` that collapses a duplicated sweep, and `removeOnComplete/Fail` bounds. Tests: eval/src/deadline.test.ts (a fast result passes, a hung one rejects with its label, no timer left behind, a non-positive deadline means none; and end-to-end through `evaluateChecks` that a never-resolving check yields `skip` + `unverified` and zero `fail`) and server/domains/eval/job-options.test.ts (attempts, backoff, jobId, retention). Remaining: the deadline bounds the *wait*, not the I/O — `EvalClient.getJson` and the browser observer do not take an `AbortSignal`, so a hung request keeps a socket open after the check is reported unverified; and there is still no `QueueEvents` `failed` listener incrementing a counter or DLQ metric."
   ],
   "EVAL-03": [
     "OPEN",

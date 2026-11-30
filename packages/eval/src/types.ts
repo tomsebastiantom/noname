@@ -94,6 +94,11 @@ export type AssertionConfig = {
   assertMatrix?: Array<{ matchingRoute: string; assertions: Record<string, Level> }>;
   /** Retries for retryable checks when the first attempt fails. Defaults to 1. */
   retries?: number;
+  /**
+   * How long one check may take before it is reported as unverified instead of holding the worker (EVAL-02).
+   * Generous by default: a slow-but-correct run must not become "unverified" because the bound was tight.
+   */
+  checkDeadlineMs?: number;
 };
 
 /**

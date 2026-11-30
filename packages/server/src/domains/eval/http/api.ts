@@ -165,17 +165,30 @@ export function createEvalRoutes(deps: {
     }
 
     const queue = getBullmqQueue<EvalJobData>(BULLMQ_QUEUES.EVAL);
-    const job = await queue.add("eval.run", {
-      ...injectTraceCarrier(),
-      orgId: getOrgId(c),
-      tenantSlug: parsed.data.tenantSlug,
-      config: parsed.data.config as AssertionConfig | undefined,
-      mode: parsed.data.mode,
-      releaseId: parsed.data.releaseId,
-      platformVersion: parsed.data.platformVersion,
-      browserFleetVersion: parsed.data.browserFleetVersion,
-      sampleLimit: parsed.data.sampleLimit,
-    });
+    const orgId = getOrgId(c);
+    const job = await queue.add(
+      "eval.run",
+      {
+        ...injectTraceCarrier(),
+        orgId,
+        tenantSlug: parsed.data.tenantSlug,
+        config: parsed.data.config as AssertionConfig | undefined,
+        mode: parsed.data.mode,
+        releaseId: parsed.data.releaseId,
+        platformVersion: parsed.data.platformVersion,
+        browserFleetVersion: parsed.data.browserFleetVersion,
+        sampleLimit: parsed.data.sampleLimit,
+      },
+      {
+        // One retry for a transient failure, and an id that collapses an identical sweep queued twice: a scheduler bug
+        // used to multiply runs that all executed in full (EVAL-02).
+        attempts: 2,
+        backoff: { type: "exponential", delay: 30_000 },
+        jobId: `eval:${orgId}:${parsed.data.tenantSlug}:${parsed.data.mode}:${parsed.data.releaseId ?? "live"}`,
+        removeOnComplete: { count: 200 },
+        removeOnFail: { count: 200 },
+      },
+    );
 
     return ok(c, { jobId: job.id });
   });

@@ -1,10 +1,14 @@
 import { createHash, randomUUID } from "node:crypto";
+import { DeadlineExceededError, withDeadline } from "./deadline";
 import "./contracts";
 import { READ_ONLY_CACHEABLE_CHECKS } from "./cache";
 import { resolveLevel } from "./config";
 import { loadManifestObservation } from "./observers/manifest";
 import { CHECK_REGISTRY } from "./registry";
 import type { AssertionConfig, Check, CheckContext, CheckResult, EvalResult } from "./types";
+
+/** Five minutes per check: long enough for a browser sweep, short enough to fail a hang. */
+export const DEFAULT_CHECK_DEADLINE_MS = 300_000;
 
 export {
   type CheckCache,
@@ -95,6 +99,9 @@ export async function evaluateChecks(
     }
   }
 
+  // Generous default; the point is that it exists (EVAL-02).
+  const checkDeadlineMs = ctx.config?.checkDeadlineMs ?? DEFAULT_CHECK_DEADLINE_MS;
+
   const results: EvalResult["checks"] = [];
   let flaky = 0;
 
@@ -120,7 +127,11 @@ export async function evaluateChecks(
 
       do {
         attempts += 1;
-        checkResults = await check.run(runCtx);
+        checkResults = await withDeadline(
+          check.run(runCtx),
+          checkDeadlineMs,
+          `check ${check.meta.id}`,
+        );
         if (!checkResults.some((result) => result.status === "fail")) break;
       } while (attempts <= maxRetries);
 
@@ -137,11 +148,15 @@ export async function evaluateChecks(
         await ctx.checkCache?.put(key, checkResults);
       }
     } catch (cause) {
+      const exceeded = cause instanceof DeadlineExceededError;
       results.push({
         id: check.meta.id,
         status: "skip",
         level: check.meta.defaultLevel,
-        detail: `check crashed: ${cause instanceof Error ? cause.message : String(cause)}`,
+        // A timeout is "we could not verify this", not "this failed": a hung check must not fail a release.
+        detail: exceeded
+          ? `check timed out: ${cause.message}`
+          : `check crashed: ${cause instanceof Error ? cause.message : String(cause)}`,
       });
     }
   }
