@@ -1,3 +1,5 @@
+import type { ED25519 } from "./ed25519";
+
 /**
  * Key identifiers and lifecycle metadata — the conventions shared by both key families.
  *
@@ -10,6 +12,11 @@
  */
 
 export const KEY_ID_PREFIX = "ed25519";
+
+/** Normalize an algorithm value read from storage: older records persisted the lower-case spelling. */
+export function normalizeAlgorithmName(value: string): "Ed25519" {
+  return value.trim().toLowerCase() === "ed25519" ? "Ed25519" : (value.trim() as "Ed25519");
+}
 
 /** `ed25519:2026-11-21-ab12cd34` — generation day plus a short random suffix. */
 export function createKeyId(now: Date = new Date()): string {
@@ -28,7 +35,7 @@ export type KeyPurpose = "edge-identity" | "release-attestation";
 export type KeyRecord = {
   kid: string;
   purpose: KeyPurpose;
-  algorithm: "Ed25519";
+  algorithm: typeof ED25519;
   /** Public key, SPKI base64. There is no private material in a record, by design. */
   publicKeySpki: string;
   /** ISO-8601 instant from which the key may be used. */

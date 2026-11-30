@@ -1,10 +1,12 @@
 import {
   createKeyId,
+  ED25519,
   fromBase64UrlStrict,
   generateKeyPair,
   importPrivateKeyPkcs8,
   importPublicKeySpki,
   isKeyActive,
+  normalizeAlgorithmName,
   signBytes,
   toBase64Url,
   verifyBytes,
@@ -28,7 +30,7 @@ import {
  */
 
 export const DSSE_PAYLOAD_TYPE = "application/vnd.in-toto+json";
-export const SIGNING_ALGORITHM = "ed25519";
+export const SIGNING_ALGORITHM: typeof ED25519 = ED25519;
 
 export type OrgSigningKey = {
   keyId: string;
@@ -181,7 +183,7 @@ export function createVaultSigner(
       publicKeySpki: data.publicKeySpki,
       validFrom: data.validFrom ?? new Date(0).toISOString(),
       retireAt: data.retireAt,
-      algorithm: SIGNING_ALGORITHM,
+      algorithm: normalizeAlgorithmName(String(data.algorithm ?? ED25519)),
     };
     cache.set(orgId, key);
     return key;

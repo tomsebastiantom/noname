@@ -1,4 +1,5 @@
 import {
+  ED25519,
   exportPublicJwk,
   fromBase64UrlStrict,
   importPrivateKeyPkcs8,
@@ -31,7 +32,7 @@ import {
 
 export const EDGE_ASSERTION_HEADER = "x-noname-assertion";
 export const EDGE_ASSERTION_VERSION = 1;
-export const EDGE_ASSERTION_ALG = "Ed25519" as const;
+export const EDGE_ASSERTION_ALG: typeof ED25519 = ED25519;
 
 export type EdgeAssertionClaims = {
   /** Envelope version. A verifier rejects what it does not understand rather than guessing. */

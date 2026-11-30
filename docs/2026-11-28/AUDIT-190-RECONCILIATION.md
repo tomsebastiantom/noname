@@ -27,8 +27,8 @@ generated from the status JSON; the summary is computed from the rows.
 | S1 | 37 | 11 | 12 | 14 | 0 |
 | S2 | 94 | 45 | 20 | 29 | 0 |
 | S3 | 54 | 18 | 16 | 20 | 0 |
-| S4 | 5 | 3 | 0 | 2 | 0 |
-| **total** | **190** | **77** | **48** | **65** | **0** |
+| S4 | 5 | 4 | 0 | 1 | 0 |
+| **total** | **190** | **78** | **48** | **64** | **0** |
 
 ## S1 (37)
 
@@ -238,5 +238,5 @@ generated from the status JSON; the summary is computed from the rows.
 | `DOC-06` | documents | DX | Speculative generality — a shared helper nobody shares | catalog-props.ts:5-14 | **FIXED** | Fixed 2026-11-29: the seeder's private `specProps` (silent labels-win merge) is deleted; the commerce profile imports the shared @noname/documents implementation, which rejects keys present in both config and labels. Tests: seeding/profiles/commerce/spec-props.test.ts (single owner + the profile builds without duplicates). |
 | `FIX-04` | fixtures | SM | Duplicated code — four copies of the same 5-element email frame | email-specs.ts:2-21 | **FIXED** | Fixed 2026-11-29: one `emailFrame(preview, content)` builder supplies the five-element frame (html→head+body, head→preview, body→container→content) for all four email specs; each spec declares only its preview and content, so the greeting fallback (“there” vs “Hi”) is visible at the call site instead of buried in a copy. Tests: fixtures/notifications/email-frame.test.ts (same frame keys, container wired to content, distinct previews, fallbacks named). |
 | `SRV-C-12` | server-01-composition | DX | Encoding corruption | 245 of 542 files | **FIXED** | Fixed 2026-11-29: the mojibake left in server and seeding sources (UTF-8 read as Windows-1252: 'a-euro' for an em dash, and double-mangled variants) is repaired across every affected file, and a source-encoding guard fails if any such sequence reappears in packages/. Tests: server/src/encoding-guard.test.ts. |
-| `SIG-04` | signing | DDD | Ubiquitous-language drift: three spellings of the algorithm name | "ed25519" vs "Ed25519" | **OPEN** | `KEY_ID_PREFIX="ed25519"` and `algorithm:"Ed25519"` still coexist with `SIGNING_ALGORITHM="ed25519"`. |
+| `SIG-04` | signing | DDD | Ubiquitous-language drift: three spellings of the algorithm name | "ed25519" vs "Ed25519" | **FIXED** | Fixed 2026-11-30: one algorithm identifier. `ED25519 = "Ed25519"` (the JOSE `alg` value) is the only literal; `KeyRecord.algorithm` is typed as `typeof ED25519`, the server's `SIGNING_ALGORITHM` and the edge's `EDGE_ASSERTION_ALG` derive from it, and `normalizeAlgorithmName` maps a value persisted in the old lower-case spelling to the canonical name (an unknown algorithm stays visible rather than being coerced). The `ed25519:` kid prefix stays lower-case because it is an identifier, not an algorithm name. Tests: signing/algorithm-identity.test.ts (canonical value, normalization, unknown stays visible) and server/algorithm-name-guard.test.ts (no bare algorithm literal outside the single definition, in signing, the attestation signer or the edge assertion). |
 

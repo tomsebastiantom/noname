@@ -25,4 +25,5 @@ export {
   KEY_ID_PREFIX,
   type KeyPurpose,
   type KeyRecord,
+  normalizeAlgorithmName,
 } from "./keys";

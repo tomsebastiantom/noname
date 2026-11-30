@@ -1,3 +1,4 @@
+import { ED25519 } from "@noname/signing";
 import { describe, expect, it, vi } from "vitest";
 import {
   createOrgSigningKey,
@@ -32,7 +33,7 @@ describe("per-org Ed25519 keys", () => {
     const key = await createOrgSigningKey(new Date("2026-11-20T00:00:00Z"));
 
     expect(key.keyId).toMatch(/^ed25519:2026-11-20-[0-9a-f]{8}$/);
-    expect(key.algorithm).toBe("ed25519");
+    expect(key.algorithm).toBe(ED25519);
 
     const signed = await signPayload(key, PAYLOAD);
     const valid = await verifyPayloadSignature({
