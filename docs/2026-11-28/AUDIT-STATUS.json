@@ -100,8 +100,8 @@
     "Name branches survive in filter-spec, drop-utils, admin-layout; no declared `capabilities` field."
   ],
   "CAT-08": [
-    "OPEN",
-    "No schema↔renderer parity test; EditorSaveBar is registered without a schema."
+    "FIXED",
+    "Fixed 2026-11-30: the catalogue and the renderer are checked against each other, and the one component that violated it is gone. `EditorSaveBar` was registered in the editor's component map with no schema — a component the editor could place whose props nothing described — because it cannot have a meaningful one: `SaveBar` takes callbacks (`onSave`, `onPublish`, …) that no spec can carry, and the shell renders it directly. It is removed from the registry, and the all-optional schema I first wrote was removed too, so neither side claims it. Tests: client/src/catalog-renderer-parity.test.ts (every `coreComponentSchemas` key is a registered component, every `adminComponentSchemas` key is, and every entry in the editor's component map has a catalog schema) — the third case fails on the parent, which registered `EditorSaveBar` undescribed. The registries are React objects, so the test reads their source and handles both shorthand and aliased entries."
   ],
   "CAT-09": [
     "FIXED",

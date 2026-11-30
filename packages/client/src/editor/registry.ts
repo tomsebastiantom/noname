@@ -3,7 +3,6 @@ import { defineRegistry } from "@json-render/react";
 import { schema } from "@json-render/react/schema";
 import { shadcnComponents } from "@json-render/shadcn";
 import { shadcnComponentDefinitions } from "@json-render/shadcn/catalog";
-import { SaveBar } from "./components/shell/SaveBar";
 import {
   EditorCanvasSlot,
   EditorLayerTreeSlot,
@@ -30,7 +29,6 @@ const editorCatalog = defineCatalog(schema, {
 
 const editorComponentMap = {
   VisualEditorShell,
-  EditorSaveBar: SaveBar,
   EditorPalette: EditorPaletteSlot,
   EditorLayerTree: EditorLayerTreeSlot,
   EditorCanvas: EditorCanvasSlot,
