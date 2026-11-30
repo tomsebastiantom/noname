@@ -37,6 +37,13 @@ describe("edge schema response contract", () => {
     expect(() => edgeSchemaResponseSchema.parse(missing)).toThrow();
   });
 
+  it("rejects a field the server adds but the contract does not declare", () => {
+    // A non-strict object stripped unknown keys, so this class of drift never failed anywhere (CON-06).
+    expect(() => edgeSchemaResponseSchema.parse({ ...response, experimentBucket: 3 })).toThrow(
+      /unrecognized|Unrecognized/i,
+    );
+  });
+
   it("keeps the spec payload free-form on purpose", () => {
     const parsed = edgeSchemaResponseSchema.parse({
       ...response,

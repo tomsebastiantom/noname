@@ -566,3 +566,22 @@ tell a reader which one is meant. Options:
 (c) leave the names and document the distinction — cheapest, the ambiguity stays.
 
 Recommendation: (a). Parked because it is a repo-wide import sweep rather than a correction.
+
+## 36. Decision: the two remaining LayoutRenderAs copies (CON-05)
+
+`packages/layout-defaults` (seed specs, default layouts) and `packages/eval` (route checks) still declare
+`LayoutRenderAs = "standalone" | "shell" | "panel" | "editor"`. Both are the same vocabulary the contract now
+owns; they cannot import `@noname/contracts` because neither declares it as a dependency, and this run may not
+install.
+
+Options:
+
+(a) **add `@noname/contracts` to both packages** and delete the copies (one `pnpm install`, then the enum has
+    exactly one declaration; recommended);
+(b) move the enum into `@noname/shared` (which layout-defaults already depends on) and have contracts import it
+    from shared — still needs an install for contracts' own dependency, and puts a wire vocabulary in a helper
+    package;
+(c) keep the copies and the allowlist in the gate (status quo; the gate makes the duplication visible).
+
+Recommendation: (a). Parked only because it is blocked by the no-install rule for this run, not by a design
+question.

@@ -47,27 +47,31 @@ export const edgeDroppedSchema = z.object({
   reason: z.literal("permission"),
 });
 
-export const edgeSchemaResponseSchema = z.object({
-  siteId: z.string(),
-  layout: z.record(z.string(), z.unknown()).nullable(),
-  templateName: z.string(),
-  renderAs: layoutRenderAsSchema,
-  shell: z.record(z.string(), z.unknown()).nullable(),
-  shellRef: z.string().nullable(),
-  flags: z.record(z.string(), z.unknown()),
-  requestContext: z.object({
-    pageKey: z.string(),
-    locale: z.string().nullable(),
-  }),
-  experience: experienceAttributionSchema.nullable(),
-  preview: experiencePreviewSchema.nullable(),
-  /** `"preview"` when a signed preview session resolved the page from the preview environment. */
-  previewMode: z.literal("preview").nullable(),
-  /** Content entry merged into the layout for this URL (e.g. `product:uuid`). */
-  contentRef: z.string().nullable(),
-  /** Blocks the permission projection withheld for this session (decision 18 telemetry). */
-  dropped: z.array(edgeDroppedSchema),
-});
+export const edgeSchemaResponseSchema = z
+  .object({
+    siteId: z.string(),
+    layout: z.record(z.string(), z.unknown()).nullable(),
+    templateName: z.string(),
+    renderAs: layoutRenderAsSchema,
+    shell: z.record(z.string(), z.unknown()).nullable(),
+    shellRef: z.string().nullable(),
+    flags: z.record(z.string(), z.unknown()),
+    requestContext: z.object({
+      pageKey: z.string(),
+      locale: z.string().nullable(),
+    }),
+    experience: experienceAttributionSchema.nullable(),
+    preview: experiencePreviewSchema.nullable(),
+    /** `"preview"` when a signed preview session resolved the page from the preview environment. */
+    previewMode: z.literal("preview").nullable(),
+    /** Content entry merged into the layout for this URL (e.g. `product:uuid`). */
+    contentRef: z.string().nullable(),
+    /** Blocks the permission projection withheld for this session (decision 18 telemetry). */
+    dropped: z.array(edgeDroppedSchema),
+  })
+  // Strict: an added server field must fail here, not be silently stripped. A zod object strips unknown keys
+  // by default, so "the server grew a field" was invisible to the drift test (CON-06).
+  .strict();
 
 export type LayoutRenderAs = z.infer<typeof layoutRenderAsSchema>;
 export type ExperienceAttribution = z.infer<typeof experienceAttributionSchema>;

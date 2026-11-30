@@ -308,7 +308,17 @@ describe("Edge admin audience preview (RFC-PREVIEW-001)", () => {
       sessionId,
     });
 
-    // The client parses with this schema; if the server drifts, this fails here instead of at runtime.
-    expect(edgeSchemaResponseSchema.safeParse(result).success).toBe(true);
+    // Two things the old assertion missed (CON-06):
+    // 1. the service's in-memory value is not what the client receives — dates and undefineds serialize away;
+    // 2. the contract is strict, so a field the server *adds* fails here instead of being stripped silently.
+    const wire = JSON.parse(JSON.stringify(result)) as unknown;
+    const parsed = edgeSchemaResponseSchema.safeParse(wire);
+    if (!parsed.success) {
+      throw new Error(
+        `edge response drifted from the contract: ${parsed.error.issues
+          .map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`)
+          .join("; ")}`,
+      );
+    }
   });
 });
