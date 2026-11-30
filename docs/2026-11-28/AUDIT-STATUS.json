@@ -336,8 +336,8 @@
     "Fixed 2026-11-29: `demoSpec` moved out of `@noname/layout-defaults` (a catalogue of required layouts) into the seeder that writes it (`seeding/profiles/platform/demo-spec.ts`); the catalogue no longer exports demo copy, and the seeder's copy is validated by the catalogue validator. Tests: seeding/profiles/platform/demo-spec.test.ts (not in the catalogue; valid spec)."
   ],
   "LAY-06": [
-    "OPEN",
-    "Parked 2026-11-29 (decision section 27): ~390 layout label keys with repeated action copy across component-owned objects; collapsing them into one vocabulary couples unrelated surfaces and is a copy-ownership decision."
+    "PARTIAL",
+    "2026-11-30: one label table. The visual editor chrome's 170-line label object moved out of `specs.ts` into `labels.ts` as `visualEditorShellLabels`, and the spec now references it, so the editor copy has one home like every other component. Tests: server/label-single-source-guard.test.ts (the labels live in labels.ts and the spec references them; no label key is declared in both modules — both fail on the parent). Remaining: the three `home` definitions (`homeDefaultSpec`, `demoSpec`, `commerceSpec`) and the key literals outside the package; that half depends on LAY-05."
   ],
   "SEED-01": [
     "OPEN",
