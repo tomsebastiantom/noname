@@ -70,18 +70,37 @@ async function call<T>(
   return (text ? JSON.parse(text) : {}) as T;
 }
 
+const ORG_SEARCH_PAGE = 100;
+/** Bounded: a misbehaving IdP that never reports exhaustion cannot loop forever. */
+const ORG_SEARCH_MAX_PAGES = 50;
+
+async function findOrgByName(
+  admin: ReturnType<typeof config>,
+  name: string,
+): Promise<{ id: string; name: string } | null> {
+  for (let page = 0; page < ORG_SEARCH_MAX_PAGES; page += 1) {
+    const response = await call<{ result?: Array<{ id: string; name: string }> }>(
+      admin,
+      "POST",
+      "/v2/organizations/_search",
+      null,
+      { queries: [], limit: ORG_SEARCH_PAGE, offset: page * ORG_SEARCH_PAGE },
+    );
+    const rows = response.result ?? [];
+    const match = rows.find((org) => org.name === name);
+    if (match) return match;
+    if (rows.length < ORG_SEARCH_PAGE) return null;
+  }
+  return null;
+}
+
 export function createZitadelProvisioner(): ProvisionerPort {
   return {
     async ensureOrg(name) {
       const admin = config();
-      const existing = await call<{ result?: Array<{ id: string; name: string }> }>(
-        admin,
-        "POST",
-        "/v2/organizations/_search",
-        null,
-        { queries: [], limit: 100 },
-      );
-      const found = existing.result?.find((org) => org.name === name);
+      // Paged: a single page of 100 made the lookup miss once the deployment had more orgs, so a re-run created a
+      // duplicate instead of finding the existing one (SRV-ID-08).
+      const found = await findOrgByName(admin, name);
       if (found) return { orgId: found.id };
       const created = await call<{ organizationId: string }>(
         admin,

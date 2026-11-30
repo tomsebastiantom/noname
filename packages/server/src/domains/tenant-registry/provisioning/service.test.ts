@@ -182,3 +182,51 @@ describe("tenant provisioning", () => {
     expect(done.steps.layouts?.status).toBe("unknown");
   });
 });
+
+describe("provisioning identity steps (SRV-ID-08)", () => {
+  it("grants the eval role to the record's org, and refuses when the IdP resolves a different one", async () => {
+    const store = memoryStore();
+    const directory = { upsert: vi.fn(async () => {}) };
+    const granted: string[] = [];
+    const provisioner = {
+      // The IdP "found" some other org for the slug — the failure the finding describes.
+      ensureOrg: vi.fn(async () => ({ orgId: "org-someone-else" })),
+      ensureProjectGrant: vi.fn(async (orgId: string) => {
+        granted.push(orgId);
+      }),
+      ensureEvalAccount: vi.fn(async () => ({ ok: true })),
+    };
+    const service = createTenantProvisioningService(store, directory, provisioner as never);
+
+    await store.create(input);
+    await expect(service.run("org-new")).rejects.toThrow(
+      /resolved slug "acme" to org org-someone-else/,
+    );
+
+    // The grant must not have been made at all: wrong-org authority is worse than a failed run.
+    expect(granted).toEqual([]);
+    const row = await store.get("org-new");
+    expect(row?.state).toBe("failed");
+    expect(row?.steps.identity).toMatchObject({ status: "failed" });
+  });
+
+  it("grants the eval role to the tenant's own org when the IdP agrees", async () => {
+    const store = memoryStore();
+    const directory = { upsert: vi.fn(async () => {}) };
+    const granted: string[] = [];
+    const provisioner = {
+      ensureOrg: vi.fn(async () => ({ orgId: "org-new" })),
+      ensureProjectGrant: vi.fn(async (orgId: string) => {
+        granted.push(orgId);
+      }),
+      ensureEvalAccount: vi.fn(async () => ({ ok: true })),
+    };
+    const service = createTenantProvisioningService(store, directory, provisioner as never);
+
+    await store.create(input);
+    const done = await service.run("org-new");
+
+    expect(granted).toEqual(["org-new"]);
+    expect(done.steps.identity?.status).toBe("done");
+  });
+});

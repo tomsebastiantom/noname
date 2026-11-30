@@ -256,7 +256,15 @@ export function createTenantProvisioningService(
     if (provisioner) {
       try {
         const org = await provisioner.ensureOrg(slugFromRecord(record));
-        await provisioner.ensureProjectGrant(org.orgId, ["eval_reader"]);
+        // The tenant's identity is the record's org id. If the IdP resolved a different org, granting its id would put
+        // the eval credential on someone else's tenant, and "a failed row that does not describe reality" is worse than
+        // a failed row that says why (SRV-ID-08).
+        if (org.orgId !== record.orgId) {
+          throw new Error(
+            `the IdP resolved slug "${slugFromRecord(record)}" to org ${org.orgId}, but this provisioning record is for org ${record.orgId}`,
+          );
+        }
+        await provisioner.ensureProjectGrant(record.orgId, ["eval_reader"]);
         record = await markSteps(record, {
           ...record.steps,
           identity: { status: "done", at: now() },

@@ -668,8 +668,8 @@
     "Verified 2026-11-29: `purgeTenant` deletes only ZITADEL + provisioning/directory rows; documents and the Redis manifest survive and `/resolve/:slug` keeps serving the slug."
   ],
   "SRV-ID-08": [
-    "OPEN",
-    "Verified 2026-11-29: `ensureOrg` still lists up to 100 orgs and matches by name with no stored external org id, so retries re-create; retry classification is regex over error text."
+    "PARTIAL",
+    "2026-11-30: the two defects that produced wrong external effects are closed. (1) The eval grant used the org `ensureOrg` returned while every other step used `record.orgId`, so when the caller supplied an org id the grant could land on a different tenant: the run now refuses when the IdP resolves a different org, naming both ids, and grants `record.orgId` — no grant is made at all on a mismatch. (2) `ensureOrg` searched one page of 100 organizations and then created a duplicate; the lookup now pages (bounded at 50 pages) until it finds the org or the IdP reports exhaustion. Tests: provisioning/service.test.ts — a mismatched IdP org fails the run, records the identity step as failed, and makes no grant; a matching org grants the tenant's own id. Remaining: the compensation envelope — an IdP org created before a later step fails is still live with no way to delete it (no `deleteOrg` on the port), and retry classification is still by error text (`/already exists|409|Conflict/i`), which is the root cause the finding names: the adapter cannot express a typed outcome."
   ],
   "SRV-ID-09": [
     "FIXED",
