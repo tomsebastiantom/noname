@@ -201,6 +201,12 @@ export function createLayoutService(storage: DocumentStorage): LayoutDocumentSer
 
     async publish(orgId, id, audit) {
       const existing = await requireLayoutDocument(storage, id, orgId);
+      // Going live is the last gate before a visitor sees it, so it re-validates what is *stored* rather than trusting
+      // that some earlier write did: a row from before this gate existed, or one written by a path that skipped it, would
+      // otherwise be published unread (CAT-01).
+      validateSpec(((existing.data ?? {}) as { spec?: Record<string, unknown> }).spec ?? {});
+      validateLayoutMetadata(existing.data as Record<string, unknown>, { publishing: true });
+
       const published = await storage.publishDocument(orgId, id);
       const entity = toLayoutEntity(existing as LayoutDTO);
       entity.publish(audit);
