@@ -8,7 +8,7 @@ import { createErrorsModule } from "./modules/errors";
 import { createFlagsModule } from "./modules/flags";
 import { createPerformanceModule } from "./modules/performance";
 import { createReplayModule } from "./modules/replay";
-import { createTraceModule, getCurrentTraceContext } from "./modules/trace";
+import { createTraceModule } from "./modules/trace";
 import type {
   AnalyticsAttributionContext,
   BrowserSDK,
@@ -75,7 +75,7 @@ export async function init(options: BrowserSDKOptions): Promise<BrowserSDK> {
     getAnalyticsContext,
     getHeaders,
     () => identity.getUser(),
-    () => getCurrentTraceContext(),
+    () => trace.getContext(),
     options.analytics?.batchSize,
     options.analytics?.flushIntervalMs,
   );
@@ -83,7 +83,7 @@ export async function init(options: BrowserSDKOptions): Promise<BrowserSDK> {
   const errors = createErrorsModule(
     options.errors?.endpoint ?? DEFAULT_ERRORS_ENDPOINT,
     () => identity.getSessionId(),
-    () => getCurrentTraceContext(),
+    () => trace.getContext(),
     getHeaders,
     options.errors?.dedupWindowMs,
     options.errors?.captureConsoleError ?? true,

@@ -61,7 +61,7 @@
   ],
   "BSDK-08": [
     "PARTIAL",
-    "2026-11-29: `destroy()` now tears down — the trace module restores the original `window.fetch` (only if its patch is still the current one, so a later patch is not clobbered), flushes queued spans, and the SDK clears the account. Tests: browser-sdk/modules/trace.test.ts (restores on dispose; does not clobber a later patch; no-op when propagation is off) plus a guard that destroy calls trace.dispose/identity.clearUser. Remaining: the trace module still keeps its ids/service name in module-scope variables, so two SDK instances in one page share them."
+    "2026-11-30: trace identity is per instance. `traceId`/`currentSpanId`/`propagateFetch`/`exportSpans`/`serviceName` lived in module scope, so a second `init()` (two bundles, a hot reload, a test) rewrote the first SDK's trace id and the module-level `getCurrentTraceContext()` reported whichever instance was constructed last — spans with mismatched parents, and no way to test in isolation. The state now lives inside `createTraceModule`, `buildTraceParent` takes explicit ids, and the module exposes `getContext()` which `index.ts` passes to analytics/errors instead of importing a global. Tests: modules/trace.test.ts (two instances get distinct trace ids and traceparents, one instance's span does not touch the other's state, the traceparent stays well formed) — the isolation cases fail on the parent. Remaining: `destroy()` is still empty while the modules register `beforeunload`/`visibilitychange` handlers and the trace module patches `window.fetch` (it restores only via `dispose()`, which nothing calls); teardown needs a lifecycle owner that collects the handles."
   ],
   "BSDK-09": [
     "OPEN",

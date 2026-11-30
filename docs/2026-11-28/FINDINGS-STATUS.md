@@ -729,3 +729,25 @@ dependency for stored duplication, (c) leaves the UX gap the finding describes.
 
 Blocked on: permission to add a workspace dependency (the same block as CON-05, AUTH-08, CON-02, SHD-02, VER-06,
 WRK-10).
+
+## 44. Decision: which subsystems may be disabled by option (BSDK-02 remainder)
+
+The privacy signals are honoured (DNT and GPC are separate inputs now, and the platform no longer overrides them).
+What is left is the bag of `enabled` leaves: eight of them are accepted and never consulted, so "disable telemetry"
+by option is a no-op.
+
+Not all of them are safe to honour the same way:
+
+- `analytics`, `errors`, `trace`, `performance`, `replay` — telemetry. Disabling should stop the work and the network.
+- `flags` — not telemetry. Feature flags drive what the storefront *renders* (`visible` state bindings), so a tenant
+  disabling them would change their own UI. That is a product decision, not a telemetry switch.
+
+Options:
+
+(a) honour all eight, including `flags` — consistent, but a tenant can turn off their own feature flags by mistake;
+(b) honour the five telemetry leaves and remove `flags.enabled` from the options bag — the honest shape: an option
+    that exists must work;
+(c) keep the bag and document the leaves as advisory — the current state, which the audit called a false promise.
+
+Recommendation: (b). It matches the invariant the rest of this session has held to (no option that does nothing), and
+it avoids a foot-gun where a privacy instruction silently changes rendering.

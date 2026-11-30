@@ -2,12 +2,6 @@ import { onUnload } from "../core/lifecycle";
 import { Batcher, sendBeacon, sendWithRetry } from "../core/transport";
 import type { BrowserSpanExport, TraceModule } from "../types";
 
-let traceId: string;
-let currentSpanId: string;
-let propagateFetch = false;
-let exportSpans = false;
-let serviceName = "noname-browser";
-
 function generateTraceId(): string {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)))
     .map((b) => b.toString(16).padStart(2, "0"))
@@ -38,10 +32,6 @@ function sanitizeAttributes(attrs: Record<string, string>): Record<string, strin
   return out;
 }
 
-export function getCurrentTraceContext(): { traceId: string; spanId: string } {
-  return { traceId, spanId: currentSpanId };
-}
-
 export function createTraceModule(options: {
   enabled: boolean;
   serviceName?: string;
@@ -52,12 +42,18 @@ export function createTraceModule(options: {
   getHeaders?: () => Record<string, string>;
   batchSize?: number;
   flushIntervalMs?: number;
-}): TraceModule & { flush: () => Promise<void>; dispose: () => void } {
-  traceId = generateTraceId();
-  currentSpanId = generateSpanId();
-  propagateFetch = options.propagateFetch ?? false;
-  exportSpans = options.exportSpans ?? false;
-  serviceName = options.serviceName ?? "noname-browser";
+}): TraceModule & {
+  flush: () => Promise<void>;
+  dispose: () => void;
+  /** This instance's current trace context — instance-scoped, so two SDKs do not share an id. */
+  getContext: () => { traceId: string; spanId: string };
+} {
+  // Per-instance state: module scope meant a second SDK overwrote the first one's trace id.
+  const traceId: string = generateTraceId();
+  let currentSpanId: string = generateSpanId();
+  const propagateFetch = options.propagateFetch ?? false;
+  let exportSpans = options.exportSpans ?? false;
+  const serviceName = options.serviceName ?? "noname-browser";
 
   if (exportSpans && (options.sampleRate ?? 1) < 1) {
     if (Math.random() >= (options.sampleRate ?? 1)) {
@@ -120,7 +116,7 @@ export function createTraceModule(options: {
     window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
       const headers = new Headers(init?.headers);
       if (!headers.has("traceparent")) {
-        headers.set("traceparent", buildTraceParent());
+        headers.set("traceparent", buildTraceParent(traceId, currentSpanId));
       }
 
       const url =
@@ -212,7 +208,11 @@ export function createTraceModule(options: {
     },
 
     getTraceHeaders() {
-      return { traceparent: buildTraceParent() };
+      return { traceparent: buildTraceParent(traceId, currentSpanId) };
+    },
+
+    getContext() {
+      return { traceId, spanId: currentSpanId };
     },
 
     flush() {
@@ -227,6 +227,6 @@ export function createTraceModule(options: {
   };
 }
 
-function buildTraceParent(): string {
-  return `00-${traceId}-${currentSpanId}-01`;
+function buildTraceParent(traceId: string, spanId: string): string {
+  return `00-${traceId}-${spanId}-01`;
 }
