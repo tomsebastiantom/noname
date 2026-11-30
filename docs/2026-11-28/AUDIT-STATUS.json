@@ -133,7 +133,7 @@
   ],
   "CLI-07": [
     "PARTIAL",
-    "CI now runs `pnpm verify`; `vitest.config.ts` still omits `*.test.tsx` and coverage stays server-only."
+    "2026-11-30: the runner and the coverage figure match what CI claims to verify. `vitest.config.ts` includes `*.test.tsx` as well as `*.test.ts` (a `.tsx` test the runner does not include is a test nobody runs), and coverage no longer measures the server only — it covers every package's `src`, excluding tests and `.d.ts`, with the finite `testTimeout` kept. Tests: server/test-config.test.ts (both extensions included, coverage spans `./packages/*/src`, a positive timeout remains) — fails on the parent, which had one extension and a server-only figure. Remaining: there is still no coverage *threshold*, so the number is reported but nothing fails when it drops; and no `*.test.tsx` exists yet because the client tests run in node without a DOM (that is the extension-host work, §40)."
   ],
   "CLI-08": [
     "FIXED",
