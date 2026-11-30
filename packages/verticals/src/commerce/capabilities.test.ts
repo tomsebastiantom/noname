@@ -271,16 +271,18 @@ describe("commerce checkout capability", () => {
 
   it("rejects client currency reinterpretation and mixed-currency carts", async () => {
     const proxy = vi.fn(async () => ({ id: "cs_bad", url: "https://checkout.test/cs_bad" }));
-    const create = (items: Array<{ productId: string; quantity: number }>, products: unknown[]) =>
-      createCommerceCapabilities({
+    const create = (items: Array<{ productId: string; quantity: number }>, products: unknown[]) => {
+      const cart = {
+        id: instanceId,
+        machineName: "cart",
+        currentState: "active",
+        context: { guest: true, currency: "USD", items },
+        updatedAt: new Date(),
+      };
+      return createCommerceCapabilities({
         machines: {
-          getInstance: async () => ({
-            id: instanceId,
-            machineName: "cart",
-            currentState: "active",
-            context: { guest: true, currency: "USD", items },
-          }),
-          transition: vi.fn(async () => undefined),
+          getInstance: async () => cart,
+          transition: vi.fn(async () => cart),
         },
         integrations: {
           proxyProvider: proxy as unknown as <T = unknown>(input: unknown) => Promise<T>,
@@ -288,6 +290,7 @@ describe("commerce checkout capability", () => {
         catalog: { findByType: async () => products as Array<{ data: Record<string, unknown> }> },
         checkoutProviders: { stripe: createStripeCheckoutAdapter() },
       });
+    };
     const ctx = { orgId: "org-1", requestId: "req", idempotencyKey: "key" };
 
     await expect(
@@ -535,7 +538,7 @@ describe("commerce order capabilities", () => {
     const contribution = createCommerceContribution({
       machines: {
         getInstance: async () => null,
-        transition: vi.fn(async () => undefined),
+        transition: vi.fn(async () => null as never),
         searchInstances: async () => ({ items: [], nextCursor: null }),
       },
       integrations: { proxyProvider: async <T>() => ({}) as T },

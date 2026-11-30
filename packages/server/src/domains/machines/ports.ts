@@ -24,6 +24,13 @@ export interface GuardDefinition {
   params?: Record<string, unknown>;
 }
 
+/**
+ * The adapter's view of an instance: every field the database row guarantees.
+ *
+ * The commerce vertical consumes a narrower contract (`@noname/verticals/commerce/machine-contract`) because it must
+ * not depend on the server. `contract-compat.ts` asserts the two stay assignable, which is what stops the copies
+ * from diverging again (VER-06).
+ */
 export interface MachineInstanceDTO {
   id: string;
   orgId: string;

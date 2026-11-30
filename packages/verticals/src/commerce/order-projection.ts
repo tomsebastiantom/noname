@@ -1,4 +1,5 @@
 import { type CheckoutSnapshot, readCheckoutSnapshot } from "./checkout-snapshot";
+import type { MachineInstanceDTO } from "./machine-contract";
 import { money } from "./money";
 
 export type CommerceEvidencePort = {
@@ -55,14 +56,7 @@ export type CommerceEvidencePort = {
 
 export type CommerceTransitionComplete = {
   orgId: string;
-  instance: {
-    id: string;
-    machineName: string;
-    currentState: string;
-    context: Record<string, unknown>;
-    revision?: number;
-    updatedAt: Date;
-  };
+  instance: MachineInstanceDTO;
   event: string;
   fromState: string;
   toState: string;

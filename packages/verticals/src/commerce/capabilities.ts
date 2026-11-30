@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { type CheckoutSnapshot, readCheckoutSnapshot } from "./checkout-snapshot";
+import type { MachineInstanceDTO, MachineInstanceSearch } from "./machine-contract";
 import {
   currencyExponent,
   DEFAULT_CHECKOUT_CURRENCIES,
@@ -14,46 +15,19 @@ import {
   PERMISSIONS,
 } from "./types";
 
-type MachineInstance = {
-  id: string;
-  machineName: string;
-  currentState: string;
-  context?: Record<string, unknown>;
-  revision?: number;
-  createdAt?: Date;
-  updatedAt?: Date;
-};
-
-type MachineSearchQuery = {
-  machineName?: string;
-  states?: string[];
-  contextEquals?: Record<string, string | number | boolean>;
-  contextAnyOf?: Record<string, Array<string | number | boolean>>;
-  contextExists?: string[];
-  search?: string;
-  searchContextFields?: string[];
-  createdAfter?: Date;
-  createdBefore?: Date;
-  contextDateField?: string;
-  contextDateAfter?: Date;
-  contextDateBefore?: Date;
-  cursor?: string;
-  limit?: number;
-};
-
 type CommerceMachines = {
-  getInstance(orgId: string, id: string): Promise<MachineInstance | null>;
+  getInstance(orgId: string, id: string): Promise<MachineInstanceDTO | null>;
   transition(
     orgId: string,
     id: string,
     event: string,
     params: Record<string, unknown>,
     expectedRevision?: number,
-  ): Promise<MachineInstance | unknown>;
+  ): Promise<MachineInstanceDTO>;
   searchInstances?(
     orgId: string,
-    query: MachineSearchQuery,
-  ): Promise<{ items: MachineInstance[]; nextCursor: string | null }>;
+    query: MachineInstanceSearch,
+  ): Promise<{ items: MachineInstanceDTO[]; nextCursor: string | null }>;
   replayPersistedTransition?(
     orgId: string,
     id: string,
@@ -631,7 +605,7 @@ type OrderSnapshot = {
   capturedAt?: string;
 };
 
-function orderSnapshot(instance: MachineInstance): OrderSnapshot | null {
+function orderSnapshot(instance: MachineInstanceDTO): OrderSnapshot | null {
   // The same parser the list and the projection use: one rule for "is this snapshot valid".
   const read = readCheckoutSnapshot(instance.context?.checkoutSnapshot);
   return read.ok ? read.snapshot : null;
@@ -694,7 +668,7 @@ export function createCommerceMachineGuards() {
   };
 }
 
-function isOrderInstance(instance: MachineInstance): boolean {
+function isOrderInstance(instance: MachineInstanceDTO): boolean {
   const context = instance.context ?? {};
   const hasLegacyPaymentFact =
     Number.isSafeInteger(context.checkoutAmount) || typeof context.paymentRef === "string";
@@ -705,7 +679,7 @@ function isOrderInstance(instance: MachineInstance): boolean {
   );
 }
 
-function toOrderSummary(instance: MachineInstance) {
+function toOrderSummary(instance: MachineInstanceDTO) {
   const context = instance.context ?? {};
   const snapshot = orderSnapshot(instance);
   let currency = snapshot?.currency ?? "CAD";
@@ -777,9 +751,7 @@ async function changeOrderState(
   );
   const updated = await machines.getInstance(context.orgId, orderId);
   if (updated && isOrderInstance(updated)) return toOrderSummary(updated);
-  if (changed && typeof changed === "object" && "currentState" in changed) {
-    return toOrderSummary(changed as MachineInstance);
-  }
+  if (isOrderInstance(changed)) return toOrderSummary(changed);
   throw new Error("Order transition result is unavailable");
 }
 
