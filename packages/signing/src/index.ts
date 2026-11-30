@@ -23,5 +23,4 @@ export {
   KEY_ID_PREFIX,
   type KeyPurpose,
   type KeyRecord,
-  ROTATION_OVERLAP_MS,
 } from "./keys";

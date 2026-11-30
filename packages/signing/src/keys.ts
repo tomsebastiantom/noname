@@ -53,10 +53,3 @@ export function isKeyActive(
   if (key.retireAt && Date.parse(key.retireAt) <= now) return false;
   return true;
 }
-
-/**
- * Overlap window convention: a rotated key is published at least one full cache/staleness cycle before the old one
- * is retired, so no verifier can be holding a set that lacks the new key. Expressed as a duration because that is
- * what rotation runbooks schedule against.
- */
-export const ROTATION_OVERLAP_MS = 24 * 60 * 60 * 1000;

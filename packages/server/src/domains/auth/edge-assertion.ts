@@ -4,6 +4,7 @@ import {
   importEdgePublicKeyJwk,
   verifyEdgeAssertion,
 } from "@noname/auth";
+import { isValidKeyId } from "@noname/signing";
 
 /**
  * Origin side of the edge identity assertion (docs/2026-11-21/RFC-EDGE-IDENTITY-ASSERTION.md, stage 2).
@@ -90,6 +91,10 @@ export function edgeAssertionConfigFromEnv(
   };
 }
 
+/**
+ * A verifier must reject a malformed `kid` before it becomes a cache key or a refetch trigger (SIG-03). Any string
+ * used to be accepted, so the JWKS map and the rate limiter both took arbitrary request text.
+ */
 function keyIdFromToken(token: string): string | null {
   const [headerPart] = token.split(".");
   if (!headerPart) return null;
@@ -97,7 +102,8 @@ function keyIdFromToken(token: string): string | null {
     const padded = headerPart.replace(/-/g, "+").replace(/_/g, "/");
     const json = atob(padded + "=".repeat((4 - (padded.length % 4)) % 4));
     const header = JSON.parse(json) as { kid?: unknown };
-    return typeof header.kid === "string" ? header.kid : null;
+    if (typeof header.kid !== "string") return null;
+    return isValidKeyId(header.kid) ? header.kid : null;
   } catch {
     return null;
   }

@@ -11,7 +11,7 @@ import { orgMiddleware } from "./org";
  * a token we cannot verify, and no token at all (rolling deploy / local dev).
  */
 
-const KID = "ed25519:org-test";
+const KID = "ed25519:2026-11-21-ab12cd34";
 const ISSUER = "https://edge.test";
 const AUDIENCE = "https://api.test";
 

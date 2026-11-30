@@ -8,7 +8,7 @@ import {
   warmEdgeAssertionKeys,
 } from "./edge-assertion";
 
-const KID = "ed25519:jwks-test";
+const KID = "ed25519:2026-11-21-ab12cd34";
 const ISSUER = "https://edge.test";
 const AUDIENCE = "https://api.test";
 
@@ -129,14 +129,15 @@ describe("verification against the fetched key set", () => {
   });
 
   it("refreshes once when a rotated key arrives under a new kid", async () => {
-    let published = ["ed25519:old"];
+    const OLD_KID = "ed25519:2026-01-01-01234567";
+    let published = [OLD_KID];
     const fetchMock = mockJwks(() => jwks(published));
 
     // First call loads the old set.
-    expect((await verifyAssertionHeader(await token({}, "ed25519:old"), config())).ok).toBe(true);
+    expect((await verifyAssertionHeader(await token({}, OLD_KID), config())).ok).toBe(true);
 
     // Rotation: the edge starts signing with a key the origin has not seen.
-    published = ["ed25519:old", KID];
+    published = [OLD_KID, KID];
     const result = await verifyAssertionHeader(await token(), config());
 
     expect(result.ok).toBe(true);
@@ -243,5 +244,17 @@ describe("warm-up", () => {
     });
 
     await expect(warmEdgeAssertionKeys(config())).resolves.toBe(false);
+  });
+});
+
+describe("kid validation (SIG-03)", () => {
+  it("rejects a malformed kid without fetching the key set", async () => {
+    const fetchMock = mockJwks(() => jwks([KID]));
+
+    // A hand-made header used to be accepted anywhere a string was: it became a map key and a refetch trigger.
+    const result = await verifyAssertionHeader(await token({}, "not-a-key-id"), config());
+
+    expect(result).toEqual({ ok: false, reason: "bad_header" });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

@@ -9,7 +9,7 @@ import {
   signBytes,
   verifyBytes,
 } from "./ed25519";
-import { createKeyId, isKeyActive, isValidKeyId, ROTATION_OVERLAP_MS } from "./keys";
+import { createKeyId, isKeyActive, isValidKeyId } from "./keys";
 
 describe("base64 helpers", () => {
   it("round-trips bytes through base64url", () => {
@@ -123,9 +123,5 @@ describe("key lifecycle", () => {
 
   it("treats a malformed validFrom as inactive rather than assuming validity", () => {
     expect(isKeyActive({ validFrom: "yesterday" })).toBe(false);
-  });
-
-  it("keeps a rotation overlap longer than any cache cycle", () => {
-    expect(ROTATION_OVERLAP_MS).toBeGreaterThanOrEqual(24 * 60 * 60 * 1000);
   });
 });

@@ -4,6 +4,7 @@ import {
   generateKeyPair,
   importPrivateKeyPkcs8,
   importPublicKeySpki,
+  isKeyActive,
   signBytes,
   toBase64Url,
   verifyBytes,
@@ -36,6 +37,8 @@ export type OrgSigningKey = {
   /** SPKI DER, base64. Public by definition. */
   publicKeySpki: string;
   validFrom: string;
+  /** After this instant the key must stop signing (verification of old signatures may continue). */
+  retireAt?: string;
   algorithm: typeof SIGNING_ALGORITHM;
 };
 
@@ -177,6 +180,7 @@ export function createVaultSigner(
       privateKeyPkcs8: data.privateKeyPkcs8,
       publicKeySpki: data.publicKeySpki,
       validFrom: data.validFrom ?? new Date(0).toISOString(),
+      retireAt: data.retireAt,
       algorithm: SIGNING_ALGORITHM,
     };
     cache.set(orgId, key);
@@ -185,7 +189,15 @@ export function createVaultSigner(
 
   return {
     async sign({ orgId, payload }) {
-      return signPayload(await loadKey(orgId), payload);
+      const key = await loadKey(orgId);
+      // A retired or not-yet-valid key must not sign. Verification of historical signatures may continue; that is
+      // the difference between "stop signing" and "revoke", and it used to be described but never applied (SIG-03).
+      if (!isKeyActive(key)) {
+        throw new Error(
+          `attesting key ${key.keyId} for org ${orgId} is not active (validFrom ${key.validFrom}, retireAt ${key.retireAt ?? "none"})`,
+        );
+      }
+      return signPayload(key, payload);
     },
   };
 }
