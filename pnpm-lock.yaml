@@ -658,6 +658,9 @@ importers:
       '@noname/auth':
         specifier: workspace:*
         version: link:../auth
+      '@noname/contracts':
+        specifier: workspace:*
+        version: link:../contracts
       '@noname/documents':
         specifier: workspace:*
         version: link:../documents

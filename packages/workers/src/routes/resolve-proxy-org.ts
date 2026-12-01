@@ -12,7 +12,8 @@ import { siteIdFromPath } from "./site-id-from-path";
 export type ProxyOrgResolution =
   | { kind: "resolved"; orgId: string }
   | { kind: "missing" }
-  | { kind: "unavailable"; retryAfterSeconds: number };
+  // Undefined when retrying cannot help (a contract violation is fixed by deploying, not by asking again).
+  | { kind: "unavailable"; retryAfterSeconds?: number };
 
 export async function resolveProxyOrg(
   env: Env,

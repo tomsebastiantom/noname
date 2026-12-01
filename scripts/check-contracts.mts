@@ -27,7 +27,7 @@ import {
 
 /** Wire-named interfaces outside the contract package: §5.2's second count, which may not grow. */
 const WIRE_INTERFACE = {
-  baseline: 19,
+  baseline: 18,
   measuredAt: "2026-12-01",
 };
 

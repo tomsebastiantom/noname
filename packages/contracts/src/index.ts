@@ -306,3 +306,4 @@ export {
   scheduleRunsSchema,
   scheduleViewDtoSchema,
 } from "./schedules";
+export { type TenantSlugResolution, tenantSlugResolutionSchema } from "./tenancy";

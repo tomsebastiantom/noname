@@ -22,7 +22,7 @@ describe("resolveSite", () => {
     const env = {
       API_ORIGIN: "http://localhost:3000",
       KV: {
-        get: vi.fn(async () => ({ orgId: "cached-org" })),
+        get: vi.fn(async () => ({ orgId: "cached-org", slug: "yogastore" })),
         put: vi.fn(),
       },
     } as unknown as Env;
@@ -45,7 +45,7 @@ describe("resolveSite", () => {
     } as unknown as Env;
 
     const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
-      Response.json({ data: { orgId: "org-from-api" } }),
+      Response.json({ data: { orgId: "org-from-api", slug: "yogastore" } }),
     );
     vi.stubGlobal("fetch", fetchMock);
 

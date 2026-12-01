@@ -6,12 +6,23 @@
  * `null` for both "no such tenant" and "the origin is down" (WRK-07). A null cannot carry a reason, so this module
  * provides the threshold question — is the origin down, or is the thing simply not there — and one response shape.
  */
-export type UpstreamFailureCode = "origin_timeout" | "origin_unavailable" | "edge_internal";
+export type UpstreamFailureCode =
+  | "origin_timeout"
+  | "origin_unavailable"
+  /** The origin answered, but not in a shape the contract describes — retrying the same request cannot fix it. */
+  | "origin_contract_violation"
+  | "edge_internal";
 
 export interface UpstreamFailure {
   code: UpstreamFailureCode;
-  retryAfterSeconds: number;
+  /** Omitted when retrying cannot help — a contract violation is fixed by deploying, not by asking again. */
+  retryAfterSeconds?: number;
   detail: string;
+}
+
+/** The origin answered, but not in a shape its contract describes. */
+export function contractViolation(detail: string): UpstreamFailure {
+  return { code: "origin_contract_violation", detail };
 }
 
 /** Short on purpose: the edge is the first thing a retry hits, and a long hint means a long outage window. */
@@ -47,7 +58,11 @@ export function upstreamUnavailableResponse(
     {
       status: 503,
       headers: {
-        "Retry-After": String(failure.retryAfterSeconds),
+        // A contract violation carries no hint: asking again will not help, and a fake Retry-After teaches crawlers
+        // to keep hammering a broken origin.
+        ...(failure.retryAfterSeconds === undefined
+          ? {}
+          : { "Retry-After": String(failure.retryAfterSeconds) }),
         "Cache-Control": "no-store",
       },
     },

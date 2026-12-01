@@ -1,6 +1,8 @@
 import { fetchWithTimeout } from "@noname/auth";
+import { type EdgeSchemaResponse, edgeSchemaResponseSchema } from "@noname/contracts";
 import { storeSlugFromHost } from "@noname/shared";
 import { Hono } from "hono";
+import { readCachedData, readEnvelopeData } from "../boundary";
 import { botSchemaCacheKey, getCached, setCache } from "../cache";
 import { hmacHeaders } from "../hmac";
 import { logLine, type RequestContext, requestContextOf } from "../request-context";
@@ -8,6 +10,7 @@ import { resolveSite } from "../resolve-slug";
 import type { Env } from "../types";
 import {
   classifyUpstreamFailure,
+  contractViolation,
   type UpstreamFailure,
   upstreamUnavailableResponse,
 } from "../upstream";
@@ -17,13 +20,8 @@ const INDEX_HTML_KEY = "_assets/index.html";
 const SCHEMA_TIMEOUT_MS = 4_000;
 const BOT_SCHEMA_CACHE_TTL = 300;
 
-interface EdgeSchemaPayload {
-  layout?: Record<string, unknown> | null;
-  templateName?: string;
-}
-
 type StorefrontSchema =
-  | { kind: "ok"; schema: EdgeSchemaPayload }
+  | { kind: "ok"; payload: EdgeSchemaResponse }
   | { kind: "missing" }
   | { kind: "unavailable"; failure: UpstreamFailure };
 
@@ -36,8 +34,12 @@ async function fetchStorefrontSchema(
   // Hashed, normalized key: no request text in the key space (WRK-03).
   const cacheKey = await botSchemaCacheKey(siteId, pathname);
   try {
-    const cached = await getCached<EdgeSchemaPayload>(env, cacheKey);
-    if (cached) return { kind: "ok", schema: cached };
+    // A cache entry written by an older deploy is validated like any other input; invalid means "miss", not "trust".
+    const cached = readCachedData(
+      edgeSchemaResponseSchema,
+      await getCached<unknown>(env, cacheKey),
+    );
+    if (cached !== null) return { kind: "ok", payload: cached };
   } catch {
     // cache miss — fetch origin
   }
@@ -72,12 +74,20 @@ async function fetchStorefrontSchema(
       };
     }
 
-    const body = (await res.json()) as { data?: EdgeSchemaPayload };
-    const data = body.data ?? null;
-    if (!data) return { kind: "missing" };
+    const read = readEnvelopeData(edgeSchemaResponseSchema, await res.json());
+    if (read.kind === "missing") return { kind: "missing" };
+    if (read.kind === "invalid") {
+      logLine(context, {
+        level: "warn",
+        message: "bot schema contract violation",
+        error: read.detail,
+      });
+      return { kind: "unavailable", failure: contractViolation(read.detail) };
+    }
+    const data = read.data;
     // Fire and forget: the bot page should not wait for a KV write.
     void setCache(env, cacheKey, data, BOT_SCHEMA_CACHE_TTL);
-    return { kind: "ok", schema: data };
+    return { kind: "ok", payload: data };
   } catch (err) {
     logLine(context, {
       level: "warn",
@@ -140,8 +150,7 @@ export function createStorefrontRoutes() {
       if (fetched.kind === "missing") {
         return c.text("No storefront at this address", 404);
       }
-      const schema = fetched.schema;
-      const layout = schema.layout ?? null;
+      const layout = fetched.payload.layout ?? null;
       const seo = extractSeoFromLayout(layout);
       try {
         const stream = await renderBotStream(seo, siteId);

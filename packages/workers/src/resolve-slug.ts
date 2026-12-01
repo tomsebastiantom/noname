@@ -1,10 +1,12 @@
 import { fetchWithTimeout } from "@noname/auth";
+import { tenantSlugResolutionSchema } from "@noname/contracts";
 import { storeSlugFromHost } from "@noname/shared";
+import { readCachedData, readEnvelopeData } from "./boundary";
 import { getCached, isMiss, setCache, setMissCache, slugCacheKey } from "./cache";
 import { hmacHeaders } from "./hmac";
 import { logInfrastructure } from "./request-context";
 import type { Env } from "./types";
-import { classifyUpstreamFailure, type UpstreamFailure } from "./upstream";
+import { classifyUpstreamFailure, contractViolation, type UpstreamFailure } from "./upstream";
 
 const SLUG_CACHE_TTL = 300;
 
@@ -24,8 +26,10 @@ export async function resolveSite(env: Env, siteId: string): Promise<SiteResolut
   const slug = siteId.trim().toLowerCase();
   if (!slug) return { kind: "missing" };
 
-  const cached = await getCached<{ orgId: string }>(env, slugCacheKey(slug));
-  if (cached?.orgId) return { kind: "found", orgId: cached.orgId };
+  const cached = await getCached<unknown>(env, slugCacheKey(slug));
+  // A cache entry from an older deploy is validated like any other input: an entry this version cannot read is a miss.
+  const resolved = readCachedData(tenantSlugResolutionSchema, cached);
+  if (resolved) return { kind: "found", orgId: resolved.orgId };
   if (isMiss(cached)) return { kind: "missing" };
 
   let res: Response;
@@ -69,11 +73,15 @@ export async function resolveSite(env: Env, siteId: string): Promise<SiteResolut
     };
   }
 
-  const body = (await res.json()) as { data?: { orgId?: string } };
-  const orgId = body.data?.orgId ?? null;
-  if (!orgId) return { kind: "missing" };
-  await setCache(env, slugCacheKey(slug), { orgId }, SLUG_CACHE_TTL);
-  return { kind: "found", orgId };
+  // WRK-06: the slug payload is a contract too — one boundary reader for both origin calls.
+  const read = readEnvelopeData(tenantSlugResolutionSchema, await res.json());
+  if (read.kind === "missing") return { kind: "missing" };
+  if (read.kind === "invalid") {
+    logInfrastructure("resolve-slug", "warn", `${slug} contract violation: ${read.detail}`);
+    return { kind: "unavailable", failure: contractViolation(read.detail) };
+  }
+  await setCache(env, slugCacheKey(slug), read.data, SLUG_CACHE_TTL);
+  return { kind: "found", orgId: read.data.orgId };
 }
 
 export async function resolveSiteFromHost(env: Env, host: string): Promise<SiteResolution> {

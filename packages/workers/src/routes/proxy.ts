@@ -193,7 +193,10 @@ export function createApiProxyRoutes() {
           {
             status: 503,
             headers: {
-              "Retry-After": String(resolution.retryAfterSeconds),
+              // Omitted when retrying cannot help (contract violation): no fake hint for a crawler to obey.
+              ...(resolution.retryAfterSeconds === undefined
+                ? {}
+                : { "Retry-After": String(resolution.retryAfterSeconds) }),
               "Cache-Control": "no-store",
               "Content-Type": "application/json",
             },
