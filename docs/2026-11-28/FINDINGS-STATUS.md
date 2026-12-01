@@ -929,3 +929,60 @@ The loop is still one issue in flight. A cluster is a plan, not a licence to com
 `AUTH-05`, `AUTH-08`, `BSDK-02`, `BSDK-10`, `CAT-05`, `CLI-01`, `CLI-03`, `CLI-09`, `CON-02`, `CON-05`, `EVAL-08`, `EXT-01`, `EXT-02`, `EXT-12`, `SEED-01`, `SEED-02`, `SHD-01`, `SHD-02`, `SRV-C-02`, `SRV-C-03`, `SRV-C-04`, `SRV-C-08`, `SRV-CM-03`, `SRV-CM-12`, `SRV-CX-02`, `SRV-CX-09`, `SRV-DO-04`, `SRV-DO-05`, `SRV-DO-08`, `SRV-DO-09`, `SRV-DO-10`, `SRV-DO-12`, `SRV-EX-02`, `SRV-EX-04`, `SRV-EX-08`, `SRV-EX-09`, `SRV-EX-12`, `SRV-ID-02`, `SRV-ID-04`, `SRV-ID-07`, `VER-03`, `VER-05`, `VER-06`, `VER-07`, `VER-08`, `WRK-01`, `WRK-06`, `WRK-10`
 
 Each is gated on the owner (see §49) or is a small singleton that will be taken in sequence. None of them is forgotten: this list is generated from the register, so a row cannot fall out of the plan by being overlooked.
+
+## 51. Work started or found outside the 190 (the other open threads)
+
+The register is frozen at 190 rows, so anything discovered during the run lives here instead. These are the **open**
+ones — work I started, or found, without an owner decision — separate from the 92 register rows in §49–§50:
+
+| Item | Where | Why still open |
+|---|---|---|
+| Agent token minting builds the issuer and performs the token exchange inside the registry service | `domains/agent/registry-service.ts` | the seam needs a port shape decision (B8/B5) |
+| `setZitadelAgentUserId` is best-effort, so a transient DB error leaves a machine user unrecorded and a retry provisions a second | `domains/agent/registry-service.ts` | changes provisioning retry semantics |
+| Dev-stack supervisor exits after start; `tsx watch` dies on restarts | `scripts/dev.mjs` | no working Node 24 replacement found; live verification needs a fresh start |
+| `createServiceAccountToken` lives in `@noname/eval` while the server repeats the RFC 7523 exchange | `packages/eval/src/service-account.ts`, `platform/zitadel-token.ts` | two homes for one exchange; options in §10 (WebCrypto move, or a separate deployable) |
+| `schedules` mutation methods accept `actorId` and discard it | `domains/schedules/service.ts` | audit-trail decision: which sink records who paused a schedule |
+| Collab protocol pairs duplicated across client and server | `client/src/editor/collab/`, `server/src/domains/collab/` | needs the automerge/tiptap dependencies on `@noname/documents` (install) |
+| `auth/scope` still receives `Database` | `domains/auth/scope/deps.ts` | extracting `ScopeStore` means rewriting the security tests; option (a) in §10 |
+| `DocumentStorage` is a ~30-method repository over one shared table | `domains/documents/ports/storage.ts` | type-scoped repositories are the correct shape but multi-round (B4) |
+
+Closed ones are recorded in §10 with their evidence; the table above is only what is still outstanding.
+
+**Why this section exists:** the audit pack measures the code as it was on 2026-11-26. The session found more than that,
+and a register that cannot grow must still be honest about what it does not contain.
+
+## 52. Decision: what "order date" means, and therefore what the orders filter filters
+
+`commerce.orders.search` filters on `contextDateField: "paidAt"` (`capabilities.ts`), and `paidAt` is now only present when the
+provider sent an event time — that was the point of `VER-08`. The displayed date in the order summary is
+`paidAt ?? instance.createdAt`. So the filter and the display can describe different instants, and an order with no
+provider time is invisible to a date filter it visibly belongs in.
+
+There is no mechanical fix, because "the order date" is three different instants and the model has never said which:
+
+- **the payment instant** — when the money moved (the provider's event time). Business-correct, but only available when the
+  provider sends one, and absent for a manual/backfilled order.
+- **the persisted transition time** — when our row moved to `paid`. Always present, but it drifts: fulfilling an order
+  changes `updatedAt`, so "orders from last week" would gain a fulfilled order from last month.
+- **a durable `orderedAt`** written once, at the transition, from the event time when present and the transition time
+  otherwise. Stable, filterable, displayable — and it is a new field that existing rows do not have.
+
+Options:
+
+**(a) Filter on `paidAt`, and accept the gap.** No new field; orders with no provider time fall out of every date filter.
+Cheapest, and wrong in a way support will find: the order exists, the filter says it does not.
+
+**(b) Filter on the instance's `updatedAt`.** Always present, no schema change; wrong after the first fulfilment, because
+the timestamp moves. This is the failure mode the finding is about, one layer down.
+
+**(c) Add a durable `orderedAt` to the order instance at the transition** — `event.occurredAt ?? transition time`, written
+once and never moved — and filter and display on it. Correct and stable; needs a migration to backfill existing orders
+(`paidAt` where present, else `updatedAt` at the paid transition, which is recoverable from `machine_transitions`).
+
+Recommendation: **(c)**. It is the only shape where the filter and the shown date are the same instant by construction, and
+the backfill is derivable from data we already keep. It is a small migration plus a context write, not a redesign — which is why
+it is recorded here as a decision rather than smuggled into the `VER-08` evidence.
+
+Until it is decided, `VER-08` stays PARTIAL and the register says exactly this: the normalizers no longer read a clock, but
+the filter and the display still disagree when a provider sends no event time.
+

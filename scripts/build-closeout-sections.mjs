@@ -315,7 +315,12 @@ section50.push(
 const out = `${lines.join("\n")}\n${section49.join("\n")}\n${section50.join("\n")}\n`;
 
 const before = notes.slice(0, notes.indexOf("## 48."));
-fs.writeFileSync(notesPath, `${before}${out}`);
+// Everything from the earliest hand-written section onward (§51, §52, …) must survive a regeneration.
+const tailStarts = ["## 51.", "## 52.", "## 53."]
+  .map((heading) => notes.indexOf(heading))
+  .filter((index) => index > -1);
+const tail = tailStarts.length > 0 ? notes.slice(Math.min(...tailStarts)) : "";
+fs.writeFileSync(notesPath, `${before}${out}${tail ? `\n${tail}` : ""}`);
 console.log(
   `rewrote 48-49: fixed ${overall("FIXED")} / partial ${overall("PARTIAL")} / open ${overall("OPEN")}; buckets work ${buckets.work.length} decision ${buckets.decision.length} install ${buckets.install.length} operational ${buckets.operational.length}`,
 );
