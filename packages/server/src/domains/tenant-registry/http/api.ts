@@ -154,10 +154,7 @@ export function createTenantDirectoryRoutes(
     if (!purge) return c.json({ error: "Purge is not configured" }, 503);
     // `state` tells a caller "finished" from "started, resume me" — the difference the old `{ purged }` could not express.
     const result = await purge({ orgId: c.req.param("orgId"), actorId: operator.userId });
-    return ok(
-      c,
-      parseWire(tenantPurgeRouteTable.command.response, result, "platform tenant purge"),
-    );
+    return ok(c, parseWire(tenantPurgeRouteTable.command.response, result, "tenant purge"));
   });
 
   /** Purge progress: which step a purge reached, its last error and timestamps. */
@@ -170,10 +167,7 @@ export function createTenantDirectoryRoutes(
     if (!purgeStatus) return c.json({ error: "Purge status is not configured" }, 503);
     const state = await purgeStatus({ orgId: c.req.param("orgId") });
     // Null is a real answer: no purge has started for this tenant. "Nothing recorded" must not look like a purge in progress.
-    return ok(
-      c,
-      parseWire(tenantPurgeRouteTable.status.response, state, "platform tenant purge status"),
-    );
+    return ok(c, parseWire(tenantPurgeRouteTable.status.response, state, "tenant purge status"));
   });
 
   /** The tenant's release history, read from its own audit stream. */

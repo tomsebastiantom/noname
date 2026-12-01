@@ -130,7 +130,7 @@ export async function runPurgeSaga(
         });
         state = done;
         continue;
-      } else {
+      } else if (step === "directory") {
         const done: PurgeState = {
           ...state,
           steps: { ...state.steps, directory: "done" },
@@ -138,8 +138,9 @@ export async function runPurgeSaga(
         };
         const slug = await deps.slug(orgId);
         await deps.withTransaction(orgId, async (tx) => {
-          // Order inside the transaction: audit, then record `done`, then delete. Writing the state after the delete would update zero
-          // rows (the row is what holds it) and report nothing.
+          // Order: audit, then record `done`, then delete. Writing the state after the delete would update zero rows (the row is what
+          // holds it). The audit goes through the evidence service's own client, not this transaction — it is written *before* the delete,
+          // so a rollback can duplicate a record but can never lose one.
           await deps.audit({ orgId, actorId, slug });
           await tx.writeState(orgId, done);
           await tx.deleteDirectory(orgId);

@@ -34,14 +34,6 @@ export const purgeResultSchema = z.object({
 export type PurgeStateDto = z.infer<typeof purgeStateSchema>;
 export type PurgeResultDto = z.infer<typeof purgeResultSchema>;
 
-export function parsePurgeState(value: unknown): PurgeStateDto {
-  return purgeStateSchema.parse(value);
-}
-
-export function parsePurgeResult(value: unknown): PurgeResultDto {
-  return purgeResultSchema.parse(value);
-}
-
 /**
  * The two purge routes, as descriptors — the shape every other admin surface uses (`analyticsRouteTable`), so the route validates through
  * `parseWire` with a label instead of an ad-hoc helper. `status` is nullable: no recorded purge is a real answer.
