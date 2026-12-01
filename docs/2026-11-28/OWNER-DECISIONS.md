@@ -144,7 +144,7 @@ that does not exist. **Cost:** one round + a test that a non-listed path 403s.
 
 **Recommend (b)** if export becomes a product surface, else (c). Ask: **does anything consume the export today, or is it speculative?**
 
-## 11. `SRV-EX-09` — spend ceilings for agent runs (§39)
+## 11. `SRV-EX-09` — spend ceilings for agent runs (§39) — **DECIDED 2026-12-01: enforce, 80 % alert, 100 % block**
 
 **Fixed:** tokens are recorded; runs are visible.
 **Not fixed:** no per-org or per-run token ceiling, and tokens are recorded *after* the call.
@@ -153,8 +153,10 @@ that does not exist. **Cost:** one round + a test that a non-listed path 403s.
 - **(b) Record-only, with an operator dashboard and alarms** (no enforcement).
 - **(c) Ceiling only for `orchestrate` runs** (the expensive type).
 
-**Recommend (a)** — a spend finding without enforcement is a report. **Cost:** one round (aggregate + budget column + check), and it
-needs your call on **default budget and whether exceeding it blocks or alerts**.
+**Decided (a), with both signals:** per-run ceiling `150000` tokens and per-org monthly budget `5000000`, both configurable; at **80 %**
+an audit/operator notice fires once per period; at **100 %** new runs are refused with a coded error while a running task finishes
+(soft block). The defaults are provisional until the implementation round sums `agent_tasks.tokens` for the demo tenant over 30 days and
+either confirms or replaces them — the commit must say which. Steps, tests and the browser evidence are in `PLAN-DECIDED-WORK.md` §F.
 
 ## 12. `SRV-ID-04` — auth-provider secret in content data and op history (§17) — **DECIDED 2026-12-01: move it, one-shot**
 

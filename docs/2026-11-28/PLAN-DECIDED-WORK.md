@@ -193,3 +193,50 @@ a discovery.
 **Evidence (change-scoped):** open the **login screen** on the demo stack (`http://yogastore.localhost:5173/login`), sign in with the
 ZITADEL demo admin, and show the admin page loading — that exercises the auth-provider config end to end after its secret moved. Then
 `GET /api/documents/document/<id>/ops` for the auth-provider document and show the redacted payload. Screenshot of the signed-in page.
+
+---
+
+## F. `SRV-EX-09` — agent spend ceilings (enforce, alert at 80 %, block at 100 %)
+
+**Decided:** option (a). Per-run ceiling **and** per-org budget, both operator-visible; **soft block** — a task already running may finish,
+new runs are refused once the budget is exhausted; an **audit/alert fires at 80 %** of the org budget and again at exhaustion.
+
+**Where the money goes today:** `domains/agent/mastra/executor.ts:323` sums `totalUsage.totalTokens` plus pipeline tokens and stores them
+on the task (`agent_tasks.tokens`) **after** the run. No ceiling exists; the only limit in the domain is a credential-minting rate limit,
+which does not touch LLM spend.
+
+**Defaults (config, not constants)**
+
+| setting | default | why |
+|---|---|---|
+| per-run ceiling | `AGENT_RUN_TOKEN_CEILING=150000` | typical layout run is well under this; a loop is stopped in minutes |
+| per-org budget | `AGENT_ORG_TOKEN_BUDGET=5000000` | hundreds of runs per period; small enough to notice a runaway same-day |
+| period | calendar month, UTC | matches the reporting surfaces already in admin |
+| behaviour at ceiling | refuse new runs (`429`, coded, message names the budget) | protects spend without killing an in-flight task |
+| behaviour at 80 % | audit event + operator notice, once per period | early warning without blocking |
+
+These are provisional and must be checked against reality in the implementation round by summing `agent_tasks.tokens` per org over the last
+30 days on the demo tenant — if the real distribution says a normal month is 20 % of 5M, the default stands; if not, the measured number
+replaces it and the commit says so.
+
+**Steps**
+
+1. Aggregate: `SELECT org_id, SUM(tokens) FROM agent_tasks WHERE created_at >= <period start> GROUP BY org_id` — start with the query, not a
+   new table; add an index on `(org_id, created_at)` only if `EXPLAIN` says it is needed (same rule as `SRV-DO-10`).
+2. Read the ceiling/budget from env with the defaults above; validate they are positive integers at boot, failing fast on nonsense.
+3. Guard before enqueue in the task service: compute period spend; if `spend >= budget`, refuse with a coded error naming the budget and
+   the period; if `spend + estimate >= 0.8 * budget`, emit the 80 % audit event **once** per period (idempotent by period key).
+4. Guard during the run: compare accumulated tokens against `AGENT_RUN_TOKEN_CEILING`; when exceeded, stop with `stoppedReason:
+   "token_ceiling"` and a user-facing summary ("this run hit its cost ceiling"), rather than silently truncating.
+5. Record the outcome: the task keeps its `tokens`; add `usageBudgetState` (`ok` | `warned` | `blocked`) so the admin surface can render
+   it without recomputing.
+6. Admin surface: show period spend / budget and the state. If no agent usage page exists today, the closest is the agent tasks list —
+   add the numbers there rather than inventing a page.
+7. Tests: under budget → runs; at 80 % → one audit event, not one per run; at budget → refused with the coded error and **no** enqueue;
+   in-flight task over the per-run ceiling stops with the ceiling reason; a second run after exhaustion is still refused; the aggregate
+   query respects the period boundary.
+8. Evidence (change-scoped): open the admin agent surface in the browser, show the spend figure and budget; then set the budget to the
+   current spend in the dev stack, attempt a run, and show the refusal message. Screenshot both states, then restore the budget.
+
+**Acceptance:** spend is bounded per run and per org; the 80 % notice fires once per period; exhaustion blocks new runs only; every
+refusal is a coded error rather than a generic 500; the numbers on the admin surface equal the aggregate query.
