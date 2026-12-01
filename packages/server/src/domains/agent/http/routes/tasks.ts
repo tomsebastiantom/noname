@@ -1,7 +1,9 @@
 import { PERMISSIONS, type PermissionKey, writeAuditFromActor } from "@noname/auth";
+import { agentRouteTable, agentTaskRejectionDtoSchema } from "@noname/contracts";
 import type { Context, Hono } from "hono";
 import { ServiceUnavailableError, ValidationError } from "../../../../platform/domain-error";
 import { getOrgId } from "../../../../platform/org";
+import { parseWire } from "../../../../platform/parsed-response";
 import { created, ok } from "../../../../platform/respond";
 import { requireHumanPermission } from "../../../auth/http/middleware";
 import type { AgentRegistryStorage } from "../../adapters/registry-postgres";
@@ -114,7 +116,7 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
       },
       audit,
     );
-    return created(c, task);
+    return created(c, parseWire(agentRouteTable.createTask.response, task, "agent task"));
   });
 
   routes.get("/tasks", async (c) => {
@@ -129,7 +131,7 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
       return c.json({ error: message }, 400);
     }
     const tasks = await service.list(orgId, filters);
-    return ok(c, tasks);
+    return ok(c, parseWire(agentRouteTable.tasks.response, tasks, "agent tasks"));
   });
 
   routes.get("/tasks/:id", async (c) => {
@@ -146,7 +148,7 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
       auth.permissions,
     );
     if (!allowed) return c.json({ error: "Forbidden" }, 403);
-    return ok(c, task);
+    return ok(c, parseWire(agentRouteTable.task.response, task, "agent task"));
   });
 
   routes.put("/tasks/:id/approve", async (c) => {
@@ -169,7 +171,7 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
       permissions: auth.permissions,
     });
     const approved = await service.approve(orgId, c.req.param("id"), audit);
-    return ok(c, approved);
+    return ok(c, parseWire(agentRouteTable.approveTask.response, approved, "agent task"));
   });
 
   routes.put("/tasks/:id/reject", async (c) => {
@@ -194,9 +196,16 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
     if (layoutPatchRevert) {
       const revertedLayouts = await revertAgentTaskLayoutPatches(orgId, task, layoutPatchRevert);
       const rejected = await service.reject(orgId, c.req.param("id"), audit);
-      return ok(c, { ...rejected, revertedLayouts });
+      return ok(
+        c,
+        parseWire(
+          agentTaskRejectionDtoSchema,
+          { ...rejected, revertedLayouts },
+          "agent task rejection",
+        ),
+      );
     }
     const rejected = await service.reject(orgId, c.req.param("id"), audit);
-    return ok(c, rejected);
+    return ok(c, parseWire(agentRouteTable.rejectTask.response, rejected, "agent task"));
   });
 }

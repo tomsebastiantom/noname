@@ -184,6 +184,7 @@ export const CONTRACTED_DOMAINS = [
   "packages/server/src/domains/schedules/http",
   "packages/server/src/domains/release/http",
   "packages/server/src/domains/machines/http",
+  "packages/server/src/domains/agent/http",
   "packages/server/src/domains/notifications/http",
 ] as const;
 

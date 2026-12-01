@@ -2,12 +2,12 @@
   "packages/server/src/domains/agent/http/routes/registry.ts": {
     "routes": 6,
     "responders": 6,
-    "parsed": 0
+    "parsed": 6
   },
   "packages/server/src/domains/agent/http/routes/tasks.ts": {
     "routes": 5,
     "responders": 6,
-    "parsed": 0
+    "parsed": 6
   },
   "packages/server/src/domains/analytics/http/routes/ingest.ts": {
     "routes": 4,

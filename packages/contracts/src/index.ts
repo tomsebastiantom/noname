@@ -6,6 +6,21 @@
  */
 
 export {
+  type AgentTaskDto,
+  agentOkDtoSchema,
+  agentRevertedLayoutDtoSchema,
+  agentRouteTable,
+  agentTaskAuditDtoSchema,
+  agentTaskDtoSchema,
+  agentTaskRejectionDtoSchema,
+  agentTasksDtoSchema,
+  type MintedAgentTokenDto,
+  mintedAgentTokenDtoSchema,
+  type RegisteredAgentDto,
+  registeredAgentDtoSchema,
+  registeredAgentsDtoSchema,
+} from "./agent";
+export {
   type AggregationResult,
   type AnalyticsEvent,
   type AnalyticsEventSource,

@@ -1,8 +1,10 @@
 import { isPermissionKey, PERMISSIONS, type PermissionKey } from "@noname/auth";
+import { agentOkDtoSchema, agentRouteTable } from "@noname/contracts";
 import type { Hono } from "hono";
 import { z } from "zod";
 import { getOrgId } from "../../../../platform/org";
 import { parseBody } from "../../../../platform/parse-body";
+import { parseWire } from "../../../../platform/parsed-response";
 import { created, ok } from "../../../../platform/respond";
 import { requireHumanPermission } from "../../../auth/http/middleware";
 import type { AgentRegistryService } from "../../registry-service";
@@ -21,7 +23,14 @@ export function registerAgentRegistryRoutes(routes: Hono, registry: AgentRegistr
   routes.get("/registry", async (c) => {
     const auth = await requireHumanPermission(c, PERMISSIONS.CONTENT_DRAFT_WRITE);
     if (auth instanceof Response) return auth;
-    return ok(c, await registry.list(getOrgId(c)));
+    return ok(
+      c,
+      parseWire(
+        agentRouteTable.registry.response,
+        await registry.list(getOrgId(c)),
+        "agent registry",
+      ),
+    );
   });
 
   routes.post("/registry", async (c) => {
@@ -32,7 +41,7 @@ export function registerAgentRegistryRoutes(routes: Hono, registry: AgentRegistr
       userId: auth.userId,
       permissions: auth.permissions,
     });
-    return created(c, agent);
+    return created(c, parseWire(agentRouteTable.register.response, agent, "registered agent"));
   });
 
   routes.delete("/registry/:id", async (c) => {
@@ -42,7 +51,14 @@ export function registerAgentRegistryRoutes(routes: Hono, registry: AgentRegistr
       userId: auth.userId,
       permissions: auth.permissions,
     });
-    return ok(c, { ok: true });
+    return ok(
+      c,
+      parseWire(
+        agentRouteTable.grantCollectionEditor.response,
+        { ok: true },
+        "collection editor grant",
+      ),
+    );
   });
 
   routes.post("/registry/:id/token", async (c) => {
@@ -63,7 +79,7 @@ export function registerAgentRegistryRoutes(routes: Hono, registry: AgentRegistr
       },
       requested,
     );
-    return ok(c, minted);
+    return ok(c, parseWire(agentRouteTable.mintToken.response, minted, "agent token"));
   });
 
   routes.put("/registry/:id/collections/:collection/editors", async (c) => {
@@ -79,7 +95,14 @@ export function registerAgentRegistryRoutes(routes: Hono, registry: AgentRegistr
         permissions: auth.permissions,
       },
     );
-    return ok(c, { ok: true });
+    return ok(
+      c,
+      parseWire(
+        agentRouteTable.grantDocumentEditor.response,
+        { ok: true },
+        "document editor grant",
+      ),
+    );
   });
 
   routes.put("/registry/:id/documents/:documentId/editors", async (c) => {
@@ -90,6 +113,6 @@ export function registerAgentRegistryRoutes(routes: Hono, registry: AgentRegistr
       userToken: auth.userToken,
       permissions: auth.permissions,
     });
-    return ok(c, { ok: true });
+    return ok(c, parseWire(agentOkDtoSchema, { ok: true }, "agent acknowledgement"));
   });
 }
