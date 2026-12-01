@@ -8,6 +8,9 @@ import type {
   TraceModule,
 } from "./types";
 
+/** A module plus the teardown the SDK's `destroy()` calls. */
+type Disposable<T> = T & { dispose: () => void };
+
 /**
  * The SDK a visitor opted out of.
  *
@@ -18,21 +21,23 @@ import type {
  * The modules are written out rather than proxied because a proxy returned `undefined` for value-returning calls
  * (`getAll`, `getTraceHeaders`), and callers legitimately spread those.
  */
-const noopAnalytics: AnalyticsModule = {
+export const noopAnalytics: Disposable<AnalyticsModule> = {
   track: () => undefined,
   pageView: () => undefined,
   identify: () => undefined,
   setContext: () => undefined,
   flush: async () => undefined,
+  dispose: () => undefined,
 };
 
-const noopErrors: ErrorsModule = {
+export const noopErrors: Disposable<ErrorsModule> = {
   capture: () => undefined,
   breadcrumb: () => undefined,
   setUser: () => undefined,
+  dispose: () => undefined,
 };
 
-const noopTrace: TraceModule = {
+export const noopTrace: TraceModule = {
   startSpan: () => ({
     traceId: "",
     spanId: "",
@@ -43,12 +48,12 @@ const noopTrace: TraceModule = {
   flush: async () => undefined,
 };
 
-const noopPerformance: PerformanceModule = {
+export const noopPerformance: PerformanceModule = {
   report: () => undefined,
   reportNavigation: () => undefined,
 };
 
-const noopFlags: FlagsModule = {
+export const noopFlags: FlagsModule = {
   get: () => undefined,
   getAll: () => ({}),
   seed: () => undefined,
@@ -60,12 +65,13 @@ const noopFlags: FlagsModule = {
   getLastError: () => null,
 };
 
-const noopReplay: ReplayModule = {
+export const noopReplay: Disposable<ReplayModule> = {
   start: () => undefined,
   stop: () => undefined,
   mask: () => undefined,
   unmask: () => undefined,
   getSessionId: () => "",
+  dispose: () => undefined,
 };
 
 export function disabledBrowserSDK(): BrowserSDK {

@@ -2,7 +2,14 @@ import { createIdentity } from "./core/identity";
 import { setDebug } from "./core/logger";
 import { isBot, trackingForbidden } from "./core/privacy";
 import { getOrCreateSession } from "./core/session";
-import { disabledBrowserSDK } from "./disabled";
+import {
+  disabledBrowserSDK,
+  noopAnalytics,
+  noopErrors,
+  noopFlags,
+  noopPerformance,
+  noopReplay,
+} from "./disabled";
 import { createAnalyticsModule } from "./modules/analytics";
 import { createErrorsModule } from "./modules/errors";
 import { createFlagsModule } from "./modules/flags";
@@ -70,55 +77,75 @@ export async function init(options: BrowserSDKOptions): Promise<BrowserSDK> {
     flushIntervalMs: options.trace?.flushIntervalMs,
   });
 
-  const analytics = createAnalyticsModule(
-    options.analytics?.endpoint ?? DEFAULT_ANALYTICS_ENDPOINT,
-    getAnalyticsContext,
-    getHeaders,
-    () => identity.getUser(),
-    () => trace.getContext(),
-    options.analytics?.batchSize,
-    options.analytics?.flushIntervalMs,
-  );
+  // Each leaf switches its own subsystem (BSDK-02). Before this, the SDK accepted the options and always constructed the real
+  // module, so "disable telemetry" was a lie for everything except tracing.
+  const analytics =
+    options.analytics?.enabled === false
+      ? noopAnalytics
+      : createAnalyticsModule(
+          options.analytics?.endpoint ?? DEFAULT_ANALYTICS_ENDPOINT,
+          getAnalyticsContext,
+          getHeaders,
+          () => identity.getUser(),
+          () => trace.getContext(),
+          options.analytics?.batchSize,
+          options.analytics?.flushIntervalMs,
+        );
 
-  const errors = createErrorsModule(
-    options.errors?.endpoint ?? DEFAULT_ERRORS_ENDPOINT,
-    () => identity.getSessionId(),
-    () => trace.getContext(),
-    getHeaders,
-    options.errors?.dedupWindowMs,
-    options.errors?.captureConsoleError ?? true,
-  );
+  const errors =
+    options.errors?.enabled === false
+      ? noopErrors
+      : createErrorsModule(
+          options.errors?.endpoint ?? DEFAULT_ERRORS_ENDPOINT,
+          () => identity.getSessionId(),
+          () => trace.getContext(),
+          getHeaders,
+          options.errors?.dedupWindowMs,
+          options.errors?.captureConsoleError ?? true,
+          options.errors?.breadcrumbsEnabled ?? true,
+        );
 
-  const performance = createPerformanceModule(
-    (eventType, meta) => analytics.track(eventType, meta),
-    options.performance?.captureWebVitals ?? true,
-    options.performance?.captureNavigationTiming ?? true,
-    options.performance?.captureResourceTiming ?? true,
-  );
+  const performance =
+    options.performance?.enabled === false
+      ? noopPerformance
+      : createPerformanceModule(
+          (eventType, meta) => analytics.track(eventType, meta),
+          options.performance?.captureWebVitals ?? true,
+          options.performance?.captureNavigationTiming ?? true,
+          options.performance?.captureResourceTiming ?? true,
+        );
 
-  const flags = createFlagsModule(
-    options.flags?.endpoint ?? DEFAULT_FLAGS_ENDPOINT,
-    () => ({
-      subject: { kind: "session" as const, key: identity.getSessionId() },
-      schemaId: analyticsContext.schemaId,
-      variantId: analyticsContext.variantId,
-      contextProperties: Object.fromEntries(
-        Object.entries({
-          pageKey: analyticsContext.pageKey,
-          locale: analyticsContext.locale,
-        }).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
-      ),
-    }),
-    getHeaders,
-  );
+  const flags =
+    options.flags?.enabled === false
+      ? noopFlags
+      : createFlagsModule(
+          options.flags?.endpoint ?? DEFAULT_FLAGS_ENDPOINT,
+          () => ({
+            subject: { kind: "session" as const, key: identity.getSessionId() },
+            schemaId: analyticsContext.schemaId,
+            variantId: analyticsContext.variantId,
+            contextProperties: Object.fromEntries(
+              Object.entries({
+                pageKey: analyticsContext.pageKey,
+                locale: analyticsContext.locale,
+              }).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
+            ),
+          }),
+          getHeaders,
+        );
 
-  const replay = await createReplayModule(
-    options.replay?.endpoint ?? DEFAULT_REPLAY_ENDPOINT,
-    () => identity.getSessionId(),
-    options.replay?.sampleRate ?? 0.05,
-    options.replay?.maskAllInputs ?? true,
-    options.replay?.maxDurationMs ?? 600_000,
-  );
+  // Replay is the one subsystem with a side effect at construction (the recorder starts), so it must short-circuit *before*
+  // the await rather than be swapped afterwards.
+  const replay =
+    options.replay?.enabled === false
+      ? noopReplay
+      : await createReplayModule(
+          options.replay?.endpoint ?? DEFAULT_REPLAY_ENDPOINT,
+          () => identity.getSessionId(),
+          options.replay?.sampleRate ?? 0.05,
+          options.replay?.maskAllInputs ?? true,
+          options.replay?.maxDurationMs ?? 600_000,
+        );
 
   const sdk: BrowserSDK = {
     enabled: true,

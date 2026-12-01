@@ -36,6 +36,7 @@ export function createErrorsModule(
   getHeaders: () => Record<string, string>,
   dedupWindowMs = 60_000,
   captureConsoleError = true,
+  breadcrumbsEnabled = true,
 ): ErrorsModule & { dispose: () => void } {
   const dedupMap = new Map<string, ErrorDedupEntry>();
   const breadcrumbs: ErrorReport["breadcrumbs"] = [];
@@ -74,7 +75,8 @@ export function createErrorsModule(
       message: error.message || "Unknown error",
       stack: sanitizeStack(error.stack || ""),
       type,
-      breadcrumbs: [...breadcrumbs],
+      // A visitor who disabled breadcrumbs gets reports without the trail; the field stays present so consumers can rely on it.
+      breadcrumbs: breadcrumbsEnabled ? [...breadcrumbs] : [],
       url: typeof window !== "undefined" ? window.location.href : "",
       userAgent: typeof navigator !== "undefined" ? navigator.userAgent : "",
       user: user ? { ...user } : undefined,
@@ -124,11 +126,13 @@ export function createErrorsModule(
   const mod: ErrorsModule = {
     capture(error, context) {
       if (!shouldCapture(error.message || "")) return;
-      breadcrumbs.length = 0;
       ingest(buildReport(error, "manual", context));
+      // The trail belongs to the error that just happened; reset after the report snapshotted it.
+      breadcrumbs.length = 0;
     },
 
     breadcrumb(message, data) {
+      if (!breadcrumbsEnabled) return;
       breadcrumbs.push({ message, data, timestamp: Date.now() });
       if (breadcrumbs.length > MAX_BREADCRUMBS) {
         breadcrumbs.shift();
@@ -163,8 +167,8 @@ export function createErrorsModule(
         for (const arg of args) {
           if (arg instanceof Error) {
             if (shouldCapture(arg.message || "")) {
-              breadcrumbs.length = 0;
               ingest(buildReport(arg, "console"));
+              breadcrumbs.length = 0;
             }
           }
         }

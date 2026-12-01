@@ -815,21 +815,21 @@ rather than for a reason.
 
 ## 48. Where the pack stands (generated)
 
-102 of 190 findings are fixed, 63 are partial with a named remainder, 25 are open, and none is unverified. This section is regenerated from `AUDIT-STATUS.json` by `scripts/build-closeout-sections.mjs` — the numbers are computed, not typed.
+103 of 190 findings are fixed, 62 are partial with a named remainder, 25 are open, and none is unverified. This section is regenerated from `AUDIT-STATUS.json` by `scripts/build-closeout-sections.mjs` — the numbers are computed, not typed.
 
 | Severity | Total | Fixed | Partial | Open |
 |---|---|---|---|---|
-| S1 | 37 | 17 | 14 | 6 |
+| S1 | 37 | 18 | 13 | 6 |
 | S2 | 94 | 54 | 27 | 13 |
 | S3 | 54 | 26 | 22 | 6 |
 | S4 | 5 | 5 | 0 | 0 |
-| **total** | **190** | **102** | **63** | **25** |
+| **total** | **190** | **103** | **62** | **25** |
 
-### S1 (6 open, 14 partial)
+### S1 (6 open, 13 partial)
 
 Open: `DOC-01`, `EVAL-10`, `SRV-C-01`, `SRV-CM-03`, `SRV-ID-02`, `WRK-01`.
 
-Partial: `AUTH-02`, `BSDK-02`, `CAT-02`, `CLI-03`, `CON-01`, `EXT-01`, `EXT-02`, `SRV-C-02`, `SRV-CX-03`, `SRV-DO-01`, `SRV-DO-05`, `SRV-EX-01`, `SRV-EX-02`, `SRV-EX-04`.
+Partial: `AUTH-02`, `CAT-02`, `CLI-03`, `CON-01`, `EXT-01`, `EXT-02`, `SRV-C-02`, `SRV-CX-03`, `SRV-DO-01`, `SRV-DO-05`, `SRV-EX-01`, `SRV-EX-02`, `SRV-EX-04`.
 
 Two of them are safety items that a code change cannot close:
 
@@ -845,13 +845,13 @@ Two of them are safety items that a code change cannot close:
 A closure names a test that fails on its parent commit, or states plainly that only a shape could be pinned and why. A row is never marked fixed on a test that passes on the parent — one such claim (`CLI-01`) was caught by review this round and reverted to PARTIAL.
 
 
-## 49. Why 63 findings are PARTIAL, and which need the owner
+## 49. Why 62 findings are PARTIAL, and which need the owner
 
 A PARTIAL row means: **the contained half is fixed, and the rest is named in the row**. It does not mean "nearly done", and it does not usually mean "waiting on the owner".
 
 | Category | Count | What unblocks it |
 |---|---|---|
-| Plain remaining work | 62 | another round |
+| Plain remaining work | 61 | another round |
 | Needs an owner decision | 0 | a choice among options already written down |
 | Blocked by the no-install rule | 0 | permission to run `pnpm install` once |
 | Needs an operational act | 1 | DDL / DB roles, not code |
@@ -872,9 +872,9 @@ Each needs a package to gain a workspace dependency (or an SDK added). I can edi
 
 SRV-DO-04
 
-### Plain work (62)
+### Plain work (61)
 
-AUTH-02, AUTH-08, BSDK-02, BSDK-10, CAT-02, CAT-03, CAT-04, CAT-05, CAT-06, CAT-07, CLI-01, CLI-02, CLI-03, CLI-05, CLI-10, CON-01, CON-02, CON-05, EVAL-08, EVAL-11, EXT-01, EXT-02, EXT-06, EXT-11, EXT-12, LAY-06, SEED-02, SEED-05, SEED-06, SHD-02, SRV-C-02, SRV-C-04, SRV-C-05, SRV-C-08, SRV-C-09, SRV-C-11, SRV-CM-05, SRV-CM-10, SRV-CM-12, SRV-CX-02, SRV-CX-03, SRV-DO-01, SRV-DO-05, SRV-DO-10, SRV-EX-01, SRV-EX-02, SRV-EX-04, SRV-EX-09, SRV-EX-11, SRV-ID-04, SRV-ID-05, SRV-ID-07, SRV-ID-08, SRV-ID-10, SRV-ID-11, VER-03, VER-04, VER-05, VER-06, VER-07, VER-08, WRK-10
+AUTH-02, AUTH-08, BSDK-10, CAT-02, CAT-03, CAT-04, CAT-05, CAT-06, CAT-07, CLI-01, CLI-02, CLI-03, CLI-05, CLI-10, CON-01, CON-02, CON-05, EVAL-08, EVAL-11, EXT-01, EXT-02, EXT-06, EXT-11, EXT-12, LAY-06, SEED-02, SEED-05, SEED-06, SHD-02, SRV-C-02, SRV-C-04, SRV-C-05, SRV-C-08, SRV-C-09, SRV-C-11, SRV-CM-05, SRV-CM-10, SRV-CM-12, SRV-CX-02, SRV-CX-03, SRV-DO-01, SRV-DO-05, SRV-DO-10, SRV-EX-01, SRV-EX-02, SRV-EX-04, SRV-EX-09, SRV-EX-11, SRV-ID-04, SRV-ID-05, SRV-ID-07, SRV-ID-08, SRV-ID-10, SRV-ID-11, VER-03, VER-04, VER-05, VER-06, VER-07, VER-08, WRK-10
 
 ### Also open, and why
 
@@ -882,7 +882,7 @@ AUTH-02, AUTH-08, BSDK-02, BSDK-10, CAT-02, CAT-03, CAT-04, CAT-05, CAT-06, CAT-
 
 ## 50. Grouping the remaining work (generated)
 
-88 rows remain unfixed (63 partial, 25 open). They are not 88 independent jobs: they cluster by shared mechanism, and a cluster can often be closed in one round because the design decision and the test shape are the same.
+87 rows remain unfixed (62 partial, 25 open). They are not 87 independent jobs: they cluster by shared mechanism, and a cluster can often be closed in one round because the design decision and the test shape are the same.
 
 | Cluster | Rows | Members |
 |---|---|---|
@@ -897,7 +897,7 @@ AUTH-02, AUTH-08, BSDK-02, BSDK-10, CAT-02, CAT-03, CAT-04, CAT-05, CAT-06, CAT-
 | Error taxonomy sweep | 1 | `SRV-C-05` |
 | Migration and retry hygiene | 2 | `SRV-EX-06`, `SRV-DO-07` |
 | Single large items | 3 | `EVAL-03`, `SRV-EX-11`, `SRV-C-01` |
-| Gated or singleton (below) | 46 | see the list |
+| Gated or singleton (below) | 45 | see the list |
 
 ### Order within each cluster
 
@@ -926,9 +926,9 @@ AUTH-02, AUTH-08, BSDK-02, BSDK-10, CAT-02, CAT-03, CAT-04, CAT-05, CAT-06, CAT-
 
 The loop is still one issue in flight. A cluster is a plan, not a licence to commit several issues at once. What it changes is that consecutive rounds share a design vocabulary, so the second row in a cluster is faster than the first and its test reuses the first's harness.
 
-### The 46 gated or singleton rows
+### The 45 gated or singleton rows
 
-`AUTH-05`, `AUTH-08`, `BSDK-02`, `BSDK-10`, `CAT-05`, `CLI-01`, `CLI-03`, `CLI-09`, `CON-02`, `CON-05`, `EVAL-08`, `EXT-01`, `EXT-02`, `EXT-12`, `SEED-01`, `SEED-02`, `SHD-02`, `SRV-C-02`, `SRV-C-03`, `SRV-C-04`, `SRV-C-08`, `SRV-CM-03`, `SRV-CM-12`, `SRV-CX-02`, `SRV-CX-09`, `SRV-DO-04`, `SRV-DO-05`, `SRV-DO-08`, `SRV-DO-09`, `SRV-DO-10`, `SRV-DO-12`, `SRV-EX-02`, `SRV-EX-04`, `SRV-EX-08`, `SRV-EX-09`, `SRV-EX-12`, `SRV-ID-02`, `SRV-ID-04`, `SRV-ID-07`, `VER-03`, `VER-05`, `VER-06`, `VER-07`, `VER-08`, `WRK-01`, `WRK-10`
+`AUTH-05`, `AUTH-08`, `BSDK-10`, `CAT-05`, `CLI-01`, `CLI-03`, `CLI-09`, `CON-02`, `CON-05`, `EVAL-08`, `EXT-01`, `EXT-02`, `EXT-12`, `SEED-01`, `SEED-02`, `SHD-02`, `SRV-C-02`, `SRV-C-03`, `SRV-C-04`, `SRV-C-08`, `SRV-CM-03`, `SRV-CM-12`, `SRV-CX-02`, `SRV-CX-09`, `SRV-DO-04`, `SRV-DO-05`, `SRV-DO-08`, `SRV-DO-09`, `SRV-DO-10`, `SRV-DO-12`, `SRV-EX-02`, `SRV-EX-04`, `SRV-EX-08`, `SRV-EX-09`, `SRV-EX-12`, `SRV-ID-02`, `SRV-ID-04`, `SRV-ID-07`, `VER-03`, `VER-05`, `VER-06`, `VER-07`, `VER-08`, `WRK-01`, `WRK-10`
 
 Each is gated on the owner (see §49) or is a small singleton that will be taken in sequence. None of them is forgotten: this list is generated from the register, so a row cannot fall out of the plan by being overlooked.
 
@@ -948,6 +948,7 @@ ones — work I started, or found, without an owner decision — separate from t
 | `auth/scope` still receives `Database` | `domains/auth/scope/deps.ts` | extracting `ScopeStore` means rewriting the security tests; option (a) in §10 |
 | `DocumentStorage` is a ~30-method repository over one shared table | `domains/documents/ports/storage.ts` | type-scoped repositories are the correct shape but multi-round (B4) |
 | **Discovered 2026-12-01: re-seeding a profile replaces a tenant's published `home`, including an editor's saved changes** | `packages/seeding/src/profiles/*`, `upsertLayout` | Not a bug in the key (replacing the same key is correct) but an undefined **policy**: should a re-seed be allowed on a tenant with published edits, warn, or skip? Raised while deciding `LAY-06`, recorded here rather than folded into it. |
+| **Discovered 2026-12-01: error reports never carried a breadcrumb trail** | `browser-sdk/src/modules/errors.ts` | Every capture path reset `breadcrumbs` **before** `buildReport()`, so the field shipped as `[]` always — found while wiring `errors.breadcrumbsEnabled` (BSDK-02), whose new test would otherwise have been vacuous. Fixed in the same round (snapshot then reset) and covered by a test that fails on the parent; noted here because the row's subject was the dead leaves. |
 | **Discovered 2026-12-01: the LLM-provider vocabulary has two spellings** | `server/domains/secrets/service.ts` (`LLM_PROVIDERS`), `agent/mastra/resolve-planner-model.ts` (same list), `integrations/ports.ts` (`LlmProviderName`) and `client/src/auth/integrations-settings.ts` | Found while moving the comms vocabulary (SHD-01): the same closed list is declared twice and typed twice, so a third provider would need four edits. Same class as SHD-01, not in its scope — the comms move is the precedent for fixing it. |
 | **Discovered 2026-12-01: tenants cannot enable/disable an integration provider, only connect it** | `client/src/admin/components/integrations/IntegrationsOAuthForm.tsx`, tenant settings `integrations` | Raised while deciding `SRV-CM-12`: the catalogue codes which operations exist, but a tenant has no switch to say "this provider is not allowed here". Queued as `PLAN-DECIDED-WORK.md` §K — one `enabled` toggle per provider row, enforced in `integrations.call`, built through the spec-driven UI pipeline (layout document → edge schema → json-render, flat props), not as a hand-written route. |
 
