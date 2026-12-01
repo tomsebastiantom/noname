@@ -131,6 +131,8 @@ import {
   createWorkflowsDomain,
   WORKFLOW_SWEEP_LIMIT,
 } from "./domains/workflows";
+import { createWorkflowExportHandler } from "./domains/workflows/export-handler";
+import type { ExportHandler } from "./domains/workflows/ports";
 import { createDatabase } from "./drizzle";
 import { setAgentGrantResolver } from "./platform/agent-grant-resolver";
 import { setAgentIdentityResolver } from "./platform/agent-registry-resolver";
@@ -525,15 +527,7 @@ export async function createApp(): Promise<Hono> {
 
   // WORKFLOW P0+P1: the published contract (capabilities + validate) and the run record. The two
   // effects a step may have are injected here — the runner never imports comms or audiences.
-  let reportsExportHandler:
-    | ((request: {
-        orgId: string;
-        dataset: string;
-        filters?: Record<string, string>;
-        idempotencyKey: string;
-        workflowRunId: string;
-      }) => Promise<{ exportId: string; downloadUrl: string; rowCount: number; expiresAt: string }>)
-    | null = null;
+  let reportsExportHandler: ExportHandler | null = null;
   const workflows = createWorkflowsDomain({
     store: createWorkflowPostgresStore(db),
     ports: {
@@ -893,29 +887,17 @@ export async function createApp(): Promise<Hono> {
   });
   app.route("/api/reports", reports.routes);
 
-  reportsExportHandler = async (request) => {
-    // Fail closed: this seam carries no actor permissions, so a workflow cannot export a dataset its
-    // actor was never granted. Restoring workflow exports requires the run actor's permissions in the
-    // step context (decision recorded in FINDINGS-STATUS); until then it fails visibly.
-    const exportRow = await reports.service.createExport(
-      request.orgId,
-      "workflow",
-      {
-        dataset: request.dataset,
-        ...(request.filters ? { filters: request.filters } : {}),
-        idempotencyKey: request.idempotencyKey,
-      },
-      [],
-    );
-    const link = await reports.service.downloadLink(request.orgId, exportRow.id, []);
-    const base = process.env.PUBLIC_APP_URL?.replace(/\/$/, "") ?? "";
-    return {
-      exportId: exportRow.id,
-      downloadUrl: `${base}${link.url}`,
-      rowCount: exportRow.rowCount,
-      expiresAt: link.expiresAt.toISOString(),
-    };
-  };
+  // The seam requires `WORKFLOW_EXPORT` from the permissions recorded on the run, and the reports service still requires the
+  // dataset's own permission — a workflow cannot export data its actor could not read (SRV-DO-05).
+  reportsExportHandler = createWorkflowExportHandler({
+    createExport: (orgId, createdBy, input, actorPermissions) =>
+      reports.service.createExport(orgId, createdBy, input, actorPermissions),
+    downloadLink: async (orgId, exportId, actorPermissions) => {
+      const link = await reports.service.downloadLink(orgId, exportId, actorPermissions);
+      return { url: link.url, expiresAt: link.expiresAt.toISOString() };
+    },
+    publicAppUrl: process.env.PUBLIC_APP_URL,
+  });
 
   /**
    * Retention sweep: everything soft-deleted longer than RETENTION_DAYS.

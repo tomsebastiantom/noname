@@ -1,4 +1,4 @@
-import { PERMISSIONS } from "@noname/auth";
+import { PERMISSIONS, type PermissionKey } from "@noname/auth";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
@@ -32,12 +32,15 @@ export function createWorkflowsRoutes(service?: WorkflowService) {
   /** Writes need the definition permission and an org; the actor id goes into the definition row. */
   const authorizeWriter = async (
     c: Context,
-  ): Promise<{ orgId: string; userId: string } | Response> => {
+  ): Promise<
+    { orgId: string; userId: string; permissions: readonly PermissionKey[] } | Response
+  > => {
     const auth = await requirePermission(c, PERMISSIONS.MACHINES_DEFINE);
     if (auth instanceof Response) return auth;
     const orgId = getOrgId(c);
     if (!orgId) return c.json({ error: "org id required" }, 400);
-    return { orgId, userId: auth.userId };
+    // Carried onto the run so a later `export` step can be authorised without a request (SRV-DO-05).
+    return { orgId, userId: auth.userId, permissions: auth.permissions };
   };
   const unavailable = (c: Context) =>
     c.json({ error: "The workflow runner is not configured on this deployment" }, 503);
@@ -120,7 +123,10 @@ export function createWorkflowsRoutes(service?: WorkflowService) {
     if (!parsed.success) {
       return c.json({ error: "Invalid run request", details: parsed.error.flatten() }, 400);
     }
-    return respond(c, await service.startRun(actor.orgId, actor.userId, parsed.data));
+    return respond(
+      c,
+      await service.startRun(actor.orgId, actor.userId, parsed.data, actor.permissions),
+    );
   });
 
   routes.get("/runs/:id", async (c) => {

@@ -42,6 +42,13 @@ describe("permissions", () => {
     expect(perms).not.toContain(PERMISSIONS.ANALYTICS_VIEW);
   });
 
+  it("gives workflow export to the role that can start runs, not to a viewer", () => {
+    // SRV-DO-05: `POST /api/workflows/runs` requires machines:define, and a run records its actor permissions. Admin holds every
+    // tenant permission (including the new key); the analyst cannot start a run, so granting it there would be inert.
+    expect(expandPermissions(["admin"])).toContain(PERMISSIONS.WORKFLOW_EXPORT);
+    expect(expandPermissions(["analyst"])).not.toContain(PERMISSIONS.WORKFLOW_EXPORT);
+    expect(expandPermissions(["customer"])).not.toContain(PERMISSIONS.WORKFLOW_EXPORT);
+  });
   it("analyst can view orders but cannot manage them", () => {
     const perms = expandPermissions(["analyst"]);
     expect(perms).toContain(PERMISSIONS.COMMERCE_ORDERS_VIEW);

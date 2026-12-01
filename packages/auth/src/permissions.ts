@@ -49,6 +49,11 @@ export const PERMISSIONS = {
   REPORTS_READ: "reports:read",
   /** Create and revoke report exports. Separate from read: producing a file is an exfiltration-shaped act. */
   REPORTS_EXPORT: "reports:export",
+  /**
+   * A workflow run may produce a file from its data (SRV-DO-05). Separate from any dataset read: the reports service checks the
+   * dataset permission too, so this key authorises the *act of exporting*, not access to the data.
+   */
+  WORKFLOW_EXPORT: "workflow:export",
   /** Platform-only: read releases across tenants. */
   RELEASES_PLATFORM_READ: "releases:platform_read",
   /** Platform-only: promote/rollback releases across tenants. */

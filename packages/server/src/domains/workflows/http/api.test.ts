@@ -193,6 +193,8 @@ describe("workflow definitions and runs (P1)", () => {
       "org-1",
       "admin-1",
       expect.objectContaining({ name: "order-thanks" }),
+      // The actor permissions ride onto the run so a later export step can be authorised (SRV-DO-05).
+      expect.any(Array),
     );
 
     const view = await app(service).request("/api/workflows/runs/run-1");

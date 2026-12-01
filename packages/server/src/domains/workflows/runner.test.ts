@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { DomainError } from "../../platform/domain-error";
 import type { WorkflowDocument } from "./document";
 import { createMemoryWorkflowStore } from "./memory-store";
 import type { WorkflowDefinitionRow, WorkflowRunnerPorts, WorkflowRunRow } from "./ports";
@@ -26,6 +27,7 @@ async function start(
   store: ReturnType<typeof createMemoryWorkflowStore>,
   document: WorkflowDocument,
   input: Record<string, unknown> = {},
+  actorPermissions: readonly string[] = [],
 ): Promise<WorkflowRunRow> {
   return store.createRun({
     orgId: ORG,
@@ -35,6 +37,7 @@ async function start(
     driver: "durable",
     currentStep: document.steps[0]?.id ?? null,
     input,
+    actorPermissions,
   });
 }
 
@@ -626,6 +629,35 @@ describe("workflow runner (P1)", () => {
     );
   });
 
+  it("fails an export step visibly, carrying the domain code", async () => {
+    const document = {
+      name: "daily-orders",
+      trigger: { event: "order.paid" },
+      steps: [{ id: "report", export: { dataset: "forms.submissions" } }],
+    };
+    const store = createMemoryWorkflowStore();
+    const run = await start(store, document);
+    const refusing = vi.fn(async () => {
+      throw new DomainError(
+        "Workflow export requires the workflow:export permission",
+        "FORBIDDEN",
+        403,
+      );
+    });
+
+    const result = await advance(run, definition(document), {
+      store,
+      ports: ports(),
+      now: () => T0,
+      export: refusing,
+    });
+
+    // Visible in the run record, and diagnosable: the code survives instead of being flattened into prose.
+    expect(result.status).toBe("failed");
+    expect(result.error).toContain("FORBIDDEN");
+    expect(result.error).toContain("workflow:export");
+  });
+
   it("runs an export step, records its facts and keys it by run+step", async () => {
     const document = {
       name: "daily-orders",
@@ -642,7 +674,8 @@ describe("workflow runner (P1)", () => {
       rowCount: 42,
       expiresAt: "2026-11-27T00:00:00.000Z",
     }));
-    const run = await start(store, document);
+    const actorPermissions = ["workflow:export", "content:draft_write"];
+    const run = await start(store, document, {}, actorPermissions);
 
     const result = await advance(run, definition(document), {
       store,
@@ -652,6 +685,8 @@ describe("workflow runner (P1)", () => {
     });
 
     expect(result.status).toBe("done");
+    // The run's recorded permissions reach the seam, which is what the two-gate check runs against after a restart (SRV-DO-05).
+    expect(exportHandler).toHaveBeenCalledWith(expect.objectContaining({ actorPermissions }));
     expect(result.facts.report).toEqual({
       exportId: "export-1",
       downloadUrl: "/api/reports/download/token",

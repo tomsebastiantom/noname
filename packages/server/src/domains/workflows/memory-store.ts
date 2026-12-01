@@ -85,6 +85,7 @@ export function createMemoryWorkflowStore(): WorkflowRunStore {
         awaitedEvent: null,
         attempt: 0,
         stepCount: 0,
+        actorPermissions: input.actorPermissions ?? [],
         parentRunId: input.parentRunId ?? null,
         parentStepId: input.parentStepId ?? null,
         leaseToken: null,

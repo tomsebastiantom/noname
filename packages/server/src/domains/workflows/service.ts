@@ -1,3 +1,4 @@
+import type { PermissionKey } from "@noname/auth";
 import { validateWorkflowDocument, type WorkflowDriver, type WorkflowIssue } from "./document";
 import type {
   ExportHandler,
@@ -54,6 +55,11 @@ export interface WorkflowService {
     orgId: string,
     actorId: string,
     input: StartRunInput,
+    /**
+     * The actor's permissions, recorded on the run so a later `export` step can be authorised (SRV-DO-05). Required: a run started
+     * without them can never export, so forgetting one is a caller bug rather than a silent default.
+     */
+    actorPermissions: readonly PermissionKey[],
   ): Promise<WorkflowOperation<WorkflowRunView>>;
   getRun(orgId: string, runId: string): Promise<WorkflowRunView | null>;
   resumeRun(orgId: string, runId: string): Promise<WorkflowOperation<WorkflowRunView>>;
@@ -192,6 +198,9 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
     const first = validated.document.steps[0];
     if (!first) throw new Error(`"${request.name}" has no steps`);
 
+    // A child run has no request of its own: it inherits the parent run's recorded permissions (SRV-DO-05).
+    const parentRun = await deps.store.getRun(request.orgId, request.parentRunId);
+
     const existing = await deps.store.findChildRun(
       request.orgId,
       request.parentRunId,
@@ -215,6 +224,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       input: request.input,
       parentRunId: request.parentRunId,
       parentStepId: request.parentStepId,
+      actorPermissions: parentRun?.actorPermissions ?? [],
     });
     const view = await advanceAndView(request.orgId, child);
     return {
@@ -302,7 +312,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       return deps.store.listDefinitions(orgId);
     },
 
-    async startRun(orgId, _actorId, input) {
+    async startRun(orgId, _actorId, input, actorPermissions) {
       const definition = await deps.store.findPublishedByName(orgId, input.name);
       if (!definition) {
         return { ok: false, status: 404, error: `No published workflow named "${input.name}"` };
@@ -324,6 +334,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       }
       const run = await deps.store.createRun({
         orgId,
+        actorPermissions,
         definitionId: definition.id,
         name: definition.name,
         version: definition.version,

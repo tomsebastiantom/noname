@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isPermissionKey } from "@noname/auth";
 import { and, asc, desc, eq, lte, sql } from "drizzle-orm";
 import type { Database } from "../../drizzle";
 import type { WorkflowDocument } from "./document";
@@ -115,6 +116,7 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
           input: input.input,
           parentRunId: input.parentRunId ?? null,
           parentStepId: input.parentStepId ?? null,
+          actorPermissions: [...(input.actorPermissions ?? [])],
         })
         .returning();
       if (!row) throw new Error("workflow run insert returned no row");
@@ -387,6 +389,7 @@ function toRunFromRaw(row: Record<string, unknown>): WorkflowRunRow {
     awaitedEvent: (row.awaited_event ?? null) as WorkflowRunRow["awaitedEvent"],
     attempt: Number(row.attempt ?? 0),
     stepCount: Number(row.step_count ?? 0),
+    actorPermissions: ((row.actor_permissions as string[] | null) ?? []).filter(isPermissionKey),
     parentRunId: (row.parent_run_id as string | null) ?? null,
     parentStepId: (row.parent_step_id as string | null) ?? null,
     leaseToken: (row.lease_token as string | null) ?? null,
@@ -427,6 +430,7 @@ function toRun(row: RunRow): WorkflowRunRow {
     awaitedEvent: (row.awaitedEvent ?? null) as WorkflowRunRow["awaitedEvent"],
     attempt: row.attempt,
     stepCount: row.stepCount,
+    actorPermissions: (row.actorPermissions ?? []).filter(isPermissionKey),
     parentRunId: row.parentRunId,
     parentStepId: row.parentStepId,
     leaseToken: row.leaseToken,

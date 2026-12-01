@@ -1,3 +1,4 @@
+import type { PermissionKey } from "@noname/auth";
 import type { WorkflowDocument, WorkflowDriver } from "./document";
 
 /** RFC-WORKFLOW-002 §2. `waiting` is the only state the scanner looks at. */
@@ -44,6 +45,8 @@ export interface WorkflowRunRow {
   awaitedEvent: AwaitedEvent | null;
   attempt: number;
   stepCount: number;
+  /** Permissions of the actor that started the run; empty when unknown (older runs), which fails export closed. */
+  actorPermissions: readonly PermissionKey[];
   /** Set when this run was started by a `workflow` step; used for the depth guard. */
   parentRunId: string | null;
   parentStepId: string | null;
@@ -102,6 +105,8 @@ export interface CreateRunInput {
   /** Set when a `workflow` step started this run. */
   parentRunId?: string | null;
   parentStepId?: string | null;
+  /** Permissions the starting actor held; a child run inherits its parent's. */
+  actorPermissions?: readonly PermissionKey[];
 }
 
 export interface WorkflowRunStore {
@@ -215,6 +220,11 @@ export interface ExportRequest {
   filters?: Record<string, string>;
   idempotencyKey: string;
   workflowRunId: string;
+  /**
+   * The run actor's permissions (SRV-DO-05). The handler requires `WORKFLOW_EXPORT` from this list and the reports service additionally
+   * requires the dataset's own permission, so a workflow cannot export data its actor could not read.
+   */
+  actorPermissions: readonly PermissionKey[];
 }
 
 export interface ExportResult {

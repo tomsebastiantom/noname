@@ -1,3 +1,5 @@
+import type { PermissionKey } from "@noname/auth";
+import { DomainError } from "../../platform/domain-error";
 import {
   durationToMs,
   END_TARGET,
@@ -78,6 +80,8 @@ interface StepContext {
   attempt: number;
   /** Steps completed so far — the stable half of the send idempotency key (see executeSend). */
   stepCount: number;
+  /** The run actor's permissions, recorded at start so an export step can be authorised after a restart. */
+  actorPermissions: readonly PermissionKey[];
   /** Set inside a `foreach`: the item index, so two sends in one loop cannot share an idempotency key. */
   iteration?: string;
   input: Record<string, unknown>;
@@ -184,6 +188,7 @@ export async function advance(
       runId: run.id,
       attempt: run.attempt,
       stepCount: run.stepCount,
+      actorPermissions: run.actorPermissions ?? [],
       input: run.input,
       facts: run.facts,
       ports: deps.ports,
@@ -468,6 +473,7 @@ const EXECUTORS: Record<WorkflowStepType, StepExecutor> = {
         // A resumed run reuses the export row instead of writing a second file (REPORTS-001 §8.1).
         idempotencyKey: `${context.runId}:${step.id}`,
         workflowRunId: context.runId,
+        actorPermissions: context.actorPermissions,
       });
       return {
         kind: "next",
@@ -483,7 +489,9 @@ const EXECUTORS: Record<WorkflowStepType, StepExecutor> = {
         details: { exportId: result.exportId, rowCount: result.rowCount },
       };
     } catch (cause) {
-      return { kind: "fail", error: `export: ${messageOf(cause)}` };
+      // Carry the domain code: "FORBIDDEN export: …" is what makes the failure diagnosable from the run record.
+      const code = cause instanceof DomainError ? `${cause.code} ` : "";
+      return { kind: "fail", error: `export: ${code}${messageOf(cause)}` };
     }
   },
   switch: (step, context) => {

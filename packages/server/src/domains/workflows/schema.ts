@@ -60,6 +60,11 @@ export const workflowRuns = pgTable(
     /** `await` stores what it is waiting for, so an event can resolve the run by that pair. */
     awaitedEvent: jsonb("awaited_event"),
     attempt: integer("attempt").notNull().default(0),
+    /**
+     * The permissions the starting actor held (SRV-DO-05). A resumed run has no request, so an `export` step can only be authorised
+     * against what was recorded at start. Empty for runs created before this column existed: those fail closed.
+     */
+    actorPermissions: jsonb("actor_permissions").$type<string[]>().notNull().default([]),
     stepCount: integer("step_count").notNull().default(0),
     /** A `workflow` step's child run: the parent link is also the depth guard for nesting. */
     parentRunId: uuid("parent_run_id"),
