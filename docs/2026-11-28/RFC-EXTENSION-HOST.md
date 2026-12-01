@@ -1,8 +1,20 @@
 # RFC — Extension host for tenant-authored UI (`EXT-01`)
 
-**Status:** RFC accepted as the design; **feature disabled until it is implemented** (decision 2026-12-01: option (c) now, the host below is
-the path to re-enable). Implementation is a multi-round project and is not scheduled; this document exists so the decision is a plan rather
-than a parked worry.
+**Status: options open.** What is decided (2026-12-01) is only the current state: **tenant bundles are disabled (option c)**. This document
+records the options and **proposes (b)**; the owner has *not* chosen (b), and choosing it — or (a), or staying on (c) indefinitely — is an
+open question. Nothing below is a commitment to build the host.
+
+## Decision status (explicit, so nobody reads this as approved scope)
+
+| option | status |
+|---|---|
+| **(c) keep tenant bundles disabled** | **in force today.** Zero risk; the capability is withdrawn. |
+| **(b) sandboxed iframe + `postMessage` + CSP** | **proposed here, not decided.** The design below is what it *would* take; it is not agreed. |
+| **(a) subdomain per tenant** | **not decided, and not recommended as the primary fix** (see below). |
+| **Never re-enable** | a legitimate option: if no tenant ever authors a pack, (c) is the correct permanent state. |
+
+Re-opening requires a decision, not this document. What would inform it: a tenant asking for authored UI, an estimate of (b)'s cost against
+that demand, and whether `EXT-02`'s private/signed delivery has landed (it is a prerequisite for any re-enable).
 
 ## Problem
 
@@ -30,7 +42,7 @@ tenant's own build — so a manifest write cannot point the client at an arbitra
 | **(b) Sandboxed iframe + versioned `postMessage` + CSP** | **Target design.** One domain, real origin boundary, explicit protocol. |
 | **(c) Disable tenant bundles until the host exists** | **Current state.** Zero risk today; the capability has no verified external user (only first-party demo/commerce packs). |
 
-## Target design (b)
+## Proposed design for (b) — not decided
 
 ```
 ┌──────────────────────────── host page (trusted origin) ─────────────────────────────┐
@@ -96,7 +108,8 @@ frame only. Images/fonts come from the pack's own signed URL, never from the adm
 - **`allow-same-origin` "for convenience"**: it collapses the sandbox entirely.
 - **Subdomain-only isolation without moving the app**: leaves the pack on the same origin as the session.
 
-## Current state (decision 2026-12-01)
+## Current state (the only decision so far, 2026-12-01)
 
-Tenant bundles are **disabled** (`EXT-01 = c`). The trigger to reopen is this RFC's step 2–5 completing; until then `manifest.private` is not
-emitted, the client's remote loader is unreachable in production, and the finding stays PARTIAL with this document as its plan.
+Tenant bundles are **disabled** (`EXT-01 = c`). Nothing further is decided: whether to build (b), prefer (a), or keep packs disabled for good
+remains the owner's call, and this document is the evaluation material for that call rather than an approved plan. Until a decision is taken,
+`manifest.private` is not emitted, the client's remote loader is unreachable in production, and the finding stays PARTIAL.
