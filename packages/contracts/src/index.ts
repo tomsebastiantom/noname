@@ -186,6 +186,23 @@ export {
   notificationWebhookAckDtoSchema,
 } from "./notifications";
 export {
+  type ReleaseArtifactDto,
+  type ReleaseDeployResultDto,
+  type ReleaseDto,
+  releaseArtifactDtoSchema,
+  releaseChannelDtoSchema,
+  releaseChannelsDtoSchema,
+  releaseDeployResultDtoSchema,
+  releaseDeployRowDtoSchema,
+  releaseDtoSchema,
+  releaseEnvironmentDtoSchema,
+  releaseEnvironmentsDtoSchema,
+  releasePruneResultDtoSchema,
+  releaseRouteTable,
+  releasesDtoSchema,
+  tenantReleasePointerDtoSchema,
+} from "./release";
+export {
   type ReportExport,
   type ReportSpec,
   reportDownloadLinkSchema,

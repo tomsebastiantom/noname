@@ -1,7 +1,9 @@
 import { PERMISSIONS } from "@noname/auth";
+import { releaseRouteTable } from "@noname/contracts";
 import { Hono } from "hono";
 import { z } from "zod";
 import { getOrgId, getUserId } from "../../../platform/org";
+import { parseWire } from "../../../platform/parsed-response";
 import { created, ok } from "../../../platform/respond";
 import { denyUnless, requirePlatformOperator } from "../../auth/http/middleware";
 import { assertMigrationsPromotable } from "../migration-policy";
@@ -102,13 +104,16 @@ export function createReleaseRoutes(
       parsed.data,
       getUserId(c)?.trim() || "system",
     );
-    return created(c, release);
+    return created(c, parseWire(releaseRouteTable.create.response, release, "release"));
   });
 
   routes.get("/", async (c) => {
     const denied = await denyUnless(c, PERMISSIONS.RELEASES_READ);
     if (denied) return denied;
-    return ok(c, await service.list(getOrgId(c)));
+    return ok(
+      c,
+      parseWire(releaseRouteTable.list.response, await service.list(getOrgId(c)), "releases"),
+    );
   });
 
   routes.post("/prune", async (c) => {
@@ -118,7 +123,14 @@ export function createReleaseRoutes(
     if (!parsed.success) {
       return c.json({ error: "Invalid prune request", details: parsed.error.flatten() }, 400);
     }
-    return ok(c, await retention.prune(getOrgId(c), parsed.data.keep));
+    return ok(
+      c,
+      parseWire(
+        releaseRouteTable.prune.response,
+        await retention.prune(getOrgId(c), parsed.data.keep),
+        "release prune",
+      ),
+    );
   });
 
   /**
@@ -224,19 +236,40 @@ export function createReleaseRoutes(
       eligible: results.filter((row) => row.status === "eligible").length,
     };
 
-    return ok(c, { releaseId: release.id, dryRun, summary, results });
+    return ok(
+      c,
+      parseWire(
+        releaseRouteTable.deploy.response,
+        { releaseId: release.id, dryRun, summary, results },
+        "release deploy",
+      ),
+    );
   });
 
   routes.get("/pointer", async (c) => {
     const denied = await denyUnless(c, PERMISSIONS.RELEASES_READ);
     if (denied) return denied;
-    return ok(c, await pointer.get(getOrgId(c)));
+    return ok(
+      c,
+      parseWire(
+        releaseRouteTable.pointer.response,
+        await pointer.get(getOrgId(c)),
+        "release pointer",
+      ),
+    );
   });
 
   routes.post("/pointer/rollback", async (c) => {
     const denied = await denyUnless(c, PERMISSIONS.RELEASES_WRITE);
     if (denied) return denied;
-    return ok(c, await pointer.rollback(getOrgId(c), getUserId(c)?.trim() || "system"));
+    return ok(
+      c,
+      parseWire(
+        releaseRouteTable.pointerRollback.response,
+        await pointer.rollback(getOrgId(c), getUserId(c)?.trim() || "system"),
+        "release pointer rollback",
+      ),
+    );
   });
 
   routes.post("/pointer/channel", async (c) => {
@@ -246,10 +279,14 @@ export function createReleaseRoutes(
     if (!parsed.success) return c.json({ error: "Invalid channel assignment" }, 400);
     return ok(
       c,
-      await pointer.assignChannel(
-        getOrgId(c),
-        parsed.data.channel,
-        getUserId(c)?.trim() || "system",
+      parseWire(
+        releaseRouteTable.pointerAssignChannel.response,
+        await pointer.assignChannel(
+          getOrgId(c),
+          parsed.data.channel,
+          getUserId(c)?.trim() || "system",
+        ),
+        "release pointer channel",
       ),
     );
   });
@@ -257,13 +294,27 @@ export function createReleaseRoutes(
   routes.delete("/pointer/channel", async (c) => {
     const denied = await denyUnless(c, PERMISSIONS.RELEASES_WRITE);
     if (denied) return denied;
-    return ok(c, await pointer.clearChannel(getOrgId(c), getUserId(c)?.trim() || "system"));
+    return ok(
+      c,
+      parseWire(
+        releaseRouteTable.pointerClearChannel.response,
+        await pointer.clearChannel(getOrgId(c), getUserId(c)?.trim() || "system"),
+        "release pointer clear channel",
+      ),
+    );
   });
 
   routes.get("/channels", async (c) => {
     const denied = await denyUnless(c, PERMISSIONS.RELEASES_READ);
     if (denied) return denied;
-    return ok(c, await channels.list(getOrgId(c)));
+    return ok(
+      c,
+      parseWire(
+        releaseRouteTable.channels.response,
+        await channels.list(getOrgId(c)),
+        "release channels",
+      ),
+    );
   });
 
   routes.post("/channels/:channel/activate", async (c) => {
@@ -273,11 +324,15 @@ export function createReleaseRoutes(
     if (!parsed.success) return c.json({ error: "Invalid channel activation" }, 400);
     return ok(
       c,
-      await channels.activate(
-        getOrgId(c),
-        c.req.param("channel"),
-        parsed.data.releaseId,
-        getUserId(c)?.trim() || "system",
+      parseWire(
+        releaseRouteTable.channelActivate.response,
+        await channels.activate(
+          getOrgId(c),
+          c.req.param("channel"),
+          parsed.data.releaseId,
+          getUserId(c)?.trim() || "system",
+        ),
+        "release channel",
       ),
     );
   });
@@ -287,10 +342,14 @@ export function createReleaseRoutes(
     if (denied) return denied;
     return ok(
       c,
-      await channels.rollback(
-        getOrgId(c),
-        c.req.param("channel"),
-        getUserId(c)?.trim() || "system",
+      parseWire(
+        releaseRouteTable.channelRollback.response,
+        await channels.rollback(
+          getOrgId(c),
+          c.req.param("channel"),
+          getUserId(c)?.trim() || "system",
+        ),
+        "release channel",
       ),
     );
   });
@@ -298,7 +357,14 @@ export function createReleaseRoutes(
   routes.get("/environments", async (c) => {
     const denied = await denyUnless(c, PERMISSIONS.RELEASES_READ);
     if (denied) return denied;
-    return ok(c, await environments.list(getOrgId(c)));
+    return ok(
+      c,
+      parseWire(
+        releaseRouteTable.environments.response,
+        await environments.list(getOrgId(c)),
+        "release environments",
+      ),
+    );
   });
 
   routes.post("/environments/:name/rollback", async (c) => {
@@ -306,10 +372,14 @@ export function createReleaseRoutes(
     if (denied) return denied;
     return ok(
       c,
-      await environments.rollback(
-        getOrgId(c),
-        c.req.param("name"),
-        getUserId(c)?.trim() || "system",
+      parseWire(
+        releaseRouteTable.environmentRollback.response,
+        await environments.rollback(
+          getOrgId(c),
+          c.req.param("name"),
+          getUserId(c)?.trim() || "system",
+        ),
+        "release environment",
       ),
     );
   });
@@ -319,7 +389,15 @@ export function createReleaseRoutes(
     if (denied) return denied;
     return ok(
       c,
-      await environments.preview(getOrgId(c), c.req.param("id"), getUserId(c)?.trim() || "system"),
+      parseWire(
+        releaseRouteTable.environmentPreview.response,
+        await environments.preview(
+          getOrgId(c),
+          c.req.param("id"),
+          getUserId(c)?.trim() || "system",
+        ),
+        "release environment",
+      ),
     );
   });
 
@@ -332,11 +410,15 @@ export function createReleaseRoutes(
     }
     return ok(
       c,
-      await environments.activate(
-        getOrgId(c),
-        c.req.param("id"),
-        parsed.data.environment,
-        getUserId(c)?.trim() || "system",
+      parseWire(
+        releaseRouteTable.environmentActivate.response,
+        await environments.activate(
+          getOrgId(c),
+          c.req.param("id"),
+          parsed.data.environment,
+          getUserId(c)?.trim() || "system",
+        ),
+        "release environment",
       ),
     );
   });
@@ -346,20 +428,38 @@ export function createReleaseRoutes(
     if (denied) return denied;
     return ok(
       c,
-      await pointer.promote(getOrgId(c), c.req.param("id"), getUserId(c)?.trim() || "system"),
+      parseWire(
+        releaseRouteTable.pointerPromote.response,
+        await pointer.promote(getOrgId(c), c.req.param("id"), getUserId(c)?.trim() || "system"),
+        "release pointer",
+      ),
     );
   });
 
   routes.post("/:id/ready", async (c) => {
     const denied = await denyUnless(c, PERMISSIONS.RELEASES_WRITE);
     if (denied) return denied;
-    return ok(c, await service.markReady(getOrgId(c), c.req.param("id")));
+    return ok(
+      c,
+      parseWire(
+        releaseRouteTable.markReady.response,
+        await service.markReady(getOrgId(c), c.req.param("id")),
+        "release",
+      ),
+    );
   });
 
   routes.get("/:id", async (c) => {
     const denied = await denyUnless(c, PERMISSIONS.RELEASES_READ);
     if (denied) return denied;
-    return ok(c, await service.get(getOrgId(c), c.req.param("id")));
+    return ok(
+      c,
+      parseWire(
+        releaseRouteTable.get.response,
+        await service.get(getOrgId(c), c.req.param("id")),
+        "release",
+      ),
+    );
   });
 
   return routes;

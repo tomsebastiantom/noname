@@ -232,7 +232,7 @@
   "packages/server/src/domains/release/http/api.ts": {
     "routes": 18,
     "responders": 18,
-    "parsed": 0
+    "parsed": 18
   },
   "packages/server/src/domains/reports/http/routes.ts": {
     "routes": 5,
