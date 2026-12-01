@@ -6,15 +6,6 @@
  */
 export { coerceScalarString } from "./coerce-scalar-string";
 export {
-  COMMS_EMAIL_PROVIDERS,
-  COMMS_PROVIDERS,
-  COMMS_SMS_PROVIDERS,
-  type CommsEmailProviderName,
-  type CommsProviderName,
-  type CommsSmsProviderName,
-  isCommsProviderName,
-} from "./comms-providers";
-export {
   assertValidStoreSlug,
   normalizeStoreSlug,
   storeSlugFromHost,

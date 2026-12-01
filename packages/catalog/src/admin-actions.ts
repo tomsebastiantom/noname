@@ -1,4 +1,4 @@
-import { COMMS_PROVIDERS } from "@noname/shared";
+import { commsProviderSchema } from "@noname/contracts";
 import { z } from "zod";
 
 export const adminActionSchemas = {
@@ -444,7 +444,7 @@ export const adminActionSchemas = {
   },
   saveIntegrationsComms: {
     params: z.object({
-      emailProvider: z.enum(COMMS_PROVIDERS),
+      emailProvider: commsProviderSchema,
       apiKey: z.string().optional(),
       fromEmail: z.string().email().optional(),
       fromName: z.string().optional(),

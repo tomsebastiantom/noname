@@ -367,7 +367,8 @@ point is that a provider vocabulary is a contract, not kernel code. Options:
     finding stands;
 (c) definitions stay in shared, contracts re-export them — a re-export shim, which the rules forbid.
 
-Parked: (a) is right, but it cannot be completed without pnpm install.
+Resolved 2026-12-01: the install was authorised, so (a) was implemented — the vocabulary now lives in `@noname/contracts/src/comms.ts`; the
+shared copy and both forwarding re-exports are deleted, and a guard fails if it is declared or re-exported anywhere else.
 
 ## 22. Decision: ClickHouse schema ownership (SRV-DO-08)
 
@@ -814,15 +815,15 @@ rather than for a reason.
 
 ## 48. Where the pack stands (generated)
 
-101 of 190 findings are fixed, 63 are partial with a named remainder, 26 are open, and none is unverified. This section is regenerated from `AUDIT-STATUS.json` by `scripts/build-closeout-sections.mjs` — the numbers are computed, not typed.
+102 of 190 findings are fixed, 63 are partial with a named remainder, 25 are open, and none is unverified. This section is regenerated from `AUDIT-STATUS.json` by `scripts/build-closeout-sections.mjs` — the numbers are computed, not typed.
 
 | Severity | Total | Fixed | Partial | Open |
 |---|---|---|---|---|
 | S1 | 37 | 17 | 14 | 6 |
-| S2 | 94 | 53 | 27 | 14 |
+| S2 | 94 | 54 | 27 | 13 |
 | S3 | 54 | 26 | 22 | 6 |
 | S4 | 5 | 5 | 0 | 0 |
-| **total** | **190** | **101** | **63** | **26** |
+| **total** | **190** | **102** | **63** | **25** |
 
 ### S1 (6 open, 14 partial)
 
@@ -877,11 +878,11 @@ AUTH-02, AUTH-08, BSDK-02, BSDK-10, CAT-02, CAT-03, CAT-04, CAT-05, CAT-06, CAT-
 
 ### Also open, and why
 
-26 rows are open outright: `AUTH-05`, `BSDK-09`, `CLI-04`, `CLI-06`, `CLI-09`, `DOC-01`, `EVAL-03`, `EVAL-10`, `SEED-01`, `SHD-01`, `SRV-C-01`, `SRV-C-03`, `SRV-C-06`, `SRV-C-10`, `SRV-CM-03`, `SRV-CX-09`, `SRV-DO-07`, `SRV-DO-08`, `SRV-DO-09`, `SRV-DO-12`, `SRV-EX-06`, `SRV-EX-08`, `SRV-EX-12`, `SRV-ID-02`, `VER-09`, `WRK-01`. Each is either a whole change (`EVAL-03`, `SRV-C-01`, `SRV-EX-11`, `CLI-04`), a safety item (`WRK-01`, `SRV-ID-02`), or an install/decision gate listed above.
+25 rows are open outright: `AUTH-05`, `BSDK-09`, `CLI-04`, `CLI-06`, `CLI-09`, `DOC-01`, `EVAL-03`, `EVAL-10`, `SEED-01`, `SRV-C-01`, `SRV-C-03`, `SRV-C-06`, `SRV-C-10`, `SRV-CM-03`, `SRV-CX-09`, `SRV-DO-07`, `SRV-DO-08`, `SRV-DO-09`, `SRV-DO-12`, `SRV-EX-06`, `SRV-EX-08`, `SRV-EX-12`, `SRV-ID-02`, `VER-09`, `WRK-01`. Each is either a whole change (`EVAL-03`, `SRV-C-01`, `SRV-EX-11`, `CLI-04`), a safety item (`WRK-01`, `SRV-ID-02`), or an install/decision gate listed above.
 
 ## 50. Grouping the remaining work (generated)
 
-89 rows remain unfixed (63 partial, 26 open). They are not 89 independent jobs: they cluster by shared mechanism, and a cluster can often be closed in one round because the design decision and the test shape are the same.
+88 rows remain unfixed (63 partial, 25 open). They are not 88 independent jobs: they cluster by shared mechanism, and a cluster can often be closed in one round because the design decision and the test shape are the same.
 
 | Cluster | Rows | Members |
 |---|---|---|
@@ -896,7 +897,7 @@ AUTH-02, AUTH-08, BSDK-02, BSDK-10, CAT-02, CAT-03, CAT-04, CAT-05, CAT-06, CAT-
 | Error taxonomy sweep | 1 | `SRV-C-05` |
 | Migration and retry hygiene | 2 | `SRV-EX-06`, `SRV-DO-07` |
 | Single large items | 3 | `EVAL-03`, `SRV-EX-11`, `SRV-C-01` |
-| Gated or singleton (below) | 47 | see the list |
+| Gated or singleton (below) | 46 | see the list |
 
 ### Order within each cluster
 
@@ -925,9 +926,9 @@ AUTH-02, AUTH-08, BSDK-02, BSDK-10, CAT-02, CAT-03, CAT-04, CAT-05, CAT-06, CAT-
 
 The loop is still one issue in flight. A cluster is a plan, not a licence to commit several issues at once. What it changes is that consecutive rounds share a design vocabulary, so the second row in a cluster is faster than the first and its test reuses the first's harness.
 
-### The 47 gated or singleton rows
+### The 46 gated or singleton rows
 
-`AUTH-05`, `AUTH-08`, `BSDK-02`, `BSDK-10`, `CAT-05`, `CLI-01`, `CLI-03`, `CLI-09`, `CON-02`, `CON-05`, `EVAL-08`, `EXT-01`, `EXT-02`, `EXT-12`, `SEED-01`, `SEED-02`, `SHD-01`, `SHD-02`, `SRV-C-02`, `SRV-C-03`, `SRV-C-04`, `SRV-C-08`, `SRV-CM-03`, `SRV-CM-12`, `SRV-CX-02`, `SRV-CX-09`, `SRV-DO-04`, `SRV-DO-05`, `SRV-DO-08`, `SRV-DO-09`, `SRV-DO-10`, `SRV-DO-12`, `SRV-EX-02`, `SRV-EX-04`, `SRV-EX-08`, `SRV-EX-09`, `SRV-EX-12`, `SRV-ID-02`, `SRV-ID-04`, `SRV-ID-07`, `VER-03`, `VER-05`, `VER-06`, `VER-07`, `VER-08`, `WRK-01`, `WRK-10`
+`AUTH-05`, `AUTH-08`, `BSDK-02`, `BSDK-10`, `CAT-05`, `CLI-01`, `CLI-03`, `CLI-09`, `CON-02`, `CON-05`, `EVAL-08`, `EXT-01`, `EXT-02`, `EXT-12`, `SEED-01`, `SEED-02`, `SHD-02`, `SRV-C-02`, `SRV-C-03`, `SRV-C-04`, `SRV-C-08`, `SRV-CM-03`, `SRV-CM-12`, `SRV-CX-02`, `SRV-CX-09`, `SRV-DO-04`, `SRV-DO-05`, `SRV-DO-08`, `SRV-DO-09`, `SRV-DO-10`, `SRV-DO-12`, `SRV-EX-02`, `SRV-EX-04`, `SRV-EX-08`, `SRV-EX-09`, `SRV-EX-12`, `SRV-ID-02`, `SRV-ID-04`, `SRV-ID-07`, `VER-03`, `VER-05`, `VER-06`, `VER-07`, `VER-08`, `WRK-01`, `WRK-10`
 
 Each is gated on the owner (see §49) or is a small singleton that will be taken in sequence. None of them is forgotten: this list is generated from the register, so a row cannot fall out of the plan by being overlooked.
 
@@ -947,6 +948,7 @@ ones — work I started, or found, without an owner decision — separate from t
 | `auth/scope` still receives `Database` | `domains/auth/scope/deps.ts` | extracting `ScopeStore` means rewriting the security tests; option (a) in §10 |
 | `DocumentStorage` is a ~30-method repository over one shared table | `domains/documents/ports/storage.ts` | type-scoped repositories are the correct shape but multi-round (B4) |
 | **Discovered 2026-12-01: re-seeding a profile replaces a tenant's published `home`, including an editor's saved changes** | `packages/seeding/src/profiles/*`, `upsertLayout` | Not a bug in the key (replacing the same key is correct) but an undefined **policy**: should a re-seed be allowed on a tenant with published edits, warn, or skip? Raised while deciding `LAY-06`, recorded here rather than folded into it. |
+| **Discovered 2026-12-01: the LLM-provider vocabulary has two spellings** | `server/domains/secrets/service.ts` (`LLM_PROVIDERS`), `agent/mastra/resolve-planner-model.ts` (same list), `integrations/ports.ts` (`LlmProviderName`) and `client/src/auth/integrations-settings.ts` | Found while moving the comms vocabulary (SHD-01): the same closed list is declared twice and typed twice, so a third provider would need four edits. Same class as SHD-01, not in its scope — the comms move is the precedent for fixing it. |
 | **Discovered 2026-12-01: tenants cannot enable/disable an integration provider, only connect it** | `client/src/admin/components/integrations/IntegrationsOAuthForm.tsx`, tenant settings `integrations` | Raised while deciding `SRV-CM-12`: the catalogue codes which operations exist, but a tenant has no switch to say "this provider is not allowed here". Queued as `PLAN-DECIDED-WORK.md` §K — one `enabled` toggle per provider row, enforced in `integrations.call`, built through the spec-driven UI pipeline (layout document → edge schema → json-render, flat props), not as a hand-written route. |
 
 Closed ones are recorded in §10 with their evidence; the table above is only what is still outstanding.

@@ -1,3 +1,4 @@
+import type { CommsProviderName } from "@noname/contracts";
 import { SpanStatusCode, trace } from "@opentelemetry/api";
 import { Worker } from "bullmq";
 import { BULLMQ_QUEUES } from "../../platform/bullmq-queues";
@@ -6,7 +7,7 @@ import { NotFoundError, ServiceUnavailableError } from "../../platform/domain-er
 import { eventBus } from "../../platform/event-bus";
 import { getRedisConnection } from "../../platform/redis";
 import { workerConcurrency, workersEnabled } from "../../platform/worker-runtime";
-import type { CommsCredentials, CommsProviderName, SecretsService } from "../secrets/ports";
+import type { CommsCredentials, SecretsService } from "../secrets/ports";
 import { getEmailSender } from "./adapters/email";
 import type { CommsDeliveryRow, NotificationsStorage } from "./adapters/postgres";
 import { getPushSender } from "./adapters/push";

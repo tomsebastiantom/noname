@@ -1,5 +1,5 @@
+import type { CommsProviderName } from "@noname/contracts";
 import type { CatalogManifestRemote } from "@noname/documents";
-import type { CommsProviderName } from "@noname/shared";
 import type { MediaRef } from "../refs";
 
 export interface TenantSeoConfig {

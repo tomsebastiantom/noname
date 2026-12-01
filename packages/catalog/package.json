@@ -25,7 +25,7 @@
   "dependencies": {
     "@json-render/shadcn": "^0.20.0",
     "@noname/auth": "workspace:*",
-    "@noname/shared": "workspace:*",
+    "@noname/contracts": "workspace:*",
     "zod": "^4.4.3"
   },
   "devDependencies": {

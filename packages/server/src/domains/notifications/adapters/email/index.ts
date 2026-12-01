@@ -1,4 +1,4 @@
-import type { CommsProviderName } from "../../../secrets/ports";
+import type { CommsProviderName } from "@noname/contracts";
 import type { EmailSenderPort } from "../../ports";
 import { createAdapterRegistry } from "../provider-registry";
 import { createBrevoEmailSender } from "./brevo";

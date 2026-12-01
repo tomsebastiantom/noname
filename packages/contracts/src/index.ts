@@ -110,6 +110,18 @@ export {
   registeredActivityTypeSchema,
 } from "./audiences";
 export {
+  COMMS_EMAIL_PROVIDERS,
+  COMMS_PROVIDERS,
+  COMMS_SMS_PROVIDERS,
+  type CommsEmailProviderName,
+  type CommsProviderName,
+  type CommsSmsProviderName,
+  commsEmailProviderSchema,
+  commsProviderSchema,
+  commsSmsProviderSchema,
+  isCommsProviderName,
+} from "./comms";
+export {
   type AssetDto,
   assetDtoSchema,
   assetsDtoSchema,

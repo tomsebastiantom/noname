@@ -1,4 +1,4 @@
-import { type CommsProviderName, isCommsProviderName } from "@noname/shared";
+import { type CommsProviderName, isCommsProviderName } from "@noname/contracts";
 import { injectTraceCarrier } from "../../platform/bullmq-trace";
 import { NotFoundError, ServiceUnavailableError } from "../../platform/domain-error";
 import type { TenantSettingsService } from "../documents/ports";

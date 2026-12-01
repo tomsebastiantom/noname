@@ -80,9 +80,9 @@ importers:
       '@noname/auth':
         specifier: workspace:*
         version: link:../auth
-      '@noname/shared':
+      '@noname/contracts':
         specifier: workspace:*
-        version: link:../shared
+        version: link:../contracts
       zod:
         specifier: ^4.4.3
         version: 4.4.3

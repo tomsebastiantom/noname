@@ -1,8 +1,5 @@
-import type { CommsProviderName } from "@noname/shared";
+import type { CommsProviderName } from "@noname/contracts";
 import type { LLMProvider } from "../ai-generation/ports";
-
-export type { CommsProviderName } from "@noname/shared";
-export { COMMS_PROVIDERS, isCommsProviderName } from "@noname/shared";
 
 export type OrgSecretKind = "llm" | "comms" | "webhooks";
 

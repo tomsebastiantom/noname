@@ -1,8 +1,8 @@
+import { type CommsProviderName, isCommsProviderName } from "@noname/contracts";
 import type { LLMProvider } from "../ai-generation/ports";
 import type { TenantSettingsService } from "../documents/ports";
 import type {
   CommsCredentials,
-  CommsProviderName,
   GetOrgSecretInput,
   OrgSecretKind,
   PutOrgSecretInput,
@@ -10,7 +10,6 @@ import type {
   SecretStorePort,
   SecretsService,
 } from "./ports";
-import { isCommsProviderName } from "./ports";
 
 const LLM_PROVIDERS = ["openai", "anthropic"] as const;
 type LlmProviderName = (typeof LLM_PROVIDERS)[number];

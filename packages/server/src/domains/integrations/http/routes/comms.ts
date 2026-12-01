@@ -1,5 +1,5 @@
 import { PERMISSIONS } from "@noname/auth";
-import { COMMS_PROVIDERS } from "@noname/shared";
+import { commsProviderSchema } from "@noname/contracts";
 import type { Hono } from "hono";
 import { z } from "zod";
 import { assertActingOrg } from "../../../../platform/acting-org";
@@ -11,7 +11,7 @@ import type { TenantSettingsService } from "../../../documents/ports";
 import type { IntegrationsService } from "../../ports";
 
 const commsUpdateSchema = z.object({
-  emailProvider: z.enum(COMMS_PROVIDERS),
+  emailProvider: commsProviderSchema,
   apiKey: z.string().optional(),
   fromEmail: z.string().email().optional(),
   fromName: z.string().optional(),

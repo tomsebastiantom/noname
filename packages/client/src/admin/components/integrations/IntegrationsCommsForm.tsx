@@ -1,6 +1,6 @@
 import { useStateValue } from "@json-render/react";
-import type { CommsProviderName } from "@noname/shared";
-import { COMMS_EMAIL_PROVIDERS, COMMS_SMS_PROVIDERS } from "@noname/shared";
+import type { CommsProviderName } from "@noname/contracts";
+import { COMMS_EMAIL_PROVIDERS, COMMS_SMS_PROVIDERS } from "@noname/contracts";
 import { useState } from "react";
 import { useAdminRouteAccess } from "../../../auth/admin-access";
 import { Alert, AlertDescription } from "../../../components/ui/alert";

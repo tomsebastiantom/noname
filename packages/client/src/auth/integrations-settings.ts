@@ -1,8 +1,6 @@
-import type { CommsProviderName } from "@noname/shared";
+import type { CommsProviderName } from "@noname/contracts";
 import { apiFetch } from "../lib/api";
 import { requireStoreSlug } from "./org";
-
-export type { CommsProviderName } from "@noname/shared";
 
 export type LlmProviderName = "openai" | "anthropic";
 

@@ -1,7 +1,6 @@
 export type LlmProviderName = "openai" | "anthropic";
-export type { CommsProviderName } from "@noname/shared";
 
-import type { CommsProviderName } from "@noname/shared";
+import type { CommsProviderName } from "@noname/contracts";
 
 /** External integration unique key — any id enabled in the platform OAuth catalog. */
 export type IntegrationId = string;

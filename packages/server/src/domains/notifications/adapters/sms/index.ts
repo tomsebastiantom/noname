@@ -1,4 +1,4 @@
-import type { CommsProviderName } from "../../../secrets/ports";
+import type { CommsProviderName } from "@noname/contracts";
 import { createAdapterRegistry } from "../provider-registry";
 import type { SmsSenderPort } from "./ports";
 import { createTwilioSmsSender } from "./twilio";
