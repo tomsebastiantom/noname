@@ -1,7 +1,9 @@
 import { PERMISSIONS } from "@noname/auth";
+import { contentRouteTable } from "@noname/contracts";
 import type { Hono } from "hono";
 import { ValidationError } from "../../../../platform/domain-error";
 import { getOrgId } from "../../../../platform/org";
+import { parseWire } from "../../../../platform/parsed-response";
 import { auditFromContext, clientOpFromRequest } from "../../../../platform/request-audit";
 import { created, deleted, notFound, ok } from "../../../../platform/respond";
 import { denyUnlessCollectionAccess, requireActorPermission } from "../../../auth/http/middleware";
@@ -40,7 +42,14 @@ export function registerContentRoutes(routes: Hono, deps: DocumentsRouteDeps): v
       role: c.req.query("role"),
       audit: auditFromContext(c, actor),
     });
-    return created(c, redactAuthProviderSecrets(createdEntry));
+    return created(
+      c,
+      parseWire(
+        contentRouteTable.create.response,
+        redactAuthProviderSecrets(createdEntry),
+        "content entry",
+      ),
+    );
   });
 
   routes.get("/:type", async (c) => {
@@ -54,7 +63,14 @@ export function registerContentRoutes(routes: Hono, deps: DocumentsRouteDeps): v
     c.header("x-content-limit", String(limit));
     c.header("x-content-offset", String(offset));
     if (entries.length >= limit) c.header("x-content-truncated", "true");
-    return ok(c, entries.map(redactAuthProviderSecrets));
+    return ok(
+      c,
+      parseWire(
+        contentRouteTable.list.response,
+        entries.map(redactAuthProviderSecrets),
+        "content entries",
+      ),
+    );
   });
 
   routes.get("/:type/search", async (c) => {
@@ -63,7 +79,14 @@ export function registerContentRoutes(routes: Hono, deps: DocumentsRouteDeps): v
     const orgId = getOrgId(c);
     const query = c.req.query("q") ?? "";
     const found = await content.search(orgId, c.req.param("type"), query);
-    return ok(c, found.map(redactAuthProviderSecrets));
+    return ok(
+      c,
+      parseWire(
+        contentRouteTable.search.response,
+        found.map(redactAuthProviderSecrets),
+        "content entries",
+      ),
+    );
   });
 
   routes.get("/:type/:id", async (c) => {
@@ -74,7 +97,16 @@ export function registerContentRoutes(routes: Hono, deps: DocumentsRouteDeps): v
     const found = await content.findById(orgId, id, {
       role: c.req.query("role"),
     });
-    return found ? ok(c, redactAuthProviderSecrets(found)) : notFound(c);
+    return found
+      ? ok(
+          c,
+          parseWire(
+            contentRouteTable.get.response,
+            redactAuthProviderSecrets(found),
+            "content entry",
+          ),
+        )
+      : notFound(c);
   });
 
   routes.get("/:type/:id/resolve", async (c) => {
@@ -84,7 +116,14 @@ export function registerContentRoutes(routes: Hono, deps: DocumentsRouteDeps): v
     const { type, id } = c.req.param();
     const resolved = await content.resolve(orgId, type, id, c.req.query("locale") || "en-US");
     return resolved
-      ? ok(c, redactAuthProviderSecrets({ ...resolved, type: c.req.param("type") }))
+      ? ok(
+          c,
+          parseWire(
+            contentRouteTable.resolve.response,
+            redactAuthProviderSecrets({ ...resolved, type: c.req.param("type") }),
+            "resolved content",
+          ),
+        )
       : notFound(c);
   });
 
@@ -122,7 +161,14 @@ export function registerContentRoutes(routes: Hono, deps: DocumentsRouteDeps): v
       audit: auditFromContext(c, actor),
       ...clientOp,
     });
-    return ok(c, redactAuthProviderSecrets(updated));
+    return ok(
+      c,
+      parseWire(
+        contentRouteTable.update.response,
+        redactAuthProviderSecrets(updated),
+        "content entry",
+      ),
+    );
   });
 
   routes.delete("/:type/:id", async (c) => {
@@ -160,7 +206,14 @@ export function registerContentRoutes(routes: Hono, deps: DocumentsRouteDeps): v
     if (actor instanceof Response) return actor;
     const { type, id } = c.req.param();
     const published = await content.publish(orgId, type, id, auditFromContext(c, actor));
-    return ok(c, redactAuthProviderSecrets(published));
+    return ok(
+      c,
+      parseWire(
+        contentRouteTable.publish.response,
+        redactAuthProviderSecrets(published),
+        "content entry",
+      ),
+    );
   });
 }
 

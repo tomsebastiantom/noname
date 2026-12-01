@@ -102,12 +102,12 @@
   "packages/server/src/domains/documents/http/routes/content-types.ts": {
     "routes": 4,
     "responders": 4,
-    "parsed": 0
+    "parsed": 4
   },
   "packages/server/src/domains/documents/http/routes/content.ts": {
     "routes": 8,
     "responders": 7,
-    "parsed": 0
+    "parsed": 7
   },
   "packages/server/src/domains/documents/http/routes/document-ops.ts": {
     "routes": 1,

@@ -1,6 +1,8 @@
 import { PERMISSIONS } from "@noname/auth";
+import { contentTypeRouteTable } from "@noname/contracts";
 import type { Hono } from "hono";
 import { getOrgId } from "../../../../platform/org";
+import { parseWire } from "../../../../platform/parsed-response";
 import { created, notFound, ok } from "../../../../platform/respond";
 import { denyUnless } from "../../../auth/http/middleware";
 import type { DocumentsRouteDeps } from "./deps";
@@ -14,18 +16,30 @@ export function registerContentTypeRoutes(routes: Hono, deps: DocumentsRouteDeps
     const orgId = getOrgId(c);
     const { name, schema } = await c.req.json<{ name: string; schema: Record<string, unknown> }>();
     const createdType = await contentTypes.create(orgId, name, schema as never);
-    return created(c, createdType);
+    return created(
+      c,
+      parseWire(contentTypeRouteTable.create.response, createdType, "content type"),
+    );
   });
 
   routes.get("/content-types", async (c) => {
     const orgId = getOrgId(c);
-    return ok(c, await contentTypes.list(orgId));
+    return ok(
+      c,
+      parseWire(
+        contentTypeRouteTable.list.response,
+        await contentTypes.list(orgId),
+        "content types",
+      ),
+    );
   });
 
   routes.get("/content-types/:name", async (c) => {
     const orgId = getOrgId(c);
     const found = await contentTypes.get(orgId, c.req.param("name"));
-    return found ? ok(c, found) : notFound(c);
+    return found
+      ? ok(c, parseWire(contentTypeRouteTable.get.response, found, "content type"))
+      : notFound(c);
   });
 
   routes.put("/content-types/:name", async (c) => {
@@ -34,6 +48,6 @@ export function registerContentTypeRoutes(routes: Hono, deps: DocumentsRouteDeps
     const orgId = getOrgId(c);
     const { schema } = await c.req.json<{ schema: Record<string, unknown> }>();
     const updated = await contentTypes.update(orgId, c.req.param("name"), schema as never);
-    return ok(c, updated);
+    return ok(c, parseWire(contentTypeRouteTable.update.response, updated, "content type"));
   });
 }

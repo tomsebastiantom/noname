@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { assetDtoSchema, documentAssetRouteTable, documentDtoSchema } from "./documents";
+import {
+  assetDtoSchema,
+  contentEntryDtoSchema,
+  contentRouteTable,
+  contentTypeDtoSchema,
+  contentTypeRouteTable,
+  documentAssetRouteTable,
+  documentDtoSchema,
+  resolvedContentDtoSchema,
+} from "./documents";
 
 /**
  * The documents/assets wire shapes (CON-01).
@@ -56,6 +65,42 @@ describe("document asset wire shapes", () => {
   it("rejects an asset with another type or an unknown status", () => {
     expect(assetDtoSchema.safeParse({ ...ASSET, type: "layout" }).success).toBe(false);
     expect(assetDtoSchema.safeParse({ ...ASSET, status: "deleted" }).success).toBe(false);
+  });
+
+  it("accepts a content entry whose type is a tenant content type", () => {
+    // "product" is not in the platform vocabulary, which is why content entries use their own row schema.
+    expect(
+      contentEntryDtoSchema.safeParse({ ...ASSET, type: "product", data: { title: "Mug" } })
+        .success,
+    ).toBe(true);
+    // The platform row refuses it, and the content row refuses a name the server could not have created.
+    expect(documentDtoSchema.safeParse({ ...ASSET, type: "product" }).success).toBe(false);
+    expect(contentEntryDtoSchema.safeParse({ ...ASSET, type: "Not A Type" }).success).toBe(false);
+  });
+
+  it("describes the content and content-type paths", () => {
+    expect(contentTypeRouteTable.create.path).toBe("/api/documents/content-types");
+    expect(contentRouteTable.list.path).toBe("/api/documents/:type");
+    expect(contentRouteTable.resolve.path).toBe("/api/documents/:type/:id/resolve");
+  });
+
+  it("accepts a content type and a resolved payload", () => {
+    expect(
+      contentTypeDtoSchema.safeParse({
+        id: "ct-1",
+        orgId: "org-1",
+        name: "product",
+        schema: { fields: [] },
+        createdAt: "2026-11-30T10:00:00.000Z",
+        updatedAt: "2026-11-30T10:00:00.000Z",
+      }).success,
+    ).toBe(true);
+    // Resolution is schema-driven, so the field values are open — but the payload always names the entry's type.
+    expect(
+      resolvedContentDtoSchema.safeParse({ type: "product", id: "e-1", title: "Mug" }).success,
+    ).toBe(true);
+    expect(resolvedContentDtoSchema.safeParse({ id: "e-1", title: "Mug" }).success).toBe(false);
+    expect(resolvedContentDtoSchema.safeParse("nope").success).toBe(false);
   });
 
   it("rejects a negative version", () => {
