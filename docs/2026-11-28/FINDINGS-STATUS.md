@@ -815,15 +815,15 @@ rather than for a reason.
 
 ## 48. Where the pack stands (generated)
 
-108 of 190 findings are fixed, 60 are partial with a named remainder, 22 are open, and none is unverified. This section is regenerated from `AUDIT-STATUS.json` by `scripts/build-closeout-sections.mjs` — the numbers are computed, not typed.
+109 of 190 findings are fixed, 60 are partial with a named remainder, 21 are open, and none is unverified. This section is regenerated from `AUDIT-STATUS.json` by `scripts/build-closeout-sections.mjs` — the numbers are computed, not typed.
 
 | Severity | Total | Fixed | Partial | Open |
 |---|---|---|---|---|
 | S1 | 37 | 19 | 13 | 5 |
 | S2 | 94 | 56 | 26 | 12 |
-| S3 | 54 | 28 | 21 | 5 |
+| S3 | 54 | 29 | 21 | 4 |
 | S4 | 5 | 5 | 0 | 0 |
-| **total** | **190** | **108** | **60** | **22** |
+| **total** | **190** | **109** | **60** | **21** |
 
 ### S1 (5 open, 13 partial)
 
@@ -878,11 +878,11 @@ AUTH-02, AUTH-08, BSDK-09, BSDK-10, CAT-02, CAT-03, CAT-04, CAT-05, CAT-06, CAT-
 
 ### Also open, and why
 
-22 rows are open outright: `AUTH-05`, `CLI-04`, `CLI-06`, `CLI-09`, `DOC-01`, `EVAL-03`, `EVAL-10`, `SEED-01`, `SRV-C-01`, `SRV-C-03`, `SRV-C-06`, `SRV-C-10`, `SRV-CM-03`, `SRV-CX-09`, `SRV-DO-08`, `SRV-DO-09`, `SRV-DO-12`, `SRV-EX-06`, `SRV-EX-08`, `SRV-EX-12`, `VER-09`, `WRK-01`. Each is either a whole change (`EVAL-03`, `SRV-C-01`, `SRV-EX-11`, `CLI-04`), a safety item (`WRK-01`, `SRV-ID-02`), or an install/decision gate listed above.
+21 rows are open outright: `AUTH-05`, `CLI-04`, `CLI-06`, `CLI-09`, `DOC-01`, `EVAL-03`, `EVAL-10`, `SEED-01`, `SRV-C-01`, `SRV-C-03`, `SRV-C-06`, `SRV-C-10`, `SRV-CM-03`, `SRV-CX-09`, `SRV-DO-08`, `SRV-DO-09`, `SRV-DO-12`, `SRV-EX-06`, `SRV-EX-08`, `SRV-EX-12`, `WRK-01`. Each is either a whole change (`EVAL-03`, `SRV-C-01`, `SRV-EX-11`, `CLI-04`), a safety item (`WRK-01`, `SRV-ID-02`), or an install/decision gate listed above.
 
 ## 50. Grouping the remaining work (generated)
 
-82 rows remain unfixed (60 partial, 22 open). They are not 82 independent jobs: they cluster by shared mechanism, and a cluster can often be closed in one round because the design decision and the test shape are the same.
+81 rows remain unfixed (60 partial, 21 open). They are not 81 independent jobs: they cluster by shared mechanism, and a cluster can often be closed in one round because the design decision and the test shape are the same.
 
 | Cluster | Rows | Members |
 |---|---|---|

@@ -921,7 +921,8 @@ export function createCommerceCapabilities(deps: {
       const currency = input.currency ? normalizeCurrency(input.currency) : undefined;
       const page = await deps.machines.searchInstances(context.orgId, {
         machineName: "cart",
-        states: input.status ? [input.status] : ["paid", "cancelled", "fulfilled"],
+        // Every placed-order state, from the one declaration beside the machine — not a hand-written subset (VER-09).
+        states: input.status ? [input.status] : [...orderStates],
         contextAnyOf: currency
           ? { checkoutCurrency: [currency, currency.toLowerCase()] }
           : undefined,
