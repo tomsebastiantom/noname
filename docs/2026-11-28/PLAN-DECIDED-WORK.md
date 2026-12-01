@@ -436,3 +436,36 @@ small extension, not a new page.
   React route for it.
 - Evidence for that round: browser walk of the integrations panel, toggling a provider off and confirming a capability call is refused,
   then back on.
+
+---
+
+## L. `SRV-C-08` — kernel extraction, staged and interleaved
+
+**Decided:** extract the kernel (option a), executed in **stages interleaved with the other decided rounds** — not deferred to the end. Only
+the stage that depends on `DurableRun` waits for §53; the rest can land whenever a round is free. Boundary and target tree:
+`RFC-KERNEL-BOUNDARY.md`.
+
+**Stage order is by risk, not by elegance — smallest fan-out first, so a mistake stays local**
+
+| stage | moves | fan-out today | depends on |
+|---|---|---|---|
+| **1** | pure utilities out of `platform/`: `csv`, `canonical-json`, `pagination`, `ttl`, `slugify`, `late-bound`, `metric-labels` → `platform/utils/` (or `utils/`), leaving `platform/` to infrastructure | low (few importers) | nothing — can start immediately |
+| **2** | `kernel/http` (`respond`, `parsed-response`, `request-context`, `request-id`) + `kernel/errors` (`domain-error`, `error-handler`, `postgres-errors`) | high but mechanical: `domain-error` 139 files, `respond` 57, `parsed-response` 29 | nothing; do it in one round with a scripted import rewrite and a full typecheck |
+| **3** | `kernel/auth` (guards + `PermissionKey`) and `kernel/documents` (ports only) | 40 and 54 files; these are the *real* kernel | nothing, but land them one at a time — each is a round |
+| **4** | `kernel/run` (`DurableRun`) + `kernel/runtime` (queue, cache, storage, identity, event bus, metrics, lifecycle) | — | **§53** for the run contract; runtime after the decided §H/§I/§J rounds touch it |
+
+**Rules per stage (unchanged, from the RFC)**
+
+1. no re-export shims — the old path disappears in the commit that updates its callers;
+2. add the layering guard tests **with the first stage**, not at the end: a pure utility importing `platform/` infrastructure or a domain
+   fails; a domain importing a kernel adapter instead of its port fails;
+3. each stage is a move-only diff: if a hunk changes behaviour, it is split out;
+4. `pnpm -r typecheck` plus the full suite after each stage; the census and contract gate must be unchanged (they do not depend on layout, so
+   a change there means something else moved).
+
+**Evidence per stage:** structure-only, so the browser walk is a smoke check of the surface the moved files serve (stage 1–2: any admin page —
+they all go through the response envelope; stage 3: login + a content page for guards/ports). The commit says it is a smoke check, not
+verification; the guard tests and a green suite are the real evidence.
+
+**Stage 1 is small enough to be the first code round after the remaining decisions**, and it proves the mechanical rewrite pattern before the
+139-file stage.
