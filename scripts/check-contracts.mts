@@ -7,6 +7,7 @@ import {
   census,
   contractedDomainViolations,
   deficitOf,
+  todoUncontractedCount,
   totals,
 } from "../packages/server/tools/route-contracts.ts";
 
@@ -31,6 +32,7 @@ console.log(
     `unvalidated responders: ${deficitOf(now)}`,
 );
 console.log(`client /api path literals: ${literalsNow} (snapshot ${literalsBefore})`);
+console.log(`not yet contracted (TODO_UNCONTRACTED): ${todoUncontractedCount()} responder(s)`);
 
 for (const violation of violations) console.error(`  contracted-domain violation: ${violation}`);
 

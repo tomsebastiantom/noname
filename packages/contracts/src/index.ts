@@ -6,6 +6,13 @@
  */
 
 export {
+  analyticsReplayRouteTable,
+  type ReplaySessionSummary,
+  replaySessionSummarySchema,
+  replaySessionsSchema,
+} from "./analytics-replay";
+export {
+  analyticsRouteTable,
   analyticsTracesRoutes,
   type TraceDetail,
   type TraceSpanDto,
@@ -84,6 +91,7 @@ export {
   apiSuccessSchema,
   parseApiData,
 } from "./envelope";
+export type { RouteDescriptor } from "./flags";
 export {
   type EvaluationBatchEntry,
   type EvaluationRecord,
@@ -109,7 +117,6 @@ export {
   publicFlagsSchema,
   targetingRuleSchema,
 } from "./flags";
-
 export {
   type ReportExport,
   reportDownloadLinkSchema,

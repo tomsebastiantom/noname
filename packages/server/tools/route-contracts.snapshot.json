@@ -22,12 +22,12 @@
   "packages/server/src/domains/analytics/http/routes/replay.ts": {
     "routes": 2,
     "responders": 1,
-    "parsed": 0
+    "parsed": 1
   },
   "packages/server/src/domains/analytics/http/routes/traces.ts": {
     "routes": 2,
     "responders": 2,
-    "parsed": 0
+    "parsed": 2
   },
   "packages/server/src/domains/attestation/http/api.ts": {
     "routes": 1,

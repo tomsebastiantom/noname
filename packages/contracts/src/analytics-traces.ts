@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { RouteDescriptor } from "./flags";
 
 /**
  * Trace rows cross the HTTP boundary (CON-01).
@@ -43,3 +44,18 @@ export const analyticsTracesRoutes = {
 export type TraceSummaryDto = z.infer<typeof traceSummaryDtoSchema>;
 export type TraceSpanDto = z.infer<typeof traceSpanDtoSchema>;
 export type TraceDetail = z.infer<typeof traceDetailSchema>;
+
+/**
+ * The analytics routes that answer JSON, as descriptors.
+ *
+ * The chunk route is absent on purpose: it answers a stored JSON body (`c.body`) with the storage key as its address, not an
+ * envelope, so there is no payload shape to contract beyond the key check it already performs.
+ */
+export const analyticsRouteTable = {
+  traces: { method: "GET", path: "/api/analytics/traces", response: traceSummaryDtosSchema },
+  traceDetail: {
+    method: "GET",
+    path: "/api/analytics/traces/:traceId",
+    response: traceDetailSchema,
+  },
+} as const satisfies Record<string, RouteDescriptor<z.ZodTypeAny>>;

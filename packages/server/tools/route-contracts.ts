@@ -178,8 +178,9 @@ export const CONTRACTED_DOMAINS = [
   "packages/server/src/domains/flags/http",
   "packages/server/src/domains/audiences/http",
   "packages/server/src/domains/reports/http",
-  // Analytics is **partly** contracted (the audience-performance aggregate); its traces and replay routes still answer raw domain
-  // objects, so the domain is not on the list until they do. Adding it early would either fail the guard or force it to lie.
+  // Analytics is **partly** contracted: traces (2/2), trace detail, the audience-performance aggregate and replay sessions parse
+  // now, but `ingest.ts` (4 responders) and `query.ts` (4 of 5: events, aggregations, conversions, segment-events) still answer raw
+  // objects. Listing the domain would fail the guard, which is the guard working; see TODO_UNCONTRACTED.
 ] as const;
 
 /** A JSON responder that bypasses the envelope helpers: `c.json({...})` where the argument is not an error body. */
@@ -236,4 +237,28 @@ export function unlistedContractedDomains(entry: Census = census()): string[] {
   return [...domainDirectories(entry)]
     .filter(([domain, fileCensus]) => deficitOf(fileCensus) === 0 && !listed.has(domain))
     .map(([domain]) => domain);
+}
+
+/**
+ * Domains that are **not** yet contracted, with what remains (CON-03 §5.5: visible, not blocking).
+ *
+ * Kept next to the ratchet so the gap is a number a reader can see, rather than a sentence in a comment that goes stale — the
+ * first draft of the analytics note said "3 besides the aggregate" when `query.ts` has four raw responders.
+ */
+export const TODO_UNCONTRACTED = [
+  {
+    domain: "packages/server/src/domains/analytics/http",
+    remaining: [
+      "ingest.ts: 4 responders (the ack echoes stored rows; it should shrink before it is contracted)",
+      "query.ts: 4 of 5 (events, aggregations, conversions, segment-events)",
+    ],
+  },
+] as const;
+
+/** Total unvalidated responders in domains that are not on the contracted list. */
+export function todoUncontractedCount(entry: Census = census()): number {
+  const roots = TODO_UNCONTRACTED.map((entry_) => entry_.domain);
+  return Object.entries(entry)
+    .filter(([file]) => roots.some((root) => file.startsWith(root)))
+    .reduce((sum, [, fileCensus]) => sum + deficitOf(fileCensus), 0);
 }

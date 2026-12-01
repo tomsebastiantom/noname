@@ -1,5 +1,7 @@
+import { analyticsReplayRouteTable } from "@noname/contracts";
 import type { Hono } from "hono";
 import { parseLimitOffset } from "../../../../platform/pagination";
+import { parseWire } from "../../../../platform/parsed-response";
 import { notFound, ok } from "../../../../platform/respond";
 import { assertReplayStorageKey } from "../../replay-ingest";
 import { listReplaySessions, parseReplayUserFilter } from "../../replay-sessions";
@@ -36,7 +38,10 @@ export function registerAnalyticsReplayRoutes(routes: Hono, deps: AnalyticsRoute
     }
 
     const sessions = await listReplaySessions(service, orgId, { limit, userFilter });
-    return ok(c, { sessions });
+    return ok(
+      c,
+      parseWire(analyticsReplayRouteTable.sessions.response, { sessions }, "replay sessions"),
+    );
   });
 
   routes.get("/replay/chunks/*", async (c) => {

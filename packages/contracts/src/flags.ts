@@ -94,7 +94,8 @@ export const evaluationHistoryDtoSchema = z.array(evaluationRecordSchema);
 
 export type EvaluationBatchEntry = z.infer<typeof evaluationBatchEntrySchema>;
 
-type RouteDescriptor<Response> = {
+/** A route's method, path and response schema — the shape every family's table uses. */
+export type RouteDescriptor<Response> = {
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   path: string;
   /** The schema the response body must satisfy; the server route and the client both parse with it. */
