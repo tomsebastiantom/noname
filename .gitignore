@@ -108,3 +108,6 @@ browser-shots/
 # Local worker secrets — tracked by mistake in 147b900, untracked on 2026-11-25.
 # Copy packages/workers/.dev.vars.example instead; never commit a real value.
 packages/workers/.dev.vars
+
+# DB snapshots taken before an additive migration (see the commit that applied 0038)
+backups/

@@ -17,6 +17,8 @@ import { createHmac } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { createDatabase } from "../../packages/server/src/drizzle";
+import { tenantDirectory } from "../../packages/server/src/domains/tenant-registry/schema";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const ISSUER = process.env.ZITADEL_ISSUER ?? "http://localhost:8080";
@@ -190,6 +192,94 @@ async function ensureRoles(pat: string, orgId: string, projectId: string): Promi
       throw error;
     }
   }
+}
+
+/**
+ * The human platform operator.
+ *
+ * `requirePlatformOperator` demands two things that a service account cannot provide: a *user* token in the platform org, and the
+ * `platform_operator` project role resolved server-side. Without this account the admin console's platform pages (tenant purge,
+ * schedules) answer 403 for every human — which is why no operator-facing surface could be walked.
+ */
+const HUMAN_OPERATOR_DEFAULTS = { userName: "operator@noname.localhost", givenName: "Platform", familyName: "Operator" };
+
+async function findHumanUser(pat: string, orgId: string, userName: string): Promise<string | null> {
+  const search = await api<{ result?: Array<{ id: string; userName: string; human?: unknown }> }>(
+    pat,
+    "POST",
+    "/management/v1/users/_search",
+    {
+      queries: [{ userNameQuery: { userName, method: "TEXT_QUERY_METHOD_EQUALS" } }],
+      limit: 1,
+    },
+    orgId,
+  );
+  const user = search.result?.find((entry) => entry.userName === userName && entry.human);
+  return user?.id ?? null;
+}
+
+async function ensureHumanOperator(pat: string, orgId: string, projectId: string): Promise<void> {
+  const userName = process.env.PLATFORM_OPERATOR_EMAIL?.trim() || HUMAN_OPERATOR_DEFAULTS.userName;
+  const password = process.env.PLATFORM_OPERATOR_PASSWORD?.trim();
+  if (!password) {
+    throw new Error(
+      "PLATFORM_OPERATOR_PASSWORD is required to create the human platform operator (it is never defaulted: a guessed password on a console that purges tenants is not a credential)",
+    );
+  }
+
+  const existing = await findHumanUser(pat, orgId, userName);
+  const userId =
+    existing ??
+    (
+      await api<{ userId: string }>(
+        pat,
+        "POST",
+        "/v2/users/human",
+        {
+          username: userName,
+          organization: { orgId },
+          profile: {
+            givenName: process.env.PLATFORM_OPERATOR_GIVEN_NAME?.trim() || HUMAN_OPERATOR_DEFAULTS.givenName,
+            familyName:
+              process.env.PLATFORM_OPERATOR_FAMILY_NAME?.trim() || HUMAN_OPERATOR_DEFAULTS.familyName,
+          },
+          email: { email: userName, isVerified: true },
+          password: { password, changeRequired: false },
+        },
+        orgId,
+      )
+    ).userId;
+
+  console.log(`Human platform operator ${userName}: ${userId} (${existing ? "reused" : "created"})`);
+  await ensureGrant(pat, orgId, userId, projectId, "platform_operator");
+}
+
+/**
+ * Give the platform org a directory row with a slug.
+ *
+ * The org id travels to the API as `x-org-id`, which the edge derives by resolving the request host against `tenant_directory`.
+ * Without a row the platform org has no host, so the console can never be opened in platform context and the guard's first check
+ * cannot pass. `is_platform` keeps it out of every release wave (the directory filters on it).
+ */
+async function ensurePlatformDirectoryRow(orgId: string): Promise<void> {
+  const slug = process.env.PLATFORM_SLUG?.trim() || "noname-platform";
+  const url = process.env.DATABASE_URL?.trim();
+  if (!url) throw new Error("DATABASE_URL is required to give the platform org a directory row");
+  const db = createDatabase(url);
+  await db
+    .insert(tenantDirectory)
+    .values({
+      orgId,
+      slug,
+      status: "active",
+      isPlatform: "true",
+      provisioningState: "ready",
+    })
+    .onConflictDoUpdate({
+      target: tenantDirectory.orgId,
+      set: { slug, isPlatform: "true", provisioningState: "ready", updatedAt: new Date() },
+    });
+  console.log(`Platform directory row: ${slug} → ${orgId}`);
 }
 
 async function findMachineUser(pat: string, orgId: string, userName: string): Promise<string | null> {
@@ -408,6 +498,9 @@ async function main(): Promise<void> {
     await ensureGrant(pat, orgId, userId, projectId, account.roleKey);
   }
 
+  await ensureHumanOperator(pat, orgId, projectId);
+  await ensurePlatformDirectoryRow(orgId);
+
   await emitCredentialEvents({ orgId, projectId, provisionerWasPresent });
 
   console.log("\nPlatform identities ready.");
@@ -416,6 +509,12 @@ async function main(): Promise<void> {
   for (const account of ACCOUNTS) {
     console.log(`  ${account.envKey}=${account.keyPath}`);
   }
+  const slug = process.env.PLATFORM_SLUG?.trim() || "noname-platform";
+  const email = process.env.PLATFORM_OPERATOR_EMAIL?.trim() || HUMAN_OPERATOR_DEFAULTS.userName;
+  console.log("\nHuman platform operator (console: /admin/platform):");
+  console.log(`  email:  ${email}`);
+  console.log(`  host:   http://${slug}.localhost:5173/admin/platform`);
+  console.log("  password: PLATFORM_OPERATOR_PASSWORD from the environment");
 }
 
 main().catch((error: Error) => {
