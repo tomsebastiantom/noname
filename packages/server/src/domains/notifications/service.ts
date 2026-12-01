@@ -44,8 +44,6 @@ import {
   queueRenderedEmail,
   queueRenderedPush,
   queueRenderedSms,
-  resolveChannels,
-  resolveTemplateId,
 } from "./outbound";
 import type {
   BroadcastStore,
@@ -63,6 +61,7 @@ import type { CommsJobData, CommsLane } from "./queue";
 import { laneForPurpose } from "./queue";
 import { applyQuietHours, localHourIn } from "./quiet-hours";
 import type { ScheduledPayload } from "./scheduled";
+import { resolveChannels, resolveTemplateId } from "./template";
 import { unsubscribeByToken as applyUnsubscribeByToken } from "./unsubscribe";
 import { signUnsubscribeToken } from "./unsubscribe-token";
 

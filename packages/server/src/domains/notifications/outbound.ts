@@ -2,7 +2,6 @@ import type { Queue } from "bullmq";
 import { injectTraceCarrier } from "../../platform/bullmq-trace";
 import { ServiceUnavailableError } from "../../platform/domain-error";
 import { eventBus } from "../../platform/event-bus";
-import type { TenantSettingsService } from "../documents/ports";
 import type { SecretsService } from "../secrets/ports";
 import type { NotificationsStorage } from "./adapters/postgres";
 import type { Admission } from "./admission";
@@ -14,8 +13,6 @@ import type { CommsJobData, CommsLane } from "./queue";
 import { laneForPurpose } from "./queue";
 
 export type CommsChannel = "email" | "sms" | "push" | "in_app";
-type CommsTriggerMap = Record<string, { templateId?: string; channels?: CommsChannel[] }>;
-
 /**
  * BullMQ refuses custom job ids containing `:` (version 5 raises "Custom Id cannot contain :"), and
  * an idempotency key or org id may contain one. Sanitise rather than fail: the id is an
@@ -54,37 +51,6 @@ async function enqueueSend(
       { deliveryId, orgId, ...injectTraceCarrier() },
       Object.keys(options).length > 0 ? options : undefined,
     );
-}
-
-export function readTriggerMap(integrations: Record<string, unknown>): CommsTriggerMap {
-  const comms = integrations.comms;
-  if (!comms || typeof comms !== "object") return {};
-  const triggers = (comms as { triggers?: unknown }).triggers;
-  if (!triggers || typeof triggers !== "object" || Array.isArray(triggers)) return {};
-  return triggers as CommsTriggerMap;
-}
-
-export async function resolveTemplateId(
-  tenantSettings: Pick<TenantSettingsService, "get"> | undefined,
-  orgId: string,
-  trigger: string,
-): Promise<string> {
-  if (tenantSettings) {
-    const settings = await tenantSettings.get(orgId);
-    const mapped = readTriggerMap(settings.integrations as Record<string, unknown>)[trigger]
-      ?.templateId;
-    if (mapped) return mapped;
-  }
-  return trigger;
-}
-
-export function resolveChannels(
-  integrations: Record<string, unknown> | undefined,
-  trigger: string,
-): CommsChannel[] {
-  const mapped = integrations ? readTriggerMap(integrations)[trigger]?.channels : undefined;
-  if (mapped && mapped.length > 0) return mapped;
-  return ["email"];
 }
 
 export async function loadUserPreferences(
