@@ -31,8 +31,10 @@ const SERVICE_BY_PORT = {
   4466: "keto:4466",
   4467: "keto:4467",
   4468: "keto:4468",
+  // Nango's REST API only (host side: NodePort 30003 — not a port-forward; `.env` once used 13003, a forward nothing
+  // creates, and the integrations page answered 500). The hosted Connect UI on 3009 is deliberately not mapped: no code
+  // in this repo points at it.
   3003: "nango:3003",
-  3009: "nango:3009",
   4318: "jaeger:4318",
 };
 
@@ -57,7 +59,6 @@ const SERVICE_BY_NODEPORT = {
   30466: "keto:4466",
   30467: "keto:4467",
   30003: "nango:3003",
-  30009: "nango:3009",
   30686: "jaeger:16686",
   30431: "jaeger:4318",
 };

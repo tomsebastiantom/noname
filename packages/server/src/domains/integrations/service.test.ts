@@ -107,6 +107,25 @@ describe("createIntegrationsService", () => {
     ]);
   });
 
+  it("answers a coded 503, not a 500, when Nango is configured but unreachable", async () => {
+    // The browser walk found /api/integrations/:org/nango/connections returning 500 with an axios ECONNREFUSED stack: the adapter
+    // reported "configured" (URL + secret set) and then the catalog read threw. An outage must be a coded answer an operator can read.
+    const oauth = mockOAuth();
+    oauth.listIntegrations = vi.fn(async () => {
+      throw new Error("connect ECONNREFUSED 127.0.0.1:13003");
+    });
+    const service = createIntegrationsService({
+      secrets: mockSecrets(),
+      tenantSettings: mockTenantSettings({}),
+      oauth,
+    });
+
+    await expect(service.getOAuthConnections("org-1")).rejects.toMatchObject({
+      code: "SERVICE_UNAVAILABLE",
+      httpStatus: 503,
+    });
+  });
+
   it("getOAuthConnections reads legacy stripe field when nango map is empty", async () => {
     const service = createIntegrationsService({
       secrets: mockSecrets(),

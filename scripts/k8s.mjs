@@ -740,6 +740,13 @@ async function nodeports({ revert = false } = {}) {
   info(
     "zitadel:8080 — the issuer name is baked into every token; `kubectl -n noname port-forward svc/zitadel 8080:8080`",
   );
+  info("jaeger:16686 and jaeger:4318 are NodePorts (30686 / 30431) — no forward needed");
+  info(
+    "nango:3003 is the NodePort 30003 (`NANGO_HOST=http://127.0.0.1:30003`) — the REST API the admin page reads",
+  );
+  info(
+    "these do NOT need a port-forward: postgres, dragonfly, clickhouse, s3, vault, keto, nango, jaeger",
+  );
   info(`after a reboot the node IP changes: re-run this command (revert is not needed)`);
   return 0;
 }

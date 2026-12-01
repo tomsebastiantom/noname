@@ -951,6 +951,7 @@ ones — work I started, or found, without an owner decision — separate from t
 | **Discovered 2026-12-01: `pnpm --filter @noname/server start` could never run** | `packages/server/package.json`, `tsconfig.build.json` | `tsc` emits ESM with extensionless relative imports (`import "./load-env"`), so `node dist/index.js` fails with `ERR_MODULE_NOT_FOUND` on the first import — the compiled entrypoint was dead. The Kubernetes image runs `tsx src/index.ts`, so nothing shipped broken; the script now uses `tsx dist/index.js` (verified by booting it). The real fix is explicit `.js` specifiers or a bundler, recorded here rather than attempted inside the tracing round. |
 | **Discovered 2026-12-01: an unconfigured Nango integration answers 500** | packages/server/src/domains/integrations | Loading /admin/settings/integrations produced GET /api/integrations/yogastore/nango/connections → 500 at the edge. The page has a oauthConfigured:false state, so an absent Nango configuration is expected and should answer that state, not an error — a misconfigured (as opposed to unconfigured) deployment is currently indistinguishable from a broken one. |
 | **Discovered 2026-12-01: error reports never carried a breadcrumb trail** | `browser-sdk/src/modules/errors.ts` | Every capture path reset `breadcrumbs` **before** `buildReport()`, so the field shipped as `[]` always — found while wiring `errors.breadcrumbsEnabled` (BSDK-02), whose new test would otherwise have been vacuous. Fixed in the same round (snapshot then reset) and covered by a test that fails on the parent; noted here because the row's subject was the dead leaves. |
+| **Discovered 2026-12-01: `NANGO_HOST` pointed at a port-forward nobody creates, so the integrations page 500'd** | `.env` / `.env.example`, `domains/integrations/service.ts` | `NANGO_HOST` was `http://127.0.0.1:13003` while the local overlay exposes Nango as **NodePort 30003 → service port 3003** (`scripts/cluster-env.mjs` maps `30003: "nango:3003"`); `.env.example` said `localhost:3003`, which is the in-cluster port and equally unreachable from the host. Nothing listened on 13003, so `listIntegrations()` threw `ECONNREFUSED` and the route answered **500 with an axios stack** — the browser walk is how it surfaced. Fixed twice over: the URL now points at the NodePort in both env files, and a configured-but-unreachable Nango is a **coded 503** (`ServiceUnavailableError`, tested) instead of a 500, so the page degrades with a message. Verified live: the External OAuth section now lists **Stripe (provider `stripe-api-key`) with Connect / Refresh status**. |
 | **Discovered 2026-12-01: the LLM-provider vocabulary has two spellings** | `server/domains/secrets/service.ts` (`LLM_PROVIDERS`), `agent/mastra/resolve-planner-model.ts` (same list), `integrations/ports.ts` (`LlmProviderName`) and `client/src/auth/integrations-settings.ts` | Found while moving the comms vocabulary (SHD-01): the same closed list is declared twice and typed twice, so a third provider would need four edits. Same class as SHD-01, not in its scope — the comms move is the precedent for fixing it. |
 | **Discovered 2026-12-01: tenants cannot enable/disable an integration provider, only connect it** | `client/src/admin/components/integrations/IntegrationsOAuthForm.tsx`, tenant settings `integrations` | Raised while deciding `SRV-CM-12`: the catalogue codes which operations exist, but a tenant has no switch to say "this provider is not allowed here". Queued as `PLAN-DECIDED-WORK.md` §K — one `enabled` toggle per provider row, enforced in `integrations.call`, built through the spec-driven UI pipeline (layout document → edge schema → json-render, flat props), not as a hand-written route. |
 
@@ -1039,3 +1040,20 @@ right end state but should follow evidence that anything queries across kinds.
 Until this is decided, `SRV-EX-01` stays PARTIAL with the kernel named as its remainder, and every round that touches a run
 record records the mapping it uses so (b) stays implementable.
 
+
+## Host port map for the local stack (2026-12-01)
+
+Cluster **services** are reached two ways, and mixing them up is what produced the Nango 500:
+
+| host port | target | how |
+|---|---|---|
+| 30432 | postgres:5432 | NodePort |
+| 30379 | dragonfly:6379 | NodePort |
+| 30123 | clickhouse:8123 | NodePort |
+| 30200 | vault:8200 | NodePort |
+| 30466 / 30467 | keto:4466 / 4467 | NodePort |
+| 30900 | s3:9000 | NodePort |
+| 30003 / 30009 | nango:3003 (server) / 3009 (connect UI) | NodePort |
+| 30686 / 30431 | jaeger:16686 / 4318 | NodePort |
+| 8080 | zitadel:8080 | **port-forward** (the issuer is baked into every token) |
+| 13003 | nango:3003 | **port-forward** — not created by any script; do not point env at it |

@@ -178,7 +178,17 @@ export function createIntegrationsService(deps: {
         };
       }
 
-      const catalog = await oauth.listIntegrations();
+      let catalog: Awaited<ReturnType<typeof oauth.listIntegrations>>;
+      try {
+        catalog = await oauth.listIntegrations();
+      } catch (cause) {
+        // Distinguish "Nango is configured but we cannot reach it" from "no Nango here". The first is an outage an operator must see; a
+        // 500 with an axios stack is not that message. The stored connection map still renders, so the page degrades instead of breaking.
+        throw new ServiceUnavailableError(
+          `Nango is unreachable: ${cause instanceof Error ? cause.message : String(cause)}`,
+          { oauthConfigured: true },
+        );
+      }
       return {
         oauthConfigured: true,
         connections: mergeOAuthConnections(catalog, stored),
