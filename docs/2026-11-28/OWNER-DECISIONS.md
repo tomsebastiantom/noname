@@ -24,7 +24,7 @@ wait on code, not on permission.
 then delete it. **Cost:** one focused week-equivalent (host + protocol + CSP + tests); (a) is a day but leaves the session reachable,
 which is the actual finding.
 
-## 2. `EXT-02` — revoking a published bundle (§41)
+## 2. `EXT-02` — revoking a published bundle (§41) — **DECIDED 2026-12-01: private bucket + short-TTL signed URLs**
 
 **Fixed:** disabling a component removes it from the manifest at the next load.
 **Not fixed:** the published object stays fetchable at its URL.
@@ -34,7 +34,7 @@ which is the actual finding.
 - **(b) Versioned URLs + delete on revoke.** Simple; revocation is a CDN purge, which is eventual and unverifiable.
 - **(c) Keep immutable public URLs and document that revocation is manifest-only.** Honest, still leaves the bytes.
 
-**Recommend (a).** **Cost:** half a day if the bucket policy is ours to change (it is, per `deploy/`), plus one loader change.
+**Decided (a), implemented as the industry does it:** private bucket, **content-addressed** keys (`packs/<name>/<version>/<sha256>.js`), and a short-TTL signed URL (default 600 s) minted **after** checking the pack is enabled for that tenant — a revoked pack answers the same coded 404 as an unknown one, so there is no oracle. Client-side signature verification stays as the layer that survives URL leakage. Revocation means **no new loads**; already-running code is out of scope by design (npm cannot uninstall `node_modules`, Docker cannot stop a container). Prerequisite: the pack bucket must be separated from the public asset bucket — until then the code refuses a public configuration rather than pretending to be private, and the row stays PARTIAL. (b) delete-and-trust-the-CDN is rejected: caches keep copies and the outcome is unverifiable. Steps in `PLAN-DECIDED-WORK.md` §M.
 
 ## 3. `BSDK-02` — the six ignored `enabled` leaves (§44) — **DECIDED 2026-12-01: wire them**
 

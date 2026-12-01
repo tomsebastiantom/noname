@@ -469,3 +469,41 @@ verification; the guard tests and a green suite are the real evidence.
 
 **Stage 1 is small enough to be the first code round after the remaining decisions**, and it proves the mechanical rewrite pattern before the
 139-file stage.
+
+---
+
+## M. `EXT-02` — private, content-addressed packs with short-TTL signed URLs
+
+**Decided:** option (a), implemented the way npm / OCI registries / S3-backed marketplaces do it — the artifact is private, content-addressed,
+and reachable only through a URL minted after an authorisation check. Revocation means **no new loads**; code already running is out of scope
+by design, which every ecosystem in this space accepts (npm cannot uninstall `node_modules`, Docker cannot stop a running container).
+
+**Current state:** `createCatalogBundleStorage` (`domains/tenant/adapters/r2.ts`) uploads and returns `${R2_PUBLIC_URL}/${key}` — a public URL.
+Pack signing (integrity) is done and tested; the gap is that disabling a pack edits the manifest while the bytes stay downloadable.
+
+**Steps**
+
+1. **Infrastructure prerequisite — separate the bucket.** Packs get their own R2 bucket with **no public base URL**. Today `R2_PUBLIC_URL`
+   is shared with assets and replay blobs, so this is the one step that is not code. Until it exists, the change ships behind a config flag
+   that refuses public URLs (`PACK_BUCKET_PRIVATE=true`), and the row stays PARTIAL — no half-state where the code believes it is private.
+2. **Content-addressed keys**: `packs/${name}/${version}/${sha256}.js`. The digest is the key, so re-publishing cannot change bytes, and the
+   signature the client already verifies covers the same tuple (`name`, `version`, `hash`).
+3. **Storage adapter**: `put` keeps its signature; `publicUrl` is **deleted**; `signedUrl(key, ttlSeconds)` added using
+   `GetObjectCommand` + the existing `createS3Client`. TTL from `PACK_URL_TTL_SECONDS`, default 600, capped at 3600.
+4. **Mint after authorisation**: the manifest endpoint checks the pack is enabled for the requesting tenant (`privateEntry`), then mints. A
+   disabled or unknown pack answers the same coded 404 as a missing one — no oracle for "this pack exists but is revoked".
+5. **Client unchanged**: the pinned-key verification stays the layer that protects against URL leakage or tampering — that is why this is
+   defence in depth rather than secrecy.
+6. **Tests**: a minted URL expires (time-travel the clock or set TTL=1 and wait); a disabled pack yields no URL; keys are digest-addressed so a
+   re-publish of different bytes produces a different key; a public URL can no longer be produced (type-level — `publicUrl` is gone);
+   an unknown pack and a revoked pack both answer 404; the existing signature tests still pass unchanged.
+7. **Evidence (change-scoped)**: admin catalog/pack surface in the browser — load a tenant pack and show it registering, then disable it and
+   show the next load failing; a screenshot of the network panel showing the presigned URL (`X-Amz-Signature`, short expiry) rather than a
+   public one.
+
+**Honest limits**
+
+- already-loaded pack code keeps running until reload — stated in the row so nobody expects a remote kill;
+- the private bucket requires an infra change; the code refuses to run in the public configuration rather than pretending;
+- short TTL trades revocation latency for request volume — 10 minutes is the assumed ceiling, matching the ecosystems compared;
+- (b) "delete the object and trust the CDN" is explicitly rejected: caches and clients retain copies and the outcome is unverifiable.
