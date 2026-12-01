@@ -208,3 +208,142 @@ describe("audience version creation validates its body", () => {
     );
   });
 });
+
+describe("experience bindings satisfy their descriptors", () => {
+  function binding(overrides: Record<string, unknown> = {}) {
+    return {
+      id: "bind-1",
+      orgId: "org-1",
+      audienceKey: "recent_buyer",
+      version: 1,
+      pageKey: "home",
+      locale: null,
+      schemaId: "schema-1",
+      variantId: "variant-1",
+      goalEvent: "purchase",
+      attributionWindowDays: 7,
+      status: "active",
+      createdBy: "user-1",
+      createdAt: new Date("2026-11-30T10:00:00.000Z"),
+      activatedAt: null,
+      ...overrides,
+    };
+  }
+
+  it("serializes the binding list into the wire shape", async () => {
+    const routes = app({ listBindings: vi.fn(async () => [binding()]) });
+
+    const response = await routes.request(
+      "/api/audiences/definitions/recent_buyer/experience-bindings",
+    );
+    const payload = await data(response);
+
+    expect(response.status).toBe(200);
+    expect(audienceRouteTable.listExperienceBindings.response.safeParse(payload).success).toBe(
+      true,
+    );
+    expect((payload as Array<Record<string, unknown>>)[0]?.createdAt).toBe(
+      "2026-11-30T10:00:00.000Z",
+    );
+  });
+
+  it("rejects a binding body with a missing page key", async () => {
+    // On the parent the hand-copied body passed `undefined` straight to the service.
+    const routes = app({ createBinding: vi.fn() });
+
+    const response = await routes.request(
+      "/api/audiences/definitions/recent_buyer/experience-bindings",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          schemaId: "schema-1",
+          variantId: "variant-1",
+          goalEvent: "purchase",
+          attributionWindowDays: 7,
+        }),
+      },
+    );
+    const payload = (await response.json()) as { code?: string };
+
+    expect(response.status).toBe(400);
+    expect(payload.code).toBe("VALIDATION_ERROR");
+  });
+
+  it("rejects a status the contract does not declare on activation", async () => {
+    const routes = app({ activateBinding: vi.fn(async () => binding({ status: "paused" })) });
+
+    const response = await routes.request(
+      "/api/audiences/definitions/recent_buyer/experience-bindings/1/activate",
+      { method: "POST" },
+    );
+    const payload = (await response.json()) as { code?: string };
+
+    expect(response.status).toBe(500);
+    expect(payload.code).toBe("CONTRACT_VIOLATION");
+  });
+});
+
+describe("attribution window bounds", () => {
+  it("accepts a fractional window, which the column stores", async () => {
+    // The first schema required an integer; the column is numeric(14,12) and the normalizer preserves fractions.
+    const routes = app({
+      createBinding: vi.fn(async () => ({
+        id: "bind-1",
+        orgId: "org-1",
+        audienceKey: "recent_buyer",
+        version: 1,
+        pageKey: "home",
+        locale: null,
+        schemaId: "schema-1",
+        variantId: "variant-1",
+        goalEvent: "purchase",
+        attributionWindowDays: 2.5,
+        status: "draft",
+        createdBy: "user-1",
+        createdAt: new Date("2026-11-30T10:00:00.000Z"),
+        activatedAt: null,
+      })),
+    });
+
+    const response = await routes.request(
+      "/api/audiences/definitions/recent_buyer/experience-bindings",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          pageKey: "home",
+          schemaId: "schema-1",
+          variantId: "variant-1",
+          goalEvent: "purchase",
+          attributionWindowDays: 2.5,
+        }),
+      },
+    );
+
+    expect(response.status).toBe(201);
+  });
+
+  it("rejects a window beyond the shared maximum with a coded 400, not the domain's bare error", async () => {
+    const routes = app({ createBinding: vi.fn() });
+
+    const response = await routes.request(
+      "/api/audiences/definitions/recent_buyer/experience-bindings",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          pageKey: "home",
+          schemaId: "schema-1",
+          variantId: "variant-1",
+          goalEvent: "purchase",
+          attributionWindowDays: 31,
+        }),
+      },
+    );
+    const payload = (await response.json()) as { code?: string };
+
+    expect(response.status).toBe(400);
+    expect(payload.code).toBe("VALIDATION_ERROR");
+  });
+});

@@ -2,7 +2,10 @@ import {
   type AudienceDefinition,
   type AudienceDefinitionSummary,
   type AudienceDefinitionVersion,
+  audienceRoutes,
   audienceRouteTable,
+  type ExperienceBinding,
+  type ExperienceBindingInput, // request shape, from the contract
   type RegisteredActivityType,
 } from "@noname/contracts";
 import { apiFetchData, apiFetchDataOptional, apiFetchDataParsed, apiFetchVoid } from "../lib/api";
@@ -14,29 +17,11 @@ export type {
   AudienceExpiry,
   AudienceFieldType,
   AudienceOperator,
+  ExperienceBinding,
+  ExperienceBindingInput,
   RegisteredActivityField,
   RegisteredActivityType,
 } from "@noname/contracts";
-
-export interface ExperienceBindingInput {
-  pageKey: string;
-  locale?: string | null;
-  schemaId: string;
-  variantId: string;
-  goalEvent: string;
-  attributionWindowDays: number;
-}
-
-export interface ExperienceBinding extends ExperienceBindingInput {
-  id: string;
-  orgId: string;
-  audienceKey: string;
-  version: number;
-  status: "draft" | "active" | "superseded";
-  createdBy: string;
-  createdAt: string;
-  activatedAt?: string | null;
-}
 
 export type AudiencePerformanceSampleStatus =
   | "insufficient_exposed_accounts"
@@ -133,29 +118,31 @@ export function archiveAudience(key: string): Promise<AudienceDefinition> {
 }
 
 export function listExperienceBindings(key: string): Promise<ExperienceBinding[]> {
-  return apiFetchData(`${BASE}/definitions/${encodeURIComponent(key)}/experience-bindings`);
+  return apiFetchDataParsed(
+    audienceRoutes.experienceBindings(key),
+    audienceRouteTable.listExperienceBindings.response,
+  );
 }
 
 export function createExperienceBinding(
   key: string,
   input: ExperienceBindingInput,
 ): Promise<ExperienceBinding> {
-  return apiFetchData(`${BASE}/definitions/${encodeURIComponent(key)}/experience-bindings`, {
-    method: "POST",
-    headers: jsonHeaders,
-    body: JSON.stringify(input),
-  });
+  return apiFetchDataParsed(
+    audienceRoutes.experienceBindings(key),
+    audienceRouteTable.createExperienceBinding.response,
+    { method: "POST", headers: jsonHeaders, body: JSON.stringify(input) },
+  );
 }
 
 export function activateExperienceBinding(
   key: string,
   version: number,
 ): Promise<ExperienceBinding> {
-  return apiFetchData(
-    `${BASE}/definitions/${encodeURIComponent(key)}/experience-bindings/${version}/activate`,
-    {
-      method: "POST",
-    },
+  return apiFetchDataParsed(
+    audienceRoutes.activateExperienceBinding(key, version),
+    audienceRouteTable.activateExperienceBinding.response,
+    { method: "POST" },
   );
 }
 

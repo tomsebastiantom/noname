@@ -1,7 +1,7 @@
 import type { DomainActivity } from "./activity-rules";
 import type { AudienceAssignment } from "./membership";
 
-export const MAX_AUDIENCE_ATTRIBUTION_WINDOW_DAYS = 30;
+export { MAX_AUDIENCE_ATTRIBUTION_WINDOW_DAYS } from "@noname/contracts";
 export const MILLISECONDS_PER_DAY = 24 * 60 * 60 * 1000;
 export const MIN_AUDIENCE_LEDGER_RETENTION_MS = 31 * MILLISECONDS_PER_DAY;
 

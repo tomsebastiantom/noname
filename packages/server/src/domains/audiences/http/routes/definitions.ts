@@ -1,5 +1,9 @@
 import { PERMISSIONS } from "@noname/auth";
-import { audienceRouteTable, createAudienceVersionInputSchema } from "@noname/contracts";
+import {
+  audienceRouteTable,
+  createAudienceVersionInputSchema,
+  experienceBindingInputSchema,
+} from "@noname/contracts";
 import { Hono } from "hono";
 import { DomainError } from "../../../../platform/domain-error";
 import { getOrgId, getUserId } from "../../../../platform/org";
@@ -8,10 +12,7 @@ import { parseWire } from "../../../../platform/parsed-response";
 import { created, error, ok } from "../../../../platform/respond";
 import { denyUnless } from "../../../auth/http/middleware";
 import type { AudienceRuleService, DomainActivity } from "../../activity-rules";
-import type {
-  AudienceExperienceBindingService,
-  ExperienceBindingInput,
-} from "../../experience-attribution";
+import type { AudienceExperienceBindingService } from "../../experience-attribution";
 
 type AudienceDefinitionRoutesService = AudienceRuleService & AudienceExperienceBindingService;
 
@@ -158,24 +159,35 @@ export function createAudienceDefinitionRoutes(service: AudienceDefinitionRoutes
   routes.get("/definitions/:key/experience-bindings", async (c) => {
     const denied = await protect(c);
     if (denied) return denied;
-    return ok(c, await service.listBindings(getOrgId(c), c.req.param("key")));
+    const bindings = await service.listBindings(getOrgId(c), c.req.param("key"));
+    return ok(
+      c,
+      parseWire(
+        audienceRouteTable.listExperienceBindings.response,
+        bindings,
+        "experience bindings",
+      ),
+    );
   });
   routes.post("/definitions/:key/experience-bindings", async (c) => {
     const denied = await protect(c);
     if (denied) return denied;
     try {
-      const body = await c.req.json<ExperienceBindingInput>();
-      const input: ExperienceBindingInput = {
-        pageKey: body.pageKey,
-        locale: body.locale,
-        schemaId: body.schemaId,
-        variantId: body.variantId,
-        goalEvent: body.goalEvent,
-        attributionWindowDays: body.attributionWindowDays,
-      };
+      const body = await c.req.json<unknown>();
+      const input = parseBody(experienceBindingInputSchema.safeParse(body), "experience binding");
+      const binding = await service.createBinding(
+        getOrgId(c),
+        c.req.param("key"),
+        getUserId(c),
+        input,
+      );
       return created(
         c,
-        await service.createBinding(getOrgId(c), c.req.param("key"), getUserId(c), input),
+        parseWire(
+          audienceRouteTable.createExperienceBinding.response,
+          binding,
+          "experience binding",
+        ),
       );
     } catch (e) {
       return badRequest(c, e);
@@ -185,13 +197,18 @@ export function createAudienceDefinitionRoutes(service: AudienceDefinitionRoutes
     const denied = await protect(c);
     if (denied) return denied;
     try {
+      const binding = await service.activateBinding(
+        getOrgId(c),
+        c.req.param("key"),
+        Number(c.req.param("version")),
+        getUserId(c),
+      );
       return ok(
         c,
-        await service.activateBinding(
-          getOrgId(c),
-          c.req.param("key"),
-          Number(c.req.param("version")),
-          getUserId(c),
+        parseWire(
+          audienceRouteTable.activateExperienceBinding.response,
+          binding,
+          "experience binding",
         ),
       );
     } catch (e) {

@@ -112,6 +112,42 @@ export const createAudienceVersionInputSchema = audienceDefinitionVersionSchema.
   action: true,
   expiry: true,
 });
+
+/** A page/variant binding that turns an audience match into a served experience. */
+/**
+ * The longest attribution window a binding may declare.
+ *
+ * Declared here because it is a **wire** bound — the client validates it before sending, the server's domain enforces the same
+ * number, and the catalog action offers it. One number, three consumers; the domain re-exports this constant.
+ */
+export const MAX_AUDIENCE_ATTRIBUTION_WINDOW_DAYS = 30;
+
+export const experienceBindingInputSchema = z.object({
+  pageKey: z.string().min(1),
+  locale: z.string().nullable().optional(),
+  schemaId: z.string().min(1),
+  variantId: z.string().min(1),
+  goalEvent: z.string().min(1),
+  // Fractional days are legal (the column is numeric(14,12) and the normalizer preserves them); the upper bound is shared.
+  attributionWindowDays: z.number().finite().positive().max(MAX_AUDIENCE_ATTRIBUTION_WINDOW_DAYS),
+});
+
+export const experienceBindingSchema = experienceBindingInputSchema.extend({
+  id: z.string(),
+  orgId: z.string(),
+  audienceKey: z.string(),
+  version: z.number(),
+  status: z.enum(["draft", "active", "superseded"]),
+  createdBy: z.string(),
+  createdAt: z.string(),
+  activatedAt: z.string().nullable().optional(),
+});
+
+export const experienceBindingsSchema = z.array(experienceBindingSchema);
+
+export type ExperienceBinding = z.infer<typeof experienceBindingSchema>;
+export type ExperienceBindingInput = z.infer<typeof experienceBindingInputSchema>;
+
 export const audienceDefinitionsSchema = z.array(audienceDefinitionSchema);
 
 /** A definition as the write routes return it: status changes carry no version history. */
@@ -155,6 +191,21 @@ export const audienceRouteTable = {
     path: "/api/audiences/definitions/:key",
     response: audienceDefinitionSummarySchema,
   },
+  listExperienceBindings: {
+    method: "GET",
+    path: "/api/audiences/definitions/:key/experience-bindings",
+    response: experienceBindingsSchema,
+  },
+  createExperienceBinding: {
+    method: "POST",
+    path: "/api/audiences/definitions/:key/experience-bindings",
+    response: experienceBindingSchema,
+  },
+  activateExperienceBinding: {
+    method: "POST",
+    path: "/api/audiences/definitions/:key/experience-bindings/:version/activate",
+    response: experienceBindingSchema,
+  },
   activityTypes: {
     method: "GET",
     path: "/api/audiences/activity-types",
@@ -168,6 +219,10 @@ export const audienceRouteTable = {
 /** Concrete paths for the read path, so a client cannot spell one the table does not name. */
 export const audienceRoutes = {
   activityTypes: audienceRouteTable.activityTypes.path,
+  experienceBindings: (key: string) =>
+    `/api/audiences/definitions/${encodeURIComponent(key)}/experience-bindings`,
+  activateExperienceBinding: (key: string, version: number) =>
+    `/api/audiences/definitions/${encodeURIComponent(key)}/experience-bindings/${version}/activate`,
   definitions: audienceRouteTable.list.path,
   byKey: (key: string) => `/api/audiences/definitions/${encodeURIComponent(key)}`,
 } as const;

@@ -6,6 +6,10 @@ import path from "node:path";
  *
  * Lives in `packages/client/tools/` — outside `src/`, because it reads the filesystem and must not ship in the browser bundle.
  *
+ * The snapshot is the only record of the current count. The first version saw 94 and missed fourteen calls that pass no
+ * generic at all — `apiFetchData(\`/api/x\`)` — which are the same defect as `apiFetch<Thing>(...)` with less typing; widening the
+ * pattern was a **re-baseline**, not progress, and the two must not be read as one movement.
+ *
  * This is a **proxy metric**, and it says so: the finding counts *server route registrations* (297) and nothing enumerates
  * those. What is countable is the client side — a read whose payload type is declared by cast, because a cast is precisely
  * "the type claims the shape and nothing checks it".
@@ -22,7 +26,13 @@ const ALLOWLIST = "packages/client/src/lib/boundary-casts.allow.json";
 
 const CALL_PATTERNS = [
   // A call, not a declaration: the generic follows the name at a use site.
-  new RegExp(["(?<!function )\\bapiFetch", "(Optional|Data|DataOptional)?", "\\s*<"].join(""), "g"),
+  // A call, not a declaration. Both spellings count: `apiFetch<T>(…)` declares the payload by generic, and `apiFetchData(…)`
+  // without a generic declares nothing at all — the same defect with less typing. `apiFetchDataParsed` is excluded because its
+  // name continues past the helper, so the trailing `[<(]` does not follow it.
+  new RegExp(
+    ["(?<!function )\\bapiFetch", "(Optional|Data|DataOptional)?", "\\s*[<(]"].join(""),
+    "g",
+  ),
   /\bunwrapData\s*</g,
   /\bjson\(\s*\)\s*as\s+/g,
 ];
