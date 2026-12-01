@@ -19,6 +19,8 @@ export const reportSpecSchema = z.object({
   timezone: z.string(),
 });
 
+export type ReportSpec = z.infer<typeof reportSpecSchema>;
+
 export const reportExportSchema = z.object({
   id: z.string(),
   orgId: z.string(),

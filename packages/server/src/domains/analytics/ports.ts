@@ -1,27 +1,35 @@
-export type AnalyticsEventSource = "server" | "frontend";
+import type {
+  AggregationResult,
+  AnalyticsEvent,
+  AnalyticsEventSource,
+  AudienceBindingPerformance,
+  AudiencePerformanceSampleStatus,
+  AudiencePerformanceSummary,
+  ConversionResult,
+  ExperienceAttributionDimensions,
+  SegmentCluster,
+  SegmentEventsResult,
+} from "@noname/contracts";
 
-/** Server-owned attribution dimensions carried by experience decisions and trusted events. */
-export interface ExperienceAttributionDimensions {
-  audienceKey: string | null;
-  audienceDefinitionVersion: number | null;
-  bindingId: string | null;
-  bindingVersion: number | null;
-  decisionId: string | null;
-  pageKey: string | null;
-  locale: string | null;
-}
+// The wire shapes are the domain shapes (CON-03 §5.1); re-exported so callers keep importing from the ports.
+export type {
+  AggregationResult,
+  AnalyticsEventSource,
+  AudienceBindingPerformance,
+  AudiencePerformanceSampleStatus,
+  AudiencePerformanceSummary,
+  ConversionResult,
+  ExperienceAttributionDimensions,
+  SegmentCluster,
+  SegmentEventsResult,
+};
 
-export interface AnalyticsEventDTO extends ExperienceAttributionDimensions {
-  eventId: string;
-  orgId: string;
-  eventType: string;
-  eventSource: AnalyticsEventSource;
-  timestamp: Date;
-  sessionId: string;
-  schemaId: string | null;
-  variantId: string | null;
-  meta: Record<string, unknown>;
-}
+/**
+ * The wire event with its timestamp widened back to a `Date` — the one projection the domain performs.
+ *
+ * Attribution dimensions are already on `AnalyticsEvent`, so no separate `extends` is needed; the contract is the single home.
+ */
+export type AnalyticsEventDTO = Omit<AnalyticsEvent, "timestamp"> & { timestamp: Date };
 
 /** Dimensions can be typed at the service boundary, but frontend ingest never trusts them. */
 export interface TrackEventInput extends Partial<ExperienceAttributionDimensions> {
@@ -79,11 +87,6 @@ export interface AggregationFilters {
   limit?: number;
 }
 
-export interface AggregationResult {
-  key: string;
-  count: number;
-}
-
 export interface ConversionFilters {
   orgId: string;
   schemaId?: string;
@@ -92,39 +95,8 @@ export interface ConversionFilters {
   to?: Date;
 }
 
-export interface ConversionResult {
-  variantId: string | null;
-  impressions: number;
-  conversions: number;
-  rate: number;
-}
-
-export type AudiencePerformanceSampleStatus =
-  | "insufficient_exposed_accounts"
-  | "outcomes_suppressed"
-  | "available";
-
-export interface AudiencePerformanceReportBinding {
-  audienceDefinitionVersion: number | null;
-  bindingId: string;
-  bindingVersion: number;
-  sampleStatus: AudiencePerformanceSampleStatus;
-  servedDecisionCount: number | null;
-  renderedDecisionCount: number | null;
-  exposedAccountCount: number | null;
-  outcomeAccountCount: number | null;
-  outcomeRate: number | null;
-}
-
-export interface AudiencePerformanceReport {
-  audienceKey: string;
-  from: string;
-  to: string;
-  rateLabel: "observational_not_causal";
-  rateDenominator: "exposedAccountCount";
-  minimumSampleSize: number;
-  bindings: AudiencePerformanceReportBinding[];
-}
+export type AudiencePerformanceReportBinding = AudienceBindingPerformance;
+export type AudiencePerformanceReport = AudiencePerformanceSummary;
 
 export interface AnalyticsStorage {
   ingest(event: AnalyticsEventDTO): Promise<void>;
@@ -147,19 +119,6 @@ export interface SegmentEventsInput {
   from?: Date;
   to?: Date;
   limit?: number;
-}
-
-export interface SegmentCluster extends ExperienceAttributionDimensions {
-  eventType: string;
-  schemaId: string | null;
-  variantId: string | null;
-  count: number;
-  avgMeta: Record<string, number>;
-}
-
-export interface SegmentEventsResult {
-  clusters: SegmentCluster[];
-  totalEvents: number;
 }
 
 export interface AnalyticsService {

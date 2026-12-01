@@ -1,0 +1,12 @@
+{
+  "packages/browser-sdk/src/types.ts#AnalyticsEvent": "producer-side SDK type; it describes what the SDK sends, not what the server returns",
+  "packages/eval/src/checks/routes.ts#EdgeSchemaResponse": "eval's manifest check names the type structurally before the contract import is available (CON-03 §5.1's original allowlist)",
+  "packages/server/src/domains/audiences/activity-rules.ts#AudienceDefinition": "domain aggregate: `Date` fields and no wire projection (next increment: derive from the contract)",
+  "packages/server/src/domains/audiences/activity-rules.ts#AudienceDefinitionVersion": "domain aggregate: `Date` fields; derive from the contract next",
+  "packages/server/src/domains/audiences/activity-rules.ts#RegisteredActivityField": "domain registry shape; contract's schema is the wire view (derive next)",
+  "packages/server/src/domains/audiences/activity-rules.ts#RegisteredActivityType": "domain registry shape; contract's schema is the wire view (derive next)",
+  "packages/server/src/domains/audiences/experience-attribution.ts#ExperienceBinding": "domain aggregate: `Date` fields; derive next",
+  "packages/server/src/domains/audiences/experience-attribution.ts#ExperienceBindingInput": "domain write shape; the contract's input schema is the wire view (derive next)",
+  "packages/server/src/domains/flags/ports.ts#EvaluationRecord": "domain record: `evaluatedAt: Date`; derive from the contract next",
+  "packages/server/src/domains/flags/ports.ts#EvaluationResult": "domain evaluation result; field-identical to the contract, derive next"
+}

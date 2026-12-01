@@ -1,14 +1,7 @@
-import { apiFetch } from "../lib/api";
+import { type ReplaySessionSummary, replaySessionsSchema } from "@noname/contracts";
+import { apiFetch, apiFetchDataParsed } from "../lib/api";
 
-export interface ReplaySessionSummary {
-  sessionId: string;
-  chunkCount: number;
-  lastTimestamp: string;
-  storageKeys: string[];
-  userId: string | null;
-  userEmail: string | null;
-  identifiedMidSession: boolean;
-}
+export type { ReplaySessionSummary };
 
 export interface ReplayChunkPreview {
   storageKey: string;
@@ -34,10 +27,11 @@ function replaySessionsQuery(filter?: ReplaySessionListFilter): string {
 export async function fetchReplaySessions(
   filter?: ReplaySessionListFilter,
 ): Promise<ReplaySessionSummary[]> {
-  const body = await apiFetch<{ data?: { sessions?: ReplaySessionSummary[] } }>(
+  const parsed = await apiFetchDataParsed(
     `/api/analytics/replay/sessions${replaySessionsQuery(filter)}`,
+    replaySessionsSchema,
   );
-  return body.data?.sessions ?? [];
+  return parsed.sessions;
 }
 
 export async function fetchReplayChunk(storageKey: string): Promise<unknown[]> {

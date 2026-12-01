@@ -1,3 +1,4 @@
+import type { ReplaySessionSummary as ContractReplaySessionSummary } from "@noname/contracts";
 import type { AnalyticsEventDTO, AnalyticsService } from "./ports";
 
 export interface ReplaySessionIdentity {
@@ -6,15 +7,8 @@ export interface ReplaySessionIdentity {
   identifiedMidSession: boolean;
 }
 
-export interface ReplaySessionSummary {
-  sessionId: string;
-  chunkCount: number;
-  lastTimestamp: string;
-  storageKeys: string[];
-  userId: string | null;
-  userEmail: string | null;
-  identifiedMidSession: boolean;
-}
+/** The wire shape is the domain shape (CON-03 §5.1): one declaration, in the contract. */
+export type ReplaySessionSummary = ContractReplaySessionSummary;
 
 export interface ReplayUserFilter {
   userId?: string;

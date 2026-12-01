@@ -1,5 +1,7 @@
 import type { Readable } from "node:stream";
 import type { PermissionKey } from "@noname/auth";
+import type { ReportExport as ContractReportExport, reportSpecSchema } from "@noname/contracts";
+import type { z } from "zod";
 
 /** A dataset column: the only fields allowed to appear in a file (RFC-REPORTS-001 §5). */
 export interface ReportColumn {
@@ -7,30 +9,26 @@ export interface ReportColumn {
   label: string;
 }
 
-export interface ReportSpec {
-  dataset: string;
-  filters: Record<string, string | undefined>;
-  /** Resolved absolute range; a relative range is resolved at export time and stored resolved. */
-  range: { from?: string; to?: string };
-  columns: string[];
-  timezone: string;
-}
+/**
+ * The stored spec is the wire spec's **input** shape — what a producer writes.
+ *
+ * `z.input` rather than the inferred output: a future `.transform()` would otherwise make the stored row's type a parse result the
+ * database never held. The resolved-range invariant lives on the schema's field comment.
+ */
+export type ReportSpec = z.input<typeof reportSpecSchema>;
 
-export interface ReportExportDTO {
-  id: string;
-  orgId: string;
-  dataset: string;
-  spec: ReportSpec;
-  status: "ready" | "deleted";
-  rowCount: number;
-  checksumSha256: string;
+/**
+ * The stored export is the wire export plus what the wire deliberately omits: the object-store `storageKey`, and `Date`s where the
+ * wire carries ISO strings.
+ *
+ * Derived, so the shared fields cannot drift. Note what this does **not** do: `Omit<…> &` still tolerates a new wire field (it is
+ * simply carried through), so the compile-time guarantee is "no field is mistyped or dropped", not "no field is added".
+ */
+export type ReportExportDTO = Omit<ContractReportExport, "createdAt" | "deletedAt"> & {
   storageKey: string;
-  createdBy: string;
-  idempotencyKey: string | null;
   createdAt: Date;
   deletedAt: Date | null;
-  workflowRunId: string | null;
-}
+};
 
 export interface NewReportExport {
   id: string;

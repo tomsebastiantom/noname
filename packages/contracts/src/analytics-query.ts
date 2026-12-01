@@ -17,6 +17,10 @@ export const experienceAttributionDimensionsSchema = z.object({
   locale: z.string().nullable(),
 });
 
+export type ExperienceAttributionDimensions = z.infer<typeof experienceAttributionDimensionsSchema>;
+
+export type AnalyticsEventSource = z.infer<typeof analyticsEventSchema>["eventSource"];
+
 export const analyticsEventSchema = experienceAttributionDimensionsSchema.extend({
   eventId: z.string(),
   orgId: z.string(),
@@ -48,6 +52,8 @@ export const conversionResultSchema = z.object({
 });
 
 export const conversionResultsSchema = z.array(conversionResultSchema);
+
+export type SegmentCluster = z.infer<typeof segmentClusterSchema>;
 
 export const segmentClusterSchema = experienceAttributionDimensionsSchema.extend({
   eventType: z.string(),

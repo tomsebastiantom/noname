@@ -8,6 +8,7 @@
 export {
   type AggregationResult,
   type AnalyticsEvent,
+  type AnalyticsEventSource,
   aggregationResultSchema,
   analyticsEventSchema,
   analyticsEventsSchema,
@@ -18,9 +19,11 @@ export {
   type ConversionResult,
   conversionResultSchema,
   conversionResultsSchema,
+  type ExperienceAttributionDimensions,
   experienceAttributionDimensionsSchema,
   ingestAckCountSchema,
   ingestAckFlagSchema,
+  type SegmentCluster,
   type SegmentEventsResult,
   segmentClusterSchema,
   segmentEventsResultSchema,
@@ -139,6 +142,7 @@ export {
 } from "./flags";
 export {
   type ReportExport,
+  type ReportSpec,
   reportDownloadLinkSchema,
   reportExportSchema,
   reportExportsSchema,
