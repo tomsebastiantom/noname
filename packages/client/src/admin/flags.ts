@@ -12,7 +12,7 @@ export async function listFlags(): Promise<FlagRow[]> {
 }
 
 export async function setBooleanFlagValue(flagId: string, next: boolean): Promise<void> {
-  await apiFetchVoid(`/api/flags/${flagId}`, {
+  await apiFetchVoid(flagsRoutes.byId(flagId), {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({

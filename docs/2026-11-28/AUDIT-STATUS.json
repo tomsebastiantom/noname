@@ -169,7 +169,7 @@
   ],
   "CON-03": [
     "PARTIAL",
-    "2026-11-30: the denominator is explicit rather than prose — **278** `routes.<verb>(` registrations in `packages/server/src` (the audit's 297 counted `c.get(...)`/`redis.get(...)` too). The census does not extract path literals: the ~158 client path literals and the `{ method, path, response }` descriptor remain **unmeasured**, so this row has a denominator and no numerator. Remaining: a path-literal census (the same tool can grow it), `flagsRoutes` and `analyticsTracesRoutes` are the two families migrated so far, and audiences/reports still cast inline."
+    "2026-11-30: the literals are counted, and the review of the counter found a real bug in the code it was measuring. Numerator: `packages/client/tools/path-literals.ts` with a checked-in snapshot records **148 `/api/…` literals in 30 production files** (the audit's ~158 is reproducible as 158 *including* test files), ratcheted so no file and no total may grow and the snapshot must stay current in both directions. What it caught: `admin/flags.ts` still spelled `/api/flags/${flagId}` although `flagsRoutes.byId` existed — so \"the flags family is migrated\" was false, and the drift was being booked as inventory. It now uses the constant, and the count dropped 149 → 148 (flags contribution 1 → 0). Remaining: the finding's actual deliverable — a `{ method, path, response }` descriptor — does not exist; `flagsRoutes` is paths only and no server route imports it. Audiences and reports still cast inline. And the counter is an admitted **proxy**: the regex needs a quote immediately before `/api/`, so a path built by concatenation is invisible and the number can fall by evasion as easily as by migration."
   ],
   "CON-04": [
     "FIXED",
