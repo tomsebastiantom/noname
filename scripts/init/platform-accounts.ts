@@ -19,6 +19,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createDatabase } from "../../packages/server/src/drizzle";
 import { tenantDirectory } from "../../packages/server/src/domains/tenant-registry/schema";
+import { documents } from "../../packages/server/src/domains/documents/schema";
+import { and, eq } from "drizzle-orm";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const ISSUER = process.env.ZITADEL_ISSUER ?? "http://localhost:8080";
@@ -261,6 +263,47 @@ async function ensureHumanOperator(pat: string, orgId: string, projectId: string
  * Without a row the platform org has no host, so the console can never be opened in platform context and the guard's first check
  * cannot pass. `is_platform` keeps it out of every release wave (the directory filters on it).
  */
+/**
+ * The platform org's `tenant_settings` document — what the edge reads to turn a host into an org id.
+ *
+ * `ensurePlatformDirectoryRow` gives the tenant directory a slug (release waves read that), but slug → org resolution goes through
+ * `documents(type='tenant_settings', key='default', data.slug)`. A platform org without that document has no reachable host.
+ */
+async function ensurePlatformSettingsDocument(orgId: string): Promise<void> {
+  const slug = process.env.PLATFORM_SLUG?.trim() || "noname-platform";
+  const url = process.env.DATABASE_URL?.trim();
+  if (!url) throw new Error("DATABASE_URL is required to seed the platform tenant settings");
+  const db = createDatabase(url);
+  const existing = await db
+    .select({ id: documents.id, data: documents.data })
+    .from(documents)
+    .where(
+      and(eq(documents.orgId, orgId), eq(documents.type, "tenant_settings"), eq(documents.key, "default")),
+    )
+    .limit(1);
+  if (existing.length > 0) {
+    const data = (existing[0]?.data ?? {}) as Record<string, unknown>;
+    if (data.slug === slug) {
+      console.log(`Platform settings document: ${slug} (exists)`);
+      return;
+    }
+    await db
+      .update(documents)
+      .set({ data: { ...data, slug } })
+      .where(eq(documents.id, existing[0]!.id));
+    console.log(`Platform settings document: slug updated to ${slug}`);
+    return;
+  }
+  await db.insert(documents).values({
+    orgId,
+    type: "tenant_settings",
+    key: "default",
+    status: "published",
+    data: { slug },
+  });
+  console.log(`Platform settings document: created for ${slug}`);
+}
+
 async function ensurePlatformDirectoryRow(orgId: string): Promise<void> {
   const slug = process.env.PLATFORM_SLUG?.trim() || "noname-platform";
   const url = process.env.DATABASE_URL?.trim();
@@ -500,6 +543,7 @@ async function main(): Promise<void> {
 
   await ensureHumanOperator(pat, orgId, projectId);
   await ensurePlatformDirectoryRow(orgId);
+  await ensurePlatformSettingsDocument(orgId);
 
   await emitCredentialEvents({ orgId, projectId, provisionerWasPresent });
 

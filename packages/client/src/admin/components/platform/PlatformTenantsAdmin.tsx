@@ -116,8 +116,8 @@ export function PlatformTenantsAdmin({ props }: Readonly<ComponentCtx<PlatformTe
               <th className="py-1">Slug</th>
               <th className="py-1">Status</th>
               <th className="py-1">Provisioning</th>
-              <th className="py-1">Verdict</th>
               <th className="py-1">Purge</th>
+              <th className="py-1">Verdict</th>
               <th className="py-1">Release</th>
               <th className="py-1">Invite admin</th>
             </tr>
