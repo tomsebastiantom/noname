@@ -1,0 +1,115 @@
+# Implementation plan — the three decisions taken on 2026-12-01
+
+Each section is one round: it starts with the code, ends with the change-scoped browser evidence the goal now requires. Order is by
+risk and dependency: the SDK switches first (self-contained), then eval identity (deployment-touching), then the purge saga (data-
+touching, needs the tenant-registry surface for its status).
+
+---
+
+## A. `BSDK-02` — wire every accepted-but-ignored option
+
+**Decided:** wire all six dead leaves. The audit found exactly six (`analytics.enabled`, `errors.enabled`,
+`errors.breadcrumbsEnabled`, `performance.enabled`, `flags.enabled`, `replay.enabled`). Every other option in `BrowserSDKOptions` is
+already consumed — `privacy.respectDNT`/`respectGPC` were fixed earlier and have their own tests. `trace.enabled` already works.
+
+**Steps**
+
+1. `packages/browser-sdk/src/disabled.ts`: export the six no-op modules individually (`noopAnalytics`, `noopErrors`, `noopTrace`,
+   `noopPerformance`, `noopFlags`, `noopReplay`) instead of only composing them in `disabledBrowserSDK()`. No new abstractions — they
+   already exist as private constants.
+2. `packages/browser-sdk/src/modules/errors.ts`: add a `breadcrumbsEnabled = true` parameter after `captureConsoleError`; when false,
+   `breadcrumb()` records nothing and `capture()` omits the array. Nothing else changes.
+3. `packages/browser-sdk/src/index.ts`, per subsystem, one expression each:
+   - `analytics`: `options.analytics?.enabled === false ? noopAnalytics : createAnalyticsModule(…)`
+   - `errors`: `… ? noopErrors : createErrorsModule(…, options.errors?.breadcrumbsEnabled ?? true)`
+   - `performance`: `… ? noopPerformance : createPerformanceModule(…)`
+   - `flags`: `… ? noopFlags : createFlagsModule(…)`
+   - `replay`: `… ? noopReplay : await createReplayModule(…)` — this is the one with a real side effect (the recorder starts), so the
+     guard must short-circuit *before* the await.
+   - `trace`: already gated.
+4. Keep `sdk.enabled` as the master switch (`init({enabled:false})` and DNT/GPC still return the whole disabled SDK).
+5. Tests, one per subsystem, in `packages/browser-sdk/src/init-subsystems.test.ts`: stub `fetch`, call the public method (track/pageView,
+   `window.onerror` dispatch, flags `evaluate`, replay `start`, performance vitals), assert **no fetch** to that endpoint; plus one
+   breadcrumbs test asserting a captured report has an empty/absent `breadcrumbs` when disabled.
+6. Evidence: the SDK is consumed by the client; walk the storefront with the browser and confirm no requests to
+   `/api/analytics/track` or `/api/flags/evaluate` when the demo inits with a leaf off (the demo page can pass the option through a query
+   flag if needed — otherwise assert via the page's network panel through `browser_page` eval on `performance.getEntriesByType("resource")`).
+
+**Acceptance:** each of the six leaves, when false, produces zero requests and zero handlers for that subsystem; `trace.enabled` and the
+master switch unchanged; no option renamed or removed.
+
+**Open, non-blocking:** should breadcrumbs auto-capture (clicks/navigation/console) at all? Today the buffer fills only from explicit
+`errors.breadcrumb(...)` calls. This plan wires the switch to the existing behaviour; changing the behaviour is a separate finding.
+
+---
+
+## B. `EVAL-08` — Kubernetes workload identity for eval
+
+**Decided:** `VAULT_AUTH_MODE=kubernetes`. Provisioning writes the tenant key; eval authenticates as itself; no credential crosses process
+boundaries. ADR: `ADR-EVAL-WORKLOAD-IDENTITY.md`.
+
+**Steps**
+
+1. `packages/eval/src/vault-auth.ts`: in `vaultAuthFromEnv`, when `NODE_ENV === "production"`, reject `token` and `approle` with an error
+   naming the allowed modes (`kubernetes`, `agent`). Keep dev behaviour untouched.
+2. Delete the per-org AppRole map (`config.credentials`) and its branch in `getVaultToken`, plus the `mode:orgId` cache entry for that
+   mode. `kubernetes` keeps its per-org role lookup (`roles[orgId] ?? defaultRole`) and its lease cache.
+3. `deploy/base/app/api.yaml`: add `serviceAccountName: noname-eval` at pod level for the app Deployment (the `worker` container is the
+   eval host); leave `deploy/base/browser/deployment.yaml`'s `automountServiceAccountToken: false` alone and add a comment that it must
+   stay.
+4. Deployment docs: record the Vault role binding (`noname-eval` SA → policy scoped to `noname/orgs/*/eval/*`) next to the deployment
+   manifest, so the wildcard-vs-tenant-scoped question is reviewable where the binding lives.
+5. Tests: production rejects `token`/`approle`; a missing tenant key raises `VaultSecretNotFoundError` (already the shape, now asserted at
+   the job boundary in `domains/eval/job.ts`); the `kubernetes` path uses the projected token file rather than a per-org secret.
+6. Evidence: eval is a worker job, so the change-scoped walk is the **admin eval/checks surface** if it exists, otherwise the storefront
+   with a check run triggered from the CLI — record the URL, the run's output, and the fact that no `approle` env is needed.
+
+**Acceptance:** production startup fails fast on a forbidden mode; the worker authenticates with its SA token; deleting the AppRole env
+map does not change local dev (token mode still allowed outside production).
+
+---
+
+## C. `SRV-ID-07` — purge becomes a resumable saga with recorded progress
+
+**Decided:** option (b), with the purge status exposed on the tenant-registry admin surface.
+
+**Why not (a):** one transaction cannot include `deleteZitadelOrg` (external, irreversible), so the only step that actually loses data
+would still sit outside; and the documents delete can touch tens of thousands of rows, making a single transaction a lock/WAL problem.
+
+**Steps**
+
+1. Schema (additive migration, no destructive DDL): add `purge_state jsonb` to `tenant_directory`, default `null`; shape
+   `{ steps: { documents: "pending"|"running"|"done"|"failed", idp: …, provisioning: …, directory: … }, startedAt, updatedAt, lastError }`.
+2. `bootstrap.ts purgeTenant`: replace the straight sequence with a runner:
+   - read `purge_state` (or initialise it once, guarded so two concurrent purges cannot both start — a conditional update sets
+     `documents: "running"` only when it was `pending`/`failed`);
+   - **documents**: delete in batches (e.g. 5 000 ids per statement, ordered by id) and update progress between batches, so a crash
+     resumes mid-table rather than from zero;
+   - **idp**: call `deleteZitadelOrg`; treat "already gone" (404/410) as success — this is what un-wedges the current failure mode;
+   - **provisioning**, **directory**: as today, each marking `done` in the same transaction as its delete;
+   - write the platform audit event **before** the directory row is removed, so evidence outlives the row.
+3. Status read: `GET /api/platform/tenants/:orgId/purge` on the tenant-registry admin surface returning the state, `lastError` and
+   timestamps. Contract it like every other admin response (descriptor + `parseWire`), since the surface is being touched anyway.
+4. Keep the route's `{ purged: boolean }` response for the command, extended with the state so a caller can tell "finished" from
+   "started, resume me".
+5. Tests (`tenant-purge-*`): a failure injected after the `idp` step resumes at `provisioning` and finishes; a 404 from the IdP delete is
+   success; the documents delete batches and records progress; the status endpoint reports a stuck purge; the audit row exists even if the
+   directory delete fails.
+6. Evidence: create a throwaway tenant in the demo stack, delete it, purge it, then open the admin tenant page and show the purge status
+   reaching `done` — plus a screenshot of a deliberately interrupted purge showing `failed` at the right step if cheap to arrange
+   (otherwise state that the interruption is covered by the injected-failure test).
+
+**Acceptance:** a purge interrupted between any two steps resumes to completion on retry without repeating the external delete; an operator
+can see where it stopped; no destructive DDL; the storefront stops answering as soon as the documents step commits (already true and
+tested).
+
+---
+
+## Ordering and shared rules
+
+1. **A**, then **B**, then **C** — each is one round with its own review and commit. C touches stored data, so it lands last and behind a
+   test that exercises batching on a seeded tenant.
+2. Each round follows the two-process rule now in the goal: gates, then a **change-scoped** browser walk (A: storefront network evidence;
+   B: eval surface; C: admin tenant purge status).
+3. Each round leaves the register row PARTIAL until its acceptance criteria are met, and PARTIAL rows always keep the literal
+   `Remaining:` so the guard stays honest.

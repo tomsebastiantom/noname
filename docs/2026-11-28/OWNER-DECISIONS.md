@@ -157,7 +157,7 @@ needs your call on **default budget and whether exceeding it blocks or alerts**.
 **Recommend (a)** — (b) leaves the secret in the primary row, which is the finding. **Cost:** a migration + a rotation window; needs
 your go-ahead for the migration because it touches stored data (no destructive ops, additive-first).
 
-## 13. `SRV-ID-07` — what purge guarantees (§18)
+## 13. `SRV-ID-07` — what purge guarantees (§18) — **DECIDED 2026-12-01: resumable saga with recorded progress**
 
 **Fixed:** the stale Redis-manifest half is gone; purge runs.
 **Not fixed:** purge is a sequence of independent statements, so a partial purge is possible.
@@ -166,8 +166,11 @@ your go-ahead for the migration because it touches stored data (no destructive o
 - **(b) Idempotent, resumable purge** with a tombstone per table (survives restarts, eventual).
 - **(c) Leave; document that purge is best-effort.**
 
-**Recommend (b)** — the data plane is large enough that one transaction will time out; a tombstone makes "did it finish?" answerable.
-**Cost:** one round + an operator-facing status.
+**Decided (b).** A `purge_state` on the directory row records each step; the documents delete runs in batches with progress; the IdP
+delete treats "already gone" as success (that is the scenario that currently wedges a purge); the audit event is written before the
+directory row disappears; and `GET /api/platform/tenants/:orgId/purge` exposes the state so an operator can see where a purge stopped.
+Reason against (a): one transaction cannot include the external IdP delete, which is the only irreversible step. Step-by-step in
+`PLAN-DECIDED-WORK.md` §C.
 
 ## 14. `EVAL-08` — where eval gets its credentials (§31) — **DECIDED 2026-12-01: workload identity**
 
