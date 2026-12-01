@@ -141,6 +141,18 @@ export {
   targetingRuleSchema,
 } from "./flags";
 export {
+  type NotificationCategoryPrefsDto,
+  type NotificationChannelPrefsDto,
+  type NotificationPreferencesDto,
+  type NotificationTriggerPrefDto,
+  notificationCategoryPrefsDtoSchema,
+  notificationChannelPrefsDtoSchema,
+  notificationPreferencesDtoSchema,
+  notificationRoutes,
+  notificationRouteTable,
+  notificationTriggerPrefDtoSchema,
+} from "./notifications";
+export {
   type ReportExport,
   type ReportSpec,
   reportDownloadLinkSchema,
@@ -151,7 +163,6 @@ export {
   reportRouteTable,
   reportSpecSchema,
 } from "./reports";
-
 export {
   pausedSchema,
   type ScheduleDefinitionDto,

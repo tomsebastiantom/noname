@@ -1,8 +1,10 @@
 import { PERMISSIONS } from "@noname/auth";
+import { notificationRouteTable } from "@noname/contracts";
 import { Hono } from "hono";
 import { z } from "zod";
 import { getOrgId, getUserId } from "../../../platform/org";
 import { parseBody } from "../../../platform/parse-body";
+import { parseWire } from "../../../platform/parsed-response";
 import { requirePublicActor } from "../../../platform/public-actor";
 import { ok } from "../../../platform/respond";
 import { requireAuthenticatedUser, requireHumanPermission } from "../../auth/http/middleware";
@@ -73,7 +75,15 @@ export function createNotificationsRoutes(
     if (!orgId || !userId) {
       return c.json({ error: "org and user required" }, 400);
     }
-    return ok(c, await service.getPreferences(orgId, userId));
+    const preferences = await service.getPreferences(orgId, userId);
+    return ok(
+      c,
+      parseWire(
+        notificationRouteTable.getPreferences.response,
+        preferences,
+        "notification preferences",
+      ),
+    );
   });
 
   routes.put("/preferences", async (c) => {
@@ -88,7 +98,15 @@ export function createNotificationsRoutes(
       notificationPreferencesUpdateSchema.safeParse(await c.req.json()),
       "notification preferences",
     );
-    return ok(c, await service.updatePreferences(orgId, userId, body));
+    const updated = await service.updatePreferences(orgId, userId, body);
+    return ok(
+      c,
+      parseWire(
+        notificationRouteTable.updatePreferences.response,
+        updated,
+        "notification preferences",
+      ),
+    );
   });
 
   routes.get("/deliveries", async (c) => {

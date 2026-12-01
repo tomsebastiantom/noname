@@ -1,52 +1,39 @@
-import { apiFetch } from "../lib/api";
+import {
+  type NotificationPreferencesDto as NotificationPreferences,
+  notificationRoutes,
+  notificationRouteTable,
+} from "@noname/contracts";
+import { apiFetch, apiFetchDataParsed } from "../lib/api";
 
-export type NotificationChannelPrefs = {
-  email: boolean;
-  sms: boolean;
-  push: boolean;
-  in_app: boolean;
-};
-
-export type NotificationCategoryPrefs = {
-  marketing: boolean;
-  operational: boolean;
-};
-
-export type NotificationTriggerPref = {
-  enabled: boolean;
-};
-
-export type NotificationPreferences = {
-  channels: NotificationChannelPrefs;
-  categories: NotificationCategoryPrefs;
-  triggers?: Record<string, NotificationTriggerPref>;
-  /** IANA zone; drives quiet hours (RFC-COMMS-003). Null until the person sets one. */
-  timezone?: string | null;
-};
+export type {
+  NotificationCategoryPrefsDto as NotificationCategoryPrefs,
+  NotificationChannelPrefsDto as NotificationChannelPrefs,
+  NotificationPreferencesDto as NotificationPreferences,
+  NotificationTriggerPrefDto as NotificationTriggerPref,
+} from "@noname/contracts";
 
 export async function loadNotificationPreferences(): Promise<NotificationPreferences> {
-  const body = await apiFetch<{ data?: NotificationPreferences }>("/api/notifications/preferences");
-  if (!body.data) {
-    throw new Error("Missing notification preferences");
-  }
-  return body.data;
+  // Parsed, not cast: a renamed channel used to become "off" silently (CON-01).
+  const body = await apiFetchDataParsed(
+    notificationRoutes.preferences,
+    notificationRouteTable.getPreferences.response,
+  );
+  return body;
 }
 
 export async function saveNotificationPreferences(
   patch: Partial<NotificationPreferences>,
 ): Promise<NotificationPreferences> {
-  const body = await apiFetch<{ data?: NotificationPreferences }>(
-    "/api/notifications/preferences",
+  const body = await apiFetchDataParsed(
+    notificationRoutes.preferences,
+    notificationRouteTable.updatePreferences.response,
     {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(patch),
     },
   );
-  if (!body.data) {
-    throw new Error("Save preferences failed");
-  }
-  return body.data;
+  return body;
 }
 
 export interface CommsDeliveryEventRow {

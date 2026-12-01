@@ -247,8 +247,15 @@ export function unlistedContractedDomains(entry: Census = census()): string[] {
  * first draft of the analytics note said "3 besides the aggregate" when `query.ts` has four raw responders.
  */
 export const TODO_UNCONTRACTED: ReadonlyArray<{ domain: string; remaining: string[] }> = [
-  // Empty: analytics was the last domain with unvalidated JSON responders. Kept as the place a domain goes when it is contracted
-  // incrementally, so the gap is a number the gate prints rather than a sentence someone has to remember.
+  // A domain being migrated piecemeal appears here with what is left, so the gap is a number the gate prints (§5.5: visible, not
+  // blocking) rather than a sentence someone has to remember.
+  {
+    domain: "packages/server/src/domains/notifications/http",
+    remaining: [
+      "18 responders: deliveries, contacts, consent, devices, scheduled sends, broadcasts, inbox",
+      "the preferences request body still lives in the domain rather than the contract",
+    ],
+  },
 ];
 
 /** Total unvalidated responders in domains that are not on the contracted list. */
