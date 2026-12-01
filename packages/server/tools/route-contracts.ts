@@ -264,7 +264,7 @@ export const TODO_UNCONTRACTED: ReadonlyArray<{ domain: string; remaining: strin
   {
     domain: "packages/server/src/domains/documents/http",
     remaining: [
-      "25 of 42 responders: layout, pages, refs, snapshots, storefront-content, tenant-settings, document-ops",
+      "11 of 42 responders: refs, snapshots, storefront-content, tenant-settings, document-ops",
     ],
   },
   // A domain being migrated piecemeal appears here with what is left, so the gap is a number the gate prints (§5.5: visible, not

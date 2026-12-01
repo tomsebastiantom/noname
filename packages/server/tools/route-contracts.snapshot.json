@@ -117,12 +117,12 @@
   "packages/server/src/domains/documents/http/routes/layout.ts": {
     "routes": 8,
     "responders": 8,
-    "parsed": 0
+    "parsed": 8
   },
   "packages/server/src/domains/documents/http/routes/pages.ts": {
     "routes": 6,
     "responders": 6,
-    "parsed": 0
+    "parsed": 6
   },
   "packages/server/src/domains/documents/http/routes/refs.ts": {
     "routes": 2,

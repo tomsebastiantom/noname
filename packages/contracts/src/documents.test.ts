@@ -7,7 +7,12 @@ import {
   contentTypeRouteTable,
   documentAssetRouteTable,
   documentDtoSchema,
+  layoutDtoSchema,
+  layoutRouteTable,
+  mainTreeViewDtoSchema,
+  pageRouteTable,
   resolvedContentDtoSchema,
+  resolvedLayoutDtoSchema,
 } from "./documents";
 
 /**
@@ -101,6 +106,57 @@ describe("document asset wire shapes", () => {
     ).toBe(true);
     expect(resolvedContentDtoSchema.safeParse({ id: "e-1", title: "Mug" }).success).toBe(false);
     expect(resolvedContentDtoSchema.safeParse("nope").success).toBe(false);
+  });
+
+  it("describes the layout and page paths", () => {
+    expect(layoutRouteTable.resolve.path).toBe("/api/documents/layout/:templateName/resolve");
+    // Declared POST once while the router registers PUT — the method is asserted, not just the path.
+    expect(layoutRouteTable.addVariant).toMatchObject({
+      method: "PUT",
+      path: "/api/documents/layout/:id/variants",
+    });
+    expect(pageRouteTable.mainTree.path).toBe("/api/documents/page_tree/main");
+    expect(pageRouteTable.routingPage.path).toBe("/api/documents/routing/pages/:pageKey");
+  });
+
+  it("accepts a layout document and a resolved layout", () => {
+    expect(layoutDtoSchema.safeParse({ ...ASSET, type: "layout", data: {} }).success).toBe(true);
+    expect(layoutDtoSchema.safeParse({ ...ASSET, type: "page", data: {} }).success).toBe(false);
+
+    const resolved = {
+      templateName: "home",
+      segment: "default",
+      version: 3,
+      spec: { root: "r" },
+      contentRef: null,
+      renderAs: "standalone",
+      shellRef: null,
+      conflicts: ["mobile"],
+    };
+
+    expect(resolvedLayoutDtoSchema.safeParse(resolved).success).toBe(true);
+    // The render target is a closed vocabulary, and the conflicts list is required (the resolver reports them).
+    expect(resolvedLayoutDtoSchema.safeParse({ ...resolved, renderAs: "iframe" }).success).toBe(
+      false,
+    );
+    const { conflicts: _dropped, ...withoutConflicts } = resolved;
+    expect(resolvedLayoutDtoSchema.safeParse(withoutConflicts).success).toBe(false);
+  });
+
+  it("accepts the main page tree with per-locale slugs", () => {
+    const tree = {
+      id: "tree-1",
+      status: "draft",
+      pages: [{ id: "p-1", slug: { "en-US": "home" }, pageId: "page-1" }],
+    };
+
+    expect(mainTreeViewDtoSchema.safeParse(tree).success).toBe(true);
+    expect(
+      mainTreeViewDtoSchema.safeParse({
+        ...tree,
+        pages: [{ id: "p-1", slug: { "en-US": 1 }, pageId: "page-1" }],
+      }).success,
+    ).toBe(false);
   });
 
   it("rejects a negative version", () => {

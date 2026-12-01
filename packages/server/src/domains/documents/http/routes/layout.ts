@@ -1,6 +1,8 @@
 import { PERMISSIONS } from "@noname/auth";
+import { layoutRouteTable } from "@noname/contracts";
 import type { Hono } from "hono";
 import { getOrgId } from "../../../../platform/org";
+import { parseWire } from "../../../../platform/parsed-response";
 import { auditFromContext, clientOpFromRequest } from "../../../../platform/request-audit";
 import { created, notFound, ok } from "../../../../platform/respond";
 import {
@@ -40,18 +42,25 @@ export function registerLayoutRoutes(routes: Hono, deps: DocumentsRouteDeps): vo
       audit: auditFromContext(c, actor),
       ...clientOpFromRequest(c),
     });
-    return created(c, createdLayout);
+    return created(c, parseWire(layoutRouteTable.create.response, createdLayout, "layout"));
   });
 
   routes.get("/layout", async (c) => {
     const orgId = getOrgId(c);
-    return ok(c, await layout.list(orgId, layoutFiltersFrom(c.req.query())));
+    return ok(
+      c,
+      parseWire(
+        layoutRouteTable.list.response,
+        await layout.list(orgId, layoutFiltersFrom(c.req.query())),
+        "layouts",
+      ),
+    );
   });
 
   routes.get("/layout/:id", async (c) => {
     const orgId = getOrgId(c);
     const found = await layout.get(orgId, c.req.param("id"));
-    return found ? ok(c, found) : notFound(c);
+    return found ? ok(c, parseWire(layoutRouteTable.get.response, found, "layout")) : notFound(c);
   });
 
   routes.put("/layout/:id", async (c) => {
@@ -101,7 +110,7 @@ export function registerLayoutRoutes(routes: Hono, deps: DocumentsRouteDeps): vo
       },
       ifMatch ? { ifMatchUpdatedAt: ifMatch, audit, ...clientOp } : { audit, ...clientOp },
     );
-    return ok(c, updated);
+    return ok(c, parseWire(layoutRouteTable.update.response, updated, "layout"));
   });
 
   routes.put("/layout/:id/publish", async (c) => {
@@ -119,7 +128,7 @@ export function registerLayoutRoutes(routes: Hono, deps: DocumentsRouteDeps): vo
     const actor = await requireActorPermission(c, PERMISSIONS.LAYOUT_PUBLISH);
     if (actor instanceof Response) return actor;
     const published = await layout.publish(orgId, layoutId, auditFromContext(c, actor));
-    return ok(c, published);
+    return ok(c, parseWire(layoutRouteTable.publish.response, published, "layout"));
   });
 
   routes.put("/layout/:id/archive", async (c) => {
@@ -137,7 +146,7 @@ export function registerLayoutRoutes(routes: Hono, deps: DocumentsRouteDeps): vo
     const actor = await requireActorPermission(c, PERMISSIONS.LAYOUT_DRAFT_WRITE);
     if (actor instanceof Response) return actor;
     const archived = await layout.archive(orgId, layoutId, auditFromContext(c, actor));
-    return ok(c, archived);
+    return ok(c, parseWire(layoutRouteTable.archive.response, archived, "layout"));
   });
 
   routes.put("/layout/:id/variants", async (c) => {
@@ -149,7 +158,7 @@ export function registerLayoutRoutes(routes: Hono, deps: DocumentsRouteDeps): vo
       overrides: Record<string, unknown>;
     }>();
     const variant = await layout.addVariant(orgId, c.req.param("id"), segment, overrides);
-    return created(c, variant);
+    return created(c, parseWire(layoutRouteTable.addVariant.response, variant, "layout"));
   });
 
   routes.get("/layout/:templateName/resolve", async (c) => {
@@ -159,6 +168,8 @@ export function registerLayoutRoutes(routes: Hono, deps: DocumentsRouteDeps): vo
       c.req.param("templateName"),
       c.req.query("segment") || "default",
     );
-    return resolved ? ok(c, resolved) : notFound(c);
+    return resolved
+      ? ok(c, parseWire(layoutRouteTable.resolve.response, resolved, "resolved layout"))
+      : notFound(c);
   });
 }

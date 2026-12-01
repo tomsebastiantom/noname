@@ -1,6 +1,8 @@
 import { PERMISSIONS } from "@noname/auth";
+import { pageRouteTable } from "@noname/contracts";
 import type { Hono } from "hono";
 import { getOrgId } from "../../../../platform/org";
+import { parseWire } from "../../../../platform/parsed-response";
 import { notFound, ok } from "../../../../platform/respond";
 import type { PageTreePageRef } from "../../ports";
 import type { DocumentsRouteDeps } from "./deps";
@@ -13,7 +15,9 @@ export function registerPageRoutes(routes: Hono, deps: DocumentsRouteDeps): void
   routes.get("/page_tree/main", async (c) => {
     const orgId = getOrgId(c);
     const tree = await pages.getMainTree(orgId);
-    return tree ? ok(c, tree) : notFound(c);
+    return tree
+      ? ok(c, parseWire(pageRouteTable.mainTree.response, tree, "page tree"))
+      : notFound(c);
   });
 
   routes.get("/page_tree/resolve", async (c) => {
@@ -22,7 +26,9 @@ export function registerPageRoutes(routes: Hono, deps: DocumentsRouteDeps): void
     const locale = c.req.query("locale") || "en-US";
     if (!url) return c.json({ error: "missing ?url=" }, 400);
     const route = await pages.resolveByUrl(orgId, url, locale);
-    return route ? ok(c, route) : notFound(c);
+    return route
+      ? ok(c, parseWire(pageRouteTable.resolveByUrl.response, route, "resolved route"))
+      : notFound(c);
   });
 
   routes.put("/page_tree/main", async (c) => {
@@ -38,7 +44,14 @@ export function registerPageRoutes(routes: Hono, deps: DocumentsRouteDeps): void
     );
     if (denied) return denied;
     const body = await c.req.json<{ pages: PageTreePageRef[] }>();
-    return ok(c, await pages.upsertMainTree(orgId, body.pages));
+    return ok(
+      c,
+      parseWire(
+        pageRouteTable.upsertMainTree.response,
+        await pages.upsertMainTree(orgId, body.pages),
+        "page tree",
+      ),
+    );
   });
 
   routes.put("/page/:pageKey", async (c) => {
@@ -55,17 +68,33 @@ export function registerPageRoutes(routes: Hono, deps: DocumentsRouteDeps): void
     );
     if (denied) return denied;
     const body = await c.req.json<{ layoutRef: string; contentRef?: string | null }>();
-    return ok(c, await pages.upsertPage(orgId, pageKey, body));
+    return ok(
+      c,
+      parseWire(
+        pageRouteTable.upsertPage.response,
+        await pages.upsertPage(orgId, pageKey, body),
+        "page",
+      ),
+    );
   });
 
   routes.get("/routing/pages", async (c) => {
     const orgId = getOrgId(c);
-    return ok(c, await pages.listRoutingPages(orgId));
+    return ok(
+      c,
+      parseWire(
+        pageRouteTable.routingPages.response,
+        await pages.listRoutingPages(orgId),
+        "routing pages",
+      ),
+    );
   });
 
   routes.get("/routing/pages/:pageKey", async (c) => {
     const orgId = getOrgId(c);
     const page = await pages.getRoutingPage(orgId, c.req.param("pageKey"));
-    return page ? ok(c, page) : notFound(c);
+    return page
+      ? ok(c, parseWire(pageRouteTable.routingPage.response, page, "routing page"))
+      : notFound(c);
   });
 }

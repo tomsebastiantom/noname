@@ -1,10 +1,11 @@
 import { z } from "zod";
+import { layoutRenderAsSchema } from "./edge";
 
 /**
  * Documents and their assets (CON-01).
  *
- * Covered so far: assets, content-types and content entries. Layouts, pages, snapshots and the remaining documents surfaces are
- * listed in `TODO_UNCONTRACTED`.
+ * Covered so far: assets, content-types, content entries, layouts and pages. Snapshots, refs, storefront content, tenant settings and
+ * document ops are listed in `TODO_UNCONTRACTED`.
  *
  * An asset is a document of type `asset` — the shared row shape is declared once here and extended, which is why the asset schema is
  * an extension rather than a copy of fifteen fields.
@@ -97,6 +98,28 @@ export const assetDtoSchema = platformDocumentDtoSchema
 
 export const assetsDtoSchema = z.array(assetDtoSchema);
 
+/** The assets API (mounted at `/api/documents`), as descriptors. */
+export const documentAssetRouteTable = {
+  upload: { method: "POST", path: "/api/documents/assets/upload", response: assetDtoSchema },
+  list: { method: "GET", path: "/api/documents/assets", response: assetsDtoSchema },
+  get: { method: "GET", path: "/api/documents/assets/:assetId", response: assetDtoSchema },
+  update: { method: "PUT", path: "/api/documents/assets/:assetId", response: assetDtoSchema },
+  publish: {
+    method: "PUT",
+    path: "/api/documents/assets/:assetId/publish",
+    response: assetDtoSchema,
+  },
+  remove: {
+    method: "DELETE",
+    path: "/api/documents/assets/:assetId",
+    // The route answers through `deleted()`; the table says so rather than omitting the route.
+    response: z.object({ deleted: z.literal(true) }),
+  },
+} as const satisfies Record<
+  string,
+  { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; response: z.ZodTypeAny }
+>;
+
 export type DocumentDto = z.infer<typeof documentDtoSchema>;
 export type AssetDto = z.infer<typeof assetDtoSchema>;
 
@@ -183,22 +206,135 @@ export const contentRouteTable = {
   { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; response: z.ZodTypeAny }
 >;
 
-/** The assets API (mounted at `/api/documents`), as descriptors. */
-export const documentAssetRouteTable = {
-  upload: { method: "POST", path: "/api/documents/assets/upload", response: assetDtoSchema },
-  list: { method: "GET", path: "/api/documents/assets", response: assetsDtoSchema },
-  get: { method: "GET", path: "/api/documents/assets/:assetId", response: assetDtoSchema },
-  update: { method: "PUT", path: "/api/documents/assets/:assetId", response: assetDtoSchema },
+/** A layout document: a platform row whose payload is the spec. */
+export const layoutDtoSchema = platformDocumentDtoSchema.extend({
+  type: z.literal("layout"),
+});
+
+export const layoutsDtoSchema = z.array(layoutDtoSchema);
+
+/** A layout resolved for a template/segment: the spec plus what it renders into. */
+export const resolvedLayoutDtoSchema = z.object({
+  templateName: z.string(),
+  segment: z.string(),
+  version: z.number().int().nonnegative(),
+  spec: z.record(z.string(), z.unknown()),
+  contentRef: z.string().nullable(),
+  renderAs: layoutRenderAsSchema,
+  shellRef: z.string().nullable(),
+  /**
+   * Spec dot-paths the resolver could not deliver (for example `root.children.0`), reported rather than dropped silently. The name
+   * is the domain's; the comment says what is in it.
+   */
+  conflicts: z.array(z.string()),
+});
+
+export type LayoutDto = z.infer<typeof layoutDtoSchema>;
+export type ResolvedLayoutDto = z.infer<typeof resolvedLayoutDtoSchema>;
+
+/** A page document and the main page tree. */
+export const pageDtoSchema = platformDocumentDtoSchema.extend({
+  type: z.literal("page"),
+});
+
+export const pageTreeDtoSchema = platformDocumentDtoSchema.extend({
+  type: z.literal("page_tree"),
+});
+
+/** The main tree as the editor reads it: ordered page refs with per-locale slugs. */
+export const mainTreeViewDtoSchema = z.object({
+  id: z.string(),
+  status: documentStatusDtoSchema,
+  pages: z.array(
+    z.object({
+      id: z.string(),
+      slug: z.record(z.string(), z.string()),
+      pageId: z.string(),
+    }),
+  ),
+});
+
+/** A URL resolved to its page and the layout/content it points at. */
+export const resolvedRouteDtoSchema = z.object({
+  pageId: z.string(),
+  layoutRef: z.string(),
+  contentRef: z.string(),
+  locale: z.string(),
+});
+
+/** A routing page row: the key the URL is matched by and what it serves. */
+export const routingPageViewDtoSchema = z.object({
+  id: z.string(),
+  key: z.string(),
+  status: documentStatusDtoSchema,
+  layoutRef: z.string(),
+  contentRef: z.string(),
+});
+
+export const routingPagesDtoSchema = z.array(routingPageViewDtoSchema);
+
+/** The layouts API (mounted at `/api/documents`). */
+export const layoutRouteTable = {
+  create: { method: "POST", path: "/api/documents/layout", response: layoutDtoSchema },
+  list: { method: "GET", path: "/api/documents/layout", response: layoutsDtoSchema },
+  get: { method: "GET", path: "/api/documents/layout/:id", response: layoutDtoSchema },
+  update: { method: "PUT", path: "/api/documents/layout/:id", response: layoutDtoSchema },
   publish: {
     method: "PUT",
-    path: "/api/documents/assets/:assetId/publish",
-    response: assetDtoSchema,
+    path: "/api/documents/layout/:id/publish",
+    response: layoutDtoSchema,
   },
-  remove: {
-    method: "DELETE",
-    path: "/api/documents/assets/:assetId",
-    // The route answers through `deleted()`; the table says so rather than omitting the route.
-    response: z.object({ deleted: z.literal(true) }),
+  archive: {
+    method: "PUT",
+    path: "/api/documents/layout/:id/archive",
+    response: layoutDtoSchema,
+  },
+  addVariant: {
+    method: "PUT",
+    path: "/api/documents/layout/:id/variants",
+    response: layoutDtoSchema,
+  },
+  resolve: {
+    method: "GET",
+    path: "/api/documents/layout/:templateName/resolve",
+    response: resolvedLayoutDtoSchema,
+  },
+} as const satisfies Record<
+  string,
+  { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; response: z.ZodTypeAny }
+>;
+
+/** The pages API (mounted at `/api/documents`). */
+export const pageRouteTable = {
+  mainTree: {
+    method: "GET",
+    path: "/api/documents/page_tree/main",
+    response: mainTreeViewDtoSchema,
+  },
+  upsertMainTree: {
+    method: "PUT",
+    path: "/api/documents/page_tree/main",
+    response: pageTreeDtoSchema,
+  },
+  resolveByUrl: {
+    method: "GET",
+    path: "/api/documents/page_tree/resolve",
+    response: resolvedRouteDtoSchema,
+  },
+  upsertPage: {
+    method: "PUT",
+    path: "/api/documents/page/:pageKey",
+    response: pageDtoSchema,
+  },
+  routingPages: {
+    method: "GET",
+    path: "/api/documents/routing/pages",
+    response: routingPagesDtoSchema,
+  },
+  routingPage: {
+    method: "GET",
+    path: "/api/documents/routing/pages/:pageKey",
+    response: routingPageViewDtoSchema,
   },
 } as const satisfies Record<
   string,
