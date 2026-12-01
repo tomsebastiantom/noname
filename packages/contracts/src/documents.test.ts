@@ -7,12 +7,18 @@ import {
   contentTypeRouteTable,
   documentAssetRouteTable,
   documentDtoSchema,
+  documentOpRouteTable,
+  documentRefRouteTable,
+  documentSnapshotRouteTable,
   layoutDtoSchema,
   layoutRouteTable,
   mainTreeViewDtoSchema,
   pageRouteTable,
   resolvedContentDtoSchema,
   resolvedLayoutDtoSchema,
+  storefrontContentRouteTable,
+  tenantSettingsDtoSchema,
+  tenantSettingsRouteTable,
 } from "./documents";
 
 /**
@@ -156,6 +162,48 @@ describe("document asset wire shapes", () => {
         ...tree,
         pages: [{ id: "p-1", slug: { "en-US": 1 }, pageId: "page-1" }],
       }).success,
+    ).toBe(false);
+  });
+
+  it("describes the support surfaces with their methods", () => {
+    expect(documentRefRouteTable.backrefs).toMatchObject({
+      method: "GET",
+      path: "/api/documents/ref-backrefs",
+    });
+    expect(documentSnapshotRouteTable.publishSnapshot).toMatchObject({
+      method: "POST",
+      path: "/api/documents/snapshots/:id/publish",
+    });
+    expect(documentOpRouteTable.documentOps.path).toBe("/api/documents/document/:id/ops");
+    expect(tenantSettingsRouteTable.updateTenantSettings).toMatchObject({
+      method: "PUT",
+      path: "/api/documents/tenant_settings/default",
+    });
+    // The storefront does not live under /api/documents; its mount is separate.
+    expect(storefrontContentRouteTable.list.path).toBe("/api/storefront/content/:type");
+  });
+
+  it("accepts tenant settings for an org that has never saved them", () => {
+    // The read synthesises defaults with a null id; requiring a string made every fresh org answer 500.
+    const settings = {
+      id: null,
+      orgId: "org-1",
+      slug: null,
+      locales: ["en-US"],
+      defaultLocale: "en-US",
+      seo: {},
+      integrations: {},
+      auth: { providers: ["password"], idpIds: {}, allowPassword: true },
+      branding: {},
+      extensions: ["commerce"],
+      privateEntry: null,
+      publishableKey: null,
+    };
+
+    expect(tenantSettingsDtoSchema.safeParse(settings).success).toBe(true);
+    // The login configuration's required members are pinned: losing them would disable sign-in while validating green.
+    expect(
+      tenantSettingsDtoSchema.safeParse({ ...settings, auth: { providers: [] } }).success,
     ).toBe(false);
   });
 

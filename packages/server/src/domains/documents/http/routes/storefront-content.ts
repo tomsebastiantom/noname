@@ -1,5 +1,7 @@
+import { storefrontContentRouteTable } from "@noname/contracts";
 import { Hono } from "hono";
 import { getOrgId } from "../../../../platform/org";
+import { parseWire } from "../../../../platform/parsed-response";
 import { requirePublicActor } from "../../../../platform/public-actor";
 import { error, notFound, ok } from "../../../../platform/respond";
 import type {
@@ -86,13 +88,20 @@ export function createStorefrontContentRoutes(deps: StorefrontContentDeps) {
       collectionId =
         (await deps.storage.findCollectionIdBySlug(actor.orgId, requestedCollection)) ?? undefined;
       if (!collectionId) {
-        return ok(c, {
-          items: [],
-          locale,
-          limit: parseBoundedInteger(c.req.query("limit"), DEFAULT_PAGE_SIZE, 1, MAX_PAGE_SIZE),
-          offset: parseBoundedInteger(c.req.query("offset"), 0, 0, MAX_OFFSET),
-          nextOffset: null,
-        });
+        return ok(
+          c,
+          parseWire(
+            storefrontContentRouteTable.list.response,
+            {
+              items: [],
+              locale,
+              limit: parseBoundedInteger(c.req.query("limit"), DEFAULT_PAGE_SIZE, 1, MAX_PAGE_SIZE),
+              offset: parseBoundedInteger(c.req.query("offset"), 0, 0, MAX_OFFSET),
+              nextOffset: null,
+            },
+            "storefront content page",
+          ),
+        );
       }
     }
 
@@ -135,13 +144,14 @@ export function createStorefrontContentRoutes(deps: StorefrontContentDeps) {
       return { id: record.id, data };
     });
 
-    return ok(c, {
-      items,
-      locale,
-      limit,
-      offset,
-      nextOffset: hasMore ? offset + limit : null,
-    });
+    return ok(
+      c,
+      parseWire(
+        storefrontContentRouteTable.list.response,
+        { items, locale, limit, offset, nextOffset: hasMore ? offset + limit : null },
+        "storefront content page",
+      ),
+    );
   });
 
   return routes;

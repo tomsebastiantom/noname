@@ -1,0 +1,188 @@
+# Owner decisions — 14 findings waiting on a choice
+
+Written 2026-12-01, after the dependency unblock. Each item names the finding, what is already fixed, the choice itself, my
+recommendation, and what it costs. Answer in any order — "1b, 2a, …" is enough.
+
+The dependency work that gated ten other findings is done: six workspace dependencies were declared and linked offline
+(`pnpm install --offline`, 0 bytes downloaded) and the worker gained the OpenTelemetry SDK at the server's versions. Those ten rows now
+wait on code, not on permission.
+
+---
+
+## 1. `EXT-01` — where a tenant-built bundle runs (§40)
+
+**Fixed:** bundles publish and load; a registry entry can point at a tenant build.
+**Not fixed:** it runs **in the platform origin** with the session cookie reachable, and there is no CSP.
+
+- **(a) Sibling subdomain per tenant** (`tenant.example.com`), cookies scoped to the parent's API only. Cheap, no protocol work; isolation
+  is still same-site.
+- **(b) Sandboxed iframe + versioned `postMessage` protocol** — the row's recommendation. Real origin isolation; needs a host module, a
+  message protocol, a CSP, and versioning so old bundles keep working.
+- **(c) Nothing — disable tenant bundles until the host exists.** Safest today; loses the feature.
+
+**Recommend (b), staged:** ship the iframe host with protocol v1 and one bundle, keep the current path behind a flag for one release,
+then delete it. **Cost:** one focused week-equivalent (host + protocol + CSP + tests); (a) is a day but leaves the session reachable,
+which is the actual finding.
+
+## 2. `EXT-02` — revoking a published bundle (§41)
+
+**Fixed:** disabling a component removes it from the manifest at the next load.
+**Not fixed:** the published object stays fetchable at its URL.
+
+- **(a) Private bucket + short-TTL signed URLs.** The row's recommendation; revocation is expiry. Needs the bucket to be private and the
+  loader to sign.
+- **(b) Versioned URLs + delete on revoke.** Simple; revocation is a CDN purge, which is eventual and unverifiable.
+- **(c) Keep immutable public URLs and document that revocation is manifest-only.** Honest, still leaves the bytes.
+
+**Recommend (a).** **Cost:** half a day if the bucket policy is ours to change (it is, per `deploy/`), plus one loader change.
+
+## 3. `BSDK-02` — the eight ignored `enabled` leaves (§44)
+
+**Fixed:** the options bag accepts `analytics.errors.trace.performance.flags.replay.enabled`.
+**Not fixed:** nothing reads them, so "disable telemetry" does nothing.
+
+- **(a) Wire them through** — each subsystem checks its leaf before sending; the banner's off-state becomes real.
+- **(b) Remove the leaves** — the bag stops advertising a switch that never worked; breaking for anyone who set it.
+- **(c) Keep and document as reserved.** Honest for one release, still a trap.
+
+**Recommend (a) for the three that have a consumer today (analytics, errors, replay) and (b) for the rest**, because shipping a
+switch that does nothing is the same class of defect as a schema that cannot fail.
+
+## 4. `VER-03` item 7 — can a vertical contribute permissions? (§47)
+
+**Fixed:** items 1–6; commerce roles live in the vertical.
+**Not fixed:** the two commerce permissions and two roles still sit in `@noname/auth`.
+
+- **(a) A vertical may contribute permissions to the vocabulary** (auth owns registration, verticals register at boot).
+- **(b) Permissions stay central**; the vertical declares its needs as data and auth maps them.
+- **(c) Leave as is and note the coupling.**
+
+**Recommend (a)** — it is the only option that keeps the vocabulary single-valued while letting a vertical own its domain terms; (b)
+reintroduces a mapping table that drifts. **Cost:** one round, plus a guard test that no vertical registers a key auth already owns.
+
+## 5. `LAY-06` — the three `home` definitions (§27)
+
+**Fixed:** the label vocabulary is typed; one seed reads it.
+**Not fixed:** `homeDefaultSpec`, `demoSpec`, `commerceSpec` and key literals outside the package still spell it three ways.
+
+- **(a) One `home` constant in `@noname/layout-defaults`; seeds and specs reference it.**
+- **(b) A registry of layout labels with per-seed aliases.**
+- **(c) Leave the duplicates; they are only seed data.**
+
+**Recommend (a)** — (b) invents an indirection for three call sites. **Cost:** small; depends on LAY-05 landing first.
+
+## 6. `SRV-C-08` — extract an explicit kernel? (§42)
+
+**Fixed:** the structural survey, the dependency directions, `contract-compat` guards.
+**Not fixed:** `platform/` still mixes five pure utilities with kernel infrastructure; the real kernel is `documents/ports` + `auth`
+guards.
+
+- **(a) Extract `kernel/`** (ports + guards + run records), leave `platform/` as pure utilities only.
+- **(b) Rename `platform/` and document its mixed role.**
+- **(c) Defer until `SRV-EX-01` (run-record) lands**, since that port is the kernel's first inhabitant.
+
+**Recommend (c) then (a)** — the extraction is cheaper once `DurableRun` exists, and doing it first means moving the same files twice.
+This is the one item where "not yet" is a real answer.
+
+## 7. `SRV-C-09` — tracing preload and request ids (§29)
+
+**Fixed:** traces are emitted; spans exist.
+**Not fixed:** `startTracing()` runs in a module body after the imports it instruments are evaluated (no preload), and request ids
+reach only three call sites.
+
+- **(a) Real preload** (`--import` entry, or `require` hook) + request id on every log line via a child logger.
+- **(b) Keep as is and document that early spans may be missing.**
+
+**Recommend (a).** **Cost:** small in code, needs a start-up order change and a test that a pre-start request id appears in the first
+span; (b) leaves the "why is this span missing" question permanent.
+
+## 8. `SRV-CM-05` — notifications service split (§32)
+
+**Fixed:** the domain has ports and adapters; the message/delivery/template/broadcast logic is in one 320-line notify plus helpers.
+**Not fixed:** `message/`, `delivery/`, `template/`, `broadcast/` are not separated.
+
+- **(a) Split into the four directories + a thin orchestrator** (the row's shape).
+- **(b) Split only `notify` (the 320-line file)** and leave the rest.
+- **(c) Leave it; the domain is fully contracted now.**
+
+**Recommend (a)** — it is the same treatment every other domain got, and the contract work makes the seams visible. **Cost:** one round
+of moves with no behaviour change.
+
+## 9. `SRV-CM-12` — per-integration endpoint allowlists (§28)
+
+**Fixed:** integrations are contracted; credentials are per-integration.
+**Not fixed:** any path on a provider is reachable by any caller able to invoke the capability.
+
+- **(a) Declarative allowlist per integration** (`methods` + path patterns), enforced in the proxy.
+- **(b) Capability-scoped credentials per endpoint** (heavier, finer).
+- **(c) Leave open and document the trust assumption.**
+
+**Recommend (a)** — it is cheap, reviewable, and closes the "SSRF by capability" shape; (b) is the endgame but needs a credential model
+that does not exist. **Cost:** one round + a test that a non-listed path 403s.
+
+## 10. `SRV-DO-05` — permissions on the workflow export seam (§16)
+
+**Fixed:** export exists, fails closed with a visible error.
+**Not fixed:** it carries no actor permission.
+
+- **(a) Reuse `PERMISSIONS.WORKFLOW_READ`** for the export.
+- **(b) A dedicated `WORKFLOW_EXPORT` permission** (auditable separately).
+- **(c) Leave closed until a real caller needs it.**
+
+**Recommend (b)** if export becomes a product surface, else (c). Ask: **does anything consume the export today, or is it speculative?**
+
+## 11. `SRV-EX-09` — spend ceilings for agent runs (§39)
+
+**Fixed:** tokens are recorded; runs are visible.
+**Not fixed:** no per-org or per-run token ceiling, and tokens are recorded *after* the call.
+
+- **(a) Per-run ceiling enforced before enqueue + a usage aggregate per org, operator-set budget.**
+- **(b) Record-only, with an operator dashboard and alarms** (no enforcement).
+- **(c) Ceiling only for `orchestrate` runs** (the expensive type).
+
+**Recommend (a)** — a spend finding without enforcement is a report. **Cost:** one round (aggregate + budget column + check), and it
+needs your call on **default budget and whether exceeding it blocks or alerts**.
+
+## 12. `SRV-ID-04` — auth-provider secret in content data and op history (§17)
+
+**Fixed:** reads redact the secret at every contracted boundary.
+**Not fixed:** it is still stored in the content data column, and `GET /document/:id/ops` returns historical payloads that contain it.
+
+- **(a) Move the secret to the encrypted integration-credentials store; migrate existing rows; op history keeps only a hash.**
+- **(b) Keep in `data`, but redact op history on read and on write-forward.**
+- **(c) Leave, and document that op history is a secret-bearing log.**
+
+**Recommend (a)** — (b) leaves the secret in the primary row, which is the finding. **Cost:** a migration + a rotation window; needs
+your go-ahead for the migration because it touches stored data (no destructive ops, additive-first).
+
+## 13. `SRV-ID-07` — what purge guarantees (§18)
+
+**Fixed:** the stale Redis-manifest half is gone; purge runs.
+**Not fixed:** purge is a sequence of independent statements, so a partial purge is possible.
+
+- **(a) One transaction** (all-or-nothing) for the purge.
+- **(b) Idempotent, resumable purge** with a tombstone per table (survives restarts, eventual).
+- **(c) Leave; document that purge is best-effort.**
+
+**Recommend (b)** — the data plane is large enough that one transaction will time out; a tombstone makes "did it finish?" answerable.
+**Cost:** one round + an operator-facing status.
+
+## 14. `EVAL-08` — where eval gets its credentials (§31)
+
+**Fixed:** eval runs, results cache, jobs are observable.
+**Not fixed:** eval mints and caches machine credentials itself instead of receiving them from provisioning.
+
+- **(a) Provisioning mints; eval receives via its port** (the row's shape).
+- **(b) Eval keeps minting, but through the shared port** (no private cache).
+- **(c) Leave; eval is the only caller.**
+
+**Recommend (a)** — one mint path, one rotation story. **Cost:** one round; needs your confirmation that eval may not run before
+provisioning in your deployment order.
+
+---
+
+## What I need back
+
+For each: the letter, plus the free-text parts I flagged in **3** (which leaves stop existing), **10** (is export used?), **11**
+(default budget; block or alert), **12** (approve the additive migration), **14** (start order). Anything you skip stays PARTIAL with
+"owner decision pending" and its options recorded — never silently marked fixed.

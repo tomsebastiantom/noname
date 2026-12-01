@@ -1,5 +1,7 @@
+import { documentOpRouteTable } from "@noname/contracts";
 import type { Hono } from "hono";
 import { getOrgId } from "../../../../platform/org";
+import { parseWire } from "../../../../platform/parsed-response";
 import { notFound, ok } from "../../../../platform/respond";
 import { requireActorPermission } from "../../../auth/http/middleware";
 import { draftWritePermissionForDocumentType } from "../../shared/document-draft-permission";
@@ -55,6 +57,13 @@ export function registerDocumentOpsRoutes(routes: Hono, deps: DocumentsRouteDeps
       limit: parseLimit(c.req.query("limit")),
     });
 
-    return ok(c, { documentId, ops });
+    return ok(
+      c,
+      parseWire(
+        documentOpRouteTable.documentOps.response,
+        { documentId, ops },
+        "document operations",
+      ),
+    );
   });
 }

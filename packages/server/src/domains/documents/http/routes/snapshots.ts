@@ -1,6 +1,8 @@
 import { PERMISSIONS, type PermissionKey } from "@noname/auth";
+import { documentSnapshotRouteTable } from "@noname/contracts";
 import type { Context, Hono } from "hono";
 import { getOrgId } from "../../../../platform/org";
+import { parseWire } from "../../../../platform/parsed-response";
 import { created, notFound, ok } from "../../../../platform/respond";
 import { requireActorPermission } from "../../../auth/http/middleware";
 import type { DocumentsRouteDeps } from "./deps";
@@ -34,13 +36,27 @@ export function registerSnapshotRoutes(routes: Hono, deps: DocumentsRouteDeps): 
     if (!label || label.length > 120) {
       return c.json({ error: "A snapshot needs a label (max 120 chars)" }, 400);
     }
-    return created(c, await storage.createSnapshot(actor.orgId, label, actor.createdBy));
+    return created(
+      c,
+      parseWire(
+        documentSnapshotRouteTable.createSnapshot.response,
+        await storage.createSnapshot(actor.orgId, label, actor.createdBy),
+        "snapshot",
+      ),
+    );
   });
 
   routes.get("/snapshots", async (c) => {
     const actor = await authorize(c, PERMISSIONS.CONTENT_PUBLISH);
     if (actor instanceof Response) return actor;
-    return ok(c, { snapshots: await storage.listSnapshots(actor.orgId) });
+    return ok(
+      c,
+      parseWire(
+        documentSnapshotRouteTable.snapshots.response,
+        { snapshots: await storage.listSnapshots(actor.orgId) },
+        "snapshots",
+      ),
+    );
   });
 
   routes.post("/snapshots/:id/publish", async (c) => {
@@ -55,7 +71,14 @@ export function registerSnapshotRoutes(routes: Hono, deps: DocumentsRouteDeps): 
     if (documentIds.length === 0) {
       return c.json({ error: "documentIds must name at least one document" }, 400);
     }
-    return ok(c, await storage.publishToPreview(actor.orgId, snapshot.id, documentIds));
+    return ok(
+      c,
+      parseWire(
+        documentSnapshotRouteTable.publishSnapshot.response,
+        await storage.publishToPreview(actor.orgId, snapshot.id, documentIds),
+        "snapshot publication",
+      ),
+    );
   });
 
   routes.post("/snapshots/:id/promote", async (c) => {
@@ -63,6 +86,13 @@ export function registerSnapshotRoutes(routes: Hono, deps: DocumentsRouteDeps): 
     if (actor instanceof Response) return actor;
     const snapshot = await storage.getSnapshot(actor.orgId, c.req.param("id"));
     if (!snapshot) return notFound(c, "Snapshot not found");
-    return ok(c, await storage.promoteSnapshot(actor.orgId, snapshot.id));
+    return ok(
+      c,
+      parseWire(
+        documentSnapshotRouteTable.promoteSnapshot.response,
+        await storage.promoteSnapshot(actor.orgId, snapshot.id),
+        "snapshot promotion",
+      ),
+    );
   });
 }

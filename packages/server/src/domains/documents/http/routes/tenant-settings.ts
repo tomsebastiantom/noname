@@ -1,6 +1,8 @@
 import { PERMISSIONS } from "@noname/auth";
+import { tenantSettingsRouteTable } from "@noname/contracts";
 import type { Hono } from "hono";
 import { getOrgId } from "../../../../platform/org";
+import { parseWire } from "../../../../platform/parsed-response";
 import { ok } from "../../../../platform/respond";
 import { denyUnless } from "../../../auth/http/middleware";
 import type { TenantAuthConfig } from "../../ports";
@@ -12,7 +14,14 @@ export function registerTenantSettingsRoutes(routes: Hono, deps: DocumentsRouteD
 
   routes.get("/tenant_settings/default", async (c) => {
     const orgId = getOrgId(c);
-    return ok(c, await tenantSettings.get(orgId));
+    return ok(
+      c,
+      parseWire(
+        tenantSettingsRouteTable.tenantSettings.response,
+        await tenantSettings.get(orgId),
+        "tenant settings",
+      ),
+    );
   });
 
   routes.put("/tenant_settings/default", async (c) => {
@@ -68,6 +77,13 @@ export function registerTenantSettingsRoutes(routes: Hono, deps: DocumentsRouteD
         ? mergeAuthConfig(normalizeAuthConfig(current.auth), body.auth as Partial<TenantAuthConfig>)
         : current.auth,
     });
-    return ok(c, upserted);
+    return ok(
+      c,
+      parseWire(
+        tenantSettingsRouteTable.updateTenantSettings.response,
+        upserted,
+        "tenant settings",
+      ),
+    );
   });
 }

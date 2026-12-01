@@ -1,5 +1,7 @@
+import { documentRefRouteTable } from "@noname/contracts";
 import type { Hono } from "hono";
 import { getOrgId } from "../../../../platform/org";
+import { parseWire } from "../../../../platform/parsed-response";
 import { ok } from "../../../../platform/respond";
 import { parseRefIdsParam } from "../../refs/resolve";
 import type { DocumentsRouteDeps } from "./deps";
@@ -14,7 +16,7 @@ export function registerRefRoutes(routes: Hono, deps: DocumentsRouteDeps): void 
       return c.json({ error: "missing ?documentId= document row id" }, 400);
     }
     const hits = await findInboundRefs(orgId, documentId);
-    return ok(c, hits);
+    return ok(c, parseWire(documentRefRouteTable.backrefs.response, hits, "inbound refs"));
   });
 
   routes.get("/resolve-refs", async (c) => {
@@ -30,6 +32,6 @@ export function registerRefRoutes(routes: Hono, deps: DocumentsRouteDeps): void 
       return c.json({ error: "preview refs require ?snapshot=<id>" }, 400);
     }
     const resolved = await resolveRefs(orgId, ids, locale, { environment, snapshotId });
-    return ok(c, resolved);
+    return ok(c, parseWire(documentRefRouteTable.resolveRefs.response, resolved, "resolved refs"));
   });
 }

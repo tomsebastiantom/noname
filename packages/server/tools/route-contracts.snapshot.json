@@ -112,7 +112,7 @@
   "packages/server/src/domains/documents/http/routes/document-ops.ts": {
     "routes": 1,
     "responders": 1,
-    "parsed": 0
+    "parsed": 1
   },
   "packages/server/src/domains/documents/http/routes/layout.ts": {
     "routes": 8,
@@ -127,22 +127,22 @@
   "packages/server/src/domains/documents/http/routes/refs.ts": {
     "routes": 2,
     "responders": 2,
-    "parsed": 0
+    "parsed": 2
   },
   "packages/server/src/domains/documents/http/routes/snapshots.ts": {
     "routes": 4,
     "responders": 4,
-    "parsed": 0
+    "parsed": 4
   },
   "packages/server/src/domains/documents/http/routes/storefront-content.ts": {
     "routes": 1,
     "responders": 2,
-    "parsed": 0
+    "parsed": 2
   },
   "packages/server/src/domains/documents/http/routes/tenant-settings.ts": {
     "routes": 2,
     "responders": 2,
-    "parsed": 0
+    "parsed": 2
   },
   "packages/server/src/domains/edge/http/api.ts": {
     "routes": 2,

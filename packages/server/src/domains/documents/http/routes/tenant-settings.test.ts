@@ -7,19 +7,28 @@ const { denyUnlessMock } = vi.hoisted(() => ({ denyUnlessMock: vi.fn() }));
 vi.mock("../../../auth/http/middleware", () => ({ denyUnless: denyUnlessMock }));
 
 function settings(current: Record<string, unknown> = {}) {
+  const stored = {
+    id: "settings-1",
+    orgId: "org-1",
+    privateEntry: null,
+    publishableKey: null,
+    slug: "yogastore",
+    locales: ["en-US"],
+    defaultLocale: "en-US",
+    seo: {},
+    integrations: {},
+    extensions: ["commerce"],
+    branding: {},
+    auth: { providers: [], allowPassword: true, idpIds: {}, providerLabels: {} },
+    ...current,
+  };
   return {
-    get: vi.fn(async () => ({
-      slug: "yogastore",
-      locales: ["en-US"],
-      defaultLocale: "en-US",
-      seo: {},
-      integrations: {},
-      extensions: ["commerce"],
-      branding: {},
-      auth: { providers: [], allowPassword: true, idpIds: {}, providerLabels: {} },
-      ...current,
+    get: vi.fn(async () => stored),
+    // The adapter returns the stored row, so a PUT that changes one field still answers with every column.
+    upsert: vi.fn(async (_orgId: string, next: Record<string, unknown>) => ({
+      ...stored,
+      ...next,
     })),
-    upsert: vi.fn(async (_orgId: string, next: Record<string, unknown>) => next),
   };
 }
 

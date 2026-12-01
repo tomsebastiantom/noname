@@ -185,6 +185,7 @@ export const CONTRACTED_DOMAINS = [
   "packages/server/src/domains/release/http",
   "packages/server/src/domains/machines/http",
   "packages/server/src/domains/agent/http",
+  "packages/server/src/domains/documents/http",
   "packages/server/src/domains/notifications/http",
 ] as const;
 
@@ -261,12 +262,6 @@ export const UNCONTRACTED_REQUESTS = [
 ] as const;
 
 export const TODO_UNCONTRACTED: ReadonlyArray<{ domain: string; remaining: string[] }> = [
-  {
-    domain: "packages/server/src/domains/documents/http",
-    remaining: [
-      "11 of 42 responders: refs, snapshots, storefront-content, tenant-settings, document-ops",
-    ],
-  },
   // A domain being migrated piecemeal appears here with what is left, so the gap is a number the gate prints (§5.5: visible, not
   // blocking) rather than a sentence someone has to remember.
 ];

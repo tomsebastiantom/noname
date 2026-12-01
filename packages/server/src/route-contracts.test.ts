@@ -15,9 +15,9 @@ import {
  * The route/contract census (CON-01, CON-03).
  *
  * The audit's "297 registrations / ~294 still cast" was prose. The census counts, per route file: registrations, responder
- * calls, and how many responders pass a **parsed** payload. Current answer: **278 routes, 271 responders, 0 parsed** — where
- * `0` means "no route validates its own payload", not "no schema runs": `platform/respond.ts` parses every response against
- * `apiSuccessSchema`, whose `data` is `z.unknown()`.
+ * calls, and how many responders pass a **parsed** payload. Current answer: **278 routes, 271 responders, 153 parsed** — where
+ * `parsed` means the responder hands its payload to a contract schema. Every other responder is still counted, so the number moves
+ * only by migrating a route, never by editing the prose.
  *
  * The ratchet is on the **deficit** (`routes - parsed`): it may shrink, and it may not grow. A new file counts against a zero
  * baseline, so adding unparsed routes cannot be hidden by removing them elsewhere — that bypass existed in the first version.
@@ -69,7 +69,13 @@ describe("route contracts", () => {
     );
 
     expect(stale).toEqual([]);
-    expect(todoUncontractedCount()).toBeGreaterThan(0);
+    // The printed count is the summed deficit of the listed domains, computed rather than typed. A fully contracted tree makes it
+    // zero, which is the goal — what may not happen is a stale entry or a number that disagrees with the census.
+    const listedDeficit = TODO_UNCONTRACTED.reduce(
+      (sum, entry) => sum + deficitUnder(entry.domain),
+      0,
+    );
+    expect(todoUncontractedCount()).toBe(listedDeficit);
   });
 
   it("leaves no file with a contract it no longer has", () => {
