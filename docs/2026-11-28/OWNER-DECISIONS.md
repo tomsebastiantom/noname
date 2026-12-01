@@ -153,10 +153,14 @@ that does not exist. **Cost:** one round + a test that a non-listed path 403s.
 - **(b) Record-only, with an operator dashboard and alarms** (no enforcement).
 - **(c) Ceiling only for `orchestrate` runs** (the expensive type).
 
-**Decided (a), with both signals:** per-run ceiling `150000` tokens and per-org monthly budget `5000000`, both configurable; at **80 %**
-an audit/operator notice fires once per period; at **100 %** new runs are refused with a coded error while a running task finishes
-(soft block). The defaults are provisional until the implementation round sums `agent_tasks.tokens` for the demo tenant over 30 days and
-either confirms or replaces them — the commit must say which. Steps, tests and the browser evidence are in `PLAN-DECIDED-WORK.md` §F.
+**Decided (a), with the policy set by the operator:** a warn threshold (default **80 %**) fires an audit/operator notice once per period;
+at **100 %** new runs are refused with a coded error. **What happens to a task already running is the admin's choice, not ours** — per-org
+`inflightOnExhaustion: "stop" | "finish"` (default `"stop"`; the other value is one switch away), because letting a run spend past the
+budget is a money decision. The policy block also carries `monthlyBudget`, `runCeiling` and `warnAtPercent`, lives with the tenant
+settings so the guard and the admin surface read one source, and falls back to env defaults (`150000`/run, `5000000`/month) only when an
+org has none — those defaults are provisional until the implementation round sums `agent_tasks.tokens` over 30 days and the commit says
+which applied. Both in-flight behaviours are asserted by tests; evidence flips the setting and shows each outcome. See
+`PLAN-DECIDED-WORK.md` §F.
 
 ## 12. `SRV-ID-04` — auth-provider secret in content data and op history (§17) — **DECIDED 2026-12-01: move it, one-shot**
 
