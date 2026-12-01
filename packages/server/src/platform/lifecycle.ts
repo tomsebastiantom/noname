@@ -1,3 +1,5 @@
+import { logRaw } from "./logger";
+
 /**
  * Process lifecycle state, so the readiness endpoint can stop advertising this replica the moment
  * shutdown begins.
@@ -51,12 +53,13 @@ export async function runShutdownTasks(): Promise<void> {
     .map((result, index) => ({ result, task: tasks[index] }))
     .filter(({ result }) => result.status === "rejected");
   for (const { result, task } of failed) {
-    console.error(
+    logRaw(
+      "error",
       `[shutdown] task "${task?.name}" failed`,
       (result as PromiseRejectedResult).reason,
     );
   }
   if (failed.length > 0) {
-    console.warn(`[shutdown] ${failed.length}/${tasks.length} shutdown task(s) failed`);
+    logRaw("warn", `[shutdown] ${failed.length}/${tasks.length} shutdown task(s) failed`);
   }
 }

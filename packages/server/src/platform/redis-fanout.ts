@@ -1,4 +1,5 @@
 import Redis from "ioredis";
+import { logRaw } from "./logger";
 import { getRedisConnection } from "./redis";
 import { registerRedisFanout } from "./redis-fanout-status";
 
@@ -99,9 +100,9 @@ export function createRedisFanout(options: RedisFanoutOptions): RedisFanout {
     if (next === active) return;
     active = next;
     if (next) {
-      console.warn(`[redis-fanout:${name}] connections ready — cross-replica fan-out active`);
+      logRaw("warn", `[redis-fanout:${name}] connections ready — cross-replica fan-out active`);
     } else {
-      console.error(`[redis-fanout:${name}] connection not ready — degraded: ${consequence}`);
+      logRaw("error", `[redis-fanout:${name}] connection not ready — degraded: ${consequence}`);
     }
   }
 
@@ -119,7 +120,7 @@ export function createRedisFanout(options: RedisFanoutOptions): RedisFanout {
         // repeat-while-degraded signal is already the periodic heartbeat in redis-fanout-status.
         const wasReady = ready.delete(role);
         if (event === "error" && wasReady) {
-          console.error(`[redis-fanout:${name}] ${role} error: ${consequence}`, ...args);
+          logRaw("error", `[redis-fanout:${name}] ${role} error: ${consequence}`, ...args);
         }
         recompute();
       });
@@ -142,7 +143,11 @@ export function createRedisFanout(options: RedisFanoutOptions): RedisFanout {
         recompute();
       },
       (error: unknown) => {
-        console.error(`[redis-fanout:${name}] subscribe failed — degraded: ${consequence}`, error);
+        logRaw(
+          "error",
+          `[redis-fanout:${name}] subscribe failed — degraded: ${consequence}`,
+          error,
+        );
         subscribed = false;
         ready.delete("subscriber");
         recompute();
@@ -156,12 +161,12 @@ export function createRedisFanout(options: RedisFanoutOptions): RedisFanout {
       } catch (error) {
         // Previously the callers' own `catch {}` swallowed this too. A handler that throws
         // synchronously on every message is a bug that should be visible, not silent.
-        console.error(`[redis-fanout:${name}] message handler threw`, error);
+        logRaw("error", `[redis-fanout:${name}] message handler threw`, error);
       }
     });
   } catch (error) {
     publisher = null;
-    console.error(`[redis-fanout:${name}] Redis unavailable — degraded: ${consequence}`, error);
+    logRaw("error", `[redis-fanout:${name}] Redis unavailable — degraded: ${consequence}`, error);
   }
 
   registerRedisFanout(name, () => active);
@@ -174,7 +179,7 @@ export function createRedisFanout(options: RedisFanoutOptions): RedisFanout {
       try {
         message = JSON.stringify(payload);
       } catch (error) {
-        console.error(`[redis-fanout:${name}] payload is not serialisable; not published`, error);
+        logRaw("error", `[redis-fanout:${name}] payload is not serialisable; not published`, error);
         return;
       }
       try {
@@ -182,7 +187,8 @@ export function createRedisFanout(options: RedisFanoutOptions): RedisFanout {
       } catch (error) {
         // Local delivery already happened and is the contract; this is fan-out only. Log rather
         // than reject so a `void`-ed call cannot become an unhandled rejection.
-        console.error(
+        logRaw(
+          "error",
           `[redis-fanout:${name}] publish failed — other replicas will miss this message: ${consequence}`,
           error,
         );

@@ -1,4 +1,5 @@
 import { type JobsOptions, Queue } from "bullmq";
+import { logRaw } from "./logger";
 import { getRedisConnection } from "./redis";
 
 const queues = new Map<string, Queue<unknown>>();
@@ -30,7 +31,7 @@ export async function closeAllBullmqQueues(): Promise<void> {
     try {
       await queue.close();
     } catch (err) {
-      console.warn(`[worker] queue ${name} close failed`, err);
+      logRaw("warn", `[worker] queue ${name} close failed`, err);
     }
     queues.delete(name);
   }

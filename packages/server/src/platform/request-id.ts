@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { trace } from "@opentelemetry/api";
 import type { MiddlewareHandler } from "hono";
 import { runWithRequestContext } from "./request-context";
 
@@ -22,6 +23,8 @@ export const requestIdMiddleware: MiddlewareHandler = async (c, next) => {
 
   c.set("requestId", requestId);
   c.header(HEADER, requestId);
+  // Join the id to the trace: without this the client's id and the span were unrelated (SRV-C-09).
+  trace.getActiveSpan()?.setAttribute("request.id", requestId);
 
   await runWithRequestContext(requestId, () => next());
 };

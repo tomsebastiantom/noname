@@ -1,7 +1,6 @@
 import "./load-env";
-import { startTracing, stopTracing } from "./tracing";
-
-startTracing();
+// Must stay the first import after env loading: it installs instrumentation before the packages below are evaluated.
+import "./tracing-preload";
 
 import { serve } from "@hono/node-server";
 import { WebSocketServer } from "ws";
@@ -14,6 +13,7 @@ import { beginDraining, runShutdownTasks } from "./platform/lifecycle";
 import { listenWithRetry } from "./platform/listen-with-retry";
 import { startRedisFanoutMonitor } from "./platform/redis-fanout-status";
 import { initSseManager } from "./platform/sse-manager";
+import { stopTracing } from "./tracing";
 
 // API entrypoint — binds HTTP. Set RUN_WORKERS=false here (paired with a separate replica set
 // running worker.ts, which doesn't set it) to run this as an API-only process; see

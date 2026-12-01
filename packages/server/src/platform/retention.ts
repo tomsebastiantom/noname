@@ -1,3 +1,4 @@
+import { logRaw } from "./logger";
 import { retentionRowsDeleted } from "./metrics";
 
 /**
@@ -76,7 +77,8 @@ export function createRetentionGate(options: RetentionGateOptions): RetentionGat
           if (removed > 0) retentionRowsDeleted.inc({ table: options.name }, removed);
         } catch (error) {
           // Never propagate: the caller is a write path whose own work already succeeded.
-          console.error(
+          logRaw(
+            "error",
             `[retention] ${options.name} sweep failed; rows will be retried next interval`,
             error,
           );

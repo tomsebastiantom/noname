@@ -1,3 +1,4 @@
+import { logRaw } from "./logger";
 /**
  * Registry of the in-process BullMQ workers, so shutdown can drain them.
  *
@@ -48,7 +49,7 @@ export async function closeAllBullmqWorkers(): Promise<void> {
   const results = await Promise.allSettled(closing.map((worker) => worker.close()));
   const failed = results.filter((result) => result.status === "rejected").length;
   if (failed > 0) {
-    console.warn(`[shutdown] ${failed}/${closing.length} worker(s) failed to close cleanly`);
+    logRaw("warn", `[shutdown] ${failed}/${closing.length} worker(s) failed to close cleanly`);
   }
 }
 

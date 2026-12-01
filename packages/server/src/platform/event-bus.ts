@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DomainEventName } from "../domain-events";
+import { logRaw } from "./logger";
 import { boundedEventLabel } from "./metric-labels";
 import { eventBusSubscriberFailures } from "./metrics";
 import { createRedisFanout, type RedisFanout } from "./redis-fanout";
@@ -23,7 +24,8 @@ async function dispatchLocal(event: string, payload: unknown): Promise<void> {
       // single event with no log, no counter, and no health signal anywhere. Failures are still
       // non-fatal (the remaining subscribers must run), but they are no longer invisible.
       eventBusSubscriberFailures.inc({ event: boundedEventLabel(event) });
-      console.error(
+      logRaw(
+        "error",
         `[event-bus] subscriber for "${event}" threw; other subscribers were still notified`,
         error,
       );

@@ -1,3 +1,5 @@
+import { logRaw } from "./logger";
+
 const HEARTBEAT_MS = 5 * 60_000;
 
 type FanoutCheck = () => boolean;
@@ -39,7 +41,8 @@ export function startRedisFanoutMonitor(): void {
     const down = Object.entries(subsystems)
       .filter(([, active]) => !active)
       .map(([name]) => name);
-    console.error(
+    logRaw(
+      "error",
       `[redis-fanout] degraded to single-instance mode: ${down.join(", ")} — cross-replica sync/broadcast is not happening for these subsystems until Redis connectivity is restored and the process is redeployed`,
     );
   }, HEARTBEAT_MS);

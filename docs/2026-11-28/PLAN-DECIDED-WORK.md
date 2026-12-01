@@ -350,8 +350,9 @@ loaded and have captured their module references. OpenTelemetry patches at load 
 1. `packages/server/src/tracing-preload.ts`: calls `startTracing()` at module scope; must be **no-throw** when tracing is not configured
    (no OTLP endpoint reachable, missing env) so a missing collector can never prevent the server from starting — it logs and continues.
    Keep `startTracing()` idempotent so the existing call sites stay harmless.
-2. Start scripts: `node --import ./dist/tracing-preload.js dist/index.js` for `start`, and the `tsx` equivalent for `dev`; same for
-   `worker.ts`. Both entrypoints, or the gap merely moves to the worker.
+2. Start scripts: the preload is the **first import** of both entrypoints rather than a `node --import` flag (recorded deviation —
+   equivalent here because only `load-env` precedes it, and it works from source where the container runs). `start`/`start:worker` now run
+   `tsx src/index.ts` / `tsx src/worker.ts`; the compiled entrypoints cannot run at all until their ESM specifiers are fixed (Discovered).
 3. Logger: a small `platform/logger.ts` that stamps every line with `requestId` (from the existing `AsyncLocalStorage`) and
    `traceId`/`spanId` (from the active span when one exists). Replace the bare `console.error`/`console.log` calls in `platform/` first —
    domains can follow without another decision, but the platform ones are where startup and request handling logs live.

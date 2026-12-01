@@ -1,7 +1,6 @@
 import "./load-env";
-import { startTracing } from "./tracing";
-
-startTracing();
+// Must stay the first import after env loading: it installs instrumentation before the packages below are evaluated.
+import "./tracing-preload";
 
 import { createApp } from "./bootstrap";
 import { initCollabRedisRelay } from "./domains/collab/collab-redis-relay";
