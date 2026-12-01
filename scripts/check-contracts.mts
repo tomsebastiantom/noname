@@ -62,6 +62,24 @@ console.log(
   `client cast sites: ${totalCasts(countCasts())} (allowlist ${totalCasts(readAllowlist())})`,
 );
 console.log(`client /api path literals: ${literalsNow} (snapshot ${literalsBefore})`);
+// Aggregate per domain before ranking: sorting per file and labelling by domain reported `auth 24` when auth holds 42.
+const domainOf = (file: string): string => {
+  const match = /\/domains\/([^/]+)\//.exec(file);
+  if (match) return match[1];
+  const afterSrc = /\/src\/([^/]+)\//.exec(file);
+  return afterSrc ? afterSrc[1] : file;
+};
+const byDomain = new Map<string, number>();
+for (const [file, entry] of Object.entries(census())) {
+  const deficit = deficitOf(entry);
+  if (deficit <= 0) continue;
+  byDomain.set(domainOf(file), (byDomain.get(domainOf(file)) ?? 0) + deficit);
+}
+const largest = [...byDomain.entries()]
+  .sort((a, b) => b[1] - a[1])
+  .slice(0, 3)
+  .map(([domain, deficit]) => `${domain} ${deficit}`);
+console.log(`largest uncontracted: ${largest.join(", ") || "none"}`);
 console.log(
   `todo list (domains being migrated piecemeal): ${todoUncontractedCount()} responder(s); ` +
     `all domains: ${deficitOf(now)} unvalidated`,
