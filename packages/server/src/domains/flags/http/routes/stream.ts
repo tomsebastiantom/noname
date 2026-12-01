@@ -1,6 +1,8 @@
+import { flagsRouteTable } from "@noname/contracts";
 import type { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import { requireHeaderOrgId } from "../../../../platform/org";
+import { parseWire } from "../../../../platform/parsed-response";
 import { ok } from "../../../../platform/respond";
 import { flagsTopic, subscribe } from "../../../../platform/sse-manager";
 import { mintStreamTicket, verifyStreamTicket } from "../../../../platform/stream-ticket";
@@ -18,7 +20,14 @@ export function registerFlagStreamRoutes(routes: Hono): void {
 
     try {
       // Empty userId — flag streams are anonymous (per-org, not per-user).
-      return ok(c, mintStreamTicket("", orgId));
+      return ok(
+        c,
+        parseWire(
+          flagsRouteTable.streamTicket.response,
+          mintStreamTicket("", orgId),
+          "flag stream ticket",
+        ),
+      );
     } catch (err) {
       const message = err instanceof Error ? err.message : "stream ticket unavailable";
       return c.json({ error: message }, 503);

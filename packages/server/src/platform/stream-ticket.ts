@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import type { FlagStreamTicket } from "@noname/contracts";
 import { ServiceUnavailableError } from "./domain-error";
 
 const TICKET_TTL_SEC = 60;
@@ -17,10 +18,7 @@ function ticketSecret(): string {
   return secret;
 }
 
-export function mintStreamTicket(
-  userId: string,
-  orgId: string,
-): { ticket: string; expiresIn: number } {
+export function mintStreamTicket(userId: string, orgId: string): FlagStreamTicket {
   const exp = Math.floor(Date.now() / 1000) + TICKET_TTL_SEC;
   const payload = Buffer.from(
     JSON.stringify({ userId, orgId, exp } satisfies StreamTicketPayload),

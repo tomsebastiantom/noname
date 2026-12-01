@@ -101,6 +101,13 @@ type RouteDescriptor<Response> = {
   response: Response;
 };
 
+/** The anonymous SSE ticket: a short-lived signed credential and how long it is good for. */
+export const flagStreamTicketSchema = z.object({
+  ticket: z.string().min(1),
+  expiresIn: z.number().int().positive(),
+});
+
+export type FlagStreamTicket = z.infer<typeof flagStreamTicketSchema>;
 /**
  * The flags routes, as one declaration each of method, path and response (CON-03).
  *
@@ -116,6 +123,11 @@ export const flagsRouteTable = {
   update: { method: "PUT", path: "/api/flags/:id", response: flagDtoSchema },
   // DELETE archives and returns the flag, not a delete envelope: the resource still exists, only its status changes.
   archive: { method: "DELETE", path: "/api/flags/:id", response: flagDtoSchema },
+  streamTicket: {
+    method: "POST",
+    path: "/api/flags/stream/ticket",
+    response: flagStreamTicketSchema,
+  },
   evaluate: { method: "POST", path: "/api/flags/evaluate", response: evaluationResultsDtoSchema },
   evaluateBatch: {
     method: "POST",

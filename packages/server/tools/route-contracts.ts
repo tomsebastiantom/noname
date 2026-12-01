@@ -143,8 +143,14 @@ export function drift(
     .sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
 }
 
+/**
+ * Unvalidated responders.
+ *
+ * Not `routes - parsed`: a route with no JSON body — SSE, a CSV download, a proxy passthrough — has no responder at all, and
+ * counting it as outstanding made the deficit unpayable. `routes` stays in the snapshot for context, not for the target.
+ */
 export function deficitOf(entry: FileCensus): number {
-  return entry.routes - entry.parsed;
+  return entry.responders - entry.parsed;
 }
 
 export function readSnapshot(file = ROUTE_CONTRACT_SNAPSHOT): Census {
@@ -154,4 +160,80 @@ export function readSnapshot(file = ROUTE_CONTRACT_SNAPSHOT): Census {
 export function writeSnapshot(entry: Census, file = ROUTE_CONTRACT_SNAPSHOT): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, `${JSON.stringify(entry, null, 2)}\n`);
+}
+
+/**
+ * Domains whose routes are all contracted (CON-03 §5.2).
+ *
+ * A family that is "finished" but can silently regress is not finished: this list is evaluated against the **working tree**, so
+ * a route added to one of these domains without a descriptor fails the guard before the snapshot is ever regenerated.
+ */
+/**
+ * Domains whose routes are all contracted (CON-03 §5.2), with the date the list was last completed.
+ *
+ * `node scripts/check-contracts.mts` (and `pnpm check:contracts`, wired into `verify`) enforces it in CI.
+ */
+export const CONTRACTED_DOMAINS = [
+  // Every JSON responder validates its payload against a descriptor.
+  "packages/server/src/domains/flags/http",
+  "packages/server/src/domains/audiences/http",
+  "packages/server/src/domains/reports/http",
+  // Analytics is **partly** contracted (the audience-performance aggregate); its traces and replay routes still answer raw domain
+  // objects, so the domain is not on the list until they do. Adding it early would either fail the guard or force it to lie.
+] as const;
+
+/** A JSON responder that bypasses the envelope helpers: `c.json({...})` where the argument is not an error body. */
+const RAW_JSON_RESPONDER = /c\.json\s*\(\s*\{(?!\s*(?:error|error:|code)\b)/g;
+
+export function rawJsonResponders(source: string): number {
+  // Error bodies are the one legitimate direct answer: they are shaped by `error()`/`notFound()` or carry `{ error }`, and the
+  // error envelope is its own contract. Everything else should have gone through `ok`/`created` with a descriptor.
+  return [...source.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(RAW_JSON_RESPONDER)].length;
+}
+
+export function contractedDomainViolations(entry: Census = census()): string[] {
+  return Object.entries(entry)
+    .filter(([file]) => CONTRACTED_DOMAINS.some((root) => file.startsWith(root)))
+    .flatMap(([file, fileCensus]) => {
+      const violations: string[] = [];
+      if (deficitOf(fileCensus) > 0) {
+        violations.push(`${file}: ${deficitOf(fileCensus)} unvalidated responder(s)`);
+      }
+      // The deficit only counts `ok`/`created`; a raw `c.json(...)` payload would slip past it, so it is checked directly.
+      const raw = rawJsonResponders(fs.readFileSync(file, "utf8"));
+      if (raw > 0)
+        violations.push(`${file}: ${raw} raw c.json payload(s) outside the envelope helpers`);
+      return violations;
+    });
+}
+
+/** Every domain directory with at least one JSON responder. */
+export function domainDirectories(entry: Census = census()): Map<string, FileCensus> {
+  const domains = new Map<string, FileCensus>();
+  for (const [file, fileCensus] of Object.entries(entry)) {
+    if (fileCensus.responders === 0) continue;
+    const marker = file.indexOf("/http");
+    if (marker < 0) continue;
+    const domain = file.slice(0, marker);
+    const running = domains.get(domain) ?? { routes: 0, responders: 0, parsed: 0 };
+    domains.set(domain, {
+      routes: running.routes + fileCensus.routes,
+      responders: running.responders + fileCensus.responders,
+      parsed: running.parsed + fileCensus.parsed,
+    });
+  }
+  return domains;
+}
+
+/**
+ * Fully contracted domains missing from {@link CONTRACTED_DOMAINS}.
+ *
+ * A domain with responders and no unvalidated responder is, by definition, contracted — so if it is not listed, the list is
+ * behind the code and the ratchet is protecting less than it claims.
+ */
+export function unlistedContractedDomains(entry: Census = census()): string[] {
+  const listed = new Set<string>(CONTRACTED_DOMAINS.map((root) => root.replace(/\/http$/, "")));
+  return [...domainDirectories(entry)]
+    .filter(([domain, fileCensus]) => deficitOf(fileCensus) === 0 && !listed.has(domain))
+    .map(([domain]) => domain);
 }

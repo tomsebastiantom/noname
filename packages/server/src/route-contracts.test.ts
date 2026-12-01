@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { census, deficitOf, drift, readSnapshot, totals } from "../tools/route-contracts";
+import {
+  census,
+  contractedDomainViolations,
+  deficitOf,
+  drift,
+  readSnapshot,
+  totals,
+  unlistedContractedDomains,
+} from "../tools/route-contracts";
 
 /**
  * The route/contract census (CON-01, CON-03).
@@ -36,6 +44,14 @@ describe("route contracts", () => {
       .map((entry) => `${entry.file}: ${deficitOf(entry.from)} → ${deficitOf(entry.to)}`);
 
     expect(regressed).toEqual([]);
+  });
+
+  it("keeps every contracted domain fully contracted", () => {
+    // CON-03 §5.2's ratchet. Evaluated against the working tree, so a route added to a contracted domain without a descriptor fails
+    // here — regenerating the snapshot does not help, which is the difference between a family that is finished and one that looks it.
+    expect(contractedDomainViolations()).toEqual([]);
+    // And the reverse: a fully contracted domain missing from the list would mean the ratchet protects less than it claims.
+    expect(unlistedContractedDomains()).toEqual([]);
   });
 
   it("leaves no file with a contract it no longer has", () => {
