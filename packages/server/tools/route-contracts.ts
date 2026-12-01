@@ -182,6 +182,7 @@ export const CONTRACTED_DOMAINS = [
   // four query routes and the four ingest acknowledgements.
   "packages/server/src/domains/analytics/http",
   "packages/server/src/domains/schedules/http",
+  "packages/server/src/domains/notifications/http",
 ] as const;
 
 /** A JSON responder that bypasses the envelope helpers: `c.json({...})` where the argument is not an error body. */
@@ -246,16 +247,19 @@ export function unlistedContractedDomains(entry: Census = census()): string[] {
  * Kept next to the ratchet so the gap is a number a reader can see, rather than a sentence in a comment that goes stale — the
  * first draft of the analytics note said "3 besides the aggregate" when `query.ts` has four raw responders.
  */
+/**
+ * Things still outside the contract that are **not** unvalidated responders, so they do not belong in a count.
+ *
+ * Kept visible because "contract the response" and "contract the request" are different jobs, and only the first is ratcheted.
+ */
+export const UNCONTRACTED_REQUESTS = [
+  "domains/notifications/preferences.ts: notificationPreferencesUpdateSchema (the PUT body)",
+  "domains/notifications/http/api.ts: body schemas for device, timezone, broadcast and scheduled-cancel",
+] as const;
+
 export const TODO_UNCONTRACTED: ReadonlyArray<{ domain: string; remaining: string[] }> = [
   // A domain being migrated piecemeal appears here with what is left, so the gap is a number the gate prints (§5.5: visible, not
   // blocking) rather than a sentence someone has to remember.
-  {
-    domain: "packages/server/src/domains/notifications/http",
-    remaining: [
-      "14 of 22 responders: api.ts 12 (contact decision, withdraw-marketing, delete contact, device register/remove, contact timezone, scheduled list, cancel, broadcast, broadcast status, unread count, read-all), stream.ts 1 (stream ticket), webhooks.ts 1 (provider webhook)",
-      "the preferences request body still lives in the domain rather than the contract",
-    ],
-  },
 ];
 
 /** Total unvalidated responders in domains that are not on the contracted list. */

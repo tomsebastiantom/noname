@@ -1,6 +1,8 @@
+import { notificationRouteTable } from "@noname/contracts";
 import type { Context, Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import { getOrgId, getUserId } from "../../../../platform/org";
+import { parseWire } from "../../../../platform/parsed-response";
 import { ok } from "../../../../platform/respond";
 import { subscribe, userTopic } from "../../../../platform/sse-manager";
 import { mintStreamTicket, verifyStreamTicket } from "../../../../platform/stream-ticket";
@@ -61,7 +63,14 @@ export function registerNotificationsStreamRoutes(routes: Hono): void {
 
     const userId = getUserId(c) || auth.userId;
     try {
-      return ok(c, mintStreamTicket(userId, orgId));
+      return ok(
+        c,
+        parseWire(
+          notificationRouteTable.streamTicket.response,
+          mintStreamTicket(userId, orgId),
+          "notification stream ticket",
+        ),
+      );
     } catch (err) {
       const message = err instanceof Error ? err.message : "stream ticket unavailable";
       return c.json({ error: message }, 503);

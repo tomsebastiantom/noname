@@ -129,6 +129,94 @@ export const notificationObserveReportDtoSchema = z.object({
 });
 
 export type NotificationObserveReportDto = z.infer<typeof notificationObserveReportDtoSchema>;
+
+/** Why a channel/purpose pair is or is not allowed for a contact. */
+export const notificationContactDecisionDtoSchema = z.object({
+  ok: z.boolean(),
+  reason: z.string().nullable(),
+  channel: z.enum(["email", "sms", "push", "in_app"]),
+  purpose: z.enum(["transactional", "service", "marketing"]),
+});
+
+export type NotificationContactDecisionDto = z.infer<typeof notificationContactDecisionDtoSchema>;
+
+/** A consent change or deletion: the affected contact. */
+export const notificationContactMutationDtoSchema = z.object({
+  ok: z.literal(true),
+  contactId: z.string(),
+});
+
+/** A registered push device. */
+export const notificationDeviceDtoSchema = z.object({
+  id: z.string(),
+  // The route validates exactly these three; the wire says so too.
+  platform: z.enum(["ios", "android", "web"]),
+  token: z.string(),
+});
+
+export type NotificationDeviceDto = z.infer<typeof notificationDeviceDtoSchema>;
+
+export const notificationOkDtoSchema = z.object({ ok: z.literal(true) });
+
+/** A queued send: when it fires and what it carries. */
+export const notificationScheduledDtoSchema = z.object({
+  id: z.string(),
+  deliverAt: z.string(),
+  // The payload is the message being sent; its shape belongs to the template, not to transport.
+  payload: z.unknown(),
+});
+
+export const notificationScheduledListDtoSchema = z.array(notificationScheduledDtoSchema);
+
+export const notificationCancelledDtoSchema = z.object({
+  cancelled: z.number().int().nonnegative(),
+});
+
+export const notificationBroadcastResultDtoSchema = z.object({
+  broadcastId: z.string(),
+  recipients: z.number().int().nonnegative(),
+  sent: z.number().int().nonnegative(),
+  skipped: z.number().int().nonnegative(),
+  failed: z.number().int().nonnegative(),
+  // Synchronous completion, or a worker will finish it.
+  status: z.enum(["done", "queued"]),
+});
+
+export type NotificationBroadcastResultDto = z.infer<typeof notificationBroadcastResultDtoSchema>;
+
+export const notificationUnreadDtoSchema = z.object({ unread: z.number().int().nonnegative() });
+export const notificationMarkedDtoSchema = z.object({ marked: z.number().int().nonnegative() });
+
+/** The push stream ticket (same shape as the flags stream ticket, declared here because this route owns it). */
+export const notificationStreamTicketDtoSchema = z.object({
+  ticket: z.string().min(1),
+  expiresIn: z.number().int().positive(),
+});
+
+export const notificationRemovedDtoSchema = z.object({ removed: z.literal(true) });
+
+/** Progress of a queued broadcast. `status` is the broadcast store's own closed vocabulary. */
+export const notificationBroadcastStatusDtoSchema = z.object({
+  id: z.string(),
+  status: z.enum(["queued", "running", "done", "failed"]),
+  total: z.number().int().nonnegative(),
+  sent: z.number().int().nonnegative(),
+  skipped: z.number().int().nonnegative(),
+  failed: z.number().int().nonnegative(),
+  // Why it failed; omitting it stripped the operator's only diagnostic (the same trap as the retry ack).
+  error: z.string().nullable(),
+});
+
+export type NotificationBroadcastStatusDto = z.infer<typeof notificationBroadcastStatusDtoSchema>;
+
+/** A provider webhook's acknowledgement: what was received and whether it matched a delivery. */
+export const notificationWebhookAckDtoSchema = z.object({
+  received: z.boolean(),
+  matched: z.boolean(),
+  duplicate: z.boolean().optional(),
+  subscribed: z.boolean().optional(),
+});
+
 export const notificationRouteTable = {
   getPreferences: {
     method: "GET",
@@ -169,6 +257,76 @@ export const notificationRouteTable = {
     method: "GET",
     path: "/api/notifications/contacts/observe-report",
     response: notificationObserveReportDtoSchema,
+  },
+  contactDecision: {
+    method: "GET",
+    path: "/api/notifications/contacts/:id/decision",
+    response: notificationContactDecisionDtoSchema,
+  },
+  withdrawMarketingConsent: {
+    method: "POST",
+    path: "/api/notifications/contacts/:id/withdraw-marketing",
+    response: notificationContactMutationDtoSchema,
+  },
+  deleteContact: {
+    method: "DELETE",
+    path: "/api/notifications/contacts/:id",
+    response: notificationContactMutationDtoSchema,
+  },
+  registerDevice: {
+    method: "POST",
+    path: "/api/notifications/devices",
+    response: notificationDeviceDtoSchema,
+  },
+  rememberContactTimeZone: {
+    method: "POST",
+    path: "/api/notifications/contact/timezone",
+    response: notificationOkDtoSchema,
+  },
+  scheduled: {
+    method: "GET",
+    path: "/api/notifications/scheduled",
+    response: notificationScheduledListDtoSchema,
+  },
+  cancelScheduled: {
+    method: "POST",
+    path: "/api/notifications/scheduled/:key/cancel",
+    response: notificationCancelledDtoSchema,
+  },
+  broadcast: {
+    method: "POST",
+    path: "/api/notifications/broadcast",
+    response: notificationBroadcastResultDtoSchema,
+  },
+  unreadCount: {
+    method: "GET",
+    path: "/api/notifications/inbox/unread-count",
+    response: notificationUnreadDtoSchema,
+  },
+  markAllRead: {
+    method: "POST",
+    path: "/api/notifications/inbox/read-all",
+    response: notificationMarkedDtoSchema,
+  },
+  streamTicket: {
+    method: "POST",
+    path: "/api/notifications/stream/ticket",
+    response: notificationStreamTicketDtoSchema,
+  },
+  removeDevice: {
+    method: "DELETE",
+    path: "/api/notifications/devices/:id",
+    response: notificationRemovedDtoSchema,
+  },
+  broadcastStatus: {
+    method: "GET",
+    path: "/api/notifications/broadcasts/:id",
+    response: notificationBroadcastStatusDtoSchema,
+  },
+  providerWebhook: {
+    method: "POST",
+    path: "/api/notifications/webhooks/:provider",
+    response: notificationWebhookAckDtoSchema,
   },
 } as const satisfies Record<
   string,

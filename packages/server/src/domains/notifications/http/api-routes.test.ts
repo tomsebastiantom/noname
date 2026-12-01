@@ -231,3 +231,69 @@ describe("deliveries, contacts and the observe report", () => {
     ).toBe(true);
   });
 });
+
+describe("the rest of the notification surface", () => {
+  it("answers a contact decision with its reason", async () => {
+    const routes = app({
+      explainContact: vi.fn(async () => ({
+        ok: false,
+        reason: "marketing_withdrawn",
+        channel: "email",
+        purpose: "marketing",
+      })),
+    });
+
+    const response = await routes.request(
+      "/notifications/contacts/c-1/decision?channel=email&purpose=marketing",
+    );
+
+    expect(response.status).toBe(200);
+    expect(
+      notificationRouteTable.contactDecision.response.safeParse(await data(response)).success,
+    ).toBe(true);
+  });
+
+  it("answers a broadcast with counted recipients and its status", async () => {
+    const routes = app({
+      broadcast: vi.fn(async () => ({
+        broadcastId: "b-1",
+        recipients: 10,
+        sent: 8,
+        skipped: 1,
+        failed: 1,
+        status: "queued",
+      })),
+    });
+
+    const response = await routes.request("/notifications/broadcast", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ audienceKey: "recent_buyer", trigger: "campaign" }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(notificationRouteTable.broadcast.response.safeParse(await data(response)).success).toBe(
+      true,
+    );
+  });
+
+  it("rejects a broadcast status with an unknown completion value", async () => {
+    // `status` here is job vocabulary, so it stays a string — this pins the counters instead.
+    const routes = app({
+      getBroadcastStatus: vi.fn(async () => ({
+        id: "b-1",
+        status: "running",
+        total: -1,
+        sent: 0,
+        skipped: 0,
+        failed: 0,
+      })),
+    });
+
+    const response = await routes.request("/notifications/broadcasts/b-1");
+    const payload = (await response.json()) as { code?: string };
+
+    expect(response.status).toBe(500);
+    expect(payload.code).toBe("CONTRACT_VIOLATION");
+  });
+});

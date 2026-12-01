@@ -215,7 +215,15 @@ export function createNotificationsRoutes(
       return c.json({ error: "Invalid query" }, 400);
     }
 
-    return ok(c, await service.explainContact(orgId, c.req.param("contactId"), query.data));
+    const decision = await service.explainContact(orgId, c.req.param("contactId"), query.data);
+    return ok(
+      c,
+      parseWire(
+        notificationRouteTable.contactDecision.response,
+        decision,
+        "notification contact decision",
+      ),
+    );
   });
 
   routes.post("/contacts/:contactId/withdraw-marketing", async (c) => {
@@ -225,7 +233,14 @@ export function createNotificationsRoutes(
     if (!orgId) {
       return c.json({ error: "org required" }, 400);
     }
-    return ok(c, await service.withdrawMarketingConsent(orgId, c.req.param("contactId")));
+    return ok(
+      c,
+      parseWire(
+        notificationRouteTable.withdrawMarketingConsent.response,
+        await service.withdrawMarketingConsent(orgId, c.req.param("contactId")),
+        "notification consent withdrawal",
+      ),
+    );
   });
 
   routes.delete("/contacts/:contactId", async (c) => {
@@ -235,7 +250,14 @@ export function createNotificationsRoutes(
     if (!orgId) {
       return c.json({ error: "org required" }, 400);
     }
-    return ok(c, await service.deleteContact(orgId, c.req.param("contactId")));
+    return ok(
+      c,
+      parseWire(
+        notificationRouteTable.deleteContact.response,
+        await service.deleteContact(orgId, c.req.param("contactId")),
+        "notification contact deletion",
+      ),
+    );
   });
 
   routes.post("/devices", async (c) => {
@@ -247,7 +269,11 @@ export function createNotificationsRoutes(
       return c.json({ error: "org and user required" }, 400);
     }
     const body = parseBody(registerDeviceSchema.safeParse(await c.req.json()), "device");
-    return ok(c, await service.registerDevice(orgId, userId, body));
+    const device = await service.registerDevice(orgId, userId, body);
+    return ok(
+      c,
+      parseWire(notificationRouteTable.registerDevice.response, device, "notification device"),
+    );
   });
 
   routes.delete("/devices/:deviceId", async (c) => {
@@ -259,7 +285,16 @@ export function createNotificationsRoutes(
       return c.json({ error: "org and user required" }, 400);
     }
     const removed = await service.removeDevice(orgId, userId, c.req.param("deviceId"));
-    return removed ? ok(c, { removed: true }) : c.json({ error: "Not found" }, 404);
+    return removed
+      ? ok(
+          c,
+          parseWire(
+            notificationRouteTable.removeDevice.response,
+            { removed: true },
+            "device removal",
+          ),
+        )
+      : c.json({ error: "Not found" }, 404);
   });
 
   // Guest timezone capture at checkout (RFC-COMMS-003). Public with a publishable key: the whole
@@ -277,7 +312,14 @@ export function createNotificationsRoutes(
       return c.json({ error: "Valid publishable key required" }, 401);
     }
     const body = parseBody(contactTimezoneSchema.safeParse(await c.req.json()), "contact timezone");
-    return ok(c, await service.rememberContactTimeZone(actor.orgId, body));
+    return ok(
+      c,
+      parseWire(
+        notificationRouteTable.rememberContactTimeZone.response,
+        await service.rememberContactTimeZone(actor.orgId, body),
+        "contact time zone",
+      ),
+    );
   });
 
   // RFC 8058. Public on purpose: an email client must reach these without a session. GET asks
@@ -308,7 +350,11 @@ export function createNotificationsRoutes(
     if (!orgId) {
       return c.json({ error: "org required" }, 400);
     }
-    return ok(c, await service.listScheduled(orgId));
+    const scheduled = await service.listScheduled(orgId);
+    return ok(
+      c,
+      parseWire(notificationRouteTable.scheduled.response, scheduled, "scheduled sends"),
+    );
   });
 
   routes.post("/scheduled/:key/cancel", async (c) => {
@@ -319,7 +365,14 @@ export function createNotificationsRoutes(
       return c.json({ error: "org required" }, 400);
     }
     const cancelled = await service.cancelScheduled(orgId, c.req.param("key"));
-    return ok(c, { cancelled });
+    return ok(
+      c,
+      parseWire(
+        notificationRouteTable.cancelScheduled.response,
+        { cancelled },
+        "scheduled cancellation",
+      ),
+    );
   });
 
   routes.post("/broadcast", async (c) => {
@@ -330,7 +383,11 @@ export function createNotificationsRoutes(
       return c.json({ error: "org required" }, 400);
     }
     const body = parseBody(broadcastSchema.safeParse(await c.req.json()), "broadcast");
-    return ok(c, await service.broadcast(orgId, body));
+    const broadcast = await service.broadcast(orgId, body);
+    return ok(
+      c,
+      parseWire(notificationRouteTable.broadcast.response, broadcast, "notification broadcast"),
+    );
   });
 
   routes.get("/broadcasts/:id", async (c) => {
@@ -341,7 +398,12 @@ export function createNotificationsRoutes(
       return c.json({ error: "org required" }, 400);
     }
     const status = await service.getBroadcastStatus(orgId, c.req.param("id"));
-    return status ? ok(c, status) : c.json({ error: "Not found" }, 404);
+    return status
+      ? ok(
+          c,
+          parseWire(notificationRouteTable.broadcastStatus.response, status, "broadcast status"),
+        )
+      : c.json({ error: "Not found" }, 404);
   });
 
   routes.get("/inbox/unread-count", async (c) => {
@@ -352,7 +414,14 @@ export function createNotificationsRoutes(
     if (!orgId || !userId) {
       return c.json({ error: "org and user required" }, 400);
     }
-    return ok(c, { unread: await service.countUnreadInbox(orgId, userId) });
+    return ok(
+      c,
+      parseWire(
+        notificationRouteTable.unreadCount.response,
+        { unread: await service.countUnreadInbox(orgId, userId) },
+        "notification unread count",
+      ),
+    );
   });
 
   routes.post("/inbox/read-all", async (c) => {
@@ -363,7 +432,14 @@ export function createNotificationsRoutes(
     if (!orgId || !userId) {
       return c.json({ error: "org and user required" }, 400);
     }
-    return ok(c, { marked: await service.markAllInboxRead(orgId, userId) });
+    return ok(
+      c,
+      parseWire(
+        notificationRouteTable.markAllRead.response,
+        { marked: await service.markAllInboxRead(orgId, userId) },
+        "notification inbox mark all",
+      ),
+    );
   });
 
   routes.get("/inbox", async (c) => {

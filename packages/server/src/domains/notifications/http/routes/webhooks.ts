@@ -1,4 +1,6 @@
+import { notificationRouteTable } from "@noname/contracts";
 import type { Hono } from "hono";
+import { parseWire } from "../../../../platform/parsed-response";
 import { ok } from "../../../../platform/respond";
 import type { NotificationsService } from "../../ports";
 
@@ -35,7 +37,14 @@ export function registerCommsWebhookRoutes(routes: Hono, service: NotificationsS
       const result = await service.handleProviderWebhook(provider, rawBody, headers, {
         webhookUrl: c.req.url,
       });
-      return ok(c, result);
+      return ok(
+        c,
+        parseWire(
+          notificationRouteTable.providerWebhook.response,
+          result,
+          "notification provider webhook",
+        ),
+      );
     } catch (err) {
       return mapWebhookError(err);
     }

@@ -58,7 +58,10 @@ console.log(
     `unvalidated responders: ${deficitOf(now)}`,
 );
 console.log(`client /api path literals: ${literalsNow} (snapshot ${literalsBefore})`);
-console.log(`not yet contracted (TODO_UNCONTRACTED): ${todoUncontractedCount()} responder(s)`);
+console.log(
+  `todo list (domains being migrated piecemeal): ${todoUncontractedCount()} responder(s); ` +
+    `all domains: ${deficitOf(now)} unvalidated`,
+);
 
 for (const violation of violations) console.error(`  contracted-domain violation: ${violation}`);
 
