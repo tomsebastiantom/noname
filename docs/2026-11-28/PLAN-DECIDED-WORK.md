@@ -507,3 +507,41 @@ Pack signing (integrity) is done and tested; the gap is that disabling a pack ed
 - the private bucket requires an infra change; the code refuses to run in the public configuration rather than pretending;
 - short TTL trades revocation latency for request volume — 10 minutes is the assumed ceiling, matching the ecosystems compared;
 - (b) "delete the object and trust the CDN" is explicitly rejected: caches and clients retain copies and the outcome is unverifiable.
+
+---
+
+## N. `AUTH-05` — extract `@noname/http` (separate package)
+
+**Decided:** option (a), separate package. The install objection is gone; the repo's own placement rule (`packages/shared/README.md`: "HTTP /
+fetch wrappers → consumer package or `@noname/auth`") rules out shared, and a subpath import keeps client/workers depending on `auth` just to
+make an HTTP call.
+
+**Target**
+
+```
+packages/http/                 no dependencies of its own
+  src/fetch.ts                 fetchWithTimeout + body caps (moved verbatim in behaviour)
+  src/budgets.ts               HTTP_BUDGETS = { default: 10_000, prefetch: 20_000, jwks: 5_000, provider: 15_000 }
+  src/index.ts                 barrel: fetchWithTimeout, HTTP_BUDGETS, ReadCappedError…
+```
+
+Nine call sites move — client 2, server 3, workers 4 (jwks-cache, resolve-slug, routes/proxy, routes/storefront) — and `@noname/auth` itself
+imports from `@noname/http` rather than owning the code.
+
+**Steps**
+
+1. Create `packages/http` (package.json `@noname/http`, tsconfig, barrel), no runtime dependencies.
+2. Move `fetch-with-timeout.ts` and its body caps; keep behaviour identical (same defaults, same errors) so the move is verifiable.
+3. Add `HTTP_BUDGETS` and replace the per-call-site magic numbers with a **name** — a naked number at a call site should fail review. The
+   three existing values (20 s client prefetch, 10 s default, JWKS-specific) become `prefetch`, `default`, `jwks`; the provider call gets
+   `provider` at its current effective value.
+4. Manifests: add `@noname/http: workspace:*` to `client`, `server`, `workers`, `auth`; run `pnpm install --offline` (all workspace links).
+5. Delete the moved file from `auth` and drop `fetchWithTimeout` (and the caps) from auth's barrel — **no re-export**, so a stale
+   `@noname/auth` import fails loudly instead of working by accident.
+6. Tests: the moved module keeps its cap/timeout behaviour (port the existing tests); a budget name resolves to the documented value; a body
+   over the cap throws the same error type; a guard test asserts no file outside `packages/http` defines its own `fetchWithTimeout`.
+7. Evidence (change-scoped): the admin panel prefetches through the client path — open an admin page in the browser, confirm it loads (network
+   requests succeed) — plus the workers path by loading a storefront route that resolves a slug. Screenshot of the admin page loading.
+
+**Acceptance:** no package outside `@noname/http` defines or re-exports a fetch wrapper; client and workers no longer depend on `auth` for HTTP;
+timeouts are named budgets; `pnpm -r typecheck` + full suite green; a `grep` for the old import path returns nothing.

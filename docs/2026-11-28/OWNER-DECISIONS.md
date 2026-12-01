@@ -220,3 +220,15 @@ map, add `serviceAccountName: noname-eval`, three tests.
 For each: the letter, plus the free-text parts I flagged in **3** (which leaves stop existing), **10** (is export used?), **11**
 (default budget; block or alert), **12** (approve the additive migration), **14** (start order). Anything you skip stays PARTIAL with
 "owner decision pending" and its options recorded — never silently marked fixed.
+
+---
+
+## 15. `AUTH-05` — outbound HTTP policy has no package (§38) — **DECIDED 2026-12-01: separate `@noname/http`**
+
+`fetchWithTimeout` and its body caps live in `@noname/auth` and are imported by nine files outside auth (client 2, server 3, workers 4), so
+importing a permission constant drags in transport policy, and each call site picks its own timeout.
+
+**Decided (a):** a separate `@noname/http` package carrying the helper, the caps, and one documented `HTTP_BUDGETS` (default 10 s, prefetch
+20 s, jwks 5 s, provider 15 s). `auth` imports from it and stops re-exporting, so a stale import fails loudly. Rejected: moving it into
+`shared` (contradicts `shared/README.md`'s own placement rule) and a subpath import from auth (keeps client and workers depending on identity
+just to make an HTTP call). The install that parked this is authorised, so nothing blocks it. Steps in `PLAN-DECIDED-WORK.md` §N.
