@@ -742,7 +742,10 @@ export function createNotificationsService(deps: {
   const broadcastModule = createBroadcastModule({
     storage,
     notify: (orgId, input) => {
-      if (!serviceRef) throw new Error("notifications service used before construction finished");
+      if (!serviceRef)
+        throw new ServiceUnavailableError(
+          "notifications service used before construction finished",
+        );
       return serviceRef.notify(orgId, input);
     },
     ...(deps.listAudienceMembers ? { listAudienceMembers: deps.listAudienceMembers } : {}),
