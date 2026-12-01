@@ -92,3 +92,52 @@ This is the same shape as the existing label single-source guard: cheap, and it 
 
 Step 3 (catalog imports `PermissionKey`) is unblocked today and independent of the RFC — it removes the only live string-literal
 consumer. The rest lands with the second vertical, which is the trigger recorded on `VER-03`.
+
+## The second contributed vocabulary: operations
+
+The same machinery serves one more case, decided separately as `SRV-CM-12` (`PLAN-DECIDED-WORK.md` §J): **provider operations**. A
+capability never names a URL; it names a canonical operation, and a per-provider binding turns that operation into a method, a path template
+and a parameter map.
+
+This section records how the two vocabularies relate, so the implementation does not build a second registry with different rules.
+
+### Ownership
+
+| vocabulary | names owned by | declared where | enforced by |
+|---|---|---|---|
+| permissions | the vertical that needs them | vertical manifest (`permissions`, `roles`) | auth / Keto, per request |
+| operations | the vertical (or capability) that needs them | **canonical ids in the contract**, bindings next to the integration | `integrations.call`, before any HTTP |
+
+Operations are **contributed** by a vertical but their canonical ids live in `@noname/contracts`, because several providers bind the same id and
+call sites must agree on its input shape. A vertical cannot invent an operation another vertical owns, and cannot bind a provider to an id
+that is not in the contract.
+
+### Rules (the same validator, applied to operations)
+
+1. **Namespace**: provider bindings live under their provider (`stripe`, `paypal`); provider-only operations keep a provider prefix
+   (`stripe:balance.read`) and never enter the canonical set.
+2. **No collision**: a canonical id is declared once. Two verticals claiming `checkout.create` is a boot failure, not a merge.
+3. **No dead entries**: every canonical operation has at least one binding; every binding references a known canonical id.
+4. **Same shape across providers**: two bindings for one canonical operation must accept the same input shape (a test asserts it), otherwise
+   the contract is a lie for one of them.
+5. **Guard test**: scanning a vertical package for operation literals must find only ids declared by that vertical — the same test shape as
+   the permission guard.
+
+### What is deliberately *not* data
+
+- Operation ids, provider paths, and input schemas are **code**. A path change is a PR with a diff, a typo is a compile error, and a unit
+  test can assert "unknown operation → 403". None of it is tenant-editable, and no admin screen may expose it.
+- The only tenant-scoped part is which providers a tenant **enabled** and which **connection** it holds
+  (`tenant settings.integrations[id] = { connectionId, enabled }`), plus the role grants that authorise the call in the first place.
+
+### Why not one merged manifest
+
+They have different lifecycles and different reviewers: provider paths change when an API versions, permissions change when roles change; a
+path tweak must not cost a security re-review, and a permission change must not touch integration data. One validator, two documents.
+
+### Rejected
+
+- **A path allowlist instead of named operations**: it still accepts caller-supplied query strings (`limit=10000`), so the parameter hole
+  survives.
+- **Putting the operation catalogue in Nango configuration or a database table**: unreviewable in this repo's history, untyped, and untestable.
+- **Merging permissions and operations into one manifest block**: couples a security review to a provider API change.
