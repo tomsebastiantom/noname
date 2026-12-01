@@ -80,13 +80,16 @@ export interface WorkflowRunEventRow {
   createdAt: Date;
 }
 
-export interface CreateDefinitionInput {
-  orgId: string;
-  name: string;
-  version: number;
-  document: WorkflowDocument;
-  createdBy: string;
-}
+/**
+ * What a caller may supply when creating a definition: the row's writable columns.
+ *
+ * Derived from `WorkflowDefinitionRow` (SRV-EX-01) so a new column is either writable here by construction or explicitly
+ * excluded below — the two declarations cannot drift, which is what happened when this was restated by hand.
+ */
+export type CreateDefinitionInput = Omit<
+  WorkflowDefinitionRow,
+  "id" | "status" | "createdAt" | "publishedAt"
+>;
 
 export interface CreateRunInput {
   orgId: string;

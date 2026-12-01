@@ -8,13 +8,35 @@ import inventoryJson from "./inventory.json";
  * them by counting `../` from their own compiled location, so a move or a compiled deployment silently broke both
  * (EXT-09). They are typed imports now.
  */
+/**
+ * Structural mirror of the server's `MachineDefinition` (SRV-EX-01).
+ *
+ * The vertical cannot import `@noname/server`, so this is the one place the shape is restated — and it must stay
+ * *identical*, because the JSON is handed to the engine. It said `guard?: unknown`, which is not assignable to the
+ * server's `GuardDefinition`; a server-side test now asserts mutual assignability, so the two cannot drift apart
+ * silently again.
+ */
 export type CommerceMachineDefinition = {
   name: string;
   initial: string;
   states: Record<
     string,
-    { on?: Record<string, { target: string; guard?: unknown }>; final?: boolean }
+    {
+      on?: Record<
+        string,
+        {
+          target: string;
+          guard?: { type: string; params?: Record<string, unknown> };
+          actions?: string[];
+        }
+      >;
+      entry?: string[];
+      exit?: string[];
+      final?: boolean;
+    }
   >;
+  /** Current or pinned version; metadata, not part of the stored JSON. */
+  version?: number;
 };
 
 export const cartMachineDefinition = cartJson as CommerceMachineDefinition;
