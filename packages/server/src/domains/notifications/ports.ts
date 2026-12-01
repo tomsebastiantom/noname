@@ -307,3 +307,44 @@ export interface NotificationsService {
     patch: NotificationPreferencesUpdate,
   ): Promise<NotificationPreferencesDTO>;
 }
+
+/**
+ * Broadcast persistence, as the service receives it and as `broadcast/service.ts` consumes it — declared once so the two cannot drift (the
+ * first extraction restated it, and `record`'s optionality differed between copies).
+ */
+export interface BroadcastStore {
+  create(input: {
+    orgId: string;
+    audienceKey: string;
+    trigger: string;
+    variables: Record<string, string>;
+    recipients: string[];
+  }): Promise<{ id: string }>;
+  get(
+    orgId: string,
+    id: string,
+  ): Promise<{
+    id: string;
+    status: string;
+    total: number;
+    sent: number;
+    skipped: number;
+    failed: number;
+    error: string | null;
+  } | null>;
+  claim(
+    id: string,
+    batchSize: number,
+  ): Promise<{
+    recipients: string[];
+    done: boolean;
+    orgId: string;
+    trigger: string;
+    variables: Record<string, string>;
+  } | null>;
+  record(
+    id: string,
+    delta: { sent: number; skipped: number; failed: number },
+    options?: { done?: boolean; error?: string | null },
+  ): Promise<void>;
+}
