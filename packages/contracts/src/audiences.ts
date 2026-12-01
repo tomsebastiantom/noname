@@ -148,6 +148,47 @@ export const experienceBindingsSchema = z.array(experienceBindingSchema);
 export type ExperienceBinding = z.infer<typeof experienceBindingSchema>;
 export type ExperienceBindingInput = z.infer<typeof experienceBindingInputSchema>;
 
+/** What `validateVersion` answers: whether the rule parses, and (when a sample is supplied) whether it matches. */
+export const audienceVersionValidationSchema = z.object({
+  valid: z.boolean(),
+  matches: z.boolean().optional(),
+});
+
+/**
+ * The body of a version-validation request.
+ *
+ * `sample` is deliberately free-form: a domain activity comes from the activity registry, which the catalogue owns, and typing it
+ * here would duplicate the registry's model in transport. The route adds `orgId` from the session, never from the body.
+ */
+export type AudienceVersionValidation = z.infer<typeof audienceVersionValidationSchema>;
+
+export const audienceActivitySampleSchema = z.object({
+  activityId: z.string().min(1),
+  type: z.string().min(1),
+  version: z.number().int().positive(),
+  subjectUserId: z.string().nullable().optional(),
+  // The wire carries an ISO string; the domain needs a Date. Coercion here removes the cast at the route.
+  occurredAt: z.coerce.date(),
+  facts: z.record(z.string(), z.unknown()),
+});
+
+export const audienceVersionValidationInputSchema = z.object({
+  sample: audienceActivitySampleSchema.optional(),
+});
+
+export type AudienceActivitySample = z.infer<typeof audienceActivitySampleSchema>;
+
+/** The body of a create-definition request: a key, nothing else trusted. */
+/** The audience key shape, matching the domain's `AUDIENCE_KEY_PATTERN` (`[a-z][a-z0-9_-]{1,63}`). */
+export const AUDIENCE_KEY_PATTERN = /^[a-z][a-z0-9_-]{1,63}$/;
+
+export const createAudienceDefinitionInputSchema = z.object({
+  key: z.string().regex(AUDIENCE_KEY_PATTERN, "Use a lowercase key of 2–64 characters"),
+});
+
+/** The request body the client sends to create a version; the schema owns it, not the client. */
+export type CreateAudienceVersionInput = z.infer<typeof createAudienceVersionInputSchema>;
+
 export const audienceDefinitionsSchema = z.array(audienceDefinitionSchema);
 
 /** A definition as the write routes return it: status changes carry no version history. */
@@ -179,6 +220,16 @@ export const audienceRouteTable = {
   createVersion: {
     method: "POST",
     path: "/api/audiences/definitions/:key/versions",
+    response: audienceDefinitionVersionSchema,
+  },
+  validateVersion: {
+    method: "POST",
+    path: "/api/audiences/definitions/:key/versions/:version/validate",
+    response: audienceVersionValidationSchema,
+  },
+  activateVersion: {
+    method: "POST",
+    path: "/api/audiences/definitions/:key/versions/:version/activate",
     response: audienceDefinitionVersionSchema,
   },
   disable: {
@@ -219,6 +270,12 @@ export const audienceRouteTable = {
 /** Concrete paths for the read path, so a client cannot spell one the table does not name. */
 export const audienceRoutes = {
   activityTypes: audienceRouteTable.activityTypes.path,
+  createVersion: (key: string) => `/api/audiences/definitions/${encodeURIComponent(key)}/versions`,
+  disable: (key: string) => `/api/audiences/definitions/${encodeURIComponent(key)}/disable`,
+  validateVersion: (key: string, version: number) =>
+    `/api/audiences/definitions/${encodeURIComponent(key)}/versions/${version}/validate`,
+  activateVersion: (key: string, version: number) =>
+    `/api/audiences/definitions/${encodeURIComponent(key)}/versions/${version}/activate`,
   experienceBindings: (key: string) =>
     `/api/audiences/definitions/${encodeURIComponent(key)}/experience-bindings`,
   activateExperienceBinding: (key: string, version: number) =>

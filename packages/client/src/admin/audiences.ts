@@ -2,13 +2,14 @@ import {
   type AudienceDefinition,
   type AudienceDefinitionSummary,
   type AudienceDefinitionVersion,
+  type AudienceVersionValidation,
   audienceRoutes,
   audienceRouteTable,
   type ExperienceBinding,
   type ExperienceBindingInput, // request shape, from the contract
   type RegisteredActivityType,
 } from "@noname/contracts";
-import { apiFetchData, apiFetchDataOptional, apiFetchDataParsed, apiFetchVoid } from "../lib/api";
+import { apiFetchDataOptional, apiFetchDataParsed } from "../lib/api";
 
 export type {
   AudienceCondition,
@@ -50,7 +51,7 @@ export interface AudiencePerformanceSummary {
   bindings: AudienceBindingPerformance[];
 }
 
-const BASE = "/api/audiences";
+const _BASE = "/api/audiences";
 const jsonHeaders = { "Content-Type": "application/json" };
 
 export function listActivityTypes(): Promise<RegisteredActivityType[]> {
@@ -80,24 +81,21 @@ export function createAudienceVersion(
     "activityType" | "activityVersion" | "condition" | "action" | "expiry"
   >,
 ): Promise<AudienceDefinitionVersion> {
-  return apiFetchData(`${BASE}/definitions/${encodeURIComponent(key)}/versions`, {
-    method: "POST",
-    headers: jsonHeaders,
-    body: JSON.stringify(input),
-  });
+  return apiFetchDataParsed(
+    audienceRoutes.createVersion(key),
+    audienceRouteTable.createVersion.response,
+    { method: "POST", headers: jsonHeaders, body: JSON.stringify(input) },
+  );
 }
 
 export function validateAudienceVersion(
   key: string,
   version: number,
-): Promise<{ valid: boolean; matches?: boolean }> {
-  return apiFetchData(
-    `${BASE}/definitions/${encodeURIComponent(key)}/versions/${version}/validate`,
-    {
-      method: "POST",
-      headers: jsonHeaders,
-      body: JSON.stringify({}),
-    },
+): Promise<AudienceVersionValidation> {
+  return apiFetchDataParsed(
+    audienceRoutes.validateVersion(key, version),
+    audienceRouteTable.validateVersion.response,
+    { method: "POST", headers: jsonHeaders, body: JSON.stringify({}) },
   );
 }
 
@@ -105,16 +103,17 @@ export function activateAudienceVersion(
   key: string,
   version: number,
 ): Promise<AudienceDefinitionVersion> {
-  return apiFetchData(
-    `${BASE}/definitions/${encodeURIComponent(key)}/versions/${version}/activate`,
-    {
-      method: "POST",
-    },
+  return apiFetchDataParsed(
+    audienceRoutes.activateVersion(key, version),
+    audienceRouteTable.activateVersion.response,
+    { method: "POST" },
   );
 }
 
-export function archiveAudience(key: string): Promise<AudienceDefinition> {
-  return apiFetchData(`${BASE}/definitions/${encodeURIComponent(key)}`, { method: "DELETE" });
+export function archiveAudience(key: string): Promise<AudienceDefinitionSummary> {
+  return apiFetchDataParsed(audienceRoutes.byKey(key), audienceRouteTable.archive.response, {
+    method: "DELETE",
+  });
 }
 
 export function listExperienceBindings(key: string): Promise<ExperienceBinding[]> {
@@ -157,7 +156,10 @@ export async function fetchAudiencePerformance(
 }
 
 export async function disableAudience(key: string): Promise<void> {
-  await apiFetchVoid(`${BASE}/definitions/${encodeURIComponent(key)}/disable`, { method: "POST" });
+  // The route answers with the summary; the caller only needs success, so the parsed value is dropped rather than cast.
+  await apiFetchDataParsed(audienceRoutes.disable(key), audienceRouteTable.disable.response, {
+    method: "POST",
+  });
 }
 
 /** Performance summary aggregate shape (guarded; lives with the type it guards). */

@@ -347,3 +347,103 @@ describe("attribution window bounds", () => {
     expect(payload.code).toBe("VALIDATION_ERROR");
   });
 });
+
+describe("version validation body", () => {
+  it("rejects a sample whose occurredAt is not a date", async () => {
+    // Before this the route cast the sample: the registry then crashed on `occurredAt.getTime`, surfaced as a leaked 400.
+    const routes = app({ validateVersion: vi.fn() });
+
+    const response = await routes.request(
+      "/api/audiences/definitions/recent_buyer/versions/1/validate",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sample: {
+            activityId: "act-1",
+            type: "order",
+            version: 1,
+            occurredAt: "not-a-date",
+            facts: {},
+          },
+        }),
+      },
+    );
+    const payload = (await response.json()) as { code?: string };
+
+    expect(response.status).toBe(400);
+    expect(payload.code).toBe("VALIDATION_ERROR");
+  });
+
+  it("passes a valid sample through as a Date, without a cast", async () => {
+    const validateVersion = vi.fn(async () => ({ valid: true, matches: true }));
+    const routes = app({ validateVersion });
+
+    const response = await routes.request(
+      "/api/audiences/definitions/recent_buyer/versions/1/validate",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sample: {
+            activityId: "act-1",
+            type: "order",
+            version: 1,
+            occurredAt: "2026-11-30T10:00:00.000Z",
+            facts: { orderTotal: 42 },
+          },
+        }),
+      },
+    );
+
+    expect(response.status).toBe(200);
+    const sample = validateVersion.mock.calls[0]?.[3] as { occurredAt?: unknown; orgId?: string };
+    expect(sample.occurredAt).toBeInstanceOf(Date);
+    expect(sample.orgId).toBe("org-1");
+  });
+
+  it("rejects a key that the domain would refuse", async () => {
+    const routes = app({ createDefinition: vi.fn() });
+
+    const response = await routes.request("/api/audiences/definitions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ key: "Not A Key" }),
+    });
+    const payload = (await response.json()) as { code?: string };
+
+    expect(response.status).toBe(400);
+    expect(payload.code).toBe("VALIDATION_ERROR");
+  });
+});
+
+describe("version validate and activate responses", () => {
+  it("rejects a validation report whose flag is not a boolean", async () => {
+    // The descriptor used to be absent, so this report reached the caller unchecked.
+    const routes = app({ validateVersion: vi.fn(async () => ({ valid: "yes" })) });
+
+    const response = await routes.request(
+      "/api/audiences/definitions/recent_buyer/versions/1/validate",
+      { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" },
+    );
+    const payload = (await response.json()) as { code?: string };
+
+    expect(response.status).toBe(500);
+    expect(payload.code).toBe("CONTRACT_VIOLATION");
+  });
+
+  it("rejects an activated version missing its audience key", async () => {
+    const routes = app({
+      activateVersion: vi.fn(async () => ({ version: 1, status: "active" })),
+    });
+
+    const response = await routes.request(
+      "/api/audiences/definitions/recent_buyer/versions/1/activate",
+      { method: "POST" },
+    );
+    const payload = (await response.json()) as { code?: string };
+
+    expect(response.status).toBe(500);
+    expect(payload.code).toBe("CONTRACT_VIOLATION");
+  });
+});

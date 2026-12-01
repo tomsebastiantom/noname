@@ -281,7 +281,22 @@ describe("Audience API client", () => {
           ? { data: [paidActivity] }
           : url.endsWith("/validate")
             ? { data: { valid: true } }
-            : { data: { version: 1, status: "draft" } };
+            : {
+                data: {
+                  orgId: "org-1",
+                  audienceKey: "recent_buyer",
+                  version: 1,
+                  activityType: "commerce.order.paid",
+                  activityVersion: 1,
+                  condition: { field: "order.status", operator: "equals", value: "paid" },
+                  action: "assign",
+                  expiry: { afterMs: 30 * 24 * 60 * 60 * 1000 },
+                  status: "draft",
+                  createdBy: "user-1",
+                  createdAt: "2026-11-30T10:00:00.000Z",
+                  activatedAt: null,
+                },
+              };
         return new Response(JSON.stringify(payload), {
           status: 200,
           headers: { "Content-Type": "application/json" },

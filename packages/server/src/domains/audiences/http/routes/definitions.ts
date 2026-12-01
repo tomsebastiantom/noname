@@ -1,6 +1,8 @@
 import { PERMISSIONS } from "@noname/auth";
 import {
   audienceRouteTable,
+  audienceVersionValidationInputSchema,
+  createAudienceDefinitionInputSchema,
   createAudienceVersionInputSchema,
   experienceBindingInputSchema,
 } from "@noname/contracts";
@@ -11,7 +13,7 @@ import { parseBody } from "../../../../platform/parse-body";
 import { parseWire } from "../../../../platform/parsed-response";
 import { created, error, ok } from "../../../../platform/respond";
 import { denyUnless } from "../../../auth/http/middleware";
-import type { AudienceRuleService, DomainActivity } from "../../activity-rules";
+import type { AudienceRuleService } from "../../activity-rules";
 import type { AudienceExperienceBindingService } from "../../experience-attribution";
 
 type AudienceDefinitionRoutesService = AudienceRuleService & AudienceExperienceBindingService;
@@ -54,7 +56,10 @@ export function createAudienceDefinitionRoutes(service: AudienceDefinitionRoutes
     const denied = await protect(c);
     if (denied) return denied;
     try {
-      const body = await c.req.json<{ key: string }>();
+      const body = parseBody(
+        createAudienceDefinitionInputSchema.safeParse(await c.req.json<unknown>()),
+        "audience definition",
+      );
       const created_ = await service.createDefinition(getOrgId(c), body.key, getUserId(c));
       return created(
         c,
@@ -94,19 +99,25 @@ export function createAudienceDefinitionRoutes(service: AudienceDefinitionRoutes
     const denied = await protect(c);
     if (denied) return denied;
     try {
-      const body = await c.req
-        .json<{ sample?: Omit<DomainActivity, "orgId"> }>()
-        .catch((): { sample?: Omit<DomainActivity, "orgId"> } => ({}));
-      const sample = body.sample
-        ? ({ ...body.sample, orgId: getOrgId(c) } as DomainActivity)
-        : undefined;
+      const raw = await c.req.json<unknown>().catch(() => ({}));
+      const body = parseBody(
+        audienceVersionValidationInputSchema.safeParse(raw),
+        "audience version validation",
+      );
+      // The schema's output is the domain shape (occurredAt coerced to a Date), so nothing is asserted here.
+      const sample = body.sample ? { ...body.sample, orgId: getOrgId(c) } : undefined;
+      const report = await service.validateVersion(
+        getOrgId(c),
+        c.req.param("key"),
+        Number(c.req.param("version")),
+        sample,
+      );
       return ok(
         c,
-        await service.validateVersion(
-          getOrgId(c),
-          c.req.param("key"),
-          Number(c.req.param("version")),
-          sample,
+        parseWire(
+          audienceRouteTable.validateVersion.response,
+          report,
+          "audience version validation",
         ),
       );
     } catch (e) {
@@ -117,14 +128,15 @@ export function createAudienceDefinitionRoutes(service: AudienceDefinitionRoutes
     const denied = await protect(c);
     if (denied) return denied;
     try {
+      const version = await service.activateVersion(
+        getOrgId(c),
+        c.req.param("key"),
+        Number(c.req.param("version")),
+        getUserId(c),
+      );
       return ok(
         c,
-        await service.activateVersion(
-          getOrgId(c),
-          c.req.param("key"),
-          Number(c.req.param("version")),
-          getUserId(c),
-        ),
+        parseWire(audienceRouteTable.activateVersion.response, version, "audience version"),
       );
     } catch (e) {
       return badRequest(c, e);

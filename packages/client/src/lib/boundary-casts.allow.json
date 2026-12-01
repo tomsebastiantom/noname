@@ -1,6 +1,6 @@
 {
   "packages/client/src/admin/analytics.ts": 2,
-  "packages/client/src/admin/audiences.ts": 5,
+  "packages/client/src/admin/audiences.ts": 1,
   "packages/client/src/admin/login-branding.ts": 1,
   "packages/client/src/admin/routing-entries.ts": 3,
   "packages/client/src/admin/session-replay.ts": 2,

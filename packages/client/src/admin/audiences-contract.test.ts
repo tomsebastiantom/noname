@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { listAudiences } from "./audiences";
+import { activateAudienceVersion, listAudiences } from "./audiences";
 
 /**
  * Client-side audience parse (CON-03).
@@ -83,5 +83,22 @@ describe("listAudiences parses its contract", () => {
     // zod reports the union path (`0.versions.0.condition`) rather than the leaf operator, so assert the path the boundary
     // actually renders.
     await expect(listAudiences()).rejects.toThrow(/versions\.0\.condition/);
+  });
+});
+
+describe("activateAudienceVersion parses its contract", () => {
+  it("rejects a version whose status the server does not declare", async () => {
+    // Parent behaviour: `apiFetchData` cast this and returned `{status:"paused"}` to the caller.
+    respondWith({ ...DEFINITION.versions[0], status: "paused" });
+
+    await expect(activateAudienceVersion("recent_buyer", 1)).rejects.toThrow(/status/);
+  });
+
+  it("resolves a well-formed version", async () => {
+    respondWith({ ...DEFINITION.versions[0], status: "active" });
+
+    await expect(activateAudienceVersion("recent_buyer", 1)).resolves.toMatchObject({
+      status: "active",
+    });
   });
 });

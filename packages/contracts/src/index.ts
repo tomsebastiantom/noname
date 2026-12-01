@@ -16,6 +16,8 @@ export {
   traceSummaryDtosSchema,
 } from "./analytics-traces";
 export {
+  AUDIENCE_KEY_PATTERN,
+  type AudienceActivitySample,
   type AudienceCondition,
   type AudienceDefinition,
   type AudienceDefinitionSummary,
@@ -23,6 +25,8 @@ export {
   type AudienceExpiry,
   type AudienceFieldType,
   type AudienceOperator,
+  type AudienceVersionValidation,
+  audienceActivitySampleSchema,
   audienceConditionSchema,
   audienceDefinitionSchema,
   audienceDefinitionSummarySchema,
@@ -33,6 +37,10 @@ export {
   audienceOperatorSchema,
   audienceRoutes,
   audienceRouteTable,
+  audienceVersionValidationInputSchema,
+  audienceVersionValidationSchema,
+  type CreateAudienceVersionInput,
+  createAudienceDefinitionInputSchema,
   createAudienceVersionInputSchema,
   type ExperienceBinding,
   type ExperienceBindingInput,
