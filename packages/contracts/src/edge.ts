@@ -47,33 +47,52 @@ export const edgeDroppedSchema = z.object({
   reason: z.literal("permission"),
 });
 
-export const edgeSchemaResponseSchema = z
-  .object({
-    siteId: z.string(),
-    layout: z.record(z.string(), z.unknown()).nullable(),
-    templateName: z.string(),
-    renderAs: layoutRenderAsSchema,
-    shell: z.record(z.string(), z.unknown()).nullable(),
-    shellRef: z.string().nullable(),
-    flags: z.record(z.string(), z.unknown()),
-    requestContext: z.object({
-      pageKey: z.string(),
-      locale: z.string().nullable(),
-    }),
-    experience: experienceAttributionSchema.nullable(),
-    preview: experiencePreviewSchema.nullable(),
-    /** `"preview"` when a signed preview session resolved the page from the preview environment. */
-    previewMode: z.literal("preview").nullable(),
-    /** Content entry merged into the layout for this URL (e.g. `product:uuid`). */
-    contentRef: z.string().nullable(),
-    /** Blocks the permission projection withheld for this session (decision 18 telemetry). */
-    dropped: z.array(edgeDroppedSchema),
-  })
-  // Strict: an added server field must fail here, not be silently stripped. A zod object strips unknown keys
-  // by default, so "the server grew a field" was invisible to the drift test (CON-06).
-  .strict();
+export const edgeSchemaResponseSchema = z.object({
+  siteId: z.string(),
+  layout: z.record(z.string(), z.unknown()).nullable(),
+  templateName: z.string(),
+  renderAs: layoutRenderAsSchema,
+  shell: z.record(z.string(), z.unknown()).nullable(),
+  shellRef: z.string().nullable(),
+  flags: z.record(z.string(), z.unknown()),
+  requestContext: z.object({
+    pageKey: z.string(),
+    locale: z.string().nullable(),
+  }),
+  experience: experienceAttributionSchema.nullable(),
+  preview: experiencePreviewSchema.nullable(),
+  /** `"preview"` when a signed preview session resolved the page from the preview environment. */
+  previewMode: z.literal("preview").nullable(),
+  /** Content entry merged into the layout for this URL (e.g. `product:uuid`). */
+  contentRef: z.string().nullable(),
+  /** Blocks the permission projection withheld for this session (decision 18 telemetry). */
+  dropped: z.array(edgeDroppedSchema),
+});
+// Strict: an added server field must fail here, not be silently stripped. A zod object strips unknown keys
+// by default, so "the server grew a field" was invisible to the drift test (CON-06).
 
 export type LayoutRenderAs = z.infer<typeof layoutRenderAsSchema>;
 export type ExperienceAttribution = z.infer<typeof experienceAttributionSchema>;
 export type ExperiencePreview = z.infer<typeof experiencePreviewSchema>;
 export type EdgeSchemaResponse = z.infer<typeof edgeSchemaResponseSchema>;
+
+/**
+ * The same envelope with unknown keys **rejected** (CON-06).
+ *
+ * Test-only on purpose: the finding's "do not" is explicit — a strict production schema parses real client responses, so
+ * the next field the server adds would break a page. A test asserting the serialized producer output against this variant
+ * gives the drift test its missing direction (producer → contract) without putting strictness in production.
+ */
+export const strictEdgeSchemaResponseSchema = edgeSchemaResponseSchema.strict();
+
+/**
+ * The shallow shape of a json-render layout spec, for the projection's output (CON-06).
+ *
+ * Deliberately shallow: `elements` stays `unknown` per element because the payload belongs to the catalogue (see the module
+ * docblock). What this asserts is that a projected spec is still a spec — a string root and an element map — which is the
+ * shape the client's renderer requires and which nothing validated before.
+ */
+export const layoutSpecSchema = z.object({
+  root: z.string().min(1),
+  elements: z.record(z.string(), z.unknown()),
+});

@@ -1,4 +1,5 @@
 import { PERMISSIONS } from "@noname/auth";
+import { layoutSpecSchema } from "@noname/contracts";
 import { describe, expect, it } from "vitest";
 import { filterSpecForPermissions, type Spec } from "./filter-spec";
 
@@ -168,5 +169,16 @@ describe("filterSpecForPermissions", () => {
     const before = JSON.stringify(input);
     filterSpecForPermissions(input, TENANT_ADMIN);
     expect(JSON.stringify(input)).toBe(before);
+  });
+});
+
+describe("the projected spec keeps its shape (CON-06)", () => {
+  it("is still a spec after projection", () => {
+    const { spec } = filterSpecForPermissions(consoleSpec(), TENANT_ADMIN);
+
+    // The wire keeps `layout` free-form per element — it belongs to the catalogue — but a projected payload that stopped
+    // being a spec (no string root, no element map) used to be undetectable anywhere on the server.
+    expect(spec).not.toBeNull();
+    expect(layoutSpecSchema.safeParse(spec).success).toBe(true);
   });
 });

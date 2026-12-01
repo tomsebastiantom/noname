@@ -14,6 +14,8 @@ export {
   experiencePreviewSchema,
   type LayoutRenderAs,
   layoutRenderAsSchema,
+  layoutSpecSchema,
+  strictEdgeSchemaResponseSchema,
 } from "./edge";
 export {
   type ApiError,

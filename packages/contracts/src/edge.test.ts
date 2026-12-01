@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { edgeSchemaResponseSchema } from "./edge";
+import { edgeSchemaResponseSchema, layoutSpecSchema, strictEdgeSchemaResponseSchema } from "./edge";
 
 /** A representative response: every branch server can return must satisfy this shape. */
 const response = {
@@ -37,11 +37,25 @@ describe("edge schema response contract", () => {
     expect(() => edgeSchemaResponseSchema.parse(missing)).toThrow();
   });
 
-  it("rejects a field the server adds but the contract does not declare", () => {
-    // A non-strict object stripped unknown keys, so this class of drift never failed anywhere (CON-06).
-    expect(() => edgeSchemaResponseSchema.parse({ ...response, experimentBucket: 3 })).toThrow(
-      /unrecognized|Unrecognized/i,
-    );
+  it("rejects a field the server adds, through the test-only strict variant", () => {
+    // Production stays lenient on purpose: it parses real client responses, so strictness there would break a page the day
+    // the server adds a field. The drift check uses the strict variant, which nothing but tests parse (CON-06).
+    expect(() =>
+      strictEdgeSchemaResponseSchema.parse({ ...response, experimentBucket: 3 }),
+    ).toThrow(/unrecognized|Unrecognized/i);
+    // And the production schema tolerates it, by design.
+    expect(() =>
+      edgeSchemaResponseSchema.parse({ ...response, experimentBucket: 3 }),
+    ).not.toThrow();
+  });
+
+  it("gives a projected layout a shape", () => {
+    // The payload stays free-form per element (it belongs to the catalogue), but "is it still a spec?" is answerable now.
+    expect(
+      layoutSpecSchema.safeParse({ root: "r", elements: { r: { type: "TextBase" } } }).success,
+    ).toBe(true);
+    expect(layoutSpecSchema.safeParse({ elements: {} }).success).toBe(false);
+    expect(layoutSpecSchema.safeParse({ root: 42, elements: {} }).success).toBe(false);
   });
 
   it("keeps the spec payload free-form on purpose", () => {

@@ -33,6 +33,14 @@ export type Spec = {
 
 export type DroppedBlock = { component: string; reason: "permission" };
 
+/**
+ * CON-06: the projection's **output** is validated against the catalogue.
+ *
+ * The transport contract keeps `layout`/`shell` as `unknown` on purpose — the payload belongs to the catalogue, not to
+ * transport — so the only place that can check the projected spec is the domain that produced it. Dropping blocks cannot
+ * make a spec invalid by itself, which is exactly why a violation here is a signal worth surfacing rather than a routine
+ * outcome: it means the projection produced something the renderer cannot use.
+ */
 export type ProjectionResult = {
   /** `null` when the root itself was withheld — the caller renders the no-access layout (decision 19). */
   spec: Spec | null;
