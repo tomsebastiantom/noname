@@ -181,6 +181,7 @@ export const CONTRACTED_DOMAINS = [
   // Every JSON responder in the domain validates: traces, trace detail, the audience-performance aggregate, replay sessions, the
   // four query routes and the four ingest acknowledgements.
   "packages/server/src/domains/analytics/http",
+  "packages/server/src/domains/schedules/http",
 ] as const;
 
 /** A JSON responder that bypasses the envelope helpers: `c.json({...})` where the argument is not an error body. */

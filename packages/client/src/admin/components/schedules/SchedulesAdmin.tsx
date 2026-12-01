@@ -1,4 +1,5 @@
 import { useActions, useStateValue } from "@json-render/react";
+import type { ScheduleViewDto } from "@noname/contracts";
 import { useEffect, useRef, useState } from "react";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import type { ComponentCtx } from "../../../core/components/types";
@@ -10,24 +11,7 @@ import type { ComponentCtx } from "../../../core/components/types";
  * (spec-driven-ui checklist). The definitions listed in the create form come from the server, which reads them from
  * `definitions.ts` — so the picker can only ever offer behaviour that exists in code.
  */
-type ScheduleView = {
-  id: string;
-  definition: string;
-  label: string | null;
-  description: string;
-  pattern: string;
-  paused: boolean;
-  dryRun: boolean;
-  available: boolean;
-  lastRun: {
-    startedAt: string;
-    finishedAt: string | null;
-    status: string;
-    items: number | null;
-    dryRun: boolean;
-    error: string | null;
-  } | null;
-};
+export type ScheduleView = ScheduleViewDto;
 
 type Definition = { name: string; description: string; defaultPattern: string };
 

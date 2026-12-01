@@ -18,7 +18,7 @@
   "packages/client/src/core/actions/auth.ts": 1,
   "packages/client/src/core/actions/forms-admin.ts": 10,
   "packages/client/src/core/actions/platform.ts": 12,
-  "packages/client/src/core/actions/schedules.ts": 6,
+  "packages/client/src/core/actions/schedules.ts": 4,
   "packages/client/src/core/forms-api.ts": 1,
   "packages/client/src/core/hooks/useCommsInboxStream.ts": 3,
   "packages/client/src/core/publishable-key.ts": 1,

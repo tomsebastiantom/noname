@@ -1,4 +1,5 @@
-import { apiFetchData, apiFetchVoid } from "../../lib/api";
+import { scheduleRoutes, scheduleRouteTable } from "@noname/contracts";
+import { apiFetchDataParsed, apiFetchVoid } from "../../lib/api";
 import { ADMIN_STATE } from "../admin-state";
 import type { CatalogActionHandler } from "./types";
 
@@ -15,10 +16,8 @@ async function loadSchedules(setState: (path: string, value: unknown) => void): 
   setState(STATE.error, null);
   try {
     // The panel needs both halves: the schedules to show and the definitions it may create from.
-    const data = await apiFetchData<{ schedules?: unknown[]; definitions?: unknown[] }>(
-      "/api/platform/schedules",
-    );
-    setState(STATE.list, { schedules: data.schedules ?? [], definitions: data.definitions ?? [] });
+    const data = await apiFetchDataParsed(scheduleRoutes.list, scheduleRouteTable.list.response);
+    setState(STATE.list, { schedules: data.schedules, definitions: data.definitions });
   } catch (cause) {
     setState(STATE.error, cause instanceof Error ? cause.message : "Failed to load schedules");
     setState(STATE.list, { schedules: [], definitions: [] });
@@ -37,8 +36,10 @@ export const scheduleActions = {
     if (!name) return;
     setState(STATE.notice, null);
     try {
-      const result = await apiFetchData<{ items: number; dryRun: boolean }>(
-        `/api/platform/schedules/${encodeURIComponent(name)}/run`,
+      // The run result is parsed like every other schedule response (CON-01).
+      const result = await apiFetchDataParsed(
+        scheduleRoutes.run(name),
+        scheduleRouteTable.run.response,
         { method: "POST" },
       );
       setState(

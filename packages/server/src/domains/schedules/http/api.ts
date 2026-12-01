@@ -1,7 +1,9 @@
 import { PERMISSIONS, type PermissionKey } from "@noname/auth";
+import { scheduleRouteTable } from "@noname/contracts";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { z } from "zod";
+import { parseWire } from "../../../platform/parsed-response";
 import { ok } from "../../../platform/respond";
 import { requirePlatformOperator } from "../../auth/http/middleware";
 import type { ScheduleService } from "../service";
@@ -25,7 +27,7 @@ export function createScheduleRoutes(schedules: ScheduleService) {
   routes.get("/", async (c) => {
     const operator = await guard(c, PERMISSIONS.PLATFORM_AUDIT_READ);
     if (operator instanceof Response) return operator;
-    return ok(c, await schedules.list());
+    return ok(c, parseWire(scheduleRouteTable.list.response, await schedules.list(), "schedules"));
   });
 
   routes.post("/", async (c) => {
@@ -42,26 +44,43 @@ export function createScheduleRoutes(schedules: ScheduleService) {
       return c.json({ error: "Invalid schedule", details: parsed.error.flatten() }, 400);
 
     const created = await schedules.create({ ...parsed.data, actorId: operator.userId });
-    return ok(c, created);
+    return ok(c, parseWire(scheduleRouteTable.create.response, created, "schedule"));
   });
 
   routes.delete("/:id", async (c) => {
     const operator = await guard(c, PERMISSIONS.RELEASES_PLATFORM_WRITE);
     if (operator instanceof Response) return operator;
     await schedules.remove(c.req.param("id"), operator.userId);
-    return ok(c, { deleted: true });
+    return ok(
+      c,
+      parseWire(scheduleRouteTable.remove.response, { deleted: true }, "schedule deletion"),
+    );
   });
 
   routes.get("/:id/runs", async (c) => {
     const operator = await guard(c, PERMISSIONS.PLATFORM_AUDIT_READ);
     if (operator instanceof Response) return operator;
-    return ok(c, { runs: await schedules.runs(c.req.param("id")) });
+    return ok(
+      c,
+      parseWire(
+        scheduleRouteTable.runs.response,
+        { runs: await schedules.runs(c.req.param("id")) },
+        "schedule runs",
+      ),
+    );
   });
 
   routes.post("/:id/run", async (c) => {
     const operator = await guard(c, PERMISSIONS.RELEASES_PLATFORM_WRITE);
     if (operator instanceof Response) return operator;
-    return ok(c, await schedules.execute(c.req.param("id")));
+    return ok(
+      c,
+      parseWire(
+        scheduleRouteTable.run.response,
+        await schedules.execute(c.req.param("id")),
+        "schedule run",
+      ),
+    );
   });
 
   for (const [action, paused] of [
@@ -72,7 +91,15 @@ export function createScheduleRoutes(schedules: ScheduleService) {
       const operator = await guard(c, PERMISSIONS.RELEASES_PLATFORM_WRITE);
       if (operator instanceof Response) return operator;
       await schedules.setPaused(c.req.param("id"), paused, operator.userId);
-      return ok(c, { paused });
+      return ok(
+        c,
+        // Pause and resume share one response shape; the table names both paths, the schema is the same object.
+        parseWire(
+          scheduleRouteTable.pause.response,
+          { paused },
+          paused ? "schedule pause" : "schedule resume",
+        ),
+      );
     });
   }
 
@@ -85,7 +112,14 @@ export function createScheduleRoutes(schedules: ScheduleService) {
     if (!parsed.success)
       return c.json({ error: "Invalid pattern", details: parsed.error.flatten() }, 400);
     await schedules.setPattern(c.req.param("id"), parsed.data.pattern, operator.userId);
-    return ok(c, { pattern: parsed.data.pattern });
+    return ok(
+      c,
+      parseWire(
+        scheduleRouteTable.pattern.response,
+        { pattern: parsed.data.pattern },
+        "schedule pattern",
+      ),
+    );
   });
 
   routes.put("/:id/dry-run", async (c) => {
@@ -97,7 +131,14 @@ export function createScheduleRoutes(schedules: ScheduleService) {
     if (!parsed.success)
       return c.json({ error: "Invalid body", details: parsed.error.flatten() }, 400);
     await schedules.setDryRun(c.req.param("id"), parsed.data.dryRun, operator.userId);
-    return ok(c, { dryRun: parsed.data.dryRun });
+    return ok(
+      c,
+      parseWire(
+        scheduleRouteTable.dryRun.response,
+        { dryRun: parsed.data.dryRun },
+        "schedule dry run",
+      ),
+    );
   });
 
   return routes;

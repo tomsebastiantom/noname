@@ -242,7 +242,7 @@
   "packages/server/src/domains/schedules/http/api.ts": {
     "routes": 8,
     "responders": 8,
-    "parsed": 0
+    "parsed": 8
   },
   "packages/server/src/domains/tenant-registry/http/api.ts": {
     "routes": 9,

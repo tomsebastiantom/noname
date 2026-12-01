@@ -206,6 +206,12 @@ export function createScheduleService(deps: {
 
       try {
         const result = await handler({ dryRun });
+        // The column is an integer: a fractional count would fail at the store *after* the run, leaving history saying "ok".
+        if (!Number.isInteger(result.items) || result.items < 0) {
+          throw new ConflictError("Schedule handler returned a non-integer item count", {
+            items: result.items,
+          });
+        }
         await store.updateRun(run.id, {
           status: "ok",
           items: result.items,
