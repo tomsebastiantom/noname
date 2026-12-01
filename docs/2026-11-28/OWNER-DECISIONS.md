@@ -84,7 +84,7 @@ symptom is "my changes don't appear". So the work is `HOME_LAYOUT_KEY` + a guard
 (starter < platform demo < commerce), and **not** any mechanism that prevents overwriting. The separate question — should a re-seed be
 allowed to replace an editor's published changes — is recorded as a Discovered entry rather than folded in here.
 
-## 6. `SRV-C-08` — extract an explicit kernel? (§42)
+## 6. `SRV-C-08` — extract an explicit kernel? (§42) — **DECIDED 2026-12-01: extract, and move last**
 
 **Fixed:** the structural survey, the dependency directions, `contract-compat` guards.
 **Not fixed:** `platform/` still mixes five pure utilities with kernel infrastructure; the real kernel is `documents/ports` + `auth`
