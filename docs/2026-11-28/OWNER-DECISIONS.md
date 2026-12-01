@@ -109,7 +109,7 @@ reach only three call sites.
 **Recommend (a).** **Cost:** small in code, needs a start-up order change and a test that a pre-start request id appears in the first
 span; (b) leaves the "why is this span missing" question permanent.
 
-## 8. `SRV-CM-05` — notifications service split (§32)
+## 8. `SRV-CM-05` — notifications service split (§32) — **DECIDED 2026-12-01: four modules, boundary untouched**
 
 **Fixed:** the domain has ports and adapters; the message/delivery/template/broadcast logic is in one 320-line notify plus helpers.
 **Not fixed:** `message/`, `delivery/`, `template/`, `broadcast/` are not separated.
@@ -118,8 +118,13 @@ span; (b) leaves the "why is this span missing" question permanent.
 - **(b) Split only `notify` (the 320-line file)** and leave the rest.
 - **(c) Leave it; the domain is fully contracted now.**
 
-**Recommend (a)** — it is the same treatment every other domain got, and the contract work makes the seams visible. **Cost:** one round
-of moves with no behaviour change.
+**Decided (a), with the boundary explicitly untouched.** `broadcast/`, `message/`, `template/`, `delivery/` are directories inside
+`domains/notifications` — not new domains: one `index.ts`, one `ports.ts`, the same adapters and router, the same 22 contracted
+responders, no new wiring in `bootstrap.ts`. Taken in two steps: `broadcast/` first (most isolated), then `message/` + `template/` (the
+trigger→template→channel policy finally gets a home) with `delivery/` last because retry and webhooks are the most entangled. A future
+decision to make delivery a real bounded context is a different change with its own ports; nothing here moves a boundary. Because it is
+structure-only, the browser walk is a smoke check of the preferences and inbox/deliveries surfaces and the commit says so rather than
+calling it verification. See `PLAN-DECIDED-WORK.md` §G.
 
 ## 9. `SRV-CM-12` — per-integration endpoint allowlists (§28)
 

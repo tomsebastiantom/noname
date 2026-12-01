@@ -253,3 +253,45 @@ replaces it and the commit says so.
 
 **Acceptance:** spend is bounded per run and per org; the 80 % notice fires once per period; exhaustion blocks new runs only; every
 refusal is a coded error rather than a generic 500; the numbers on the admin surface equal the aggregate query.
+
+---
+
+## G. `SRV-CM-05` — four modules **inside** the notifications domain (no new bounded context)
+
+**Decided:** option (a), taken in two steps, with the boundary explicitly untouched. After the split the domain still has **one** `index.ts`,
+one `createNotificationsDomain`, one `ports.ts`, the same postgres adapters, the same HTTP router and the same 22 contracted responders.
+`bootstrap.ts` gains no wiring and the contract census does not move. If a future decision wants delivery to become its own domain (it
+would be right once other contexts ask it to deliver), that is a separate change with its own ports — not this one.
+
+**Current shape:** `service.ts` is 33 KB and holds `notify()` (the ~320-line orchestration), enqueueing, deliveries, retry, provider
+webhooks, broadcast + batch, contacts, devices, timezone, scheduled sends and preferences; `outbound.ts` (named after sending) owns
+`resolveTemplateId` and `resolveChannels` — the trigger→template→channel policy.
+
+**Step 1 — `broadcast/`** (least coupled, most isolated)
+1. Move `broadcast`, `getBroadcastStatus`, `runBroadcastBatch` and the fan-out helpers into `broadcast/service.ts` with an explicit input
+   (`{ storage, notify }`) instead of `this.notify.bind(this)`.
+2. `service.ts` keeps the same three methods as one-line delegates, so the public surface is unchanged.
+3. Tests: the existing broadcast tests move with the code; add one asserting the delegate and the module return the same shape.
+
+**Step 2 — `message/` + `template/` + `delivery/`**
+4. `template/`: `resolveTemplateId`, `resolveChannels`, the purposeful default-channel rules — the policy that currently has no home. Pure
+   functions with their own unit tests (channel resolution has none today).
+5. `message/`: `notify()` decomposed into named steps (`resolveTemplate`, `resolveChannels`, `loadPreferences`, `render`, `prepareContact`,
+   `enqueue`) in `message/notify.ts`, so the orchestration is readable and each step is testable in isolation.
+6. `delivery/`: enqueue paths, delivery attempts, retry, provider webhook handling, status transitions — last, because the retry/webhook
+   path is the most entangled.
+7. `service.ts` ends as a facade: every method one line, no business logic.
+
+**Acceptance criteria**
+- `pnpm -r typecheck` clean, all notifications tests green after each step;
+- the contract census unchanged (`check:contracts` prints the same validated count);
+- `git diff --stat` for each step is dominated by moves — if it is not, the step changed behaviour and must be split;
+- no file in the domain above ~250 lines, and `service.ts` under ~150.
+
+**Honest evidence limitation.** This round changes structure, not behaviour, so Process B cannot prove much: the browser walk is a
+**smoke check** of the surfaces the domain serves — open the admin notification preferences and the inbox/deliveries list, confirm they
+render before and after the move — and that limitation is stated in the commit rather than dressed up as verification. The real evidence
+is the test suite staying green plus the census being unchanged.
+
+**Sequencing note.** Do step 1 in its own round (small, revertible). Step 2 can be one round or two; `delivery/` must be its own if the
+diff stops looking like moves.
