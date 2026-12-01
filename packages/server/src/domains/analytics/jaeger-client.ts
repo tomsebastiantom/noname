@@ -1,26 +1,11 @@
+import type { TraceDetail, TraceSpanDto, TraceSummaryDto } from "@noname/contracts";
 import { ServiceUnavailableError } from "../../platform/domain-error";
 
 const DEFAULT_JAEGER_QUERY_URL = "http://localhost:16686";
 const DEFAULT_SERVICE = "noname-server";
 
-export interface TraceSummaryRow {
-  traceId: string;
-  rootOperation: string;
-  durationMs: number;
-  startTime: string;
-  spanCount: number;
-  hasError: boolean;
-}
-
-export interface TraceSpanRow {
-  spanId: string;
-  operationName: string;
-  durationMs: number;
-  startTime: string;
-  depth: number;
-  serviceName: string;
-  tags: Record<string, string>;
-}
+// One declaration, in @noname/contracts (CON-01): these cross the HTTP boundary and used to be restated here and in the
+// client, field for field.
 
 interface JaegerTag {
   key: string;
@@ -78,7 +63,7 @@ function rootSpan(trace: JaegerTrace): JaegerSpan | null {
   return roots.reduce((a, b) => (a.startTime <= b.startTime ? a : b));
 }
 
-export function summarizeJaegerTrace(trace: JaegerTrace): TraceSummaryRow | null {
+export function summarizeJaegerTrace(trace: JaegerTrace): TraceSummaryDto | null {
   const root = rootSpan(trace);
   if (!root) return null;
   const hasError = trace.spans.some((span) => {
@@ -113,7 +98,7 @@ function spanDepth(span: JaegerSpan, byId: Map<string, JaegerSpan>): number {
   return depth;
 }
 
-export function flattenJaegerTrace(trace: JaegerTrace): TraceSpanRow[] {
+export function flattenJaegerTrace(trace: JaegerTrace): TraceSpanDto[] {
   const byId = new Map(trace.spans.map((s) => [s.spanID, s]));
   const processes = trace.processes ?? {};
   return trace.spans
@@ -150,7 +135,7 @@ async function jaegerFetch<T>(path: string): Promise<T> {
 export async function listJaegerTracesForOrg(
   orgId: string,
   options?: { limit?: number; lookback?: string },
-): Promise<TraceSummaryRow[]> {
+): Promise<TraceSummaryDto[]> {
   const limit = options?.limit ?? 50;
   const lookback = options?.lookback ?? "1h";
   const tags = encodeURIComponent(JSON.stringify({ "org.id": orgId }));
@@ -161,13 +146,13 @@ export async function listJaegerTracesForOrg(
   return traces
     .filter((trace) => traceHasOrgId(trace, orgId))
     .map(summarizeJaegerTrace)
-    .filter((row): row is TraceSummaryRow => row !== null);
+    .filter((row): row is TraceSummaryDto => row !== null);
 }
 
 export async function getJaegerTraceForOrg(
   orgId: string,
   traceId: string,
-): Promise<{ summary: TraceSummaryRow; spans: TraceSpanRow[] } | null> {
+): Promise<TraceDetail | null> {
   const encodedId = encodeURIComponent(traceId);
   const body = await jaegerFetch<{ data?: JaegerTrace[] }>(`/api/traces/${encodedId}`);
   const trace = body.data?.[0];

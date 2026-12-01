@@ -13,7 +13,7 @@ import {
 } from "../../../components/ui/card";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import type { ComponentCtx } from "../../../core/components/types";
-import type { TraceSpanRow, TraceSummaryRow } from "../../traces";
+import type { TraceSpanDto, TraceSummaryDto } from "../../traces";
 import { DataTable, type DataTableColumn } from "../shared/DataTable";
 
 type TracesAdminLabels = {
@@ -53,7 +53,7 @@ function shortTraceId(traceId: string): string {
 function SpanWaterfall({
   spans,
   tagsLabel,
-}: Readonly<{ spans: TraceSpanRow[]; tagsLabel: string }>) {
+}: Readonly<{ spans: TraceSpanDto[]; tagsLabel: string }>) {
   return (
     <ul className="space-y-1">
       {spans.map((span) => {
@@ -98,7 +98,7 @@ export function TracesAdmin({ props }: Readonly<ComponentCtx<TracesAdminLabels>>
   const { execute } = useActions();
   const [copied, setCopied] = useState(false);
 
-  const traces = (useStateValue(ADMIN_STATE.traces.traces) as TraceSummaryRow[] | undefined) ?? [];
+  const traces = (useStateValue(ADMIN_STATE.traces.traces) as TraceSummaryDto[] | undefined) ?? [];
   const loading = (useStateValue(ADMIN_STATE.traces.loading) as boolean | undefined) ?? true;
   const loadError = useStateValue(ADMIN_STATE.traces.error) as string | null | undefined;
   const selectedTraceId = useStateValue(ADMIN_STATE.traces.selectedTraceId) as
@@ -106,7 +106,7 @@ export function TracesAdmin({ props }: Readonly<ComponentCtx<TracesAdminLabels>>
     | null
     | undefined;
   const detailSpans =
-    (useStateValue(ADMIN_STATE.traces.detailSpans) as TraceSpanRow[] | undefined) ?? [];
+    (useStateValue(ADMIN_STATE.traces.detailSpans) as TraceSpanDto[] | undefined) ?? [];
   const detailLoading =
     (useStateValue(ADMIN_STATE.traces.detailLoading) as boolean | undefined) ?? false;
   const detailError = useStateValue(ADMIN_STATE.traces.detailError) as string | null | undefined;
@@ -120,7 +120,7 @@ export function TracesAdmin({ props }: Readonly<ComponentCtx<TracesAdminLabels>>
     void execute({ action: "loadTraceDetail", params: { traceId } });
   }, [canViewTraces, execute, selectedTraceId]);
 
-  const traceColumns: DataTableColumn<TraceSummaryRow>[] = [
+  const traceColumns: DataTableColumn<TraceSummaryDto>[] = [
     {
       key: "startTime",
       header: labels.timeColumnHeader,
@@ -165,7 +165,7 @@ export function TracesAdmin({ props }: Readonly<ComponentCtx<TracesAdminLabels>>
     await execute({ action: "loadTracesAdmin" });
   }
 
-  async function handleSelectTrace(row: TraceSummaryRow) {
+  async function handleSelectTrace(row: TraceSummaryDto) {
     setCopied(false);
     await execute({ action: "loadTraceDetail", params: { traceId: row.traceId } });
   }

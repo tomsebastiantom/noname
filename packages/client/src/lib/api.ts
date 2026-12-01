@@ -168,6 +168,9 @@ export async function apiFetchDataParsed<T>(
   try {
     return schema.parse(unwrapData(await apiFetch<{ data?: unknown }>(url, init)));
   } catch (error) {
+    // A transport failure keeps its identity: it carries the status and the envelope's code, and wrapping it as a contract
+    // mismatch destroyed both — a 404 became "did not match its contract" (CON-04 at the boundary).
+    if (error instanceof ApiFailureError) throw error;
     // Envelope failures are already precise; do not wrap them as a payload mismatch.
     if (
       error instanceof Error &&

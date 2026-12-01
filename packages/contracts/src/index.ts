@@ -4,6 +4,17 @@
  * One zod source per contract, types inferred from it. Not a domain package and not a shared-helper
  * package: everything here is a request/response shape that crosses the HTTP boundary.
  */
+
+export {
+  analyticsTracesRoutes,
+  type TraceDetail,
+  type TraceSpanDto,
+  type TraceSummaryDto,
+  traceDetailSchema,
+  traceSpanDtoSchema,
+  traceSummaryDtoSchema,
+  traceSummaryDtosSchema,
+} from "./analytics-traces";
 export {
   type EdgeSchemaResponse,
   type ExperienceAttribution,

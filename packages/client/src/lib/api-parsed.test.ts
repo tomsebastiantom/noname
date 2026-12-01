@@ -63,3 +63,24 @@ describe("apiFetchDataParsed", () => {
     );
   });
 });
+
+describe("apiFetchDataParsed keeps transport failures distinct", () => {
+  it("rethrows an API failure with its status instead of calling it a contract mismatch", async () => {
+    // Wrapping a 404 as "did not match its contract" loses the status and the code, so callers cannot tell "absent" from
+    // "drifted" — the same mistake CON-04 removed at the error envelope.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ error: "Trace not found", code: "NOT_FOUND" }), {
+            status: 404,
+          }),
+      ),
+    );
+
+    await expect(apiFetchDataParsed("/api/x", contract)).rejects.toMatchObject({
+      status: 404,
+      code: "NOT_FOUND",
+    });
+  });
+});
