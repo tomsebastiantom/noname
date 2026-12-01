@@ -138,6 +138,16 @@ key is correct), and the re-seed-versus-published-edits policy (Discovered entry
 6. Evidence: run the demo seed, then open the **storefront `/`** and the **visual editor's Home layout** in the browser and confirm both
    show the same page (this is exactly the divergence the typo caused). Screenshot of both.
 
+**Done 2026-12-01.** `packages/layout-defaults/src/keys.ts` owns `HOME_LAYOUT_KEY` with the precedence recorded (`starter < platform demo <
+commerce`); the catalogue entry, both seeding profiles (including the page document and its `layoutRef`) and the client's new-page default
+use it, and each profile logs `home ← <profile> (precedence n/3)` so an overwrite is visible in the seed output. Guard:
+`server/src/home-layout-key-guard.test.ts` fails on a hand-written spelling (`upsertLayout("home"`, `publishCommerceLayout("home"`,
+`layoutRef: "home"`, `/api/documents/page/home`, `key: "home"`) outside `layout-defaults`, and asserts the nav item `{ id: "home", href:
+"/admin" }` is still a literal — it is a navigation id, not a layout key. Step 5 was implemented one level up: the profiles talk HTTP, so
+`packages/seeding/src/home-layout-precedence.test.ts` asserts the rule where it is expressible without a fake server (one constant, one
+catalogue entry, commerce later than platform) rather than seeding into a fixture store that does not exist. Step 6's browser walk could not
+run: the embedded browser pane was unresponsive this round (30 s timeouts), so the storefront/editor comparison is stated as missing evidence.
+
 **Acceptance:** no module outside `layout-defaults` spells the layout key; a mistyped key is a test failure; re-seeding still replaces
 `home` (unchanged behaviour); the nav item whose id happens to be "home" is untouched.
 
@@ -376,7 +386,14 @@ start scripts are asserted by a smoke check, and the round's evidence must inclu
 ## J. `SRV-CM-12` — named operations, not URLs (`a+`)
 
 **Decided:** the stronger form of the allowlist. Callers name a **canonical operation**; the provider path exists only inside a per-provider
-binding. The free-path `proxyProvider` is **deleted** — it has zero callers today, so there is no shim and no migration.
+binding. The free-path `proxyProvider` is **deleted**.
+
+**Re-scoped 2026-12-01, with evidence: "zero callers" was wrong.** `packages/verticals/src/commerce/capabilities.ts` declares
+`proxyProvider: ProviderProxy` (line 53) and passes it to the checkout and refund provider adapters (lines 895 and 1124), and those adapters
+build the provider paths themselves. So deleting the free-path proxy is not a deletion — it is a migration of the commerce vertical's
+provider adapters onto named operations first (steps 1–3), and only then the removal (step 4). That makes §J a cross-package round
+(`contracts` + `integrations` + `verticals`) rather than a small one, and it is scheduled after the verticals work instead of before the
+data-touching §C/`E` rounds. The decision itself is unchanged; only its size was misjudged.
 
 **Why not the plain allowlist:** a path list is still supplied by the caller and validates no parameters, so
 `GET /v1/customers?limit=10000` passes any list containing `/v1/customers`. Named operations remove the URL from the API surface entirely

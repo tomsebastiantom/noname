@@ -1,4 +1,5 @@
 import { useStateValue } from "@json-render/react";
+import { HOME_LAYOUT_KEY } from "@noname/layout-defaults";
 import { useMemo, useState } from "react";
 import { useAdminRouteAccess } from "../../../auth/admin-access";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
@@ -179,7 +180,7 @@ export function PageEntryAdmin({ props }: PageEntryAdminProps) {
     await createCatalog.run(async () => {
       await createCatalog.executeAction("saveRoutingPage", {
         pageKey: key,
-        layoutRef: "home",
+        layoutRef: HOME_LAYOUT_KEY,
         contentRef: null,
       });
       window.location.href = `/admin/pages/${encodeURIComponent(key)}`;

@@ -1,3 +1,4 @@
+import { HOME_LAYOUT_KEY } from "@noname/layout-defaults";
 /**
  * Keto tuple helpers for demo seed (imported by demo.ts / demo-users.ts).
  * Run full demo: pnpm seed:demo
@@ -225,7 +226,7 @@ export async function seedMarketingScopeDemo(options: {
 
   const collection = options.marketingCollection ?? "marketing";
   const team = options.marketingTeam ?? "marketing-team";
-  const template = options.layoutTemplate ?? "home";
+  const template = options.layoutTemplate ?? HOME_LAYOUT_KEY;
   const headers = await options.orgHeaders();
   const storeSlug = options.storeSlug;
   const scopeBase = `${API_BASE}/api/auth/${storeSlug}/scope`;

@@ -9,6 +9,15 @@
  */
 
 import {
+  COLLECTION_LAYOUT_KEY,
+  HOME_LAYOUT_KEY,
+  PRODUCT_DETAIL_LAYOUT_KEY,
+  SEARCH_LAYOUT_KEY,
+} from "./keys";
+
+export { COLLECTION_LAYOUT_KEY, HOME_LAYOUT_KEY, PRODUCT_DETAIL_LAYOUT_KEY, SEARCH_LAYOUT_KEY };
+
+import {
   accountCommunicationPrefsSpec,
   accountNotificationsSpec,
   accountSecuritySpec,
@@ -69,7 +78,7 @@ export const LAYOUT_CATALOGUE: readonly LayoutDefault[] = [
     surfaces: ["tenant", "platform"],
   },
   {
-    key: "home",
+    key: HOME_LAYOUT_KEY,
     owner: "tenant",
     spec: homeDefaultSpec,
     renderAs: "standalone",

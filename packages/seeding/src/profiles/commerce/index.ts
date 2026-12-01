@@ -6,6 +6,12 @@
 import { signHmacIdentity } from "@noname/auth";
 import { specProps } from "@noname/documents";
 import {
+  COLLECTION_LAYOUT_KEY,
+  HOME_LAYOUT_KEY,
+  PRODUCT_DETAIL_LAYOUT_KEY,
+  SEARCH_LAYOUT_KEY,
+} from "@noname/layout-defaults";
+import {
   cartMachineDefinition,
   inventoryMachineDefinition,
 } from "@noname/verticals/commerce/machines";
@@ -639,16 +645,21 @@ async function ensureCommercePageRouting(productId: string): Promise<void> {
     {
       key: "product-demo",
       path: productPath,
-      layoutRef: "product_detail",
+      layoutRef: PRODUCT_DETAIL_LAYOUT_KEY,
       contentRef: productContentRef,
     },
-    { key: "collection-all", path: "/collections/all", layoutRef: "collection", contentRef: null },
-    { key: "product-search", path: "/search", layoutRef: "search", contentRef: null },
+    {
+      key: "collection-all",
+      path: "/collections/all",
+      layoutRef: COLLECTION_LAYOUT_KEY,
+      contentRef: null,
+    },
+    { key: "product-search", path: "/search", layoutRef: SEARCH_LAYOUT_KEY, contentRef: null },
   ];
 
   // The home grid and detail page bind the demo product; collection/search pages load published content.
-  await api("PUT", "/api/documents/page/home", {
-    layoutRef: "home",
+  await api("PUT", `/api/documents/page/${HOME_LAYOUT_KEY}`, {
+    layoutRef: HOME_LAYOUT_KEY,
     contentRef: productContentRef,
   });
   for (const route of routes) {
@@ -770,10 +781,11 @@ async function runCommerceSeed(context: SeedContext) {
     );
   }
 
-  await publishCommerceLayout("home", commerceSpec, contentRef);
-  await publishCommerceLayout("product_detail", productDetailSpec, contentRef);
-  await publishCommerceLayout("collection", collectionSpec, null);
-  await publishCommerceLayout("search", searchSpec, null);
+  await publishCommerceLayout(HOME_LAYOUT_KEY, commerceSpec, contentRef);
+  console.log(`  Layout:  home ← commerce (precedence 3/3; this profile owns it now)`);
+  await publishCommerceLayout(PRODUCT_DETAIL_LAYOUT_KEY, productDetailSpec, contentRef);
+  await publishCommerceLayout(COLLECTION_LAYOUT_KEY, collectionSpec, null);
+  await publishCommerceLayout(SEARCH_LAYOUT_KEY, searchSpec, null);
   await ensureCommercePageRouting(productId);
   await seedDemoOrderEvidence();
 

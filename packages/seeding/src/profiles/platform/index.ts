@@ -1,3 +1,4 @@
+import { HOME_LAYOUT_KEY } from "@noname/layout-defaults";
 /**
  * Seeds a minimal platform demo: published layouts, admin UI, team users, Keto scope.
  * Run with API server up: pnpm seed:demo
@@ -271,7 +272,10 @@ async function runPlatformSeed(context: SeedContext) {
   // Only tenant-owned layouts are seeded. Product chrome (admin shell/panels, login, no_access)
   // resolves from @noname/layout-defaults and must never be written into an org — a re-seed would
   // otherwise recreate the copies the reset removed.
-  await upsertLayout("home", demoSpec, { renderAs: "standalone" });
+  await upsertLayout(HOME_LAYOUT_KEY, demoSpec, { renderAs: "standalone" });
+  console.log(
+    `  Layout:  home ← platform demo (precedence 2/3; commerce will own it if seeded next)`,
+  );
 
   // Login is shared product UI; the demo's branding is settings data, not a layout copy.
   await api("PUT", "/api/documents/tenant_settings/default", {
@@ -638,16 +642,16 @@ async function ensureDemoPageEntry(): Promise<string> {
 }
 
 async function ensurePageRouting(pageContentId: string): Promise<void> {
-  await api("PUT", "/api/documents/page/home", {
-    layoutRef: "home",
+  await api("PUT", `/api/documents/page/${HOME_LAYOUT_KEY}`, {
+    layoutRef: HOME_LAYOUT_KEY,
     contentRef: `page:${pageContentId}`,
   });
   await api("PUT", "/api/documents/page_tree/main", {
     pages: [
       {
-        id: "home",
+        id: HOME_LAYOUT_KEY,
         slug: { "en-US": "/" },
-        pageId: "home",
+        pageId: HOME_LAYOUT_KEY,
       },
     ],
   });
