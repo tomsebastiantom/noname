@@ -23,6 +23,8 @@
     "lint": "biome lint"
   },
   "dependencies": {
+    "@json-render/shadcn": "^0.20.0",
+    "@noname/auth": "workspace:*",
     "@noname/shared": "workspace:*",
     "zod": "^4.4.3"
   },

@@ -16,6 +16,9 @@
     "@noname/auth": "workspace:*",
     "@noname/documents": "workspace:*",
     "@noname/shared": "workspace:*",
+    "@opentelemetry/api": "^1.9.1",
+    "@opentelemetry/sdk-node": "^0.220.0",
+    "@opentelemetry/sdk-trace-base": "^2.9.0",
     "hono": "^4.0.0",
     "react": "19.2.7",
     "react-dom": "19.2.7"

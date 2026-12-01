@@ -19,7 +19,9 @@
     "@json-render/core": "^0.20.0",
     "@json-render/react": "^0.20.0",
     "@noname/catalog": "workspace:*",
+    "@noname/contracts": "workspace:*",
     "@noname/documents": "workspace:*",
+    "@noname/shared": "workspace:*",
     "react": "19.2.7",
     "zod": "^4.4.3"
   },

@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@noname/catalog": "workspace:*",
+    "@noname/contracts": "workspace:*",
     "@noname/documents": "workspace:*",
     "@noname/shared": "workspace:*"
   },
