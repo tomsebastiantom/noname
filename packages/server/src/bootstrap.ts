@@ -9,7 +9,7 @@ import {
   registerCommerceActivityTypes,
 } from "@noname/verticals/commerce";
 import { commerceEvidencePermissions } from "@noname/verticals/commerce/evidence";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import type { DomainEventName } from "./domain-events";
 import { createAgentDomain } from "./domains/agent";
@@ -123,6 +123,12 @@ import {
   startProvisioningWorker,
 } from "./domains/tenant-registry/provisioning/queue";
 import { tenantProvisioning as tenantProvisioningTable } from "./domains/tenant-registry/provisioning/schema";
+import {
+  type PurgeState,
+  type PurgeStep,
+  purgeComplete,
+  runPurgeSaga,
+} from "./domains/tenant-registry/purge-saga";
 import { tenantDirectory as tenantDirectoryTable } from "./domains/tenant-registry/schema";
 import { createWebhooksDomain, registerWebhookOutboundRouter } from "./domains/webhooks";
 import { createWebhooksStorage } from "./domains/webhooks/adapters/postgres";
@@ -634,9 +640,19 @@ export async function createApp(): Promise<Hono> {
    * Extracted because two callers need identical behaviour — the operator route and the retention schedule. A copy
    * per caller is how "the button deleted the org but the timer did not" happens.
    */
-  async function purgeTenant(orgId: string, actorId: string): Promise<{ purged: boolean }> {
+  /**
+   * Purge a tenant through the resumable saga (SRV-ID-07).
+   *
+   * The order and the state machine live in `runPurgeSaga`; this only supplies the effects. Each step is idempotent, so a retry resumes:
+   * documents delete in batches recording their last id, "the IdP org is already gone" counts as success (the case that used to wedge a
+   * purge that died after the irreversible step), and the audit entry is written before the directory row disappears.
+   */
+  async function purgeTenant(
+    orgId: string,
+    actorId: string,
+  ): Promise<{ purged: boolean; state: PurgeState | null }> {
     const entry = await tenantDirectory.service.get(orgId);
-    if (!entry) return { purged: false };
+    if (!entry) return { purged: false, state: null };
     if (entry.status !== "deleted") {
       throw new ConflictError(
         `Tenant ${orgId} must be deleted before it can be purged (is ${entry.status})`,
@@ -644,36 +660,119 @@ export async function createApp(): Promise<Hono> {
       );
     }
 
-    // Order matters, and the old order was wrong: the IdP org was deleted first, so a failure afterwards left the org
-    // gone and the rows present — a failed purge that had already destroyed the only recoverable reference.
-    //
-    // Data plane first, then the irreversible external delete, then the control rows. Every step is idempotent, so a
-    // retry resumes instead of repeating.
-    //
-    // The documents table is what made the old list stale: it holds the `tenant_settings` row that `/resolve/:slug`
-    // reads, plus every content, layout and asset row the storefront serves. Purging the IdP while those survived is why
-    // a purged tenant kept answering (SRV-ID-07).
-    await db.delete(documentsTable).where(eq(documentsTable.orgId, orgId));
+    const state = await runPurgeSaga(orgId, actorId, {
+      now: () => new Date(),
+      readState: readPurgeState,
+      writeState: writePurgeState,
+      claimStep: claimPurgeStep,
+      deleteDocumentsBatch: async (tenantOrgId, afterId, limit) => {
+        const rows = await db
+          .select({ id: documentsTable.id })
+          .from(documentsTable)
+          .where(
+            afterId === null
+              ? eq(documentsTable.orgId, tenantOrgId)
+              : and(eq(documentsTable.orgId, tenantOrgId), gt(documentsTable.id, afterId)),
+          )
+          .orderBy(documentsTable.id)
+          .limit(limit);
+        if (rows.length === 0) return { deleted: 0, lastId: afterId };
+        const lastId = rows[rows.length - 1]?.id ?? afterId;
+        await db.delete(documentsTable).where(
+          inArray(
+            documentsTable.id,
+            rows.map((row) => row.id),
+          ),
+        );
+        return { deleted: rows.length, lastId };
+      },
+      deleteIdpOrg: (tenantOrgId) => deleteZitadelOrg(tenantOrgId),
+      isGone: (cause) =>
+        /already gone|not found|\b(404|410)\b/i.test(
+          cause instanceof Error ? cause.message : String(cause),
+        ),
+      deleteProvisioning: async (tenantOrgId) => {
+        await db
+          .delete(tenantProvisioningTable)
+          .where(eq(tenantProvisioningTable.orgId, tenantOrgId));
+      },
+      deleteDirectory: async (tenantOrgId) => {
+        await db.delete(tenantDirectoryTable).where(eq(tenantDirectoryTable.orgId, tenantOrgId));
+      },
+      audit: async ({ orgId: tenantOrgId, actorId: purgeActor, slug }) => {
+        // Platform stream: the tenant's own stream is what is being removed.
+        const platformOrgId = process.env.PLATFORM_ORG_ID?.trim();
+        if (!platformOrgId) return;
+        await evidence.service.audit({
+          orgId: platformOrgId,
+          action: "platform.tenant.purged",
+          actorType: "service",
+          actorId: purgeActor,
+          subjectType: "platform.tenant",
+          subjectId: tenantOrgId,
+          metadata: { slug },
+        });
+      },
+      slug: async () => entry.slug,
+    });
 
-    await deleteZitadelOrg(orgId);
+    return { purged: purgeComplete(state), state };
+  }
 
-    await db.delete(tenantProvisioningTable).where(eq(tenantProvisioningTable.orgId, orgId));
-    await db.delete(tenantDirectoryTable).where(eq(tenantDirectoryTable.orgId, orgId));
+  /** Read the recorded purge progress, or null when none started. */
+  async function readPurgeState(orgId: string): Promise<PurgeState | null> {
+    const [row] = await db
+      .select({ purgeState: tenantDirectoryTable.purgeState })
+      .from(tenantDirectoryTable)
+      .where(eq(tenantDirectoryTable.orgId, orgId))
+      .limit(1);
+    return (row?.purgeState as PurgeState | null | undefined) ?? null;
+  }
 
-    // Written to the **platform** stream: the tenant's own stream is what was just removed.
-    const platformOrgId = process.env.PLATFORM_ORG_ID?.trim();
-    if (platformOrgId) {
-      await evidence.service.audit({
-        orgId: platformOrgId,
-        action: "platform.tenant.purged",
-        actorType: "service",
-        actorId,
-        subjectType: "platform.tenant",
-        subjectId: orgId,
-        metadata: { slug: entry.slug },
-      });
-    }
-    return { purged: true };
+  async function writePurgeState(orgId: string, state: PurgeState): Promise<void> {
+    await db
+      .update(tenantDirectoryTable)
+      .set({ purgeState: state as unknown as Record<string, unknown>, updatedAt: new Date() })
+      .where(eq(tenantDirectoryTable.orgId, orgId));
+  }
+
+  /**
+   * Conditional claim in **one** statement, with a stale-lease escape.
+   *
+   * Two callers reach purgeTenant (the operator command and the retention sweep), so a read-then-write check let both see `pending` and
+   * start the same step. The `WHERE` clause is the lock. It also has to allow re-claiming a step left `running` by a crashed process —
+   * otherwise a crash would block the purge forever, which is precisely what the saga exists to prevent — so a `running` step whose
+   * recorded `updatedAt` is older than the lease can be taken again.
+   */
+  async function claimPurgeStep(orgId: string, step: PurgeStep): Promise<boolean> {
+    const leaseMs = 5 * 60_000;
+    const rows = await db
+      .update(tenantDirectoryTable)
+      .set({
+        purgeState: sql`jsonb_set(
+          jsonb_set(
+            coalesce(${tenantDirectoryTable.purgeState}, '{"steps":{},"startedAt":"","updatedAt":""}'::jsonb),
+            array['steps', ${step}],
+            '"running"'::jsonb,
+            true
+          ),
+          '{updatedAt}',
+          to_jsonb(now()::text),
+          true
+        )`,
+      })
+      .where(
+        and(
+          eq(tenantDirectoryTable.orgId, orgId),
+          sql`coalesce(${tenantDirectoryTable.purgeState}->'steps'->>${step}, 'pending') <> 'done'`,
+          sql`(
+            coalesce(${tenantDirectoryTable.purgeState}->'steps'->>${step}, 'pending') <> 'running'
+            or coalesce((${tenantDirectoryTable.purgeState}->>'updatedAt')::timestamptz, to_timestamp(0)) < now() - (${leaseMs} || ' milliseconds')::interval
+          )`,
+        ),
+      )
+      .returning({ orgId: tenantDirectoryTable.orgId });
+    return rows.length === 1;
   }
 
   const tenantDirectory = createTenantDirectoryDomain({
@@ -695,6 +794,7 @@ export async function createApp(): Promise<Hono> {
       return { status: "deleted" };
     },
     purge: async ({ orgId, actorId }) => purgeTenant(orgId, actorId),
+    purgeStatus: async ({ orgId }) => readPurgeState(orgId),
     history: async (input) =>
       evidence.service.listAuditAcross({
         orgId: input.orgId,

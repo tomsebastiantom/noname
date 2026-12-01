@@ -1,4 +1,5 @@
 import { PERMISSIONS } from "@noname/auth";
+import { parsePurgeResult, parsePurgeState } from "@noname/contracts";
 import { Hono } from "hono";
 import { z } from "zod";
 import { ok } from "../../../platform/respond";
@@ -40,7 +41,12 @@ export function createTenantDirectoryRoutes(
   }) => Promise<{ status: "pass" | "block" | "unverified" | "missing"; reason?: string }>,
   rollback?: (input: { orgId: string; actorId: string }) => Promise<unknown>,
   softDelete?: (input: { orgId: string; actorId: string }) => Promise<{ status: string }>,
-  purge?: (input: { orgId: string; actorId: string }) => Promise<{ purged: boolean }>,
+  purge?: (input: {
+    orgId: string;
+    actorId: string;
+  }) => Promise<{ purged: boolean; state: unknown }>,
+  /** Reads the recorded purge progress so an operator can see where a purge stopped (SRV-ID-07). */
+  purgeStatus?: (input: { orgId: string }) => Promise<unknown>,
   history?: (input: { orgId: string; limit?: number }) => Promise<unknown[]>,
   acknowledge?: (input: {
     orgId: string;
@@ -145,7 +151,24 @@ export function createTenantDirectoryRoutes(
       return c.json({ error: "Forbidden" }, 403);
     }
     if (!purge) return c.json({ error: "Purge is not configured" }, 503);
-    return ok(c, await purge({ orgId: c.req.param("orgId"), actorId: operator.userId }));
+    // `state` tells a caller "finished" from "started, resume me" — the difference the old `{ purged }` could not express.
+    return ok(
+      c,
+      parsePurgeResult(await purge({ orgId: c.req.param("orgId"), actorId: operator.userId })),
+    );
+  });
+
+  /** Purge progress: which step a purge reached, its last error and timestamps. */
+  routes.get("/:orgId/purge", async (c) => {
+    const operator = await requirePlatformOperator(c);
+    if (operator instanceof Response) return operator;
+    if (!operator.permissions.includes(PERMISSIONS.RELEASES_PLATFORM_READ)) {
+      return c.json({ error: "Forbidden" }, 403);
+    }
+    if (!purgeStatus) return c.json({ error: "Purge status is not configured" }, 503);
+    const state = await purgeStatus({ orgId: c.req.param("orgId") });
+    // Null is a real answer: no purge has started for this tenant. "Nothing recorded" must not look like a purge in progress.
+    return ok(c, state === null ? null : parsePurgeState(state));
   });
 
   /** The tenant's release history, read from its own audit stream. */

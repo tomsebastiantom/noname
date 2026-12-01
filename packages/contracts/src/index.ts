@@ -319,3 +319,12 @@ export {
   scheduleViewDtoSchema,
 } from "./schedules";
 export { type TenantSlugResolution, tenantSlugResolutionSchema } from "./tenancy";
+export {
+  type PurgeResultDto,
+  type PurgeStateDto,
+  parsePurgeResult,
+  parsePurgeState,
+  purgeResultSchema,
+  purgeStateSchema,
+  purgeStepStateSchema,
+} from "./tenant-purge";

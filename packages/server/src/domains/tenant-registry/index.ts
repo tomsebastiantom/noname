@@ -14,7 +14,11 @@ export function createTenantDirectoryDomain(deps: {
   }) => Promise<{ status: "pass" | "block" | "unverified" | "missing"; reason?: string }>;
   rollback?: (input: { orgId: string; actorId: string }) => Promise<unknown>;
   softDelete?: (input: { orgId: string; actorId: string }) => Promise<{ status: string }>;
-  purge?: (input: { orgId: string; actorId: string }) => Promise<{ purged: boolean }>;
+  purge?: (input: {
+    orgId: string;
+    actorId: string;
+  }) => Promise<{ purged: boolean; state: unknown }>;
+  purgeStatus?: (input: { orgId: string }) => Promise<unknown>;
   history?: (input: { orgId: string; limit?: number }) => Promise<unknown[]>;
   acknowledge?: (input: {
     orgId: string;
@@ -34,6 +38,7 @@ export function createTenantDirectoryDomain(deps: {
       deps.rollback,
       deps.softDelete,
       deps.purge,
+      deps.purgeStatus,
       deps.history,
       deps.acknowledge,
     ),

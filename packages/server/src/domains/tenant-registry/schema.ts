@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { index, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { index, jsonb, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 
 /**
  * Tenant directory — the inventory a wave must consult before it can name an org.
@@ -27,6 +27,11 @@ export const tenantDirectory = pgTable(
     excludedReason: text("excluded_reason"),
     /** How far tenant creation got. Eligibility requires `ready`; see the provisioning RFC. */
     provisioningState: text("provisioning_state").notNull().default("pending"),
+    /**
+     * Purge progress (SRV-ID-07): which step a purge reached, the last batch it deleted, and the error that stopped it. Null until a purge
+     * starts. Recorded on the row the purge eventually removes, which is why the audit entry is written before that delete.
+     */
+    purgeState: jsonb("purge_state").$type<Record<string, unknown>>(),
     /** The platform org is in the directory so it can be recognised, never selected. */
     isPlatform: text("is_platform").notNull().default("false"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
