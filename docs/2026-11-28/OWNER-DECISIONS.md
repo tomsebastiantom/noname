@@ -36,7 +36,7 @@ which is the actual finding.
 
 **Recommend (a).** **Cost:** half a day if the bucket policy is ours to change (it is, per `deploy/`), plus one loader change.
 
-## 3. `BSDK-02` — the eight ignored `enabled` leaves (§44)
+## 3. `BSDK-02` — the six ignored `enabled` leaves (§44) — **DECIDED 2026-12-01: wire them**
 
 **Fixed:** the options bag accepts `analytics.errors.trace.performance.flags.replay.enabled`.
 **Not fixed:** nothing reads them, so "disable telemetry" does nothing.
@@ -45,8 +45,10 @@ which is the actual finding.
 - **(b) Remove the leaves** — the bag stops advertising a switch that never worked; breaking for anyone who set it.
 - **(c) Keep and document as reserved.** Honest for one release, still a trap.
 
-**Recommend (a) for the three that have a consumer today (analytics, errors, replay) and (b) for the rest**, because shipping a
-switch that does nothing is the same class of defect as a schema that cannot fail.
+**Decided (a), all six.** Every leaf disables its own subsystem: `analytics`, `errors`, `errors.breadcrumbsEnabled`,
+`performance`, `flags`, `replay`. The implementation builds the disabled stub instead of the real module, so "disable telemetry"
+becomes true per subsystem, each with a test that no request is made. `sdk.enabled` stays the master switch. Correction recorded: the
+finding said eight leaves; there are six, and `trace.enabled` already worked.
 
 ## 4. `VER-03` item 7 — can a vertical contribute permissions? (§47)
 
@@ -167,7 +169,7 @@ your go-ahead for the migration because it touches stored data (no destructive o
 **Recommend (b)** — the data plane is large enough that one transaction will time out; a tombstone makes "did it finish?" answerable.
 **Cost:** one round + an operator-facing status.
 
-## 14. `EVAL-08` — where eval gets its credentials (§31)
+## 14. `EVAL-08` — where eval gets its credentials (§31) — **DECIDED 2026-12-01: workload identity**
 
 **Fixed:** eval runs, results cache, jobs are observable.
 **Not fixed:** eval mints and caches machine credentials itself instead of receiving them from provisioning.
@@ -176,8 +178,11 @@ your go-ahead for the migration because it touches stored data (no destructive o
 - **(b) Eval keeps minting, but through the shared port** (no private cache).
 - **(c) Leave; eval is the only caller.**
 
-**Recommend (a)** — one mint path, one rotation story. **Cost:** one round; needs your confirmation that eval may not run before
-provisioning in your deployment order.
+**Decided (a'), the stronger form of (a):** the eval worker authenticates with **Kubernetes service-account identity**
+(`VAULT_AUTH_MODE=kubernetes`), provisioning keeps writing the tenant key, and no credential crosses a process boundary. The ordering
+question disappears: a tenant without a key yields `VaultSecretNotFoundError`, a clean retryable condition. Rationale, consequences and
+the accepted risk are in `ADR-EVAL-WORKLOAD-IDENTITY.md`. Remaining work: enforce the mode in production, delete the per-org AppRole
+map, add `serviceAccountName: noname-eval`, three tests.
 
 ---
 

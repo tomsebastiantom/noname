@@ -51,11 +51,13 @@ const INSTALL =
   /\binstall\b|workspace dependenc|dependenc(y|ies) (rule|on)|@noname\/\w+ does not depend/i;
 // An owner-authorised `pnpm install` removes the permission gate: the dependency is declared and linked, so what is left is code.
 const UNBLOCKED = /\*\*Unblocked \d{4}-\d{2}-\d{2}\*\*/;
+// A recorded decision removes the choice: the remainder is the code that implements it, so the row is plain work.
+const DECIDED = /\*\*Decided \d{4}-\d{2}-\d{2}/;
 const buckets = { operational: [], install: [], decision: [], work: [] };
 for (const row of partials) {
   const remainder = /Remaining:([\s\S]*)$/.exec(row.evidence)?.[1]?.trim() ?? "";
   if (OPERATIONAL.test(remainder)) buckets.operational.push(row.id);
-  else if (UNBLOCKED.test(remainder)) buckets.work.push(row.id);
+  else if (UNBLOCKED.test(remainder) || DECIDED.test(remainder)) buckets.work.push(row.id);
   else if (INSTALL.test(remainder)) buckets.install.push(row.id);
   else if (decisionOfId.has(row.id))
     buckets.decision.push(`${row.id} (§${decisionOfId.get(row.id)})`);
