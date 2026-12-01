@@ -49,7 +49,8 @@ export function createAssetsService(storage: DocumentStorage): AssetDocumentServ
 
     async findByHash(orgId, hash) {
       const found = await storage.findAssetByHash(orgId, hash);
-      return found ? (found as unknown as AssetDTO) : null;
+      // The same projection the other reads apply: a duplicate upload must not answer with un-enriched URLs.
+      return found ? enrichAssetUrls(found as unknown as AssetDTO) : null;
     },
 
     get: async (orgId, documentId) => {

@@ -110,6 +110,18 @@ export {
   registeredActivityTypeSchema,
 } from "./audiences";
 export {
+  type AssetDto,
+  assetDtoSchema,
+  assetsDtoSchema,
+  assetVariantDtoSchema,
+  type DocumentDto,
+  documentAssetRouteTable,
+  documentDtoSchema,
+  documentEnvironmentDtoSchema,
+  documentStatusDtoSchema,
+  documentTypeDtoSchema,
+} from "./documents";
+export {
   type EdgeSchemaResponse,
   type ExperienceAttribution,
   type ExperiencePreview,

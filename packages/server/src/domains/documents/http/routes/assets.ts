@@ -1,6 +1,8 @@
 import { PERMISSIONS } from "@noname/auth";
+import { documentAssetRouteTable } from "@noname/contracts";
 import type { Hono } from "hono";
 import { getOrgId } from "../../../../platform/org";
+import { parseWire } from "../../../../platform/parsed-response";
 import { created, deleted, notFound, ok } from "../../../../platform/respond";
 import { denyUnless } from "../../../auth/http/middleware";
 import type { AssetBinaryStorage } from "../../assets/binary";
@@ -30,7 +32,9 @@ export function registerAssetRoutes(
     const hash = sha256(bytes);
 
     const existing = await assets.findByHash(orgId, hash);
-    if (existing) return ok(c, existing);
+    if (existing) {
+      return ok(c, parseWire(documentAssetRouteTable.upload.response, existing, "document asset"));
+    }
 
     const baseKey = `${orgId}/${hash}/${sanitizeName(file.name)}`;
     const focalPoint = parseFocalPoint(form.focalPoint);
@@ -63,18 +67,26 @@ export function registerAssetRoutes(
       hash,
     };
     const createdAsset = await assets.create(orgId, input);
-    return created(c, createdAsset);
+    return created(
+      c,
+      parseWire(documentAssetRouteTable.upload.response, createdAsset, "document asset"),
+    );
   });
 
   routes.get("/assets", async (c) => {
     const orgId = getOrgId(c);
-    return ok(c, await assets.list(orgId));
+    return ok(
+      c,
+      parseWire(documentAssetRouteTable.list.response, await assets.list(orgId), "document assets"),
+    );
   });
 
   routes.get("/assets/:assetId", async (c) => {
     const orgId = getOrgId(c);
     const found = await assets.get(orgId, c.req.param("assetId"));
-    return found ? ok(c, found) : notFound(c);
+    return found
+      ? ok(c, parseWire(documentAssetRouteTable.get.response, found, "document asset"))
+      : notFound(c);
   });
 
   routes.put("/assets/:assetId", async (c) => {
@@ -87,7 +99,7 @@ export function registerAssetRoutes(
       focalPoint?: { x: number; y: number } | null;
     }>();
     const updated = await assets.update(orgId, c.req.param("assetId"), body);
-    return ok(c, updated);
+    return ok(c, parseWire(documentAssetRouteTable.update.response, updated, "document asset"));
   });
 
   routes.delete("/assets/:assetId", async (c) => {
@@ -103,6 +115,6 @@ export function registerAssetRoutes(
     if (denied) return denied;
     const orgId = getOrgId(c);
     const published = await assets.publish(orgId, c.req.param("assetId"));
-    return ok(c, published);
+    return ok(c, parseWire(documentAssetRouteTable.publish.response, published, "document asset"));
   });
 }

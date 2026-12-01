@@ -5,6 +5,8 @@ import {
   deficitOf,
   drift,
   readSnapshot,
+  TODO_UNCONTRACTED,
+  todoUncontractedCount,
   totals,
   unlistedContractedDomains,
 } from "../tools/route-contracts";
@@ -52,6 +54,22 @@ describe("route contracts", () => {
     expect(contractedDomainViolations()).toEqual([]);
     // And the reverse: a fully contracted domain missing from the list would mean the ratchet protects less than it claims.
     expect(unlistedContractedDomains()).toEqual([]);
+  });
+
+  it("lists only domains that actually have unvalidated responders", () => {
+    // A TODO entry for a fully contracted domain would be rot, and the visible count must match the census rather than be typed.
+    // TODO entries name the `http` directory, while the census keys files, so the deficit is summed under each prefix.
+    const deficitUnder = (prefix: string) =>
+      Object.entries(census())
+        .filter(([file]) => file.startsWith(prefix))
+        .reduce((sum, [, entry]) => sum + deficitOf(entry), 0);
+
+    const stale = TODO_UNCONTRACTED.filter((entry) => deficitUnder(entry.domain) === 0).map(
+      (entry) => entry.domain,
+    );
+
+    expect(stale).toEqual([]);
+    expect(todoUncontractedCount()).toBeGreaterThan(0);
   });
 
   it("leaves no file with a contract it no longer has", () => {

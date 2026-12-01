@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { countCasts, readAllowlist, totalCasts } from "../packages/client/tools/boundary-casts.ts";
 import {
   countPathLiterals,
   readSnapshot,
@@ -56,6 +57,9 @@ const literalsBefore = totalLiterals(readSnapshot());
 console.log(
   `routes: ${now.routes}, responders: ${now.responders}, validated: ${now.parsed}, ` +
     `unvalidated responders: ${deficitOf(now)}`,
+);
+console.log(
+  `client cast sites: ${totalCasts(countCasts())} (allowlist ${totalCasts(readAllowlist())})`,
 );
 console.log(`client /api path literals: ${literalsNow} (snapshot ${literalsBefore})`);
 console.log(
