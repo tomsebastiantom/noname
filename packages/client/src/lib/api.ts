@@ -213,6 +213,24 @@ export async function apiFetchDataOptional<T>(
   return body?.data ?? null;
 }
 
+/** `apiFetchDataOptional` + the contract: null when the endpoint is absent, a typed error when the payload drifted. */
+export async function apiFetchDataOptionalParsed<T>(
+  url: string,
+  schema: ResponseSchema<T>,
+  init: RequestInit = {},
+): Promise<T | null> {
+  const body = await apiFetchOptional<{ data?: unknown }>(url, init);
+  // "Absent" is one thing across the family: `apiFetchDataOptional` maps both `undefined` and `null` to null.
+  if (!body || body.data === undefined || body.data === null) return null;
+  try {
+    return schema.parse(body.data);
+  } catch (error) {
+    throw new Error(
+      `API response from ${url} did not match its contract: ${describeParseError(error)}`,
+    );
+  }
+}
+
 /** PUT/POST/DELETE with no response body. */
 export async function apiFetchVoid(url: string, init: RequestInit = {}): Promise<void> {
   await apiFetch<void>(url, init);

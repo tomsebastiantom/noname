@@ -17,7 +17,7 @@
   "packages/server/src/domains/analytics/http/routes/query.ts": {
     "routes": 5,
     "responders": 5,
-    "parsed": 0
+    "parsed": 1
   },
   "packages/server/src/domains/analytics/http/routes/replay.ts": {
     "routes": 2,

@@ -1,8 +1,9 @@
+import { MIN_AUDIENCE_SAMPLE_SIZE } from "@noname/contracts";
 import type { AudienceExperiencePerformanceBinding } from "../audiences/ports";
 import type { AudiencePerformanceReport } from "./ports";
 
 /** Minimum number of distinct exposed accounts before any experience metric is disclosed. */
-export const MIN_AUDIENCE_SAMPLE_SIZE = 10;
+export { MIN_AUDIENCE_SAMPLE_SIZE };
 
 export interface AudiencePerformanceSource {
   audienceKey: string;

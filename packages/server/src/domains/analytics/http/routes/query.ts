@@ -1,5 +1,7 @@
+import { audiencePerformanceRouteTable } from "@noname/contracts";
 import type { Hono } from "hono";
 import { parseLimitOffset } from "../../../../platform/pagination";
+import { parseWire } from "../../../../platform/parsed-response";
 import { ok } from "../../../../platform/respond";
 import { suppressSmallAudiencePerformance } from "../../audience-performance";
 import type { AnalyticsGroupBy } from "../../ports";
@@ -59,7 +61,10 @@ export function registerAnalyticsQueryRoutes(routes: Hono, deps: AnalyticsRouteD
 
     const bindings = await getAudiencePerformance({ orgId, audienceKey, ...range });
     const result = suppressSmallAudiencePerformance({ audienceKey, ...range, bindings });
-    return ok(c, result);
+    return ok(
+      c,
+      parseWire(audiencePerformanceRouteTable.performance.response, result, "audience performance"),
+    );
   });
 
   routes.get("/events", async (c) => {

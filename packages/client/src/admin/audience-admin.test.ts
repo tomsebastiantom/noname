@@ -1,4 +1,5 @@
 import { ADMIN_ROUTE_PERMISSIONS, matchesPermissionRule, PERMISSIONS } from "@noname/auth";
+import { audiencePerformanceSummarySchema } from "@noname/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { platformTemplateFromPath } from "../platform-routes";
 import {
@@ -11,12 +12,7 @@ import {
   isRegisteredPredicate,
 } from "./audience-authoring";
 import type { RegisteredActivityType } from "./audiences";
-import {
-  createAudienceVersion,
-  isAggregateAudienceMetrics,
-  listActivityTypes,
-  validateAudienceVersion,
-} from "./audiences";
+import { createAudienceVersion, listActivityTypes, validateAudienceVersion } from "./audiences";
 
 const paidActivity: RegisteredActivityType = {
   type: "commerce.order.paid",
@@ -182,17 +178,17 @@ describe("Audience admin surface", () => {
     expect(formatAttributionWindowDays(30)).toBe("30");
   });
 
-  it("accepts aggregate-only decision summaries and rejects identifiers or invalid rates", () => {
+  it("parses a well-formed aggregate summary (its invariants are tested with the contract)", () => {
     const summary = {
       audienceKey: "recent_buyer",
-      from: "2026-09-01T00:00:00.000Z",
-      to: "2026-09-30T00:00:00.000Z",
+      from: "2026-11-01T00:00:00.000Z",
+      to: "2026-11-30T00:00:00.000Z",
       rateLabel: "observational_not_causal",
       rateDenominator: "exposedAccountCount",
       minimumSampleSize: 10,
       bindings: [
         {
-          audienceDefinitionVersion: 2,
+          audienceDefinitionVersion: 1,
           bindingId: "binding-1",
           bindingVersion: 1,
           sampleStatus: "available",
@@ -204,59 +200,24 @@ describe("Audience admin surface", () => {
         },
       ],
     };
-    expect(isAggregateAudienceMetrics(summary)).toBe(true);
+
+    // The schema replaced a hand-written guard that also re-implemented the server's suppression policy. What it checks is
+    // the shape; the suppression invariants are the server's (and are tested there).
+    expect(audiencePerformanceSummarySchema.safeParse(summary).success).toBe(true);
     expect(
-      isAggregateAudienceMetrics({
+      audiencePerformanceSummarySchema.safeParse({
         ...summary,
-        bindings: [
-          {
-            ...summary.bindings[0],
-            sampleStatus: "insufficient_exposed_accounts",
-            servedDecisionCount: null,
-            renderedDecisionCount: null,
-            exposedAccountCount: null,
-            outcomeAccountCount: null,
-            outcomeRate: null,
-          },
-        ],
-      }),
-    ).toBe(true);
-    expect(
-      isAggregateAudienceMetrics({
-        ...summary,
-        bindings: [
-          {
-            ...summary.bindings[0],
-            sampleStatus: "insufficient_exposed_accounts",
-            servedDecisionCount: 1,
-          },
-        ],
-      }),
+        bindings: [{ ...summary.bindings[0], sampleStatus: "device" }],
+      }).success,
     ).toBe(false);
     expect(
-      isAggregateAudienceMetrics({
-        ...summary,
-        bindings: [{ ...summary.bindings[0], users: [{ userId: "must-not-appear" }] }],
-      }),
+      audiencePerformanceSummarySchema.safeParse({ ...summary, rateLabel: "causal" }).success,
     ).toBe(false);
     expect(
-      isAggregateAudienceMetrics({
+      audiencePerformanceSummarySchema.safeParse({
         ...summary,
-        bindings: [{ ...summary.bindings[0], outcomeRate: 1.2 }],
-      }),
-    ).toBe(false);
-    expect(
-      isAggregateAudienceMetrics({
-        ...summary,
-        bindings: [
-          {
-            ...summary.bindings[0],
-            renderedDecisionCount: 13,
-            exposedAccountCount: 14,
-            outcomeAccountCount: 14,
-          },
-        ],
-      }),
+        bindings: [{ ...summary.bindings[0], outcomeRate: "high" }],
+      }).success,
     ).toBe(false);
   });
 });

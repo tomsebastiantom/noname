@@ -16,6 +16,17 @@ export {
   traceSummaryDtosSchema,
 } from "./analytics-traces";
 export {
+  type AudienceBindingPerformance,
+  type AudiencePerformanceSampleStatus,
+  type AudiencePerformanceSummary,
+  audienceBindingPerformanceSchema,
+  audiencePerformanceRoutes,
+  audiencePerformanceRouteTable,
+  audiencePerformanceSampleStatusSchema,
+  audiencePerformanceSummarySchema,
+  MIN_AUDIENCE_SAMPLE_SIZE,
+} from "./audience-performance";
+export {
   AUDIENCE_KEY_PATTERN,
   type AudienceActivitySample,
   type AudienceCondition,

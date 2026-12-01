@@ -6,7 +6,6 @@ import {
   createAudienceVersion,
   createExperienceBinding,
   fetchAudiencePerformance,
-  isAggregateAudienceMetrics,
   listActivityTypes,
   listAudiences,
   listExperienceBindings,
@@ -139,10 +138,7 @@ export const audienceActions = {
     const { audienceKey } = params as { audienceKey: string };
     try {
       const summary = await fetchAudiencePerformance(audienceKey);
-      setState(
-        ADMIN_STATE.audiences.performance,
-        isAggregateAudienceMetrics(summary) ? summary : null,
-      );
+      setState(ADMIN_STATE.audiences.performance, summary);
     } catch (error) {
       setState(ADMIN_STATE.audiences.performance, null);
       // Performance is intentionally optional; an absent endpoint does not block admin work.
