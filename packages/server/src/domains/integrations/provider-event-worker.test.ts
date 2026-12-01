@@ -157,12 +157,12 @@ function stripeCheckoutEvent(
     connectionId: "connection-1",
     providerEventId: `evt-${eventType}`,
     eventType,
+    // Ingress stamps the provider's own time on the event (VER-08); the payload keeps its data object.
+    occurredAt: new Date(1_786_000_000 * 1000).toISOString(),
     payload: {
       client_reference_id: machineInstanceId,
       payment_intent: "pi-commerce-integration",
       payment_status: "paid",
-      // Stripe sends its own event time; the vertical records it instead of the clock (VER-08).
-      created: 1_786_000_000,
       amount_total: 2500,
       currency: "cad",
       metadata: {},

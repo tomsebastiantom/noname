@@ -174,6 +174,11 @@ type ProviderForwardedEvent = {
   providerEventId?: string;
   deliveryId?: string;
   eventType: string;
+  /**
+   * The provider's own event time (ISO string), filled by webhook ingress (VER-08). Structural, like the rest of this
+   * type: the vertical must not depend on `@noname/server`, and the wire type is a string because the event is queued.
+   */
+  occurredAt?: string;
   payload: Record<string, unknown>;
 };
 
@@ -344,13 +349,14 @@ type CommerceProviderEventMapping = {
  * retry rewrites when the customer paid. Absent is absent: the projection falls back to the persisted transition, which is
  * reproducible from stored data.
  */
-function providerEventTime(payload: Record<string, unknown>): string | undefined {
-  // One field, the one Stripe sends. An absent value stays absent: the projection falls back to the persisted transition
-  // rather than to a clock read.
-  const created = payload.created;
-  return typeof created === "number" && Number.isFinite(created)
-    ? new Date(created * 1000).toISOString()
-    : undefined;
+/**
+ * The provider's event time as an ISO string, or absent.
+ *
+ * Read from the event the ingress stamped (VER-08) rather than from `payload`: the payload here is the provider's data
+ * object, and for several event types it carries no time at all.
+ */
+function providerEventTime(event: ProviderForwardedEvent): string | undefined {
+  return event.occurredAt;
 }
 
 export function createCommerceProviderEventMappings(
@@ -393,7 +399,7 @@ export function createCommerceProviderEventMappings(
           readString(payload.payment_intent ?? payload.payment_reference) ?? event.providerEventId,
         amount: payload.amount_total ?? payload.amount,
         currency: payload.currency,
-        paidAt: normalizedEvent === "PAYMENT_SUCCEEDED" ? providerEventTime(payload) : undefined,
+        paidAt: normalizedEvent === "PAYMENT_SUCCEEDED" ? providerEventTime(event) : undefined,
         reason:
           normalizedEvent === "PAYMENT_FAILED"
             ? (readString(payload.payment_status ?? payload.status) ?? event.eventType)
@@ -465,9 +471,9 @@ export function createCommerceProviderEventMappings(
         paymentRef: readString(payload.payment_intent ?? payload.charge) ?? undefined,
         amount: payload.amount_refunded ?? payload.amount,
         currency: payload.currency,
-        // Reverted: `payload.created` on a refund event is the charge's creation instant, not the refund's, and no
-        // consumer reads this field yet. Giving refunds a real event time is a named remainder (VER-08).
-        refundedAt: confirmed ? new Date().toISOString() : undefined,
+        // The event carries its own instant now (ingress stamps it from the provider's event object), so this is the
+        // refund's time rather than the charge's — the reason this line reverted once already (VER-08).
+        refundedAt: confirmed ? providerEventTime(event) : undefined,
         reason: confirmed ? undefined : (status ?? event.eventType),
       },
       machineInstanceId,

@@ -1,34 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
-import { createCommerceProviderEventMappings } from "./capabilities";
 import { type CommerceEvidencePort, createCommerceOrderProjector } from "./order-projection";
 
 /**
- * VER-08: `paidAt` was stamped with `new Date()` during normalization and the projection *preferred* that stamp over the
- * persisted transition, so a replayed or retried webhook dated the order at processing time and rewrote business history.
+ * VER-08: the projection preferred a context stamp over the persisted transition, so a replayed or retried webhook dated
+ * the order at processing time and rewrote business history. The transition now wins, and the stamp is an explicit
+ * fallback.
  *
- * Two properties: normalization is deterministic and carries the provider's own time; the projection prefers what we
- * persisted over what the provider claims.
+ * (The normalization half — where the stamp comes from — is `payment-event-time.test.ts`.)
  */
-const mappings = createCommerceProviderEventMappings();
-
-function paidEvent(payload: Record<string, unknown>) {
-  return {
-    orgId: "org-1",
-    integrationId: "stripe",
-    connectionId: "conn-1",
-    providerEventId: "evt-1",
-    eventType: "checkout.session.completed",
-    payload: {
-      payment_status: "paid",
-      client_reference_id: "cart-1",
-      payment_intent: "pi-1",
-      amount_total: 2500,
-      currency: "cad",
-      ...payload,
-    },
-  };
-}
-
 function evidence(): CommerceEvidencePort & { appendRecord: ReturnType<typeof vi.fn> } {
   return {
     appendRecord: vi
@@ -47,12 +26,7 @@ function projectable(updatedAt: Date | null, paidAt: string | undefined) {
       id: "machine-1",
       machineName: "cart",
       currentState: "paid",
-      context: {
-        orderRef: "order-1",
-        paidAt,
-        checkoutAmount: 2500,
-        checkoutCurrency: "cad",
-      },
+      context: { orderRef: "order-1", paidAt, checkoutAmount: 2500, checkoutCurrency: "cad" },
       revision: 2,
       createdAt: new Date("2026-09-01T09:00:00.000Z"),
       updatedAt,
@@ -63,30 +37,6 @@ function projectable(updatedAt: Date | null, paidAt: string | undefined) {
     params: { paymentRef: "pi-1", amount: 2500, currency: "cad" },
   } as never;
 }
-
-describe("payment event time", () => {
-  it("carries the provider's own timestamp", () => {
-    const mapping = mappings.find((entry) => entry.eventType === "checkout.session.completed");
-    const normalized = mapping?.normalize(paidEvent({ created: 1_786_000_000 }));
-
-    expect(normalized?.params.paidAt).toBe(new Date(1_786_000_000 * 1000).toISOString());
-  });
-
-  it("is deterministic: two normalizations of one event agree", () => {
-    const mapping = mappings.find((entry) => entry.eventType === "checkout.session.completed");
-    const first = mapping?.normalize(paidEvent({ created: 1_786_000_000 }));
-    const second = mapping?.normalize(paidEvent({ created: 1_786_000_000 }));
-
-    // The old `new Date()` made these differ by however long the clock ticked between calls.
-    expect(first?.params.paidAt).toBe(second?.params.paidAt);
-  });
-
-  it("omits the stamp when the payload has no time, rather than reading the clock", () => {
-    const mapping = mappings.find((entry) => entry.eventType === "checkout.session.completed");
-
-    expect(mapping?.normalize(paidEvent({}))?.params.paidAt).toBeUndefined();
-  });
-});
 
 describe("order projection time", () => {
   it("prefers the persisted transition over the provider's stamp", async () => {

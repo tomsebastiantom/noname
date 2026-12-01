@@ -19,6 +19,13 @@ export interface ProviderForwardedEvent {
   providerEventId?: string;
   deliveryId?: string;
   eventType: string;
+  /**
+   * The provider's own event time as an ISO string, read from the envelope at ingress (VER-08).
+   *
+   * A string, not a `Date`: this event is serialized into the BullMQ job, and a `Date` would arrive as a string anyway —
+   * with `instanceof Date` false on the other side. The conversion happens once, here.
+   */
+  occurredAt?: string;
   payload: Record<string, unknown>;
 }
 
@@ -32,6 +39,8 @@ export interface NormalizedProviderEvent {
   event: string;
   params: Record<string, unknown>;
   machineInstanceId?: string;
+  /** Carried through from the forwarded event: the provider's own time, never a clock read (VER-08). */
+  occurredAt?: string;
 }
 
 export interface ProviderEventMapping {
@@ -47,6 +56,7 @@ export interface ProviderEventMapping {
     | "providerEventId"
     | "deliveryId"
     | "sourceEventType"
+    | "occurredAt"
   > | null;
 }
 
@@ -125,6 +135,7 @@ export function createProviderEventRegistry(mappings: ProviderEventMapping[] = [
         providerEventId: event.providerEventId,
         deliveryId: event.deliveryId,
         sourceEventType: event.eventType,
+        occurredAt: event.occurredAt,
       };
     },
   };

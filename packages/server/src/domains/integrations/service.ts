@@ -18,6 +18,7 @@ import type {
 } from "./ports";
 import { getProviderEventQueue } from "./provider-event-queue";
 import type { ProviderEventReceiptStore } from "./provider-event-receipts";
+import { readProviderEventTime } from "./provider-event-time";
 import type { ProviderEventMapping, ProviderForwardedEvent } from "./provider-events";
 import { proxyEndpointPath, proxyHeaders } from "./proxy-guard";
 
@@ -318,6 +319,8 @@ export function createIntegrationsService(deps: {
         providerEventId,
         deliveryId,
         eventType,
+        // The provider's event object carries the time; a non-forward body may carry it on the envelope.
+        occurredAt: readProviderEventTime(providerPayload, body),
         payload: eventPayload,
       } satisfies ProviderForwardedEvent;
       if (deps.providerEventReceipts) {
