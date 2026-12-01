@@ -327,4 +327,5 @@ export {
   purgeResultSchema,
   purgeStateSchema,
   purgeStepStateSchema,
+  tenantPurgeRouteTable,
 } from "./tenant-purge";

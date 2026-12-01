@@ -34,6 +34,13 @@ export function initialPurgeState(now: Date): PurgeState {
   };
 }
 
+/** The work a control-plane step does inside one transaction. */
+export interface PurgeTransaction {
+  deleteProvisioning(orgId: string): Promise<void>;
+  deleteDirectory(orgId: string): Promise<void>;
+  writeState(orgId: string, state: PurgeState): Promise<void>;
+}
+
 export interface PurgeSagaDeps {
   now(): Date;
   readState(orgId: string): Promise<PurgeState | null>;
@@ -52,8 +59,8 @@ export interface PurgeSagaDeps {
   /** Delete the ZITADEL org. `isGone` decides whether a thrown error means "already absent" (404/410) → success. */
   deleteIdpOrg(orgId: string): Promise<void>;
   isGone(error: unknown): boolean;
-  deleteProvisioning(orgId: string): Promise<void>;
-  deleteDirectory(orgId: string): Promise<void>;
+  /** Delete and record `done` in **one** transaction, so a crash between them cannot leave the two disagreeing. */
+  withTransaction<T>(orgId: string, work: (tx: PurgeTransaction) => Promise<T>): Promise<T>;
   /** Written **before** the directory row is removed, so the evidence outlives the row it describes. */
   audit(input: { orgId: string; actorId: string; slug: string }): Promise<void>;
   slug(orgId: string): Promise<string>;
@@ -112,11 +119,33 @@ export async function runPurgeSaga(
           if (!deps.isGone(cause)) throw cause;
         }
       } else if (step === "provisioning") {
-        await deps.deleteProvisioning(orgId);
+        const done: PurgeState = {
+          ...state,
+          steps: { ...state.steps, provisioning: "done" },
+          updatedAt: deps.now().toISOString(),
+        };
+        await deps.withTransaction(orgId, async (tx) => {
+          await tx.deleteProvisioning(orgId);
+          await tx.writeState(orgId, done);
+        });
+        state = done;
+        continue;
       } else {
-        // Evidence before removal: the audit row must not depend on the row it describes surviving.
-        await deps.audit({ orgId, actorId, slug: await deps.slug(orgId) });
-        await deps.deleteDirectory(orgId);
+        const done: PurgeState = {
+          ...state,
+          steps: { ...state.steps, directory: "done" },
+          updatedAt: deps.now().toISOString(),
+        };
+        const slug = await deps.slug(orgId);
+        await deps.withTransaction(orgId, async (tx) => {
+          // Order inside the transaction: audit, then record `done`, then delete. Writing the state after the delete would update zero
+          // rows (the row is what holds it) and report nothing.
+          await deps.audit({ orgId, actorId, slug });
+          await tx.writeState(orgId, done);
+          await tx.deleteDirectory(orgId);
+        });
+        state = done;
+        continue;
       }
 
       state = {

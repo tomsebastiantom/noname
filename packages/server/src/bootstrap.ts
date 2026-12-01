@@ -691,14 +691,24 @@ export async function createApp(): Promise<Hono> {
         /already gone|not found|\b(404|410)\b/i.test(
           cause instanceof Error ? cause.message : String(cause),
         ),
-      deleteProvisioning: async (tenantOrgId) => {
-        await db
-          .delete(tenantProvisioningTable)
-          .where(eq(tenantProvisioningTable.orgId, tenantOrgId));
-      },
-      deleteDirectory: async (tenantOrgId) => {
-        await db.delete(tenantDirectoryTable).where(eq(tenantDirectoryTable.orgId, tenantOrgId));
-      },
+      // The control-plane steps delete and record `done` in one transaction, so a crash between them cannot leave the two disagreeing.
+      withTransaction: (_tenantOrgId, work) =>
+        db.transaction(async (tx) =>
+          work({
+            deleteProvisioning: async (id) => {
+              await tx.delete(tenantProvisioningTable).where(eq(tenantProvisioningTable.orgId, id));
+            },
+            deleteDirectory: async (id) => {
+              await tx.delete(tenantDirectoryTable).where(eq(tenantDirectoryTable.orgId, id));
+            },
+            writeState: async (id, state) => {
+              await tx
+                .update(tenantDirectoryTable)
+                .set({ purgeState: state as unknown as Record<string, unknown> })
+                .where(eq(tenantDirectoryTable.orgId, id));
+            },
+          }),
+        ),
       audit: async ({ orgId: tenantOrgId, actorId: purgeActor, slug }) => {
         // Platform stream: the tenant's own stream is what is being removed.
         const platformOrgId = process.env.PLATFORM_ORG_ID?.trim();

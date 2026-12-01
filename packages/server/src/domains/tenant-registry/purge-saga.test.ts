@@ -3,6 +3,7 @@ import {
   initialPurgeState,
   type PurgeSagaDeps,
   type PurgeState,
+  type PurgeTransaction,
   purgeComplete,
   runPurgeSaga,
 } from "./purge-saga";
@@ -10,14 +11,30 @@ import {
 /**
  * `SRV-ID-07`: the purge resumes instead of repeating, and every step records where it stopped.
  *
- * The interesting failures are the ones the old straight-line version could not survive: a crash after the irreversible IdP delete, and a
- * documents table large enough that the delete must batch. Both are exercised here against fakes; the drizzle/ZITADEL wiring is in the
- * composition root and is not what this module decides.
+ * The failures that matter are the ones the old straight-line version could not survive: a crash after the irreversible IdP delete, a
+ * documents table big enough to need batching, and a control-plane step whose delete succeeded while its `done` write did not. The
+ * drizzle/ZITADEL wiring lives in the composition root; what is decided here is the order and the state machine.
  */
 const NOW = new Date("2026-12-01T12:00:00.000Z");
 
 function deps(overrides: Partial<PurgeSagaDeps> = {}) {
   let state: PurgeState | null = null;
+  const deleted: string[] = [];
+  const writes: PurgeState[] = [];
+
+  const tx: PurgeTransaction = {
+    deleteProvisioning: async () => {
+      deleted.push("provisioning");
+    },
+    deleteDirectory: async () => {
+      deleted.push("directory");
+    },
+    writeState: async (_orgId, next) => {
+      writes.push(next);
+      state = next;
+    },
+  };
+
   const d: PurgeSagaDeps = {
     now: () => NOW,
     readState: async () => state,
@@ -33,33 +50,36 @@ function deps(overrides: Partial<PurgeSagaDeps> = {}) {
     deleteDocumentsBatch: vi.fn(async () => ({ deleted: 0, lastId: null })),
     deleteIdpOrg: vi.fn(async () => undefined),
     isGone: (error) => (error as { status?: number }).status === 404,
-    deleteProvisioning: vi.fn(async () => undefined),
-    deleteDirectory: vi.fn(async () => undefined),
+    withTransaction: async (_orgId, work) => work(tx),
     audit: vi.fn(async () => undefined),
     slug: async () => "acme",
     ...overrides,
   };
-  return { d, state: () => state, setState: (next: PurgeState | null) => (state = next) };
+  return {
+    d,
+    state: () => state,
+    setState: (next: PurgeState | null) => (state = next),
+    deleted,
+    writes,
+  };
 }
 
 describe("purge saga", () => {
   it("runs every step in order and reports completion", async () => {
-    const { d } = deps();
+    const { d, deleted } = deps();
     const order: string[] = [];
     d.deleteIdpOrg = vi.fn(async () => {
       order.push("idp");
     });
-    d.deleteProvisioning = vi.fn(async () => {
-      order.push("provisioning");
-    });
-    d.deleteDirectory = vi.fn(async () => {
-      order.push("directory");
+    d.audit = vi.fn(async () => {
+      order.push("audit");
     });
 
     const state = await runPurgeSaga("org-1", "actor-1", d);
 
     expect(purgeComplete(state)).toBe(true);
-    expect(order).toEqual(["idp", "provisioning", "directory"]);
+    expect(order).toEqual(["idp", "audit"]);
+    expect(deleted).toEqual(["provisioning", "directory"]);
   });
 
   it("batches the documents delete and records progress between batches", async () => {
@@ -73,7 +93,6 @@ describe("purge saga", () => {
 
     const result = await runPurgeSaga("org-1", "actor-1", d, { batchSize: 2 });
 
-    // A full batch continues from the last id; the short batch ends the loop.
     expect(batch).toHaveBeenCalledTimes(2);
     expect(batch).toHaveBeenNthCalledWith(1, "org-1", null, 2);
     expect(batch).toHaveBeenNthCalledWith(2, "org-1", "doc-2", 2);
@@ -83,31 +102,47 @@ describe("purge saga", () => {
   });
 
   it("resumes after a failure at the IdP step instead of repeating the earlier work", async () => {
-    const { d, setState, state } = deps();
+    const { d, setState } = deps();
     d.deleteIdpOrg = vi.fn(async () => {
       throw new Error("ZITADEL is down");
     });
-
-    // Seed a state where documents already finished, as a crashed earlier run would have left it.
-    const seeded: PurgeState = {
+    setState({
       ...initialPurgeState(NOW),
       steps: { documents: "done", idp: "failed", provisioning: "pending", directory: "pending" },
       lastError: "ZITADEL is down",
-    };
-    setState(seeded);
+    });
 
     await expect(runPurgeSaga("org-1", "actor-1", d)).rejects.toThrow("ZITADEL is down");
     expect(d.deleteDocumentsBatch).not.toHaveBeenCalled();
-    expect(state()?.steps.idp).toBe("failed");
+  });
 
-    // Second attempt: the IdP answers "already gone", which must count as success and let the saga finish.
-    const { d: retry } = deps();
-    retry.deleteIdpOrg = vi.fn(async () => {
+  it("resumes at provisioning when the IdP step already finished", async () => {
+    const { d, setState, deleted } = deps();
+    setState({
+      ...initialPurgeState(NOW),
+      steps: { documents: "done", idp: "done", provisioning: "failed", directory: "pending" },
+      lastError: "constraint violation",
+    });
+
+    const state = await runPurgeSaga("org-1", "actor-1", d);
+
+    // No second IdP delete — the irreversible step is never repeated — and the run finishes from where it stopped.
+    expect(d.deleteIdpOrg).not.toHaveBeenCalled();
+    expect(deleted).toEqual(["provisioning", "directory"]);
+    expect(purgeComplete(state)).toBe(true);
+  });
+
+  it("treats an already-deleted IdP org as success", async () => {
+    const { d } = deps();
+    // A purge that died after the irreversible step leaves exactly this behind: the org is gone, the rows are not.
+    d.deleteIdpOrg = vi.fn(async () => {
       throw Object.assign(new Error("org not found"), { status: 404 });
     });
-    const finished = await runPurgeSaga("org-1", "actor-1", retry);
 
-    expect(purgeComplete(finished)).toBe(true);
+    const state = await runPurgeSaga("org-1", "actor-1", d);
+
+    expect(state.steps.idp).toBe("done");
+    expect(purgeComplete(state)).toBe(true);
   });
 
   it("writes the audit row before the directory row is removed", async () => {
@@ -116,13 +151,44 @@ describe("purge saga", () => {
     d.audit = vi.fn(async () => {
       order.push("audit");
     });
-    d.deleteDirectory = vi.fn(async () => {
-      order.push("delete");
-    });
+    d.withTransaction = async (_orgId, work) =>
+      work({
+        deleteProvisioning: async () => undefined,
+        deleteDirectory: async () => {
+          order.push("delete");
+        },
+        writeState: async () => undefined,
+      });
 
     await runPurgeSaga("org-1", "actor-1", d);
 
     expect(order).toEqual(["audit", "delete"]);
+  });
+
+  it("keeps the audit row when the directory delete fails", async () => {
+    const { d, setState, state } = deps();
+    const audit = vi.fn(async () => undefined);
+    d.audit = audit;
+    d.withTransaction = async (_orgId, work) =>
+      work({
+        deleteProvisioning: async () => undefined,
+        deleteDirectory: async () => {
+          throw new Error("deadlock detected");
+        },
+        writeState: async () => undefined,
+      });
+    setState({
+      ...initialPurgeState(NOW),
+      steps: { documents: "done", idp: "done", provisioning: "done", directory: "pending" },
+    });
+
+    await expect(runPurgeSaga("org-1", "actor-1", d)).rejects.toThrow("deadlock detected");
+
+    // Evidence outlives the row: the audit was written before the delete that failed, the failure is recorded, and the step is not
+    // marked done.
+    expect(audit).toHaveBeenCalledTimes(1);
+    expect(state()?.steps.directory).toBe("failed");
+    expect(state()?.lastError).toBe("deadlock detected");
   });
 
   it("does not start a step another runner owns", async () => {
@@ -134,7 +200,6 @@ describe("purge saga", () => {
 
     const state = await runPurgeSaga("org-1", "actor-1", d);
 
-    // Somebody else is purging: no IdP delete, and the recorded state is returned unchanged.
     expect(d.deleteIdpOrg).not.toHaveBeenCalled();
     expect(purgeComplete(state)).toBe(false);
   });

@@ -41,3 +41,20 @@ export function parsePurgeState(value: unknown): PurgeStateDto {
 export function parsePurgeResult(value: unknown): PurgeResultDto {
   return purgeResultSchema.parse(value);
 }
+
+/**
+ * The two purge routes, as descriptors — the shape every other admin surface uses (`analyticsRouteTable`), so the route validates through
+ * `parseWire` with a label instead of an ad-hoc helper. `status` is nullable: no recorded purge is a real answer.
+ */
+export const tenantPurgeRouteTable = {
+  status: {
+    method: "GET" as const,
+    path: "/api/platform/tenants/:orgId/purge",
+    response: purgeStateSchema.nullable(),
+  },
+  command: {
+    method: "POST" as const,
+    path: "/api/platform/tenants/:orgId/purge",
+    response: purgeResultSchema,
+  },
+} as const;
