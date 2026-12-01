@@ -333,3 +333,39 @@ workflow, no admin editor step, only schema tests), so this is pre-building a ga
 
 **Acceptance:** the seam can no longer be invoked without actor permissions; an unauthorised export fails closed with a visible reason; an
 authorised export in a test produces a row and a link; `PermissionKey` stays a closed union with the new member.
+
+---
+
+## I. `SRV-C-09` — tracing preload and request id on every log line
+
+**Decided:** option (a). Two defects, one round: instrumentation installs too late, and the request id exists but is unused.
+
+**Why the preload is required (not a style choice).** ESM evaluates every `import` before the first statement, so in
+`packages/server/src/index.ts` the call to `startTracing()` runs *after* `@hono/node-server`, `pg`, `ioredis` and the AWS SDK have been
+loaded and have captured their module references. OpenTelemetry patches at load time, so anything already loaded — and everything built by
+`createApp()` — escapes instrumentation. The missing spans are exactly the startup and first-burst ones.
+
+**Steps**
+
+1. `packages/server/src/tracing-preload.ts`: calls `startTracing()` at module scope; must be **no-throw** when tracing is not configured
+   (no OTLP endpoint reachable, missing env) so a missing collector can never prevent the server from starting — it logs and continues.
+   Keep `startTracing()` idempotent so the existing call sites stay harmless.
+2. Start scripts: `node --import ./dist/tracing-preload.js dist/index.js` for `start`, and the `tsx` equivalent for `dev`; same for
+   `worker.ts`. Both entrypoints, or the gap merely moves to the worker.
+3. Logger: a small `platform/logger.ts` that stamps every line with `requestId` (from the existing `AsyncLocalStorage`) and
+   `traceId`/`spanId` (from the active span when one exists). Replace the bare `console.error`/`console.log` calls in `platform/` first —
+   domains can follow without another decision, but the platform ones are where startup and request handling logs live.
+4. Span attribute: `requestIdMiddleware` sets `request.id` on the active span (when a span exists), so a trace can be searched by the id
+   the client was given.
+5. Tests: preload ordering (a sentinel module records that instrumentation initialized before the entry module's first line); a log line
+   produced inside a request carries the same id the response header returned; a request-scoped span carries `request.id`; the preload
+   does not throw when `OTEL_EXPORTER_OTLP_ENDPOINT` is unset or unreachable.
+6. Evidence (change-scoped): boot the API with the new start script, make one request, then open the admin traces surface
+   (`TRACES_VIEW` exists, "Jaeger-lite distributed traces in admin") and show a span for that request carrying `request.id`, plus the log
+   lines for the same id. Screenshot of the traces view and the log lines side by side.
+
+**Acceptance:** instrumentation is active before the app module loads; a request's logs, span and audit row share one id; a missing
+collector cannot stop the process; both entrypoints use the preload.
+
+**Risk, stated because it is the one that breaks deploys:** this changes startup order. The preload must fail open (log, continue), the
+start scripts are asserted by a smoke check, and the round's evidence must include a successful boot *without* a reachable collector.

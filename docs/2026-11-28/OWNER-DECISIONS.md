@@ -97,7 +97,7 @@ guards.
 **Recommend (c) then (a)** — the extraction is cheaper once `DurableRun` exists, and doing it first means moving the same files twice.
 This is the one item where "not yet" is a real answer.
 
-## 7. `SRV-C-09` — tracing preload and request ids (§29)
+## 7. `SRV-C-09` — tracing preload and request ids (§29) — **DECIDED 2026-12-01: real preload + id everywhere**
 
 **Fixed:** traces are emitted; spans exist.
 **Not fixed:** `startTracing()` runs in a module body after the imports it instruments are evaluated (no preload), and request ids
