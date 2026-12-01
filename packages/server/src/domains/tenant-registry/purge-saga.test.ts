@@ -3,7 +3,6 @@ import {
   initialPurgeState,
   type PurgeSagaDeps,
   type PurgeState,
-  type PurgeTransaction,
   purgeComplete,
   runPurgeSaga,
 } from "./purge-saga";
@@ -22,19 +21,6 @@ function deps(overrides: Partial<PurgeSagaDeps> = {}) {
   const deleted: string[] = [];
   const writes: PurgeState[] = [];
 
-  const tx: PurgeTransaction = {
-    deleteProvisioning: async () => {
-      deleted.push("provisioning");
-    },
-    deleteDirectory: async () => {
-      deleted.push("directory");
-    },
-    writeState: async (_orgId, next) => {
-      writes.push(next);
-      state = next;
-    },
-  };
-
   const d: PurgeSagaDeps = {
     now: () => NOW,
     readState: async () => state,
@@ -50,7 +36,11 @@ function deps(overrides: Partial<PurgeSagaDeps> = {}) {
     deleteDocumentsBatch: vi.fn(async () => ({ deleted: 0, lastId: null })),
     deleteIdpOrg: vi.fn(async () => undefined),
     isGone: (error) => (error as { status?: number }).status === 404,
-    withTransaction: async (_orgId, work) => work(tx),
+    commitControlStep: async (_orgId, step, next) => {
+      deleted.push(step);
+      writes.push(next);
+      state = next;
+    },
     audit: vi.fn(async () => undefined),
     slug: async () => "acme",
     ...overrides,
@@ -151,14 +141,11 @@ describe("purge saga", () => {
     d.audit = vi.fn(async () => {
       order.push("audit");
     });
-    d.withTransaction = async (_orgId, work) =>
-      work({
-        deleteProvisioning: async () => undefined,
-        deleteDirectory: async () => {
-          order.push("delete");
-        },
-        writeState: async () => undefined,
-      });
+    const commit = d.commitControlStep;
+    d.commitControlStep = async (orgId, step, state) => {
+      if (step === "directory") order.push("delete");
+      await commit(orgId, step, state);
+    };
 
     await runPurgeSaga("org-1", "actor-1", d);
 
@@ -169,14 +156,9 @@ describe("purge saga", () => {
     const { d, setState, state } = deps();
     const audit = vi.fn(async () => undefined);
     d.audit = audit;
-    d.withTransaction = async (_orgId, work) =>
-      work({
-        deleteProvisioning: async () => undefined,
-        deleteDirectory: async () => {
-          throw new Error("deadlock detected");
-        },
-        writeState: async () => undefined,
-      });
+    d.commitControlStep = async (_orgId, step) => {
+      if (step === "directory") throw new Error("deadlock detected");
+    };
     setState({
       ...initialPurgeState(NOW),
       steps: { documents: "done", idp: "done", provisioning: "done", directory: "pending" },

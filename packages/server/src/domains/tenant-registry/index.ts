@@ -1,4 +1,7 @@
-import { createTenantDirectoryRoutes } from "./http/api";
+import { createTenantDirectoryRoutes, type PurgeStatusView } from "./http/api";
+
+export type { PurgeStatusView };
+
 import type { TenantDirectoryService, TenantDirectoryStore } from "./ports";
 import { createTenantDirectoryService } from "./service";
 
@@ -18,7 +21,7 @@ export function createTenantDirectoryDomain(deps: {
     orgId: string;
     actorId: string;
   }) => Promise<{ purged: boolean; state: unknown }>;
-  purgeStatus?: (input: { orgId: string }) => Promise<unknown>;
+  purgeStatus?: (input: { orgId: string }) => Promise<PurgeStatusView>;
   history?: (input: { orgId: string; limit?: number }) => Promise<unknown[]>;
   acknowledge?: (input: {
     orgId: string;
@@ -32,15 +35,14 @@ export function createTenantDirectoryDomain(deps: {
   const service: TenantDirectoryService = createTenantDirectoryService(store);
   return {
     service,
-    routes: createTenantDirectoryRoutes(
-      service,
-      deps.verdict,
-      deps.rollback,
-      deps.softDelete,
-      deps.purge,
-      deps.purgeStatus,
-      deps.history,
-      deps.acknowledge,
-    ),
+    routes: createTenantDirectoryRoutes(service, {
+      verdict: deps.verdict,
+      rollback: deps.rollback,
+      softDelete: deps.softDelete,
+      purge: deps.purge,
+      purgeStatus: deps.purgeStatus,
+      history: deps.history,
+      acknowledge: deps.acknowledge,
+    }),
   };
 }

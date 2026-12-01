@@ -1,9 +1,9 @@
 import { PERMISSIONS } from "@noname/auth";
-import { tenantPurgeRouteTable } from "@noname/contracts";
+import { type PurgeStateDto, tenantPurgeRouteTable } from "@noname/contracts";
 import { Hono } from "hono";
 import { z } from "zod";
 import { parseWire } from "../../../platform/parsed-response";
-import { ok } from "../../../platform/respond";
+import { notFound, ok } from "../../../platform/respond";
 import { requirePlatformOperator } from "../../auth/http/middleware";
 import type { TenantDirectoryService } from "../ports";
 import { PROVISIONING_STATES } from "../provisioning/schema";
@@ -34,28 +34,43 @@ const upsertSchema = z.object({
  * service account's roles are not in the token — server-side grant resolution. Tenant admins get 403 here; the
  * tenant-facing `/api/tenants/*` routes stay as they are.
  */
-export function createTenantDirectoryRoutes(
-  directory: TenantDirectoryService,
-  verdict?: (input: {
-    orgId: string;
-    checksVersion?: string | null;
-  }) => Promise<{ status: "pass" | "block" | "unverified" | "missing"; reason?: string }>,
-  rollback?: (input: { orgId: string; actorId: string }) => Promise<unknown>,
-  softDelete?: (input: { orgId: string; actorId: string }) => Promise<{ status: string }>,
+/** Everything the directory routes may call, named once. Eight positional parameters invited silent swaps. */
+export interface TenantDirectoryRouteDeps {
+  verdict?: (input: { orgId: string; checksVersion?: string | null }) => Promise<{
+    status: "pass" | "block" | "unverified" | "missing";
+    reason?: string;
+  }>;
+  rollback?: (input: { orgId: string; actorId: string }) => Promise<unknown>;
+  softDelete?: (input: { orgId: string; actorId: string }) => Promise<{ status: string }>;
   purge?: (input: {
     orgId: string;
     actorId: string;
-  }) => Promise<{ purged: boolean; state: unknown }>,
-  /** Reads the recorded purge progress so an operator can see where a purge stopped (SRV-ID-07). */
-  purgeStatus?: (input: { orgId: string }) => Promise<unknown>,
-  history?: (input: { orgId: string; limit?: number }) => Promise<unknown[]>,
+  }) => Promise<{ purged: boolean; state: unknown }>;
+  /** Purge progress, including whether the tenant row still exists (SRV-ID-07). */
+  purgeStatus?: (input: { orgId: string }) => Promise<PurgeStatusView>;
+  history?: (input: { orgId: string; limit?: number }) => Promise<unknown[]>;
   acknowledge?: (input: {
     orgId: string;
     releaseId: string;
     reason: string;
     checksVersion?: string;
     actorId: string;
-  }) => Promise<{ recorded: true }>,
+  }) => Promise<{ recorded: true }>;
+}
+
+/**
+ * The status answer. Three cases, not one: the row exists (a purge may be pending/running/failed), or the row is gone and the platform
+ * audit says it was purged, or there is no record at all. A single null made the last two indistinguishable.
+ */
+export interface PurgeStatusView {
+  tenant: "present" | "purged" | "unknown";
+  /** The contract's shape, not a restatement of it. */
+  state: PurgeStateDto | null;
+}
+
+export function createTenantDirectoryRoutes(
+  directory: TenantDirectoryService,
+  deps: TenantDirectoryRouteDeps = {},
 ) {
   const routes = new Hono();
 
@@ -104,8 +119,13 @@ export function createTenantDirectoryRoutes(
       .safeParse(body);
     if (!parsed.success)
       return c.json({ error: "Invalid acknowledgement", details: parsed.error.flatten() }, 400);
-    if (!acknowledge) return c.json({ error: "Verdict acknowledgement is not configured" }, 503);
-    await acknowledge({ ...parsed.data, orgId: c.req.param("orgId"), actorId: operator.userId });
+    if (!deps.acknowledge)
+      return c.json({ error: "Verdict acknowledgement is not configured" }, 503);
+    await deps.acknowledge({
+      ...parsed.data,
+      orgId: c.req.param("orgId"),
+      actorId: operator.userId,
+    });
     return ok(c, { acknowledged: true });
   });
 
@@ -121,8 +141,8 @@ export function createTenantDirectoryRoutes(
     if (!operator.permissions.includes(PERMISSIONS.RELEASES_PLATFORM_WRITE)) {
       return c.json({ error: "Forbidden" }, 403);
     }
-    if (!rollback) return c.json({ error: "Rollback is not configured" }, 503);
-    return ok(c, await rollback({ orgId: c.req.param("orgId"), actorId: operator.userId }));
+    if (!deps.rollback) return c.json({ error: "Rollback is not configured" }, 503);
+    return ok(c, await deps.rollback({ orgId: c.req.param("orgId"), actorId: operator.userId }));
   });
 
   /**
@@ -135,8 +155,8 @@ export function createTenantDirectoryRoutes(
     if (!operator.permissions.includes(PERMISSIONS.RELEASES_PLATFORM_WRITE)) {
       return c.json({ error: "Forbidden" }, 403);
     }
-    if (!softDelete) return c.json({ error: "Delete is not configured" }, 503);
-    return ok(c, await softDelete({ orgId: c.req.param("orgId"), actorId: operator.userId }));
+    if (!deps.softDelete) return c.json({ error: "Delete is not configured" }, 503);
+    return ok(c, await deps.softDelete({ orgId: c.req.param("orgId"), actorId: operator.userId }));
   });
 
   /**
@@ -151,9 +171,9 @@ export function createTenantDirectoryRoutes(
     if (!operator.permissions.includes(PERMISSIONS.RELEASES_PLATFORM_WRITE)) {
       return c.json({ error: "Forbidden" }, 403);
     }
-    if (!purge) return c.json({ error: "Purge is not configured" }, 503);
+    if (!deps.purge) return c.json({ error: "Purge is not configured" }, 503);
     // `state` tells a caller "finished" from "started, resume me" — the difference the old `{ purged }` could not express.
-    const result = await purge({ orgId: c.req.param("orgId"), actorId: operator.userId });
+    const result = await deps.purge({ orgId: c.req.param("orgId"), actorId: operator.userId });
     return ok(c, parseWire(tenantPurgeRouteTable.command.response, result, "tenant purge"));
   });
 
@@ -164,10 +184,12 @@ export function createTenantDirectoryRoutes(
     if (!operator.permissions.includes(PERMISSIONS.RELEASES_PLATFORM_READ)) {
       return c.json({ error: "Forbidden" }, 403);
     }
-    if (!purgeStatus) return c.json({ error: "Purge status is not configured" }, 503);
-    const state = await purgeStatus({ orgId: c.req.param("orgId") });
-    // Null is a real answer: no purge has started for this tenant. "Nothing recorded" must not look like a purge in progress.
-    return ok(c, parseWire(tenantPurgeRouteTable.status.response, state, "tenant purge status"));
+    if (!deps.purgeStatus) return c.json({ error: "Purge status is not configured" }, 503);
+    const status = await deps.purgeStatus({ orgId: c.req.param("orgId") });
+    // Three cases, not one: a row with its state, a row removed by a purge (the platform audit says so), and no record at all — the
+    // last is a 404, because answering 200 with `null` made "never started" and "already gone" indistinguishable (SRV-ID-07).
+    if (status.tenant === "unknown") return notFound(c);
+    return ok(c, parseWire(tenantPurgeRouteTable.status.response, status, "tenant purge status"));
   });
 
   /** The tenant's release history, read from its own audit stream. */
@@ -177,8 +199,8 @@ export function createTenantDirectoryRoutes(
     if (!operator.permissions.includes(PERMISSIONS.RELEASES_PLATFORM_READ)) {
       return c.json({ error: "Forbidden" }, 403);
     }
-    if (!history) return c.json({ error: "History is not configured" }, 503);
-    return ok(c, await history({ orgId: c.req.param("orgId"), limit: 50 }));
+    if (!deps.history) return c.json({ error: "History is not configured" }, 503);
+    return ok(c, await deps.history({ orgId: c.req.param("orgId"), limit: 50 }));
   });
 
   routes.get("/:orgId/verdict", async (c) => {
@@ -187,13 +209,13 @@ export function createTenantDirectoryRoutes(
     if (!operator.permissions.includes(PERMISSIONS.RELEASES_PLATFORM_READ)) {
       return c.json({ error: "Forbidden" }, 403);
     }
-    if (!verdict) return c.json({ error: "Verdict lookup is not configured" }, 503);
+    if (!deps.verdict) return c.json({ error: "Verdict lookup is not configured" }, 503);
 
     const entry = await directory.get(c.req.param("orgId"));
     if (!entry) return c.json({ error: "Unknown tenant" }, 404);
 
     const checksVersion = c.req.query("checksVersion")?.trim() || null;
-    const result = await verdict({ orgId: entry.orgId, checksVersion });
+    const result = await deps.verdict({ orgId: entry.orgId, checksVersion });
     return ok(c, { orgId: entry.orgId, checksVersion, ...result });
   });
 

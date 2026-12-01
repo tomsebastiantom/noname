@@ -691,24 +691,24 @@ export async function createApp(): Promise<Hono> {
         /already gone|not found|\b(404|410)\b/i.test(
           cause instanceof Error ? cause.message : String(cause),
         ),
-      // The control-plane steps delete and record `done` in one transaction, so a crash between them cannot leave the two disagreeing.
-      withTransaction: (_tenantOrgId, work) =>
-        db.transaction(async (tx) =>
-          work({
-            deleteProvisioning: async (id) => {
-              await tx.delete(tenantProvisioningTable).where(eq(tenantProvisioningTable.orgId, id));
-            },
-            deleteDirectory: async (id) => {
-              await tx.delete(tenantDirectoryTable).where(eq(tenantDirectoryTable.orgId, id));
-            },
-            writeState: async (id, state) => {
-              await tx
-                .update(tenantDirectoryTable)
-                .set({ purgeState: state as unknown as Record<string, unknown> })
-                .where(eq(tenantDirectoryTable.orgId, id));
-            },
-          }),
-        ),
+      // The control-plane steps delete and record `done` in one transaction, and the transaction lives here rather than being handed
+      // to the saga as a callback: every other adapter in this repo owns its own.
+      commitControlStep: async (tenantOrgId, step, state) =>
+        db.transaction(async (tx) => {
+          await tx
+            .update(tenantDirectoryTable)
+            .set({ purgeState: state as unknown as Record<string, unknown> })
+            .where(eq(tenantDirectoryTable.orgId, tenantOrgId));
+          if (step === "provisioning") {
+            await tx
+              .delete(tenantProvisioningTable)
+              .where(eq(tenantProvisioningTable.orgId, tenantOrgId));
+          } else {
+            await tx
+              .delete(tenantDirectoryTable)
+              .where(eq(tenantDirectoryTable.orgId, tenantOrgId));
+          }
+        }),
       audit: async ({ orgId: tenantOrgId, actorId: purgeActor, slug }) => {
         // Platform stream: the tenant's own stream is what is being removed.
         const platformOrgId = process.env.PLATFORM_ORG_ID?.trim();
@@ -804,7 +804,28 @@ export async function createApp(): Promise<Hono> {
       return { status: "deleted" };
     },
     purge: async ({ orgId, actorId }) => purgeTenant(orgId, actorId),
-    purgeStatus: async ({ orgId }) => readPurgeState(orgId),
+    purgeStatus: async ({ orgId }) => {
+      const state = await readPurgeState(orgId);
+      const entry = await tenantDirectory.service.get(orgId);
+      if (entry) return { tenant: "present" as const, state };
+      // The row is gone. A purge removes it, so "gone" and "purged" are the same fact — but only if the platform audit says so;
+      // otherwise the org is simply unknown, and reporting it as purged would invent a history.
+      const platformOrgId = process.env.PLATFORM_ORG_ID?.trim();
+      if (!platformOrgId) return { tenant: "unknown" as const, state: null };
+      const purged =
+        (
+          await evidence.service.listAuditAcross({
+            orgId: platformOrgId,
+            action: "platform.tenant.purged",
+            // Filtered by the adapter: reading the newest N purges platform-wide would answer "unknown" for any tenant purged before them.
+            subjectId: orgId,
+            limit: 1,
+          })
+        ).length > 0;
+      return purged
+        ? { tenant: "purged" as const, state: null }
+        : { tenant: "unknown" as const, state: null };
+    },
     history: async (input) =>
       evidence.service.listAuditAcross({
         orgId: input.orgId,

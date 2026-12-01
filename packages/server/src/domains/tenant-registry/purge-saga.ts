@@ -34,13 +34,6 @@ export function initialPurgeState(now: Date): PurgeState {
   };
 }
 
-/** The work a control-plane step does inside one transaction. */
-export interface PurgeTransaction {
-  deleteProvisioning(orgId: string): Promise<void>;
-  deleteDirectory(orgId: string): Promise<void>;
-  writeState(orgId: string, state: PurgeState): Promise<void>;
-}
-
 export interface PurgeSagaDeps {
   now(): Date;
   readState(orgId: string): Promise<PurgeState | null>;
@@ -59,8 +52,15 @@ export interface PurgeSagaDeps {
   /** Delete the ZITADEL org. `isGone` decides whether a thrown error means "already absent" (404/410) → success. */
   deleteIdpOrg(orgId: string): Promise<void>;
   isGone(error: unknown): boolean;
-  /** Delete and record `done` in **one** transaction, so a crash between them cannot leave the two disagreeing. */
-  withTransaction<T>(orgId: string, work: (tx: PurgeTransaction) => Promise<T>): Promise<T>;
+  /**
+   * Delete the step's control-plane row and record `done` in **one** transaction. The transaction lives in the adapter that owns the
+   * tables, which is where the rest of this repo keeps it; the saga only decides when it runs.
+   */
+  commitControlStep(
+    orgId: string,
+    step: "provisioning" | "directory",
+    state: PurgeState,
+  ): Promise<void>;
   /** Written **before** the directory row is removed, so the evidence outlives the row it describes. */
   audit(input: { orgId: string; actorId: string; slug: string }): Promise<void>;
   slug(orgId: string): Promise<string>;
@@ -124,10 +124,7 @@ export async function runPurgeSaga(
           steps: { ...state.steps, provisioning: "done" },
           updatedAt: deps.now().toISOString(),
         };
-        await deps.withTransaction(orgId, async (tx) => {
-          await tx.deleteProvisioning(orgId);
-          await tx.writeState(orgId, done);
-        });
+        await deps.commitControlStep(orgId, "provisioning", done);
         state = done;
         continue;
       } else if (step === "directory") {
@@ -137,14 +134,10 @@ export async function runPurgeSaga(
           updatedAt: deps.now().toISOString(),
         };
         const slug = await deps.slug(orgId);
-        await deps.withTransaction(orgId, async (tx) => {
-          // Order: audit, then record `done`, then delete. Writing the state after the delete would update zero rows (the row is what
-          // holds it). The audit goes through the evidence service's own client, not this transaction — it is written *before* the delete,
-          // so a rollback can duplicate a record but can never lose one.
-          await deps.audit({ orgId, actorId, slug });
-          await tx.writeState(orgId, done);
-          await tx.deleteDirectory(orgId);
-        });
+        // The audit goes through the evidence service's own client, outside the transaction: written before the delete, so a rollback can
+        // duplicate a record but can never lose one.
+        await deps.audit({ orgId, actorId, slug });
+        await deps.commitControlStep(orgId, "directory", done);
         state = done;
         continue;
       }

@@ -36,8 +36,13 @@ describe("tenant purge wiring", () => {
     expect(body).toContain("already gone|not found");
   });
 
-  it("records purge progress on the directory row", () => {
-    expect(source).toContain("purgeState: state as unknown as Record<string, unknown>");
-    expect(source).toContain("purgeStatus: async ({ orgId }) => readPurgeState(orgId)");
+  it("records purge progress on the directory row and exposes it", () => {
+    const wiring = source.replace(/\s+/g, " ");
+    // The write lives inside the transaction seam, which is where the delete is too.
+    expect(wiring).toContain("commitControlStep:");
+    expect(wiring).toContain("purgeState: state as unknown as Record<string, unknown>");
+    // And the status route reads it, distinguishing present / purged / unknown rather than answering one null for all three.
+    expect(wiring).toContain("purgeStatus: async ({ orgId }) =>");
+    expect(wiring).toContain('tenant: "purged" as const');
   });
 });

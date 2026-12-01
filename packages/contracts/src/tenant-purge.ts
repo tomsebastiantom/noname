@@ -24,6 +24,15 @@ export const purgeStateSchema = z.object({
   lastError: z.string().optional(),
 });
 
+/**
+ * The status answer. `tenant` distinguishes what a nullable state could not: a row that exists (a purge may be pending, running or failed),
+ * a row that is gone because it was purged (the platform audit proves it), and no record at all — which the route answers 404.
+ */
+export const purgeStatusSchema = z.object({
+  tenant: z.enum(["present", "purged"]),
+  state: purgeStateSchema.nullable(),
+});
+
 export const purgeResultSchema = z.object({
   /** True only when every step finished. */
   purged: z.boolean(),
@@ -42,7 +51,7 @@ export const tenantPurgeRouteTable = {
   status: {
     method: "GET" as const,
     path: "/api/platform/tenants/:orgId/purge",
-    response: purgeStateSchema.nullable(),
+    response: purgeStatusSchema,
   },
   command: {
     method: "POST" as const,
