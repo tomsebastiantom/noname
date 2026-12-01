@@ -6,11 +6,18 @@ export type ClassifiedStatement = {
   sql: string;
   class: MigrationClass;
   reason: string;
+  /**
+   * True when the statement is not safe to apply unattended: it either locks writes (non-concurrent index build) or needs data before it can
+   * succeed (NOT NULL column without a default). Separate from `class` so existing report consumers keep working.
+   */
+  unsafe: boolean;
 };
 
 export type MigrationReport = {
   statements: ClassifiedStatement[];
   destructive: number;
+  /** Count of `unsafe` statements — what the release gate refuses. */
+  unsafe: number;
   promotable: boolean;
 };
 
@@ -55,17 +62,36 @@ export function splitMigrationStatements(sql: string): string[] {
     .map((statement) => statement.replace(/;+\s*$/, ""));
 }
 
-export function classifyStatement(sql: string): { class: MigrationClass; reason: string } {
+const NOT_NULL_WITHOUT_DEFAULT = /\badd\s+column\b[\s\S]*\bnot\s+null\b(?!\s+default)/i;
+const NON_CONCURRENT_INDEX = /^create\s+(unique\s+)?index\b(?!\s+concurrently)/i;
+// A unique index built non-concurrently also blocks writes; both non-CONCURRENTLY forms are flagged by the same check.
+
+export function classifyStatement(sql: string): {
+  class: MigrationClass;
+  reason: string;
+  unsafe: boolean;
+} {
   for (const rule of DESTRUCTIVE) {
-    if (rule.pattern.test(sql)) return { class: "destructive", reason: rule.reason };
+    if (rule.pattern.test(sql)) return { class: "destructive", reason: rule.reason, unsafe: true };
+  }
+  // Ordered before EXPAND: these match `ADD COLUMN` / `CREATE INDEX` too, and the narrower answer is the true one.
+  if (NOT_NULL_WITHOUT_DEFAULT.test(sql)) {
+    return {
+      class: "backfill",
+      reason: "ADD COLUMN NOT NULL (needs DEFAULT or backfill)",
+      unsafe: true,
+    };
+  }
+  if (NON_CONCURRENT_INDEX.test(sql)) {
+    return { class: "expand", reason: "CREATE INDEX (not CONCURRENTLY)", unsafe: true };
   }
   for (const rule of EXPAND) {
-    if (rule.pattern.test(sql)) return { class: "expand", reason: rule.reason };
+    if (rule.pattern.test(sql)) return { class: "expand", reason: rule.reason, unsafe: false };
   }
   for (const rule of BACKFILL) {
-    if (rule.pattern.test(sql)) return { class: "backfill", reason: rule.reason };
+    if (rule.pattern.test(sql)) return { class: "backfill", reason: rule.reason, unsafe: false };
   }
-  return { class: "unknown", reason: "unclassified statement" };
+  return { class: "unknown", reason: "unclassified statement", unsafe: true };
 }
 
 export function classifyMigration(file: string, sql: string): ClassifiedStatement[] {
@@ -82,5 +108,6 @@ export function classifyMigrations(
 ): MigrationReport {
   const statements = files.flatMap(({ file, sql }) => classifyMigration(file, sql));
   const destructive = statements.filter((statement) => statement.class === "destructive").length;
-  return { statements, destructive, promotable: destructive === 0 };
+  const unsafe = statements.filter((statement) => statement.unsafe).length;
+  return { statements, destructive, unsafe, promotable: destructive === 0 };
 }
