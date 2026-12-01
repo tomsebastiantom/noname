@@ -13,6 +13,7 @@ function mapRow(row: typeof tenantDirectory.$inferSelect): TenantDirectoryEntry 
     region: row.region,
     excludedReason: row.excludedReason,
     provisioningState: row.provisioningState as TenantDirectoryEntry["provisioningState"],
+    purgeState: row.purgeState ?? null,
     isPlatform: row.isPlatform === "true",
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,

@@ -9,6 +9,8 @@ export type TenantDirectoryEntry = {
   excludedReason: string | null;
   provisioningState: "pending" | "in_progress" | "ready" | "failed";
   isPlatform: boolean;
+  /** Recorded purge progress (SRV-ID-07); null until a purge starts. */
+  purgeState: unknown;
   createdAt: Date;
   updatedAt: Date;
 };

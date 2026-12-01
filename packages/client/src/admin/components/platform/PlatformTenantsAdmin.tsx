@@ -11,7 +11,7 @@ import type { ComponentCtx } from "../../../core/components/types";
  * (spec-driven-ui checklist). Copy that belongs to the product lives in the layout document's props.
  */
 type TenantRow = { orgId: string; slug: string; status: string; plan: string | null };
-type RowState = { provisioning: string; verdict: string };
+type RowState = { provisioning: string; verdict: string; purge: string };
 type HistoryEvent = {
   action: string;
   recordedAt: string;
@@ -117,6 +117,7 @@ export function PlatformTenantsAdmin({ props }: Readonly<ComponentCtx<PlatformTe
               <th className="py-1">Status</th>
               <th className="py-1">Provisioning</th>
               <th className="py-1">Verdict</th>
+              <th className="py-1">Purge</th>
               <th className="py-1">Release</th>
               <th className="py-1">Invite admin</th>
             </tr>
@@ -133,6 +134,10 @@ export function PlatformTenantsAdmin({ props }: Readonly<ComponentCtx<PlatformTe
                     <td className="py-1">{tenant.slug}</td>
                     <td className="py-1">{tenant.status}</td>
                     <td className="py-1">{state?.provisioning ?? "…"}</td>
+                    <td className="py-1">
+                      {/* Where a purge stopped, or none/done (SRV-ID-07) — the operator-facing half of the saga. */}
+                      {state?.purge ?? "…"}
+                    </td>
                     <td className="py-1">
                       {state?.verdict ?? "…"}
                       {state?.verdict === "unverified" ? (

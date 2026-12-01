@@ -9,8 +9,41 @@ import type { CatalogActionHandler } from "./types";
  * through an action handler that writes to `$state`, and the component renders what it reads. That keeps one place
  * where the console talks to the API, and keeps the copy/behaviour in the layout document.
  */
-type TenantRow = { orgId: string; slug: string; status: string; plan: string | null };
-type TenantState = { provisioning: string; verdict: string };
+type TenantRow = {
+  orgId: string;
+  slug: string;
+  status: string;
+  plan: string | null;
+  /** Recorded purge progress (SRV-ID-07); null until a purge starts. */
+  purgeState?: {
+    steps: Record<string, string>;
+    lastError?: string;
+  } | null;
+};
+
+/** One line per tenant: "none", "done", or the step that stopped the purge. */
+function purgeSummary(state: TenantRow["purgeState"]): string {
+  if (!state) return "none";
+  const steps: string[] = ["documents", "idp", "provisioning", "directory"];
+  const stuck = steps.find(
+    (step) => state.steps[step] === "failed" || state.steps[step] === "running",
+  );
+  if (stuck) {
+    const suffix = state.lastError ? `: ${state.lastError}` : "";
+    return `${stuck} ${state.steps[stuck]}${suffix}`;
+  }
+  return steps.every((step) => state.steps[step] === "done") ? "done" : "in progress";
+}
+
+export { purgeSummary };
+
+type TenantState = { provisioning: string; verdict: string; purge: string };
+
+/** Catalog action parameters arrive untyped; this is the one place the shape is asserted. */
+function orgIdOf(params: unknown): string | undefined {
+  const value = (params as { orgId?: unknown }).orgId;
+  return typeof value === "string" && value ? value : undefined;
+}
 
 const STATE = ADMIN_STATE.platform;
 
@@ -37,6 +70,7 @@ async function loadRows(setState: (path: string, value: unknown) => void): Promi
           // No provisioning record means the tenant predates the feature: a state, not a failure.
           provisioning: provisioning?.state ?? "unknown",
           verdict: verdict?.status ?? "unknown",
+          purge: purgeSummary(tenant.purgeState ?? null),
         };
       }),
     );
@@ -147,7 +181,7 @@ export const platformActions = {
 
   /** Soft delete: hidden from the console, restorable inside the retention window. */
   deletePlatformTenant: (async (params, setState) => {
-    const { orgId } = params as { orgId?: string };
+    const orgId = orgIdOf(params);
     if (!orgId) return;
     try {
       await apiFetchVoid(`/api/platform/tenants/${orgId}`, { method: "DELETE" });
@@ -177,7 +211,7 @@ export const platformActions = {
   }) satisfies CatalogActionHandler,
 
   rollbackPlatformTenant: (async (params, setState) => {
-    const { orgId } = params as { orgId?: string };
+    const orgId = orgIdOf(params);
     if (!orgId) return;
     try {
       await apiFetchVoid(`/api/platform/tenants/${orgId}/rollback`, { method: "POST" });
@@ -190,7 +224,7 @@ export const platformActions = {
   }) satisfies CatalogActionHandler,
 
   loadPlatformTenantHistory: (async (params, setState) => {
-    const { orgId } = params as { orgId?: string };
+    const orgId = orgIdOf(params);
     if (!orgId) return;
     try {
       const events = await apiFetchData<
