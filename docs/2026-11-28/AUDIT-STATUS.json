@@ -141,7 +141,7 @@
   ],
   "CLI-09": [
     "OPEN",
-    "Parked 2026-11-29 (decision section 33): `@noname/contracts` is imported once against 203 `apiFetch` sites and 38 hand-declared payload types; adopting it is a multi-round sweep of client call sites."
+    "Parked 2026-11-29 (decision section 33): `@noname/contracts` is imported once against 203 `apiFetch` sites and 38 hand-declared payload types; adopting it is a multi-round sweep of client call sites. **No owner decision needed (2026-12-01): plain work, sequenced.** The only question §33 raised was scope, and the goal already answers it: adopting contracts in the client is the other half of `CON-01`, so it proceeds as that work — slice 1 takes the three payloads that already have server-side contract equivalents (tenant bootstrap, content entry, flag), then admin envelopes, then one domain per round. 203 `apiFetch` sites and 38 hand-declared payload types are the size of the job, not a trade-off for the owner to settle."
   ],
   "CLI-10": [
     "PARTIAL",
@@ -365,7 +365,7 @@
   ],
   "SHD-01": [
     "OPEN",
-    "Parked 2026-11-29 (decision section 21): moving the comms-provider vocabulary to `@noname/contracts` needs catalog to gain that workspace dependency, which requires an install this run does not perform."
+    "Parked 2026-11-29 (decision section 21): moving the comms-provider vocabulary to `@noname/contracts` needs catalog to gain that workspace dependency, which requires an install this run does not perform. **No owner decision needed (2026-12-01): the finding's own recommendation is the settled answer.** A provider vocabulary is a contract, not kernel code, and the repo's placement rule says so; option (b) leaves the finding standing and (c) is a re-export shim, which the rules forbid. The park was purely the install (`catalog` needed `@noname/contracts`), now authorised. Work: move `COMMS_PROVIDERS` / `CommsProviderName` / `isCommsProviderName` into `@noname/contracts`, delete the `shared` copy with no re-export, update catalog/client/server imports, add the catalog dependency, and add a guard that no provider list is declared outside contracts."
   ],
   "SHD-02": [
     "PARTIAL",
@@ -741,7 +741,7 @@
   ],
   "WRK-06": [
     "OPEN",
-    "Parked 2026-11-29 (decision section 36): the edge re-declares `EdgeSchemaPayload` and casts `body.data` because `@noname/workers` does not depend on `@noname/contracts`; adding it needs an install."
+    "Parked 2026-11-29 (decision section 36): the edge re-declares `EdgeSchemaPayload` and casts `body.data` because `@noname/workers` does not depend on `@noname/contracts`; adding it needs an install. **No owner decision needed (2026-12-01): unblocked work.** It was parked only because `@noname/workers` could not gain `@noname/contracts` without an install — authorised 2026-12-01. The work is: declare the dependency, link it offline, delete the local `EdgeSchemaPayload` copy in `routes/storefront.ts`, and replace the `as` cast with a contract parse so the worker validates what it caches instead of asserting it. This corrects the earlier characterisation as a \"worker role/queue split\", which was a misreading of the row."
   ],
   "WRK-07": [
     "FIXED",

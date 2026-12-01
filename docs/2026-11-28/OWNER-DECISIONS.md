@@ -232,3 +232,18 @@ importing a permission constant drags in transport policy, and each call site pi
 20 s, jwks 5 s, provider 15 s). `auth` imports from it and stops re-exporting, so a stale import fails loudly. Rejected: moving it into
 `shared` (contradicts `shared/README.md`'s own placement rule) and a subpath import from auth (keeps client and workers depending on identity
 just to make an HTTP call). The install that parked this is authorised, so nothing blocks it. Steps in `PLAN-DECIDED-WORK.md` §N.
+
+---
+
+## Still genuinely open (2)
+
+| finding | question | recommendation |
+|---|---|---|
+| `SEED-01` §34 | how the commerce seeder writes demo evidence: (a) move it into a server-side script run after seeding (two-command runbook), (b) add a narrow internal evidence endpoint that exists only for seeding, (c) keep the direct DB connection and document it | **(a)** — keeps the seeder API-only and adds no production write path that exists only for demos; the cost is one extra command in the runbook |
+| `SRV-EX-01` §53 | `DurableRun`: (a) one port + one table, (b) one port over the existing tables with a shared status vocabulary, (c) only align vocabularies | **(b)** — makes "claim / checkpoint / finish / cancel" one contract without a destructive migration; (a) later if anything ever queries across run kinds |
+
+## Reclassified as work, no decision needed (2026-12-01)
+
+`CLI-09` (contracts in the client — it *is* the client half of `CON-01`), `WRK-06` (add the contracts dependency, delete the duplicated edge
+payload, parse instead of cast), `SHD-01` (move the comms-provider vocabulary to contracts — the only alternatives are a standing finding or a
+forbidden shim), `AUTH-05` (decided: separate `@noname/http`).
