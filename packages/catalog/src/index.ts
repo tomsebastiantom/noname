@@ -1,3 +1,11 @@
+import { isRendererComponentType, RENDERER_COMPONENT_TYPES } from "./renderer-components";
+
+export {
+  isRendererComponentType,
+  RENDERER_COMPONENT_TYPES,
+  type RendererComponentType,
+} from "./renderer-components";
+
 import type { z } from "zod";
 import { adminComponentSchemas } from "./admin-components";
 import { commerceComponentSchemas } from "./commerce";
@@ -37,12 +45,23 @@ export const catalogComponentSchemas = {
 
 export type CatalogComponentType = keyof typeof catalogComponentSchemas;
 
+/**
+ * Every component type the platform can render: the catalogue's own schemas plus the renderer's vocabulary (CAT-03).
+ *
+ * This is what `eval`'s vocabulary check and the write gate ask, so it must answer for blocks whose props this package
+ * cannot validate — otherwise a page using `Card` fails a check whose subject is "is this block known".
+ */
 export function catalogComponentTypes(): string[] {
-  return Object.keys(catalogComponentSchemas).sort();
+  return [
+    ...new Set([...Object.keys(catalogComponentSchemas), ...RENDERER_COMPONENT_TYPES]),
+  ].sort();
 }
 
 export function catalogHasType(type: string): boolean {
-  return Boolean((catalogComponentSchemas as Record<string, unknown>)[type]);
+  return (
+    Boolean((catalogComponentSchemas as Record<string, unknown>)[type]) ||
+    isRendererComponentType(type)
+  );
 }
 
 /**
@@ -67,7 +86,17 @@ type ElementLike = {
   props?: unknown;
 };
 
-export type CatalogValidation = { ok: true } | { ok: false; reason: string };
+export type CatalogValidation =
+  | {
+      ok: true;
+      /**
+       * False when the type is known but its props could not be checked — the renderer's vocabulary, whose schemas live in a
+       * package this one cannot import (CAT-03). Callers that gate writes can record it; `ok` alone must not be read as
+       * "props validated".
+       */
+      validated?: false;
+    }
+  | { ok: false; reason: string };
 
 /**
  * json-render expressions (`$state`, `$item`, `$computed`, `$bindState`, `$cond`, …) are resolved at render
@@ -97,7 +126,12 @@ export function validateCatalogElement(element: ElementLike): CatalogValidation 
   if (!type) return { ok: false, reason: "element has no block type" };
 
   const definition = (catalogComponentSchemas as Record<string, { props: z.ZodTypeAny }>)[type];
-  if (!definition) return { ok: false, reason: `unknown block type "${type}"` };
+  if (!definition) {
+    // A renderer component is known, not unknown: its schema lives in the client package this one cannot import, so its
+    // props are simply not validated here rather than reported as a broken block (CAT-03).
+    if (isRendererComponentType(type)) return { ok: true, validated: false };
+    return { ok: false, reason: `unknown block type "${type}"` };
+  }
 
   if (hasDynamicBinding(element.props)) return { ok: true };
 

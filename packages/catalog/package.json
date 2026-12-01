@@ -15,7 +15,8 @@
     "./admin-shared": "./src/admin-shared.ts",
     "./editor-components": "./src/editor-components.ts",
     "./editor-actions": "./src/editor-actions.ts",
-    "./capabilities": "./src/capabilities.ts"
+    "./capabilities": "./src/capabilities.ts",
+    "./renderer-components": "./src/renderer-components.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
