@@ -71,11 +71,8 @@ export const flagsRouteTable = {
   publicList: { method: "GET", path: "/api/flags/public", response: publicFlagSchema.array() },
   byId: { method: "GET", path: "/api/flags/:id", response: flagDtoSchema },
   update: { method: "PUT", path: "/api/flags/:id", response: flagDtoSchema },
-  remove: {
-    method: "DELETE",
-    path: "/api/flags/:id",
-    response: z.object({ deleted: z.literal(true) }),
-  },
+  // DELETE archives and returns the flag, not a delete envelope: the resource still exists, only its status changes.
+  archive: { method: "DELETE", path: "/api/flags/:id", response: flagDtoSchema },
   evaluate: { method: "POST", path: "/api/flags/evaluate", response: z.array(z.unknown()) },
   evaluateBatch: {
     method: "POST",

@@ -167,7 +167,7 @@
   "packages/server/src/domains/flags/http/routes/crud.ts": {
     "routes": 7,
     "responders": 7,
-    "parsed": 1
+    "parsed": 7
   },
   "packages/server/src/domains/flags/http/routes/evaluate.ts": {
     "routes": 2,

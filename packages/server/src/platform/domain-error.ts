@@ -18,6 +18,18 @@ export class NotFoundError extends DomainError {
   }
 }
 
+/**
+ * The server produced a response that its own contract does not describe (CON-03).
+ *
+ * A bug, not a client mistake, so 500 — but the envelope requires a `code`, so it cannot be a bare `ZodError`. Distinct from
+ * `StorageError`, which is row-to-domain mapping in the adapters.
+ */
+export class ContractError extends DomainError {
+  constructor(what: string, issues: string[]) {
+    super(`${what} does not match its contract`, "CONTRACT_VIOLATION", 500, { issues });
+  }
+}
+
 export class ValidationError extends DomainError {
   constructor(field: string, message: string) {
     super(`Validation failed for ${field}: ${message}`, "VALIDATION_ERROR", 400, {

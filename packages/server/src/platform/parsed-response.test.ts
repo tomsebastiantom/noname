@@ -1,14 +1,14 @@
-import { flagDtoSchema } from "@noname/contracts";
+import { flagDtoSchema, flagsRouteTable, publicFlagSchema } from "@noname/contracts";
 import { describe, expect, it } from "vitest";
-import { StorageError } from "../../../../platform/domain-error";
-import { parseFlagListResponse } from "./crud";
+import { ContractError } from "./domain-error";
+import { parseWire } from "./parsed-response";
 
 /**
  * CON-03 asks for a test that the server route's response satisfies the contract *after serialization*. This is that test, and
  * it caught a real defect before it shipped: the route originally parsed the in-memory DTO, whose `createdAt`/`updatedAt` are
  * `Date`s, against a schema declaring strings — every `GET /api/flags` would have answered 500.
  *
- * It also pins the failure shape: a violation is a coded `StorageError`, because the error envelope requires a `code` and a raw
+ * It also pins the failure shape: a violation is a coded `ContractError`, because the error envelope requires a `code` and a raw
  * `ZodError` would answer without one.
  */
 function row(overrides: Record<string, unknown> = {}) {
@@ -29,12 +29,11 @@ function row(overrides: Record<string, unknown> = {}) {
   };
 }
 
-describe("flags list response contract", () => {
+describe("flags responses satisfy their descriptors", () => {
   it("serializes dates before validating, so a real DTO row passes", () => {
-    const parsed = parseFlagListResponse([row()]);
+    const parsed = parseWire(flagsRouteTable.list.response, [row()], "flags list");
 
     expect(flagDtoSchema.array().safeParse(parsed).success).toBe(true);
-    // The wire form is a string, which is the whole point of the round-trip.
     expect((parsed as Array<Record<string, unknown>>)[0]?.createdAt).toBe(
       "2026-11-30T10:00:00.000Z",
     );
@@ -42,17 +41,33 @@ describe("flags list response contract", () => {
 
   it("rejects a row whose status the contract does not declare", () => {
     // On the parent commit the route returned this row unparsed with a 200.
-    expect(() => parseFlagListResponse([row({ status: "paused" })])).toThrow(StorageError);
+    expect(() =>
+      parseWire(flagsRouteTable.list.response, [row({ status: "paused" })], "flags list"),
+    ).toThrow(ContractError);
   });
 
   it("names the offending field in the error details", () => {
     try {
-      parseFlagListResponse([row({ key: 42 })]);
+      parseWire(flagsRouteTable.list.response, [row({ key: 42 })], "flags list");
       throw new Error("expected a contract violation");
     } catch (error) {
-      expect(error).toBeInstanceOf(StorageError);
-      const details = (error as StorageError).details as { issues?: string[] } | undefined;
+      expect(error).toBeInstanceOf(ContractError);
+      const details = (error as ContractError).details as { issues?: string[] } | undefined;
       expect(details?.issues?.join(" ")).toContain("key");
     }
+  });
+
+  it("keeps the public projection inside the public schema", () => {
+    // The /public route projects five safe fields; the descriptor's schema is the authority on which five.
+    const projected = {
+      key: "show_summer_sale",
+      type: "boolean",
+      status: "active",
+      schemaId: null,
+      variantId: null,
+    };
+
+    expect(publicFlagSchema.safeParse(projected).success).toBe(true);
+    expect(flagsRouteTable.publicList.response.safeParse([projected]).success).toBe(true);
   });
 });

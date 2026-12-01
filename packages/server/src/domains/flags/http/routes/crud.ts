@@ -1,8 +1,8 @@
 import { PERMISSIONS } from "@noname/auth";
 import { flagsRouteTable } from "@noname/contracts";
 import type { Hono } from "hono";
-import { StorageError } from "../../../../platform/domain-error";
 import { getOrgId } from "../../../../platform/org";
+import { parseWire } from "../../../../platform/parsed-response";
 import { created, ok } from "../../../../platform/respond";
 import { denyUnless } from "../../../auth/http/middleware";
 import type { CreateFlagInput, FlagFilters, UpdateFlagInput } from "../../ports";
@@ -17,7 +17,7 @@ export function registerFlagCrudRoutes(routes: Hono, deps: FlagRouteDeps): void 
     const orgId = getOrgId(c);
     const body = await c.req.json<CreateFlagInput>();
     const flag = await service.create(orgId, body);
-    return created(c, flag);
+    return created(c, parseWire(flagsRouteTable.create.response, flag, "flag"));
   });
 
   /**
@@ -31,13 +31,17 @@ export function registerFlagCrudRoutes(routes: Hono, deps: FlagRouteDeps): void 
     const flags = await service.list(orgId, { status: "active" });
     return ok(
       c,
-      flags.map((flag) => ({
-        key: flag.key,
-        type: flag.type,
-        status: flag.status,
-        schemaId: flag.schemaId,
-        variantId: flag.variantId,
-      })),
+      parseWire(
+        flagsRouteTable.publicList.response,
+        flags.map((flag) => ({
+          key: flag.key,
+          type: flag.type,
+          status: flag.status,
+          schemaId: flag.schemaId,
+          variantId: flag.variantId,
+        })),
+        "flags public list",
+      ),
     );
   });
 
@@ -53,7 +57,7 @@ export function registerFlagCrudRoutes(routes: Hono, deps: FlagRouteDeps): void 
       type: type as FlagFilters["type"],
       schemaId: schemaId === "" ? null : (schemaId ?? undefined),
     });
-    return ok(c, parseFlagListResponse(flags));
+    return ok(c, parseWire(flagsRouteTable.list.response, flags, "flags list"));
   });
 
   routes.get("/:id", async (c) => {
@@ -61,7 +65,7 @@ export function registerFlagCrudRoutes(routes: Hono, deps: FlagRouteDeps): void 
     if (denied) return denied;
     const orgId = getOrgId(c);
     const flag = await service.get(orgId, c.req.param("id"));
-    return ok(c, flag);
+    return ok(c, parseWire(flagsRouteTable.byId.response, flag, "flag"));
   });
 
   routes.put("/:id", async (c) => {
@@ -70,7 +74,7 @@ export function registerFlagCrudRoutes(routes: Hono, deps: FlagRouteDeps): void 
     const orgId = getOrgId(c);
     const body = await c.req.json<UpdateFlagInput>();
     const flag = await service.update(orgId, c.req.param("id"), body);
-    return ok(c, flag);
+    return ok(c, parseWire(flagsRouteTable.update.response, flag, "flag"));
   });
 
   routes.delete("/:id", async (c) => {
@@ -78,7 +82,7 @@ export function registerFlagCrudRoutes(routes: Hono, deps: FlagRouteDeps): void 
     if (denied) return denied;
     const orgId = getOrgId(c);
     const flag = await service.archive(orgId, c.req.param("id"));
-    return ok(c, flag);
+    return ok(c, parseWire(flagsRouteTable.archive.response, flag, "archived flag"));
   });
 
   routes.get("/:id/evaluations", async (c) => {
@@ -93,7 +97,10 @@ export function registerFlagCrudRoutes(routes: Hono, deps: FlagRouteDeps): void 
       to: to ? new Date(to) : undefined,
       subjectKind: subjectKind as "account" | "session" | "global" | undefined,
     });
-    return ok(c, evaluationRecords);
+    return ok(
+      c,
+      parseWire(flagsRouteTable.evaluations.response, evaluationRecords, "flag evaluations"),
+    );
   });
 }
 
@@ -104,15 +111,3 @@ export function registerFlagCrudRoutes(routes: Hono, deps: FlagRouteDeps): void 
  * and parsing before serialization threw. A violation is a server bug, so it surfaces as a coded `StorageError` rather than a
  * raw `ZodError` — the error envelope requires a `code`.
  */
-export function parseFlagListResponse(flags: readonly unknown[]): unknown {
-  const wire = JSON.parse(JSON.stringify(flags)) as unknown;
-  const parsed = flagsRouteTable.list.response.safeParse(wire);
-  if (!parsed.success) {
-    throw new StorageError("flags list response does not match its contract", {
-      issues: parsed.error.issues.map(
-        (issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`,
-      ),
-    });
-  }
-  return parsed.data;
-}
