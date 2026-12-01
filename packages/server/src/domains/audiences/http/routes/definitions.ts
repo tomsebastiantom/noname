@@ -1,7 +1,9 @@
 import { PERMISSIONS } from "@noname/auth";
-import { audienceRouteTable } from "@noname/contracts";
+import { audienceRouteTable, createAudienceVersionInputSchema } from "@noname/contracts";
 import { Hono } from "hono";
+import { DomainError } from "../../../../platform/domain-error";
 import { getOrgId, getUserId } from "../../../../platform/org";
+import { parseBody } from "../../../../platform/parse-body";
 import { parseWire } from "../../../../platform/parsed-response";
 import { created, error, ok } from "../../../../platform/respond";
 import { denyUnless } from "../../../auth/http/middleware";
@@ -17,8 +19,11 @@ export function createAudienceDefinitionRoutes(service: AudienceDefinitionRoutes
   const routes = new Hono();
   const protect = async (c: Parameters<typeof denyUnless>[0]) =>
     denyUnless(c, PERMISSIONS.TENANT_MANAGE);
-  const badRequest = (c: Parameters<typeof error>[0], e: unknown) =>
-    error(c, e instanceof Error ? e.message : "Invalid request", 400);
+  const badRequest = (c: Parameters<typeof error>[0], e: unknown) => {
+    // A coded error keeps its status and code (the envelope exposes both); only unclassified failures become a bare 400.
+    if (e instanceof DomainError) throw e;
+    return error(c, e instanceof Error ? e.message : "Invalid request", 400);
+  };
 
   routes.get("/activity-types", async (c) => {
     const denied = await protect(c);
@@ -70,16 +75,16 @@ export function createAudienceDefinitionRoutes(service: AudienceDefinitionRoutes
     const denied = await protect(c);
     if (denied) return denied;
     try {
-      const body = await c.req.json<Record<string, unknown>>();
+      const body = await c.req.json<unknown>();
       const input = {
-        activityType: body.activityType as string,
-        activityVersion: body.activityVersion as number,
-        condition: body.condition as never,
-        action: body.action as "assign" | "remove",
-        expiry: body.expiry as never,
+        ...parseBody(createAudienceVersionInputSchema.safeParse(body), "audience version"),
         createdBy: getUserId(c),
       };
-      return created(c, await service.createVersion(getOrgId(c), c.req.param("key"), input));
+      const version = await service.createVersion(getOrgId(c), c.req.param("key"), input);
+      return created(
+        c,
+        parseWire(audienceRouteTable.createVersion.response, version, "audience version"),
+      );
     } catch (e) {
       return badRequest(c, e);
     }

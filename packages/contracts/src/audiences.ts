@@ -100,6 +100,18 @@ export const audienceDefinitionSchema = z.object({
   versions: z.array(audienceDefinitionVersionSchema),
 });
 
+/**
+ * The request body for creating an audience version — the shape the route used to cast (`as string`, `as never`).
+ *
+ * Derived from the version schema's own fields: re-spelling them would be the same duplication this contract exists to remove.
+ */
+export const createAudienceVersionInputSchema = audienceDefinitionVersionSchema.pick({
+  activityType: true,
+  activityVersion: true,
+  condition: true,
+  action: true,
+  expiry: true,
+});
 export const audienceDefinitionsSchema = z.array(audienceDefinitionSchema);
 
 /** A definition as the write routes return it: status changes carry no version history. */
@@ -127,6 +139,11 @@ export const audienceRouteTable = {
     method: "POST",
     path: "/api/audiences/definitions",
     response: audienceDefinitionSummarySchema,
+  },
+  createVersion: {
+    method: "POST",
+    path: "/api/audiences/definitions/:key/versions",
+    response: audienceDefinitionVersionSchema,
   },
   disable: {
     method: "POST",

@@ -2,7 +2,7 @@ import { audienceRouteTable } from "@noname/contracts";
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import { DomainError } from "../../../../platform/domain-error";
-import { ORG_ID_KEY } from "../../../../platform/org";
+import { ORG_ID_KEY, USER_ID_KEY } from "../../../../platform/org";
 import { createAudienceDefinitionRoutes } from "./definitions";
 
 /**
@@ -47,13 +47,17 @@ function app(service: Record<string, unknown>) {
   const routes = new Hono();
   routes.use("*", async (c, next) => {
     c.set(ORG_ID_KEY, "org-1");
+    c.set(USER_ID_KEY, "user-1");
     denyUnlessMock.mockResolvedValue(undefined);
     await next();
   });
   routes.route("/api/audiences", createAudienceDefinitionRoutes(service as never));
   routes.onError((error, c) => {
     if (error instanceof DomainError) {
-      return c.json({ error: error.message, code: error.code }, error.httpStatus);
+      return c.json(
+        { error: error.message, code: error.code, details: error.details },
+        error.httpStatus,
+      );
     }
     throw error;
   });
@@ -152,5 +156,55 @@ describe("audience expiry and write routes", () => {
 
     expect(response.status).toBe(200);
     expect(audienceRouteTable.disable.response.safeParse(await data(response)).success).toBe(true);
+  });
+});
+
+describe("audience version creation validates its body", () => {
+  it("rejects an activity type that is not a string, with a coded 400", async () => {
+    // The finding's own evidence: this handler cast `activityType as string`, so a number reached the domain.
+    const routes = app({ createVersion: vi.fn() });
+
+    const response = await routes.request("/api/audiences/definitions/recent_buyer/versions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        activityType: 42,
+        activityVersion: 1,
+        condition: { field: "x", operator: "exists" },
+        action: "assign",
+        expiry: { afterMs: 1000 },
+      }),
+    });
+    const payload = (await response.json()) as { code?: string; error?: string };
+
+    expect(response.status).toBe(400);
+    expect(payload.code).toBe("VALIDATION_ERROR");
+  });
+
+  it("accepts a well-formed body and passes it through validated", async () => {
+    const createVersion = vi.fn(async (_org: string, _key: string, input: unknown) => ({
+      ...definition().versions[0],
+      ...(input as object),
+    }));
+    const routes = app({ createVersion });
+
+    const response = await routes.request("/api/audiences/definitions/recent_buyer/versions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        activityType: "order",
+        activityVersion: 2,
+        condition: { any: [{ field: "orderCount", operator: "gte", value: 2 }] },
+        action: "assign",
+        expiry: { afterMs: 86_400_000 },
+      }),
+    });
+
+    expect(response.status).toBe(201);
+    expect(createVersion).toHaveBeenCalledWith(
+      "org-1",
+      "recent_buyer",
+      expect.objectContaining({ activityType: "order", activityVersion: 2 }),
+    );
   });
 });

@@ -33,6 +33,7 @@ export {
   audienceOperatorSchema,
   audienceRoutes,
   audienceRouteTable,
+  createAudienceVersionInputSchema,
   type RegisteredActivityField,
   type RegisteredActivityType,
   registeredActivityFieldSchema,

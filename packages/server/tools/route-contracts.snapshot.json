@@ -37,7 +37,7 @@
   "packages/server/src/domains/audiences/http/routes/definitions.ts": {
     "routes": 12,
     "responders": 12,
-    "parsed": 6
+    "parsed": 7
   },
   "packages/server/src/domains/auth/http/routes/account.ts": {
     "routes": 3,
