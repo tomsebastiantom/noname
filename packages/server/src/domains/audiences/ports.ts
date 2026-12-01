@@ -9,6 +9,7 @@ export type {
   ActivityTypeRegistry,
   AudienceCondition,
   AudienceDefinition,
+  AudienceDefinitionSummary,
   AudienceDefinitionVersion,
   AudienceExpiry,
   AudienceFieldType,

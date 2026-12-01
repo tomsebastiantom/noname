@@ -3,7 +3,7 @@ import type { Database } from "../../../drizzle";
 import { StorageError } from "../../../platform/domain-error";
 import { translatePostgresError } from "../../../platform/postgres-errors";
 import type {
-  AudienceDefinition,
+  AudienceDefinitionSummary,
   AudienceDefinitionVersion,
   AudienceExperiencePerformanceBinding,
   AudienceExperiencePerformanceFilters,
@@ -726,12 +726,12 @@ function decisionDimensions(decision: ExperienceDecisionRecord): ExperienceDecis
     variantId: decision.variantId,
   };
 }
-function mapDefinition(row: typeof audienceDefinitions.$inferSelect): AudienceDefinition {
+function mapDefinition(row: typeof audienceDefinitions.$inferSelect): AudienceDefinitionSummary {
   return {
     id: row.id,
     orgId: row.orgId,
     key: row.key,
-    status: row.status as AudienceDefinition["status"],
+    status: row.status as AudienceDefinitionSummary["status"],
     activeVersion: row.activeVersion,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,

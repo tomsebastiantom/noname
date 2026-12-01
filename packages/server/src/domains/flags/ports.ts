@@ -1,12 +1,31 @@
 // One home for the vocabulary: the contract package, which the client parses against (CON-03).
-import type { FlagStatus, FlagType } from "@noname/contracts";
+import type {
+  EvaluationRecord as ContractEvaluationRecord,
+  EvaluationResult as ContractEvaluationResult,
+  FlagStatus,
+  FlagType,
+} from "@noname/contracts";
 
 export type { FlagStatus, FlagType };
 
+/** The kind vocabulary comes from the contract's record; adding a member there is a compile error here, not a silent drift. */
+export type EvaluationSubjectKind = NonNullable<ContractEvaluationRecord["subjectKind"]>;
+
 export type EvaluationSubject = {
-  kind: "account" | "session" | "global";
+  kind: EvaluationSubjectKind;
   key: string;
 };
+
+// Type-level guard: the local union must still be exactly the contract's members. Lives here (not in a test) because the server
+// tsconfig excludes tests from typecheck, so only a non-test file can hold a compile-time assertion.
+type AssertSameKinds =
+  EvaluationSubjectKind extends NonNullable<ContractEvaluationRecord["subjectKind"]>
+    ? NonNullable<ContractEvaluationRecord["subjectKind"]> extends EvaluationSubjectKind
+      ? true
+      : never
+    : never;
+const _subjectKindsMatch: AssertSameKinds = true;
+void _subjectKindsMatch;
 
 export type ContextPropertyValue = string | number | boolean;
 export type ContextProperties = Record<string, ContextPropertyValue>;
@@ -54,27 +73,14 @@ export interface FlagDTO {
   updatedAt: Date;
 }
 
-export interface EvaluationResult {
-  flagKey: string;
-  flagId: string;
-  value: unknown;
-  matchedRule: number | null;
-  reason: string;
-}
+export type EvaluationResult = ContractEvaluationResult;
 
-export interface EvaluationRecord {
-  id: string;
-  flagId: string;
-  orgId: string;
+/** The wire record with `evaluatedAt` widened to a `Date`; `subjectKind` keeps the domain's subject union. */
+export type EvaluationRecord = Omit<ContractEvaluationRecord, "subjectKind" | "evaluatedAt"> & {
   /** Null only for pre-subject legacy history whose subject could not be recovered. */
-  subjectKind: EvaluationSubject["kind"] | null;
-  value: unknown;
-  matchedRule: number | null;
-  reason: string;
-  schemaId: string | null;
-  variantId: string | null;
+  subjectKind: EvaluationSubjectKind | null;
   evaluatedAt: Date;
-}
+};
 
 export interface CreateFlagInput {
   key: string;

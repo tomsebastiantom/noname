@@ -1,3 +1,7 @@
+import type {
+  ExperienceBinding as ContractExperienceBinding,
+  ExperienceBindingInput as ContractExperienceBindingInput,
+} from "@noname/contracts";
 import type { DomainActivity } from "./activity-rules";
 import type { AudienceAssignment } from "./membership";
 
@@ -13,25 +17,13 @@ export function normalizeAttributionWindowDays(days: number): number {
   return Number(days.toFixed(12));
 }
 
-export interface ExperienceBindingInput {
-  pageKey: string;
-  locale?: string | null;
-  schemaId: string;
-  variantId: string;
-  goalEvent: string;
-  attributionWindowDays: number;
-}
+export type ExperienceBindingInput = ContractExperienceBindingInput;
 
-export interface ExperienceBinding extends ExperienceBindingInput {
-  id: string;
-  orgId: string;
-  audienceKey: string;
-  version: number;
-  status: "draft" | "active" | "superseded";
-  createdBy: string;
+/** The wire binding with its timestamps widened to `Date` — the only projection this server performs. */
+export type ExperienceBinding = Omit<ContractExperienceBinding, "createdAt" | "activatedAt"> & {
   createdAt: Date;
   activatedAt?: Date | null;
-}
+};
 
 export interface ExperienceRequestContext {
   pageKey: string;

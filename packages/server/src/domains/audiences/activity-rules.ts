@@ -1,27 +1,30 @@
-export type AudienceOperator =
-  | "equals"
-  | "notEquals"
-  | "in"
-  | "gt"
-  | "gte"
-  | "lt"
-  | "lte"
-  | "exists";
+import type {
+  AudienceCondition,
+  AudienceExpiry,
+  AudienceFieldType,
+  AudienceOperator,
+  AudienceDefinition as ContractAudienceDefinition,
+  AudienceDefinitionSummary as ContractAudienceDefinitionSummary,
+  AudienceDefinitionVersion as ContractAudienceDefinitionVersion,
+  RegisteredActivityType as ContractRegisteredActivityType,
+  RegisteredActivityField,
+} from "@noname/contracts";
+
+// The wire vocabulary is the domain vocabulary (CON-03 §5.1). Derived aliases, not copies: a field added to the contract is visible
+// here immediately, and the divergence that remains is only the projection this server performs.
+export type {
+  AudienceCondition,
+  AudienceExpiry,
+  AudienceFieldType,
+  AudienceOperator,
+  RegisteredActivityField,
+};
 export type AudienceScalar = string | number | boolean;
-export type AudienceFieldType = "string" | "number" | "boolean" | "date";
 
-export interface RegisteredActivityField {
-  type: AudienceFieldType;
-  operators: AudienceOperator[];
-}
-
-export interface RegisteredActivityType {
-  type: string;
-  version: number;
-  description?: string;
-  fields: Record<string, RegisteredActivityField>;
+/** The registry's definition adds the validator the wire shape cannot carry. */
+export type RegisteredActivityType = ContractRegisteredActivityType & {
   validateFacts(facts: unknown): facts is Record<string, unknown>;
-}
+};
 
 /** A trusted, versioned fact envelope emitted by a server-owned domain. */
 export interface DomainActivity {
@@ -42,48 +45,31 @@ export interface ActivityTypeRegistry {
   validate(activity: DomainActivity): void;
 }
 
-export type AudienceCondition =
-  | { all: AudienceCondition[] }
-  | { any: AudienceCondition[] }
-  | { field: string; operator: AudienceOperator; value?: unknown };
+/** The wire version with its timestamps widened to `Date` — the only projection this server performs. */
+export type AudienceDefinitionVersion = Omit<
+  ContractAudienceDefinitionVersion,
+  "createdAt" | "activatedAt"
+> & { createdAt: Date; activatedAt?: Date | null };
 
-export type AudienceExpiry =
-  | { afterMs: number }
-  | {
-      untilRevoked: true;
-      revokedBy: { activityType: string; activityVersion: number; condition: AudienceCondition };
-    }
-  | Record<string, never>;
-
-export interface AudienceDefinitionVersion {
-  orgId: string;
-  audienceKey: string;
-  version: number;
-  activityType: string;
-  activityVersion: number;
-  condition: AudienceCondition;
-  action: "assign" | "remove";
-  expiry: AudienceExpiry;
-  status: "draft" | "active" | "superseded";
-  createdBy: string;
-  createdAt: Date;
-  activatedAt?: Date | null;
-}
-
-export interface AudienceDefinition {
-  id: string;
-  orgId: string;
-  key: string;
-  status: "draft" | "active" | "disabled" | "archived";
-  activeVersion: number | null;
+/** The wire definition with its timestamps widened to `Date`. */
+export type AudienceDefinition = Omit<
+  ContractAudienceDefinition,
+  "createdAt" | "updatedAt" | "versions"
+> & {
   createdAt: Date;
   updatedAt: Date;
-  versions?: AudienceDefinitionVersion[];
-}
+  versions: AudienceDefinitionVersion[];
+};
+
+/** The summary projection: what create and status changes return, with no version history. */
+export type AudienceDefinitionSummary = Omit<
+  ContractAudienceDefinitionSummary,
+  "createdAt" | "updatedAt"
+> & { createdAt: Date; updatedAt: Date };
 
 /** Persistence operations for authoring and activating tenant rule versions. */
 export interface AudienceRuleStorage {
-  createDefinition(orgId: string, key: string, actorId: string): Promise<AudienceDefinition>;
+  createDefinition(orgId: string, key: string, actorId: string): Promise<AudienceDefinitionSummary>;
   getDefinition(orgId: string, key: string): Promise<AudienceDefinition | null>;
   listDefinitions(orgId: string): Promise<AudienceDefinition[]>;
   createVersion(input: AudienceDefinitionVersion): Promise<AudienceDefinitionVersion>;
@@ -99,14 +85,14 @@ export interface AudienceRuleStorage {
     key: string,
     status: "disabled" | "archived",
     actorId: string,
-  ): Promise<AudienceDefinition | null>;
+  ): Promise<AudienceDefinitionSummary | null>;
   activeVersions(orgId: string): Promise<AudienceDefinitionVersion[]>;
 }
 
 /** Tenant rule-authoring API; activity processing and rendering are separate capabilities. */
 export interface AudienceRuleService {
   readonly activityTypes: ActivityTypeRegistry;
-  createDefinition(orgId: string, key: string, actorId: string): Promise<AudienceDefinition>;
+  createDefinition(orgId: string, key: string, actorId: string): Promise<AudienceDefinitionSummary>;
   listDefinitions(orgId: string): Promise<AudienceDefinition[]>;
   getDefinition(orgId: string, key: string): Promise<AudienceDefinition | null>;
   createVersion(
@@ -134,5 +120,5 @@ export interface AudienceRuleService {
     key: string,
     status: "disabled" | "archived",
     actorId: string,
-  ): Promise<AudienceDefinition | null>;
+  ): Promise<AudienceDefinitionSummary | null>;
 }
