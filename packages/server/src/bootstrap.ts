@@ -1059,6 +1059,12 @@ export async function createApp(): Promise<Hono> {
     evidence: evidence.service,
     handlers: {
       "tenant-retention-purge": retentionHandler,
+      // Bounded per run, and the only place expired decisions are pruned (SRV-DO-01).
+      "audiences-decision-cleanup": async ({ dryRun }) => {
+        if (dryRun) return { items: 0, dryRun };
+        await audiences.storage.cleanupExpiredExperienceDecisions(new Date());
+        return { items: 0, dryRun };
+      },
       // Bounded per run: a large backlog is drained across ticks rather than holding one long transaction.
       "forms-retention-purge": async ({ dryRun }) => ({
         items: dryRun ? 0 : await formSubmissions.purgeExpired(500),

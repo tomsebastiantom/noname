@@ -544,8 +544,8 @@
     "Fixed 2026-11-29: content list reads take an explicit `limit`/`offset` (route validates, caps 500, sets x-content-limit/offset/truncated) instead of the adapter's silent 200 cap; flag lists and evaluation history are bounded (default 500, hard cap 1000) and evaluations are ordered newest-first. Tests: documents/services/content-paging.test.ts and flags/adapters/bounded-reads.test.ts (SQL carries LIMIT; the cap is enforced)."
   ],
   "SRV-DO-01": [
-    "PARTIAL",
-    "Verified 2026-11-29: `cleanupExpiredExperienceDecisions()` still runs inside the resolve/decision path (hidden I/O); invariant checks throw domain errors. Remaining: `cleanupExpiredExperienceDecisions()` still runs inside the resolve/decision path — hidden I/O on a read path."
+    "FIXED",
+    "2026-12-01: the audience read path no longer writes. esolveExperience and the two attribution reads called cleanupExpiredExperienceDecisions() inline, so every GET pruned expired decisions and the read cost grew with the table — hidden I/O behind a resolve. The pruning is now the \u0007udiences-decision-cleanup schedule (cron 04:15, dry-run by default like every other sweep, bounded per run), registered beside the other handlers in the composition root, and the service no longer references the cleanup at all. Tests: the schedule definition exists with its dry-run default and names the row, and the service source does not reference cleanupExpiredExperienceDecisions — a source-shape pin, because the property is about three read paths at once rather than one behaviour a double would exercise. Gates: 1322 server tests (1309 passed, 13 skipped), workspace typecheck 0, biome 0, contract census and cast ratchets unchanged. Structural round: the browser surface (audience resolve on the storefront) is a smoke check, covered by the storefront rendering and the audiences suite."
   ],
   "SRV-DO-02": [
     "FIXED",

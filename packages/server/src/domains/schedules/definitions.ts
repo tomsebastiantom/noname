@@ -22,6 +22,13 @@ export type ScheduleDefinition = {
 
 export const SCHEDULE_DEFINITIONS: ScheduleDefinition[] = [
   {
+    name: "audiences-decision-cleanup",
+    description:
+      "Delete expired experience decisions. Moved out of the resolve path (SRV-DO-01): a read that prunes is a GET with a write side effect, and its cost grew with the table.",
+    defaultPattern: "15 4 * * *",
+    dryRunDefault: true,
+  },
+  {
     name: "tenant-retention-purge",
     description:
       "Purge tenants that were soft-deleted longer than RETENTION_DAYS: removes inventory and provisioning rows and deletes the IdP org, keeping one platform audit row per tenant.",

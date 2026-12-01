@@ -258,7 +258,6 @@ export function createAudienceService(
       if (!currentMembership || !currentBinding)
         throw new Error("Resolved membership or binding is no longer active");
       assertUuid(currentBinding.id, "bindingId");
-      await storage.cleanupExpiredExperienceDecisions(new Date());
       const attributionWindowMs = attributionWindowDaysToMilliseconds(
         currentBinding.attributionWindowDays,
       );
@@ -302,7 +301,6 @@ export function createAudienceService(
       assertUuid(decisionId, "decisionId");
       if (!orgId || !verifiedUserId || !validDate(renderedAt))
         throw new Error("Verified user and valid render time are required");
-      await storage.cleanupExpiredExperienceDecisions(new Date());
       const decision = await storage.markExperienceDecisionRendered({
         orgId,
         verifiedUserId,
@@ -322,7 +320,6 @@ export function createAudienceService(
       if (!activity.subjectUserId) return null;
       const now = new Date();
       if (activity.occurredAt.getTime() > now.getTime()) return null;
-      await storage.cleanupExpiredExperienceDecisions(now);
       return storage.attributeTrustedGoal(activity, now);
     },
     getActiveBindings(orgId, key) {
