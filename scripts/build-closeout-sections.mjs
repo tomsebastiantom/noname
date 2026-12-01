@@ -53,6 +53,10 @@ const INSTALL =
 const UNBLOCKED = /\*\*Unblocked \d{4}-\d{2}-\d{2}\*\*/;
 // A recorded decision removes the choice: the remainder is the code that implements it, so the row is plain work.
 const DECIDED = /\*\*Decided \d{4}-\d{2}-\d{2}/;
+// A row that explicitly asks the owner for a choice (an unresolved §13-style decision) belongs in the decision bucket even when it is not yet
+// mapped to a numbered decision section: reporting it as "plain work" hides the fact that nothing can proceed until the owner answers.
+const NEEDS_OWNER =
+  /\*\*Owner decision required|\bDecision needed \(owner\)|\bdecide \(a\) or \(b\)|owner-approved data operation/i;
 // A re-scope with evidence can move a row out of a bucket it was mechanically filed into (e.g. "ORDER BY" meant ClickHouse DDL, but
 // the indexes are migrations, and migrations are code here).
 const RESCOPED = /\*\*Re-scoped \d{4}-\d{2}-\d{2}/;
@@ -65,6 +69,7 @@ for (const row of partials) {
   else if (INSTALL.test(remainder)) buckets.install.push(row.id);
   else if (decisionOfId.has(row.id))
     buckets.decision.push(`${row.id} (§${decisionOfId.get(row.id)})`);
+  else if (NEEDS_OWNER.test(remainder)) buckets.decision.push(`${row.id} (owner decision)`);
   else buckets.work.push(row.id);
 }
 

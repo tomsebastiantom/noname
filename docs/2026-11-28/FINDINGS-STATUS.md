@@ -851,16 +851,16 @@ A PARTIAL row means: **the contained half is fixed, and the rest is named in the
 
 | Category | Count | What unblocks it |
 |---|---|---|
-| Plain remaining work | 59 | another round |
-| Needs an owner decision | 0 | a choice among options already written down |
+| Plain remaining work | 58 | another round |
+| Needs an owner decision | 1 | a choice among options already written down |
 | Blocked by the no-install rule | 0 | permission to run `pnpm install` once |
 | Needs an operational act | 1 | DDL / DB roles, not code |
 
 Classification is mechanical: a remainder naming GRANTs, DDL, credential rotation or the ClickHouse `ORDER BY` is "operational"; otherwise a remainder naming an install or a missing workspace dependency is "no-install"; otherwise a finding named inside a Decision section is "needs a decision"; everything else is plain work.
 
-### Needs an owner decision (0)
+### Needs an owner decision (1)
 
-
+SRV-ID-02 (owner decision)
 
 ### Blocked by the no-install rule (0)
 
@@ -872,9 +872,9 @@ Each needs a package to gain a workspace dependency (or an SDK added). I can edi
 
 SRV-DO-04
 
-### Plain work (59)
+### Plain work (58)
 
-AUTH-02, AUTH-08, BSDK-09, BSDK-10, CAT-02, CAT-03, CAT-04, CAT-05, CAT-06, CAT-07, CLI-01, CLI-02, CLI-03, CLI-05, CLI-10, CON-01, CON-02, CON-05, EVAL-08, EVAL-11, EXT-01, EXT-02, EXT-06, EXT-11, EXT-12, SEED-02, SEED-05, SEED-06, SHD-02, SRV-C-02, SRV-C-04, SRV-C-05, SRV-C-08, SRV-C-11, SRV-CM-05, SRV-CM-10, SRV-CM-12, SRV-CX-02, SRV-CX-03, SRV-DO-01, SRV-DO-10, SRV-EX-01, SRV-EX-02, SRV-EX-04, SRV-EX-09, SRV-EX-11, SRV-ID-02, SRV-ID-04, SRV-ID-05, SRV-ID-08, SRV-ID-10, SRV-ID-11, VER-03, VER-04, VER-05, VER-06, VER-07, VER-08, WRK-10
+AUTH-02, AUTH-08, BSDK-09, BSDK-10, CAT-02, CAT-03, CAT-04, CAT-05, CAT-06, CAT-07, CLI-01, CLI-02, CLI-03, CLI-05, CLI-10, CON-01, CON-02, CON-05, EVAL-08, EVAL-11, EXT-01, EXT-02, EXT-06, EXT-11, EXT-12, SEED-02, SEED-05, SEED-06, SHD-02, SRV-C-02, SRV-C-04, SRV-C-05, SRV-C-08, SRV-C-11, SRV-CM-05, SRV-CM-10, SRV-CM-12, SRV-CX-02, SRV-CX-03, SRV-DO-01, SRV-DO-10, SRV-EX-01, SRV-EX-02, SRV-EX-04, SRV-EX-09, SRV-EX-11, SRV-ID-04, SRV-ID-05, SRV-ID-08, SRV-ID-10, SRV-ID-11, VER-03, VER-04, VER-05, VER-06, VER-07, VER-08, WRK-10
 
 ### Also open, and why
 
