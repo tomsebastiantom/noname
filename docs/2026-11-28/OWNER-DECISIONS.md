@@ -50,7 +50,7 @@ which is the actual finding.
 becomes true per subsystem, each with a test that no request is made. `sdk.enabled` stays the master switch. Correction recorded: the
 finding said eight leaves; there are six, and `trace.enabled` already worked.
 
-## 4. `VER-03` item 7 — can a vertical contribute permissions? (§47)
+## 4. `VER-03` item 7 — can a vertical contribute permissions? (§47) — **DECIDED 2026-12-01: manifest + validator (RFC)**
 
 **Fixed:** items 1–6; commerce roles live in the vertical.
 **Not fixed:** the two commerce permissions and two roles still sit in `@noname/auth`.
@@ -59,8 +59,15 @@ finding said eight leaves; there are six, and `trace.enabled` already worked.
 - **(b) Permissions stay central**; the vertical declares its needs as data and auth maps them.
 - **(c) Leave as is and note the coupling.**
 
-**Recommend (a)** — it is the only option that keeps the vocabulary single-valued while letting a vertical own its domain terms; (b)
-reintroduces a mapping table that drifts. **Cost:** one round, plus a guard test that no vertical registers a key auth already owns.
+**Decided: manifest + validator**, specified in `RFC-VERTICAL-PERMISSIONS.md`. A vertical declares its permission keys and role
+bundles statically; auth validates at boot with rules that make "declare then use" safe — the key must be namespaced to that vertical, it
+cannot collide with core or another vertical, each role's permissions must come from the same vertical, every declared permission must be
+granted by some role (no dead keys), and a guard test refuses any key a vertical did not declare. Declaration **registers a name**; it
+never grants — grants stay roles → Keto/ZITADEL. This is neither (a) unbounded registration nor (b) a central mapping with unrecorded
+ownership: it keeps the closed union and records the owner.
+
+The row stays PARTIAL — an RFC is not a fix. Implementation is triggered by the second vertical; the one independent step
+(catalog importing `PermissionKey` instead of string literals) can land immediately.
 
 ## 5. `LAY-06` — the three `home` definitions (§27) — **DECIDED 2026-12-01: one constant, narrowed**
 
