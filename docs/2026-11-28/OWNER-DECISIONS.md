@@ -261,3 +261,22 @@ existing tables, with the runner's own status vocabulary borrowed rather than re
 each other. Machines are **out of scope**: the same epic's DoD deletes `domains/machines`, so no adapter is built for it. Rejected: one physical
 table (destructive, buys only cross-kind SQL nothing needs) and vocabulary-only alignment (leaves agent tasks stuck in `running` after a worker
 death). Details: `PLAN-DECIDED-WORK.md` §P.
+
+## Open (2026-12-01) — one decision, and it is a safety blocker
+
+`SRV-ID-02` — **which fix for tenant-local Keto tuple identity?**
+
+Keto tuples are keyed by a tenant-local slug (`objectId: collection.slug`), while `(orgId, slug)` is unique only per org, so two tenants with a
+collection called `products` address the **same** Keto object and a team binding in one tenant can grant on the other's. `FINDINGS-STATUS.md`
+§13 records three options:
+
+- **(a) — recommended there, and by me:** prefix the tuple object id with the org (`${orgId}:${slug}`), normalize in the Keto adapter, snapshot
+  the tuples, run a one-off rewrite, reject unprefixed ids, and add a test proving two orgs with the same slug are isolated.
+- **(b)** per-tenant Keto namespaces — static config, N copies per tenant, worse.
+- **(c)** declare the risk — rejected in §13 as a tenant-boundary bypass, and not offered again here.
+
+Why it is not implemented: (a) rewrites live authorization tuples, which §13 itself calls an owner-approved data operation; choosing between
+(a) and (b) is the owner's call, not an implementation detail. Everything else needed is already in place — snapshot rules, additive-before-
+destructive ordering, rollback statement, and the isolation test that would prove it.
+
+This entry replaces the earlier "still genuinely open (0)" claim, which was true when written and stopped being true when §13 was filed.
