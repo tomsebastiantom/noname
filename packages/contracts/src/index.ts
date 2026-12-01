@@ -141,6 +141,18 @@ export {
   targetingRuleSchema,
 } from "./flags";
 export {
+  type MachineDefinitionDto,
+  type MachineInstanceDto,
+  machineDefinitionDtoSchema,
+  machineDefinitionsDtoSchema,
+  machineGuardDtoSchema,
+  machineInstanceDtoSchema,
+  machineInstancesDtoSchema,
+  machineRouteTable,
+  machineStateDtoSchema,
+  machineTransitionDtoSchema,
+} from "./machines";
+export {
   type NotificationBroadcastResultDto,
   type NotificationBroadcastStatusDto,
   type NotificationCategoryPrefsDto,

@@ -1,9 +1,11 @@
 import { PERMISSIONS } from "@noname/auth";
+import { machineRouteTable } from "@noname/contracts";
 import { CART_MACHINE_NAME } from "@noname/verticals/commerce/machines";
 import type { Hono } from "hono";
 import { ConflictError } from "../../../../platform/domain-error";
 import { getOrgId, getUserId } from "../../../../platform/org";
 import { parseLimitOffset } from "../../../../platform/pagination";
+import { parseWire } from "../../../../platform/parsed-response";
 import { requirePublicActor } from "../../../../platform/public-actor";
 import { created, notFound, ok } from "../../../../platform/respond";
 import { denyUnless } from "../../../auth/http/middleware";
@@ -86,12 +88,15 @@ export function registerMachineInstanceRoutes(routes: Hono, deps: MachineRouteDe
         ownerUserId: userId,
         guest: false,
       });
-      return created(c, instance);
+      return created(
+        c,
+        parseWire(machineRouteTable.cartStart.response, instance, "machine instance"),
+      );
     }
     const guest = await requirePublicActor(c, orgId, tenantSettings);
     if (!guest) return c.json({ error: "Authentication required" }, 401);
     const instance = await engine.start(orgId, CART_MACHINE, { ...safeContext, guest: true });
-    return created(c, instance);
+    return created(c, parseWire(machineRouteTable.start.response, instance, "machine instance"));
   });
 
   routes.get("/cart/:id", async (c) => {
@@ -108,7 +113,7 @@ export function registerMachineInstanceRoutes(routes: Hono, deps: MachineRouteDe
       const guest = await requirePublicActor(c, orgId, tenantSettings);
       if (!guest || !isUnownedGuest(cart)) return notFound(c);
     }
-    return ok(c, cart);
+    return ok(c, parseWire(machineRouteTable.cart.response, cart, "machine instance"));
   });
 
   routes.post("/cart/:id/:event", async (c) => {
@@ -138,7 +143,7 @@ export function registerMachineInstanceRoutes(routes: Hono, deps: MachineRouteDe
         ownerUserId: userId,
         guest: false,
       });
-      return ok(c, instance);
+      return ok(c, parseWire(machineRouteTable.cartEvent.response, instance, "machine instance"));
     }
 
     if (!CLIENT_CART_EVENTS.has(event)) return c.json({ error: "Unsupported cart event" }, 400);
@@ -171,7 +176,7 @@ export function registerMachineInstanceRoutes(routes: Hono, deps: MachineRouteDe
       withoutServerContextFields(rest),
       revision,
     );
-    return ok(c, instance);
+    return ok(c, parseWire(machineRouteTable.instance.response, instance, "machine instance"));
   });
 
   // --- Generic machine routes (JWT-only; cart access remains owner-scoped) ---
@@ -188,7 +193,7 @@ export function registerMachineInstanceRoutes(routes: Hono, deps: MachineRouteDe
       return c.json({ error: "Use the scoped cart start route" }, 400);
     }
     const instance = await engine.start(orgId, machineName, context);
-    return created(c, instance);
+    return created(c, parseWire(machineRouteTable.start.response, instance, "machine instance"));
   });
 
   routes.post("/:id/:event", async (c) => {
@@ -231,10 +236,10 @@ export function registerMachineInstanceRoutes(routes: Hono, deps: MachineRouteDe
         withoutServerContextFields(rest),
         revision,
       );
-      return ok(c, instance);
+      return ok(c, parseWire(machineRouteTable.instance.response, instance, "machine instance"));
     }
     const instance = await engine.transition(orgId, id, event, body);
-    return ok(c, instance);
+    return ok(c, parseWire(machineRouteTable.instance.response, instance, "machine instance"));
   });
 
   routes.get("/instances", async (c) => {
@@ -248,7 +253,14 @@ export function registerMachineInstanceRoutes(routes: Hono, deps: MachineRouteDe
       (instance) =>
         instance.machineName !== CART_MACHINE || (userId && canAccessCart(instance, userId)),
     );
-    return ok(c, visible.slice(offset, offset + limit));
+    return ok(
+      c,
+      parseWire(
+        machineRouteTable.instances.response,
+        visible.slice(offset, offset + limit),
+        "machine instances",
+      ),
+    );
   });
 
   routes.get("/instances/:id", async (c) => {
@@ -261,6 +273,6 @@ export function registerMachineInstanceRoutes(routes: Hono, deps: MachineRouteDe
       const userId = getUserId(c)?.trim();
       if (!userId || !canAccessCart(instance, userId)) return notFound(c);
     }
-    return ok(c, instance);
+    return ok(c, parseWire(machineRouteTable.instance.response, instance, "machine instance"));
   });
 }

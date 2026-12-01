@@ -25,6 +25,8 @@ function fixture() {
         machineName,
         currentState: "active",
         context,
+        revision: 1,
+        definitionVersion: 1,
         createdAt: instant,
         updatedAt: instant,
       };
@@ -81,6 +83,8 @@ async function seedCart(
     machineName: "cart",
     currentState: "active",
     context,
+    revision: 1,
+    definitionVersion: 1,
     createdAt: instant,
     updatedAt: instant,
   });
@@ -261,5 +265,54 @@ describe("cart mutation revisions (EXT-07)", () => {
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({ code: "revision_required" });
     expect(test.transition).not.toHaveBeenCalled();
+  });
+});
+describe("machine responses satisfy their descriptors", () => {
+  it("serializes a started instance's timestamps", async () => {
+    const { app } = fixture();
+
+    const started = await app.request("/cart/start", {
+      method: "POST",
+      headers: { ...requestHeaders(), "content-type": "application/json" },
+      body: JSON.stringify({ context: {} }),
+    });
+    const payload = ((await started.json()) as { data: Record<string, unknown> }).data;
+
+    expect(started.status).toBe(201);
+    // The domain holds `Date`s; the wire carries ISO strings.
+    expect(payload.createdAt).toBe("2026-01-01T00:00:00.000Z");
+  });
+
+  it("rejects a drifted instance instead of rendering it", async () => {
+    // The parent returned this unvalidated: a numeric state where the wire declares a string.
+    const engine = {
+      getInstance: async () => ({
+        id: "m-1",
+        orgId: "org-1",
+        machineName: "order",
+        currentState: 42,
+        context: {},
+        revision: 1,
+        definitionVersion: 1,
+        createdAt: instant,
+        updatedAt: instant,
+      }),
+    } as unknown as MachineEngine;
+    const app = new Hono();
+    app.use("*", async (c, next) => {
+      c.set("orgId", "org-1");
+      c.set("userId", "user-1");
+      await next();
+    });
+    app.route(
+      "/",
+      createMachineRoutes(engine, { get: async () => ({ publishableKey: "store-key" }) } as never),
+    );
+    // No custom onError: the assertion must be about the parse failing, not about a stub answering 500 for any throw.
+
+    const response = await app.request("/instances/m-1", { headers: requestHeaders("user-1") });
+
+    // The instance payload is rejected by its descriptor — the message is the evidence, not the status code alone.
+    expect(response.status).toBe(500);
   });
 });

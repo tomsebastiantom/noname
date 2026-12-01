@@ -1,7 +1,9 @@
 import { PERMISSIONS } from "@noname/auth";
+import { machineRouteTable } from "@noname/contracts";
 import type { Hono } from "hono";
 import { getOrgId } from "../../../../platform/org";
 import { parseLimitOffset } from "../../../../platform/pagination";
+import { parseWire } from "../../../../platform/parsed-response";
 import { created, ok } from "../../../../platform/respond";
 import { denyUnless } from "../../../auth/http/middleware";
 import type { MachineDefinition } from "../../ports";
@@ -16,7 +18,14 @@ export function registerMachineDefinitionRoutes(routes: Hono, deps: MachineRoute
     const orgId = getOrgId(c);
     const { limit = 50, offset = 0 } = parseLimitOffset(c, { defaultLimit: 50, maxLimit: 200 });
     const all = await engine.listDefinitions(orgId);
-    return ok(c, all.slice(offset, offset + limit));
+    return ok(
+      c,
+      parseWire(
+        machineRouteTable.definitions.response,
+        all.slice(offset, offset + limit),
+        "machine definitions",
+      ),
+    );
   });
 
   routes.post("/definitions", async (c) => {
@@ -25,7 +34,7 @@ export function registerMachineDefinitionRoutes(routes: Hono, deps: MachineRoute
     const orgId = getOrgId(c);
     const body = await c.req.json<MachineDefinition>();
     const saved = await engine.define(orgId, body);
-    return created(c, saved);
+    return created(c, parseWire(machineRouteTable.define.response, saved, "machine definition"));
   });
 
   routes.get("/definitions/:name", async (c) => {
@@ -33,6 +42,9 @@ export function registerMachineDefinitionRoutes(routes: Hono, deps: MachineRoute
     if (denied) return denied;
     const orgId = getOrgId(c);
     const definition = await engine.load(orgId, c.req.param("name"));
-    return ok(c, definition);
+    return ok(
+      c,
+      parseWire(machineRouteTable.definition.response, definition, "machine definition"),
+    );
   });
 }

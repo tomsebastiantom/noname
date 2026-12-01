@@ -202,12 +202,12 @@
   "packages/server/src/domains/machines/http/routes/definitions.ts": {
     "routes": 3,
     "responders": 3,
-    "parsed": 0
+    "parsed": 3
   },
   "packages/server/src/domains/machines/http/routes/instances.ts": {
     "routes": 7,
     "responders": 10,
-    "parsed": 0
+    "parsed": 10
   },
   "packages/server/src/domains/notifications/http/api.ts": {
     "routes": 22,
