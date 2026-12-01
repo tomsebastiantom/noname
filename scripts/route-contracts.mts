@@ -1,5 +1,7 @@
 import {
   census,
+  deficitOf,
+  drift,
   readSnapshot,
   totals,
   writeSnapshot,
@@ -9,36 +11,30 @@ import {
  * CLI for the route/contract census (CON-01, CON-03).
  *
  *   node scripts/route-contracts.mts --write   record a deliberate change
- *   node scripts/route-contracts.mts           report the totals and any drift; exit 1 on drift
+ *   node scripts/route-contracts.mts           report; exit 1 only when the deficit WORSENS
+ *
+ * The exit rule is the guard's rule, not "any change": an improvement or a deliberate migration must not fail this.
  */
 const current = census();
+const snapshot = readSnapshot();
 const now = totals(current);
+const before = totals(snapshot);
+
+console.log(
+  `now ${now.routes} routes, ${now.parsed} parsed, ${deficitOf(now)} without a payload contract ` +
+    `(snapshot: ${before.routes}/${before.parsed})`,
+);
 
 if (process.argv.includes("--write")) {
   writeSnapshot(current);
-  console.log(
-    `wrote the snapshot: ${now.routes} routes, ${now.parsed} parsed, ${now.routes - now.parsed} without a contract`,
-  );
+  console.log("recorded");
 } else {
-  const snapshot = readSnapshot();
-  const before = totals(snapshot);
-  console.log(
-    `now ${now.routes} routes, ${now.parsed} parsed, ${now.routes - now.parsed} without a contract ` +
-      `(snapshot: ${before.routes}/${before.parsed})`,
-  );
-
-  const files = new Set([...Object.keys(current), ...Object.keys(snapshot)]);
-  const drift = [...files].filter((file) => {
-    const a = snapshot[file];
-    const b = current[file];
-    if (!a || !b) return true;
-    return a.routes !== b.routes || a.parsed !== b.parsed;
-  });
-
-  for (const file of drift) {
-    console.log(
-      `  ${file}: ${JSON.stringify(snapshot[file] ?? null)} → ${JSON.stringify(current[file] ?? null)}`,
-    );
+  for (const entry of drift(current, snapshot)) {
+    console.log(`  ${entry.file}: ${JSON.stringify(entry.from)} → ${JSON.stringify(entry.to)}`);
   }
-  process.exitCode = drift.length > 0 ? 1 : 0;
+  const worsened =
+    deficitOf(now) > deficitOf(before) ||
+    now.parsed < before.parsed ||
+    drift(current, snapshot).some((entry) => deficitOf(entry.to) > deficitOf(entry.from));
+  process.exitCode = worsened ? 1 : 0;
 }

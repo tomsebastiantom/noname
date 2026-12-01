@@ -1,19 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { census, readSnapshot, totals } from "../tools/route-contracts";
+import { census, deficitOf, drift, readSnapshot, totals } from "../tools/route-contracts";
 
 /**
  * The route/contract census (CON-01, CON-03).
  *
- * The audit's "297 registrations / ~294 still cast" was prose. The census now counts, per route file: registrations, responder
- * calls, and how many responders pass a **parsed** payload. The current answer is stark — 281 routes, 271 responders, and
- * **zero** payloads validated against a schema on the server side. That is the finding, measured.
+ * The audit's "297 registrations / ~294 still cast" was prose. The census counts, per route file: registrations, responder
+ * calls, and how many responders pass a **parsed** payload. Current answer: **278 routes, 271 responders, 0 parsed** — where
+ * `0` means "no route validates its own payload", not "no schema runs": `platform/respond.ts` parses every response against
+ * `apiSuccessSchema`, whose `data` is `z.unknown()`.
  *
- * The ratchet is on the **deficit** (`routes - parsed`): it may shrink, and it may not grow. A new route therefore has to
- * either carry a contract or be a deliberate snapshot bump someone has to justify.
+ * The ratchet is on the **deficit** (`routes - parsed`): it may shrink, and it may not grow. A new file counts against a zero
+ * baseline, so adding unparsed routes cannot be hidden by removing them elsewhere — that bypass existed in the first version.
  *
- * Limitation, stated rather than implied: this is lexical, not AST (no parser is installable this run — TypeScript 7 exposes
- * no compiler API). It is conservative: a payload built into a variable and then passed counts as unparsed, so the deficit is
- * overstated, never flattered.
+ * Limitation, stated rather than implied: lexical, not AST (no parser is installable this run), and conservative — a payload
+ * built into a variable and then passed counts as unparsed. The deficit is therefore overstated, never flattered.
  */
 describe("route contracts", () => {
   const current = census();
@@ -22,34 +22,26 @@ describe("route contracts", () => {
   const before = totals(snapshot);
 
   it("does not grow the number of routes without a contract", () => {
-    const deficitNow = now.routes - now.parsed;
-    const deficitBefore = before.routes - before.parsed;
-
-    // `node scripts/route-contracts.mts --write` records a deliberate change; growth has to be argued for.
-    expect(deficitNow).toBeLessThanOrEqual(deficitBefore);
+    expect(deficitOf(now)).toBeLessThanOrEqual(deficitOf(before));
   });
 
-  it("does not shrink the number of parsed payloads", () => {
+  it("does not lose a parsed payload", () => {
     expect(now.parsed).toBeGreaterThanOrEqual(before.parsed);
   });
 
-  it("does not add an unparsed responder to a file that had none", () => {
-    const regressed = Object.keys(current)
-      .filter((file) => file in snapshot)
-      .filter((file) => {
-        const was = snapshot[file].routes - snapshot[file].parsed;
-        const is = current[file].routes - current[file].parsed;
-        return is > was;
-      });
+  it("counts a new file against its own zero baseline", () => {
+    // The first version filtered to files already in the snapshot, so a new unparsed file was invisible.
+    const regressed = drift(current, snapshot)
+      .filter((entry) => deficitOf(entry.to) > deficitOf(entry.from))
+      .map((entry) => `${entry.file}: ${deficitOf(entry.from)} → ${deficitOf(entry.to)}`);
 
     expect(regressed).toEqual([]);
   });
 
-  it("leaves no file with a contract it had and no longer does", () => {
-    const lost = Object.keys(snapshot)
-      .filter((file) => file in current)
-      .filter((file) => current[file].parsed < snapshot[file].parsed)
-      .map((file) => `${file}: ${snapshot[file].parsed} → ${current[file].parsed}`);
+  it("leaves no file with a contract it no longer has", () => {
+    const lost = drift(current, snapshot)
+      .filter((entry) => entry.to.parsed < entry.from.parsed)
+      .map((entry) => `${entry.file}: ${entry.from.parsed} → ${entry.to.parsed}`);
 
     expect(lost).toEqual([]);
   });

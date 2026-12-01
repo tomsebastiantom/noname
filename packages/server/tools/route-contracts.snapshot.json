@@ -288,20 +288,5 @@
     "routes": 11,
     "responders": 7,
     "parsed": 0
-  },
-  "packages/workers/src/routes/proxy.ts": {
-    "routes": 1,
-    "responders": 0,
-    "parsed": 0
-  },
-  "packages/workers/src/routes/static.ts": {
-    "routes": 1,
-    "responders": 0,
-    "parsed": 0
-  },
-  "packages/workers/src/routes/storefront.ts": {
-    "routes": 1,
-    "responders": 0,
-    "parsed": 0
   }
 }
