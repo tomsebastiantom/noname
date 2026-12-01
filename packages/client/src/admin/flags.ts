@@ -1,4 +1,4 @@
-import { type FlagDto, flagDtoSchema, flagsRoutes } from "@noname/contracts";
+import { type FlagDto, flagsRoutes, flagsRouteTable } from "@noname/contracts";
 import { apiFetchDataParsed, apiFetchVoid } from "../lib/api";
 
 /**
@@ -8,7 +8,8 @@ import { apiFetchDataParsed, apiFetchVoid } from "../lib/api";
 export type FlagRow = FlagDto;
 
 export async function listFlags(): Promise<FlagRow[]> {
-  return apiFetchDataParsed(flagsRoutes.list, flagDtoSchema.array());
+  // Path and response come from one descriptor (CON-03), so the URL and the schema cannot drift apart.
+  return apiFetchDataParsed(flagsRouteTable.list.path, flagsRouteTable.list.response);
 }
 
 export async function setBooleanFlagValue(flagId: string, next: boolean): Promise<void> {

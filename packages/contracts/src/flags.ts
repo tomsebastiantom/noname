@@ -51,11 +51,49 @@ export const publicFlagsSchema = z.array(publicFlagSchema);
 
 export type PublicFlag = z.infer<typeof publicFlagSchema>;
 
-/** The route paths live next to the shapes so a client cannot spell one independently. */
+type RouteDescriptor<Response> = {
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  path: string;
+  /** The schema the response body must satisfy; the server route and the client both parse with it. */
+  response: Response;
+};
+
+/**
+ * The flags routes, as one declaration each of method, path and response (CON-03).
+ *
+ * The finding's deliverable: a descriptor the **server route** imports for its response shape and the **client** parses with.
+ * Every path is here — a half-populated table leaves `flagsRoutes` half-derived, which is worse than neither — and keys are
+ * per-method where one path serves several verbs (`GET /api/flags/:id` and `PUT /api/flags/:id` are different responses).
+ */
+export const flagsRouteTable = {
+  list: { method: "GET", path: "/api/flags", response: flagDtoSchema.array() },
+  create: { method: "POST", path: "/api/flags", response: flagDtoSchema },
+  publicList: { method: "GET", path: "/api/flags/public", response: publicFlagSchema.array() },
+  byId: { method: "GET", path: "/api/flags/:id", response: flagDtoSchema },
+  update: { method: "PUT", path: "/api/flags/:id", response: flagDtoSchema },
+  remove: {
+    method: "DELETE",
+    path: "/api/flags/:id",
+    response: z.object({ deleted: z.literal(true) }),
+  },
+  evaluate: { method: "POST", path: "/api/flags/evaluate", response: z.array(z.unknown()) },
+  evaluateBatch: {
+    method: "POST",
+    path: "/api/flags/evaluate-batch",
+    response: z.array(z.unknown()),
+  },
+  evaluations: {
+    method: "GET",
+    path: "/api/flags/:id/evaluations",
+    response: z.array(z.unknown()),
+  },
+} as const satisfies Record<string, RouteDescriptor<z.ZodTypeAny>>;
+
+/** Concrete paths built from the table, so a client cannot spell one the table does not name. */
 export const flagsRoutes = {
-  list: "/api/flags",
-  public: "/api/flags/public",
+  list: flagsRouteTable.list.path,
+  public: flagsRouteTable.publicList.path,
   byId: (id: string) => `/api/flags/${encodeURIComponent(id)}`,
-  evaluate: "/api/flags/evaluate",
+  evaluate: flagsRouteTable.evaluate.path,
   evaluations: (id: string) => `/api/flags/${encodeURIComponent(id)}/evaluations`,
 } as const;

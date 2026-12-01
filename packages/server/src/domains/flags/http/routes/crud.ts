@@ -1,5 +1,7 @@
 import { PERMISSIONS } from "@noname/auth";
+import { flagsRouteTable } from "@noname/contracts";
 import type { Hono } from "hono";
+import { StorageError } from "../../../../platform/domain-error";
 import { getOrgId } from "../../../../platform/org";
 import { created, ok } from "../../../../platform/respond";
 import { denyUnless } from "../../../auth/http/middleware";
@@ -51,7 +53,7 @@ export function registerFlagCrudRoutes(routes: Hono, deps: FlagRouteDeps): void 
       type: type as FlagFilters["type"],
       schemaId: schemaId === "" ? null : (schemaId ?? undefined),
     });
-    return ok(c, flags);
+    return ok(c, parseFlagListResponse(flags));
   });
 
   routes.get("/:id", async (c) => {
@@ -93,4 +95,24 @@ export function registerFlagCrudRoutes(routes: Hono, deps: FlagRouteDeps): void 
     });
     return ok(c, evaluationRecords);
   });
+}
+
+/**
+ * Validates the flags list response against its descriptor (CON-03).
+ *
+ * The contract describes the **wire** shape, so this serializes first: the DTO carries `Date`s and the schema declares strings,
+ * and parsing before serialization threw. A violation is a server bug, so it surfaces as a coded `StorageError` rather than a
+ * raw `ZodError` — the error envelope requires a `code`.
+ */
+export function parseFlagListResponse(flags: readonly unknown[]): unknown {
+  const wire = JSON.parse(JSON.stringify(flags)) as unknown;
+  const parsed = flagsRouteTable.list.response.safeParse(wire);
+  if (!parsed.success) {
+    throw new StorageError("flags list response does not match its contract", {
+      issues: parsed.error.issues.map(
+        (issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`,
+      ),
+    });
+  }
+  return parsed.data;
 }

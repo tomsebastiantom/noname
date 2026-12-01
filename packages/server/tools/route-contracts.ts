@@ -11,7 +11,7 @@ import path from "node:path";
  *
  *   - `routes`: `routes.<verb>(` registrations — exact.
  *   - `responders`: `ok(c, …)` / `created(c, …)` calls — exact.
- *   - `parsed`: responders whose second argument starts with a `.parse(…)` call. This means "the route validates its own
+ *   - `parsed`: responders whose second argument starts with a `.parse(…)` call **or** a `parse*(…)` helper. This means "the route validates its own
  *     payload inline", **not** "no schema ran": every response is parsed by `platform/respond.ts` against
  *     `apiSuccessSchema`, whose `data` is `z.unknown()` — the envelope is validated, the payload is not.
  *
@@ -86,7 +86,11 @@ export function censusFile(file: string): FileCensus | null {
     responders += 1;
     const openIndex = (match.index ?? 0) + match[0].length - 1;
     const args = splitArguments(argumentsText(source, openIndex));
-    if (args[1] && /^[\w$.]+\s*\.parse\s*\(/.test(args[1].replace(/\s+/g, " "))) parsed += 1;
+    // A payload counts as validated when it is an inline `.parse(...)` **or** a call to a parse-prefixed helper (e.g.
+    // `parseFlagListResponse(flags)`), which is the shape a route takes once the error mapping is worth sharing.
+    const payload = args[1]?.replace(/\s+/g, " ") ?? "";
+    if (/^[\w$.]+\s*\.parse\s*\(/.test(payload) || /^parse[A-Z][\w$]*\s*\(/.test(payload))
+      parsed += 1;
   }
 
   return { routes, responders, parsed };

@@ -42,6 +42,7 @@ export {
   flagDtoSchema,
   flagStatusSchema,
   flagsRoutes,
+  flagsRouteTable,
   flagTypeSchema,
   type PublicFlag,
   publicFlagSchema,

@@ -1,0 +1,50 @@
+import { type FlagDto, flagDtoSchema, flagsRoutes, flagsRouteTable } from "@noname/contracts";
+import { describe, expect, it } from "vitest";
+
+/**
+ * CON-03's deliverable: `{ method, path, response }` as one declaration.
+ *
+ * Before this the contract had a paths-only `flagsRoutes` map, so a route's method, its URL and its response schema lived in
+ * three places and the server route imported none of them — the client parsed a schema the server never checked against.
+ */
+const FLAG: FlagDto = {
+  id: "flag-1",
+  orgId: "org-1",
+  key: "show_summer_sale",
+  type: "boolean",
+  description: "Seasonal banner",
+  defaultValue: true,
+  targeting: [],
+  status: "active",
+  schemaId: null,
+  variantId: null,
+  createdAt: "2026-11-30T10:00:00.000Z",
+  updatedAt: "2026-11-30T10:00:00.000Z",
+};
+
+describe("flag route descriptors", () => {
+  it("carries method, path and response together", () => {
+    expect(flagsRouteTable.list).toMatchObject({ method: "GET", path: "/api/flags" });
+    expect(flagsRouteTable.byId.method).toBe("GET");
+    expect(flagsRouteTable.byId.response.safeParse(FLAG).success).toBe(true);
+  });
+
+  it("derives the paths from the descriptors", () => {
+    // One declaration: the convenience map cannot spell a path the table does not name.
+    expect(flagsRoutes.list).toBe(flagsRouteTable.list.path);
+    expect(flagsRoutes.public).toBe(flagsRouteTable.publicList.path);
+  });
+
+  it("rejects a response the descriptor does not describe", () => {
+    const drifted = { ...FLAG, status: "paused" };
+
+    expect(flagsRouteTable.list.response.safeParse([drifted]).success).toBe(false);
+    expect(flagDtoSchema.safeParse(drifted).success).toBe(false);
+  });
+
+  it("keeps the list and single-flag descriptors distinct", () => {
+    // A list route answering with one flag (or the reverse) is a shape bug the descriptor now catches.
+    expect(flagsRouteTable.list.response.safeParse(FLAG).success).toBe(false);
+    expect(flagsRouteTable.byId.response.safeParse([FLAG]).success).toBe(false);
+  });
+});
