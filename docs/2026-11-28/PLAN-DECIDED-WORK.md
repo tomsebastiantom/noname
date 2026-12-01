@@ -574,3 +574,33 @@ directly, so the API-only seeder carries schema knowledge and a second connectio
 
 **Acceptance:** the commerce profile contains no database client; `seed:demo` produces the same evidence as before; a second run is a no-op;
 the guard test fails if a seeding profile imports a DB client again.
+
+---
+
+## P. `SRV-EX-01` — `DurableRun`: one lifecycle contract over the existing tables
+
+**Decided:** option (b). Delivery home is the **workflow-engine EPIC** ([`docs/2026-11-25/EPIC-WORKFLOW-ENGINE.md`](../2026-11-25/EPIC-WORKFLOW-ENGINE.md)
+§5a), because `workflow_runs` already *is* the lifecycle the other run kinds lack; the audit row stays the finding's status of record rather
+than moving into the epic. This section is the pointer and the sequencing, the EPIC carries the acceptance criteria.
+
+**Scope (settled):** adapters for workflow runs, agent tasks, capability executions, and delivery/schedules where the columns already fit.
+**Machines are excluded** — the same EPIC's DoD item 4 deletes `domains/machines`, so building it an adapter would be building for a removed
+subsystem.
+
+**Vocabulary is borrowed:** `RunStatus = pending | running | waiting | done | failed | cancelled` (the runner's own set). `completed` maps to
+`done`; `approved`/`rejected` are domain outcomes stored beside the lifecycle, not lifecycle states.
+
+**Order**
+
+1. Port + `RunStatus` + the workflow adapter (no migration, `trace_id` only) — proves the contract against the implementation that already
+   conforms.
+2. Agent adapter + additive columns on `agent_tasks`; backfill so existing stuck `running` tasks become reclaimable — this is the live bug
+   (nothing reclaims them today).
+3. Capability adapter, same five columns.
+4. Delivery/schedule adoption only where it removes code rather than adding an adapter for symmetry.
+
+**Evidence:** a test that claims a run, simulates the worker dying, and proves `reclaimStale` recovers it exactly once; plus a browser walk of
+the surface that shows run status (admin workflows list / agent tasks) confirming the mapped vocabulary renders.
+
+**Why not one table (a):** it buys only cross-kind SQL, which nothing needs, and costs a destructive migration plus forcing a cart's context to
+be a workflow's step cursor. **Why not (c):** aligning words leaves the stuck-run bug untouched — the missing piece is the lifecycle.

@@ -69,6 +69,35 @@ execution, the vocabulary owns schema/validation. They can be built side by side
    executor and every executor is in the manifest.
 6. Comms workflows are live with at least one real tenant flow (send → wait → branch on audience).
 
+### 5a. Action item — generalise the run lifecycle (`DurableRun`, `SRV-EX-01`)
+
+Added 2026-12-01. Tracked in the audit register as `SRV-EX-01`; implementation plan in
+[`docs/2026-11-28/PLAN-DECIDED-WORK.md`](../2026-11-28/PLAN-DECIDED-WORK.md) (decision section 53). This epic owns the item because
+`workflow_runs` already **is** the lifecycle the other run kinds lack.
+
+**Why here.** `workflow_runs` has `status ∈ pending|running|waiting|done|failed|cancelled`, `lease_token`, `lease_expires_at`, `attempt`,
+`next_step_at`. Agent tasks, capability executions and scheduled deliveries each re-implement a subset; only workflows can reclaim a crashed
+run. The port makes that contract shared instead of duplicating it in three more places.
+
+**Scope**
+
+| adapter | table | change |
+|---|---|---|
+| workflow | `workflow_runs` | expose through the port; add `trace_id` |
+| agent | `agent_tasks` | add `lease_token`, `lease_expires_at`, `attempt`, `next_at`, `trace_id` |
+| capability | capability executions | same five columns |
+| delivery/schedule | `comms_deliveries`, scheduled sends | adopt the port where the columns already fit |
+| machines | — | **excluded**: DoD item 4 deletes `domains/machines`, so no adapter is built for it |
+
+**Vocabulary is borrowed, not invented**: `RunStatus` is the runner's own set; `completed` maps to `done`, and `approved`/`rejected` are
+domain *outcomes* recorded alongside the lifecycle, not lifecycle states.
+
+**Acceptance:** one `DurableRunPort` (`claim`, `checkpoint`, `park`, `finish`, `cancel`, `reclaimStale`), one `RunStatus`, the three adapters
+above, a backed-off backfill that makes already-stuck `running` agent tasks reclaimable, and a test that kills a claim mid-run and proves the
+run is reclaimed exactly once. Additive migrations only; rollback is dropping the new columns.
+
+**Not in scope here:** one physical table (rejected while nothing queries across run kinds), and any change to the machine engine (deleted by
+DoD item 4).
 ## 6. Order of work
 
 ```

@@ -235,11 +235,10 @@ just to make an HTTP call). The install that parked this is authorised, so nothi
 
 ---
 
-## Still genuinely open (1)
+## Open decisions (0)
 
 | finding | question | recommendation |
 |---|---|---|
-| `SRV-EX-01` §53 | `DurableRun`: (a) one port + one table, (b) one port over the existing tables with a shared status vocabulary, (c) only align vocabularies | **(b)** — makes "claim / checkpoint / finish / cancel" one contract without a destructive migration; (a) later if anything ever queries across run kinds |
 
 ## Reclassified as work, no decision needed (2026-12-01)
 
@@ -253,3 +252,12 @@ forbidden shim), `AUTH-05` (decided: separate `@noname/http`).
 `scripts/seed-demo-evidence.mts` after seeding, wrapped in one `seed:demo` entry point. Rejected: (b) a write endpoint that exists only for
 seeding (a permanent surface explained by a comment) and (c) the status quo (a seeder carrying schema knowledge). Steps in
 `PLAN-DECIDED-WORK.md` §O.
+
+## And the last one decided (2026-12-01)
+
+`SRV-EX-01` §53 — **option (b):** one `DurableRun` lifecycle contract (`claim / checkpoint / park / finish / cancel / reclaimStale`) over the
+existing tables, with the runner's own status vocabulary borrowed rather than reinvented. Delivery home is the workflow-engine EPIC
+(`docs/2026-11-25/EPIC-WORKFLOW-ENGINE.md` §5a) — the plan moves into the epic, the finding stays in the register, and the two cross-reference
+each other. Machines are **out of scope**: the same epic's DoD deletes `domains/machines`, so no adapter is built for it. Rejected: one physical
+table (destructive, buys only cross-kind SQL nothing needs) and vocabulary-only alignment (leaves agent tasks stuck in `running` after a worker
+death). Details: `PLAN-DECIDED-WORK.md` §P.
