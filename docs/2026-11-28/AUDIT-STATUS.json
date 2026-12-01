@@ -341,7 +341,7 @@
   ],
   "SEED-01": [
     "OPEN",
-    "Parked 2026-11-29 (decision section 34): the commerce seeder opens its own database connection to write demo order evidence; routing it through the runtime API needs an evidence write endpoint that does not exist, or moving the step out of the API-only seeder."
+    "Parked 2026-11-29 (decision section 34): the commerce seeder opens its own database connection to write demo order evidence; routing it through the runtime API needs an evidence write endpoint that does not exist, or moving the step out of the API-only seeder. **Decided 2026-12-01 (owner): option (a) — demo evidence moves to a server-side script, the seeder stays API-only.** The commerce profile stops opening its own Postgres connection; the evidence write becomes `scripts/seed-demo-evidence.mts`, invoked after seeding and wrapped by a single `seed:demo` entry point so the runbook stays one command. Chosen over (b) because a narrow evidence endpoint that exists only for seeding is a permanent write path explained by a comment, and over (c) because the seeder carrying schema knowledge is the defect. Remaining: extract the script (idempotent, resolving the demo tenant by slug and printing what it wrote), delete the direct connection and its import from the profile, add the `seed:demo` script, add the guard test that no seeding profile imports a database client (this is the regression that matters — the current state is easy to reintroduce), and prove it with two consecutive runs and a browser walk of the evidence/activity surface showing the rows once. Steps in `docs/2026-11-28/PLAN-DECIDED-WORK.md` §O."
   ],
   "SEED-02": [
     "PARTIAL",

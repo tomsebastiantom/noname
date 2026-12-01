@@ -545,3 +545,32 @@ imports from `@noname/http` rather than owning the code.
 
 **Acceptance:** no package outside `@noname/http` defines or re-exports a fetch wrapper; client and workers no longer depend on `auth` for HTTP;
 timeouts are named budgets; `pnpm -r typecheck` + full suite green; a `grep` for the old import path returns nothing.
+
+---
+
+## O. `SEED-01` — demo evidence is written by a server-side script, not by the seeder
+
+**Decided:** option (a). The commerce seeder stops opening its own database connection; the demo-evidence step moves into a server-side script
+invoked after seeding. The seeder stays API-only, and the platform gains no write endpoint that exists only for demos.
+
+**Current state:** `packages/seeding/src/profiles/commerce/index.ts` calls `createDatabase(DATABASE_URL)` and drives the evidence service
+directly, so the API-only seeder carries schema knowledge and a second connection path.
+
+**Steps**
+
+1. New script `scripts/seed-demo-evidence.mts` (or `packages/server/tools/seed-demo-evidence.ts`) that constructs only what it needs — database
+   client + evidence service — and writes the same demo evidence the seeder writes today, taking `--org-id` (or resolving the demo tenant by
+   slug) and an idempotency key so re-running does not duplicate rows.
+2. Delete the direct-connection block and the `createDatabase` import from the commerce profile; the profile keeps everything that is
+   API-shaped (catalog, layouts, content, pages).
+3. `package.json`: `"seed:demo": "<existing seed command> && tsx scripts/seed-demo-evidence.mts"` so the runbook stays one entry point even
+   though it is two processes; the script prints the ids it wrote so the operator can verify.
+4. Idempotency: reuse the evidence service's own idempotency (or a marker row) so `seed:demo` twice does not double-write evidence.
+5. Tests: the script writes the expected evidence rows for a fixture org and is idempotent on a second run; the seeder no longer imports a
+   database client (a guard test asserting `seeding/src/profiles/**` has no `createDatabase`/`drizzle` import — this is the regression that
+   matters, since the current state is easy to reintroduce); the existing seeding tests still pass without the evidence step.
+6. Evidence (change-scoped): run `pnpm seed:demo` against the dev stack, then open the tenant's **evidence/audit** surface in the browser (or the
+   admin activity view) and show the demo rows present; run it a second time and show the count unchanged.
+
+**Acceptance:** the commerce profile contains no database client; `seed:demo` produces the same evidence as before; a second run is a no-op;
+the guard test fails if a seeding profile imports a DB client again.
