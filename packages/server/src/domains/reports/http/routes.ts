@@ -1,11 +1,24 @@
 import { createHash } from "node:crypto";
 import { Readable } from "node:stream";
 import { PERMISSIONS } from "@noname/auth";
+import { reportExportSchema, reportRouteTable } from "@noname/contracts";
 import { Hono } from "hono";
 import { getOrgId } from "../../../platform/org";
+import { parseWire } from "../../../platform/parsed-response";
 import { created, notFound, ok } from "../../../platform/respond";
 import { requireHumanPermission } from "../../auth/http/middleware";
-import type { ReportsService } from "../ports";
+import type { ReportExportDTO, ReportsService } from "../ports";
+
+/**
+ * The wire projection of an export: everything a caller may see, and nothing about where the file is stored.
+ *
+ * `storageKey` is the object-store key; publishing it told a tenant where its file lives and made internal layout part of the
+ * API surface. The projection takes the repository DTO and validates the result against the contract, whose object schema drops
+ * keys it does not declare — so the field cannot reappear by accident.
+ */
+function parsePublicExport(exp: ReportExportDTO) {
+  return parseWire(reportExportSchema, exp, "report export");
+}
 
 export function createReportsRoutes(service: ReportsService): Hono {
   const routes = new Hono();
@@ -35,7 +48,7 @@ export function createReportsRoutes(service: ReportsService): Hono {
       },
       actor.permissions,
     );
-    return created(c, result);
+    return created(c, parsePublicExport(result));
   });
 
   routes.get("/exports", async (c) => {
@@ -43,7 +56,15 @@ export function createReportsRoutes(service: ReportsService): Hono {
     if (actor instanceof Response) return actor;
     const orgId = getOrgId(c);
     if (!orgId) return c.json({ error: "org required" }, 400);
-    return ok(c, { exports: await service.listExports(orgId) });
+    const rows = await service.listExports(orgId);
+    return ok(
+      c,
+      parseWire(
+        reportRouteTable.list.response,
+        { exports: rows.map((row) => parsePublicExport(row)) },
+        "report exports",
+      ),
+    );
   });
 
   routes.get("/exports/:id/link", async (c) => {
@@ -56,7 +77,14 @@ export function createReportsRoutes(service: ReportsService): Hono {
       c.req.param("id"),
       actor.permissions,
     );
-    return ok(c, { url, expiresAt: expiresAt.toISOString() });
+    return ok(
+      c,
+      parseWire(
+        reportRouteTable.link.response,
+        { url, expiresAt: expiresAt.toISOString() },
+        "report download link",
+      ),
+    );
   });
 
   routes.delete("/exports/:id", async (c) => {
@@ -65,7 +93,7 @@ export function createReportsRoutes(service: ReportsService): Hono {
     const orgId = getOrgId(c);
     if (!orgId) return c.json({ error: "org required" }, 400);
     const deleted = await service.deleteExport(orgId, c.req.param("id"));
-    return deleted ? ok(c, deleted) : notFound(c, "Report export not found");
+    return deleted ? ok(c, parsePublicExport(deleted)) : notFound(c, "Report export not found");
   });
 
   /**
