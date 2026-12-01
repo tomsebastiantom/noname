@@ -1,0 +1,154 @@
+import { notificationRouteTable } from "@noname/contracts";
+import { Hono } from "hono";
+import { describe, expect, it, vi } from "vitest";
+import { DomainError } from "../../../platform/domain-error";
+import { createNotificationsRoutes } from "./api";
+
+/**
+ * Route-level contract tests for the notification surface (CON-01): preferences, inbox and delivery retry.
+ *
+ * Two cases fail on the parent commit: the inbox item without its title, and the drifted retry (both answered 200 unvalidated; they
+ * are now a coded 500). The timestamp case and the retry-ids case are regression guards, and the skip-flag case pins the schema
+ * rather than a route — named here so the evidence is not over- or under-claimed.
+ */
+// Partial mock: the module exports several guards, and replacing the whole module breaks the ones this router imports indirectly.
+vi.mock("../../auth/http/middleware", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../auth/http/middleware")>();
+  return {
+    ...actual,
+    requirePermission: vi.fn(async () => ({ userId: "user-1", permissions: [] })),
+    requireHumanPermission: vi.fn(async () => ({ userId: "user-1", permissions: [] })),
+    requireAuthenticatedUser: vi.fn(async () => ({ userId: "user-1", permissions: [] })),
+  };
+});
+
+const PREFS = {
+  channels: { email: true, sms: false, push: true, in_app: true },
+  categories: { marketing: false, operational: true },
+};
+
+function app(service: Record<string, unknown>) {
+  const routes = createNotificationsRoutes(service as never);
+  const instance = new Hono();
+  instance.use("*", async (c, next) => {
+    c.set("orgId", "org-1");
+    await next();
+  });
+  instance.route("/notifications", routes);
+  instance.onError((error, c) => {
+    if (error instanceof DomainError) {
+      return c.json({ error: error.message, code: error.code }, error.httpStatus);
+    }
+    throw error;
+  });
+  return instance;
+}
+
+async function data(response: Response): Promise<unknown> {
+  return ((await response.json()) as { data: unknown }).data;
+}
+
+describe("notification preference routes satisfy their descriptors", () => {
+  it("answers GET with the preferences shape", async () => {
+    const routes = app({ getPreferences: vi.fn(async () => PREFS) });
+
+    const response = await routes.request("/notifications/preferences");
+
+    expect(response.status).toBe(200);
+    expect(
+      notificationRouteTable.getPreferences.response.safeParse(await data(response)).success,
+    ).toBe(true);
+  });
+
+  it("rejects a preferences object missing a channel", async () => {
+    // The parent returned this unvalidated; the client treated the missing channel as disabled.
+    const routes = app({
+      getPreferences: vi.fn(async () => ({
+        ...PREFS,
+        channels: { email: true, push: true, in_app: true },
+      })),
+    });
+
+    const response = await routes.request("/notifications/preferences");
+    const payload = (await response.json()) as { code?: string };
+
+    expect(response.status).toBe(500);
+    expect(payload.code).toBe("CONTRACT_VIOLATION");
+  });
+});
+
+describe("inbox and retry routes satisfy their descriptors", () => {
+  const ITEM = {
+    id: "item-1",
+    orgId: "org-1",
+    userId: "user-1",
+    title: "Order shipped",
+    body: "Your order is on its way",
+    trigger: "commerce.order.shipped",
+    metadata: {},
+    readAt: null,
+    createdAt: new Date("2026-11-30T10:00:00.000Z"),
+  };
+
+  it("serializes an inbox item's timestamps before validating", async () => {
+    const routes = app({ listInbox: vi.fn(async () => [ITEM]) });
+
+    const response = await routes.request("/notifications/inbox");
+    const payload = await data(response);
+
+    expect(response.status).toBe(200);
+    expect(notificationRouteTable.inbox.response.safeParse(payload).success).toBe(true);
+    expect((payload as Array<Record<string, unknown>>)[0]?.createdAt).toBe(
+      "2026-11-30T10:00:00.000Z",
+    );
+  });
+
+  it("rejects an inbox item without its title", async () => {
+    // The parent returned this unvalidated and the panel rendered an empty row.
+    const { title: _dropped, ...withoutTitle } = ITEM;
+    const routes = app({ listInbox: vi.fn(async () => [withoutTitle]) });
+
+    const response = await routes.request("/notifications/inbox");
+    const payload = (await response.json()) as { code?: string };
+
+    expect(response.status).toBe(500);
+    expect(payload.code).toBe("CONTRACT_VIOLATION");
+  });
+
+  it("answers a retry with its delivery and job ids", async () => {
+    const routes = app({ retryDelivery: vi.fn(async () => ({ deliveryId: "d-1", jobId: "j-1" })) });
+
+    const response = await routes.request("/notifications/deliveries/d-1/retry", {
+      method: "POST",
+    });
+
+    expect(response.status).toBe(200);
+    expect(await data(response)).toEqual({ deliveryId: "d-1", jobId: "j-1" });
+  });
+});
+
+describe("retry responses that decline to send", () => {
+  it("keeps the skip flags instead of stripping them", () => {
+    // Zod strips undeclared keys, so a declared-but-omitted field would turn "nothing to do" into "queued".
+    const parsed = notificationRouteTable.retryDelivery.response.parse({
+      deliveryId: "d-1",
+      jobId: "j-1",
+      skipped: true,
+    });
+
+    expect(parsed).toHaveProperty("skipped", true);
+  });
+
+  it("fails a drifted retry with a coded error, not an uncoded 400", async () => {
+    // The parse used to sit inside the handler's catch, which answered `{ error }` with status 400 and no code.
+    const routes = app({ retryDelivery: vi.fn(async () => ({ deliveryId: "d-1" })) });
+
+    const response = await routes.request("/notifications/deliveries/d-1/retry", {
+      method: "POST",
+    });
+    const payload = (await response.json()) as { code?: string };
+
+    expect(response.status).toBe(500);
+    expect(payload.code).toBe("CONTRACT_VIOLATION");
+  });
+});

@@ -1,5 +1,7 @@
 import {
+  type NotificationInboxItemDto,
   type NotificationPreferencesDto as NotificationPreferences,
+  type NotificationRetryResultDto,
   notificationRoutes,
   notificationRouteTable,
 } from "@noname/contracts";
@@ -80,30 +82,15 @@ export async function loadCommsDeliveries(query?: {
   return body.data ?? [];
 }
 
-export async function retryCommsDelivery(
-  deliveryId: string,
-): Promise<{ deliveryId: string; jobId: string }> {
-  const body = await apiFetch<{ data?: { deliveryId: string; jobId: string } }>(
-    `/api/notifications/deliveries/${encodeURIComponent(deliveryId)}/retry`,
+export async function retryCommsDelivery(deliveryId: string): Promise<NotificationRetryResultDto> {
+  return apiFetchDataParsed(
+    notificationRoutes.retryDelivery(deliveryId),
+    notificationRouteTable.retryDelivery.response,
     { method: "POST" },
   );
-  if (!body.data?.deliveryId) {
-    throw new Error("Retry failed");
-  }
-  return body.data;
 }
 
-export interface CommsInboxItem {
-  id: string;
-  orgId: string;
-  userId: string;
-  title: string;
-  body: string;
-  trigger: string | null;
-  metadata: Record<string, unknown>;
-  readAt: string | null;
-  createdAt: string;
-}
+export type CommsInboxItem = NotificationInboxItemDto;
 
 export async function loadCommsInbox(query?: {
   unreadOnly?: boolean;
@@ -114,21 +101,18 @@ export async function loadCommsInbox(query?: {
   if (query?.limit) params.set("limit", String(query.limit));
 
   const qs = params.toString();
-  const body = await apiFetch<{ data?: CommsInboxItem[] }>(
-    `/api/notifications/inbox${qs ? `?${qs}` : ""}`,
+  return apiFetchDataParsed(
+    `${notificationRoutes.inbox}${qs ? `?${qs}` : ""}`,
+    notificationRouteTable.inbox.response,
   );
-  return body.data ?? [];
 }
 
 export async function markCommsInboxRead(itemId: string): Promise<CommsInboxItem> {
-  const body = await apiFetch<{ data?: CommsInboxItem }>(
-    `/api/notifications/inbox/${encodeURIComponent(itemId)}/read`,
+  return apiFetchDataParsed(
+    notificationRoutes.markInboxRead(itemId),
+    notificationRouteTable.markInboxRead.response,
     { method: "POST" },
   );
-  if (!body.data) {
-    throw new Error("Mark read failed");
-  }
-  return body.data;
 }
 
 /** RFC-COMMS-001 §4.6 — the People page row. */

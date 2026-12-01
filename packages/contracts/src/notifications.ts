@@ -36,7 +36,36 @@ export type NotificationCategoryPrefsDto = z.infer<typeof notificationCategoryPr
 export type NotificationTriggerPrefDto = z.infer<typeof notificationTriggerPrefDtoSchema>;
 export type NotificationPreferencesDto = z.infer<typeof notificationPreferencesDtoSchema>;
 
-/** The preferences route pair, as descriptors. */
+/** One inbox item, as the account panel lists it. */
+export const notificationInboxItemDtoSchema = z.object({
+  id: z.string(),
+  orgId: z.string(),
+  userId: z.string(),
+  title: z.string(),
+  body: z.string(),
+  trigger: z.string().nullable(),
+  metadata: z.record(z.string(), z.unknown()),
+  readAt: z.string().nullable(),
+  createdAt: z.string(),
+});
+
+export const notificationInboxItemsDtoSchema = z.array(notificationInboxItemDtoSchema);
+
+export type NotificationInboxItemDto = z.infer<typeof notificationInboxItemDtoSchema>;
+
+/** The retry result: a new delivery attempt was queued. */
+export const notificationRetryResultDtoSchema = z.object({
+  deliveryId: z.string(),
+  jobId: z.string(),
+  // The service may decline to send (suppressed, duplicate, scheduled, buffered). Declared so the client can tell "queued" from
+  // "nothing to do"; without them zod would strip the fields and the UI would claim a send that never happened.
+  skipped: z.boolean().optional(),
+  duplicate: z.boolean().optional(),
+  scheduled: z.boolean().optional(),
+  buffered: z.boolean().optional(),
+});
+
+export type NotificationRetryResultDto = z.infer<typeof notificationRetryResultDtoSchema>;
 export const notificationRouteTable = {
   getPreferences: {
     method: "GET",
@@ -48,11 +77,30 @@ export const notificationRouteTable = {
     path: "/api/notifications/preferences",
     response: notificationPreferencesDtoSchema,
   },
+  inbox: {
+    method: "GET",
+    path: "/api/notifications/inbox",
+    response: notificationInboxItemsDtoSchema,
+  },
+  markInboxRead: {
+    method: "POST",
+    path: "/api/notifications/inbox/:id/read",
+    response: notificationInboxItemDtoSchema,
+  },
+  retryDelivery: {
+    method: "POST",
+    path: "/api/notifications/deliveries/:id/retry",
+    response: notificationRetryResultDtoSchema,
+  },
 } as const satisfies Record<
   string,
   { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; response: z.ZodTypeAny }
 >;
 
+/** Every path the table names, derived from it. */
 export const notificationRoutes = {
   preferences: notificationRouteTable.getPreferences.path,
+  inbox: notificationRouteTable.inbox.path,
+  markInboxRead: (id: string) => `/api/notifications/inbox/${encodeURIComponent(id)}/read`,
+  retryDelivery: (id: string) => `/api/notifications/deliveries/${encodeURIComponent(id)}/retry`,
 } as const;

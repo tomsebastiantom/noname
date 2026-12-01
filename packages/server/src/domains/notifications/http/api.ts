@@ -2,6 +2,7 @@ import { PERMISSIONS } from "@noname/auth";
 import { notificationRouteTable } from "@noname/contracts";
 import { Hono } from "hono";
 import { z } from "zod";
+import { DomainError } from "../../../platform/domain-error";
 import { getOrgId, getUserId } from "../../../platform/org";
 import { parseBody } from "../../../platform/parse-body";
 import { parseWire } from "../../../platform/parsed-response";
@@ -138,12 +139,23 @@ export function createNotificationsRoutes(
       return c.json({ error: "org required" }, 400);
     }
 
+    let retried: Awaited<ReturnType<typeof service.retryDelivery>>;
     try {
-      return ok(c, await service.retryDelivery(orgId, c.req.param("deliveryId")));
+      retried = await service.retryDelivery(orgId, c.req.param("deliveryId"));
     } catch (err) {
+      // A domain error keeps its code; only an unclassified failure becomes a bare 400.
+      if (err instanceof DomainError) throw err;
       const message = err instanceof Error ? err.message : "retry failed";
       return c.json({ error: message }, 400);
     }
+    return ok(
+      c,
+      parseWire(
+        notificationRouteTable.retryDelivery.response,
+        retried,
+        "notification delivery retry",
+      ),
+    );
   });
 
   routes.get("/contacts", async (c) => {
@@ -357,7 +369,8 @@ export function createNotificationsRoutes(
       return c.json({ error: "Invalid query" }, 400);
     }
 
-    return ok(c, await service.listInbox(orgId, userId, query.data));
+    const inbox = await service.listInbox(orgId, userId, query.data);
+    return ok(c, parseWire(notificationRouteTable.inbox.response, inbox, "notification inbox"));
   });
 
   routes.post("/inbox/:itemId/read", async (c) => {
@@ -373,7 +386,10 @@ export function createNotificationsRoutes(
     if (!item) {
       return c.json({ error: "Not found" }, 404);
     }
-    return ok(c, item);
+    return ok(
+      c,
+      parseWire(notificationRouteTable.markInboxRead.response, item, "notification inbox item"),
+    );
   });
 
   registerNotificationsStreamRoutes(routes);

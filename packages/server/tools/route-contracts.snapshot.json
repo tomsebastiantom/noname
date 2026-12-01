@@ -212,7 +212,7 @@
   "packages/server/src/domains/notifications/http/api.ts": {
     "routes": 22,
     "responders": 20,
-    "parsed": 2
+    "parsed": 5
   },
   "packages/server/src/domains/notifications/http/routes/stream.ts": {
     "routes": 2,
