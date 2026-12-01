@@ -66,6 +66,69 @@ export const notificationRetryResultDtoSchema = z.object({
 });
 
 export type NotificationRetryResultDto = z.infer<typeof notificationRetryResultDtoSchema>;
+
+/** One lifecycle event of a delivery (only present when the list asked for events). */
+export const notificationDeliveryEventDtoSchema = z.object({
+  id: z.string(),
+  deliveryId: z.string(),
+  eventType: z.string(),
+  occurredAt: z.string(),
+});
+
+/** A delivery row as the outbox lists it; `events` is present only when `includeEvents` was requested. */
+export const notificationDeliveryDtoSchema = z.object({
+  id: z.string(),
+  orgId: z.string(),
+  userId: z.string().nullable(),
+  channel: z.string(),
+  provider: z.string(),
+  toAddress: z.string(),
+  subject: z.string().nullable(),
+  status: z.string(),
+  providerMessageId: z.string().nullable(),
+  error: z.string().nullable(),
+  trigger: z.string().nullable(),
+  templateId: z.string().nullable(),
+  idempotencyKey: z.string().nullable(),
+  attemptCount: z.number().int().nonnegative(),
+  contactId: z.string().nullable(),
+  purpose: z.string().nullable(),
+  sandbox: z.boolean(),
+  createdAt: z.string(),
+  sentAt: z.string().nullable(),
+  events: z.array(notificationDeliveryEventDtoSchema).optional(),
+});
+
+export const notificationDeliveriesDtoSchema = z.array(notificationDeliveryDtoSchema);
+
+export type NotificationDeliveryDto = z.infer<typeof notificationDeliveryDtoSchema>;
+export type NotificationDeliveryEventDto = z.infer<typeof notificationDeliveryEventDtoSchema>;
+
+/** The People page row. */
+export const notificationContactDtoSchema = z.object({
+  id: z.string(),
+  userId: z.string().nullable(),
+  email: z.string().nullable(),
+  phone: z.string().nullable(),
+  locale: z.string(),
+  marketingConsent: z.enum(["granted", "withdrawn", "unknown"]),
+  emailSuppressed: z.boolean(),
+  phoneSuppressed: z.boolean(),
+  createdAt: z.string(),
+});
+
+export const notificationContactsDtoSchema = z.array(notificationContactDtoSchema);
+
+export type NotificationContactDto = z.infer<typeof notificationContactDtoSchema>;
+
+/** What enforce mode would have blocked (observe-mode rollout report). */
+export const notificationObserveReportDtoSchema = z.object({
+  mode: z.enum(["observe", "enforce"]),
+  since: z.string(),
+  wouldSkip: z.array(z.object({ reason: z.string(), count: z.number().int().nonnegative() })),
+});
+
+export type NotificationObserveReportDto = z.infer<typeof notificationObserveReportDtoSchema>;
 export const notificationRouteTable = {
   getPreferences: {
     method: "GET",
@@ -92,6 +155,21 @@ export const notificationRouteTable = {
     path: "/api/notifications/deliveries/:id/retry",
     response: notificationRetryResultDtoSchema,
   },
+  deliveries: {
+    method: "GET",
+    path: "/api/notifications/deliveries",
+    response: notificationDeliveriesDtoSchema,
+  },
+  contacts: {
+    method: "GET",
+    path: "/api/notifications/contacts",
+    response: notificationContactsDtoSchema,
+  },
+  observeReport: {
+    method: "GET",
+    path: "/api/notifications/contacts/observe-report",
+    response: notificationObserveReportDtoSchema,
+  },
 } as const satisfies Record<
   string,
   { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; response: z.ZodTypeAny }
@@ -103,4 +181,7 @@ export const notificationRoutes = {
   inbox: notificationRouteTable.inbox.path,
   markInboxRead: (id: string) => `/api/notifications/inbox/${encodeURIComponent(id)}/read`,
   retryDelivery: (id: string) => `/api/notifications/deliveries/${encodeURIComponent(id)}/retry`,
+  deliveries: notificationRouteTable.deliveries.path,
+  contacts: notificationRouteTable.contacts.path,
+  observeReport: notificationRouteTable.observeReport.path,
 } as const;

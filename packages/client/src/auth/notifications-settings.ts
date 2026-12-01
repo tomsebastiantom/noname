@@ -1,5 +1,9 @@
 import {
+  type NotificationContactDto,
+  type NotificationDeliveryDto,
+  type NotificationDeliveryEventDto,
   type NotificationInboxItemDto,
+  type NotificationObserveReportDto,
   type NotificationPreferencesDto as NotificationPreferences,
   type NotificationRetryResultDto,
   notificationRoutes,
@@ -38,32 +42,9 @@ export async function saveNotificationPreferences(
   return body;
 }
 
-export interface CommsDeliveryEventRow {
-  id: string;
-  deliveryId: string;
-  eventType: string;
-  occurredAt: string;
-}
+export type CommsDeliveryEventRow = NotificationDeliveryEventDto;
 
-export interface CommsDeliveryRow {
-  id: string;
-  orgId: string;
-  userId: string | null;
-  channel: string;
-  provider: string;
-  toAddress: string;
-  subject: string | null;
-  status: string;
-  providerMessageId: string | null;
-  error: string | null;
-  trigger: string | null;
-  templateId: string | null;
-  idempotencyKey: string | null;
-  attemptCount: number;
-  createdAt: string;
-  sentAt: string | null;
-  events?: CommsDeliveryEventRow[];
-}
+export type CommsDeliveryRow = NotificationDeliveryDto;
 
 export async function loadCommsDeliveries(query?: {
   status?: string;
@@ -76,10 +57,10 @@ export async function loadCommsDeliveries(query?: {
   if (query?.includeEvents) params.set("includeEvents", "true");
 
   const qs = params.toString();
-  const body = await apiFetch<{ data?: CommsDeliveryRow[] }>(
-    `/api/notifications/deliveries${qs ? `?${qs}` : ""}`,
+  return apiFetchDataParsed(
+    `${notificationRoutes.deliveries}${qs ? `?${qs}` : ""}`,
+    notificationRouteTable.deliveries.response,
   );
-  return body.data ?? [];
 }
 
 export async function retryCommsDelivery(deliveryId: string): Promise<NotificationRetryResultDto> {
@@ -116,42 +97,27 @@ export async function markCommsInboxRead(itemId: string): Promise<CommsInboxItem
 }
 
 /** RFC-COMMS-001 §4.6 — the People page row. */
-export interface CommsContactRow {
-  id: string;
-  userId: string | null;
-  email: string | null;
-  phone: string | null;
-  locale: string;
-  marketingConsent: "granted" | "withdrawn" | "unknown";
-  emailSuppressed: boolean;
-  phoneSuppressed: boolean;
-  createdAt: string;
-}
+export type CommsContactRow = NotificationContactDto;
 
 export async function loadCommsContacts(query?: { limit?: number }): Promise<CommsContactRow[]> {
   const params = new URLSearchParams();
   if (query?.limit) params.set("limit", String(query.limit));
   const qs = params.toString();
-  const body = await apiFetch<{ data?: CommsContactRow[] }>(
-    `/api/notifications/contacts${qs ? `?${qs}` : ""}`,
+  return apiFetchDataParsed(
+    `${notificationRoutes.contacts}${qs ? `?${qs}` : ""}`,
+    notificationRouteTable.contacts.response,
   );
-  return body.data ?? [];
 }
 
-export interface CommsObserveReport {
-  mode: "observe" | "enforce";
-  since: string;
-  wouldSkip: Array<{ reason: string; count: number }>;
-}
+export type CommsObserveReport = NotificationObserveReportDto;
 
 export async function loadCommsObserveReport(): Promise<CommsObserveReport> {
-  const body = await apiFetch<{ data?: CommsObserveReport }>(
-    "/api/notifications/contacts/observe-report",
+  const body = await apiFetchDataParsed(
+    notificationRoutes.observeReport,
+    notificationRouteTable.observeReport.response,
   );
-  if (!body.data) {
-    throw new Error("Observe report unavailable");
-  }
-  return body.data;
+  // `apiFetchDataParsed` returns the payload itself.
+  return body;
 }
 
 export async function withdrawCommsConsent(contactId: string): Promise<void> {

@@ -252,7 +252,7 @@ export const TODO_UNCONTRACTED: ReadonlyArray<{ domain: string; remaining: strin
   {
     domain: "packages/server/src/domains/notifications/http",
     remaining: [
-      "17 of 22 responders (api.ts 15 of 20, stream.ts 1, webhooks.ts 1): deliveries, contacts and consent, devices and time zones, scheduled sends, broadcasts, inbox read-all, error reports",
+      "14 of 22 responders: api.ts 12 (contact decision, withdraw-marketing, delete contact, device register/remove, contact timezone, scheduled list, cancel, broadcast, broadcast status, unread count, read-all), stream.ts 1 (stream ticket), webhooks.ts 1 (provider webhook)",
       "the preferences request body still lives in the domain rather than the contract",
     ],
   },

@@ -152,3 +152,82 @@ describe("retry responses that decline to send", () => {
     expect(payload.code).toBe("CONTRACT_VIOLATION");
   });
 });
+
+describe("deliveries, contacts and the observe report", () => {
+  const DELIVERY = {
+    id: "d-1",
+    orgId: "org-1",
+    userId: "user-1",
+    channel: "email",
+    provider: "smtp",
+    toAddress: "person@example.com",
+    subject: "Order shipped",
+    status: "sent",
+    providerMessageId: "msg-1",
+    error: null,
+    trigger: "commerce.order.shipped",
+    templateId: "tpl-1",
+    idempotencyKey: null,
+    attemptCount: 1,
+    contactId: "c-1",
+    purpose: "operational",
+    sandbox: false,
+    createdAt: new Date("2026-11-30T10:00:00.000Z"),
+    sentAt: new Date("2026-11-30T10:00:01.000Z"),
+  };
+
+  it("serializes a delivery's timestamps and keeps its attempt count", async () => {
+    const routes = app({ listDeliveries: vi.fn(async () => [DELIVERY]) });
+
+    const response = await routes.request("/notifications/deliveries");
+    const payload = await data(response);
+
+    expect(response.status).toBe(200);
+    expect(notificationRouteTable.deliveries.response.safeParse(payload).success).toBe(true);
+    expect((payload as Array<Record<string, unknown>>)[0]?.createdAt).toBe(
+      "2026-11-30T10:00:00.000Z",
+    );
+  });
+
+  it("rejects a contact whose consent state the contract does not declare", async () => {
+    // The parent returned this unvalidated; the People page rendered an unstyled row.
+    const routes = app({
+      listContacts: vi.fn(async () => [
+        {
+          id: "c-1",
+          userId: null,
+          email: "person@example.com",
+          phone: null,
+          locale: "en",
+          marketingConsent: "maybe",
+          emailSuppressed: false,
+          phoneSuppressed: false,
+          createdAt: new Date("2026-11-30T10:00:00.000Z"),
+        },
+      ]),
+    });
+
+    const response = await routes.request("/notifications/contacts");
+    const payload = (await response.json()) as { code?: string };
+
+    expect(response.status).toBe(500);
+    expect(payload.code).toBe("CONTRACT_VIOLATION");
+  });
+
+  it("answers the observe report with its mode and counts", async () => {
+    const routes = app({
+      observeReport: vi.fn(async () => ({
+        mode: "observe",
+        since: "2026-11-01T00:00:00.000Z",
+        wouldSkip: [{ reason: "marketing_withdrawn", count: 3 }],
+      })),
+    });
+
+    const response = await routes.request("/notifications/contacts/observe-report");
+
+    expect(response.status).toBe(200);
+    expect(
+      notificationRouteTable.observeReport.response.safeParse(await data(response)).success,
+    ).toBe(true);
+  });
+});

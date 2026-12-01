@@ -128,7 +128,11 @@ export function createNotificationsRoutes(
       return c.json({ error: "Invalid query" }, 400);
     }
 
-    return ok(c, await service.listDeliveries(orgId, query.data));
+    const deliveries = await service.listDeliveries(orgId, query.data);
+    return ok(
+      c,
+      parseWire(notificationRouteTable.deliveries.response, deliveries, "notification deliveries"),
+    );
   });
 
   routes.post("/deliveries/:deliveryId/retry", async (c) => {
@@ -171,7 +175,11 @@ export function createNotificationsRoutes(
       return c.json({ error: "Invalid query" }, 400);
     }
 
-    return ok(c, await service.listContacts(orgId, query.data));
+    const contacts = await service.listContacts(orgId, query.data);
+    return ok(
+      c,
+      parseWire(notificationRouteTable.contacts.response, contacts, "notification contacts"),
+    );
   });
 
   routes.get("/contacts/observe-report", async (c) => {
@@ -181,7 +189,14 @@ export function createNotificationsRoutes(
     if (!orgId) {
       return c.json({ error: "org required" }, 400);
     }
-    return ok(c, await service.observeReport(orgId));
+    return ok(
+      c,
+      parseWire(
+        notificationRouteTable.observeReport.response,
+        await service.observeReport(orgId),
+        "notification observe report",
+      ),
+    );
   });
 
   routes.get("/contacts/:contactId/decision", async (c) => {
