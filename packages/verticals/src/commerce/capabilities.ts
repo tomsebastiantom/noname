@@ -11,6 +11,7 @@ import {
 import type { CommerceEvidencePort } from "./order-projection";
 import {
   type CapabilityContext,
+  type CapabilityDescriptor,
   type CapabilityHandler,
   capabilityDescriptor,
   PERMISSIONS,
@@ -183,7 +184,32 @@ export type CommerceContributionDeps = {
   evidence?: CommerceEvidencePort;
 };
 
-export function createCommerceContribution(deps: CommerceContributionDeps) {
+/**
+ * Every capability the commerce vertical registers (VER-04).
+ *
+ * The names were literals in two places — the handler map and the descriptor list — joined by eight
+ * `handlers["commerce.x"]` assertions. Rename one and the descriptor shipped `handler: undefined` with nothing to notice:
+ * `Record<string, CapabilityRegistration>` accepts any key, so the registry could not complain either. This union is the
+ * one place a name is declared; the handler map and the descriptors are both keyed by it.
+ */
+export const COMMERCE_CAPABILITY_NAMES = [
+  "commerce.checkout",
+  "commerce.orders.search",
+  "commerce.orders.get",
+  "commerce.orders.cancel",
+  "commerce.orders.fulfill",
+  "commerce.orders.refund",
+  "commerce.inventory.reserve",
+  "commerce.inventory.release",
+] as const;
+
+export type CommerceCapabilityName = (typeof COMMERCE_CAPABILITY_NAMES)[number];
+
+/** What {@link createCommerceContribution} returns: descriptors keyed by a closed union. */
+export type CommerceContribution = Record<CommerceCapabilityName, CapabilityDescriptor>;
+
+export function createCommerceContribution(deps: CommerceContributionDeps): CommerceContribution {
+  // The factory's return type already is this record; annotating again would be a second copy that can drift.
   const handlers = createCommerceCapabilities({
     ...deps,
     checkoutProviders: createCheckoutProviderRegistry({ stripe: createStripeCheckoutAdapter() }),
@@ -209,43 +235,43 @@ export function createCommerceContribution(deps: CommerceContributionDeps) {
   const extension = "commerce";
   return {
     "commerce.checkout": capabilityDescriptor(
-      handlers["commerce.checkout"]!,
+      handlers["commerce.checkout"],
       "command",
       PERMISSIONS.STOREFRONT_VIEW,
       { extension, publicAccess: "publishable-key", authorize: authorizeCheckout },
     ),
     "commerce.orders.search": capabilityDescriptor(
-      handlers["commerce.orders.search"]!,
+      handlers["commerce.orders.search"],
       "query",
       PERMISSIONS.COMMERCE_ORDERS_VIEW,
       { extension },
     ),
     "commerce.orders.get": capabilityDescriptor(
-      handlers["commerce.orders.get"]!,
+      handlers["commerce.orders.get"],
       "query",
       PERMISSIONS.COMMERCE_ORDERS_VIEW,
       { extension, authorize: authorizeOrder },
     ),
     "commerce.orders.cancel": capabilityDescriptor(
-      handlers["commerce.orders.cancel"]!,
+      handlers["commerce.orders.cancel"],
       "command",
       PERMISSIONS.COMMERCE_ORDERS_MANAGE,
       { extension, authorize: authorizeOrder },
     ),
     "commerce.orders.fulfill": capabilityDescriptor(
-      handlers["commerce.orders.fulfill"]!,
+      handlers["commerce.orders.fulfill"],
       "command",
       PERMISSIONS.COMMERCE_ORDERS_MANAGE,
       { extension, authorize: authorizeOrder },
     ),
     "commerce.orders.refund": capabilityDescriptor(
-      handlers["commerce.orders.refund"]!,
+      handlers["commerce.orders.refund"],
       "command",
       PERMISSIONS.COMMERCE_ORDERS_MANAGE,
       { extension, authorize: authorizeOrder },
     ),
     "commerce.inventory.reserve": capabilityDescriptor(
-      handlers["commerce.inventory.reserve"]!,
+      handlers["commerce.inventory.reserve"],
       "command",
       PERMISSIONS.COMMERCE_ORDERS_MANAGE,
       {
@@ -259,7 +285,7 @@ export function createCommerceContribution(deps: CommerceContributionDeps) {
       },
     ),
     "commerce.inventory.release": capabilityDescriptor(
-      handlers["commerce.inventory.release"]!,
+      handlers["commerce.inventory.release"],
       "command",
       PERMISSIONS.COMMERCE_ORDERS_MANAGE,
       {
@@ -757,7 +783,7 @@ export function createCommerceCapabilities(deps: {
   refundProviders?: Record<string, RefundProviderAdapter>;
   supportedCurrencies?: readonly string[];
   evidence?: CommerceEvidencePort;
-}): Record<string, CapabilityHandler> {
+}): Record<CommerceCapabilityName, CapabilityHandler> {
   return {
     "commerce.checkout": async (rawInput, context) => {
       const input = checkoutInput.parse(rawInput);
