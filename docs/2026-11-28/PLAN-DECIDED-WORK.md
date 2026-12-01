@@ -295,3 +295,41 @@ is the test suite staying green plus the census being unchanged.
 
 **Sequencing note.** Do step 1 in its own round (small, revertible). Step 2 can be one round or two; `delivery/` must be its own if the
 diff stops looking like moves.
+
+---
+
+## H. `SRV-DO-05` — dedicated `WORKFLOW_EXPORT` permission for the workflow export seam
+
+**Decided:** option (b), built now rather than waiting for a first authored export step. A workflow export is exfiltration-shaped — a file
+leaves the system — which is why reports already separates `REPORTS_EXPORT` from `REPORTS_READ`. Reusing `WORKFLOW_READ` would be the
+wrong key: it gates reading a workflow, not extracting a dataset.
+
+**Current state:** `bootstrap.ts:897` wires the seam and passes `[]` as the actor permissions to `reports.service.createExport` and
+`downloadLink`, so every export step fails closed with `export: …`. Nothing in the product authors an export step today (no seeded
+workflow, no admin editor step, only schema tests), so this is pre-building a gate rather than restoring a used feature.
+
+**Steps**
+
+1. `packages/auth/src/permissions.ts`: add `WORKFLOW_EXPORT: "workflow:export"` with a doc comment stating it authorises producing a file
+   from workflow-run data and does **not** imply any dataset's read permission.
+2. Role mapping: grant it to the same roles that can already author/publish workflows (operator/admin), **not** to viewers; record the
+   mapping in the same place the other role→permission bundles live, and add the key to any `PermissionKey` exhaustive map (the compiler
+   will point at them).
+3. Carry the run actor's permissions into the step context: `WorkflowRunContext` gains `actorPermissions: readonly PermissionKey[]`,
+   populated at run start from the trigger's actor (user, service or schedule — a schedule run must carry an explicit service actor, not an
+   empty list).
+4. `runner.ts` export step passes `context.actorPermissions` to `context.export(...)`; the port signature gains the permissions parameter so
+   the seam cannot be called without them.
+5. `bootstrap.ts` handler forwards them to `createExport`/`downloadLink` instead of `[]`. The service keeps its own dataset check, so both
+   gates apply: `WORKFLOW_EXPORT` **and** the dataset permission. Failing either throws 403 and the runner reports it visibly.
+6. Tests: a run actor without `WORKFLOW_EXPORT` → step fails with a 403-shaped error; with `WORKFLOW_EXPORT` but without the dataset
+   permission → fails; with both → the export row is created and the download link is minted; a schedule-triggered run carries its service
+   actor's permissions; the port cannot be called with an empty list (type-level).
+7. Contracts: no wire change — the export step's response is internal to the run's facts. If the failure reason reaches a client, it travels
+   through the existing run-status shape.
+8. Evidence (change-scoped): this has no user surface today. The walk is the closest consuming surface — the admin workflow list/run view —
+   confirming it still renders; the real evidence is the tests, and the commit says the UI has no export step yet so the browser walk is a
+   smoke check, not verification of the gate.
+
+**Acceptance:** the seam can no longer be invoked without actor permissions; an unauthorised export fails closed with a visible reason; an
+authorised export in a test produces a row and a link; `PermissionKey` stays a closed union with the new member.

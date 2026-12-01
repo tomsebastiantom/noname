@@ -138,7 +138,7 @@ calling it verification. See `PLAN-DECIDED-WORK.md` §G.
 **Recommend (a)** — it is cheap, reviewable, and closes the "SSRF by capability" shape; (b) is the endgame but needs a credential model
 that does not exist. **Cost:** one round + a test that a non-listed path 403s.
 
-## 10. `SRV-DO-05` — permissions on the workflow export seam (§16)
+## 10. `SRV-DO-05` — permissions on the workflow export seam (§16) — **DECIDED 2026-12-01: dedicated WORKFLOW_EXPORT, build now**
 
 **Fixed:** export exists, fails closed with a visible error.
 **Not fixed:** it carries no actor permission.
@@ -147,7 +147,7 @@ that does not exist. **Cost:** one round + a test that a non-listed path 403s.
 - **(b) A dedicated `WORKFLOW_EXPORT` permission** (auditable separately).
 - **(c) Leave closed until a real caller needs it.**
 
-**Recommend (b)** if export becomes a product surface, else (c). Ask: **does anything consume the export today, or is it speculative?**
+**Decided (b), built now regardless of cost.** The fact I checked: **nothing consumes it today** — no seeded workflow contains an export step, the admin UI has no step that authors one, and the only occurrences are schema tests — so this pre-builds the gate rather than restoring a feature, and the row says exactly that. The gate requires `WORKFLOW_EXPORT` **and** the dataset's own permission: a workflow author cannot export data their run actor could not read. Reusing `WORKFLOW_READ` was rejected because it gates reading a workflow, not extracting a file; reports already makes the same distinction with `REPORTS_EXPORT`. Steps in `PLAN-DECIDED-WORK.md` §H.
 
 ## 11. `SRV-EX-09` — spend ceilings for agent runs (§39) — **DECIDED 2026-12-01: enforce, 80 % alert, 100 % block**
 
