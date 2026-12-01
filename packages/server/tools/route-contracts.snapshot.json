@@ -172,7 +172,7 @@
   "packages/server/src/domains/flags/http/routes/evaluate.ts": {
     "routes": 2,
     "responders": 2,
-    "parsed": 0
+    "parsed": 2
   },
   "packages/server/src/domains/flags/http/routes/stream.ts": {
     "routes": 2,

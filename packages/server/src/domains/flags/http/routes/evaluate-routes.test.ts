@@ -1,0 +1,88 @@
+import { flagsRouteTable } from "@noname/contracts";
+import { Hono } from "hono";
+import { describe, expect, it, vi } from "vitest";
+import { DomainError } from "../../../../platform/domain-error";
+import { ORG_ID_KEY } from "../../../../platform/org";
+import { registerFlagEvaluateRoutes } from "./evaluate";
+
+/**
+ * Route-level contract test for the flag evaluation endpoints (CON-03).
+ *
+ * This exists because the schema review found a guaranteed 500 that no shape test could see: `evaluate-batch` was declared as
+ * `{ results: EvaluationResult[] }` while the service returns `{ subjectKind, evaluations }[]`, so every non-empty batch threw a
+ * `ContractError`. On the parent this test fails — the descriptor accepted anything that was an array.
+ */
+// The batch route checks STOREFRONT_VIEW; the permission plumbing is not what these tests are about.
+const DENY = vi.hoisted(() => ({ denyUnless: vi.fn(async () => undefined) }));
+vi.mock("../../../auth/http/middleware", () => DENY);
+
+const RESULT = {
+  flagKey: "show_summer_sale",
+  flagId: "flag-1",
+  value: true,
+  matchedRule: 0,
+  reason: "targeting_match",
+};
+
+function app(service: Record<string, unknown>) {
+  const routes = new Hono();
+  routes.use("*", async (c, next) => {
+    c.set(ORG_ID_KEY, "org-1");
+    await next();
+  });
+  registerFlagEvaluateRoutes(routes, { service } as never);
+  routes.onError((error, c) => {
+    if (error instanceof DomainError) {
+      return c.json({ error: error.message, code: error.code }, error.httpStatus);
+    }
+    throw error;
+  });
+  return routes;
+}
+
+async function data(response: Response): Promise<unknown> {
+  return ((await response.json()) as { data: unknown }).data;
+}
+
+describe("flag evaluation routes satisfy their descriptors", () => {
+  it("answers /evaluate with its declared shape", async () => {
+    const routes = app({ evaluate: vi.fn(async () => [RESULT]) });
+
+    const response = await routes.request("/evaluate", {
+      method: "POST",
+      body: JSON.stringify({ flagKeys: ["show_summer_sale"] }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(flagsRouteTable.evaluate.response.safeParse(await data(response)).success).toBe(true);
+  });
+
+  it("answers /evaluate-batch with one entry per subject", async () => {
+    const routes = app({
+      evaluateBatch: vi.fn(async () => [{ subjectKind: "account", evaluations: [RESULT] }]),
+    });
+
+    const response = await routes.request("/evaluate-batch", {
+      method: "POST",
+      body: JSON.stringify({ contexts: [{}], flagKeys: ["show_summer_sale"] }),
+    });
+    const payload = await data(response);
+
+    expect(response.status).toBe(200);
+    expect(flagsRouteTable.evaluateBatch.response.safeParse(payload).success).toBe(true);
+  });
+
+  it("rejects a batch entry without its subject kind", async () => {
+    // The bug this test exists for: the descriptor described a different shape, so this returned 200 before.
+    const routes = app({ evaluateBatch: vi.fn(async () => [{ evaluations: [RESULT] }]) });
+
+    const response = await routes.request("/evaluate-batch", {
+      method: "POST",
+      body: JSON.stringify({ contexts: [{}], flagKeys: ["show_summer_sale"] }),
+    });
+    const payload = (await response.json()) as { code?: string };
+
+    expect(response.status).toBe(500);
+    expect(payload.code).toBe("CONTRACT_VIOLATION");
+  });
+});

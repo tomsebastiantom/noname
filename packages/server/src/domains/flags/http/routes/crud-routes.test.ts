@@ -107,4 +107,55 @@ describe("flags CRUD routes satisfy their descriptors", () => {
     expect(response.status).toBe(500);
     expect(payload.code).toBe("CONTRACT_VIOLATION");
   });
+
+  it("answers evaluation history with records the contract accepts", async () => {
+    const routes = app({
+      listEvaluations: vi.fn(async () => [
+        {
+          id: "eval-1",
+          flagId: "flag-1",
+          orgId: "org-1",
+          subjectKind: "account",
+          value: true,
+          matchedRule: 0,
+          reason: "targeting_match",
+          schemaId: null,
+          variantId: null,
+          evaluatedAt: new Date("2026-11-30T10:00:00.000Z"),
+        },
+      ]),
+    });
+
+    const response = await routes.request("/flag-1/evaluations");
+    const payload = (await body(response)) as { data: unknown };
+
+    expect(response.status).toBe(200);
+    expect(flagsRouteTable.evaluations.response.safeParse(payload.data).success).toBe(true);
+  });
+
+  it("rejects an evaluation record whose subject kind the contract does not declare", async () => {
+    // The descriptor used to be `z.array(z.unknown())`, so this passed through unvalidated.
+    const routes = app({
+      listEvaluations: vi.fn(async () => [
+        {
+          id: "eval-1",
+          flagId: "flag-1",
+          orgId: "org-1",
+          subjectKind: "device",
+          value: true,
+          matchedRule: 0,
+          reason: "targeting_match",
+          schemaId: null,
+          variantId: null,
+          evaluatedAt: new Date("2026-11-30T10:00:00.000Z"),
+        },
+      ]),
+    });
+
+    const response = await routes.request("/flag-1/evaluations");
+    const payload = (await body(response)) as { code?: string };
+
+    expect(response.status).toBe(500);
+    expect(payload.code).toBe("CONTRACT_VIOLATION");
+  });
 });

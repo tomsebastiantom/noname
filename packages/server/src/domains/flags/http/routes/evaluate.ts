@@ -1,6 +1,8 @@
 import { PERMISSIONS } from "@noname/auth";
+import { flagsRouteTable } from "@noname/contracts";
 import type { Hono } from "hono";
 import { getOrgId, getUserId, requireHeaderOrgId } from "../../../../platform/org";
+import { parseWire } from "../../../../platform/parsed-response";
 import { ok } from "../../../../platform/respond";
 import { denyUnless } from "../../../auth/http/middleware";
 import type { EvaluationSubject, FlagEvaluationContext } from "../../ports";
@@ -42,7 +44,7 @@ export function registerFlagEvaluateRoutes(routes: Hono, deps: FlagRouteDeps): v
     const context = routeContext(orgId, getUserId(c), body);
     const flagKeys = body.flagKeys ?? body.keys;
     const evaluations = await service.evaluate(orgId, context, flagKeys);
-    return ok(c, { evaluations });
+    return ok(c, parseWire(flagsRouteTable.evaluate.response, { evaluations }, "flag evaluation"));
   });
 
   routes.post("/evaluate-batch", async (c) => {
@@ -67,7 +69,10 @@ export function registerFlagEvaluateRoutes(routes: Hono, deps: FlagRouteDeps): v
     }
     const contexts = (body.contexts ?? []).map((input) => routeContext(orgId, getUserId(c), input));
     const results = await service.evaluateBatch(orgId, contexts, body.flagKeys);
-    return ok(c, { results });
+    return ok(
+      c,
+      parseWire(flagsRouteTable.evaluateBatch.response, { results }, "flag evaluation batch"),
+    );
   });
 }
 

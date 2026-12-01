@@ -36,6 +36,15 @@ export {
   parseApiData,
 } from "./envelope";
 export {
+  type EvaluationBatchEntry,
+  type EvaluationRecord,
+  type EvaluationResult,
+  evaluationBatchDtoSchema,
+  evaluationBatchEntrySchema,
+  evaluationHistoryDtoSchema,
+  evaluationRecordSchema,
+  evaluationResultSchema,
+  evaluationResultsDtoSchema,
   type FlagDto,
   type FlagStatus,
   type FlagType,

@@ -51,6 +51,49 @@ export const publicFlagsSchema = z.array(publicFlagSchema);
 
 export type PublicFlag = z.infer<typeof publicFlagSchema>;
 
+/** Why one flag evaluated the way it did, for a single subject. */
+export const evaluationResultSchema = z.object({
+  flagKey: z.string(),
+  flagId: z.string(),
+  /** A flag's value is any JSON value: boolean, string, number, or a variant payload. */
+  value: z.unknown(),
+  matchedRule: z.number().nullable(),
+  reason: z.string(),
+});
+
+export type EvaluationResult = z.infer<typeof evaluationResultSchema>;
+
+/** A stored evaluation, as the history endpoint returns it. */
+export const evaluationRecordSchema = z.object({
+  id: z.string(),
+  flagId: z.string(),
+  orgId: z.string(),
+  /** Null only for pre-subject legacy history whose subject could not be recovered. */
+  subjectKind: z.enum(["account", "session", "global"]).nullable(),
+  value: z.unknown(),
+  matchedRule: z.number().nullable(),
+  reason: z.string(),
+  schemaId: z.string().nullable(),
+  variantId: z.string().nullable(),
+  evaluatedAt: z.string(),
+});
+
+export type EvaluationRecord = z.infer<typeof evaluationRecordSchema>;
+
+/** A batch entry: one subject's evaluations, which is what the service returns per context. */
+export const evaluationBatchEntrySchema = z.object({
+  subjectKind: z.enum(["account", "session", "global"]),
+  evaluations: z.array(evaluationResultSchema),
+});
+
+export const evaluationResultsDtoSchema = z.object({
+  evaluations: z.array(evaluationResultSchema),
+});
+export const evaluationBatchDtoSchema = z.object({ results: z.array(evaluationBatchEntrySchema) });
+export const evaluationHistoryDtoSchema = z.array(evaluationRecordSchema);
+
+export type EvaluationBatchEntry = z.infer<typeof evaluationBatchEntrySchema>;
+
 type RouteDescriptor<Response> = {
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   path: string;
@@ -73,16 +116,16 @@ export const flagsRouteTable = {
   update: { method: "PUT", path: "/api/flags/:id", response: flagDtoSchema },
   // DELETE archives and returns the flag, not a delete envelope: the resource still exists, only its status changes.
   archive: { method: "DELETE", path: "/api/flags/:id", response: flagDtoSchema },
-  evaluate: { method: "POST", path: "/api/flags/evaluate", response: z.array(z.unknown()) },
+  evaluate: { method: "POST", path: "/api/flags/evaluate", response: evaluationResultsDtoSchema },
   evaluateBatch: {
     method: "POST",
     path: "/api/flags/evaluate-batch",
-    response: z.array(z.unknown()),
+    response: evaluationBatchDtoSchema,
   },
   evaluations: {
     method: "GET",
     path: "/api/flags/:id/evaluations",
-    response: z.array(z.unknown()),
+    response: evaluationHistoryDtoSchema,
   },
 } as const satisfies Record<string, RouteDescriptor<z.ZodTypeAny>>;
 
