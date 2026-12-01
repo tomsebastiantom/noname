@@ -9,7 +9,7 @@ wait on code, not on permission.
 
 ---
 
-## 1. `EXT-01` — where a tenant-built bundle runs (§40)
+## 1. `EXT-01` — where a tenant-built bundle runs (§40) — **DECIDED 2026-12-01: disable now (c), host specified in RFC for later (b)**
 
 **Fixed:** bundles publish and load; a registry entry can point at a tenant build.
 **Not fixed:** it runs **in the platform origin** with the session cookie reachable, and there is no CSP.
