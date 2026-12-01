@@ -161,6 +161,8 @@ function stripeCheckoutEvent(
       client_reference_id: machineInstanceId,
       payment_intent: "pi-commerce-integration",
       payment_status: "paid",
+      // Stripe sends its own event time; the vertical records it instead of the clock (VER-08).
+      created: 1_786_000_000,
       amount_total: 2500,
       currency: "cad",
       metadata: {},
@@ -224,7 +226,7 @@ describe("Commerce payment provider integration", () => {
         paymentRef: "pi-commerce-integration",
         amount: 2500,
         currency: "cad",
-        paidAt: expect.any(String),
+        paidAt: new Date(1_786_000_000 * 1000).toISOString(),
       },
     });
     expect(evidence.appendRecord).toHaveBeenCalledTimes(2);

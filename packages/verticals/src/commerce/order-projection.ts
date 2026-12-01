@@ -98,7 +98,9 @@ async function projectPaidOrder(
     readString(transition.params.paymentRef) ??
     readString(context.paymentRef) ??
     `payment:${transition.instance.id}`;
-  const occurredAt = readDate(context.paidAt) ?? transition.instance.updatedAt;
+  // The persisted transition time wins: a context stamp is the provider's claim, the row is what we actually recorded, and
+  // preferring the claim rewrote history on every replay (VER-08). The stamp stays as an explicit fallback.
+  const occurredAt = transition.instance.updatedAt ?? readDate(context.paidAt);
   const currency = snapshot?.currency ?? readString(context.checkoutCurrency) ?? "CAD";
   const amountMinor =
     snapshot?.totalMinor ?? numeric(context.checkoutAmount) ?? numeric(transition.params.amount);

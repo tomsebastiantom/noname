@@ -337,6 +337,22 @@ type CommerceProviderEventMapping = {
   normalize: (event: ProviderForwardedEvent) => CommerceNormalizedEvent | null;
 };
 
+/**
+ * The provider's own event time, when the payload carries one (VER-08).
+ *
+ * Stripe sends `created` as unix seconds; a normalizer that reads the clock instead records *queue* time, so a replay or a
+ * retry rewrites when the customer paid. Absent is absent: the projection falls back to the persisted transition, which is
+ * reproducible from stored data.
+ */
+function providerEventTime(payload: Record<string, unknown>): string | undefined {
+  // One field, the one Stripe sends. An absent value stays absent: the projection falls back to the persisted transition
+  // rather than to a clock read.
+  const created = payload.created;
+  return typeof created === "number" && Number.isFinite(created)
+    ? new Date(created * 1000).toISOString()
+    : undefined;
+}
+
 export function createCommerceProviderEventMappings(
   options: CommerceProviderMappingOptions = {
     integrationId: "stripe",
@@ -377,7 +393,7 @@ export function createCommerceProviderEventMappings(
           readString(payload.payment_intent ?? payload.payment_reference) ?? event.providerEventId,
         amount: payload.amount_total ?? payload.amount,
         currency: payload.currency,
-        paidAt: normalizedEvent === "PAYMENT_SUCCEEDED" ? new Date().toISOString() : undefined,
+        paidAt: normalizedEvent === "PAYMENT_SUCCEEDED" ? providerEventTime(payload) : undefined,
         reason:
           normalizedEvent === "PAYMENT_FAILED"
             ? (readString(payload.payment_status ?? payload.status) ?? event.eventType)
@@ -449,6 +465,8 @@ export function createCommerceProviderEventMappings(
         paymentRef: readString(payload.payment_intent ?? payload.charge) ?? undefined,
         amount: payload.amount_refunded ?? payload.amount,
         currency: payload.currency,
+        // Reverted: `payload.created` on a refund event is the charge's creation instant, not the refund's, and no
+        // consumer reads this field yet. Giving refunds a real event time is a named remainder (VER-08).
         refundedAt: confirmed ? new Date().toISOString() : undefined,
         reason: confirmed ? undefined : (status ?? event.eventType),
       },

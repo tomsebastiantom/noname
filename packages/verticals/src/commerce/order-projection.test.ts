@@ -63,7 +63,8 @@ describe("commerce order evidence projection", () => {
       expect.objectContaining({
         type: "commerce.order.created",
         subjectId: "order-1",
-        occurredAt: new Date("2026-09-10T12:00:00.000Z"),
+        // The persisted transition wins over the provider stamp (VER-08).
+        occurredAt: new Date("2026-09-12T12:00:00.000Z"),
         idempotencyKey: "commerce:order:machine-1",
         data: expect.objectContaining({
           amountMinor: 4200,
