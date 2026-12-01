@@ -1,7 +1,7 @@
 # RFC — Kernel boundary (`SRV-C-08`)
 
-**Status:** decided 2026-12-01 (owner): **extract an explicit kernel — but move it last.** Nothing has been moved. This document records the
-boundary so the round that executes it starts from a decision instead of a guess.
+**Status:** decided 2026-12-01 (owner): **extract an explicit kernel, in stages, interleaved.** Stage 1 (pure helpers → `platform/utils/`) has
+landed; stages 2–4 remain. This document records the boundary and is updated as each stage lands, so it never disagrees with the tree.
 
 ## What the kernel is
 
@@ -20,8 +20,15 @@ storage (`r2`), identity transport (`zitadel-*`), event bus, metrics/observabili
 
 ## What stays out (pure utilities)
 
-No I/O, no env, no state: `slugify`, `csv`, `canonical-json`, `pagination`, `ttl`, `late-bound`, `aggregate-root` (a domain primitive with
-no dependencies), `metric-labels`. These may be imported by anything, in any order, including by the kernel.
+No I/O, no env, no relative imports at all: `slugify`, `csv`, `canonical-json`, `ttl`, `late-bound` (now in `platform/utils/`), and
+`aggregate-root` (a domain primitive with no dependencies). These may be imported by anything, in any order, including by the kernel.
+
+Two files this document originally listed are **not** pure, corrected 2026-12-01 when stage 1 executed:
+
+- `pagination` takes a Hono `Context` and reads its query — it is an HTTP adapter, so it moves with `kernel/http` in stage 2;
+- `metric-labels` imports the domain-event vocabulary — it moves with `kernel/runtime` in stage 4.
+
+The leaf rule is enforced by `server/tools/layering.ts` + `pure-helpers-guard.test.ts`.
 
 ## Best-guess target tree
 

@@ -1,6 +1,6 @@
 import { PERMISSIONS } from "@noname/auth";
-import { csvValue } from "../../platform/csv";
 import { ValidationError } from "../../platform/domain-error";
+import { csvValue } from "../../platform/utils/csv";
 import type { ReportDataset, ReportSpec } from "./ports";
 
 /** The submission rows a dataset may read; injected at composition so reports does not own forms SQL. */

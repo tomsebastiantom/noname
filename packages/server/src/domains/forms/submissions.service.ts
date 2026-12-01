@@ -6,8 +6,8 @@ import {
   resolveFieldLabel,
   validateFormSubmission,
 } from "@noname/documents";
-import { csvDocument, csvValue } from "../../platform/csv";
 import { NotFoundError, ValidationError } from "../../platform/domain-error";
+import { csvDocument, csvValue } from "../../platform/utils/csv";
 import type {
   FormDTO,
   FormSubmissionsRepository,

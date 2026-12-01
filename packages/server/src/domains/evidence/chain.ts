@@ -1,4 +1,4 @@
-import { canonicalizeJson, sha256Hex } from "../../platform/canonical-json";
+import { canonicalizeJson, sha256Hex } from "../../platform/utils/canonical-json";
 
 /**
  * Tamper-evident audit chain.

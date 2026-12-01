@@ -449,7 +449,7 @@ the stage that depends on `DurableRun` waits for §53; the rest can land wheneve
 
 | stage | moves | fan-out today | depends on |
 |---|---|---|---|
-| **1** | pure utilities out of `platform/`: `csv`, `canonical-json`, `pagination`, `ttl`, `slugify`, `late-bound`, `metric-labels` → `platform/utils/` (or `utils/`), leaving `platform/` to infrastructure | low (few importers) | nothing — can start immediately |
+| **1** | pure helpers → `platform/utils/` | low (few importers) | nothing — can start immediately |
 | **2** | `kernel/http` (`respond`, `parsed-response`, `request-context`, `request-id`) + `kernel/errors` (`domain-error`, `error-handler`, `postgres-errors`) | high but mechanical: `domain-error` 139 files, `respond` 57, `parsed-response` 29 | nothing; do it in one round with a scripted import rewrite and a full typecheck |
 | **3** | `kernel/auth` (guards + `PermissionKey`) and `kernel/documents` (ports only) | 40 and 54 files; these are the *real* kernel | nothing, but land them one at a time — each is a round |
 | **4** | `kernel/run` (`DurableRun`) + `kernel/runtime` (queue, cache, storage, identity, event bus, metrics, lifecycle) | — | **§53** for the run contract; runtime after the decided §H/§I/§J rounds touch it |
@@ -458,7 +458,9 @@ the stage that depends on `DurableRun` waits for §53; the rest can land wheneve
 
 1. no re-export shims — the old path disappears in the commit that updates its callers;
 2. add the layering guard tests **with the first stage**, not at the end: a pure utility importing `platform/` infrastructure or a domain
-   fails; a domain importing a kernel adapter instead of its port fails;
+   fails (landed: `pure-helpers-guard.test.ts`); a domain importing a kernel adapter instead of its port fails — **deferred to stage 3**,
+   because it needs the `kernel/` ports to name an adapter *of*, and until then `platform/layer-direction.test.ts` already guards the
+   infrastructure→feature direction (deferral recorded rather than silently dropped);
 3. each stage is a move-only diff: if a hunk changes behaviour, it is split out;
 4. `pnpm -r typecheck` plus the full suite after each stage; the census and contract gate must be unchanged (they do not depend on layout, so
    a change there means something else moved).
@@ -466,6 +468,14 @@ the stage that depends on `DurableRun` waits for §53; the rest can land wheneve
 **Evidence per stage:** structure-only, so the browser walk is a smoke check of the surface the moved files serve (stage 1–2: any admin page —
 they all go through the response envelope; stage 3: login + a content page for guards/ports). The commit says it is a smoke check, not
 verification; the guard tests and a green suite are the real evidence.
+
+**Stage 1 — done 2026-12-01, with two deviations recorded rather than papered over.** Five helpers moved to `platform/utils/` (`csv`,
+`canonical-json`, `ttl`, `slugify`, `late-bound`), 9 importers rewritten, old paths deleted. Two §L candidates stayed:
+`pagination` takes a Hono `Context` and reads its query, so it is an **HTTP adapter**, not a leaf — it belongs to stage 2's `kernel/http`;
+`metric-labels` imports the domain-event vocabulary, so it belongs to stage 4's `kernel/runtime`. The extraction target stayed
+`platform/utils/` (the plan's own alternative) rather than a new top-level `utils/`, so `platform/` keeps the two-layer story the RFC
+describes. Guard: `server/tools/layering.ts` + `pure-helpers-guard.test.ts` assert the leaf rule — including bare and dynamic imports — and
+the infrastructure→feature direction is **not** re-implemented there because `platform/layer-direction.test.ts` already owns it.
 
 **Stage 1 is small enough to be the first code round after the remaining decisions**, and it proves the mechanical rewrite pattern before the
 139-file stage.

@@ -1,6 +1,6 @@
 import Redis from "ioredis";
 import { getRedisCacheConnection } from "../../../platform/redis";
-import { jitteredTtlMs } from "../../../platform/ttl";
+import { jitteredTtlMs } from "../../../platform/utils/ttl";
 import type { EvalResultStore } from "../ports";
 
 const PREFIX = "eval:result:";
