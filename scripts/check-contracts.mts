@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import {
   countPathLiterals,
   readSnapshot,
@@ -22,6 +23,31 @@ import {
  * Both halves already exist as tests; this is the single entry point the finding asked for, so a CI step and a developer run the
  * same checks rather than two implementations. It fails loudly and names the file.
  */
+
+/** Wire-named interfaces outside the contract package: §5.2's second count, which may not grow. */
+const WIRE_INTERFACE = {
+  baseline: 19,
+  measuredAt: "2026-12-01",
+};
+
+function countWireInterfaces(): number {
+  let total = 0;
+  const walk = (dir: string): void => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name === "node_modules" || entry.name === "dist") continue;
+      const full = `${dir}/${entry.name}`;
+      if (entry.isDirectory()) {
+        walk(full);
+      } else if (/\.tsx?$/.test(entry.name) && !/\.test\./.test(entry.name)) {
+        const source = fs.readFileSync(full, "utf8");
+        total += (source.match(/\binterface\s+\w+(?:Response|Request|Payload)\b/g) ?? []).length;
+      }
+    }
+  };
+  walk("packages");
+  return total;
+}
+
 const violations = contractedDomainViolations();
 const now = totals(census());
 const literalsNow = totalLiterals(countPathLiterals());
@@ -36,9 +62,17 @@ console.log(`not yet contracted (TODO_UNCONTRACTED): ${todoUncontractedCount()} 
 
 for (const violation of violations) console.error(`  contracted-domain violation: ${violation}`);
 
+const wireInterfaces = countWireInterfaces();
+console.log(
+  `wire-named interfaces: ${wireInterfaces} (baseline ${WIRE_INTERFACE.baseline}, recorded ${WIRE_INTERFACE.measuredAt})`,
+);
+const wireInterfacesGrew = wireInterfaces > WIRE_INTERFACE.baseline;
+if (wireInterfacesGrew) {
+  console.error(`  wire-named interfaces grew: ${WIRE_INTERFACE.baseline} → ${wireInterfaces}`);
+}
 const literalsGrew = literalsNow > literalsBefore;
 if (literalsGrew) {
   console.error(`  client path literals grew: ${literalsBefore} → ${literalsNow}`);
 }
 
-process.exitCode = violations.length > 0 || literalsGrew ? 1 : 0;
+process.exitCode = violations.length > 0 || literalsGrew || wireInterfacesGrew ? 1 : 0;

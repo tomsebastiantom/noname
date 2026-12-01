@@ -145,6 +145,7 @@ export {
   type ReportSpec,
   reportDownloadLinkSchema,
   reportExportSchema,
+  reportExportStatusSchema,
   reportExportsSchema,
   reportRoutes,
   reportRouteTable,

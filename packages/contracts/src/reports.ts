@@ -21,6 +21,8 @@ export const reportSpecSchema = z.object({
 
 export type ReportSpec = z.infer<typeof reportSpecSchema>;
 
+export const reportExportStatusSchema = z.enum(["ready", "deleted"]);
+
 export const reportExportSchema = z.object({
   id: z.string(),
   orgId: z.string(),

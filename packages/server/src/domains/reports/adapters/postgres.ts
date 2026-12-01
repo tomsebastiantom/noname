@@ -1,6 +1,8 @@
+import { reportExportStatusSchema, reportSpecSchema } from "@noname/contracts";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import { ConflictError } from "../../../platform/domain-error";
+import { parseContract } from "../../../platform/parsed-response";
 import {
   isPostgresUniqueViolation,
   translatePostgresError,
@@ -15,8 +17,8 @@ function map(row: Row): ReportExportDTO {
     id: row.id,
     orgId: row.orgId,
     dataset: row.dataset,
-    spec: row.spec as ReportExportDTO["spec"],
-    status: row.status as ReportExportDTO["status"],
+    spec: parseContract(reportSpecSchema, row.spec, "report export spec"),
+    status: parseContract(reportExportStatusSchema, row.status, "report export status"),
     rowCount: row.rowCount,
     checksumSha256: row.checksumSha256,
     storageKey: row.storageKey,
