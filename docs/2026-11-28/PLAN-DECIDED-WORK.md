@@ -140,3 +140,56 @@ key is correct), and the re-seed-versus-published-edits policy (Discovered entry
 
 **Acceptance:** no module outside `layout-defaults` spells the layout key; a mistyped key is a test failure; re-seeding still replaces
 `home` (unchanged behaviour); the nav item whose id happens to be "home" is untouched.
+
+---
+
+## E. `SRV-ID-04` — move the auth-provider secret into the secret store, one-shot
+
+**Decided:** option (a), **one migration that ends at the final state** — no dual-write, no read-flip phase. Justified by the environment:
+one demo tenant, no live users, and every step is idempotent and re-runnable.
+
+**What already exists (verified, not assumed):** `domains/secrets` is wired and in production use for **three** kinds —
+`llm` and `comms` via `integrations/service.ts` (`hasOrgSecret`/`putOrgSecret`) and `notifications` (`resolveCommsCredentials`),
+`webhooks` via `webhooks/outbound-worker.ts` (`getOrgSecret(orgId, "webhooks", subscriptionId)`). An earlier suspicion that the store was
+unused came from grepping the *port* names while the domains call the *service* wrappers; it was disproved and must not be re-recorded as
+a discovery.
+
+**Final state**
+
+| surface | before | after |
+|---|---|---|
+| `documents.data` for `type='auth_provider'` | contains `client_secret` / `private_key` | keeps `client_id`, issuer, scopes, redirects, `secretRef: "auth_provider/<provider>"` |
+| secret store | no `auth_provider` kind | `getOrgSecret({kind:"auth_provider", provider})` returns `{ client_secret, private_key }` |
+| `GET /document/:id/ops` | historical payloads can contain the secret | payloads hold only `secretRef` |
+| auth-provider resolver | reads the field from `data` | reads via the store using `secretRef`, falling back to the field only for un-migrated rows (removed at the end) |
+
+**Steps**
+
+1. **Backup first:** `pg_dump`-style copy of the `documents` rows with `type='auth_provider'` (and the `document_ops` rows for those
+   documents) to a timestamped file; print the path. Nothing destructive happens before this exists.
+2. Add `"auth_provider"` to `OrgSecretKind` and a `secretRef`-aware read in
+   `documents/content-types/auth-provider/content.ts`; the resolver prefers the store, falls back to the inline field.
+3. Write path: when an auth-provider document is created/updated, extract `client_secret`/`private_key`, `putOrgSecret(...)`, and persist
+   only `secretRef` in `data`.
+4. Migration script (idempotent, dry-run flag): for every `auth_provider` document — if `data` has a secret, `putOrgSecret` then rewrite
+   `data` to the final shape; print counts.
+5. **Scrub history:** `UPDATE document_ops SET payload = jsonb_set(...)` replacing `client_secret`/`private_key`/`clientSecret`/`privateKey`
+   values with `"<redacted: migrated to secret store>"` for the affected documents. Print the row count before and after; the rollback is
+   the step-1 backup.
+6. Verify: `SELECT` shows no secret in `documents`; `getOrgSecret` returns it; `GET /document/:id/ops` shows only the marker; the login
+   screen still authenticates against the provider (the real end-to-end proof).
+7. Remove the fallback branch from the resolver, so the inline field cannot come back.
+8. Contract note: `documentOpsDtoSchema.payload` stays open (`z.record`), because ops payloads are heterogeneous; the scrubbing is
+   behavioural, and a test asserts a payload with a secret-like key is rejected by the write path.
+
+**Tests**
+
+- write path: creating an auth-provider doc stores the secret and leaves only `secretRef` in `data` (fails on the parent: the parent
+  leaves the plaintext);
+- migration script: a fixture row with a secret is migrated to the final shape, and running it twice changes nothing (idempotence);
+- op history: a payload written before the change is scrubbed; a payload written after contains no secret;
+- resolver: reads from the store when `secretRef` is present; the fallback branch is deleted, so no test may depend on it.
+
+**Evidence (change-scoped):** open the **login screen** on the demo stack (`http://yogastore.localhost:5173/login`), sign in with the
+ZITADEL demo admin, and show the admin page loading — that exercises the auth-provider config end to end after its secret moved. Then
+`GET /api/documents/document/<id>/ops` for the auth-provider document and show the redacted payload. Screenshot of the signed-in page.

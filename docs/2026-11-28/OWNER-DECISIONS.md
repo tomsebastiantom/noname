@@ -149,7 +149,7 @@ that does not exist. **Cost:** one round + a test that a non-listed path 403s.
 **Recommend (a)** — a spend finding without enforcement is a report. **Cost:** one round (aggregate + budget column + check), and it
 needs your call on **default budget and whether exceeding it blocks or alerts**.
 
-## 12. `SRV-ID-04` — auth-provider secret in content data and op history (§17)
+## 12. `SRV-ID-04` — auth-provider secret in content data and op history (§17) — **DECIDED 2026-12-01: move it, one-shot**
 
 **Fixed:** reads redact the secret at every contracted boundary.
 **Not fixed:** it is still stored in the content data column, and `GET /document/:id/ops` returns historical payloads that contain it.
@@ -158,8 +158,12 @@ needs your call on **default budget and whether exceeding it blocks or alerts**.
 - **(b) Keep in `data`, but redact op history on read and on write-forward.**
 - **(c) Leave, and document that op history is a secret-bearing log.**
 
-**Recommend (a)** — (b) leaves the secret in the primary row, which is the finding. **Cost:** a migration + a rotation window; needs
-your go-ahead for the migration because it touches stored data (no destructive ops, additive-first).
+**Decided (a), one-shot.** One migration ends at the final shape: backup, extract the secret into the store under a new
+`auth_provider` kind, rewrite the content row to hold only `secretRef`, scrub the historical op payloads, delete the inline fallback.
+No dual-write and no read-flip phase — there is one demo tenant and no live users, so a failed run is re-runnable rather than an outage.
+The history scrub is **not** optional: without it the final state still exposes the secret through `GET /document/:id/ops`. The secret
+store turns out to be in production use for `llm`, `comms` and `webhooks`, so this adds a fourth kind to a proven path — an earlier
+"looks unwired" reading was my grep error and is recorded as disproved. Steps in `PLAN-DECIDED-WORK.md` §E.
 
 ## 13. `SRV-ID-07` — what purge guarantees (§18) — **DECIDED 2026-12-01: resumable saga with recorded progress**
 
