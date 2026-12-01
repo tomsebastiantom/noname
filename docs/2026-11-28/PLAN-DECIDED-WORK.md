@@ -369,3 +369,70 @@ collector cannot stop the process; both entrypoints use the preload.
 
 **Risk, stated because it is the one that breaks deploys:** this changes startup order. The preload must fail open (log, continue), the
 start scripts are asserted by a smoke check, and the round's evidence must include a successful boot *without* a reachable collector.
+
+---
+
+## J. `SRV-CM-12` — named operations, not URLs (`a+`)
+
+**Decided:** the stronger form of the allowlist. Callers name a **canonical operation**; the provider path exists only inside a per-provider
+binding. The free-path `proxyProvider` is **deleted** — it has zero callers today, so there is no shim and no migration.
+
+**Why not the plain allowlist:** a path list is still supplied by the caller and validates no parameters, so
+`GET /v1/customers?limit=10000` passes any list containing `/v1/customers`. Named operations remove the URL from the API surface entirely
+and put the parameter bounds in the same entry.
+
+**Layers (so more integrations reuse rather than duplicate)**
+
+| layer | home | owned by |
+|---|---|---|
+| canonical operations + input schemas | `@noname/contracts` (e.g. `commerceOperations`) | one vocabulary for every provider |
+| per-provider bindings (path template, method, input→params map) | `domains/integrations/operations/<provider>.ts` | one data file per provider |
+| connection + credentials | Nango (behind `IntegrationOAuthPort`) | transport, unchanged |
+| which providers a tenant enabled | tenant settings `integrations` map | tenant |
+
+```ts
+await integrations.call(orgId, "checkout.create", { amount, currency, successUrl });
+// → tenant's connection for the capability's provider → binding → zod input → Nango proxy
+```
+
+Adding PayPal = one binding file. **No new permission key, no new call site, no provider-specific vocabulary.**
+
+**Rules that keep the duplication out**
+
+1. permission keys stay capability-level (`commerce:orders_manage`), never provider-level — otherwise `VER-03` repeats once per provider;
+2. a binding must reference a canonical operation from the contract; a test fails on an unknown id;
+3. every canonical operation needs at least one binding (no dead vocabulary);
+4. provider-only operations live under a provider prefix (`stripe:balance.read`) and never enter the canonical set;
+5. a test asserts two bindings for the same canonical operation accept the same input shape.
+
+**Steps**
+
+1. Define the canonical operation set for what exists or is imminent (checkout create/read, refund create; Slack post) in contracts with zod
+   inputs.
+2. `domains/integrations/operations/stripe.ts` (+ the second provider when it lands) with method, path template, and an input→request map.
+3. `integrations.call(orgId, operationId, input)`: resolve tenant connection → binding → validate input → proxy. Unknown operation or
+   disabled provider is a coded 403/404, never a generic error.
+4. Delete `proxyProvider` from the port, the service and the Nango adapter's public surface; update the two callers that exist in tests.
+5. Tests: unknown operation rejected; a binding path cannot be overridden by input (no path injection through params); `limit`-style bounds
+   enforced by the schema; the same canonical operation works against two providers with different paths; a tenant without the connection
+   gets the coded error.
+6. Evidence (change-scoped): the integrations admin panel still lists providers with their connected state (browser walk) — the catalogue
+   change has no new UI, and the commit says so rather than implying a visual change.
+
+**Honest limits:** only modelled operations are callable (that is the point, but it means a new endpoint is a PR); provider API changes edit
+the binding; parameter bounds are only as good as each schema.
+
+## K. Queued follow-up — tenant-level provider toggle (UI)
+
+**Not part of `SRV-CM-12`.** The code catalogue is developer policy and must not be editable from an admin screen; what a tenant *should*
+control is which providers it enables. The existing `IntegrationsOAuthForm` already lists the catalog with connected state, so the work is a
+small extension, not a new page.
+
+- Screen: the existing integrations admin panel, one `enabled` switch per provider row, showing which capabilities the provider serves.
+- Data: `tenant settings.integrations[id].enabled`, enforced in `integrations.call` (a disabled provider answers the same coded error as an
+  unconnected one).
+- **UI must go through the spec pipeline**, per `spec-driven-ui`: layout document → edge schema → json-render component, catalog props **flat**
+  and read `props-contract.md` before changing schemas or seeds. First action of that round is loading that skill; do not hand-write a
+  React route for it.
+- Evidence for that round: browser walk of the integrations panel, toggling a provider off and confirming a capability call is refused,
+  then back on.

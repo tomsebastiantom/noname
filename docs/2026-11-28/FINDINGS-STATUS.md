@@ -850,16 +850,16 @@ A PARTIAL row means: **the contained half is fixed, and the rest is named in the
 
 | Category | Count | What unblocks it |
 |---|---|---|
-| Plain remaining work | 58 | another round |
-| Needs an owner decision | 4 | a choice among options already written down |
+| Plain remaining work | 59 | another round |
+| Needs an owner decision | 3 | a choice among options already written down |
 | Blocked by the no-install rule | 0 | permission to run `pnpm install` once |
 | Needs an operational act | 1 | DDL / DB roles, not code |
 
 Classification is mechanical: a remainder naming GRANTs, DDL, credential rotation or the ClickHouse `ORDER BY` is "operational"; otherwise a remainder naming an install or a missing workspace dependency is "no-install"; otherwise a finding named inside a Decision section is "needs a decision"; everything else is plain work.
 
-### Needs an owner decision (4)
+### Needs an owner decision (3)
 
-EXT-01 (§40), EXT-02 (§41), SRV-C-08 (§42), SRV-CM-12 (§28)
+EXT-01 (§40), EXT-02 (§41), SRV-C-08 (§42)
 
 ### Blocked by the no-install rule (0)
 
@@ -871,9 +871,9 @@ Each needs a package to gain a workspace dependency (or an SDK added). I can edi
 
 SRV-DO-04
 
-### Plain work (58)
+### Plain work (59)
 
-AUTH-02, AUTH-08, BSDK-02, BSDK-10, CAT-02, CAT-03, CAT-04, CAT-05, CAT-06, CAT-07, CLI-01, CLI-02, CLI-03, CLI-05, CLI-10, CON-01, CON-02, CON-05, EVAL-08, EVAL-11, EXT-06, EXT-11, EXT-12, LAY-06, SEED-02, SEED-05, SEED-06, SHD-02, SRV-C-02, SRV-C-04, SRV-C-05, SRV-C-09, SRV-C-11, SRV-CM-05, SRV-CM-10, SRV-CX-02, SRV-CX-03, SRV-DO-01, SRV-DO-05, SRV-DO-10, SRV-EX-01, SRV-EX-02, SRV-EX-04, SRV-EX-09, SRV-EX-11, SRV-ID-04, SRV-ID-05, SRV-ID-07, SRV-ID-08, SRV-ID-10, SRV-ID-11, VER-03, VER-04, VER-05, VER-06, VER-07, VER-08, WRK-10
+AUTH-02, AUTH-08, BSDK-02, BSDK-10, CAT-02, CAT-03, CAT-04, CAT-05, CAT-06, CAT-07, CLI-01, CLI-02, CLI-03, CLI-05, CLI-10, CON-01, CON-02, CON-05, EVAL-08, EVAL-11, EXT-06, EXT-11, EXT-12, LAY-06, SEED-02, SEED-05, SEED-06, SHD-02, SRV-C-02, SRV-C-04, SRV-C-05, SRV-C-09, SRV-C-11, SRV-CM-05, SRV-CM-10, SRV-CM-12, SRV-CX-02, SRV-CX-03, SRV-DO-01, SRV-DO-05, SRV-DO-10, SRV-EX-01, SRV-EX-02, SRV-EX-04, SRV-EX-09, SRV-EX-11, SRV-ID-04, SRV-ID-05, SRV-ID-07, SRV-ID-08, SRV-ID-10, SRV-ID-11, VER-03, VER-04, VER-05, VER-06, VER-07, VER-08, WRK-10
 
 ### Also open, and why
 
@@ -947,6 +947,7 @@ ones — work I started, or found, without an owner decision — separate from t
 | `auth/scope` still receives `Database` | `domains/auth/scope/deps.ts` | extracting `ScopeStore` means rewriting the security tests; option (a) in §10 |
 | `DocumentStorage` is a ~30-method repository over one shared table | `domains/documents/ports/storage.ts` | type-scoped repositories are the correct shape but multi-round (B4) |
 | **Discovered 2026-12-01: re-seeding a profile replaces a tenant's published `home`, including an editor's saved changes** | `packages/seeding/src/profiles/*`, `upsertLayout` | Not a bug in the key (replacing the same key is correct) but an undefined **policy**: should a re-seed be allowed on a tenant with published edits, warn, or skip? Raised while deciding `LAY-06`, recorded here rather than folded into it. |
+| **Discovered 2026-12-01: tenants cannot enable/disable an integration provider, only connect it** | `client/src/admin/components/integrations/IntegrationsOAuthForm.tsx`, tenant settings `integrations` | Raised while deciding `SRV-CM-12`: the catalogue codes which operations exist, but a tenant has no switch to say "this provider is not allowed here". Queued as `PLAN-DECIDED-WORK.md` §K — one `enabled` toggle per provider row, enforced in `integrations.call`, built through the spec-driven UI pipeline (layout document → edge schema → json-render, flat props), not as a hand-written route. |
 
 Closed ones are recorded in §10 with their evidence; the table above is only what is still outstanding.
 

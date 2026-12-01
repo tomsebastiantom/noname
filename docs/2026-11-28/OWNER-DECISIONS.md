@@ -126,7 +126,7 @@ decision to make delivery a real bounded context is a different change with its 
 structure-only, the browser walk is a smoke check of the preferences and inbox/deliveries surfaces and the commit says so rather than
 calling it verification. See `PLAN-DECIDED-WORK.md` §G.
 
-## 9. `SRV-CM-12` — per-integration endpoint allowlists (§28)
+## 9. `SRV-CM-12` — per-integration endpoint allowlists (§28) — **DECIDED 2026-12-01: named operations (`a+`)**
 
 **Fixed:** integrations are contracted; credentials are per-integration.
 **Not fixed:** any path on a provider is reachable by any caller able to invoke the capability.
