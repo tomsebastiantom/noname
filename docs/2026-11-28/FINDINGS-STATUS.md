@@ -815,21 +815,21 @@ rather than for a reason.
 
 ## 48. Where the pack stands (generated)
 
-107 of 190 findings are fixed, 59 are partial with a named remainder, 24 are open, and none is unverified. This section is regenerated from `AUDIT-STATUS.json` by `scripts/build-closeout-sections.mjs` — the numbers are computed, not typed.
+107 of 190 findings are fixed, 60 are partial with a named remainder, 23 are open, and none is unverified. This section is regenerated from `AUDIT-STATUS.json` by `scripts/build-closeout-sections.mjs` — the numbers are computed, not typed.
 
 | Severity | Total | Fixed | Partial | Open |
 |---|---|---|---|---|
-| S1 | 37 | 19 | 12 | 6 |
+| S1 | 37 | 19 | 13 | 5 |
 | S2 | 94 | 55 | 26 | 13 |
 | S3 | 54 | 28 | 21 | 5 |
 | S4 | 5 | 5 | 0 | 0 |
-| **total** | **190** | **107** | **59** | **24** |
+| **total** | **190** | **107** | **60** | **23** |
 
-### S1 (6 open, 12 partial)
+### S1 (5 open, 13 partial)
 
-Open: `DOC-01`, `EVAL-10`, `SRV-C-01`, `SRV-CM-03`, `SRV-ID-02`, `WRK-01`.
+Open: `DOC-01`, `EVAL-10`, `SRV-C-01`, `SRV-CM-03`, `WRK-01`.
 
-Partial: `AUTH-02`, `CAT-02`, `CLI-03`, `CON-01`, `EXT-01`, `EXT-02`, `SRV-C-02`, `SRV-CX-03`, `SRV-DO-01`, `SRV-EX-01`, `SRV-EX-02`, `SRV-EX-04`.
+Partial: `AUTH-02`, `CAT-02`, `CLI-03`, `CON-01`, `EXT-01`, `EXT-02`, `SRV-C-02`, `SRV-CX-03`, `SRV-DO-01`, `SRV-EX-01`, `SRV-EX-02`, `SRV-EX-04`, `SRV-ID-02`.
 
 Two of them are safety items that a code change cannot close:
 
@@ -845,13 +845,13 @@ Two of them are safety items that a code change cannot close:
 A closure names a test that fails on its parent commit, or states plainly that only a shape could be pinned and why. A row is never marked fixed on a test that passes on the parent — one such claim (`CLI-01`) was caught by review this round and reverted to PARTIAL.
 
 
-## 49. Why 59 findings are PARTIAL, and which need the owner
+## 49. Why 60 findings are PARTIAL, and which need the owner
 
 A PARTIAL row means: **the contained half is fixed, and the rest is named in the row**. It does not mean "nearly done", and it does not usually mean "waiting on the owner".
 
 | Category | Count | What unblocks it |
 |---|---|---|
-| Plain remaining work | 58 | another round |
+| Plain remaining work | 59 | another round |
 | Needs an owner decision | 0 | a choice among options already written down |
 | Blocked by the no-install rule | 0 | permission to run `pnpm install` once |
 | Needs an operational act | 1 | DDL / DB roles, not code |
@@ -872,17 +872,17 @@ Each needs a package to gain a workspace dependency (or an SDK added). I can edi
 
 SRV-DO-04
 
-### Plain work (58)
+### Plain work (59)
 
-AUTH-02, AUTH-08, BSDK-09, BSDK-10, CAT-02, CAT-03, CAT-04, CAT-05, CAT-06, CAT-07, CLI-01, CLI-02, CLI-03, CLI-05, CLI-10, CON-01, CON-02, CON-05, EVAL-08, EVAL-11, EXT-01, EXT-02, EXT-06, EXT-11, EXT-12, SEED-02, SEED-05, SEED-06, SHD-02, SRV-C-02, SRV-C-04, SRV-C-05, SRV-C-08, SRV-C-11, SRV-CM-05, SRV-CM-10, SRV-CM-12, SRV-CX-02, SRV-CX-03, SRV-DO-01, SRV-DO-10, SRV-EX-01, SRV-EX-02, SRV-EX-04, SRV-EX-09, SRV-EX-11, SRV-ID-04, SRV-ID-05, SRV-ID-08, SRV-ID-10, SRV-ID-11, VER-03, VER-04, VER-05, VER-06, VER-07, VER-08, WRK-10
+AUTH-02, AUTH-08, BSDK-09, BSDK-10, CAT-02, CAT-03, CAT-04, CAT-05, CAT-06, CAT-07, CLI-01, CLI-02, CLI-03, CLI-05, CLI-10, CON-01, CON-02, CON-05, EVAL-08, EVAL-11, EXT-01, EXT-02, EXT-06, EXT-11, EXT-12, SEED-02, SEED-05, SEED-06, SHD-02, SRV-C-02, SRV-C-04, SRV-C-05, SRV-C-08, SRV-C-11, SRV-CM-05, SRV-CM-10, SRV-CM-12, SRV-CX-02, SRV-CX-03, SRV-DO-01, SRV-DO-10, SRV-EX-01, SRV-EX-02, SRV-EX-04, SRV-EX-09, SRV-EX-11, SRV-ID-02, SRV-ID-04, SRV-ID-05, SRV-ID-08, SRV-ID-10, SRV-ID-11, VER-03, VER-04, VER-05, VER-06, VER-07, VER-08, WRK-10
 
 ### Also open, and why
 
-24 rows are open outright: `AUTH-05`, `CLI-04`, `CLI-06`, `CLI-09`, `DOC-01`, `EVAL-03`, `EVAL-10`, `SEED-01`, `SRV-C-01`, `SRV-C-03`, `SRV-C-06`, `SRV-C-10`, `SRV-CM-03`, `SRV-CX-09`, `SRV-DO-07`, `SRV-DO-08`, `SRV-DO-09`, `SRV-DO-12`, `SRV-EX-06`, `SRV-EX-08`, `SRV-EX-12`, `SRV-ID-02`, `VER-09`, `WRK-01`. Each is either a whole change (`EVAL-03`, `SRV-C-01`, `SRV-EX-11`, `CLI-04`), a safety item (`WRK-01`, `SRV-ID-02`), or an install/decision gate listed above.
+23 rows are open outright: `AUTH-05`, `CLI-04`, `CLI-06`, `CLI-09`, `DOC-01`, `EVAL-03`, `EVAL-10`, `SEED-01`, `SRV-C-01`, `SRV-C-03`, `SRV-C-06`, `SRV-C-10`, `SRV-CM-03`, `SRV-CX-09`, `SRV-DO-07`, `SRV-DO-08`, `SRV-DO-09`, `SRV-DO-12`, `SRV-EX-06`, `SRV-EX-08`, `SRV-EX-12`, `VER-09`, `WRK-01`. Each is either a whole change (`EVAL-03`, `SRV-C-01`, `SRV-EX-11`, `CLI-04`), a safety item (`WRK-01`, `SRV-ID-02`), or an install/decision gate listed above.
 
 ## 50. Grouping the remaining work (generated)
 
-83 rows remain unfixed (59 partial, 24 open). They are not 83 independent jobs: they cluster by shared mechanism, and a cluster can often be closed in one round because the design decision and the test shape are the same.
+83 rows remain unfixed (60 partial, 23 open). They are not 83 independent jobs: they cluster by shared mechanism, and a cluster can often be closed in one round because the design decision and the test shape are the same.
 
 | Cluster | Rows | Members |
 |---|---|---|
