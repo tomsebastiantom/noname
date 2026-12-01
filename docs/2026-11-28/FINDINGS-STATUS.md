@@ -900,7 +900,7 @@ AUTH-02, BSDK-10, CAT-02, CAT-04, CAT-06, CAT-07, CLI-02, CLI-03, CLI-05, CLI-10
 ### Order within each cluster
 
 - **One declaration per concept** — SRV-EX-01 + VER-04 first (the corpus's own "no vertical contract" root cause), then VER-09 as the contract test, then CAT-04 (pack versioning), then SEED-06 + LAY-06.
-- **Parse at the boundary** — CON-06 (two records) → CAT-03 (vocabulary parity) → CON-03 (route constants) → CON-01's 296 casts, batched by family.
+- **Parse at the boundary** — CON-06 (two records) → CAT-03 (vocabulary parity) → CON-03 (route constants) → CON-01's 94 client cast sites, batched by family (the server census — 281 routes, 0 payloads parsed — is the separate denominator).
 - **Declare a capability** — CAT-07 (three capabilities: chrome, sessionBound, paginationAware) → CAT-02 (20 declarations, mechanical) → CAT-06 (render-time parse).
 - **One owner for a lifecycle or ledger** — EVAL-11 (extract runEval) → SEED-05 (nine helpers) → SRV-CX-03 + DOC-01 as one model change → SRV-CM-05 remainder → EVAL-10.
 - **Bound a resource** — SRV-C-11 + CLI-06 (module slots) → EXT-11 + SRV-CM-10 (caches) → SRV-ID-10 (paging) → SRV-C-06 + SRV-C-10 (boot) → EXT-06 (worker pool).

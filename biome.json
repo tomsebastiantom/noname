@@ -11,6 +11,7 @@
       "scripts/**/*.mjs",
       "scripts/**/*.mts",
       "packages/client/tools/**/*.ts",
+      "packages/server/tools/**/*.ts",
       "!packages/server/drizzle"
     ]
   },

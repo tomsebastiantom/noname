@@ -190,7 +190,7 @@ const CLUSTERS = [
     why: "Each site casts a payload the contracts package can describe; the fix is a parse at the edge and one test per route family",
     ids: ["CON-06", "CAT-03", "CON-03", "CON-01"],
     order:
-      "CON-06 (two records) → CAT-03 (vocabulary parity) → CON-03 (route constants) → CON-01's 296 casts, batched by family.",
+      "CON-06 (two records) → CAT-03 (vocabulary parity) → CON-03 (route constants) → CON-01's 94 client cast sites, batched by family (the server census — 281 routes, 0 payloads parsed — is the separate denominator).",
   },
   {
     name: "Declare a capability",
