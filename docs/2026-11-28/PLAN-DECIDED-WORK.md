@@ -113,3 +113,30 @@ tested).
    B: eval surface; C: admin tenant purge status).
 3. Each round leaves the register row PARTIAL until its acceptance criteria are met, and PARTIAL rows always keep the literal
    `Remaining:` so the guard stays honest.
+
+---
+
+## D. `LAY-06` — one constant for the `home` layout key
+
+**Decided:** one exported constant, guard test, recorded precedence. **Not** in scope: preventing overwrites (a re-seed replacing the same
+key is correct), and the re-seed-versus-published-edits policy (Discovered entry).
+
+**Steps**
+
+1. `packages/layout-defaults/src/keys.ts` (new): `export const HOME_LAYOUT_KEY = "home";` plus a short comment recording the
+   precedence — *starter < platform demo < commerce; the last profile seeded owns `home`* — and why (three legitimate pages, one key).
+2. Replace every hand-written spelling: `packages/seeding/src/profiles/platform/index.ts` (`upsertLayout("home", demoSpec, …)`),
+   `packages/seeding/src/profiles/commerce/index.ts` (`publishCommerceLayout("home", …)`, `PUT /api/documents/page/home`,
+   `layoutRef: "home"`), the page-tree seed entries, and any admin/editor reference that means the *layout* key (not the nav item
+   `{ id: "home", href: "/admin" }`, which is a different "home" and must stay untouched — say so in the guard's allowlist).
+3. Guard test (`packages/layout-defaults/src/key-single-source.test.ts` or next to the existing label guard): scan source files for the
+   literal `"home"` used in a layout/page context outside the package, and fail with the offending file. Mirror the existing
+   `label-single-source-guard` shape so there is one convention.
+4. Seeder log line: when a profile writes `home`, print `home ← <profile> (precedence n/3)` so an overwrite is visible in the seed output.
+5. Test that documents the rule rather than enforcing a ban: seed platform then commerce into a fixture store, assert exactly one `home`
+   row exists and holds the commerce spec.
+6. Evidence: run the demo seed, then open the **storefront `/`** and the **visual editor's Home layout** in the browser and confirm both
+   show the same page (this is exactly the divergence the typo caused). Screenshot of both.
+
+**Acceptance:** no module outside `layout-defaults` spells the layout key; a mistyped key is a test failure; re-seeding still replaces
+`home` (unchanged behaviour); the nav item whose id happens to be "home" is untouched.

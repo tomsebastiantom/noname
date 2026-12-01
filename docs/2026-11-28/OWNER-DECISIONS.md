@@ -62,7 +62,7 @@ finding said eight leaves; there are six, and `trace.enabled` already worked.
 **Recommend (a)** — it is the only option that keeps the vocabulary single-valued while letting a vertical own its domain terms; (b)
 reintroduces a mapping table that drifts. **Cost:** one round, plus a guard test that no vertical registers a key auth already owns.
 
-## 5. `LAY-06` — the three `home` definitions (§27)
+## 5. `LAY-06` — the three `home` definitions (§27) — **DECIDED 2026-12-01: one constant, narrowed**
 
 **Fixed:** the label vocabulary is typed; one seed reads it.
 **Not fixed:** `homeDefaultSpec`, `demoSpec`, `commerceSpec` and key literals outside the package still spell it three ways.
@@ -71,7 +71,11 @@ reintroduces a mapping table that drifts. **Cost:** one round, plus a guard test
 - **(b) A registry of layout labels with per-seed aliases.**
 - **(c) Leave the duplicates; they are only seed data.**
 
-**Recommend (a)** — (b) invents an indirection for three call sites. **Cost:** small; depends on LAY-05 landing first.
+**Decided (a), narrowed.** The owner's point stands: re-seeding a profile replacing `home`, and a commerce tenant showing a commerce
+home, are correct behaviour — what breaks is the *literal*: one mistyped spelling inserts a second layout instead of replacing, and the
+symptom is "my changes don't appear". So the work is `HOME_LAYOUT_KEY` + a guard test + one recorded precedence line
+(starter < platform demo < commerce), and **not** any mechanism that prevents overwriting. The separate question — should a re-seed be
+allowed to replace an editor's published changes — is recorded as a Discovered entry rather than folded in here.
 
 ## 6. `SRV-C-08` — extract an explicit kernel? (§42)
 
