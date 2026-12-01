@@ -1,6 +1,8 @@
 import { gzipSync } from "node:zlib";
+import { analyticsIngestRouteTable } from "@noname/contracts";
 import type { Hono } from "hono";
 import { getUserId, requireHeaderOrgId } from "../../../../platform/org";
+import { parseWire } from "../../../../platform/parsed-response";
 import { created } from "../../../../platform/respond";
 import {
   enrichEventMeta,
@@ -36,7 +38,14 @@ export function registerAnalyticsIngestRoutes(routes: Hono, deps: AnalyticsRoute
       attributed.length === 1
         ? [await service.track(orgId, attributed[0]!)]
         : await service.trackBatch(orgId, attributed);
-    return created(c, { accepted: results.length, events: results });
+    return created(
+      c,
+      parseWire(
+        analyticsIngestRouteTable.events.response,
+        { accepted: results.length },
+        "analytics event ingest",
+      ),
+    );
   });
 
   routes.post("/error", async (c) => {
@@ -53,7 +62,14 @@ export function registerAnalyticsIngestRoutes(routes: Hono, deps: AnalyticsRoute
         meta: enrichEventMeta(headerUserId, report),
       });
     }
-    return created(c, { accepted: reports.length });
+    return created(
+      c,
+      parseWire(
+        analyticsIngestRouteTable.reports.response,
+        { accepted: reports.length },
+        "analytics report ingest",
+      ),
+    );
   });
 
   routes.post("/replay", async (c) => {
@@ -99,7 +115,14 @@ export function registerAnalyticsIngestRoutes(routes: Hono, deps: AnalyticsRoute
         compressed: gzipStored,
       }),
     });
-    return created(c, { accepted: true, storageKey });
+    return created(
+      c,
+      parseWire(
+        analyticsIngestRouteTable.chunk.response,
+        { accepted: true },
+        "analytics chunk ingest",
+      ),
+    );
   });
 
   routes.post("/spans", async (c) => {
@@ -111,6 +134,9 @@ export function registerAnalyticsIngestRoutes(routes: Hono, deps: AnalyticsRoute
       return c.json({ error: "no spans" }, 400);
     }
     const accepted = recordBrowserSpans(orgId, spans);
-    return created(c, { accepted });
+    return created(
+      c,
+      parseWire(analyticsIngestRouteTable.spans.response, { accepted }, "analytics span ingest"),
+    );
   });
 }

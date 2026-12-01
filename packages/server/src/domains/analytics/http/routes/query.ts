@@ -1,4 +1,4 @@
-import { audiencePerformanceRouteTable } from "@noname/contracts";
+import { analyticsQueryRouteTable, audiencePerformanceRouteTable } from "@noname/contracts";
 import type { Hono } from "hono";
 import { parseLimitOffset } from "../../../../platform/pagination";
 import { parseWire } from "../../../../platform/parsed-response";
@@ -95,7 +95,7 @@ export function registerAnalyticsQueryRoutes(routes: Hono, deps: AnalyticsRouteD
       offset,
     };
     const events = await service.query(filters);
-    return ok(c, events);
+    return ok(c, parseWire(analyticsQueryRouteTable.events.response, events, "analytics events"));
   });
 
   routes.get("/aggregations", async (c) => {
@@ -114,7 +114,10 @@ export function registerAnalyticsQueryRoutes(routes: Hono, deps: AnalyticsRouteD
       limit,
     };
     const results = await service.aggregate(filters);
-    return ok(c, results);
+    return ok(
+      c,
+      parseWire(analyticsQueryRouteTable.aggregations.response, results, "analytics aggregations"),
+    );
   });
 
   routes.get("/conversions", async (c) => {
@@ -132,7 +135,10 @@ export function registerAnalyticsQueryRoutes(routes: Hono, deps: AnalyticsRouteD
       to,
     };
     const results = await service.conversionRates(filters);
-    return ok(c, results);
+    return ok(
+      c,
+      parseWire(analyticsQueryRouteTable.conversions.response, results, "analytics conversions"),
+    );
   });
 
   routes.post("/segment-events", async (c) => {
@@ -150,6 +156,13 @@ export function registerAnalyticsQueryRoutes(routes: Hono, deps: AnalyticsRouteD
       limit: parseLimit(body.limit),
     };
     const results = await service.segmentEvents(filters);
-    return ok(c, results);
+    return ok(
+      c,
+      parseWire(
+        analyticsQueryRouteTable.segmentEvents.response,
+        results,
+        "analytics segment events",
+      ),
+    );
   });
 }

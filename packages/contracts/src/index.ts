@@ -6,6 +6,26 @@
  */
 
 export {
+  type AggregationResult,
+  type AnalyticsEvent,
+  aggregationResultSchema,
+  analyticsEventSchema,
+  analyticsEventsSchema,
+  analyticsIngestRoutes,
+  analyticsIngestRouteTable,
+  analyticsQueryRoutes,
+  analyticsQueryRouteTable,
+  type ConversionResult,
+  conversionResultSchema,
+  conversionResultsSchema,
+  experienceAttributionDimensionsSchema,
+  ingestAckCountSchema,
+  ingestAckFlagSchema,
+  type SegmentEventsResult,
+  segmentClusterSchema,
+  segmentEventsResultSchema,
+} from "./analytics-query";
+export {
   analyticsReplayRouteTable,
   type ReplaySessionSummary,
   replaySessionSummarySchema,

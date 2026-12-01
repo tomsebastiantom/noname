@@ -12,12 +12,12 @@
   "packages/server/src/domains/analytics/http/routes/ingest.ts": {
     "routes": 4,
     "responders": 4,
-    "parsed": 0
+    "parsed": 4
   },
   "packages/server/src/domains/analytics/http/routes/query.ts": {
     "routes": 5,
     "responders": 5,
-    "parsed": 1
+    "parsed": 5
   },
   "packages/server/src/domains/analytics/http/routes/replay.ts": {
     "routes": 2,
