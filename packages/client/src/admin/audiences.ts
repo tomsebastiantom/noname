@@ -1,60 +1,22 @@
-import { apiFetchData, apiFetchDataOptional, apiFetchVoid } from "../lib/api";
+import {
+  type AudienceDefinition,
+  type AudienceDefinitionSummary,
+  type AudienceDefinitionVersion,
+  audienceRouteTable,
+  type RegisteredActivityType,
+} from "@noname/contracts";
+import { apiFetchData, apiFetchDataOptional, apiFetchDataParsed, apiFetchVoid } from "../lib/api";
 
-export type AudienceOperator =
-  | "equals"
-  | "notEquals"
-  | "in"
-  | "gt"
-  | "gte"
-  | "lt"
-  | "lte"
-  | "exists";
-export type AudienceScalar = string | number | boolean;
-export type AudienceFieldType = "string" | "number" | "boolean" | "date";
-
-export interface RegisteredActivityField {
-  type: AudienceFieldType;
-  operators: AudienceOperator[];
-}
-
-export interface RegisteredActivityType {
-  type: string;
-  version: number;
-  description?: string;
-  fields: Record<string, RegisteredActivityField>;
-}
-
-export type AudienceCondition =
-  | { all: AudienceCondition[] }
-  | { any: AudienceCondition[] }
-  | { field: string; operator: AudienceOperator; value?: unknown };
-export type AudienceExpiry = { afterMs: number } | { untilRevoked: true };
-
-export interface AudienceDefinitionVersion {
-  orgId: string;
-  audienceKey: string;
-  version: number;
-  activityType: string;
-  activityVersion: number;
-  condition: AudienceCondition;
-  action: "assign" | "remove";
-  expiry: AudienceExpiry;
-  status: "draft" | "active" | "superseded";
-  createdBy: string;
-  createdAt: string;
-  activatedAt?: string | null;
-}
-
-export interface AudienceDefinition {
-  id: string;
-  orgId: string;
-  key: string;
-  status: "draft" | "active" | "disabled" | "archived";
-  activeVersion: number | null;
-  createdAt: string;
-  updatedAt: string;
-  versions?: AudienceDefinitionVersion[];
-}
+export type {
+  AudienceCondition,
+  AudienceDefinition,
+  AudienceDefinitionVersion,
+  AudienceExpiry,
+  AudienceFieldType,
+  AudienceOperator,
+  RegisteredActivityField,
+  RegisteredActivityType,
+} from "@noname/contracts";
 
 export interface ExperienceBindingInput {
   pageKey: string;
@@ -107,15 +69,19 @@ const BASE = "/api/audiences";
 const jsonHeaders = { "Content-Type": "application/json" };
 
 export function listActivityTypes(): Promise<RegisteredActivityType[]> {
-  return apiFetchData(`${BASE}/activity-types`);
+  return apiFetchDataParsed(
+    audienceRouteTable.activityTypes.path,
+    audienceRouteTable.activityTypes.response,
+  );
 }
 
 export function listAudiences(): Promise<AudienceDefinition[]> {
-  return apiFetchData(`${BASE}/definitions`);
+  return apiFetchDataParsed(audienceRouteTable.list.path, audienceRouteTable.list.response);
 }
 
-export function createAudience(key: string): Promise<AudienceDefinition> {
-  return apiFetchData(`${BASE}/definitions`, {
+export function createAudience(key: string): Promise<AudienceDefinitionSummary> {
+  // The create route returns the summary (no version history), and the descriptor is what says so.
+  return apiFetchDataParsed(audienceRouteTable.create.path, audienceRouteTable.create.response, {
     method: "POST",
     headers: jsonHeaders,
     body: JSON.stringify({ key }),

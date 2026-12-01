@@ -1,6 +1,8 @@
 import { PERMISSIONS } from "@noname/auth";
+import { audienceRouteTable } from "@noname/contracts";
 import { Hono } from "hono";
 import { getOrgId, getUserId } from "../../../../platform/org";
+import { parseWire } from "../../../../platform/parsed-response";
 import { created, error, ok } from "../../../../platform/respond";
 import { denyUnless } from "../../../auth/http/middleware";
 import type { AudienceRuleService, DomainActivity } from "../../activity-rules";
@@ -21,19 +23,37 @@ export function createAudienceDefinitionRoutes(service: AudienceDefinitionRoutes
   routes.get("/activity-types", async (c) => {
     const denied = await protect(c);
     if (denied) return denied;
-    return ok(c, service.activityTypes.list());
+    return ok(
+      c,
+      parseWire(
+        audienceRouteTable.activityTypes.response,
+        service.activityTypes.list(),
+        "audience activity types",
+      ),
+    );
   });
   routes.get("/definitions", async (c) => {
     const denied = await protect(c);
     if (denied) return denied;
-    return ok(c, await service.listDefinitions(getOrgId(c)));
+    return ok(
+      c,
+      parseWire(
+        audienceRouteTable.list.response,
+        await service.listDefinitions(getOrgId(c)),
+        "audience definitions",
+      ),
+    );
   });
   routes.post("/definitions", async (c) => {
     const denied = await protect(c);
     if (denied) return denied;
     try {
       const body = await c.req.json<{ key: string }>();
-      return created(c, await service.createDefinition(getOrgId(c), body.key, getUserId(c)));
+      const created_ = await service.createDefinition(getOrgId(c), body.key, getUserId(c));
+      return created(
+        c,
+        parseWire(audienceRouteTable.create.response, created_, "audience definition"),
+      );
     } catch (e) {
       return badRequest(c, e);
     }
@@ -42,7 +62,9 @@ export function createAudienceDefinitionRoutes(service: AudienceDefinitionRoutes
     const denied = await protect(c);
     if (denied) return denied;
     const value = await service.getDefinition(getOrgId(c), c.req.param("key"));
-    return value ? ok(c, value) : error(c, "Audience definition not found", 404);
+    return value
+      ? ok(c, parseWire(audienceRouteTable.byKey.response, value, "audience definition"))
+      : error(c, "Audience definition not found", 404);
   });
   routes.post("/definitions/:key/versions", async (c) => {
     const denied = await protect(c);
@@ -111,7 +133,9 @@ export function createAudienceDefinitionRoutes(service: AudienceDefinitionRoutes
       "disabled",
       getUserId(c),
     );
-    return value ? ok(c, value) : error(c, "Audience definition not found", 404);
+    return value
+      ? ok(c, parseWire(audienceRouteTable.disable.response, value, "audience definition"))
+      : error(c, "Audience definition not found", 404);
   });
   routes.delete("/definitions/:key", async (c) => {
     const denied = await protect(c);
@@ -122,7 +146,9 @@ export function createAudienceDefinitionRoutes(service: AudienceDefinitionRoutes
       "archived",
       getUserId(c),
     );
-    return value ? ok(c, value) : error(c, "Audience definition not found", 404);
+    return value
+      ? ok(c, parseWire(audienceRouteTable.archive.response, value, "audience definition"))
+      : error(c, "Audience definition not found", 404);
   });
   routes.get("/definitions/:key/experience-bindings", async (c) => {
     const denied = await protect(c);
