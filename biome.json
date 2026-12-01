@@ -9,6 +9,8 @@
     "includes": [
       "packages/**/*.{ts,tsx,js,jsx,json}",
       "scripts/**/*.mjs",
+      "scripts/**/*.mts",
+      "packages/client/tools/**/*.ts",
       "!packages/server/drizzle"
     ]
   },
