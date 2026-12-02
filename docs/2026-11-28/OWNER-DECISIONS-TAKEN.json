@@ -44,7 +44,16 @@
       "state": "PARTIAL",
       "basis": "owner-override",
       "ownerOverride": true,
-      "recommendationNotTaken": "transactional outbox in slices, repositories first"
+      "recommendationNotTaken": "transactional outbox in slices, repositories first",
+      "placement": {
+        "decided": "2026-12-02",
+        "basis": "standing authorised recommendation taken (implements the decision above; pattern and scope unchanged)",
+        "decision": "The relay starts from `startBackgroundWork` (`routes/background.ts`) inside the existing `workersEnabled()` gate — not from composition, never per request.",
+        "reason": "Composition cannot host it: `bootstrap.ts` is pinned at 767 lines / 13 mounts by `bootstrap-size.test.ts`, and a relay started there would run on every replica — the mistake `SRV-C-10` fixed for the provisioning worker and the scheduler, which already share that gate.",
+        "precedent": "Transactional-outbox relays are hung off a dedicated single-consumer poller by both Debezium's outbox event router and the AWS Transactional Outbox reference: https://debezium.io/documentation/reference/stable/transformations/outbox-event-router.html, https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/transactional-outbox.html",
+        "cost": "Shared process and failure domain with provisioning and the scheduler; mitigated by the per-domain try/catch the schedules branch already uses and by the loop being independently restartable.",
+        "rejected": "A new `routes/outbox.ts` mounted from composition — grows the file the ratchet protects and starts one-per-deployment work beside the request path."
+      }
     },
     {
       "id": "SRV-CX-09",
