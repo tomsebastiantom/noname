@@ -116,10 +116,7 @@ import { createTenantDirectoryPostgresStore } from "./domains/tenant-registry/ad
 import { createTenantProvisioningDomain } from "./domains/tenant-registry/provisioning";
 import { createTenantProvisioningStore } from "./domains/tenant-registry/provisioning/adapters/postgres";
 import { createZitadelProvisioner } from "./domains/tenant-registry/provisioning/adapters/zitadel";
-import {
-  enqueueProvisioning,
-  startProvisioningWorker,
-} from "./domains/tenant-registry/provisioning/queue";
+import { enqueueProvisioning } from "./domains/tenant-registry/provisioning/queue";
 import { tenantProvisioning as tenantProvisioningTable } from "./domains/tenant-registry/provisioning/schema";
 import {
   type PurgeState,
@@ -161,6 +158,7 @@ import { workersEnabled } from "./platform/worker-runtime";
 import { zitadelAdminPat } from "./platform/zitadel-credentials";
 import { zitadelIssuer } from "./platform/zitadel-issuer";
 import { zitadelProjectIdOrNull } from "./platform/zitadel-project-id";
+import { startBackgroundWork } from "./routes/background";
 import { mountFlagRoutes } from "./routes/flags";
 import { createDatabaseProbe, mountHealthRoutes } from "./routes/health";
 import { mountPlatformAuditRoutes } from "./routes/platform-audit";
@@ -1193,16 +1191,7 @@ export async function createApp(): Promise<Hono> {
   app.route("/api/evidence", evidence.routes);
   mountPlatformAuditRoutes(app, evidence.service, platformCredentials.routes);
 
-  // Provisioning jobs run beside the schedule worker: same gate, separate queue, separate failure domain.
-  startProvisioningWorker(tenantProvisioning.service);
-
-  // Registration is idempotent within a process, but two processes both running the scheduler double every cadence — so it follows the
-  // same gate as the workers (SRV-C-10). The worker deployment sets RUN_WORKERS=true; the API does not.
-  if (workersEnabled()) {
-    await schedules.start().catch((cause) => {
-      console.error(`[schedules] failed to start: ${String(cause)}`);
-    });
-  }
+  await startBackgroundWork({ provisioningService: tenantProvisioning.service, schedules });
 
   return app;
 }
