@@ -815,15 +815,15 @@ rather than for a reason.
 
 ## 48. Where the pack stands (generated)
 
-123 of 190 findings are fixed, 60 are partial with a named remainder, 7 are open, and none is unverified. This section is regenerated from `AUDIT-STATUS.json` by `scripts/build-closeout-sections.mjs` — the numbers are computed, not typed.
+124 of 190 findings are fixed, 60 are partial with a named remainder, 6 are open, and none is unverified. This section is regenerated from `AUDIT-STATUS.json` by `scripts/build-closeout-sections.mjs` — the numbers are computed, not typed.
 
 | Severity | Total | Fixed | Partial | Open |
 |---|---|---|---|---|
 | S1 | 37 | 23 | 10 | 4 |
-| S2 | 94 | 61 | 30 | 3 |
+| S2 | 94 | 62 | 30 | 2 |
 | S3 | 54 | 34 | 20 | 0 |
 | S4 | 5 | 5 | 0 | 0 |
-| **total** | **190** | **123** | **60** | **7** |
+| **total** | **190** | **124** | **60** | **6** |
 
 ### S1 (4 open, 10 partial)
 
@@ -878,11 +878,11 @@ AUTH-02, AUTH-08, BSDK-10, CAT-02, CAT-03, CAT-04, CAT-05, CAT-06, CAT-07, CLI-0
 
 ### Also open, and why
 
-7 rows are open outright: `CLI-06`, `EVAL-03`, `EVAL-10`, `SRV-C-01`, `SRV-C-06`, `SRV-CM-03`, `WRK-01`. Each is either a whole change (`EVAL-03`, `SRV-C-01`, `SRV-EX-11`, `CLI-04`), a safety item (`WRK-01`, `SRV-ID-02`), or an install/decision gate listed above.
+6 rows are open outright: `EVAL-03`, `EVAL-10`, `SRV-C-01`, `SRV-C-06`, `SRV-CM-03`, `WRK-01`. Each is either a whole change (`EVAL-03`, `SRV-C-01`, `SRV-EX-11`, `CLI-04`), a safety item (`WRK-01`, `SRV-ID-02`), or an install/decision gate listed above.
 
 ## 50. Grouping the remaining work (generated)
 
-67 rows remain unfixed (60 partial, 7 open). They are not 67 independent jobs: they cluster by shared mechanism, and a cluster can often be closed in one round because the design decision and the test shape are the same.
+66 rows remain unfixed (60 partial, 6 open). They are not 66 independent jobs: they cluster by shared mechanism, and a cluster can often be closed in one round because the design decision and the test shape are the same.
 
 | Cluster | Rows | Members |
 |---|---|---|
