@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { AuthorizationPort } from "../../auth/ports";
+import type { AuthorizationPort } from "../../../kernel/auth/ports";
 import { agentCanEditDocument, agentCanViewCollection, agentCanViewDocument } from "./scope";
 
 function mockAuth(checkImpl: AuthorizationPort["check"]): AuthorizationPort {

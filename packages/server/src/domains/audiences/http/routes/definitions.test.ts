@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createAudienceDefinitionRoutes } from "./definitions";
 
 const { denyUnlessMock } = vi.hoisted(() => ({ denyUnlessMock: vi.fn() }));
-vi.mock("../../../auth/http/deny-unless", () => ({ denyUnless: denyUnlessMock }));
+vi.mock("../../../../kernel/auth/http/deny-unless", () => ({ denyUnless: denyUnlessMock }));
 
 function app() {
   const service = { activityTypes: { list: () => [] } } as unknown as Parameters<

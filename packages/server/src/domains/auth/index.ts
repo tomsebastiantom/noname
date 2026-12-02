@@ -1,9 +1,4 @@
-export { createTupleWriter } from "./adapters/create-authorization";
-export { denyUnless } from "./http/deny-unless";
-export {
-  denyUnlessCollectionAccess,
-  denyUnlessDocumentAccess,
-} from "./http/deny-unless-document-access";
+export { denyUnless } from "../../kernel/auth/http/deny-unless";
 export {
   authSubjectFromActor,
   requireActorPermission,
@@ -11,8 +6,11 @@ export {
   requireAuthenticatedUser,
   requireHumanPermission,
   requirePermission,
-} from "./http/guards";
-export { type PlatformOperator, requirePlatformOperator } from "./http/platform-guard";
+} from "../../kernel/auth/http/guards";
+export {
+  type PlatformOperator,
+  requirePlatformOperator,
+} from "../../kernel/auth/http/platform-guard";
 export type {
   AuthNamespace,
   AuthorizationPort,
@@ -22,5 +20,10 @@ export type {
   LoginResult,
   RelationTuple,
   ResourcePermission,
-} from "./ports";
+} from "../../kernel/auth/ports";
+export { createTupleWriter } from "./adapters/create-authorization";
+export {
+  denyUnlessCollectionAccess,
+  denyUnlessDocumentAccess,
+} from "./http/deny-unless-document-access";
 export { createAuthProviderPublishHandler } from "./providers/publish";

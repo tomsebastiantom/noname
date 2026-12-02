@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { createAuthService } from "./service";
 
-vi.mock("./adapters/zitadel/authorizations", () => ({
+vi.mock("../../kernel/auth/zitadel/authorizations", () => ({
   teamRoleAssignments: vi.fn(),
   upsertUserTeamRole: vi.fn(),
 }));

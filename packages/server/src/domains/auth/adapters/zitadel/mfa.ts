@@ -1,8 +1,8 @@
+import { jsonRequestBody } from "../../../../kernel/auth/zitadel/json-body";
+import { v2Request } from "../../../../kernel/auth/zitadel/management";
 import { ServiceUnavailableError } from "../../../../kernel/errors/domain-error";
 import { noteSwallowed } from "../../../../platform/swallowed";
 import { zitadelIssuer } from "../../../../platform/zitadel-issuer";
-import { jsonRequestBody } from "./json-body";
-import { v2Request } from "./management";
 
 export interface TotpRegistrationStart {
   uri: string;

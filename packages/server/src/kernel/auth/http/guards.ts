@@ -20,9 +20,9 @@ import { noteSwallowed } from "../../../platform/swallowed";
 import { zitadelAcceptableAudiences } from "../../../platform/zitadel-credentials";
 import { zitadelIssuer } from "../../../platform/zitadel-issuer";
 import { zitadelProjectIdOrNull } from "../../../platform/zitadel-project-id";
-import { listProjectAuthorizations } from "../adapters/zitadel/authorizations";
-import { resolveZitadelJwk } from "../adapters/zitadel/jwks";
 import type { AuthSubject } from "../ports";
+import { listProjectAuthorizations } from "../zitadel/authorizations";
+import { resolveZitadelJwk } from "../zitadel/jwks";
 import { resolveAccessToken } from "./token-source";
 import { verifiedTokenPayload } from "./verified-token";
 

@@ -1,6 +1,6 @@
 import type { Hono } from "hono";
-import { listProjectAuthorizations } from "../domains/auth/adapters/zitadel/authorizations";
 import { createEdgeDomain } from "../domains/edge";
+import { listProjectAuthorizations } from "../kernel/auth/zitadel/authorizations";
 
 /**
  * The adapter is chosen here rather than by a domain: the edge domain projects permissions from these rows, and the rule is that a domain may depend on a port, never on

@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../auth/http/deny-unless", () => ({
+vi.mock("../../../kernel/auth/http/deny-unless", () => ({
   denyUnless: vi.fn(async () => undefined),
 }));
 

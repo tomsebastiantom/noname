@@ -1,4 +1,4 @@
-import type { AuthSubject } from "../ports";
+import type { AuthSubject } from "../../../kernel/auth/ports";
 import type { ScopeDeps } from "./deps";
 import { assertTeamSlotRole, requireDocumentInOrg } from "./helpers";
 

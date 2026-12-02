@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { startTotpRegistration, userHasTotpFactor, verifyTotpRegistration } from "./mfa";
 
-vi.mock("./management", () => ({
+vi.mock("../../../../kernel/auth/zitadel/management", () => ({
   v2Request: vi.fn(),
 }));
 
-import { v2Request } from "./management";
+import { v2Request } from "../../../../kernel/auth/zitadel/management";
 
 describe("mfa", () => {
   afterEach(() => {

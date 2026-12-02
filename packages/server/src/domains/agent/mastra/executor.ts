@@ -1,6 +1,7 @@
 import type { ToolsInput } from "@mastra/core/agent";
 import { Agent } from "@mastra/core/agent";
 import { SpanStatusCode, trace } from "@opentelemetry/api";
+import type { AuthorizationPort } from "../../../kernel/auth/ports";
 import type {
   ContentDocumentService,
   DocumentStorage,
@@ -10,7 +11,6 @@ import { ServiceUnavailableError, ValidationError } from "../../../kernel/errors
 import type { AIPipeline } from "../../ai-generation/ports";
 import { orchestrateSystemPrompt } from "../../ai-generation/prompts/orchestrate-system";
 import type { AnalyticsService } from "../../analytics/ports";
-import type { AuthorizationPort } from "../../auth/ports";
 import type { LayoutCollabRoomManager } from "../../collab";
 import type { IntegrationsService } from "../../integrations/ports";
 import type { MachineEngine } from "../../machines/ports";

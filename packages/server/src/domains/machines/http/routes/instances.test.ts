@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MachineEngine, MachineInstanceDTO } from "../../ports";
 import { createMachineRoutes } from "../api";
 
-vi.mock("../../../auth/http/deny-unless", () => ({ denyUnless: async () => null }));
+vi.mock("../../../../kernel/auth/http/deny-unless", () => ({ denyUnless: async () => null }));
 
 const cartId = "cart-1";
 const instant = new Date("2026-01-01T00:00:00Z");

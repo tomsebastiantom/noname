@@ -1,5 +1,5 @@
+import { listProjectAuthorizations } from "../../../kernel/auth/zitadel/authorizations";
 import type { EvidenceService } from "../../evidence/ports";
-import { listProjectAuthorizations } from "../adapters/zitadel/authorizations";
 import type { CredentialEventInput } from "./actions";
 import { createPlatformAccessRoutes } from "./http/api";
 import {

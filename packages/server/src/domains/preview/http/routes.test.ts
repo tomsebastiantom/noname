@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { requireActorMock } = vi.hoisted(() => ({ requireActorMock: vi.fn() }));
 
-vi.mock("../../auth/http/guards", () => ({ requireHumanPermission: requireActorMock }));
+vi.mock("../../../kernel/auth/http/guards", () => ({ requireHumanPermission: requireActorMock }));
 
 import { signPreviewSession } from "../token";
 import { createPreviewRoutes, readPreviewSession } from "./routes";

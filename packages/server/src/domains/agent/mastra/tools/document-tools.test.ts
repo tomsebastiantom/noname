@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { AuthorizationPort } from "../../../auth/ports";
+import type { AuthorizationPort } from "../../../../kernel/auth/ports";
 import { documentRow } from "../../../documents/test-helpers";
 import type { AgentRunContext } from "../context";
 import { createListFolderDocumentsTool } from "./list-folder-documents";

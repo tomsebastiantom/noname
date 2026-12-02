@@ -1,9 +1,9 @@
 import { allowProjectIdFallbackFromEnv, resolveAuthContextFromVerifiedPayload } from "@noname/auth";
+import type { AuthorizationPort } from "../../kernel/auth/ports";
+import { verifyTokenPayload } from "../../kernel/auth/verified-token";
 import type { LayoutDocumentService } from "../../kernel/documents/ports";
 import { zitadelIssuer } from "../../platform/zitadel-issuer";
 import { zitadelProjectIdOrNull } from "../../platform/zitadel-project-id";
-import type { AuthorizationPort } from "../auth/ports";
-import { verifyTokenPayload } from "../auth/verified-token";
 import type { LayoutCollabRoomManager } from "../collab";
 import type { AgentRegistryStorage } from "./adapters/registry-postgres";
 import { createAgentRoutes } from "./http/api";

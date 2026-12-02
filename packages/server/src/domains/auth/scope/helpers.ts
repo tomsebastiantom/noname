@@ -1,9 +1,9 @@
 import { canJoinTeamEditorSlot, canJoinTeamPublisherSlot, type StaffRole } from "@noname/auth";
+import type { AuthorizationPort, RelationTuple } from "../../../kernel/auth/ports";
 import type { DocumentStorage } from "../../../kernel/documents/ports";
 import type { ContentTeamScopePort } from "../../../kernel/documents/ports/content-scope";
 import { NotFoundError, ValidationError } from "../../../kernel/errors/domain-error";
 import { normalizeCollectionSlug } from "../../documents/shared/document-collection";
-import type { AuthorizationPort, RelationTuple } from "../ports";
 
 /** Revokes are independent Keto writes on different tuples — fan them out instead of awaiting
  * one at a time, so removing a user/team from a large collection is O(1) round-trips in wall

@@ -1,7 +1,7 @@
 import { type PermissionKey, permissionsForServiceRoles } from "@noname/auth";
 import type { Context } from "hono";
 import { getOrgId } from "../../../platform/org";
-import { listProjectAuthorizations } from "../adapters/zitadel/authorizations";
+import { listProjectAuthorizations } from "../zitadel/authorizations";
 import { requireAuthenticatedUser } from "./guards";
 
 export type PlatformOperator = {

@@ -1,6 +1,6 @@
 import { Hono } from "hono";
+import type { AuthService } from "../../../kernel/auth/ports";
 import type { TenantSettingsService } from "../../../kernel/documents/ports";
-import type { AuthService } from "../ports";
 import type { ScopeService } from "../scope/service";
 import { registerAuthAccountRoutes } from "./routes/account";
 import { registerAuthConfigRoutes } from "./routes/config";

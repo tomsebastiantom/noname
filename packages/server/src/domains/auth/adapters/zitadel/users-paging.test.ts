@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const v2Request = vi.fn();
-vi.mock("./management", () => ({
+vi.mock("../../../../kernel/auth/zitadel/management", () => ({
   getManagementToken: vi.fn(async () => "token"),
   v2Request: (...args: unknown[]) => v2Request(...args),
 }));

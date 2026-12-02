@@ -1,4 +1,3 @@
-import { ServiceUnavailableError, ValidationError } from "../../../../kernel/errors/domain-error";
 import type {
   AuthNamespace,
   AuthorizationCheckInput,
@@ -6,7 +5,8 @@ import type {
   RelationTuple,
   RelationTupleFilter,
   TupleSubjectType,
-} from "../../ports";
+} from "../../../../kernel/auth/ports";
+import { ServiceUnavailableError, ValidationError } from "../../../../kernel/errors/domain-error";
 
 /** Namespaces whose object ids are tenant-local slugs, and therefore must carry the org. */
 const SLUG_KEYED_NAMESPACES = new Set(["Collection", "Team", "Agent", "Store"]);

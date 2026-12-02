@@ -1,9 +1,9 @@
+import type { AuthorizationPort } from "../../kernel/auth/ports";
 import type {
   ContentDocumentService,
   DocumentStorage,
   LayoutDocumentService,
 } from "../../kernel/documents/ports";
-import type { AuthorizationPort } from "../auth/ports";
 import type { CollabAutomergeChunkStore } from "./collab-automerge-chunk-store";
 import { createCollabRoutes } from "./http/api";
 import { createLayoutCollabRoomManager } from "./layout-room";

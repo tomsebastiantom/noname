@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { grantProjectIdForOrg } from "./guards";
+import { grantProjectIdForOrg } from "../../../kernel/auth/http/guards";
 
 /**
  * Regression: a platform service account holds its roles on the **platform** project. Resolving the grant lookup

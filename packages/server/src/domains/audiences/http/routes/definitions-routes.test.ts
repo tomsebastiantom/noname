@@ -12,7 +12,7 @@ import { createAudienceDefinitionRoutes } from "./definitions";
  * same defect the flags list route had — so this drives the real handlers and asserts the wire payload, not the domain object.
  */
 const { denyUnlessMock } = vi.hoisted(() => ({ denyUnlessMock: vi.fn() }));
-vi.mock("../../../auth/http/deny-unless", () => ({ denyUnless: denyUnlessMock }));
+vi.mock("../../../../kernel/auth/http/deny-unless", () => ({ denyUnless: denyUnlessMock }));
 
 function definition(overrides: Record<string, unknown> = {}) {
   return {

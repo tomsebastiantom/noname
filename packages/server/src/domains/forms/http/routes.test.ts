@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * authenticated operator so these tests stay about the surface the panel calls: shapes, status codes, and which
  * org/target each handler receives.
  */
-vi.mock("../../auth/http/guards", () => ({
+vi.mock("../../../kernel/auth/http/guards", () => ({
   requireHumanPermission: async () => ({ userId: "user-1", orgId: "org-1" }),
 }));
 

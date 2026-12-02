@@ -1,7 +1,11 @@
 import type { AuthActor, PermissionKey } from "@noname/auth";
 import type { Context } from "hono";
-import type { AuthorizationPort, ResourcePermission } from "../ports";
-import { authSubjectFromActor, isStoreAdmin, requireActorPermission } from "./guards";
+import {
+  authSubjectFromActor,
+  isStoreAdmin,
+  requireActorPermission,
+} from "../../../kernel/auth/http/guards";
+import type { AuthorizationPort, ResourcePermission } from "../../../kernel/auth/ports";
 
 /** Hybrid doc access: Postgres folder → Keto Collection check; fallback Document direct/share. */
 export async function denyUnlessDocumentAccess(

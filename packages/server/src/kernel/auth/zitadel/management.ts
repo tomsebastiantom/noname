@@ -1,9 +1,9 @@
 import { createSign } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ConflictError, ServiceUnavailableError } from "../../../../kernel/errors/domain-error";
-import { noteSwallowed } from "../../../../platform/swallowed";
-import { zitadelIssuer } from "../../../../platform/zitadel-issuer";
+import { ConflictError, ServiceUnavailableError } from "../../../kernel/errors/domain-error";
+import { noteSwallowed } from "../../../platform/swallowed";
+import { zitadelIssuer } from "../../../platform/zitadel-issuer";
 import { jsonRequestBody } from "./json-body";
 
 const issuer = zitadelIssuer();

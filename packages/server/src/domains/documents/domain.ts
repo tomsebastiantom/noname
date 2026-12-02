@@ -1,5 +1,5 @@
+import type { AuthorizationPort } from "../../kernel/auth/ports";
 import type { ContentValidator, DocumentStorage } from "../../kernel/documents/ports";
-import type { AuthorizationPort } from "../auth/ports";
 import type { AssetBinaryStorage } from "./assets/binary";
 import { createDocumentsRoutes } from "./http/api";
 import { createDocumentsService } from "./service";

@@ -4,11 +4,11 @@ import {
   resolveAuthContextFromVerifiedPayload,
 } from "@noname/auth";
 import type { Hono } from "hono";
+import { requireAuthenticatedUser } from "../../../../kernel/auth/http/guards";
 import { notFound, ok } from "../../../../kernel/http/respond";
 import { resolveRouteOrgId } from "../../../../platform/site-id";
 import { zitadelIssuer } from "../../../../platform/zitadel-issuer";
 import { zitadelProjectIdOrNull } from "../../../../platform/zitadel-project-id";
-import { requireAuthenticatedUser } from "../guards";
 import type { AuthRouteDeps } from "./deps";
 
 export function registerAuthSessionRoutes(routes: Hono, deps: AuthRouteDeps): void {

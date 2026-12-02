@@ -1,3 +1,6 @@
+import type { AuthConfig, AuthService } from "../../kernel/auth/ports";
+import { teamRoleAssignments, upsertUserTeamRole } from "../../kernel/auth/zitadel/authorizations";
+import { upsertZitadelIdp } from "../../kernel/auth/zitadel/management";
 import type {
   AssetDocumentService,
   ContentDocumentService,
@@ -17,14 +20,12 @@ import {
 } from "../documents/contracts";
 import type { CommsContactStorage } from "../notifications/contacts";
 import type { NotificationsService } from "../notifications/ports";
-import { teamRoleAssignments, upsertUserTeamRole } from "./adapters/zitadel/authorizations";
 import {
   buildOAuthAuthorizeUrl,
   completeLoginWithTotp,
   exchangeAuthorizationCode,
   loginWithCredentials,
 } from "./adapters/zitadel/client";
-import { upsertZitadelIdp } from "./adapters/zitadel/management";
 import {
   startTotpRegistration,
   userHasTotpFactor,
@@ -49,7 +50,6 @@ import {
   publicProviderLabels,
   resolveIdpUpdate,
 } from "./idp-registry";
-import type { AuthConfig, AuthService } from "./ports";
 
 export function createAuthService(deps: {
   tenantSettings: TenantSettingsService;

@@ -1,8 +1,8 @@
 import type { Hono } from "hono";
+import { requireAuthenticatedUser } from "../../../../kernel/auth/http/guards";
 import { notFound, ok } from "../../../../kernel/http/respond";
 import { parseBody } from "../../../../platform/parse-body";
 import { resolveRouteOrgId } from "../../../../platform/site-id";
-import { requireAuthenticatedUser } from "../guards";
 import type { AuthRouteDeps } from "./deps";
 import { mfaEnrollmentConfirmSchema } from "./schemas";
 

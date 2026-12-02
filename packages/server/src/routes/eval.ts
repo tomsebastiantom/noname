@@ -1,8 +1,8 @@
 import { expandPermissionsFromKeys, isPlatformRole } from "@noname/auth";
 import type { Hono } from "hono";
-import { listProjectAuthorizations } from "../domains/auth/adapters/zitadel/authorizations";
 import { createEvalDomain } from "../domains/eval";
 import { createEvalResultStore } from "../domains/eval/adapters/redis-results";
+import { listProjectAuthorizations } from "../kernel/auth/zitadel/authorizations";
 import { zitadelProjectIdOrNull } from "../platform/zitadel-project-id";
 
 type EvalDeps = Parameters<typeof createEvalDomain>[0];

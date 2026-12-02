@@ -1,5 +1,5 @@
+import type { AuthConfigUpdate } from "../../kernel/auth/ports";
 import type { TenantAuthConfig } from "../../kernel/documents/ports";
-import type { AuthConfigUpdate } from "./ports";
 
 export type IdpProviderId = "google" | "github" | "apple";
 

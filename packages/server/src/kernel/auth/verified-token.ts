@@ -1,7 +1,7 @@
 import { verifyAccessToken } from "@noname/auth";
 import { zitadelAudienceOverride } from "../../platform/zitadel-credentials";
 import { zitadelIssuer } from "../../platform/zitadel-issuer";
-import { resolveZitadelJwk } from "./adapters/zitadel/jwks";
+import { resolveZitadelJwk } from "./zitadel/jwks";
 
 /**
  * Origin-side access-token verification (request-independent half).

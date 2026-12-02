@@ -13,7 +13,7 @@
 
 import { generateKeyPairSync, sign as signRsa } from "node:crypto";
 import { vi } from "vitest";
-import { resetZitadelJwksCache } from "../adapters/zitadel/jwks";
+import { resetZitadelJwksCache } from "../../../kernel/auth/zitadel/jwks";
 
 export const TEST_ISSUER = "https://issuer.test";
 export const TEST_AUDIENCE = "test-client";

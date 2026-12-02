@@ -7,6 +7,23 @@
  * mocking the specific module, and the re-export preserves interception.
  */
 
+export { denyUnless } from "../../../kernel/auth/http/deny-unless";
+export {
+  authSubjectFromActor,
+  grantProjectIdForOrg,
+  isStoreAdmin,
+  requireActorPermission,
+  requireAuthenticatedActor,
+  requireAuthenticatedUser,
+  requireHumanPermission,
+  requirePermission,
+} from "../../../kernel/auth/http/guards";
+export {
+  type PlatformOperator,
+  requirePlatformOperator,
+} from "../../../kernel/auth/http/platform-guard";
+export { bearerToken, resolveAccessToken } from "../../../kernel/auth/http/token-source";
+export { verifiedTokenPayload, verifiedUserId } from "../../../kernel/auth/http/verified-token";
 export {
   ASSERTED_IDENTITY_KEY,
   type AssertionCheck,
@@ -17,22 +34,8 @@ export {
   verifyAssertionHeader,
   warmEdgeAssertionKeys,
 } from "../../../platform/edge-assertion";
-export { denyUnless } from "./deny-unless";
 export {
   denyUnlessCollectionAccess,
   denyUnlessDocumentAccess,
 } from "./deny-unless-document-access";
 export { getAssertedIdentity } from "./edge-assertion";
-export {
-  authSubjectFromActor,
-  grantProjectIdForOrg,
-  isStoreAdmin,
-  requireActorPermission,
-  requireAuthenticatedActor,
-  requireAuthenticatedUser,
-  requireHumanPermission,
-  requirePermission,
-} from "./guards";
-export { type PlatformOperator, requirePlatformOperator } from "./platform-guard";
-export { bearerToken, resolveAccessToken } from "./token-source";
-export { verifiedTokenPayload, verifiedUserId } from "./verified-token";

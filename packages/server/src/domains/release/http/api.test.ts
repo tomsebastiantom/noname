@@ -2,22 +2,22 @@ import { PERMISSIONS } from "@noname/auth";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../auth/http/guards", () => ({
+vi.mock("../../../kernel/auth/http/guards", () => ({
   requireAuthenticatedUser: vi.fn(),
   requireActorPermission: vi.fn(),
   requirePermission: vi.fn(),
   requireHumanPermission: vi.fn(),
 }));
 
-vi.mock("../../auth/http/deny-unless", () => ({
+vi.mock("../../../kernel/auth/http/deny-unless", () => ({
   denyUnless: vi.fn(async () => undefined),
 }));
 
-vi.mock("../../auth/adapters/zitadel/authorizations", () => ({
+vi.mock("../../../kernel/auth/zitadel/authorizations", () => ({
   listProjectAuthorizations: vi.fn(async () => []),
 }));
 
-vi.mock("../../auth/http/platform-guard", () => ({
+vi.mock("../../../kernel/auth/http/platform-guard", () => ({
   requirePlatformOperator: vi.fn(),
 }));
 

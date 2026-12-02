@@ -1,13 +1,13 @@
 import { createTool } from "@mastra/core/tools";
 import { layoutSpecsEqual, normalizeLayoutSpec } from "@noname/documents";
 import { z } from "zod";
+import type { AuthorizationPort } from "../../../../kernel/auth/ports";
 import type {
   DocumentStorage,
   LayoutDocumentService,
   LayoutDTO,
 } from "../../../../kernel/documents/ports";
 import { StorageError } from "../../../../kernel/errors/domain-error";
-import type { AuthorizationPort } from "../../../auth/ports";
 import type { LayoutCollabRoomManager } from "../../../collab";
 import { buildSpecPatchPayload } from "../../../documents/document-op-payload";
 import type { AgentCollabRuntime } from "../../collab/agent-collab-runtime";

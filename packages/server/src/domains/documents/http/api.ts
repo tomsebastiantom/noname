@@ -1,6 +1,6 @@
 import { Hono } from "hono";
+import type { AuthorizationPort } from "../../../kernel/auth/ports";
 import type { DocumentService, DocumentStorage } from "../../../kernel/documents/ports";
-import type { AuthorizationPort } from "../../auth/ports";
 import type { AssetBinaryStorage } from "../assets/binary";
 import { registerAssetRoutes } from "./routes/assets";
 import { registerContentRoutes } from "./routes/content";

@@ -1,10 +1,10 @@
 import { randomBytes } from "node:crypto";
+import { getManagementToken, v2Request } from "../../../../kernel/auth/zitadel/management";
 import {
   ConflictError,
   ServiceUnavailableError,
   ValidationError,
 } from "../../../../kernel/errors/domain-error";
-import { getManagementToken, v2Request } from "./management";
 
 interface ZitadelUserRow {
   userId?: string;

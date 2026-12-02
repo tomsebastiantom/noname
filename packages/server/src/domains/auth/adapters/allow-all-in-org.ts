@@ -1,4 +1,4 @@
-import type { AuthorizationPort } from "../ports";
+import type { AuthorizationPort } from "../../../kernel/auth/ports";
 
 /** v1 behavior: org-level platform permissions are enough; no document tuples. */
 export function createAllowAllInOrgAdapter(): AuthorizationPort {

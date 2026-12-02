@@ -4,6 +4,7 @@ import {
   PERMISSIONS,
   type PermissionKey,
 } from "@noname/auth";
+import type { AuthorizationPort } from "../../kernel/auth/ports";
 import {
   exchangeDelegatedToken,
   serviceAccountToken,
@@ -19,7 +20,6 @@ import {
 import { recordAgentTokenRateLimited } from "../../platform/metrics";
 import { noteSwallowed } from "../../platform/swallowed";
 import { zitadelIssuer } from "../../platform/zitadel-issuer";
-import type { AuthorizationPort } from "../auth/ports";
 import type { AgentRegistryStorage, RegisteredAgentRow } from "./adapters/registry-postgres";
 import { ORCHESTRATE_TOOL_IDS } from "./mastra/guards";
 import type { AgentProvisionerPort } from "./ports";

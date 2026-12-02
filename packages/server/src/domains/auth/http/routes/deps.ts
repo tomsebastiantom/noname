@@ -1,8 +1,8 @@
 import { PERMISSIONS } from "@noname/auth";
 import type { Context } from "hono";
+import { requirePermission } from "../../../../kernel/auth/http/guards";
+import type { AuthService } from "../../../../kernel/auth/ports";
 import type { TenantSettingsService } from "../../../../kernel/documents/ports";
-import type { AuthService } from "../../ports";
-import { requirePermission } from "../guards";
 
 export interface AuthRouteDeps {
   service: AuthService;
