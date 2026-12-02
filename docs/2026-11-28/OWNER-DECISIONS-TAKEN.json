@@ -97,6 +97,14 @@
       "detail": "The route validates the event, enqueues `workflow.advance`, and answers 202 — the pattern the agent and eval routes already use. Delivery happens in the worker with retries. Accepted consequence: callers stop receiving a delivery count synchronously; the route's contract changes, which is why this was parked.",
       "state": "PARTIAL",
       "basis": "recommended"
+    },
+    {
+      "id": "EVAL-10",
+      "date": "2026-12-02",
+      "decision": "Re-scope: the eval run record is the `platform.eval.run` evidence record; no separate `eval_runs` table.",
+      "detail": "The row asked for a run table. Reading `eval/gate.ts` shows the record already exists: one Evidence record per decision, `type: platform.eval.run`, `correlationId` = the run id, idempotency key `eval:<runId>:<checksVersion>`, and a data payload with the decision, the counts, the failing error-level check ids, flakiness, reuse and check count — append-only, org-scoped and queryable. A parallel table would duplicate one fact in two places and could drift from the audit trail, which is the same reasoning recorded for machine transitions (their transition row is the registry entry) and the pattern Spring Modulith documents for its event publication registry. What the record did lack was the mode that produced it, so the payload now carries `mode: \"gate\"`, pinned by a test that also asserts one record per decision, keyed by run, listing only error-level failures.",
+      "state": "FIXED",
+      "basis": "recommended"
     }
   ],
   "standingPolicy": {

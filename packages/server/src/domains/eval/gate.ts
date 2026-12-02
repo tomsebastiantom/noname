@@ -43,6 +43,7 @@ export async function recordGateDecision(
     correlationId: input.result.runId,
     idempotencyKey: `eval:${input.result.runId}:${input.result.checksVersion}`,
     data: {
+      mode: "gate",
       decision,
       checksVersion: input.result.checksVersion,
       counts: { ...input.result.counts },
