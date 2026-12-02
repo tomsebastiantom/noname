@@ -75,7 +75,6 @@ import { createExtensionInstallService } from "./domains/tenant/extension-instal
 import { registerExtensionInstallRoutes } from "./domains/tenant/http/routes/extension-installs";
 import { createPackSigner, packSigningConfigFromEnv } from "./domains/tenant/pack-signing";
 import { enqueueProvisioning } from "./domains/tenant-registry/provisioning/queue";
-import { registerWebhookOutboundRouter } from "./domains/webhooks";
 import {
   createWorkflowPostgresStore,
   createWorkflowsDomain,
@@ -358,11 +357,6 @@ export async function createApp(): Promise<Hono> {
   });
 
   const webhooks = mountWebhookRoutes(app, { db, secrets: secrets.service });
-
-  registerWebhookOutboundRouter({
-    webhooks: webhooks.service,
-    subscribe: eventBus.subscribe,
-  });
 
   app.route(
     "/api/storefront/content",
