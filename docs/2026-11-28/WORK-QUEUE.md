@@ -46,7 +46,7 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 ### auth + identity (3)
 
 - [ ] **W-059 · `AUTH-02`** — the model is still subtractive — a new platform-only permission is auto-granted until someone adds it to `PLATFORM_ONLY_PERMISSIONS`. Inverting it to an explicit grant list changes every seeded role, so it is its own change.
-- [ ] **W-060 · `AUTH-05`** — catch the abort in the prefetch path and fall back to the render path with a bounded retry, then re-walk `/login` and an admin page to confirm the form renders and the admin's collection bindings load — which is also the outstanding UI confirmation for `SRV-ID-02`.
+- [ ] **W-060 · `AUTH-05`** — the page still fails to load, and the cause is **not** latency — `GET /api/edge/schema/yogastore` answers 200 in 0.3 s directly from the edge and 0.1 s through the client's own proxy, yet the browser's prefetch aborts twice. So something client-side (bundle, dev proxy or request headers the browser adds) is timing out, which is the next thing to capture: the network waterfall in the sidebar pane for `/login`. Consequence: the 
 - [ ] **W-061 · `AUTH-08`** — the table still types `permission` as `string` because `@noname/catalog` does not depend on `@noname/auth` (adding it needs an install), so the compile-time half of the fix is parked (§36 addendum). @noname/auth is now a dependency of @noname/catalog. **Unblocked 2026-12-01** (owner authorised the install): the dependency was declared and linked from the local store with `pnpm install --offline` — 0 bytes downloaded, workspace
 
 ### catalog + capabilities (6)

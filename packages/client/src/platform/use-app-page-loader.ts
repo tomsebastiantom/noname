@@ -38,6 +38,25 @@ import {
   type LayoutRenderAs,
 } from "@noname/contracts";
 
+/** True for the DOMException an aborted fetch rejects with (name is the stable signal; the message is engine-specific). */
+export function isAbortError(error: unknown): boolean {
+  if (typeof DOMException !== "undefined" && error instanceof DOMException) {
+    return error.name === "AbortError";
+  }
+  return error instanceof Error && /aborted/i.test(error.message);
+}
+
+/**
+ * What a failed prefetch should say to a person.
+ *
+ * Returns null when the caller should show the underlying message (a real HTTP or parse failure carries information); an abort does not, so it is
+ * replaced with something actionable.
+ */
+export function prefetchFailureMessage(error: unknown): string | null {
+  if (isAbortError(error)) return "This page took too long to load. Reload to try again.";
+  return null;
+}
+
 async function fetchTenantBootstrap(
   slug: string,
   headers: HeadersInit,
@@ -254,7 +273,21 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
     });
 
     try {
-      const [manifest, body] = await Promise.all([manifestPromise, specPromise]);
+      const [manifest, body] = await Promise.all([
+        manifestPromise,
+        // A prefetch that ran out of budget is retried once: the edge being slow once is not the page being broken.
+        specPromise.catch((error: unknown) => {
+          if (!isAbortError(error)) throw error;
+          return fetchWithTimeout(
+            `/api/edge/schema/${storeSlug}?${schemaQuery}`,
+            { headers: schemaHeaders },
+            HTTP_BUDGETS.prefetch,
+          ).then(async (res) => {
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            return edgeSchemaResponseSchema.parse(((await res.json()) as { data?: unknown }).data);
+          });
+        }),
+      ]);
       if (isStale()) return;
 
       const tree = body.layout as Spec | null;
@@ -372,7 +405,7 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
       }
     } catch (err) {
       if (isStale()) return;
-      setError(err instanceof Error ? err.message : String(err));
+      setError(prefetchFailureMessage(err) ?? (err instanceof Error ? err.message : String(err)));
     } finally {
       if (!isStale()) {
         setLoading(false);
