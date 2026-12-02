@@ -191,3 +191,29 @@ snapshot, data rewrite, boundary rejection, isolation test, UI confirmation), `C
 A **closure-agreement guard** for the register (evidence announces a closure ⇒ status must be FIXED) flagged five rows, four of them honest (`SRV-ID-02` closed part
 (a) and still carries `Remaining:` for (b); four FIXED rows quote historical `Remaining:` text). Withdrawn rather than shipped — a guard that produces false reds
 gets ignored. Automating it needs a **machine-readable closure field**, not a regex over prose.
+
+
+## 2026-12-02 — correction to the close-out above: which rows are actually OPEN
+
+The close-out section names `SRV-C-03`, `CLI-09` and `EXT-06` as "the three OPEN rows". **That is wrong.** At commit `ce22d908` the register reads
+**131 FIXED / 57 PARTIAL / 2 OPEN**, and the two OPEN rows are:
+
+| row | what "open" means here |
+|---|---|
+| `SRV-CM-03` | *"no outbox for comms; delivery insert + queue add remain two unreconciled steps"* — the comms half of the outbox, so it closes **with** `SRV-C-03`'s transactional-outbox work, not before it |
+| `WRK-01` | secret literals in runtime files *"untouched pending rotation"* — an **owner-side operational action** (rotate the live credentials, then rewrite the literals). A coding round cannot do this without rotating real secrets |
+
+`SRV-C-03` (outbox, server side), `CLI-09` (contracts boundary) and `EXT-06` (rspack offload) are **PARTIAL** with a named remainder each — they are the queue's head
+because they are the largest remainders, not because of their state word.
+
+**What this means for the next session, stated plainly:**
+
+1. The only genuinely open *code* work is the outbox — and it is one piece: table, port, adapters, a transaction-owning writer (evidence append is the natural first),
+   then migrate the comms delivery path so `SRV-CM-03` closes in the same round. The relay loop already exists.
+2. `WRK-01` needs a human: rotate the credentials, then the literals can be rewritten and the row closed. It is the one item in this pack that a session cannot
+   finish alone, and the register should say so where it says OPEN.
+3. Everything else is 57 partials with named remainders, ordered in `WORK-QUEUE.md`.
+
+**Meta-lesson from the last three rounds, recorded because it cost four artifacts:** a script reporting success is not evidence. Three register writes and one push
+silently did not land in this session, and every one was caught only by reading the artifact — the file on disk, the remote hash, the generated queue. The
+verification is now part of the routine: compare `HEAD` to `origin/main` after pushing, and re-read a register row after writing it.

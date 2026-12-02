@@ -457,7 +457,7 @@
   ],
   "SRV-CM-03": [
     "OPEN",
-    "Verified 2026-11-29: no outbox for comms; delivery insert + queue add remain two unreconciled steps."
+    "Verified 2026-11-29: no outbox for comms; delivery insert + queue add remain two unreconciled steps. **Status note 2026-12-02:** this is the comms half of the transactional outbox. It closes **with** `SRV-C-03` — a delivery row and its queue entry must be written in one transaction, which needs the outbox table and a transaction-owning writer. Tracked separately because comms delivery was the path where the two-step write was observed in production traffic, but it must not be attempted alone: closing it without the server-side outbox would migrate one path onto nothing."
   ],
   "SRV-CM-04": [
     "FIXED",
@@ -721,7 +721,7 @@
   ],
   "WRK-01": [
     "OPEN",
-    "SAFETY: Verified 2026-11-29: the literals are in the current tree (docker-compose, config, deploy overlay, seeding, init scripts, smoke) and in history (147b900). 13 docs redacted; runtime files untouched pending rotation (FINDINGS-STATUS §14)."
+    "SAFETY: Verified 2026-11-29: the literals are in the current tree (docker-compose, config, deploy overlay, seeding, init scripts, smoke) and in history (147b900). 13 docs redacted; runtime files untouched pending rotation (FINDINGS-STATUS §14). **Status note 2026-12-02:** the remaining work is an **owner-side operational action** — rotate the live credentials, then rewrite the literals in the runtime files (docker-compose, config, deploy overlay, seeding, init scripts, smoke). A coding round cannot do this without rotating real secrets, which is why it stays OPEN rather than being counted as work: it is the one item in this pack a session cannot finish alone."
   ],
   "WRK-02": [
     "FIXED",
