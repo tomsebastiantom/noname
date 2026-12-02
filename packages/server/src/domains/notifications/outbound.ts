@@ -55,10 +55,10 @@ export async function enqueueSend(
 
   // The row was inserted before this call; recording the successful add closes the gap between the two steps (SRV-CM-03). A failure
   // here leaves the row unmarked on purpose — that is the signal the relay acts on, and a duplicate add is harmless because jobs are
-  // keyed by delivery id.
-  await deps.storage.markDeliveryQueued(deliveryId);
+  // keyed by delivery id. The boolean says whether THIS call confirmed it, which is what decides whether ENQUEUED is published.
+  const confirmed = await deps.storage.markDeliveryQueued(deliveryId);
 
-  return job;
+  return { job, confirmed };
 }
 
 export async function loadUserPreferences(
@@ -117,7 +117,7 @@ export async function queueRenderedSms(
     bodyText: input.body,
   });
 
-  const job = await enqueueSend(
+  const { job, confirmed } = await enqueueSend(
     deps,
     orgId,
     laneForPurpose(input.purpose),
@@ -125,13 +125,16 @@ export async function queueRenderedSms(
     input.idempotencyKey,
   );
 
-  await eventBus.publish(CommsEvents.ENQUEUED, {
-    orgId,
-    deliveryId,
-    channel: "sms",
-    trigger: input.trigger,
-    templateId: input.templateId,
-  });
+  // Only the call that confirmed the queue add announces ENQUEUED: a relay replay re-enqueues without a second event (SRV-C-03).
+  if (confirmed) {
+    await eventBus.publish(CommsEvents.ENQUEUED, {
+      orgId,
+      deliveryId,
+      channel: "sms",
+      trigger: input.trigger,
+      templateId: input.templateId,
+    });
+  }
 
   return { deliveryId, jobId: job.id ?? deliveryId };
 }
@@ -173,7 +176,7 @@ export async function queueRenderedEmail(
     bodyText: input.text ?? null,
   });
 
-  const job = await enqueueSend(
+  const { job, confirmed } = await enqueueSend(
     deps,
     orgId,
     laneForPurpose(input.purpose),
@@ -181,13 +184,16 @@ export async function queueRenderedEmail(
     input.idempotencyKey,
   );
 
-  await eventBus.publish(CommsEvents.ENQUEUED, {
-    orgId,
-    deliveryId,
-    channel: "email",
-    trigger: input.trigger,
-    templateId: input.templateId,
-  });
+  // Only the call that confirmed the queue add announces ENQUEUED: a relay replay re-enqueues without a second event (SRV-C-03).
+  if (confirmed) {
+    await eventBus.publish(CommsEvents.ENQUEUED, {
+      orgId,
+      deliveryId,
+      channel: "email",
+      trigger: input.trigger,
+      templateId: input.templateId,
+    });
+  }
 
   return { deliveryId, jobId: job.id ?? deliveryId };
 }
@@ -250,15 +256,24 @@ export async function queueRenderedPush(
     }),
   });
 
-  const job = await enqueueSend(deps, orgId, laneForPurpose(input.purpose), deliveryId, deviceKey);
-
-  await eventBus.publish(CommsEvents.ENQUEUED, {
+  const { job, confirmed } = await enqueueSend(
+    deps,
     orgId,
+    laneForPurpose(input.purpose),
     deliveryId,
-    channel: "push",
-    trigger: input.trigger,
-    templateId: input.templateId,
-  });
+    deviceKey,
+  );
+
+  // Only the call that confirmed the queue add announces ENQUEUED: a relay replay re-enqueues without a second event (SRV-C-03).
+  if (confirmed) {
+    await eventBus.publish(CommsEvents.ENQUEUED, {
+      orgId,
+      deliveryId,
+      channel: "push",
+      trigger: input.trigger,
+      templateId: input.templateId,
+    });
+  }
 
   return { deliveryId, jobId: job.id ?? deliveryId };
 }

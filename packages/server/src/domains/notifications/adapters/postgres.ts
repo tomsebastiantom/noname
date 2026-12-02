@@ -87,7 +87,8 @@ export interface NotificationsStorage extends CommsContactStorage {
    * Records that the BullMQ add for a delivery succeeded. The row and the job were two unreconciled steps (SRV-CM-03); this is the marker that makes a lost
    * add visible, and it is what the relay uses to decide what to re-enqueue.
    */
-  markDeliveryQueued(deliveryId: string): Promise<void>;
+  /** Sets the marker if it is not set yet; returns whether **this** call set it (false on a replay). */
+  markDeliveryQueued(deliveryId: string): Promise<boolean>;
 
   /**
    * Deliveries whose queue add was never confirmed, oldest first, older than `olderThan`. This is the relay's input: a row here may have a job (the add
@@ -224,11 +225,14 @@ export function createNotificationsStorage(db: Database): NotificationsStorage {
     },
 
     async markDeliveryQueued(deliveryId) {
-      // Set-once: a re-run (relay or retry) must not move the marker, and a null stays null only if the row never confirmed.
-      await db
+      // Set-once by construction: the WHERE clause is the lock, so exactly one caller can report that it confirmed the add. That answer is what decides whether
+      // ENQUEUED is published, which is why a replay announces nothing (SRV-C-03).
+      const rows = await db
         .update(commsDeliveries)
         .set({ queuedAt: new Date() })
-        .where(and(eq(commsDeliveries.id, deliveryId), isNull(commsDeliveries.queuedAt)));
+        .where(and(eq(commsDeliveries.id, deliveryId), isNull(commsDeliveries.queuedAt)))
+        .returning({ id: commsDeliveries.id });
+      return rows.length === 1;
     },
 
     async insertDelivery(input) {
