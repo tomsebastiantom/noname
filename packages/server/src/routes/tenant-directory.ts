@@ -1,6 +1,6 @@
 import type { EvidenceService } from "../domains/evidence/ports";
 import { createTenantDirectoryDomain } from "../domains/tenant-registry";
-import { createTenantDirectoryPostgresStore } from "../domains/tenant-registry/adapters/postgres";
+import type { TenantDirectoryStore } from "../domains/tenant-registry/ports";
 import type { Database } from "../drizzle";
 import { ConflictError, NotFoundError } from "../platform/domain-error";
 import { readPurgeState } from "./tenant-purge-state";
@@ -15,6 +15,8 @@ type DirectoryDeps = Parameters<typeof createTenantDirectoryDomain>[0];
  */
 export function createTenantDirectory(options: {
   db: Database;
+  /** The directory store, shared with provisioning: both domains mutate the same table. */
+  store: TenantDirectoryStore;
   evidence: EvidenceService;
   verdict: NonNullable<DirectoryDeps["verdict"]>;
   acknowledge: NonNullable<DirectoryDeps["acknowledge"]>;
@@ -24,7 +26,7 @@ export function createTenantDirectory(options: {
     actorId: string;
   }) => Promise<{ purged: boolean; state: unknown }>;
 }): ReturnType<typeof createTenantDirectoryDomain> {
-  const store = createTenantDirectoryPostgresStore(options.db);
+  const store = options.store;
 
   return createTenantDirectoryDomain({
     store,

@@ -26,7 +26,6 @@ import { getAnalyticsQueue } from "./domains/analytics/queue";
 import { createReplayBlobStorage } from "./domains/analytics/replay-storage";
 import { vaultSigningConfigFromEnv } from "./domains/attestation";
 import { createAuthDomain, createAuthorization } from "./domains/auth";
-import { CREDENTIAL_ACTIONS } from "./domains/auth/platform-access/actions";
 import {
   createCapabilityIdempotencyStore,
   createCapabilityRegistry,
@@ -75,9 +74,7 @@ import { createCatalogBundleStorage } from "./domains/tenant/adapters/r2";
 import { createExtensionInstallService } from "./domains/tenant/extension-install-service";
 import { registerExtensionInstallRoutes } from "./domains/tenant/http/routes/extension-installs";
 import { createPackSigner, packSigningConfigFromEnv } from "./domains/tenant/pack-signing";
-import { createTenantProvisioningDomain } from "./domains/tenant-registry/provisioning";
-import { createTenantProvisioningStore } from "./domains/tenant-registry/provisioning/adapters/postgres";
-import { createZitadelProvisioner } from "./domains/tenant-registry/provisioning/adapters/zitadel";
+import { createTenantDirectoryPostgresStore } from "./domains/tenant-registry/adapters/postgres";
 import { enqueueProvisioning } from "./domains/tenant-registry/provisioning/queue";
 import { registerWebhookOutboundRouter } from "./domains/webhooks";
 import {
@@ -90,7 +87,7 @@ import type { ExportHandler } from "./domains/workflows/ports";
 import { createDatabase } from "./drizzle";
 import { setAgentGrantResolver } from "./platform/agent-grant-resolver";
 import { setAgentIdentityResolver } from "./platform/agent-registry-resolver";
-import { NotFoundError, ServiceUnavailableError } from "./platform/domain-error";
+import { ServiceUnavailableError } from "./platform/domain-error";
 import { warmEdgeAssertionKeys } from "./platform/edge-assertion";
 import { handleDomainError } from "./platform/error-handler";
 import { eventBus } from "./platform/event-bus";
@@ -128,6 +125,7 @@ import { createPlatformCredentials, mountPlatformAuditRoutes } from "./routes/pl
 import { mountPlatformTenantRoutes } from "./routes/platform-tenants";
 import { createSchedules } from "./routes/schedules";
 import { createTenantDirectory } from "./routes/tenant-directory";
+import { createTenantProvisioning } from "./routes/tenant-provisioning";
 import { createTenantPurge } from "./routes/tenant-purge";
 import { mountWebhookRoutes } from "./routes/webhooks";
 
@@ -492,8 +490,10 @@ export async function createApp(): Promise<Hono> {
 
   /** Read the recorded purge progress, or null when none started. */
 
+  const tenantDirectoryStore = createTenantDirectoryPostgresStore(db);
   const tenantDirectory = createTenantDirectory({
     db,
+    store: tenantDirectoryStore,
     evidence: evidence.service,
     verdict: (input) => verdictService.lookup(input),
     acknowledge: (input) => verdictService.acknowledge(input),
@@ -583,64 +583,13 @@ export async function createApp(): Promise<Hono> {
   registerExtensionInstallRoutes(extensionRoutes as never, { installs: extensionInstalls });
   app.route("/api/catalog/extensions", extensionRoutes);
   const platformCredentials = createPlatformCredentials(evidence.service);
-  const tenantProvisioning = createTenantProvisioningDomain({
-    store: createTenantProvisioningStore(db),
-    // The queue owns the run; the request only records intent and returns 202.
+  const tenantProvisioning = createTenantProvisioning({
+    db,
     enqueue: enqueueProvisioning,
-    provisioner: createZitadelProvisioner(),
-    // A new org must receive the tenant-owned catalogue keys (`home`) to render a page. Product keys
-    // resolve from the shared core.
+    evidence: evidence.service,
+    platformCredentials,
     ensureLayouts: (orgId) => ensureLayoutDefaults(docs.service.layout, orgId, "tenant"),
-    audit: async (input) => {
-      const orgId = process.env.PLATFORM_ORG_ID?.trim();
-      if (!orgId) return;
-      await evidence.service.audit({
-        orgId,
-        action: input.action,
-        actorType: "service",
-        actorId: input.actorId,
-        subjectType: "platform.tenant_directory",
-        subjectId: "backfill",
-        ...(input.metadata ? { metadata: input.metadata } : {}),
-      });
-    },
-    recordCredential: async (input) => {
-      // Offboarding records a revocation; everything else records the creation and the grant that follows it.
-      const actions =
-        input.action === "revoked"
-          ? [CREDENTIAL_ACTIONS.REVOKED]
-          : [CREDENTIAL_ACTIONS.CREATED, CREDENTIAL_ACTIONS.GRANTED];
-      for (const action of actions) {
-        await platformCredentials.record({
-          action,
-          orgId: input.orgId,
-          accountId: input.accountId,
-          accountName: input.accountName,
-          role: input.roleKey,
-          actorType: "service",
-          actorId: input.accountId,
-        });
-      }
-    },
-    directory: {
-      list: async () =>
-        (await tenantDirectory.service.list({ excludePlatform: false })).map((entry) => ({
-          orgId: entry.orgId,
-          slug: entry.slug,
-        })),
-      setStatus: async (orgId, status) => {
-        const entry = await tenantDirectory.service.get(orgId);
-        if (!entry) throw new NotFoundError("Tenant directory", orgId);
-        await tenantDirectory.service.upsert({ orgId, slug: entry.slug, status });
-      },
-      upsert: async (input) => {
-        await tenantDirectory.service.upsert({
-          orgId: input.orgId,
-          slug: input.slug,
-          provisioningState: input.provisioningState,
-        });
-      },
-    },
+    directoryStore: tenantDirectoryStore,
   });
   // POST first: creation lives on the same prefix as the inventory, different verbs.
   // ---- Forms (RFC-FORM-001) -------------------------------------------------
