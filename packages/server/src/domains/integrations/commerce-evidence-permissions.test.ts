@@ -29,14 +29,16 @@ describe("commerce evidence permissions", () => {
   });
 
   it("leave core's composition free of commerce record types", () => {
-    const bootstrap = readFileSync("packages/server/src/bootstrap.ts", "utf8");
-    const evidenceBlock = bootstrap.slice(
-      bootstrap.indexOf("permissionsByRecordType"),
-      bootstrap.indexOf("permissionsBySubjectType"),
+    // The merge lives with the evidence routes since SRV-C-01; the property under test is unchanged:
+    // core merges the vertical's maps instead of naming commerce rows itself.
+    const evidenceRoutes = readFileSync("packages/server/src/routes/evidence.ts", "utf8");
+    const evidenceBlock = evidenceRoutes.slice(
+      evidenceRoutes.indexOf("permissionsByRecordType"),
+      evidenceRoutes.indexOf("permissionsBySubjectType"),
     );
 
     // The block is merged from the vertical now; a literal "commerce." here is the drift this finding records.
     expect(evidenceBlock).not.toMatch(/"commerce\./);
-    expect(bootstrap).toContain("commerceEvidencePermissions.recordTypes");
+    expect(evidenceRoutes).toContain("commerceEvidencePermissions.recordTypes");
   });
 });

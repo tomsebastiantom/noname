@@ -1023,10 +1023,7 @@ export async function createApp(): Promise<Hono> {
   });
   app.route("/api/eval", evalDomain.routes);
 
-  app.route("/api/releases", releaseDomain.routes);
-
   app.route("/api/auth", auth.routes);
-  app.route("/api/evidence", evidence.routes);
   mountPlatformAuditRoutes(app, evidence.service, platformCredentials.routes);
 
   await startBackgroundWork({ provisioningService: tenantProvisioning.service, schedules });

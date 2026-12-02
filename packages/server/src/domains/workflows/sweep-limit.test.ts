@@ -12,11 +12,15 @@ describe("workflow sweep limit", () => {
   });
 
   it("is the value the scheduler actually uses", () => {
+    // The resume tick lives in the schedules route module since SRV-C-01 moved the handler map out of composition.
+    const scheduler = readFileSync(new URL("../../routes/schedules.ts", import.meta.url), "utf8");
     const bootstrap = readFileSync(new URL("../../bootstrap.ts", import.meta.url), "utf8");
 
-    expect(bootstrap).toContain("listDueRuns(new Date(), WORKFLOW_SWEEP_LIMIT)");
-    expect(bootstrap).toContain("workflows.service.resumeDue()");
-    expect(bootstrap).not.toMatch(/resumeDue\(\s*50\s*\)/);
-    expect(bootstrap).not.toMatch(/listDueRuns\(new Date\(\),\s*50\s*\)/);
+    // The module takes the limit as a dependency and composition passes the constant, so the property spans two files; either half drifting is caught.
+    expect(scheduler).toContain("listDueRuns(new Date(), deps.workflowSweepLimit)");
+    expect(scheduler).toContain("deps.workflows.service.resumeDue()");
+    expect(scheduler).not.toMatch(/resumeDue\(\s*50\s*\)/);
+    expect(scheduler).not.toMatch(/listDueRuns\(new Date\(\),\s*50\s*\)/);
+    expect(bootstrap).toContain("workflowSweepLimit: WORKFLOW_SWEEP_LIMIT");
   });
 });
