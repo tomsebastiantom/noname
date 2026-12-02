@@ -134,22 +134,23 @@ export function startCommsWorker(
                 address: row.toAddress,
                 reason: "unregistered",
               });
-              await deps.storage.transitionDeliveryStatus({
+              const transitioned = await deps.storage.transitionDeliveryStatus({
                 orgId,
                 id: deliveryId,
                 expected: ["queued", "sending"],
                 next: "failed",
                 patch: { error: "device unregistered" },
               });
-              await eventBus.publish(CommsEvents.FAILED, {
-                orgId,
-                deliveryId,
-                error: "device unregistered",
-              });
+              if (transitioned)
+                await eventBus.publish(CommsEvents.FAILED, {
+                  orgId,
+                  deliveryId,
+                  error: "device unregistered",
+                });
               return;
             }
 
-            await deps.storage.transitionDeliveryStatus({
+            const transitioned = await deps.storage.transitionDeliveryStatus({
               orgId,
               id: deliveryId,
               expected: ["queued", "sending"],
@@ -161,12 +162,13 @@ export function startCommsWorker(
                 error: null,
               },
             });
-            await eventBus.publish(CommsEvents.SENT, {
-              orgId,
-              deliveryId,
-              provider: result.provider,
-              messageId: result.messageId,
-            });
+            if (transitioned)
+              await eventBus.publish(CommsEvents.SENT, {
+                orgId,
+                deliveryId,
+                provider: result.provider,
+                messageId: result.messageId,
+              });
             return;
           }
 
@@ -212,7 +214,7 @@ export function startCommsWorker(
             throw lastError ?? new ServiceUnavailableError("No provider could deliver the message");
           }
 
-          await deps.storage.transitionDeliveryStatus({
+          const transitioned = await deps.storage.transitionDeliveryStatus({
             orgId,
             id: deliveryId,
             expected: ["queued", "sending"],
@@ -226,29 +228,31 @@ export function startCommsWorker(
             },
           });
 
-          await eventBus.publish(CommsEvents.SENT, {
-            orgId,
-            deliveryId,
-            provider: sent.provider,
-            messageId: sent.messageId,
-          });
+          if (transitioned)
+            await eventBus.publish(CommsEvents.SENT, {
+              orgId,
+              deliveryId,
+              provider: sent.provider,
+              messageId: sent.messageId,
+            });
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err);
           const isFinalAttempt = attemptCount >= (job.opts.attempts ?? 1);
 
           if (isFinalAttempt) {
-            await deps.storage.transitionDeliveryStatus({
+            const transitioned = await deps.storage.transitionDeliveryStatus({
               orgId,
               id: deliveryId,
               expected: ["queued", "sending", "sent"],
               next: "failed",
               patch: { error: message },
             });
-            await eventBus.publish(CommsEvents.FAILED, {
-              orgId,
-              deliveryId,
-              error: message,
-            });
+            if (transitioned)
+              await eventBus.publish(CommsEvents.FAILED, {
+                orgId,
+                deliveryId,
+                error: message,
+              });
           }
 
           span.recordException(err as Error);
