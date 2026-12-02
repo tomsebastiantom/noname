@@ -17,10 +17,7 @@ import {
 } from "@noname/verticals/commerce/machines";
 import "dotenv/config";
 import { randomBytes } from "node:crypto";
-import { createEvidencePostgresService } from "../../../../server/src/domains/evidence/adapters/postgres";
-import { createDatabase } from "../../../../server/src/drizzle";
 import { loginWithCredentials } from "../../../../server/src/seed";
-import { seedDemoOrderEvidence as seedDemoOrderEvidenceThroughPort } from "../../../../verticals/src/commerce";
 import { resolvePublishableKey } from "../../idempotency";
 import { SEED_API_BASE as API_BASE, resolveSeedIdentity } from "../../identity";
 import type { SeedContext } from "../../index";
@@ -693,18 +690,6 @@ async function ensureCommercePageRouting(productId: string): Promise<void> {
   console.log(`Page routing: ${routes.map((route) => `${route.path} → ${route.key}`).join(", ")}`);
 }
 
-async function seedDemoOrderEvidence(): Promise<void> {
-  const databaseUrl = process.env.DATABASE_URL?.trim();
-  if (!databaseUrl) {
-    throw new Error("DATABASE_URL is required to seed demo order evidence");
-  }
-  const db = createDatabase(databaseUrl);
-  await seedDemoOrderEvidenceThroughPort(createEvidencePostgresService(db), DEMO_ORG_ID);
-  const client = (db as unknown as { $client?: { end?: () => Promise<void> } }).$client;
-  await client?.end?.();
-  console.log("Demo order evidence seeded (demo-order-1001).");
-}
-
 async function runCommerceSeed(context: SeedContext) {
   const identity = resolveSeedIdentity();
   const storeSlug = context.storeSlug?.trim() || identity.storeSlug;
@@ -787,7 +772,7 @@ async function runCommerceSeed(context: SeedContext) {
   await publishCommerceLayout(COLLECTION_LAYOUT_KEY, collectionSpec, null);
   await publishCommerceLayout(SEARCH_LAYOUT_KEY, searchSpec, null);
   await ensureCommercePageRouting(productId);
-  await seedDemoOrderEvidence();
+  // Demo evidence is written by `scripts/seed-demo-evidence.mts` after seeding (SEED-01): the seeder stays API-only.
 
   const { data: productSchema } = await api<{
     data: { layout: ResolvedLayout; templateName?: string };
