@@ -4,7 +4,6 @@ import {
   createCommerceContribution,
   createCommerceMachineGuards,
   createCommerceOrderProjector,
-  createCommerceProviderEventMappings,
 } from "@noname/verticals/commerce";
 import { commerceEvidencePermissions } from "@noname/verticals/commerce/evidence";
 import { and, eq, gt, inArray, sql } from "drizzle-orm";
@@ -55,11 +54,7 @@ import {
   registerFormCapabilities,
   registerFormOutboundRouter,
 } from "./domains/forms";
-import {
-  createIntegrationsDomain,
-  createProviderEventReceiptStore,
-  registerExtensionDispatcher,
-} from "./domains/integrations";
+import { registerExtensionDispatcher } from "./domains/integrations";
 import { createMachineDomain } from "./domains/machines";
 import { createPostgresMachineStorage } from "./domains/machines/adapters/postgres";
 import {
@@ -147,6 +142,7 @@ import { mountEdgeRoutes } from "./routes/edge";
 import { mountFlagRoutes } from "./routes/flags";
 import { mountFormRoutes } from "./routes/forms";
 import { createDatabaseProbe, mountHealthRoutes } from "./routes/health";
+import { mountIntegrationRoutes } from "./routes/integrations";
 import {
   registerQueueDepthCollector,
   startMachineTransitionRelay,
@@ -404,12 +400,11 @@ export async function createApp(): Promise<Hono> {
 
   registerQueueDepthCollector();
 
-  const integrations = createIntegrationsDomain({
+  const integrations = mountIntegrationRoutes(app, {
     secrets: secrets.service,
     tenantSettings: docs.service.tenantSettings,
     providerEventMachines: machines.engine,
-    providerEventMappings: createCommerceProviderEventMappings(),
-    providerEventReceipts: createProviderEventReceiptStore(db),
+    db,
   });
 
   const commerce = createCommerceContribution({
@@ -1144,7 +1139,6 @@ export async function createApp(): Promise<Hono> {
   app.route("/api/releases", releaseDomain.routes);
 
   app.route("/api/auth", auth.routes);
-  app.route("/api/integrations", integrations.routes);
   app.route("/api/notifications", notifications.routes);
   app.route("/api/evidence", evidence.routes);
   mountPlatformAuditRoutes(app, evidence.service, platformCredentials.routes);
