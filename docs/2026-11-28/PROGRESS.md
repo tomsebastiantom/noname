@@ -67,3 +67,20 @@ Sequence that keeps every step green and used:
 
 Rollback for the table itself is `DROP TABLE outbox;` and is safe while step 3 has not landed; once a service writes to it, the rollback is to stop
 consuming and leave the rows (they are append-only and harmless).
+
+### `SRV-C-03` — where the first outbox writer can actually go
+
+Every transaction in the domain code, measured (these are the only places an outbox row can be written atomically with its cause):
+
+| file | what it does |
+|---|---|
+| `notifications/broadcast-store.ts:108` | creates a broadcast — the best first caller: one business row, one event, and the service already publishes after it |
+| `notifications/backfill.ts:33` | bulk contact backfill |
+| `notifications/adapters/postgres-contacts.ts:167` | contact upsert |
+| `audiences/adapters/postgres.ts:120,222,331,572` | audience create/update/membership |
+| `documents/adapters/postgres.ts:276,346` | page publish and move |
+| `attestation/adapters/postgres.ts:85`, `evidence/adapters/postgres.ts:149`, `machines/adapters/postgres.ts:120` | already-atomic operations |
+
+Plan for increment 2, in order: `outbox` table + `0040_outbox.sql`; `platform/outbox/` port (`enqueue(tx, event)`, `claimDue`, `markPublished`) with postgres and memory adapters; **first caller `notifications/broadcast-store.ts`** — its event moves from post-write `eventBus.publish` to `enqueue(tx, …)` in the transaction it already opens, with the relay (built on `platform/relay/loop.ts`) delivering it. Increment 3 is the rest of the table above, domain by domain, then the browser walk.
+
+The machines path stays as it is: its transition row already is the outbox entry (Spring Modulith registry), so migrating it would add a second source of truth for the same fact.
