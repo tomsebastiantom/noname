@@ -301,6 +301,16 @@ destructive ordering, rollback statement, and the isolation test that would prov
 
 This entry replaces the earlier "still genuinely open (0)" claim, which was true when written and stopped being true when §13 was filed.
 
+## Standing authorisation (owner, 2026-12-01)
+
+For every decision from now on: state the root cause, analyse how established OSS projects solve the same problem, give a recommendation grounded in that analysis, then take the recommended option and record it — without interrupting the owner.
+
+Every decision now carries: the root cause, at least one named OSS precedent per option with a link, the accepted cost of the recommended
+option, and a reversal path for anything that touches stored data. The recommendation is written down before the decision, so the reasoning
+is reviewable after the fact.
+
+Four decisions were taken before this rule and differ from the recommendation; each is recorded with `ownerOverride: true` and the
+recommendation it overrode (`CLI-09` big bang, `SRV-C-03` big bang, `SRV-CX-09` keep subject and facts, `SRV-DO-09` no sweep yet).
 ## Decisions taken 2026-12-01 (sitting 2)
 
 Owner decisions taken after the work queue was published, before building the SRV-ID-02 fix. Each entry states the decision and what it unblocks. Register rows and OWNER-DECISIONS.md are generated from this file by scripts/apply-owner-decisions.mts.
