@@ -24,11 +24,8 @@ function sourceFiles(dir: string): string[] {
 describe("domains depend on kernel ports, not on each other's adapters", () => {
   it("no domain imports another domain's adapters", () => {
     const root = "packages/server/src/domains";
-    // Known, named, with its follow-up: the edge domain reads platform roles through the auth ZITADEL client instead of taking a lookup port. The fix is
-    // injecting that lookup into the edge domain, which is a refactor of its own; recorded here so the guard starts green and the exception cannot rot unnoticed.
-    const KNOWN = new Set([
-      "domains/edge/http/schema-permissions.ts -> ../../auth/adapters/zitadel/authorizations",
-    ]);
+    // Empty on purpose: the edge domain now takes the platform-role lookup as a port, so there is no cross-domain adapter import left to excuse.
+    const KNOWN = new Set<string>();
     const offenders: string[] = [];
 
     for (const file of sourceFiles(root)) {
@@ -50,13 +47,14 @@ describe("domains depend on kernel ports, not on each other's adapters", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("keeps every allowlisted violation real, so the list cannot rot", () => {
-    // If the named violation is fixed, its entry must go: an allowlist that outlives its exception is how a guard stops guarding.
+  it("keeps the fixed violation fixed: the edge domain takes a port, not the auth adapter", () => {
+    // This assertion began as "the allowlisted violation is still real". The exception is gone, so it now guards the fix from regressing — same test, opposite sign.
     const source = readFileSync(
       "packages/server/src/domains/edge/http/schema-permissions.ts",
       "utf8",
     );
-    expect(source).toContain("auth/adapters/zitadel/authorizations");
+    expect(source).not.toContain("auth/adapters/zitadel/authorizations");
+    expect(source).toContain("kernel/auth/project-authorizations");
   });
 
   it("keeps the rule honest by checking a known-good shape: auth imports the kernel port", () => {

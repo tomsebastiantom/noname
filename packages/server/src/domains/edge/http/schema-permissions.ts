@@ -5,9 +5,9 @@ import {
   resolveAuthContextFromVerifiedPayload,
 } from "@noname/auth";
 import type { Context } from "hono";
+import type { ProjectAuthorizationsPort } from "../../../kernel/auth/project-authorizations";
 import { zitadelIssuer } from "../../../platform/zitadel-issuer";
 import { zitadelProjectIdOrNull } from "../../../platform/zitadel-project-id";
-import { listProjectAuthorizations } from "../../auth/adapters/zitadel/authorizations";
 import { getAssertedIdentity, requireAuthenticatedUser } from "../../auth/http/middleware";
 
 const NO_PERMISSIONS: ReadonlySet<string> = new Set<string>();
@@ -34,6 +34,8 @@ const NO_PERMISSIONS: ReadonlySet<string> = new Set<string>();
 export async function resolveSchemaPermissions(
   c: Context,
   orgId: string,
+  /** Injected by the composition root: the edge domain does not import the auth adapter (SRV-C-08). */
+  authorizations: Pick<ProjectAuthorizationsPort, "listProjectAuthorizations">,
 ): Promise<ReadonlySet<string>> {
   const platformOrg = process.env.PLATFORM_ORG_ID?.trim() || undefined;
   const platformProject = process.env.ZITADEL_PLATFORM_PROJECT_ID?.trim() || undefined;
@@ -48,7 +50,13 @@ export async function resolveSchemaPermissions(
     // panel for a perfectly authorized operator.
     const granted = new Set<string>(permissionsForAssertedRoles(asserted.roles));
     if (isPlatformOrg) {
-      await addPlatformPermissions(granted, platformOrg, platformProject, asserted.sub ?? "");
+      await addPlatformPermissions(
+        granted,
+        platformOrg,
+        platformProject,
+        asserted.sub ?? "",
+        authorizations,
+      );
     }
     return granted;
   }
@@ -86,7 +94,7 @@ export async function resolveSchemaPermissions(
       typeof auth.payload.sub === "string" && auth.payload.sub.trim()
         ? auth.payload.sub.trim()
         : auth.userId;
-    await addPlatformPermissions(granted, platformOrg, platformProject, subjectId);
+    await addPlatformPermissions(granted, platformOrg, platformProject, subjectId, authorizations);
   }
 
   return granted;
@@ -111,10 +119,11 @@ async function addPlatformPermissions(
   platformOrg: string | undefined,
   platformProject: string | undefined,
   subjectId: string,
+  authorizations: Pick<ProjectAuthorizationsPort, "listProjectAuthorizations">,
 ): Promise<void> {
   if (!platformOrg || !platformProject) return;
   try {
-    const rows = await listProjectAuthorizations(platformOrg, platformProject);
+    const rows = await authorizations.listProjectAuthorizations(platformOrg, platformProject);
     const roles = (rows.find((row) => row.user?.id === subjectId)?.roles ?? [])
       .map((role) => role.key?.trim())
       .filter((role): role is string => Boolean(role));

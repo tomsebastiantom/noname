@@ -1,3 +1,4 @@
+import type { ProjectAuthorizationsPort } from "../../kernel/auth/project-authorizations";
 import type {
   ContentDocumentService,
   LayoutDocumentService,
@@ -21,6 +22,8 @@ export interface EdgeDomainDeps {
   audiences: AudienceMembershipService & AudienceExperienceDeliveryService;
   flags: FlagService;
   analytics: AnalyticsService;
+  /** The platform-role lookup, chosen by the composition root (SRV-C-08). */
+  authorizations: Pick<ProjectAuthorizationsPort, "listProjectAuthorizations">;
 }
 
 export function createEdgeDomain(deps: EdgeDomainDeps) {
@@ -33,6 +36,6 @@ export function createEdgeDomain(deps: EdgeDomainDeps) {
     deps.analytics,
     deps.pages,
   );
-  const routes = createEdgeRoutes(service, deps.tenantSettings);
+  const routes = createEdgeRoutes(service, deps.tenantSettings, deps.authorizations);
   return { service, routes };
 }

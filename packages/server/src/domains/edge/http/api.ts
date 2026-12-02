@@ -1,5 +1,6 @@
 import { PERMISSIONS } from "@noname/auth";
 import { Hono } from "hono";
+import type { ProjectAuthorizationsPort } from "../../../kernel/auth/project-authorizations";
 import type { TenantSettingsService } from "../../../kernel/documents/ports";
 import { error, notFound, ok } from "../../../kernel/http/respond";
 import { getOrgId, getUserId } from "../../../platform/org";
@@ -12,7 +13,11 @@ import { resolveSchemaPermissions } from "./schema-permissions";
 
 const EDGE_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-export function createEdgeRoutes(service: EdgeService, tenantSettings: TenantSettingsService) {
+export function createEdgeRoutes(
+  service: EdgeService,
+  tenantSettings: TenantSettingsService,
+  authorizations: Pick<ProjectAuthorizationsPort, "listProjectAuthorizations">,
+) {
   const routes = new Hono();
 
   routes.get("/schema/:siteId", async (c) => {
@@ -23,7 +28,7 @@ export function createEdgeRoutes(service: EdgeService, tenantSettings: TenantSet
     // Admin preview (RFC-PREVIEW-001). Same permission as the audiences panel; a preview renders a
     // different visitor's variant, so an anonymous or non-admin caller must not be able to ask for it.
     const previewAudience = c.req.query("previewAudience")?.trim() || null;
-    const permissions = await resolveSchemaPermissions(c, orgId);
+    const permissions = await resolveSchemaPermissions(c, orgId, authorizations);
     // Signed preview session (cookie, minted by an authenticated editor): switches the environment.
     const previewSession = readPreviewSession(c);
     if (previewAudience) {
