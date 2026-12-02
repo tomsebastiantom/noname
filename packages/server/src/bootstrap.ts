@@ -678,14 +678,10 @@ export async function createApp(): Promise<Hono> {
         limit: input.limit ?? 50,
       }),
   });
-  const signingConfig = vaultSigningConfigFromEnv();
-  if (!signingConfig) {
-    // Loud on purpose: an unsigned record must be a deliberate local-dev state, never a surprise in production.
-    console.warn(
-      "[attestation] VAULT_ADDR/VAULT_TOKEN not set — release records will be exported unsigned",
-    );
-  }
-  const attestation = mountAttestationRoutes(app, { db, signingConfig });
+  const attestation = mountAttestationRoutes(app, {
+    db,
+    signingConfig: vaultSigningConfigFromEnv(),
+  });
   // Warm the assertion key set at boot so the first authenticated request does not pay for a fetch, and a bad
   // JWKS URL fails visibly here instead of as a 401 on every request. Verification still fails closed if this
   // never succeeds; the cache is simply populated eagerly when it can be.
