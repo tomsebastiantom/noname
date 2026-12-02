@@ -56,12 +56,7 @@ import {
 import { registerExtensionDispatcher } from "./domains/integrations";
 import { createMachineDomain } from "./domains/machines";
 import { createPostgresMachineStorage } from "./domains/machines/adapters/postgres";
-import {
-  createNotificationsDomain,
-  digestVariables,
-  parseTransitionNotify,
-} from "./domains/notifications";
-import { createNotificationsStorage } from "./domains/notifications/adapters/postgres";
+import { digestVariables, parseTransitionNotify } from "./domains/notifications";
 import { createNotificationsStore } from "./domains/notifications/adapters/postgres-store";
 import { createPreviewRoutes } from "./domains/preview";
 import { createReleaseDomain } from "./domains/release";
@@ -146,6 +141,7 @@ import {
   registerQueueDepthCollector,
   startMachineTransitionRelay,
 } from "./routes/metrics-collectors";
+import { mountNotificationRoutes } from "./routes/notifications";
 import { createPlatformCredentials, mountPlatformAuditRoutes } from "./routes/platform-audit";
 import { mountPlatformTenantRoutes } from "./routes/platform-tenants";
 import { mountWebhookRoutes } from "./routes/webhooks";
@@ -295,9 +291,9 @@ export async function createApp(): Promise<Hono> {
   });
 
   const notificationsStore = createNotificationsStore(db);
-  const notifications = createNotificationsDomain({
+  const notifications = mountNotificationRoutes(app, {
+    db,
     store: notificationsStore,
-    storage: createNotificationsStorage(db),
     secrets: secrets.service,
     content: docs.service.content,
     tenantSettings: docs.service.tenantSettings,
@@ -1140,7 +1136,6 @@ export async function createApp(): Promise<Hono> {
   app.route("/api/releases", releaseDomain.routes);
 
   app.route("/api/auth", auth.routes);
-  app.route("/api/notifications", notifications.routes);
   app.route("/api/evidence", evidence.routes);
   mountPlatformAuditRoutes(app, evidence.service, platformCredentials.routes);
 
