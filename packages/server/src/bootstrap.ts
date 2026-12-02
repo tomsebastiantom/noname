@@ -123,10 +123,7 @@ import { mountNotificationRoutes } from "./routes/notifications";
 import { createPlatformCredentials, mountPlatformAuditRoutes } from "./routes/platform-audit";
 import { mountPlatformTenantRoutes } from "./routes/platform-tenants";
 import { createSchedules } from "./routes/schedules";
-import {
-  createTenantDirectory,
-  createTenantDirectoryStoreWithSources,
-} from "./routes/tenant-directory";
+import { createTenantDirectory } from "./routes/tenant-directory";
 import { createTenantProvisioning } from "./routes/tenant-provisioning";
 import { createTenantPurge } from "./routes/tenant-purge";
 import { mountWebhookRoutes } from "./routes/webhooks";
@@ -492,10 +489,9 @@ export async function createApp(): Promise<Hono> {
 
   /** Read the recorded purge progress, or null when none started. */
 
-  const tenantDirectoryStore = createTenantDirectoryStoreWithSources(db);
-  const tenantDirectory = createTenantDirectory({
+  const { directory: tenantDirectory, store: tenantDirectoryStore } = createTenantDirectory({
     db,
-    store: tenantDirectoryStore,
+
     evidence: evidence.service,
     verdict: (input) => verdictService.lookup(input),
     acknowledge: (input) => verdictService.acknowledge(input),

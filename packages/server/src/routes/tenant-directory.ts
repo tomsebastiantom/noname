@@ -17,8 +17,6 @@ type DirectoryDeps = Parameters<typeof createTenantDirectoryDomain>[0];
  */
 export function createTenantDirectory(options: {
   db: Database;
-  /** The directory store, shared with provisioning: both domains mutate the same table. */
-  store: TenantDirectoryStore;
   evidence: EvidenceService;
   verdict: NonNullable<DirectoryDeps["verdict"]>;
   acknowledge: NonNullable<DirectoryDeps["acknowledge"]>;
@@ -27,10 +25,12 @@ export function createTenantDirectory(options: {
     orgId: string;
     actorId: string;
   }) => Promise<{ purged: boolean; state: unknown }>;
-}): ReturnType<typeof createTenantDirectoryDomain> {
-  const store = options.store;
+}): { directory: ReturnType<typeof createTenantDirectoryDomain>; store: TenantDirectoryStore } {
+  const store = createTenantDirectoryPostgresStore(options.db, {
+    listTenantSlugs: () => listTenantSettingsSlugs(options.db),
+  });
 
-  return createTenantDirectoryDomain({
+  const directory = createTenantDirectoryDomain({
     store,
     verdict: (input) => options.verdict(input),
     acknowledge: (input) => options.acknowledge(input),
@@ -78,16 +78,7 @@ export function createTenantDirectory(options: {
         limit: input.limit ?? 50,
       }),
   });
-}
 
-/**
- * Builds the directory store with its slug source already wired.
- *
- * The source is a documents query, so it belongs to this module rather than to composition: `bootstrap.ts` should not have to know that the directory's backfill
- * reads `tenant_settings` documents (SRV-C-04).
- */
-export function createTenantDirectoryStoreWithSources(db: Database): TenantDirectoryStore {
-  return createTenantDirectoryPostgresStore(db, {
-    listTenantSlugs: () => listTenantSettingsSlugs(db),
-  });
+  // The store travels with the domain: composition needs both, and one binding is one place to keep them consistent.
+  return { directory, store };
 }

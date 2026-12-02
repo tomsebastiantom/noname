@@ -15,7 +15,7 @@ const BOOTSTRAP = path.resolve(__dirname, "bootstrap.ts");
  * commit that removes the last `documents/schema` import (`scope/collections.ts`)** — a ratchet that only ever shrinks needs its exceptions stated where they
  * can be seen, or the number stops meaning anything.
  */
-const MAX_LINES = 771;
+const MAX_LINES = 767;
 
 /** Measured 2026-12-02: two mounts moved to `routes/platform-audit.ts` from 33. */
 const MAX_ROUTE_MOUNTS = 13;

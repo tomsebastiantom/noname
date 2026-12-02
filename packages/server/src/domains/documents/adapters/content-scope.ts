@@ -14,11 +14,25 @@ export interface ContentTeamScopePort {
   deleteTeam(orgId: string, slug: string): Promise<void>;
   teamExists(orgId: string, slug: string): Promise<boolean>;
   /** Collections for an org, slug + label + id — what the binding views need to enumerate them. */
-  listCollections(orgId: string): Promise<{ id: string; slug: string; label: string }[]>;
+  listCollections(
+    orgId: string,
+  ): Promise<{ id: string; slug: string; label: string; parentId: string | null }[]>;
   /** The slug of a collection by id, for callers that hold an id (a create form's parent selection). */
   collectionSlugById(orgId: string, id: string): Promise<string | null>;
   /** The id of a collection by slug, for callers that hold a slug and need to touch its documents. */
   collectionIdBySlug(orgId: string, slug: string): Promise<string | null>;
+  /** Create-or-relabel a collection; the parent is set on insert only, matching the previous upsert. */
+  upsertCollection(input: {
+    orgId: string;
+    slug: string;
+    label: string;
+    parentId: string | null;
+  }): Promise<void>;
+  /** How many collections sit under this one — the guard that refuses deleting a folder with subfolders. */
+  countChildCollections(orgId: string, parentId: string): Promise<number>;
+  /** Detaches every document from a collection before the collection is removed, so no row points at a dead folder. */
+  detachDocumentsFromCollection(collectionId: string): Promise<void>;
+  deleteCollection(orgId: string, slug: string): Promise<void>;
 }
 
 export function createContentTeamScope(db: Database): ContentTeamScopePort {
@@ -44,6 +58,42 @@ export function createContentTeamScope(db: Database): ContentTeamScopePort {
         .where(and(eq(contentTeams.orgId, orgId), eq(contentTeams.slug, slug)));
     },
 
+    async upsertCollection(input) {
+      await db
+        .insert(contentCollections)
+        .values({
+          orgId: input.orgId,
+          slug: input.slug,
+          label: input.label,
+          parentId: input.parentId,
+        })
+        .onConflictDoUpdate({
+          target: [contentCollections.orgId, contentCollections.slug],
+          set: { label: input.label },
+        });
+    },
+
+    async countChildCollections(orgId, parentId) {
+      const rows = await db
+        .select({ id: contentCollections.id })
+        .from(contentCollections)
+        .where(and(eq(contentCollections.orgId, orgId), eq(contentCollections.parentId, parentId)));
+      return rows.length;
+    },
+
+    async detachDocumentsFromCollection(collectionId) {
+      await db
+        .update(documents)
+        .set({ collectionId: null })
+        .where(eq(documents.collectionId, collectionId));
+    },
+
+    async deleteCollection(orgId, slug) {
+      await db
+        .delete(contentCollections)
+        .where(and(eq(contentCollections.orgId, orgId), eq(contentCollections.slug, slug)));
+    },
+
     async collectionIdBySlug(orgId, slug) {
       const [row] = await db
         .select({ id: contentCollections.id })
@@ -67,7 +117,12 @@ export function createContentTeamScope(db: Database): ContentTeamScopePort {
         .select()
         .from(contentCollections)
         .where(eq(contentCollections.orgId, orgId));
-      return rows.map((row) => ({ id: row.id, slug: row.slug, label: row.label }));
+      return rows.map((row) => ({
+        id: row.id,
+        slug: row.slug,
+        label: row.label,
+        parentId: row.parentId ?? null,
+      }));
     },
 
     async teamExists(orgId, slug) {

@@ -60,6 +60,18 @@ function baseScopeDeps(overrides: Record<string, unknown> = {}) {
     teams: {
       listTeams: async () => teams,
       listCollections: async () => collections,
+      upsertCollection: async ({ slug, label, parentId }) => {
+        const existing = collections.find((collection) => collection.slug === slug);
+        if (existing) existing.label = label;
+        else collections.push({ id: `${slug}-id`, slug, label, parentId });
+      },
+      countChildCollections: async (_orgId, parentId) =>
+        collections.filter((collection) => collection.parentId === parentId).length,
+      detachDocumentsFromCollection: async () => undefined,
+      deleteCollection: async (_orgId, slug) => {
+        const index = collections.findIndex((collection) => collection.slug === slug);
+        if (index !== -1) collections.splice(index, 1);
+      },
       collectionIdBySlug: async (_orgId, slug) =>
         collections.find((collection) => collection.slug === slug)?.id ?? null,
       collectionSlugById: async (_orgId, id) =>
@@ -80,14 +92,14 @@ function baseScopeDeps(overrides: Record<string, unknown> = {}) {
 }
 
 const teams: Array<{ slug: string; label: string }> = [];
-const collections: Array<{ id: string; slug: string; label: string }> = [];
+const collections: Array<{ id: string; slug: string; label: string; parentId: string | null }> = [];
 
 describe("createScopeService", () => {
   // Every test that resolves a team needs the adapter to know it; the listing test then overwrites this.
   beforeEach(() => {
     teams.length = 0;
     collections.length = 0;
-    collections.push({ id: "marketing-id", slug: "marketing", label: "Marketing" });
+    collections.push({ id: "marketing-id", slug: "marketing", label: "Marketing", parentId: null });
     teams.push(
       { slug: "marketing", label: "Marketing" },
       { slug: "marketing-team", label: "Marketing team" },
@@ -133,7 +145,7 @@ describe("createScopeService", () => {
     const grant = vi.fn();
     const parentId = "parent-id";
     // The parent resolves through the port now, so the fixture must carry it (SRV-C-04).
-    collections.push({ id: parentId, slug: "marketing", label: "Marketing" });
+    collections.push({ id: parentId, slug: "marketing", label: "Marketing", parentId: null });
     const db = {
       select: vi.fn(() => ({
         from: vi.fn(() => ({
@@ -166,21 +178,9 @@ describe("createScopeService", () => {
   });
 
   it("rejects delete when folder has subfolders", async () => {
-    // Existence comes from the port now (the fixture is seeded per test), so the only db read left here is the child lookup.
-    const select = vi.fn(() => ({
-      from: vi.fn(() => ({
-        where: vi.fn(async () => [{ id: "child-id" }]),
-      })),
-    }));
-    const db = {
-      select,
-      insert: vi.fn(),
-      delete: vi.fn(),
-      update: vi.fn(),
-    };
-    const scope = createScopeService({
-      ...baseScopeDeps({ db: db as never }),
-    });
+    // Existence and the child count both come from the port now, so the fixture carries the child.
+    collections.push({ id: "child-id", slug: "child", label: "Child", parentId: "marketing-id" });
+    const scope = createScopeService(baseScopeDeps());
     await expect(scope.deleteCollection("org-1", "marketing")).rejects.toThrow(/subfolders/);
   });
 
@@ -208,7 +208,8 @@ describe("createScopeService", () => {
       objectId: "org-1:marketing",
     });
     expect(revoke).toHaveBeenCalledTimes(1);
-    expect(db.delete).toHaveBeenCalled();
+    // The delete goes through the port, so the fixture is the observable.
+    expect(collections.some((collection) => collection.slug === "marketing")).toBe(false);
   });
 
   it("unbinds collection team editors", async () => {
