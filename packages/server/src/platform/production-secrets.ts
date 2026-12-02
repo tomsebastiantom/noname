@@ -1,3 +1,5 @@
+import { ServiceUnavailableError } from "./domain-error";
+
 /**
  * Production signing-secret assertion (security P0, B0).
  *
@@ -66,7 +68,7 @@ export function assertProductionSecrets(env: NodeJS.ProcessEnv = process.env): v
   if (env.NODE_ENV !== "production") return;
   const missing = missingProductionSecretGroups(env);
   if (missing.length === 0) return;
-  throw new Error(
+  throw new ServiceUnavailableError(
     `Refusing to start with NODE_ENV=production: ${missing.length} signing secret group(s) are not configured: ` +
       `${missing.join("; ")}. Set at least one variable in each group to a deployment-specific ` +
       `value (never a value committed to this repository).`,

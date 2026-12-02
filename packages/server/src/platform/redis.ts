@@ -1,3 +1,5 @@
+import { ServiceUnavailableError } from "./domain-error";
+
 /**
  * Connection options derived from `REDIS_URL`.
  *
@@ -95,7 +97,7 @@ function parseDatabase(
   if (raw === "") return undefined;
   const parsed = Number(raw);
   if (!Number.isInteger(parsed) || parsed < 0) {
-    throw new Error(`${variable} has an invalid database index: "${raw}"`);
+    throw new ServiceUnavailableError(`${variable} has an invalid database index: "${raw}"`);
   }
   return parsed;
 }
@@ -117,11 +119,11 @@ function parseRedisUrl(redisUrl: string, variable = "REDIS_URL"): RedisConnectio
   } catch {
     // Never fall back to a default host here: silently connecting to localhost in production because
     // REDIS_URL was mistyped would look healthy while talking to the wrong server.
-    throw new Error(`${variable} is not a valid URL`);
+    throw new ServiceUnavailableError(`${variable} is not a valid URL`);
   }
 
   if (parsed.protocol !== "redis:" && parsed.protocol !== "rediss:") {
-    throw new Error(
+    throw new ServiceUnavailableError(
       `${variable} must use the redis:// or rediss:// scheme, received "${parsed.protocol}"`,
     );
   }

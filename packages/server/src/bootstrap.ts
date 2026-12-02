@@ -144,7 +144,7 @@ import { setAgentGrantResolver } from "./platform/agent-grant-resolver";
 import { setAgentIdentityResolver } from "./platform/agent-registry-resolver";
 import { getBullmqQueue } from "./platform/bullmq-queue";
 import { BULLMQ_QUEUES } from "./platform/bullmq-queues";
-import { ConflictError, ServiceUnavailableError } from "./platform/domain-error";
+import { ConflictError, NotFoundError, ServiceUnavailableError } from "./platform/domain-error";
 import { warmEdgeAssertionKeys } from "./platform/edge-assertion";
 import { handleDomainError } from "./platform/error-handler";
 import { eventBus } from "./platform/event-bus";
@@ -188,13 +188,16 @@ import { zitadelProjectIdOrNull } from "./platform/zitadel-project-id";
 async function deleteZitadelOrg(orgId: string): Promise<void> {
   const pat = zitadelAdminPat();
   const issuer = zitadelIssuer();
-  if (!pat) throw new Error("ZITADEL_ADMIN_PAT is required to purge a tenant org");
+  if (!pat)
+    throw new ServiceUnavailableError("ZITADEL_ADMIN_PAT is required to purge a tenant org");
   const response = await fetch(`${issuer}/v2/organizations/${orgId}`, {
     method: "DELETE",
     headers: { authorization: `Bearer ${pat}` },
   });
   if (!response.ok && response.status !== 404) {
-    throw new Error(`ZITADEL org delete failed (${response.status})`);
+    throw new ServiceUnavailableError(`ZITADEL org delete failed (${response.status})`, {
+      status: response.status,
+    });
   }
 }
 
@@ -762,7 +765,7 @@ export async function createApp(): Promise<Hono> {
     rollback: (input) => releaseDomain.pointer.rollback(input.orgId, input.actorId),
     softDelete: async ({ orgId }) => {
       const entry = await tenantDirectory.service.get(orgId);
-      if (!entry) throw new Error(`no directory row for ${orgId}`);
+      if (!entry) throw new NotFoundError("Tenant directory", orgId);
       // Offboarding revokes, delete hides. Requiring the earlier step keeps the two from being confused.
       if (entry.status !== "offboarding") {
         throw new ConflictError(
@@ -940,7 +943,7 @@ export async function createApp(): Promise<Hono> {
         })),
       setStatus: async (orgId, status) => {
         const entry = await tenantDirectory.service.get(orgId);
-        if (!entry) throw new Error(`no directory row for ${orgId}`);
+        if (!entry) throw new NotFoundError("Tenant directory", orgId);
         await tenantDirectory.service.upsert({ orgId, slug: entry.slug, status });
       },
       upsert: async (input) => {

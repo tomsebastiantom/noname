@@ -1,6 +1,6 @@
 import { createSign } from "node:crypto";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
-import { DomainError } from "./domain-error";
+import { ContractError, DomainError } from "./domain-error";
 
 /**
  * ZITADEL service-account credentials and OAuth token exchange.
@@ -132,7 +132,7 @@ export async function serviceAccountToken(
     throw await tokenError("ZITADEL service-account token failed", response);
   }
   const parsed = parseTokenResponse(await response.json());
-  if (!parsed) throw new Error("ZITADEL service-account token returned no access_token");
+  if (!parsed) throw new ContractError("ZITADEL service-account token", ["no access_token"]);
   return parsed;
 }
 
@@ -181,7 +181,7 @@ export async function exchangeDelegatedToken(
     throw await tokenError("ZITADEL token exchange failed", response);
   }
   const parsed = parseTokenResponse(await response.json());
-  if (!parsed) throw new Error("ZITADEL token exchange returned no access_token");
+  if (!parsed) throw new ContractError("ZITADEL token exchange", ["no access_token"]);
   const expected = input.requestedTokenType ?? "urn:ietf:params:oauth:token-type:access_token";
   if (parsed.issuedTokenType !== expected) {
     throw new ZitadelTokenError(

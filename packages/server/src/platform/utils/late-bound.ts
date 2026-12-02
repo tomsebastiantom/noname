@@ -1,3 +1,4 @@
+import { ContractError } from "../domain-error";
 /**
  * A handler that is wired after the code that may call it is constructed.
  *
@@ -27,7 +28,7 @@ export function createLateBoundHandler<Args extends unknown[]>(
     },
     async run(...args) {
       if (!handler) {
-        throw new Error(`${name} was used before composition wired it`);
+        throw new ContractError(`${name} was used before composition wired it`, []);
       }
       await handler(...args);
     },

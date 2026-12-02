@@ -51,7 +51,7 @@ describe("error taxonomy", () => {
   it("does not let the raw `throw new Error` count grow", () => {
     // A ratchet, not a goal: the 113 raw throws under `domains/` are the finding. New code must use the taxonomy,
     // and this number only ever goes down.
-    const offenders = sourceFiles("packages/server/src/domains")
+    const offenders = sourceFiles("packages/server/src")
       .map((file) => ({
         file,
         count: (readFileSync(file, "utf8").match(/throw new Error\(/g) ?? []).length,
