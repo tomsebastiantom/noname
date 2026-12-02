@@ -1,11 +1,9 @@
-import { expandPermissionsFromKeys, isPlatformRole, PERMISSIONS } from "@noname/auth";
+import { expandPermissionsFromKeys, isPlatformRole } from "@noname/auth";
 import { labelOf } from "@noname/documents";
 import {
   createCommerceContribution,
   createCommerceMachineGuards,
-  createCommerceOrderProjector,
 } from "@noname/verticals/commerce";
-import { commerceEvidencePermissions } from "@noname/verticals/commerce/evidence";
 import { and, eq, gt, inArray, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import type { DomainEventName } from "./domain-events";
@@ -45,8 +43,6 @@ import { documents as documentsTable } from "./domains/documents/schema";
 import { ensureLayoutDefaults } from "./domains/documents/services/layout-defaults";
 import { createEvalDomain } from "./domains/eval";
 import { createEvalResultStore } from "./domains/eval/adapters/redis-results";
-import { createEvidenceDomain } from "./domains/evidence";
-import { createEvidencePostgresService } from "./domains/evidence/adapters/postgres";
 import { verifyAuditChains } from "./domains/evidence/chain-verify";
 import {
   registerFormActivityTypes,
@@ -132,6 +128,7 @@ import { mountAudienceRoutes } from "./routes/audiences";
 import { startBackgroundWork } from "./routes/background";
 import { mountDocumentRoutes } from "./routes/documents";
 import { mountEdgeRoutes } from "./routes/edge";
+import { mountEvidenceRoutes } from "./routes/evidence";
 import { mountFlagRoutes } from "./routes/flags";
 import { mountFormRoutes } from "./routes/forms";
 import { createDatabaseProbe, mountHealthRoutes } from "./routes/health";
@@ -341,23 +338,7 @@ export async function createApp(): Promise<Hono> {
   });
   app.route("/api/analytics", analytics.routes);
 
-  const evidence = createEvidenceDomain({
-    service: createEvidencePostgresService(db),
-    routeOptions: {
-      auditPermission: PERMISSIONS.AUDIT_READ,
-      // The commerce rows and who may read them come from the vertical; core lists only its own (VER-03).
-      permissionsByRecordType: {
-        ...commerceEvidencePermissions.recordTypes,
-      },
-      permissionsBySubjectType: {
-        ...commerceEvidencePermissions.subjectTypes,
-        "tenant.storefront": PERMISSIONS.AUDIT_READ,
-        "platform.environment": PERMISSIONS.AUDIT_READ,
-        "platform.release_channel": PERMISSIONS.AUDIT_READ,
-      },
-    },
-  });
-  const commerceOrderProjector = createCommerceOrderProjector(evidence.service);
+  const { evidence, commerceOrderProjector } = mountEvidenceRoutes(app, { db });
   const machines = createMachineDomain({
     storage: createPostgresMachineStorage(db),
     tenantSettings: docs.service.tenantSettings,
