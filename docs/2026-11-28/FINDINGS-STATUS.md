@@ -815,19 +815,19 @@ rather than for a reason.
 
 ## 48. Where the pack stands (generated)
 
-129 of 190 findings are fixed, 58 are partial with a named remainder, 3 are open, and none is unverified. This section is regenerated from `AUDIT-STATUS.json` by `scripts/build-closeout-sections.mjs` — the numbers are computed, not typed.
+130 of 190 findings are fixed, 58 are partial with a named remainder, 2 are open, and none is unverified. This section is regenerated from `AUDIT-STATUS.json` by `scripts/build-closeout-sections.mjs` — the numbers are computed, not typed.
 
 | Severity | Total | Fixed | Partial | Open |
 |---|---|---|---|---|
-| S1 | 37 | 23 | 11 | 3 |
+| S1 | 37 | 24 | 11 | 2 |
 | S2 | 94 | 65 | 29 | 0 |
 | S3 | 54 | 36 | 18 | 0 |
 | S4 | 5 | 5 | 0 | 0 |
-| **total** | **190** | **129** | **58** | **3** |
+| **total** | **190** | **130** | **58** | **2** |
 
-### S1 (3 open, 11 partial)
+### S1 (2 open, 11 partial)
 
-Open: `SRV-C-01`, `SRV-CM-03`, `WRK-01`.
+Open: `SRV-CM-03`, `WRK-01`.
 
 Partial: `AUTH-02`, `CAT-02`, `CLI-03`, `CON-01`, `EXT-01`, `EXT-02`, `SRV-C-02`, `SRV-CX-03`, `SRV-EX-01`, `SRV-EX-04`, `SRV-ID-02`.
 
@@ -878,11 +878,11 @@ AUTH-02, AUTH-08, BSDK-10, CAT-02, CAT-03, CAT-04, CAT-05, CAT-06, CAT-07, CLI-0
 
 ### Also open, and why
 
-3 rows are open outright: `SRV-C-01`, `SRV-CM-03`, `WRK-01`. Each is either a whole change (`EVAL-03`, `SRV-C-01`, `SRV-EX-11`, `CLI-04`), a safety item (`WRK-01`, `SRV-ID-02`), or an install/decision gate listed above.
+2 rows are open outright: `SRV-CM-03`, `WRK-01`. Each is either a whole change (`EVAL-03`, `SRV-C-01`, `SRV-EX-11`, `CLI-04`), a safety item (`WRK-01`, `SRV-ID-02`), or an install/decision gate listed above.
 
 ## 50. Grouping the remaining work (generated)
 
-61 rows remain unfixed (58 partial, 3 open). They are not 61 independent jobs: they cluster by shared mechanism, and a cluster can often be closed in one round because the design decision and the test shape are the same.
+60 rows remain unfixed (58 partial, 2 open). They are not 60 independent jobs: they cluster by shared mechanism, and a cluster can often be closed in one round because the design decision and the test shape are the same.
 
 | Cluster | Rows | Members |
 |---|---|---|
