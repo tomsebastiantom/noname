@@ -68,7 +68,21 @@ function getClickHouseClient(): ClickHouseClient {
   });
 }
 
-let client: ClickHouseClient | null = null;
+/**
+ * The adapter's process-wide state, in one place: the client is a connection pool and the state.readiness snapshot is what `/health` reports, so both outlive a
+ * request — but they are one mutable thing, not three scattered `let`s.
+ */
+type ClickHouseState = {
+  client: ClickHouseClient | null;
+  readiness: ClickHouseReadiness;
+  ensureLoop: Promise<boolean> | null;
+};
+
+const state: ClickHouseState = {
+  client: null,
+  readiness: { ready: false, lastError: null, attempts: 0 },
+  ensureLoop: null,
+};
 
 const DDL = `
 CREATE TABLE IF NOT EXISTS analytics_events (
@@ -111,10 +125,10 @@ const SAFE_SCHEMA_UPGRADE_DDL = [
 ];
 
 export async function ensureClickHouseTable(): Promise<void> {
-  if (!client) client = getClickHouseClient();
-  await client.command({ query: DDL });
+  if (!state.client) state.client = getClickHouseClient();
+  await state.client.command({ query: DDL });
   for (const query of SAFE_SCHEMA_UPGRADE_DDL) {
-    await client.command({ query });
+    await state.client.command({ query });
   }
 }
 
@@ -124,12 +138,9 @@ export type ClickHouseReadiness = {
   attempts: number;
 };
 
-let readiness: ClickHouseReadiness = { ready: false, lastError: null, attempts: 0 };
-let ensureLoop: Promise<boolean> | null = null;
-
 /** Readiness is reported through `/health`; it must never gate application boot. */
 export function getClickHouseReadiness(): ClickHouseReadiness {
-  return { ...readiness };
+  return { ...state.readiness };
 }
 
 /**
@@ -139,33 +150,33 @@ export function getClickHouseReadiness(): ClickHouseReadiness {
  * succeeds (or until CLICKHOUSE_ENSURE_MAX_ATTEMPTS, when set).
  */
 export function startClickHouseEnsure(): Promise<boolean> {
-  if (ensureLoop) return ensureLoop;
+  if (state.ensureLoop) return state.ensureLoop;
   const retryMs = Number(process.env.CLICKHOUSE_ENSURE_RETRY_MS) || 15_000;
   const maxAttempts = Number(process.env.CLICKHOUSE_ENSURE_MAX_ATTEMPTS) || 0;
 
-  ensureLoop = (async () => {
+  state.ensureLoop = (async () => {
     for (;;) {
-      readiness = { ...readiness, attempts: readiness.attempts + 1 };
+      state.readiness = { ...state.readiness, attempts: state.readiness.attempts + 1 };
       try {
         await ensureClickHouseTable();
-        readiness = { ready: true, lastError: null, attempts: readiness.attempts };
+        state.readiness = { ready: true, lastError: null, attempts: state.readiness.attempts };
         return true;
       } catch (error) {
-        readiness = {
+        state.readiness = {
           ready: false,
           lastError: error instanceof Error ? error.message : String(error),
-          attempts: readiness.attempts,
+          attempts: state.readiness.attempts,
         };
         console.error(
-          `[analytics] ClickHouse not ready (attempt ${readiness.attempts}): ${readiness.lastError}`,
+          `[analytics] ClickHouse not ready (attempt ${state.readiness.attempts}): ${state.readiness.lastError}`,
         );
-        if (maxAttempts > 0 && readiness.attempts >= maxAttempts) return false;
+        if (maxAttempts > 0 && state.readiness.attempts >= maxAttempts) return false;
         await new Promise((resolve) => setTimeout(resolve, retryMs));
       }
     }
   })();
 
-  return ensureLoop;
+  return state.ensureLoop;
 }
 
 function toClickHouseTimestamp(value: Date | string): string {
@@ -254,11 +265,11 @@ function fromRow(row: Record<string, unknown>): AnalyticsEventDTO {
 }
 
 export function createClickHouseAnalyticsStorage(): AnalyticsStorage {
-  if (!client) client = getClickHouseClient();
+  if (!state.client) state.client = getClickHouseClient();
 
   return {
     async ingest(event) {
-      await client!.insert({
+      await state.client!.insert({
         table: "analytics_events",
         values: [toRow(event)],
         format: "JSONEachRow",
@@ -267,7 +278,7 @@ export function createClickHouseAnalyticsStorage(): AnalyticsStorage {
 
     async ingestBatch(events) {
       if (events.length === 0) return;
-      await client!.insert({
+      await state.client!.insert({
         table: "analytics_events",
         values: events.map(toRow),
         format: "JSONEachRow",
@@ -302,7 +313,7 @@ export function createClickHouseAnalyticsStorage(): AnalyticsStorage {
       const limit = filters.limit ?? 100;
       const offset = filters.offset ?? 0;
 
-      const rs = await client!.query({
+      const rs = await state.client!.query({
         query: `SELECT * FROM analytics_events ${where} ORDER BY timestamp DESC LIMIT ${limit} OFFSET ${offset}`,
         format: "JSONEachRow",
         query_params: {
@@ -335,7 +346,7 @@ export function createClickHouseAnalyticsStorage(): AnalyticsStorage {
       if (filters.from) conditions.push(`timestamp >= {from:DateTime64(3)}`);
       if (filters.to) conditions.push(`timestamp <= {to:DateTime64(3)}`);
 
-      const rs = await client!.query({
+      const rs = await state.client!.query({
         query: `
           SELECT
             ${groupCol} as key,
@@ -368,7 +379,7 @@ export function createClickHouseAnalyticsStorage(): AnalyticsStorage {
       if (filters.from) conditions.push(`timestamp >= {from:DateTime64(3)}`);
       if (filters.to) conditions.push(`timestamp <= {to:DateTime64(3)}`);
 
-      const rs = await client!.query({
+      const rs = await state.client!.query({
         query: `
           SELECT
             variant_id as variantId,
@@ -419,7 +430,7 @@ export function createClickHouseAnalyticsStorage(): AnalyticsStorage {
       if (filters.from) conditions.push(`timestamp >= {from:DateTime64(3)}`);
       if (filters.to) conditions.push(`timestamp <= {to:DateTime64(3)}`);
 
-      const totalRs = await client!.query({
+      const totalRs = await state.client!.query({
         query: `SELECT count(*) as total FROM analytics_events WHERE ${conditions.join(" AND ")}`,
         format: "JSONEachRow",
         query_params: {
@@ -431,7 +442,7 @@ export function createClickHouseAnalyticsStorage(): AnalyticsStorage {
       const totalRows = await totalRs.json<{ total: string }>();
       const totalEvents = Number(totalRows[0]?.total ?? "0");
 
-      const clusterRs = await client!.query({
+      const clusterRs = await state.client!.query({
         query: `
           SELECT
             event_type as eventType,
@@ -497,7 +508,7 @@ export function createClickHouseAnalyticsStorage(): AnalyticsStorage {
       const { sql, params } = userMatchConditions(filter);
       if (!sql) return [];
 
-      const rs = await client!.query({
+      const rs = await state.client!.query({
         query: `
           SELECT DISTINCT session_id AS sessionId
           FROM analytics_events
@@ -521,7 +532,7 @@ export function createClickHouseAnalyticsStorage(): AnalyticsStorage {
     async loadReplaySessionIdentities(orgId, sessionIds) {
       if (sessionIds.length === 0) return {};
 
-      const rs = await client!.query({
+      const rs = await state.client!.query({
         query: `
           SELECT
             session_id AS sessionId,
