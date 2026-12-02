@@ -1,5 +1,6 @@
 import type { Database } from "../../drizzle";
 import { zitadelProjectId } from "../../platform/zitadel-project-id";
+import { createContentTeamScope } from "../documents/adapters/content-scope";
 import type {
   AssetDocumentService,
   ContentDocumentService,
@@ -39,6 +40,8 @@ export function createAuthDomain(deps: {
   const scope = createScopeService({
     db: deps.db,
     storage: deps.storage,
+    // Teams come from the documents domain's adapter, not its table (SRV-C-04).
+    teams: createContentTeamScope(deps.db),
     tupleWriter: authorization,
     tupleReader: authorization,
     resolveUserStaffRole: async (orgId, userId) => {

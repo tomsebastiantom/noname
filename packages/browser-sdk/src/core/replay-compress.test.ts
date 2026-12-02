@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
 import { gunzipSync } from "fflate";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { gzipReplayPayload } from "./replay-compress";
 
 /** gzip magic bytes: 0x1f 0x8b — the cheapest proof that the output is a gzip stream and not raw JSON. */
@@ -22,10 +22,14 @@ describe("gzipReplayPayload", () => {
 
   it("round-trips a large payload", async () => {
     vi.stubGlobal("Worker", undefined);
-    const payload = JSON.stringify({ events: Array.from({ length: 500 }, (_, i) => ({ i, t: "scroll" })) });
+    const payload = JSON.stringify({
+      events: Array.from({ length: 500 }, (_, i) => ({ i, t: "scroll" })),
+    });
 
     const bytes = await gzipReplayPayload(payload);
 
-    expect(JSON.parse(new TextDecoder().decode(gunzipSync(bytes)))).toEqual(JSON.parse(JSON.stringify(payload)));
+    expect(JSON.parse(new TextDecoder().decode(gunzipSync(bytes)))).toEqual(
+      JSON.parse(JSON.stringify(payload)),
+    );
   });
 });

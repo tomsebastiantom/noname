@@ -1,0 +1,50 @@
+import { and, eq } from "drizzle-orm";
+import type { Database } from "../../../drizzle";
+import { contentTeams } from "../schema";
+
+/**
+ * The content-scope reads and writes that other domains need, expressed as an adapter over the documents tables.
+ *
+ * `SRV-C-04`: auth's scope code was importing `documents/schema` to list, create, delete and check teams, which made one domain's table another domain's
+ * dependency. This adapter is the seam: the SQL stays where the table lives, and callers take the port.
+ */
+export interface ContentTeamScopePort {
+  listTeams(orgId: string): Promise<{ slug: string; label: string }[]>;
+  upsertTeam(orgId: string, slug: string, label: string): Promise<void>;
+  deleteTeam(orgId: string, slug: string): Promise<void>;
+  teamExists(orgId: string, slug: string): Promise<boolean>;
+}
+
+export function createContentTeamScope(db: Database): ContentTeamScopePort {
+  return {
+    async listTeams(orgId) {
+      const rows = await db.select().from(contentTeams).where(eq(contentTeams.orgId, orgId));
+      return rows.map((row) => ({ slug: row.slug, label: row.label }));
+    },
+
+    async upsertTeam(orgId, slug, label) {
+      await db
+        .insert(contentTeams)
+        .values({ orgId, slug, label })
+        .onConflictDoUpdate({
+          target: [contentTeams.orgId, contentTeams.slug],
+          set: { label },
+        });
+    },
+
+    async deleteTeam(orgId, slug) {
+      await db
+        .delete(contentTeams)
+        .where(and(eq(contentTeams.orgId, orgId), eq(contentTeams.slug, slug)));
+    },
+
+    async teamExists(orgId, slug) {
+      const [row] = await db
+        .select({ slug: contentTeams.slug })
+        .from(contentTeams)
+        .where(and(eq(contentTeams.orgId, orgId), eq(contentTeams.slug, slug)))
+        .limit(1);
+      return row !== undefined;
+    },
+  };
+}

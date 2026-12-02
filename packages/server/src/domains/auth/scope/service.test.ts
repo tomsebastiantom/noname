@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { contentCollections, contentTeams } from "../../documents/schema";
 import { createScopeService } from "./service";
 
-function mockDbList(rows: { id?: string; slug: string; label: string }[]) {
+function _mockDbList(rows: { id?: string; slug: string; label: string }[]) {
   const rowData = rows.map((r) => ({
     ...r,
     id: r.id ?? "col-1",
@@ -56,20 +56,32 @@ function baseScopeDeps(overrides: Record<string, unknown> = {}) {
     tupleWriter: { grant: vi.fn(), revoke: vi.fn() },
     tupleReader: emptyTupleReader,
     resolveUserStaffRole: allowEditorRole,
+    // Teams come from the documents domain's adapter since SRV-C-04; the test supplies the same three calls.
+    teams: {
+      listTeams: async () => teams,
+      upsertTeam: async (_orgId, slug, label) => {
+        const existing = teams.find((team) => team.slug === slug);
+        if (existing) existing.label = label;
+        else teams.push({ slug, label });
+      },
+      deleteTeam: async (_orgId, slug) => {
+        const index = teams.findIndex((team) => team.slug === slug);
+        if (index !== -1) teams.splice(index, 1);
+      },
+      teamExists: async (_orgId, slug) => teams.some((team) => team.slug === slug),
+    },
     ...overrides,
   };
 }
 
+const teams: Array<{ slug: string; label: string }> = [];
+
 describe("createScopeService", () => {
   it("lists teams from catalog", async () => {
-    const scope = createScopeService({
-      ...baseScopeDeps({
-        db: mockDbList([
-          { slug: "marketing", label: "Marketing" },
-          { slug: "landing", label: "Landing" },
-        ]),
-      }),
-    });
+    // Teams arrive through the documents adapter now (SRV-C-04), so the fixture is the adapter's data rather than a db mock.
+    teams.length = 0;
+    teams.push({ slug: "landing", label: "Landing" }, { slug: "marketing", label: "Marketing" });
+    const scope = createScopeService({ ...baseScopeDeps({}) });
     await expect(scope.listTeams("org-1")).resolves.toEqual([
       { slug: "landing", label: "Landing" },
       { slug: "marketing", label: "Marketing" },

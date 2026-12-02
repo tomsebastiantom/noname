@@ -1,5 +1,3 @@
-import { and, eq } from "drizzle-orm";
-import { contentTeams } from "../../documents/schema";
 import type { ScopeDeps } from "./deps";
 import {
   assertTeamSlotRole,
@@ -13,35 +11,21 @@ import {
 export function createTeamOps(deps: ScopeDeps) {
   return {
     async listTeams(orgId: string): Promise<{ slug: string; label: string }[]> {
-      const rows = await deps.db.select().from(contentTeams).where(eq(contentTeams.orgId, orgId));
-      return rows
-        .map((r) => ({ slug: r.slug, label: r.label }))
-        .sort((a, b) => a.slug.localeCompare(b.slug));
+      const rows = await deps.teams.listTeams(orgId);
+      return rows.sort((a, b) => a.slug.localeCompare(b.slug));
     },
 
     async createTeam(orgId: string, slug: string, label: string): Promise<void> {
       const normalized = slugOrThrow(slug, "slug");
       const trimmedLabel = label.trim() || normalized;
-      await deps.db
-        .insert(contentTeams)
-        .values({
-          orgId,
-          slug: normalized,
-          label: trimmedLabel,
-        })
-        .onConflictDoUpdate({
-          target: [contentTeams.orgId, contentTeams.slug],
-          set: { label: trimmedLabel },
-        });
+      await deps.teams.upsertTeam(orgId, normalized, trimmedLabel);
     },
 
     async deleteTeam(orgId: string, slug: string): Promise<void> {
       const teamSlug = slugOrThrow(slug, "team");
       await ensureTeamExists(deps.db, orgId, teamSlug);
       await revokeAllTeamTuples(deps.tupleReader, deps.tupleWriter, orgId, teamSlug);
-      await deps.db
-        .delete(contentTeams)
-        .where(and(eq(contentTeams.orgId, orgId), eq(contentTeams.slug, teamSlug)));
+      await deps.teams.deleteTeam(orgId, teamSlug);
     },
 
     async grantTeamEditor(orgId: string, team: string, userId: string): Promise<void> {
