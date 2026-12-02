@@ -121,7 +121,7 @@
   ],
   "CLI-04": [
     "OPEN",
-    "`core/actions` still imports `../../admin`; no `src/data/` layer exists."
+    "`core/actions` still imports `../../admin`; no `src/data/` layer exists. **Increment 1 landed 2026-12-02 (the `src/data/` layer exists and has its first home).** `admin/flags.ts` was pure data access — two functions, both a contract descriptor plus a fetch, no components — so it **moved** to `src/data/flags.ts` (with its contract test), and both callers were rewired: the action now imports `../../data/flags`, and the admin feature page imports `../../../data/flags`. There is no re-export left behind, so the data layer is the only home rather than a shim in front of the old one. That leaves **10** `../../admin` import lines in `core/actions` (measured after the move): `analytics`, `audiences`, `content` ×3, `layout` ×2, `replay`, `routing`, and the remaining ones the grep names. The same treatment applies per domain — the module is a fetcher, so it belongs in `src/data/`; the module is a component or a UI helper, so the action should not be calling it at all and the call moves up to the feature layer. Remaining: migrate `admin/analytics.ts` next (it is fetchers, like `flags`), then `audiences`, `routing` and `replay` the same way; `document-folder`, `folder-tree` and `content-entry-utils` are UI helpers, so those three imports are removed by moving the call into the admin feature rather than by copying the helper into `src/data/`."
   ],
   "CLI-05": [
     "PARTIAL",

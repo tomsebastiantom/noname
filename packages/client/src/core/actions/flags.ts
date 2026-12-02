@@ -1,4 +1,4 @@
-import { listFlags, setBooleanFlagValue } from "../../admin/flags";
+import { listFlags, setBooleanFlagValue } from "../../data/flags";
 import { ADMIN_STATE } from "../admin-state";
 import type { CatalogActionHandler } from "./types";
 
