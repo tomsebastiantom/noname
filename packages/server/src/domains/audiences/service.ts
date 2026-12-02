@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { ConflictError, NotFoundError, ValidationError } from "../../platform/domain-error";
 import { createActivityTypeRegistry } from "./activity-registry";
 import type { ActivityTypeRegistry, AudienceCondition, DomainActivity } from "./activity-rules";
 import { isAudienceKey } from "./audience-key";
@@ -27,8 +28,9 @@ export function createAudienceService(
   return {
     activityTypes,
     async createDefinition(orgId, key, actorId) {
-      if (!isAudienceKey(key)) throw new Error("Invalid audience key");
-      if (!orgId || !actorId) throw new Error("Tenant and actor are required");
+      if (!isAudienceKey(key)) throw new ValidationError("audienceKey", "invalid audience key");
+      if (!orgId || !actorId)
+        throw new ValidationError("orgId/actorId", "tenant and actor are required");
       return storage.createDefinition(orgId, key, actorId);
     },
     listDefinitions(orgId) {
@@ -40,7 +42,7 @@ export function createAudienceService(
     async createVersion(orgId, key, input) {
       const definition = await storage.getDefinition(orgId, key);
       if (!definition || definition.status === "archived")
-        throw new Error("Audience definition not found or archived");
+        throw new NotFoundError("Audience definition", "archived or missing");
       validateDefinitionVersion(input, activityTypes);
       const version =
         (definition.versions?.reduce((max, v) => Math.max(max, v.version), 0) ?? 0) + 1;
@@ -56,7 +58,7 @@ export function createAudienceService(
     async validateVersion(orgId, key, version, sample) {
       const definition = await storage.getDefinition(orgId, key);
       const row = definition?.versions?.find((v) => v.version === version);
-      if (!row) throw new Error("Audience definition version not found");
+      if (!row) throw new NotFoundError("Audience definition version", "missing");
       validateDefinitionVersion(row, activityTypes);
       if (sample) {
         activityTypes.validate(sample);
@@ -65,7 +67,7 @@ export function createAudienceService(
           sample.type !== row.activityType ||
           sample.version !== row.activityVersion
         )
-          throw new Error("Sample activity does not match definition");
+          throw new ValidationError("activity", "sample activity does not match the definition");
         return {
           valid: true,
           matches: evaluateCondition(
@@ -80,7 +82,7 @@ export function createAudienceService(
     async activateVersion(orgId, key, version, actorId) {
       const definition = await storage.getDefinition(orgId, key);
       const row = definition?.versions?.find((v) => v.version === version);
-      if (row?.status !== "draft") throw new Error("Only a draft version can be activated");
+      if (row?.status !== "draft") throw new ConflictError("Only a draft version can be activated");
       validateDefinitionVersion(row, activityTypes);
       return storage.activateVersion(orgId, key, version, new Date(), actorId);
     },
@@ -90,15 +92,15 @@ export function createAudienceService(
     async createBinding(orgId, key, actorId, input: ExperienceBindingInput) {
       const definition = await storage.getDefinition(orgId, key);
       if (!definition || definition.status === "archived")
-        throw new Error("Audience definition not found or archived");
+        throw new NotFoundError("Audience definition", "archived or missing");
       if (
         !/^\/[a-zA-Z0-9/_-]{0,255}$/.test(input.pageKey) ||
         input.pageKey.includes("//") ||
         input.pageKey.includes("..")
       )
-        throw new Error("Invalid normalized page key");
+        throw new ValidationError("pageKey", "invalid normalized page key");
       if (input.locale != null && !/^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/.test(input.locale))
-        throw new Error("Invalid locale");
+        throw new ValidationError("locale", "invalid locale");
       if (
         !input.schemaId ||
         !input.variantId ||
@@ -108,10 +110,13 @@ export function createAudienceService(
         input.attributionWindowDays <= 0 ||
         input.attributionWindowDays > MAX_AUDIENCE_ATTRIBUTION_WINDOW_DAYS
       )
-        throw new Error("Invalid experience binding");
+        throw new ValidationError("binding", "invalid experience binding");
       const attributionWindowDays = normalizeAttributionWindowDays(input.attributionWindowDays);
       if (attributionWindowDaysToMilliseconds(attributionWindowDays) < 1)
-        throw new Error("Attribution window must resolve to at least one millisecond");
+        throw new ValidationError(
+          "attributionWindowDays",
+          "attribution window must resolve to at least one millisecond",
+        );
       return storage.createBinding({
         ...input,
         attributionWindowDays,
@@ -230,7 +235,10 @@ export function createAudienceService(
     ) {
       assertUuid(sessionId, "sessionId");
       if (!orgId || !verifiedUserId || !validDate(servedAt))
-        throw new Error("Verified user and valid serve time are required");
+        throw new ValidationError(
+          "verifiedUserId/servedAt",
+          "verified user and valid serve time are required",
+        );
       if (
         match.membership.orgId !== orgId ||
         match.membership.userId !== verifiedUserId ||
@@ -238,7 +246,7 @@ export function createAudienceService(
         match.binding.audienceKey !== match.membership.audienceKey ||
         match.binding.status !== "active"
       )
-        throw new Error("Resolved experience does not match verified tenant membership");
+        throw new ConflictError("Resolved experience does not match verified tenant membership");
       const [memberships, bindings] = await Promise.all([
         storage.getActiveMemberships(orgId, verifiedUserId, servedAt),
         storage.getActiveBindings(orgId, match.membership.audienceKey),
@@ -256,7 +264,7 @@ export function createAudienceService(
           item.status === "active",
       );
       if (!currentMembership || !currentBinding)
-        throw new Error("Resolved membership or binding is no longer active");
+        throw new ConflictError("Resolved membership or binding is no longer active");
       assertUuid(currentBinding.id, "bindingId");
       const attributionWindowMs = attributionWindowDaysToMilliseconds(
         currentBinding.attributionWindowDays,
@@ -300,7 +308,10 @@ export function createAudienceService(
       assertUuid(sessionId, "sessionId");
       assertUuid(decisionId, "decisionId");
       if (!orgId || !verifiedUserId || !validDate(renderedAt))
-        throw new Error("Verified user and valid render time are required");
+        throw new ValidationError(
+          "verifiedUserId/renderedAt",
+          "verified user and valid render time are required",
+        );
       const decision = await storage.markExperienceDecisionRendered({
         orgId,
         verifiedUserId,
@@ -330,7 +341,7 @@ export function createAudienceService(
 
 function assertUuid(value: string, field: string): void {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value))
-    throw new Error(`${field} must be a UUID`);
+    throw new ValidationError(field, `${field} must be a UUID`);
 }
 function validDate(value: Date): boolean {
   return value instanceof Date && Number.isFinite(value.getTime());

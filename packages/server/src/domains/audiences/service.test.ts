@@ -726,7 +726,7 @@ describe("audience domain service", () => {
         goalEvent: "unregistered.goal",
         attributionWindowDays: 1_000 / MILLISECONDS_PER_DAY,
       }),
-    ).rejects.toThrow(/Invalid experience binding/);
+    ).rejects.toThrow(/invalid experience binding/i);
     const maximumWindowBinding = await service.createBinding("tenant-a", "buyer", "admin", {
       pageKey: "/products",
       locale: null,
@@ -757,7 +757,7 @@ describe("audience domain service", () => {
         goalEvent: "sample.order.paid",
         attributionWindowDays: MAX_AUDIENCE_ATTRIBUTION_WINDOW_DAYS + 1,
       }),
-    ).rejects.toThrow(/Invalid experience binding/);
+    ).rejects.toThrow(/invalid experience binding/i);
     const decision = await service.createExperienceDecision(
       "tenant-a",
       "user-1",
