@@ -4,7 +4,7 @@ import { getBullmqQueue } from "../../platform/bullmq-queue";
 import { BULLMQ_QUEUES } from "../../platform/bullmq-queues";
 import { injectTraceCarrier } from "../../platform/bullmq-trace";
 import { registerBullmqWorker } from "../../platform/bullmq-workers";
-import { ValidationError } from "../../platform/domain-error";
+import { ServiceUnavailableError, ValidationError } from "../../platform/domain-error";
 import type { EventSubscriber } from "../../platform/event-bus";
 import { getRedisConnection } from "../../platform/redis";
 import { signOutboundWebhook } from "../../platform/webhook-signing";
@@ -37,7 +37,7 @@ export function extensionDispatchSecret(): string {
   const secret = process.env.EXTENSION_DISPATCH_SECRET?.trim();
   if (secret) return secret;
   if (process.env.NODE_ENV === "production") {
-    throw new Error("EXTENSION_DISPATCH_SECRET is required in production");
+    throw new ServiceUnavailableError("EXTENSION_DISPATCH_SECRET is required in production");
   }
   if (!warnedDevSecret) {
     warnedDevSecret = true;
@@ -174,7 +174,12 @@ export function startExtensionDeliveryWorker(): Worker<ExtensionDeliveryJob> | n
         signal: AbortSignal.timeout(30_000),
       });
       if (!response.ok) {
-        throw new Error(`Extension delivery failed with HTTP ${response.status}`);
+        throw new ServiceUnavailableError(
+          `Extension delivery failed with HTTP ${response.status}`,
+          {
+            status: response.status,
+          },
+        );
       }
     },
     {

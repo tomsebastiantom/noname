@@ -115,6 +115,6 @@ describe("audience performance small-sample suppression", () => {
           },
         ],
       }),
-    ).toThrow("Invalid aggregate audience performance counts");
+    ).toThrow("aggregate audience performance counts does not match its contract");
   });
 });

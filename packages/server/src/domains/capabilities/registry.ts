@@ -1,6 +1,7 @@
 import type { PermissionKey } from "@noname/auth";
 import { PERMISSIONS } from "@noname/auth";
 import type { CapabilityContext } from "@noname/verticals";
+import { ConflictError, ValidationError } from "../../platform/domain-error";
 
 /**
  * The context type has one definition: `@noname/verticals` (RFC-CLEANUP-001). It is re-exported
@@ -56,7 +57,8 @@ export function createCapabilityRegistry(
   return {
     register(name, registration) {
       const normalized = normalizeCapabilityName(name);
-      if (entries.has(normalized)) throw new Error(`Capability already registered: ${normalized}`);
+      if (entries.has(normalized))
+        throw new ConflictError(`Capability already registered: ${normalized}`);
       entries.set(normalized, normalizeRegistration(registration));
     },
     resolve(name) {
@@ -74,7 +76,7 @@ export function createCapabilityRegistry(
 export function normalizeCapabilityName(name: string): string {
   const normalized = name.trim().toLowerCase();
   if (!/^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)+$/.test(normalized)) {
-    throw new Error("Capability name must use namespace.action format");
+    throw new ValidationError("name", "Capability name must use namespace.action format");
   }
   return normalized;
 }

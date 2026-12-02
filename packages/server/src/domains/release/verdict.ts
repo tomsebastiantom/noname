@@ -1,3 +1,4 @@
+import { ServiceUnavailableError } from "../../platform/domain-error";
 import type { EvidenceService } from "../evidence/ports";
 
 /**
@@ -62,7 +63,8 @@ const EVAL_RUN_TYPE = "platform.eval.run";
 export function createGateVerdictService(evidence?: EvidenceService): GateVerdictService {
   return {
     async acknowledge(input) {
-      if (!evidence) throw new Error("evidence service is required to acknowledge a verdict");
+      if (!evidence)
+        throw new ServiceUnavailableError("evidence service is required to acknowledge a verdict");
       await evidence.audit({
         orgId: input.orgId,
         action: "platform.verdict.acknowledged",

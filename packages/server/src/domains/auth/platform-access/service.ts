@@ -1,3 +1,4 @@
+import { ServiceUnavailableError } from "../../../platform/domain-error";
 import type { EvidenceService } from "../../evidence/ports";
 import {
   CREDENTIAL_ACTION_VALUES,
@@ -55,7 +56,9 @@ export function reconcileGrants(input: ReconcileInput): ReconcileReport {
 function platformOrgId(): string {
   const orgId = process.env.PLATFORM_ORG_ID?.trim();
   if (!orgId) {
-    throw new Error("PLATFORM_ORG_ID is not configured; credential events are platform-scoped");
+    throw new ServiceUnavailableError(
+      "PLATFORM_ORG_ID is not configured; credential events are platform-scoped",
+    );
   }
   return orgId;
 }

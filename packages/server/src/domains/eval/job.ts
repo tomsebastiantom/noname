@@ -18,6 +18,7 @@ import {
   reuseCachedRun,
 } from "@noname/eval";
 import { commerceMachineDefinitions } from "@noname/verticals/commerce/machines";
+import { ServiceUnavailableError } from "../../platform/domain-error";
 import { recordEvalReuse } from "../../platform/metrics";
 import { zitadelIssuer } from "../../platform/zitadel-issuer";
 import type { EvidenceService } from "../evidence/ports";
@@ -68,11 +69,13 @@ export async function executeEvalJob(job: EvalJobData, deps: EvalJobDeps) {
 
 async function evaluateForJob(job: EvalJobData, deps: EvalJobDeps): Promise<EvalResult> {
   const secret = process.env.WORKER_SERVER_SECRET ?? "";
-  if (!secret) throw new Error("WORKER_SERVER_SECRET is required to run eval jobs");
+  if (!secret)
+    throw new ServiceUnavailableError("WORKER_SERVER_SECRET is required to run eval jobs");
 
   const issuer = zitadelIssuer();
   const projectId = process.env.ZITADEL_PROJECT_ID?.trim();
-  if (!projectId) throw new Error("ZITADEL_PROJECT_ID is required to run eval jobs");
+  if (!projectId)
+    throw new ServiceUnavailableError("ZITADEL_PROJECT_ID is required to run eval jobs");
 
   const key = await readTenantEvalKey(job.orgId);
   const { accessToken, userId } = await createServiceAccountToken({

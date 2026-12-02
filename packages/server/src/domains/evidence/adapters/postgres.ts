@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, gt, gte, isNotNull, like, lt, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
-import { ConflictError } from "../../../platform/domain-error";
+import { ConflictError, NotFoundError } from "../../../platform/domain-error";
 import { nextAuditLink } from "../chain";
 import { evidenceRecordIntegrityHash } from "../integrity";
 import type {
@@ -46,7 +46,7 @@ export function createEvidencePostgresService(db: Database): EvidenceService {
       .from(evidenceActivities)
       .where(and(eq(evidenceActivities.orgId, orgId), eq(evidenceActivities.id, id)))
       .limit(1);
-    if (!activity) throw new Error("evidence link endpoint not found");
+    if (!activity) throw new NotFoundError("Evidence link endpoint", id);
   };
 
   return {

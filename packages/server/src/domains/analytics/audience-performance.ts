@@ -1,4 +1,5 @@
 import { MIN_AUDIENCE_SAMPLE_SIZE } from "@noname/contracts";
+import { ContractError } from "../../platform/domain-error";
 import type { AudienceExperiencePerformanceBinding } from "../audiences/ports";
 import type { AudiencePerformanceReport } from "./ports";
 
@@ -36,7 +37,9 @@ export function suppressSmallAudiencePerformance(
         binding.exposedAccountCount > binding.renderedDecisionCount ||
         binding.outcomeAccountCount > binding.exposedAccountCount
       ) {
-        throw new Error("Invalid aggregate audience performance counts");
+        throw new ContractError("aggregate audience performance counts", [
+          "counts were not finite non-negative integers",
+        ]);
       }
 
       const common = {

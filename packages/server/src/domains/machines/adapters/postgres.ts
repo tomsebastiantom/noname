@@ -365,7 +365,7 @@ function decodeCursor(value: string): { id: string } {
       id?: unknown;
     };
     if (typeof decoded.id !== "string" || !CURSOR_ID.test(decoded.id)) {
-      throw new Error("invalid cursor");
+      throw new ValidationError("cursor", "invalid cursor");
     }
     return { id: decoded.id };
   } catch {

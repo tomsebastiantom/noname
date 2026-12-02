@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { ServiceUnavailableError } from "../../platform/domain-error";
 
 /**
  * Preview session token (RFC-REVIEW-LINK-OPTIONS / PREVIEW-IMPLEMENTATION-PLAN P1–P2).
@@ -60,7 +61,7 @@ function secret(): string {
   const configured = process.env.PREVIEW_SESSION_SECRET?.trim() || process.env.AUTH_SECRET?.trim();
   if (configured) return configured;
   if (process.env.NODE_ENV === "production") {
-    throw new Error(
+    throw new ServiceUnavailableError(
       "PREVIEW_SESSION_SECRET (or AUTH_SECRET) is required in production: refusing to sign preview " +
         "sessions with the built-in development secret.",
     );
