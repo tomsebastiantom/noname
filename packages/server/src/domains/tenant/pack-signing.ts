@@ -1,5 +1,6 @@
 import { catalogPackSignatureInput, type SignedPack } from "@noname/auth";
 import { importPrivateKeyPkcs8, signBytes, toBase64Url } from "@noname/signing";
+import { ServiceUnavailableError } from "../../platform/domain-error";
 
 /**
  * The build service's pack signer (EXT-02).
@@ -22,7 +23,7 @@ export function packSigningConfigFromEnv(
   if (!privateKeyPkcs8 && !keyId) return null;
   // Partial configuration is a deployment error, not a fallback: half a key means unsigned packs nobody notices.
   if (!privateKeyPkcs8 || !keyId) {
-    throw new Error(
+    throw new ServiceUnavailableError(
       "pack signing is partially configured: set both PACK_SIGNING_PRIVATE_KEY and PACK_SIGNING_KID, or neither",
     );
   }

@@ -10,14 +10,15 @@ import { ZitadelTokenError } from "./zitadel-token";
  * `500 {"error":"Internal server error"}` with no code. Two classes sat outside it entirely.
  */
 
-function sourceFiles(dir: string): string[] {
+function sourceFiles(dir: string, options: { exclude?: RegExp[] } = {}): string[] {
   const out: string[] = [];
   for (const entry of readdirSync(dir)) {
     const path = join(dir, entry);
     if (statSync(path).isDirectory()) {
-      out.push(...sourceFiles(path));
+      out.push(...sourceFiles(path, options));
       continue;
     }
+    if (options.exclude?.some((pattern) => pattern.test(path))) continue;
     if (path.endsWith(".ts") && !path.endsWith(".test.ts")) out.push(path);
   }
   return out;
@@ -51,7 +52,10 @@ describe("error taxonomy", () => {
   it("does not let the raw `throw new Error` count grow", () => {
     // A ratchet, not a goal: the 113 raw throws under `domains/` are the finding. New code must use the taxonomy,
     // and this number only ever goes down.
-    const offenders = sourceFiles("packages/server/src")
+    // Test doubles are fixtures, not production code: their "not used" stubs are not the finding this ratchet tracks.
+    const offenders = sourceFiles("packages/server/src", {
+      exclude: [/test-helpers\.ts$/, /test-storage\.ts$/],
+    })
       .map((file) => ({
         file,
         count: (readFileSync(file, "utf8").match(/throw new Error\(/g) ?? []).length,
@@ -66,4 +70,4 @@ describe("error taxonomy", () => {
 /**
  * The recorded high-water mark (2026-11-30). Lower it when a domain is converted; never raise it for new code.
  */
-const MAX_RAW_THROWS = 14;
+const MAX_RAW_THROWS = 1;

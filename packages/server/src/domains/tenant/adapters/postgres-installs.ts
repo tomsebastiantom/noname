@@ -1,6 +1,6 @@
 import { and, eq, inArray } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
-import { ConflictError } from "../../../platform/domain-error";
+import { ConflictError, StorageError } from "../../../platform/domain-error";
 import { type ExtensionInstall, extensionInstalls } from "../schema";
 
 /**
@@ -72,7 +72,10 @@ export function createExtensionInstallStore(db: Database): ExtensionInstallStore
         .from(extensionInstalls)
         .where(and(eq(extensionInstalls.orgId, orgId), eq(extensionInstalls.name, name)))
         .limit(1);
-      if (!existing) throw new Error(`extension_installs(${orgId}, ${name}) disappeared`);
+      if (!existing)
+        throw new StorageError(`extension_installs(${orgId}, ${name}) disappeared`, {
+          table: "extension_installs",
+        });
       return mapRow(existing);
     },
 
@@ -97,7 +100,10 @@ export function createExtensionInstallStore(db: Database): ExtensionInstallStore
             },
           })
           .returning();
-        if (!inserted) throw new Error("extension install upsert returned no row");
+        if (!inserted)
+          throw new StorageError("extension install upsert returned no row", {
+            table: "extension_installs",
+          });
         return mapRow(inserted);
       }
 
