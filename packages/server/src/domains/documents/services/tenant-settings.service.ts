@@ -8,6 +8,7 @@ import type {
 import { ValidationError } from "../../../kernel/errors/domain-error";
 import { eventBus } from "../../../platform/event-bus";
 import { TenantSettingsEvents } from "../events";
+import { publishDocumentEvent } from "../publish-document-event";
 import { defaultTenantSettings } from "./tenant-defaults";
 
 /** Publishable key (`pk_test_*` / `pk_live_*`) — public by design. */
@@ -163,7 +164,7 @@ export function createTenantSettingsService(storage: DocumentStorage): TenantSet
       // write for up to the fan-out timeout whenever Redis is degraded. The fence is what makes
       // evicting safe: a read that started before this write can no longer store its stale result.
       invalidate(orgId);
-      void eventBus.publish(TenantSettingsEvents.UPDATED, { orgId });
+      publishDocumentEvent(TenantSettingsEvents.UPDATED, { orgId });
       return saved;
     },
     resolveStoreSlug: (slug) => storage.findOrgIdByStoreSlug(normalizeStoreSlug(slug)),

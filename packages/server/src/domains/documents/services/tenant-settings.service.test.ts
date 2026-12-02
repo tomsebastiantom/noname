@@ -250,7 +250,7 @@ describe("tenant settings cache races", () => {
     });
 
     // Let this process's own invalidation echo finish before the stale read resolves. `upsert` fires
-    // `void eventBus.publish(...)`, so without settling it the echo's delete lands *after* the stale
+    // `publishDocumentEvent(...)`, so without settling it the echo's delete lands *after* the stale
     // write-back and hides the bug — the first version of this test passed with the fence removed for
     // exactly that reason.
     await new Promise((resolve) => setTimeout(resolve, 10));

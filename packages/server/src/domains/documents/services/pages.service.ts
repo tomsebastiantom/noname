@@ -4,8 +4,8 @@ import type {
   PageTreeDTO,
   PageTreeService,
 } from "../../../kernel/documents/ports";
-import { eventBus } from "../../../platform/event-bus";
 import { PageEvents, PageTreeEvents } from "../events";
+import { publishDocumentEvent } from "../publish-document-event";
 import { isPublished } from "../shared/document-status";
 import { type SettingsReader, storageSettingsReader } from "../shared/settings-reader";
 import { DEFAULT_DEFAULT_LOCALE } from "./constants";
@@ -89,7 +89,7 @@ export function createPagesService(
       const data = { pages: pageRefs };
       if (existing) {
         const updated = await storage.updateDocument(orgId, existing.id, data);
-        void eventBus.publish(PageTreeEvents.UPDATED, { orgId, id: existing.id, key: "main" });
+        publishDocumentEvent(PageTreeEvents.UPDATED, { orgId, id: existing.id, key: "main" });
         if (!isPublished(existing)) {
           const published = (await storage.publishDocument(
             orgId,
@@ -107,7 +107,7 @@ export function createPagesService(
         data,
         status: "published",
       });
-      void eventBus.publish(PageTreeEvents.CREATED, { orgId, id: created.id, key: "main" });
+      publishDocumentEvent(PageTreeEvents.CREATED, { orgId, id: created.id, key: "main" });
       return created as unknown as PageTreeDTO;
     },
 
@@ -119,13 +119,13 @@ export function createPagesService(
       const existing = await storage.findDocument(orgId, "page", pageKey);
       if (existing) {
         const updated = await storage.updateDocument(orgId, existing.id, data);
-        void eventBus.publish(PageEvents.UPDATED, { orgId, id: existing.id, pageKey });
+        publishDocumentEvent(PageEvents.UPDATED, { orgId, id: existing.id, pageKey });
         if (!isPublished(existing)) {
           const published = (await storage.publishDocument(
             orgId,
             existing.id,
           )) as unknown as PageDTO;
-          void eventBus.publish(PageEvents.PUBLISHED, { orgId, id: existing.id, pageKey });
+          publishDocumentEvent(PageEvents.PUBLISHED, { orgId, id: existing.id, pageKey });
           return published;
         }
         return updated as unknown as PageDTO;
@@ -138,8 +138,8 @@ export function createPagesService(
         data,
         status: "published",
       });
-      void eventBus.publish(PageEvents.CREATED, { orgId, id: created.id, pageKey });
-      void eventBus.publish(PageEvents.PUBLISHED, { orgId, id: created.id, pageKey });
+      publishDocumentEvent(PageEvents.CREATED, { orgId, id: created.id, pageKey });
+      publishDocumentEvent(PageEvents.PUBLISHED, { orgId, id: created.id, pageKey });
       return created as unknown as PageDTO;
     },
   };

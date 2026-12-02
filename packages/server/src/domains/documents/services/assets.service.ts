@@ -5,14 +5,14 @@ import type {
   DocumentStorage,
   UploadAssetInput,
 } from "../../../kernel/documents/ports";
-import { eventBus } from "../../../platform/event-bus";
 import { enrichAssetUrls, validateAssetMime } from "../assets/enrich";
 import { AssetEvents } from "../events";
+import { publishDocumentEvent } from "../publish-document-event";
 import { requireAssetDocument } from "./document-guards";
 
 function emitAssetProcessed(orgId: string, id: string, mimeType: string): void {
   if (mimeType.startsWith("image/")) {
-    void eventBus.publish(AssetEvents.PROCESSED, { orgId, id });
+    publishDocumentEvent(AssetEvents.PROCESSED, { orgId, id });
   }
 }
 
@@ -46,8 +46,8 @@ export function createAssetsService(storage: DocumentStorage): AssetDocumentServ
         status: "draft",
       });
       const dto = saved as unknown as AssetDTO;
-      void eventBus.publish(AssetEvents.CREATED, { orgId, id: dto.id });
-      void eventBus.publish(AssetEvents.UPLOADED, { orgId, id: dto.id });
+      publishDocumentEvent(AssetEvents.CREATED, { orgId, id: dto.id });
+      publishDocumentEvent(AssetEvents.UPLOADED, { orgId, id: dto.id });
       emitAssetProcessed(orgId, dto.id, input.mimeType);
       return dto;
     },
@@ -86,7 +86,7 @@ export function createAssetsService(storage: DocumentStorage): AssetDocumentServ
     async archive(orgId, documentId) {
       const existing = await requireAssetDocument(storage, orgId, documentId);
       const archived = (await storage.archiveDocument(orgId, existing.id)) as unknown as AssetDTO;
-      void eventBus.publish(AssetEvents.ARCHIVED, { orgId, id: archived.id });
+      publishDocumentEvent(AssetEvents.ARCHIVED, { orgId, id: archived.id });
       return archived;
     },
 
@@ -98,7 +98,7 @@ export function createAssetsService(storage: DocumentStorage): AssetDocumentServ
     async publish(orgId, documentId) {
       const existing = await requireAssetDocument(storage, orgId, documentId);
       const published = (await storage.publishDocument(orgId, existing.id)) as unknown as AssetDTO;
-      void eventBus.publish(AssetEvents.PUBLISHED, { orgId, id: published.id });
+      publishDocumentEvent(AssetEvents.PUBLISHED, { orgId, id: published.id });
       return published;
     },
   };

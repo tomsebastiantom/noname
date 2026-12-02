@@ -11,8 +11,13 @@ import { describe, expect, it } from "vitest";
  */
 const SERVER_SRC = path.resolve(__dirname);
 
-/** Measured 2026-12-02 before the outbox migration (SRV-C-03): 34 real call sites, not the 45 the finding estimated. Lower it as sites migrate; never raise it. */
-const PUBLISH_SITES = 34;
+/**
+ * Measured 2026-12-02 before the outbox migration (SRV-C-03): 34 real call sites, not the 45 the finding estimated. Lower it as sites migrate; never raise it.
+ *
+ * Lowered to 22 the same day: the documents domain's twelve publishes now go through **one seam** (`publish-document-event.ts`), which is the prerequisite the
+ * transactional outbox needs — a single place to attach instead of a dozen to chase. The count can only fall from here.
+ */
+const PUBLISH_SITES = 22;
 
 function files(dir: string, found: string[] = []): string[] {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
