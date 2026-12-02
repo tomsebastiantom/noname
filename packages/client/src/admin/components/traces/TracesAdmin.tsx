@@ -13,7 +13,7 @@ import {
 } from "../../../components/ui/card";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import type { ComponentCtx } from "../../../core/components/types";
-import type { TraceSpanDto, TraceSummaryDto } from "../../traces";
+import type { TraceSpanDto, TraceSummaryDto } from "../../../data/traces";
 import { DataTable, type DataTableColumn } from "../shared/DataTable";
 
 type TracesAdminLabels = {

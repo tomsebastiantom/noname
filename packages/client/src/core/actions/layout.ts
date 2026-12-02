@@ -1,9 +1,9 @@
+import { fetchAuthSessionStatus, PERMISSIONS, sessionHasPermission } from "../../auth/team-users";
 import {
   type LoginBrandingValues,
   loadLoginBrandingSettings,
   saveLoginBrandingSettings,
-} from "../../admin/login-branding";
-import { fetchAuthSessionStatus, PERMISSIONS, sessionHasPermission } from "../../auth/team-users";
+} from "../../data/login-branding";
 import {
   getLayoutForTemplate,
   type LayoutSummary,

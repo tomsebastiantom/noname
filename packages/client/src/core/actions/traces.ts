@@ -1,4 +1,4 @@
-import { fetchTraceDetail, fetchTraces } from "../../admin/traces";
+import { fetchTraceDetail, fetchTraces } from "../../data/traces";
 import { ADMIN_STATE } from "../admin-state";
 import type { CatalogActionHandler } from "./types";
 

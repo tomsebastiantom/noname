@@ -1,15 +1,7 @@
-export type FolderCatalogEntry = {
-  id: string;
-  slug: string;
-  label: string;
-  parentId: string | null;
-};
+import type { FolderCatalogEntry, FolderSelectOption } from "../data/folder-tree";
 
-export type FolderSelectOption = {
-  id: string;
-  label: string;
-  depth: number;
-};
+// Re-exported so the feature's own importers keep a single source of truth.
+export type { FolderCatalogEntry, FolderSelectOption };
 
 /** Folder ids that match the filter (selected folder + all descendants). */
 export function folderScopeIds(

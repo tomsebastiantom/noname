@@ -10,7 +10,7 @@ import { ADMIN_STATE } from "../../../core/admin-state";
 import { useMountAction } from "../../../core/components/MountAction";
 import type { ComponentCtx } from "../../../core/components/types";
 import { mergeCatalogError, useCatalogSubmit } from "../../../core/use-catalog-submit";
-import type { LoginBrandingValues } from "../../login-branding";
+import type { LoginBrandingValues } from "../../../data/login-branding";
 
 type LoginBrandingConfig = {
   segment: string;

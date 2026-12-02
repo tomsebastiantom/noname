@@ -1,6 +1,6 @@
-import type { FolderCatalogEntry } from "../../admin/folder-tree";
 import { fetchScopeCollections } from "../../auth/document-scope";
 import { fetchAuthSessionStatus, PERMISSIONS, sessionHasPermission } from "../../auth/team-users";
+import type { FolderCatalogEntry } from "../../data/folder-tree";
 import {
   type AssetSummary,
   type ContentEntryRow,
