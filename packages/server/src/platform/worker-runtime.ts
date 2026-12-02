@@ -1,7 +1,13 @@
-function envFlag(name: string, fallback: boolean): boolean {
-  const raw = process.env[name];
+import { ServiceUnavailableError } from "./domain-error";
+
+function envFlagFrom(env: NodeJS.ProcessEnv, name: string, fallback: boolean): boolean {
+  const raw = env[name];
   if (raw === undefined || raw === "") return fallback;
   return raw === "true" || raw === "1";
+}
+
+function _envFlag(name: string, fallback: boolean): boolean {
+  return envFlagFrom(process.env, name, fallback);
 }
 
 /**
@@ -14,8 +20,33 @@ function envFlag(name: string, fallback: boolean): boolean {
  * its single API process. Defaulting to `true` meant an API replica that forgot the flag silently competed for every queue, and the
  * scheduler ran twice (once in the API, once in the worker), doubling the cadence of every sweep.
  */
+/** What a replica is for. Declared once, read everywhere. */
+export type ReplicaRole = "api" | "worker" | "all";
+
+/**
+ * Reads the replica's role. `WORKER_ROLE` wins when set; otherwise the role is derived from `RUN_WORKERS`, which is what both deployments already set, so an
+ * existing environment keeps its meaning.
+ *
+ * An unrecognised `WORKER_ROLE` **throws** rather than falling back. A typo there would otherwise turn a worker replica into an API replica that silently never
+ * drains a queue — the failure mode the surrounding default-off policy was introduced to stop (SRV-C-10).
+ */
+export function replicaRole(env: NodeJS.ProcessEnv = process.env): ReplicaRole {
+  const declared = (env.WORKER_ROLE ?? "").trim().toLowerCase();
+  if (declared === "api" || declared === "worker" || declared === "all") return declared;
+  if (declared !== "") {
+    throw new ServiceUnavailableError(
+      `WORKER_ROLE must be api, worker or all (got "${env.WORKER_ROLE}")`,
+      {
+        setting: "WORKER_ROLE",
+      },
+    );
+  }
+  return envFlagFrom(env, "RUN_WORKERS", false) ? "worker" : "api";
+}
+
+/** Whether this replica serves background work. `all` does both. */
 export function workersEnabled(): boolean {
-  return envFlag("RUN_WORKERS", false);
+  return replicaRole() !== "api";
 }
 
 /**
