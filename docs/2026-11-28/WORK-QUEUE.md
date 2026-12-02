@@ -114,7 +114,7 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 - [ ] **W-019 · `SRV-EX-11`** — the five lockstep step lists and the property-keyed step shape — a discriminated-union rewrite of a 778-line contract used by seeds and tests, taken as its own issue.
 - [ ] **W-020 · `SRV-EX-12`** — Decided - Enqueue + 202 Accepted for workflow event delivery. The route validates the event, enqueues `workflow.advance`, and answers 202 — the pattern the agent and eval routes already use. Delivery happens in the worker with retries. Accepted consequence: callers stop receiving a delivery count synchronously; the route's contract changes, which is why this was parked. Decided 2026-12-01 (owner): Enqueue + 202 Accepted for wo
 - [ ] **W-021 · `SRV-ID-04`** — add `auth_provider` to `OrgSecretKind` and a `secretRef`-aware resolver, write the extract-and-store path, run the idempotent migration, scrub `document_ops` payloads, delete the inline fallback, and prove it with a login round-trip. Steps in `docs/2026-11-28/PLAN-DECIDED-WORK.md` §E.
-- [ ] **W-022 · `SRV-ID-05`** — auth is still both a utility library and the place composition factories live — splitting identity/authorization is its own change.
+- [ ] **W-022 · `SRV-ID-05`** — the second half of the row — splitting **identity** from **authorization** (two ports, two services) rather than only separating factory from library.
 - [ ] **W-023 · `SRV-ID-08`** — the compensation envelope — an IdP org created before a later step fails is still live with no way to delete it (no `deleteOrg` on the port), and retry classification is still by error text (`/already exists|409|Conflict/i`), which is the root cause the finding names: the adapter cannot express a typed outcome.
 
 ### shared (1)

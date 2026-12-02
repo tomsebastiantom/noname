@@ -25,7 +25,7 @@ import {
 import { getAnalyticsQueue } from "./domains/analytics/queue";
 import { createReplayBlobStorage } from "./domains/analytics/replay-storage";
 import { vaultSigningConfigFromEnv } from "./domains/attestation";
-import { createAuthDomain, createAuthorization } from "./domains/auth";
+import { createAuthDomain, createAuthorization } from "./domains/auth/composition";
 import {
   createCapabilityIdempotencyStore,
   createCapabilityRegistry,
