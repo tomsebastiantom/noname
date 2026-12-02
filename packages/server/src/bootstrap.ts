@@ -28,12 +28,7 @@ import {
 } from "./domains/analytics/adapters/clickhouse";
 import { getAnalyticsQueue } from "./domains/analytics/queue";
 import { createReplayBlobStorage } from "./domains/analytics/replay-storage";
-import {
-  createAttestationDomain,
-  createVaultSigner,
-  vaultSigningConfigFromEnv,
-} from "./domains/attestation";
-import { createReleaseAttestationPostgresStore } from "./domains/attestation/adapters/postgres";
+import { vaultSigningConfigFromEnv } from "./domains/attestation";
 import { createAuthDomain, createAuthorization } from "./domains/auth";
 import { listProjectAuthorizations } from "./domains/auth/adapters/zitadel/authorizations";
 import { createPlatformAccessDomain } from "./domains/auth/platform-access";
@@ -146,6 +141,7 @@ import { noteSwallowed } from "./platform/swallowed";
 import { zitadelAdminPat } from "./platform/zitadel-credentials";
 import { zitadelIssuer } from "./platform/zitadel-issuer";
 import { zitadelProjectIdOrNull } from "./platform/zitadel-project-id";
+import { mountAttestationRoutes } from "./routes/attestation";
 import { mountAudienceRoutes } from "./routes/audiences";
 import { startBackgroundWork } from "./routes/background";
 import { mountEdgeRoutes } from "./routes/edge";
@@ -743,10 +739,7 @@ export async function createApp(): Promise<Hono> {
       "[attestation] VAULT_ADDR/VAULT_TOKEN not set — release records will be exported unsigned",
     );
   }
-  const attestation = createAttestationDomain({
-    store: createReleaseAttestationPostgresStore(db),
-    ...(signingConfig ? { signer: createVaultSigner(signingConfig) } : {}),
-  });
+  const attestation = mountAttestationRoutes(app, { db, signingConfig });
   // Warm the assertion key set at boot so the first authenticated request does not pay for a fetch, and a bad
   // JWKS URL fails visibly here instead of as a 401 on every request. Verification still fails closed if this
   // never succeeds; the cache is simply populated eagerly when it can be.
@@ -1152,7 +1145,6 @@ export async function createApp(): Promise<Hono> {
   app.route("/api/eval", evalDomain.routes);
 
   app.route("/api/releases", releaseDomain.routes);
-  app.route("/api/releases", attestation.routes);
 
   app.route("/api/auth", auth.routes);
   app.route("/api/integrations", integrations.routes);
