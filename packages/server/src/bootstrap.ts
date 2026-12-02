@@ -52,7 +52,7 @@ import {
 import { registerExtensionDispatcher } from "./domains/integrations";
 import { createMachineDomain } from "./domains/machines";
 import { createPostgresMachineStorage } from "./domains/machines/adapters/postgres";
-import { digestVariables, parseTransitionNotify } from "./domains/notifications";
+import { digestVariables } from "./domains/notifications";
 import { createNotificationsStore } from "./domains/notifications/adapters/postgres-store";
 import { createPreviewRoutes } from "./domains/preview";
 import { createReleaseDomain } from "./domains/release";
@@ -133,6 +133,7 @@ import { mountFlagRoutes } from "./routes/flags";
 import { mountFormRoutes } from "./routes/forms";
 import { createDatabaseProbe, mountHealthRoutes } from "./routes/health";
 import { mountIntegrationRoutes } from "./routes/integrations";
+import { createTransitionHook } from "./routes/machines";
 import {
   registerQueueDepthCollector,
   startMachineTransitionRelay,
@@ -344,32 +345,13 @@ export async function createApp(): Promise<Hono> {
     tenantSettings: docs.service.tenantSettings,
     guards: createCommerceMachineGuards(),
     hooks: {
-      async onTransitionComplete(transition) {
-        await commerceOrderProjector(transition);
-        const paidActivity = await commerceAudienceActivityProjector(transition);
-        if (paidActivity) {
-          const attribution = await audiences.service.attributeTrustedGoal(paidActivity);
-          if (attribution) {
-            await analytics.service.ingestServerEvent("experience.outcome", {
-              orgId: paidActivity.orgId,
-              sessionId: attribution.sessionId,
-              audienceKey: attribution.audienceKey,
-              audienceDefinitionVersion: attribution.audienceDefinitionVersion,
-              bindingId: attribution.bindingId,
-              bindingVersion: attribution.bindingVersion,
-              decisionId: attribution.decisionId,
-              pageKey: attribution.pageKey,
-              locale: attribution.locale,
-              schemaId: attribution.schemaId,
-              variantId: attribution.variantId,
-              goalEvent: paidActivity.type,
-            });
-          }
-        }
-        const notify = parseTransitionNotify(transition.params);
-        if (!notify) return;
-        await notifications.service.notify(transition.orgId, notify);
-      },
+      onTransitionComplete: createTransitionHook({
+        commerceOrderProjector,
+        commerceAudienceActivityProjector,
+        audiences,
+        analytics,
+        notifications,
+      }),
     },
   });
 
