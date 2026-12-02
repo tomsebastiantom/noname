@@ -7,6 +7,7 @@
  */
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import type { Database } from "../../drizzle";
+import { StorageError } from "../../platform/domain-error";
 import { commsBroadcasts } from "./schema";
 
 export interface BroadcastRow {
@@ -46,7 +47,7 @@ export async function createBroadcast(
       total: input.recipients.length,
     })
     .returning();
-  if (!row) throw new Error("could not create the broadcast");
+  if (!row) throw new StorageError("could not create the broadcast", { table: "broadcasts" });
   return row as BroadcastRow;
 }
 

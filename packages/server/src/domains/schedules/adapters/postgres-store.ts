@@ -1,5 +1,6 @@
 import { and, desc, eq, isNull, lt, or } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
+import { StorageError } from "../../../platform/domain-error";
 import type {
   ScheduleInsert,
   ScheduleRow,
@@ -21,7 +22,7 @@ export function createScheduleStore(db: Database): ScheduleStore {
       db.select().from(scheduleRuns).orderBy(desc(scheduleRuns.startedAt)).limit(limit),
     async insertSchedule(input: ScheduleInsert): Promise<ScheduleRow> {
       const [row] = await db.insert(schedules).values(input).returning();
-      if (!row) throw new Error("could not create the schedule");
+      if (!row) throw new StorageError("could not create the schedule", { table: "schedules" });
       return row;
     },
     async deleteSchedule(id: string): Promise<void> {
@@ -40,7 +41,7 @@ export function createScheduleStore(db: Database): ScheduleStore {
         .limit(limit),
     async insertRun(input: ScheduleRunInsert): Promise<ScheduleRunRow> {
       const [run] = await db.insert(scheduleRuns).values(input).returning();
-      if (!run) throw new Error("could not record the run");
+      if (!run) throw new StorageError("could not record the run", { table: "schedule_runs" });
       return run;
     },
     async updateRun(id: string, patch: Partial<ScheduleRunInsert>): Promise<void> {

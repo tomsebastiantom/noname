@@ -8,6 +8,7 @@
  */
 import { and, asc, eq, isNull, lte } from "drizzle-orm";
 import type { Database } from "../../drizzle";
+import { StorageError } from "../../platform/domain-error";
 import type { NotifyInput } from "./ports";
 import { commsScheduled } from "./schema";
 
@@ -35,7 +36,7 @@ export async function scheduleSend(
       payload: input.payload as unknown as Record<string, unknown>,
     })
     .returning({ id: commsScheduled.id, deliverAt: commsScheduled.deliverAt });
-  if (!row) throw new Error("could not schedule the send");
+  if (!row) throw new StorageError("could not schedule the send", { table: "comms_scheduled" });
   return { id: row.id, deliverAt: row.deliverAt };
 }
 

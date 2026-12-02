@@ -10,6 +10,7 @@
  */
 import { and, inArray, isNull, lte, sql } from "drizzle-orm";
 import type { Database } from "../../drizzle";
+import { StorageError } from "../../platform/domain-error";
 import type { NotifyInput } from "./ports";
 import { commsDigestBuffer } from "./schema";
 
@@ -37,7 +38,8 @@ export async function appendDigestItem(
       item: input.item as unknown as Record<string, unknown>,
     })
     .returning({ id: commsDigestBuffer.id, dueAt: commsDigestBuffer.dueAt });
-  if (!row) throw new Error("could not buffer the digest item");
+  if (!row)
+    throw new StorageError("could not buffer the digest item", { table: "comms_digest_items" });
   return { id: row.id, dueAt: row.dueAt };
 }
 

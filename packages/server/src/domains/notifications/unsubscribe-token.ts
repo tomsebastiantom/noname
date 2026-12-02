@@ -9,6 +9,7 @@
  * unsubscribe link in an old email must still work.
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { ServiceUnavailableError } from "../../platform/domain-error";
 
 export interface UnsubscribePayload {
   orgId: string;
@@ -24,7 +25,9 @@ function secret(): string {
     process.env.COMMS_UNSUBSCRIBE_SECRET?.trim() || process.env.WORKER_SERVER_SECRET?.trim();
   if (configured) return configured;
   if (process.env.NODE_ENV === "production") {
-    throw new Error("COMMS_UNSUBSCRIBE_SECRET (or WORKER_SERVER_SECRET) is required in production");
+    throw new ServiceUnavailableError(
+      "COMMS_UNSUBSCRIBE_SECRET (or WORKER_SERVER_SECRET) is required in production",
+    );
   }
   // Local development only: a stable value so links survive a restart.
   return "dev-comms-unsubscribe-secret";
