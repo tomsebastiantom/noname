@@ -1,9 +1,9 @@
 import { PERMISSIONS } from "@noname/auth";
 import { documentAssetRouteTable } from "@noname/contracts";
 import type { Hono } from "hono";
+import { parseWire } from "../../../../kernel/http/parsed-response";
 import { created, deleted, notFound, ok } from "../../../../kernel/http/respond";
 import { getOrgId } from "../../../../platform/org";
-import { parseWire } from "../../../../platform/parsed-response";
 import { denyUnless } from "../../../auth/http/middleware";
 import type { AssetBinaryStorage } from "../../assets/binary";
 import { processImage, sha256 } from "../../assets/binary";

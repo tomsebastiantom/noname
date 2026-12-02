@@ -1,5 +1,5 @@
 import type { z } from "zod";
-import { ContractError } from "./domain-error";
+import { ContractError } from "../../platform/domain-error";
 
 /**
  * Validates a response payload against its route descriptor, **after serialization** (CON-03).

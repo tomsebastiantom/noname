@@ -1,6 +1,6 @@
 import { flagDtoSchema, flagsRouteTable, publicFlagSchema } from "@noname/contracts";
 import { describe, expect, it } from "vitest";
-import { ContractError } from "./domain-error";
+import { ContractError } from "../../platform/domain-error";
 import { parseWire } from "./parsed-response";
 
 /**

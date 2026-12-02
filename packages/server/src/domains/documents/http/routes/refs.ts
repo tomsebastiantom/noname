@@ -1,8 +1,8 @@
 import { documentRefRouteTable } from "@noname/contracts";
 import type { Hono } from "hono";
+import { parseWire } from "../../../../kernel/http/parsed-response";
 import { ok } from "../../../../kernel/http/respond";
 import { getOrgId } from "../../../../platform/org";
-import { parseWire } from "../../../../platform/parsed-response";
 import { parseRefIdsParam } from "../../refs/resolve";
 import type { DocumentsRouteDeps } from "./deps";
 

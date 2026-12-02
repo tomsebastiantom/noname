@@ -1,9 +1,9 @@
 import { PERMISSIONS, type PermissionKey } from "@noname/auth";
 import { documentSnapshotRouteTable } from "@noname/contracts";
 import type { Context, Hono } from "hono";
+import { parseWire } from "../../../../kernel/http/parsed-response";
 import { created, notFound, ok } from "../../../../kernel/http/respond";
 import { getOrgId } from "../../../../platform/org";
-import { parseWire } from "../../../../platform/parsed-response";
 import { requireActorPermission } from "../../../auth/http/middleware";
 import type { DocumentsRouteDeps } from "./deps";
 

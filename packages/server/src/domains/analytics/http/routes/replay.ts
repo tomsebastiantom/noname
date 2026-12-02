@@ -1,8 +1,8 @@
 import { analyticsReplayRouteTable } from "@noname/contracts";
 import type { Hono } from "hono";
+import { parseWire } from "../../../../kernel/http/parsed-response";
 import { notFound, ok } from "../../../../kernel/http/respond";
 import { parseLimitOffset } from "../../../../platform/pagination";
-import { parseWire } from "../../../../platform/parsed-response";
 import { assertReplayStorageKey } from "../../replay-ingest";
 import { listReplaySessions, parseReplayUserFilter } from "../../replay-sessions";
 import { denyUnlessSessionReplay, requireTrustedOrgId } from "../read-guards";

@@ -1,9 +1,9 @@
 import { PERMISSIONS } from "@noname/auth";
 import { flagsRouteTable } from "@noname/contracts";
 import type { Hono } from "hono";
+import { parseWire } from "../../../../kernel/http/parsed-response";
 import { ok } from "../../../../kernel/http/respond";
 import { getOrgId, getUserId, requireHeaderOrgId } from "../../../../platform/org";
-import { parseWire } from "../../../../platform/parsed-response";
 import { denyUnless } from "../../../auth/http/middleware";
 import type { EvaluationSubject, FlagEvaluationContext } from "../../ports";
 import type { FlagRouteDeps } from "./deps";

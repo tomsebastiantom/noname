@@ -3,8 +3,8 @@ import { scheduleRouteTable } from "@noname/contracts";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { z } from "zod";
+import { parseWire } from "../../../kernel/http/parsed-response";
 import { ok } from "../../../kernel/http/respond";
-import { parseWire } from "../../../platform/parsed-response";
 import { requirePlatformOperator } from "../../auth/http/middleware";
 import type { ScheduleService } from "../service";
 
