@@ -20,6 +20,12 @@ describe("composition root hygiene", () => {
     expect(slots).toEqual([]);
   });
 
+  it("never subscribes on a domain's behalf", () => {
+    // SRV-C-02: `subscribe: (event, handler) => eventBus.subscribe(event, handler)` is the root restating the bus. Domains get `eventBus.subscribe`
+    // directly, so this must find no call.
+    expect(source).not.toMatch(/eventBus\.subscribe\(/);
+  });
+
   it("has no late-binding 'is not configured' throws", () => {
     expect(source).not.toMatch(/is not configured/);
   });

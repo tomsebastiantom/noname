@@ -1,4 +1,5 @@
 import { identifyingAnswer } from "@noname/documents";
+import type { EventSubscriber } from "../../platform/event-bus";
 import type { NotifyInput } from "../notifications/ports";
 import type { WebhooksService } from "../webhooks/ports";
 import { FORM_SUBMITTED_ACTIVITY_TYPE, FORM_SUBMITTED_ACTIVITY_VERSION } from "./activity";
@@ -16,7 +17,7 @@ import type { FormSubmissionsService } from "./submissions.service";
  * the row here, which also means the bus never broadcasts a respondent's address to every replica's logs.
  */
 export function registerFormOutboundRouter(deps: {
-  subscribe: (event: string, handler: (payload: unknown) => Promise<void>) => void;
+  subscribe: EventSubscriber;
   submissions: FormSubmissionsService;
   forms: FormsService;
   notify: (orgId: string, input: NotifyInput) => Promise<unknown>;

@@ -1,3 +1,4 @@
+import type { EventSubscriber } from "../../platform/event-bus";
 import { AgentEvents } from "../agent/events";
 import { MachineEvents } from "../machines/events";
 import { CommsEvents } from "../notifications/events";
@@ -12,7 +13,7 @@ export const WebhookPlatformEventTypes = {
 
 export function registerWebhookOutboundRouter(deps: {
   webhooks: Pick<WebhooksService, "deliverOutbound">;
-  subscribe: (event: string, handler: (payload: unknown) => Promise<void>) => void;
+  subscribe: EventSubscriber;
 }): void {
   deps.subscribe(MachineEvents.TRANSITION, async (rawPayload) => {
     const payload = rawPayload as {

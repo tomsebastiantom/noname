@@ -405,7 +405,7 @@
   ],
   "SRV-C-02": [
     "PARTIAL",
-    "Verified 2026-11-29: three `eventBus.subscribe` sites in bootstrap plus a separate SSE hub; event ownership remains split. Remaining: three `eventBus.subscribe` sites in bootstrap plus a separate SSE hub — event ownership is still split across the composition root."
+    "Verified 2026-11-29: three `eventBus.subscribe` sites in bootstrap plus a separate SSE hub; event ownership remains split. **Improved 2026-12-02:** the composition root no longer defines subscription semantics for three domains. `platform/event-bus.ts` exports a named `EventSubscriber` port; the webhook outbound router, the form outbound router and the extension dispatcher declare that port instead of an inline function type; and `bootstrap` passes `eventBus.subscribe` **directly** — the three lambdas that only re-called it are gone (0 `eventBus.subscribe(` calls left in the root, asserted by `bootstrap-hygiene.test.ts`, which fails on the parent). The domains already called `deps.subscribe(...)` internally, so what changed is the seam: a bus, not a closure the root had to keep in sync. Remaining: the registration *call sites* still live in `bootstrap` (webhooks, extension dispatcher, forms outbound) and the SSE hub is still a separate path in the root. Closing the row means each domain factory owns its own registration — `createWebhooksDomain`, the forms domain and `createIntegrationsDomain` taking the bus and registering inside — which is a factory-signature change across three domains and their tests."
   ],
   "SRV-C-03": [
     "PARTIAL",

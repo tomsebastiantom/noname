@@ -496,9 +496,7 @@ export async function createApp(): Promise<Hono> {
 
   registerWebhookOutboundRouter({
     webhooks: webhooks.service,
-    subscribe: (event, handler) => {
-      eventBus.subscribe(event, handler);
-    },
+    subscribe: eventBus.subscribe,
   });
 
   app.route("/api/documents", docs.routes);
@@ -1151,9 +1149,7 @@ export async function createApp(): Promise<Hono> {
     }
   };
   registerExtensionDispatcher({
-    subscribe: (event: string, handler: (payload: unknown) => Promise<void>) => {
-      eventBus.subscribe(event, handler);
-    },
+    subscribe: eventBus.subscribe,
     isExtensionInstalled,
   });
 
@@ -1181,9 +1177,7 @@ export async function createApp(): Promise<Hono> {
   });
   registerFormActivityTypes(audiences.service.activityTypes);
   registerFormOutboundRouter({
-    subscribe: (event, handler) => {
-      eventBus.subscribe(event, handler);
-    },
+    subscribe: eventBus.subscribe,
     submissions: formSubmissions,
     forms: formsService,
     notify: (orgId, input) => notifications.service.notify(orgId, input),

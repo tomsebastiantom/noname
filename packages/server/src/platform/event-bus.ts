@@ -57,6 +57,14 @@ export function initEventBus(): void {
   });
 }
 
+/**
+ * The subscription seam a domain needs, and nothing else.
+ *
+ * Domains declare this in their dependency types so the composition root can pass `eventBus.subscribe` directly — no wrapper lambda, and no domain
+ * reaching into the bus module for `publish` when it only ever subscribes.
+ */
+export type EventSubscriber = (event: string, handler: (payload: unknown) => Promise<void>) => void;
+
 export const eventBus = {
   publish: async (event: DomainEventName | string, payload: unknown) => {
     // Always deliver locally first. Redis is cross-replica fan-out, not the local delivery path.

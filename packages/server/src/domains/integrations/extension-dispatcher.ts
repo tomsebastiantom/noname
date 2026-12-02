@@ -5,6 +5,7 @@ import { BULLMQ_QUEUES } from "../../platform/bullmq-queues";
 import { injectTraceCarrier } from "../../platform/bullmq-trace";
 import { registerBullmqWorker } from "../../platform/bullmq-workers";
 import { ValidationError } from "../../platform/domain-error";
+import type { EventSubscriber } from "../../platform/event-bus";
 import { getRedisConnection } from "../../platform/redis";
 import { signOutboundWebhook } from "../../platform/webhook-signing";
 import { workerConcurrency, workersEnabled } from "../../platform/worker-runtime";
@@ -112,7 +113,7 @@ export function getExtensionDeliveryQueue() {
  * Install check + signing secret injected — no storage of its own.
  */
 export function registerExtensionDispatcher(deps: {
-  subscribe: (event: string, handler: (payload: unknown) => Promise<void>) => void;
+  subscribe: EventSubscriber;
   isExtensionInstalled: (orgId: string, extension: string) => Promise<boolean>;
   backends?: ExtensionBackend[];
   enqueue?: (job: ExtensionDeliveryJob) => Promise<void>;
