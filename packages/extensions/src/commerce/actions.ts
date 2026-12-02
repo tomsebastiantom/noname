@@ -30,6 +30,12 @@ type ListingSetState = (
   updater: (previous: Record<string, unknown>) => Record<string, unknown>,
 ) => void;
 
+/**
+ * How many listings the page keeps entry state for. Matches the product cache: one number to reason about instead of two, and far more than a visitor can browse
+ * before the oldest entries stop mattering.
+ */
+const MAX_LISTED_LISTINGS = 500;
+
 function withListingState(
   previous: Record<string, unknown>,
   listingKey: string,
@@ -40,10 +46,18 @@ function withListingState(
     current && typeof current === "object" ? (current as Record<string, unknown>) : {};
   const entry = listings[listingKey];
   const priorEntry = entry && typeof entry === "object" ? (entry as Record<string, unknown>) : {};
-  return {
-    ...previous,
-    commerceListings: { ...listings, [listingKey]: { ...priorEntry, ...patch } },
-  };
+
+  // Re-insert the touched key so the object's insertion order records recency, then drop the oldest entries past the cap. Without this, a long browse kept one
+  // entry per distinct listing for the lifetime of the tab (EXT-11).
+  const next: Record<string, unknown> = { ...listings };
+  delete next[listingKey];
+  next[listingKey] = { ...priorEntry, ...patch };
+  const keys = Object.keys(next);
+  for (const stale of keys.slice(0, Math.max(0, keys.length - MAX_LISTED_LISTINGS))) {
+    delete next[stale];
+  }
+
+  return { ...previous, commerceListings: next };
 }
 
 function stringValue(value: unknown, fallback: string): string {
@@ -174,3 +188,6 @@ export type StorefrontListingState = {
   limit: number;
   nextOffset: number | null;
 };
+
+/** Test seam for the state bound: asserts the cap without rendering components. */
+export { withListingState as withListingStateForTest };

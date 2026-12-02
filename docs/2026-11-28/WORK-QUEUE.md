@@ -7,9 +7,9 @@ Generated from `AUDIT-STATUS.json` by `scripts/build-work-queue.mts`; regenerate
 | | count |
 |---|---|
 | findings in the pack | 190 |
-| closed | **127** |
-| remaining rows | 63 |
-| of those: work items | **63** |
+| closed | **128** |
+| remaining rows | 62 |
+| of those: work items | **62** |
 | of those: owner decisions still open | **0** |
 
 Owner decisions are taken on the recorded recommendation (standing authorisation, 2026-12-01), so nothing waits here for a person.
@@ -39,14 +39,14 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 - [ ] **W-019 · `SRV-EX-01`** — the port + `RunStatus` + workflow adapter (no migration), then the agent adapter with its additive columns and the backfill that makes stuck tasks reclaimable, then capability, then delivery adoption where it removes code. Acceptance: a test that kills a claim mid-run and proves `reclaimStale` recovers it exactly once, plus a browser walk of a surface showing the mapped status.
 - [ ] **W-020 · `SRV-EX-04`** — the timeout still does not stop the work — `withTimeout` races a promise with no `AbortSignal`, so the loser keeps calling effects while another worker reclaims the lease, and `saveRun`'s CAS protects the row rather than the effect; closing it needs a cancellation token through the effect port (`notify` takes only an idempotency key).
 
-…then 43 more, by area below.
+…then 42 more, by area below.
 
 ## The same items grouped by area
 
 ### auth + identity (2)
 
-- [ ] **W-056 · `AUTH-02`** — the model is still subtractive — a new platform-only permission is auto-granted until someone adds it to `PLATFORM_ONLY_PERMISSIONS`. Inverting it to an explicit grant list changes every seeded role, so it is its own change.
-- [ ] **W-057 · `AUTH-08`** — the table still types `permission` as `string` because `@noname/catalog` does not depend on `@noname/auth` (adding it needs an install), so the compile-time half of the fix is parked (§36 addendum). @noname/auth is now a dependency of @noname/catalog. **Unblocked 2026-12-01** (owner authorised the install): the dependency was declared and linked from the local store with `pnpm install --offline` — 0 bytes downloaded, workspace
+- [ ] **W-055 · `AUTH-02`** — the model is still subtractive — a new platform-only permission is auto-granted until someone adds it to `PLATFORM_ONLY_PERMISSIONS`. Inverting it to an explicit grant list changes every seeded role, so it is its own change.
+- [ ] **W-056 · `AUTH-08`** — the table still types `permission` as `string` because `@noname/catalog` does not depend on `@noname/auth` (adding it needs an install), so the compile-time half of the fix is parked (§36 addendum). @noname/auth is now a dependency of @noname/catalog. **Unblocked 2026-12-01** (owner authorised the install): the dependency was declared and linked from the local store with `pnpm install --offline` — 0 bytes downloaded, workspace
 
 ### catalog + capabilities (6)
 
@@ -68,32 +68,31 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 
 ### contracts + client boundary (3)
 
-- [ ] **W-050 · `CON-01`** — the finding is the **client** boundary — **91 cast sites and 140 `/api/` literals**, untouched again — plus the server deficits in auth (42), tenant-registry (15), forms (9), eval (8), integrations (8), tenant (7), webhooks (7), workflows (7), evidence (5), preview (4), capabilities (2), collab (2) and edge (2).
-- [ ] **W-051 · `CON-02`** — `packages/layout-defaults` and `packages/eval` still declare the enum because they cannot import `@noname/contracts` without adding a dependency (install blocked this run); they are listed in the gate's allowlist. @noname/contracts is now a dependency of @noname/layout-defaults. **Unblocked 2026-12-01** (owner authorised the install): the dependency was declared and linked from the local store with `pnpm install --offline` — 0
-- [ ] **W-052 · `CON-05`** — `packages/layout-defaults` and `packages/eval` still declare `LayoutRenderAs`; both need `@noname/contracts`, which needs an install (§36). @noname/contracts is now a dependency of @noname/eval. **Unblocked 2026-12-01** (owner authorised the install): the dependency was declared and linked from the local store with `pnpm install --offline` — 0 bytes downloaded, workspace typecheck green. The remainder is now plain code work, n
+- [ ] **W-049 · `CON-01`** — the finding is the **client** boundary — **91 cast sites and 140 `/api/` literals**, untouched again — plus the server deficits in auth (42), tenant-registry (15), forms (9), eval (8), integrations (8), tenant (7), webhooks (7), workflows (7), evidence (5), preview (4), capabilities (2), collab (2) and edge (2).
+- [ ] **W-050 · `CON-02`** — `packages/layout-defaults` and `packages/eval` still declare the enum because they cannot import `@noname/contracts` without adding a dependency (install blocked this run); they are listed in the gate's allowlist. @noname/contracts is now a dependency of @noname/layout-defaults. **Unblocked 2026-12-01** (owner authorised the install): the dependency was declared and linked from the local store with `pnpm install --offline` — 0
+- [ ] **W-051 · `CON-05`** — `packages/layout-defaults` and `packages/eval` still declare `LayoutRenderAs`; both need `@noname/contracts`, which needs an install (§36). @noname/contracts is now a dependency of @noname/eval. **Unblocked 2026-12-01** (owner authorised the install): the dependency was declared and linked from the local store with `pnpm install --offline` — 0 bytes downloaded, workspace typecheck green. The remainder is now plain code work, n
 
 ### eval (2)
 
-- [ ] **W-058 · `EVAL-08`** — enforce `kubernetes`/`agent` in production and reject `token`/`approle`; delete the per-org AppRole env map and its cache; add `serviceAccountName: noname-eval` to the app Deployment (browser pool keeps `automountServiceAccountToken: false`); tests for a missing key (`VaultSecretNotFoundError`), the production mode guard, and the identity-based read. See `docs/2026-11-28/ADR-EVAL-WORKLOAD-IDENTITY.md`. This is now code work, n
-- [ ] **W-059 · `EVAL-11`** — the surrounding orchestration (build client, load hashes, evaluate, store) is still duplicated — a shared `runEval` is a larger extraction.
+- [ ] **W-057 · `EVAL-08`** — enforce `kubernetes`/`agent` in production and reject `token`/`approle`; delete the per-org AppRole env map and its cache; add `serviceAccountName: noname-eval` to the app Deployment (browser pool keeps `automountServiceAccountToken: false`); tests for a missing key (`VaultSecretNotFoundError`), the production mode guard, and the identity-based read. See `docs/2026-11-28/ADR-EVAL-WORKLOAD-IDENTITY.md`. This is now code work, n
+- [ ] **W-058 · `EVAL-11`** — the surrounding orchestration (build client, load hashes, evaluate, store) is still duplicated — a shared `runEval` is a larger extraction.
 
-### extensions (5)
+### extensions (4)
 
 - [ ] **W-045 · `EXT-01`** — Decided - option (c) only — tenant bundles stay disabled. Option (b) is NOT decided. The only thing settled is today's state: packs are off behind `ENABLE_TENANT_BUNDLES` (default off), so `manifest.private` is not emitted and no tenant-authored code executes in the platform origin. The trade is explicit — the capability is withdrawn until a real boundary exists, and it has no verified external user today (only first-party dem
 - [ ] **W-046 · `EXT-02`** — bucket separation (infra), digest-addressed keys, adapter change (remove `publicUrl`, add `signedUrl`), authorised minting, and the tests for expiry, revoked-vs-unknown 404, digest keys and the absence of a public URL constructor. Steps in `docs/2026-11-28/PLAN-DECIDED-WORK.md` §M.
 - [ ] **W-047 · `EXT-06`** — rspack still runs in-process at `CATALOG_WORKER_CONCURRENCY` (default 2).
-- [ ] **W-048 · `EXT-11`** — listing state keeps one `commerceListings` entry per listing key for the page's lifetime (bounded by distinct listings rendered, but never evicted).
-- [ ] **W-049 · `EXT-12`** — rendering, checkout and lifecycle wiring are still untested — the finding's rendering tests depend on the extension host (EXT-01, parked §40).
+- [ ] **W-048 · `EXT-12`** — rendering, checkout and lifecycle wiring are still untested — the finding's rendering tests depend on the extension host (EXT-01, parked §40).
 
 ### other (1)
 
-- [ ] **W-062 · `BSDK-10`** — the two flags handlers that conceal a real failure (`flags.ts:60` blind retry, `:126` swallowed evaluate) are BSDK-07's parked decision, and `transport.ts`/`replay-compress.ts` still have no tests.
+- [ ] **W-061 · `BSDK-10`** — the two flags handlers that conceal a real failure (`flags.ts:60` blind retry, `:126` swallowed evaluate) are BSDK-07's parked decision, and `transport.ts`/`replay-compress.ts` still have no tests.
 
 ### seeding (3)
 
-- [ ] **W-053 · `SEED-02`** — the runner does not yet *skip* steps recorded as completed in a previous run — the ledger makes the state visible and resumable by hand, not automatic, which needs a decision on whether a step's effects are safe to assume (a partially applied step would be skipped wrongly).
-- [ ] **W-054 · `SEED-05`** — nine helpers in the platform profile and the commerce profile's `publishCommerceLayout` still hand-roll the same procedure, and the second helper shape (`upsertLayout(..., { skipIfExists })`) has not been folded in — converting them is mechanical per helper but each has its own matcher to declare.
-- [ ] **W-055 · `SEED-06`** — the org id is still a module constant inside the profiles for their dozens of internal uses, so the context org reaches the entry check but not every call; and the catalog hashes are still fabricated (`demo`, `commerce-demo`), which needs a decision about what a seeded release's hash should be.
+- [ ] **W-052 · `SEED-02`** — the runner does not yet *skip* steps recorded as completed in a previous run — the ledger makes the state visible and resumable by hand, not automatic, which needs a decision on whether a step's effects are safe to assume (a partially applied step would be skipped wrongly).
+- [ ] **W-053 · `SEED-05`** — nine helpers in the platform profile and the commerce profile's `publishCommerceLayout` still hand-roll the same procedure, and the second helper shape (`upsertLayout(..., { skipIfExists })`) has not been folded in — converting them is mechanical per helper but each has its own matcher to declare.
+- [ ] **W-054 · `SEED-06`** — the org id is still a module constant inside the profiles for their dozens of internal uses, so the context org reaches the entry check but not every call; and the catalog hashes are still fabricated (`demo`, `commerce-demo`), which needs a decision about what a seeded release's hash should be.
 
 ### server (26)
 
@@ -126,7 +125,7 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 
 ### shared (1)
 
-- [ ] **W-063 · `SHD-02`** — `extensions/src/commerce/cart.ts` still splits the hostname by hand; `@noname/extensions` does not depend on `@noname/shared`, and adding that workspace dependency requires an install, so it is left with the half documented rather than a shim. @noname/shared is now a dependency of @noname/extensions. **Unblocked 2026-12-01** (owner authorised the install): the dependency was declared and linked from the local store with `pnpm 
+- [ ] **W-062 · `SHD-02`** — `extensions/src/commerce/cart.ts` still splits the hostname by hand; `@noname/extensions` does not depend on `@noname/shared`, and adding that workspace dependency requires an install, so it is left with the half documented rather than a shim. @noname/shared is now a dependency of @noname/extensions. **Unblocked 2026-12-01** (owner authorised the install): the dependency was declared and linked from the local store with `pnpm 
 
 ### verticals (6)
 
@@ -139,5 +138,5 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 
 ### workers + edge (2)
 
-- [ ] **W-060 · `WRK-01`** — SAFETY: Verified 2026-11-29: the literals are in the current tree (docker-compose, config, deploy overlay, seeding, init scripts, smoke) and in history (147b900). 13 docs redacted; runtime files untouched pending rotation (FINDINGS-STATUS §14).
-- [ ] **W-061 · `WRK-10`** — no span is emitted (the worker has no OpenTelemetry SDK, and adding one is blocked by the no-install rule). the OpenTelemetry SDK is now a dependency of @noname/workers (SDK, trace-base and api at the server's versions). **Unblocked 2026-12-01** (owner authorised the install): the dependency was declared and linked from the local store with `pnpm install --offline` — 0 bytes downloaded, workspace typecheck green. The remainder
+- [ ] **W-059 · `WRK-01`** — SAFETY: Verified 2026-11-29: the literals are in the current tree (docker-compose, config, deploy overlay, seeding, init scripts, smoke) and in history (147b900). 13 docs redacted; runtime files untouched pending rotation (FINDINGS-STATUS §14).
+- [ ] **W-060 · `WRK-10`** — no span is emitted (the worker has no OpenTelemetry SDK, and adding one is blocked by the no-install rule). the OpenTelemetry SDK is now a dependency of @noname/workers (SDK, trace-base and api at the server's versions). **Unblocked 2026-12-01** (owner authorised the install): the dependency was declared and linked from the local store with `pnpm install --offline` — 0 bytes downloaded, workspace typecheck green. The remainder

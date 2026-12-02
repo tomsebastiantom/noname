@@ -292,8 +292,8 @@
     "Fixed 2026-11-29: the catalog merge has declared precedence instead of last-writer-wins with a hardcoded Pagination exception. Earlier registries (platform) win unless a later registry lists the key in `catalogOverrides` (commerce declares `Pagination`); undeclared collisions keep the platform component and are reported as conflicts. Action handlers follow the same rule (`mergeActionHandlers`) instead of `Object.assign`. Tests: client/catalog-merge.test.ts (undeclared collision keeps platform, declared override replaces, extension-only keys added, handlers likewise)."
   ],
   "EXT-11": [
-    "PARTIAL",
-    "2026-11-29: the product cache is bounded (LRU, 500 entries) with recency-refreshing reads instead of an unbounded Map that grew with every product a long-lived tab saw. Tests: extensions/commerce/product-catalog.test.ts. Remaining: listing state keeps one `commerceListings` entry per listing key for the page's lifetime (bounded by distinct listings rendered, but never evicted)."
+    "FIXED",
+    "2026-11-29: the product cache is bounded (LRU, 500 entries) with recency-refreshing reads instead of an unbounded Map that grew with every product a long-lived tab saw. Tests: extensions/commerce/product-catalog.test.ts. **Closed 2026-12-02.** `commerceListings` kept one entry per distinct listing a visitor rendered for the lifetime of the page — bounded only by how much they browsed, never evicted. It now has the same bound as the product cache beside it (**500**, one number to reason about rather than two): a touched listing is re-inserted so insertion order records recency, and entries past the cap are dropped oldest-first. Two tests pin the behaviour, because the existing commerce tests only ever wrote a handful of listings — the same blind spot that hid the truncation in `SRV-ID-10`: 505 listings leave exactly 500 with the five oldest gone, and a listing touched on every write survives 500 later writes. Verified: 42 commerce tests green, `@noname/extensions` typecheck 0."
   ],
   "EXT-12": [
     "PARTIAL",

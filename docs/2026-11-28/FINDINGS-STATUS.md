@@ -815,15 +815,15 @@ rather than for a reason.
 
 ## 48. Where the pack stands (generated)
 
-127 of 190 findings are fixed, 60 are partial with a named remainder, 3 are open, and none is unverified. This section is regenerated from `AUDIT-STATUS.json` by `scripts/build-closeout-sections.mjs` — the numbers are computed, not typed.
+128 of 190 findings are fixed, 59 are partial with a named remainder, 3 are open, and none is unverified. This section is regenerated from `AUDIT-STATUS.json` by `scripts/build-closeout-sections.mjs` — the numbers are computed, not typed.
 
 | Severity | Total | Fixed | Partial | Open |
 |---|---|---|---|---|
 | S1 | 37 | 23 | 11 | 3 |
 | S2 | 94 | 64 | 30 | 0 |
-| S3 | 54 | 35 | 19 | 0 |
+| S3 | 54 | 36 | 18 | 0 |
 | S4 | 5 | 5 | 0 | 0 |
-| **total** | **190** | **127** | **60** | **3** |
+| **total** | **190** | **128** | **59** | **3** |
 
 ### S1 (3 open, 11 partial)
 
@@ -845,13 +845,13 @@ Two of them are safety items that a code change cannot close:
 A closure names a test that fails on its parent commit, or states plainly that only a shape could be pinned and why. A row is never marked fixed on a test that passes on the parent — one such claim (`CLI-01`) was caught by review this round and reverted to PARTIAL.
 
 
-## 49. Why 60 findings are PARTIAL, and which need the owner
+## 49. Why 59 findings are PARTIAL, and which need the owner
 
 A PARTIAL row means: **the contained half is fixed, and the rest is named in the row**. It does not mean "nearly done", and it does not usually mean "waiting on the owner".
 
 | Category | Count | What unblocks it |
 |---|---|---|
-| Plain remaining work | 60 | another round |
+| Plain remaining work | 59 | another round |
 | Needs an owner decision | 0 | a choice among options already written down |
 | Blocked by the no-install rule | 0 | permission to run `pnpm install` once |
 | Needs an operational act | 0 | DDL / DB roles, not code |
@@ -872,9 +872,9 @@ No row is blocked by a dependency: the owner authorised `pnpm install`, so a mis
 
 
 
-### Plain work (60)
+### Plain work (59)
 
-AUTH-02, AUTH-08, BSDK-10, CAT-02, CAT-03, CAT-04, CAT-05, CAT-06, CAT-07, CLI-01, CLI-02, CLI-03, CLI-05, CLI-09, CLI-10, CON-01, CON-02, CON-05, EVAL-08, EVAL-11, EXT-01, EXT-02, EXT-06, EXT-11, EXT-12, SEED-02, SEED-05, SEED-06, SHD-02, SRV-C-02, SRV-C-03, SRV-C-04, SRV-C-08, SRV-CM-05, SRV-CM-10, SRV-CM-12, SRV-CX-02, SRV-CX-03, SRV-CX-09, SRV-DO-08, SRV-DO-09, SRV-DO-10, SRV-DO-12, SRV-EX-01, SRV-EX-04, SRV-EX-08, SRV-EX-09, SRV-EX-11, SRV-EX-12, SRV-ID-02, SRV-ID-04, SRV-ID-05, SRV-ID-08, VER-03, VER-04, VER-05, VER-06, VER-07, VER-08, WRK-10
+AUTH-02, AUTH-08, BSDK-10, CAT-02, CAT-03, CAT-04, CAT-05, CAT-06, CAT-07, CLI-01, CLI-02, CLI-03, CLI-05, CLI-09, CLI-10, CON-01, CON-02, CON-05, EVAL-08, EVAL-11, EXT-01, EXT-02, EXT-06, EXT-12, SEED-02, SEED-05, SEED-06, SHD-02, SRV-C-02, SRV-C-03, SRV-C-04, SRV-C-08, SRV-CM-05, SRV-CM-10, SRV-CM-12, SRV-CX-02, SRV-CX-03, SRV-CX-09, SRV-DO-08, SRV-DO-09, SRV-DO-10, SRV-DO-12, SRV-EX-01, SRV-EX-04, SRV-EX-08, SRV-EX-09, SRV-EX-11, SRV-EX-12, SRV-ID-02, SRV-ID-04, SRV-ID-05, SRV-ID-08, VER-03, VER-04, VER-05, VER-06, VER-07, VER-08, WRK-10
 
 ### Also open, and why
 
@@ -882,7 +882,7 @@ AUTH-02, AUTH-08, BSDK-10, CAT-02, CAT-03, CAT-04, CAT-05, CAT-06, CAT-07, CLI-0
 
 ## 50. Grouping the remaining work (generated)
 
-63 rows remain unfixed (60 partial, 3 open). They are not 63 independent jobs: they cluster by shared mechanism, and a cluster can often be closed in one round because the design decision and the test shape are the same.
+62 rows remain unfixed (59 partial, 3 open). They are not 62 independent jobs: they cluster by shared mechanism, and a cluster can often be closed in one round because the design decision and the test shape are the same.
 
 | Cluster | Rows | Members |
 |---|---|---|
