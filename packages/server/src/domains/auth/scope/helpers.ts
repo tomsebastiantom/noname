@@ -1,10 +1,7 @@
 import { canJoinTeamEditorSlot, canJoinTeamPublisherSlot, type StaffRole } from "@noname/auth";
-import { and, eq } from "drizzle-orm";
-import type { Database } from "../../../drizzle";
 import { NotFoundError, ValidationError } from "../../../platform/domain-error";
 import type { ContentTeamScopePort } from "../../documents/adapters/content-scope";
 import type { DocumentStorage } from "../../documents/ports";
-import { contentCollections } from "../../documents/schema";
 import { normalizeCollectionSlug } from "../../documents/shared/document-collection";
 import type { AuthorizationPort, RelationTuple } from "../ports";
 
@@ -121,17 +118,13 @@ export async function assertTeamSlotRole(
 }
 
 export async function ensureCollectionExists(
-  db: Database,
+  collections: ContentTeamScopePort,
   orgId: string,
   slug: string,
 ): Promise<{ id: string }> {
-  const [row] = await db
-    .select({ id: contentCollections.id })
-    .from(contentCollections)
-    .where(and(eq(contentCollections.orgId, orgId), eq(contentCollections.slug, slug)))
-    .limit(1);
-  if (!row) throw new NotFoundError("Collection", slug);
-  return row;
+  const id = await collections.collectionIdBySlug(orgId, slug);
+  if (id === null) throw new NotFoundError("Collection", slug);
+  return { id };
 }
 
 export async function resolveParentSlug(

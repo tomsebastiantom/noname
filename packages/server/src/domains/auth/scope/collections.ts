@@ -65,7 +65,7 @@ export function createCollectionOps(deps: ScopeDeps) {
 
     async deleteCollection(orgId: string, slug: string): Promise<void> {
       const collectionSlug = slugOrThrow(slug, "collection");
-      const row = await ensureCollectionExists(deps.db, orgId, collectionSlug);
+      const row = await ensureCollectionExists(deps.teams, orgId, collectionSlug);
       const childRows = await deps.db
         .select({ id: contentCollections.id })
         .from(contentCollections)

@@ -88,7 +88,7 @@ export function createBindingOps(deps: ScopeDeps) {
     ): Promise<void> {
       const collectionSlug = slugOrThrow(collection, "collection");
       const agent = slugOrThrow(agentSlug, "agent");
-      await ensureCollectionExists(deps.db, orgId, collectionSlug);
+      await ensureCollectionExists(deps.teams, orgId, collectionSlug);
       await deps.tupleWriter.revoke({
         namespace: "Collection",
         objectId: scopedId(orgId, collectionSlug),
@@ -104,7 +104,7 @@ export function createBindingOps(deps: ScopeDeps) {
     ): Promise<void> {
       const collectionSlug = slugOrThrow(collection, "collection");
       const teamSlug = slugOrThrow(team, "team");
-      await ensureCollectionExists(deps.db, orgId, collectionSlug);
+      await ensureCollectionExists(deps.teams, orgId, collectionSlug);
       await ensureTeamExists(deps.teams, orgId, teamSlug);
       await deps.tupleWriter.grant({
         namespace: "Collection",
@@ -121,7 +121,7 @@ export function createBindingOps(deps: ScopeDeps) {
     ): Promise<void> {
       const collectionSlug = slugOrThrow(collection, "collection");
       const teamSlug = slugOrThrow(team, "team");
-      await ensureCollectionExists(deps.db, orgId, collectionSlug);
+      await ensureCollectionExists(deps.teams, orgId, collectionSlug);
       await ensureTeamExists(deps.teams, orgId, teamSlug);
       await deps.tupleWriter.grant({
         namespace: "Collection",
@@ -138,7 +138,7 @@ export function createBindingOps(deps: ScopeDeps) {
     ): Promise<void> {
       const collectionSlug = slugOrThrow(collection, "collection");
       const teamSlug = slugOrThrow(team, "team");
-      await ensureCollectionExists(deps.db, orgId, collectionSlug);
+      await ensureCollectionExists(deps.teams, orgId, collectionSlug);
       await ensureTeamExists(deps.teams, orgId, teamSlug);
       await deps.tupleWriter.revoke({
         namespace: "Collection",
@@ -155,7 +155,7 @@ export function createBindingOps(deps: ScopeDeps) {
     ): Promise<void> {
       const collectionSlug = slugOrThrow(collection, "collection");
       const teamSlug = slugOrThrow(team, "team");
-      await ensureCollectionExists(deps.db, orgId, collectionSlug);
+      await ensureCollectionExists(deps.teams, orgId, collectionSlug);
       await ensureTeamExists(deps.teams, orgId, teamSlug);
       await deps.tupleWriter.revoke({
         namespace: "Collection",

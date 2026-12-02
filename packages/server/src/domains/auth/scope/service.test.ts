@@ -60,6 +60,8 @@ function baseScopeDeps(overrides: Record<string, unknown> = {}) {
     teams: {
       listTeams: async () => teams,
       listCollections: async () => collections,
+      collectionIdBySlug: async (_orgId, slug) =>
+        collections.find((collection) => collection.slug === slug)?.id ?? null,
       collectionSlugById: async (_orgId, id) =>
         collections.find((collection) => collection.id === id)?.slug ?? null,
       upsertTeam: async (_orgId, slug, label) => {
@@ -164,20 +166,12 @@ describe("createScopeService", () => {
   });
 
   it("rejects delete when folder has subfolders", async () => {
-    const select = vi.fn();
-    select
-      .mockReturnValueOnce({
-        from: vi.fn(() => ({
-          where: vi.fn(() => ({
-            limit: vi.fn(async () => [{ id: "marketing-id", slug: "marketing", orgId: "org-1" }]),
-          })),
-        })),
-      })
-      .mockReturnValueOnce({
-        from: vi.fn(() => ({
-          where: vi.fn(async () => [{ id: "child-id" }]),
-        })),
-      });
+    // Existence comes from the port now (the fixture is seeded per test), so the only db read left here is the child lookup.
+    const select = vi.fn(() => ({
+      from: vi.fn(() => ({
+        where: vi.fn(async () => [{ id: "child-id" }]),
+      })),
+    }));
     const db = {
       select,
       insert: vi.fn(),

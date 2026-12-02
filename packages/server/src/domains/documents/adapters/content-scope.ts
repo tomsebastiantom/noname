@@ -17,6 +17,8 @@ export interface ContentTeamScopePort {
   listCollections(orgId: string): Promise<{ id: string; slug: string; label: string }[]>;
   /** The slug of a collection by id, for callers that hold an id (a create form's parent selection). */
   collectionSlugById(orgId: string, id: string): Promise<string | null>;
+  /** The id of a collection by slug, for callers that hold a slug and need to touch its documents. */
+  collectionIdBySlug(orgId: string, slug: string): Promise<string | null>;
 }
 
 export function createContentTeamScope(db: Database): ContentTeamScopePort {
@@ -40,6 +42,15 @@ export function createContentTeamScope(db: Database): ContentTeamScopePort {
       await db
         .delete(contentTeams)
         .where(and(eq(contentTeams.orgId, orgId), eq(contentTeams.slug, slug)));
+    },
+
+    async collectionIdBySlug(orgId, slug) {
+      const [row] = await db
+        .select({ id: contentCollections.id })
+        .from(contentCollections)
+        .where(and(eq(contentCollections.orgId, orgId), eq(contentCollections.slug, slug)))
+        .limit(1);
+      return row?.id ?? null;
     },
 
     async collectionSlugById(orgId, id) {
