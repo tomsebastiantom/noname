@@ -613,7 +613,7 @@
   ],
   "SRV-EX-06": [
     "OPEN",
-    "Verified 2026-11-29: retry is a hand-rolled loop with no delay/jitter, and BullMQ retry literals remain; no shared RetryPolicy."
+    "Verified 2026-11-29: retry is a hand-rolled loop with no delay/jitter, and BullMQ retry literals remain; no shared RetryPolicy. **Step 1 landed 2026-12-02.** `platform/retry-policy.ts` states the four numbers once (`attempts`, `backoff`, `delayMs`, `jitter`) with three named policies — `DEFAULT_RETRY_POLICY` (3 attempts, exponential from 1 s, 20 % jitter), `PATIENT_RETRY_POLICY` (5, for ingest where a lost event is a lost fact) and `SINGLE_ATTEMPT_POLICY` — plus `retryDelayMs()` and `toBullmqRetry()`, so the queue projection is mechanical rather than re-stated per producer. The analytics ingest queue and the extension dispatcher now spread `toBullmqRetry(PATIENT_RETRY_POLICY)` instead of their own literals. Two properties the old literals did not have: a delay before the *first* retry, and jitter so a fleet does not retry in lockstep. Five tests pin the delay curve, the fixed policy, the jitter bounds and the projection. Remaining: the rest of the BullMQ producers (agent service, eval, comms, webhooks, provisioning, schedules) still carry literal `attempts`; and the workflow runner's hand-rolled loop must use `retryDelayMs` and **park** between attempts via `next_step_at` instead of sleeping — that is the half that touches the run schema and needs the full-session treatment."
   ],
   "SRV-EX-07": [
     "FIXED",

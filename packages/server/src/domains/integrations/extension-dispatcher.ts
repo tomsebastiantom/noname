@@ -7,6 +7,7 @@ import { registerBullmqWorker } from "../../platform/bullmq-workers";
 import { ServiceUnavailableError, ValidationError } from "../../platform/domain-error";
 import type { EventSubscriber } from "../../platform/event-bus";
 import { getRedisConnection } from "../../platform/redis";
+import { PATIENT_RETRY_POLICY, toBullmqRetry } from "../../platform/retry-policy";
 import { signOutboundWebhook } from "../../platform/webhook-signing";
 import { workerConcurrency, workersEnabled } from "../../platform/worker-runtime";
 import { PROVIDER_EVENT_RECEIVED, type ProviderForwardedEvent } from "./provider-events";
@@ -98,7 +99,7 @@ export function resolveExtensionBackends(
 export function getExtensionDeliveryQueue() {
   return getBullmqQueue<ExtensionDeliveryJob>(BULLMQ_QUEUES.EXTENSION_DELIVERY, {
     defaultJobOptions: {
-      attempts: 5,
+      ...toBullmqRetry(PATIENT_RETRY_POLICY),
       backoff: { type: "exponential", delay: 2000 },
       removeOnComplete: { count: 500 },
       removeOnFail: { count: 200 },

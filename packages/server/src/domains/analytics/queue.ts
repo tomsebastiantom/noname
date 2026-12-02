@@ -1,5 +1,6 @@
 import { closeBullmqQueue, getBullmqQueue } from "../../platform/bullmq-queue";
 import { BULLMQ_QUEUES } from "../../platform/bullmq-queues";
+import { PATIENT_RETRY_POLICY, toBullmqRetry } from "../../platform/retry-policy";
 import type { AnalyticsEventDTO } from "./ports";
 
 /**
@@ -60,8 +61,7 @@ export function getAnalyticsQueue() {
     defaultJobOptions: {
       // A single attempt made ingest at-most-once: any ClickHouse error dropped the
       // event silently. Retry with backoff before giving up.
-      attempts: 5,
-      backoff: { type: "exponential", delay: 1_000 },
+      ...toBullmqRetry(PATIENT_RETRY_POLICY),
     },
   });
 }
