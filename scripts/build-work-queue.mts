@@ -51,6 +51,7 @@ function clean(value) {
 }
 
 function action(row) {
+  const flat = (value: string) => value.replaceAll("**", "");
   const remainder = after(row.text, "Remaining:").trim();
   // A decided row's instruction is "implement the decision", which tells the reader nothing; show the decision itself.
   if (!remainder || remainder.startsWith("implement the decision exactly as recorded")) {
@@ -60,7 +61,7 @@ function action(row) {
         .replace(/\s+/g, " ")
         .replace(/\s*\*\*\s*$/, "")
         .trim();
-      return `Decided — ${body}`.slice(0, 430);
+      return flat(`Decided - ${body}`).slice(0, 430);
     }
   }
   return clean(remainder || row.text)
