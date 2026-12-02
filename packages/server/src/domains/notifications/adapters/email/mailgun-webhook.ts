@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { noteSwallowed } from "../../../../platform/swallowed";
 import { normalizeMailgunEventType } from "../../delivery-events";
 import type {
   CommsWebhookAdapter,
@@ -24,7 +25,8 @@ function verifyMailgunSignature(
     .digest("hex");
   try {
     return timingSafeEqual(Buffer.from(expected), Buffer.from(signature));
-  } catch {
+  } catch (cause) {
+    noteSwallowed("notifications.mailgun-signature", cause);
     return false;
   }
 }
@@ -84,7 +86,8 @@ export function createMailgunWebhookAdapter(): CommsWebhookAdapter {
       let body: unknown;
       try {
         body = JSON.parse(input.rawBody) as unknown;
-      } catch {
+      } catch (cause) {
+        noteSwallowed("notifications.mailgun-webhook", cause);
         return null;
       }
       if (!body || typeof body !== "object" || Array.isArray(body)) {

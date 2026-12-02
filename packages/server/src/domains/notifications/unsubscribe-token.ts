@@ -10,6 +10,7 @@
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { ServiceUnavailableError } from "../../platform/domain-error";
+import { noteSwallowed } from "../../platform/swallowed";
 
 export interface UnsubscribePayload {
   orgId: string;
@@ -77,7 +78,8 @@ export function verifyUnsubscribeToken(
     if (typeof parsed.exp !== "number") return null;
     if (parsed.exp * 1000 <= now.getTime()) return null;
     return { orgId: parsed.orgId, contactId: parsed.contactId, exp: parsed.exp };
-  } catch {
+  } catch (cause) {
+    noteSwallowed("notifications.unsubscribe-token", cause);
     return null;
   }
 }

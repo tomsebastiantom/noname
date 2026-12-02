@@ -1,3 +1,4 @@
+import { noteSwallowed } from "../../../../platform/swallowed";
 import { normalizePostmarkEventType } from "../../delivery-events";
 import type {
   CommsWebhookAdapter,
@@ -61,7 +62,8 @@ export function createPostmarkWebhookAdapter(): CommsWebhookAdapter {
       let body: unknown;
       try {
         body = JSON.parse(input.rawBody) as unknown;
-      } catch {
+      } catch (cause) {
+        noteSwallowed("notifications.postmark-webhook", cause);
         return null;
       }
       if (!body || typeof body !== "object" || Array.isArray(body)) {

@@ -1,3 +1,4 @@
+import { noteSwallowed } from "../../../../platform/swallowed";
 import { normalizeBrevoEventType } from "../../delivery-events";
 import type {
   CommsWebhookAdapter,
@@ -70,7 +71,8 @@ export function createBrevoWebhookAdapter(): CommsWebhookAdapter {
       let body: unknown;
       try {
         body = JSON.parse(input.rawBody) as unknown;
-      } catch {
+      } catch (cause) {
+        noteSwallowed("notifications.brevo-webhook", cause);
         return null;
       }
       if (!body || typeof body !== "object" || Array.isArray(body)) {

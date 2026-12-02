@@ -6,6 +6,7 @@ import { registerBullmqWorker } from "../../platform/bullmq-workers";
 import { NotFoundError, ServiceUnavailableError } from "../../platform/domain-error";
 import { eventBus } from "../../platform/event-bus";
 import { getRedisConnection } from "../../platform/redis";
+import { noteSwallowed } from "../../platform/swallowed";
 import { workerConcurrency, workersEnabled } from "../../platform/worker-runtime";
 import type { CommsCredentials, SecretsService } from "../secrets/ports";
 import { getEmailSender } from "./adapters/email";
@@ -34,7 +35,8 @@ function parsePushPayload(raw: string | null): {
       ...(typeof parsed.body === "string" ? { body: parsed.body } : {}),
       ...(typeof parsed.deepLink === "string" ? { deepLink: parsed.deepLink } : {}),
     };
-  } catch {
+  } catch (cause) {
+    noteSwallowed("notifications.worker-payload", cause);
     return {};
   }
 }

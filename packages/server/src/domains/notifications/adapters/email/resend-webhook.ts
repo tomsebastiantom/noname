@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { noteSwallowed } from "../../../../platform/swallowed";
 import { normalizeResendEventType } from "../../delivery-events";
 import type {
   CommsWebhookAdapter,
@@ -58,8 +59,9 @@ export function verifySvixWebhook(
       if (timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) {
         return true;
       }
-    } catch {
+    } catch (cause) {
       // length mismatch — try next signature
+      noteSwallowed("notifications.resend-signature-candidate", cause);
     }
   }
   return false;
@@ -77,7 +79,8 @@ export function parseResendWebhook(
   let parsed: unknown;
   try {
     parsed = JSON.parse(rawBody) as unknown;
-  } catch {
+  } catch (cause) {
+    noteSwallowed("notifications.resend-webhook", cause);
     return null;
   }
 
