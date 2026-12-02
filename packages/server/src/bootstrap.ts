@@ -1243,10 +1243,13 @@ export async function createApp(): Promise<Hono> {
   // Provisioning jobs run beside the schedule worker: same gate, separate queue, separate failure domain.
   startProvisioningWorker(tenantProvisioning.service);
 
-  // Registration is idempotent (one scheduler per definition), so a restart does not double the cadence.
-  await schedules.start().catch((cause) => {
-    console.error(`[schedules] failed to start: ${String(cause)}`);
-  });
+  // Registration is idempotent within a process, but two processes both running the scheduler double every cadence — so it follows the
+  // same gate as the workers (SRV-C-10). The worker deployment sets RUN_WORKERS=true; the API does not.
+  if (workersEnabled()) {
+    await schedules.start().catch((cause) => {
+      console.error(`[schedules] failed to start: ${String(cause)}`);
+    });
+  }
 
   return app;
 }

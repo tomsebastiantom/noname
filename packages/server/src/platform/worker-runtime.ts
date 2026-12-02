@@ -5,21 +5,17 @@ function envFlag(name: string, fallback: boolean): boolean {
 }
 
 /**
- * Global gate for whether this process should start BullMQ workers at all.
+ * Global gate for whether this process should start background work (BullMQ workers, the machine relay, the scheduler).
  *
- * Every domain's background worker is started as a side effect of building that domain (see
- * each `domains/*\/index.ts`), which is also where that domain's HTTP routes come from — so an
- * API replica has always transitively started every worker too, and HTTP request-handling and
- * job-processing have always shared one process's event loop and one process's slice of the
- * fixed DB connection pool.
+ * Every domain's worker is started as a side effect of building that domain — which is also where its HTTP routes come from — so an API
+ * process would otherwise take on job processing as well: one event loop and one slice of the fixed DB pool serving both.
  *
- * Set `RUN_WORKERS=false` on API replicas (paired with a separate replica set running
- * `worker.ts`, which never sets this and so keeps the default of `true`) to let the two scale
- * independently instead. Defaults to `true` so a single-process deployment (e.g. local dev,
- * `docker compose up`) keeps working exactly as before with no configuration.
+ * **The default is off (SRV-C-10).** A process opts in with `RUN_WORKERS=true`; the worker deployment does, and `pnpm dev:stack` does for
+ * its single API process. Defaulting to `true` meant an API replica that forgot the flag silently competed for every queue, and the
+ * scheduler ran twice (once in the API, once in the worker), doubling the cadence of every sweep.
  */
 export function workersEnabled(): boolean {
-  return envFlag("RUN_WORKERS", true);
+  return envFlag("RUN_WORKERS", false);
 }
 
 /**

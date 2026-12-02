@@ -27,7 +27,8 @@ const READY = {
   edge: "http://127.0.0.1:8787/health",
 };
 const COMMANDS = {
-  api: { args: ["--filter", "@noname/server", "dev"], env: { PORT: "3100" } },
+  // One process runs API + workers + scheduler locally; the gate defaults off, so the stack opts in here.
+  api: { args: ["--filter", "@noname/server", "dev"], env: { PORT: "3100", RUN_WORKERS: "true" } },
   edge: { args: ["--filter", "@noname/workers", "dev"], env: {} },
   client: { args: ["--filter", "@noname/client", "dev"], env: {} },
 };

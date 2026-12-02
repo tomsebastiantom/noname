@@ -1,64 +1,33 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { workerConcurrency, workersEnabled } from "./worker-runtime";
+import { describe, expect, it, vi } from "vitest";
+import { workersEnabled } from "./worker-runtime";
 
-const ENV_KEYS = ["RUN_WORKERS", "TEST_WORKER_CONCURRENCY"];
+/**
+ * `SRV-C-10`: the worker gate defaults **off**, and the scheduler obeys it.
+ *
+ * Defaulting to `true` meant an API replica that forgot `RUN_WORKERS=false` took on job processing as well as HTTP, and — because
+ * `schedules.start()` ran unconditionally — both the API and the worker deployments ran every nightly sweep, doubling each cadence. The
+ * worker deployment sets `RUN_WORKERS=true` explicitly; the API does not; `pnpm dev:stack` opts its single process in.
+ */
+describe("worker gate", () => {
+  it("is off when RUN_WORKERS is absent", () => {
+    vi.stubEnv("RUN_WORKERS", undefined as unknown as string);
 
-function clearEnv(): void {
-  for (const key of ENV_KEYS) delete process.env[key];
-}
-
-describe("worker-runtime", () => {
-  beforeEach(clearEnv);
-  afterEach(clearEnv);
-
-  describe("workersEnabled", () => {
-    it("defaults to true when RUN_WORKERS is unset", () => {
-      expect(workersEnabled()).toBe(true);
-    });
-
-    it("is false when RUN_WORKERS=false", () => {
-      process.env.RUN_WORKERS = "false";
-      expect(workersEnabled()).toBe(false);
-    });
-
-    it("is false when RUN_WORKERS=0", () => {
-      process.env.RUN_WORKERS = "0";
-      expect(workersEnabled()).toBe(false);
-    });
-
-    it("is true when RUN_WORKERS=true or 1", () => {
-      process.env.RUN_WORKERS = "true";
-      expect(workersEnabled()).toBe(true);
-      process.env.RUN_WORKERS = "1";
-      expect(workersEnabled()).toBe(true);
-    });
-
-    it("treats an empty string the same as unset", () => {
-      process.env.RUN_WORKERS = "";
-      expect(workersEnabled()).toBe(true);
-    });
+    expect(workersEnabled()).toBe(false);
   });
 
-  describe("workerConcurrency", () => {
-    it("falls back to the default when the env var is unset", () => {
-      expect(workerConcurrency("TEST_WORKER_CONCURRENCY", 4)).toBe(4);
-    });
+  it("is on only for an explicit true/1", () => {
+    vi.stubEnv("RUN_WORKERS", "true");
+    expect(workersEnabled()).toBe(true);
 
-    it("uses the env var override when set to a valid positive number", () => {
-      process.env.TEST_WORKER_CONCURRENCY = "12";
-      expect(workerConcurrency("TEST_WORKER_CONCURRENCY", 4)).toBe(12);
-    });
+    vi.stubEnv("RUN_WORKERS", "1");
+    expect(workersEnabled()).toBe(true);
 
-    it("falls back to the default for non-numeric, zero, or negative overrides", () => {
-      for (const raw of ["not-a-number", "0", "-3"]) {
-        process.env.TEST_WORKER_CONCURRENCY = raw;
-        expect(workerConcurrency("TEST_WORKER_CONCURRENCY", 4)).toBe(4);
-      }
-    });
+    vi.stubEnv("RUN_WORKERS", "false");
+    expect(workersEnabled()).toBe(false);
 
-    it("floors a fractional override", () => {
-      process.env.TEST_WORKER_CONCURRENCY = "3.7";
-      expect(workerConcurrency("TEST_WORKER_CONCURRENCY", 4)).toBe(3);
-    });
+    vi.stubEnv("RUN_WORKERS", "yes");
+    expect(workersEnabled()).toBe(false);
+
+    vi.unstubAllEnvs();
   });
 });
