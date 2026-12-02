@@ -87,7 +87,7 @@ describe("createScopeService", () => {
     await scope.grantTeamEditor("org-1", "marketing-team", "user-1");
     expect(grant).toHaveBeenCalledWith({
       namespace: "Team",
-      objectId: "marketing-team",
+      objectId: "org-1:marketing-team",
       relation: "editors",
       subject: { type: "User", id: "user-1" },
     });
@@ -128,7 +128,7 @@ describe("createScopeService", () => {
     await scope.createCollection("org-1", "summer-campaign", "Summer campaign", parentId);
     expect(grant).toHaveBeenCalledWith({
       namespace: "Collection",
-      objectId: "summer-campaign",
+      objectId: "org-1:summer-campaign",
       relation: "parents",
       subject: { type: "Collection", id: "marketing" },
     });
@@ -166,7 +166,7 @@ describe("createScopeService", () => {
     const listRelationTuples = vi.fn(async () => [
       {
         namespace: "Collection" as const,
-        objectId: "marketing",
+        objectId: "org-1:marketing",
         relation: "editors",
         subject: { type: "Team" as const, id: "marketing-team", relation: "editors" },
       },
@@ -182,7 +182,7 @@ describe("createScopeService", () => {
     await scope.deleteCollection("org-1", "marketing");
     expect(listRelationTuples).toHaveBeenCalledWith({
       namespace: "Collection",
-      objectId: "marketing",
+      objectId: "org-1:marketing",
     });
     expect(revoke).toHaveBeenCalledTimes(1);
     expect(db.delete).toHaveBeenCalled();
@@ -199,7 +199,7 @@ describe("createScopeService", () => {
     await scope.unbindCollectionTeamEditors("org-1", "marketing", "marketing-team");
     expect(revoke).toHaveBeenCalledWith({
       namespace: "Collection",
-      objectId: "marketing",
+      objectId: "org-1:marketing",
       relation: "editors",
       subject: { type: "Team", id: "marketing-team", relation: "editors" },
     });
@@ -207,17 +207,17 @@ describe("createScopeService", () => {
 
   it("lists collection team bindings from keto tuples", async () => {
     const listRelationTuples = vi.fn(async (filter: { objectId?: string }) => {
-      if (filter.objectId === "marketing") {
+      if (filter.objectId === "org-1:marketing") {
         return [
           {
             namespace: "Collection" as const,
-            objectId: "marketing",
+            objectId: "org-1:marketing",
             relation: "editors",
             subject: { type: "Team" as const, id: "marketing-team", relation: "editors" },
           },
           {
             namespace: "Collection" as const,
-            objectId: "marketing",
+            objectId: "org-1:marketing",
             relation: "publishers",
             subject: { type: "Team" as const, id: "marketing-team", relation: "publishers" },
           },
