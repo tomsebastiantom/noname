@@ -9,6 +9,7 @@ import {
   serializeCollabPresenceServerMessage,
 } from "@noname/documents";
 import { NotFoundError, ValidationError } from "../../platform/domain-error";
+import { noteSwallowed } from "../../platform/swallowed";
 import { validateSpec } from "../documents";
 import type { LayoutDocumentService } from "../documents/ports";
 import {
@@ -368,8 +369,9 @@ export function createLayoutCollabRoomManager(deps: LayoutCollabRoomManagerDeps)
       room.network.unregisterSocket(meta.ws);
       try {
         meta.ws.close(4000, "invalid peer");
-      } catch {
+      } catch (cause) {
         // Socket may already be closed.
+        noteSwallowed("collab.layout-socket-close", cause);
       }
       removed = true;
     }
@@ -418,8 +420,9 @@ export function createLayoutCollabRoomManager(deps: LayoutCollabRoomManagerDeps)
       if (!isCollabSocketOpen(meta.ws)) continue;
       try {
         meta.ws.send(raw);
-      } catch {
+      } catch (cause) {
         // Peer may have disconnected mid-broadcast.
+        noteSwallowed("collab.layout-broadcast", cause);
       }
     }
   }
@@ -467,8 +470,9 @@ export function createLayoutCollabRoomManager(deps: LayoutCollabRoomManagerDeps)
       room.network.unregisterSocket(meta.ws);
       try {
         meta.ws.close(4000, "replaced");
-      } catch {
+      } catch (cause) {
         // Socket may already be closed.
+        noteSwallowed("collab.layout-socket-close", cause);
       }
       removed = true;
     }

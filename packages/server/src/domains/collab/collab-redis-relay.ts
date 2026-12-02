@@ -1,4 +1,5 @@
 import { createRedisFanout, type RedisFanout } from "../../platform/redis-fanout";
+import { noteSwallowed } from "../../platform/swallowed";
 
 const CHANNEL = "noname:collab-relay";
 
@@ -41,7 +42,8 @@ export function initCollabRedisRelay(): void {
       let msg: RelayEnvelope;
       try {
         msg = JSON.parse(raw) as RelayEnvelope;
-      } catch {
+      } catch (cause) {
+        noteSwallowed("collab.redis-relay-message", cause);
         return; // not a message of ours; nothing to do
       }
       if (msg.senderId === REPLICA_ID) return; // our own publish, echoed back by Redis

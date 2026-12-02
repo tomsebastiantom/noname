@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { ServiceUnavailableError, ValidationError } from "../../platform/domain-error";
+import { noteSwallowed } from "../../platform/swallowed";
 
 const TICKET_TTL_SEC = 60;
 
@@ -99,7 +100,8 @@ export function verifyCollabTicket(ticket: string): CollabTicketPayload | null {
       return null;
     }
     return parsed;
-  } catch {
+  } catch (cause) {
+    noteSwallowed("collab.ticket-verify", cause);
     return null;
   }
 }

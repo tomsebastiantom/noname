@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { ServiceUnavailableError, ValidationError } from "../../platform/domain-error";
+import { noteSwallowed } from "../../platform/swallowed";
 
 const TICKET_TTL_SEC = 60;
 const MAX_FIELD_KEY = 64;
@@ -136,7 +137,8 @@ export function verifyRichTextCollabTicket(ticket: string): RichTextCollabTicket
     const locale = normalizeRichTextLocale(parsed.locale);
     if (!fieldKey || !locale) return null;
     return { ...parsed, fieldKey, locale };
-  } catch {
+  } catch (cause) {
+    noteSwallowed("collab.richtext-ticket-verify", cause);
     return null;
   }
 }

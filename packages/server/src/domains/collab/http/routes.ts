@@ -5,6 +5,7 @@ import { parseCollabPresenceClientMessage } from "@noname/documents";
 import type { Hono } from "hono";
 import { getOrgId } from "../../../platform/org";
 import { ok } from "../../../platform/respond";
+import { noteSwallowed } from "../../../platform/swallowed";
 import { requireAuthenticatedActor } from "../../auth/http/middleware";
 import type { AuthorizationPort } from "../../auth/ports";
 import type { DocumentStorage, LayoutDocumentService } from "../../documents/ports";
@@ -34,8 +35,9 @@ export function scheduleSocketTicketExpiry(
     () => {
       try {
         ws.close(4401, "collab ticket expired");
-      } catch {
+      } catch (cause) {
         // The socket is already gone; nothing to close.
+        noteSwallowed("collab.socket-close", cause);
       }
     },
     Math.min(delay, MAX_SOCKET_TICKET_MS),
@@ -107,7 +109,8 @@ export function registerCollabRoutes(routes: Hono, deps: CollabRoutesDeps): void
     let body: { layoutDocumentId?: string; displayName?: unknown };
     try {
       body = await c.req.json<{ layoutDocumentId?: string; displayName?: unknown }>();
-    } catch {
+    } catch (cause) {
+      noteSwallowed("collab.invalid-json-body", cause);
       return c.json({ error: "Invalid JSON body" }, 400);
     }
 
@@ -163,7 +166,8 @@ export function registerCollabRoutes(routes: Hono, deps: CollabRoutesDeps): void
         fieldKey?: string;
         locale?: string;
       }>();
-    } catch {
+    } catch (cause) {
+      noteSwallowed("collab.invalid-json-body", cause);
       return c.json({ error: "Invalid JSON body" }, 400);
     }
 

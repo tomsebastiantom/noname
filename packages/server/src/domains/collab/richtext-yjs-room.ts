@@ -4,6 +4,7 @@ import * as encoding from "lib0/encoding";
 import * as awarenessProtocol from "y-protocols/awareness";
 import * as syncProtocol from "y-protocols/sync";
 import * as Y from "yjs";
+import { noteSwallowed } from "../../platform/swallowed";
 import type { ContentDocumentService, DocumentStorage } from "../documents/ports";
 import { onCollabRelayMessage, publishCollabRelay } from "./collab-redis-relay";
 import type { CollabSocket } from "./ports";
@@ -156,8 +157,9 @@ export function createRichTextYjsRoomManager(deps: RichTextYjsRoomManagerDeps) {
     for (const ws of room.conns.values()) {
       try {
         ws.close(4409, reason);
-      } catch {
+      } catch (cause) {
         // A socket that is already gone needs no close.
+        noteSwallowed("collab.richtext-socket-close", cause);
       }
     }
     room.conns.clear();
