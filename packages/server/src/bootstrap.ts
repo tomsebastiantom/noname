@@ -129,15 +129,13 @@ import type { ExportHandler } from "./domains/workflows/ports";
 import { createDatabase } from "./drizzle";
 import { setAgentGrantResolver } from "./platform/agent-grant-resolver";
 import { setAgentIdentityResolver } from "./platform/agent-registry-resolver";
-import { getBullmqQueue } from "./platform/bullmq-queue";
-import { BULLMQ_QUEUES } from "./platform/bullmq-queues";
 import { ConflictError, NotFoundError, ServiceUnavailableError } from "./platform/domain-error";
 import { warmEdgeAssertionKeys } from "./platform/edge-assertion";
 import { handleDomainError } from "./platform/error-handler";
 import { eventBus } from "./platform/event-bus";
 import { createLateBoundHandler } from "./platform/late-bound";
 import { registerShutdownTask } from "./platform/lifecycle";
-import { observeHttpRequest, setQueueDepthCollector } from "./platform/metrics";
+import { observeHttpRequest } from "./platform/metrics";
 import { orgMiddleware } from "./platform/org";
 import { orgTracingMiddleware } from "./platform/org-tracing";
 import { assertProductionSecrets } from "./platform/production-secrets";
@@ -146,7 +144,6 @@ import { redisCounter } from "./platform/redis-counter";
 import { getRedisFanoutStatus } from "./platform/redis-fanout-status";
 import { requestIdMiddleware } from "./platform/request-id";
 import { noteSwallowed } from "./platform/swallowed";
-import { workersEnabled } from "./platform/worker-runtime";
 import { zitadelAdminPat } from "./platform/zitadel-credentials";
 import { zitadelIssuer } from "./platform/zitadel-issuer";
 import { zitadelProjectIdOrNull } from "./platform/zitadel-project-id";
@@ -155,6 +152,10 @@ import { startBackgroundWork } from "./routes/background";
 import { mountFlagRoutes } from "./routes/flags";
 import { mountFormRoutes } from "./routes/forms";
 import { createDatabaseProbe, mountHealthRoutes } from "./routes/health";
+import {
+  registerQueueDepthCollector,
+  startMachineTransitionRelay,
+} from "./routes/metrics-collectors";
 import { mountPlatformAuditRoutes } from "./routes/platform-audit";
 
 /**
@@ -403,28 +404,9 @@ export async function createApp(): Promise<Hono> {
     },
   });
 
-  // Republish transitions whose event was committed but never delivered. Started where background work
-  // runs, and stopped on shutdown so a half-marked batch is not abandoned mid-flight.
-  if (workersEnabled()) {
-    machines.relay.start();
-    registerShutdownTask("machine-transition-relay", () => machines.relay.stop());
-  }
+  startMachineTransitionRelay({ relay: machines.relay, registerShutdownTask });
 
-  // Queue depth for every BullMQ queue. Supplied as a collector so `shared/metrics.ts` stays free of a
-  // dependency on the queue layer; the gauge awaits it on each scrape.
-  setQueueDepthCollector(async () => {
-    const depths: Record<string, Record<string, number>> = {};
-    for (const queueName of new Set(Object.values(BULLMQ_QUEUES))) {
-      try {
-        depths[queueName] = await getBullmqQueue(queueName).getJobCounts();
-      } catch (cause) {
-        // A queue whose Redis connection is down must not break the whole scrape.
-        noteSwallowed("bootstrap.queue-depth", cause);
-        depths[queueName] = { unavailable: 1 };
-      }
-    }
-    return depths;
-  });
+  registerQueueDepthCollector();
 
   const integrations = createIntegrationsDomain({
     secrets: secrets.service,
