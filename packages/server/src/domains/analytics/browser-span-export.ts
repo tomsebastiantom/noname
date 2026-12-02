@@ -15,7 +15,8 @@ import type { BrowserSpanInput } from "./browser-span-ingest";
 const DEFAULT_BROWSER_SERVICE = "noname-browser";
 const DEFAULT_OTLP = process.env.OTEL_EXPORTER_OTLP_ENDPOINT || "http://localhost:4318/v1/traces";
 
-let browserTracer: Tracer | null = null;
+/** The tracer is process-wide by nature (a provider registry), so it lives in one named place rather than a loose module binding. */
+const tracerState: { current: Tracer | null } = { current: null };
 
 function browserServiceName(input: BrowserSpanInput): string {
   const fromAttrs = input.attributes?.["browser.service"];
@@ -25,7 +26,7 @@ function browserServiceName(input: BrowserSpanInput): string {
 }
 
 function getBrowserTracer(serviceName: string): Tracer {
-  if (!browserTracer) {
+  if (!tracerState.current) {
     const provider = new BasicTracerProvider({
       resource: resourceFromAttributes({
         "service.name": serviceName,
@@ -37,9 +38,9 @@ function getBrowserTracer(serviceName: string): Tracer {
         }),
       ],
     });
-    browserTracer = provider.getTracer("noname-browser-ingest", "0.0.1");
+    tracerState.current = provider.getTracer("noname-browser-ingest", "0.0.1");
   }
-  return browserTracer;
+  return tracerState.current;
 }
 
 /** Re-export browser spans on a dedicated Jaeger service (noname-browser). */
@@ -87,5 +88,5 @@ export function recordBrowserSpans(orgId: string, spans: BrowserSpanInput[]): nu
 
 /** @internal Test-only reset */
 export function resetBrowserTracerForTests(): void {
-  browserTracer = null;
+  tracerState.current = null;
 }
