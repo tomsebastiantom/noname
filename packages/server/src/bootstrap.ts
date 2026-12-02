@@ -75,8 +75,6 @@ import { createCatalogBundleStorage } from "./domains/tenant/adapters/r2";
 import { createExtensionInstallService } from "./domains/tenant/extension-install-service";
 import { registerExtensionInstallRoutes } from "./domains/tenant/http/routes/extension-installs";
 import { createPackSigner, packSigningConfigFromEnv } from "./domains/tenant/pack-signing";
-import { createTenantDirectoryDomain } from "./domains/tenant-registry";
-import { createTenantDirectoryPostgresStore } from "./domains/tenant-registry/adapters/postgres";
 import { createTenantProvisioningDomain } from "./domains/tenant-registry/provisioning";
 import { createTenantProvisioningStore } from "./domains/tenant-registry/provisioning/adapters/postgres";
 import { createZitadelProvisioner } from "./domains/tenant-registry/provisioning/adapters/zitadel";
@@ -92,7 +90,7 @@ import type { ExportHandler } from "./domains/workflows/ports";
 import { createDatabase } from "./drizzle";
 import { setAgentGrantResolver } from "./platform/agent-grant-resolver";
 import { setAgentIdentityResolver } from "./platform/agent-registry-resolver";
-import { ConflictError, NotFoundError, ServiceUnavailableError } from "./platform/domain-error";
+import { NotFoundError, ServiceUnavailableError } from "./platform/domain-error";
 import { warmEdgeAssertionKeys } from "./platform/edge-assertion";
 import { handleDomainError } from "./platform/error-handler";
 import { eventBus } from "./platform/event-bus";
@@ -129,8 +127,8 @@ import { mountNotificationRoutes } from "./routes/notifications";
 import { createPlatformCredentials, mountPlatformAuditRoutes } from "./routes/platform-audit";
 import { mountPlatformTenantRoutes } from "./routes/platform-tenants";
 import { createSchedules } from "./routes/schedules";
+import { createTenantDirectory } from "./routes/tenant-directory";
 import { createTenantPurge } from "./routes/tenant-purge";
-import { readPurgeState } from "./routes/tenant-purge-state";
 import { mountWebhookRoutes } from "./routes/webhooks";
 
 /**
@@ -494,53 +492,13 @@ export async function createApp(): Promise<Hono> {
 
   /** Read the recorded purge progress, or null when none started. */
 
-  const tenantDirectory = createTenantDirectoryDomain({
-    store: createTenantDirectoryPostgresStore(db),
+  const tenantDirectory = createTenantDirectory({
+    db,
+    evidence: evidence.service,
     verdict: (input) => verdictService.lookup(input),
     acknowledge: (input) => verdictService.acknowledge(input),
     rollback: (input) => releaseDomain.pointer.rollback(input.orgId, input.actorId),
-    softDelete: async ({ orgId }) => {
-      const entry = await tenantDirectory.service.get(orgId);
-      if (!entry) throw new NotFoundError("Tenant directory", orgId);
-      // Offboarding revokes, delete hides. Requiring the earlier step keeps the two from being confused.
-      if (entry.status !== "offboarding") {
-        throw new ConflictError(
-          `Tenant ${orgId} must be offboarding before it can be deleted (is ${entry.status})`,
-          { orgId },
-        );
-      }
-      await tenantDirectory.service.upsert({ orgId, slug: entry.slug, status: "deleted" });
-      return { status: "deleted" };
-    },
-    purge: async ({ orgId, actorId }) => purgeTenant(orgId, actorId),
-    purgeStatus: async ({ orgId }) => {
-      const state = await readPurgeState(db, orgId);
-      const entry = await tenantDirectory.service.get(orgId);
-      if (entry) return { tenant: "present" as const, state };
-      // The row is gone. A purge removes it, so "gone" and "purged" are the same fact — but only if the platform audit says so;
-      // otherwise the org is simply unknown, and reporting it as purged would invent a history.
-      const platformOrgId = process.env.PLATFORM_ORG_ID?.trim();
-      if (!platformOrgId) return { tenant: "unknown" as const, state: null };
-      const purged =
-        (
-          await evidence.service.listAuditAcross({
-            orgId: platformOrgId,
-            action: "platform.tenant.purged",
-            // Filtered by the adapter: reading the newest N purges platform-wide would answer "unknown" for any tenant purged before them.
-            subjectId: orgId,
-            limit: 1,
-          })
-        ).length > 0;
-      return purged
-        ? { tenant: "purged" as const, state: null }
-        : { tenant: "unknown" as const, state: null };
-    },
-    history: async (input) =>
-      evidence.service.listAuditAcross({
-        orgId: input.orgId,
-        actionPrefix: "platform.release.",
-        limit: input.limit ?? 50,
-      }),
+    purge: (input) => purgeTenant(input.orgId, input.actorId),
   });
   const attestation = mountAttestationRoutes(app, {
     db,
