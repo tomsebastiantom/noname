@@ -15,6 +15,7 @@ import { resolveAgentIdentity } from "../../../platform/agent-registry-resolver"
 import { resolveAgentUserInfo } from "../../../platform/agent-userinfo";
 import { recordAgentTokenRejection } from "../../../platform/metrics";
 import { getOrgId, getUserId } from "../../../platform/org";
+import { noteSwallowed } from "../../../platform/swallowed";
 import { zitadelAcceptableAudiences } from "../../../platform/zitadel-credentials";
 import { zitadelIssuer } from "../../../platform/zitadel-issuer";
 import { zitadelProjectIdOrNull } from "../../../platform/zitadel-project-id";
@@ -201,8 +202,9 @@ export async function requireAuthenticatedActor(
           auth.userId,
         );
         permissions = permissionsForServiceRoles(roleKeys);
-      } catch {
+      } catch (cause) {
         // Leave permissions empty; the route will return 403 rather than assume a role.
+        noteSwallowed("auth.permission-lookup", cause);
       }
     }
   }

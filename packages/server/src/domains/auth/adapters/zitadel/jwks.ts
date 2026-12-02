@@ -14,6 +14,7 @@
 
 import type { AccessTokenHeader } from "@noname/auth";
 import { fetchWithTimeout, HTTP_BUDGETS } from "@noname/http";
+import { noteSwallowed } from "../../../../platform/swallowed";
 import { zitadelIssuer } from "../../../../platform/zitadel-issuer";
 
 /** `kid` is part of JWKS but absent from the DOM `JsonWebKey` type. */
@@ -64,7 +65,8 @@ async function discoverJwksUri(issuer: string): Promise<string | null> {
     if (typeof document.jwks_uri !== "string" || !document.jwks_uri) return null;
     discoveryCache = { issuer, jwksUri: document.jwks_uri, expiresAt: now + DISCOVERY_TTL_MS };
     return document.jwks_uri;
-  } catch {
+  } catch (cause) {
+    noteSwallowed("auth.jwks-discovery", cause);
     return null;
   }
 }
@@ -78,7 +80,8 @@ async function fetchJwks(jwksUri: string): Promise<CachedJwks | null> {
     const keys = document.keys.filter(isSigningJwk);
     if (keys.length === 0) return null;
     return { keys, expiresAt: Date.now() + JWKS_TTL_MS };
-  } catch {
+  } catch (cause) {
+    noteSwallowed("auth.jwks-discovery", cause);
     return null;
   }
 }

@@ -2,6 +2,7 @@ import { createSign } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ConflictError, ServiceUnavailableError } from "../../../../platform/domain-error";
+import { noteSwallowed } from "../../../../platform/swallowed";
 import { zitadelIssuer } from "../../../../platform/zitadel-issuer";
 import { jsonRequestBody } from "./json-body";
 
@@ -119,7 +120,8 @@ async function managementRequest<T>(
   if (text) {
     try {
       parsed = JSON.parse(text) as unknown;
-    } catch {
+    } catch (cause) {
+      noteSwallowed("auth.management-error-parse", cause);
       parsed = { message: text };
     }
   }
@@ -246,7 +248,8 @@ export async function connectRequest<T>(
   if (text) {
     try {
       parsed = JSON.parse(text) as unknown;
-    } catch {
+    } catch (cause) {
+      noteSwallowed("auth.management-error-parse", cause);
       parsed = { message: text };
     }
   }
@@ -284,7 +287,8 @@ export async function v2Request<T>(
   if (text) {
     try {
       parsed = JSON.parse(text) as unknown;
-    } catch {
+    } catch (cause) {
+      noteSwallowed("auth.management-error-parse", cause);
       parsed = { message: text };
     }
   }

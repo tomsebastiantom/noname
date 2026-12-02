@@ -1,4 +1,5 @@
 import { ServiceUnavailableError } from "../../../../platform/domain-error";
+import { noteSwallowed } from "../../../../platform/swallowed";
 import { zitadelIssuer } from "../../../../platform/zitadel-issuer";
 import { jsonRequestBody } from "./json-body";
 import { v2Request } from "./management";
@@ -28,7 +29,8 @@ async function userV2Request<T>(
   if (text) {
     try {
       parsed = JSON.parse(text) as unknown;
-    } catch {
+    } catch (cause) {
+      noteSwallowed("auth.mfa-error-parse", cause);
       parsed = { message: text };
     }
   }
@@ -90,7 +92,8 @@ export async function userHasTotpFactor(orgId: string, userId: string): Promise<
       const ready = !state || state.includes("READY") || state.includes("ACTIVE");
       return isTotp && ready;
     });
-  } catch {
+  } catch (cause) {
+    noteSwallowed("auth.mfa-status", cause);
     return false;
   }
 }

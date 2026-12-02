@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fetchUserinfo as fetchUserinfoFromIssuer } from "@noname/auth";
 import { ServiceUnavailableError, UnauthorizedError } from "../../../../platform/domain-error";
+import { noteSwallowed } from "../../../../platform/swallowed";
 import { zitadelIssuer } from "../../../../platform/zitadel-issuer";
 import { zitadelLoginError } from "./errors";
 
@@ -202,7 +203,8 @@ export function identityFromIdToken(idToken: string | undefined): {
           ? payload.preferred_username.trim()
           : null;
     return { email, displayName: name ?? email };
-  } catch {
+  } catch (cause) {
+    noteSwallowed("auth.zitadel-userinfo", cause);
     return { email: null, displayName: null };
   }
 }
@@ -225,7 +227,8 @@ export async function resolveLoginIdentity(
           ? info.preferred_username.trim()
           : null;
     return { email, displayName: name ?? email };
-  } catch {
+  } catch (cause) {
+    noteSwallowed("auth.zitadel-userinfo-fallback", cause);
     return fromIdToken;
   }
 }
