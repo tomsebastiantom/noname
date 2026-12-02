@@ -551,14 +551,26 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
         return mapDocument(row);
       });
     },
-    async archiveDocument(orgId, id) {
-      const [row] = await db
-        .update(documents)
-        .set({ status: "archived", updated_at: new Date() })
-        .where(and(eq(documents.orgId, orgId), eq(documents.id, id)))
-        .returning();
-      if (!row) throw new NotFoundError("Document", id);
-      return mapDocument(row);
+    async archiveDocument(orgId, id, announce) {
+      // The archive and its announcement commit together when the caller supplies one (SRV-C-03).
+      return db.transaction(async (tx) => {
+        const [row] = await tx
+          .update(documents)
+          .set({ status: "archived", updated_at: new Date() })
+          .where(and(eq(documents.orgId, orgId), eq(documents.id, id)))
+          .returning();
+        if (!row) throw new NotFoundError("Document", id);
+
+        if (announce) {
+          await createPostgresOutboxStore(db).enqueue(tx, {
+            orgId,
+            topic: announce.topic,
+            payload: announce.payload,
+          });
+        }
+
+        return mapDocument(row);
+      });
     },
     async deleteDocument(orgId, id) {
       const rows = await db

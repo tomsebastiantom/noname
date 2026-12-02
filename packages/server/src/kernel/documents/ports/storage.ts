@@ -104,7 +104,14 @@ export interface DocumentStorage {
     id: string,
     announce?: { topic: string; payload: Record<string, unknown> },
   ): Promise<DocumentDTO>;
-  archiveDocument(orgId: string, id: string): Promise<DocumentDTO>;
+  /**
+   * Archives a document. With `announce`, the event is written **in the same transaction** as the status flip (SRV-C-03); without it the caller announces inline as before.
+   */
+  archiveDocument(
+    orgId: string,
+    id: string,
+    announce?: { topic: string; payload: Record<string, unknown> },
+  ): Promise<DocumentDTO>;
   deleteDocument(orgId: string, id: string): Promise<void>;
   findAssetByHash(orgId: string, hash: string): Promise<DocumentDTO | null>;
   findDocumentsWithDataMentioning(orgId: string, needle: string): Promise<DocumentDTO[]>;

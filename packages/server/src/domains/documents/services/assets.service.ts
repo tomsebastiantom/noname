@@ -85,8 +85,11 @@ export function createAssetsService(storage: DocumentStorage): AssetDocumentServ
 
     async archive(orgId, documentId) {
       const existing = await requireAssetDocument(storage, orgId, documentId);
-      const archived = (await storage.archiveDocument(orgId, existing.id)) as unknown as AssetDTO;
-      publishDocumentEvent(AssetEvents.ARCHIVED, { orgId, id: archived.id });
+      // The announcement commits with the archive, so a crash cannot leave an archived asset nobody was told about (SRV-C-03).
+      const archived = (await storage.archiveDocument(orgId, existing.id, {
+        topic: AssetEvents.ARCHIVED,
+        payload: { orgId, id: existing.id },
+      })) as unknown as AssetDTO;
       return archived;
     },
 
