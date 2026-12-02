@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const clickhouseClient = vi.hoisted(() => ({
@@ -38,27 +39,31 @@ beforeEach(() => {
 });
 
 describe("ClickHouse analytics dimensions", () => {
-  it("uses additive DDL and leaves legacy history column untouched", async () => {
+  it("does not issue DDL — the API probes, the deploy migrates (SRV-DO-08)", async () => {
+    clickhouseClient.command.mockClear();
+    clickhouseClient.query.mockClear();
+
     await ensureClickHouseTable();
 
-    const statements = clickhouseClient.command.mock.calls.map(([arg]) => arg.query);
-    expect(statements[0]).toContain("CREATE TABLE IF NOT EXISTS analytics_events");
-    expect(statements[0]).toContain("context_hash Nullable(String)");
-    expect(statements[0]).toContain("variant_id   Nullable(String)");
-    expect(statements.join("\n")).toContain("MODIFY COLUMN variant_id Nullable(String)");
-    expect(statements.join("\n")).toContain(
-      "ADD COLUMN IF NOT EXISTS audience_key Nullable(String)",
-    );
-    expect(statements.join("\n")).toContain(
-      "ADD COLUMN IF NOT EXISTS audience_definition_version Nullable(UInt32)",
-    );
-    expect(statements.join("\n")).toContain("ADD COLUMN IF NOT EXISTS binding_id Nullable(String)");
-    expect(statements.join("\n")).toContain(
-      "ADD COLUMN IF NOT EXISTS decision_id Nullable(String)",
-    );
-    expect(statements.some((query) => /DROP\s+COLUMN|TRUNCATE|DROP\s+TABLE/i.test(query))).toBe(
-      false,
-    );
+    // No `command` call means no DDL left this process: ClickHouse has no transactional DDL, so a booting replica must never alter the schema.
+    expect(clickhouseClient.command).not.toHaveBeenCalled();
+    expect(clickhouseClient.query).toHaveBeenCalled();
+  });
+
+  it("keeps the schema additive and leaves legacy history alone, asserted where the DDL now lives", () => {
+    const dir = "packages/server/clickhouse/migrations";
+    const sql = fs
+      .readdirSync(dir)
+      .filter((name) => name.endsWith(".sql"))
+      .sort()
+      .map((name) => fs.readFileSync(`${dir}/${name}`, "utf8"))
+      .join("\n");
+
+    expect(sql).toContain("CREATE TABLE IF NOT EXISTS analytics_events");
+    expect(sql).toContain("ADD COLUMN IF NOT EXISTS audience_key");
+    // Legacy history column retained for existing 90-day rows; new writes never populate it.
+    expect(sql).toContain("context_hash");
+    expect(sql).not.toMatch(/DROP COLUMN/i);
   });
 
   it("writes and reads explicit attribution dimensions without the legacy hash", async () => {

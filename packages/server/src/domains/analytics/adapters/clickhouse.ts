@@ -84,52 +84,17 @@ const state: ClickHouseState = {
   ensureLoop: null,
 };
 
-const DDL = `
-CREATE TABLE IF NOT EXISTS analytics_events (
-  event_id     UUID,
-  org_id    String,
-  event_type   LowCardinality(String),
-  event_source LowCardinality(String),
-  timestamp    DateTime64(3, 'UTC'),
-  session_id   UUID,
-  schema_id    Nullable(UUID),
-  variant_id   Nullable(String),
-  audience_key Nullable(String),
-  audience_definition_version Nullable(UInt32),
-  binding_id Nullable(String),
-  binding_version Nullable(UInt32),
-  decision_id Nullable(String),
-  page_key Nullable(String),
-  locale Nullable(String),
-  -- Legacy history only: retained for existing 90-day rows; new writes never populate it.
-  context_hash Nullable(String),
-  meta         String
-)
-ENGINE = MergeTree()
-PARTITION BY toYYYYMM(timestamp)
-ORDER BY (org_id, event_type, timestamp)
-TTL timestamp + INTERVAL 90 DAY
-`;
-
-// Safe in-place upgrades for pre-existing deployments. Keep historical UUID variant IDs
-// readable as canonical strings and retain context_hash while its historical rows remain.
-const SAFE_SCHEMA_UPGRADE_DDL = [
-  "ALTER TABLE analytics_events ADD COLUMN IF NOT EXISTS audience_key Nullable(String)",
-  "ALTER TABLE analytics_events ADD COLUMN IF NOT EXISTS audience_definition_version Nullable(UInt32)",
-  "ALTER TABLE analytics_events ADD COLUMN IF NOT EXISTS binding_id Nullable(String)",
-  "ALTER TABLE analytics_events ADD COLUMN IF NOT EXISTS binding_version Nullable(UInt32)",
-  "ALTER TABLE analytics_events ADD COLUMN IF NOT EXISTS decision_id Nullable(String)",
-  "ALTER TABLE analytics_events ADD COLUMN IF NOT EXISTS page_key Nullable(String)",
-  "ALTER TABLE analytics_events ADD COLUMN IF NOT EXISTS locale Nullable(String)",
-  "ALTER TABLE analytics_events MODIFY COLUMN variant_id Nullable(String)",
-];
-
+/**
+ * Readiness probe only — the API issues **no** ClickHouse DDL (SRV-DO-08). The schema is applied by `scripts/clickhouse-migrate.mts` in a deploy step before the
+ * API starts, because ClickHouse has no transactional DDL and boot-time DDL races between replicas.
+ */
 export async function ensureClickHouseTable(): Promise<void> {
   if (!state.client) state.client = getClickHouseClient();
-  await state.client.command({ query: DDL });
-  for (const query of SAFE_SCHEMA_UPGRADE_DDL) {
-    await state.client.command({ query });
-  }
+  // A read is the honest probe: if the table is missing this throws and readiness reports it, without this process ever altering the schema.
+  await state.client.query({
+    query: "SELECT 1 FROM analytics_events LIMIT 1",
+    format: "JSONEachRow",
+  });
 }
 
 export type ClickHouseReadiness = {

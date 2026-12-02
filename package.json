@@ -37,7 +37,8 @@
     "docs:dev": "pnpm --dir apps/docs --ignore-workspace start",
     "docs:build": "pnpm --dir apps/docs --ignore-workspace build",
     "docs:serve": "pnpm --dir apps/docs --ignore-workspace serve",
-    "docs:check": "node scripts/check-docs-site.mjs"
+    "docs:check": "node scripts/check-docs-site.mjs",
+    "clickhouse:migrate": "tsx scripts/clickhouse-migrate.mts"
   },
   "engines": {
     "node": ">=20"
