@@ -60,8 +60,6 @@ import { createEvalResultStore } from "./domains/eval/adapters/redis-results";
 import { createEvidenceDomain } from "./domains/evidence";
 import { createEvidencePostgresService } from "./domains/evidence/adapters/postgres";
 import { verifyAuditChains } from "./domains/evidence/chain-verify";
-import { createFlagDomain } from "./domains/flags";
-import { createPostgresFlagStorage } from "./domains/flags/adapters/postgres";
 import {
   createFormSubmissionsService,
   createFormsRoutes,
@@ -170,6 +168,7 @@ import { workersEnabled } from "./platform/worker-runtime";
 import { zitadelAdminPat } from "./platform/zitadel-credentials";
 import { zitadelIssuer } from "./platform/zitadel-issuer";
 import { zitadelProjectIdOrNull } from "./platform/zitadel-project-id";
+import { mountFlagRoutes } from "./routes/flags";
 import { mountPlatformAuditRoutes } from "./routes/platform-audit";
 
 /**
@@ -393,8 +392,7 @@ export async function createApp(): Promise<Hono> {
   const commerceAudienceActivityProjector = createCommerceActivityProjector(audiences.service);
   app.route("/api/audiences", audiences.routes);
 
-  const flags = createFlagDomain({ storage: createPostgresFlagStorage(db) });
-  app.route("/api/flags", flags.routes);
+  const flags = mountFlagRoutes(app, db);
 
   // ClickHouse is a sink: boot must succeed without it, and the schema ensure retries in the background.
   void startClickHouseEnsure();
