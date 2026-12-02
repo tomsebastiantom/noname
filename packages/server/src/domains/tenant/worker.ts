@@ -1,10 +1,10 @@
 import { context, propagation, SpanStatusCode, trace } from "@opentelemetry/api";
 import { Worker } from "bullmq";
+import type { TenantSettingsService } from "../../kernel/documents/ports";
 import { BULLMQ_QUEUES } from "../../platform/bullmq-queues";
 import { registerBullmqWorker } from "../../platform/bullmq-workers";
 import { getRedisConnection } from "../../platform/redis";
 import { workerConcurrency, workersEnabled } from "../../platform/worker-runtime";
-import type { TenantSettingsService } from "../documents/ports";
 import type { CatalogBuildStore } from "./adapters/build-store";
 import { bundleCatalog } from "./adapters/bundler";
 import type { CatalogBundleStorage } from "./adapters/r2";

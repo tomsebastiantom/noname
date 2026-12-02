@@ -1,7 +1,7 @@
 import { createTool } from "@mastra/core/tools";
 import { z } from "zod";
+import type { ContentDocumentService } from "../../../../kernel/documents/ports";
 import type { AIPipeline } from "../../../ai-generation/ports";
-import type { ContentDocumentService } from "../../../documents/ports";
 import type { ArtifactCollector } from "../artifacts";
 import { extractContentData } from "../artifacts";
 import type { AgentRunContext, TokenAccumulator } from "../context";

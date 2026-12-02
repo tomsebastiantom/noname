@@ -1,8 +1,8 @@
 import type { LayoutRenderAs } from "@noname/contracts";
 import { validateLayoutSpec } from "@noname/layout-defaults";
+import type { LayoutDTO } from "../../../kernel/documents/ports";
 import { ValidationError } from "../../../kernel/errors/domain-error";
 import { LayoutDocument } from "../entity";
-import type { LayoutDTO } from "../ports";
 
 export function validateTemplateName(name: string): void {
   if (!name || !/^[a-z0-9_-]+$/.test(name)) {

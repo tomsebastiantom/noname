@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { TenantSettingsService } from "../documents/ports";
+import type { TenantSettingsService } from "../../kernel/documents/ports";
 import { defaultTenantSettings } from "../documents/services/tenant-defaults";
 import type { SecretsService } from "../secrets/ports";
 import type { IntegrationOAuthPort } from "./ports";

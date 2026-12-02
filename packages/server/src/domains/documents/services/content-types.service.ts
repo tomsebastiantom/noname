@@ -1,7 +1,7 @@
+import type { ContentTypeDocumentService, DocumentStorage } from "../../../kernel/documents/ports";
 import { ConflictError, NotFoundError } from "../../../kernel/errors/domain-error";
 import { eventBus } from "../../../platform/event-bus";
 import { ContentTypeEvents } from "../events";
-import type { ContentTypeDocumentService, DocumentStorage } from "../ports";
 import { validateContentTypeName, validateSchema } from "./content-type-validation";
 
 export function createContentTypesService(storage: DocumentStorage): ContentTypeDocumentService {

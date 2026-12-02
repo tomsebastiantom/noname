@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { DocumentDTO, DocumentStorage } from "../ports";
+import type { DocumentDTO, DocumentStorage } from "../../../kernel/documents/ports";
 import { createDocumentsService } from "../service";
 import { documentRow, ORG } from "../test-helpers";
 

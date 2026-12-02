@@ -1,5 +1,5 @@
+import type { TenantSettingsService } from "../../kernel/documents/ports";
 import type { EventSubscriber } from "../../platform/event-bus";
-import type { TenantSettingsService } from "../documents/ports";
 import type { SecretsService } from "../secrets/ports";
 import { nangoAdapterFromEnv } from "./adapters/nango";
 import { registerExtensionDispatcher, startExtensionDeliveryWorker } from "./extension-dispatcher";

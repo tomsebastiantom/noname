@@ -1,4 +1,4 @@
-import type { DocumentStorage } from "../ports";
+import type { DocumentStorage } from "../../../kernel/documents/ports";
 import { DEFAULT_DEFAULT_LOCALE, DEFAULT_LOCALES } from "../services/constants";
 import { type SettingsReader, storageSettingsReader } from "./settings-reader";
 

@@ -1,4 +1,4 @@
-import type { TenantSettingsService } from "../documents/ports";
+import type { TenantSettingsService } from "../../kernel/documents/ports";
 import { createMachineEngine, type MachineEngineHooks, registerGuard } from "./engine";
 import { createMachineRoutes } from "./http/api";
 import type { Guard, MachineStorage } from "./ports";

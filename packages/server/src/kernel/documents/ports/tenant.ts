@@ -1,6 +1,6 @@
 import type { CommsProviderName } from "@noname/contracts";
 import type { CatalogManifestRemote } from "@noname/documents";
-import type { MediaRef } from "../refs";
+import type { MediaRef } from "../../../domains/documents/refs";
 
 export interface TenantSeoConfig {
   metaTitleTemplate?: string;

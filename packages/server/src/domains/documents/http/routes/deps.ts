@@ -1,5 +1,5 @@
+import type { DocumentService, DocumentStorage } from "../../../../kernel/documents/ports";
 import type { AuthorizationPort } from "../../../auth/ports";
-import type { DocumentService, DocumentStorage } from "../../ports";
 
 export interface DocumentsRouteDeps {
   service: DocumentService;

@@ -1,7 +1,7 @@
 import { createTool } from "@mastra/core/tools";
 import { z } from "zod";
+import type { ContentDocumentService, DocumentStorage } from "../../../../kernel/documents/ports";
 import type { AuthorizationPort } from "../../../auth/ports";
-import type { ContentDocumentService, DocumentStorage } from "../../../documents/ports";
 import type { AgentCollabRuntime } from "../../collab/agent-collab-runtime";
 import { parseAgentRichTextFieldValue } from "../../collab/parse-agent-richtext-value";
 import type { ArtifactCollector } from "../artifacts";

@@ -1,5 +1,5 @@
+import type { ContentDocumentService, TenantAuthConfig } from "../../../../kernel/documents/ports";
 import { noteSwallowed } from "../../../../platform/swallowed";
-import type { ContentDocumentService, TenantAuthConfig } from "../../ports";
 import { isPublished } from "../../shared/document-status";
 import {
   AUTH_PROVIDER_CONTENT_TYPE,

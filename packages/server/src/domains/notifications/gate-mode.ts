@@ -12,7 +12,7 @@
  * The rest (`suppressed`, `no_consent`) are exactly what the rollout is for.
  */
 
-import type { CommsGateMode } from "../documents/ports/tenant";
+import type { CommsGateMode } from "../../kernel/documents/ports/tenant";
 
 export function resolveGateMode(
   configured: unknown,

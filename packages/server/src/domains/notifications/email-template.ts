@@ -2,7 +2,7 @@ import type { Spec } from "@json-render/core";
 import { renderToHtml, renderToPlainText } from "@json-render/react-email";
 import { parseRichTextFieldValue, renderRichTextForEmail } from "@noname/documents";
 import { coerceScalarString } from "@noname/shared";
-import type { ContentDocumentService } from "../documents/ports";
+import type { ContentDocumentService } from "../../kernel/documents/ports";
 
 export const NOTIFICATION_EMAIL_CONTENT_TYPE = "notification_email";
 

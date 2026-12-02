@@ -1,3 +1,9 @@
+import type {
+  AssetDocumentService,
+  ContentDocumentService,
+  MediaRef,
+  TenantSettingsService,
+} from "../../kernel/documents/ports";
 import { ServiceUnavailableError, ValidationError } from "../../kernel/errors/domain-error";
 import { mapWithConcurrency } from "../../platform/concurrency";
 import { zitadelProjectId } from "../../platform/zitadel-project-id";
@@ -9,12 +15,6 @@ import {
   normalizeAuthConfig,
   resolveLoginProviders,
 } from "../documents/contracts";
-import type {
-  AssetDocumentService,
-  ContentDocumentService,
-  MediaRef,
-  TenantSettingsService,
-} from "../documents/ports";
 import type { CommsContactStorage } from "../notifications/contacts";
 import type { NotificationsService } from "../notifications/ports";
 import { teamRoleAssignments, upsertUserTeamRole } from "./adapters/zitadel/authorizations";

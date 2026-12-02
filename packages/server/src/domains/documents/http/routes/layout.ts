@@ -1,6 +1,7 @@
 import { PERMISSIONS } from "@noname/auth";
 import { layoutRouteTable } from "@noname/contracts";
 import type { Hono } from "hono";
+import type { CreateLayoutInput } from "../../../../kernel/documents/ports";
 import { parseWire } from "../../../../kernel/http/parsed-response";
 import { created, notFound, ok } from "../../../../kernel/http/respond";
 import { getOrgId } from "../../../../platform/org";
@@ -10,7 +11,6 @@ import {
   denyUnlessCollectionAccess,
   requireActorPermission,
 } from "../../../auth/http/middleware";
-import type { CreateLayoutInput } from "../../ports";
 import { parseCollectionId } from "../../shared/document-collection";
 import type { DocumentsRouteDeps } from "./deps";
 import { denyUnlessDocumentPublish, denyUnlessDocumentWrite } from "./document-write-guard";

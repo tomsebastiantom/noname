@@ -1,5 +1,13 @@
 import type { LoginBrandingPatch } from "@noname/documents";
 import { overlayLoginBranding } from "@noname/documents";
+import type {
+  ContentDocumentService,
+  LayoutDocumentService,
+  PageTreeService,
+  ResolvedLayout,
+  TenantSettingsService,
+  TenantSettingsView,
+} from "../../kernel/documents/ports";
 import { NotFoundError } from "../../kernel/errors/domain-error";
 import { noteSwallowed } from "../../platform/swallowed";
 import type { AnalyticsService } from "../analytics/ports";
@@ -10,14 +18,6 @@ import type {
   ExperienceDecisionDimensions,
 } from "../audiences/ports";
 import { redactAuthProviderSecrets } from "../documents";
-import type {
-  ContentDocumentService,
-  LayoutDocumentService,
-  PageTreeService,
-  ResolvedLayout,
-  TenantSettingsService,
-  TenantSettingsView,
-} from "../documents/ports";
 import { normalizeRoutePath } from "../documents/services/pages.service";
 import type { FlagService } from "../flags/ports";
 import { type DroppedBlock, filterSpecForPermissions } from "./filter-spec";

@@ -1,17 +1,17 @@
 import { describe, expect, it, vi } from "vitest";
-import { NotFoundError } from "../../kernel/errors/domain-error";
-import type { AnalyticsService } from "../analytics/ports";
-import type {
-  AudienceExperienceDeliveryService,
-  AudienceMembershipService,
-} from "../audiences/ports";
 import type {
   ContentDocumentService,
   LayoutDocumentService,
   PageTreeService,
   TenantSettingsService,
   TenantSettingsView,
-} from "../documents/ports";
+} from "../../kernel/documents/ports";
+import { NotFoundError } from "../../kernel/errors/domain-error";
+import type { AnalyticsService } from "../analytics/ports";
+import type {
+  AudienceExperienceDeliveryService,
+  AudienceMembershipService,
+} from "../audiences/ports";
 import type { FlagService } from "../flags/ports";
 import { createEdgeService } from "./service";
 

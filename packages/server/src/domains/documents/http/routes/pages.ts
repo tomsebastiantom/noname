@@ -1,10 +1,10 @@
 import { PERMISSIONS } from "@noname/auth";
 import { pageRouteTable } from "@noname/contracts";
 import type { Hono } from "hono";
+import type { PageTreePageRef } from "../../../../kernel/documents/ports";
 import { parseWire } from "../../../../kernel/http/parsed-response";
 import { notFound, ok } from "../../../../kernel/http/respond";
 import { getOrgId } from "../../../../platform/org";
-import type { PageTreePageRef } from "../../ports";
 import type { DocumentsRouteDeps } from "./deps";
 import { denyUnlessDocumentWrite } from "./document-write-guard";
 

@@ -1,4 +1,4 @@
-import type { TenantSettingsService } from "../documents/ports";
+import type { TenantSettingsService } from "../../kernel/documents/ports";
 import type { CatalogBuildStore } from "./adapters/build-store";
 import type { CatalogBundleStorage } from "./adapters/r2";
 import type { ExtensionInstallService } from "./extension-install-service";

@@ -1,4 +1,4 @@
-import type { DocumentStorage } from "../ports";
+import type { DocumentStorage } from "../../../kernel/documents/ports";
 
 /**
  * How a documents operation reads tenant settings. The domain wires this to the cached

@@ -1,4 +1,4 @@
-import type { DocumentService, DocumentStorage } from "./ports";
+import type { DocumentService, DocumentStorage } from "../../kernel/documents/ports";
 import { findInboundRefs as collectInboundRefs } from "./refs/inbound";
 import { resolveDocumentRefs } from "./refs/resolve";
 import { createAssetsService } from "./services/assets.service";

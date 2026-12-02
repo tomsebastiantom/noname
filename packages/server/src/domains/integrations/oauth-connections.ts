@@ -1,4 +1,4 @@
-import type { TenantIntegrations } from "../documents/ports";
+import type { TenantIntegrations } from "../../kernel/documents/ports";
 import type { IntegrationCatalogEntry, OAuthConnectionPublic } from "./ports";
 
 type ConnectionMap = Record<string, { connectionId: string }>;

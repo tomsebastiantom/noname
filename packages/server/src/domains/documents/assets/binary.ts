@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
+import type { AssetVariant } from "../../../kernel/documents/ports";
 import { ServiceUnavailableError } from "../../../kernel/errors/domain-error";
 import { type R2Config, r2ConfigFromEnv } from "../../../platform/r2";
 import { noteSwallowed } from "../../../platform/swallowed";
-import type { AssetVariant } from "../ports";
 import { createR2AssetStorage } from "./r2";
 
 // The documents domain only depends on this port, never on a concrete bucket.

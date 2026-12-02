@@ -1,17 +1,17 @@
 import type { ToolsInput } from "@mastra/core/agent";
 import { Agent } from "@mastra/core/agent";
 import { SpanStatusCode, trace } from "@opentelemetry/api";
+import type {
+  ContentDocumentService,
+  DocumentStorage,
+  LayoutDocumentService,
+} from "../../../kernel/documents/ports";
 import { ServiceUnavailableError, ValidationError } from "../../../kernel/errors/domain-error";
 import type { AIPipeline } from "../../ai-generation/ports";
 import { orchestrateSystemPrompt } from "../../ai-generation/prompts/orchestrate-system";
 import type { AnalyticsService } from "../../analytics/ports";
 import type { AuthorizationPort } from "../../auth/ports";
 import type { LayoutCollabRoomManager } from "../../collab";
-import type {
-  ContentDocumentService,
-  DocumentStorage,
-  LayoutDocumentService,
-} from "../../documents/ports";
 import type { IntegrationsService } from "../../integrations/ports";
 import type { MachineEngine } from "../../machines/ports";
 import type { SecretsService } from "../../secrets/ports";

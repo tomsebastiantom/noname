@@ -1,12 +1,12 @@
 import type { Database } from "../../drizzle";
-import { zitadelProjectId } from "../../platform/zitadel-project-id";
-import { createContentTeamScope } from "../documents/adapters/content-scope";
 import type {
   AssetDocumentService,
   ContentDocumentService,
   DocumentStorage,
   TenantSettingsService,
-} from "../documents/ports";
+} from "../../kernel/documents/ports";
+import type { ContentTeamScopePort } from "../../kernel/documents/ports/content-scope";
+import { zitadelProjectId } from "../../platform/zitadel-project-id";
 import type { CommsContactStorage } from "../notifications/contacts";
 import type { NotificationsService } from "../notifications/ports";
 import { teamRoleAssignments } from "./adapters/zitadel/authorizations";
@@ -23,6 +23,9 @@ import { createAuthService } from "./service";
  * Mixing them made every consumer of a guard depend on the whole domain graph.
  */
 export function createAuthDomain(deps: {
+  /**
+   * The scope service reads its own scope tables, so it needs the handle; what it must not do is build the documents adapter (SRV-C-08).
+   */
   db: Database;
   /** Built by the composition root (`bootstrap.ts`). */
   authorization: AuthorizationPort;
@@ -30,6 +33,8 @@ export function createAuthDomain(deps: {
   assets: AssetDocumentService;
   content: Pick<ContentDocumentService, "findByType">;
   storage: DocumentStorage;
+  /** Chosen by the composition root: a domain may depend on the content-scope port, never on the documents adapter (SRV-C-08). */
+  teams: ContentTeamScopePort;
   notifications?: Pick<NotificationsService, "notify">;
   /** RFC-COMMS-001: user creation writes through to the comms contact. */
   contacts?: Pick<CommsContactStorage, "upsertContact">;
@@ -46,8 +51,8 @@ export function createAuthDomain(deps: {
   const scope = createScopeService({
     db: deps.db,
     storage: deps.storage,
-    // Teams come from the documents domain's adapter, not its table (SRV-C-04).
-    teams: createContentTeamScope(deps.db),
+    // Injected, not constructed: the adapter is the composition root's choice (SRV-C-08).
+    teams: deps.teams,
     tupleWriter: authorization,
     tupleReader: authorization,
     resolveUserStaffRole: async (orgId, userId) => {

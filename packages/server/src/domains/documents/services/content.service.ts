@@ -1,7 +1,11 @@
+import type {
+  AssetDTO,
+  ContentDocumentService,
+  DocumentStorage,
+} from "../../../kernel/documents/ports";
 import { flushEvents } from "../../../platform/aggregate-root";
 import { buildDataPatchPayload, type DocumentOpPayload } from "../document-op-payload";
 import { ContentDocument } from "../entity";
-import type { AssetDTO, ContentDocumentService, DocumentStorage } from "../ports";
 import { contentSearchMeta } from "../shared/content-search-meta";
 import { extractCollectionFromBody } from "../shared/document-collection";
 import { pickLocalizedValue, resolveTenantLocales } from "../shared/locale";

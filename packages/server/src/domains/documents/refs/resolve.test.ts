@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { DocumentDTO, DocumentStorage } from "../ports";
+import type { DocumentDTO, DocumentStorage } from "../../../kernel/documents/ports";
 import { parseRefIdsParam, resolveDocumentRefs, resolveLabelForRow } from "./resolve";
 
 function row(

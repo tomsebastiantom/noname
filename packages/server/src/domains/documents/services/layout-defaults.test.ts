@@ -1,6 +1,6 @@
 import { layoutEntry } from "@noname/layout-defaults";
 import { describe, expect, it } from "vitest";
-import type { CreateLayoutInput, LayoutDTO } from "../ports";
+import type { CreateLayoutInput, LayoutDTO } from "../../../kernel/documents/ports";
 import { documentRow, ORG } from "../test-helpers";
 import { canonicalHash, ensureLayoutDefaults } from "./layout-defaults";
 

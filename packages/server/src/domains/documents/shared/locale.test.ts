@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { DocumentStorage } from "../ports";
+import type { DocumentStorage } from "../../../kernel/documents/ports";
 import { resolveTenantLocales } from "./locale";
 
 function storageWith(settings: { locales: string[]; defaultLocale: string } | null) {

@@ -1,7 +1,7 @@
 import { canJoinTeamEditorSlot, canJoinTeamPublisherSlot, type StaffRole } from "@noname/auth";
+import type { DocumentStorage } from "../../../kernel/documents/ports";
+import type { ContentTeamScopePort } from "../../../kernel/documents/ports/content-scope";
 import { NotFoundError, ValidationError } from "../../../kernel/errors/domain-error";
-import type { ContentTeamScopePort } from "../../documents/adapters/content-scope";
-import type { DocumentStorage } from "../../documents/ports";
 import { normalizeCollectionSlug } from "../../documents/shared/document-collection";
 import type { AuthorizationPort, RelationTuple } from "../ports";
 

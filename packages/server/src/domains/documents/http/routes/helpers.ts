@@ -1,4 +1,4 @@
-import type { LayoutFilters } from "../../ports";
+import type { LayoutFilters } from "../../../../kernel/documents/ports";
 
 export function layoutFiltersFrom(query: Record<string, string | undefined>): LayoutFilters {
   return {

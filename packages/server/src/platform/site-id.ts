@@ -1,5 +1,5 @@
 import { normalizeStoreSlug } from "@noname/shared";
-import type { TenantSettingsService } from "../domains/documents/ports";
+import type { TenantSettingsService } from "../kernel/documents/ports";
 
 /**
  * Reserved slug for the platform operator surface (`platform.localhost`).

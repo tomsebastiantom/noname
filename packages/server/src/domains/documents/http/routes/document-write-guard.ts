@@ -1,8 +1,8 @@
 import type { PermissionKey } from "@noname/auth";
 import type { Context } from "hono";
+import type { DocumentStorage } from "../../../../kernel/documents/ports";
 import { denyUnless, denyUnlessDocumentAccess } from "../../../auth/http/middleware";
 import type { AuthorizationPort } from "../../../auth/ports";
-import type { DocumentStorage } from "../../ports";
 
 /** Platform permission + hybrid Keto when document id is known. */
 export async function denyUnlessDocumentWrite(

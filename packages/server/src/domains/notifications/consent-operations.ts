@@ -1,5 +1,5 @@
+import type { CommsGateMode } from "../../kernel/documents/ports/tenant";
 import { NotFoundError } from "../../kernel/errors/domain-error";
-import type { CommsGateMode } from "../documents/ports/tenant";
 import type { NotificationsStorage } from "./adapters/postgres";
 import type { CommsChannel, ConsentPurpose } from "./contacts";
 import type { CommsGate } from "./gate";

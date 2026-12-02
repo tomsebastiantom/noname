@@ -3,12 +3,12 @@ import type { CapabilityContext } from "@noname/verticals";
 import type { Hono } from "hono";
 import { z } from "zod";
 import { requirePublicActor } from "../../../kernel/auth/public-actor";
+import type { TenantSettingsService } from "../../../kernel/documents/ports";
 import { error, ok } from "../../../kernel/http/respond";
 import { getOrgId, getUserId } from "../../../platform/org";
 import { parseBody } from "../../../platform/parse-body";
 import { noteSwallowed } from "../../../platform/swallowed";
 import { denyUnless } from "../../auth/http/middleware";
-import type { TenantSettingsService } from "../../documents/ports";
 import { type CapabilityIdempotencyStore, hashCapabilityRequest } from "../idempotency";
 import type { CapabilityRegistry } from "../registry";
 

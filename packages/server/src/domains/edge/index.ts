@@ -1,14 +1,14 @@
-import type { AnalyticsService } from "../analytics/ports";
-import type {
-  AudienceExperienceDeliveryService,
-  AudienceMembershipService,
-} from "../audiences/ports";
 import type {
   ContentDocumentService,
   LayoutDocumentService,
   PageTreeService,
   TenantSettingsService,
-} from "../documents/ports";
+} from "../../kernel/documents/ports";
+import type { AnalyticsService } from "../analytics/ports";
+import type {
+  AudienceExperienceDeliveryService,
+  AudienceMembershipService,
+} from "../audiences/ports";
 import type { FlagService } from "../flags/ports";
 import { createEdgeRoutes } from "./http/api";
 import { createEdgeService } from "./service";

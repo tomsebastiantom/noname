@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
+import type { ContentDocumentService, DocumentDTO } from "../../../../kernel/documents/ports";
 import { DEFAULT_TENANT_AUTH } from "../..";
-import type { ContentDocumentService, DocumentDTO } from "../../ports";
 import { isBuiltinLoginProvider } from "./content";
 import { listPublishedAuthProviders, resolveLoginProviders } from "./runtime";
 

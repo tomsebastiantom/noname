@@ -1,5 +1,5 @@
 import { buildContentSearchText } from "@noname/documents";
-import type { ContentTypeSchema } from "../ports";
+import type { ContentTypeSchema } from "../../../kernel/documents/ports";
 
 export function contentSearchMeta(
   schema: ContentTypeSchema,

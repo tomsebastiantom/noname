@@ -1,3 +1,4 @@
+import type { DocumentStorage, TenantSettingsService } from "../../../kernel/documents/ports";
 import {
   AUTH_PROVIDER_CONTENT_TYPE,
   buildGenericOAuthPayload,
@@ -8,7 +9,6 @@ import {
   parseAuthProviderEntryData,
   providerIdFromKey,
 } from "../../documents/contracts";
-import type { DocumentStorage, TenantSettingsService } from "../../documents/ports";
 import { upsertZitadelIdp } from "../adapters/zitadel/management";
 
 /** On publish: push OAuth config to ZITADEL and store the returned IdP id in tenant settings. */

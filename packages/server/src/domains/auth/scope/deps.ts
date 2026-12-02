@@ -1,7 +1,7 @@
 import type { StaffRole } from "@noname/auth";
 import type { Database } from "../../../drizzle";
-import type { ContentTeamScopePort } from "../../documents/adapters/content-scope";
-import type { DocumentStorage } from "../../documents/ports";
+import type { DocumentStorage } from "../../../kernel/documents/ports";
+import type { ContentTeamScopePort } from "../../../kernel/documents/ports/content-scope";
 import type { AuthorizationPort } from "../ports";
 
 export interface ScopeDeps {

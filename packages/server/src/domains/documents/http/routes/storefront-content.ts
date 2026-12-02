@@ -1,16 +1,16 @@
 import { storefrontContentRouteTable } from "@noname/contracts";
 import { Hono } from "hono";
 import { requirePublicActor } from "../../../../kernel/auth/public-actor";
-import { parseWire } from "../../../../kernel/http/parsed-response";
-import { error, notFound, ok } from "../../../../kernel/http/respond";
-import { getOrgId } from "../../../../platform/org";
-import { noteSwallowed } from "../../../../platform/swallowed";
 import type {
   ContentTypeDocumentService,
   DocumentStorage,
   PublicContentSearchField,
   TenantSettingsService,
-} from "../../ports";
+} from "../../../../kernel/documents/ports";
+import { parseWire } from "../../../../kernel/http/parsed-response";
+import { error, notFound, ok } from "../../../../kernel/http/respond";
+import { getOrgId } from "../../../../platform/org";
+import { noteSwallowed } from "../../../../platform/swallowed";
 
 const CONTENT_TYPE_RE = /^[a-z0-9_]{1,64}$/;
 const DEFAULT_PAGE_SIZE = 24;

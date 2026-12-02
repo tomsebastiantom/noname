@@ -5,7 +5,7 @@ import {
   layoutEntry,
   tenantEntriesForSurface,
 } from "@noname/layout-defaults";
-import type { CreateLayoutInput, LayoutDTO } from "../ports";
+import type { CreateLayoutInput, LayoutDTO } from "../../../kernel/documents/ports";
 
 export interface LayoutDefaultsReport {
   created: string[];

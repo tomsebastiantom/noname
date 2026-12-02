@@ -33,7 +33,7 @@ import {
 } from "./domains/capabilities";
 import { createCollabDomain } from "./domains/collab";
 import { createCollabAutomergeChunkStore } from "./domains/collab/collab-automerge-chunk-store";
-import { createStorefrontContentRoutes } from "./domains/documents";
+import { createContentTeamScope, createStorefrontContentRoutes } from "./domains/documents";
 import { createPostgresDocumentStorage } from "./domains/documents/adapters/postgres";
 import { createAssetStorage } from "./domains/documents/assets/binary";
 import { ensureLayoutDefaults } from "./domains/documents/services/layout-defaults";
@@ -279,6 +279,7 @@ export async function createApp(): Promise<Hono> {
   });
 
   const auth = createAuthDomain({
+    teams: createContentTeamScope(db),
     authorization,
     audit: async (input) => {
       await evidence.service.audit({

@@ -1,5 +1,5 @@
 import { iconUrlFromAsset } from "@noname/documents";
-import type { AssetDocumentService, MediaRef } from "../documents/ports";
+import type { AssetDocumentService, MediaRef } from "../../kernel/documents/ports";
 
 /** Resolve stored media refs to public icon URLs for GET /auth/config. */
 export async function resolveProviderIconUrls(

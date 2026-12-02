@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { TenantSettingsService, TenantSettingsView } from "../documents/ports";
+import type { TenantSettingsService, TenantSettingsView } from "../../kernel/documents/ports";
 import type { ClientBundleRef } from "../release/ports";
 import type { CatalogBuildStore } from "./adapters/build-store";
 import type { TenantManifest } from "./ports";

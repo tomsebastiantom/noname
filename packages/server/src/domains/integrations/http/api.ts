@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import type { TenantSettingsService } from "../../documents/ports";
+import type { TenantSettingsService } from "../../../kernel/documents/ports";
 import type { IntegrationOAuthPort, IntegrationsService } from "../ports";
 import { registerIntegrationsCommsRoutes } from "./routes/comms";
 import { registerIntegrationsLlmRoutes } from "./routes/llm";

@@ -1,6 +1,6 @@
 import { type CommsProviderName, isCommsProviderName } from "@noname/contracts";
+import type { TenantSettingsService } from "../../kernel/documents/ports";
 import type { LLMProvider } from "../ai-generation/ports";
-import type { TenantSettingsService } from "../documents/ports";
 import type {
   CommsCredentials,
   GetOrgSecretInput,

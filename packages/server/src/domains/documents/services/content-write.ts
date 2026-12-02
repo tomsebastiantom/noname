@@ -1,6 +1,10 @@
+import type {
+  ContentTypeSchema,
+  DocumentDTO,
+  DocumentStorage,
+} from "../../../kernel/documents/ports";
 import { NotFoundError, ValidationError } from "../../../kernel/errors/domain-error";
 import { deepClone } from "../merge";
-import type { ContentTypeSchema, DocumentDTO, DocumentStorage } from "../ports";
 import { documentIdFromRef } from "../refs";
 import { resolveTenantLocales } from "../shared/locale";
 import { type SettingsReader, storageSettingsReader } from "../shared/settings-reader";

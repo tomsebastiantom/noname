@@ -1,6 +1,11 @@
+import type {
+  DocumentStorage,
+  PageDTO,
+  PageTreeDTO,
+  PageTreeService,
+} from "../../../kernel/documents/ports";
 import { eventBus } from "../../../platform/event-bus";
 import { PageEvents, PageTreeEvents } from "../events";
-import type { DocumentStorage, PageDTO, PageTreeDTO, PageTreeService } from "../ports";
 import { isPublished } from "../shared/document-status";
 import { type SettingsReader, storageSettingsReader } from "../shared/settings-reader";
 import { DEFAULT_DEFAULT_LOCALE } from "./constants";

@@ -5,9 +5,9 @@ import {
   validateFormDefinition,
   validatePublishableForm,
 } from "@noname/documents";
+import type { DocumentDTO, DocumentStorage } from "../../kernel/documents/ports";
 import { ConflictError, NotFoundError, ValidationError } from "../../kernel/errors/domain-error";
 import { slugify } from "../../platform/utils/slugify";
-import type { DocumentDTO, DocumentStorage } from "../documents/ports";
 import {
   type CreateFormInput,
   FORM_DOCUMENT_TYPE,

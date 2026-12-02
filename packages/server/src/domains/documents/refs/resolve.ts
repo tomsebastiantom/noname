@@ -6,7 +6,7 @@ import type {
   DocumentDTO,
   DocumentEnvironment,
   DocumentStorage,
-} from "../ports";
+} from "../../../kernel/documents/ports";
 
 export interface ResolvedDocumentRef {
   documentId: string;

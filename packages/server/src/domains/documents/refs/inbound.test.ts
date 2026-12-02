@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { DocumentDTO } from "../ports";
+import type { DocumentDTO } from "../../../kernel/documents/ports";
 import { findInboundRefsInDocument } from "./inbound";
 
 function doc(id: string, type: string, data: Record<string, unknown>): DocumentDTO {

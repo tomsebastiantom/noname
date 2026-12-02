@@ -1,11 +1,11 @@
 import { PERMISSIONS } from "@noname/auth";
 import { Hono } from "hono";
+import type { TenantSettingsService } from "../../../kernel/documents/ports";
 import { error, notFound, ok } from "../../../kernel/http/respond";
 import { getOrgId, getUserId } from "../../../platform/org";
 import { resolveSiteIdToOrgId } from "../../../platform/site-id";
 import { noteSwallowed } from "../../../platform/swallowed";
 import { isAudienceKey } from "../../audiences/audience-key";
-import type { TenantSettingsService } from "../../documents/ports";
 import { readPreviewSession } from "../../preview";
 import type { EdgeService } from "../ports";
 import { resolveSchemaPermissions } from "./schema-permissions";

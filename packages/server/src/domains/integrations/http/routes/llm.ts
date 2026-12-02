@@ -1,12 +1,12 @@
 import { PERMISSIONS } from "@noname/auth";
 import type { Hono } from "hono";
 import { z } from "zod";
+import type { TenantSettingsService } from "../../../../kernel/documents/ports";
 import { notFound, ok } from "../../../../kernel/http/respond";
 import { assertActingOrg } from "../../../../platform/acting-org";
 import { parseBody } from "../../../../platform/parse-body";
 import { resolveRouteOrgId } from "../../../../platform/site-id";
 import { requireHumanPermission } from "../../../auth/http/middleware";
-import type { TenantSettingsService } from "../../../documents/ports";
 import type { IntegrationsService } from "../../ports";
 
 const llmUpdateSchema = z.object({

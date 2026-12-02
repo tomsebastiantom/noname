@@ -1,8 +1,13 @@
 import { urlFromStorageKey } from "@noname/documents";
+import type {
+  AssetDocumentService,
+  AssetDTO,
+  DocumentStorage,
+  UploadAssetInput,
+} from "../../../kernel/documents/ports";
 import { eventBus } from "../../../platform/event-bus";
 import { enrichAssetUrls, validateAssetMime } from "../assets/enrich";
 import { AssetEvents } from "../events";
-import type { AssetDocumentService, AssetDTO, DocumentStorage, UploadAssetInput } from "../ports";
 import { requireAssetDocument } from "./document-guards";
 
 function emitAssetProcessed(orgId: string, id: string, mimeType: string): void {

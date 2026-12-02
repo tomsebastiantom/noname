@@ -1,4 +1,11 @@
 import { LAYOUT_CATALOGUE_VERSION, type LayoutDefault, layoutEntry } from "@noname/layout-defaults";
+import type {
+  DocumentDTO,
+  DocumentStorage,
+  LayoutDocumentService,
+  LayoutDTO,
+  ResolvedLayout,
+} from "../../../kernel/documents/ports";
 import { ConflictError, ValidationError } from "../../../kernel/errors/domain-error";
 import { flushEvents } from "../../../platform/aggregate-root";
 import {
@@ -8,13 +15,6 @@ import {
 } from "../document-op-payload";
 import { LayoutDocument } from "../entity";
 import { applyOverrides, deepClone } from "../merge";
-import type {
-  DocumentDTO,
-  DocumentStorage,
-  LayoutDocumentService,
-  LayoutDTO,
-  ResolvedLayout,
-} from "../ports";
 import { isPublished } from "../shared/document-status";
 import { requireLayoutDocument, requirePublishedLayout } from "./document-guards";
 import {

@@ -1,6 +1,6 @@
 import type { WriteAudit } from "@noname/auth";
 import type { ContentTypeSchema } from "@noname/documents";
-import type { DocumentOpPayload } from "../document-op-payload";
+import type { DocumentOpPayload } from "../../../domains/documents/document-op-payload";
 import type { DocumentDTO, DocumentEnvironment, DocumentOpDTO } from "./common";
 import type { ContentSnapshotDTO, ContentTypeDTO } from "./content";
 import type { DocumentFilters, PublishedContentFilters } from "./content-queries";

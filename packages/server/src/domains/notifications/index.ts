@@ -1,5 +1,5 @@
+import type { ContentDocumentService, TenantSettingsService } from "../../kernel/documents/ports";
 import { injectTraceCarrier } from "../../platform/bullmq-trace";
-import type { ContentDocumentService, TenantSettingsService } from "../documents/ports";
 import type { SecretsService } from "../secrets/ports";
 import type { NotificationsStorage } from "./adapters/postgres";
 import { createAdmission } from "./admission";

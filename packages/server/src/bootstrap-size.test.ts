@@ -15,7 +15,13 @@ const BOOTSTRAP = path.resolve(__dirname, "bootstrap.ts");
  * commit that removes the last `documents/schema` import (`scope/collections.ts`)** — a ratchet that only ever shrinks needs its exceptions stated where they
  * can be seen, or the number stops meaning anything.
  */
-const MAX_LINES = 752;
+const MAX_LINES = 753;
+
+/**
+ * Measured 2026-12-02. Raised from 752 to 753 once, deliberately: `SRV-C-08` stage 3 makes the composition root build the documents content-scope adapter
+ * (`createAuthDomain` takes the port instead of constructing it), which costs exactly one line here and removes a domain→adapter dependency. **It must come back to
+ * ≤752 in the commit that extracts the auth wiring into its own route module**, the same way the previous raise is tied to its removal commit.
+ */
 
 /** Measured 2026-12-02: two mounts moved to `routes/platform-audit.ts` from 33. */
 const MAX_ROUTE_MOUNTS = 13;

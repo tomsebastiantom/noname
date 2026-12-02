@@ -1,4 +1,4 @@
-import type { DocumentDTO } from "../ports";
+import type { DocumentDTO } from "../../../kernel/documents/ports";
 import { documentIdFromRef } from "./parse";
 
 export interface InboundRefHit {

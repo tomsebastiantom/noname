@@ -5,7 +5,7 @@ import type {
   DocumentFilters,
   DocumentStorage,
   DocumentType,
-} from "../documents/ports";
+} from "../../kernel/documents/ports";
 
 /**
  * Purpose-built in-memory DocumentStorage for the forms domain tests.

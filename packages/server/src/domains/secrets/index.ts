@@ -1,5 +1,5 @@
+import type { TenantSettingsService } from "../../kernel/documents/ports";
 import { createLLMProvider, createLLMProviderForApiKey } from "../ai-generation";
-import type { TenantSettingsService } from "../documents/ports";
 import type { SecretStorePort } from "./ports";
 import { createSecretsService } from "./service";
 

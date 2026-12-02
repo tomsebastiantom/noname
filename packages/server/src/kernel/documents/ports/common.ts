@@ -1,5 +1,5 @@
 import type { ContentFieldSchema, ContentTypeSchema, FieldType } from "@noname/documents";
-import type { ContentEntryRef, MediaRef } from "../refs";
+import type { ContentEntryRef, MediaRef } from "../../../domains/documents/refs";
 
 // Unified documents domain ports.
 //

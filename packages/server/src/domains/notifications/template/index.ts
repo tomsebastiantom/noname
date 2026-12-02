@@ -1,4 +1,4 @@
-import type { TenantSettingsService } from "../../documents/ports";
+import type { TenantSettingsService } from "../../../kernel/documents/ports";
 import type { CommsChannel } from "../contacts";
 
 /**

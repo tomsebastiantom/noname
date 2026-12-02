@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type {
+  DocumentStorage,
+  TenantSettingsDTO,
+  TenantSettingsUpsert,
+} from "../../../kernel/documents/ports";
 import { eventBus } from "../../../platform/event-bus";
 import { TenantSettingsEvents } from "../events";
-import type { DocumentStorage, TenantSettingsDTO, TenantSettingsUpsert } from "../ports";
 import { DEFAULT_TENANT_AUTH } from "../tenant/auth-config";
 import {
   createTenantSettingsService,

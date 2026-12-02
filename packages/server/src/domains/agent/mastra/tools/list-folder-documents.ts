@@ -1,7 +1,7 @@
 import { createTool } from "@mastra/core/tools";
 import { z } from "zod";
+import type { DocumentDTO, DocumentStorage } from "../../../../kernel/documents/ports";
 import type { AuthorizationPort } from "../../../auth/ports";
-import type { DocumentDTO, DocumentStorage } from "../../../documents/ports";
 import type { AgentRunContext } from "../context";
 import { agentCanViewCollection } from "../scope";
 

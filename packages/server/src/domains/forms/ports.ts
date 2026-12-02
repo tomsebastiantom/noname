@@ -1,5 +1,5 @@
 import type { FormDefinition } from "@noname/documents";
-import type { DocumentStatus } from "../documents/ports";
+import type { DocumentStatus } from "../../kernel/documents/ports";
 
 /**
  * Forms domain — the authoring + lifecycle half of the form builder.

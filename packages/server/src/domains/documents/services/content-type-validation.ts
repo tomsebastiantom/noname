@@ -1,5 +1,5 @@
+import type { ContentTypeSchema } from "../../../kernel/documents/ports";
 import { ValidationError } from "../../../kernel/errors/domain-error";
-import type { ContentTypeSchema } from "../ports";
 
 export function validateContentTypeName(name: string): void {
   if (!name || !/^[a-z0-9_]+$/.test(name)) {

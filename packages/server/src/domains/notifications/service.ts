@@ -1,4 +1,10 @@
 import type { Queue } from "bullmq";
+import type {
+  CommsGateMode,
+  ContentDocumentService,
+  TenantIntegrations,
+  TenantSettingsService,
+} from "../../kernel/documents/ports";
 import {
   ConflictError,
   NotFoundError,
@@ -7,12 +13,6 @@ import {
 } from "../../kernel/errors/domain-error";
 import { injectTraceCarrier } from "../../platform/bullmq-trace";
 import { broadcast, userTopic } from "../../platform/sse-manager";
-import type {
-  CommsGateMode,
-  ContentDocumentService,
-  TenantIntegrations,
-  TenantSettingsService,
-} from "../documents/ports";
 import type { SecretsService } from "../secrets/ports";
 import type { NotificationsStorage } from "./adapters/postgres";
 import { toDeliveryDTO, toDeliveryEventDTO, toInboxItemDTO } from "./adapters/postgres";

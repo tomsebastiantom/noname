@@ -1,6 +1,6 @@
 import { PERMISSIONS } from "@noname/auth";
 import type { Context } from "hono";
-import type { TenantSettingsService } from "../../../documents/ports";
+import type { TenantSettingsService } from "../../../../kernel/documents/ports";
 import type { AuthService } from "../../ports";
 import { requirePermission } from "../guards";
 

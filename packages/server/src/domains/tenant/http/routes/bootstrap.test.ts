@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
-import type { TenantSettingsService, TenantSettingsView } from "../../../documents/ports";
+import type { TenantSettingsService, TenantSettingsView } from "../../../../kernel/documents/ports";
 import type { TenantCatalogService } from "../../ports";
 import { registerTenantBootstrapRoutes } from "./bootstrap";
 

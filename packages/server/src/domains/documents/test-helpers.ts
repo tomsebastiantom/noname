@@ -1,4 +1,9 @@
-import type { ContentTypeDTO, DocumentDTO, DocumentStorage, TenantSettingsDTO } from "./ports";
+import type {
+  ContentTypeDTO,
+  DocumentDTO,
+  DocumentStorage,
+  TenantSettingsDTO,
+} from "../../kernel/documents/ports";
 import { DEFAULT_TENANT_AUTH } from "./tenant/auth-config";
 
 export const ORG = "org-1";

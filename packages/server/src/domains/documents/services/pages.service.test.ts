@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { DocumentDTO, DocumentStorage } from "../../../kernel/documents/ports";
 import { eventBus } from "../../../platform/event-bus";
 import { PageEvents, PageTreeEvents } from "../events";
-import type { DocumentDTO, DocumentStorage } from "../ports";
 import { documentRow, ORG } from "../test-helpers";
 import { createPagesService } from "./pages.service";
 

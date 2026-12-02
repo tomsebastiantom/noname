@@ -8,10 +8,10 @@ import {
   serializeCollabAgentTaskServerMessage,
   serializeCollabPresenceServerMessage,
 } from "@noname/documents";
+import type { LayoutDocumentService } from "../../kernel/documents/ports";
 import { NotFoundError, ValidationError } from "../../kernel/errors/domain-error";
 import { noteSwallowed } from "../../platform/swallowed";
 import { validateSpec } from "../documents";
-import type { LayoutDocumentService } from "../documents/ports";
 import {
   type AutomergeSpecDoc,
   applyLocalSpecToDraft,

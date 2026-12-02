@@ -4,7 +4,7 @@ import type {
   ContentTypeDocumentService,
   DocumentStorage,
   TenantSettingsService,
-} from "../../ports";
+} from "../../../../kernel/documents/ports";
 import { createStorefrontContentRoutes } from "./storefront-content";
 
 const PUBLIC_KEY = "store-key-for-org-1";

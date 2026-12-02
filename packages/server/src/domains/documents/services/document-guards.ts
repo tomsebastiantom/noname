@@ -1,5 +1,5 @@
+import type { DocumentDTO, DocumentStorage } from "../../../kernel/documents/ports";
 import { NotFoundError } from "../../../kernel/errors/domain-error";
-import type { DocumentDTO, DocumentStorage } from "../ports";
 import { isPublished } from "../shared/document-status";
 
 export async function requireAssetDocument(

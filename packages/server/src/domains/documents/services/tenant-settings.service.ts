@@ -1,9 +1,13 @@
 import { createHash, randomBytes } from "node:crypto";
 import { assertValidStoreSlug, normalizeStoreSlug } from "@noname/shared";
+import type {
+  DocumentStorage,
+  TenantSettingsService,
+  TenantSettingsView,
+} from "../../../kernel/documents/ports";
 import { ValidationError } from "../../../kernel/errors/domain-error";
 import { eventBus } from "../../../platform/event-bus";
 import { TenantSettingsEvents } from "../events";
-import type { DocumentStorage, TenantSettingsService, TenantSettingsView } from "../ports";
 import { defaultTenantSettings } from "./tenant-defaults";
 
 /** Publishable key (`pk_test_*` / `pk_live_*`) — public by design. */
