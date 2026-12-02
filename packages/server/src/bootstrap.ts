@@ -3,7 +3,7 @@ import {
   createCommerceContribution,
   createCommerceMachineGuards,
 } from "@noname/verticals/commerce";
-import { and, eq, gt, inArray, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import { Hono } from "hono";
 import type { DomainEventName } from "./domain-events";
 import { createAgentDomain } from "./domains/agent";
@@ -37,7 +37,6 @@ import { createCollabAutomergeChunkStore } from "./domains/collab/collab-automer
 import { createStorefrontContentRoutes } from "./domains/documents";
 import { createPostgresDocumentStorage } from "./domains/documents/adapters/postgres";
 import { createAssetStorage } from "./domains/documents/assets/binary";
-import { documents as documentsTable } from "./domains/documents/schema";
 import { ensureLayoutDefaults } from "./domains/documents/services/layout-defaults";
 import { verifyAuditChains } from "./domains/evidence/chain-verify";
 import {
@@ -82,9 +81,6 @@ import { createTenantProvisioningDomain } from "./domains/tenant-registry/provis
 import { createTenantProvisioningStore } from "./domains/tenant-registry/provisioning/adapters/postgres";
 import { createZitadelProvisioner } from "./domains/tenant-registry/provisioning/adapters/zitadel";
 import { enqueueProvisioning } from "./domains/tenant-registry/provisioning/queue";
-import { tenantProvisioning as tenantProvisioningTable } from "./domains/tenant-registry/provisioning/schema";
-import { type PurgeState, purgeComplete, runPurgeSaga } from "./domains/tenant-registry/purge-saga";
-import { tenantDirectory as tenantDirectoryTable } from "./domains/tenant-registry/schema";
 import { registerWebhookOutboundRouter } from "./domains/webhooks";
 import {
   createWorkflowPostgresStore,
@@ -133,7 +129,8 @@ import { mountNotificationRoutes } from "./routes/notifications";
 import { createPlatformCredentials, mountPlatformAuditRoutes } from "./routes/platform-audit";
 import { mountPlatformTenantRoutes } from "./routes/platform-tenants";
 import { createSchedules } from "./routes/schedules";
-import { claimPurgeStep, readPurgeState, writePurgeState } from "./routes/tenant-purge-state";
+import { createTenantPurge } from "./routes/tenant-purge";
+import { readPurgeState } from "./routes/tenant-purge-state";
 import { mountWebhookRoutes } from "./routes/webhooks";
 
 /**
@@ -488,87 +485,12 @@ export async function createApp(): Promise<Hono> {
    * documents delete in batches recording their last id, "the IdP org is already gone" counts as success (the case that used to wedge a
    * purge that died after the irreversible step), and the audit entry is written before the directory row disappears.
    */
-  async function purgeTenant(
-    orgId: string,
-    actorId: string,
-  ): Promise<{ purged: boolean; state: PurgeState | null }> {
-    const entry = await tenantDirectory.service.get(orgId);
-    if (!entry) return { purged: false, state: null };
-    if (entry.status !== "deleted") {
-      throw new ConflictError(
-        `Tenant ${orgId} must be deleted before it can be purged (is ${entry.status})`,
-        { orgId },
-      );
-    }
-
-    const state = await runPurgeSaga(orgId, actorId, {
-      now: () => new Date(),
-      readState: (orgId) => readPurgeState(db, orgId),
-      writeState: (orgId, state) => writePurgeState(db, orgId, state),
-      claimStep: (orgId, step) => claimPurgeStep(db, orgId, step),
-      deleteDocumentsBatch: async (tenantOrgId, afterId, limit) => {
-        const rows = await db
-          .select({ id: documentsTable.id })
-          .from(documentsTable)
-          .where(
-            afterId === null
-              ? eq(documentsTable.orgId, tenantOrgId)
-              : and(eq(documentsTable.orgId, tenantOrgId), gt(documentsTable.id, afterId)),
-          )
-          .orderBy(documentsTable.id)
-          .limit(limit);
-        if (rows.length === 0) return { deleted: 0, lastId: afterId };
-        const lastId = rows[rows.length - 1]?.id ?? afterId;
-        await db.delete(documentsTable).where(
-          inArray(
-            documentsTable.id,
-            rows.map((row) => row.id),
-          ),
-        );
-        return { deleted: rows.length, lastId };
-      },
-      deleteIdpOrg: (tenantOrgId) => deleteZitadelOrg(tenantOrgId),
-      isGone: (cause) =>
-        /already gone|not found|\b(404|410)\b/i.test(
-          cause instanceof Error ? cause.message : String(cause),
-        ),
-      // The control-plane steps delete and record `done` in one transaction, and the transaction lives here rather than being handed
-      // to the saga as a callback: every other adapter in this repo owns its own.
-      commitControlStep: async (tenantOrgId, step, state) =>
-        db.transaction(async (tx) => {
-          await tx
-            .update(tenantDirectoryTable)
-            .set({ purgeState: state as unknown as Record<string, unknown> })
-            .where(eq(tenantDirectoryTable.orgId, tenantOrgId));
-          if (step === "provisioning") {
-            await tx
-              .delete(tenantProvisioningTable)
-              .where(eq(tenantProvisioningTable.orgId, tenantOrgId));
-          } else {
-            await tx
-              .delete(tenantDirectoryTable)
-              .where(eq(tenantDirectoryTable.orgId, tenantOrgId));
-          }
-        }),
-      audit: async ({ orgId: tenantOrgId, actorId: purgeActor, slug }) => {
-        // Platform stream: the tenant's own stream is what is being removed.
-        const platformOrgId = process.env.PLATFORM_ORG_ID?.trim();
-        if (!platformOrgId) return;
-        await evidence.service.audit({
-          orgId: platformOrgId,
-          action: "platform.tenant.purged",
-          actorType: "service",
-          actorId: purgeActor,
-          subjectType: "platform.tenant",
-          subjectId: tenantOrgId,
-          metadata: { slug },
-        });
-      },
-      slug: async () => entry.slug,
-    });
-
-    return { purged: purgeComplete(state), state };
-  }
+  const purgeTenant = createTenantPurge({
+    db,
+    getEntry: (orgId) => tenantDirectory.service.get(orgId),
+    evidence: evidence.service,
+    deleteIdpOrg: deleteZitadelOrg,
+  });
 
   /** Read the recorded purge progress, or null when none started. */
 
