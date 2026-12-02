@@ -1,8 +1,8 @@
 import { eventBus } from "../../platform/event-bus";
 import { transitionRelayRepublished } from "../../platform/metrics";
-import { noteSwallowed } from "../../platform/swallowed";
+import { createRelayLoop, positiveEnvMs } from "../../platform/relay/loop";
 import { MachineEvents } from "./events";
-import type { MachineStorage } from "./ports";
+import type { MachineStorage, PendingTransition } from "./ports";
 
 /**
  * Re-publishes committed transitions whose event never went out.
@@ -37,10 +37,7 @@ const DEFAULT_SETTLE_MS = 30_000;
 const DEFAULT_BATCH = 100;
 
 function positiveEnv(name: string, fallback: number): number {
-  const raw = process.env[name];
-  if (!raw) return fallback;
-  const parsed = Number(raw);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+  return positiveEnvMs(name, fallback);
 }
 
 /** How often the relay looks for undelivered transitions. `MACHINE_TRANSITION_RELAY_INTERVAL_MS`. */
@@ -72,34 +69,22 @@ export function createTransitionRelay(
   storage: MachineStorage,
   options: { intervalMs?: number; settleMs?: number; batchSize?: number } = {},
 ): TransitionRelay {
-  const intervalMs = options.intervalMs ?? transitionRelayIntervalMs();
-  const settleMs = options.settleMs ?? transitionRelaySettleMs();
-  const batchSize = options.batchSize ?? transitionRelayBatchSize();
+  return createRelayLoop<PendingTransition>({
+    name: "machines",
+    intervalMs: options.intervalMs ?? transitionRelayIntervalMs(),
+    settleMs: options.settleMs ?? transitionRelaySettleMs(),
+    batchSize: options.batchSize ?? transitionRelayBatchSize(),
+    fetchDue: (olderThan, limit) => storage.listUnpublishedTransitions(limit, olderThan),
 
-  let timer: ReturnType<typeof setInterval> | null = null;
-  let inFlight: Promise<number> | null = null;
+    // A row with no orgId cannot be routed: it predates the column. Publishing it would deliver an event no subscriber can attribute to a tenant, so it is
+    // marked and skipped rather than retried forever.
+    skip: (transition) => !transition.orgId,
 
-  async function runOnce(now = new Date()): Promise<number> {
-    const olderThan = new Date(now.getTime() - settleMs);
-    const pending = await storage.listUnpublishedTransitions(batchSize, olderThan);
-    let published = 0;
-
-    for (const transition of pending) {
-      // A row with no orgId cannot be routed; it predates the column. Publishing it would deliver an
-      // event no subscriber can attribute to a tenant, so mark it and move on rather than looping on it
-      // forever.
-      if (!transition.orgId) {
-        if (transition.revision !== null) {
-          await storage.markTransitionPublished(transition.instanceId, transition.revision);
-        }
-        continue;
-      }
-
-      // Awaited on purpose: this loop exists for durability, so it must observe whether the publish
-      // succeeded. Marking after a failed publish would silently lose the event — the exact bug the
-      // relay is here to prevent.
+    async deliver(transition) {
+      // Awaited on purpose: this loop exists for durability, so it must observe whether the publish succeeded. Marking after a failed publish would
+      // silently lose the event — the exact bug the relay is here to prevent.
       await eventBus.publish(MachineEvents.TRANSITION, {
-        orgId: transition.orgId,
+        orgId: transition.orgId as string,
         instanceId: transition.instanceId,
         event: transition.event,
         fromState: transition.fromState,
@@ -107,51 +92,17 @@ export function createTransitionRelay(
         params: transition.params,
         revision: transition.revision ?? undefined,
       });
+    },
 
-      // Only mark after a successful publish. A throw above leaves the row unpublished and it is
-      // retried on the next pass — the whole point of the marker.
+    async markDelivered(transition) {
       if (transition.revision !== null) {
         await storage.markTransitionPublished(transition.instanceId, transition.revision);
       }
-      published += 1;
-    }
-
-    if (published > 0) {
-      transitionRelayRepublished.inc(published);
-      console.info(`[machines] relay republished ${published} undelivered transition(s)`);
-    }
-    return published;
-  }
-
-  return {
-    runOnce,
-
-    start() {
-      if (timer) return;
-      timer = setInterval(() => {
-        // Never overlap passes: a slow database would otherwise queue them up.
-        if (inFlight) return;
-        inFlight = runOnce()
-          .catch((error: unknown) => {
-            console.error("[machines] transition relay pass failed", error);
-            return 0;
-          })
-          .finally(() => {
-            inFlight = null;
-          });
-      }, intervalMs);
-      // Don't hold the process open just for the relay.
-      timer.unref?.();
     },
 
-    async stop() {
-      if (timer) {
-        clearInterval(timer);
-        timer = null;
-      }
-      // Let an in-flight pass finish so a shutdown does not abandon a half-marked batch.
-      await inFlight?.catch((cause) => noteSwallowed("machines.relay-inflight", cause));
-      inFlight = null;
+    onDelivered(count) {
+      transitionRelayRepublished.inc(count);
+      console.info(`[machines] relay republished ${count} undelivered transition(s)`);
     },
-  };
+  });
 }
