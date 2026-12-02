@@ -8,10 +8,9 @@ import { describe, expect, it } from "vitest";
  * The six entries below are `import type` only, so no domain code can run from the kernel. They are ports that name domain types which have not moved yet, and the
  * test fails both when one is added and when one is removed — the list can only shrink on purpose.
  */
-const TYPE_ONLY_DEBT = [
-  // The last one: the agent registry resolver names the row type its own adapter returns. Moving it means the kernel owning an agent storage row shape, which is a
-  // design question rather than a move — recorded here so it is a named debt, not an invisible one.
-  "kernel/auth/agent-registry-resolver.ts -> ../../domains/agent/adapters/registry-postgres",
+const TYPE_ONLY_DEBT: string[] = [
+  // Empty on purpose: the last entry (the agent registry row shape) was paid by moving the
+  // type into the kernel as a port, so the kernel now depends on nothing in a domain.
 ];
 
 function sourceFiles(dir: string): string[] {

@@ -1,18 +1,11 @@
 import { and, eq } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
+// The shape is a kernel port (SRV-C-08): the guard asks for these fields, and this adapter's rows must satisfy them. Re-exported for the domain's own callers.
+import type { RegisteredAgentRow } from "../../../kernel/auth/agent-registry-resolver";
 import { NotFoundError, ValidationError } from "../../../kernel/errors/domain-error";
 import { agentTokenGrants, registeredAgents } from "../schema";
 
-export interface RegisteredAgentRow {
-  id: string;
-  orgId: string;
-  slug: string;
-  label: string;
-  ownerUserId: string;
-  zitadelAgentUserId: string | null;
-  allowedTools: string[];
-  createdAt: Date;
-}
+export type { RegisteredAgentRow };
 
 function normalizeSlug(raw: string): string {
   const slug = raw.trim().toLowerCase();
