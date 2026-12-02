@@ -12,6 +12,8 @@
  * Fails **open** on infrastructure errors, like admission and the breaker: a Redis outage must not
  * silently stop marketing for everyone.
  */
+
+import { noteSwallowed } from "../../platform/swallowed";
 import type { Counter } from "./admission";
 
 export interface FatigueDecision {
@@ -51,7 +53,8 @@ export function createFatigueCap(deps: { counter: Counter; limit?: number }): Fa
     try {
       const count = await deps.counter.increment(key, 48 * 60 * 60 * 1000);
       return { allowed: count <= limit, count, limit };
-    } catch {
+    } catch (cause) {
+      noteSwallowed("notifications.fatigue-store", cause);
       return { allowed: true, count: 0, limit };
     }
   };

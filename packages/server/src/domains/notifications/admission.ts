@@ -8,6 +8,8 @@
  * Fail-open on infrastructure errors: a Redis outage must not stop password resets. The alternative
  * (fail-closed) turns a cache failure into a communications outage.
  */
+
+import { noteSwallowed } from "../../platform/swallowed";
 import type { CommsLane } from "./queue";
 
 export type AdmissionDecision = { ok: true } | { ok: false; retryAfterMs: number };
@@ -46,7 +48,8 @@ export function createAdmission(deps: {
       if (count <= limit) return { ok: true };
       // Retry inside the next window rather than at its end: a delayed job is a job that still sends.
       return { ok: false, retryAfterMs: Math.ceil(limits.windowMs / 2) };
-    } catch {
+    } catch (cause) {
+      noteSwallowed("notifications.admission-store", cause);
       return { ok: true };
     }
   };

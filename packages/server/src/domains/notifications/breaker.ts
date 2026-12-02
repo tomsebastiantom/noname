@@ -1,3 +1,4 @@
+import { noteSwallowed } from "../../platform/swallowed";
 /**
  * Circuit breaker per (org, provider) — RFC-COMMS-001 §5.4.
  *
@@ -39,7 +40,8 @@ export function createBreaker(deps: {
     async isOpen(orgId, provider) {
       try {
         return (await store.read(key(orgId, provider))) >= threshold;
-      } catch {
+      } catch (cause) {
+        noteSwallowed("notifications.breaker-read", cause);
         return false;
       }
     },
@@ -47,16 +49,18 @@ export function createBreaker(deps: {
     async recordFailure(orgId, provider) {
       try {
         await store.increment(key(orgId, provider), cooldownMs);
-      } catch {
+      } catch (cause) {
         // Best-effort: the send already failed; the breaker is an optimisation, not a guarantee.
+        noteSwallowed("notifications.breaker-increment", cause);
       }
     },
 
     async reset(orgId, provider) {
       try {
         await store.clear(key(orgId, provider));
-      } catch {
+      } catch (cause) {
         // Same reasoning.
+        noteSwallowed("notifications.breaker-clear", cause);
       }
     },
   };

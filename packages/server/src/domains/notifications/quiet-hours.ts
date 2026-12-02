@@ -1,3 +1,4 @@
+import { noteSwallowed } from "../../platform/swallowed";
 /**
  * Quiet hours (RFC-COMMS-003 §6).
  *
@@ -26,7 +27,8 @@ export function localHourIn(timeZone: string, date: Date): number | null {
     const hour = parts.find((part) => part.type === "hour")?.value;
     if (!hour) return null;
     return Number(hour) % 24;
-  } catch {
+  } catch (cause) {
+    noteSwallowed("notifications.quiet-hours", cause);
     return null;
   }
 }
