@@ -120,3 +120,23 @@ compile error and is not one.
 
 The sidebar browser answered nothing again (four attempts over two rounds: `browser_tabs`, `browser_page`, `browser_control open`), so the UI walk stays
 outstanding. This round establishes that the artifacts build; it does not establish that the UI renders.
+
+
+## 2026-12-02 — a guard that was written and withdrawn (SRV-C-04 follow-up)
+
+Two rounds ago a commit closed `SRV-C-04` in the tree and left its row `PARTIAL`; the script had thrown before the register write, and the follow-up commit staged
+only code. It was caught by **reading the register**, not by a test.
+
+So I wrote the test: *if a row's evidence announces a closure, its status must be FIXED*. Against the real register it flagged five rows, and four were correct:
+
+| row | why it is honest |
+|---|---|
+| `SRV-ID-02` | closed part **(a)** with a closure marker, still carries `Remaining:` for part (b) |
+| `LAY-06`, `SRV-C-09`, `SRV-CM-04`, `SRV-ID-07` | FIXED, quoting historical `Remaining:` text while describing what changed |
+
+The convention is therefore **not** "one closure marker ⇒ row closed", and a guard built on my assumption would either force five honest rows to be rewritten or cry
+wolf. A guard that produces false reds gets ignored, and then the real failure passes unnoticed — strictly worse than no guard.
+
+**Withdrawn, with the rule it leaves behind:** a status flip and its evidence ship **in the same commit**, and a stale row is caught by reading the register after the
+commit rather than by trusting a script's success message. If this is ever automated, the register needs a machine-readable closure field first — not a regex over
+prose.
