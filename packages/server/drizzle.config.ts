@@ -2,6 +2,7 @@ import { defineConfig } from "drizzle-kit";
 
 export default defineConfig({
   schema: [
+    "./src/kernel/outbox/schema.ts",
     "./src/domains/documents/schema.ts",
     "./src/domains/evidence/schema.ts",
     "./src/domains/collab/schema.ts",

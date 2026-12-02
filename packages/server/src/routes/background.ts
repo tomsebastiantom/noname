@@ -1,4 +1,6 @@
 import { startProvisioningWorker } from "../domains/tenant-registry/provisioning/queue";
+import { createPostgresOutboxStore } from "../kernel/outbox/adapters/postgres";
+import { createOutboxRelay } from "../kernel/outbox/relay";
 import { workersEnabled } from "../platform/worker-runtime";
 
 /**
@@ -10,6 +12,8 @@ export async function startBackgroundWork(
   schedules: { start(): Promise<unknown> },
   /** The notifications domain: it owns the storage and queue the delivery relay starts from (SRV-CM-03). */
   notifications: { deliveryRelay: { start(): void } },
+  /** The database, so the outbox relay can be built here rather than in the composition root (SRV-C-03). */
+  db: Parameters<typeof createPostgresOutboxStore>[0],
 ): Promise<void> {
   // Provisioning jobs run beside the schedule worker: same gate, separate queue, separate failure domain.
   startProvisioningWorker(provisioningService);
@@ -20,6 +24,7 @@ export async function startBackgroundWork(
 
   // One relay per deployment, like the scheduler: a relay on every replica would re-enqueue the same delivery twice.
   notifications.deliveryRelay.start();
+  createOutboxRelay(createPostgresOutboxStore(db)).start();
   await schedules.start().catch((cause) => {
     console.error(`[schedules] failed to start: ${String(cause)}`);
   });

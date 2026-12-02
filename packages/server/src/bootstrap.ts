@@ -746,7 +746,7 @@ export async function createApp(): Promise<Hono> {
   app.route("/api/auth", auth.routes);
   mountPlatformAuditRoutes(app, evidence.service, platformCredentials.routes);
 
-  await startBackgroundWork(tenantProvisioning.service, schedules, notifications);
+  await startBackgroundWork(tenantProvisioning.service, schedules, notifications, db);
 
   return app;
 }

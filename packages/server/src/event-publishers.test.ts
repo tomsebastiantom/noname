@@ -30,18 +30,32 @@ function files(dir: string, found: string[] = []): string[] {
 }
 
 function publishSites(): { file: string; domain: string }[] {
-  return files(SERVER_SRC)
-    .filter((file) => /eventBus\.publish\(/.test(fs.readFileSync(file, "utf8")))
-    .flatMap((file) => {
-      const source = fs.readFileSync(file, "utf8");
-      const count = (source.match(/eventBus\.publish\(/g) ?? []).length;
-      const relative = path.relative(SERVER_SRC, file).replaceAll("\\", "/");
-      const domain = /domains\/([^/]+)\//.exec(relative)?.[1] ?? "root";
-      return Array.from({ length: count }, () => ({ file: relative, domain }));
-    });
+  return (
+    files(SERVER_SRC)
+      // The outbox relay is the one publisher this ratchet is named after: every site it replaces *leaves* the count, and the relay itself is the single new one.
+      // Exempting it by path keeps the number falling as migrations land, instead of rising by one for the mechanism that makes them possible.
+      .filter(
+        (file) =>
+          !path.relative(SERVER_SRC, file).replaceAll("\\", "/").startsWith("kernel/outbox/"),
+      )
+      .filter((file) => /eventBus\.publish\(/.test(fs.readFileSync(file, "utf8")))
+      .flatMap((file) => {
+        const source = fs.readFileSync(file, "utf8");
+        const count = (source.match(/eventBus\.publish\(/g) ?? []).length;
+        const relative = path.relative(SERVER_SRC, file).replaceAll("\\", "/");
+        const domain = /domains\/([^/]+)\//.exec(relative)?.[1] ?? "root";
+        return Array.from({ length: count }, () => ({ file: relative, domain }));
+      })
+  );
 }
 
 describe("event publisher surface", () => {
+  it("has the relay as the one exempt publisher, so the exemption is real", () => {
+    // An exemption for a module that no longer publishes would hide a missing relay; this asserts the thing being exempted exists and does the publishing.
+    const relay = fs.readFileSync(path.join(SERVER_SRC, "kernel/outbox/relay.ts"), "utf8");
+    expect(relay).toContain("eventBus.publish(");
+  });
+
   it("does not grow outside the outbox migration", () => {
     const sites = publishSites();
     const byDomain = new Map<string, number>();

@@ -288,6 +288,13 @@
       "when": 1796156000000,
       "tag": "0040_comms_delivery_queued_at",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1796245413661,
+      "tag": "0041_outbox_events",
+      "breakpoints": true
     }
   ]
 }

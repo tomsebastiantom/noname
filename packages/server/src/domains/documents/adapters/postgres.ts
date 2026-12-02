@@ -15,6 +15,8 @@ import type {
 import { parseDocumentRef } from "../../../kernel/documents/refs";
 import { NotFoundError, StorageError } from "../../../kernel/errors/domain-error";
 import { retryOnUniqueViolation } from "../../../kernel/errors/postgres-errors";
+import { createPostgresOutboxStore } from "../../../kernel/outbox/adapters/postgres";
+import { SnapshotEvents } from "../events";
 import {
   contentCollections,
   contentSnapshots,
@@ -339,6 +341,13 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
           }
           published += 1;
         }
+        // The event commits with the state change (SRV-C-03): a crash after this point cannot lose the announcement, and the relay publishes what is owed.
+        await createPostgresOutboxStore(db).enqueue(tx, {
+          orgId,
+          topic: SnapshotEvents.PUBLISHED,
+          payload: { orgId, snapshotId, documentIds },
+        });
+
         return { published };
       });
     },

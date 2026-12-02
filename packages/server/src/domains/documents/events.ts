@@ -45,3 +45,8 @@ export const PageTreeEvents = {
   CREATED: "page_tree.created",
   UPDATED: "page_tree.updated",
 } as const;
+
+/** A snapshot was published: the documents it froze are live (SRV-C-03). */
+export const SnapshotEvents = {
+  PUBLISHED: "documents.snapshot_published",
+} as const;
