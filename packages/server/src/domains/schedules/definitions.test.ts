@@ -29,9 +29,33 @@ describe("schedule definitions", () => {
     }
   });
 
-  it("starts every new schedule in dry-run", () => {
+  /**
+   * The rule, with its exceptions named.
+   *
+   * A schedule that acts on first deploy is how a destructive default ships unnoticed, so every definition starts dry. The allowlist below is for the cases where
+   * **not running** is the defect the owner decided to fix — each entry has to say which decision, and the list is expected to stay empty for everything else.
+   */
+  const NOT_DRY_RUN_BY_DECISION: Record<string, string> = {
+    // Retaining subject and facts makes the retention window the control, so a dry-run default would reproduce the bug SRV-CX-09 was decided to fix.
+    "audience-receipts-retention": "SRV-CX-09",
+  };
+
+  it("starts every new schedule in dry-run, except where a decision says it must run", () => {
     for (const definition of SCHEDULE_DEFINITIONS) {
+      const decision = NOT_DRY_RUN_BY_DECISION[definition.name];
+      if (decision) {
+        expect(definition.dryRunDefault).toBe(false);
+        continue;
+      }
       expect(definition.dryRunDefault).toBe(true);
+    }
+  });
+
+  it("keeps the dry-run allowlist honest: every entry names a real schedule and a decision id", () => {
+    const names = new Set(SCHEDULE_DEFINITIONS.map((definition) => definition.name));
+    for (const [name, decision] of Object.entries(NOT_DRY_RUN_BY_DECISION)) {
+      expect(names.has(name)).toBe(true);
+      expect(decision).toMatch(/^[A-Z]+-[A-Z0-9]+-\d+$/);
     }
   });
 });

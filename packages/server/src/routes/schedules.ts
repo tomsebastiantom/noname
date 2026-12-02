@@ -1,3 +1,4 @@
+import { sweepAudienceReceipts } from "../domains/audiences/receipt-retention";
 import type { verifyAuditChains as VerifyAuditChains } from "../domains/evidence/chain-verify";
 import type { EvidenceService } from "../domains/evidence/ports";
 import type { NotificationsService, NotificationsStore } from "../domains/notifications/ports";
@@ -49,6 +50,12 @@ export function createSchedules(deps: ScheduleDeps): ReturnType<typeof createSch
     evidence: deps.evidence,
     handlers: {
       "tenant-retention-purge": deps.retentionHandler,
+      // Retention is the control for these receipts (SRV-CX-09), so this one deletes for real unless an operator pauses it.
+      "audience-receipts-retention": async ({ dryRun }) => {
+        if (dryRun) return { items: 0, dryRun };
+        const { deleted } = await sweepAudienceReceipts(deps.db as never);
+        return { items: deleted, dryRun };
+      },
       // Read-only: warns when a table crosses the size that reopens the retention decision (SRV-DO-09). Dry-run is irrelevant here and is reported through.
       "retention-threshold-watch": async ({ dryRun }) => {
         const { breaches } = await checkRetentionThresholds(deps.db as never);

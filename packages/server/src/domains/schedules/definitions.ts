@@ -22,6 +22,15 @@ export type ScheduleDefinition = {
 
 export const SCHEDULE_DEFINITIONS: ScheduleDefinition[] = [
   {
+    // Deliberately NOT dry-run by default (SRV-CX-09): the owner decided that activity receipts retain subject and facts, which makes the retention window the
+    // control. A dry-run default would reproduce exactly the bug the decision fixed — receipts kept forever because nothing ran.
+    name: "audience-receipts-retention",
+    description:
+      "Delete processed activity receipts older than AUDIENCE_RECEIPT_RETENTION_DAYS (default 90). Retention is the control for the personal data these receipts hold (SRV-CX-09), so this deletion must actually run — bounded per call.",
+    defaultPattern: "45 3 * * *",
+    dryRunDefault: false,
+  },
+  {
     name: "retention-threshold-watch",
     description:
       "Warn when a table crosses the size that reopens the retention decision (SRV-DO-09, FINDINGS-STATUS §19): schedule_runs or comms_deliveries above 1,000,000 rows or 5 GB. Read-only — it samples sizes and logs, so dry-run changes nothing.",
