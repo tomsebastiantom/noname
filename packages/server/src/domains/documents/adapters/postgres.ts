@@ -12,9 +12,9 @@ import type {
   PublishedContentFilters,
   TenantSettingsDTO,
 } from "../../../kernel/documents/ports";
+import { parseDocumentRef } from "../../../kernel/documents/refs";
 import { NotFoundError, StorageError } from "../../../kernel/errors/domain-error";
 import { retryOnUniqueViolation } from "../../../kernel/errors/postgres-errors";
-import { parseDocumentRef } from "../refs";
 import {
   contentCollections,
   contentSnapshots,

@@ -1,6 +1,6 @@
 import type { MediaRef, TenantAuthConfig } from "../../../kernel/documents/ports";
+import { parseDocumentRef } from "../../../kernel/documents/refs";
 import { isSupportedLoginProvider } from "../content-types/auth-provider";
-import { parseDocumentRef } from "../refs";
 
 export type { TenantAuthConfig };
 

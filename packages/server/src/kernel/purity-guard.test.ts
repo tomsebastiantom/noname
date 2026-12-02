@@ -9,11 +9,9 @@ import { describe, expect, it } from "vitest";
  * test fails both when one is added and when one is removed — the list can only shrink on purpose.
  */
 const TYPE_ONLY_DEBT = [
+  // The last one: the agent registry resolver names the row type its own adapter returns. Moving it means the kernel owning an agent storage row shape, which is a
+  // design question rather than a move — recorded here so it is a named debt, not an invisible one.
   "kernel/auth/agent-registry-resolver.ts -> ../../domains/agent/adapters/registry-postgres",
-  "kernel/documents/ports/common.ts -> ../../../domains/documents/refs",
-  "kernel/documents/ports/facade.ts -> ../../../domains/documents/refs/inbound",
-  "kernel/documents/ports/facade.ts -> ../../../domains/documents/refs/resolve",
-  "kernel/documents/ports/tenant.ts -> ../../../domains/documents/refs",
 ];
 
 function sourceFiles(dir: string): string[] {

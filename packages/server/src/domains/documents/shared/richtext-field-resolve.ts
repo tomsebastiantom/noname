@@ -5,7 +5,7 @@ import {
   type RichTextDocument,
 } from "@noname/documents";
 import type { AssetDTO, DocumentStorage } from "../../../kernel/documents/ports";
-import { resolveDocumentRefs } from "../refs/resolve";
+import { resolveDocumentRefs } from "../../../kernel/documents/refs/resolve";
 import { DEFAULT_DEFAULT_LOCALE } from "../services/constants";
 import { type SettingsReader, storageSettingsReader } from "./settings-reader";
 

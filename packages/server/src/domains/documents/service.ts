@@ -1,6 +1,6 @@
 import type { DocumentService, DocumentStorage } from "../../kernel/documents/ports";
-import { findInboundRefs as collectInboundRefs } from "./refs/inbound";
-import { resolveDocumentRefs } from "./refs/resolve";
+import { findInboundRefs as collectInboundRefs } from "../../kernel/documents/refs/inbound";
+import { resolveDocumentRefs } from "../../kernel/documents/refs/resolve";
 import { createAssetsService } from "./services/assets.service";
 import { DEFAULT_DEFAULT_LOCALE } from "./services/constants";
 import { createContentService } from "./services/content.service";

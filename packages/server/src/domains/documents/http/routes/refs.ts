@@ -1,9 +1,9 @@
 import { documentRefRouteTable } from "@noname/contracts";
 import type { Hono } from "hono";
+import { parseRefIdsParam } from "../../../../kernel/documents/refs/resolve";
 import { parseWire } from "../../../../kernel/http/parsed-response";
 import { ok } from "../../../../kernel/http/respond";
 import { getOrgId } from "../../../../platform/org";
-import { parseRefIdsParam } from "../../refs/resolve";
 import type { DocumentsRouteDeps } from "./deps";
 
 export function registerRefRoutes(routes: Hono, deps: DocumentsRouteDeps): void {

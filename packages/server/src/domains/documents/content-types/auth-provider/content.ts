@@ -1,6 +1,6 @@
 import { coerceScalarString } from "@noname/shared";
+import { documentIdFromRef } from "../../../../kernel/documents/refs";
 import { ValidationError } from "../../../../kernel/errors/domain-error";
-import { documentIdFromRef } from "../../refs";
 
 export const AUTH_PROVIDER_CONTENT_TYPE = "auth_provider";
 
