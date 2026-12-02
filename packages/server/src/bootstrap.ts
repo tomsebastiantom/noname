@@ -30,7 +30,6 @@ import { createReplayBlobStorage } from "./domains/analytics/replay-storage";
 import { vaultSigningConfigFromEnv } from "./domains/attestation";
 import { createAuthDomain, createAuthorization } from "./domains/auth";
 import { listProjectAuthorizations } from "./domains/auth/adapters/zitadel/authorizations";
-import { createPlatformAccessDomain } from "./domains/auth/platform-access";
 import { CREDENTIAL_ACTIONS } from "./domains/auth/platform-access/actions";
 import {
   createCapabilityIdempotencyStore,
@@ -147,7 +146,7 @@ import {
   registerQueueDepthCollector,
   startMachineTransitionRelay,
 } from "./routes/metrics-collectors";
-import { mountPlatformAuditRoutes } from "./routes/platform-audit";
+import { createPlatformCredentials, mountPlatformAuditRoutes } from "./routes/platform-audit";
 import { mountWebhookRoutes } from "./routes/webhooks";
 
 /**
@@ -810,7 +809,7 @@ export async function createApp(): Promise<Hono> {
   const extensionRoutes = new Hono();
   registerExtensionInstallRoutes(extensionRoutes as never, { installs: extensionInstalls });
   app.route("/api/catalog/extensions", extensionRoutes);
-  const platformCredentials = createPlatformAccessDomain({ evidence: evidence.service });
+  const platformCredentials = createPlatformCredentials(evidence.service);
   const tenantProvisioning = createTenantProvisioningDomain({
     store: createTenantProvisioningStore(db),
     // The queue owns the run; the request only records intent and returns 202.
