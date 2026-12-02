@@ -93,12 +93,14 @@ export interface DocumentStorage {
     snapshotId: string,
     refs: ReadonlyArray<{ type: string; key: string; segment: string }>,
   ): Promise<DocumentDTO[]>;
+  /** With `announce`, the event commits with the update (SRV-C-03). */
   updateDocument(
     orgId: string,
     id: string,
     data: Record<string, unknown>,
     meta?: Record<string, unknown>,
     collectionId?: string | null,
+    announce?: { topic: string; payload: Record<string, unknown> },
   ): Promise<DocumentDTO>;
   findCollectionSlug(orgId: string, collectionId: string): Promise<string | null>;
   findCollectionIdBySlug(orgId: string, slug: string): Promise<string | null>;

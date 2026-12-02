@@ -136,16 +136,19 @@ export function createContentService(
           : existing.meta;
 
       const audit = opts?.audit;
+      const updatedPayload = { id: existing.id, orgId, type, data: builtData };
       const updated = await storage.updateDocument(
         orgId,
         existing.id,
         builtData,
         meta,
         collectionId !== undefined ? collectionId : undefined,
+        // The announcement commits with the update (SRV-C-03); the payload is the one the entity applied, audit included.
+        {
+          topic: ContentEvents.UPDATED,
+          payload: audit ? withWriteAudit(updatedPayload, audit) : updatedPayload,
+        },
       );
-      const entity = new ContentDocument(existing.id, orgId, type, updated.data, "draft");
-      entity.update(updated.data, audit);
-      flushEvents(entity);
       if (audit) {
         await storage.recordDocumentOp({
           orgId,

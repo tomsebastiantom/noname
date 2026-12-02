@@ -516,7 +516,7 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
         .limit(1);
       return row ? mapDocument(row) : null;
     },
-    async updateDocument(orgId, id, data, meta, collectionId) {
+    async updateDocument(orgId, id, data, meta, collectionId, announce) {
       const patch: {
         data: Record<string, unknown>;
         updated_at: Date;
@@ -525,13 +525,25 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
       } = { data, updated_at: new Date() };
       if (meta !== undefined) patch.meta = meta;
       if (collectionId !== undefined) patch.collectionId = collectionId;
-      const [row] = await db
-        .update(documents)
-        .set(patch)
-        .where(and(eq(documents.orgId, orgId), eq(documents.id, id)))
-        .returning();
-      if (!row) throw new NotFoundError("Document", id);
-      return mapDocument(row);
+      // One transaction: the update and its announcement commit together (SRV-C-03).
+      return db.transaction(async (tx) => {
+        const [row] = await tx
+          .update(documents)
+          .set(patch)
+          .where(and(eq(documents.orgId, orgId), eq(documents.id, id)))
+          .returning();
+        if (!row) throw new NotFoundError("Document", id);
+
+        if (announce) {
+          await createPostgresOutboxStore(db).enqueue(tx, {
+            orgId,
+            topic: announce.topic,
+            payload: announce.payload,
+          });
+        }
+
+        return mapDocument(row);
+      });
     },
     async publishDocument(orgId, id, announce) {
       // One transaction: the archive, the publish and the announcement commit together (SRV-C-03).
