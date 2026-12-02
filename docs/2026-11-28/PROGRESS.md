@@ -140,3 +140,54 @@ wolf. A guard that produces false reds gets ignored, and then the real failure p
 **Withdrawn, with the rule it leaves behind:** a status flip and its evidence ship **in the same commit**, and a stale row is caught by reading the register after the
 commit rather than by trusting a script's success message. If this is ever automated, the register needs a machine-readable closure field first — not a regex over
 prose.
+
+
+## 2026-12-02 — session close-out (state for the next session)
+
+**Measured at commit `67720c5a`:** register **129 FIXED / 58 PARTIAL / 3 OPEN** (from 121/60/9 at the session's start); 60 queue items; 0 owner decisions.
+Gates: workspace typecheck **0**, biome **0** across 1746 files, contracts census **117 unvalidated / 18 wire interfaces** (unchanged — no contract work this session),
+full suite **2629 passed, 13 skipped (2642)**. `bootstrap.ts` **767 lines / 13 mounts** (from 1251/33), ratchet at 767.
+Live stack all four up: api 3100 (health 200), edge 8787, client 5173, zitadel 8080 (its port-forward died once and was restarted).
+
+### Closed this session
+
+`SRV-C-05` (raw throws 124 → 1, silent catches 103 → 0), `SRV-C-06` (module-scope `let`s 44 → 0, ceiling at 0), `SRV-ID-02` (the S1 cross-tenant Keto flaw:
+snapshot, data rewrite, boundary rejection, isolation test, UI confirmation), `CLI-04`, `CLI-06`, `EVAL-03`, `EVAL-10`, `SRV-ID-10`, `EXT-11`, `SRV-CM-10`
+(comms credential cache), `SRV-C-01` (the god module, 23 increments), `SRV-C-04` (the documents-table port, 8 increments). `BSDK-10` advanced to its parked half only.
+
+### Three OPEN rows — what each actually needs
+
+1. **`SRV-C-03` outbox.** The relay loop is already shipped (`platform/relay/loop.ts`, `createRelayLoop`, `positiveEnvMs`). Missing: the `outbox` table
+   (`0040_outbox.sql`), a port with `enqueue(tx, event)` / `claimDue` / `markPublished`, postgres plus memory adapters, and **a first writer that owns a
+   transaction** — `domains/evidence/adapters/postgres.ts`'s `appendRecord` is the natural one (single insert today, so wrapping it plus an enqueue in
+   `db.transaction` is a small, honest change). Snapshot/rollback must be stated; the browser walk needs checkout, an admin write that publishes, and a scheduled sweep.
+2. **`CLI-09` contracts boundary.** 203 client call sites; **big-bang by recorded decision — do not slice.** Both ratchets (boundary casts 91, `/api/` literals
+   140) come down in the same commit.
+3. **`EXT-06` rspack offload.** Builds run in-process at `CATALOG_WORKER_CONCURRENCY` (default 2) in `domains/tenant/worker.ts`; the compiler is built in
+   `domains/tenant/adapters/bundler.ts` (~`rspack({...})` around line 133) with `withBuildTimeout` for disposal. Offloading means a worker thread with a message
+   protocol and disposal on timeout — its own project, not a slice.
+
+### Obligations carried forward (stated in the tests themselves, so they cannot be lost)
+
+- ~~`bootstrap-size` returns to ≤769~~ — **discharged and beaten**: 767, ratchet lowered to 767.
+- None open. The register's rows each carry their own next concrete action.
+
+### Operational traps found this session, all hit for real
+
+1. **`biome check --write --unsafe` renames unused identifiers** (`invalidateCommsCache` → `_invalidateCommsCache`) — safe fixes applied *before* a call site
+   exists break the code later. Add the call site first, or re-check after.
+2. **A script that throws between two writes leaves the second one uncommitted.** A closure commit landed code without its register row; the row read PARTIAL while
+   the tree was done. Verify the artifact after a scripted commit — never the script's success message.
+3. **Path-keyed tests break on extraction, every time** (three this session: `sweep-limit`, `commerce-evidence-permissions`, `tenant-purge-order`). Grepping
+   `bootstrap.ts` in a test makes the test a fixture of the file layout; only the **full suite** finds these.
+4. **Ports expose mocked tables.** Five times a fixture had to move from "what the db returns" to "what the adapter knows", and every miss failed loudly by name.
+   The clearest case: a test mocking two queries had one mock silently consumed by another read after the first stopped being used.
+5. **`wrangler deploy --dry-run` cannot write outside the workspace** — "Access is denied" reads like a compile error; `--outdir` must be inside the repo.
+6. **The sidebar browser can die at the GUI level** (four attempts, two rounds, 30 s timeouts) while curl answers 200. It is a tool fault; record the walk as
+   outstanding rather than excusing it, and verify HTTP surfaces meanwhile (public 200, authenticated 401, no 404s).
+
+### Rejected this session, with the reason recorded
+
+A **closure-agreement guard** for the register (evidence announces a closure ⇒ status must be FIXED) flagged five rows, four of them honest (`SRV-ID-02` closed part
+(a) and still carries `Remaining:` for (b); four FIXED rows quote historical `Remaining:` text). Withdrawn rather than shipped — a guard that produces false reds
+gets ignored. Automating it needs a **machine-readable closure field**, not a regex over prose.
