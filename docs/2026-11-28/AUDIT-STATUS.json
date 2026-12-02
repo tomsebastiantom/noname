@@ -597,7 +597,7 @@
   ],
   "SRV-EX-02": [
     "FIXED",
-    "2026-12-01: the composite no longer decides by a type tag. The executor contract gained handles(type), each executor declares what it can do (Mastra: orchestrate; legacy: the four pipeline tasks its switch covers), and the composite routes on that union instead of matching the literal orchestr ate. A type that gains a handler needs no router edit, and composite.handles() exposes the union so a type neither executor declares is visible rather than implied. Tests: composite-executor.test.ts pins routing to the declaring executor, the union, and the explicit fallback for an unknown type (the legacy switch keeps its default, now stated). Agent suite 72 tests green, workspace typecheck 0, biome 0."
+    "2026-12-01: the composite no longer decides by a type tag. The executor contract gained handles(type), each executor declares what it can do (Mastra: orchestrate; legacy: the four pipeline tasks its switch covers), and the composite routes on that union instead of matching the literal \"orchestrate\". A type that gains a handler needs no router edit, and composite.handles() exposes the union so a type neither executor declares is visible rather than implied. Tests: composite-executor.test.ts pins routing to the declaring executor, the union, and the explicit fallback for an unknown type (the legacy switch keeps its default, now stated). Agent suite 72 tests green, workspace typecheck 0, biome 0."
   ],
   "SRV-EX-03": [
     "FIXED",
