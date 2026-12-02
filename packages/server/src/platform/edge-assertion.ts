@@ -5,6 +5,7 @@ import {
   verifyEdgeAssertion,
 } from "@noname/auth";
 import { isValidKeyId } from "@noname/signing";
+import { noteSwallowed } from "./swallowed";
 
 /**
  * Origin side of the edge identity assertion (docs/2026-11-21/RFC-EDGE-IDENTITY-ASSERTION.md, stage 2).
@@ -72,7 +73,8 @@ export function edgeAssertionConfigFromEnv(
   let url: URL;
   try {
     url = new URL(jwksUrl);
-  } catch {
+  } catch (cause) {
+    noteSwallowed("platform.edge-assertion-parse", cause);
     return null;
   }
   const loopback = url.hostname === "localhost" || url.hostname === "127.0.0.1";
@@ -104,7 +106,8 @@ function keyIdFromToken(token: string): string | null {
     const header = JSON.parse(json) as { kid?: unknown };
     if (typeof header.kid !== "string") return null;
     return isValidKeyId(header.kid) ? header.kid : null;
-  } catch {
+  } catch (cause) {
+    noteSwallowed("platform.edge-assertion-key", cause);
     return null;
   }
 }
@@ -135,8 +138,9 @@ async function fetchKeySet(config: EdgeAssertionConfig): Promise<CachedKeySet | 
       if (jwk.kty !== "OKP" || jwk.crv !== "Ed25519") continue;
       try {
         keys.set(jwk.kid, await importEdgePublicKeyJwk(jwk));
-      } catch {
+      } catch (cause) {
         // A malformed entry must not take the whole set down.
+        noteSwallowed("platform.edge-assertion-set-entry", cause);
       }
     }
 
@@ -144,7 +148,8 @@ async function fetchKeySet(config: EdgeAssertionConfig): Promise<CachedKeySet | 
     // valid". Returning null here would keep the previous set alive past a revocation, which is the exact hole
     // this design closes. A malformed body is still a failure (handled above).
     return { keys, fetchedAt: Date.now() };
-  } catch {
+  } catch (cause) {
+    noteSwallowed("platform.edge-assertion-key", cause);
     return null;
   }
 }

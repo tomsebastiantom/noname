@@ -6,6 +6,7 @@
  * when the lookup fails.
  */
 import { recordAgentUserInfo } from "./metrics";
+import { noteSwallowed } from "./swallowed";
 import { zitadelIssuer } from "./zitadel-issuer";
 
 const cache = new Map<string, { expiresAt: number; claims: Record<string, unknown> }>();
@@ -33,7 +34,8 @@ export async function resolveAgentUserInfo(token: string): Promise<Record<string
     cache.set(key, { expiresAt: Date.now() + TTL_MS, claims });
     recordAgentUserInfo("miss", (performance.now() - started) / 1000);
     return claims;
-  } catch {
+  } catch (cause) {
+    noteSwallowed("platform.agent-userinfo", cause);
     recordAgentUserInfo("error", (performance.now() - started) / 1000);
     return null;
   }

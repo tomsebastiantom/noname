@@ -164,6 +164,7 @@ import { r2ConfigFromEnv } from "./platform/r2";
 import { redisCounter } from "./platform/redis-counter";
 import { getRedisFanoutStatus } from "./platform/redis-fanout-status";
 import { requestIdMiddleware } from "./platform/request-id";
+import { noteSwallowed } from "./platform/swallowed";
 import { createLateBoundHandler } from "./platform/utils/late-bound";
 import { workersEnabled } from "./platform/worker-runtime";
 import { zitadelAdminPat } from "./platform/zitadel-credentials";
@@ -469,8 +470,9 @@ export async function createApp(): Promise<Hono> {
     for (const queueName of new Set(Object.values(BULLMQ_QUEUES))) {
       try {
         depths[queueName] = await getBullmqQueue(queueName).getJobCounts();
-      } catch {
+      } catch (cause) {
         // A queue whose Redis connection is down must not break the whole scrape.
+        noteSwallowed("bootstrap.queue-depth", cause);
         depths[queueName] = { unavailable: 1 };
       }
     }
@@ -1147,7 +1149,8 @@ export async function createApp(): Promise<Hono> {
     try {
       const manifest = await tenant.service.getManifest(orgId);
       return manifest.extensions?.includes(extension) ?? false;
-    } catch {
+    } catch (cause) {
+      noteSwallowed("bootstrap.extension-installed", cause);
       return false;
     }
   };

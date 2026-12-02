@@ -13,7 +13,7 @@ import { describe, expect, it } from "vitest";
  */
 // This file sits in platform/, so the scan root is one level up.
 const SERVER_SRC = path.resolve(__dirname, "..");
-const CEILING = 81;
+const CEILING = 71;
 const REPORTS = /logRaw|logger\.|console\.|noteSwallowed|metrics\.|\.inc\(|throw /;
 
 function files(dir: string, out: string[] = []): string[] {

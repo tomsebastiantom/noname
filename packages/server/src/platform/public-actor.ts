@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import type { TenantSettingsService } from "../domains/documents/ports";
+import { noteSwallowed } from "./swallowed";
 
 /**
  * Anonymous storefront actor, verified by publishable key (`x-publishable-key`
@@ -28,13 +29,15 @@ export async function requirePublicActor(
   let expected: string | null;
   try {
     expected = (await tenantSettings.get(orgId)).publishableKey;
-  } catch {
+  } catch (cause) {
+    noteSwallowed("platform.public-actor-parse", cause);
     return null;
   }
   if (!expected || presented.length !== expected.length) return null;
   try {
     if (!timingSafeEqual(Buffer.from(presented), Buffer.from(expected))) return null;
-  } catch {
+  } catch (cause) {
+    noteSwallowed("platform.public-actor-signature", cause);
     return null;
   }
   return { type: "public", orgId };

@@ -4,6 +4,7 @@ import { logRaw } from "./logger";
 import { boundedEventLabel } from "./metric-labels";
 import { eventBusSubscriberFailures } from "./metrics";
 import { createRedisFanout, type RedisFanout } from "./redis-fanout";
+import { noteSwallowed } from "./swallowed";
 
 const CHANNEL = "noname:event-bus";
 const INSTANCE_ID = randomUUID();
@@ -46,7 +47,8 @@ export function initEventBus(): void {
       let msg: PublishedMessage;
       try {
         msg = JSON.parse(raw) as PublishedMessage;
-      } catch {
+      } catch (cause) {
+        noteSwallowed("platform.event-bus-message", cause);
         return; // not a message of ours; nothing to do
       }
       if (msg.origin === INSTANCE_ID) return;
