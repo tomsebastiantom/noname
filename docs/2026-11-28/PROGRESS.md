@@ -104,3 +104,19 @@ No 404 anywhere: every mount that moved into `routes/` still resolves. That is t
 **Tool fault, recorded rather than excused:** the sidebar browser returned "内置浏览器在 30 秒内没有响应" for `browser_tabs`, `browser_page` and a
 fresh `browser_control open` within the same minute that curl answered 200. So the walk is **not** evidence of a working UI, only that the HTTP surfaces are
 wired; the UI walk remains outstanding for the next round with a working pane.
+
+
+## 2026-12-02 — build gates after the extractions
+
+| gate | result |
+|---|---|
+| client `rspack build` (production) | **green**, 2 warnings — both bundle-size (vendor 925 KiB, main 557 KiB) |
+| edge `wrangler deploy --dry-run` | **green**, 1393.27 KiB / 233.14 KiB gzip |
+| `check-contracts` | 117 unvalidated responders, 18 wire-named interfaces — unchanged |
+
+Both warnings are size, not correctness: no missing `include` entry, which is the failure mode that produces a blank page. The edge build needed its
+`--outdir` **inside the workspace** — writing to `%TEMP%` or the user profile is denied by the sandbox and reports "Access is denied", which reads like a
+compile error and is not one.
+
+The sidebar browser answered nothing again (four attempts over two rounds: `browser_tabs`, `browser_page`, `browser_control open`), so the UI walk stays
+outstanding. This round establishes that the artifacts build; it does not establish that the UI renders.
