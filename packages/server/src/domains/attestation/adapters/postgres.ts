@@ -1,5 +1,6 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
+import { StorageError } from "../../../platform/domain-error";
 import { translatePostgresError } from "../../../platform/postgres-errors";
 import type {
   AttestationKind,
@@ -121,7 +122,9 @@ export function createReleaseAttestationPostgresStore(db: Database): ReleaseAtte
           });
 
         if (!inserted) {
-          throw new Error(`release attestation insert returned no row for org ${orgId}`);
+          throw new StorageError(`release attestation insert returned no row for org ${orgId}`, {
+            table: "release_attestations",
+          });
         }
         return mapRow(inserted);
       });

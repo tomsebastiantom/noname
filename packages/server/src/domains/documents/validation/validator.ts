@@ -6,6 +6,7 @@ import {
   type RichTextNode,
 } from "@noname/documents";
 import { z } from "zod";
+import { ContractError } from "../../../platform/domain-error";
 import type { ContentTypeSchema, FieldDefinition } from "../ports";
 
 const ALL_NODE_TYPES = [...RICH_TEXT_BLOCK_NODES, ...RICH_TEXT_INLINE_NODES] as readonly string[];
@@ -71,7 +72,9 @@ function fieldValueSchema(field: FieldDefinition): z.ZodType<unknown> {
     default: {
       // Exhaustiveness gate: adding a FieldType member without a validator branch fails here.
       const unhandled: never = field.type;
-      throw new Error(`Unhandled field type: ${String(unhandled)}`);
+      throw new ContractError(`field type ${String(unhandled)}`, [
+        "no validator for this field type",
+      ]);
     }
   }
   return base;

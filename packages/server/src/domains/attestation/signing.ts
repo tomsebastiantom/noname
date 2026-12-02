@@ -13,6 +13,7 @@ import {
   toBase64Url,
   verifyBytes,
 } from "@noname/signing";
+import { ConflictError, ContractError, ServiceUnavailableError } from "../../platform/domain-error";
 
 /**
  * Per-org Ed25519 signing for release attestations.
@@ -149,8 +150,9 @@ export function createVaultSigner(
     const url = `${base}/v1/${config.mount}/data/${signingPath(config, orgId)}`;
     const response = await doFetch(url, { headers: { "X-Vault-Token": config.token } });
     if (!response.ok) {
-      throw new Error(
+      throw new ServiceUnavailableError(
         `no attesting key for org ${orgId} in Vault (${response.status}); provision one before releasing`,
+        { status: response.status },
       );
     }
 
@@ -159,7 +161,9 @@ export function createVaultSigner(
     };
     const data = body.data?.data;
     if (!data?.keyId || !data.privateKeyPkcs8 || !data.publicKeySpki) {
-      throw new Error(`attesting key for org ${orgId} is malformed in Vault`);
+      throw new ContractError(`attesting key for org ${orgId} (malformed in Vault)`, [
+        "missing keyId, privateKeyPkcs8 or publicKeySpki",
+      ]);
     }
 
     const key: OrgSigningKey = {
@@ -180,7 +184,7 @@ export function createVaultSigner(
       // A retired or not-yet-valid key must not sign. Verification of historical signatures may continue; that is
       // the difference between "stop signing" and "revoke", and it used to be described but never applied (SIG-03).
       if (!isKeyActive(key)) {
-        throw new Error(
+        throw new ConflictError(
           `attesting key ${key.keyId} for org ${orgId} is not active (validFrom ${key.validFrom}, retireAt ${key.retireAt ?? "none"})`,
         );
       }

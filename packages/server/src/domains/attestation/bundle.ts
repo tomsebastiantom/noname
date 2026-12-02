@@ -1,4 +1,5 @@
 import { DSSE_PAYLOAD_TYPE } from "@noname/signing";
+import { ValidationError } from "../../platform/domain-error";
 import type { ReleaseAttestationRecord } from "./ports";
 import { statementBytes } from "./statement";
 
@@ -63,7 +64,7 @@ export function renderRecordBundle(
   const first = ordered[0];
   const head = ordered[ordered.length - 1];
   if (!first || !head) {
-    throw new Error("cannot render an empty release record");
+    throw new ValidationError("records", "cannot render an empty release record");
   }
 
   const lines = ordered.map((record) => JSON.stringify(envelopeFor(record)));
