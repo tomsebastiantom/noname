@@ -54,18 +54,32 @@ export function createLayoutService(storage: DocumentStorage): LayoutDocumentSer
       }
       validateLayoutMetadata(data);
 
-      const saved = await storage.createDocument({
+      const createdPayload = {
+        id: entity.id,
         orgId,
-        type: "layout",
-        key: entity.templateName,
+        templateName: entity.templateName,
         segment: entity.segment,
-        data,
-        meta: input.meta,
-        baseVersion: null,
-        status: "draft",
-        collectionId: input.collectionId ?? null,
-      });
-      flushEvents(entity);
+        version: entity.version,
+        spec: entity.spec,
+      };
+      const saved = await storage.createDocument(
+        {
+          orgId,
+          type: "layout",
+          key: entity.templateName,
+          segment: entity.segment,
+          data,
+          meta: input.meta,
+          baseVersion: null,
+          status: "draft",
+          collectionId: input.collectionId ?? null,
+        },
+        // The announcement commits with the insert (SRV-C-03).
+        () => ({
+          topic: LayoutEvents.CREATED,
+          payload: audit ? withWriteAudit(createdPayload, audit) : createdPayload,
+        }),
+      );
       if (audit) {
         await storage.recordDocumentOp({
           orgId,
@@ -116,14 +130,25 @@ export function createLayoutService(storage: DocumentStorage): LayoutDocumentSer
         }
       }
       validateLayoutMetadata(nextData);
+      const updatedPayload = {
+        id,
+        orgId,
+        templateName: entity.templateName,
+        segment: entity.segment,
+        version: entity.version,
+      };
       const updated = await storage.updateDocument(
         orgId,
         id,
         nextData,
         existing.meta,
         input.collectionId,
+        // The announcement commits with the update (SRV-C-03).
+        {
+          topic: LayoutEvents.UPDATED,
+          payload: audit ? withWriteAudit(updatedPayload, audit) : updatedPayload,
+        },
       );
-      flushEvents(entity);
       if (audit) {
         const payload = buildLayoutDataPatchPayload(
           existing.data as Record<string, unknown>,
