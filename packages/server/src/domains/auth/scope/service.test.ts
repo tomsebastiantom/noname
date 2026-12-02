@@ -60,6 +60,8 @@ function baseScopeDeps(overrides: Record<string, unknown> = {}) {
     teams: {
       listTeams: async () => teams,
       listCollections: async () => collections,
+      collectionSlugById: async (_orgId, id) =>
+        collections.find((collection) => collection.id === id)?.slug ?? null,
       upsertTeam: async (_orgId, slug, label) => {
         const existing = teams.find((team) => team.slug === slug);
         if (existing) existing.label = label;
@@ -128,6 +130,8 @@ describe("createScopeService", () => {
   it("grants collection parent tuple when parentId is set", async () => {
     const grant = vi.fn();
     const parentId = "parent-id";
+    // The parent resolves through the port now, so the fixture must carry it (SRV-C-04).
+    collections.push({ id: parentId, slug: "marketing", label: "Marketing" });
     const db = {
       select: vi.fn(() => ({
         from: vi.fn(() => ({

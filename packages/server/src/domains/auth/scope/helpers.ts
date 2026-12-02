@@ -135,17 +135,13 @@ export async function ensureCollectionExists(
 }
 
 export async function resolveParentSlug(
-  db: Database,
+  collections: ContentTeamScopePort,
   orgId: string,
   parentId: string,
 ): Promise<string> {
-  const [row] = await db
-    .select({ slug: contentCollections.slug })
-    .from(contentCollections)
-    .where(and(eq(contentCollections.orgId, orgId), eq(contentCollections.id, parentId)))
-    .limit(1);
-  if (!row) throw new NotFoundError("Collection", parentId);
-  return row.slug;
+  const slug = await collections.collectionSlugById(orgId, parentId);
+  if (slug === null) throw new NotFoundError("Collection", parentId);
+  return slug;
 }
 
 export async function ensureTeamExists(

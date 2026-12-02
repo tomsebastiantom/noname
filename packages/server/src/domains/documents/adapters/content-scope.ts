@@ -15,6 +15,8 @@ export interface ContentTeamScopePort {
   teamExists(orgId: string, slug: string): Promise<boolean>;
   /** Collections for an org, slug + label + id — what the binding views need to enumerate them. */
   listCollections(orgId: string): Promise<{ id: string; slug: string; label: string }[]>;
+  /** The slug of a collection by id, for callers that hold an id (a create form's parent selection). */
+  collectionSlugById(orgId: string, id: string): Promise<string | null>;
 }
 
 export function createContentTeamScope(db: Database): ContentTeamScopePort {
@@ -38,6 +40,15 @@ export function createContentTeamScope(db: Database): ContentTeamScopePort {
       await db
         .delete(contentTeams)
         .where(and(eq(contentTeams.orgId, orgId), eq(contentTeams.slug, slug)));
+    },
+
+    async collectionSlugById(orgId, id) {
+      const [row] = await db
+        .select({ slug: contentCollections.slug })
+        .from(contentCollections)
+        .where(and(eq(contentCollections.orgId, orgId), eq(contentCollections.id, id)))
+        .limit(1);
+      return row?.slug ?? null;
     },
 
     async listCollections(orgId) {

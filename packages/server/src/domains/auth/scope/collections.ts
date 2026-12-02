@@ -39,7 +39,7 @@ export function createCollectionOps(deps: ScopeDeps) {
       const trimmedLabel = label.trim() || normalized;
       let parentSlug: string | null = null;
       if (parentId) {
-        parentSlug = await resolveParentSlug(deps.db, orgId, parentId);
+        parentSlug = await resolveParentSlug(deps.teams, orgId, parentId);
       }
       await deps.db
         .insert(contentCollections)
