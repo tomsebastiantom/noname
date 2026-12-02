@@ -57,7 +57,8 @@ const generation = new Map<string, number>();
 /** One in-flight load per org, so concurrent misses share a read instead of stampeding. */
 const inFlight = new Map<string, Promise<TenantSettingsView>>();
 
-let invalidationWired = false;
+/** The module's process-wide mutable state, in one named object rather than a loose binding. */
+const moduleState: { invalidationWired: boolean } = { invalidationWired: false };
 
 function currentGeneration(orgId: string): number {
   return generation.get(orgId) ?? 0;
@@ -85,8 +86,8 @@ function writeCache(orgId: string, settings: TenantSettingsView, now: number): v
 
 /** Evict on other replicas. Registered once per process; the payload carries only an orgId. */
 function wireInvalidation(): void {
-  if (invalidationWired) return;
-  invalidationWired = true;
+  if (moduleState.invalidationWired) return;
+  moduleState.invalidationWired = true;
   eventBus.subscribe(TenantSettingsEvents.UPDATED, async (payload) => {
     const orgId = (payload as { orgId?: unknown } | null)?.orgId;
     if (typeof orgId === "string" && orgId) invalidate(orgId);
@@ -98,7 +99,7 @@ export function resetTenantSettingsCacheForTests(): void {
   cache.clear();
   generation.clear();
   inFlight.clear();
-  invalidationWired = false;
+  moduleState.invalidationWired = false;
 }
 
 export function createTenantSettingsService(storage: DocumentStorage): TenantSettingsService {

@@ -15,8 +15,14 @@ type RelayEnvelope = {
 
 type RelayHandler = (msg: { roomName: string; data: Uint8Array }) => void;
 
-let fanout: RedisFanout | null = null;
-let initialized = false;
+/** The moduleState.fanout client and whether the one-time wiring ran — one mutable thing. */
+const moduleState: {
+  fanout: RedisFanout | null;
+  initialized: boolean;
+} = {
+  fanout: null,
+  initialized: false,
+};
 const handlersByKind = new Map<string, RelayHandler[]>();
 
 function dispatchLocal(kind: string, roomName: string, data: Uint8Array): void {
@@ -31,10 +37,10 @@ function dispatchLocal(kind: string, roomName: string, data: Uint8Array): void {
  * without Redis this is a no-op and every collab room stays local-only, exactly like today.
  */
 export function initCollabRedisRelay(): void {
-  if (initialized) return;
-  initialized = true;
+  if (moduleState.initialized) return;
+  moduleState.initialized = true;
 
-  fanout = createRedisFanout({
+  moduleState.fanout = createRedisFanout({
     name: "collab-relay",
     channel: CHANNEL,
     consequence: "collab rooms won't sync across replicas",
@@ -62,23 +68,23 @@ export function onCollabRelayMessage(kind: string, handler: RelayHandler): void 
 
 /** Publish a binary room message to every other replica. Silent no-op without Redis. */
 export function publishCollabRelay(kind: string, roomName: string, data: Uint8Array): void {
-  if (!fanout?.isActive()) return;
+  if (!moduleState.fanout?.isActive()) return;
   const envelope: RelayEnvelope = {
     kind,
     roomName,
     senderId: REPLICA_ID,
     data: Buffer.from(data).toString("base64"),
   };
-  void fanout.publish(envelope);
+  void moduleState.fanout.publish(envelope);
 }
 
 export function isCollabRelayActive(): boolean {
-  return fanout?.isActive() ?? false;
+  return moduleState.fanout?.isActive() ?? false;
 }
 
 /** Test-only: reset module state between test files (each test constructs its own Redis mocks). */
 export function resetCollabRelayForTests(): void {
-  initialized = false;
-  fanout = null;
+  moduleState.initialized = false;
+  moduleState.fanout = null;
   handlersByKind.clear();
 }

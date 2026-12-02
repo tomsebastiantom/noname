@@ -13,10 +13,11 @@ type ResolveGrant = (
   expiresAt: Date;
 } | null>;
 
-let resolver: ResolveGrant | null = null;
+/** The module's process-wide mutable state, in one named object rather than a loose binding. */
+const moduleState: { resolver: ResolveGrant | null } = { resolver: null };
 
 export function setAgentGrantResolver(fn: ResolveGrant): void {
-  resolver = fn;
+  moduleState.resolver = fn;
 }
 
 export async function resolveAgentGrant(
@@ -28,6 +29,6 @@ export async function resolveAgentGrant(
   permissions: string[];
   expiresAt: Date;
 } | null> {
-  if (!resolver) return null;
-  return resolver(orgId, jti);
+  if (!moduleState.resolver) return null;
+  return moduleState.resolver(orgId, jti);
 }

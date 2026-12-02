@@ -30,14 +30,15 @@ await createApp();
 
 console.log(`Worker process started (pid ${process.pid}) — processing queues, no HTTP port bound`);
 
-let shuttingDown = false;
+/** The module's process-wide mutable state, in one named object rather than a loose binding. */
+const moduleState: { shuttingDown: boolean } = { shuttingDown: false };
 
 async function shutdown(signal: string): Promise<void> {
-  if (shuttingDown) {
+  if (moduleState.shuttingDown) {
     console.log(`[worker] received ${signal} again, forcing exit`);
     process.exit(1);
   }
-  shuttingDown = true;
+  moduleState.shuttingDown = true;
   console.log(`[worker] received ${signal}, draining jobs (15s timeout)`);
 
   const forceTimer = setTimeout(() => {

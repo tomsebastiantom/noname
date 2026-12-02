@@ -66,15 +66,16 @@ server.on("error", (error: NodeJS.ErrnoException) => {
 console.log(`Server running at http://localhost:${port}`);
 
 const SHUTDOWN_TIMEOUT_MS = Number(process.env.SHUTDOWN_TIMEOUT_MS) || 10_000;
-let shuttingDown = false;
+/** The module's process-wide mutable state, in one named object rather than a loose binding. */
+const moduleState: { shuttingDown: boolean } = { shuttingDown: false };
 
 /**
  * Stop accepting work, then drain. Without this the process leaves its listener
  * bound (so the next start fails with EADDRINUSE) and abandons in-flight jobs.
  */
 async function shutdown(signal: NodeJS.Signals): Promise<void> {
-  if (shuttingDown) return;
-  shuttingDown = true;
+  if (moduleState.shuttingDown) return;
+  moduleState.shuttingDown = true;
   // Before anything else, so a load balancer polling `/ready` stops sending new requests here while
   // the drain runs rather than discovering the closed listener by failing them.
   beginDraining();

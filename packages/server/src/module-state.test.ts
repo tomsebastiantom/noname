@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 const SERVER_SRC = path.resolve(__dirname);
 
 /** Measured 2026-12-02. Lower it as modules convert; never raise it. */
-const MODULE_STATE = 15;
+const MODULE_STATE = 0;
 
 function files(dir: string, found: string[] = []): string[] {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {

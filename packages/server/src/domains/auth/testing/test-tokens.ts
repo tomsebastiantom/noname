@@ -71,7 +71,8 @@ export function signTokenWithTamperedSignature(payload: Record<string, unknown>)
   return `${header}.${body}.${signature.slice(0, -2)}${tail}`;
 }
 
-let installed = false;
+/** The module's process-wide mutable state, in one named object rather than a loose binding. */
+const moduleState: { installed: boolean } = { installed: false };
 
 /**
  * Point origin verification at a local JWKS backed by the test key.
@@ -82,8 +83,8 @@ export function installTestJwks(): void {
   vi.stubEnv("ZITADEL_ISSUER", TEST_ISSUER);
   vi.stubEnv("ZITADEL_CLIENT_ID", TEST_AUDIENCE);
   resetZitadelJwksCache();
-  if (installed) return;
-  installed = true;
+  if (moduleState.installed) return;
+  moduleState.installed = true;
 
   const originalFetch = globalThis.fetch;
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {

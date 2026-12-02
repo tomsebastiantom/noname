@@ -42,7 +42,8 @@ export function createRedisCounter(getConnection: () => CounterConnection): Redi
   };
 }
 
-let client: IORedis | null = null;
+/** The module's process-wide mutable state, in one named object rather than a loose binding. */
+const moduleState: { client: IORedis | null } = { client: null };
 
 /**
  * Lazily created so importing this module in a test does not open a socket. This uses the cache
@@ -51,8 +52,8 @@ let client: IORedis | null = null;
  * catch it (see forms submissions).
  */
 function redis(): CounterConnection {
-  if (!client) client = new IORedis(getRedisCacheConnection());
-  return client;
+  if (!moduleState.client) moduleState.client = new IORedis(getRedisCacheConnection());
+  return moduleState.client;
 }
 
 export const redisCounter: RedisCounter = createRedisCounter(redis);

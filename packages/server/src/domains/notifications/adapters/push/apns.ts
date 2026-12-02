@@ -62,13 +62,15 @@ export function buildApnsJwt(
   return `${header}.${claims}.${signature}`;
 }
 
-let cached: { token: string; expiresAt: number } | null = null;
+/** The module's process-wide mutable state, in one named object rather than a loose binding. */
+const moduleState: { cached: { token: string; expiresAt: number } | null } = { cached: null };
 
 /** APNs wants a token no older than an hour; refresh early and reuse. */
 function getJwt(config: ApnsConfig): string {
-  if (cached && cached.expiresAt > Date.now()) return cached.token;
+  if (moduleState.cached && moduleState.cached.expiresAt > Date.now())
+    return moduleState.cached.token;
   const token = buildApnsJwt(config, Math.floor(Date.now() / 1000));
-  cached = { token, expiresAt: Date.now() + 50 * 60 * 1000 };
+  moduleState.cached = { token, expiresAt: Date.now() + 50 * 60 * 1000 };
   return token;
 }
 

@@ -57,10 +57,13 @@ function signAssertion(sa: ServiceAccountKey): string {
   return `${input}.${sign.sign(sa.key).toString("base64url")}`;
 }
 
-let cachedToken: { value: string; expiresAt: number } | null = null;
+/** The module's process-wide mutable state, in one named object rather than a loose binding. */
+const moduleState: { cachedToken: { value: string; expiresAt: number } | null } = {
+  cachedToken: null,
+};
 
 async function getManagementToken(): Promise<string> {
-  const token = cachedToken;
+  const token = moduleState.cachedToken;
   if (token != null && token.expiresAt > Date.now() + 30_000) {
     return token.value;
   }
@@ -87,7 +90,7 @@ async function getManagementToken(): Promise<string> {
     );
   }
 
-  cachedToken = {
+  moduleState.cachedToken = {
     value: body.access_token,
     expiresAt: Date.now() + (body.expires_in ?? 3600) * 1000,
   };
@@ -221,7 +224,7 @@ export async function upsertZitadelIdp(
 
 /** Test hook — reset cached management token between tests. */
 export function resetManagementTokenCache(): void {
-  cachedToken = null;
+  moduleState.cachedToken = null;
 }
 
 export { getManagementToken };

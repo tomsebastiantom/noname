@@ -3,24 +3,25 @@ import type { RegisteredAgentRow } from "../domains/agent/adapters/registry-post
 /**
  * Guard-side mapping from a ZITADEL machine identity (`act.sub`) to a live registered agent.
  *
- * The resolver is registered by bootstrap because the auth guard must not import the agent domain. It fails
- * closed: when no resolver is registered, an agent token is rejected rather than trusted.
+ * The moduleState.resolver is registered by bootstrap because the auth guard must not import the agent domain. It fails
+ * closed: when no moduleState.resolver is registered, an agent token is rejected rather than trusted.
  */
 type ResolveAgent = (
   orgId: string,
   zitadelAgentUserId: string,
 ) => Promise<RegisteredAgentRow | null>;
 
-let resolver: ResolveAgent | null = null;
+/** The module's process-wide mutable state, in one named object rather than a loose binding. */
+const moduleState: { resolver: ResolveAgent | null } = { resolver: null };
 
 export function setAgentIdentityResolver(fn: ResolveAgent): void {
-  resolver = fn;
+  moduleState.resolver = fn;
 }
 
 export async function resolveAgentIdentity(
   orgId: string,
   zitadelAgentUserId: string,
 ): Promise<RegisteredAgentRow | null> {
-  if (!resolver) return null;
-  return resolver(orgId, zitadelAgentUserId);
+  if (!moduleState.resolver) return null;
+  return moduleState.resolver(orgId, zitadelAgentUserId);
 }

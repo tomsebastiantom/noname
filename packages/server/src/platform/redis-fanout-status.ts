@@ -5,7 +5,10 @@ const HEARTBEAT_MS = 5 * 60_000;
 type FanoutCheck = () => boolean;
 
 const fanouts = new Map<string, FanoutCheck>();
-let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+/** The module's process-wide mutable state, in one named object rather than a loose binding. */
+const moduleState: { heartbeatTimer: ReturnType<typeof setInterval> | null } = {
+  heartbeatTimer: null,
+};
 
 /**
  * Registers a Redis-backed fan-out subsystem (event bus, SSE, collab relay, ...) so its
@@ -34,8 +37,8 @@ export function getRedisFanoutStatus(): { degraded: boolean; subsystems: Record<
  * (e.g. "N occurrences of this message in 5 minutes") actually key off. No-op once all subsystems
  * are healthy again. */
 export function startRedisFanoutMonitor(): void {
-  if (heartbeatTimer) return;
-  heartbeatTimer = setInterval(() => {
+  if (moduleState.heartbeatTimer) return;
+  moduleState.heartbeatTimer = setInterval(() => {
     const { degraded, subsystems } = getRedisFanoutStatus();
     if (!degraded) return;
     const down = Object.entries(subsystems)
@@ -50,7 +53,7 @@ export function startRedisFanoutMonitor(): void {
 
 /** Test-only: stop the interval and clear registrations between test files. */
 export function resetRedisFanoutStatusForTests(): void {
-  if (heartbeatTimer) clearInterval(heartbeatTimer);
-  heartbeatTimer = null;
+  if (moduleState.heartbeatTimer) clearInterval(moduleState.heartbeatTimer);
+  moduleState.heartbeatTimer = null;
   fanouts.clear();
 }

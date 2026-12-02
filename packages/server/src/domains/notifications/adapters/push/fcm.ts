@@ -66,10 +66,12 @@ export function buildFcmJwt(account: ServiceAccount, issuedAtSeconds: number): s
   return `${header}.${claims}.${signature}`;
 }
 
-let cached: { token: string; expiresAt: number } | null = null;
+/** The module's process-wide mutable state, in one named object rather than a loose binding. */
+const moduleState: { cached: { token: string; expiresAt: number } | null } = { cached: null };
 
 async function accessToken(): Promise<string> {
-  if (cached && cached.expiresAt > Date.now() + 60_000) return cached.token;
+  if (moduleState.cached && moduleState.cached.expiresAt > Date.now() + 60_000)
+    return moduleState.cached.token;
   const account = readServiceAccount();
   const assertion = buildFcmJwt(account, Math.floor(Date.now() / 1000));
   const response = await providerCall("https://oauth2.googleapis.com/token", {
@@ -91,11 +93,11 @@ async function accessToken(): Promise<string> {
   if (!body.access_token) {
     throw new ProviderSendError("fcm", response.status, "FCM token exchange returned no token");
   }
-  cached = {
+  moduleState.cached = {
     token: body.access_token,
     expiresAt: Date.now() + (body.expires_in ?? 3600) * 1000,
   };
-  return cached.token;
+  return moduleState.cached.token;
 }
 
 export function createFcmPushSender(deps?: {

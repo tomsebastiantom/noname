@@ -31,7 +31,8 @@ export interface ExtensionDeliveryJob {
   payload: Record<string, unknown>;
 }
 
-let warnedDevSecret = false;
+/** The module's process-wide mutable state, in one named object rather than a loose binding. */
+const moduleState: { warnedDevSecret: boolean } = { warnedDevSecret: false };
 
 /** Dispatch signing secret — MUST be set in production. */
 export function extensionDispatchSecret(): string {
@@ -40,8 +41,8 @@ export function extensionDispatchSecret(): string {
   if (process.env.NODE_ENV === "production") {
     throw new ServiceUnavailableError("EXTENSION_DISPATCH_SECRET is required in production");
   }
-  if (!warnedDevSecret) {
-    warnedDevSecret = true;
+  if (!moduleState.warnedDevSecret) {
+    moduleState.warnedDevSecret = true;
     console.warn("[extension-dispatcher] EXTENSION_DISPATCH_SECRET unset — using dev fallback");
   }
   return "dev_dispatch_secret";
