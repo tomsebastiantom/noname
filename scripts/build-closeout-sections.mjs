@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { isOwnerDecision } from "./lib/row-state.mjs";
 
 const BT = String.fromCharCode(96); // backtick, without template-literal escaping noise
 const c = (text) => `${BT}${text}${BT}`;
@@ -69,7 +70,7 @@ for (const row of partials) {
   else if (INSTALL.test(remainder)) buckets.install.push(row.id);
   else if (decisionOfId.has(row.id))
     buckets.decision.push(`${row.id} (§${decisionOfId.get(row.id)})`);
-  else if (NEEDS_OWNER.test(remainder)) buckets.decision.push(`${row.id} (owner decision)`);
+  else if (isOwnerDecision(row.evidence)) buckets.decision.push(`${row.id} (owner decision)`);
   else buckets.work.push(row.id);
 }
 
