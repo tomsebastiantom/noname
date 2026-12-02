@@ -12,6 +12,7 @@ export function documentRow(id: string, type: string, orgId = ORG): DocumentDTO 
     type,
     key: id,
     version: 1,
+    schemaVersion: 1,
     segment: "default",
     environment: "live",
     snapshotId: null,

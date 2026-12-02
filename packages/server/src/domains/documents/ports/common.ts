@@ -33,6 +33,8 @@ export interface DocumentDTO {
   type: string;
   key: string;
   version: number;
+  /** Which shape of `data` this row was written against (DOC-01). Not `version`, which is optimistic concurrency. */
+  schemaVersion: number;
   segment: string;
   /** `live` or `preview` (PREVIEW-IMPLEMENTATION-PLAN P0). Reads default to `live`. */
   environment: DocumentEnvironment;

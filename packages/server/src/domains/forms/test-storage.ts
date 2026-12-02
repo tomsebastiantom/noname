@@ -40,6 +40,7 @@ export function memoryStorage(): DocumentStorage & { rows: DocumentDTO[] } {
         orgId: input.orgId,
         type: input.type as DocumentType,
         key: input.key,
+        schemaVersion: 1,
         version:
           rows.filter(
             (r) => r.orgId === input.orgId && r.type === input.type && r.key === input.key,

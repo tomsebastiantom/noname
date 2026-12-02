@@ -76,7 +76,7 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 
 ### documents (1)
 
-- [ ] **W-070 · `DOC-01`** — expose schemaVersion on the document read DTO and contracts so callers can branch on it (that change touches @noname/contracts and the client types), and set it from the writer when a document type declares a version — today every write lands on the default.
+- [ ] **W-070 · `DOC-01`** — (1) the layout entity path still reports the schema default rather than a per-row value — `LayoutDocument` needs the field carried through its constructor and repository mapping before the contract default can be dropped; (2) the writer should set the version a document type declares instead of always relying on the column default. Both are small and now have exact locations.
 
 ### eval (4)
 

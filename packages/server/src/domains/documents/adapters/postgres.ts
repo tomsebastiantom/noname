@@ -769,6 +769,7 @@ function mapDocument(row: DocumentRow): DocumentDTO {
     type: row.type as DocumentType,
     key: row.key,
     version: row.version,
+    schemaVersion: row.schemaVersion,
     segment: row.segment,
     environment: row.environment as DocumentEnvironment,
     snapshotId: row.snapshotId ?? null,
