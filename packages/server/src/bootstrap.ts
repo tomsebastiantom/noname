@@ -57,14 +57,10 @@ import { createEvidenceDomain } from "./domains/evidence";
 import { createEvidencePostgresService } from "./domains/evidence/adapters/postgres";
 import { verifyAuditChains } from "./domains/evidence/chain-verify";
 import {
-  createFormSubmissionsService,
-  createFormsRoutes,
-  createFormsService,
   registerFormActivityTypes,
   registerFormCapabilities,
   registerFormOutboundRouter,
 } from "./domains/forms";
-import { createPostgresFormSubmissionsRepository } from "./domains/forms/adapters/postgres";
 import {
   createIntegrationsDomain,
   createProviderEventReceiptStore,
@@ -157,6 +153,7 @@ import { zitadelProjectIdOrNull } from "./platform/zitadel-project-id";
 import { mountAudienceRoutes } from "./routes/audiences";
 import { startBackgroundWork } from "./routes/background";
 import { mountFlagRoutes } from "./routes/flags";
+import { mountFormRoutes } from "./routes/forms";
 import { createDatabaseProbe, mountHealthRoutes } from "./routes/health";
 import { mountPlatformAuditRoutes } from "./routes/platform-audit";
 
@@ -912,11 +909,10 @@ export async function createApp(): Promise<Hono> {
   // A form is a `documents` row (type "form") with a frozen `form_version` snapshot per publish; a submission is a
   // `form_submissions` row. Built here (before the schedules) so the retention sweep can purge expired submissions;
   // the public capabilities and the fan-out are registered after the other domains exist.
-  const formsService = createFormsService({ storage });
-  const formSubmissionsRepository = createPostgresFormSubmissionsRepository(db);
-  const formSubmissions = createFormSubmissionsService({
-    forms: formsService,
-    submissions: formSubmissionsRepository,
+  // The forms services are built here because five other blocks read them; the mount lives in routes/forms.ts.
+  const { formsService, formSubmissionsRepository, formSubmissions } = mountFormRoutes(app, {
+    db,
+    storage,
     counter: redisCounter,
   });
 
@@ -1140,7 +1136,6 @@ export async function createApp(): Promise<Hono> {
     webhooks: webhooks.service,
     audiences: audiences.service,
   });
-  app.route("/api/forms", createFormsRoutes(formsService, formSubmissions));
 
   // Machine-only context for the eval service: capability descriptors + installed extensions. It is a
   // read-only projection of the registry, not a second source of truth.
