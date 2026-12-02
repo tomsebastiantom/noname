@@ -421,7 +421,7 @@
   ],
   "SRV-C-06": [
     "OPEN",
-    "Verified 2026-11-29: 44 module-scope `let` declarations in server src (up from 14); static global state has grown."
+    "Verified 2026-11-29: 44 module-scope `let` declarations in server src (up from 14); static global state has grown. **Step 0 done 2026-12-02: measured and frozen.** The finding counted 44 module-scope let declarations; counted as column-zero, non-test declarations the real number is **35** (largest: domains/auth/adapters/zitadel/jwks.ts 4, domains/analytics/adapters/clickhouse.ts 3, platform/edge-assertion.ts 3). module-state.test.ts pins the total and names the largest offenders, so a new package-level let fails the suite; it is a ratchet, not a fix — it passes today. Remaining: convert the 35 to injected state, module by module, lowering the number in the same commit that removes each one; the ratchet makes each removal visible and prevents new growth in the meantime."
   ],
   "SRV-C-07": [
     "FIXED",
