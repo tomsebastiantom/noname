@@ -2,8 +2,9 @@ import { canJoinTeamEditorSlot, canJoinTeamPublisherSlot, type StaffRole } from 
 import { and, eq } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import { NotFoundError, ValidationError } from "../../../platform/domain-error";
+import type { ContentTeamScopePort } from "../../documents/adapters/content-scope";
 import type { DocumentStorage } from "../../documents/ports";
-import { contentCollections, contentTeams } from "../../documents/schema";
+import { contentCollections } from "../../documents/schema";
 import { normalizeCollectionSlug } from "../../documents/shared/document-collection";
 import type { AuthorizationPort, RelationTuple } from "../ports";
 
@@ -147,11 +148,10 @@ export async function resolveParentSlug(
   return row.slug;
 }
 
-export async function ensureTeamExists(db: Database, orgId: string, slug: string): Promise<void> {
-  const [row] = await db
-    .select()
-    .from(contentTeams)
-    .where(and(eq(contentTeams.orgId, orgId), eq(contentTeams.slug, slug)))
-    .limit(1);
-  if (!row) throw new NotFoundError("Team", slug);
+export async function ensureTeamExists(
+  teams: ContentTeamScopePort,
+  orgId: string,
+  slug: string,
+): Promise<void> {
+  if (!(await teams.teamExists(orgId, slug))) throw new NotFoundError("Team", slug);
 }

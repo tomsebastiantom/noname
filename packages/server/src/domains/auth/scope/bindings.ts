@@ -110,7 +110,7 @@ export function createBindingOps(deps: ScopeDeps) {
       const collectionSlug = slugOrThrow(collection, "collection");
       const teamSlug = slugOrThrow(team, "team");
       await ensureCollectionExists(deps.db, orgId, collectionSlug);
-      await ensureTeamExists(deps.db, orgId, teamSlug);
+      await ensureTeamExists(deps.teams, orgId, teamSlug);
       await deps.tupleWriter.grant({
         namespace: "Collection",
         objectId: scopedId(orgId, collectionSlug),
@@ -127,7 +127,7 @@ export function createBindingOps(deps: ScopeDeps) {
       const collectionSlug = slugOrThrow(collection, "collection");
       const teamSlug = slugOrThrow(team, "team");
       await ensureCollectionExists(deps.db, orgId, collectionSlug);
-      await ensureTeamExists(deps.db, orgId, teamSlug);
+      await ensureTeamExists(deps.teams, orgId, teamSlug);
       await deps.tupleWriter.grant({
         namespace: "Collection",
         objectId: scopedId(orgId, collectionSlug),
@@ -144,7 +144,7 @@ export function createBindingOps(deps: ScopeDeps) {
       const collectionSlug = slugOrThrow(collection, "collection");
       const teamSlug = slugOrThrow(team, "team");
       await ensureCollectionExists(deps.db, orgId, collectionSlug);
-      await ensureTeamExists(deps.db, orgId, teamSlug);
+      await ensureTeamExists(deps.teams, orgId, teamSlug);
       await deps.tupleWriter.revoke({
         namespace: "Collection",
         objectId: scopedId(orgId, collectionSlug),
@@ -161,7 +161,7 @@ export function createBindingOps(deps: ScopeDeps) {
       const collectionSlug = slugOrThrow(collection, "collection");
       const teamSlug = slugOrThrow(team, "team");
       await ensureCollectionExists(deps.db, orgId, collectionSlug);
-      await ensureTeamExists(deps.db, orgId, teamSlug);
+      await ensureTeamExists(deps.teams, orgId, teamSlug);
       await deps.tupleWriter.revoke({
         namespace: "Collection",
         objectId: scopedId(orgId, collectionSlug),

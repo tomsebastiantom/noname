@@ -77,6 +77,15 @@ function baseScopeDeps(overrides: Record<string, unknown> = {}) {
 const teams: Array<{ slug: string; label: string }> = [];
 
 describe("createScopeService", () => {
+  // Every test that resolves a team needs the adapter to know it; the listing test then overwrites this.
+  beforeEach(() => {
+    teams.length = 0;
+    teams.push(
+      { slug: "marketing", label: "Marketing" },
+      { slug: "marketing-team", label: "Marketing team" },
+    );
+  });
+
   it("lists teams from catalog", async () => {
     // Teams arrive through the documents adapter now (SRV-C-04), so the fixture is the adapter's data rather than a db mock.
     teams.length = 0;

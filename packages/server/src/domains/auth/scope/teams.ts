@@ -23,7 +23,7 @@ export function createTeamOps(deps: ScopeDeps) {
 
     async deleteTeam(orgId: string, slug: string): Promise<void> {
       const teamSlug = slugOrThrow(slug, "team");
-      await ensureTeamExists(deps.db, orgId, teamSlug);
+      await ensureTeamExists(deps.teams, orgId, teamSlug);
       await revokeAllTeamTuples(deps.tupleReader, deps.tupleWriter, orgId, teamSlug);
       await deps.teams.deleteTeam(orgId, teamSlug);
     },
@@ -72,7 +72,7 @@ export function createTeamOps(deps: ScopeDeps) {
 
     async listTeamMembers(orgId: string, team: string): Promise<TeamMemberEntry[]> {
       const teamSlug = slugOrThrow(team, "team");
-      await ensureTeamExists(deps.db, orgId, teamSlug);
+      await ensureTeamExists(deps.teams, orgId, teamSlug);
       const [editorUsers, publisherUsers] = await Promise.all([
         deps.tupleReader.listDirectUserEditors("Team", teamSlug),
         deps.tupleReader.listDirectUserPublishers("Team", teamSlug),
