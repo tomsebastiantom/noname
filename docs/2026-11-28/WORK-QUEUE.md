@@ -7,9 +7,9 @@ Generated from `AUDIT-STATUS.json` by `scripts/build-work-queue.mts`; regenerate
 | | count |
 |---|---|
 | findings in the pack | 190 |
-| closed | **119** |
-| remaining rows | 71 |
-| of those: work items | **71** |
+| closed | **120** |
+| remaining rows | 70 |
+| of those: work items | **70** |
 | of those: owner decisions still open | **0** |
 
 Owner decisions are taken on the recorded recommendation (standing authorisation, 2026-12-01), so nothing waits here for a person.
@@ -39,7 +39,7 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 - [ ] **W-019 · `SRV-DO-10`** — choose each index's predicate/window from the real query shapes (comms_deliveries single-column; evidence `(org_id, recorded_at)`; the non-partial comms_scheduled due index; machine_transitions partial on id), add them as one migration, and record the planner evidence.
 - [ ] **W-020 · `SRV-DO-12`** — Decided - A replica declares its worker role explicitly, defaulted from env. The role (`api` | `worker` | `all`) is read once at the edge and is visible in code, instead of being implied by whether a domain factory happened to start a worker. Both deployments already set `RUN_WORKERS`; this names what exists and removes the need to read eleven domain factories to answer "is this pod a worker?".
 
-…then 51 more, by area below.
+…then 50 more, by area below.
 
 ## The same items grouped by area
 
@@ -73,10 +73,6 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 - [ ] **W-059 · `CON-01`** — the finding is the **client** boundary — **91 cast sites and 140 `/api/` literals**, untouched again — plus the server deficits in auth (42), tenant-registry (15), forms (9), eval (8), integrations (8), tenant (7), webhooks (7), workflows (7), evidence (5), preview (4), capabilities (2), collab (2) and edge (2).
 - [ ] **W-060 · `CON-02`** — `packages/layout-defaults` and `packages/eval` still declare the enum because they cannot import `@noname/contracts` without adding a dependency (install blocked this run); they are listed in the gate's allowlist. @noname/contracts is now a dependency of @noname/layout-defaults. **Unblocked 2026-12-01** (owner authorised the install): the dependency was declared and linked from the local store with `pnpm install --offline` — 0
 - [ ] **W-061 · `CON-05`** — `packages/layout-defaults` and `packages/eval` still declare `LayoutRenderAs`; both need `@noname/contracts`, which needs an install (§36). @noname/contracts is now a dependency of @noname/eval. **Unblocked 2026-12-01** (owner authorised the install): the dependency was declared and linked from the local store with `pnpm install --offline` — 0 bytes downloaded, workspace typecheck green. The remainder is now plain code work, n
-
-### documents (1)
-
-- [ ] **W-070 · `DOC-01`** — (1) the layout entity path still reports the schema default rather than a per-row value — `LayoutDocument` needs the field carried through its constructor and repository mapping before the contract default can be dropped; (2) the writer should set the version a document type declares instead of always relying on the column default. Both are small and now have exact locations.
 
 ### eval (4)
 
@@ -137,7 +133,7 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 
 ### shared (1)
 
-- [ ] **W-071 · `SHD-02`** — `extensions/src/commerce/cart.ts` still splits the hostname by hand; `@noname/extensions` does not depend on `@noname/shared`, and adding that workspace dependency requires an install, so it is left with the half documented rather than a shim. @noname/shared is now a dependency of @noname/extensions. **Unblocked 2026-12-01** (owner authorised the install): the dependency was declared and linked from the local store with `pnpm 
+- [ ] **W-070 · `SHD-02`** — `extensions/src/commerce/cart.ts` still splits the hostname by hand; `@noname/extensions` does not depend on `@noname/shared`, and adding that workspace dependency requires an install, so it is left with the half documented rather than a shim. @noname/shared is now a dependency of @noname/extensions. **Unblocked 2026-12-01** (owner authorised the install): the dependency was declared and linked from the local store with `pnpm 
 
 ### verticals (6)
 

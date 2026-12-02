@@ -23,7 +23,7 @@ const documentRowSchema = z.object({
    * Which shape of `data` this row was written against (DOC-01). Separate from `version`: that one is optimistic concurrency and says nothing
    * about the shape, so a reader that must interpret an older document branches on this.
    */
-  schemaVersion: z.number().int().positive().default(1),
+  schemaVersion: z.number().int().positive(),
   segment: z.string(),
   environment: documentEnvironmentDtoSchema,
   /** The preview changeset this row was published into; null for live rows and drafts. */
