@@ -44,8 +44,12 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO noname_ap
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO noname_app;
 
 -- 4. … except the evidence tables, which become append-only.
-REVOKE UPDATE, DELETE ON public.evidence FROM noname_app;
-REVOKE UPDATE, DELETE ON public.evidence_events FROM noname_app;  -- adjust to the real table list below
+-- Applied 2026-12-02: the real list is taken from the schema (the guessed names above were wrong):
+REVOKE UPDATE, DELETE ON public.evidence_records  FROM noname_app;
+REVOKE UPDATE, DELETE ON public.evidence_links    FROM noname_app;
+REVOKE UPDATE, DELETE ON public.evidence_activities FROM noname_app;
+REVOKE UPDATE, DELETE ON public.evidence_audit_events FROM noname_app;
+REVOKE UPDATE, DELETE ON public.audience_audit_log FROM noname_app;
 
 -- 5. Future tables inherit the same contract (the migrator must keep using this default).
 ALTER DEFAULT PRIVILEGES FOR ROLE noname_migrator IN SCHEMA public
@@ -92,3 +96,14 @@ DROP ROLE noname_app; DROP ROLE noname_migrator;                   -- last resor
 
 Close `SRV-DO-04`'s remaining half with a test that asserts the app cannot update or delete an evidence row (the test expects a
 permission error and skips when the connection is the owner, so it is honest in local dev too), and record the applied state in the row.
+
+## Applied 2026-12-02 (dev database)
+
+`packages/server/tools/apply-evidence-immutability.mts` performs the additive part and verifies it: roles created, every evidence/audit table
+transferred to `noname_migrator`, `noname_app` granted `SELECT, INSERT` and then **denied `UPDATE`/`DELETE`**, `noname` (the role the stack
+connects as today) granted `SELECT, INSERT` so the running app is unaffected — it has no update or delete path against these tables (checked
+by grep). Verified live: `set role noname_app; UPDATE …` → `permission denied`; same for `DELETE`.
+
+Still operational, not code: the ownership transfer only takes effect for the app when `DATABASE_URL` points at `noname_app`; that secret
+switch is the cutover, and the rollback is `GRANT UPDATE, DELETE … TO noname_app` plus `ALTER TABLE … OWNER TO` the previous owner from the
+`backups/db-roles-*.json` snapshot.
