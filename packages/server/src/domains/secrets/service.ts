@@ -57,6 +57,43 @@ function invalidateLlmCache(orgId: string): void {
   }
 }
 
+/** Comms credentials cache: the same shape as the LLM key cache, one way to cache a secret in this service. */
+const commsCache = new Map<string, { value: CommsCredentials | null; expiresAt: number }>();
+
+function commsCacheTtlMs(): number {
+  const sec = Number(process.env.SECRETS_COMMS_CACHE_TTL_SEC ?? 0);
+  if (!Number.isFinite(sec) || sec <= 0) return 0;
+  return Math.floor(sec * 1000);
+}
+
+function commsCacheKey(orgId: string, requestedProvider?: CommsProviderName): string {
+  return `${orgId}:${requestedProvider ?? "_auto"}`;
+}
+
+function readCommsCache(key: string): CommsCredentials | null | undefined {
+  const ttlMs = commsCacheTtlMs();
+  if (ttlMs <= 0) return undefined;
+  const entry = commsCache.get(key);
+  if (!entry) return undefined;
+  if (Date.now() >= entry.expiresAt) {
+    commsCache.delete(key);
+    return undefined;
+  }
+  return entry.value;
+}
+
+function writeCommsCache(key: string, value: CommsCredentials | null): void {
+  const ttlMs = commsCacheTtlMs();
+  if (ttlMs <= 0) return;
+  commsCache.set(key, { value, expiresAt: Date.now() + ttlMs });
+}
+
+function invalidateCommsCache(orgId: string): void {
+  for (const key of commsCache.keys()) {
+    if (key.startsWith(`${orgId}:`)) commsCache.delete(key);
+  }
+}
+
 function isLlmProviderName(value: string): value is LlmProviderName {
   return (LLM_PROVIDERS as readonly string[]).includes(value);
 }
@@ -174,6 +211,18 @@ export function createSecretsService(deps: {
     orgId: string,
     requestedProvider?: CommsProviderName,
   ): Promise<CommsCredentials | null> {
+    const cacheKey = commsCacheKey(orgId, requestedProvider);
+    const cached = readCommsCache(cacheKey);
+    if (cached !== undefined) return cached;
+    const resolved = await readCommsCredentialsUncached(orgId, requestedProvider);
+    writeCommsCache(cacheKey, resolved);
+    return resolved;
+  }
+
+  async function readCommsCredentialsUncached(
+    orgId: string,
+    requestedProvider?: CommsProviderName,
+  ): Promise<CommsCredentials | null> {
     const config = tenantSettings
       ? readCommsConfig((await tenantSettings.get(orgId)).integrations as Record<string, unknown>)
       : { provider: "resend" as CommsProviderName };
@@ -239,6 +288,7 @@ export function createSecretsService(deps: {
       await store.putOrgSecret(input);
       if (input.kind === "llm") {
         invalidateLlmCache(input.orgId);
+        invalidateCommsCache(input.orgId);
       }
     },
 
