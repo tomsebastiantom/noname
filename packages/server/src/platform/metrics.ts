@@ -131,10 +131,14 @@ export const evalJobFailures = new client.Counter({
 // ---------------------------------------------------------------- gauges
 
 /** Last database probe result, written by the `/ready` handler so the gauge reflects a real check. */
-let lastDatabaseOk = false;
+/** Metrics registry state: the last database probe result and the queue-depth collector injected at composition. */
+const metricsState: { lastDatabaseOk: boolean; queueDepthCollector: QueueDepthCollector | null } = {
+  lastDatabaseOk: false,
+  queueDepthCollector: null,
+};
 
 export function recordDatabaseProbe(ok: boolean): void {
-  lastDatabaseOk = ok;
+  metricsState.lastDatabaseOk = ok;
 }
 
 new client.Gauge({
@@ -151,7 +155,7 @@ new client.Gauge({
   help: "1 when hard dependencies are usable and shutdown has not begun.",
   registers: [registry],
   collect() {
-    this.set(lastDatabaseOk && !isDraining() ? 1 : 0);
+    this.set(metricsState.lastDatabaseOk && !isDraining() ? 1 : 0);
   },
 });
 
@@ -218,10 +222,9 @@ new client.Gauge({
  * free of a dependency on the BullMQ layer (and on Redis) — it is only data.
  */
 type QueueDepthCollector = () => Promise<Record<string, Record<string, number>>>;
-let queueDepthCollector: QueueDepthCollector | null = null;
 
 export function setQueueDepthCollector(collector: QueueDepthCollector): void {
-  queueDepthCollector = collector;
+  metricsState.queueDepthCollector = collector;
 }
 
 new client.Gauge({
@@ -230,8 +233,8 @@ new client.Gauge({
   labelNames: ["queue", "state"] as const,
   registers: [registry],
   async collect() {
-    if (!queueDepthCollector) return;
-    const depths = await queueDepthCollector();
+    if (!metricsState.queueDepthCollector) return;
+    const depths = await metricsState.queueDepthCollector();
     for (const [queue, states] of Object.entries(depths)) {
       for (const [state, count] of Object.entries(states)) {
         this.set({ queue, state }, count);
@@ -371,5 +374,5 @@ export async function renderMetrics(): Promise<string> {
 /** Test-only: zero every instrument between test files (registrations are kept). */
 export function resetMetricsForTests(): void {
   registry.resetMetrics();
-  lastDatabaseOk = false;
+  metricsState.lastDatabaseOk = false;
 }

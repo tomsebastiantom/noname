@@ -13,8 +13,11 @@ type EventHandler = (payload: unknown) => Promise<void>;
 type PublishedMessage = { event: string; payload: unknown; origin?: string };
 
 const handlers = new Map<string, EventHandler[]>();
-let fanout: RedisFanout | null = null;
-let initialized = false;
+/** The fanout client and whether the one-time wiring ran — one mutable thing. */
+const busState: { fanout: RedisFanout | null; initialized: boolean } = {
+  fanout: null,
+  initialized: false,
+};
 
 async function dispatchLocal(event: string, payload: unknown): Promise<void> {
   for (const h of handlers.get(event) || []) {
@@ -36,10 +39,10 @@ async function dispatchLocal(event: string, payload: unknown): Promise<void> {
 
 /** Subscribe to Redis pub/sub so events reach every API replica. No-op without Redis. */
 export function initEventBus(): void {
-  if (initialized) return;
-  initialized = true;
+  if (busState.initialized) return;
+  busState.initialized = true;
 
-  fanout = createRedisFanout({
+  busState.fanout = createRedisFanout({
     name: "event-bus",
     channel: CHANNEL,
     consequence: "events won't reach other API replicas",
@@ -71,7 +74,7 @@ export const eventBus = {
   publish: async (event: DomainEventName | string, payload: unknown) => {
     // Always deliver locally first. Redis is cross-replica fan-out, not the local delivery path.
     await dispatchLocal(event, payload);
-    await fanout?.publish({ event, payload, origin: INSTANCE_ID });
+    await busState.fanout?.publish({ event, payload, origin: INSTANCE_ID });
   },
 
   subscribe: (event: DomainEventName | string, handler: EventHandler) => {
