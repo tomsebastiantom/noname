@@ -74,7 +74,7 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 ### eval (2)
 
 - [ ] **W-052 · `EVAL-08`** — enforce `kubernetes`/`agent` in production and reject `token`/`approle`; delete the per-org AppRole env map and its cache; add `serviceAccountName: noname-eval` to the app Deployment (browser pool keeps `automountServiceAccountToken: false`); tests for a missing key (`VaultSecretNotFoundError`), the production mode guard, and the identity-based read. See `docs/2026-11-28/ADR-EVAL-WORKLOAD-IDENTITY.md`. This is now code work, n
-- [ ] **W-053 · `EVAL-11`** — the surrounding orchestration (build client, load hashes, evaluate, store) is still duplicated — a shared `runEval` is a larger extraction.
+- [ ] **W-053 · `EVAL-11`** — point the server job (`domains/eval/job.ts`, same sequence with a table-backed cache) at the shared preparation; after that the only duplicated part of this row is the browser lifecycle and the store call, which is the smaller, more honest remainder than "a shared runEval".
 
 ### extensions (4)
 

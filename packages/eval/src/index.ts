@@ -31,6 +31,7 @@ export { resolveLevel } from "./config";
 export { createBrowserObserver } from "./observers/browser";
 export { createHttpClient } from "./observers/http";
 export { loadManifestObservation } from "./observers/manifest";
+export { type PreparedEvalRun, type PrepareEvalRunInput, prepareEvalRun } from "./prepare-run";
 export { CHECK_REGISTRY } from "./registry";
 export { computeRouteHashes, computeRouteHashesFromTree, loadRouteHashes } from "./route-hashes";
 export { deterministicSample } from "./sampling";

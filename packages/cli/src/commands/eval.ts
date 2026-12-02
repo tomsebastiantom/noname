@@ -9,11 +9,9 @@ import {
   createBrowserObserver,
   createHttpClient,
   createServiceAccountToken,
-  evalBaseKey,
-  evalRunKey,
   evaluate,
   isCacheableRun,
-  loadRouteHashes,
+  prepareEvalRun,
   readTenantEvalKey,
   reuseCachedRun,
   signHmacIdentity,
@@ -123,23 +121,33 @@ export async function evalCommand(options: EvalCliOptions): Promise<number> {
   let routeHashes: Record<string, string> | undefined;
   let cached: EvalResult | null = null;
 
-  if (!noCache && options.releaseId) {
-    routeHashes = (await loadRouteHashes(client, options.tenant)) ?? undefined;
-    if (routeHashes) {
-      const checksVersion = computeChecksVersion(config);
-      const keyInputs = {
-        orgId,
-        tenantSlug: options.tenant,
-        releaseId: options.releaseId,
-        platformVersion: options.platformVersion,
-        browserFleetVersion: options.browserFleetVersion,
-        checksVersion,
-        sample: options.sampleLimit > 0 ? `${options.sampleLimit}:${sampleDay}` : "",
-      };
-      cacheKey = evalRunKey({ ...keyInputs, routeHashes });
-      cacheBaseKey = evalBaseKey(keyInputs);
+  if (!noCache && options.releaseId && options.releaseId) {
+    const base = options.apiBase.replace(/\/$/, "");
+    // One implementation of the cache identity for both this command and the server job (EVAL-11); the HTTP port below stays here.
+    const prepared = await prepareEvalRun({
+      client,
+      tenantSlug: options.tenant,
+      orgId,
+      releaseId: options.releaseId,
+      platformVersion: options.platformVersion,
+      browserFleetVersion: options.browserFleetVersion,
+      checksVersion: computeChecksVersion(config),
+      ...(options.sampleLimit > 0 ? { sample: `${options.sampleLimit}:${sampleDay}` } : {}),
+      loadCachedResult: async (key) => {
+        const body = await cliFetchJson<{ data?: { result?: EvalResult } }>(
+          `${base}/api/eval/results/${key}`,
+          { headers: authHeaders },
+          { policy: "degrade", what: "read result cache" },
+        );
+        return body?.data?.result ?? null;
+      },
+    });
+    cacheKey = prepared.cacheKey;
+    cacheBaseKey = prepared.cacheBaseKey;
+    routeHashes = prepared.routeHashes;
+    cached = prepared.cached;
 
-      const base = options.apiBase.replace(/\/$/, "");
+    if (routeHashes) {
       checkCache = {
         async get(key: string): Promise<CheckResult[] | null> {
           const body = await cliFetchJson<{ data?: { results?: CheckResult[] } }>(
@@ -161,13 +169,6 @@ export async function evalCommand(options: EvalCliOptions): Promise<number> {
           );
         },
       };
-
-      const body = await cliFetchJson<{ data?: { result?: EvalResult } }>(
-        `${base}/api/eval/results/${cacheKey}`,
-        { headers: authHeaders },
-        { policy: "degrade", what: "read result cache" },
-      );
-      if (body?.data?.result?.passed) cached = body.data.result;
     }
   }
 
