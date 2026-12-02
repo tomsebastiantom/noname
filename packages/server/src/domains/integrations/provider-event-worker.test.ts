@@ -41,6 +41,7 @@ const mapping: ProviderEventMapping = {
 function receiptStore(): ProviderEventReceiptStore {
   return {
     claim: vi.fn(async () => "claimed"),
+    status: async () => null,
     complete: vi.fn(async () => undefined),
     fail: vi.fn(async () => undefined),
   };

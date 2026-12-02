@@ -52,6 +52,9 @@ export async function processProviderEventJob(
   registry = createProviderEventRegistry([createMachineEventMapping(), ...(deps.mappings ?? [])]),
 ): Promise<void> {
   try {
+    // A retried job whose receipt is already completed has been announced once; announcing again would double every downstream effect (SRV-C-03).
+    if (deps.receipts && (await deps.receipts.status(event)) === "completed") return;
+
     await eventBus.publish("provider.event.received", event);
     const normalized = registry.normalize(event);
     if (normalized) {

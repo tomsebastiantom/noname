@@ -10,6 +10,11 @@ export type ProviderReceiptClaim = "claimed" | "duplicate";
 
 export interface ProviderEventReceiptStore {
   claim(event: ProviderForwardedEvent): Promise<ProviderReceiptClaim>;
+  /**
+   * The recorded status of a receipt, or null when there is none. The worker reads this before announcing, so a BullMQ retry of work that already completed does
+   * not publish a second set of events for one webhook (SRV-C-03).
+   */
+  status(event: ProviderForwardedEvent): Promise<"processing" | "completed" | "failed" | null>;
   complete(event: ProviderForwardedEvent): Promise<void>;
   fail(event: ProviderForwardedEvent, message: string): Promise<void>;
   /**
@@ -32,6 +37,20 @@ export function providerEventKey(event: ProviderForwardedEvent): string {
 
 export function createProviderEventReceiptStore(db: Database): ProviderEventReceiptStore {
   const store: ProviderEventReceiptStore = {
+    async status(event) {
+      const [row] = await db
+        .select({ status: providerEventReceipts.status })
+        .from(providerEventReceipts)
+        .where(
+          and(
+            eq(providerEventReceipts.connectionId, event.connectionId),
+            eq(providerEventReceipts.eventKey, providerEventKey(event)),
+          ),
+        )
+        .limit(1);
+      return (row?.status as "processing" | "completed" | "failed" | undefined) ?? null;
+    },
+
     async claim(event) {
       // Retention trigger, off the critical path: gated to at most one DELETE per interval per
       // process, and a failed sweep can never fail the claim it rode in on. The guard keeps minimal
