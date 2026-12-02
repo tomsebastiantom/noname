@@ -1,3 +1,4 @@
+import { noteSwallowed } from "../swallowed";
 /**
  * The shared shape of a re-publication relay.
  *
@@ -83,7 +84,8 @@ export function createRelayLoop<Row>(options: RelayLoopOptions<Row>): RelayLoop 
         clearInterval(timer);
         timer = null;
       }
-      if (inFlight !== null) await inFlight.catch(() => undefined);
+      if (inFlight !== null)
+        await inFlight.catch((cause) => noteSwallowed("relay.stop-inflight", cause));
     },
   };
 }
