@@ -15,6 +15,15 @@ import { Input } from "../../../components/ui/input";
 import type { CoreActionName } from "../../../core/actions";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import type { ComponentCtx } from "../../../core/components/types";
+import type {
+  AudienceBindingPerformance,
+  AudienceDefinition,
+  AudienceDefinitionVersion,
+  AudienceOperator,
+  AudiencePerformanceSummary,
+  ExperienceBinding,
+  RegisteredActivityType,
+} from "../../../data/audiences";
 import type { LayoutSummary } from "../../../documents/layout-entries";
 import {
   audienceListViewState,
@@ -25,15 +34,6 @@ import {
   formatAttributionWindowDays,
   isRegisteredPredicate,
 } from "../../audience-authoring";
-import type {
-  AudienceBindingPerformance,
-  AudienceDefinition,
-  AudienceDefinitionVersion,
-  AudienceOperator,
-  AudiencePerformanceSummary,
-  ExperienceBinding,
-  RegisteredActivityType,
-} from "../../audiences";
 import { previewStorefrontUrl } from "./preview-url";
 
 type AudiencesLabels = {

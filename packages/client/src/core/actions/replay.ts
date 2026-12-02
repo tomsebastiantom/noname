@@ -3,7 +3,7 @@ import {
   fetchReplaySessionEvents,
   fetchReplaySessions,
   type ReplayChunkPreview,
-} from "../../admin/session-replay";
+} from "../../data/session-replay";
 import { ADMIN_STATE } from "../admin-state";
 import type { CatalogActionHandler } from "./types";
 

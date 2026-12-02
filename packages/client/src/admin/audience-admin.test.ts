@@ -1,6 +1,12 @@
 import { ADMIN_ROUTE_PERMISSIONS, matchesPermissionRule, PERMISSIONS } from "@noname/auth";
 import { audiencePerformanceSummarySchema } from "@noname/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { RegisteredActivityType } from "../data/audiences";
+import {
+  createAudienceVersion,
+  listActivityTypes,
+  validateAudienceVersion,
+} from "../data/audiences";
 import { platformTemplateFromPath } from "../platform-routes";
 import {
   audienceListViewState,
@@ -11,8 +17,6 @@ import {
   formatAttributionWindowDays,
   isRegisteredPredicate,
 } from "./audience-authoring";
-import type { RegisteredActivityType } from "./audiences";
-import { createAudienceVersion, listActivityTypes, validateAudienceVersion } from "./audiences";
 
 const paidActivity: RegisteredActivityType = {
   type: "commerce.order.paid",

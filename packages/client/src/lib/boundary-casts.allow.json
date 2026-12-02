@@ -1,7 +1,5 @@
 {
   "packages/client/src/admin/login-branding.ts": 1,
-  "packages/client/src/admin/routing-entries.ts": 3,
-  "packages/client/src/admin/session-replay.ts": 1,
   "packages/client/src/auth/account-flows.ts": 3,
   "packages/client/src/auth/agents.ts": 9,
   "packages/client/src/auth/auth-settings.ts": 3,
@@ -25,5 +23,7 @@
   "packages/client/src/editor/collab/collab-api.ts": 2,
   "packages/client/src/editor/editor-prefs-api.ts": 2,
   "packages/client/src/lib/api.ts": 6,
-  "packages/client/src/data/analytics.ts": 2
+  "packages/client/src/data/analytics.ts": 2,
+  "packages/client/src/data/routing-entries.ts": 3,
+  "packages/client/src/data/session-replay.ts": 1
 }

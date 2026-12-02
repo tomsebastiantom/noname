@@ -6,7 +6,7 @@ import {
   type RoutingPageView,
   saveMainTree,
   saveRoutingPage,
-} from "../../admin/routing-entries";
+} from "../../data/routing-entries";
 import { ADMIN_STATE } from "../admin-state";
 import type { CatalogActionHandler } from "./types";
 

@@ -10,7 +10,7 @@ import {
   listAudiences,
   listExperienceBindings,
   validateAudienceVersion,
-} from "../../admin/audiences";
+} from "../../data/audiences";
 import type { LayoutRow } from "../../documents/layout-entries";
 import { apiFetchData } from "../../lib/api";
 import { ADMIN_STATE } from "../admin-state";

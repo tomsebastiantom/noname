@@ -3,7 +3,7 @@ import type {
   AudienceExpiry,
   AudienceOperator,
   RegisteredActivityType,
-} from "./audiences";
+} from "../data/audiences";
 
 export interface AudienceConditionDraft {
   activity: RegisteredActivityType;

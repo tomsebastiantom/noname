@@ -13,7 +13,7 @@ import {
 import { Input } from "../../../components/ui/input";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import type { ComponentCtx } from "../../../core/components/types";
-import type { ReplaySessionSummary } from "../../session-replay";
+import type { ReplaySessionSummary } from "../../../data/session-replay";
 import { DataTable, type DataTableColumn } from "../shared/DataTable";
 import { ReplayPlayer } from "./ReplayPlayer";
 

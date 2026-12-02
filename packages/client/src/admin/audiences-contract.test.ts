@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { activateAudienceVersion, listAudiences } from "./audiences";
+import { activateAudienceVersion, listAudiences } from "../data/audiences";
 
 /**
  * Client-side audience parse (CON-03).
