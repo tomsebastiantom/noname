@@ -31,13 +31,11 @@ describe("migration journal", () => {
     expect(idx).toEqual(idx.map((_: number, position: number) => position));
   });
 
-  it("has a snapshot for every generated migration, with the hand-written gap named", () => {
+  it("has a snapshot for every journalled migration", () => {
     // drizzle-kit generate diffs schema.ts against meta/*_snapshot.json. A migration without a snapshot is invisible to the generator, so it re-emits the same
     // DDL as a new migration — which then cannot be applied, because the columns already exist.
-    const HAND_WRITTEN_WITHOUT_SNAPSHOT = new Set([
-      "0039_documents_schema_version",
-      "0040_comms_delivery_queued_at",
-    ]);
+    // Empty on purpose: 0039 and 0040 were backfilled, so there is no exception left to excuse. Anything added here needs its own justification.
+    const HAND_WRITTEN_WITHOUT_SNAPSHOT = new Set<string>([]);
 
     const metaDir = path.join(DRIZZLE, "meta");
     const snapshots = new Set(
