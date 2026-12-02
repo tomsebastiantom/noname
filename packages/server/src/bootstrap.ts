@@ -111,8 +111,7 @@ import {
   runPurgeSaga,
 } from "./domains/tenant-registry/purge-saga";
 import { tenantDirectory as tenantDirectoryTable } from "./domains/tenant-registry/schema";
-import { createWebhooksDomain, registerWebhookOutboundRouter } from "./domains/webhooks";
-import { createWebhooksStorage } from "./domains/webhooks/adapters/postgres";
+import { registerWebhookOutboundRouter } from "./domains/webhooks";
 import {
   createWorkflowPostgresStore,
   createWorkflowsDomain,
@@ -153,6 +152,7 @@ import {
   startMachineTransitionRelay,
 } from "./routes/metrics-collectors";
 import { mountPlatformAuditRoutes } from "./routes/platform-audit";
+import { mountWebhookRoutes } from "./routes/webhooks";
 
 /**
  * Builds the full domain graph (services, routes, and — unless `RUN_WORKERS=false` — background
@@ -419,10 +419,7 @@ export async function createApp(): Promise<Hono> {
     evidence: evidence.service,
   });
 
-  const webhooks = createWebhooksDomain({
-    storage: createWebhooksStorage(db),
-    secrets: secrets.service,
-  });
+  const webhooks = mountWebhookRoutes(app, { db, secrets: secrets.service });
 
   registerWebhookOutboundRouter({
     webhooks: webhooks.service,
@@ -1149,7 +1146,6 @@ export async function createApp(): Promise<Hono> {
   app.route("/api/auth", auth.routes);
   app.route("/api/integrations", integrations.routes);
   app.route("/api/notifications", notifications.routes);
-  app.route("/api/webhooks", webhooks.routes);
   app.route("/api/evidence", evidence.routes);
   mountPlatformAuditRoutes(app, evidence.service, platformCredentials.routes);
 
