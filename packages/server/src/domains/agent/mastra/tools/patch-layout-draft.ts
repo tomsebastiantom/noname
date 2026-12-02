@@ -2,6 +2,7 @@ import { createTool } from "@mastra/core/tools";
 import { layoutSpecsEqual, normalizeLayoutSpec } from "@noname/documents";
 import { z } from "zod";
 import type { AuthorizationPort } from "../../../../kernel/auth/ports";
+import { buildSpecPatchPayload } from "../../../../kernel/documents/document-op-payload";
 import type {
   DocumentStorage,
   LayoutDocumentService,
@@ -9,7 +10,6 @@ import type {
 } from "../../../../kernel/documents/ports";
 import { StorageError } from "../../../../kernel/errors/domain-error";
 import type { LayoutCollabRoomManager } from "../../../collab";
-import { buildSpecPatchPayload } from "../../../documents/document-op-payload";
 import type { AgentCollabRuntime } from "../../collab/agent-collab-runtime";
 import { layoutCollabSessionOptions } from "../../collab/layout-collab-session-options";
 import type { ArtifactCollector } from "../artifacts";

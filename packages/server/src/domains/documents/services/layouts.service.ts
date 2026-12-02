@@ -1,4 +1,9 @@
 import { LAYOUT_CATALOGUE_VERSION, type LayoutDefault, layoutEntry } from "@noname/layout-defaults";
+import {
+  buildLayoutDataPatchPayload,
+  buildSpecPatchPayload,
+  type DocumentOpPayload,
+} from "../../../kernel/documents/document-op-payload";
 import type {
   DocumentDTO,
   DocumentStorage,
@@ -8,11 +13,6 @@ import type {
 } from "../../../kernel/documents/ports";
 import { ConflictError, ValidationError } from "../../../kernel/errors/domain-error";
 import { flushEvents } from "../../../platform/aggregate-root";
-import {
-  buildLayoutDataPatchPayload,
-  buildSpecPatchPayload,
-  type DocumentOpPayload,
-} from "../document-op-payload";
 import { LayoutDocument } from "../entity";
 import { applyOverrides, deepClone } from "../merge";
 import { isPublished } from "../shared/document-status";

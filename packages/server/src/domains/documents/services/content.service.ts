@@ -1,10 +1,13 @@
+import {
+  buildDataPatchPayload,
+  type DocumentOpPayload,
+} from "../../../kernel/documents/document-op-payload";
 import type {
   AssetDTO,
   ContentDocumentService,
   DocumentStorage,
 } from "../../../kernel/documents/ports";
 import { flushEvents } from "../../../platform/aggregate-root";
-import { buildDataPatchPayload, type DocumentOpPayload } from "../document-op-payload";
 import { ContentDocument } from "../entity";
 import { contentSearchMeta } from "../shared/content-search-meta";
 import { extractCollectionFromBody } from "../shared/document-collection";

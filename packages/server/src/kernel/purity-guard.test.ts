@@ -13,7 +13,6 @@ const TYPE_ONLY_DEBT = [
   "kernel/documents/ports/common.ts -> ../../../domains/documents/refs",
   "kernel/documents/ports/facade.ts -> ../../../domains/documents/refs/inbound",
   "kernel/documents/ports/facade.ts -> ../../../domains/documents/refs/resolve",
-  "kernel/documents/ports/storage.ts -> ../../../domains/documents/document-op-payload",
   "kernel/documents/ports/tenant.ts -> ../../../domains/documents/refs",
 ];
 
