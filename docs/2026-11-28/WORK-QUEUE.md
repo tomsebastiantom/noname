@@ -74,7 +74,7 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 
 ### eval (3)
 
-- [ ] **W-055 · `EVAL-03`** — Verified 2026-11-29: no `Observation` seam in `@noname/eval`; checks call live ports (7 visits + 14 getJson) and the browser observer still `waitForTimeout(2500)`.
+- [ ] **W-055 · `EVAL-03`** — the **`Observation` seam** itself — one interface for what a check may observe (`getJson`, `visit`, and the browser facts) so a check cannot reach a live port directly. The checks already go through `ctx.client: EvalClient`, which is the seam in all but name; the work is to make it the explicit contract, add `visit` to it, and pin it with a test that a check's context has no other way out. That is a package-wide type change an
 - [ ] **W-056 · `EVAL-08`** — enforce `kubernetes`/`agent` in production and reject `token`/`approle`; delete the per-org AppRole env map and its cache; add `serviceAccountName: noname-eval` to the app Deployment (browser pool keeps `automountServiceAccountToken: false`); tests for a missing key (`VaultSecretNotFoundError`), the production mode guard, and the identity-based read. See `docs/2026-11-28/ADR-EVAL-WORKLOAD-IDENTITY.md`. This is now code work, n
 - [ ] **W-057 · `EVAL-11`** — the surrounding orchestration (build client, load hashes, evaluate, store) is still duplicated — a shared `runEval` is a larger extraction.
 

@@ -58,9 +58,15 @@ export function createBrowserObserver(options: {
           timeout: visitOptions?.timeoutMs ?? timeoutMs,
         });
         status = response?.status() ?? 0;
-        // The SPA hydrates after DOMContentLoaded; without this the text is an empty shell and the check would
-        // "pass" on a blank page — the exact false positive this tier exists to catch.
-        await page.waitForTimeout(2500);
+        // The SPA hydrates after DOMContentLoaded; without waiting the text is an empty shell and the check would
+        // "pass" on a blank page — the exact false positive this tier exists to catch. Wait for the hydration fetches
+        // to settle instead of guessing at 2.5 s, which false-passes on a slow host and wastes time on a fast one.
+        await page
+          .waitForLoadState("networkidle", { timeout: visitOptions?.timeoutMs ?? timeoutMs })
+          .catch(() => {
+            // A page that keeps a long-poll open never goes idle; the bounded wait expiring is not a failure, and the
+            // text extracted below is still whatever actually rendered.
+          });
         title = await page.title();
         bodyText = (
           await page
@@ -204,7 +210,9 @@ export function createBrowserObserver(options: {
         const clicked = (await add.count()) > 0;
         if (clicked) {
           await add.click();
-          await page.waitForTimeout(2_000);
+          // Wait for the cart update's round-trip to settle rather than sleeping 2 s and possibly reading a
+          // half-rendered body.
+          await page.waitForLoadState("networkidle", { timeout: timeoutMs }).catch(() => undefined);
         }
         const after = (await page.locator("body").innerText()).replace(/\s+/g, " ").trim();
         return { clicked, before, after } satisfies CartFlow;
