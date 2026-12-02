@@ -159,36 +159,50 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
     },
 
     // ---- generic documents ----
-    async createDocument(input) {
+    async createDocument(input, announce) {
       const segment = input.segment || "default";
       const environment = input.environment ?? "live";
-      const latest = await latestVersion(
-        db,
-        input.orgId,
-        input.type,
-        input.key,
-        segment,
-        environment,
-      );
-      const version = latest ? latest + 1 : 1;
-      const [row] = await db
-        .insert(documents)
-        .values({
-          orgId: input.orgId,
-          type: input.type,
-          key: input.key,
+      // One transaction: the insert and its announcement commit together (SRV-C-03).
+      return db.transaction(async (tx) => {
+        const latest = await latestVersion(
+          tx,
+          input.orgId,
+          input.type,
+          input.key,
           segment,
           environment,
-          version,
-          status: input.status || "draft",
-          baseVersion: input.baseVersion ?? null,
-          data: input.data,
-          meta: input.meta ?? {},
-          collectionId: input.collectionId ?? null,
-        })
-        .returning();
-      if (!row) throw new StorageError("Failed to create document");
-      return mapDocument(row);
+        );
+        const version = latest ? latest + 1 : 1;
+        const [row] = await tx
+          .insert(documents)
+          .values({
+            orgId: input.orgId,
+            type: input.type,
+            key: input.key,
+            segment,
+            environment,
+            version,
+            status: input.status || "draft",
+            baseVersion: input.baseVersion ?? null,
+            data: input.data,
+            meta: input.meta ?? {},
+            collectionId: input.collectionId ?? null,
+          })
+          .returning();
+        if (!row) throw new StorageError("Failed to create document");
+
+        if (announce) {
+          // The builder receives the inserted row: the payload needs its id, which does not exist until now.
+          const announcement = announce(mapDocument(row));
+          await createPostgresOutboxStore(db).enqueue(tx, {
+            orgId: input.orgId,
+            topic: announcement.topic,
+            payload: announcement.payload,
+          });
+        }
+
+        return mapDocument(row);
+      });
     },
     async listDocuments(orgId, filters = {}) {
       const conditions = [eq(documents.orgId, orgId)];
@@ -762,7 +776,7 @@ async function findById(db: DbOrTx, id: string): Promise<DocumentRow | null> {
 }
 
 async function latestVersion(
-  db: Database,
+  db: DbOrTx,
   orgId: string,
   type: string,
   key: string,

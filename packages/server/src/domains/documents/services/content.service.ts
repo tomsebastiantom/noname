@@ -56,16 +56,23 @@ export function createContentService(
 
       const audit = opts?.audit;
       const entity = ContentDocument.create(orgId, type, builtData, audit);
-      const saved = await storage.createDocument({
-        orgId,
-        type,
-        key: entity.id,
-        data: entity.data,
-        status: "draft",
-        collectionId,
-        meta,
-      });
-      flushEvents(entity);
+      const createdPayload = { id: entity.id, orgId, type, data: entity.data };
+      const saved = await storage.createDocument(
+        {
+          orgId,
+          type,
+          key: entity.id,
+          data: entity.data,
+          status: "draft",
+          collectionId,
+          meta,
+        },
+        // The announcement commits with the insert; the payload is the one the entity applied, audit included (SRV-C-03).
+        () => ({
+          topic: ContentEvents.CREATED,
+          payload: audit ? withWriteAudit(createdPayload, audit) : createdPayload,
+        }),
+      );
       if (audit) {
         await storage.recordDocumentOp({
           orgId,

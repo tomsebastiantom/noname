@@ -30,7 +30,14 @@ export interface DocumentStorage {
   upsertTenantSettings(orgId: string, data: TenantSettingsUpsert): Promise<TenantSettingsDTO>;
 
   // generic document CRUD (unified table)
-  createDocument(input: CreateDocumentInput): Promise<DocumentDTO>;
+  /**
+   * Creates a document. With `announce`, the event is written in the **same transaction**; the builder receives the inserted row, which is the only way a payload that
+   * needs the row's id can be expressed (SRV-C-03).
+   */
+  createDocument(
+    input: CreateDocumentInput,
+    announce?: (row: DocumentDTO) => { topic: string; payload: Record<string, unknown> },
+  ): Promise<DocumentDTO>;
   listDocuments(orgId: string, filters?: DocumentFilters): Promise<DocumentDTO[]>;
   listPublishedContent(filters: PublishedContentFilters): Promise<DocumentDTO[]>;
   // preview changesets (PREVIEW-IMPLEMENTATION-PLAN P0)
