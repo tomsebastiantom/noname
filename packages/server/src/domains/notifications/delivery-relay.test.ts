@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import type { NotificationsStorage, UnqueuedDelivery } from "./adapters/postgres";
 import { createCommsDeliveryRelay } from "./delivery-relay";
@@ -80,5 +81,35 @@ describe("comms delivery relay", () => {
     await expect(failing.runOnce(new Date())).rejects.toThrow(/redis down/);
     expect(marked).toEqual([]);
     void relay;
+  });
+
+  describe("the adapter query the relay depends on", () => {
+    // A fake storage always agrees with the test. These assert the SQL the relay's correctness rests on.
+    const adapter = fs.readFileSync(
+      "packages/server/src/domains/notifications/adapters/postgres.ts",
+      "utf8",
+    );
+    const listUnqueued = adapter.slice(
+      adapter.indexOf("async listUnqueuedDeliveries"),
+      adapter.indexOf("async markDeliveryQueued"),
+    );
+
+    it("reads only unmarked deliveries older than the settle window, oldest first, bounded", () => {
+      // The window is what keeps the relay from racing an inline add that is merely in flight.
+      expect(listUnqueued).toMatch(/isNull\(commsDeliveries\.queuedAt\)/);
+      expect(listUnqueued).toMatch(/lt\(commsDeliveries\.createdAt, olderThan\)/);
+      expect(listUnqueued).toMatch(/orderBy\(commsDeliveries\.createdAt\)/);
+      expect(listUnqueued).toMatch(/\.limit\(limit\)/);
+    });
+
+    it("marks set-once, and reports whether this call was the one", () => {
+      const mark = adapter.slice(
+        adapter.indexOf("async markDeliveryQueued"),
+        adapter.indexOf("async insertDelivery"),
+      );
+      expect(mark).toMatch(/isNull\(commsDeliveries\.queuedAt\)/);
+      expect(mark).toMatch(/returning\(/);
+      expect(mark).toMatch(/length === 1/);
+    });
   });
 });
