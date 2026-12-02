@@ -532,35 +532,6 @@ export async function createApp(): Promise<Hono> {
     await Promise.allSettled([collab.rooms.flushAllRooms(), collab.richtextRooms.flushAllRooms()]);
   });
 
-  // WORKFLOW P0+P1: the published contract (capabilities + validate) and the run record. The two
-  // effects a step may have are injected here — the runner never imports comms or audiences.
-  let reportsExportHandler: ExportHandler | null = null;
-  const workflows = createWorkflowsDomain({
-    store: createWorkflowPostgresStore(db),
-    ports: {
-      notify: (orgId, input) =>
-        notifications.service.notify(orgId, {
-          trigger: input.trigger,
-          to: input.to,
-          idempotencyKey: input.idempotencyKey,
-          ...(input.userId ? { userId: input.userId } : {}),
-          ...(input.variables ? { variables: input.variables } : {}),
-          ...(input.locale ? { locale: input.locale } : {}),
-        }),
-      audienceMemberships: async (orgId, userId) => {
-        const memberships = await audiences.service.getActiveMemberships(orgId, userId);
-        return memberships.map((membership) => membership.audienceKey);
-      },
-    },
-    // The reports seam (RFC-REPORTS-001 §8). Late-bound: reports is created after the workflow domain
-    // because its dataset reads forms, and a run only reaches the step at execution time.
-    export: async (request) => {
-      if (!reportsExportHandler) throw new Error("reports domain is not configured");
-      return reportsExportHandler(request);
-    },
-  });
-  app.route("/api/workflows", workflows.routes);
-
   app.route("/api/machines", machines.routes);
 
   const aiPipeline = createAIPipelineDomain({
@@ -1021,7 +992,7 @@ export async function createApp(): Promise<Hono> {
 
   // The seam requires `WORKFLOW_EXPORT` from the permissions recorded on the run, and the reports service still requires the
   // dataset's own permission — a workflow cannot export data its actor could not read (SRV-DO-05).
-  reportsExportHandler = createWorkflowExportHandler({
+  const reportsExportHandler: ExportHandler = createWorkflowExportHandler({
     createExport: (orgId, createdBy, input, actorPermissions) =>
       reports.service.createExport(orgId, createdBy, input, actorPermissions),
     downloadLink: async (orgId, exportId, actorPermissions) => {
@@ -1030,6 +1001,30 @@ export async function createApp(): Promise<Hono> {
     },
     publicAppUrl: process.env.PUBLIC_APP_URL,
   });
+
+  // WORKFLOW P0+P1: the published contract (capabilities + validate) and the run record. The two
+  // effects a step may have are injected here — the runner never imports comms or audiences.
+  const workflows = createWorkflowsDomain({
+    store: createWorkflowPostgresStore(db),
+    ports: {
+      notify: (orgId, input) =>
+        notifications.service.notify(orgId, {
+          trigger: input.trigger,
+          to: input.to,
+          idempotencyKey: input.idempotencyKey,
+          ...(input.userId ? { userId: input.userId } : {}),
+          ...(input.variables ? { variables: input.variables } : {}),
+          ...(input.locale ? { locale: input.locale } : {}),
+        }),
+      audienceMemberships: async (orgId, userId) => {
+        const memberships = await audiences.service.getActiveMemberships(orgId, userId);
+        return memberships.map((membership) => membership.audienceKey);
+      },
+    },
+    // The reports seam (RFC-REPORTS-001 §8): the handler is created above this point, so the port is the handler itself.
+    export: reportsExportHandler,
+  });
+  app.route("/api/workflows", workflows.routes);
 
   /**
    * Retention sweep: everything soft-deleted longer than RETENTION_DAYS.
