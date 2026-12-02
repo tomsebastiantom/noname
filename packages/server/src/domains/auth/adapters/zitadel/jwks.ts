@@ -41,10 +41,13 @@ const DISCOVERY_TTL_MS = 60 * 60 * 1000;
 const MIN_FORCE_REFRESH_MS = 30_000;
 const JWKS_TTL_MS = 5 * 60 * 1000;
 
-let discoveryCache: { issuer: string; jwksUri: string; expiresAt: number } | null = null;
-let jwksCache: CachedJwks | null = null;
-let inflight: Promise<CachedJwks | null> | null = null;
-let lastForcedRefreshAt = 0;
+/** The key cache and the state of refreshing it — one mutable thing, process-wide because the keys are. */
+const cacheState: {
+  discovery: { issuer: string; jwksUri: string; expiresAt: number } | null;
+  jwks: CachedJwks | null;
+  inflight: Promise<CachedJwks | null> | null;
+  lastForcedRefreshAt: number;
+} = { discovery: null, jwks: null, inflight: null, lastForcedRefreshAt: 0 };
 
 function isSigningJwk(value: unknown): value is SigningJwk {
   return (
@@ -54,8 +57,12 @@ function isSigningJwk(value: unknown): value is SigningJwk {
 
 async function discoverJwksUri(issuer: string): Promise<string | null> {
   const now = Date.now();
-  if (discoveryCache && discoveryCache.issuer === issuer && discoveryCache.expiresAt > now) {
-    return discoveryCache.jwksUri;
+  if (
+    cacheState.discovery &&
+    cacheState.discovery.issuer === issuer &&
+    cacheState.discovery.expiresAt > now
+  ) {
+    return cacheState.discovery.jwksUri;
   }
   try {
     const url = `${issuer.replace(/\/$/, "")}/.well-known/openid-configuration`;
@@ -63,7 +70,11 @@ async function discoverJwksUri(issuer: string): Promise<string | null> {
     if (!response.ok) return null;
     const document = (await response.json()) as DiscoveryDocument;
     if (typeof document.jwks_uri !== "string" || !document.jwks_uri) return null;
-    discoveryCache = { issuer, jwksUri: document.jwks_uri, expiresAt: now + DISCOVERY_TTL_MS };
+    cacheState.discovery = {
+      issuer,
+      jwksUri: document.jwks_uri,
+      expiresAt: now + DISCOVERY_TTL_MS,
+    };
     return document.jwks_uri;
   } catch (cause) {
     noteSwallowed("auth.jwks-discovery", cause);
@@ -93,25 +104,25 @@ async function fetchJwks(jwksUri: string): Promise<CachedJwks | null> {
  */
 async function loadJwks(issuer: string, force: boolean): Promise<CachedJwks | null> {
   const now = Date.now();
-  if (!force && jwksCache && jwksCache.expiresAt > now) return jwksCache;
-  if (inflight) return inflight;
+  if (!force && cacheState.jwks && cacheState.jwks.expiresAt > now) return cacheState.jwks;
+  if (cacheState.inflight) return cacheState.inflight;
 
-  const previous = jwksCache;
-  inflight = (async () => {
+  const previous = cacheState.jwks;
+  cacheState.inflight = (async () => {
     const jwksUri = await discoverJwksUri(issuer);
     if (!jwksUri) return previous;
     const fetched = await fetchJwks(jwksUri);
     if (fetched) {
-      jwksCache = fetched;
+      cacheState.jwks = fetched;
       return fetched;
     }
     return previous;
   })();
 
   try {
-    return await inflight;
+    return await cacheState.inflight;
   } finally {
-    inflight = null;
+    cacheState.inflight = null;
   }
 }
 
@@ -134,8 +145,8 @@ export async function resolveZitadelJwk(header: AccessTokenHeader): Promise<Json
   // Unknown kid (or no keys yet): refetch at most once per floor, so a stream of unknown kids cannot turn
   // every request into an upstream call.
   const now = Date.now();
-  if (jwksCache && now - lastForcedRefreshAt < MIN_FORCE_REFRESH_MS) return null;
-  lastForcedRefreshAt = now;
+  if (cacheState.jwks && now - cacheState.lastForcedRefreshAt < MIN_FORCE_REFRESH_MS) return null;
+  cacheState.lastForcedRefreshAt = now;
 
   const refreshed = await loadJwks(issuer, true);
   return refreshed ? selectKey(refreshed.keys, header) : null;
@@ -143,8 +154,8 @@ export async function resolveZitadelJwk(header: AccessTokenHeader): Promise<Json
 
 /** Test seam — clears cached discovery/JWKS documents and in-flight state. */
 export function resetZitadelJwksCache(): void {
-  discoveryCache = null;
-  jwksCache = null;
-  inflight = null;
-  lastForcedRefreshAt = 0;
+  cacheState.discovery = null;
+  cacheState.jwks = null;
+  cacheState.inflight = null;
+  cacheState.lastForcedRefreshAt = 0;
 }
