@@ -95,7 +95,15 @@ export interface DocumentStorage {
   ): Promise<DocumentDTO>;
   findCollectionSlug(orgId: string, collectionId: string): Promise<string | null>;
   findCollectionIdBySlug(orgId: string, slug: string): Promise<string | null>;
-  publishDocument(orgId: string, id: string): Promise<DocumentDTO>;
+  /**
+   * Publishes a document. When `announce` is given, the announcement is written **in the same transaction** as the status flip (SRV-C-03) and the relay publishes it;
+   * without it the caller keeps announcing inline, which is how the other publish paths still work.
+   */
+  publishDocument(
+    orgId: string,
+    id: string,
+    announce?: { topic: string; payload: Record<string, unknown> },
+  ): Promise<DocumentDTO>;
   archiveDocument(orgId: string, id: string): Promise<DocumentDTO>;
   deleteDocument(orgId: string, id: string): Promise<void>;
   findAssetByHash(orgId: string, hash: string): Promise<DocumentDTO | null>;

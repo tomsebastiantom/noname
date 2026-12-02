@@ -16,7 +16,7 @@ import { parseDocumentRef } from "../../../kernel/documents/refs";
 import { NotFoundError, StorageError } from "../../../kernel/errors/domain-error";
 import { retryOnUniqueViolation } from "../../../kernel/errors/postgres-errors";
 import { createPostgresOutboxStore } from "../../../kernel/outbox/adapters/postgres";
-import { ContentEvents, SnapshotEvents } from "../events";
+import { SnapshotEvents } from "../events";
 import {
   contentCollections,
   contentSnapshots,
@@ -519,7 +519,7 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
       if (!row) throw new NotFoundError("Document", id);
       return mapDocument(row);
     },
-    async publishDocument(orgId, id) {
+    async publishDocument(orgId, id, _announce) {
       // One transaction: the archive, the publish and the announcement commit together (SRV-C-03).
       return db.transaction(async (tx) => {
         const existing = await findById(tx, id);
@@ -547,13 +547,6 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
           .where(and(eq(documents.orgId, orgId), eq(documents.id, id)))
           .returning();
         if (!row) throw new NotFoundError("Document", id);
-
-        // The announcement commits with the status flip: the relay publishes it, and a crash before that leaves the row for the relay to find.
-        await createPostgresOutboxStore(db).enqueue(tx, {
-          orgId,
-          topic: ContentEvents.PUBLISHED,
-          payload: { orgId, id, type: row.type, key: row.key },
-        });
 
         return mapDocument(row);
       });

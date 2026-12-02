@@ -1,3 +1,4 @@
+import { withWriteAudit } from "@noname/auth";
 import {
   buildDataPatchPayload,
   type DocumentOpPayload,
@@ -9,6 +10,7 @@ import type {
 } from "../../../kernel/documents/ports";
 import { flushEvents } from "../../../platform/aggregate-root";
 import { ContentDocument } from "../entity";
+import { ContentEvents } from "../events";
 import { contentSearchMeta } from "../shared/content-search-meta";
 import { extractCollectionFromBody } from "../shared/document-collection";
 import { pickLocalizedValue, resolveTenantLocales } from "../shared/locale";
@@ -174,10 +176,13 @@ export function createContentService(
 
     async publish(orgId, type, id, audit) {
       const existing = await requireContentEntry(storage, orgId, type, id);
-      const published = await storage.publishDocument(orgId, existing.id);
-      const entity = new ContentDocument(existing.id, orgId, type, existing.data, "draft");
-      entity.publish(audit);
-      flushEvents(entity);
+      // The announcement is handed to the writer so it commits with the status flip; the relay publishes it, which is why flushEvents is not called here (SRV-C-03).
+      const published = await storage.publishDocument(orgId, existing.id, {
+        topic: ContentEvents.PUBLISHED,
+        payload: audit
+          ? withWriteAudit({ orgId, id: existing.id, type, key: existing.key }, audit)
+          : { orgId, id: existing.id, type, key: existing.key },
+      });
       if (audit) {
         await storage.recordDocumentOp({
           orgId,
