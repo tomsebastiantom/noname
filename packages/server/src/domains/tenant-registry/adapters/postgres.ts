@@ -1,7 +1,6 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import { StorageError } from "../../../platform/domain-error";
-import { documents } from "../../documents/schema";
 import type { TenantDirectoryEntry, TenantDirectoryStore, UpsertTenantInput } from "../ports";
 import { type TenantStatus, tenantDirectory } from "../schema";
 
@@ -21,7 +20,10 @@ function mapRow(row: typeof tenantDirectory.$inferSelect): TenantDirectoryEntry 
   };
 }
 
-export function createTenantDirectoryPostgresStore(db: Database): TenantDirectoryStore {
+export function createTenantDirectoryPostgresStore(
+  db: Database,
+  sources: { listTenantSlugs: () => Promise<{ orgId: string; slug: string | null }[]> },
+): TenantDirectoryStore {
   return {
     async list(filter) {
       const conditions = [];
@@ -83,13 +85,7 @@ export function createTenantDirectoryPostgresStore(db: Database): TenantDirector
      * `tenant_settings` document. Idempotent — orgs already in the directory are untouched.
      */
     async backfill() {
-      const rows = await db
-        .select({
-          orgId: documents.orgId,
-          slug: sql<string | null>`${documents.data}->>'slug'`,
-        })
-        .from(documents)
-        .where(and(eq(documents.type, "tenant_settings"), eq(documents.key, "default")));
+      const rows = await sources.listTenantSlugs();
 
       let created = 0;
       for (const row of rows) {

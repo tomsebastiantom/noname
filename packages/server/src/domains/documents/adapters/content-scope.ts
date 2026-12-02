@@ -1,6 +1,6 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
-import { contentCollections, contentTeams } from "../schema";
+import { contentCollections, contentTeams, documents } from "../schema";
 
 /**
  * The content-scope reads and writes that other domains need, expressed as an adapter over the documents tables.
@@ -57,4 +57,21 @@ export function createContentTeamScope(db: Database): ContentTeamScopePort {
       return row !== undefined;
     },
   };
+}
+
+/**
+ * Every org that has a `tenant_settings` document, with the slug the directory needs — the only existing source of truth for "this org is a tenant".
+ *
+ * Lives here because the query is over the documents table; the tenant directory takes it as a source rather than reaching for the table itself (SRV-C-04).
+ */
+export async function listTenantSettingsSlugs(
+  db: Database,
+): Promise<{ orgId: string; slug: string | null }[]> {
+  return db
+    .select({
+      orgId: documents.orgId,
+      slug: sql<string | null>`${documents.data}->>'slug'`,
+    })
+    .from(documents)
+    .where(and(eq(documents.type, "tenant_settings"), eq(documents.key, "default")));
 }
