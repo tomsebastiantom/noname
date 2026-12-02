@@ -37,8 +37,11 @@ type FanoutMessage = { topic?: Topic; data?: Record<string, unknown> };
 
 /** topic → streamId → stream. Delivery is one map lookup; no scanning, no filtering. */
 const subscribers = new Map<Topic, Map<StreamId, SSEStreamingApi>>();
-let fanout: RedisFanout | null = null;
-let initialized = false;
+/** The fanout client and whether the one-time wiring ran — one mutable thing, as in the event bus. */
+const sseState: { fanout: RedisFanout | null; initialized: boolean } = {
+  fanout: null,
+  initialized: false,
+};
 
 function deliverLocal(topic: Topic, data: Record<string, unknown>): void {
   const streams = subscribers.get(topic);
@@ -62,10 +65,10 @@ function deliver(message: FanoutMessage): void {
 
 /** Subscribe to Redis pub/sub so SSE reaches clients on every API replica. */
 export function initSseManager(): void {
-  if (initialized) return;
-  initialized = true;
+  if (sseState.initialized) return;
+  sseState.initialized = true;
 
-  fanout = createRedisFanout({
+  sseState.fanout = createRedisFanout({
     name: "sse",
     channel: CHANNEL,
     consequence: "SSE won't reach clients connected to other API replicas",
@@ -114,8 +117,8 @@ export function broadcast(topic: Topic, data: Record<string, unknown>): void {
   // Unchanged semantics: while fan-out is live, the message goes to Redis and every replica —
   // this one included — receives it through its own subscription, so broadcasting locally as well
   // would double-deliver. Only when fan-out is down do we deliver directly to local clients.
-  if (fanout?.isActive()) {
-    void fanout.publish({ topic, data });
+  if (sseState.fanout?.isActive()) {
+    void sseState.fanout.publish({ topic, data });
     return;
   }
   deliverLocal(topic, data);

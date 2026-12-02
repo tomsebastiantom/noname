@@ -13,20 +13,21 @@ import { logRaw } from "./logger";
  * `server.close()`, so requests fail during a deploy window that a readiness gate would have avoided.
  */
 
-let draining = false;
+/** Draining is process-wide by design (see the note above); it lives in one named object rather than a loose binding. */
+const lifecycleState: { draining: boolean } = { draining: false };
 
 /** Called when SIGTERM/SIGINT starts the drain. Irreversible — there is no clean way back. */
 export function beginDraining(): void {
-  draining = true;
+  lifecycleState.draining = true;
 }
 
 export function isDraining(): boolean {
-  return draining;
+  return lifecycleState.draining;
 }
 
 /** Test-only: restore the pre-shutdown state between test files. */
 export function resetLifecycleForTests(): void {
-  draining = false;
+  lifecycleState.draining = false;
   shutdownTasks.length = 0;
 }
 

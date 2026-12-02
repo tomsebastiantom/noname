@@ -8,7 +8,8 @@ import { noteSwallowed } from "./platform/swallowed";
 
 const otlpEndpoint = process.env.OTEL_EXPORTER_OTLP_ENDPOINT || "http://localhost:4318/v1/traces";
 
-let sdk: NodeSDK | null = null;
+/** The OpenTelemetry SDK and whether start ran — one mutable thing, process-wide by nature. */
+const tracingState: { sdk: NodeSDK | null; started: boolean } = { sdk: null, started: false };
 
 function buildSdk(): NodeSDK {
   return new NodeSDK({
@@ -39,8 +40,6 @@ function buildSdk(): NodeSDK {
   });
 }
 
-let started = false;
-
 /**
  * Start tracing — at preload time, before the modules it instruments are imported.
  *
@@ -48,14 +47,14 @@ let started = false;
  * the server from booting. The failure is logged and tracing stays off (SRV-C-09).
  */
 export function startTracing(): void {
-  if (started) return;
+  if (tracingState.started) return;
   try {
-    sdk = buildSdk();
-    sdk.start();
-    started = true;
+    tracingState.sdk = buildSdk();
+    tracingState.sdk.start();
+    tracingState.started = true;
     logRaw("info", `[tracing] OTLP exporter → ${otlpEndpoint}`);
   } catch (cause) {
-    sdk = null;
+    tracingState.sdk = null;
     logRaw(
       "warn",
       `[tracing] disabled (failed open): ${cause instanceof Error ? cause.message : String(cause)}`,
@@ -65,13 +64,15 @@ export function startTracing(): void {
 
 /** Whether instrumentation is active — used by the boot test to assert fail-open behaviour. */
 export function tracingStarted(): boolean {
-  return started;
+  return tracingState.started;
 }
 
 export async function stopTracing(): Promise<void> {
-  await sdk?.shutdown().catch((cause) => noteSwallowed("tracing.shutdown", cause));
+  await tracingState.sdk?.shutdown().catch((cause) => noteSwallowed("tracing.shutdown", cause));
 }
 
 process.on("SIGTERM", () => {
-  void sdk?.shutdown().catch((cause) => noteSwallowed("tracing.shutdown-detached", cause));
+  void tracingState.sdk
+    ?.shutdown()
+    .catch((cause) => noteSwallowed("tracing.shutdown-detached", cause));
 });
