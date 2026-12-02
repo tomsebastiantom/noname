@@ -7,6 +7,7 @@ import { redisBreakerStore, redisCounter } from "./admission-redis";
 import { createBreaker } from "./breaker";
 import { getCommsBroadcastQueue } from "./broadcast-queue";
 import { startCommsBroadcastWorker } from "./broadcast-worker";
+import { createCommsDeliveryRelay } from "./delivery-relay";
 import { createFatigueCap } from "./fatigue";
 import { createCommsGate } from "./gate";
 import { createNotificationsRoutes } from "./http/api";
@@ -121,5 +122,8 @@ export function createNotificationsDomain(deps: NotificationsDomainDeps) {
   ].filter((worker) => worker !== null);
   const routes = createNotificationsRoutes(service, { tenantSettings: deps.tenantSettings });
 
-  return { service, storage, routes, workers, queue };
+  // Built here because this domain owns the storage and the queue the relay needs (SRV-CM-03).
+  const deliveryRelay = createCommsDeliveryRelay({ storage, secrets: deps.secrets, queue });
+
+  return { service, storage, routes, workers, queue, deliveryRelay };
 }

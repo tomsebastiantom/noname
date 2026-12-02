@@ -34,7 +34,8 @@ type EnqueueDeps = {
  * Adds the job to the lane it belongs to, delayed when the tenant is over budget. A delayed job is
  * still a job that sends — dropping it because the tenant is busy would lose a receipt.
  */
-async function enqueueSend(
+/** Exported for the delivery relay: one queue-add implementation, so a replay behaves exactly like the inline path (SRV-CM-03). */
+export async function enqueueSend(
   deps: EnqueueDeps,
   orgId: string,
   lane: CommsLane,

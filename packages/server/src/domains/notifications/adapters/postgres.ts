@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import { StorageError } from "../../../platform/domain-error";
 import type { CommsContactStorage } from "../contacts";
@@ -79,12 +79,22 @@ export interface CommsDeliveryEventRow {
   createdAt: Date;
 }
 
+/** A delivery the relay must reconcile: the row exists, the queue add is unconfirmed. */
+export type UnqueuedDelivery = { id: string; orgId: string; purpose: string | null };
+
 export interface NotificationsStorage extends CommsContactStorage {
   /**
    * Records that the BullMQ add for a delivery succeeded. The row and the job were two unreconciled steps (SRV-CM-03); this is the marker that makes a lost
    * add visible, and it is what the relay uses to decide what to re-enqueue.
    */
   markDeliveryQueued(deliveryId: string): Promise<void>;
+
+  /**
+   * Deliveries whose queue add was never confirmed, oldest first, older than `olderThan`. This is the relay's input: a row here may have a job (the add
+   * succeeded but the marker write was lost) or may not (the process died between the two), and re-enqueueing is safe either way because jobs are keyed by
+   * delivery id.
+   */
+  listUnqueuedDeliveries(olderThan: Date, limit: number): Promise<UnqueuedDelivery[]>;
 
   insertDelivery(
     input: Omit<
@@ -200,6 +210,19 @@ function mapRow(row: typeof commsDeliveries.$inferSelect): CommsDeliveryRow {
 
 export function createNotificationsStorage(db: Database): NotificationsStorage {
   const store: Omit<NotificationsStorage, keyof CommsContactStorage> = {
+    async listUnqueuedDeliveries(olderThan, limit) {
+      return db
+        .select({
+          id: commsDeliveries.id,
+          orgId: commsDeliveries.orgId,
+          purpose: commsDeliveries.purpose,
+        })
+        .from(commsDeliveries)
+        .where(and(isNull(commsDeliveries.queuedAt), lt(commsDeliveries.createdAt, olderThan)))
+        .orderBy(commsDeliveries.createdAt)
+        .limit(limit);
+    },
+
     async markDeliveryQueued(deliveryId) {
       // Set-once: a re-run (relay or retry) must not move the marker, and a null stays null only if the row never confirmed.
       await db
