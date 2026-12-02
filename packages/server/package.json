@@ -19,7 +19,8 @@
     "db:push": "drizzle-kit push",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
-    "db:check": "drizzle-kit check"
+    "db:check": "drizzle-kit check",
+    "verify:comms-outbox": "tsx scripts/verify-comms-outbox.mts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.50.0",
