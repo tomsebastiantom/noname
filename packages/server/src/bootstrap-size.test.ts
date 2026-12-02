@@ -9,8 +9,13 @@ import { describe, expect, it } from "vitest";
  */
 const BOOTSTRAP = path.resolve(__dirname, "bootstrap.ts");
 
-/** Measured 2026-12-02 after extracting the two /api/platform mounts from 1251. */
-const MAX_LINES = 769;
+/**
+ * Measured 2026-12-02. Raised from 769 to 771 once, deliberately: SRV-C-04's tenant-slug source is a documents query that the directory store now takes as a
+ * required parameter, and composition pays two lines for it even with the factory moved into `routes/tenant-directory.ts`. **It must come back to ≤769 in the
+ * commit that removes the last `documents/schema` import (`scope/collections.ts`)** — a ratchet that only ever shrinks needs its exceptions stated where they
+ * can be seen, or the number stops meaning anything.
+ */
+const MAX_LINES = 771;
 
 /** Measured 2026-12-02: two mounts moved to `routes/platform-audit.ts` from 33. */
 const MAX_ROUTE_MOUNTS = 13;

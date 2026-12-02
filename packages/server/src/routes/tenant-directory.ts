@@ -1,5 +1,7 @@
+import { listTenantSettingsSlugs } from "../domains/documents/adapters/content-scope";
 import type { EvidenceService } from "../domains/evidence/ports";
 import { createTenantDirectoryDomain } from "../domains/tenant-registry";
+import { createTenantDirectoryPostgresStore } from "../domains/tenant-registry/adapters/postgres";
 import type { TenantDirectoryStore } from "../domains/tenant-registry/ports";
 import type { Database } from "../drizzle";
 import { ConflictError, NotFoundError } from "../platform/domain-error";
@@ -75,5 +77,17 @@ export function createTenantDirectory(options: {
         actionPrefix: "platform.release.",
         limit: input.limit ?? 50,
       }),
+  });
+}
+
+/**
+ * Builds the directory store with its slug source already wired.
+ *
+ * The source is a documents query, so it belongs to this module rather than to composition: `bootstrap.ts` should not have to know that the directory's backfill
+ * reads `tenant_settings` documents (SRV-C-04).
+ */
+export function createTenantDirectoryStoreWithSources(db: Database): TenantDirectoryStore {
+  return createTenantDirectoryPostgresStore(db, {
+    listTenantSlugs: () => listTenantSettingsSlugs(db),
   });
 }

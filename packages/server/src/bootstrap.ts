@@ -34,7 +34,6 @@ import {
 import { createCollabDomain } from "./domains/collab";
 import { createCollabAutomergeChunkStore } from "./domains/collab/collab-automerge-chunk-store";
 import { createStorefrontContentRoutes } from "./domains/documents";
-import { listTenantSettingsSlugs } from "./domains/documents/adapters/content-scope";
 import { createPostgresDocumentStorage } from "./domains/documents/adapters/postgres";
 import { createAssetStorage } from "./domains/documents/assets/binary";
 import { ensureLayoutDefaults } from "./domains/documents/services/layout-defaults";
@@ -75,7 +74,6 @@ import { createCatalogBundleStorage } from "./domains/tenant/adapters/r2";
 import { createExtensionInstallService } from "./domains/tenant/extension-install-service";
 import { registerExtensionInstallRoutes } from "./domains/tenant/http/routes/extension-installs";
 import { createPackSigner, packSigningConfigFromEnv } from "./domains/tenant/pack-signing";
-import { createTenantDirectoryPostgresStore } from "./domains/tenant-registry/adapters/postgres";
 import { enqueueProvisioning } from "./domains/tenant-registry/provisioning/queue";
 import { registerWebhookOutboundRouter } from "./domains/webhooks";
 import {
@@ -125,7 +123,10 @@ import { mountNotificationRoutes } from "./routes/notifications";
 import { createPlatformCredentials, mountPlatformAuditRoutes } from "./routes/platform-audit";
 import { mountPlatformTenantRoutes } from "./routes/platform-tenants";
 import { createSchedules } from "./routes/schedules";
-import { createTenantDirectory } from "./routes/tenant-directory";
+import {
+  createTenantDirectory,
+  createTenantDirectoryStoreWithSources,
+} from "./routes/tenant-directory";
 import { createTenantProvisioning } from "./routes/tenant-provisioning";
 import { createTenantPurge } from "./routes/tenant-purge";
 import { mountWebhookRoutes } from "./routes/webhooks";
@@ -491,10 +492,7 @@ export async function createApp(): Promise<Hono> {
 
   /** Read the recorded purge progress, or null when none started. */
 
-  const tenantDirectoryStore = createTenantDirectoryPostgresStore(db, {
-    // The slug source is a documents query, supplied rather than imported (SRV-C-04).
-    listTenantSlugs: () => listTenantSettingsSlugs(db),
-  });
+  const tenantDirectoryStore = createTenantDirectoryStoreWithSources(db);
   const tenantDirectory = createTenantDirectory({
     db,
     store: tenantDirectoryStore,
