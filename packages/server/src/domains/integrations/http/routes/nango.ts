@@ -5,6 +5,7 @@ import { assertActingOrg } from "../../../../platform/acting-org";
 import { parseBody } from "../../../../platform/parse-body";
 import { notFound, ok } from "../../../../platform/respond";
 import { resolveRouteOrgId } from "../../../../platform/site-id";
+import { noteSwallowed } from "../../../../platform/swallowed";
 import { requireHumanPermission } from "../../../auth/http/middleware";
 import type { TenantSettingsService } from "../../../documents/ports";
 import { integrationIdSchema } from "../../integration-id";
@@ -75,7 +76,8 @@ export function registerIntegrationsNangoRoutes(
     let payload: unknown;
     try {
       payload = JSON.parse(rawBody) as unknown;
-    } catch {
+    } catch (cause) {
+      noteSwallowed("integrations.nango-provider-webhook", cause);
       return c.json({ error: "Invalid JSON body" }, 400);
     }
 
@@ -101,7 +103,8 @@ export function registerIntegrationsNangoRoutes(
     let payload: unknown;
     try {
       payload = JSON.parse(rawBody) as unknown;
-    } catch {
+    } catch (cause) {
+      noteSwallowed("integrations.nango-oauth-webhook", cause);
       return c.json({ error: "Invalid JSON body" }, 400);
     }
 

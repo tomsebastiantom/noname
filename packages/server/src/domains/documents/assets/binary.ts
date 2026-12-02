@@ -92,7 +92,8 @@ export async function processImage(
     }
 
     return { variants, width, height };
-  } catch {
+  } catch (cause) {
+    noteSwallowed("documents.asset-dimensions", cause);
     for (const s of IMAGE_SIZES) {
       variants[s.name] = { url: originalUrl, width: null, height: null };
     }

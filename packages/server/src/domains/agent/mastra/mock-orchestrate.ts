@@ -1,3 +1,4 @@
+import { noteSwallowed } from "../../../platform/swallowed";
 import type { AnalyticsService } from "../../analytics/ports";
 import type { AgentToolResult } from "../tools";
 import { createArtifactCollector } from "./artifacts";
@@ -122,7 +123,8 @@ export async function runMockOrchestrate(
             return { found: false, documentId: "mock-doc" };
           }
           return { found: true, documentId: doc.id, type: doc.type };
-        } catch {
+        } catch (cause) {
+          noteSwallowed("agent.mock-orchestrate-document", cause);
           return {
             found: false,
             documentId: "mock-doc",

@@ -4,6 +4,7 @@ import type { Hono } from "hono";
 import { getUserId, requireHeaderOrgId } from "../../../../platform/org";
 import { parseWire } from "../../../../platform/parsed-response";
 import { created } from "../../../../platform/respond";
+import { noteSwallowed } from "../../../../platform/swallowed";
 import {
   enrichEventMeta,
   parseErrorIngest,
@@ -86,7 +87,8 @@ export function registerAnalyticsIngestRoutes(routes: Hono, deps: AnalyticsRoute
       sessionId = parsed.sessionId;
       timestamp = parsed.timestamp;
       events = parsed.events;
-    } catch {
+    } catch (cause) {
+      noteSwallowed("analytics.replay-payload", cause);
       return c.json({ error: "invalid replay payload" }, 400);
     }
 
