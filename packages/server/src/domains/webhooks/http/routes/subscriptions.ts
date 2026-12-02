@@ -1,9 +1,9 @@
 import { PERMISSIONS } from "@noname/auth";
 import type { Hono } from "hono";
 import { z } from "zod";
+import { created, ok } from "../../../../kernel/http/respond";
 import { getOrgId } from "../../../../platform/org";
 import { parseBody } from "../../../../platform/parse-body";
-import { created, ok } from "../../../../platform/respond";
 import { requireHumanPermission } from "../../../auth/http/middleware";
 import type { WebhooksService } from "../../ports";
 

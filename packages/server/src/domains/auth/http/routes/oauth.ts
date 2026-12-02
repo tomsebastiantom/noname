@@ -1,7 +1,7 @@
 import type { Hono } from "hono";
+import { notFound, ok } from "../../../../kernel/http/respond";
 import { ValidationError } from "../../../../platform/domain-error";
 import { parseBody } from "../../../../platform/parse-body";
-import { notFound, ok } from "../../../../platform/respond";
 import { resolveRouteOrgId } from "../../../../platform/site-id";
 import { isSupportedLoginProvider } from "../../../documents/contracts";
 import type { AuthRouteDeps } from "./deps";

@@ -1,9 +1,9 @@
 import { flagsRouteTable } from "@noname/contracts";
 import type { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
+import { ok } from "../../../../kernel/http/respond";
 import { requireHeaderOrgId } from "../../../../platform/org";
 import { parseWire } from "../../../../platform/parsed-response";
-import { ok } from "../../../../platform/respond";
 import { flagsTopic, subscribe } from "../../../../platform/sse-manager";
 import { mintStreamTicket, verifyStreamTicket } from "../../../../platform/stream-ticket";
 import { noteSwallowed } from "../../../../platform/swallowed";

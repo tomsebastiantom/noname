@@ -12,7 +12,7 @@ import path from "node:path";
  *   - `routes`: `routes.<verb>(` registrations — exact.
  *   - `responders`: `ok(c, …)` / `created(c, …)` calls — exact.
  *   - `parsed`: responders whose second argument starts with a `.parse(…)` call **or** a `parse*(…)` helper. This means "the route validates its own
- *     payload inline", **not** "no schema ran": every response is parsed by `platform/respond.ts` against
+ *     payload inline", **not** "no schema ran": every response is parsed by `kernel/http/respond.ts` against
  *     `apiSuccessSchema`, whose `data` is `z.unknown()` — the envelope is validated, the payload is not.
  *
  * Only `packages/server/src` is scanned. The worker's `routes.get("*")` / `/_assets/*` / proxy passthroughs are not JSON

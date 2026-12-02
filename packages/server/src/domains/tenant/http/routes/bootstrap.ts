@@ -1,5 +1,5 @@
 import type { Hono } from "hono";
-import { notFound, ok } from "../../../../platform/respond";
+import { notFound, ok } from "../../../../kernel/http/respond";
 import { resolveRouteOrgId } from "../../../../platform/site-id";
 import type { TenantBootstrap } from "../../ports";
 import type { TenantRouteDeps } from "./deps";

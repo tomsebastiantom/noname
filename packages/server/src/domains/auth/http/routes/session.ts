@@ -4,7 +4,7 @@ import {
   resolveAuthContextFromVerifiedPayload,
 } from "@noname/auth";
 import type { Hono } from "hono";
-import { notFound, ok } from "../../../../platform/respond";
+import { notFound, ok } from "../../../../kernel/http/respond";
 import { resolveRouteOrgId } from "../../../../platform/site-id";
 import { zitadelIssuer } from "../../../../platform/zitadel-issuer";
 import { zitadelProjectIdOrNull } from "../../../../platform/zitadel-project-id";

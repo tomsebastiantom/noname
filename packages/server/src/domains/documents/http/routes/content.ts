@@ -1,11 +1,11 @@
 import { PERMISSIONS } from "@noname/auth";
 import { contentRouteTable } from "@noname/contracts";
 import type { Hono } from "hono";
+import { created, deleted, notFound, ok } from "../../../../kernel/http/respond";
 import { ValidationError } from "../../../../platform/domain-error";
 import { getOrgId } from "../../../../platform/org";
 import { parseWire } from "../../../../platform/parsed-response";
 import { auditFromContext, clientOpFromRequest } from "../../../../platform/request-audit";
-import { created, deleted, notFound, ok } from "../../../../platform/respond";
 import { denyUnlessCollectionAccess, requireActorPermission } from "../../../auth/http/middleware";
 import { redactAuthProviderSecrets } from "../../content-types/auth-provider/content";
 import { extractCollectionFromBody } from "../../shared/document-collection";

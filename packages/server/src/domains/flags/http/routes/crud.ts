@@ -1,9 +1,9 @@
 import { PERMISSIONS } from "@noname/auth";
 import { flagsRouteTable } from "@noname/contracts";
 import type { Hono } from "hono";
+import { created, ok } from "../../../../kernel/http/respond";
 import { getOrgId } from "../../../../platform/org";
 import { parseWire } from "../../../../platform/parsed-response";
-import { created, ok } from "../../../../platform/respond";
 import { denyUnless } from "../../../auth/http/middleware";
 import type { CreateFlagInput, FlagFilters, UpdateFlagInput } from "../../ports";
 import type { FlagRouteDeps } from "./deps";

@@ -1,9 +1,9 @@
 import { gzipSync } from "node:zlib";
 import { analyticsIngestRouteTable } from "@noname/contracts";
 import type { Hono } from "hono";
+import { created } from "../../../../kernel/http/respond";
 import { getUserId, requireHeaderOrgId } from "../../../../platform/org";
 import { parseWire } from "../../../../platform/parsed-response";
-import { created } from "../../../../platform/respond";
 import { noteSwallowed } from "../../../../platform/swallowed";
 import {
   enrichEventMeta,

@@ -1,9 +1,9 @@
 import { storefrontContentRouteTable } from "@noname/contracts";
 import { Hono } from "hono";
+import { error, notFound, ok } from "../../../../kernel/http/respond";
 import { getOrgId } from "../../../../platform/org";
 import { parseWire } from "../../../../platform/parsed-response";
 import { requirePublicActor } from "../../../../platform/public-actor";
-import { error, notFound, ok } from "../../../../platform/respond";
 import { noteSwallowed } from "../../../../platform/swallowed";
 import type {
   ContentTypeDocumentService,

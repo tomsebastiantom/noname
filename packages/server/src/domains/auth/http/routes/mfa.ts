@@ -1,6 +1,6 @@
 import type { Hono } from "hono";
+import { notFound, ok } from "../../../../kernel/http/respond";
 import { parseBody } from "../../../../platform/parse-body";
-import { notFound, ok } from "../../../../platform/respond";
 import { resolveRouteOrgId } from "../../../../platform/site-id";
 import { requireAuthenticatedUser } from "../guards";
 import type { AuthRouteDeps } from "./deps";

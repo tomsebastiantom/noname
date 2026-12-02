@@ -2,9 +2,9 @@ import { PERMISSIONS } from "@noname/auth";
 import { releaseRouteTable } from "@noname/contracts";
 import { Hono } from "hono";
 import { z } from "zod";
+import { created, ok } from "../../../kernel/http/respond";
 import { getOrgId, getUserId } from "../../../platform/org";
 import { parseWire } from "../../../platform/parsed-response";
-import { created, ok } from "../../../platform/respond";
 import { denyUnless, requirePlatformOperator } from "../../auth/http/middleware";
 import { assertMigrationsPromotable } from "../migration-policy";
 import type {

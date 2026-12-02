@@ -1,7 +1,7 @@
 import { notificationRouteTable } from "@noname/contracts";
 import type { Hono } from "hono";
+import { ok } from "../../../../kernel/http/respond";
 import { parseWire } from "../../../../platform/parsed-response";
-import { ok } from "../../../../platform/respond";
 import type { NotificationsService } from "../../ports";
 
 function mapWebhookError(err: unknown): Response {

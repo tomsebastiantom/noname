@@ -1,8 +1,8 @@
 import { documentOpRouteTable } from "@noname/contracts";
 import type { Hono } from "hono";
+import { notFound, ok } from "../../../../kernel/http/respond";
 import { getOrgId } from "../../../../platform/org";
 import { parseWire } from "../../../../platform/parsed-response";
-import { notFound, ok } from "../../../../platform/respond";
 import { requireActorPermission } from "../../../auth/http/middleware";
 import { draftWritePermissionForDocumentType } from "../../shared/document-draft-permission";
 import type { DocumentsRouteDeps } from "./deps";

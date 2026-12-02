@@ -1,8 +1,8 @@
 import { PERMISSIONS } from "@noname/auth";
 import type { Hono } from "hono";
+import { ok } from "../../../../kernel/http/respond";
 import { ConflictError } from "../../../../platform/domain-error";
 import { getOrgId } from "../../../../platform/org";
-import { ok } from "../../../../platform/respond";
 import { denyUnless } from "../../../auth/http/middleware";
 import {
   type ExtensionInstallService,

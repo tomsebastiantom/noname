@@ -1,9 +1,9 @@
 import { notificationRouteTable } from "@noname/contracts";
 import type { Context, Hono } from "hono";
 import { streamSSE } from "hono/streaming";
+import { ok } from "../../../../kernel/http/respond";
 import { getOrgId, getUserId } from "../../../../platform/org";
 import { parseWire } from "../../../../platform/parsed-response";
-import { ok } from "../../../../platform/respond";
 import { subscribe, userTopic } from "../../../../platform/sse-manager";
 import { mintStreamTicket, verifyStreamTicket } from "../../../../platform/stream-ticket";
 import { noteSwallowed } from "../../../../platform/swallowed";

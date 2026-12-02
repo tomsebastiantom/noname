@@ -1,7 +1,7 @@
 import { PERMISSIONS } from "@noname/auth";
 import { Hono } from "hono";
 import { z } from "zod";
-import { ok } from "../../../platform/respond";
+import { ok } from "../../../kernel/http/respond";
 import { requirePlatformOperator } from "../../auth/http/middleware";
 import type { EvidenceService } from "../ports";
 

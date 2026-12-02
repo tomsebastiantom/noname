@@ -1,7 +1,7 @@
 import type { Hono } from "hono";
+import { created, notFound, ok } from "../../../../kernel/http/respond";
 import { assertActingOrg } from "../../../../platform/acting-org";
 import { parseBody } from "../../../../platform/parse-body";
-import { created, notFound, ok } from "../../../../platform/respond";
 import { resolveRouteOrgId } from "../../../../platform/site-id";
 import { type AuthRouteDeps, requireScopeOrAuthManage } from "./deps";
 import { assertCanAssignRole } from "./role-guards";

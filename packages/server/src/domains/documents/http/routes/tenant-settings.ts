@@ -1,9 +1,9 @@
 import { PERMISSIONS } from "@noname/auth";
 import { tenantSettingsRouteTable } from "@noname/contracts";
 import type { Hono } from "hono";
+import { ok } from "../../../../kernel/http/respond";
 import { getOrgId } from "../../../../platform/org";
 import { parseWire } from "../../../../platform/parsed-response";
-import { ok } from "../../../../platform/respond";
 import { denyUnless } from "../../../auth/http/middleware";
 import type { TenantAuthConfig } from "../../ports";
 import { mergeAuthConfig, normalizeAuthConfig } from "../../tenant/auth-config";
