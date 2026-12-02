@@ -13,7 +13,7 @@ import { describe, expect, it } from "vitest";
  */
 // This file sits in platform/, so the scan root is one level up.
 const SERVER_SRC = path.resolve(__dirname, "..");
-const CEILING = 51;
+const CEILING = 49;
 const REPORTS = /logRaw|logger\.|console\.|noteSwallowed|metrics\.|\.inc\(|throw /;
 
 function files(dir: string, out: string[] = []): string[] {
@@ -30,6 +30,13 @@ function files(dir: string, out: string[] = []): string[] {
 function silentCatches(text: string): number {
   let count = 0;
   for (let i = text.indexOf("catch {"); i !== -1; i = text.indexOf("catch {", i + 1)) {
+    // Skip prose: a comment that mentions `catch {` describes a defect, it is not one.
+    const lineStart = text.lastIndexOf("\n", i) + 1;
+    if (
+      text.slice(lineStart, i).includes("//") ||
+      text.slice(lineStart, i).trimStart().startsWith("*")
+    )
+      continue;
     const open = text.indexOf("{", i + 6);
     let depth = 0;
     let end = -1;
