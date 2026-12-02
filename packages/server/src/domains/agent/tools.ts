@@ -9,6 +9,11 @@ export interface AgentExecuteOptions {
 }
 
 export interface AgentExecutor {
+  /**
+   * The task types this executor can handle. The composite routes on this declaration instead of matching a type literal, so an executor that
+   * gains a type does not require the router to learn its name (SRV-EX-02).
+   */
+  handles(type: string): boolean;
   execute(
     orgId: string,
     type: string,

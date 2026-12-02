@@ -105,6 +105,8 @@ export interface MastraExecutorDeps {
 
 export function createMastraExecutor(deps: MastraExecutorDeps): AgentExecutor {
   return {
+    /** Orchestration is Mastra's; the legacy pipeline owns the single-shot generators. */
+    handles: (type) => type === "orchestrate",
     async execute(orgId, type, prompt, input, options?: AgentExecuteOptions) {
       if (type !== "orchestrate") {
         throw new ValidationError(

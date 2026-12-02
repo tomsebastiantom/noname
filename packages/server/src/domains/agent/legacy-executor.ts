@@ -23,6 +23,11 @@ export function createLegacyAgentExecutor(deps: LegacyAgentExecutorDeps): AgentE
   const { aiPipeline, analytics } = deps;
 
   return {
+    // Exactly the cases the switch below handles: a type added there without being declared here is a test failure, not a silent fallthrough.
+    handles: (type: string) =>
+      ["generate_layout", "generate_content", "generate_machine", "analyze_analytics"].includes(
+        type,
+      ),
     async execute(orgId, type, prompt, input) {
       switch (type) {
         case "generate_layout":
