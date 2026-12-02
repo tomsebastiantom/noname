@@ -262,6 +262,26 @@ each other. Machines are **out of scope**: the same epic's DoD deletes `domains/
 table (destructive, buys only cross-kind SQL nothing needs) and vocabulary-only alignment (leaves agent tasks stuck in `running` after a worker
 death). Details: `PLAN-DECIDED-WORK.md` §P.
 
+## Open decisions (measured 2026-12-01 from the register)
+
+The register's generated report lists **nine** rows that cannot move until the owner picks; each points at the section that sets out the
+options and recommends one. `AUTH-05` is *not* here: its decision is recorded (§N) and the install it needed is authorised, so it is plain
+work.
+
+| row | decision section | what is being decided |
+|---|---|---|
+| `SRV-ID-02` | §13 | org-prefix Keto tuple ids + migrate, or per-tenant namespaces (the S1 cross-tenant flaw) |
+| `CLI-09` | §33 | how `@noname/contracts` reaches the 203 `apiFetch` sites |
+| `SRV-C-03` | §37 | transactional outbox vs the current fire-and-forget `eventBus.publish` |
+| `SRV-CX-09` | §25 | whether receipts retain their basis (privacy/retention trade-off) |
+| `SRV-DO-08` | §22 | ClickHouse DDL ownership — app boot vs a migration path |
+| `SRV-DO-09` | §19 | retention windows for `comms_deliveries`, `schedule_runs`, `documents` |
+| `SRV-DO-12` | §24 | worker startup inside domain factories vs an explicit runtime |
+| `SRV-EX-08` | §23 | what `human_approval` should actually *do* (workflow, block, or reclassify) |
+| `SRV-EX-12` | §20 | bounded workflow event delivery — enqueue + 202, or a waiting-run sweep |
+
+Each of these is product-visible or touches stored data, which is why none was implemented on a guess: the earlier ledger said "still
+genuinely open (0)", and it was wrong for seven rounds.
 ## Open (2026-12-01) — one decision, and it is a safety blocker
 
 `SRV-ID-02` — **which fix for tenant-local Keto tuple identity?**

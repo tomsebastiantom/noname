@@ -56,7 +56,7 @@ const DECIDED = /\*\*Decided \d{4}-\d{2}-\d{2}/;
 // A row that explicitly asks the owner for a choice (an unresolved §13-style decision) belongs in the decision bucket even when it is not yet
 // mapped to a numbered decision section: reporting it as "plain work" hides the fact that nothing can proceed until the owner answers.
 const NEEDS_OWNER =
-  /\*\*Owner decision required|\bDecision needed \(owner\)|\bdecide \(a\) or \(b\)|owner-approved data operation/i;
+  /Parked \d{4}-\d{2}-\d{2} \(decision section|\*\*Owner decision required|\bDecision needed \(owner\)|\bdecide \(a\) or \(b\)|owner-approved data operation/i;
 // A re-scope with evidence can move a row out of a bucket it was mechanically filed into (e.g. "ORDER BY" meant ClickHouse DDL, but
 // the indexes are migrations, and migrations are code here).
 const RESCOPED = /\*\*Re-scoped \d{4}-\d{2}-\d{2}/;
@@ -168,11 +168,7 @@ section49.push("");
 section49.push(buckets.install.join(", "));
 section49.push("");
 section49.push(
-  `Each needs a package to gain a workspace dependency (or an SDK added). I can edit the ${c(
-    "package.json",
-  )}; installing is the step the standing rule forbids, and a package.json without the install breaks the build. One ${c(
-    "pnpm install",
-  )} clears all of these.`,
+  "No row is blocked by a dependency: the owner authorised `pnpm install`, so a missing package is ordinary work rather than a gate.",
 );
 section49.push("");
 section49.push(`### Needs an operational act (${buckets.operational.length})`);
