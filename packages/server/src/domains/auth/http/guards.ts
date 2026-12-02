@@ -9,8 +9,8 @@ import {
   resolveAuthContextFromVerifiedPayload,
 } from "@noname/auth";
 import type { Context } from "hono";
+import { verifyZitadelAgentToken } from "../../../kernel/auth/agent-jwt";
 import { resolveAgentGrant } from "../../../platform/agent-grant-resolver";
-import { verifyZitadelAgentToken } from "../../../platform/agent-jwt";
 import { resolveAgentIdentity } from "../../../platform/agent-registry-resolver";
 import { resolveAgentUserInfo } from "../../../platform/agent-userinfo";
 import { recordAgentTokenRejection } from "../../../platform/metrics";

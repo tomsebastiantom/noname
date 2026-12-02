@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
-import type { TenantSettingsService } from "../domains/documents/ports";
-import { noteSwallowed } from "./swallowed";
+import type { TenantSettingsService } from "../../domains/documents/ports";
+import { noteSwallowed } from "../../platform/swallowed";
 
 /**
  * Anonymous storefront actor, verified by publishable key (`x-publishable-key`

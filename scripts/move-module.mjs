@@ -116,6 +116,25 @@ for (const file of walk("packages")) {
   }
 }
 
+// Sibling rescue: a test moved with its module can end up importing the module's OLD location (the rewrite happens after the module moved). If a relative
+// specifier does not resolve but a same-named file sits beside the importer, point it there — a moved pair always means "the sibling".
+const resurrectionTargets = [to, to.replace(/\.ts$/, ".test.ts")];
+for (const candidate of resurrectionTargets) {
+  if (!fs.existsSync(candidate)) continue;
+  const text = fs.readFileSync(candidate, "utf8");
+  const fixed = text.replace(/(["'])(\.\.?\/[^"']*)\1/g, (whole, quote, specifier) => {
+    const resolved = path.resolve(path.dirname(candidate), specifier);
+    if (fs.existsSync(resolved) || fs.existsSync(resolved + ".ts") || fs.existsSync(resolved + ".tsx")) return whole;
+    const sibling = path.resolve(path.dirname(candidate), path.basename(resolved));
+    if (!fs.existsSync(sibling) && !fs.existsSync(sibling + ".ts")) return whole;
+    return `${quote}./${path.basename(resolved)}${quote}`;
+  });
+  if (fixed !== text) {
+    fs.writeFileSync(candidate, fixed);
+    console.log(`sibling rescue: ${candidate}`);
+  }
+}
+
 // Prose mentions are reported, not silently rewritten: a comment may need human wording.
 const prose = execSync(`git grep -rn "${oldSpecifier}" -- packages || echo ""`, {
   encoding: "utf8",
