@@ -38,7 +38,7 @@ import {
 } from "./domains/capabilities";
 import { createCollabDomain } from "./domains/collab";
 import { createCollabAutomergeChunkStore } from "./domains/collab/collab-automerge-chunk-store";
-import { createDocumentsDomain, createStorefrontContentRoutes } from "./domains/documents";
+import { createStorefrontContentRoutes } from "./domains/documents";
 import { createPostgresDocumentStorage } from "./domains/documents/adapters/postgres";
 import { createAssetStorage } from "./domains/documents/assets/binary";
 import { documents as documentsTable } from "./domains/documents/schema";
@@ -132,6 +132,7 @@ import { zitadelProjectIdOrNull } from "./platform/zitadel-project-id";
 import { mountAttestationRoutes } from "./routes/attestation";
 import { mountAudienceRoutes } from "./routes/audiences";
 import { startBackgroundWork } from "./routes/background";
+import { mountDocumentRoutes } from "./routes/documents";
 import { mountEdgeRoutes } from "./routes/edge";
 import { mountFlagRoutes } from "./routes/flags";
 import { mountFormRoutes } from "./routes/forms";
@@ -269,7 +270,7 @@ export async function createApp(): Promise<Hono> {
 
   const authorization = createAuthorization();
 
-  const docs = createDocumentsDomain({
+  const docs = mountDocumentRoutes(app, {
     storage,
     assetBinary: createAssetStorage(r2),
     authorization,
@@ -417,7 +418,6 @@ export async function createApp(): Promise<Hono> {
     subscribe: eventBus.subscribe,
   });
 
-  app.route("/api/documents", docs.routes);
   app.route(
     "/api/storefront/content",
     createStorefrontContentRoutes({

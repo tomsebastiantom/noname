@@ -13,7 +13,7 @@ const BOOTSTRAP = path.resolve(__dirname, "bootstrap.ts");
 const MAX_LINES = 1146;
 
 /** Measured 2026-12-02: two mounts moved to `routes/platform-audit.ts` from 33. */
-const MAX_ROUTE_MOUNTS = 17;
+const MAX_ROUTE_MOUNTS = 16;
 
 describe("bootstrap is shrinking, not growing", () => {
   const text = fs.readFileSync(BOOTSTRAP, "utf8");
