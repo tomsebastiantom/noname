@@ -68,6 +68,9 @@ export const documents = pgTable(
     //   tenant_settings -> "default"
     key: text("key").notNull(),
     version: integer("version").notNull().default(1),
+    // Which shape of `data` this row was written against (DOC-01). `version` is optimistic concurrency — two rows at the same version can have
+    // different shapes — so a reader needs this to interpret an old document instead of guessing.
+    schemaVersion: integer("schema_version").notNull().default(1),
     // Variant axis for layout (segment). "default" for content.
     segment: text("segment").notNull().default("default"),
     /**

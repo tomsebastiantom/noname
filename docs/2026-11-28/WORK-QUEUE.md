@@ -76,7 +76,7 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 
 ### documents (1)
 
-- [ ] **W-070 · `DOC-01`** — Verified 2026-11-29: no `schemaVersion` anywhere under `domains/documents`; rows carry an optimistic `version` only.
+- [ ] **W-070 · `DOC-01`** — expose schemaVersion on the document read DTO and contracts so callers can branch on it (that change touches @noname/contracts and the client types), and set it from the writer when a document type declares a version — today every write lands on the default.
 
 ### eval (4)
 
