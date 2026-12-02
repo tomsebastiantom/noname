@@ -1,5 +1,6 @@
 import { createSign } from "node:crypto";
 import { ServiceUnavailableError } from "../../../../platform/domain-error";
+import { noteSwallowed } from "../../../../platform/swallowed";
 import { providerCall } from "../provider-call";
 import { ProviderSendError } from "../provider-error";
 import {
@@ -25,7 +26,8 @@ function readServiceAccount(): ServiceAccount {
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
-  } catch {
+  } catch (cause) {
+    noteSwallowed("notifications.fcm-account-json", cause);
     throw new ServiceUnavailableError("FCM_SERVICE_ACCOUNT_JSON is not valid JSON");
   }
   const account = parsed as Partial<ServiceAccount>;

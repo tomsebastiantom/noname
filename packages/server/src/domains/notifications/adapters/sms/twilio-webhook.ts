@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { noteSwallowed } from "../../../../platform/swallowed";
 import { normalizeTwilioSmsEventType } from "../../delivery-events";
 import type {
   CommsWebhookAdapter,
@@ -29,7 +30,8 @@ export function verifyTwilioWebhook(
   const expected = createHmac("sha1", authToken).update(data, "utf8").digest("base64");
   try {
     return timingSafeEqual(Buffer.from(expected), Buffer.from(signature));
-  } catch {
+  } catch (cause) {
+    noteSwallowed("notifications.twilio-signature", cause);
     return false;
   }
 }

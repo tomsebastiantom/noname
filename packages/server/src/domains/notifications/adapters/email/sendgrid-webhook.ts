@@ -1,3 +1,4 @@
+import { noteSwallowed } from "../../../../platform/swallowed";
 import { normalizeSendGridEventType } from "../../delivery-events";
 import { verifySendGridEventWebhook } from "../webhooks/sendgrid-verify";
 import type {
@@ -60,7 +61,8 @@ export function parseSendGridWebhookBody(rawBody: string): NormalizedCommsWebhoo
   let parsed: unknown;
   try {
     parsed = JSON.parse(rawBody) as unknown;
-  } catch {
+  } catch (cause) {
+    noteSwallowed("notifications.sendgrid-events", cause);
     return [];
   }
 

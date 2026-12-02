@@ -1,3 +1,4 @@
+import { noteSwallowed } from "../../../../platform/swallowed";
 import { normalizeSesEventType } from "../../delivery-events";
 import { verifySnsMessage } from "../webhooks/sns-verify";
 import type {
@@ -79,7 +80,8 @@ export function parseSesSnsEnvelope(rawBody: string): {
   let sns: unknown;
   try {
     sns = JSON.parse(rawBody) as unknown;
-  } catch {
+  } catch (cause) {
+    noteSwallowed("notifications.ses-payload", cause);
     return null;
   }
   if (!sns || typeof sns !== "object" || Array.isArray(sns)) {
@@ -111,7 +113,8 @@ export function parseSesSnsEnvelope(rawBody: string): {
   let message: unknown;
   try {
     message = JSON.parse(messageRaw) as unknown;
-  } catch {
+  } catch (cause) {
+    noteSwallowed("notifications.ses-payload", cause);
     return null;
   }
 

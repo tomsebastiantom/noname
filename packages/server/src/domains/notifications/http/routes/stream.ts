@@ -6,6 +6,7 @@ import { parseWire } from "../../../../platform/parsed-response";
 import { ok } from "../../../../platform/respond";
 import { subscribe, userTopic } from "../../../../platform/sse-manager";
 import { mintStreamTicket, verifyStreamTicket } from "../../../../platform/stream-ticket";
+import { noteSwallowed } from "../../../../platform/swallowed";
 import {
   requireAuthenticatedUser,
   resolveAccessToken,
@@ -94,7 +95,8 @@ export function registerNotificationsStreamRoutes(routes: Hono): void {
       const heartbeat = setInterval(() => {
         try {
           stream.writeSSE({ data: JSON.stringify({ type: "heartbeat" }) });
-        } catch {
+        } catch (cause) {
+          noteSwallowed("notifications.sse-heartbeat", cause);
           clearInterval(heartbeat);
         }
       }, 30_000);

@@ -1,4 +1,5 @@
 import { ServiceUnavailableError } from "../../../platform/domain-error";
+import { noteSwallowed } from "../../../platform/swallowed";
 import type { NotificationsStorage } from "../adapters/postgres";
 import type { BroadcastStore, NotifyInput, SendEmailResult } from "../ports";
 
@@ -39,7 +40,8 @@ export function createBroadcastModule(deps: BroadcastDeps) {
         idempotencyKey: `broadcast:${broadcastId}:${input.userId}`,
       });
       return result.skipped ? "skipped" : "sent";
-    } catch {
+    } catch (cause) {
+      noteSwallowed("notifications.broadcast-recipient", cause);
       return "failed";
     }
   }

@@ -1,4 +1,5 @@
 import { createVerify, X509Certificate } from "node:crypto";
+import { noteSwallowed } from "../../../../platform/swallowed";
 import { providerCall } from "../provider-call";
 
 const SNS_CERT_HOST =
@@ -14,7 +15,8 @@ function isValidSigningCertUrl(url: string): boolean {
       return false;
     }
     return SNS_CERT_PATH.test(parsed.pathname);
-  } catch {
+  } catch (cause) {
+    noteSwallowed("notifications.sns-verify", cause);
     return false;
   }
 }
