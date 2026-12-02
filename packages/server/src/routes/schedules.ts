@@ -5,6 +5,7 @@ import { createSchedulesDomain } from "../domains/schedules";
 import { createScheduleStore } from "../domains/schedules/adapters/postgres-store";
 import type { ScheduleHandler } from "../domains/schedules/definitions";
 import type { TenantDirectoryService } from "../domains/tenant-registry/ports";
+import { checkRetentionThresholds } from "../platform/retention-thresholds";
 
 /** The two workflow services the schedule handlers drive (resume parked runs, purge expired history). */
 type ScheduleWorkflows = {
@@ -48,6 +49,11 @@ export function createSchedules(deps: ScheduleDeps): ReturnType<typeof createSch
     evidence: deps.evidence,
     handlers: {
       "tenant-retention-purge": deps.retentionHandler,
+      // Read-only: warns when a table crosses the size that reopens the retention decision (SRV-DO-09). Dry-run is irrelevant here and is reported through.
+      "retention-threshold-watch": async ({ dryRun }) => {
+        const { breaches } = await checkRetentionThresholds(deps.db as never);
+        return { items: breaches.length, dryRun };
+      },
       // Bounded per run, and the only place expired decisions are pruned (SRV-DO-01).
       "audiences-decision-cleanup": async ({ dryRun }) => {
         if (dryRun) return { items: 0, dryRun };

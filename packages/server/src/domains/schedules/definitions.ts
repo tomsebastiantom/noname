@@ -22,6 +22,13 @@ export type ScheduleDefinition = {
 
 export const SCHEDULE_DEFINITIONS: ScheduleDefinition[] = [
   {
+    name: "retention-threshold-watch",
+    description:
+      "Warn when a table crosses the size that reopens the retention decision (SRV-DO-09, FINDINGS-STATUS §19): schedule_runs or comms_deliveries above 1,000,000 rows or 5 GB. Read-only — it samples sizes and logs, so dry-run changes nothing.",
+    defaultPattern: "30 6 * * *",
+    dryRunDefault: true,
+  },
+  {
     name: "audiences-decision-cleanup",
     description:
       "Delete expired experience decisions. Moved out of the resolve path (SRV-DO-01): a read that prunes is a GET with a write side effect, and its cost grew with the table.",
