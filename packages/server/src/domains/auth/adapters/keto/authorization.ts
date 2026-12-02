@@ -1,4 +1,4 @@
-import { ServiceUnavailableError } from "../../../../platform/domain-error";
+import { ServiceUnavailableError, ValidationError } from "../../../../platform/domain-error";
 import type {
   AuthNamespace,
   AuthorizationCheckInput,
@@ -7,6 +7,20 @@ import type {
   RelationTupleFilter,
   TupleSubjectType,
 } from "../../ports";
+
+/** Namespaces whose object ids are tenant-local slugs, and therefore must carry the org. */
+const SLUG_KEYED_NAMESPACES = new Set(["Collection", "Team", "Agent", "Store"]);
+
+/** Reject an unscoped slug-keyed object id before it reaches Keto (SRV-ID-02). */
+function requireScopedObjectId(namespace: string, objectId: string): void {
+  if (!SLUG_KEYED_NAMESPACES.has(namespace)) return;
+  if (!objectId.includes(":")) {
+    throw new ValidationError(
+      "objectId",
+      `${namespace} object ids must be org-scoped (org:slug), got "${objectId}"`,
+    );
+  }
+}
 
 function parseListedTuple(raw: Record<string, unknown>): RelationTuple | null {
   const namespace = raw.namespace;
@@ -173,6 +187,8 @@ export function createKetoAuthorizationAdapter(deps: {
     },
 
     async grant(tuple: RelationTuple): Promise<void> {
+      requireScopedObjectId(tuple.namespace, tuple.objectId);
+      if (tuple.subject.type === "Team") requireScopedObjectId("Team", tuple.subject.id);
       const res = await fetchFn(`${deps.writeUrl}/admin/relation-tuples`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },

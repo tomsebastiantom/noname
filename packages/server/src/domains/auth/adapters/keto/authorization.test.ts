@@ -79,7 +79,7 @@ describe("createKetoAuthorizationAdapter", () => {
       namespace: "Document",
       objectId: "doc-1",
       relation: "parents",
-      subject: { type: "Team", id: "marketing" },
+      subject: { type: "Team", id: "org-1:marketing" },
     });
 
     expect(fetchImpl).toHaveBeenCalledWith("http://keto-write/admin/relation-tuples", {
@@ -89,7 +89,7 @@ describe("createKetoAuthorizationAdapter", () => {
         namespace: "Document",
         object: "doc-1",
         relation: "parents",
-        subject_set: { namespace: "Team", object: "marketing", relation: "" },
+        subject_set: { namespace: "Team", object: "org-1:marketing", relation: "" },
       }),
     });
   });
@@ -107,7 +107,7 @@ describe("createKetoAuthorizationAdapter", () => {
 
     await authz.grant({
       namespace: "Collection",
-      objectId: "summer-campaign",
+      objectId: "org-1:summer-campaign",
       relation: "parents",
       subject: { type: "Collection", id: "marketing" },
     });
@@ -117,7 +117,7 @@ describe("createKetoAuthorizationAdapter", () => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         namespace: "Collection",
-        object: "summer-campaign",
+        object: "org-1:summer-campaign",
         relation: "parents",
         subject_set: { namespace: "Collection", object: "marketing", relation: "" },
       }),
