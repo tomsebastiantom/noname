@@ -39,11 +39,11 @@ function callSites(symbol: string): string[] {
 describe("registration uniqueness", () => {
   it("registers the webhook outbound router in exactly one place", () => {
     const sites = callSites("registerWebhookOutboundRouter");
-    expect(sites).toEqual(["routes/webhooks.ts"]);
+    expect(sites).toEqual(["domains/webhooks/index.ts"]);
   });
 
   it("keeps the extension dispatcher and the forms outbound router single-registration", () => {
-    // The dispatcher is still composition's; the forms router now lives with the module that composes the forms domain. Either way: exactly one site.
+    // All three now register where they are built: the domain factories and the module that composes the forms domain. Either way: exactly one site.
     expect(callSites("registerExtensionDispatcher")).toEqual(["domains/integrations/index.ts"]);
     expect(callSites("registerFormOutboundRouter")).toEqual(["routes/forms.ts"]);
   });

@@ -1,8 +1,7 @@
 import type { Hono } from "hono";
-import { createWebhooksDomain, registerWebhookOutboundRouter } from "../domains/webhooks";
+import { createWebhooksDomain } from "../domains/webhooks";
 import { createWebhooksStorage } from "../domains/webhooks/adapters/postgres";
 import type { Database } from "../drizzle";
-import { eventBus } from "../platform/event-bus";
 
 type WebhookDeps = Parameters<typeof createWebhooksDomain>[0];
 
@@ -13,14 +12,13 @@ type WebhookDeps = Parameters<typeof createWebhooksDomain>[0];
 export function mountWebhookRoutes(
   app: Hono,
   options: { db: Database; secrets: WebhookDeps["secrets"] },
+  /** The event bus: the domain factory owns its own registration (SRV-C-02). */
+  subscribe: WebhookDeps["subscribe"],
 ): ReturnType<typeof createWebhooksDomain> {
   const webhooks = createWebhooksDomain({
+    subscribe,
     storage: createWebhooksStorage(options.db),
     secrets: options.secrets,
-  });
-  registerWebhookOutboundRouter({
-    webhooks: webhooks.service,
-    subscribe: eventBus.subscribe,
   });
   app.route("/api/webhooks", webhooks.routes);
   return webhooks;

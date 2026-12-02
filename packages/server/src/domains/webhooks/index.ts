@@ -1,6 +1,8 @@
+import type { EventSubscriber } from "../../platform/event-bus";
 import type { SecretsService } from "../secrets/ports";
 import type { WebhooksStorage } from "./adapters/postgres";
 import { createWebhooksRoutes } from "./http/routes/inbound";
+import { registerWebhookOutboundRouter } from "./outbound-router";
 import { startWebhookOutboundWorker } from "./outbound-worker";
 import { getWebhookOutboundQueue } from "./queue";
 import { createWebhooksService } from "./service";
@@ -11,6 +13,8 @@ export type { WebhookOutboundDeliveryDTO, WebhookSubscriptionDTO, WebhooksServic
 export { createWebhooksService } from "./service";
 
 export interface WebhooksDomainDeps {
+  /** The event bus. Required: a webhooks domain that cannot subscribe would silently never deliver (SRV-C-02). */
+  subscribe: EventSubscriber;
   /** Built by the composition root (`bootstrap.ts`). */
   storage: WebhooksStorage;
   secrets: Pick<SecretsService, "putOrgSecret" | "hasOrgSecret" | "getOrgSecret">;
@@ -31,6 +35,9 @@ export function createWebhooksDomain(deps: WebhooksDomainDeps) {
     storage,
     secrets: deps.secrets,
   });
+  // Registered here, beside the service it forwards: one call site per registration, and the router can never be handed a different service (SRV-C-02).
+  registerWebhookOutboundRouter({ webhooks: service, subscribe: deps.subscribe });
+
   const routes = createWebhooksRoutes(service);
 
   return {

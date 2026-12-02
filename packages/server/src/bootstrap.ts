@@ -363,7 +363,7 @@ export async function createApp(): Promise<Hono> {
     evidence: evidence.service,
   });
 
-  const webhooks = mountWebhookRoutes(app, { db, secrets: secrets.service });
+  const webhooks = mountWebhookRoutes(app, { db, secrets: secrets.service }, eventBus.subscribe);
 
   app.route(
     "/api/storefront/content",
