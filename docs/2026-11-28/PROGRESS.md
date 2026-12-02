@@ -41,3 +41,29 @@ raw throws â‰¤ 1 Â· silent catches 0 Â· swallowed promises 0 Â· `eventBus.publis
 - `SRV-ID-02`'s tuple rewrite is **dev-database only**; production needs the snapshot-then-rewrite in `OPS-TOOLING.md` at deploy time.
 - Two ZITADEL port-forwards on 8080 and multiple `wrangler dev` instances are the environment faults this project keeps producing; kill all, start exactly one.
 - A live error needs its **stack trace**: start the process with stdout redirected to a file, don't reason from a symptom (two rounds were lost to a wrong "2.1 s abort" diagnosis that was a dead edge).
+
+## 2026-12-02 — `SRV-C-03` outbox: what the code actually requires
+
+Investigated before writing anything, because the shape of the remaining work decides whether it can be split:
+
+- The existing `machines/transition-relay.ts` is **not** a parallel table: `commitTransition` writes the transition row *inside* the state-change transaction, and
+  `published_at` marks delivery. That works because the durable record of "this happened" is already a business row (Spring Modulith's registry pattern,
+  cited in its own docstring). Most events have no such row.
+- All **34** publish sites are `void eventBus.publish(...)` called **after** the write returns — none of them has a transaction handle to write an outbox row
+  into. So an outbox added now would be a module with no caller, which the rules forbid.
+
+Sequence that keeps every step green and used:
+
+1. `outbox` table (`0040_outbox.sql`): `id`, `org_id`, `event`, `payload jsonb`, `occurred_at`, `published_at`, `attempts`, plus an index on
+   `(published_at, occurred_at)` for the relay scan.
+2. `platform/outbox/` — a store **port** that takes the caller's transaction handle (`enqueue(tx, event)`), a `claimDue`/`markPublished` pair, memory and
+   postgres adapters, and a relay that is `transition-relay` generalised (interval, settle, batch, metrics, `noteSwallowed`), with tests proving at-least-once
+   and the settle window.
+3. **First real caller**: a documents service method that already opens `db.transaction` (`adapters/postgres.ts` has two) needs its publish moved inside
+   that transaction via the port. Only then does the table have a writer.
+4. Then the remaining services, domain by domain, each commit replacing `void eventBus.publish` with `enqueue(tx, …)` plus the relay's delivery — the
+   evidence-immutability and Keto tooling docs already state the snapshot/rollback habit this follows.
+5. Browser walk last: checkout, an admin write that publishes, a scheduled sweep.
+
+Rollback for the table itself is `DROP TABLE outbox;` and is safe while step 3 has not landed; once a service writes to it, the rollback is to stop
+consuming and leave the rows (they are append-only and harmless).
