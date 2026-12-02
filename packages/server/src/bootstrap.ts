@@ -1,4 +1,3 @@
-import { expandPermissionsFromKeys, isPlatformRole } from "@noname/auth";
 import { labelOf } from "@noname/documents";
 import {
   createCommerceContribution,
@@ -27,7 +26,6 @@ import { getAnalyticsQueue } from "./domains/analytics/queue";
 import { createReplayBlobStorage } from "./domains/analytics/replay-storage";
 import { vaultSigningConfigFromEnv } from "./domains/attestation";
 import { createAuthDomain, createAuthorization } from "./domains/auth";
-import { listProjectAuthorizations } from "./domains/auth/adapters/zitadel/authorizations";
 import { CREDENTIAL_ACTIONS } from "./domains/auth/platform-access/actions";
 import {
   createCapabilityIdempotencyStore,
@@ -41,8 +39,6 @@ import { createPostgresDocumentStorage } from "./domains/documents/adapters/post
 import { createAssetStorage } from "./domains/documents/assets/binary";
 import { documents as documentsTable } from "./domains/documents/schema";
 import { ensureLayoutDefaults } from "./domains/documents/services/layout-defaults";
-import { createEvalDomain } from "./domains/eval";
-import { createEvalResultStore } from "./domains/eval/adapters/redis-results";
 import { verifyAuditChains } from "./domains/evidence/chain-verify";
 import {
   registerFormActivityTypes,
@@ -122,12 +118,12 @@ import { requestIdMiddleware } from "./platform/request-id";
 import { noteSwallowed } from "./platform/swallowed";
 import { zitadelAdminPat } from "./platform/zitadel-credentials";
 import { zitadelIssuer } from "./platform/zitadel-issuer";
-import { zitadelProjectIdOrNull } from "./platform/zitadel-project-id";
 import { mountAttestationRoutes } from "./routes/attestation";
 import { mountAudienceRoutes } from "./routes/audiences";
 import { startBackgroundWork } from "./routes/background";
 import { mountDocumentRoutes } from "./routes/documents";
 import { mountEdgeRoutes } from "./routes/edge";
+import { mountEvalRoutes } from "./routes/eval";
 import { mountEvidenceRoutes } from "./routes/evidence";
 import { mountFlagRoutes } from "./routes/flags";
 import { mountFormRoutes } from "./routes/forms";
@@ -990,38 +986,11 @@ export async function createApp(): Promise<Hono> {
     audiences: audiences.service,
   });
 
-  // Machine-only context for the eval service: capability descriptors + installed extensions. It is a
-  // read-only projection of the registry, not a second source of truth.
-  //
-  // Roles come from ZITADEL through the server's own credentials. Eval never receives a ZITADEL admin
-  // credential; it only sees the role→permissions projection, and only for its own org.
-  const listEvalRoles = async (orgId: string) => {
-    const projectId = zitadelProjectIdOrNull();
-    if (!projectId) return null;
-
-    const rows = await listProjectAuthorizations(orgId, projectId);
-    const roleKeys = new Set<string>();
-    for (const row of rows) {
-      for (const role of row.roles ?? []) {
-        const key = role.key?.trim();
-        if (key && isPlatformRole(key)) roleKeys.add(key);
-      }
-    }
-
-    const roles: Record<string, string[]> = {};
-    for (const key of roleKeys) roles[key] = expandPermissionsFromKeys([key]);
-    return { roles };
-  };
-
-  const evalDomain = createEvalDomain({
+  const _evalDomain = mountEvalRoutes(app, {
     capabilities,
     tenants: tenant.service,
     evidence: evidence.service,
-    listRoles: listEvalRoles,
-    // The composition root owns the sweep cache adapter (audit F5); the domain never builds it.
-    results: createEvalResultStore(),
   });
-  app.route("/api/eval", evalDomain.routes);
 
   app.route("/api/auth", auth.routes);
   mountPlatformAuditRoutes(app, evidence.service, platformCredentials.routes);
