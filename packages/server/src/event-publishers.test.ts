@@ -29,6 +29,25 @@ function files(dir: string, found: string[] = []): string[] {
   return found;
 }
 
+/**
+ * Every file allowed to publish directly, with the determination that lets it.
+ * `outbox` writes through the relay; `durable-row` publishes only after the row recorded the state; `exclusion` is recorded in OWNER-DECISIONS-TAKEN.json.
+ */
+const CLASSIFIED: Record<string, "outbox" | "durable-row" | "exclusion"> = {
+  "domains/documents/publish-document-event.ts": "durable-row",
+  "domains/flags/evaluation.ts": "exclusion",
+  "domains/integrations/provider-event-worker.ts": "durable-row",
+  "domains/machines/engine.ts": "durable-row",
+  "domains/machines/transition-relay.ts": "outbox",
+  "domains/notifications/outbound.ts": "durable-row",
+  "domains/notifications/worker.ts": "durable-row",
+  "domains/webhooks/outbound-worker.ts": "durable-row",
+  // Infrastructure, not domain publishers: startup announcements, the aggregate-root flush helper the domains call, and the bus transport itself.
+  "bootstrap.ts": "durable-row",
+  "platform/aggregate-root.ts": "durable-row",
+  "platform/redis-fanout.ts": "durable-row",
+};
+
 function publishSites(): { file: string; domain: string }[] {
   return (
     files(SERVER_SRC)
@@ -54,6 +73,15 @@ describe("event publisher surface", () => {
     // An exemption for a module that no longer publishes would hide a missing relay; this asserts the thing being exempted exists and does the publishing.
     const relay = fs.readFileSync(path.join(SERVER_SRC, "kernel/outbox/relay.ts"), "utf8");
     expect(relay).toContain("eventBus.publish(");
+  });
+
+  it("classifies every direct publisher, so a new one cannot slip in", () => {
+    const files = [...new Set(publishSites().map((site) => site.file))].sort();
+    const unclassified = files.filter((file) => !(file in CLASSIFIED));
+    expect(unclassified).toEqual([]);
+    // The list may not list files that no longer publish either: an inventory that overstates the surface is as misleading as one that omits it.
+    const stale = Object.keys(CLASSIFIED).filter((file) => !files.includes(file));
+    expect(stale).toEqual([]);
   });
 
   it("does not grow outside the outbox migration", () => {
