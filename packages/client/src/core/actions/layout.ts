@@ -1,4 +1,3 @@
-import { formatCollectionId } from "../../admin/document-folder";
 import {
   type LoginBrandingValues,
   loadLoginBrandingSettings,
@@ -14,6 +13,7 @@ import {
   saveLayout,
   specToJson,
 } from "../../documents/layout-entries";
+import { formatCollectionId } from "../../lib/collection-id";
 import { ADMIN_STATE } from "../admin-state";
 import type { CatalogActionHandler } from "./types";
 

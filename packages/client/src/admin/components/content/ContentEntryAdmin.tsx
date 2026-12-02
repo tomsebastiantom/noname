@@ -16,6 +16,7 @@ import { ADMIN_STATE } from "../../../core/admin-state";
 import { useMountAction } from "../../../core/components/MountAction";
 import type { ComponentCtx } from "../../../core/components/types";
 import { mergeCatalogError, useCatalogSubmit } from "../../../core/use-catalog-submit";
+import { emptyValuesForSchema } from "../../../lib/content-entry-values";
 import {
   CONTENT_DEFAULT_LOCALE,
   type ContentEntryRow,
@@ -27,7 +28,7 @@ import { ContentEntryCreateForm } from "./content-entry-create-form";
 import { ContentEntryEditor } from "./content-entry-editor";
 import { ContentEntryTypeList } from "./content-entry-type-list";
 import type { ContentEntryFormLabels } from "./content-entry-types";
-import { emptyValuesForSchema, newEntryCardDescription } from "./content-entry-utils";
+import { newEntryCardDescription } from "./content-entry-utils";
 import { ContentFolderNav } from "./content-folder-nav";
 import { useContentEntryAdminActions } from "./use-content-entry-actions";
 

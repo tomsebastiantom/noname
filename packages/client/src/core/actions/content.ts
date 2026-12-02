@@ -1,5 +1,3 @@
-import { emptyValuesForSchema } from "../../admin/components/content/content-entry-utils";
-import { formatCollectionId } from "../../admin/document-folder";
 import type { FolderCatalogEntry } from "../../admin/folder-tree";
 import { fetchScopeCollections } from "../../auth/document-scope";
 import { fetchAuthSessionStatus, PERMISSIONS, sessionHasPermission } from "../../auth/team-users";
@@ -17,6 +15,8 @@ import {
   publishContentEntry,
   saveContentEntry,
 } from "../../documents/content-entries";
+import { formatCollectionId } from "../../lib/collection-id";
+import { emptyValuesForSchema } from "../../lib/content-entry-values";
 import { ADMIN_STATE } from "../admin-state";
 import type { CatalogActionHandler } from "./types";
 
