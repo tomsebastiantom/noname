@@ -57,6 +57,11 @@ export function prefetchFailureMessage(error: unknown): string | null {
   return null;
 }
 
+/** The page-spec endpoint for a tenant, built once so the retry cannot drift from the first attempt. */
+function schemaUrl(storeSlug: string, query: string): string {
+  return `/api/edge/schema/${storeSlug}?${query}`;
+}
+
 async function fetchTenantBootstrap(
   slug: string,
   headers: HeadersInit,
@@ -253,7 +258,7 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
     if (sessionId) schemaHeaders.set("x-session-id", sessionId);
 
     const specPromise = fetchWithTimeout(
-      `/api/edge/schema/${storeSlug}?${schemaQuery}`,
+      schemaUrl(storeSlug, schemaQuery),
       { headers: schemaHeaders },
       HTTP_BUDGETS.prefetch,
     ).then(async (res) => {
@@ -279,7 +284,7 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
         specPromise.catch((error: unknown) => {
           if (!isAbortError(error)) throw error;
           return fetchWithTimeout(
-            `/api/edge/schema/${storeSlug}?${schemaQuery}`,
+            schemaUrl(storeSlug, schemaQuery),
             { headers: schemaHeaders },
             HTTP_BUDGETS.prefetch,
           ).then(async (res) => {
