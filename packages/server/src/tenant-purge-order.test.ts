@@ -10,10 +10,11 @@ import { describe, expect, it } from "vitest";
  * composition root actually delegates to it — a purge that stopped calling the saga would still type-check.
  */
 describe("tenant purge wiring", () => {
-  const source = readFileSync("packages/server/src/bootstrap.ts", "utf8");
-  const start = source.indexOf("async function purgeTenant(");
-  const end = source.indexOf("const tenantDirectory = createTenantDirectoryDomain({", start);
-  const body = source.slice(start, end === -1 ? undefined : end).replace(/\s+/g, " ");
+  // The saga moved to routes/tenant-purge.ts and the directory wiring to routes/tenant-directory.ts (SRV-C-01),
+  // so the check follows the code rather than the composition file.
+  const source = readFileSync("packages/server/src/routes/tenant-purge.ts", "utf8");
+  const directorySource = readFileSync("packages/server/src/routes/tenant-directory.ts", "utf8");
+  const body = source.replace(/\s+/g, " ");
 
   it("runs the saga rather than a straight sequence", () => {
     expect(body).toContain("await runPurgeSaga(");
@@ -37,12 +38,12 @@ describe("tenant purge wiring", () => {
   });
 
   it("records purge progress on the directory row and exposes it", () => {
-    const wiring = source.replace(/\s+/g, " ");
+    const wiring = `${source}\n${directorySource}`.replace(/\s+/g, " ");
     // The write lives inside the transaction seam, which is where the delete is too.
     expect(wiring).toContain("commitControlStep:");
-    expect(wiring).toContain("purgeState: state as unknown as Record<string, unknown>");
+    expect(wiring).toContain("purgeState: next as unknown as Record<string, unknown>");
     // And the status route reads it, distinguishing present / purged / unknown rather than answering one null for all three.
-    expect(wiring).toContain("purgeStatus: async ({ orgId }) =>");
+    expect(directorySource.replace(/\s+/g, " ")).toContain("purgeStatus: async ({ orgId }) =>");
     expect(wiring).toContain('tenant: "purged" as const');
   });
 });
