@@ -43,8 +43,8 @@ describe("registration uniqueness", () => {
   });
 
   it("keeps the extension dispatcher and the forms outbound router single-registration", () => {
-    // Both are registered by composition today; the point of the assertion is that neither gains a second site beside it.
+    // The dispatcher is still composition's; the forms router now lives with the module that composes the forms domain. Either way: exactly one site.
     expect(callSites("registerExtensionDispatcher")).toEqual(["bootstrap.ts"]);
-    expect(callSites("registerFormOutboundRouter")).toEqual(["bootstrap.ts"]);
+    expect(callSites("registerFormOutboundRouter")).toEqual(["routes/forms.ts"]);
   });
 });

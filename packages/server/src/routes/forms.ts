@@ -3,6 +3,7 @@ import {
   createFormSubmissionsService,
   createFormsRoutes,
   createFormsService,
+  registerFormOutboundRouter,
 } from "../domains/forms";
 import { createPostgresFormSubmissionsRepository } from "../domains/forms/adapters/postgres";
 import type { Database } from "../drizzle";
@@ -16,7 +17,13 @@ type SubmissionsCounter = Parameters<typeof createFormSubmissionsService>[0]["co
  */
 export function mountFormRoutes(
   app: Hono,
-  options: { db: Database; storage: FormsStorage; counter: SubmissionsCounter },
+  options: {
+    db: Database;
+    storage: FormsStorage;
+    counter: SubmissionsCounter;
+    /** Event subscriptions, plus the services the outbound router fans out to (other domains' services, passed in). */
+    outbound: Omit<Parameters<typeof registerFormOutboundRouter>[0], "submissions" | "forms">;
+  },
 ): {
   formsService: ReturnType<typeof createFormsService>;
   formSubmissions: ReturnType<typeof createFormSubmissionsService>;
@@ -29,6 +36,14 @@ export function mountFormRoutes(
     submissions: formSubmissionsRepository,
     counter: options.counter,
   });
+  // The outbound router is registration, not mounting: it belongs here, beside the services it fans out from, so composition has one call site to forget
+  // rather than two to keep in step (SRV-C-02).
+  registerFormOutboundRouter({
+    ...options.outbound,
+    submissions: formSubmissions,
+    forms: formsService,
+  });
+
   app.route("/api/forms", createFormsRoutes(formsService, formSubmissions));
   return { formsService, formSubmissions, formSubmissionsRepository };
 }

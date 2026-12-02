@@ -38,11 +38,7 @@ import { createPostgresDocumentStorage } from "./domains/documents/adapters/post
 import { createAssetStorage } from "./domains/documents/assets/binary";
 import { ensureLayoutDefaults } from "./domains/documents/services/layout-defaults";
 import { verifyAuditChains } from "./domains/evidence/chain-verify";
-import {
-  registerFormActivityTypes,
-  registerFormCapabilities,
-  registerFormOutboundRouter,
-} from "./domains/forms";
+import { registerFormActivityTypes, registerFormCapabilities } from "./domains/forms";
 import { registerExtensionDispatcher } from "./domains/integrations";
 import { createMachineDomain } from "./domains/machines";
 import { createPostgresMachineStorage } from "./domains/machines/adapters/postgres";
@@ -593,6 +589,12 @@ export async function createApp(): Promise<Hono> {
     db,
     storage,
     counter: redisCounter,
+    outbound: {
+      subscribe: eventBus.subscribe,
+      notify: (orgId, input) => notifications.service.notify(orgId, input),
+      webhooks: webhooks.service,
+      audiences: audiences.service,
+    },
   });
 
   // ---- Reports (RFC-REPORTS-001) ---------------------------------------------
@@ -736,14 +738,6 @@ export async function createApp(): Promise<Hono> {
     },
   });
   registerFormActivityTypes(audiences.service.activityTypes);
-  registerFormOutboundRouter({
-    subscribe: eventBus.subscribe,
-    submissions: formSubmissions,
-    forms: formsService,
-    notify: (orgId, input) => notifications.service.notify(orgId, input),
-    webhooks: webhooks.service,
-    audiences: audiences.service,
-  });
 
   const _evalDomain = mountEvalRoutes(app, {
     capabilities,
