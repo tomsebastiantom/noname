@@ -66,4 +66,4 @@ describe("error taxonomy", () => {
 /**
  * The recorded high-water mark (2026-11-30). Lower it when a domain is converted; never raise it for new code.
  */
-const MAX_RAW_THROWS = 113;
+const MAX_RAW_THROWS = 109;

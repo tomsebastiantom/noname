@@ -8,7 +8,11 @@ import {
   HeadObjectCommand,
   PutObjectCommand,
 } from "@aws-sdk/client-s3";
-import { ServiceUnavailableError } from "../../platform/domain-error";
+import {
+  NotFoundError,
+  ServiceUnavailableError,
+  ValidationError,
+} from "../../platform/domain-error";
 import { createS3Client, type R2Config, r2ConfigFromEnv } from "../../platform/r2";
 import type { ObjectStorage } from "./ports";
 
@@ -22,7 +26,7 @@ export interface ObjectStorageDriver {
 
 function assertSafeKey(key: string): string {
   if (key.includes("..") || key.startsWith("/") || key.includes("\\")) {
-    throw new Error(`invalid storage key: ${key}`);
+    throw new ValidationError("key", `invalid storage key: ${key}`);
   }
   return key;
 }
@@ -67,7 +71,7 @@ export function createR2ObjectStorage(config: R2Config): ObjectStorage {
     },
     async get(key) {
       const out = await client.send(new GetObjectCommand({ Bucket: config.bucket, Key: key }));
-      if (!out.Body) throw new Error(`missing object: ${key}`);
+      if (!out.Body) throw new NotFoundError("Report object", key);
       return out.Body as Readable;
     },
     async delete(key) {
@@ -116,7 +120,7 @@ export function createReportsObjectStorage(options: ReportsStorageOptions = {}):
 export function createFileSystemObjectStorage(baseDir: string): ObjectStorage {
   const resolveKey = (key: string): string => {
     if (key.includes("..") || key.startsWith("/") || key.includes("\\")) {
-      throw new Error(`invalid storage key: ${key}`);
+      throw new ValidationError("key", `invalid storage key: ${key}`);
     }
     return join(baseDir, normalize(key));
   };
@@ -156,7 +160,7 @@ export function createMemoryObjectStorage(): ObjectStorage & { files: Map<string
     },
     async getStream(key) {
       const buffer = files.get(key);
-      if (!buffer) throw new Error(`ENOENT: ${key}`);
+      if (!buffer) throw new NotFoundError("Report object", key);
       return Readable.from(buffer);
     },
     async delete(key) {
