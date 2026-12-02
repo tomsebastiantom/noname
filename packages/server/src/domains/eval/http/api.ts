@@ -8,6 +8,7 @@ import { injectTraceCarrier } from "../../../platform/bullmq-trace";
 import { recordEvalReuse } from "../../../platform/metrics";
 import { getOrgId } from "../../../platform/org";
 import { ok } from "../../../platform/respond";
+import { noteSwallowed } from "../../../platform/swallowed";
 import { denyUnless } from "../../auth/http/middleware";
 import type { CapabilityRegistry } from "../../capabilities";
 import type { EvidenceService } from "../../evidence/ports";
@@ -123,7 +124,8 @@ export function createEvalRoutes(deps: {
     if (deps.listRoles) {
       try {
         roleContext = await deps.listRoles(orgId);
-      } catch {
+      } catch (cause) {
+        noteSwallowed("eval.api", cause);
         roleContext = null;
       }
     }

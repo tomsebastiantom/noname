@@ -25,7 +25,6 @@ describe("pure helpers are a leaf", () => {
       expect.arrayContaining([
         "platform/utils/canonical-json.ts",
         "platform/utils/csv.ts",
-        "platform/utils/late-bound.ts",
         "platform/utils/slugify.ts",
         "platform/utils/ttl.ts",
       ]),

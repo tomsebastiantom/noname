@@ -8,6 +8,7 @@ import { parseLimitOffset } from "../../../../platform/pagination";
 import { parseWire } from "../../../../platform/parsed-response";
 import { requirePublicActor } from "../../../../platform/public-actor";
 import { created, notFound, ok } from "../../../../platform/respond";
+import { noteSwallowed } from "../../../../platform/swallowed";
 import { denyUnless } from "../../../auth/http/middleware";
 import type { MachineRouteDeps } from "./deps";
 
@@ -48,7 +49,8 @@ async function requireCartInstance(
   let instance: Awaited<ReturnType<MachineRouteDeps["engine"]["getInstance"]>>;
   try {
     instance = await engine.getInstance(orgId, id);
-  } catch {
+  } catch (cause) {
+    noteSwallowed("machines.instances", cause);
     return null;
   }
   if (!instance || instance.machineName !== CART_MACHINE) return null;

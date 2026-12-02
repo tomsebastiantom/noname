@@ -14,6 +14,7 @@ import {
   ValidationError,
 } from "../../platform/domain-error";
 import { createS3Client, type R2Config, r2ConfigFromEnv } from "../../platform/r2";
+import { noteSwallowed } from "../../platform/swallowed";
 import type { ObjectStorage } from "./ports";
 
 /** The byte-level operations an S3-compatible bucket gives us; the port adds key validation. */
@@ -81,7 +82,8 @@ export function createR2ObjectStorage(config: R2Config): ObjectStorage {
       try {
         await client.send(new HeadObjectCommand({ Bucket: config.bucket, Key: key }));
         return true;
-      } catch {
+      } catch (cause) {
+        noteSwallowed("reports.storage#2", cause);
         return false;
       }
     },
@@ -143,7 +145,8 @@ export function createFileSystemObjectStorage(baseDir: string): ObjectStorage {
       try {
         await stat(resolveKey(key));
         return true;
-      } catch {
+      } catch (cause) {
+        noteSwallowed("reports.storage", cause);
         return false;
       }
     },

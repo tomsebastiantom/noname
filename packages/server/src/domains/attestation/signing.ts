@@ -14,6 +14,7 @@ import {
   verifyBytes,
 } from "@noname/signing";
 import { ConflictError, ContractError, ServiceUnavailableError } from "../../platform/domain-error";
+import { noteSwallowed } from "../../platform/swallowed";
 
 /**
  * Per-org Ed25519 signing for release attestations.
@@ -103,7 +104,8 @@ export async function verifyPayloadSignature(input: {
       dssePae(DSSE_PAYLOAD_TYPE, input.payload),
       fromBase64UrlStrict(input.signature),
     );
-  } catch {
+  } catch (cause) {
+    noteSwallowed("attestation.signing", cause);
     return false;
   }
 }

@@ -1,5 +1,6 @@
 import type { PermissionKey } from "@noname/auth";
 import { ContractError, DomainError } from "../../platform/domain-error";
+import { noteSwallowed } from "../../platform/swallowed";
 import {
   durationToMs,
   END_TARGET,
@@ -837,7 +838,8 @@ function equalValue(actual: unknown, expected: unknown): boolean {
   if (typeof actual === "object" && actual !== null && typeof expected === "object") {
     try {
       return JSON.stringify(actual) === JSON.stringify(expected);
-    } catch {
+    } catch (cause) {
+      noteSwallowed("workflows.runner", cause);
       return false;
     }
   }

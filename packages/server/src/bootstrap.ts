@@ -148,6 +148,7 @@ import { ConflictError, NotFoundError, ServiceUnavailableError } from "./platfor
 import { warmEdgeAssertionKeys } from "./platform/edge-assertion";
 import { handleDomainError } from "./platform/error-handler";
 import { eventBus } from "./platform/event-bus";
+import { createLateBoundHandler } from "./platform/late-bound";
 import { isDraining, registerShutdownTask } from "./platform/lifecycle";
 import {
   observeHttpRequest,
@@ -165,7 +166,6 @@ import { redisCounter } from "./platform/redis-counter";
 import { getRedisFanoutStatus } from "./platform/redis-fanout-status";
 import { requestIdMiddleware } from "./platform/request-id";
 import { noteSwallowed } from "./platform/swallowed";
-import { createLateBoundHandler } from "./platform/utils/late-bound";
 import { workersEnabled } from "./platform/worker-runtime";
 import { zitadelAdminPat } from "./platform/zitadel-credentials";
 import { zitadelIssuer } from "./platform/zitadel-issuer";

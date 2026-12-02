@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { injectTraceCarrier } from "../../platform/bullmq-trace";
+import { noteSwallowed } from "../../platform/swallowed";
 import type { TenantSettingsService } from "../documents/ports";
 import type { CatalogBuildStore } from "./adapters/build-store";
 import type { ClientBundleResolver, TenantCatalogService, TenantManifest } from "./ports";
@@ -34,7 +35,8 @@ export function createTenantCatalogService(deps: TenantCatalogDeps): TenantCatal
     if (!tenantSettings) return null;
     try {
       return await tenantSettings.get(orgId);
-    } catch {
+    } catch (cause) {
+      noteSwallowed("tenant.service#2", cause);
       return null;
     }
   }
@@ -43,7 +45,8 @@ export function createTenantCatalogService(deps: TenantCatalogDeps): TenantCatal
     if (!clientBundle) return null;
     try {
       return await clientBundle(orgId);
-    } catch {
+    } catch (cause) {
+      noteSwallowed("tenant.service", cause);
       return null;
     }
   }

@@ -6,6 +6,7 @@ import { parseWire } from "../../../../platform/parsed-response";
 import { ok } from "../../../../platform/respond";
 import { flagsTopic, subscribe } from "../../../../platform/sse-manager";
 import { mintStreamTicket, verifyStreamTicket } from "../../../../platform/stream-ticket";
+import { noteSwallowed } from "../../../../platform/swallowed";
 
 /**
  * Anonymous storefront SSE — EventSource cannot send Authorization or x-org-id
@@ -59,7 +60,8 @@ export function registerFlagStreamRoutes(routes: Hono): void {
       const heartbeat = setInterval(() => {
         try {
           stream.writeSSE({ data: JSON.stringify({ type: "heartbeat" }) });
-        } catch {
+        } catch (cause) {
+          noteSwallowed("flags.stream", cause);
           clearInterval(heartbeat);
         }
       }, 30_000);

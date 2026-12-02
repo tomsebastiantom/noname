@@ -6,6 +6,7 @@ import { getOrgId, getUserId } from "../../../platform/org";
 import { parseBody } from "../../../platform/parse-body";
 import { requirePublicActor } from "../../../platform/public-actor";
 import { error, ok } from "../../../platform/respond";
+import { noteSwallowed } from "../../../platform/swallowed";
 import { denyUnless } from "../../auth/http/middleware";
 import type { TenantSettingsService } from "../../documents/ports";
 import { type CapabilityIdempotencyStore, hashCapabilityRequest } from "../idempotency";
@@ -29,7 +30,8 @@ export function registerCapabilityRoutes(
     let definition: ReturnType<CapabilityRegistry["definition"]>;
     try {
       definition = registry.definition(capabilityName);
-    } catch {
+    } catch (cause) {
+      noteSwallowed("capabilities.routes#3", cause);
       return error(c, "Invalid capability", 400);
     }
     if (!definition) return error(c, "Capability not found", 404);
@@ -75,7 +77,8 @@ export function registerCapabilityRoutes(
       let installed = false;
       try {
         installed = await options.isExtensionInstalled(orgId, definition.extension);
-      } catch {
+      } catch (cause) {
+        noteSwallowed("capabilities.routes#2", cause);
         installed = false;
       }
       if (!installed) return error(c, "Capability is unavailable", 403);
@@ -92,7 +95,8 @@ export function registerCapabilityRoutes(
       let allowed = false;
       try {
         allowed = await definition.authorize(body.input, context);
-      } catch {
+      } catch (cause) {
+        noteSwallowed("capabilities.routes", cause);
         allowed = false;
       }
       if (!allowed) return error(c, "Resource not found", 404);

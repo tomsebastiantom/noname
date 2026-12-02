@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { ServiceUnavailableError } from "../../platform/domain-error";
+import { noteSwallowed } from "../../platform/swallowed";
 
 /**
  * Preview session token (RFC-REVIEW-LINK-OPTIONS / PREVIEW-IMPLEMENTATION-PLAN P1–P2).
@@ -103,7 +104,8 @@ export function verifyPreviewSession(
     payload = JSON.parse(
       Buffer.from(encoded, "base64url").toString("utf8"),
     ) as PreviewSessionPayload;
-  } catch {
+  } catch (cause) {
+    noteSwallowed("preview.token", cause);
     return null;
   }
   if (typeof payload.orgId !== "string") return null;

@@ -1,5 +1,6 @@
 import { ConflictError, NotFoundError } from "../../platform/domain-error";
 import { currentRequestId } from "../../platform/request-context";
+import { noteSwallowed } from "../../platform/swallowed";
 import type { EvidenceService } from "../evidence/ports";
 import { auditActorType } from "./audit-actor";
 import { assertMigrationsPromotable } from "./migration-policy";
@@ -161,7 +162,8 @@ export function createReleasePointerService(
           // fails for a platform-owned release and no fallback to guess it.
           release = await releases.get(pointer.releaseOrgId, pointer.releaseId);
         }
-      } catch {
+      } catch (cause) {
+        noteSwallowed("release.pointer-service", cause);
         return null;
       }
 

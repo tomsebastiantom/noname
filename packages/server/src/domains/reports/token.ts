@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { noteSwallowed } from "../../platform/swallowed";
 
 /**
  * Signed report download tokens (RFC-REPORTS-001 §7.3).
@@ -46,7 +47,8 @@ export function verifyReportToken(token: string, now = Date.now()): ReportTokenP
   let payload: ReportTokenPayload;
   try {
     payload = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")) as ReportTokenPayload;
-  } catch {
+  } catch (cause) {
+    noteSwallowed("reports.token", cause);
     return null;
   }
   if (typeof payload.orgId !== "string" || typeof payload.exportId !== "string") return null;

@@ -1,4 +1,4 @@
-import { ContractError } from "../domain-error";
+import { ContractError } from "./domain-error";
 /**
  * A handler that is wired after the code that may call it is constructed.
  *

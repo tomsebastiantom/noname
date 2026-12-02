@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { ModuleFederationPlugin } from "@module-federation/enhanced/rspack";
 import { rspack } from "@rspack/core";
 import { ValidationError } from "../../../platform/domain-error";
+import { noteSwallowed } from "../../../platform/swallowed";
 import { withBuildTimeout } from "./build-timeout";
 
 const MAX_SOURCE_BYTES = 100_000;
@@ -179,7 +180,8 @@ async function runBuild(
         // Closing releases the watch/compilation state; a late callback after a timeout still needs it.
         try {
           compiler.close(() => resolve());
-        } catch {
+        } catch (cause) {
+          noteSwallowed("tenant.bundler#2", cause);
           resolve();
         }
       }),
@@ -236,7 +238,8 @@ async function runBuild(
 function cleanup(dir: string): void {
   try {
     rmSync(dir, { recursive: true, force: true });
-  } catch {
+  } catch (cause) {
+    noteSwallowed("tenant.bundler", cause);
     // best effort
   }
 }

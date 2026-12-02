@@ -7,6 +7,7 @@ import {
   validateFormSubmission,
 } from "@noname/documents";
 import { NotFoundError, ValidationError } from "../../platform/domain-error";
+import { noteSwallowed } from "../../platform/swallowed";
 import { csvDocument, csvValue } from "../../platform/utils/csv";
 import type {
   FormDTO,
@@ -126,7 +127,8 @@ export function createFormSubmissionsService(deps: {
       const windowIndex = Math.floor(now().getTime() / windowMs);
       const count = await deps.counter.increment(`${key}:${windowIndex}`, windowMs * 2);
       return count <= limit;
-    } catch {
+    } catch (cause) {
+      noteSwallowed("forms.submissions.service", cause);
       // Fail open: a rate limiter that fails closed turns a cache outage into a form outage.
       return true;
     }
