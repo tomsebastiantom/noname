@@ -6,7 +6,7 @@ import { registerBullmqWorker } from "../../platform/bullmq-workers";
 import { getRedisConnection } from "../../platform/redis";
 import { workerConcurrency, workersEnabled } from "../../platform/worker-runtime";
 import type { CatalogBuildStore } from "./adapters/build-store";
-import { bundleCatalog } from "./adapters/bundler";
+import { bundleCatalogOffThread } from "./adapters/bundler-offload";
 import type { CatalogBundleStorage } from "./adapters/r2";
 import type { PackSigner } from "./pack-signing";
 import type { CatalogBuildJobData } from "./queue";
@@ -40,7 +40,7 @@ export function startCatalogBuildWorker(
             await buildStore.setBuildStatus(buildId, "running");
 
             try {
-              const output = await bundleCatalog({
+              const output = await bundleCatalogOffThread({
                 scope: `tenant-${orgId}-${name}`,
                 source,
               });
