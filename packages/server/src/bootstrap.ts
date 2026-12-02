@@ -1,12 +1,10 @@
 import { expandPermissionsFromKeys, isPlatformRole, PERMISSIONS } from "@noname/auth";
 import { labelOf } from "@noname/documents";
 import {
-  createCommerceActivityProjector,
   createCommerceContribution,
   createCommerceMachineGuards,
   createCommerceOrderProjector,
   createCommerceProviderEventMappings,
-  registerCommerceActivityTypes,
 } from "@noname/verticals/commerce";
 import { commerceEvidencePermissions } from "@noname/verticals/commerce/evidence";
 import { and, eq, gt, inArray, sql } from "drizzle-orm";
@@ -36,8 +34,6 @@ import {
   vaultSigningConfigFromEnv,
 } from "./domains/attestation";
 import { createReleaseAttestationPostgresStore } from "./domains/attestation/adapters/postgres";
-import { createAudienceDomain } from "./domains/audiences";
-import { createPostgresAudienceStorage } from "./domains/audiences/adapters/postgres";
 import { createAuthDomain, createAuthorization } from "./domains/auth";
 import { listProjectAuthorizations } from "./domains/auth/adapters/zitadel/authorizations";
 import { createPlatformAccessDomain } from "./domains/auth/platform-access";
@@ -158,6 +154,7 @@ import { workersEnabled } from "./platform/worker-runtime";
 import { zitadelAdminPat } from "./platform/zitadel-credentials";
 import { zitadelIssuer } from "./platform/zitadel-issuer";
 import { zitadelProjectIdOrNull } from "./platform/zitadel-project-id";
+import { mountAudienceRoutes } from "./routes/audiences";
 import { startBackgroundWork } from "./routes/background";
 import { mountFlagRoutes } from "./routes/flags";
 import { createDatabaseProbe, mountHealthRoutes } from "./routes/health";
@@ -344,10 +341,7 @@ export async function createApp(): Promise<Hono> {
   });
   authProviderPublished.set(auth.onAuthProviderPublished);
 
-  const audiences = createAudienceDomain({ storage: createPostgresAudienceStorage(db) });
-  registerCommerceActivityTypes(audiences.service.activityTypes);
-  const commerceAudienceActivityProjector = createCommerceActivityProjector(audiences.service);
-  app.route("/api/audiences", audiences.routes);
+  const { audiences, commerceAudienceActivityProjector } = mountAudienceRoutes(app, db);
 
   const flags = mountFlagRoutes(app, db);
 
