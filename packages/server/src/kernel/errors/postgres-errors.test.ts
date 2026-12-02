@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { ConflictError } from "../kernel/errors/domain-error";
+import { ConflictError } from "./domain-error";
 import {
   isPostgresUniqueViolation,
   retryOnUniqueViolation,

@@ -64,7 +64,9 @@ for (const file of walk("packages")) {
     }/${path.basename(oldSpecifier)})(\\.ts)?\\1`,
     "g",
   );
-  if (!pattern.test(source)) continue;
+  // Resolved-path pass runs over every file that mentions any relative specifier — not only files whose text contains the old path. A same-directory
+  // `import("./module")` is exactly the case text matching cannot see.
+  if (!/["']\.\.?\//.test(source) && !pattern.test(source)) continue;
 
   const relative = path.relative(path.dirname(file), newSpecifier).replaceAll("\\", "/");
   const specifier = relative.startsWith(".") ? relative : `./${relative}`;

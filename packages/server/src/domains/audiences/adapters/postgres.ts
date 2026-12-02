@@ -1,7 +1,7 @@
 import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import { ConflictError, StorageError } from "../../../kernel/errors/domain-error";
-import { translatePostgresError } from "../../../platform/postgres-errors";
+import { translatePostgresError } from "../../../kernel/errors/postgres-errors";
 import type {
   AudienceDefinitionSummary,
   AudienceDefinitionVersion,

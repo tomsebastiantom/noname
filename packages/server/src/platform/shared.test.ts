@@ -59,7 +59,7 @@ describe("shared", () => {
   });
 
   it("handleDomainError maps DomainError to httpStatus", async () => {
-    const { handleDomainError } = await import("./error-handler");
+    const { handleDomainError } = await import("../kernel/errors/error-handler");
     const { UnauthorizedError, ValidationError } = await import("../kernel/errors/domain-error");
     const json = vi.fn((_body: unknown, status: number) => new Response(null, { status }));
     const c = { json } as unknown as Context;
@@ -73,7 +73,7 @@ describe("shared", () => {
   });
 
   it("handleDomainError maps postgres unique violation to 409", async () => {
-    const { handleDomainError } = await import("./error-handler");
+    const { handleDomainError } = await import("../kernel/errors/error-handler");
     const json = vi.fn((_body: unknown, status: number) => new Response(null, { status }));
     const c = { json } as unknown as Context;
 

@@ -2,11 +2,11 @@ import { reportExportStatusSchema, reportSpecSchema } from "@noname/contracts";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import { ConflictError } from "../../../kernel/errors/domain-error";
-import { parseContract } from "../../../kernel/http/parsed-response";
 import {
   isPostgresUniqueViolation,
   translatePostgresError,
-} from "../../../platform/postgres-errors";
+} from "../../../kernel/errors/postgres-errors";
+import { parseContract } from "../../../kernel/http/parsed-response";
 import type { NewReportExport, ReportExportDTO, ReportExportRepository } from "../ports";
 import { reportExportDownloads, reportExports } from "../schema";
 

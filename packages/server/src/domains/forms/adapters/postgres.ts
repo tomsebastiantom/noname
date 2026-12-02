@@ -4,7 +4,7 @@ import { StorageError } from "../../../kernel/errors/domain-error";
 import {
   isPostgresUniqueViolation,
   translatePostgresError,
-} from "../../../platform/postgres-errors";
+} from "../../../kernel/errors/postgres-errors";
 import type {
   FormSubmissionsRepository,
   NewSubmissionInput,

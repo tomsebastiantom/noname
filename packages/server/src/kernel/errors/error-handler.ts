@@ -1,6 +1,6 @@
 import type { Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
-import { ConflictError, DomainError, ValidationError } from "../kernel/errors/domain-error";
+import { ConflictError, DomainError, ValidationError } from "./domain-error";
 import { isPostgresUniqueViolation } from "./postgres-errors";
 
 export function handleDomainError(err: unknown, c: Context): Response | null {

@@ -1,7 +1,7 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import { StorageError } from "../../../kernel/errors/domain-error";
-import { translatePostgresError } from "../../../platform/postgres-errors";
+import { translatePostgresError } from "../../../kernel/errors/postgres-errors";
 import type {
   AttestationKind,
   NewReleaseAttestation,
