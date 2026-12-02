@@ -274,6 +274,20 @@
       "when": 1796153462539,
       "tag": "0038_tenant_directory_purge_state",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1796155000000,
+      "tag": "0039_documents_schema_version",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1796156000000,
+      "tag": "0040_comms_delivery_queued_at",
+      "breakpoints": true
     }
   ]
 }
