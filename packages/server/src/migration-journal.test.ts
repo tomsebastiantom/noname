@@ -30,4 +30,29 @@ describe("migration journal", () => {
     const idx = journal.entries.map((entry: { idx: number }) => entry.idx);
     expect(idx).toEqual(idx.map((_: number, position: number) => position));
   });
+
+  it("has a snapshot for every generated migration, with the hand-written gap named", () => {
+    // drizzle-kit generate diffs schema.ts against meta/*_snapshot.json. A migration without a snapshot is invisible to the generator, so it re-emits the same
+    // DDL as a new migration — which then cannot be applied, because the columns already exist.
+    const HAND_WRITTEN_WITHOUT_SNAPSHOT = new Set([
+      "0039_documents_schema_version",
+      "0040_comms_delivery_queued_at",
+    ]);
+
+    const metaDir = path.join(DRIZZLE, "meta");
+    const snapshots = new Set(
+      fs
+        .readdirSync(metaDir)
+        .filter((name) => name.endsWith("_snapshot.json"))
+        .map((name) => name.replace(/_snapshot\.json$/, "")),
+    );
+
+    const missing = journal.entries
+      .map((entry: { tag: string }) => entry.tag)
+      .filter(
+        (tag: string) => !snapshots.has(tag.slice(0, 4)) && !HAND_WRITTEN_WITHOUT_SNAPSHOT.has(tag),
+      );
+
+    expect(missing).toEqual([]);
+  });
 });
