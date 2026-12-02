@@ -11,7 +11,7 @@ import {
 } from "../../../components/ui/card";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import type { ComponentCtx } from "../../../core/components/types";
-import type { AnalyticsAggregationRow, AnalyticsEventRow } from "../../analytics";
+import type { AnalyticsAggregationRow, AnalyticsEventRow } from "../../../data/analytics";
 import { DataTable, type DataTableColumn } from "../shared/DataTable";
 
 function AnalyticsTableBody<T>({

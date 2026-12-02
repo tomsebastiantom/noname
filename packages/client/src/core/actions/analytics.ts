@@ -1,4 +1,4 @@
-import { fetchAnalyticsAggregations, fetchAnalyticsEvents } from "../../admin/analytics";
+import { fetchAnalyticsAggregations, fetchAnalyticsEvents } from "../../data/analytics";
 import { ADMIN_STATE } from "../admin-state";
 import type { CatalogActionHandler } from "./types";
 
