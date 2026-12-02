@@ -221,20 +221,40 @@ describe("workflow definitions and runs (P1)", () => {
     expect(response.status).toBe(503);
   });
 
-  it("delivers an event to waiting runs on the intake route", async () => {
+  it("accepts an event with 202 and enqueues the advance job", async () => {
+    // SRV-EX-12: the route validates and answers 202; the worker resolves waiting runs and retries. The queue is the seam, so it is what this asserts.
+    const add = vi.fn(async () => ({ id: "job-1" }));
+    const enqueue = vi
+      .spyOn(await import("../event-queue"), "getWorkflowAdvanceQueue")
+      .mockReturnValue({ add } as never);
+
     const response = await app(service).request("/api/workflows/events", {
       method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ event: "payment.succeeded", payload: { amount: 42 } }),
+      headers: { "content-type": "application/json", "x-org-id": "org-1" },
+      body: JSON.stringify({
+        event: "payment.succeeded",
+        payload: { amount: 42 },
+        correlationKey: "cust-1",
+      }),
     });
 
-    expect(response.status).toBe(200);
-    expect(service.deliverEvent).toHaveBeenCalledWith(
-      "org-1",
-      "payment.succeeded",
-      { amount: 42 },
-      null,
+    expect(response.status).toBe(202);
+    await expect(response.json()).resolves.toEqual({
+      data: { accepted: true },
+      meta: { status: 202 },
+    });
+    expect(add).toHaveBeenCalledWith(
+      "advance",
+      expect.objectContaining({
+        orgId: "org-1",
+        event: "payment.succeeded",
+        correlationKey: "cust-1",
+      }),
+      expect.objectContaining({ jobId: expect.stringContaining("wf_advance_") }),
     );
+    // Delivery is the worker's job now, not the request's.
+    expect(service.deliverEvent).not.toHaveBeenCalled();
+    enqueue.mockRestore();
   });
 
   it("rejects a malformed event name", async () => {

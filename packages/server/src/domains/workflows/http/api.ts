@@ -8,6 +8,11 @@ import { notFound, ok } from "../../../platform/respond";
 import { requireAuthenticatedUser, requirePermission } from "../../auth/http/middleware";
 import { workflowCapabilities } from "../capabilities";
 import { EVENT_NAME_PATTERN, validateWorkflowDocument, WORKFLOW_DRIVERS } from "../document";
+import {
+  getWorkflowAdvanceQueue,
+  type WorkflowAdvanceJob,
+  workflowAdvanceJobId,
+} from "../event-queue";
 import type { WorkflowOperation, WorkflowService } from "../service";
 
 /**
@@ -187,15 +192,16 @@ export function createWorkflowsRoutes(service?: WorkflowService) {
     if (!parsed.success) {
       return c.json({ error: "Invalid workflow event", details: parsed.error.flatten() }, 400);
     }
-    return ok(
-      c,
-      await service.deliverEvent(
-        actor.orgId,
-        parsed.data.event,
-        parsed.data.payload ?? null,
-        parsed.data.correlationKey ?? null,
-      ),
-    );
+    // Accepted, not delivered: the worker resolves waiting runs and retries (SRV-EX-12). Callers stop receiving a count synchronously — that is the accepted
+    // consequence recorded with the decision.
+    const job: WorkflowAdvanceJob = {
+      orgId: actor.orgId,
+      event: parsed.data.event,
+      payload: parsed.data.payload ?? null,
+      correlationKey: parsed.data.correlationKey ?? null,
+    };
+    await getWorkflowAdvanceQueue().add("advance", job, { jobId: workflowAdvanceJobId(job) });
+    return c.json({ data: { accepted: true }, meta: { status: 202 } }, 202);
   });
 
   return routes;

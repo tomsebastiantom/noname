@@ -1,0 +1,38 @@
+import { Worker } from "bullmq";
+import { BULLMQ_QUEUES } from "../../platform/bullmq-queues";
+import { registerBullmqWorker } from "../../platform/bullmq-workers";
+import { getRedisConnection } from "../../platform/redis";
+import { workerConcurrency, workersEnabled } from "../../platform/worker-runtime";
+import type { WorkflowAdvanceJob } from "./event-queue";
+import type { WorkflowService } from "./service";
+
+/**
+ * Delivers workflow events off the request path (SRV-EX-12).
+ *
+ * The route validates and answers 202; this worker resolves the waiting runs and retries on failure. `deliverEvent` is idempotent per (event, correlation key) —
+ * it settles each waiting run once — so a BullMQ retry cannot advance the same run twice.
+ */
+export function startWorkflowEventWorker(
+  service: WorkflowService,
+): Worker<WorkflowAdvanceJob> | null {
+  if (!workersEnabled()) return null;
+  const worker = new Worker<WorkflowAdvanceJob>(
+    BULLMQ_QUEUES.WORKFLOWS,
+    async (job) => {
+      await service.deliverEvent(
+        job.data.orgId,
+        job.data.event,
+        job.data.payload,
+        job.data.correlationKey,
+      );
+    },
+    {
+      connection: getRedisConnection(),
+      concurrency: workerConcurrency("WORKFLOW_EVENT_WORKER_CONCURRENCY", 4),
+      removeOnComplete: { count: 1000 },
+      removeOnFail: { count: 500 },
+    },
+  );
+  registerBullmqWorker(worker);
+  return worker;
+}

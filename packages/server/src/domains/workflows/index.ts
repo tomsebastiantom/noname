@@ -1,3 +1,4 @@
+import { startWorkflowEventWorker } from "./event-worker";
 import { createWorkflowsRoutes } from "./http/api";
 import type { ExportHandler, WorkflowRunnerPorts, WorkflowRunStore } from "./ports";
 import { createWorkflowService, type WorkflowService, type WorkflowServiceDeps } from "./service";
@@ -75,5 +76,7 @@ export function createWorkflowsDomain(options: WorkflowsDomainOptions) {
     ...(options.now ? { now: options.now } : {}),
     ...(options.export ? { export: options.export } : {}),
   } satisfies WorkflowServiceDeps);
-  return { store, service, routes: createWorkflowsRoutes(service) };
+  // The event worker lives with the service it drives: the route enqueues, this drains (SRV-EX-12).
+  const eventWorker = startWorkflowEventWorker(service);
+  return { store, service, routes: createWorkflowsRoutes(service), eventWorker };
 }

@@ -17,4 +17,6 @@ export const BULLMQ_QUEUES = {
   SCHEDULES: "{platform-schedules}",
   /** Tenant provisioning steps — retried, so a failed step is not a stalled tenant. */
   PROVISIONING: "{tenant-provisioning}",
+  /** Workflow event delivery (SRV-EX-12): the route answers 202 and the worker resolves waiting runs, with retries. */
+  WORKFLOWS: "{workflow-advance}",
 } as const;
