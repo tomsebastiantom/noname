@@ -1,5 +1,6 @@
+import { HTTP_BUDGETS } from "@noname/http";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { EMAIL_PROVIDER_TIMEOUT_MS, providerFetch } from "./provider-fetch";
+import { providerFetch } from "./provider-fetch";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -35,7 +36,7 @@ describe("providerFetch", () => {
 
     const pending = providerFetch("https://api.example.com/send", { method: "POST" });
     const assertion = expect(pending).rejects.toThrow(/aborted/);
-    await vi.advanceTimersByTimeAsync(EMAIL_PROVIDER_TIMEOUT_MS);
+    await vi.advanceTimersByTimeAsync(HTTP_BUDGETS.provider);
     await assertion;
     expect(aborted).toBe(true);
   });

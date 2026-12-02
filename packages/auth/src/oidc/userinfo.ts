@@ -1,8 +1,4 @@
-import {
-  DEFAULT_FETCH_TIMEOUT_MS,
-  fetchWithTimeout,
-  MAX_JSON_BODY_BYTES,
-} from "../fetch-with-timeout";
+import { DEFAULT_FETCH_TIMEOUT_MS, fetchWithTimeout, MAX_JSON_BODY_BYTES } from "@noname/http";
 import { rolesFromTokenPayload } from "../jwt/roles";
 import type { PlatformRole } from "../permissions";
 

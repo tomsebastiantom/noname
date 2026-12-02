@@ -3,9 +3,9 @@ import {
   canDraft,
   EDGE_ASSERTION_HEADER,
   EDIT_MODE_FORBIDDEN_ERROR,
-  fetchWithTimeout,
   isEditModeUrl,
 } from "@noname/auth";
+import { fetchWithTimeout } from "@noname/http";
 import { Hono } from "hono";
 import { mintEdgeAssertion } from "../assertion";
 import { parseToken, unauthenticatedResponse } from "../auth";

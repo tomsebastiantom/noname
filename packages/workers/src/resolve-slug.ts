@@ -1,5 +1,5 @@
-import { fetchWithTimeout } from "@noname/auth";
 import { tenantSlugResolutionSchema } from "@noname/contracts";
+import { fetchWithTimeout } from "@noname/http";
 import { storeSlugFromHost } from "@noname/shared";
 import { readCachedData, readEnvelopeData } from "./boundary";
 import { getCached, isMiss, setCache, setMissCache, slugCacheKey } from "./cache";

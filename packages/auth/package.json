@@ -16,6 +16,7 @@
     "typescript": "^7.0.0"
   },
   "dependencies": {
-    "@noname/signing": "workspace:*"
+    "@noname/signing": "workspace:*",
+    "@noname/http": "workspace:*"
   }
 }

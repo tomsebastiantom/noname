@@ -1,6 +1,7 @@
+import { HTTP_BUDGETS } from "@noname/http";
 import { describe, expect, it } from "vitest";
 import { COMMS_LOCK_DURATION_MS } from "../queue";
-import { PROVIDER_TIMEOUT_MS, providerCall } from "./provider-call";
+import { providerCall } from "./provider-call";
 
 /**
  * SRV-CM-06: one hung provider connection occupied a worker slot; when the BullMQ lock expired the job was declared
@@ -9,13 +10,13 @@ import { PROVIDER_TIMEOUT_MS, providerCall } from "./provider-call";
  */
 describe("provider transports are bounded", () => {
   it("states a deadline every transport shares", () => {
-    expect(PROVIDER_TIMEOUT_MS).toBeGreaterThan(0);
-    expect(PROVIDER_TIMEOUT_MS).toBeLessThanOrEqual(30_000);
+    expect(HTTP_BUDGETS.provider).toBeGreaterThan(0);
+    expect(HTTP_BUDGETS.provider).toBeLessThanOrEqual(30_000);
   });
 
   it("gives the worker lock room to outlive a call, so an abort precedes a stall", () => {
     // The duplicate-send path: a stall re-runs a job whose request is still in flight.
-    expect(COMMS_LOCK_DURATION_MS).toBeGreaterThan(PROVIDER_TIMEOUT_MS * 2);
+    expect(COMMS_LOCK_DURATION_MS).toBeGreaterThan(HTTP_BUDGETS.provider * 2);
   });
 
   it("passes the caller's request through unchanged", async () => {

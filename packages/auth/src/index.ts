@@ -49,10 +49,6 @@ export {
 } from "./edge-assertion";
 export { EDIT_MODE_FORBIDDEN_ERROR, isEditModeUrl } from "./edit-mode";
 export {
-  DEFAULT_FETCH_TIMEOUT_MS,
-  fetchWithTimeout,
-} from "./fetch-with-timeout";
-export {
   accessTokenFromRequest,
   type TokenPolicy,
   type TokenSource,

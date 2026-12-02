@@ -22,7 +22,8 @@
     "@opentelemetry/sdk-trace-base": "^2.9.0",
     "hono": "^4.0.0",
     "react": "19.2.7",
-    "react-dom": "19.2.7"
+    "react-dom": "19.2.7",
+    "@noname/http": "workspace:*"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.0.0",

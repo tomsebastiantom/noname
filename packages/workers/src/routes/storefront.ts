@@ -1,5 +1,5 @@
-import { fetchWithTimeout } from "@noname/auth";
 import { type EdgeSchemaResponse, edgeSchemaResponseSchema } from "@noname/contracts";
+import { fetchWithTimeout } from "@noname/http";
 import { storeSlugFromHost } from "@noname/shared";
 import { Hono } from "hono";
 import { readCachedData, readEnvelopeData } from "../boundary";

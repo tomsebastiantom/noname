@@ -45,6 +45,9 @@ importers:
 
   packages/auth:
     dependencies:
+      '@noname/http':
+        specifier: workspace:*
+        version: link:../http
       '@noname/signing':
         specifier: workspace:*
         version: link:../signing
@@ -163,6 +166,9 @@ importers:
       '@noname/extensions':
         specifier: workspace:*
         version: link:../extensions
+      '@noname/http':
+        specifier: workspace:*
+        version: link:../http
       '@noname/layout-defaults':
         specifier: workspace:*
         version: link:../layout-defaults
@@ -376,6 +382,12 @@ importers:
         specifier: ^7.0.0
         version: 7.0.2
 
+  packages/http:
+    devDependencies:
+      typescript:
+        specifier: ^7.0.0
+        version: 7.0.2
+
   packages/layout-defaults:
     dependencies:
       '@noname/catalog':
@@ -482,6 +494,9 @@ importers:
       '@noname/eval':
         specifier: workspace:*
         version: link:../eval
+      '@noname/http':
+        specifier: workspace:*
+        version: link:../http
       '@noname/layout-defaults':
         specifier: workspace:*
         version: link:../layout-defaults
@@ -664,6 +679,9 @@ importers:
       '@noname/documents':
         specifier: workspace:*
         version: link:../documents
+      '@noname/http':
+        specifier: workspace:*
+        version: link:../http
       '@noname/shared':
         specifier: workspace:*
         version: link:../shared

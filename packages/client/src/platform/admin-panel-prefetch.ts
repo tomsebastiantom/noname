@@ -1,11 +1,9 @@
 import type { Spec } from "@json-render/core";
-import { fetchWithTimeout } from "@noname/auth";
 import { edgeSchemaResponseSchema } from "@noname/contracts";
+import { fetchWithTimeout, HTTP_BUDGETS } from "@noname/http";
 import { apiHeaders } from "../auth/session";
 import { platformTemplateFromPath } from "../platform-routes";
 import { assertAdminPanelSpec } from "./admin-layout";
-
-const SCHEMA_FETCH_TIMEOUT_MS = 20_000;
 
 const panelCache = new Map<string, Spec>();
 const inflight = new Map<string, Promise<Spec | null>>();
@@ -36,7 +34,7 @@ async function fetchAdminPanelSpec(storeSlug: string, template: string): Promise
   const res = await fetchWithTimeout(
     `/api/edge/schema/${storeSlug}?template=${encodeURIComponent(template)}`,
     { headers },
-    SCHEMA_FETCH_TIMEOUT_MS,
+    HTTP_BUDGETS.prefetch,
   );
   if (!res.ok) return null;
 

@@ -13,7 +13,7 @@
  */
 
 import type { AccessTokenHeader } from "@noname/auth";
-import { fetchWithTimeout } from "@noname/auth";
+import { fetchWithTimeout, HTTP_BUDGETS } from "@noname/http";
 import { zitadelIssuer } from "../../../../platform/zitadel-issuer";
 
 /** `kid` is part of JWKS but absent from the DOM `JsonWebKey` type. */
@@ -39,7 +39,6 @@ const DISCOVERY_TTL_MS = 60 * 60 * 1000;
  */
 const MIN_FORCE_REFRESH_MS = 30_000;
 const JWKS_TTL_MS = 5 * 60 * 1000;
-const JWKS_FETCH_TIMEOUT_MS = 5000;
 
 let discoveryCache: { issuer: string; jwksUri: string; expiresAt: number } | null = null;
 let jwksCache: CachedJwks | null = null;
@@ -59,7 +58,7 @@ async function discoverJwksUri(issuer: string): Promise<string | null> {
   }
   try {
     const url = `${issuer.replace(/\/$/, "")}/.well-known/openid-configuration`;
-    const response = await fetchWithTimeout(url, {}, JWKS_FETCH_TIMEOUT_MS);
+    const response = await fetchWithTimeout(url, {}, HTTP_BUDGETS.jwks);
     if (!response.ok) return null;
     const document = (await response.json()) as DiscoveryDocument;
     if (typeof document.jwks_uri !== "string" || !document.jwks_uri) return null;
@@ -72,7 +71,7 @@ async function discoverJwksUri(issuer: string): Promise<string | null> {
 
 async function fetchJwks(jwksUri: string): Promise<CachedJwks | null> {
   try {
-    const response = await fetchWithTimeout(jwksUri, {}, JWKS_FETCH_TIMEOUT_MS);
+    const response = await fetchWithTimeout(jwksUri, {}, HTTP_BUDGETS.jwks);
     if (!response.ok) return null;
     const document = (await response.json()) as JwksDocument;
     if (!Array.isArray(document.keys)) return null;

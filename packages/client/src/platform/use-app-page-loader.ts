@@ -1,7 +1,7 @@
 import type { Spec } from "@json-render/core";
 import type { ComponentRegistry } from "@json-render/react";
-import { fetchWithTimeout } from "@noname/auth";
 import type { ExtensionActionHandlerFactory } from "@noname/extensions";
+import { fetchWithTimeout, HTTP_BUDGETS } from "@noname/http";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import {
   apiHeaders,
@@ -38,8 +38,6 @@ import {
   type LayoutRenderAs,
 } from "@noname/contracts";
 
-const SCHEMA_FETCH_TIMEOUT_MS = 20_000;
-
 async function fetchTenantBootstrap(
   slug: string,
   headers: HeadersInit,
@@ -48,7 +46,7 @@ async function fetchTenantBootstrap(
     const res = await fetchWithTimeout(
       `/api/tenants/${slug}/bootstrap`,
       { headers },
-      SCHEMA_FETCH_TIMEOUT_MS,
+      HTTP_BUDGETS.prefetch,
     );
     if (!res.ok) return null;
     const body = (await res.json()) as { data?: TenantBootstrap };
@@ -238,7 +236,7 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
     const specPromise = fetchWithTimeout(
       `/api/edge/schema/${storeSlug}?${schemaQuery}`,
       { headers: schemaHeaders },
-      SCHEMA_FETCH_TIMEOUT_MS,
+      HTTP_BUDGETS.prefetch,
     ).then(async (res) => {
       if (res.status === 401) {
         redirectToLoginAfterUnauthorized();

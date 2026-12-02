@@ -1,5 +1,5 @@
 import { type DecodedJwt, getKey, importKey } from "@cfworker/jwt";
-import { fetchWithTimeout } from "@noname/auth";
+import { fetchWithTimeout } from "@noname/http";
 import { coerceScalarString } from "@noname/shared";
 import { getCached, setCache } from "./cache";
 import type { Env } from "./types";

@@ -1,4 +1,4 @@
-import { fetchWithTimeout } from "@noname/auth";
+import { fetchWithTimeout, HTTP_BUDGETS } from "@noname/http";
 
 /**
  * The outbound deadline for every provider transport (SRV-CM-06).
@@ -9,9 +9,8 @@ import { fetchWithTimeout } from "@noname/auth";
  *
  * One constant, one helper. A provider transport that does not bound itself is the defect, not a tuning choice.
  */
-export const PROVIDER_TIMEOUT_MS = 15_000;
 
 /** Fetch a provider endpoint under the deadline, whatever the transport. */
 export function providerCall(url: string, init: RequestInit = {}): Promise<Response> {
-  return fetchWithTimeout(url, init, PROVIDER_TIMEOUT_MS);
+  return fetchWithTimeout(url, init, HTTP_BUDGETS.provider);
 }
