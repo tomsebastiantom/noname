@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ContractError } from "../../platform/domain-error";
 import { validateTransformExpression } from "./expressions";
 
 /**
@@ -828,7 +829,10 @@ export function validateWorkflowDocument(
 
 function stepTypeOf(step: WorkflowStep): WorkflowStepType {
   const type = WORKFLOW_STEP_TYPES.find((candidate) => candidate in step);
-  if (!type) throw new Error("Unreachable: step without a type");
+  if (!type)
+    throw new ContractError("workflow step (unreachable: step without a type)", [
+      "step type missing after validation",
+    ]);
   return type;
 }
 

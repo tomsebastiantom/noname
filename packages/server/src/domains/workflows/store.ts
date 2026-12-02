@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { isPermissionKey } from "@noname/auth";
 import { and, asc, desc, eq, lte, sql } from "drizzle-orm";
 import type { Database } from "../../drizzle";
+import { StorageError } from "../../platform/domain-error";
 import type { WorkflowDocument } from "./document";
 import type {
   CreateDefinitionInput,
@@ -48,7 +49,10 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
           createdBy: input.createdBy,
         })
         .returning();
-      if (!row) throw new Error("workflow definition insert returned no row");
+      if (!row)
+        throw new StorageError("workflow definition insert returned no row", {
+          table: "workflow_definitions",
+        });
       return toDefinition(row);
     },
 
@@ -119,7 +123,8 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
           actorPermissions: [...(input.actorPermissions ?? [])],
         })
         .returning();
-      if (!row) throw new Error("workflow run insert returned no row");
+      if (!row)
+        throw new StorageError("workflow run insert returned no row", { table: "workflow_runs" });
       return toRun(row);
     },
 

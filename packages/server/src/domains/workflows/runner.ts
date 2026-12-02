@@ -1,5 +1,5 @@
 import type { PermissionKey } from "@noname/auth";
-import { DomainError } from "../../platform/domain-error";
+import { ContractError, DomainError } from "../../platform/domain-error";
 import {
   durationToMs,
   END_TARGET,
@@ -559,7 +559,10 @@ function unknownStep(): Promise<StepResult> {
 
 function stepKind(step: WorkflowStep): WorkflowStepType {
   const kind = WORKFLOW_STEP_TYPES.find((candidate) => candidate in step);
-  if (!kind) throw new Error("Unreachable: step without a step type");
+  if (!kind)
+    throw new ContractError("workflow step (unreachable: step without a step type)", [
+      "step kind missing after narrowing",
+    ]);
   return kind;
 }
 

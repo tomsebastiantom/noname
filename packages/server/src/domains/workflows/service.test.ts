@@ -306,7 +306,8 @@ describe("workflow service (P1)", () => {
     const missing = await service.startRun("org-1", "admin-1", { name: "parent-missing" });
     if (!missing.ok) throw new Error(missing.error);
     expect(missing.value.run.status).toBe("failed");
-    expect(missing.value.run.error).toContain("no published workflow");
+    // The refusal is now a coded NotFoundError (SRV-C-05): the run records "Published workflow not found: does-not-exist".
+    expect(missing.value.run.error).toContain("Published workflow not found");
   });
 
   it("cancels a run and refuses further resumption", async () => {

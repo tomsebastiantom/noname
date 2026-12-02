@@ -1,4 +1,5 @@
 import type { PermissionKey } from "@noname/auth";
+import { ConflictError, NotFoundError, ValidationError } from "../../platform/domain-error";
 import { validateWorkflowDocument, type WorkflowDriver, type WorkflowIssue } from "./document";
 import type {
   ExportHandler,
@@ -181,22 +182,26 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       cursor = await deps.store.getRun(request.orgId, cursor.parentRunId);
     }
     if (depth >= MAX_SUB_WORKFLOW_DEPTH) {
-      throw new Error(`sub-workflow depth limit ${MAX_SUB_WORKFLOW_DEPTH} reached`);
+      throw new ValidationError(
+        "workflow",
+        `sub-workflow depth limit ${MAX_SUB_WORKFLOW_DEPTH} reached`,
+      );
     }
 
     const callee = await deps.store.findPublishedByName(request.orgId, request.name);
-    if (!callee) throw new Error(`no published workflow named "${request.name}"`);
+    if (!callee) throw new NotFoundError("Published workflow", request.name);
 
     // The inline driver excludes parking steps, which is exactly the v1 restriction.
     const validated = validateWorkflowDocument(callee.document, { driver: "inline" });
     if (!validated.valid) {
       const first = validated.issues[0];
-      throw new Error(
+      throw new ValidationError(
+        "workflow",
         `"${request.name}" cannot run as a sub-workflow: ${first?.message ?? "invalid definition"}`,
       );
     }
     const first = validated.document.steps[0];
-    if (!first) throw new Error(`"${request.name}" has no steps`);
+    if (!first) throw new ValidationError("workflow", `"${request.name}" has no steps`);
 
     // A child run has no request of its own: it inherits the parent run's recorded permissions (SRV-DO-05).
     const parentRun = await deps.store.getRun(request.orgId, request.parentRunId);
@@ -211,7 +216,9 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       return { runId: decision.run.id, status: "done", facts: decision.run.facts };
     }
     if (decision.kind === "refuse") {
-      throw new Error(`sub-workflow step ${request.parentStepId} already has a running child run`);
+      throw new ConflictError(
+        `sub-workflow step ${request.parentStepId} already has a running child run`,
+      );
     }
 
     const child = await deps.store.createRun({
