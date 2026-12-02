@@ -1,7 +1,7 @@
 import { createSign } from "node:crypto";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
-import { ContractError, DomainError } from "../kernel/errors/domain-error";
-import { noteSwallowed } from "./swallowed";
+import { noteSwallowed } from "../../platform/swallowed";
+import { ContractError, DomainError } from "../errors/domain-error";
 
 /**
  * ZITADEL service-account credentials and OAuth token exchange.

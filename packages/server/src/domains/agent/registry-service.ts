@@ -5,6 +5,11 @@ import {
   type PermissionKey,
 } from "@noname/auth";
 import {
+  exchangeDelegatedToken,
+  serviceAccountToken,
+  ZitadelTokenError,
+} from "../../kernel/auth/zitadel-token";
+import {
   DomainError,
   NotFoundError,
   ServiceUnavailableError,
@@ -14,11 +19,6 @@ import {
 import { recordAgentTokenRateLimited } from "../../platform/metrics";
 import { noteSwallowed } from "../../platform/swallowed";
 import { zitadelIssuer } from "../../platform/zitadel-issuer";
-import {
-  exchangeDelegatedToken,
-  serviceAccountToken,
-  ZitadelTokenError,
-} from "../../platform/zitadel-token";
 import type { AuthorizationPort } from "../auth/ports";
 import type { AgentRegistryStorage, RegisteredAgentRow } from "./adapters/registry-postgres";
 import { ORCHESTRATE_TOOL_IDS } from "./mastra/guards";

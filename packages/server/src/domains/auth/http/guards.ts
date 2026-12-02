@@ -9,10 +9,10 @@ import {
   resolveAuthContextFromVerifiedPayload,
 } from "@noname/auth";
 import type { Context } from "hono";
+import { resolveAgentGrant } from "../../../kernel/auth/agent-grant-resolver";
 import { verifyZitadelAgentToken } from "../../../kernel/auth/agent-jwt";
-import { resolveAgentGrant } from "../../../platform/agent-grant-resolver";
-import { resolveAgentIdentity } from "../../../platform/agent-registry-resolver";
-import { resolveAgentUserInfo } from "../../../platform/agent-userinfo";
+import { resolveAgentIdentity } from "../../../kernel/auth/agent-registry-resolver";
+import { resolveAgentUserInfo } from "../../../kernel/auth/agent-userinfo";
 import { recordAgentTokenRejection } from "../../../platform/metrics";
 import { getOrgId, getUserId } from "../../../platform/org";
 import { noteSwallowed } from "../../../platform/swallowed";

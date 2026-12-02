@@ -1,5 +1,5 @@
 import type { ActorType, WriteAudit } from "@noname/auth";
-import type { ServiceAccountKey } from "../../platform/zitadel-token";
+import type { ServiceAccountKey } from "../../kernel/auth/zitadel-token";
 
 export interface TaskAuditRecord {
   actorType: ActorType;

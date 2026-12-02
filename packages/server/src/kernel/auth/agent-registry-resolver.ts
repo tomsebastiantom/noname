@@ -1,4 +1,4 @@
-import type { RegisteredAgentRow } from "../domains/agent/adapters/registry-postgres";
+import type { RegisteredAgentRow } from "../../domains/agent/adapters/registry-postgres";
 
 /**
  * Guard-side mapping from a ZITADEL machine identity (`act.sub`) to a live registered agent.

@@ -5,9 +5,9 @@
  * the same token does. Cache briefly so a request burst does not hammer the IdP; verification still fails closed
  * when the lookup fails.
  */
-import { recordAgentUserInfo } from "./metrics";
-import { noteSwallowed } from "./swallowed";
-import { zitadelIssuer } from "./zitadel-issuer";
+import { recordAgentUserInfo } from "../../platform/metrics";
+import { noteSwallowed } from "../../platform/swallowed";
+import { zitadelIssuer } from "../../platform/zitadel-issuer";
 
 const cache = new Map<string, { expiresAt: number; claims: Record<string, unknown> }>();
 const TTL_MS = 60_000;

@@ -2,8 +2,8 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ProviderSendError } from "../domains/notifications/adapters/provider-error";
+import { ZitadelTokenError } from "../kernel/auth/zitadel-token";
 import { DomainError } from "../kernel/errors/domain-error";
-import { ZitadelTokenError } from "./zitadel-token";
 
 /**
  * SRV-C-05: one throw in four bypassed the error taxonomy, so a quarter of failures reached the client as

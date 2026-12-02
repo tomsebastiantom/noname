@@ -124,9 +124,14 @@ for (const candidate of resurrectionTargets) {
   const text = fs.readFileSync(candidate, "utf8");
   const fixed = text.replace(/(["'])(\.\.?\/[^"']*)\1/g, (whole, quote, specifier) => {
     const resolved = path.resolve(path.dirname(candidate), specifier);
-    if (fs.existsSync(resolved) || fs.existsSync(resolved + ".ts") || fs.existsSync(resolved + ".tsx")) return whole;
+    if (
+      fs.existsSync(resolved) ||
+      fs.existsSync(`${resolved}.ts`) ||
+      fs.existsSync(`${resolved}.tsx`)
+    )
+      return whole;
     const sibling = path.resolve(path.dirname(candidate), path.basename(resolved));
-    if (!fs.existsSync(sibling) && !fs.existsSync(sibling + ".ts")) return whole;
+    if (!fs.existsSync(sibling) && !fs.existsSync(`${sibling}.ts`)) return whole;
     return `${quote}./${path.basename(resolved)}${quote}`;
   });
   if (fixed !== text) {
