@@ -16,7 +16,7 @@ import { parseDocumentRef } from "../../../kernel/documents/refs";
 import { NotFoundError, StorageError } from "../../../kernel/errors/domain-error";
 import { retryOnUniqueViolation } from "../../../kernel/errors/postgres-errors";
 import { createPostgresOutboxStore } from "../../../kernel/outbox/adapters/postgres";
-import { SnapshotEvents } from "../events";
+import { ContentEvents, SnapshotEvents } from "../events";
 import {
   contentCollections,
   contentSnapshots,
@@ -520,32 +520,43 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
       return mapDocument(row);
     },
     async publishDocument(orgId, id) {
-      const existing = await findById(db, id);
-      if (!existing || existing.orgId !== orgId) throw new NotFoundError("Document", id);
+      // One transaction: the archive, the publish and the announcement commit together (SRV-C-03).
+      return db.transaction(async (tx) => {
+        const existing = await findById(tx, id);
+        if (!existing || existing.orgId !== orgId) throw new NotFoundError("Document", id);
 
-      // Archive any currently-published sibling of the same (type, key, segment, environment).
-      await db
-        .update(documents)
-        .set({ status: "archived", updated_at: new Date() })
-        .where(
-          and(
-            eq(documents.orgId, existing.orgId),
-            eq(documents.type, existing.type),
-            eq(documents.key, existing.key),
-            eq(documents.segment, existing.segment),
-            eq(documents.environment, existing.environment),
-            eq(documents.status, "published"),
-            sql`${documents.id} != ${id}`,
-          ),
-        );
+        // Archive any currently-published sibling of the same (type, key, segment, environment).
+        await tx
+          .update(documents)
+          .set({ status: "archived", updated_at: new Date() })
+          .where(
+            and(
+              eq(documents.orgId, existing.orgId),
+              eq(documents.type, existing.type),
+              eq(documents.key, existing.key),
+              eq(documents.segment, existing.segment),
+              eq(documents.environment, existing.environment),
+              eq(documents.status, "published"),
+              sql`${documents.id} != ${id}`,
+            ),
+          );
 
-      const [row] = await db
-        .update(documents)
-        .set({ status: "published", updated_at: new Date() })
-        .where(and(eq(documents.orgId, orgId), eq(documents.id, id)))
-        .returning();
-      if (!row) throw new NotFoundError("Document", id);
-      return mapDocument(row);
+        const [row] = await tx
+          .update(documents)
+          .set({ status: "published", updated_at: new Date() })
+          .where(and(eq(documents.orgId, orgId), eq(documents.id, id)))
+          .returning();
+        if (!row) throw new NotFoundError("Document", id);
+
+        // The announcement commits with the status flip: the relay publishes it, and a crash before that leaves the row for the relay to find.
+        await createPostgresOutboxStore(db).enqueue(tx, {
+          orgId,
+          topic: ContentEvents.PUBLISHED,
+          payload: { orgId, id, type: row.type, key: row.key },
+        });
+
+        return mapDocument(row);
+      });
     },
     async archiveDocument(orgId, id) {
       const [row] = await db
@@ -738,7 +749,9 @@ async function findRow(
   return row ?? null;
 }
 
-async function findById(db: Database, id: string): Promise<DocumentRow | null> {
+type DbOrTx = Database | Parameters<Parameters<Database["transaction"]>[0]>[0];
+
+async function findById(db: DbOrTx, id: string): Promise<DocumentRow | null> {
   const [row] = await db.select().from(documents).where(eq(documents.id, id));
   return row ?? null;
 }

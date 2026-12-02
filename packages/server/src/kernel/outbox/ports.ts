@@ -16,8 +16,8 @@ export interface OutboxRow {
   createdAt: Date;
 }
 
-/** Whatever can run a statement inside a caller's transaction: the database, or the transaction handle. */
-export type OutboxExecutor = Pick<Database, "insert">;
+/** The handle a writer passes in: a transaction, so the event cannot commit without the state change. */
+export type OutboxExecutor = Parameters<Parameters<Database["transaction"]>[0]>[0];
 
 export interface OutboxStore {
   /**
