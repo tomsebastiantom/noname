@@ -1,0 +1,83 @@
+{
+  "sitting": "2026-12-01 (sitting 2)",
+  "note": "Owner decisions taken after the work queue was published, before building the SRV-ID-02 fix. Each entry states the decision and what it unblocks. Register rows and OWNER-DECISIONS.md are generated from this file by scripts/apply-owner-decisions.mts.",
+  "decisions": [
+    {
+      "id": "BSDK-09",
+      "date": "2026-12-01",
+      "decision": "Do not publish `@noname/browser-sdk`.",
+      "detail": "The SDK stays internal to the product it ships with, so there is no artifact to pin, and therefore no version constant and no `x-sdk-version` header — a version no consumer can reference is a string, not a contract. Closed as a decision not to act. If a consumer appears (embedded widget, third-party integrator), that is a new finding with a publishing pipeline attached.",
+      "state": "FIXED"
+    },
+    {
+      "id": "SRV-ID-02",
+      "date": "2026-12-01",
+      "decision": "Option (a): org-prefix the Keto tuple object ids.",
+      "detail": "Tuple object ids become `${orgId}:${slug}` and the Keto adapter normalises them, matching what the Zanzibar-style projects do (SpiceDB's own maintainers answer tenant isolation with \"prepend the tenant name to your object IDs\"; OpenFGA's guidance is one store with tenant-scoped ids). Per-tenant namespaces were rejected: Keto namespaces are static config, so organisation-per-namespace multiplies config, deploy and the permissions vocabulary. Migration: snapshot the tuples, prefix in the three scope helpers, normalise in the adapter, rewrite existing tuples, reject unprefixed ids on the write path, and prove two organisations with the same collection slug are isolated. Rollback: delete the prefixed tuples and restore from the snapshot; the old tuples remain until the rewrite is verified.",
+      "state": "PARTIAL"
+    },
+    {
+      "id": "CLI-09",
+      "date": "2026-12-01",
+      "decision": "Adopt `@noname/contracts` across all 203 client call sites in one round (big bang).",
+      "detail": "One consistent boundary in a single reviewed change, accepting a large diff. The round must land the whole boundary — request/response types, the fetch wrappers typed against them, and the cast/literal ratchet moved down at the same time — because a half-migrated boundary is worse than either end state. Verified live in the browser afterwards, per the owner.",
+      "state": "PARTIAL"
+    },
+    {
+      "id": "EXT-01",
+      "date": "2026-12-01",
+      "decision": "Keep extensions disabled; the host stays undecided.",
+      "detail": "Land the disable the audit asked for: the server omits the `private` extension payload and a test asserts the client registers no remote extension in the default configuration. No host, no sandbox, no new surface until something needs one — at which point the RFC's host decision becomes a new finding.",
+      "state": "PARTIAL"
+    },
+    {
+      "id": "SRV-C-03",
+      "date": "2026-12-01",
+      "decision": "Transactional outbox, all 45 publishing sites in one round (big bang).",
+      "detail": "An outbox row is written in the same transaction as the state change and relayed afterwards; every publisher migrates in the same round. This is not a new pattern for us: `machines/transition-relay.ts` already is the relay half of an outbox (row in the same transaction, publish after commit, retry unpublished), and `comms_scheduled` and the workflow claim/lease sweeps are the same family. Acceptance, per the owner: after the move the affected surfaces are walked in the real browser — a storefront checkout, an admin write that publishes, and a scheduled sweep — so a dropped or reordered event would be visible there, not only in a test.",
+      "state": "PARTIAL"
+    },
+    {
+      "id": "SRV-CX-09",
+      "date": "2026-12-01",
+      "decision": "Retain the full subject and facts on an activity receipt, not a recomputed basis.",
+      "detail": "Chosen for auditability: \"why did this member see this?\" must be answerable from the record itself. This is the most personal data of the options and was accepted as such — it makes retention the control rather than minimisation, so the receipt's window must be a named, env-overridable value and the deletion must actually run.",
+      "state": "PARTIAL"
+    },
+    {
+      "id": "SRV-DO-08",
+      "date": "2026-12-01",
+      "decision": "ClickHouse DDL is owned by a deploy/CI migration step; the API never issues DDL.",
+      "detail": "Versioned SQL applied by a migrate step before the API starts, with the applied version recorded in a migrations table — the SigNoz/PostHog pattern. It exists because ClickHouse has no transactional DDL: boot-time DDL races between replicas and turns a schema failure into a crash-looping pod instead of a failed deploy. Accepted consequence: a deploy now migrates before it serves.",
+      "state": "PARTIAL"
+    },
+    {
+      "id": "SRV-DO-09",
+      "date": "2026-12-01",
+      "decision": "Do not add retention sweeps yet; revisit when a table crosses a stated size.",
+      "detail": "Measured first, as asked: `schedule_runs` 11,632 rows / 6.0 MB across ~20 days (~580 rows/day, so ~17k rows / 9 MB at 30 days); `documents` 61 rows and `document_ops` 499 (~25 rows/day). Trigger for revisiting: `schedule_runs` > 1,000,000 rows, `comms_deliveries` > 1,000,000 rows, or either table > 5 GB. The trigger is a scheduled check that warns when crossed — that check is the work item, so the decision cannot rot silently.",
+      "state": "PARTIAL"
+    },
+    {
+      "id": "SRV-DO-12",
+      "date": "2026-12-01",
+      "decision": "A replica declares its worker role explicitly, defaulted from env.",
+      "detail": "The role (`api` | `worker` | `all`) is read once at the edge and is visible in code, instead of being implied by whether a domain factory happened to start a worker. Both deployments already set `RUN_WORKERS`; this names what exists and removes the need to read eleven domain factories to answer \"is this pod a worker?\".",
+      "state": "PARTIAL"
+    },
+    {
+      "id": "SRV-EX-08",
+      "date": "2026-12-01",
+      "decision": "Implement human approval for real.",
+      "detail": "An approval record (who, when, decision, reason), the run parks in an awaiting-approval state, and the admin surfaces it so a person can approve or reject; the five `human_approval` labels stop being decorative. Accepted cost: storage, a run state and UI — a label that looks like a gate but gates nothing is worse than no label.",
+      "state": "PARTIAL"
+    },
+    {
+      "id": "SRV-EX-12",
+      "date": "2026-12-01",
+      "decision": "Enqueue + 202 Accepted for workflow event delivery.",
+      "detail": "The route validates the event, enqueues `workflow.advance`, and answers 202 — the pattern the agent and eval routes already use. Delivery happens in the worker with retries. Accepted consequence: callers stop receiving a delivery count synchronously; the route's contract changes, which is why this was parked.",
+      "state": "PARTIAL"
+    }
+  ]
+}

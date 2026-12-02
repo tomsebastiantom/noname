@@ -68,10 +68,10 @@ for (const row of partials) {
   else if (OPERATIONAL.test(remainder)) buckets.operational.push(row.id);
   else if (UNBLOCKED.test(remainder) || DECIDED.test(remainder)) buckets.work.push(row.id);
   else if (INSTALL.test(remainder)) buckets.install.push(row.id);
-  else if (decisionOfId.has(row.id))
-    buckets.decision.push(`${row.id} (§${decisionOfId.get(row.id)})`);
-  else if (isOwnerDecision(row.evidence)) buckets.decision.push(`${row.id} (owner decision)`);
-  else buckets.work.push(row.id);
+  else if (isOwnerDecision(row.evidence)) {
+    const section = decisionOfId.get(row.id);
+    buckets.decision.push(`${row.id}${section ? ` (§${section})` : " (owner decision)"}`);
+  } else buckets.work.push(row.id);
 }
 
 const s1Open = rows
