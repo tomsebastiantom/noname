@@ -397,7 +397,9 @@ export function createPostgresAudienceStorage(db: Database): AudienceStorage {
         }
         await tx
           .update(audienceActivityReceipts)
-          .set({ status: "processed", processedAt: at, subjectUserId: null, facts: {} })
+          // Subject and facts are RETAINED (SRV-CX-09, owner decision 2026-12-01): the receipt must answer "why did this member see this?" after the fact.
+          // That is the accepted cost of choosing auditability over minimisation; retention is the control, so this row is governed by the receipt window, not by clearing.
+          .set({ status: "processed", processedAt: at })
           .where(
             and(
               eq(audienceActivityReceipts.orgId, orgId),

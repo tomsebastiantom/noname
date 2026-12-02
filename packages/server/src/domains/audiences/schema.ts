@@ -167,7 +167,7 @@ export const audienceActivityReceipts = pgTable(
     activityId: text("activity_id").notNull(),
     activityType: text("activity_type").notNull(),
     activityVersion: integer("activity_version").notNull(),
-    // Subject and minimum registered facts support resumable processing; the adapter clears both on completion.
+    // Subject and facts are retained after completion (SRV-CX-09): the receipt is the record of *why* a member saw something, and retention — not clearing — is the control.
     subjectUserId: text("subject_user_id"),
     occurredAt: timestamp("occurred_at").notNull(),
     facts: jsonb("facts").notNull(),
