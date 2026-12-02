@@ -49,9 +49,12 @@ type CachedKeySet = {
   fetchedAt: number;
 };
 
-let cached: CachedKeySet | null = null;
-let inflight: Promise<CachedKeySet | null> | null = null;
-let lastFetchAttemptAt = 0;
+/** The edge key set and the state of fetching it — one mutable thing, process-wide because the keys are. */
+const keySetState: {
+  cached: CachedKeySet | null;
+  inflight: Promise<CachedKeySet | null> | null;
+  lastFetchAttemptAt: number;
+} = { cached: null, inflight: null, lastFetchAttemptAt: 0 };
 
 function positiveInt(value: string | undefined, fallback: number): number {
   const parsed = Number.parseInt(value ?? "", 10);
@@ -166,25 +169,25 @@ async function loadKeySet(
   options: { force?: boolean } = {},
 ): Promise<CachedKeySet | null> {
   const now = Date.now();
-  const fresh = cached !== null && now - cached.fetchedAt <= config.ttlMs;
-  if (fresh && !options.force) return cached;
-  if (inflight) return inflight;
+  const fresh = keySetState.cached !== null && now - keySetState.cached.fetchedAt <= config.ttlMs;
+  if (fresh && !options.force) return keySetState.cached;
+  if (keySetState.inflight) return keySetState.inflight;
 
   // Rate limit both TTL refreshes and `kid`-miss refetches.
-  if (now - lastFetchAttemptAt < config.minFetchIntervalMs) return cached;
+  if (now - keySetState.lastFetchAttemptAt < config.minFetchIntervalMs) return keySetState.cached;
 
-  lastFetchAttemptAt = now;
-  inflight = fetchKeySet(config)
+  keySetState.lastFetchAttemptAt = now;
+  keySetState.inflight = fetchKeySet(config)
     .then((set) => {
-      if (set) cached = set;
-      return cached;
+      if (set) keySetState.cached = set;
+      return keySetState.cached;
     })
-    .catch(() => cached)
+    .catch(() => keySetState.cached)
     .finally(() => {
-      inflight = null;
+      keySetState.inflight = null;
     });
 
-  return inflight;
+  return keySetState.inflight;
 }
 
 export type AssertionCheck =
@@ -238,16 +241,16 @@ export async function warmEdgeAssertionKeys(
   config: EdgeAssertionConfig | null = edgeAssertionConfigFromEnv(),
 ): Promise<boolean> {
   if (!config) return false;
-  lastFetchAttemptAt = 0;
+  keySetState.lastFetchAttemptAt = 0;
   const set = await loadKeySet(config, { force: true });
   return set !== null;
 }
 
 /** Test seam: the key cache is module state. */
 export function resetAssertionKeyCache(): void {
-  cached = null;
-  inflight = null;
-  lastFetchAttemptAt = 0;
+  keySetState.cached = null;
+  keySetState.inflight = null;
+  keySetState.lastFetchAttemptAt = 0;
 }
 
 export { EDGE_ASSERTION_HEADER };
