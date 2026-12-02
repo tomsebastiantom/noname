@@ -62,6 +62,15 @@
         "precedent": "Transactional outbox with an explicit event table: https://debezium.io/documentation/reference/stable/transformations/outbox-event-router.html and https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/transactional-outbox.html",
         "cost": "One table, one port, one relay configuration. The relay must be idempotent per event id (jobs keyed by it) so a replay cannot double-publish.",
         "rejected": "A marker column on `documents` — cannot express which of several events is outstanding; and migrating the four already-gated families onto the table — churn with no correctness gain."
+      },
+      "telemetryExclusions": {
+        "decided": "2026-12-02",
+        "basis": "standing authorised judgement implementing the decision; no re-decision of its scope",
+        "decision": "Per-request telemetry events stay fire-and-forget and do not write outbox rows. The allowlist is exactly one topic today: `flag.evaluated`.",
+        "reason": "The outbox exists so a state change and its announcement cannot diverge. `flag.evaluated` fires once per flag evaluation — an outbox row per page view would write a row for every request, for an event no consumer needs to survive a crash.",
+        "precedent": "The outbox pattern is for messages that must not be lost; high-volume telemetry belongs to a stream or a sampled pipeline (transactional outbox guidance: https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/transactional-outbox.html).",
+        "guard": "`domains/flags/evaluation.test.ts` asserts the allowlist is exactly `flag.evaluated`, so a future publisher cannot reuse the exclusion silently.",
+        "cost": "A telemetry event can be lost on a crash. Accepted: it is an observation, not a state transition, and losing one changes no stored state."
       }
     },
     {
