@@ -53,6 +53,15 @@
         "precedent": "Transactional-outbox relays are hung off a dedicated single-consumer poller by both Debezium's outbox event router and the AWS Transactional Outbox reference: https://debezium.io/documentation/reference/stable/transformations/outbox-event-router.html, https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/transactional-outbox.html",
         "cost": "Shared process and failure domain with provisioning and the scheduler; mitigated by the per-domain try/catch the schedules branch already uses and by the loop being independently restartable.",
         "rejected": "A new `routes/outbox.ts` mounted from composition — grows the file the ratchet protects and starts one-per-deployment work beside the request path."
+      },
+      "publisherShape": {
+        "decided": "2026-12-02",
+        "basis": "standing authorised recommendation taken (implements the decision above; the big-bang scope is unchanged)",
+        "decision": "Publishers without a durable per-write row get a real `outbox_events` table, written in the caller's transaction and relayed by `createRelayLoop`. The four publishers that already gate on durable state keep that shape.",
+        "reason": "A marker needs something to mark. `documents` is written as created/updated/published/asset-replaced, so a single `events_published_at` column cannot say which event is outstanding; an event row can. The four gated families do not need a table because their row is the event — migrating them would be churn without correctness gain.",
+        "precedent": "Transactional outbox with an explicit event table: https://debezium.io/documentation/reference/stable/transformations/outbox-event-router.html and https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/transactional-outbox.html",
+        "cost": "One table, one port, one relay configuration. The relay must be idempotent per event id (jobs keyed by it) so a replay cannot double-publish.",
+        "rejected": "A marker column on `documents` — cannot express which of several events is outstanding; and migrating the four already-gated families onto the table — churn with no correctness gain."
       }
     },
     {
