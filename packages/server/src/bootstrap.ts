@@ -39,7 +39,6 @@ import { createAssetStorage } from "./domains/documents/assets/binary";
 import { ensureLayoutDefaults } from "./domains/documents/services/layout-defaults";
 import { verifyAuditChains } from "./domains/evidence/chain-verify";
 import { registerFormActivityTypes, registerFormCapabilities } from "./domains/forms";
-import { registerExtensionDispatcher } from "./domains/integrations";
 import { createMachineDomain } from "./domains/machines";
 import { createPostgresMachineStorage } from "./domains/machines/adapters/postgres";
 import { digestVariables } from "./domains/notifications";
@@ -338,7 +337,19 @@ export async function createApp(): Promise<Hono> {
 
   registerQueueDepthCollector();
 
+  const isExtensionInstalled = async (orgId: string, extension: string): Promise<boolean> => {
+    try {
+      const manifest = await tenant.service.getManifest(orgId);
+      return manifest.extensions?.includes(extension) ?? false;
+    } catch (cause) {
+      noteSwallowed("bootstrap.extension-installed", cause);
+      return false;
+    }
+  };
+
   const integrations = mountIntegrationRoutes(app, {
+    subscribe: eventBus.subscribe,
+    isExtensionInstalled,
     secrets: secrets.service,
     tenantSettings: docs.service.tenantSettings,
     providerEventMachines: machines.engine,
@@ -699,20 +710,6 @@ export async function createApp(): Promise<Hono> {
     provisioner: tenantProvisioning,
     directory: tenantDirectory,
     schedules,
-  });
-
-  const isExtensionInstalled = async (orgId: string, extension: string): Promise<boolean> => {
-    try {
-      const manifest = await tenant.service.getManifest(orgId);
-      return manifest.extensions?.includes(extension) ?? false;
-    } catch (cause) {
-      noteSwallowed("bootstrap.extension-installed", cause);
-      return false;
-    }
-  };
-  registerExtensionDispatcher({
-    subscribe: eventBus.subscribe,
-    isExtensionInstalled,
   });
 
   const capabilities = createCapabilityRegistry(commerce);

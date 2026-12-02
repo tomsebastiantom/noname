@@ -12,6 +12,9 @@ type IntegrationsDeps = Parameters<typeof createIntegrationsDomain>[0];
 export function mountIntegrationRoutes(
   app: Hono,
   options: {
+    /** The event bus and the installed-extension gate: registration belongs to the domain, so they arrive here (SRV-C-02). */
+    subscribe: IntegrationsDeps["subscribe"];
+    isExtensionInstalled: IntegrationsDeps["isExtensionInstalled"];
     secrets: IntegrationsDeps["secrets"];
     tenantSettings: IntegrationsDeps["tenantSettings"];
     providerEventMachines: IntegrationsDeps["providerEventMachines"];
@@ -19,6 +22,8 @@ export function mountIntegrationRoutes(
   },
 ): ReturnType<typeof createIntegrationsDomain> {
   const integrations = createIntegrationsDomain({
+    subscribe: options.subscribe,
+    isExtensionInstalled: options.isExtensionInstalled,
     secrets: options.secrets,
     tenantSettings: options.tenantSettings,
     providerEventMachines: options.providerEventMachines,

@@ -1,7 +1,8 @@
+import type { EventSubscriber } from "../../platform/event-bus";
 import type { TenantSettingsService } from "../documents/ports";
 import type { SecretsService } from "../secrets/ports";
 import { nangoAdapterFromEnv } from "./adapters/nango";
-import { startExtensionDeliveryWorker } from "./extension-dispatcher";
+import { registerExtensionDispatcher, startExtensionDeliveryWorker } from "./extension-dispatcher";
 import { createIntegrationsRoutes } from "./http/api";
 import type { IntegrationOAuthPort, IntegrationsService } from "./ports";
 import type { ProviderEventReceiptStore } from "./provider-event-receipts";
@@ -33,6 +34,10 @@ export {
 export { createIntegrationsService } from "./service";
 
 export interface IntegrationsDomainDeps {
+  /** The event bus. Required: an integrations domain that cannot subscribe would silently never dispatch. */
+  subscribe: EventSubscriber;
+  /** Whether an org has an extension installed — the dispatcher's gate. Required for the same reason. */
+  isExtensionInstalled: (orgId: string, extension: string) => Promise<boolean>;
   secrets: SecretsService;
   tenantSettings: TenantSettingsService;
   oauth?: IntegrationOAuthPort | null;
@@ -59,6 +64,12 @@ export function createIntegrationsDomain(deps: IntegrationsDomainDeps) {
     service,
     tenantSettings: deps.tenantSettings,
     oauth,
+  });
+
+  // Registered here, beside the dispatcher it wires, so composition has one call to forget rather than two to keep in step (SRV-C-02).
+  registerExtensionDispatcher({
+    subscribe: deps.subscribe,
+    isExtensionInstalled: deps.isExtensionInstalled,
   });
 
   const deliveryWorker = startExtensionDeliveryWorker();
