@@ -70,8 +70,6 @@ import { createGateVerdictService } from "./domains/release/verdict";
 import { createReportsDomain } from "./domains/reports";
 import { createPostgresReportExportRepository } from "./domains/reports/adapters/postgres";
 import { createReportsObjectStorage } from "./domains/reports/storage";
-import { createSchedulesDomain } from "./domains/schedules";
-import { createScheduleStore } from "./domains/schedules/adapters/postgres-store";
 import type { ScheduleHandler } from "./domains/schedules/definitions";
 import {
   createEnvFallbackSecretStore,
@@ -145,6 +143,7 @@ import {
 import { mountNotificationRoutes } from "./routes/notifications";
 import { createPlatformCredentials, mountPlatformAuditRoutes } from "./routes/platform-audit";
 import { mountPlatformTenantRoutes } from "./routes/platform-tenants";
+import { createSchedules } from "./routes/schedules";
 import { mountWebhookRoutes } from "./routes/webhooks";
 
 /**
@@ -961,91 +960,19 @@ export async function createApp(): Promise<Hono> {
     return { items, dryRun };
   };
 
-  const schedules = createSchedulesDomain({
-    store: createScheduleStore(db),
+  const schedules = createSchedules({
+    db,
     evidence: evidence.service,
-    handlers: {
-      "tenant-retention-purge": retentionHandler,
-      // Bounded per run, and the only place expired decisions are pruned (SRV-DO-01).
-      "audiences-decision-cleanup": async ({ dryRun }) => {
-        if (dryRun) return { items: 0, dryRun };
-        await audiences.storage.cleanupExpiredExperienceDecisions(new Date());
-        return { items: 0, dryRun };
-      },
-      // Bounded per run: a large backlog is drained across ticks rather than holding one long transaction.
-      "forms-retention-purge": async ({ dryRun }) => ({
-        items: dryRun ? 0 : await formSubmissions.purgeExpired(500),
-        dryRun,
-      }),
-      // RFC-COMMS-003: replay due scheduled sends. At-least-once — a crash between notify and the
-      // processed mark re-sends rather than drops, which is the right direction for reminders.
-      "comms-scheduled-scan": async ({ dryRun }) => {
-        const due = await notificationsStore.listDueScheduled(new Date(), 50);
-        let sent = 0;
-        if (!dryRun) {
-          for (const row of due) {
-            await notifications.service.notify(row.orgId, row.payload);
-            await notificationsStore.markScheduledProcessed(row.id);
-            sent += 1;
-          }
-        }
-        return { items: dryRun ? due.length : sent, dryRun };
-      },
-      // RFC-COMMS-003b: one message per (tenant, person, digest key) whose window closed.
-      "comms-digest-flush": async ({ dryRun }) => {
-        const groups = await notificationsStore.listDueDigestGroups(new Date(), 50);
-        let sent = 0;
-        if (!dryRun) {
-          for (const group of groups) {
-            const first = group.items[0];
-            if (!first) continue;
-            await notifications.service.notify(group.orgId, {
-              trigger: first.trigger,
-              to: first.to,
-              phone: first.phone,
-              userId: group.userId,
-              variables: { ...(first.variables ?? {}), ...digestVariables(group.items) },
-              idempotencyKey: `digest:${group.digestKey}:${group.itemIds[0]}`,
-            });
-            await notificationsStore.markDigestFlushed(group.itemIds);
-            sent += 1;
-          }
-        }
-        return { items: dryRun ? groups.length : sent, dryRun };
-      },
-      // RFC-WORKFLOW-002 §5: advance parked runs whose deadline passed. Bounded per tick, oldest
-      // deadline first, and dry-run by default like every schedule.
-      "workflows-resume": async ({ dryRun }) => {
-        const due = await workflows.store.listDueRuns(new Date(), WORKFLOW_SWEEP_LIMIT);
-        if (dryRun) return { items: due.length, dryRun };
-        const result = await workflows.service.resumeDue();
-        return { items: result.resumed + result.failed, dryRun };
-      },
-      // SRV-DO-03: the tamper-evident audit chain had a verifier nothing ran. This walks each tenant's chain
-      // from sequence 1 and logs the first break. Read-only, so dry-run still verifies (there is nothing to act on).
-      "evidence-chain-verify": async ({ dryRun }) => {
-        const tenants = await tenantDirectory.service.list({ limit: 500 });
-        const summary = await verifyAuditChains({
-          listOrgIds: async () => tenants.map((tenant) => tenant.orgId),
-          listChainPage: (orgId, afterSequence, limit) =>
-            evidence.service.listAuditChainPage(orgId, afterSequence, limit),
-          onMismatch: ({ orgId, brokenAtSequence, reason }) => {
-            console.error(
-              `[schedules] audit chain broken for ${orgId} at sequence ${brokenAtSequence} (${reason})`,
-            );
-          },
-        });
-        return { items: dryRun ? summary.orgsChecked : summary.eventsChecked, dryRun };
-      },
-      // Terminal runs older than the retention window are deleted with their timeline. Bounded per
-      // run; dry-run by default, so a deployment cannot delete audit history until enabled.
-      "workflows-retention": async ({ dryRun }) => {
-        if (dryRun) return { items: 0, dryRun };
-        const days = Number(process.env.WORKFLOW_RUN_RETENTION_DAYS ?? "90");
-        const purged = await workflows.service.purgeHistory(days, 500);
-        return { items: purged.runs, dryRun };
-      },
-    },
+    retentionHandler,
+    audiences,
+    formSubmissions,
+    notificationsStore,
+    notifications,
+    workflows,
+    tenantDirectory,
+    verifyAuditChains,
+    digestVariables,
+    workflowSweepLimit: WORKFLOW_SWEEP_LIMIT,
   });
 
   mountPlatformTenantRoutes(app, {
