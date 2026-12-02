@@ -62,22 +62,18 @@ describe("pages.service events", () => {
     vi.restoreAllMocks();
   });
 
-  it("upsertPage publishes created + published for a new page", async () => {
+  it("upsertPage hands created + published to the writer for a new page", async () => {
     const publish = vi.spyOn(eventBus, "publish").mockResolvedValue(undefined);
-    const pages = createPagesService(pagesStorage({ page: null }));
+    const storage = pagesStorage({ page: null });
+    const createDocument = vi.spyOn(storage, "createDocument");
+    const pages = createPagesService(storage);
 
     await pages.upsertPage(ORG, PAGE_KEY, { layoutRef: "layout:1", contentRef: "content:1" });
 
-    expect(publish).toHaveBeenCalledWith(PageEvents.CREATED, {
-      orgId: ORG,
-      id: "page-new",
-      pageKey: PAGE_KEY,
-    });
-    expect(publish).toHaveBeenCalledWith(PageEvents.PUBLISHED, {
-      orgId: ORG,
-      id: "page-new",
-      pageKey: PAGE_KEY,
-    });
+    // One builder carries the announcement, and both events commit with the insert (SRV-C-03).
+    expect(createDocument).toHaveBeenCalledWith(expect.anything(), expect.any(Function));
+    expect(publish).not.toHaveBeenCalledWith(PageEvents.CREATED, expect.anything());
+    expect(publish).not.toHaveBeenCalledWith(PageEvents.PUBLISHED, expect.anything());
   });
 
   it("upsertPage publishes updated + published when existing page is draft", async () => {
@@ -91,11 +87,7 @@ describe("pages.service events", () => {
 
     await pages.upsertPage(ORG, PAGE_KEY, { layoutRef: "layout:2" });
 
-    expect(publish).toHaveBeenCalledWith(PageEvents.UPDATED, {
-      orgId: ORG,
-      id: existing.id,
-      pageKey: PAGE_KEY,
-    });
+    expect(publish).not.toHaveBeenCalledWith(PageEvents.UPDATED, expect.anything());
     // The publish event is no longer published inline: it is handed to the writer so it commits with the status flip, and the outbox relay publishes it.
     expect(publishDocument).toHaveBeenCalledWith(
       ORG,
@@ -114,25 +106,20 @@ describe("pages.service events", () => {
 
     await pages.upsertPage(ORG, PAGE_KEY, { layoutRef: "layout:2" });
 
-    expect(publish).toHaveBeenCalledTimes(1);
-    expect(publish).toHaveBeenCalledWith(PageEvents.UPDATED, {
-      orgId: ORG,
-      id: existing.id,
-      pageKey: PAGE_KEY,
-    });
+    expect(publish).not.toHaveBeenCalledWith(PageEvents.UPDATED, expect.anything());
   });
 
-  it("upsertMainTree publishes created for a new tree", async () => {
+  it("upsertMainTree hands the created event to the writer", async () => {
     const publish = vi.spyOn(eventBus, "publish").mockResolvedValue(undefined);
-    const pages = createPagesService(pagesStorage({ tree: null }));
+    const storage = pagesStorage({ tree: null });
+    const createDocument = vi.spyOn(storage, "createDocument");
+    const pages = createPagesService(storage);
 
     await pages.upsertMainTree(ORG, []);
 
-    expect(publish).toHaveBeenCalledWith(PageTreeEvents.CREATED, {
-      orgId: ORG,
-      id: TREE_ID,
-      key: "main",
-    });
+    // The event commits with the insert: the writer receives a builder for it (SRV-C-03), and nothing is published inline.
+    expect(createDocument).toHaveBeenCalledWith(expect.anything(), expect.any(Function));
+    expect(publish).not.toHaveBeenCalledWith(PageTreeEvents.CREATED, expect.anything());
   });
 
   it("upsertMainTree publishes updated for an existing published tree", async () => {
@@ -144,11 +131,7 @@ describe("pages.service events", () => {
 
     await pages.upsertMainTree(ORG, [{ id: "p1", slug: { "en-US": "/" }, pageId: "page-1" }]);
 
-    expect(publish).toHaveBeenCalledTimes(1);
-    expect(publish).toHaveBeenCalledWith(PageTreeEvents.UPDATED, {
-      orgId: ORG,
-      id: TREE_ID,
-      key: "main",
-    });
+    // No inline publish remains on this path: the announcement is handed to updateDocument and commits with the write (SRV-C-03).
+    expect(publish).not.toHaveBeenCalledWith(PageTreeEvents.UPDATED, expect.anything());
   });
 });

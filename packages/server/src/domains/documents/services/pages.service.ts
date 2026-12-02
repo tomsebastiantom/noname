@@ -5,7 +5,6 @@ import type {
   PageTreeService,
 } from "../../../kernel/documents/ports";
 import { PageEvents, PageTreeEvents } from "../events";
-import { publishDocumentEvent } from "../publish-document-event";
 import { isPublished } from "../shared/document-status";
 import { type SettingsReader, storageSettingsReader } from "../shared/settings-reader";
 import { DEFAULT_DEFAULT_LOCALE } from "./constants";
@@ -88,8 +87,17 @@ export function createPagesService(
       const existing = await storage.findDocument(orgId, "page_tree", "main");
       const data = { pages: pageRefs };
       if (existing) {
-        const updated = await storage.updateDocument(orgId, existing.id, data);
-        publishDocumentEvent(PageTreeEvents.UPDATED, { orgId, id: existing.id, key: "main" });
+        const updated = await storage.updateDocument(
+          orgId,
+          existing.id,
+          data,
+          undefined,
+          undefined,
+          {
+            topic: PageTreeEvents.UPDATED,
+            payload: { orgId, id: existing.id, key: "main" },
+          },
+        );
         if (!isPublished(existing)) {
           const published = (await storage.publishDocument(
             orgId,
@@ -99,15 +107,21 @@ export function createPagesService(
         }
         return updated as unknown as PageTreeDTO;
       }
-      const created = await storage.createDocument({
-        orgId,
-        type: "page_tree",
-        key: "main",
-        segment: "default",
-        data,
-        status: "published",
-      });
-      publishDocumentEvent(PageTreeEvents.CREATED, { orgId, id: created.id, key: "main" });
+      const created = await storage.createDocument(
+        {
+          orgId,
+          type: "page_tree",
+          key: "main",
+          segment: "default",
+          data,
+          status: "published",
+        },
+        // The announcement commits with the insert (SRV-C-03); the walk found this missing.
+        (row) => ({
+          topic: PageTreeEvents.CREATED,
+          payload: { orgId, id: row.id, key: "main" },
+        }),
+      );
       return created as unknown as PageTreeDTO;
     },
 
@@ -118,8 +132,17 @@ export function createPagesService(
       };
       const existing = await storage.findDocument(orgId, "page", pageKey);
       if (existing) {
-        const updated = await storage.updateDocument(orgId, existing.id, data);
-        publishDocumentEvent(PageEvents.UPDATED, { orgId, id: existing.id, pageKey });
+        const updated = await storage.updateDocument(
+          orgId,
+          existing.id,
+          data,
+          undefined,
+          undefined,
+          {
+            topic: PageEvents.UPDATED,
+            payload: { orgId, id: existing.id, pageKey },
+          },
+        );
         if (!isPublished(existing)) {
           const published = (await storage.publishDocument(orgId, existing.id, {
             topic: PageEvents.PUBLISHED,
@@ -129,16 +152,21 @@ export function createPagesService(
         }
         return updated as unknown as PageDTO;
       }
-      const created = await storage.createDocument({
-        orgId,
-        type: "page",
-        key: pageKey,
-        segment: "default",
-        data,
-        status: "published",
-      });
-      publishDocumentEvent(PageEvents.CREATED, { orgId, id: created.id, pageKey });
-      publishDocumentEvent(PageEvents.PUBLISHED, { orgId, id: created.id, pageKey });
+      const created = await storage.createDocument(
+        {
+          orgId,
+          type: "page",
+          key: pageKey,
+          segment: "default",
+          data,
+          status: "published",
+        },
+        // created + published commit with the insert (SRV-C-03): the walk found this path still fire-and-forget.
+        (row) => ({
+          topic: PageEvents.CREATED,
+          payload: { orgId, id: row.id, pageKey },
+        }),
+      );
       return created as unknown as PageDTO;
     },
   };
