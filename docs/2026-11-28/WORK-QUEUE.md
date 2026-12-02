@@ -7,9 +7,9 @@ Generated from `AUDIT-STATUS.json` by `scripts/build-work-queue.mts`; regenerate
 | | count |
 |---|---|
 | findings in the pack | 190 |
-| closed | **133** |
-| remaining rows | 57 |
-| of those: work items | **57** |
+| closed | **134** |
+| remaining rows | 56 |
+| of those: work items | **56** |
 | of those: owner decisions still open | **0** |
 
 Owner decisions are taken on the recorded recommendation (standing authorisation, 2026-12-01), so nothing waits here for a person.
@@ -39,7 +39,7 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 - [ ] **W-019 · `SRV-EX-11`** — the five lockstep step lists and the property-keyed step shape — a discriminated-union rewrite of a 778-line contract used by seeds and tests, taken as its own issue.
 - [ ] **W-020 · `SRV-EX-12`** — Decided - Enqueue + 202 Accepted for workflow event delivery. The route validates the event, enqueues `workflow.advance`, and answers 202 — the pattern the agent and eval routes already use. Delivery happens in the worker with retries. Accepted consequence: callers stop receiving a delivery count synchronously; the route's contract changes, which is why this was parked. Decided 2026-12-01 (owner): Enqueue + 202 Accepted for wo
 
-…then 37 more, by area below.
+…then 36 more, by area below.
 
 ## The same items grouped by area
 
@@ -71,10 +71,9 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 - [ ] **W-045 · `CON-02`** — `packages/layout-defaults` and `packages/eval` still declare the enum because they cannot import `@noname/contracts` without adding a dependency (install blocked this run); they are listed in the gate's allowlist. @noname/contracts is now a dependency of @noname/layout-defaults. **Unblocked 2026-12-01** (owner authorised the install): the dependency was declared and linked from the local store with `pnpm install --offline` — 0
 - [ ] **W-046 · `CON-05`** — `packages/layout-defaults` and `packages/eval` still declare `LayoutRenderAs`; both need `@noname/contracts`, which needs an install (§36). @noname/contracts is now a dependency of @noname/eval. **Unblocked 2026-12-01** (owner authorised the install): the dependency was declared and linked from the local store with `pnpm install --offline` — 0 bytes downloaded, workspace typecheck green. The remainder is now plain code work, n
 
-### eval (2)
+### eval (1)
 
-- [ ] **W-052 · `EVAL-08`** — enforce `kubernetes`/`agent` in production and reject `token`/`approle`; delete the per-org AppRole env map and its cache; add `serviceAccountName: noname-eval` to the app Deployment (browser pool keeps `automountServiceAccountToken: false`); tests for a missing key (`VaultSecretNotFoundError`), the production mode guard, and the identity-based read. See `docs/2026-11-28/ADR-EVAL-WORKLOAD-IDENTITY.md`. This is now code work, n
-- [ ] **W-053 · `EVAL-11`** — point the server job (`domains/eval/job.ts`, same sequence with a table-backed cache) at the shared preparation; after that the only duplicated part of this row is the browser lifecycle and the store call, which is the smaller, more honest remainder than "a shared runEval".
+- [ ] **W-055 · `EVAL-08`** — enforce `kubernetes`/`agent` in production and reject `token`/`approle`; delete the per-org AppRole env map and its cache; add `serviceAccountName: noname-eval` to the app Deployment (browser pool keeps `automountServiceAccountToken: false`); tests for a missing key (`VaultSecretNotFoundError`), the production mode guard, and the identity-based read. See `docs/2026-11-28/ADR-EVAL-WORKLOAD-IDENTITY.md`. This is now code work, n
 
 ### extensions (4)
 
@@ -85,7 +84,7 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 
 ### other (1)
 
-- [ ] **W-056 · `BSDK-10`** — the two flags handlers that conceal a real failure (`flags.ts:60` blind retry, `:126` swallowed evaluate) are BSDK-07's parked decision, and `transport.ts`/`replay-compress.ts` still have no tests.
+- [ ] **W-054 · `BSDK-10`** — the two flags handlers that conceal a real failure (`flags.ts:60` blind retry, `:126` swallowed evaluate) are BSDK-07's parked decision, and `transport.ts`/`replay-compress.ts` still have no tests.
 
 ### seeding (3)
 
@@ -120,7 +119,7 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 
 ### shared (1)
 
-- [ ] **W-057 · `SHD-02`** — `extensions/src/commerce/cart.ts` still splits the hostname by hand; `@noname/extensions` does not depend on `@noname/shared`, and adding that workspace dependency requires an install, so it is left with the half documented rather than a shim. @noname/shared is now a dependency of @noname/extensions. **Unblocked 2026-12-01** (owner authorised the install): the dependency was declared and linked from the local store with `pnpm 
+- [ ] **W-056 · `SHD-02`** — `extensions/src/commerce/cart.ts` still splits the hostname by hand; `@noname/extensions` does not depend on `@noname/shared`, and adding that workspace dependency requires an install, so it is left with the half documented rather than a shim. @noname/shared is now a dependency of @noname/extensions. **Unblocked 2026-12-01** (owner authorised the install): the dependency was declared and linked from the local store with `pnpm 
 
 ### verticals (6)
 
@@ -133,5 +132,5 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 
 ### workers + edge (2)
 
-- [ ] **W-054 · `WRK-01`** — SAFETY: Verified 2026-11-29: the literals are in the current tree (docker-compose, config, deploy overlay, seeding, init scripts, smoke) and in history (147b900). 13 docs redacted; runtime files untouched pending rotation (FINDINGS-STATUS §14). **Status note 2026-12-02:** the remaining work is an **owner-side operational action** — rotate the live credentials, then rewrite the literals in the runtime files (docker-compose, con
-- [ ] **W-055 · `WRK-10`** — no span is emitted (the worker has no OpenTelemetry SDK, and adding one is blocked by the no-install rule). the OpenTelemetry SDK is now a dependency of @noname/workers (SDK, trace-base and api at the server's versions). **Unblocked 2026-12-01** (owner authorised the install): the dependency was declared and linked from the local store with `pnpm install --offline` — 0 bytes downloaded, workspace typecheck green. The remainder
+- [ ] **W-052 · `WRK-01`** — SAFETY: Verified 2026-11-29: the literals are in the current tree (docker-compose, config, deploy overlay, seeding, init scripts, smoke) and in history (147b900). 13 docs redacted; runtime files untouched pending rotation (FINDINGS-STATUS §14). **Status note 2026-12-02:** the remaining work is an **owner-side operational action** — rotate the live credentials, then rewrite the literals in the runtime files (docker-compose, con
+- [ ] **W-053 · `WRK-10`** — no span is emitted (the worker has no OpenTelemetry SDK, and adding one is blocked by the no-install rule). the OpenTelemetry SDK is now a dependency of @noname/workers (SDK, trace-base and api at the server's versions). **Unblocked 2026-12-01** (owner authorised the install): the dependency was declared and linked from the local store with `pnpm install --offline` — 0 bytes downloaded, workspace typecheck green. The remainder

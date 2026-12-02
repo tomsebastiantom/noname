@@ -11,6 +11,7 @@ import {
   createServiceAccountToken,
   evaluate,
   isCacheableRun,
+  loadRouteHashes,
   prepareEvalRun,
   readTenantEvalKey,
   reuseCachedRun,
@@ -125,7 +126,7 @@ export async function evalCommand(options: EvalCliOptions): Promise<number> {
     const base = options.apiBase.replace(/\/$/, "");
     // One implementation of the cache identity for both this command and the server job (EVAL-11); the HTTP port below stays here.
     const prepared = await prepareEvalRun({
-      client,
+      loadHashes: () => loadRouteHashes(client, options.tenant),
       tenantSlug: options.tenant,
       orgId,
       releaseId: options.releaseId,

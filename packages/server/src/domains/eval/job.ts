@@ -9,11 +9,10 @@ import {
   createHttpClient,
   createServiceAccountToken,
   type EvalResult,
-  evalBaseKey,
-  evalRunKey,
   evaluate,
   isCacheableRun,
   loadRouteHashes,
+  prepareEvalRun,
   readTenantEvalKey,
   reuseCachedRun,
 } from "@noname/eval";
@@ -119,21 +118,24 @@ async function evaluateForJob(job: EvalJobData, deps: EvalJobDeps): Promise<Eval
   let cached: EvalResult | null = null;
 
   if (store) {
-    routeHashes = (await loadRouteHashes(client, job.tenantSlug)) ?? undefined;
+    // The cache identity is shared with the CLI command (EVAL-11); the store-backed ports below stay here.
+    const prepared = await prepareEvalRun({
+      // Through the mocked import, so the job's cache test can stub the hash map.
+      loadHashes: () => loadRouteHashes(client, job.tenantSlug),
+      tenantSlug: job.tenantSlug,
+      orgId: job.orgId,
+      releaseId,
+      platformVersion,
+      browserFleetVersion,
+      checksVersion: computeChecksVersion(job.config),
+      ...(sample ? { sample } : {}),
+      loadCachedResult: async (key: string) => (await store.get(key)) as EvalResult | null,
+    });
+    cacheKey = prepared.cacheKey;
+    cacheBaseKey = prepared.cacheBaseKey;
+    routeHashes = prepared.routeHashes;
+    cached = prepared.cached;
     if (routeHashes) {
-      const keyInputs = {
-        orgId: job.orgId,
-        tenantSlug: job.tenantSlug,
-        releaseId,
-        platformVersion,
-        browserFleetVersion,
-        checksVersion: computeChecksVersion(job.config),
-        sample,
-      };
-      cacheKey = evalRunKey({ ...keyInputs, routeHashes });
-      cacheBaseKey = evalBaseKey(keyInputs);
-      cached = (await store.get(cacheKey)) as EvalResult | null;
-      if (cached && !cached.passed) cached = null;
       checkCache = {
         async get(key: string) {
           return (await store.get(key)) as CheckResult[] | null;

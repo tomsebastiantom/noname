@@ -1,13 +1,10 @@
 import { evalBaseKey, evalRunKey } from "./cache";
-import type { createHttpClient } from "./observers/http";
-import { loadRouteHashes } from "./route-hashes";
 import type { EvalResult } from "./types";
-
-type EvalClient = ReturnType<typeof createHttpClient>;
 
 /** Everything the CLI and the server job share before a run starts. */
 export interface PrepareEvalRunInput {
-  client: EvalClient;
+  /** Loads the route → spec-hash map. Injected: this module must not know what an eval client is, and callers own the transport. */
+  loadHashes: () => Promise<Record<string, string> | null>;
   tenantSlug: string;
   orgId: string;
   releaseId: string;
@@ -39,7 +36,7 @@ export interface PreparedEvalRun {
  * result gets reported as a pass.
  */
 export async function prepareEvalRun(input: PrepareEvalRunInput): Promise<PreparedEvalRun> {
-  const routeHashes = (await loadRouteHashes(input.client, input.tenantSlug)) ?? undefined;
+  const routeHashes = (await input.loadHashes()) ?? undefined;
   if (!routeHashes) return { cached: null };
 
   const keyInputs = {

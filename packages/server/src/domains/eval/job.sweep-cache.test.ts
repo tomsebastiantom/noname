@@ -13,25 +13,30 @@ import type { EvalResultStore } from "./ports";
 
 const { evaluate, reuseSpy } = vi.hoisted(() => ({ evaluate: vi.fn(), reuseSpy: vi.fn() }));
 
-vi.mock("@noname/eval", () => ({
-  computeChecksVersion: () => "checks-v1",
-  createBrowserObserver: () => undefined,
-  createHttpClient: () => ({}),
-  createServiceAccountToken: async () => ({ accessToken: "token", userId: "user" }),
-  evalBaseKey: () => "base-key",
-  evalRunKey: () => "run-key",
-  evaluate: (...args: unknown[]) => evaluate(...args),
-  isCacheableRun: () => true,
-  reuseCachedRun: (cached: any, runId: string, cacheKey?: string) => ({
-    ...cached,
-    runId,
-    reused: true,
-    ...(cacheKey ? { cacheKey } : {}),
-    counts: { ...cached.counts, reused: cached.checks.length },
-  }),
-  loadRouteHashes: async () => ({ "/": "hash" }),
-  readTenantEvalKey: async () => ({}),
-}));
+vi.mock("@noname/eval", async () => {
+  const actual = await vi.importActual<typeof import("@noname/eval")>("@noname/eval");
+  return {
+    computeChecksVersion: () => "checks-v1",
+    createBrowserObserver: () => undefined,
+    createHttpClient: () => ({}),
+    createServiceAccountToken: async () => ({ accessToken: "token", userId: "user" }),
+    evalBaseKey: () => "base-key",
+    evalRunKey: () => "run-key",
+    evaluate: (...args: unknown[]) => evaluate(...args),
+    isCacheableRun: () => true,
+    reuseCachedRun: (cached: any, runId: string, cacheKey?: string) => ({
+      ...cached,
+      runId,
+      reused: true,
+      ...(cacheKey ? { cacheKey } : {}),
+      counts: { ...cached.counts, reused: cached.checks.length },
+    }),
+    loadRouteHashes: async () => ({ "/": "hash" }),
+    readTenantEvalKey: async () => ({}),
+
+    prepareEvalRun: actual.prepareEvalRun,
+  };
+});
 
 vi.mock("../../platform/metrics", () => ({
   recordEvalReuse: reuseSpy,
