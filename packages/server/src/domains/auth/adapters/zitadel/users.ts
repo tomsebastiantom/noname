@@ -119,14 +119,27 @@ export async function registerHumanUser(
   return { userId: created.userId };
 }
 
-export async function listOrgUsers(orgId: string): Promise<OrgUserSummary[]> {
-  const body = await v2Request<ListUsersResponse>(orgId, "POST", "/users", {
-    queries: [],
-    limit: 100,
-    offset: 0,
-  });
+/** ZITADEL's per-request maximum; paging in steps of this size keeps the request count low. */
+const USER_PAGE_SIZE = 100;
 
-  return (body.result ?? [])
+/** A hard stop for a paging loop that would otherwise never end (server ignoring the offset). */
+const MAX_USER_PAGES = 100;
+
+export async function listOrgUsers(orgId: string): Promise<OrgUserSummary[]> {
+  const rows: ZitadelUserRow[] = [];
+  for (let page = 0; page < MAX_USER_PAGES; page += 1) {
+    const body = await v2Request<ListUsersResponse>(orgId, "POST", "/users", {
+      queries: [],
+      limit: USER_PAGE_SIZE,
+      offset: page * USER_PAGE_SIZE,
+    });
+    const batch = body.result ?? [];
+    rows.push(...batch);
+    // A short page is the last page. An empty page also ends the loop, which covers an org with no members.
+    if (batch.length < USER_PAGE_SIZE) break;
+  }
+
+  return rows
     .map((row) => {
       const userId = row.userId?.trim();
       const email = row.human?.email?.email?.trim().toLowerCase() ?? "";
