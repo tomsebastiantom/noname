@@ -5,6 +5,7 @@ import {
   assertTeamSlotRole,
   ensureTeamExists,
   revokeAllTeamTuples,
+  scopedId,
   slugOrThrow,
   type TeamMemberEntry,
 } from "./helpers";
@@ -37,7 +38,7 @@ export function createTeamOps(deps: ScopeDeps) {
     async deleteTeam(orgId: string, slug: string): Promise<void> {
       const teamSlug = slugOrThrow(slug, "team");
       await ensureTeamExists(deps.db, orgId, teamSlug);
-      await revokeAllTeamTuples(deps.tupleReader, deps.tupleWriter, teamSlug);
+      await revokeAllTeamTuples(deps.tupleReader, deps.tupleWriter, orgId, teamSlug);
       await deps.db
         .delete(contentTeams)
         .where(and(eq(contentTeams.orgId, orgId), eq(contentTeams.slug, teamSlug)));
@@ -48,17 +49,17 @@ export function createTeamOps(deps: ScopeDeps) {
       await assertTeamSlotRole(deps.resolveUserStaffRole, orgId, userId, "editors");
       await deps.tupleWriter.grant({
         namespace: "Team",
-        objectId: teamSlug,
+        objectId: scopedId(orgId, teamSlug),
         relation: "editors",
         subject: { type: "User", id: userId },
       });
     },
 
-    async revokeTeamEditor(_orgId: string, team: string, userId: string): Promise<void> {
+    async revokeTeamEditor(orgId: string, team: string, userId: string): Promise<void> {
       const teamSlug = slugOrThrow(team, "team");
       await deps.tupleWriter.revoke({
         namespace: "Team",
-        objectId: teamSlug,
+        objectId: scopedId(orgId, teamSlug),
         relation: "editors",
         subject: { type: "User", id: userId },
       });
@@ -69,17 +70,17 @@ export function createTeamOps(deps: ScopeDeps) {
       await assertTeamSlotRole(deps.resolveUserStaffRole, orgId, userId, "publishers");
       await deps.tupleWriter.grant({
         namespace: "Team",
-        objectId: teamSlug,
+        objectId: scopedId(orgId, teamSlug),
         relation: "publishers",
         subject: { type: "User", id: userId },
       });
     },
 
-    async revokeTeamPublisher(_orgId: string, team: string, userId: string): Promise<void> {
+    async revokeTeamPublisher(orgId: string, team: string, userId: string): Promise<void> {
       const teamSlug = slugOrThrow(team, "team");
       await deps.tupleWriter.revoke({
         namespace: "Team",
-        objectId: teamSlug,
+        objectId: scopedId(orgId, teamSlug),
         relation: "publishers",
         subject: { type: "User", id: userId },
       });

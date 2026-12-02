@@ -6,6 +6,7 @@ import {
   ensureCollectionExists,
   resolveParentSlug,
   revokeAllCollectionTuples,
+  scopedId,
   slugOrThrow,
 } from "./helpers";
 
@@ -55,7 +56,7 @@ export function createCollectionOps(deps: ScopeDeps) {
       if (parentSlug) {
         await deps.tupleWriter.grant({
           namespace: "Collection",
-          objectId: normalized,
+          objectId: scopedId(orgId, normalized),
           relation: "parents",
           subject: { type: "Collection", id: parentSlug },
         });
@@ -72,7 +73,7 @@ export function createCollectionOps(deps: ScopeDeps) {
       if (childRows.length > 0) {
         throw new ValidationError("slug", "Folder has subfolders; delete or move them first");
       }
-      await revokeAllCollectionTuples(deps.tupleReader, deps.tupleWriter, collectionSlug);
+      await revokeAllCollectionTuples(deps.tupleReader, deps.tupleWriter, orgId, collectionSlug);
       await deps.db
         .update(documents)
         .set({ collectionId: null })

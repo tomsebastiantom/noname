@@ -7,6 +7,7 @@ import {
   type CollectionTeamBinding,
   ensureCollectionExists,
   ensureTeamExists,
+  scopedId,
   slugOrThrow,
 } from "./helpers";
 
@@ -23,7 +24,7 @@ export function createBindingOps(deps: ScopeDeps) {
       const allTuples = await mapWithConcurrency(collections, 10, (collection) =>
         deps.tupleReader.listRelationTuples({
           namespace: "Collection",
-          objectId: collection.slug,
+          objectId: scopedId(orgId, collection.slug),
         }),
       );
       for (let i = 0; i < collections.length; i++) {
@@ -65,7 +66,7 @@ export function createBindingOps(deps: ScopeDeps) {
       const allTuples = await mapWithConcurrency(collections, 10, (collection) =>
         deps.tupleReader.listRelationTuples({
           namespace: "Collection",
-          objectId: collection.slug,
+          objectId: scopedId(orgId, collection.slug),
         }),
       );
       for (let i = 0; i < collections.length; i++) {
@@ -95,7 +96,7 @@ export function createBindingOps(deps: ScopeDeps) {
       await ensureCollectionExists(deps.db, orgId, collectionSlug);
       await deps.tupleWriter.revoke({
         namespace: "Collection",
-        objectId: collectionSlug,
+        objectId: scopedId(orgId, collectionSlug),
         relation: "editors",
         subject: { type: "Agent", id: agent },
       });
@@ -112,7 +113,7 @@ export function createBindingOps(deps: ScopeDeps) {
       await ensureTeamExists(deps.db, orgId, teamSlug);
       await deps.tupleWriter.grant({
         namespace: "Collection",
-        objectId: collectionSlug,
+        objectId: scopedId(orgId, collectionSlug),
         relation: "editors",
         subject: { type: "Team", id: teamSlug, relation: "editors" },
       });
@@ -129,7 +130,7 @@ export function createBindingOps(deps: ScopeDeps) {
       await ensureTeamExists(deps.db, orgId, teamSlug);
       await deps.tupleWriter.grant({
         namespace: "Collection",
-        objectId: collectionSlug,
+        objectId: scopedId(orgId, collectionSlug),
         relation: "publishers",
         subject: { type: "Team", id: teamSlug, relation: "publishers" },
       });
@@ -146,7 +147,7 @@ export function createBindingOps(deps: ScopeDeps) {
       await ensureTeamExists(deps.db, orgId, teamSlug);
       await deps.tupleWriter.revoke({
         namespace: "Collection",
-        objectId: collectionSlug,
+        objectId: scopedId(orgId, collectionSlug),
         relation: "editors",
         subject: { type: "Team", id: teamSlug, relation: "editors" },
       });
@@ -163,7 +164,7 @@ export function createBindingOps(deps: ScopeDeps) {
       await ensureTeamExists(deps.db, orgId, teamSlug);
       await deps.tupleWriter.revoke({
         namespace: "Collection",
-        objectId: collectionSlug,
+        objectId: scopedId(orgId, collectionSlug),
         relation: "publishers",
         subject: { type: "Team", id: teamSlug, relation: "publishers" },
       });

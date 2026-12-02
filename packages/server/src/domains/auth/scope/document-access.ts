@@ -1,6 +1,6 @@
 import type { AuthSubject } from "../ports";
 import type { ScopeDeps } from "./deps";
-import { assertTeamSlotRole, requireDocumentInOrg } from "./helpers";
+import { assertTeamSlotRole, requireDocumentInOrg, scopedId } from "./helpers";
 
 export function createDocumentAccessOps(deps: ScopeDeps) {
   return {
@@ -13,7 +13,7 @@ export function createDocumentAccessOps(deps: ScopeDeps) {
       await requireDocumentInOrg(deps.storage, orgId, documentId);
       await deps.tupleWriter.grant({
         namespace: "Document",
-        objectId: documentId,
+        objectId: scopedId(orgId, documentId),
         relation: "editors",
         subject: { type: "User", id: userId },
       });
@@ -23,7 +23,7 @@ export function createDocumentAccessOps(deps: ScopeDeps) {
       await requireDocumentInOrg(deps.storage, orgId, documentId);
       await deps.tupleWriter.revoke({
         namespace: "Document",
-        objectId: documentId,
+        objectId: scopedId(orgId, documentId),
         relation: "editors",
         subject: { type: "User", id: userId },
       });
@@ -39,7 +39,7 @@ export function createDocumentAccessOps(deps: ScopeDeps) {
       await assertTeamSlotRole(deps.resolveUserStaffRole, orgId, userId, "publishers");
       await deps.tupleWriter.grant({
         namespace: "Document",
-        objectId: documentId,
+        objectId: scopedId(orgId, documentId),
         relation: "publishers",
         subject: { type: "User", id: userId },
       });
@@ -53,7 +53,7 @@ export function createDocumentAccessOps(deps: ScopeDeps) {
       await requireDocumentInOrg(deps.storage, orgId, documentId);
       await deps.tupleWriter.revoke({
         namespace: "Document",
-        objectId: documentId,
+        objectId: scopedId(orgId, documentId),
         relation: "publishers",
         subject: { type: "User", id: userId },
       });
