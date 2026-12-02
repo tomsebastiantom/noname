@@ -1,6 +1,4 @@
-import { eq } from "drizzle-orm";
 import { mapWithConcurrency } from "../../../platform/concurrency";
-import { contentCollections, contentTeams } from "../../documents/schema";
 import type { ScopeDeps } from "./deps";
 import {
   type CollectionAgentBinding,
@@ -15,8 +13,8 @@ export function createBindingOps(deps: ScopeDeps) {
   return {
     async listCollectionTeamBindings(orgId: string): Promise<CollectionTeamBinding[]> {
       const [collections, teams] = await Promise.all([
-        deps.db.select().from(contentCollections).where(eq(contentCollections.orgId, orgId)),
-        deps.db.select().from(contentTeams).where(eq(contentTeams.orgId, orgId)),
+        deps.teams.listCollections(orgId),
+        deps.teams.listTeams(orgId),
       ]);
       const teamSlugs = new Set(teams.map((row) => row.slug));
       const bindingMap = new Map<string, CollectionTeamBinding>();
@@ -57,10 +55,7 @@ export function createBindingOps(deps: ScopeDeps) {
     },
 
     async listCollectionAgentBindings(orgId: string): Promise<CollectionAgentBinding[]> {
-      const collections = await deps.db
-        .select()
-        .from(contentCollections)
-        .where(eq(contentCollections.orgId, orgId));
+      const collections = await deps.teams.listCollections(orgId);
       const bindings: CollectionAgentBinding[] = [];
 
       const allTuples = await mapWithConcurrency(collections, 10, (collection) =>

@@ -59,6 +59,7 @@ function baseScopeDeps(overrides: Record<string, unknown> = {}) {
     // Teams come from the documents domain's adapter since SRV-C-04; the test supplies the same three calls.
     teams: {
       listTeams: async () => teams,
+      listCollections: async () => collections,
       upsertTeam: async (_orgId, slug, label) => {
         const existing = teams.find((team) => team.slug === slug);
         if (existing) existing.label = label;
@@ -75,11 +76,14 @@ function baseScopeDeps(overrides: Record<string, unknown> = {}) {
 }
 
 const teams: Array<{ slug: string; label: string }> = [];
+const collections: Array<{ id: string; slug: string; label: string }> = [];
 
 describe("createScopeService", () => {
   // Every test that resolves a team needs the adapter to know it; the listing test then overwrites this.
   beforeEach(() => {
     teams.length = 0;
+    collections.length = 0;
+    collections.push({ id: "marketing-id", slug: "marketing", label: "Marketing" });
     teams.push(
       { slug: "marketing", label: "Marketing" },
       { slug: "marketing-team", label: "Marketing team" },

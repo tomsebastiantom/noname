@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
-import { contentTeams } from "../schema";
+import { contentCollections, contentTeams } from "../schema";
 
 /**
  * The content-scope reads and writes that other domains need, expressed as an adapter over the documents tables.
@@ -13,6 +13,8 @@ export interface ContentTeamScopePort {
   upsertTeam(orgId: string, slug: string, label: string): Promise<void>;
   deleteTeam(orgId: string, slug: string): Promise<void>;
   teamExists(orgId: string, slug: string): Promise<boolean>;
+  /** Collections for an org, slug + label + id — what the binding views need to enumerate them. */
+  listCollections(orgId: string): Promise<{ id: string; slug: string; label: string }[]>;
 }
 
 export function createContentTeamScope(db: Database): ContentTeamScopePort {
@@ -36,6 +38,14 @@ export function createContentTeamScope(db: Database): ContentTeamScopePort {
       await db
         .delete(contentTeams)
         .where(and(eq(contentTeams.orgId, orgId), eq(contentTeams.slug, slug)));
+    },
+
+    async listCollections(orgId) {
+      const rows = await db
+        .select()
+        .from(contentCollections)
+        .where(eq(contentCollections.orgId, orgId));
+      return rows.map((row) => ({ id: row.id, slug: row.slug, label: row.label }));
     },
 
     async teamExists(orgId, slug) {
