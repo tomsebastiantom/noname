@@ -1,5 +1,10 @@
 import { flushEvents } from "../../platform/aggregate-root";
 import { injectTraceCarrier } from "../../platform/bullmq-trace";
+import {
+  DEFAULT_RETRY_POLICY,
+  SINGLE_ATTEMPT_POLICY,
+  toBullmqRetry,
+} from "../../platform/retry-policy";
 import { taskAuditRecord } from "../../platform/task-audit";
 import { AgentTask } from "./entity";
 import type { AgentService, AgentTaskStorage } from "./ports";
@@ -40,8 +45,10 @@ export function createAgentService(storage: AgentTaskStorage): AgentService {
           ...injectTraceCarrier(),
         },
         {
-          attempts: entity.type === "orchestrate" ? 1 : 3,
-          backoff: { type: "exponential", delay: 2000 },
+          // An orchestrate call already has an answer; retrying it risks a duplicate generation, so it is single-attempt by policy.
+          ...toBullmqRetry(
+            entity.type === "orchestrate" ? SINGLE_ATTEMPT_POLICY : DEFAULT_RETRY_POLICY,
+          ),
         },
       );
 

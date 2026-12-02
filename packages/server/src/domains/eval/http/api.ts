@@ -8,6 +8,7 @@ import { injectTraceCarrier } from "../../../platform/bullmq-trace";
 import { recordEvalReuse } from "../../../platform/metrics";
 import { getOrgId } from "../../../platform/org";
 import { ok } from "../../../platform/respond";
+import { DEFAULT_RETRY_POLICY, toBullmqRetry } from "../../../platform/retry-policy";
 import { noteSwallowed } from "../../../platform/swallowed";
 import { denyUnless } from "../../auth/http/middleware";
 import type { CapabilityRegistry } from "../../capabilities";
@@ -184,7 +185,7 @@ export function createEvalRoutes(deps: {
       {
         // One retry for a transient failure, and an id that collapses an identical sweep queued twice: a scheduler bug
         // used to multiply runs that all executed in full (EVAL-02).
-        attempts: 2,
+        ...toBullmqRetry({ ...DEFAULT_RETRY_POLICY, attempts: 2 }),
         backoff: { type: "exponential", delay: 30_000 },
         jobId: `eval:${orgId}:${parsed.data.tenantSlug}:${parsed.data.mode}:${parsed.data.releaseId ?? "live"}`,
         removeOnComplete: { count: 200 },

@@ -4,6 +4,7 @@ import { BULLMQ_QUEUES } from "../../../platform/bullmq-queues";
 import { injectTraceCarrier } from "../../../platform/bullmq-trace";
 import { registerBullmqWorker } from "../../../platform/bullmq-workers";
 import { getRedisConnection } from "../../../platform/redis";
+import { DEFAULT_RETRY_POLICY, toBullmqRetry } from "../../../platform/retry-policy";
 import { workerConcurrency, workersEnabled } from "../../../platform/worker-runtime";
 import type { ProvisioningService } from "./ports";
 
@@ -29,7 +30,7 @@ export async function enqueueProvisioning(orgId: string): Promise<void> {
     {
       // BullMQ 5 refuses ":" in a custom job id � it is reserved for its own key layout.
       jobId: `provisioning-${orgId}`,
-      attempts: 3,
+      ...toBullmqRetry(DEFAULT_RETRY_POLICY),
       backoff: { type: "exponential", delay: 2_000 },
       removeOnComplete: 100,
       removeOnFail: 200,

@@ -1,12 +1,12 @@
 import { closeBullmqQueue, getBullmqQueue } from "../../platform/bullmq-queue";
 import { BULLMQ_QUEUES } from "../../platform/bullmq-queues";
+import { PATIENT_RETRY_POLICY, toBullmqRetry } from "../../platform/retry-policy";
 import type { WebhookOutboundJobData } from "./ports";
 
 export function getWebhookOutboundQueue() {
   return getBullmqQueue<WebhookOutboundJobData>(BULLMQ_QUEUES.WEBHOOK_OUTBOUND, {
     defaultJobOptions: {
-      attempts: 5,
-      backoff: { type: "exponential", delay: 5000 },
+      ...toBullmqRetry(PATIENT_RETRY_POLICY),
       removeOnComplete: { count: 500 },
       removeOnFail: { count: 200 },
     },
