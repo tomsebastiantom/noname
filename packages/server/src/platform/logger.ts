@@ -1,5 +1,5 @@
 import { context, trace } from "@opentelemetry/api";
-import { currentRequestId } from "./request-context";
+import { currentRequestId } from "../kernel/http/request-context";
 
 /**
  * Structured server logging with correlation ids (SRV-C-09).

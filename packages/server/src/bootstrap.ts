@@ -78,6 +78,7 @@ import {
 import { createWorkflowExportHandler } from "./domains/workflows/export-handler";
 import type { ExportHandler } from "./domains/workflows/ports";
 import { createDatabase } from "./drizzle";
+import { requestIdMiddleware } from "./kernel/http/request-id";
 import { setAgentGrantResolver } from "./platform/agent-grant-resolver";
 import { setAgentIdentityResolver } from "./platform/agent-registry-resolver";
 import { ServiceUnavailableError } from "./platform/domain-error";
@@ -93,7 +94,6 @@ import { assertProductionSecrets } from "./platform/production-secrets";
 import { r2ConfigFromEnv } from "./platform/r2";
 import { redisCounter } from "./platform/redis-counter";
 import { getRedisFanoutStatus } from "./platform/redis-fanout-status";
-import { requestIdMiddleware } from "./platform/request-id";
 import { noteSwallowed } from "./platform/swallowed";
 import { zitadelAdminPat } from "./platform/zitadel-credentials";
 import { zitadelIssuer } from "./platform/zitadel-issuer";

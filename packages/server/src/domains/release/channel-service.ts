@@ -1,5 +1,5 @@
+import { currentRequestId } from "../../kernel/http/request-context";
 import { ConflictError, NotFoundError } from "../../platform/domain-error";
-import { currentRequestId } from "../../platform/request-context";
 import type { EvidenceService } from "../evidence/ports";
 import { auditActorType } from "./audit-actor";
 import { assertMigrationsPromotable } from "./migration-policy";

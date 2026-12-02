@@ -1,8 +1,8 @@
 import { analyticsQueryRouteTable, audiencePerformanceRouteTable } from "@noname/contracts";
 import type { Hono } from "hono";
+import { parseLimitOffset } from "../../../../kernel/http/pagination";
 import { parseWire } from "../../../../kernel/http/parsed-response";
 import { ok } from "../../../../kernel/http/respond";
-import { parseLimitOffset } from "../../../../platform/pagination";
 import { suppressSmallAudiencePerformance } from "../../audience-performance";
 import type { AnalyticsGroupBy } from "../../ports";
 import { dateRangeFromQuery, parseLimit, parseOptionalDate } from "../query-filters";

@@ -99,6 +99,23 @@ console.log(
   `moved ${from} -> ${to}; rewrote ${rewritten} importer(s) and its own internal imports`,
 );
 
+// Second pass: resolve each relative specifier and compare the **resolved** path, which catches the two forms text matching misses — a same-directory
+// import (`./module`) and an importer that was itself moved after this one (so its specifier went stale).
+const oldAbsolute = path.resolve(oldSpecifier);
+for (const file of walk("packages")) {
+  const source = fs.readFileSync(file, "utf8");
+  const next = source.replace(/(["'])(\.\.?\/[^"']*)\1/g, (whole, quote, specifier) => {
+    const resolved = path.resolve(path.dirname(file), specifier).replaceAll("\\", "/");
+    if (resolved !== oldAbsolute) return whole;
+    const relative = path.relative(path.dirname(file), newSpecifier).replaceAll("\\", "/");
+    return `${quote}${relative.startsWith(".") ? relative : `./${relative}`}${quote}`;
+  });
+  if (next !== source) {
+    fs.writeFileSync(file, next);
+    console.log(`second pass: ${file}`);
+  }
+}
+
 // Prose mentions are reported, not silently rewritten: a comment may need human wording.
 const prose = execSync(`git grep -rn "${oldSpecifier}" -- packages || echo ""`, {
   encoding: "utf8",

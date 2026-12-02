@@ -1,8 +1,8 @@
 import { analyticsRouteTable } from "@noname/contracts";
 import type { Hono } from "hono";
+import { parseLimitOffset } from "../../../../kernel/http/pagination";
 import { parseWire } from "../../../../kernel/http/parsed-response";
 import { notFound, ok } from "../../../../kernel/http/respond";
-import { parseLimitOffset } from "../../../../platform/pagination";
 import { getJaegerTraceForOrg, listJaegerTracesForOrg } from "../../jaeger-client";
 import { denyUnlessTracesView, requireTrustedOrgId } from "../read-guards";
 

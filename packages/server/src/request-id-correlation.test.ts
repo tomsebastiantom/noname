@@ -1,9 +1,9 @@
 import { type Span, trace } from "@opentelemetry/api";
 import { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { runWithRequestContext } from "./kernel/http/request-context";
+import { requestIdMiddleware } from "./kernel/http/request-id";
 import { logLine, logRaw } from "./platform/logger";
-import { runWithRequestContext } from "./platform/request-context";
-import { requestIdMiddleware } from "./platform/request-id";
 
 /**
  * SRV-C-09: one id joins logs, spans and audit rows.
