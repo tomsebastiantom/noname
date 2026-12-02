@@ -533,7 +533,7 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
       if (!row) throw new NotFoundError("Document", id);
       return mapDocument(row);
     },
-    async publishDocument(orgId, id, _announce) {
+    async publishDocument(orgId, id, announce) {
       // One transaction: the archive, the publish and the announcement commit together (SRV-C-03).
       return db.transaction(async (tx) => {
         const existing = await findById(tx, id);
@@ -561,6 +561,14 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
           .where(and(eq(documents.orgId, orgId), eq(documents.id, id)))
           .returning();
         if (!row) throw new NotFoundError("Document", id);
+
+        if (announce) {
+          await createPostgresOutboxStore(db).enqueue(tx, {
+            orgId,
+            topic: announce.topic,
+            payload: announce.payload,
+          });
+        }
 
         return mapDocument(row);
       });
