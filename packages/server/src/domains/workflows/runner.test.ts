@@ -398,7 +398,7 @@ describe("workflow runner (P1)", () => {
     expect(result.error).toContain("transform:");
   });
 
-  it("retries a failed step inside the tick with the same idempotency key", async () => {
+  it("parks a failed step and retries it on the next tick with the same idempotency key", async () => {
     const document: WorkflowDocument = {
       name: "retrying",
       trigger: { event: "order.paid" },
@@ -414,10 +414,22 @@ describe("workflow runner (P1)", () => {
       .mockResolvedValue({ deliveryId: "delivery-2" });
     const run = await start(store, document, { to: "buyer@example.com" });
 
-    const result = await advance(run, definition(document), {
+    const first = await advance(run, definition(document), {
       store,
       ports: ports({ notify }),
       now: () => T0,
+    });
+
+    // The attempt is parked, not looped: the run waits until its next attempt is due.
+    expect(first.status).toBe("waiting");
+    expect(first.nextStepAt?.getTime()).toBeGreaterThan(T0.getTime());
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(first.facts.send).toMatchObject({ retries: 1 });
+
+    const result = await advance(first, definition(document), {
+      store,
+      ports: ports({ notify }),
+      now: () => first.nextStepAt ?? T0,
     });
 
     expect(result.status).toBe("done");
@@ -426,6 +438,9 @@ describe("workflow runner (P1)", () => {
       (call) => (call[1] as { idempotencyKey: string }).idempotencyKey,
     );
     expect(keys[0]).toBe(keys[1]);
+    // The step's own facts survive, but the retry counter does not leak into whatever comes next.
+    expect(result.facts.send).toMatchObject({ deliveryId: "delivery-2" });
+    expect(result.facts.send).not.toHaveProperty("retries");
   });
 
   it("routes an exhausted step to its catch branch instead of failing the run", async () => {
@@ -449,14 +464,21 @@ describe("workflow runner (P1)", () => {
     });
     const run = await start(store, document, { to: "buyer@example.com" });
 
-    const result = await advance(run, definition(document), {
+    const first = await advance(run, definition(document), {
       store,
       ports: ports({ notify }),
       now: () => T0,
     });
+    expect(first.status).toBe("waiting");
+
+    const result = await advance(first, definition(document), {
+      store,
+      ports: ports({ notify }),
+      now: () => first.nextStepAt ?? T0,
+    });
 
     expect(result.status).toBe("done");
-    expect(result.facts.send).toEqual({ error: "send: provider down" });
+    expect(result.facts.send).toMatchObject({ error: "send: provider down" });
     const events = await store.listEvents(ORG, result.id);
     expect(events.map((event) => event.type)).toContain("step_failed");
     const finished = events.find((event) => event.type === "finished");

@@ -1,4 +1,5 @@
 import type { PermissionKey } from "@noname/auth";
+import { DEFAULT_RETRY_POLICY, retryDelayMs } from "@noname/retry";
 import { ContractError, DomainError } from "../../platform/domain-error";
 import { noteSwallowed } from "../../platform/swallowed";
 import {
@@ -52,6 +53,21 @@ export interface AdvanceDeps {
    * normal continuation; `deadline` (the default, and what a manual resume means) takes `onTimeout`.
    */
   resume?: { reason: "deadline" | "event"; payload?: unknown };
+}
+
+/** Drop a step's retry counter, so a later entry through a back-edge starts at attempt 1. */
+function clearRetryCount(
+  facts: Record<string, unknown>,
+  stepId: string,
+  extra: Record<string, unknown> | undefined,
+): Record<string, unknown> {
+  const { [stepId]: previous, ...rest } = facts;
+  const carried =
+    previous && typeof previous === "object" ? { ...(previous as Record<string, unknown>) } : {};
+  delete carried.retries;
+  const merged = { ...rest, ...(extra ?? {}) };
+  if (Object.keys(carried).length > 0) merged[stepId] = carried;
+  return merged;
 }
 
 type StepResult =
@@ -199,14 +215,44 @@ export async function advance(
       ...(deps.export ? { export: deps.export } : {}),
     };
 
-    // Retry runs immediately inside this tick; `catch` routes an exhausted step instead of failing
-    // the run. Both are recorded, because "it worked the second time" is an audit fact too.
+    // A failed step with attempts left parks until `nextStepAt` rather than retrying inside this tick: the due-run sweep already exists for `park`,
+    // and retrying without a delay both hammers a downstream that is down and holds the worker. The count persists in `facts[step.id].retries` so the
+    // resume knows which attempt it is; `catch` still routes an exhausted step instead of failing the run.
     const maxAttempts = step.retry?.attempts ?? 1;
-    let result = await executeStep(step, stepContext);
-    let attempts = 1;
-    while (result.kind === "fail" && attempts < maxAttempts) {
-      attempts += 1;
-      result = await executeStep(step, stepContext);
+    const retryPolicy = { ...DEFAULT_RETRY_POLICY, attempts: maxAttempts };
+    const priorRetries = Number(
+      (run.facts[step.id] as { retries?: number } | undefined)?.retries ?? 0,
+    );
+    const attempts = priorRetries + 1;
+    const result = await executeStep(step, stepContext);
+
+    if (result.kind === "fail" && attempts < maxAttempts && maxAttempts > 1) {
+      const delayMs = retryDelayMs(retryPolicy, attempts + 1);
+      const parkedAt = new Date(now.getTime() + delayMs);
+      const waiting: WorkflowRunRow = {
+        ...run,
+        status: "waiting",
+        // Stay on the same step: the resume re-executes it, which is what an attempt is.
+        currentStep: step.id,
+        nextStepAt: parkedAt,
+        awaitedEvent: null,
+        facts: {
+          ...run.facts,
+          [step.id]: { ...(run.facts[step.id] as object | undefined), retries: attempts },
+        },
+      };
+      await deps.store.appendEvent(waiting.id, {
+        type: "parked",
+        stepId: step.id,
+        payload: {
+          nextStepAt: parkedAt.toISOString(),
+          retryAttempt: attempts,
+          delayMs,
+          error: result.error,
+        },
+      });
+      await deps.store.saveRun(waiting);
+      return waiting;
     }
 
     if (result.kind === "fail" && step.catch) {
@@ -285,7 +331,7 @@ export async function advance(
     // `next`: the effect completed, so it may be recorded.
     run = {
       ...run,
-      facts: { ...run.facts, ...(result.facts ?? {}) },
+      facts: clearRetryCount(run.facts, step.id, result.facts),
       stepCount: run.stepCount + 1,
     };
     if (result.event) {

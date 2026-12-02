@@ -815,15 +815,15 @@ rather than for a reason.
 
 ## 48. Where the pack stands (generated)
 
-121 of 190 findings are fixed, 60 are partial with a named remainder, 9 are open, and none is unverified. This section is regenerated from `AUDIT-STATUS.json` by `scripts/build-closeout-sections.mjs` — the numbers are computed, not typed.
+122 of 190 findings are fixed, 60 are partial with a named remainder, 8 are open, and none is unverified. This section is regenerated from `AUDIT-STATUS.json` by `scripts/build-closeout-sections.mjs` — the numbers are computed, not typed.
 
 | Severity | Total | Fixed | Partial | Open |
 |---|---|---|---|---|
 | S1 | 37 | 23 | 10 | 4 |
-| S2 | 94 | 59 | 30 | 5 |
+| S2 | 94 | 60 | 30 | 4 |
 | S3 | 54 | 34 | 20 | 0 |
 | S4 | 5 | 5 | 0 | 0 |
-| **total** | **190** | **121** | **60** | **9** |
+| **total** | **190** | **122** | **60** | **8** |
 
 ### S1 (4 open, 10 partial)
 
@@ -878,11 +878,11 @@ AUTH-02, AUTH-08, BSDK-10, CAT-02, CAT-03, CAT-04, CAT-05, CAT-06, CAT-07, CLI-0
 
 ### Also open, and why
 
-9 rows are open outright: `CLI-04`, `CLI-06`, `EVAL-03`, `EVAL-10`, `SRV-C-01`, `SRV-C-06`, `SRV-CM-03`, `SRV-EX-06`, `WRK-01`. Each is either a whole change (`EVAL-03`, `SRV-C-01`, `SRV-EX-11`, `CLI-04`), a safety item (`WRK-01`, `SRV-ID-02`), or an install/decision gate listed above.
+8 rows are open outright: `CLI-04`, `CLI-06`, `EVAL-03`, `EVAL-10`, `SRV-C-01`, `SRV-C-06`, `SRV-CM-03`, `WRK-01`. Each is either a whole change (`EVAL-03`, `SRV-C-01`, `SRV-EX-11`, `CLI-04`), a safety item (`WRK-01`, `SRV-ID-02`), or an install/decision gate listed above.
 
 ## 50. Grouping the remaining work (generated)
 
-69 rows remain unfixed (60 partial, 9 open). They are not 69 independent jobs: they cluster by shared mechanism, and a cluster can often be closed in one round because the design decision and the test shape are the same.
+68 rows remain unfixed (60 partial, 8 open). They are not 68 independent jobs: they cluster by shared mechanism, and a cluster can often be closed in one round because the design decision and the test shape are the same.
 
 | Cluster | Rows | Members |
 |---|---|---|
