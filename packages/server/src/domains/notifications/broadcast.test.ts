@@ -39,6 +39,8 @@ function buildService(overrides: {
       const contact = overrides.contacts[userId];
       return contact ? { id: `c-${userId}`, email: contact.email, phone: contact.phone } : null;
     }),
+    // A fake of NotificationsStorage must implement the whole port; this is the marker the outbox relay reconciles (SRV-CM-03).
+    markDeliveryQueued: vi.fn(async () => undefined),
     insertDelivery: vi.fn(async (input: Record<string, unknown>) => ({
       ...input,
       createdAt: new Date(),

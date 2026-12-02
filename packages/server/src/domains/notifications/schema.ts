@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   boolean,
   index,
@@ -43,6 +44,8 @@ export const commsDeliveries = pgTable(
     sandboxTo: text("sandbox_to"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     sentAt: timestamp("sent_at"),
+    /** When the queue add was confirmed. Null means "the add may never have happened" — what the relay reconciles (SRV-CM-03). */
+    queuedAt: timestamp("queued_at"),
   },
   (table) => [
     index("comms_deliveries_org_id_idx").on(table.orgId),
@@ -51,6 +54,10 @@ export const commsDeliveries = pgTable(
     index("comms_deliveries_created_at_idx").on(table.createdAt),
     index("comms_deliveries_contact_id_idx").on(table.contactId),
     uniqueIndex("comms_deliveries_org_idempotency_idx").on(table.orgId, table.idempotencyKey),
+    // Partial index: the relay only ever looks at rows whose add was not confirmed.
+    index("comms_deliveries_unqueued_idx")
+      .on(table.createdAt)
+      .where(sql`${table.queuedAt} is null`),
   ],
 );
 

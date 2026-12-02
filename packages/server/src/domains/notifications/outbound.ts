@@ -44,13 +44,20 @@ async function enqueueSend(
   const decision = deps.admit ? await deps.admit(orgId, lane) : { ok: true as const };
   const base = idempotencyKey ? { jobId: commsJobId(orgId, idempotencyKey) } : {};
   const options = decision.ok ? base : { ...base, delay: decision.retryAfterMs };
-  return deps
+  const job = await deps
     .queue(lane)
     .add(
       "send",
       { deliveryId, orgId, ...injectTraceCarrier() },
       Object.keys(options).length > 0 ? options : undefined,
     );
+
+  // The row was inserted before this call; recording the successful add closes the gap between the two steps (SRV-CM-03). A failure
+  // here leaves the row unmarked on purpose — that is the signal the relay acts on, and a duplicate add is harmless because jobs are
+  // keyed by delivery id.
+  await deps.storage.markDeliveryQueued(deliveryId);
+
+  return job;
 }
 
 export async function loadUserPreferences(

@@ -80,6 +80,12 @@ export interface CommsDeliveryEventRow {
 }
 
 export interface NotificationsStorage extends CommsContactStorage {
+  /**
+   * Records that the BullMQ add for a delivery succeeded. The row and the job were two unreconciled steps (SRV-CM-03); this is the marker that makes a lost
+   * add visible, and it is what the relay uses to decide what to re-enqueue.
+   */
+  markDeliveryQueued(deliveryId: string): Promise<void>;
+
   insertDelivery(
     input: Omit<
       CommsDeliveryRow,
@@ -194,6 +200,14 @@ function mapRow(row: typeof commsDeliveries.$inferSelect): CommsDeliveryRow {
 
 export function createNotificationsStorage(db: Database): NotificationsStorage {
   const store: Omit<NotificationsStorage, keyof CommsContactStorage> = {
+    async markDeliveryQueued(deliveryId) {
+      // Set-once: a re-run (relay or retry) must not move the marker, and a null stays null only if the row never confirmed.
+      await db
+        .update(commsDeliveries)
+        .set({ queuedAt: new Date() })
+        .where(and(eq(commsDeliveries.id, deliveryId), isNull(commsDeliveries.queuedAt)));
+    },
+
     async insertDelivery(input) {
       const [row] = await db
         .insert(commsDeliveries)

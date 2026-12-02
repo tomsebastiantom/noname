@@ -38,6 +38,8 @@ function buildService(options: {
 
   const recordContactEvent = vi.fn(async () => undefined);
   const storage = {
+    // A fake of NotificationsStorage implements the whole port; the marker is what the relay reconciles (SRV-CM-03).
+    markDeliveryQueued: vi.fn(async () => undefined),
     insertDelivery: vi.fn(async (input: Record<string, unknown>) => ({
       ...input,
       createdAt: new Date(),

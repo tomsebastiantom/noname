@@ -19,6 +19,8 @@ function buildService(storage: Partial<NotificationsStorage>) {
     listDeliveries: vi.fn(async () => []),
     listDeliveryEventsForDeliveries: vi.fn(async () => []),
     findDeliveryByProviderMessageId: vi.fn(async () => null),
+    // A fake of NotificationsStorage must implement the whole port; the marker is what the outbox relay reconciles (SRV-CM-03).
+    markDeliveryQueued: vi.fn(async () => undefined),
     insertDeliveryEvent: vi.fn(async (input) => ({
       row: { ...input, createdAt: new Date() },
       duplicate: false,
