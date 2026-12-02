@@ -1,3 +1,4 @@
+import { NotFoundError, ValidationError } from "../../platform/domain-error";
 import type {
   ActivityTypeRegistry,
   AudienceCondition,
@@ -25,7 +26,7 @@ export function validateCondition(
   const visit = (node: unknown, depth: number): void => {
     nodes++;
     if (depth > 8 || nodes > 64 || node === null || typeof node !== "object" || Array.isArray(node))
-      throw new Error("Invalid condition tree");
+      throw new ValidationError("condition", "invalid condition tree");
     const record = node as Record<string, unknown>;
     if (
       Object.keys(record).length === 1 &&
@@ -34,7 +35,7 @@ export function validateCondition(
       const key = Array.isArray(record.all) ? "all" : "any";
       const clauses = record[key] as unknown[];
       if (clauses.length < 1 || clauses.length > 32)
-        throw new Error("Condition group must contain 1-32 clauses");
+        throw new ValidationError("condition", "a group must contain 1-32 clauses");
       clauses.forEach((child) => {
         visit(child, depth + 1);
       });
@@ -45,17 +46,21 @@ export function validateCondition(
       typeof record.field !== "string" ||
       typeof record.operator !== "string"
     )
-      throw new Error("Invalid condition clause");
+      throw new ValidationError("clause", "invalid condition clause");
     const field = fields[record.field];
-    if (!field) throw new Error(`Unregistered rule field: ${record.field}`);
+    if (!field) throw new NotFoundError("Rule field", String(record.field));
     const operator = record.operator as AudienceOperator;
     if (!operators.has(operator) || !field.operators.includes(operator))
-      throw new Error(`Unregistered operator ${operator} for ${record.field}`);
+      throw new ValidationError(
+        "operator",
+        `unregistered operator ${operator} for ${String(record.field)}`,
+      );
     if (operator === "exists") {
-      if ("value" in record) throw new Error("exists operator does not accept a value");
+      if ("value" in record)
+        throw new ValidationError("value", "the exists operator does not accept a value");
       return;
     }
-    if (!("value" in record)) throw new Error("Condition value is required");
+    if (!("value" in record)) throw new ValidationError("value", "a condition value is required");
     if (operator === "in") {
       if (
         !Array.isArray(record.value) ||
@@ -63,11 +68,11 @@ export function validateCondition(
         record.value.length > 100 ||
         !record.value.every((v) => matchesType(field.type, v))
       )
-        throw new Error("Invalid membership condition value");
+        throw new ValidationError("value", "invalid membership condition value");
       return;
     }
     if (!matchesType(field.type, record.value))
-      throw new Error(`Invalid value for ${record.field}`);
+      throw new ValidationError("value", `invalid value for ${String(record.field)}`);
   };
   visit(condition, 0);
 }
@@ -91,19 +96,18 @@ export function validateDefinitionVersion(
 ): void {
   const activityType = registry.get(input.activityType, input.activityVersion);
   if (!activityType)
-    throw new Error(
-      `Unregistered activity type/version: ${input.activityType}@${input.activityVersion}`,
-    );
+    throw new NotFoundError("Activity type", `${input.activityType}@${input.activityVersion}`);
   validateCondition(input.condition, activityType.fields);
   if (input.action !== "assign" && input.action !== "remove")
-    throw new Error("Invalid membership action");
+    throw new ValidationError("action", "invalid membership action");
   if (input.action === "assign") {
     const expiry = input.expiry as {
       afterMs?: unknown;
       untilRevoked?: unknown;
       revokedBy?: unknown;
     } | null;
-    if (!expiry || typeof expiry !== "object") throw new Error("Invalid expiry policy");
+    if (!expiry || typeof expiry !== "object")
+      throw new ValidationError("expiry", "invalid expiry policy");
     if (
       Object.keys(expiry).length === 1 &&
       typeof expiry.afterMs === "number" &&
@@ -127,23 +131,27 @@ export function validateDefinitionVersion(
         typeof revokedBy.activityType !== "string" ||
         !Number.isSafeInteger(revokedBy.activityVersion)
       )
-        throw new Error("Invalid revocation trigger");
+        throw new ValidationError("revocationTrigger", "invalid revocation trigger");
       const revoker = registry.get(revokedBy.activityType, revokedBy.activityVersion as number);
       if (!revoker)
-        throw new Error(
-          `Unregistered revocation activity: ${revokedBy.activityType}@${revokedBy.activityVersion}`,
+        throw new NotFoundError(
+          "Revocation activity",
+          `${revokedBy.activityType}@${revokedBy.activityVersion}`,
         );
       validateCondition(revokedBy.condition, revoker.fields);
       return;
     }
-    throw new Error("Expiry must be bounded or have a registered revocation trigger");
+    throw new ValidationError(
+      "expiry",
+      "expiry must be bounded or have a registered revocation trigger",
+    );
   }
   if (
     input.expiry &&
     typeof input.expiry === "object" &&
     Object.keys(input.expiry as object).length > 0
   )
-    throw new Error("Remove action does not accept expiry");
+    throw new ValidationError("expiry", "the remove action does not accept an expiry");
 }
 
 export function evaluateCondition(

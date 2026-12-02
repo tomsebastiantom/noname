@@ -375,7 +375,7 @@ describe("audience domain service", () => {
         expiry: { afterMs: 1000 },
         createdBy: "admin",
       }),
-    ).rejects.toThrow(/Unregistered rule field/);
+    ).rejects.toThrow(/Rule field not found/);
     await expect(
       service.createVersion("tenant-a", "buyer", {
         activityType: "sample.order.paid",
@@ -385,7 +385,7 @@ describe("audience domain service", () => {
         expiry: { afterMs: 1000 },
         createdBy: "admin",
       }),
-    ).rejects.toThrow(/Unregistered operator/);
+    ).rejects.toThrow(/unregistered operator/i);
     await expect(
       service.processActivity(event("bad", "tenant-a", new Date(), "unregistered.event")),
     ).rejects.toThrow(/Activity type not found/);
@@ -527,7 +527,7 @@ describe("audience domain service", () => {
         },
         createdBy: "admin",
       }),
-    ).rejects.toThrow(/Unregistered revocation/);
+    ).rejects.toThrow(/Revocation activity not found/);
   });
   it("resolves a compatible active binding without accepting identity from context", async () => {
     const storage = new MemoryStorage();
