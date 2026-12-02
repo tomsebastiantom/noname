@@ -1,3 +1,4 @@
+import { zitadelAdminPat, zitadelProjectId } from "../../../../platform/zitadel-credentials";
 import { zitadelIssuer } from "../../../../platform/zitadel-issuer";
 
 /**
@@ -36,8 +37,8 @@ type AdminConfig = { issuer: string; pat: string; projectId: string };
 
 function config(): AdminConfig {
   const issuer = zitadelIssuer();
-  const pat = process.env.ZITADEL_ADMIN_PAT?.trim() || "";
-  const projectId = process.env.ZITADEL_PROJECT_ID?.trim() || "";
+  const pat = zitadelAdminPat() ?? "";
+  const projectId = zitadelProjectId() ?? "";
   if (!pat) {
     throw new Error(
       "ZITADEL_ADMIN_PAT is required for tenant provisioning (instance-level admin); refusing to record a ready tenant without it",

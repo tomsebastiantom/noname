@@ -15,6 +15,7 @@ import { resolveAgentIdentity } from "../../../platform/agent-registry-resolver"
 import { resolveAgentUserInfo } from "../../../platform/agent-userinfo";
 import { recordAgentTokenRejection } from "../../../platform/metrics";
 import { getOrgId, getUserId } from "../../../platform/org";
+import { zitadelAcceptableAudiences } from "../../../platform/zitadel-credentials";
 import { zitadelIssuer } from "../../../platform/zitadel-issuer";
 import { zitadelProjectIdOrNull } from "../../../platform/zitadel-project-id";
 import { listProjectAuthorizations } from "../adapters/zitadel/authorizations";
@@ -96,13 +97,7 @@ export async function requireAuthenticatedActor(
     return c.json({ error: "Authentication required" }, 401);
   }
 
-  const agentAudiences = [
-    process.env.ZITADEL_CLIENT_ID,
-    process.env.ZITADEL_PROJECT_ID,
-    process.env.ZITADEL_PLATFORM_PROJECT_ID,
-  ]
-    .map((value) => value?.trim())
-    .filter((value): value is string => Boolean(value));
+  const agentAudiences = zitadelAcceptableAudiences();
 
   const agent = await verifyZitadelAgentToken(token, {
     issuer: zitadelIssuer(),

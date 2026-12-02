@@ -1,4 +1,5 @@
 import { verifyAccessToken } from "@noname/auth";
+import { zitadelAudienceOverride } from "../../platform/zitadel-credentials";
 import { zitadelIssuer } from "../../platform/zitadel-issuer";
 import { resolveZitadelJwk } from "./adapters/zitadel/jwks";
 
@@ -19,14 +20,7 @@ import { resolveZitadelJwk } from "./adapters/zitadel/jwks";
  * one the deployment happens to put in `aud`, instead of failing closed on a single-value mismatch.
  */
 function acceptableAudiences(): string[] | undefined {
-  const ids = [
-    process.env.ZITADEL_CLIENT_ID,
-    process.env.ZITADEL_PROJECT_ID,
-    process.env.ZITADEL_PLATFORM_PROJECT_ID,
-  ]
-    .map((value) => value?.trim())
-    .filter((value): value is string => Boolean(value));
-  return ids.length > 0 ? ids : undefined;
+  return zitadelAudienceOverride();
 }
 
 /** Verify a token with no request context available (e.g. a callback that only receives a bearer string). */

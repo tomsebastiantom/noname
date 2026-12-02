@@ -166,6 +166,7 @@ import { getRedisFanoutStatus } from "./platform/redis-fanout-status";
 import { requestIdMiddleware } from "./platform/request-id";
 import { createLateBoundHandler } from "./platform/utils/late-bound";
 import { workersEnabled } from "./platform/worker-runtime";
+import { zitadelAdminPat } from "./platform/zitadel-credentials";
 import { zitadelIssuer } from "./platform/zitadel-issuer";
 import { zitadelProjectIdOrNull } from "./platform/zitadel-project-id";
 
@@ -185,7 +186,7 @@ import { zitadelProjectIdOrNull } from "./platform/zitadel-project-id";
  * deleting an identity is irreversible.
  */
 async function deleteZitadelOrg(orgId: string): Promise<void> {
-  const pat = process.env.ZITADEL_ADMIN_PAT?.trim();
+  const pat = zitadelAdminPat();
   const issuer = zitadelIssuer();
   if (!pat) throw new Error("ZITADEL_ADMIN_PAT is required to purge a tenant org");
   const response = await fetch(`${issuer}/v2/organizations/${orgId}`, {

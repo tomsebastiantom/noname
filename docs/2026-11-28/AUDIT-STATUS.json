@@ -680,8 +680,8 @@
     "2026-11-29: machine-token project authorizations are cached for 30s per (org, project, user) with a bounded map and no caching of failures, so a busy service account no longer makes one ZITADEL round trip per request. Tests: auth/machine-authorizations.test.ts. Remaining: the user list still pages with limit:100 offset:0 and the MFA status is fetched one user at a time."
   ],
   "SRV-ID-11": [
-    "PARTIAL",
-    "2026-11-29: an unknown `kid` now forces at most one JWKS refetch per 30s per process (`MIN_FORCE_REFRESH_MS`), so a stream of unknown kids cannot amplify against ZITADEL; a known kid is still served from cache and rotation lands after the floor. Tests: auth/adapters/zitadel/jwks.test.ts. Remaining: ZITADEL credentials are still read from four separate places."
+    "FIXED",
+    "2026-11-29: an unknown `kid` now forces at most one JWKS refetch per 30s per process (`MIN_FORCE_REFRESH_MS`), so a stream of unknown kids cannot amplify against ZITADEL; a known kid is still served from cache and rotation lands after the floor. Tests: auth/adapters/zitadel/jwks.test.ts. **Done 2026-12-01.** `platform/zitadel-credentials.ts` owns the reads: `zitadelAdminPat()` and `zitadelProjectId()` answer `null` when the value is absent or blank, and `zitadelAcceptableAudiences()` / `zitadelAudienceOverride()` return the client/project/platform identifiers with blanks filtered, in one order. The four call sites stopped parsing env themselves: the purge helper in `bootstrap`, the provisioning adapter (which keeps its own fail-closed policy, now on a named answer rather than an empty string), the token verifier and the request guard. The module reads per call rather than snapshotting at import, so an environment stub in a test is seen and a rotated PAT does not need a restart. Tests: four cases pin the absent/blank answers, the audience list and the undefined override. Server suite 1641 tests green (1628 passed, 13 skipped), workspace typecheck 0, biome 0."
   ],
   "VER-01": [
     "FIXED",
