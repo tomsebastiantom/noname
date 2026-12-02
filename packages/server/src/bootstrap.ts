@@ -50,7 +50,6 @@ import { createPostgresDocumentStorage } from "./domains/documents/adapters/post
 import { createAssetStorage } from "./domains/documents/assets/binary";
 import { documents as documentsTable } from "./domains/documents/schema";
 import { ensureLayoutDefaults } from "./domains/documents/services/layout-defaults";
-import { createEdgeDomain } from "./domains/edge";
 import { createEvalDomain } from "./domains/eval";
 import { createEvalResultStore } from "./domains/eval/adapters/redis-results";
 import { createEvidenceDomain } from "./domains/evidence";
@@ -149,6 +148,7 @@ import { zitadelIssuer } from "./platform/zitadel-issuer";
 import { zitadelProjectIdOrNull } from "./platform/zitadel-project-id";
 import { mountAudienceRoutes } from "./routes/audiences";
 import { startBackgroundWork } from "./routes/background";
+import { mountEdgeRoutes } from "./routes/edge";
 import { mountFlagRoutes } from "./routes/flags";
 import { mountFormRoutes } from "./routes/forms";
 import { createDatabaseProbe, mountHealthRoutes } from "./routes/health";
@@ -522,7 +522,7 @@ export async function createApp(): Promise<Hono> {
   );
   setAgentGrantResolver((orgId, jti) => agent.storage.findTokenGrant(orgId, jti));
 
-  const edge = createEdgeDomain({
+  mountEdgeRoutes(app, {
     layout: docs.service.layout,
     content: docs.service.content,
     tenantSettings: docs.service.tenantSettings,
@@ -531,7 +531,6 @@ export async function createApp(): Promise<Hono> {
     flags: flags.service,
     analytics: analytics.service,
   });
-  app.route("/api/edge", edge.routes);
 
   // Preview sessions (PREVIEW-IMPLEMENTATION-PLAN P1–P2). Mounted under `/api` so the development proxy
   // forwards them exactly as it forwards every other API call; production serves both from one origin.
