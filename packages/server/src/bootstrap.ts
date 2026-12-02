@@ -57,7 +57,7 @@ import { ensureLayoutDefaults } from "./domains/documents/services/layout-defaul
 import { createEdgeDomain } from "./domains/edge";
 import { createEvalDomain } from "./domains/eval";
 import { createEvalResultStore } from "./domains/eval/adapters/redis-results";
-import { createEvidenceDomain, createPlatformAuditRoutes } from "./domains/evidence";
+import { createEvidenceDomain } from "./domains/evidence";
 import { createEvidencePostgresService } from "./domains/evidence/adapters/postgres";
 import { verifyAuditChains } from "./domains/evidence/chain-verify";
 import { createFlagDomain } from "./domains/flags";
@@ -170,6 +170,7 @@ import { workersEnabled } from "./platform/worker-runtime";
 import { zitadelAdminPat } from "./platform/zitadel-credentials";
 import { zitadelIssuer } from "./platform/zitadel-issuer";
 import { zitadelProjectIdOrNull } from "./platform/zitadel-project-id";
+import { mountPlatformAuditRoutes } from "./routes/platform-audit";
 
 /**
  * Builds the full domain graph (services, routes, and — unless `RUN_WORKERS=false` — background
@@ -1233,8 +1234,7 @@ export async function createApp(): Promise<Hono> {
   app.route("/api/notifications", notifications.routes);
   app.route("/api/webhooks", webhooks.routes);
   app.route("/api/evidence", evidence.routes);
-  app.route("/api/platform/audit", createPlatformAuditRoutes(evidence.service));
-  app.route("/api/platform/credentials", platformCredentials.routes);
+  mountPlatformAuditRoutes(app, evidence.service, platformCredentials.routes);
 
   // Provisioning jobs run beside the schedule worker: same gate, separate queue, separate failure domain.
   startProvisioningWorker(tenantProvisioning.service);
