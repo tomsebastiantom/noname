@@ -68,6 +68,17 @@ export function observeHttpRequest(input: {
  * These three sites used to be invisible: a subscriber could throw on every event, a post-commit hook
  * could fail on every transition, and a webhook could fail every attempt, each leaving only a log line.
  */
+/**
+ * Deliberately swallowed failures (SRV-C-05). Fire-and-forget sweeps, shutdown hooks and relay cleanup must not throw into a caller that cannot
+ * handle them, but before this counter twelve call sites made a failing sweep indistinguishable from one that never ran.
+ */
+export const swallowedFailures = new client.Counter({
+  name: "noname_swallowed_failures_total",
+  help: "Failures a call site chose not to propagate, by site.",
+  labelNames: ["site"] as const,
+  registers: [registry],
+});
+
 export const eventBusSubscriberFailures = new client.Counter({
   name: "noname_event_bus_subscriber_failures_total",
   help: "Event-bus subscriber handlers that threw, by event name.",

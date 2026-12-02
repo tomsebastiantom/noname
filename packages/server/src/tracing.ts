@@ -4,6 +4,7 @@ import { resourceFromAttributes } from "@opentelemetry/resources";
 import { NodeSDK } from "@opentelemetry/sdk-node";
 import { BatchSpanProcessor } from "@opentelemetry/sdk-trace";
 import { logRaw } from "./platform/logger";
+import { noteSwallowed } from "./platform/swallowed";
 
 const otlpEndpoint = process.env.OTEL_EXPORTER_OTLP_ENDPOINT || "http://localhost:4318/v1/traces";
 
@@ -68,9 +69,9 @@ export function tracingStarted(): boolean {
 }
 
 export async function stopTracing(): Promise<void> {
-  await sdk?.shutdown().catch(() => undefined);
+  await sdk?.shutdown().catch((cause) => noteSwallowed("tracing.shutdown", cause));
 }
 
 process.on("SIGTERM", () => {
-  void sdk?.shutdown().catch(() => undefined);
+  void sdk?.shutdown().catch((cause) => noteSwallowed("tracing.shutdown-detached", cause));
 });

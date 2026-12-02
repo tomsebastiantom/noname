@@ -14,6 +14,7 @@
  */
 
 import type { PurgeStateDto } from "@noname/contracts";
+import { noteSwallowed } from "../../platform/swallowed";
 
 export const PURGE_STEPS = ["documents", "idp", "provisioning", "directory"] as const;
 
@@ -155,7 +156,9 @@ export async function runPurgeSaga(
         lastError: cause instanceof Error ? cause.message : String(cause),
         updatedAt: deps.now().toISOString(),
       };
-      await deps.writeState(orgId, state).catch(() => undefined);
+      await deps
+        .writeState(orgId, state)
+        .catch((cause) => noteSwallowed("tenant-registry.purge-state", cause));
       throw cause;
     }
   }

@@ -2,6 +2,7 @@ import { Worker } from "bullmq";
 import { BULLMQ_QUEUES } from "../../platform/bullmq-queues";
 import { registerBullmqWorker } from "../../platform/bullmq-workers";
 import { getRedisConnection } from "../../platform/redis";
+import { noteSwallowed } from "../../platform/swallowed";
 import { workerConcurrency, workersEnabled } from "../../platform/worker-runtime";
 import { getScheduleQueue } from "./queue";
 import type { ScheduleService } from "./service";
@@ -40,7 +41,9 @@ export async function registerSchedules(schedules: ScheduleService): Promise<voi
     const key = String(scheduler.key ?? "");
     const scheduleId = key.replace(/^schedule:/, "");
     if (scheduleId && !wanted.has(scheduleId)) {
-      await queue.removeJobScheduler(key).catch(() => undefined);
+      await queue
+        .removeJobScheduler(key)
+        .catch((cause) => noteSwallowed("schedules.remove-scheduler", cause));
     }
   }
 }

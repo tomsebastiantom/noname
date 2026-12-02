@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { and, eq, lt, lte, or } from "drizzle-orm";
 import type { Database } from "../../drizzle";
+import { noteSwallowed } from "../../platform/swallowed";
 import { sweepCapabilityIdempotency } from "./idempotency-retention";
 import { capabilityIdempotency } from "./schema";
 
@@ -59,7 +60,9 @@ export function createCapabilityIdempotencyStore(
       // per process, and a failed sweep can never fail the claim it rode in on. The guard keeps
       // minimal test doubles that predate this method from producing a spurious failure log.
       if (typeof this.deleteExpiredBefore === "function") {
-        void sweepCapabilityIdempotency(this).catch(() => undefined);
+        void sweepCapabilityIdempotency(this).catch((cause) =>
+          noteSwallowed("capabilities.idempotency-sweep", cause),
+        );
       }
 
       const expiresAt = new Date(Date.now() + retentionMs);

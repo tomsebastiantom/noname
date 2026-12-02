@@ -12,6 +12,7 @@ import {
   ValidationError,
 } from "../../platform/domain-error";
 import { recordAgentTokenRateLimited } from "../../platform/metrics";
+import { noteSwallowed } from "../../platform/swallowed";
 import { zitadelIssuer } from "../../platform/zitadel-issuer";
 import {
   exchangeDelegatedToken,
@@ -223,7 +224,7 @@ export function createAgentRegistryService(deps: {
       // Persistence stays here: the port returns the id, it does not write the registry.
       await deps.storage
         .setZitadelAgentUserId(orgId, agent.id, zitadelUserId)
-        .catch(() => undefined);
+        .catch((cause) => noteSwallowed("agent.registry", cause));
       // Both are assigned inside the try. `mapExchangeError` is `never`, so a failed exchange cannot fall
       // through to the code below with an unassigned value.
       let actor: Awaited<ReturnType<typeof serviceAccountToken>>;

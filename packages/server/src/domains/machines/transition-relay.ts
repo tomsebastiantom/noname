@@ -1,5 +1,6 @@
 import { eventBus } from "../../platform/event-bus";
 import { transitionRelayRepublished } from "../../platform/metrics";
+import { noteSwallowed } from "../../platform/swallowed";
 import { MachineEvents } from "./events";
 import type { MachineStorage } from "./ports";
 
@@ -149,7 +150,7 @@ export function createTransitionRelay(
         timer = null;
       }
       // Let an in-flight pass finish so a shutdown does not abandon a half-marked batch.
-      await inFlight?.catch(() => undefined);
+      await inFlight?.catch((cause) => noteSwallowed("machines.relay-inflight", cause));
       inFlight = null;
     },
   };

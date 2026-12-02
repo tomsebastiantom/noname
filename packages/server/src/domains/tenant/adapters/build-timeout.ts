@@ -1,3 +1,4 @@
+import { noteSwallowed } from "../../../platform/swallowed";
 /** The catalog build exceeded its budget. Typed so callers can report it distinctly from a compile error. */
 export class BuildTimeoutError extends Error {
   constructor(timeoutMs: number) {
@@ -32,7 +33,7 @@ export function withBuildTimeout<T>(
       // Dispose after settling: a slow close must not delay the failure the caller is waiting for.
       void Promise.resolve()
         .then(onTimeout)
-        .catch(() => undefined);
+        .catch((cause) => noteSwallowed("tenant.build-timeout", cause));
     }, timeoutMs);
 
     promise.then(

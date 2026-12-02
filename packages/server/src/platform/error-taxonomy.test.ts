@@ -25,6 +25,16 @@ function sourceFiles(dir: string, options: { exclude?: RegExp[] } = {}): string[
 }
 
 describe("error taxonomy", () => {
+  it("leaves no swallowed promise in production source", () => {
+    // SRV-C-05: twelve `.catch(() => undefined)` sites made a failing sweep indistinguishable from one that never ran.
+    const swallowPattern = /\.catch\(\(\) => undefined\)/;
+    const offenders = sourceFiles("packages/server/src").filter((file) =>
+      swallowPattern.test(readFileSync(file, "utf8")),
+    );
+
+    expect(offenders).toEqual([]);
+  });
+
   it("keeps the IdP failure inside the taxonomy with the IdP's own status", () => {
     const rejected = new ZitadelTokenError("no", 403, "access_denied", "denied");
     const outage = new ZitadelTokenError("down", 502);

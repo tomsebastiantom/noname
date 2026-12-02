@@ -13,6 +13,7 @@ import { beginDraining, runShutdownTasks } from "./platform/lifecycle";
 import { listenWithRetry } from "./platform/listen-with-retry";
 import { startRedisFanoutMonitor } from "./platform/redis-fanout-status";
 import { initSseManager } from "./platform/sse-manager";
+import { noteSwallowed } from "./platform/swallowed";
 import { stopTracing } from "./tracing";
 
 // API entrypoint — binds HTTP. Set RUN_WORKERS=false here (paired with a separate replica set
@@ -105,7 +106,7 @@ async function shutdown(signal: NodeJS.Signals): Promise<void> {
     await closeAllBullmqQueues().catch((error) => {
       console.error("[shutdown] queue drain failed", error);
     });
-    await stopTracing().catch(() => undefined);
+    await stopTracing().catch((cause) => noteSwallowed("shutdown.tracing", cause));
   } catch (error) {
     console.error("[shutdown] drain failed", error);
   } finally {

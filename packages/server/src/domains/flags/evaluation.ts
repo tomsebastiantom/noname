@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { ValidationError } from "../../platform/domain-error";
 import { eventBus } from "../../platform/event-bus";
+import { noteSwallowed } from "../../platform/swallowed";
 import { sweepFlagEvaluations } from "./evaluation-retention";
 import { FlagEvents } from "./events";
 import type {
@@ -222,7 +223,9 @@ export async function recordEvaluations(
   // interval, and the evaluation path must not pay for a DELETE. The guard keeps loosely-typed test
   // doubles that predate this method from producing a spurious failure log.
   if (typeof storage.deleteEvaluationsOlderThan === "function") {
-    void sweepFlagEvaluations(storage).catch(() => undefined);
+    void sweepFlagEvaluations(storage).catch((cause) =>
+      noteSwallowed("flags.evaluation-sweep", cause),
+    );
   }
 }
 

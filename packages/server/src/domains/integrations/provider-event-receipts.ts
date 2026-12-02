@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { and, eq, lt } from "drizzle-orm";
 import type { Database } from "../../drizzle";
+import { noteSwallowed } from "../../platform/swallowed";
 import { sweepProviderEventReceipts } from "./provider-event-retention";
 import { providerEventReceipts } from "./provider-event-schema";
 import type { ProviderForwardedEvent } from "./provider-events";
@@ -36,7 +37,9 @@ export function createProviderEventReceiptStore(db: Database): ProviderEventRece
       // process, and a failed sweep can never fail the claim it rode in on. The guard keeps minimal
       // test doubles that predate this method from producing a spurious failure log.
       if (typeof store.deleteOlderThan === "function") {
-        void sweepProviderEventReceipts(store).catch(() => undefined);
+        void sweepProviderEventReceipts(store).catch((cause) =>
+          noteSwallowed("integrations.receipt-sweep", cause),
+        );
       }
 
       const eventKey = providerEventKey(event);
