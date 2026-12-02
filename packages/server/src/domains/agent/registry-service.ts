@@ -53,7 +53,8 @@ function readJti(token: string): string | null {
       Buffer.from(token.split(".")[1] ?? "", "base64url").toString("utf8"),
     ) as { jti?: unknown };
     return typeof payload.jti === "string" && payload.jti.trim() ? payload.jti : null;
-  } catch {
+  } catch (cause) {
+    noteSwallowed("agent.registry-service", cause);
     return null;
   }
 }

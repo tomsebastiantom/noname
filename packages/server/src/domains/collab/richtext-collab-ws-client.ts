@@ -4,6 +4,7 @@ import * as encoding from "lib0/encoding";
 import * as awarenessProtocol from "y-protocols/awareness";
 import * as syncProtocol from "y-protocols/sync";
 import * as Y from "yjs";
+import { noteSwallowed } from "../../platform/swallowed";
 
 const messageSync = 0;
 const messageAwareness = 1;
@@ -86,7 +87,8 @@ export class RichTextCollabWsClient {
     if (!this.ws) return;
     try {
       this.ws.close();
-    } catch {
+    } catch (cause) {
+      noteSwallowed("collab.richtext-collab-ws-client", cause);
       // ignore
     }
     this.ws = null;

@@ -1,3 +1,4 @@
+import { noteSwallowed } from "../../../../platform/swallowed";
 import type { ContentDocumentService, TenantAuthConfig } from "../../ports";
 import { isPublished } from "../../shared/document-status";
 import {
@@ -33,7 +34,8 @@ export async function listPublishedAuthProviders(
     if (!isBuiltinLoginProvider(display.providerKey)) {
       try {
         parseAuthProviderEntryData(row.data);
-      } catch {
+      } catch (cause) {
+        noteSwallowed("documents.runtime", cause);
         continue;
       }
     }

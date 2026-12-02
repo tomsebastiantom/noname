@@ -1,4 +1,5 @@
 import { normalizeLayoutSpec } from "@noname/documents";
+import { noteSwallowed } from "../../platform/swallowed";
 import type { LayoutCollabRoomManager } from "../collab";
 import type { LayoutDocumentService } from "../documents/ports";
 import {
@@ -51,7 +52,8 @@ async function revertOneLayoutPatch(
     await deps.layout.update(orgId, layoutDocumentId, { spec: revertSpec });
     try {
       await deps.layoutCollabRooms.syncFromDatabase(orgId, layoutDocumentId);
-    } catch {
+    } catch (cause) {
+      noteSwallowed("agent.revert-layout-patch", cause);
       // Room may be cold — HTTP revert is enough for reload.
     }
   }

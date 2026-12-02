@@ -1,4 +1,5 @@
 import { coerceScalarString } from "@noname/shared";
+import { noteSwallowed } from "../../platform/swallowed";
 
 export interface TaskNotifyInput {
   to: string;
@@ -41,7 +42,8 @@ export function summarizeTaskOutput(output: Record<string, unknown>): string {
   try {
     const text = JSON.stringify(output);
     return text.length > 280 ? `${text.slice(0, 277)}…` : text;
-  } catch {
+  } catch (cause) {
+    noteSwallowed("agent.task-notify", cause);
     return "Task finished.";
   }
 }

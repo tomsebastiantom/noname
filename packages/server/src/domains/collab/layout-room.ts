@@ -403,7 +403,8 @@ export function createLayoutCollabRoomManager(deps: LayoutCollabRoomManagerDeps)
           peers: collabPeersForRecipient(presenceSnapshot(room), recipient),
         }),
       );
-    } catch {
+    } catch (cause) {
+      noteSwallowed("collab.layout-room", cause);
       room.peerMeta.delete(peerId);
     }
   }

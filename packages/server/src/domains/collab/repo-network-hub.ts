@@ -11,6 +11,7 @@ import {
   type JoinMessage,
   ProtocolV1,
 } from "@automerge/automerge-repo-network-websocket";
+import { noteSwallowed } from "../../platform/swallowed";
 import type { CollabSocket } from "./ports";
 
 function isJoinMessage(message: FromClientMessage): message is JoinMessage {
@@ -75,7 +76,8 @@ export class LayoutCollabNetworkAdapter extends NetworkAdapter {
     let message: FromClientMessage;
     try {
       message = cbor.decode(messageBytes) as FromClientMessage;
-    } catch {
+    } catch (cause) {
+      noteSwallowed("collab.repo-network-hub#2", cause);
       ws.close(4400, "invalid repo message");
       return;
     }
@@ -89,7 +91,8 @@ export class LayoutCollabNetworkAdapter extends NetworkAdapter {
       if (existing && existing !== ws) {
         try {
           existing.close(4000, "replaced");
-        } catch {
+        } catch (cause) {
+          noteSwallowed("collab.repo-network-hub", cause);
           // ignore
         }
         this.unregisterPeer(senderId);

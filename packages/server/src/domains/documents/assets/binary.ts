@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { ServiceUnavailableError } from "../../../platform/domain-error";
 import { type R2Config, r2ConfigFromEnv } from "../../../platform/r2";
+import { noteSwallowed } from "../../../platform/swallowed";
 import type { AssetVariant } from "../ports";
 import { createR2AssetStorage } from "./r2";
 
@@ -116,7 +117,8 @@ async function loadSharp(): Promise<{ default: (input: Buffer) => any } | null> 
   try {
     const mod = await import("sharp");
     return mod as unknown as { default: (input: Buffer) => any };
-  } catch {
+  } catch (cause) {
+    noteSwallowed("documents.binary", cause);
     return null;
   }
 }

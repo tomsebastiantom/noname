@@ -1,6 +1,7 @@
 import type { LoginBrandingPatch } from "@noname/documents";
 import { overlayLoginBranding } from "@noname/documents";
 import { NotFoundError } from "../../platform/domain-error";
+import { noteSwallowed } from "../../platform/swallowed";
 import type { AnalyticsService } from "../analytics/ports";
 import type {
   AudienceExperienceDeliveryService,
@@ -419,7 +420,8 @@ async function resolveVariantLane(input: {
         experienceMatch,
       );
       experience = toExperienceAttribution(decision);
-    } catch {
+    } catch (cause) {
+      noteSwallowed("edge.service#3", cause);
       layoutVariant = DEFAULT_LAYOUT_VARIANT;
       resolved = await layout.resolve(siteId, template, layoutVariant, layoutSurface);
     }
@@ -611,7 +613,8 @@ function normalizePageKey(url: string | undefined, template: string): string {
   if (!url) return template;
   try {
     return normalizeRoutePath(new URL(url, "http://localhost").pathname);
-  } catch {
+  } catch (cause) {
+    noteSwallowed("edge.service#2", cause);
     return normalizeRoutePath(url.split(/[?#]/, 1)[0] ?? "/");
   }
 }
@@ -620,7 +623,8 @@ function canonicalLocale(locale: string | null): string | null {
   if (!locale?.trim()) return null;
   try {
     return Intl.getCanonicalLocales(locale.trim())[0] ?? null;
-  } catch {
+  } catch (cause) {
+    noteSwallowed("edge.service", cause);
     return null;
   }
 }

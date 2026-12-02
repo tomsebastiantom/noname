@@ -4,6 +4,7 @@ import { getOrgId } from "../../../../platform/org";
 import { parseWire } from "../../../../platform/parsed-response";
 import { requirePublicActor } from "../../../../platform/public-actor";
 import { error, notFound, ok } from "../../../../platform/respond";
+import { noteSwallowed } from "../../../../platform/swallowed";
 import type {
   ContentTypeDocumentService,
   DocumentStorage,
@@ -27,7 +28,8 @@ function canonicalLocale(value: string | undefined): string | null {
   if (!value?.trim()) return null;
   try {
     return Intl.getCanonicalLocales(value.trim())[0] ?? null;
-  } catch {
+  } catch (cause) {
+    noteSwallowed("documents.storefront-content", cause);
     return null;
   }
 }

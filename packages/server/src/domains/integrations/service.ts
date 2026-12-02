@@ -1,6 +1,7 @@
 import { type CommsProviderName, isCommsProviderName } from "@noname/contracts";
 import { injectTraceCarrier } from "../../platform/bullmq-trace";
 import { NotFoundError, ServiceUnavailableError } from "../../platform/domain-error";
+import { noteSwallowed } from "../../platform/swallowed";
 import type { TenantSettingsService } from "../documents/ports";
 import type { SecretsService } from "../secrets/ports";
 import { parseIntegrationId } from "./integration-id";
@@ -240,7 +241,8 @@ export function createIntegrationsService(deps: {
       let integrationId: string;
       try {
         integrationId = parseIntegrationId(integrationIdRaw);
-      } catch {
+      } catch (cause) {
+        noteSwallowed("integrations.service#2", cause);
         return;
       }
 
@@ -280,7 +282,8 @@ export function createIntegrationsService(deps: {
       let integrationId: string;
       try {
         integrationId = parseIntegrationId(String(integrationRaw));
-      } catch {
+      } catch (cause) {
+        noteSwallowed("integrations.service", cause);
         return;
       }
       const orgId = await tenantSettings.findOrgIdByOAuthConnectionId(connectionId);
