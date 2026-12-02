@@ -223,10 +223,10 @@ describe("workflow definitions and runs (P1)", () => {
 
   it("accepts an event with 202 and enqueues the advance job", async () => {
     // SRV-EX-12: the route validates and answers 202; the worker resolves waiting runs and retries. The queue is the seam, so it is what this asserts.
-    const add = vi.fn(async () => ({ id: "job-1" }));
+    // The producer is the seam now (the route no longer touches the queue directly); stubbing it keeps the test off Redis.
     const enqueue = vi
-      .spyOn(await import("../event-queue"), "getWorkflowAdvanceQueue")
-      .mockReturnValue({ add } as never);
+      .spyOn(await import("../event-queue"), "enqueueWorkflowAdvance")
+      .mockResolvedValue(undefined);
 
     const response = await app(service).request("/api/workflows/events", {
       method: "POST",
@@ -243,14 +243,12 @@ describe("workflow definitions and runs (P1)", () => {
       data: { accepted: true },
       meta: { status: 202 },
     });
-    expect(add).toHaveBeenCalledWith(
-      "advance",
+    expect(enqueue).toHaveBeenCalledWith(
       expect.objectContaining({
         orgId: "org-1",
         event: "payment.succeeded",
         correlationKey: "cust-1",
       }),
-      expect.objectContaining({ jobId: expect.stringContaining("wf_advance_") }),
     );
     // Delivery is the worker's job now, not the request's.
     expect(service.deliverEvent).not.toHaveBeenCalled();

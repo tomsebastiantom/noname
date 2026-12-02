@@ -8,11 +8,7 @@ import { notFound, ok } from "../../../platform/respond";
 import { requireAuthenticatedUser, requirePermission } from "../../auth/http/middleware";
 import { workflowCapabilities } from "../capabilities";
 import { EVENT_NAME_PATTERN, validateWorkflowDocument, WORKFLOW_DRIVERS } from "../document";
-import {
-  getWorkflowAdvanceQueue,
-  type WorkflowAdvanceJob,
-  workflowAdvanceJobId,
-} from "../event-queue";
+import { enqueueWorkflowAdvance, type WorkflowAdvanceJob } from "../event-queue";
 import type { WorkflowOperation, WorkflowService } from "../service";
 
 /**
@@ -200,7 +196,7 @@ export function createWorkflowsRoutes(service?: WorkflowService) {
       payload: parsed.data.payload ?? null,
       correlationKey: parsed.data.correlationKey ?? null,
     };
-    await getWorkflowAdvanceQueue().add("advance", job, { jobId: workflowAdvanceJobId(job) });
+    await enqueueWorkflowAdvance(job);
     return c.json({ data: { accepted: true }, meta: { status: 202 } }, 202);
   });
 

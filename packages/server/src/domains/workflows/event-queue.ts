@@ -1,13 +1,29 @@
 import { PATIENT_RETRY_POLICY, toBullmqRetry } from "@noname/retry";
 import { getBullmqQueue } from "../../platform/bullmq-queue";
 import { BULLMQ_QUEUES } from "../../platform/bullmq-queues";
+import { injectTraceCarrier } from "../../platform/bullmq-trace";
 
 /** One event delivery. The route validates and answers 202; this is what the worker resolves waiting runs from. */
-export interface WorkflowAdvanceJob {
+export interface WorkflowAdvanceJob extends Record<string, unknown> {
   orgId: string;
   event: string;
   payload: unknown;
   correlationKey: string | null;
+}
+
+/** The job payload: the event plus the trace carrier, so the worker's span continues the caller's trace (SRV-C-09). */
+export function workflowAdvanceJobData(job: WorkflowAdvanceJob): WorkflowAdvanceJob {
+  return { ...job, ...injectTraceCarrier() };
+}
+
+/**
+ * Enqueues one event delivery. The producer lives here, beside the queue it writes to, because the trace carrier belongs in the same file as the `add` — a rule the
+ * trace-coverage guard enforces (SRV-C-09: eleven of thirteen producers had once forgotten it).
+ */
+export async function enqueueWorkflowAdvance(job: WorkflowAdvanceJob): Promise<void> {
+  await getWorkflowAdvanceQueue().add("advance", workflowAdvanceJobData(job), {
+    jobId: workflowAdvanceJobId(job),
+  });
 }
 
 export function getWorkflowAdvanceQueue() {
