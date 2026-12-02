@@ -84,3 +84,23 @@ Every transaction in the domain code, measured (these are the only places an out
 Plan for increment 2, in order: `outbox` table + `0040_outbox.sql`; `platform/outbox/` port (`enqueue(tx, event)`, `claimDue`, `markPublished`) with postgres and memory adapters; **first caller `notifications/broadcast-store.ts`** � its event moves from post-write `eventBus.publish` to `enqueue(tx, �)` in the transaction it already opens, with the relay (built on `platform/relay/loop.ts`) delivering it. Increment 3 is the rest of the table above, domain by domain, then the browser walk.
 
 The machines path stays as it is: its transition row already is the outbox entry (Spring Modulith registry), so migrating it would add a second source of truth for the same fact.
+
+
+## 2026-12-02 — post-extraction verification (SRV-C-01 at 769 lines / 13 mounts)
+
+Route wiring after twenty-three extractions, verified over HTTP because the built-in browser pane was unresponsive:
+
+| surface | result |
+|---|---|
+| `/health` (client proxy and API) | 200 |
+| `/api/edge/schema/yogastore` | 200 |
+| `/api/tenants/resolve/yogastore` | 200 |
+| `/api/flags`, `/api/documents/layout`, `/api/eval/checks` | 401 — **wired, auth required** |
+| `/admin/settings/scope`, `/login`, `/` (SPA document) | 200 |
+
+No 404 anywhere: every mount that moved into `routes/` still resolves. That is the specific regression the extractions could have caused — the
+`mount-uniqueness` guard catches duplicates, but only a live request proves the mount is reachable.
+
+**Tool fault, recorded rather than excused:** the sidebar browser returned "内置浏览器在 30 秒内没有响应" for `browser_tabs`, `browser_page` and a
+fresh `browser_control open` within the same minute that curl answered 200. So the walk is **not** evidence of a working UI, only that the HTTP surfaces are
+wired; the UI walk remains outstanding for the next round with a working pane.
