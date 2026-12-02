@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { injectTraceCarrier } from "../../platform/bullmq-trace";
+import { DEFAULT_RETRY_POLICY, toBullmqRetry } from "../../platform/retry-policy";
 import { noteSwallowed } from "../../platform/swallowed";
 import type { TenantSettingsService } from "../documents/ports";
 import type { CatalogBuildStore } from "./adapters/build-store";
@@ -88,10 +89,8 @@ export function createTenantCatalogService(deps: TenantCatalogDeps): TenantCatal
           source,
           ...injectTraceCarrier(),
         },
-        {
-          attempts: 3,
-          backoff: { type: "exponential", delay: 5000 },
-        },
+        // A build takes minutes; retrying sooner than the policy's base delay would just queue duplicates.
+        { ...toBullmqRetry({ ...DEFAULT_RETRY_POLICY, delayMs: 5_000 }) },
       );
 
       return { buildId };

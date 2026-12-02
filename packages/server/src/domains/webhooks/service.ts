@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { Queue } from "bullmq";
 import { injectTraceCarrier } from "../../platform/bullmq-trace";
 import { ConflictError, NotFoundError, ValidationError } from "../../platform/domain-error";
+import { PATIENT_RETRY_POLICY, toBullmqRetry } from "../../platform/retry-policy";
 import type { SecretsService } from "../secrets/ports";
 import type { WebhooksStorage } from "./adapters/postgres";
 import { toOutboundDeliveryDTO, toSubscriptionDTO } from "./adapters/postgres";
@@ -137,10 +138,8 @@ export function createWebhooksService(deps: {
             eventId: resolvedEventId,
             body,
           },
-          {
-            attempts: 5,
-            backoff: { type: "exponential", delay: 5000 },
-          },
+          // Delivery is retried patiently and slowly: a webhook that failed once is usually a receiver restarting, not a permanent fault.
+          { ...toBullmqRetry({ ...PATIENT_RETRY_POLICY, delayMs: 5_000 }) },
         );
 
         deliveryIds.push(deliveryId);
