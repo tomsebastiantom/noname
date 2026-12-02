@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 const BOOTSTRAP = path.resolve(__dirname, "bootstrap.ts");
 
 /** Measured 2026-12-02 after extracting the two /api/platform mounts from 1251. */
-const MAX_LINES = 1250;
+const MAX_LINES = 1209;
 
 /** Measured 2026-12-02: two mounts moved to `routes/platform-audit.ts` from 33. */
 const MAX_ROUTE_MOUNTS = 28;

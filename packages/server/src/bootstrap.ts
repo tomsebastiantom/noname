@@ -147,15 +147,8 @@ import { warmEdgeAssertionKeys } from "./platform/edge-assertion";
 import { handleDomainError } from "./platform/error-handler";
 import { eventBus } from "./platform/event-bus";
 import { createLateBoundHandler } from "./platform/late-bound";
-import { isDraining, registerShutdownTask } from "./platform/lifecycle";
-import {
-  observeHttpRequest,
-  recordDatabaseProbe,
-  registry,
-  renderMetrics,
-  setQueueDepthCollector,
-} from "./platform/metrics";
-import { buildReadiness, type ObservabilityInput } from "./platform/observability";
+import { registerShutdownTask } from "./platform/lifecycle";
+import { observeHttpRequest, setQueueDepthCollector } from "./platform/metrics";
 import { orgMiddleware } from "./platform/org";
 import { orgTracingMiddleware } from "./platform/org-tracing";
 import { assertProductionSecrets } from "./platform/production-secrets";
@@ -169,6 +162,7 @@ import { zitadelAdminPat } from "./platform/zitadel-credentials";
 import { zitadelIssuer } from "./platform/zitadel-issuer";
 import { zitadelProjectIdOrNull } from "./platform/zitadel-project-id";
 import { mountFlagRoutes } from "./routes/flags";
+import { createDatabaseProbe, mountHealthRoutes } from "./routes/health";
 import { mountPlatformAuditRoutes } from "./routes/platform-audit";
 
 /**
@@ -257,44 +251,10 @@ export async function createApp(): Promise<Hono> {
     });
   });
 
-  /** Readiness/metrics state. Declared before the routes so the handlers can close over it; the
-   * probe itself is assigned once the pool exists, below. Until then the replica is correctly
-   * reported unready rather than optimistically ready. */
+  /** Readiness/metrics state: the probe is assigned once the pool exists, below. Until then the replica is correctly reported unready. */
   const startedAt = Date.now();
-  let lastDatabaseOk = false;
-  let databaseProbe: () => Promise<boolean> = async () => false;
-
-  function observabilityInput(databaseOk: boolean): ObservabilityInput {
-    const { degraded, subsystems } = getRedisFanoutStatus();
-    const ch = getClickHouseReadiness();
-    return {
-      draining: isDraining(),
-      databaseOk,
-      redis: { degraded, subsystems },
-      analytics: { ready: ch.ready, attempts: ch.attempts, lastError: ch.lastError },
-      startedAt,
-      now: Date.now(),
-    };
-  }
-
-  /** Readiness — what an orchestrator may act on. Unlike `/health`, this can fail. */
-  app.get("/ready", async (c) => {
-    const databaseOk = await databaseProbe();
-    lastDatabaseOk = databaseOk;
-    // The gauge reads this rather than probing again, so a scrape stays cheap.
-    recordDatabaseProbe(databaseOk);
-    const payload = buildReadiness(observabilityInput(databaseOk));
-    return c.json(payload, payload.ready ? 200 : 503);
-  });
-
-  /** Prometheus scrape target, published through prom-client (see `shared/metrics.ts`). */
-  app.get("/metrics", async (c) => {
-    // Deliberately does not probe the database: a scrape must be cheap and must not fail because
-    // Postgres blipped. `noname_ready` reflects the most recent readiness probe instead.
-    return c.text(await renderMetrics(), 200, {
-      "Content-Type": registry.contentType,
-    });
-  });
+  const databaseProbe = createDatabaseProbe();
+  mountHealthRoutes(app, { probe: databaseProbe, startedAt });
 
   const databaseUrl = process.env.DATABASE_URL;
   if (!databaseUrl) {
@@ -303,7 +263,7 @@ export async function createApp(): Promise<Hono> {
     );
   }
   const db = createDatabase(databaseUrl);
-  databaseProbe = async () => {
+  databaseProbe.current = async () => {
     try {
       await db.execute(sql`select 1`);
       return true;
@@ -314,8 +274,7 @@ export async function createApp(): Promise<Hono> {
   };
   // Prime the state so `/metrics` is meaningful before the first readiness probe arrives, and so a
   // broken pool is visible in the logs at boot rather than only when a probe first fails.
-  lastDatabaseOk = await databaseProbe();
-  if (!lastDatabaseOk) {
+  if (!(await databaseProbe.current())) {
     console.warn(
       "[readiness] startup database probe failed; /ready will report unready until it recovers",
     );
