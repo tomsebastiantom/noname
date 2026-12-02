@@ -97,8 +97,10 @@ export function createAssetsService(storage: DocumentStorage): AssetDocumentServ
 
     async publish(orgId, documentId) {
       const existing = await requireAssetDocument(storage, orgId, documentId);
-      const published = (await storage.publishDocument(orgId, existing.id)) as unknown as AssetDTO;
-      publishDocumentEvent(AssetEvents.PUBLISHED, { orgId, id: published.id });
+      const published = (await storage.publishDocument(orgId, existing.id, {
+        topic: AssetEvents.PUBLISHED,
+        payload: { orgId, id: existing.id },
+      })) as unknown as AssetDTO;
       return published;
     },
   };

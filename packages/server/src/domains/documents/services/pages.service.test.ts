@@ -85,7 +85,9 @@ describe("pages.service events", () => {
     const existing = documentRow("page-existing", "page");
     existing.key = PAGE_KEY;
     existing.status = "draft";
-    const pages = createPagesService(pagesStorage({ page: existing }));
+    const storage = pagesStorage({ page: existing });
+    const publishDocument = vi.spyOn(storage, "publishDocument");
+    const pages = createPagesService(storage);
 
     await pages.upsertPage(ORG, PAGE_KEY, { layoutRef: "layout:2" });
 
@@ -94,11 +96,13 @@ describe("pages.service events", () => {
       id: existing.id,
       pageKey: PAGE_KEY,
     });
-    expect(publish).toHaveBeenCalledWith(PageEvents.PUBLISHED, {
-      orgId: ORG,
-      id: existing.id,
-      pageKey: PAGE_KEY,
-    });
+    // The publish event is no longer published inline: it is handed to the writer so it commits with the status flip, and the outbox relay publishes it.
+    expect(publishDocument).toHaveBeenCalledWith(
+      ORG,
+      existing.id,
+      expect.objectContaining({ topic: PageEvents.PUBLISHED }),
+    );
+    expect(publish).not.toHaveBeenCalledWith(PageEvents.PUBLISHED, expect.anything());
   });
 
   it("upsertPage publishes only updated when page is already published", async () => {

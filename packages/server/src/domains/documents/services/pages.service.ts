@@ -121,11 +121,10 @@ export function createPagesService(
         const updated = await storage.updateDocument(orgId, existing.id, data);
         publishDocumentEvent(PageEvents.UPDATED, { orgId, id: existing.id, pageKey });
         if (!isPublished(existing)) {
-          const published = (await storage.publishDocument(
-            orgId,
-            existing.id,
-          )) as unknown as PageDTO;
-          publishDocumentEvent(PageEvents.PUBLISHED, { orgId, id: existing.id, pageKey });
+          const published = (await storage.publishDocument(orgId, existing.id, {
+            topic: PageEvents.PUBLISHED,
+            payload: { orgId, id: existing.id, pageKey },
+          })) as unknown as PageDTO;
           return published;
         }
         return updated as unknown as PageDTO;
