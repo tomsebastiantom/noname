@@ -61,6 +61,10 @@ describe("createLayoutService publish", () => {
 
     await service.publish(ORG, "layout-1", null);
 
-    expect(storage.publishDocument).toHaveBeenCalledWith(ORG, "layout-1");
+    expect(storage.publishDocument).toHaveBeenCalledWith(
+      ORG,
+      "layout-1",
+      expect.objectContaining({ topic: "layout.published" }),
+    );
   });
 });

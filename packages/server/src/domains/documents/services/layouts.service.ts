@@ -1,3 +1,4 @@
+import { withWriteAudit } from "@noname/auth";
 import { LAYOUT_CATALOGUE_VERSION, type LayoutDefault, layoutEntry } from "@noname/layout-defaults";
 import {
   buildLayoutDataPatchPayload,
@@ -14,6 +15,7 @@ import type {
 import { ConflictError, ValidationError } from "../../../kernel/errors/domain-error";
 import { flushEvents } from "../../../platform/aggregate-root";
 import { LayoutDocument } from "../entity";
+import { LayoutEvents } from "../events";
 import { applyOverrides, deepClone } from "../merge";
 import { isPublished } from "../shared/document-status";
 import { requireLayoutDocument, requirePublishedLayout } from "./document-guards";
@@ -207,10 +209,36 @@ export function createLayoutService(storage: DocumentStorage): LayoutDocumentSer
       validateSpec(((existing.data ?? {}) as { spec?: Record<string, unknown> }).spec ?? {});
       validateLayoutMetadata(existing.data as Record<string, unknown>, { publishing: true });
 
-      const published = await storage.publishDocument(orgId, id);
-      const entity = toLayoutEntity(existing as LayoutDTO);
-      entity.publish(audit);
-      flushEvents(entity);
+      const layoutData = (existing.data ?? {}) as {
+        templateName?: string;
+        segment?: string;
+        version?: number;
+        spec?: Record<string, unknown>;
+      };
+      // The announcement commits with the status flip; the payload is the same one the entity used to apply (SRV-C-03).
+      const published = await storage.publishDocument(orgId, id, {
+        topic: LayoutEvents.PUBLISHED,
+        payload: audit
+          ? withWriteAudit(
+              {
+                id,
+                orgId,
+                templateName: layoutData.templateName,
+                segment: layoutData.segment,
+                version: layoutData.version,
+                spec: layoutData.spec,
+              },
+              audit,
+            )
+          : {
+              id,
+              orgId,
+              templateName: layoutData.templateName,
+              segment: layoutData.segment,
+              version: layoutData.version,
+              spec: layoutData.spec,
+            },
+      });
       if (audit) {
         await storage.recordDocumentOp({
           orgId,
