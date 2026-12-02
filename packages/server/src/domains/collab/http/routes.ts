@@ -106,13 +106,8 @@ export function registerCollabRoutes(routes: Hono, deps: CollabRoutesDeps): void
       return c.json({ error: "org required" }, 400);
     }
 
-    let body: { layoutDocumentId?: string; displayName?: unknown };
-    try {
-      body = await c.req.json<{ layoutDocumentId?: string; displayName?: unknown }>();
-    } catch (cause) {
-      noteSwallowed("collab.invalid-json-body", cause);
-      return c.json({ error: "Invalid JSON body" }, 400);
-    }
+    // A body that does not parse is answered by the error handler as a coded 400 (VALIDATION_ERROR).
+    const body = await c.req.json<{ layoutDocumentId?: string; displayName?: unknown }>();
 
     const layoutDocumentId = body.layoutDocumentId?.trim();
     if (!layoutDocumentId) {
@@ -159,17 +154,12 @@ export function registerCollabRoutes(routes: Hono, deps: CollabRoutesDeps): void
       return c.json({ error: "org required" }, 400);
     }
 
-    let body: { contentDocumentId?: string; fieldKey?: string; locale?: string };
-    try {
-      body = await c.req.json<{
-        contentDocumentId?: string;
-        fieldKey?: string;
-        locale?: string;
-      }>();
-    } catch (cause) {
-      noteSwallowed("collab.invalid-json-body", cause);
-      return c.json({ error: "Invalid JSON body" }, 400);
-    }
+    // A body that does not parse is answered by the error handler as a coded 400 (VALIDATION_ERROR).
+    const body = await c.req.json<{
+      contentDocumentId?: string;
+      fieldKey?: string;
+      locale?: string;
+    }>();
 
     const contentDocumentId = body.contentDocumentId?.trim();
     const fieldKey = body.fieldKey?.trim();

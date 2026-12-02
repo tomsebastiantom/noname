@@ -5,7 +5,6 @@ import { assertActingOrg } from "../../../../platform/acting-org";
 import { parseBody } from "../../../../platform/parse-body";
 import { notFound, ok } from "../../../../platform/respond";
 import { resolveRouteOrgId } from "../../../../platform/site-id";
-import { noteSwallowed } from "../../../../platform/swallowed";
 import { requireHumanPermission } from "../../../auth/http/middleware";
 import type { TenantSettingsService } from "../../../documents/ports";
 import { integrationIdSchema } from "../../integration-id";
@@ -73,13 +72,8 @@ export function registerIntegrationsNangoRoutes(
       return c.json({ error: "Invalid webhook signature" }, 401);
     }
 
-    let payload: unknown;
-    try {
-      payload = JSON.parse(rawBody) as unknown;
-    } catch (cause) {
-      noteSwallowed("integrations.nango-provider-webhook", cause);
-      return c.json({ error: "Invalid JSON body" }, 400);
-    }
+    // A body that does not parse is answered by the error handler as a coded 400.
+    const payload = JSON.parse(rawBody) as unknown;
 
     await service.handleProviderWebhook(payload);
     return ok(c, { received: true });
@@ -100,13 +94,8 @@ export function registerIntegrationsNangoRoutes(
       return c.json({ error: "Invalid webhook signature" }, 401);
     }
 
-    let payload: unknown;
-    try {
-      payload = JSON.parse(rawBody) as unknown;
-    } catch (cause) {
-      noteSwallowed("integrations.nango-oauth-webhook", cause);
-      return c.json({ error: "Invalid JSON body" }, 400);
-    }
+    // A body that does not parse is answered by the error handler as a coded 400.
+    const payload = JSON.parse(rawBody) as unknown;
 
     await service.handleOAuthWebhook(payload);
     return ok(c, { received: true });
