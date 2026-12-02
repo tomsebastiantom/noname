@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { ConflictError, NotFoundError, ValidationError } from "../../platform/domain-error";
+import { ConflictError, NotFoundError, ValidationError } from "../../kernel/errors/domain-error";
 import type { CreateFormInput } from "./ports";
 import { createFormsService } from "./service";
 import { memoryStorage } from "./test-storage";

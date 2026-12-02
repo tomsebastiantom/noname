@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
-import { StorageError } from "../../../platform/domain-error";
+import { StorageError } from "../../../kernel/errors/domain-error";
 import type { CommsContactStorage } from "../contacts";
 import type {
   CommsDeliveryDTO,

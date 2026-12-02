@@ -1,8 +1,8 @@
 import { reportExportStatusSchema, reportSpecSchema } from "@noname/contracts";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
+import { ConflictError } from "../../../kernel/errors/domain-error";
 import { parseContract } from "../../../kernel/http/parsed-response";
-import { ConflictError } from "../../../platform/domain-error";
 import {
   isPostgresUniqueViolation,
   translatePostgresError,

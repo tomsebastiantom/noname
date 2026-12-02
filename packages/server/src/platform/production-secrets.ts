@@ -1,4 +1,4 @@
-import { ServiceUnavailableError } from "./domain-error";
+import { ServiceUnavailableError } from "../kernel/errors/domain-error";
 
 /**
  * Production signing-secret assertion (security P0, B0).

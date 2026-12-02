@@ -1,7 +1,7 @@
 import { notificationRouteTable } from "@noname/contracts";
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
-import { DomainError } from "../../../platform/domain-error";
+import { DomainError } from "../../../kernel/errors/domain-error";
 import { createNotificationsRoutes } from "./api";
 
 /**

@@ -1,6 +1,10 @@
 import { eq } from "drizzle-orm";
 import type { Database } from "../../../../drizzle";
-import { NotFoundError, StorageError, ValidationError } from "../../../../platform/domain-error";
+import {
+  NotFoundError,
+  StorageError,
+  ValidationError,
+} from "../../../../kernel/errors/domain-error";
 import type { CreateProvisioningInput, ProvisioningRecord, ProvisioningStore } from "../ports";
 import { type ProvisioningState, tenantProvisioning } from "../schema";
 

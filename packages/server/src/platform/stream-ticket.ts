@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import type { FlagStreamTicket } from "@noname/contracts";
-import { ServiceUnavailableError } from "./domain-error";
+import { ServiceUnavailableError } from "../kernel/errors/domain-error";
 import { noteSwallowed } from "./swallowed";
 
 const TICKET_TTL_SEC = 60;

@@ -1,5 +1,5 @@
 import { MIN_AUDIENCE_SAMPLE_SIZE } from "@noname/contracts";
-import { ContractError } from "../../platform/domain-error";
+import { ContractError } from "../../kernel/errors/domain-error";
 import type { AudienceExperiencePerformanceBinding } from "../audiences/ports";
 import type { AudiencePerformanceReport } from "./ports";
 

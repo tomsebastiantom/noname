@@ -1,7 +1,7 @@
 import type { ToolsInput } from "@mastra/core/agent";
 import { Agent } from "@mastra/core/agent";
 import { SpanStatusCode, trace } from "@opentelemetry/api";
-import { ServiceUnavailableError, ValidationError } from "../../../platform/domain-error";
+import { ServiceUnavailableError, ValidationError } from "../../../kernel/errors/domain-error";
 import type { AIPipeline } from "../../ai-generation/ports";
 import { orchestrateSystemPrompt } from "../../ai-generation/prompts/orchestrate-system";
 import type { AnalyticsService } from "../../analytics/ports";

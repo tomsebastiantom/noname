@@ -2,7 +2,7 @@ import {
   ConflictError,
   NotFoundError,
   ServiceUnavailableError,
-} from "../../../platform/domain-error";
+} from "../../../kernel/errors/domain-error";
 import type {
   CreateProvisioningInput,
   ProvisioningRecord,

@@ -1,4 +1,4 @@
-import { ConflictError } from "../../platform/domain-error";
+import { ConflictError } from "../../kernel/errors/domain-error";
 import type {
   NewReleaseAttestation,
   RecordApprovalInput,

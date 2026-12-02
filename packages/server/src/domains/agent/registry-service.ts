@@ -10,7 +10,7 @@ import {
   ServiceUnavailableError,
   UnauthorizedError,
   ValidationError,
-} from "../../platform/domain-error";
+} from "../../kernel/errors/domain-error";
 import { recordAgentTokenRateLimited } from "../../platform/metrics";
 import { noteSwallowed } from "../../platform/swallowed";
 import { zitadelIssuer } from "../../platform/zitadel-issuer";

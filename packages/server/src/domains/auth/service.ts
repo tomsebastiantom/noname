@@ -1,5 +1,5 @@
+import { ServiceUnavailableError, ValidationError } from "../../kernel/errors/domain-error";
 import { mapWithConcurrency } from "../../platform/concurrency";
-import { ServiceUnavailableError, ValidationError } from "../../platform/domain-error";
 import { zitadelProjectId } from "../../platform/zitadel-project-id";
 import {
   idpIdForProvider,

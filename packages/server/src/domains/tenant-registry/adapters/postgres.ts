@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
-import { StorageError } from "../../../platform/domain-error";
+import { StorageError } from "../../../kernel/errors/domain-error";
 import type { TenantDirectoryEntry, TenantDirectoryStore, UpsertTenantInput } from "../ports";
 import { type TenantStatus, tenantDirectory } from "../schema";
 

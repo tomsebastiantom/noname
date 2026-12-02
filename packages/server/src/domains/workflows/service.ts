@@ -1,5 +1,5 @@
 import type { PermissionKey } from "@noname/auth";
-import { ConflictError, NotFoundError, ValidationError } from "../../platform/domain-error";
+import { ConflictError, NotFoundError, ValidationError } from "../../kernel/errors/domain-error";
 import { validateWorkflowDocument, type WorkflowDriver, type WorkflowIssue } from "./document";
 import type {
   ExportHandler,

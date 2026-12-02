@@ -1,4 +1,4 @@
-import { ConflictError, NotFoundError } from "../../platform/domain-error";
+import { ConflictError, NotFoundError } from "../../kernel/errors/domain-error";
 import type { CreateReleaseInput, ReleaseDTO, ReleaseService, ReleaseStore } from "./ports";
 import { validateCreateRelease } from "./validation";
 

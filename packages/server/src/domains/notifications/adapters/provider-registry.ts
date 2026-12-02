@@ -1,4 +1,4 @@
-import { ServiceUnavailableError } from "../../../platform/domain-error";
+import { ServiceUnavailableError } from "../../../kernel/errors/domain-error";
 
 /**
  * One adapter registry instead of a `switch` per channel.

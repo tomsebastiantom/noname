@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
-import { NotFoundError, ValidationError } from "../../../platform/domain-error";
+import { NotFoundError, ValidationError } from "../../../kernel/errors/domain-error";
 import { agentTokenGrants, registeredAgents } from "../schema";
 
 export interface RegisteredAgentRow {

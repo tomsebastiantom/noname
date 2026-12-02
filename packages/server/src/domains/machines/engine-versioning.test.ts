@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ValidationError } from "../../platform/domain-error";
+import { ValidationError } from "../../kernel/errors/domain-error";
 import { createMachineEngine } from "./engine";
 import type {
   MachineDefinition,

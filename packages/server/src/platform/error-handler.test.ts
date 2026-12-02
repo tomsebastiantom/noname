@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ValidationError } from "./domain-error";
+import { ValidationError } from "../kernel/errors/domain-error";
 import { handleDomainError } from "./error-handler";
 
 /**

@@ -1,4 +1,4 @@
-import { ConflictError, NotFoundError, ValidationError } from "../../platform/domain-error";
+import { ConflictError, NotFoundError, ValidationError } from "../../kernel/errors/domain-error";
 import type {
   ActivityTypeRegistry,
   DomainActivity,

@@ -1,4 +1,4 @@
-import { ServiceUnavailableError, ValidationError } from "../../../../platform/domain-error";
+import { ServiceUnavailableError, ValidationError } from "../../../../kernel/errors/domain-error";
 import type {
   AuthNamespace,
   AuthorizationCheckInput,

@@ -1,9 +1,9 @@
 import type { CommsProviderName } from "@noname/contracts";
 import { SpanStatusCode, trace } from "@opentelemetry/api";
 import { Worker } from "bullmq";
+import { NotFoundError, ServiceUnavailableError } from "../../kernel/errors/domain-error";
 import { BULLMQ_QUEUES } from "../../platform/bullmq-queues";
 import { registerBullmqWorker } from "../../platform/bullmq-workers";
-import { NotFoundError, ServiceUnavailableError } from "../../platform/domain-error";
 import { eventBus } from "../../platform/event-bus";
 import { getRedisConnection } from "../../platform/redis";
 import { noteSwallowed } from "../../platform/swallowed";

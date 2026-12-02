@@ -1,5 +1,5 @@
 import { PERMISSIONS, type PermissionKey } from "@noname/auth";
-import { DomainError } from "../../platform/domain-error";
+import { DomainError } from "../../kernel/errors/domain-error";
 import type { ExportHandler } from "./ports";
 
 /**

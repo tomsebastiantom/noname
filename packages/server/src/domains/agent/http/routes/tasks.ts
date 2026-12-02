@@ -1,9 +1,9 @@
 import { PERMISSIONS, type PermissionKey, writeAuditFromActor } from "@noname/auth";
 import { agentRouteTable, agentTaskRejectionDtoSchema } from "@noname/contracts";
 import type { Context, Hono } from "hono";
+import { ServiceUnavailableError, ValidationError } from "../../../../kernel/errors/domain-error";
 import { parseWire } from "../../../../kernel/http/parsed-response";
 import { created, ok } from "../../../../kernel/http/respond";
-import { ServiceUnavailableError, ValidationError } from "../../../../platform/domain-error";
 import { getOrgId } from "../../../../platform/org";
 import { requireHumanPermission } from "../../../auth/http/middleware";
 import type { AgentRegistryStorage } from "../../adapters/registry-postgres";

@@ -1,5 +1,5 @@
 import { canJoinTeamEditorSlot, canJoinTeamPublisherSlot, type StaffRole } from "@noname/auth";
-import { NotFoundError, ValidationError } from "../../../platform/domain-error";
+import { NotFoundError, ValidationError } from "../../../kernel/errors/domain-error";
 import type { ContentTeamScopePort } from "../../documents/adapters/content-scope";
 import type { DocumentStorage } from "../../documents/ports";
 import { normalizeCollectionSlug } from "../../documents/shared/document-collection";

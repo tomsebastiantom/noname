@@ -1,11 +1,11 @@
 import type { Queue } from "bullmq";
-import { injectTraceCarrier } from "../../platform/bullmq-trace";
 import {
   ConflictError,
   NotFoundError,
   ServiceUnavailableError,
   ValidationError,
-} from "../../platform/domain-error";
+} from "../../kernel/errors/domain-error";
+import { injectTraceCarrier } from "../../platform/bullmq-trace";
 import { broadcast, userTopic } from "../../platform/sse-manager";
 import type {
   CommsGateMode,

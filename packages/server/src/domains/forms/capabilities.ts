@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { PERMISSIONS } from "@noname/auth";
 import { z } from "zod";
-import { ValidationError } from "../../platform/domain-error";
+import { ValidationError } from "../../kernel/errors/domain-error";
 import type { CapabilityRegistry } from "../capabilities";
 import { FormEvents } from "./events";
 import type { FormSubmissionsService } from "./submissions.service";

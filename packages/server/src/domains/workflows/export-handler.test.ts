@@ -1,6 +1,6 @@
 import { PERMISSIONS } from "@noname/auth";
 import { describe, expect, it, vi } from "vitest";
-import { DomainError } from "../../platform/domain-error";
+import { DomainError } from "../../kernel/errors/domain-error";
 import { createWorkflowExportHandler } from "./export-handler";
 
 /**

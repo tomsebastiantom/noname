@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { ServiceUnavailableError, ValidationError } from "../../platform/domain-error";
+import { ServiceUnavailableError, ValidationError } from "../../kernel/errors/domain-error";
 import { noteSwallowed } from "../../platform/swallowed";
 
 const TICKET_TTL_SEC = 60;

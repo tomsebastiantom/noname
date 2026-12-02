@@ -1,5 +1,5 @@
 import { urlFromStorageKey } from "@noname/documents";
-import { ValidationError } from "../../../platform/domain-error";
+import { ValidationError } from "../../../kernel/errors/domain-error";
 import type { AssetDTO } from "../ports";
 
 export function validateAssetMime(mimeType: string): void {

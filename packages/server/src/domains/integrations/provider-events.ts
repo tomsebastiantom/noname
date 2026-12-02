@@ -9,7 +9,7 @@
  * matter how many integrations exist.
  */
 
-import { ConflictError } from "../../platform/domain-error";
+import { ConflictError } from "../../kernel/errors/domain-error";
 
 /** Nango-forwarded provider event, attributed to an org + connection. */
 export interface ProviderForwardedEvent {

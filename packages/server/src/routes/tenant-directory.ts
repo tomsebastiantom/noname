@@ -4,7 +4,7 @@ import { createTenantDirectoryDomain } from "../domains/tenant-registry";
 import { createTenantDirectoryPostgresStore } from "../domains/tenant-registry/adapters/postgres";
 import type { TenantDirectoryStore } from "../domains/tenant-registry/ports";
 import type { Database } from "../drizzle";
-import { ConflictError, NotFoundError } from "../platform/domain-error";
+import { ConflictError, NotFoundError } from "../kernel/errors/domain-error";
 import { readPurgeState } from "./tenant-purge-state";
 
 type DirectoryDeps = Parameters<typeof createTenantDirectoryDomain>[0];

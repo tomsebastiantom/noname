@@ -1,9 +1,9 @@
 import { PERMISSIONS } from "@noname/auth";
 import { contentRouteTable } from "@noname/contracts";
 import type { Hono } from "hono";
+import { ValidationError } from "../../../../kernel/errors/domain-error";
 import { parseWire } from "../../../../kernel/http/parsed-response";
 import { created, deleted, notFound, ok } from "../../../../kernel/http/respond";
-import { ValidationError } from "../../../../platform/domain-error";
 import { getOrgId } from "../../../../platform/org";
 import { auditFromContext, clientOpFromRequest } from "../../../../platform/request-audit";
 import { denyUnlessCollectionAccess, requireActorPermission } from "../../../auth/http/middleware";

@@ -13,7 +13,11 @@ import {
   toBase64Url,
   verifyBytes,
 } from "@noname/signing";
-import { ConflictError, ContractError, ServiceUnavailableError } from "../../platform/domain-error";
+import {
+  ConflictError,
+  ContractError,
+  ServiceUnavailableError,
+} from "../../kernel/errors/domain-error";
 import { noteSwallowed } from "../../platform/swallowed";
 
 /**

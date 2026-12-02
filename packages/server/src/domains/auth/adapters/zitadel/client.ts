@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fetchUserinfo as fetchUserinfoFromIssuer } from "@noname/auth";
-import { ServiceUnavailableError, UnauthorizedError } from "../../../../platform/domain-error";
+import { ServiceUnavailableError, UnauthorizedError } from "../../../../kernel/errors/domain-error";
 import { noteSwallowed } from "../../../../platform/swallowed";
 import { zitadelIssuer } from "../../../../platform/zitadel-issuer";
 import { zitadelLoginError } from "./errors";

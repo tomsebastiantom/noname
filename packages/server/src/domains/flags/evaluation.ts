@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { ValidationError } from "../../platform/domain-error";
+import { ValidationError } from "../../kernel/errors/domain-error";
 import { eventBus } from "../../platform/event-bus";
 import { noteSwallowed } from "../../platform/swallowed";
 import { sweepFlagEvaluations } from "./evaluation-retention";

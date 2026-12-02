@@ -1,7 +1,7 @@
 import type { PermissionKey } from "@noname/auth";
 import { PERMISSIONS } from "@noname/auth";
 import type { CapabilityContext } from "@noname/verticals";
-import { ConflictError, ValidationError } from "../../platform/domain-error";
+import { ConflictError, ValidationError } from "../../kernel/errors/domain-error";
 
 /**
  * The context type has one definition: `@noname/verticals` (RFC-CLEANUP-001). It is re-exported

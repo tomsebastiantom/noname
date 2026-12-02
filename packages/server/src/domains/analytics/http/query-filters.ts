@@ -1,5 +1,5 @@
 import type { Context } from "hono";
-import { ValidationError } from "../../../platform/domain-error";
+import { ValidationError } from "../../../kernel/errors/domain-error";
 
 const MAX_QUERY_LIMIT = 500;
 

@@ -1,6 +1,6 @@
 import type { LoginBrandingPatch } from "@noname/documents";
 import { overlayLoginBranding } from "@noname/documents";
-import { NotFoundError } from "../../platform/domain-error";
+import { NotFoundError } from "../../kernel/errors/domain-error";
 import { noteSwallowed } from "../../platform/swallowed";
 import type { AnalyticsService } from "../analytics/ports";
 import type {

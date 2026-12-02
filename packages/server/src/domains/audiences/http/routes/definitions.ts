@@ -7,9 +7,9 @@ import {
   experienceBindingInputSchema,
 } from "@noname/contracts";
 import { Hono } from "hono";
+import { DomainError } from "../../../../kernel/errors/domain-error";
 import { parseWire } from "../../../../kernel/http/parsed-response";
 import { created, error, ok } from "../../../../kernel/http/respond";
-import { DomainError } from "../../../../platform/domain-error";
 import { getOrgId, getUserId } from "../../../../platform/org";
 import { parseBody } from "../../../../platform/parse-body";
 import { denyUnless } from "../../../auth/http/middleware";

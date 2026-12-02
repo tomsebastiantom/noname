@@ -1,6 +1,6 @@
 import { type WriteAudit, withWriteAudit } from "@noname/auth";
+import { ConflictError } from "../../kernel/errors/domain-error";
 import { AggregateRoot } from "../../platform/aggregate-root";
-import { ConflictError } from "../../platform/domain-error";
 import { ContentEvents, LayoutEvents } from "./events";
 
 // Content document — extends AggregateRoot so it can collect domain events.

@@ -1,7 +1,7 @@
 import { flagsRouteTable } from "@noname/contracts";
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
-import { DomainError } from "../../../../platform/domain-error";
+import { DomainError } from "../../../../kernel/errors/domain-error";
 import { ORG_ID_KEY } from "../../../../platform/org";
 import { registerFlagEvaluateRoutes } from "./evaluate";
 

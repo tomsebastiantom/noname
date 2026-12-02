@@ -1,6 +1,6 @@
 import { plainTextToRichTextDocument } from "@noname/documents";
 import { describe, expect, it } from "vitest";
-import { ValidationError } from "../../../platform/domain-error";
+import { ValidationError } from "../../../kernel/errors/domain-error";
 import { createDocumentsService } from "../service";
 import { ASSET_ID, CATEGORY_ID, documentRow, mockStorage, ORG } from "../test-helpers";
 

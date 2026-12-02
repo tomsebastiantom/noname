@@ -1,7 +1,7 @@
 import { createTool } from "@mastra/core/tools";
 import { layoutSpecsEqual, normalizeLayoutSpec } from "@noname/documents";
 import { z } from "zod";
-import { StorageError } from "../../../../platform/domain-error";
+import { StorageError } from "../../../../kernel/errors/domain-error";
 import type { AuthorizationPort } from "../../../auth/ports";
 import type { LayoutCollabRoomManager } from "../../../collab";
 import { buildSpecPatchPayload } from "../../../documents/document-op-payload";

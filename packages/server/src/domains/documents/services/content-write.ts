@@ -1,4 +1,4 @@
-import { NotFoundError, ValidationError } from "../../../platform/domain-error";
+import { NotFoundError, ValidationError } from "../../../kernel/errors/domain-error";
 import { deepClone } from "../merge";
 import type { ContentTypeSchema, DocumentDTO, DocumentStorage } from "../ports";
 import { documentIdFromRef } from "../refs";

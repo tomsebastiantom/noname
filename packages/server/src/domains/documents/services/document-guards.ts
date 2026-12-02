@@ -1,4 +1,4 @@
-import { NotFoundError } from "../../../platform/domain-error";
+import { NotFoundError } from "../../../kernel/errors/domain-error";
 import type { DocumentDTO, DocumentStorage } from "../ports";
 import { isPublished } from "../shared/document-status";
 

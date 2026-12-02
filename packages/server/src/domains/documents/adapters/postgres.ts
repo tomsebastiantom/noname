@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, gte, inArray, or, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
-import { NotFoundError, StorageError } from "../../../platform/domain-error";
+import { NotFoundError, StorageError } from "../../../kernel/errors/domain-error";
 import { retryOnUniqueViolation } from "../../../platform/postgres-errors";
 import type {
   ContentSnapshotDTO,

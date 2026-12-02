@@ -1,8 +1,8 @@
 import { SpanStatusCode, trace } from "@opentelemetry/api";
 import { Worker } from "bullmq";
+import { ServiceUnavailableError } from "../../kernel/errors/domain-error";
 import { BULLMQ_QUEUES } from "../../platform/bullmq-queues";
 import { registerBullmqWorker } from "../../platform/bullmq-workers";
-import { ServiceUnavailableError } from "../../platform/domain-error";
 import { eventBus } from "../../platform/event-bus";
 import { webhookDeliveryOutcomes } from "../../platform/metrics";
 import { getRedisConnection } from "../../platform/redis";

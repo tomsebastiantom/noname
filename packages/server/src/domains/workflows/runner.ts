@@ -1,6 +1,6 @@
 import type { PermissionKey } from "@noname/auth";
 import { DEFAULT_RETRY_POLICY, retryDelayMs } from "@noname/retry";
-import { ContractError, DomainError } from "../../platform/domain-error";
+import { ContractError, DomainError } from "../../kernel/errors/domain-error";
 import { noteSwallowed } from "../../platform/swallowed";
 import {
   durationToMs,

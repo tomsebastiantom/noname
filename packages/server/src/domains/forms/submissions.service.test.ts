@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it } from "vitest";
-import { NotFoundError, ValidationError } from "../../platform/domain-error";
+import { NotFoundError, ValidationError } from "../../kernel/errors/domain-error";
 import type {
   FormSubmissionsRepository,
   NewSubmissionInput,

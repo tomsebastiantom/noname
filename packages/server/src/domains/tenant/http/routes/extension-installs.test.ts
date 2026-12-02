@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ConflictError } from "../../../../platform/domain-error";
+import { ConflictError } from "../../../../kernel/errors/domain-error";
 import { UnknownExtensionError } from "../../extension-install-service";
 import { registerExtensionInstallRoutes } from "./extension-installs";
 

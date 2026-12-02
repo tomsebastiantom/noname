@@ -1,6 +1,6 @@
 import { and, desc, eq, gte, lt, lte } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
-import { StorageError } from "../../../platform/domain-error";
+import { StorageError } from "../../../kernel/errors/domain-error";
 import { translatePostgresError } from "../../../platform/postgres-errors";
 import { validateTargeting } from "../flag-validation";
 import type { EvaluationRecord, FlagDTO, FlagStorage } from "../ports";

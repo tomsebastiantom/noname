@@ -2,7 +2,7 @@ import { PERMISSIONS } from "@noname/auth";
 import { scheduleRouteTable } from "@noname/contracts";
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
-import { DomainError } from "../../../platform/domain-error";
+import { DomainError } from "../../../kernel/errors/domain-error";
 import { createScheduleRoutes } from "./api";
 
 /**

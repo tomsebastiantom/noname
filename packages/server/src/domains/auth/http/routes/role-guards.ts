@@ -7,7 +7,7 @@ import {
   resolveRolesFromTokenPayload,
 } from "@noname/auth";
 import type { Context } from "hono";
-import { ValidationError } from "../../../../platform/domain-error";
+import { ValidationError } from "../../../../kernel/errors/domain-error";
 import { zitadelIssuer } from "../../../../platform/zitadel-issuer";
 import { zitadelProjectIdOrNull } from "../../../../platform/zitadel-project-id";
 import { requireAuthenticatedUser } from "../guards";

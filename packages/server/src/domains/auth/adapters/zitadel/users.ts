@@ -3,7 +3,7 @@ import {
   ConflictError,
   ServiceUnavailableError,
   ValidationError,
-} from "../../../../platform/domain-error";
+} from "../../../../kernel/errors/domain-error";
 import { getManagementToken, v2Request } from "./management";
 
 interface ZitadelUserRow {

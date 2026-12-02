@@ -1,4 +1,4 @@
-import { ConflictError, NotFoundError } from "../../../platform/domain-error";
+import { ConflictError, NotFoundError } from "../../../kernel/errors/domain-error";
 import { eventBus } from "../../../platform/event-bus";
 import { ContentTypeEvents } from "../events";
 import type { ContentTypeDocumentService, DocumentStorage } from "../ports";

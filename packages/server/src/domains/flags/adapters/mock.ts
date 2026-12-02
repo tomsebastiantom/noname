@@ -1,4 +1,4 @@
-import { NotFoundError } from "../../../platform/domain-error";
+import { NotFoundError } from "../../../kernel/errors/domain-error";
 import type { EvaluationRecord, FlagDTO, FlagStorage } from "../ports";
 
 export function createInMemoryFlagStorage(): FlagStorage {

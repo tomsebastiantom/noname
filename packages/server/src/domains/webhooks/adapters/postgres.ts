@@ -1,6 +1,6 @@
 import { and, desc, eq } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
-import { NotFoundError, StorageError } from "../../../platform/domain-error";
+import { NotFoundError, StorageError } from "../../../kernel/errors/domain-error";
 import type { WebhookOutboundDeliveryDTO, WebhookSubscriptionDTO } from "../ports";
 
 import { webhookOutboundDeliveries, webhookSubscriptions } from "../schema";

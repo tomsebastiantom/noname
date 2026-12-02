@@ -1,7 +1,7 @@
 import type { ClickHouseClient } from "@clickhouse/client";
 import { createClient } from "@clickhouse/client";
 import { coerceScalarString } from "@noname/shared";
-import { ServiceUnavailableError } from "../../../platform/domain-error";
+import { ServiceUnavailableError } from "../../../kernel/errors/domain-error";
 import type {
   AnalyticsEventDTO,
   AnalyticsGroupBy,

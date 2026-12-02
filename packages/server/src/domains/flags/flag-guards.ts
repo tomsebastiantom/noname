@@ -1,4 +1,4 @@
-import { NotFoundError } from "../../platform/domain-error";
+import { NotFoundError } from "../../kernel/errors/domain-error";
 import type { FlagDTO, FlagStorage } from "./ports";
 
 export async function requireFlag(

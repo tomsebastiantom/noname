@@ -1,4 +1,4 @@
-import { ValidationError } from "../../../platform/domain-error";
+import { ValidationError } from "../../../kernel/errors/domain-error";
 import type { ScopeDeps } from "./deps";
 import {
   ensureCollectionExists,

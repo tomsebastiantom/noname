@@ -1,6 +1,6 @@
 import { PERMISSIONS } from "@noname/auth";
 import { Hono } from "hono";
-import { NotFoundError } from "../../../platform/domain-error";
+import { NotFoundError } from "../../../kernel/errors/domain-error";
 import { getOrgId } from "../../../platform/org";
 import { denyUnless } from "../../auth/http/middleware";
 import { renderRecordBundle } from "../bundle";

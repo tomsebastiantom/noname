@@ -1,5 +1,5 @@
 import type { TraceDetail, TraceSpanDto, TraceSummaryDto } from "@noname/contracts";
-import { ServiceUnavailableError } from "../../platform/domain-error";
+import { ServiceUnavailableError } from "../../kernel/errors/domain-error";
 
 const DEFAULT_JAEGER_QUERY_URL = "http://localhost:16686";
 const DEFAULT_SERVICE = "noname-server";

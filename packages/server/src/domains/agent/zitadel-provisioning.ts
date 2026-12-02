@@ -1,7 +1,7 @@
 import * as nodeFs from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ServiceUnavailableError } from "../../platform/domain-error";
+import { ServiceUnavailableError } from "../../kernel/errors/domain-error";
 import { recordAgentKeyRotation } from "../../platform/metrics";
 import {
   type FetchLike,

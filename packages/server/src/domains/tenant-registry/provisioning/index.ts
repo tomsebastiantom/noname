@@ -1,4 +1,4 @@
-import { ServiceUnavailableError } from "../../../platform/domain-error";
+import { ServiceUnavailableError } from "../../../kernel/errors/domain-error";
 import { createPlatformOperatorRoutes, createTenantProvisioningRoutes } from "./http/api";
 import type { ProvisioningService, ProvisioningStore } from "./ports";
 import type { DirectoryPort, LayoutDefaultsResult } from "./service";

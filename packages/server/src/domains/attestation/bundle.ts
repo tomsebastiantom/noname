@@ -1,5 +1,5 @@
 import { DSSE_PAYLOAD_TYPE } from "@noname/signing";
-import { ValidationError } from "../../platform/domain-error";
+import { ValidationError } from "../../kernel/errors/domain-error";
 import type { ReleaseAttestationRecord } from "./ports";
 import { statementBytes } from "./statement";
 

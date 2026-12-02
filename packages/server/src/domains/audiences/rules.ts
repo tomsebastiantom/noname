@@ -1,4 +1,4 @@
-import { NotFoundError, ValidationError } from "../../platform/domain-error";
+import { NotFoundError, ValidationError } from "../../kernel/errors/domain-error";
 import type {
   ActivityTypeRegistry,
   AudienceCondition,

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { isPermissionKey } from "@noname/auth";
 import { and, asc, desc, eq, lte, sql } from "drizzle-orm";
 import type { Database } from "../../drizzle";
-import { StorageError } from "../../platform/domain-error";
+import { StorageError } from "../../kernel/errors/domain-error";
 import type { WorkflowDocument } from "./document";
 import type {
   CreateDefinitionInput,

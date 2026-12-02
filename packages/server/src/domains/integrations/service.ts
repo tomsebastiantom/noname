@@ -1,6 +1,6 @@
 import { type CommsProviderName, isCommsProviderName } from "@noname/contracts";
+import { NotFoundError, ServiceUnavailableError } from "../../kernel/errors/domain-error";
 import { injectTraceCarrier } from "../../platform/bullmq-trace";
-import { NotFoundError, ServiceUnavailableError } from "../../platform/domain-error";
 import { noteSwallowed } from "../../platform/swallowed";
 import type { TenantSettingsService } from "../documents/ports";
 import type { SecretsService } from "../secrets/ports";

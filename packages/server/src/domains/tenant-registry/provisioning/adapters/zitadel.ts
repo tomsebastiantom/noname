@@ -1,4 +1,4 @@
-import { ContractError, ServiceUnavailableError } from "../../../../platform/domain-error";
+import { ContractError, ServiceUnavailableError } from "../../../../kernel/errors/domain-error";
 import { zitadelAdminPat, zitadelProjectId } from "../../../../platform/zitadel-credentials";
 import { zitadelIssuer } from "../../../../platform/zitadel-issuer";
 

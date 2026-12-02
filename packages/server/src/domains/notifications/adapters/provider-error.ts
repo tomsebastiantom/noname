@@ -1,4 +1,4 @@
-import { DomainError } from "../../../platform/domain-error";
+import { DomainError } from "../../../kernel/errors/domain-error";
 
 /**
  * A provider rejected the send, or the transport to it failed.

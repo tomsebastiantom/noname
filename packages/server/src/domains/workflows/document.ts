@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ContractError } from "../../platform/domain-error";
+import { ContractError } from "../../kernel/errors/domain-error";
 import { validateTransformExpression } from "./expressions";
 
 /**

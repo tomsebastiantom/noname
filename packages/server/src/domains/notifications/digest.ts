@@ -10,7 +10,7 @@
  */
 import { and, inArray, isNull, lte, sql } from "drizzle-orm";
 import type { Database } from "../../drizzle";
-import { StorageError } from "../../platform/domain-error";
+import { StorageError } from "../../kernel/errors/domain-error";
 import type { NotifyInput } from "./ports";
 import { commsDigestBuffer } from "./schema";
 

@@ -1,5 +1,5 @@
 import { PERMISSIONS } from "@noname/auth";
-import { ValidationError } from "../../platform/domain-error";
+import { ValidationError } from "../../kernel/errors/domain-error";
 import { csvValue } from "../../platform/utils/csv";
 import type { ReportDataset, ReportSpec } from "./ports";
 

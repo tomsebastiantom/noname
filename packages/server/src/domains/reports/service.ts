@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { PermissionKey } from "@noname/auth";
-import { DomainError, NotFoundError } from "../../platform/domain-error";
+import { DomainError, NotFoundError } from "../../kernel/errors/domain-error";
 import { csvDocument } from "../../platform/utils/csv";
 import type {
   DatasetRegistry,

@@ -1,4 +1,4 @@
-import { ConflictError } from "./domain-error";
+import { ConflictError } from "../kernel/errors/domain-error";
 
 /** Postgres unique violation via drizzle-orm/postgres-js (DrizzleQueryError.cause.code). */
 export function isPostgresUniqueViolation(err: unknown): boolean {

@@ -1,5 +1,5 @@
 import { createSign } from "node:crypto";
-import { ServiceUnavailableError } from "../../../../platform/domain-error";
+import { ServiceUnavailableError } from "../../../../kernel/errors/domain-error";
 import { noteSwallowed } from "../../../../platform/swallowed";
 import { providerCall } from "../provider-call";
 import { ProviderSendError } from "../provider-error";

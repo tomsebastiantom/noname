@@ -2,7 +2,7 @@ import {
   ServiceUnavailableError,
   UnauthorizedError,
   ValidationError,
-} from "../../platform/domain-error";
+} from "../../kernel/errors/domain-error";
 import type { NotificationsStorage } from "./adapters/postgres";
 import { providerCall } from "./adapters/provider-call";
 import { applyCommsWebhookEvent } from "./adapters/webhooks/apply-event";

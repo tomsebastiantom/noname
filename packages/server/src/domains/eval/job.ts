@@ -17,7 +17,7 @@ import {
   reuseCachedRun,
 } from "@noname/eval";
 import { commerceMachineDefinitions } from "@noname/verticals/commerce/machines";
-import { ServiceUnavailableError } from "../../platform/domain-error";
+import { ServiceUnavailableError } from "../../kernel/errors/domain-error";
 import { recordEvalReuse } from "../../platform/metrics";
 import { zitadelIssuer } from "../../platform/zitadel-issuer";
 import type { EvidenceService } from "../evidence/ports";

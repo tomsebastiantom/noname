@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { ConflictError, NotFoundError, ValidationError } from "../../platform/domain-error";
+import { ConflictError, NotFoundError, ValidationError } from "../../kernel/errors/domain-error";
 import { createActivityTypeRegistry } from "./activity-registry";
 import type { ActivityTypeRegistry, AudienceCondition, DomainActivity } from "./activity-rules";
 import { isAudienceKey } from "./audience-key";

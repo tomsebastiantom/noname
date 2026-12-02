@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
-import { StorageError } from "../../../platform/domain-error";
+import { StorageError } from "../../../kernel/errors/domain-error";
 import {
   isPostgresUniqueViolation,
   translatePostgresError,

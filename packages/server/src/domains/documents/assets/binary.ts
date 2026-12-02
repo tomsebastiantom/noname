@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { ServiceUnavailableError } from "../../../platform/domain-error";
+import { ServiceUnavailableError } from "../../../kernel/errors/domain-error";
 import { type R2Config, r2ConfigFromEnv } from "../../../platform/r2";
 import { noteSwallowed } from "../../../platform/swallowed";
 import type { AssetVariant } from "../ports";

@@ -6,7 +6,7 @@ import {
   resolveFieldLabel,
   validateFormSubmission,
 } from "@noname/documents";
-import { NotFoundError, ValidationError } from "../../platform/domain-error";
+import { NotFoundError, ValidationError } from "../../kernel/errors/domain-error";
 import { noteSwallowed } from "../../platform/swallowed";
 import { csvDocument, csvValue } from "../../platform/utils/csv";
 import type {

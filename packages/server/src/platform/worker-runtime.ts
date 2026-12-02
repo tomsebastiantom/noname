@@ -1,4 +1,4 @@
-import { ServiceUnavailableError } from "./domain-error";
+import { ServiceUnavailableError } from "../kernel/errors/domain-error";
 
 function envFlagFrom(env: NodeJS.ProcessEnv, name: string, fallback: boolean): boolean {
   const raw = env[name];

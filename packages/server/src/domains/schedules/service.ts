@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { ConflictError, NotFoundError } from "../../platform/domain-error";
+import { ConflictError, NotFoundError } from "../../kernel/errors/domain-error";
 import {
   SCHEDULE_DEFINITIONS,
   type ScheduleDefinition,

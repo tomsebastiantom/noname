@@ -40,7 +40,7 @@ describe("shared", () => {
 
   it("DomainError types", async () => {
     const { ConflictError, NotFoundError, UnauthorizedError, ValidationError } = await import(
-      "./domain-error"
+      "../kernel/errors/domain-error"
     );
 
     const nf = new NotFoundError("User", "abc");
@@ -60,7 +60,7 @@ describe("shared", () => {
 
   it("handleDomainError maps DomainError to httpStatus", async () => {
     const { handleDomainError } = await import("./error-handler");
-    const { UnauthorizedError, ValidationError } = await import("./domain-error");
+    const { UnauthorizedError, ValidationError } = await import("../kernel/errors/domain-error");
     const json = vi.fn((_body: unknown, status: number) => new Response(null, { status }));
     const c = { json } as unknown as Context;
 

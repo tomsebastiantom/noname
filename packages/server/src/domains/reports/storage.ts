@@ -12,7 +12,7 @@ import {
   NotFoundError,
   ServiceUnavailableError,
   ValidationError,
-} from "../../platform/domain-error";
+} from "../../kernel/errors/domain-error";
 import { createS3Client, type R2Config, r2ConfigFromEnv } from "../../platform/r2";
 import { noteSwallowed } from "../../platform/swallowed";
 import type { ObjectStorage } from "./ports";

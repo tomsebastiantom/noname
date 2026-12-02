@@ -1,4 +1,4 @@
-import { ServiceUnavailableError, ValidationError } from "../../../../platform/domain-error";
+import { ServiceUnavailableError, ValidationError } from "../../../../kernel/errors/domain-error";
 import type { CommsCredentials } from "../../../secrets/ports";
 import type { EmailSenderPort, SendEmailInput } from "../../ports";
 import { sendViaProvider } from "../http";

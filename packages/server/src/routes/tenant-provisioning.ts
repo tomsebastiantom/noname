@@ -6,7 +6,7 @@ import { createTenantProvisioningDomain } from "../domains/tenant-registry/provi
 import { createTenantProvisioningStore } from "../domains/tenant-registry/provisioning/adapters/postgres";
 import { createZitadelProvisioner } from "../domains/tenant-registry/provisioning/adapters/zitadel";
 import type { Database } from "../drizzle";
-import { NotFoundError } from "../platform/domain-error";
+import { NotFoundError } from "../kernel/errors/domain-error";
 
 type ProvisioningDeps = Parameters<typeof createTenantProvisioningDomain>[0];
 

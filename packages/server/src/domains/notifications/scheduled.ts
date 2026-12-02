@@ -8,7 +8,7 @@
  */
 import { and, asc, eq, isNull, lte } from "drizzle-orm";
 import type { Database } from "../../drizzle";
-import { StorageError } from "../../platform/domain-error";
+import { StorageError } from "../../kernel/errors/domain-error";
 import type { NotifyInput } from "./ports";
 import { commsScheduled } from "./schema";
 

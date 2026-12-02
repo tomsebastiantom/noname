@@ -1,4 +1,4 @@
-import { ValidationError } from "../../platform/domain-error";
+import { ValidationError } from "../../kernel/errors/domain-error";
 
 /** Headers a caller may never set on a proxied request: they can retarget or corrupt the transport. */
 const FORBIDDEN_HEADERS = new Set([

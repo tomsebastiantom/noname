@@ -6,7 +6,7 @@ import {
   type RichTextNode,
 } from "@noname/documents";
 import { z } from "zod";
-import { ContractError } from "../../../platform/domain-error";
+import { ContractError } from "../../../kernel/errors/domain-error";
 import type { ContentTypeSchema, FieldDefinition } from "../ports";
 
 const ALL_NODE_TYPES = [...RICH_TEXT_BLOCK_NODES, ...RICH_TEXT_INLINE_NODES] as readonly string[];

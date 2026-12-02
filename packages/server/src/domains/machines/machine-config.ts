@@ -1,4 +1,4 @@
-import { ValidationError } from "../../platform/domain-error";
+import { ValidationError } from "../../kernel/errors/domain-error";
 import type { GuardDefinition, MachineDefinition, MachineState, MachineTransition } from "./ports";
 
 export interface NormalizedMachineState {

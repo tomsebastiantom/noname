@@ -9,7 +9,7 @@ import {
 } from "../domains/tenant-registry/purge-saga";
 import { tenantDirectory as tenantDirectoryTable } from "../domains/tenant-registry/schema";
 import type { Database } from "../drizzle";
-import { ConflictError } from "../platform/domain-error";
+import { ConflictError } from "../kernel/errors/domain-error";
 import { claimPurgeStep, readPurgeState, writePurgeState } from "./tenant-purge-state";
 
 type DirectoryEntry = { orgId: string; status: string; slug: string };

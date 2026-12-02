@@ -1,6 +1,6 @@
 import { createSign } from "node:crypto";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
-import { ContractError, DomainError } from "./domain-error";
+import { ContractError, DomainError } from "../kernel/errors/domain-error";
 import { noteSwallowed } from "./swallowed";
 
 /**

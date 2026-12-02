@@ -1,6 +1,6 @@
 import { LAYOUT_CATALOGUE_VERSION, type LayoutDefault, layoutEntry } from "@noname/layout-defaults";
+import { ConflictError, ValidationError } from "../../../kernel/errors/domain-error";
 import { flushEvents } from "../../../platform/aggregate-root";
-import { ConflictError, ValidationError } from "../../../platform/domain-error";
 import {
   buildLayoutDataPatchPayload,
   buildSpecPatchPayload,

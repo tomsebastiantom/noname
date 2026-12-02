@@ -1,5 +1,5 @@
 import { assign, createActor, createMachine } from "xstate";
-import { ConflictError, NotFoundError, ValidationError } from "../../platform/domain-error";
+import { ConflictError, NotFoundError, ValidationError } from "../../kernel/errors/domain-error";
 import { eventBus } from "../../platform/event-bus";
 import { postCommitHookFailures } from "../../platform/metrics";
 import { MachineEvents } from "./events";

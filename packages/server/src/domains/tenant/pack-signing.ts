@@ -1,6 +1,6 @@
 import { catalogPackSignatureInput, type SignedPack } from "@noname/auth";
 import { importPrivateKeyPkcs8, signBytes, toBase64Url } from "@noname/signing";
-import { ServiceUnavailableError } from "../../platform/domain-error";
+import { ServiceUnavailableError } from "../../kernel/errors/domain-error";
 
 /**
  * The build service's pack signer (EXT-02).

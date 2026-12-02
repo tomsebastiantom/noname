@@ -4,7 +4,7 @@ import {
   NotFoundError,
   StorageError,
   ValidationError,
-} from "../../platform/domain-error";
+} from "../../kernel/errors/domain-error";
 import type { CreateReleaseInput, ReleaseDTO, ReleaseState, ReleaseStore } from "./ports";
 import { createReleaseService } from "./service";
 

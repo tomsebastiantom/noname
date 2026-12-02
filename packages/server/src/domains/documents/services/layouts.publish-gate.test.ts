@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { ValidationError } from "../../../platform/domain-error";
+import { ValidationError } from "../../../kernel/errors/domain-error";
 import { documentRow, ORG } from "../test-helpers";
 import { createLayoutService } from "./layouts.service";
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { ConflictError, NotFoundError } from "../../kernel/errors/domain-error";
 import { runWithRequestContext } from "../../kernel/http/request-context";
-import { ConflictError, NotFoundError } from "../../platform/domain-error";
 import type { EvidenceAuditInput, EvidenceService } from "../evidence/ports";
 import { createReleasePointerService } from "./pointer-service";
 import { memoryPointerStore } from "./pointer-test-helpers";

@@ -1,4 +1,4 @@
-import { ServiceUnavailableError } from "../../../platform/domain-error";
+import { ServiceUnavailableError } from "../../../kernel/errors/domain-error";
 import type { EvidenceService } from "../../evidence/ports";
 import {
   CREDENTIAL_ACTION_VALUES,
