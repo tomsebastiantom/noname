@@ -147,6 +147,7 @@ import {
   startMachineTransitionRelay,
 } from "./routes/metrics-collectors";
 import { createPlatformCredentials, mountPlatformAuditRoutes } from "./routes/platform-audit";
+import { mountPlatformTenantRoutes } from "./routes/platform-tenants";
 import { mountWebhookRoutes } from "./routes/webhooks";
 
 /**
@@ -1051,10 +1052,11 @@ export async function createApp(): Promise<Hono> {
     },
   });
 
-  app.route("/api/platform/operators", tenantProvisioning.operatorRoutes);
-  app.route("/api/platform/schedules", schedules.routes);
-  app.route("/api/platform/tenants", tenantProvisioning.routes);
-  app.route("/api/platform/tenants", tenantDirectory.routes);
+  mountPlatformTenantRoutes(app, {
+    provisioner: tenantProvisioning,
+    directory: tenantDirectory,
+    schedules,
+  });
 
   const isExtensionInstalled = async (orgId: string, extension: string): Promise<boolean> => {
     try {
