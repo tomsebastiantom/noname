@@ -1,6 +1,6 @@
 import type { Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
-import { ConflictError, DomainError } from "./domain-error";
+import { ConflictError, DomainError, ValidationError } from "./domain-error";
 import { isPostgresUniqueViolation } from "./postgres-errors";
 
 export function handleDomainError(err: unknown, c: Context): Response | null {
@@ -18,5 +18,21 @@ export function handleDomainError(err: unknown, c: Context): Response | null {
       conflict.httpStatus as ContentfulStatusCode,
     );
   }
+  // A body that did not parse is the caller's mistake: `c.req.json()` raises JSON.parse's SyntaxError before any route-level validation can
+  // run, so fifty-nine routes answered 500 for it while three caught it by hand.
+  if (isMalformedJsonBody(err)) {
+    const invalid = new ValidationError("body", "malformed JSON");
+    return c.json(
+      { error: invalid.message, code: invalid.code, details: invalid.details },
+      invalid.httpStatus as ContentfulStatusCode,
+    );
+  }
   return null;
+}
+
+/** `JSON.parse` and nothing else: a syntax error raised while reading the request body. */
+function isMalformedJsonBody(err: unknown): boolean {
+  if (!(err instanceof SyntaxError)) return false;
+  // `JSON.parse`'s own message names the parse; other SyntaxErrors do not.
+  return /JSON/i.test(err.message);
 }
