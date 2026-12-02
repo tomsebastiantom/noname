@@ -1,3 +1,4 @@
+import type { Observation } from "./observation";
 /**
  * Eval types — the contract every check and observer shares.
  *
@@ -108,13 +109,8 @@ export type AssertionConfig = {
 export type EvalFailureKind = "http" | "timeout" | "network" | "invalid-json";
 
 /** The only I/O surface checks are allowed to use. */
-export type EvalClient = {
-  getJson<T>(
-    path: string,
-  ): Promise<
-    { ok: true; data: T } | { ok: false; status: number; error: string; kind: EvalFailureKind }
-  >;
-};
+/** The seam a check observes through — see `Observation`. Re-exported here so the check context needs one import. */
+export type EvalClient = Observation;
 
 /** What a check needs to be planned: observers it requires, and ids it may emit. */
 export type CheckNeed = "api" | "browser" | "manifest";
@@ -165,7 +161,7 @@ export type ManifestObservation = {
 };
 
 export type CheckContext = {
-  client: EvalClient;
+  client: Observation;
   tenantSlug: string;
   /** Local machine definition files — the source of truth the DB must match. */
   machinesDir: string;

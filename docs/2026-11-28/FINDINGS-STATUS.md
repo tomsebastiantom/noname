@@ -815,15 +815,15 @@ rather than for a reason.
 
 ## 48. Where the pack stands (generated)
 
-124 of 190 findings are fixed, 61 are partial with a named remainder, 5 are open, and none is unverified. This section is regenerated from `AUDIT-STATUS.json` by `scripts/build-closeout-sections.mjs` — the numbers are computed, not typed.
+125 of 190 findings are fixed, 61 are partial with a named remainder, 4 are open, and none is unverified. This section is regenerated from `AUDIT-STATUS.json` by `scripts/build-closeout-sections.mjs` — the numbers are computed, not typed.
 
 | Severity | Total | Fixed | Partial | Open |
 |---|---|---|---|---|
 | S1 | 37 | 23 | 11 | 3 |
-| S2 | 94 | 62 | 30 | 2 |
+| S2 | 94 | 63 | 30 | 1 |
 | S3 | 54 | 34 | 20 | 0 |
 | S4 | 5 | 5 | 0 | 0 |
-| **total** | **190** | **124** | **61** | **5** |
+| **total** | **190** | **125** | **61** | **4** |
 
 ### S1 (3 open, 11 partial)
 
@@ -878,11 +878,11 @@ AUTH-02, AUTH-08, BSDK-10, CAT-02, CAT-03, CAT-04, CAT-05, CAT-06, CAT-07, CLI-0
 
 ### Also open, and why
 
-5 rows are open outright: `EVAL-03`, `SRV-C-01`, `SRV-C-06`, `SRV-CM-03`, `WRK-01`. Each is either a whole change (`EVAL-03`, `SRV-C-01`, `SRV-EX-11`, `CLI-04`), a safety item (`WRK-01`, `SRV-ID-02`), or an install/decision gate listed above.
+4 rows are open outright: `SRV-C-01`, `SRV-C-06`, `SRV-CM-03`, `WRK-01`. Each is either a whole change (`EVAL-03`, `SRV-C-01`, `SRV-EX-11`, `CLI-04`), a safety item (`WRK-01`, `SRV-ID-02`), or an install/decision gate listed above.
 
 ## 50. Grouping the remaining work (generated)
 
-66 rows remain unfixed (61 partial, 5 open). They are not 66 independent jobs: they cluster by shared mechanism, and a cluster can often be closed in one round because the design decision and the test shape are the same.
+65 rows remain unfixed (61 partial, 4 open). They are not 65 independent jobs: they cluster by shared mechanism, and a cluster can often be closed in one round because the design decision and the test shape are the same.
 
 | Cluster | Rows | Members |
 |---|---|---|
