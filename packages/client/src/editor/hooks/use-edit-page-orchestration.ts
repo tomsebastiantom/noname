@@ -14,7 +14,7 @@ import { useContentDraft } from "./use-content-draft";
 import { useDocumentActivity } from "./use-document-activity";
 import { useEditorHistory } from "./use-editor-history";
 import { useEditorPersistence } from "./use-editor-persistence";
-import { editorShellStore, useEditorSessionData } from "./use-editor-session-data";
+import { useEditorSessionData } from "./use-editor-session-data";
 import { useEditorShellConfig } from "./use-editor-shell-config";
 import { useElementMutations } from "./use-element-mutations";
 import { useLayoutDraft } from "./use-layout-draft";
@@ -240,49 +240,51 @@ export function useEditPageOrchestration({
     },
   );
 
-  const { sessionData, sessionActions, editorActionHandlers } = useEditorSessionData({
-    templateName,
-    pageContentRef,
-    registry,
-    shellLabels,
-    previewSpec,
-    storedSpec,
-    selection,
-    setSelection,
-    pendingAdd,
-    contentDraft,
-    dirty,
-    draftStatus: draft?.status ?? null,
-    canPublish,
-    chromeError: persistence.saveError ?? loadError ?? contentDraft.loadError ?? layoutCollab.error,
-    saveSuccess: persistence.saveSuccess,
-    saveConflict: persistence.saveConflict,
-    lastActivity,
-    history,
-    collabEnabled,
-    layoutCollab,
-    layoutDocumentId: draft?.layoutId ?? null,
-    stageAdd: mutations.stageAdd,
-    handleStoredChange: mutations.handleStoredChange,
-    patchPendingProps: mutations.patchPendingProps,
-    handleSave: persistence.handleSave,
-    handlePublish: persistence.handlePublish,
-    handleDiscard: persistence.handleDiscard,
-    handleRefreshConflict: persistence.handleRefreshConflict,
-    cancelPendingAdd: mutations.cancelPendingAdd,
-    handleDelete: mutations.handleDelete,
-    handleDuplicate: mutations.handleDuplicate,
-    handleReorder: mutations.handleReorder,
-    isStoredElement: mutations.isStoredElement,
-    reportCollabPointerMove,
-    reloadLayoutAfterAgentPatch,
-    applyAgentRevertedLayoutSpec,
-    exitEditMode: useCallback(() => {
-      const url = new URL(window.location.href);
-      url.searchParams.delete("edit");
-      window.location.replace(url.pathname + url.search + url.hash);
-    }, []),
-  });
+  const { sessionData, sessionActions, editorActionHandlers, editorShellStore } =
+    useEditorSessionData({
+      templateName,
+      pageContentRef,
+      registry,
+      shellLabels,
+      previewSpec,
+      storedSpec,
+      selection,
+      setSelection,
+      pendingAdd,
+      contentDraft,
+      dirty,
+      draftStatus: draft?.status ?? null,
+      canPublish,
+      chromeError:
+        persistence.saveError ?? loadError ?? contentDraft.loadError ?? layoutCollab.error,
+      saveSuccess: persistence.saveSuccess,
+      saveConflict: persistence.saveConflict,
+      lastActivity,
+      history,
+      collabEnabled,
+      layoutCollab,
+      layoutDocumentId: draft?.layoutId ?? null,
+      stageAdd: mutations.stageAdd,
+      handleStoredChange: mutations.handleStoredChange,
+      patchPendingProps: mutations.patchPendingProps,
+      handleSave: persistence.handleSave,
+      handlePublish: persistence.handlePublish,
+      handleDiscard: persistence.handleDiscard,
+      handleRefreshConflict: persistence.handleRefreshConflict,
+      cancelPendingAdd: mutations.cancelPendingAdd,
+      handleDelete: mutations.handleDelete,
+      handleDuplicate: mutations.handleDuplicate,
+      handleReorder: mutations.handleReorder,
+      isStoredElement: mutations.isStoredElement,
+      reportCollabPointerMove,
+      reloadLayoutAfterAgentPatch,
+      applyAgentRevertedLayoutSpec,
+      exitEditMode: useCallback(() => {
+        const url = new URL(window.location.href);
+        url.searchParams.delete("edit");
+        window.location.replace(url.pathname + url.search + url.hash);
+      }, []),
+    });
 
   return {
     editorShellStore,

@@ -13,8 +13,6 @@ import { editorHandlers } from "../registry";
 import type { EditorShellLabels } from "../schemas/components";
 import type { AgentTargetField, EditorSessionActions, EditorSessionData } from "./editor-session";
 
-export const editorShellStore = createStateStore({});
-
 export interface EditorSessionHistory {
   canUndo: boolean;
   canRedo: boolean;
@@ -116,6 +114,8 @@ export function useEditorSessionData({
   applyAgentRevertedLayoutSpec: (spec: Spec) => void;
   exitEditMode: () => void;
 }>) {
+  // One store per mounted editor: a module-level store kept the previous page's shell state and leaked it into the next edit (CLI-06).
+  const [shellStore] = useState(() => createStateStore({}));
   const [agentTargetField, setAgentTargetField] = useState<AgentTargetField | null>(null);
 
   const handleContentFieldChange = useCallback(
@@ -252,11 +252,12 @@ export function useEditorSessionData({
   const editorActionHandlers = useMemo(
     () =>
       editorHandlers(
-        () => editorShellStore.set.bind(editorShellStore) as unknown as SetState,
-        () => editorShellStore.getSnapshot(),
+        () => shellStore.set.bind(shellStore) as unknown as SetState,
+        () => shellStore.getSnapshot(),
       ),
-    [],
+    // The handlers close over this mount's store, so the memo is per store rather than per module (#CLI-06).
+    [shellStore],
   );
 
-  return { sessionData, sessionActions, editorActionHandlers };
+  return { sessionData, sessionActions, editorActionHandlers, editorShellStore: shellStore };
 }

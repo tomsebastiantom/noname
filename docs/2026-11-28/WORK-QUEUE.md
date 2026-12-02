@@ -64,7 +64,7 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 - [ ] **W-030 · `CLI-02`** — `ROUTE_TABLE` still has no permission field, and 22 admin components still pass permission literals (type-checked, but not derived from the table).
 - [ ] **W-031 · `CLI-03`** — the integrity and origin parts of the finding belong to the extension host: a remote still executes in the platform origin, `manifest.private.url` is still loaded as a module (now only after the pack signature check added for EXT-02), and no CSP exists on the storefront HTML.
 - [ ] **W-032 · `CLI-05`** — the admin **component registry** is still static (`platform/registry.ts` spreads `adminComponents`), so admin components remain in the initial graph even though the view does not; splitting that needs the registry to be composed per surface, which is the finding's larger half.
-- [ ] **W-033 · `CLI-06`** — Module-level `editorShellStore` plus per-mount stores remain; no bridge flags.
+- [ ] **W-033 · `CLI-06`** — the per-mount stores the row also names (the editor's layout and richtext drafts) still use module scope in the same way, and "no bridge flags" is unverified — both need the browser walk of two consecutive page edits to prove state does not leak between mounts, which is the acceptance test for this row.
 - [ ] **W-034 · `CLI-10`** — the title is still copied up — with a shared store the panel could write it, but moving ownership of the title is a UI decision about which component renders it.
 
 ### contracts + client boundary (3)
