@@ -30,6 +30,7 @@ import {
 
 /** `/api/edge/schema/:siteId` — the schema response is permission-projected and needs the caller's token. */
 
+import { DEFAULT_RETRY_POLICY, retryDelayMs, SINGLE_ATTEMPT_POLICY } from "@noname/retry";
 import { resolveProxyOrg } from "./resolve-proxy-org";
 import {
   shouldStripBodyOrg,
@@ -47,15 +48,16 @@ import {
  */
 async function fetchUpstream(target: string, init: RequestInit, method: string): Promise<Response> {
   const retryable = method === "GET" || method === "HEAD";
-  const attempts = retryable ? 3 : 1;
+  // Reads use the shared policy with a short base delay: the usual cause is the dev API restarting under a page load (SRV-EX-06).
+  const policy = retryable ? { ...DEFAULT_RETRY_POLICY, delayMs: 150 } : SINGLE_ATTEMPT_POLICY;
   let lastError: unknown;
-  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+  for (let attempt = 1; attempt <= policy.attempts; attempt += 1) {
     try {
       return await fetchWithTimeout(target, init);
     } catch (error) {
       lastError = error;
-      if (!retryable || attempt === attempts) throw error;
-      await new Promise((resolve) => setTimeout(resolve, 150 * attempt));
+      if (!retryable || attempt === policy.attempts) throw error;
+      await new Promise((resolve) => setTimeout(resolve, retryDelayMs(policy, attempt + 1)));
     }
   }
   throw lastError;

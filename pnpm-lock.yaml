@@ -407,6 +407,12 @@ importers:
         specifier: ^7.0.0
         version: 7.0.2
 
+  packages/retry:
+    devDependencies:
+      typescript:
+        specifier: ^7.0.0
+        version: 7.0.2
+
   packages/seeding:
     dependencies:
       '@noname/auth':
@@ -500,6 +506,9 @@ importers:
       '@noname/layout-defaults':
         specifier: workspace:*
         version: link:../layout-defaults
+      '@noname/retry':
+        specifier: workspace:*
+        version: link:../retry
       '@noname/shared':
         specifier: workspace:*
         version: link:../shared
@@ -682,6 +691,9 @@ importers:
       '@noname/http':
         specifier: workspace:*
         version: link:../http
+      '@noname/retry':
+        specifier: workspace:*
+        version: link:../retry
       '@noname/shared':
         specifier: workspace:*
         version: link:../shared

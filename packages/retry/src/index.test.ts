@@ -5,7 +5,7 @@ import {
   retryDelayMs,
   SINGLE_ATTEMPT_POLICY,
   toBullmqRetry,
-} from "./retry-policy";
+} from "./index";
 
 /**
  * `SRV-EX-06`: the retry numbers are named once. These pin the behaviour that the producers now share, especially the two properties the old literals did

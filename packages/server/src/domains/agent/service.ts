@@ -1,10 +1,6 @@
+import { DEFAULT_RETRY_POLICY, SINGLE_ATTEMPT_POLICY, toBullmqRetry } from "@noname/retry";
 import { flushEvents } from "../../platform/aggregate-root";
 import { injectTraceCarrier } from "../../platform/bullmq-trace";
-import {
-  DEFAULT_RETRY_POLICY,
-  SINGLE_ATTEMPT_POLICY,
-  toBullmqRetry,
-} from "../../platform/retry-policy";
 import { taskAuditRecord } from "../../platform/task-audit";
 import { AgentTask } from "./entity";
 import type { AgentService, AgentTaskStorage } from "./ports";

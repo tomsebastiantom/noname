@@ -1,10 +1,10 @@
+import { DEFAULT_RETRY_POLICY, toBullmqRetry } from "@noname/retry";
 import { Worker } from "bullmq";
 import { closeBullmqQueue, getBullmqQueue } from "../../../platform/bullmq-queue";
 import { BULLMQ_QUEUES } from "../../../platform/bullmq-queues";
 import { injectTraceCarrier } from "../../../platform/bullmq-trace";
 import { registerBullmqWorker } from "../../../platform/bullmq-workers";
 import { getRedisConnection } from "../../../platform/redis";
-import { DEFAULT_RETRY_POLICY, toBullmqRetry } from "../../../platform/retry-policy";
 import { workerConcurrency, workersEnabled } from "../../../platform/worker-runtime";
 import type { ProvisioningService } from "./ports";
 

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { DEFAULT_RETRY_POLICY, toBullmqRetry } from "@noname/retry";
 import { injectTraceCarrier } from "../../platform/bullmq-trace";
-import { DEFAULT_RETRY_POLICY, toBullmqRetry } from "../../platform/retry-policy";
 import { noteSwallowed } from "../../platform/swallowed";
 import type { TenantSettingsService } from "../documents/ports";
 import type { CatalogBuildStore } from "./adapters/build-store";

@@ -81,7 +81,8 @@
     "y-protocols": "^1.0.7",
     "yjs": "^13.6.32",
     "zod": "^4.4.3",
-    "@noname/http": "workspace:*"
+    "@noname/http": "workspace:*",
+    "@noname/retry": "workspace:*"
   },
   "devDependencies": {
     "@noname/fixtures": "workspace:*",

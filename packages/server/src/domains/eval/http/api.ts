@@ -1,5 +1,6 @@
 import { PERMISSIONS } from "@noname/auth";
 import type { AssertionConfig, EvalGateResult } from "@noname/eval";
+import { DEFAULT_RETRY_POLICY, toBullmqRetry } from "@noname/retry";
 import { Hono } from "hono";
 import { z } from "zod";
 import { getBullmqQueue } from "../../../platform/bullmq-queue";
@@ -8,7 +9,6 @@ import { injectTraceCarrier } from "../../../platform/bullmq-trace";
 import { recordEvalReuse } from "../../../platform/metrics";
 import { getOrgId } from "../../../platform/org";
 import { ok } from "../../../platform/respond";
-import { DEFAULT_RETRY_POLICY, toBullmqRetry } from "../../../platform/retry-policy";
 import { noteSwallowed } from "../../../platform/swallowed";
 import { denyUnless } from "../../auth/http/middleware";
 import type { CapabilityRegistry } from "../../capabilities";

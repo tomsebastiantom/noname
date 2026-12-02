@@ -1,6 +1,6 @@
+import { PATIENT_RETRY_POLICY, toBullmqRetry } from "@noname/retry";
 import { closeBullmqQueue, getBullmqQueue } from "../../platform/bullmq-queue";
 import { BULLMQ_QUEUES } from "../../platform/bullmq-queues";
-import { PATIENT_RETRY_POLICY, toBullmqRetry } from "../../platform/retry-policy";
 import type { WebhookOutboundJobData } from "./ports";
 
 export function getWebhookOutboundQueue() {

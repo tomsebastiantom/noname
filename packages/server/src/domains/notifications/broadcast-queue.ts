@@ -1,6 +1,6 @@
+import { DEFAULT_RETRY_POLICY, toBullmqRetry } from "@noname/retry";
 import { closeBullmqQueue, getBullmqQueue } from "../../platform/bullmq-queue";
 import { BULLMQ_QUEUES } from "../../platform/bullmq-queues";
-import { DEFAULT_RETRY_POLICY, toBullmqRetry } from "../../platform/retry-policy";
 
 /** RFC-COMMS-004 §3 — one job per queued broadcast; the worker drains it in batches. */
 export interface BroadcastJobData {

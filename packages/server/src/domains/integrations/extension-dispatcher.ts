@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { PATIENT_RETRY_POLICY, toBullmqRetry } from "@noname/retry";
 import { Worker } from "bullmq";
 import { getBullmqQueue } from "../../platform/bullmq-queue";
 import { BULLMQ_QUEUES } from "../../platform/bullmq-queues";
@@ -7,7 +8,6 @@ import { registerBullmqWorker } from "../../platform/bullmq-workers";
 import { ServiceUnavailableError, ValidationError } from "../../platform/domain-error";
 import type { EventSubscriber } from "../../platform/event-bus";
 import { getRedisConnection } from "../../platform/redis";
-import { PATIENT_RETRY_POLICY, toBullmqRetry } from "../../platform/retry-policy";
 import { signOutboundWebhook } from "../../platform/webhook-signing";
 import { workerConcurrency, workersEnabled } from "../../platform/worker-runtime";
 import { PROVIDER_EVENT_RECEIVED, type ProviderForwardedEvent } from "./provider-events";
