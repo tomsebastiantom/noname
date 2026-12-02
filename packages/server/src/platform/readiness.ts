@@ -1,3 +1,4 @@
+import { noteSwallowed } from "./swallowed";
 /**
  * Readiness probes registered by the domain that owns the dependency (SRV-C-07).
  *
@@ -20,7 +21,8 @@ export function readinessOf(name: string): { ready: boolean; attempts?: number }
   if (!probe) return { ready: false, attempts: 0 };
   try {
     return probe();
-  } catch {
+  } catch (cause) {
+    noteSwallowed("platform.readiness", cause);
     return { ready: false, attempts: 0 };
   }
 }

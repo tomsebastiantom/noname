@@ -1,4 +1,5 @@
 import { ServiceUnavailableError } from "./domain-error";
+import { noteSwallowed } from "./swallowed";
 
 /**
  * Connection options derived from `REDIS_URL`.
@@ -80,7 +81,8 @@ function decodeComponent(value: string): string | undefined {
   if (!value) return undefined;
   try {
     return decodeURIComponent(value);
-  } catch {
+  } catch (cause) {
+    noteSwallowed("platform.redis-credential-escape", cause);
     // A malformed escape is still a usable literal; refusing to start would be worse than a
     // credential that fails to authenticate loudly.
     return value;

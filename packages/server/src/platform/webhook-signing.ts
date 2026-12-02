@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { noteSwallowed } from "./swallowed";
 
 /** Standard Webhooks–compatible signing (v1, base64 HMAC-SHA256). */
 export function signOutboundWebhook(
@@ -38,7 +39,8 @@ export function verifyOutboundWebhook(
   if (actual.length !== expected.length) return false;
   try {
     return timingSafeEqual(Buffer.from(actual), Buffer.from(expected));
-  } catch {
+  } catch (cause) {
+    noteSwallowed("platform.webhook-signature", cause);
     return false;
   }
 }

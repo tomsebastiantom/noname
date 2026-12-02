@@ -1,4 +1,5 @@
 import { S3Client } from "@aws-sdk/client-s3";
+import { noteSwallowed } from "./swallowed";
 
 /**
  * One owner for the S3-compatible bucket configuration (Cloudflare R2 in production, s3rver in
@@ -57,7 +58,8 @@ export function createS3Client(cfg: R2Config): S3Client {
     (() => {
       try {
         return new URL(cfg.endpoint).hostname;
-      } catch {
+      } catch (cause) {
+        noteSwallowed("platform.r2-key", cause);
         return "";
       }
     })(),

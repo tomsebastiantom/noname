@@ -1,5 +1,6 @@
 import type { SSEStreamingApi } from "hono/streaming";
 import { createRedisFanout, type RedisFanout } from "./redis-fanout";
+import { noteSwallowed } from "./swallowed";
 
 const CHANNEL = "noname:sse";
 
@@ -46,7 +47,8 @@ function deliverLocal(topic: Topic, data: Record<string, unknown>): void {
   for (const stream of streams.values()) {
     try {
       stream.writeSSE({ data: payload });
-    } catch {
+    } catch (cause) {
+      noteSwallowed("platform.sse-write", cause);
       // Stream closed — cleanup handled by onAbort
     }
   }
@@ -71,7 +73,8 @@ export function initSseManager(): void {
       let msg: FanoutMessage;
       try {
         msg = JSON.parse(raw) as FanoutMessage;
-      } catch {
+      } catch (cause) {
+        noteSwallowed("platform.sse-message", cause);
         return; // not a message of ours; nothing to do
       }
       // Fails closed by design. A message without a topic cannot be routed, and the alternatives are

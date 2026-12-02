@@ -1,6 +1,7 @@
 import { createSign } from "node:crypto";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { ContractError, DomainError } from "./domain-error";
+import { noteSwallowed } from "./swallowed";
 
 /**
  * ZITADEL service-account credentials and OAuth token exchange.
@@ -53,7 +54,8 @@ async function tokenError(prefix: string, response: Response): Promise<ZitadelTo
     const parsed = JSON.parse(text) as { error?: unknown; error_description?: unknown };
     if (typeof parsed.error === "string") errorCode = parsed.error;
     if (typeof parsed.error_description === "string") description = parsed.error_description;
-  } catch {
+  } catch (cause) {
+    noteSwallowed("platform.zitadel-error-body", cause);
     // Non-JSON error body; keep the status only.
   }
   return new ZitadelTokenError(

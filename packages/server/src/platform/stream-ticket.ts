@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import type { FlagStreamTicket } from "@noname/contracts";
 import { ServiceUnavailableError } from "./domain-error";
+import { noteSwallowed } from "./swallowed";
 
 const TICKET_TTL_SEC = 60;
 
@@ -57,7 +58,8 @@ export function verifyStreamTicket(ticket: string): StreamTicketPayload | null {
       return null;
     }
     return parsed;
-  } catch {
+  } catch (cause) {
+    noteSwallowed("platform.stream-ticket", cause);
     return null;
   }
 }
