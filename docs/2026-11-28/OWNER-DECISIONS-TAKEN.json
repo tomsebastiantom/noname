@@ -71,6 +71,15 @@
         "precedent": "The outbox pattern is for messages that must not be lost; high-volume telemetry belongs to a stream or a sampled pipeline (transactional outbox guidance: https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/transactional-outbox.html).",
         "guard": "`domains/flags/evaluation.test.ts` asserts the allowlist is exactly `flag.evaluated`, so a future publisher cannot reuse the exclusion silently.",
         "cost": "A telemetry event can be lost on a crash. Accepted: it is an observation, not a state transition, and losing one changes no stored state."
+      },
+      "durableRowGates": {
+        "decided": "2026-12-02",
+        "basis": "standing authorised judgement implementing the decision's intent (no message lost) without adding a second durability mechanism",
+        "decision": "Families whose row already records the state change publish their events gated on the marker that the database decided — no outbox. Today: comms (7 sites: `if (confirmed)` for ENQUEUED, `if (transitioned)` for SENT/FAILED), machines (its own outbox), webhooks and integrations (receipt status).",
+        "reason": "An outbox exists to stop a state change and its announcement from diverging. Where the row *is* the state and the event is a hint about it, a crash loses a notification, not a state — and a second durability mechanism would add a writer, a table and a relay to protect nothing.",
+        "precedent": "The same rule this pack has applied since the comms relay: the durable row decides whether the event goes out (Spring Modulith's event publication registry makes the same distinction).",
+        "guard": "`domains/notifications/event-gating.test.ts` asserts every `CommsEvents` publish in the comms code sits behind `if (confirmed)` or `if (transitioned)`, so an ungated publish cannot be added.",
+        "cost": "A crash between the marker and the publish loses the event. Accepted and bounded: the row records the outcome, so a consumer can read it."
       }
     },
     {
