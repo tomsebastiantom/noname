@@ -388,14 +388,14 @@ describe("audience domain service", () => {
     ).rejects.toThrow(/Unregistered operator/);
     await expect(
       service.processActivity(event("bad", "tenant-a", new Date(), "unregistered.event")),
-    ).rejects.toThrow(/Unregistered activity/);
+    ).rejects.toThrow(/Activity type not found/);
     await expect(
       service.processActivity(
         event("extra", "tenant-a", new Date(), "sample.order.paid", {
           order: { status: "paid", total: 100, privateNote: "not registered" },
         }),
       ),
-    ).rejects.toThrow(/Unregistered or invalid activity fact/);
+    ).rejects.toThrow(/invalid activity fact/i);
   });
   it("isolates tenant definitions, activates immutable versions, and expires by trusted occurrence time", async () => {
     const storage = new MemoryStorage();

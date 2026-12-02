@@ -1,6 +1,6 @@
 import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
-import { StorageError } from "../../../platform/domain-error";
+import { ConflictError, StorageError } from "../../../platform/domain-error";
 import { translatePostgresError } from "../../../platform/postgres-errors";
 import type {
   AudienceDefinitionSummary,
@@ -304,7 +304,7 @@ export function createPostgresAudienceStorage(db: Database): AudienceStorage {
           (row.subjectUserId !== (activity.subjectUserId ?? null) ||
             stableJson(row.facts) !== stableJson(activity.facts)))
       )
-        throw new Error("Activity ID was reused with different payload");
+        throw new ConflictError("Activity ID was reused with different payload");
       return { status: row.status as "pending" | "processed", inserted: !!inserted };
     },
     async activeVersions(orgId) {
@@ -595,7 +595,7 @@ export function createPostgresAudienceStorage(db: Database): AudienceStorage {
               activity.occurredAt.getTime() ||
             decision.verifiedUserId !== userId
           )
-            throw new Error("Activity ID was reused with different attribution payload");
+            throw new ConflictError("Activity ID was reused with different attribution payload");
           return { ...decisionDimensions(mapExperienceDecision(decision)), duplicate: true };
         }
         const [candidate] = await tx
@@ -660,7 +660,7 @@ export function createPostgresAudienceStorage(db: Database): AudienceStorage {
             activity.occurredAt.getTime() ||
           racedDecision.verifiedUserId !== userId
         )
-          throw new Error("Activity ID was reused with different attribution payload");
+          throw new ConflictError("Activity ID was reused with different attribution payload");
         return { ...decisionDimensions(mapExperienceDecision(racedDecision)), duplicate: true };
       });
     },
