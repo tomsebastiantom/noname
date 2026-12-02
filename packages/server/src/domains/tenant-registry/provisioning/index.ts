@@ -1,3 +1,4 @@
+import { ServiceUnavailableError } from "../../../platform/domain-error";
 import { createPlatformOperatorRoutes, createTenantProvisioningRoutes } from "./http/api";
 import type { ProvisioningService, ProvisioningStore } from "./ports";
 import type { DirectoryPort, LayoutDefaultsResult } from "./service";
@@ -45,8 +46,11 @@ export function createTenantProvisioningDomain(deps: {
     operatorRoutes: createPlatformOperatorRoutes({
       invite: async ({ email }) => {
         const orgId = process.env.PLATFORM_ORG_ID?.trim();
-        if (!orgId) throw new Error("PLATFORM_ORG_ID is required to create a platform operator");
-        if (!deps.provisioner) throw new Error("no provisioner configured");
+        if (!orgId)
+          throw new ServiceUnavailableError(
+            "PLATFORM_ORG_ID is required to create a platform operator",
+          );
+        if (!deps.provisioner) throw new ServiceUnavailableError("no provisioner configured");
         return deps.provisioner.ensurePlatformOperator({ orgId, email });
       },
     }),

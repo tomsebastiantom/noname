@@ -1,3 +1,4 @@
+import { ContractError, ServiceUnavailableError } from "../../../../platform/domain-error";
 import { zitadelAdminPat, zitadelProjectId } from "../../../../platform/zitadel-credentials";
 import { zitadelIssuer } from "../../../../platform/zitadel-issuer";
 
@@ -40,11 +41,12 @@ function config(): AdminConfig {
   const pat = zitadelAdminPat() ?? "";
   const projectId = zitadelProjectId() ?? "";
   if (!pat) {
-    throw new Error(
+    throw new ServiceUnavailableError(
       "ZITADEL_ADMIN_PAT is required for tenant provisioning (instance-level admin); refusing to record a ready tenant without it",
     );
   }
-  if (!projectId) throw new Error("ZITADEL_PROJECT_ID is required for tenant provisioning");
+  if (!projectId)
+    throw new ServiceUnavailableError("ZITADEL_PROJECT_ID is required for tenant provisioning");
   return { issuer, pat, projectId };
 }
 
@@ -66,7 +68,12 @@ async function call<T>(
   });
   const text = await response.text();
   if (!response.ok) {
-    throw new Error(`${method} ${path} → ${response.status}: ${text.slice(0, 300)}`);
+    throw new ServiceUnavailableError(
+      `${method} ${path} → ${response.status}: ${text.slice(0, 300)}`,
+      {
+        status: response.status,
+      },
+    );
   }
   return (text ? JSON.parse(text) : {}) as T;
 }
@@ -148,9 +155,9 @@ export function createZitadelProvisioner(): ProvisionerPort {
       const present = mine?.grantedRoleKeys ?? [];
       const missing = roleKeys.filter((key) => !present.includes(key));
       if (missing.length > 0) {
-        throw new Error(
-          `project grant for ${orgId} is active but carries no role: ${missing.join(", ")}`,
-        );
+        throw new ContractError(`project grant for ${orgId}`, [
+          `active but carries no role: ${missing.join(", ")}`,
+        ]);
       }
     },
 
@@ -162,7 +169,9 @@ export function createZitadelProvisioner(): ProvisionerPort {
       const admin = config();
       const projectId = process.env.ZITADEL_PLATFORM_PROJECT_ID?.trim();
       if (!projectId)
-        throw new Error("ZITADEL_PLATFORM_PROJECT_ID is required to grant platform_operator");
+        throw new ServiceUnavailableError(
+          "ZITADEL_PLATFORM_PROJECT_ID is required to grant platform_operator",
+        );
       const { userId } = await this.ensureHumanAdmin({ orgId, email });
       await call(admin, "POST", `/management/v1/users/${userId}/grants`, orgId, {
         projectId,

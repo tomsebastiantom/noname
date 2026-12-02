@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
 import type { Database } from "../../../../drizzle";
+import { NotFoundError, StorageError, ValidationError } from "../../../../platform/domain-error";
 import type { CreateProvisioningInput, ProvisioningRecord, ProvisioningStore } from "../ports";
 import { type ProvisioningState, tenantProvisioning } from "../schema";
 
@@ -23,7 +24,7 @@ export function createTenantProvisioningStore(db: Database): ProvisioningStore {
   return {
     async create(input: CreateProvisioningInput) {
       const orgId = input.orgId?.trim();
-      if (!orgId) throw new Error("provisioning row requires a resolved org id");
+      if (!orgId) throw new ValidationError("orgId", "provisioning row requires a resolved org id");
       const [row] = await db
         .insert(tenantProvisioning)
         .values({
@@ -40,7 +41,10 @@ export function createTenantProvisioningStore(db: Database): ProvisioningStore {
       // Conflict on either the org id or the idempotency key: return what exists instead of failing.
       const existing =
         (await this.get(orgId)) ?? (await this.findByIdempotencyKey(input.idempotencyKey));
-      if (!existing) throw new Error(`provisioning row for ${orgId} vanished during insert`);
+      if (!existing)
+        throw new StorageError(`provisioning row for ${orgId} vanished during insert`, {
+          table: "tenant_provisioning",
+        });
       return existing;
     },
 
@@ -73,7 +77,7 @@ export function createTenantProvisioningStore(db: Database): ProvisioningStore {
         })
         .where(eq(tenantProvisioning.orgId, orgId))
         .returning();
-      if (!row) throw new Error(`no provisioning row for ${orgId}`);
+      if (!row) throw new NotFoundError("Tenant provisioning", orgId);
       return mapRow(row);
     },
   };

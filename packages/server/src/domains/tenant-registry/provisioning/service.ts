@@ -1,3 +1,8 @@
+import {
+  ConflictError,
+  NotFoundError,
+  ServiceUnavailableError,
+} from "../../../platform/domain-error";
 import type {
   CreateProvisioningInput,
   ProvisioningRecord,
@@ -104,7 +109,9 @@ export function createTenantProvisioningService(
       let resolvedOrgId = input.orgId?.trim();
       if (!resolvedOrgId) {
         if (!provisioner)
-          throw new Error("no provisioner configured; cannot create the tenant org");
+          throw new ServiceUnavailableError(
+            "no provisioner configured; cannot create the tenant org",
+          );
         resolvedOrgId = (await provisioner.ensureOrg(input.slug)).orgId;
       }
       const request: CreateProvisioningInput = { ...input, orgId: resolvedOrgId };
@@ -139,9 +146,11 @@ export function createTenantProvisioningService(
      */
     async offboard(orgId) {
       if (!provisioner)
-        throw new Error("no provisioner configured; cannot revoke tenant credentials");
+        throw new ServiceUnavailableError(
+          "no provisioner configured; cannot revoke tenant credentials",
+        );
       const record = await store.get(orgId);
-      if (!record) throw new Error(`no provisioning row for ${orgId}`);
+      if (!record) throw new NotFoundError("Tenant provisioning", orgId);
 
       await directory.setStatus(orgId, "offboarding");
 
@@ -200,9 +209,12 @@ export function createTenantProvisioningService(
     },
 
     async invite(orgId, email) {
-      if (!provisioner) throw new Error("no provisioner configured; cannot invite a tenant admin");
+      if (!provisioner)
+        throw new ServiceUnavailableError(
+          "no provisioner configured; cannot invite a tenant admin",
+        );
       const record = await store.get(orgId);
-      if (!record) throw new Error(`no provisioning row for ${orgId}`);
+      if (!record) throw new NotFoundError("Tenant provisioning", orgId);
       const user = await provisioner.ensureHumanAdmin({ orgId, email });
       if (recordCredential) {
         await recordCredential({
@@ -222,7 +234,7 @@ export function createTenantProvisioningService(
 
   async function run(orgId: string): Promise<ProvisioningRecord> {
     let record = await store.get(orgId);
-    if (!record) throw new Error(`no provisioning row for ${orgId}`);
+    if (!record) throw new NotFoundError("Tenant provisioning", orgId);
 
     record = await store.update(orgId, {
       state: "in_progress",
@@ -260,7 +272,7 @@ export function createTenantProvisioningService(
         // the eval credential on someone else's tenant, and "a failed row that does not describe reality" is worse than
         // a failed row that says why (SRV-ID-08).
         if (org.orgId !== record.orgId) {
-          throw new Error(
+          throw new ConflictError(
             `the IdP resolved slug "${slugFromRecord(record)}" to org ${org.orgId}, but this provisioning record is for org ${record.orgId}`,
           );
         }

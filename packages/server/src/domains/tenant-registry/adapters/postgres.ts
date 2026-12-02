@@ -1,5 +1,6 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
+import { StorageError } from "../../../platform/domain-error";
 import { documents } from "../../documents/schema";
 import type { TenantDirectoryEntry, TenantDirectoryStore, UpsertTenantInput } from "../ports";
 import { type TenantStatus, tenantDirectory } from "../schema";
@@ -70,7 +71,10 @@ export function createTenantDirectoryPostgresStore(db: Database): TenantDirector
           },
         })
         .returning();
-      if (!row) throw new Error(`tenant directory upsert returned no row for ${input.orgId}`);
+      if (!row)
+        throw new StorageError(`tenant directory upsert returned no row for ${input.orgId}`, {
+          table: "tenant_directory",
+        });
       return mapRow(row);
     },
 
