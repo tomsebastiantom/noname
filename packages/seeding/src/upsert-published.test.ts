@@ -100,4 +100,25 @@ describe("upsertPublished", () => {
       "POST /api/flags",
     ]);
   });
+
+  it("performs the second write a created row needs before publishing", async () => {
+    // The commerce layout's create path does not take contentRef; the row is not final until that second write lands.
+    const { api, calls } = apiWith([], "layout-1");
+
+    const result = await upsertPublished(api, {
+      ...base,
+      afterCreate: {
+        path: (id) => `/api/documents/layout/${id}`,
+        body: { spec: {}, contentRef: "product:1" },
+      },
+    });
+
+    expect(result).toEqual({ id: "layout-1", created: true, published: true });
+    expect(calls.map(([method, path]) => `${method} ${path}`)).toEqual([
+      "GET /api/documents/layout?segment=default",
+      "POST /api/documents/layout",
+      "PUT /api/documents/layout/layout-1",
+      "PUT /api/documents/layout/layout-1/publish",
+    ]);
+  });
 });

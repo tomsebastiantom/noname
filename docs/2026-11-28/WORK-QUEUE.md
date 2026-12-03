@@ -71,7 +71,7 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 
 ### seeding (1)
 
-- [ ] **W-030 · `SEED-05`** — `publishCommerceLayout` and the commerce demo product publish, plus the four platform helpers (content type, page routing, machines, teams) — same conversion, each with its own matcher. Gates: workspace typecheck 0, biome 0, contracts 0, full suite **2712 passed / 13 skipped**, seeding 44.
+- [ ] **W-030 · `SEED-05`** — the four platform helpers (content type, page routing, machines, teams) — same conversion, each with its own matcher. Gates: workspace typecheck 0, biome 0, contracts 0, full suite **2713 passed / 13 skipped**, seeding 46.
 
 ### server (13)
 

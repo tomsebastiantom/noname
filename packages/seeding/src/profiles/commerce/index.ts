@@ -21,6 +21,7 @@ import { loginWithCredentials } from "../../../../server/src/seed";
 import { resolvePublishableKey } from "../../idempotency";
 import { SEED_API_BASE as API_BASE, resolveSeedIdentity } from "../../identity";
 import type { SeedContext } from "../../index";
+import { upsertPublished } from "../../upsert-published";
 
 const publicRead = { read: ["public"], write: [] };
 
@@ -589,30 +590,27 @@ const demoProductDescription = {
 };
 
 async function seedDemoProduct(): Promise<string> {
-  const { data: existing } = await api<{ data: ContentEntryRow[] }>(
-    "GET",
-    "/api/documents/product",
-  );
-  const published = existing.find((row) => row.status === "published");
-  if (published) {
-    console.log(`Demo product already published (${published.id}).`);
-    return published.id;
-  }
-
-  const { data: created } = await api<{ data: { id: string } }>(
-    "POST",
-    "/api/documents/product?locale=en-US",
-    {
+  const result = await upsertPublished<ContentEntryRow>(api, {
+    listPath: "/api/documents/product",
+    // The demo owns whichever product is already live.
+    match: (row) => row.status === "published",
+    createPath: "/api/documents/product?locale=en-US",
+    createBody: {
       productId: "demo-sneakers",
       title: "Blue Sneakers",
       price: 99.99,
       currency: "CAD",
       description: demoProductDescription,
     },
+    publishPath: (id) => `/api/documents/product/${id}/publish`,
+    label: "Demo product",
+  });
+  console.log(
+    result.created
+      ? `Demo product published (${result.id}).`
+      : `Demo product already published (${result.id}).`,
   );
-  await api("PUT", `/api/documents/product/${created.id}/publish`);
-  console.log(`Demo product published (${created.id}).`);
-  return created.id;
+  return result.id;
 }
 
 async function publishCommerceLayout(
@@ -620,34 +618,23 @@ async function publishCommerceLayout(
   spec: Record<string, unknown>,
   contentRef: string | null,
 ): Promise<void> {
-  const { data: layouts } = await api<{ data: LayoutRow[] }>(
-    "GET",
-    `/api/documents/layout?segment=default&templateName=${encodeURIComponent(templateName)}`,
-  );
-  const existing = layouts.find((row) => row.key === templateName);
-
-  if (existing) {
-    await api("PUT", `/api/documents/layout/${existing.id}`, {
-      spec,
-      contentRef,
-      renderAs: "standalone",
-    });
-    if (existing.status !== "published") {
-      await api("PUT", `/api/documents/layout/${existing.id}/publish`);
-    }
-    console.log(`${templateName} layout updated with commerce spec + contentRef.`);
-    return;
-  }
-
-  const { data: created } = await api<{ data: { id: string } }>("POST", "/api/documents/layout", {
-    templateName,
-    segment: "default",
-    spec,
-    renderAs: "standalone",
+  const result = await upsertPublished<LayoutRow>(api, {
+    listPath: `/api/documents/layout?segment=default&templateName=${encodeURIComponent(templateName)}`,
+    match: (row) => row.key === templateName,
+    createPath: "/api/documents/layout",
+    createBody: { templateName, segment: "default", spec, renderAs: "standalone" },
+    // The create path does not take contentRef, so a created row gets one more write before it is published.
+    afterCreate: { path: (id) => `/api/documents/layout/${id}`, body: { spec, contentRef } },
+    updatePath: (id) => `/api/documents/layout/${id}`,
+    updateBody: { spec, contentRef, renderAs: "standalone" },
+    publishPath: (id) => `/api/documents/layout/${id}/publish`,
+    label: `${templateName} layout`,
   });
-  await api("PUT", `/api/documents/layout/${created.id}`, { spec, contentRef });
-  await api("PUT", `/api/documents/layout/${created.id}/publish`);
-  console.log(`${templateName} layout created and published with contentRef.`);
+  console.log(
+    result.created
+      ? `${templateName} layout created and published with contentRef.`
+      : `${templateName} layout updated with commerce spec + contentRef.`,
+  );
 }
 
 async function ensureCommercePageRouting(productId: string): Promise<void> {

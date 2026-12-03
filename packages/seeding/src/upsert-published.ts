@@ -25,6 +25,8 @@ export interface UpsertPublishedOptions<Row extends { id: string; status?: strin
   publishPath?: (id: string) => string;
   /** Human name for the log lines. */
   label: string;
+  /** A second write a *created* row needs before publishing (e.g. a field the create path does not accept). */
+  afterCreate?: { path: (id: string) => string; body: unknown };
   /** An existing row is kept rather than updated — the idempotent half of a re-run. */
   skipIfExists?: boolean;
 }
@@ -63,6 +65,9 @@ export async function upsertPublished<Row extends { id: string; status?: string 
     options.createPath,
     options.createBody,
   );
+  // Some create endpoints ignore fields the update accepts, so a created row may need one more write before it is complete.
+  if (options.afterCreate)
+    await api("PUT", options.afterCreate.path(created.id), options.afterCreate.body);
   // A row with no publish step is live when written (a flag), so there is nothing to finish.
   if (!options.publishPath) return { id: created.id, created: true, published: false };
   await api("PUT", options.publishPath(created.id));
