@@ -46,14 +46,22 @@ function reloadSeedEnv(): void {
   loadEnv({ path: join(repoRoot, ".env"), override: true });
 }
 
-let demoOrgId = "";
+/**
+ * The tenant this seed writes to (SEED-06).
+ *
+ * A function over `identity.ts` rather than a module-scope `let`: the seeder is a single-tenant process, so the org is process identity — there is nothing for a mutable
+ * shadow to hold that the resolved identity does not already say, and a shadow is how one tenant got checked while another was written.
+ */
+function demoOrgId(): string {
+  return resolveSeedIdentity().orgId;
+}
 
 let seedAdminToken: string | null = null;
 
 async function orgHeaders(): Promise<Record<string, string>> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
-    "x-org-id": demoOrgId,
+    "x-org-id": demoOrgId(),
   };
   const userId = process.env.ZITADEL_DEMO_ADMIN_EMAIL?.trim() ?? "admin@zitadel.localhost";
   const secret = process.env.WORKER_SERVER_SECRET?.trim();
@@ -61,7 +69,7 @@ async function orgHeaders(): Promise<Record<string, string>> {
   if (secret)
     Object.assign(
       headers,
-      await signHmacIdentity({ orgId: demoOrgId, userId, role: "admin" }, secret),
+      await signHmacIdentity({ orgId: demoOrgId(), userId, role: "admin" }, secret),
     );
   if (seedAdminToken) {
     headers.Authorization = `Bearer ${seedAdminToken}`;
@@ -78,13 +86,13 @@ async function ensureDemoAdminRole(): Promise<void> {
 
   const adminEmail = process.env.ZITADEL_DEMO_ADMIN_EMAIL?.trim() ?? "admin@zitadel.localhost";
 
-  const userId = await findUserIdByEmail(demoOrgId, adminEmail);
+  const userId = await findUserIdByEmail(demoOrgId(), adminEmail);
   if (!userId) {
     console.warn(`Demo admin user ${adminEmail} not found in org — skip role grant`);
     return;
   }
 
-  await upsertUserTeamRole(demoOrgId, projectId, userId, "admin");
+  await upsertUserTeamRole(demoOrgId(), projectId, userId, "admin");
   console.log(`Granted ZITADEL admin role to ${adminEmail}`);
 }
 
@@ -104,7 +112,7 @@ async function obtainSeedAdminToken(): Promise<void> {
 
   try {
     const result = await loginWithCredentials({
-      orgId: demoOrgId,
+      orgId: demoOrgId(),
       email,
       password,
       clientId,
@@ -217,7 +225,7 @@ async function syncKetoOrgEditorAccess(): Promise<void> {
 
   try {
     await seedOrgEditorAccess({
-      orgId: demoOrgId,
+      orgId: demoOrgId(),
       editorSubs: [adminSub],
       orgHeaders,
     });
@@ -232,13 +240,12 @@ async function runPlatformSeed(context: SeedContext) {
   reloadSeedEnv();
   const identity = resolveSeedIdentity();
   const storeSlug = context.storeSlug?.trim() || identity.storeSlug;
-  demoOrgId = context.orgId?.trim() || identity.orgId;
 
-  if (!demoOrgId) {
+  if (!demoOrgId()) {
     throw new Error("ZITADEL_DEMO_ORG_ID is empty — run: pnpm init:zitadel");
   }
 
-  console.log(`Seeding demo org ${demoOrgId} via ${API_BASE} ...`);
+  console.log(`Seeding demo org ${demoOrgId()} via ${API_BASE} ...`);
 
   let health: Response;
   try {
@@ -328,7 +335,7 @@ async function runPlatformSeed(context: SeedContext) {
     if (adminSub) {
       try {
         await seedDemoTeamAndScope({
-          orgId: demoOrgId,
+          orgId: demoOrgId(),
           adminSub,
           storeSlug: storeSlug,
           orgHeaders,
@@ -341,7 +348,7 @@ async function runPlatformSeed(context: SeedContext) {
   }
 
   console.log("Demo seed complete.");
-  console.log(`  Org:     ${demoOrgId}`);
+  console.log(`  Org:     ${demoOrgId()}`);
   console.log(`  Slug:    yogastore`);
   console.log(
     "  Layout:  home (tenant-owned); admin chrome, login and no_access resolve from @noname/layout-defaults",

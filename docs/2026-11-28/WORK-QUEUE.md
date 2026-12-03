@@ -7,9 +7,9 @@ Generated from `AUDIT-STATUS.json` by `scripts/build-work-queue.mts`; regenerate
 | | count |
 |---|---|
 | findings in the pack | 190 |
-| closed | **158** |
-| remaining rows | 32 |
-| of those: work items | **32** |
+| closed | **159** |
+| remaining rows | 31 |
+| of those: work items | **31** |
 | of those: owner decisions still open | **0** |
 
 Owner decisions are taken on the recorded recommendation (standing authorisation, 2026-12-01), so nothing waits here for a person.
@@ -39,13 +39,13 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 - [ ] **W-019 · `VER-03`** — RFC steps 1–2 and 4–5 are gated on the recorded trigger (the second vertical landing) and are not startable before it.
 - [ ] **W-020 · `VER-04`** — **no clause of the Fix is implemented.** `createCommerceContribution` returns a capability record, not a `VerticalManifest` (`{ id, capabilities, guards, machines, activityTypes, providerMappings, evidenceTypes, publicRoutes, permissions }`) read as one value by the six bootstrap sites (`:310`, `:311`, `:326–339`, `:345`, `:402`, `:406`, `:906`); `createCapabilityRegistry` (`registry.ts:47`) still takes `Record<string, Capabil
 
-…then 12 more, by area below.
+…then 11 more, by area below.
 
 ## The same items grouped by area
 
 ### auth + identity (1)
 
-- [ ] **W-029 · `AUTH-02`** — the model is still subtractive — a new platform-only permission is auto-granted until someone adds it to `PLATFORM_ONLY_PERMISSIONS`. Inverting it to an explicit grant list changes every seeded role, so it is its own change.
+- [ ] **W-027 · `AUTH-02`** — the model is still subtractive — a new platform-only permission is auto-granted until someone adds it to `PLATFORM_ONLY_PERMISSIONS`. Inverting it to an explicit grant list changes every seeded role, so it is its own change.
 
 ### catalog + capabilities (3)
 
@@ -63,16 +63,15 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 
 ### contracts + client boundary (1)
 
-- [ ] **W-030 · `CON-01`** — the finding is the **client** boundary — **91 cast sites and 140 `/api/` literals**, untouched again — plus the server deficits in auth (42), tenant-registry (15), forms (9), eval (8), integrations (8), tenant (7), webhooks (7), workflows (7), evidence (5), preview (4), capabilities (2), collab (2) and edge (2).
+- [ ] **W-028 · `CON-01`** — the finding is the **client** boundary — **91 cast sites and 140 `/api/` literals**, untouched again — plus the server deficits in auth (42), tenant-registry (15), forms (9), eval (8), integrations (8), tenant (7), webhooks (7), workflows (7), evidence (5), preview (4), capabilities (2), collab (2) and edge (2).
 
 ### extensions (1)
 
-- [ ] **W-031 · `EXT-02`** — bucket separation (infra), digest-addressed keys, adapter change (remove `publicUrl`, add `signedUrl`), authorised minting, and the tests for expiry, revoked-vs-unknown 404, digest keys and the absence of a public URL constructor. Steps in `docs/2026-11-28/PLAN-DECIDED-WORK.md` §M.
+- [ ] **W-029 · `EXT-02`** — bucket separation (infra), digest-addressed keys, adapter change (remove `publicUrl`, add `signedUrl`), authorised minting, and the tests for expiry, revoked-vs-unknown 404, digest keys and the absence of a public URL constructor. Steps in `docs/2026-11-28/PLAN-DECIDED-WORK.md` §M.
 
-### seeding (2)
+### seeding (1)
 
-- [ ] **W-027 · `SEED-05`** — nine helpers in the platform profile and the commerce profile's `publishCommerceLayout` still hand-roll the same procedure, and the second helper shape (`upsertLayout(..., { skipIfExists })`) has not been folded in — converting them is mechanical per helper but each has its own matcher to declare.
-- [ ] **W-028 · `SEED-06`** — the org id is still a module constant inside the profiles for their dozens of internal uses, so the context org reaches the entry check but not every call; and the catalog hashes are still fabricated (`demo`, `commerce-demo`), which needs a decision about what a seeded release's hash should be.
+- [ ] **W-030 · `SEED-05`** — nine helpers in the platform profile and the commerce profile's `publishCommerceLayout` still hand-roll the same procedure, and the second helper shape (`upsertLayout(..., { skipIfExists })`) has not been folded in — converting them is mechanical per helper but each has its own matcher to declare.
 
 ### server (13)
 
@@ -100,4 +99,4 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 
 ### workers + edge (1)
 
-- [ ] **W-032 · `WRK-01`** — SAFETY: Verified 2026-11-29: the literals are in the current tree (docker-compose, config, deploy overlay, seeding, init scripts, smoke) and in history (147b900). 13 docs redacted; runtime files untouched pending rotation (FINDINGS-STATUS §14). **Status note 2026-12-02:** the remaining work is an **owner-side operational action** — rotate the live credentials, then rewrite the literals in the runtime files (docker-compose, con
+- [ ] **W-031 · `WRK-01`** — SAFETY: Verified 2026-11-29: the literals are in the current tree (docker-compose, config, deploy overlay, seeding, init scripts, smoke) and in history (147b900). 13 docs redacted; runtime files untouched pending rotation (FINDINGS-STATUS §14). **Status note 2026-12-02:** the remaining work is an **owner-side operational action** — rotate the live credentials, then rewrite the literals in the runtime files (docker-compose, con

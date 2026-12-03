@@ -22,8 +22,6 @@ import { resolvePublishableKey } from "../../idempotency";
 import { SEED_API_BASE as API_BASE, resolveSeedIdentity } from "../../identity";
 import type { SeedContext } from "../../index";
 
-const DEMO_ORG_ID = process.env.ZITADEL_DEMO_ORG_ID ?? "";
-
 const publicRead = { read: ["public"], write: [] };
 
 const productContentType = {
@@ -378,6 +376,16 @@ interface LayoutRow {
   status: string;
 }
 
+/**
+ * The tenant this seed writes to.
+ *
+ * The seeder is a single-tenant process (one demo tenant per run), so the org is process identity, not request state — it comes from `identity.ts` and nowhere else.
+ * A context org is allowed to *select* the tenant, and a context org that disagrees with the resolved identity is refused rather than silently ignored (SEED-06).
+ */
+function seedOrgId(): string {
+  return resolveSeedIdentity().orgId;
+}
+
 interface ContentEntryRow {
   id: string;
   type: string;
@@ -387,14 +395,14 @@ interface ContentEntryRow {
 async function orgHeaders(): Promise<Record<string, string>> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
-    "x-org-id": DEMO_ORG_ID,
+    "x-org-id": seedOrgId(),
   };
   const userId = process.env.ZITADEL_DEMO_ADMIN_EMAIL?.trim() ?? "admin@zitadel.localhost";
   const secret = process.env.WORKER_SERVER_SECRET?.trim();
   if (secret) {
     Object.assign(
       headers,
-      await signHmacIdentity({ orgId: DEMO_ORG_ID, userId, role: "admin" }, secret),
+      await signHmacIdentity({ orgId: seedOrgId(), userId, role: "admin" }, secret),
     );
   }
   if (seedAdminToken) {
@@ -421,7 +429,7 @@ async function obtainSeedAdminToken(): Promise<void> {
 
   try {
     const result = await loginWithCredentials({
-      orgId: DEMO_ORG_ID,
+      orgId: seedOrgId(),
       email,
       password,
       clientId,
@@ -700,9 +708,16 @@ async function ensureCommercePageRouting(productId: string): Promise<void> {
 async function runCommerceSeed(context: SeedContext) {
   const identity = resolveSeedIdentity();
   const storeSlug = context.storeSlug?.trim() || identity.storeSlug;
-  const orgId = context.orgId?.trim() || identity.orgId || DEMO_ORG_ID;
+  const requestedOrg = context.orgId?.trim() || "";
+  const orgId = requestedOrg || identity.orgId;
   if (!orgId) {
     throw new Error("ZITADEL_DEMO_ORG_ID is empty — run: pnpm init:zitadel");
+  }
+  if (requestedOrg && requestedOrg !== identity.orgId) {
+    // Two sources that disagree would mean checking one tenant and writing to another.
+    throw new Error(
+      `Context org ${requestedOrg} disagrees with the resolved identity ${identity.orgId} — the seeder writes to the identity's tenant only`,
+    );
   }
 
   console.log(`Seeding commerce extension demo for org ${orgId} via ${API_BASE} ...`);
@@ -853,7 +868,7 @@ async function runCommerceSeed(context: SeedContext) {
   }
 
   console.log("Commerce extension demo seed complete.");
-  console.log(`  Org:         ${DEMO_ORG_ID}`);
+  console.log(`  Org:         ${seedOrgId()}`);
   console.log(`  Extensions:  commerce`);
   console.log(`  Content:     ${contentRef}`);
   console.log(`  Layouts:     home, product_detail, collection, search`);
