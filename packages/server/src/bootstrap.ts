@@ -415,6 +415,9 @@ export async function createApp(): Promise<Hono> {
 
   const agent = createAgentDomain({
     registryStorage: createAgentRegistryStorage(db),
+    // The spend guard reads the tenant's own policy and records its warning once per period (SRV-EX-09).
+    tenantSettings: docs.service.tenantSettings,
+    evidence: { audit: (input) => evidence.service.audit(input) },
     taskStorage: agentTaskStorage,
     authorization,
     // The composition root owns ZITADEL provisioning: paths, fetch, issuer and rotation age are

@@ -100,17 +100,7 @@ export function createAgentDomain(deps: AgentDomainDeps) {
       return permissions;
     },
   });
-  const routes = createAgentRoutes({
-    service: taskService,
-    taskStorage,
-    registry,
-    registryStorage: registryStorage,
-    layoutPatchRevert:
-      deps.layout && deps.layoutCollabRooms
-        ? { layout: deps.layout, layoutCollabRooms: deps.layoutCollabRooms }
-        : undefined,
-  });
-  // One policy resolver for the executor's ceiling, the worker's judgement and the pre-enqueue guard (SRV-EX-09).
+  // One policy resolver for the executor's ceiling, the worker's judgement, the pre-enqueue guard and the console (SRV-EX-09).
   const budgetDeps = deps.tenantSettings
     ? {
         policy: async (orgId: string) => {
@@ -120,6 +110,17 @@ export function createAgentDomain(deps: AgentDomainDeps) {
       }
     : undefined;
 
+  const routes = createAgentRoutes({
+    service: taskService,
+    taskStorage,
+    budget: budgetDeps,
+    registry,
+    registryStorage: registryStorage,
+    layoutPatchRevert:
+      deps.layout && deps.layoutCollabRooms
+        ? { layout: deps.layout, layoutCollabRooms: deps.layoutCollabRooms }
+        : undefined,
+  });
   const worker = startAgentWorker(taskStorage, deps.executor, {
     budget: budgetDeps,
     registryStorage,

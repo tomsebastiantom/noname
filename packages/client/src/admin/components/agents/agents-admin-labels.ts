@@ -58,4 +58,14 @@ export type AgentsAdminLabels = {
   approvedToolLabel: string;
   rejectedToolLabel: string;
   awaitingApprovalLabel: string;
+  budgetSectionTitle: string;
+  budgetSpendLabel: string;
+  budgetBudgetLabel: string;
+  budgetRunCeilingLabel: string;
+  budgetWarnLabel: string;
+  budgetInflightLabel: string;
+  budgetInflightStopLabel: string;
+  budgetInflightFinishLabel: string;
+  budgetSaveLabel: string;
+  budgetSavedLabel: string;
 };

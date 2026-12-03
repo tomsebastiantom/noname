@@ -826,6 +826,16 @@ export const agentsAdminLabels = {
   approvedToolLabel: "Approved",
   rejectedToolLabel: "Rejected",
   awaitingApprovalLabel: "This tool needs a person's decision before the run may use it.",
+  budgetSectionTitle: "Agent spend",
+  budgetSpendLabel: "Spent this period",
+  budgetBudgetLabel: "Monthly budget (tokens)",
+  budgetRunCeilingLabel: "Per-run ceiling (tokens)",
+  budgetWarnLabel: "Warn at (%)",
+  budgetInflightLabel: "When the budget runs out mid-run",
+  budgetInflightStopLabel: "Stop the run",
+  budgetInflightFinishLabel: "Let it finish",
+  budgetSaveLabel: "Save budget",
+  budgetSavedLabel: "Budget saved",
 };
 
 export const accountCommunicationPrefsLabels = {

@@ -1,4 +1,4 @@
-import { agentRouteTable } from "@noname/contracts";
+import { agentRouteTable, tenantSettingsRouteTable } from "@noname/contracts";
 import { apiFetchData, apiFetchDataParsed, apiFetchVoid } from "../lib/api";
 
 export interface RegisteredAgent {
@@ -235,4 +235,33 @@ export async function recordToolApproval(
       body: JSON.stringify(input),
     },
   );
+}
+
+export type AgentBudgetStatus = {
+  spend: number;
+  periodStart: Date;
+  state: "ok" | "warned" | "blocked" | "stopped";
+  policy: {
+    runCeiling: number;
+    monthlyBudget: number;
+    warnAtPercent: number;
+    inflightOnExhaustion: "stop" | "finish";
+  };
+};
+
+/** The org's spend situation for this period, from the same rule the guard uses (SRV-EX-09). */
+export async function loadAgentBudget(): Promise<AgentBudgetStatus> {
+  return apiFetchDataParsed(agentRouteTable.budget.path, agentRouteTable.budget.response, {
+    method: "GET",
+    headers: { "Content-Type": "application/json" },
+  }) as Promise<AgentBudgetStatus>;
+}
+
+/** Save the tenant's policy; the settings endpoint merges, so sending only what changed is enough. */
+export async function saveAgentBudget(policy: Partial<AgentBudgetStatus["policy"]>): Promise<void> {
+  await apiFetchVoid(tenantSettingsRouteTable.updateTenantSettings.path, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ agentBudget: policy }),
+  });
 }

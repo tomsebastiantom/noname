@@ -96,6 +96,19 @@ export const agentToolApprovalsDtoSchema = z.object({
   approvals: z.array(agentToolApprovalDtoSchema),
 });
 
+/** The tenant's spend situation for the current period (SRV-EX-09). */
+export const agentBudgetStatusDtoSchema = z.object({
+  spend: z.number().int().nonnegative(),
+  periodStart: z.coerce.date(),
+  state: z.enum(["ok", "warned", "blocked", "stopped"]),
+  policy: z.object({
+    runCeiling: z.number().int().positive(),
+    monthlyBudget: z.number().int().positive(),
+    warnAtPercent: z.number().int().min(1).max(100),
+    inflightOnExhaustion: z.enum(["stop", "finish"]),
+  }),
+});
+
 export const agentRouteTable = {
   registry: {
     method: "GET",
@@ -108,6 +121,11 @@ export const agentRouteTable = {
     response: registeredAgentDtoSchema,
   },
   deleteAgent: { method: "DELETE", path: "/api/agents/registry/:id", response: agentOkDtoSchema },
+  budget: {
+    method: "GET",
+    path: "/api/agents/budget",
+    response: agentBudgetStatusDtoSchema,
+  },
   // A person's decision about one tool on one run (SRV-EX-08).
   toolApprovals: {
     method: "GET",

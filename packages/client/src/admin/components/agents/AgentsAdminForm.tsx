@@ -2,6 +2,7 @@ import { useActions, useStateValue } from "@json-render/react";
 import { useEffect, useMemo, useState } from "react";
 import { useAdminRouteAccess } from "../../../auth/admin-access";
 import type { AgentTask, RegisteredAgent } from "../../../auth/agents";
+import { type AgentBudgetStatus, loadAgentBudget, saveAgentBudget } from "../../../auth/agents";
 import { fetchScopeCollections, type ScopeCatalogEntry } from "../../../auth/document-scope";
 import {
   type AuthSessionStatus,
@@ -18,6 +19,7 @@ import {
   CardHeader,
   CardTitle,
 } from "../../../components/ui/card";
+import { Input } from "../../../components/ui/input";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import { useMountAction } from "../../../core/components/MountAction";
 import type { ComponentCtx } from "../../../core/components/types";
@@ -39,6 +41,17 @@ export function AgentsAdminForm({ props }: ComponentCtx<AgentsAdminLabels>) {
   const { execute } = useActions();
 
   useMountAction("loadAgentsAdmin", {});
+
+  // SRV-EX-09: the spend situation and the policy editor. Loaded once on mount; saved field by field.
+  const [budget, setBudget] = useState<AgentBudgetStatus | null>(null);
+  const [budgetDraft, setBudgetDraft] = useState<Partial<AgentBudgetStatus["policy"]>>({});
+  const [budgetSaved, setBudgetSaved] = useState(false);
+
+  useEffect(() => {
+    void loadAgentBudget()
+      .then(setBudget)
+      .catch(() => setBudget(null));
+  }, []);
 
   const registry =
     (useStateValue(ADMIN_STATE.agents.registry) as RegisteredAgent[] | undefined) ?? [];
@@ -265,6 +278,85 @@ export function AgentsAdminForm({ props }: ComponentCtx<AgentsAdminLabels>) {
               ) : null}
             </>
           )}
+          <CardContent className="space-y-4 pt-0">
+            <div className="space-y-2">
+              <h4 className="text-sm font-medium">{labels.budgetSectionTitle}</h4>
+              <p className="text-sm text-muted-foreground">
+                {labels.budgetSpendLabel}: {budget ? budget.spend.toLocaleString() : "—"} /{" "}
+                {budget ? budget.policy.monthlyBudget.toLocaleString() : "—"} ·{" "}
+                {budget?.state ?? ""}
+              </p>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label htmlFor="budget-monthly" className="space-y-1 text-sm">
+                <span>{labels.budgetBudgetLabel}</span>
+                <Input
+                  type="number"
+                  value={budgetDraft.monthlyBudget ?? budget?.policy.monthlyBudget ?? ""}
+                  onChange={(event) =>
+                    setBudgetDraft({ ...budgetDraft, monthlyBudget: Number(event.target.value) })
+                  }
+                />
+              </label>
+              <label htmlFor="budget-run-ceiling" className="space-y-1 text-sm">
+                <span>{labels.budgetRunCeilingLabel}</span>
+                <Input
+                  type="number"
+                  value={budgetDraft.runCeiling ?? budget?.policy.runCeiling ?? ""}
+                  onChange={(event) =>
+                    setBudgetDraft({ ...budgetDraft, runCeiling: Number(event.target.value) })
+                  }
+                />
+              </label>
+              <label htmlFor="budget-warn" className="space-y-1 text-sm">
+                <span>{labels.budgetWarnLabel}</span>
+                <Input
+                  type="number"
+                  value={budgetDraft.warnAtPercent ?? budget?.policy.warnAtPercent ?? ""}
+                  onChange={(event) =>
+                    setBudgetDraft({ ...budgetDraft, warnAtPercent: Number(event.target.value) })
+                  }
+                />
+              </label>
+              <label htmlFor="budget-inflight" className="space-y-1 text-sm">
+                <span>{labels.budgetInflightLabel}</span>
+                <select
+                  className="h-9 rounded-md border bg-background px-2 text-sm"
+                  value={
+                    budgetDraft.inflightOnExhaustion ??
+                    budget?.policy.inflightOnExhaustion ??
+                    "stop"
+                  }
+                  onChange={(event) =>
+                    setBudgetDraft({
+                      ...budgetDraft,
+                      inflightOnExhaustion: event.target.value as "stop" | "finish",
+                    })
+                  }
+                >
+                  <option value="stop">{labels.budgetInflightStopLabel}</option>
+                  <option value="finish">{labels.budgetInflightFinishLabel}</option>
+                </select>
+              </label>
+            </div>
+            <div className="flex items-center gap-3">
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => {
+                  void saveAgentBudget(budgetDraft).then(async () => {
+                    setBudget(await loadAgentBudget());
+                    setBudgetSaved(true);
+                  });
+                }}
+              >
+                {labels.budgetSaveLabel}
+              </Button>
+              {budgetSaved ? (
+                <span className="text-xs text-muted-foreground">{labels.budgetSavedLabel}</span>
+              ) : null}
+            </div>
+          </CardContent>
         </CardContent>
       </Card>
     </div>

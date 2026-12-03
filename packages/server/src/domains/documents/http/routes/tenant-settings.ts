@@ -40,6 +40,12 @@ export function registerTenantSettingsRoutes(routes: Hono, deps: DocumentsRouteD
         logoUrl?: string | null;
         footerText?: string | null;
       };
+      agentBudget?: {
+        runCeiling?: number;
+        monthlyBudget?: number;
+        warnAtPercent?: number;
+        inflightOnExhaustion?: "stop" | "finish";
+      };
       auth?: {
         providers?: string[];
         idpIds?: Record<string, string>;
@@ -73,6 +79,10 @@ export function registerTenantSettingsRoutes(routes: Hono, deps: DocumentsRouteD
       integrations: (body.integrations ?? current.integrations) as never,
       extensions: current.extensions,
       branding: body.branding ? { ...current.branding, ...body.branding } : current.branding,
+      // Merged field by field, like branding: the editor may send only what it changed.
+      agentBudget: body.agentBudget
+        ? { ...(current.agentBudget ?? {}), ...body.agentBudget }
+        : (current.agentBudget ?? null),
       auth: body.auth
         ? mergeAuthConfig(normalizeAuthConfig(current.auth), body.auth as Partial<TenantAuthConfig>)
         : current.auth,

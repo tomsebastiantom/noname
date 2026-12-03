@@ -14,6 +14,7 @@ import type { AgentRegistryStorage } from "../../adapters/registry-postgres";
 import type { AgentTaskFilters, AgentTaskType } from "../../ports";
 import { boundPrompt } from "../../prompt-bounds";
 import { revertAgentTaskLayoutPatches } from "../../revert-layout-patch";
+import { budgetStateFor, periodStart } from "../../spend";
 import {
   canReviewAgentTask,
   isRegisteredAgentOwner,
@@ -64,10 +65,31 @@ async function listFiltersForActor(
 }
 
 export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): void {
-  const { service, registryStorage, layoutPatchRevert, taskStorage } = deps;
+  const { service, registryStorage, layoutPatchRevert, taskStorage, budget } = deps;
+  const now = deps.now ?? (() => new Date());
   if (!registryStorage) {
     throw new ServiceUnavailableError("Agent task routes require registryStorage");
   }
+
+  routes.get("/budget", async (c) => {
+    const auth = await requireTaskListAccess(c);
+    if (auth instanceof Response) return auth;
+    const orgId = getOrgId(c);
+    if (!budget) {
+      return c.json({ error: "Agent budget is not configured on this deployment" }, 503);
+    }
+    const policy = await budget.policy(orgId);
+    const since = periodStart(now());
+    const spend = await taskStorage.sumTokensSince(orgId, since);
+    return ok(
+      c,
+      parseWire(
+        agentRouteTable.budget.response,
+        { spend, periodStart: since, state: budgetStateFor(spend, policy), policy },
+        "agent budget",
+      ),
+    );
+  });
 
   routes.post("/tasks", async (c) => {
     const auth = await requireTaskListAccess(c);
