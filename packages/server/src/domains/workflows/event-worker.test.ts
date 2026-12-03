@@ -1,0 +1,69 @@
+import { describe, expect, it, vi } from "vitest";
+
+/**
+ * SRV-EX-12: the route validates, enqueues and answers 202, and this worker drains the queue. The route half is covered in `http/api.test.ts`; what belongs here is the
+ * two things this adapter itself decides — whether to start at all (the worker gate) and that a started worker is registered for shutdown.
+ */
+const registerBullmqWorker = vi.fn();
+const created: Array<{ name: string; handler: unknown }> = [];
+
+vi.mock("bullmq", () => ({
+  Worker: class {
+    name: string;
+    handler: unknown;
+    constructor(name: string, handler: unknown) {
+      this.name = name;
+      this.handler = handler;
+      created.push({ name, handler });
+    }
+  },
+}));
+vi.mock("../../platform/bullmq-workers", () => ({ registerBullmqWorker }));
+vi.mock("../../platform/redis", () => ({ getRedisConnection: () => ({}) }));
+vi.mock("../../platform/worker-runtime", () => ({
+  workersEnabled: vi.fn(() => gate),
+  workerConcurrency: () => 4,
+}));
+
+let gate = false;
+
+const service = { deliverEvent: vi.fn(async () => undefined) };
+
+describe("workflow event worker", () => {
+  it("does not start on a replica that does not serve background work", async () => {
+    gate = false;
+    const { startWorkflowEventWorker } = await import("./event-worker");
+
+    expect(startWorkflowEventWorker(service as never)).toBeNull();
+    expect(registerBullmqWorker).not.toHaveBeenCalled();
+  });
+
+  it("registers the worker and delivers through the service when the gate is open", async () => {
+    gate = true;
+    const { startWorkflowEventWorker } = await import("./event-worker");
+
+    const worker = startWorkflowEventWorker(service as never);
+    expect(worker).not.toBeNull();
+    expect(registerBullmqWorker).toHaveBeenCalledWith(worker);
+
+    // The handler is the bridge between the queue and the service: one job, one delivery.
+    const [job] = created as Array<{
+      name: string;
+      handler: (job: { data: unknown }) => Promise<void>;
+    }>;
+    await job.handler({
+      data: {
+        orgId: "org-1",
+        event: "payment.succeeded",
+        payload: { amount: 42 },
+        correlationKey: "cust-1",
+      },
+    });
+    expect(service.deliverEvent).toHaveBeenCalledWith(
+      "org-1",
+      "payment.succeeded",
+      { amount: 42 },
+      "cust-1",
+    );
+  });
+});
