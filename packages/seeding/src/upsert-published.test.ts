@@ -121,4 +121,24 @@ describe("upsertPublished", () => {
       "PUT /api/documents/layout/layout-1/publish",
     ]);
   });
+
+  it("builds the payload from the matched row when the body is a function", async () => {
+    // The auth provider reuses an attached icon: the body differs depending on whether a row already exists.
+    const { api, calls } = apiWith([{ id: "row-1", key: "google", status: "draft" }], "unused");
+
+    const built = vi.fn((existing: Row | undefined) => ({ reused: Boolean(existing) }));
+
+    await upsertPublished(api, {
+      ...base,
+      // The matcher is what selects the row; `base` matches "home", this case matches the provider key.
+      match: (row: Row) => row.key === "google",
+      createBody: built,
+      updatePath: (id) => `/api/documents/auth_provider/${id}`,
+      updateBody: built,
+    });
+
+    expect(built).toHaveBeenCalledWith(expect.objectContaining({ id: "row-1" }));
+    const update = calls.find(([method]) => method === "PUT");
+    expect(update?.[2]).toEqual({ reused: true });
+  });
 });

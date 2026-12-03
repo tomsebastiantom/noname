@@ -15,12 +15,12 @@ export interface UpsertPublishedOptions<Row extends { id: string; status?: strin
   listPath: string;
   /** Which row this call owns. Two helpers matching differently is the whole reason this is a parameter. */
   match: (row: Row) => boolean;
-  /** Where a new row is created, and what to send. */
+  /** Where a new row is created, and what to send. A function receives the matched row (undefined when none) for payloads that depend on it. */
   createPath: string;
-  createBody: unknown;
+  createBody: unknown | ((existing: Row | undefined) => unknown);
   /** Where an existing row is updated, when the caller has something to change. */
   updatePath?: (id: string) => string;
-  updateBody?: unknown;
+  updateBody?: unknown | ((existing: Row | undefined) => unknown);
   /** Where a row is published. Absent for rows that have no publish step (a feature flag is live when written). */
   publishPath?: (id: string) => string;
   /** Human name for the log lines. */
@@ -46,12 +46,14 @@ export async function upsertPublished<Row extends { id: string; status?: string 
 ): Promise<UpsertPublishedResult> {
   const { data: rows } = await api<{ data: Row[] }>("GET", options.listPath);
   const existing = rows.find(options.match);
+  const resolve = (body: unknown | ((existing: Row | undefined) => unknown) | undefined) =>
+    typeof body === "function" ? (body as (existing: Row | undefined) => unknown)(existing) : body;
 
   if (existing) {
     if (options.skipIfExists)
       return { id: existing.id, created: false, published: existing.status === "published" };
     if (options.updatePath && options.updateBody !== undefined) {
-      await api("PUT", options.updatePath(existing.id), options.updateBody);
+      await api("PUT", options.updatePath(existing.id), resolve(options.updateBody));
     }
     if (options.publishPath && existing.status !== "published") {
       await api("PUT", options.publishPath(existing.id));
@@ -63,7 +65,7 @@ export async function upsertPublished<Row extends { id: string; status?: string 
   const { data: created } = await api<{ data: { id: string } }>(
     "POST",
     options.createPath,
-    options.createBody,
+    resolve(options.createBody),
   );
   // Some create endpoints ignore fields the update accepts, so a created row may need one more write before it is complete.
   if (options.afterCreate)

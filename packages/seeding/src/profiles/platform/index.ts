@@ -423,35 +423,24 @@ async function ensureNotificationEmailTemplates(): Promise<void> {
     },
   ] as const;
 
-  const { data: existing } = await api<{ data: ContentEntryRow[] }>(
-    "GET",
-    "/api/documents/notification_email",
-  );
-
   for (const template of templates) {
-    const row = existing.find(
-      (entry) =>
+    // SEED-05: one procedure per template, its own matcher (the key lives inside `data` for content entries).
+    const result = await upsertPublished<ContentEntryRow>(api, {
+      listPath: "/api/documents/notification_email",
+      match: (entry) =>
         String(entry.data.template_key ?? "")
           .trim()
           .toLowerCase() === template.template_key,
+      createPath: "/api/documents/notification_email",
+      createBody: template,
+      updatePath: (id) => `/api/documents/notification_email/${id}`,
+      updateBody: template,
+      publishPath: (id) => `/api/documents/notification_email/${id}/publish`,
+      label: `notification_email/${template.template_key}`,
+    });
+    console.log(
+      `notification_email/${template.template_key} ${result.created ? "created and published" : result.published ? "updated" : "already published"}.`,
     );
-
-    if (row) {
-      await api("PUT", `/api/documents/notification_email/${row.id}`, template);
-      if (row.status !== "published") {
-        await api("PUT", `/api/documents/notification_email/${row.id}/publish`);
-      }
-      console.log(`notification_email/${template.template_key} updated.`);
-      continue;
-    }
-
-    const { data: created } = await api<{ data: { id: string } }>(
-      "POST",
-      "/api/documents/notification_email",
-      template,
-    );
-    await api("PUT", `/api/documents/notification_email/${created.id}/publish`);
-    console.log(`notification_email/${template.template_key} created and published.`);
   }
 }
 
@@ -525,41 +514,39 @@ async function ensureBuiltinAuthProviders(options: { googleEnabled: boolean }): 
     { key: "apple", name: "Apple", file: "apple.svg", enabled: false },
   ] as const;
 
-  const { data: existing } = await api<{ data: ContentEntryRow[] }>(
-    "GET",
-    "/api/documents/auth_provider",
-  );
-
   for (const builtin of builtins) {
-    const row = existing.find(
-      (entry) => String(entry.data.provider_key ?? "").toLowerCase() === builtin.key,
+    // SEED-05: the payload depends on the row that already exists — an attached icon is reused instead of re-uploaded for every run.
+    const result = await upsertPublished<ContentEntryRow>(api, {
+      listPath: "/api/documents/auth_provider",
+      match: (entry) => String(entry.data.provider_key ?? "").toLowerCase() === builtin.key,
+      createPath: "/api/documents/auth_provider",
+      createBody: async (existing: ContentEntryRow | undefined) => {
+        const iconId =
+          existingIconDocumentId(existing?.data.icon) ?? (await uploadIdpIcon(builtin.file)).id;
+        return {
+          name: builtin.name,
+          provider_key: builtin.key,
+          enabled: builtin.enabled,
+          icon: iconId ? { documentId: iconId } : undefined,
+        };
+      },
+      updatePath: (id) => `/api/documents/auth_provider/${id}`,
+      updateBody: async (existing: ContentEntryRow | undefined) => {
+        const iconId =
+          existingIconDocumentId(existing?.data.icon) ?? (await uploadIdpIcon(builtin.file)).id;
+        return {
+          name: builtin.name,
+          provider_key: builtin.key,
+          enabled: builtin.enabled,
+          icon: iconId ? { documentId: iconId } : undefined,
+        };
+      },
+      publishPath: (id) => `/api/documents/auth_provider/${id}/publish`,
+      label: `auth_provider/${builtin.key}`,
+    });
+    console.log(
+      `auth_provider/${builtin.key} ${result.created ? "created and published" : result.published ? "updated" : "already published"}.`,
     );
-    // Reuse the icon already attached to the provider; upload only when it is missing.
-    const existingIcon = existingIconDocumentId(row?.data.icon);
-    const iconId = existingIcon ?? (await uploadIdpIcon(builtin.file)).id;
-    const payload = {
-      name: builtin.name,
-      provider_key: builtin.key,
-      enabled: builtin.enabled,
-      icon: iconId ? { documentId: iconId } : undefined,
-    };
-
-    if (row) {
-      await api("PUT", `/api/documents/auth_provider/${row.id}`, payload);
-      if (row.status !== "published") {
-        await api("PUT", `/api/documents/auth_provider/${row.id}/publish`);
-      }
-      console.log(`auth_provider/${builtin.key} updated.`);
-      continue;
-    }
-
-    const { data: created } = await api<{ data: { id: string } }>(
-      "POST",
-      "/api/documents/auth_provider",
-      payload,
-    );
-    await api("PUT", `/api/documents/auth_provider/${created.id}/publish`);
-    console.log(`auth_provider/${builtin.key} created and published.`);
   }
 }
 
