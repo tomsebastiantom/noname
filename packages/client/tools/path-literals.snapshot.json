@@ -2,7 +2,6 @@
   "packages/client/src/auth/account-flows.ts": 7,
   "packages/client/src/auth/agents.ts": 11,
   "packages/client/src/auth/auth-settings.ts": 4,
-  "packages/client/src/auth/document-scope.ts": 24,
   "packages/client/src/auth/idp-login.ts": 2,
   "packages/client/src/auth/integrations-settings.ts": 6,
   "packages/client/src/auth/notifications-settings.ts": 3,

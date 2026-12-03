@@ -1,3 +1,4 @@
+import { scopePath, scopeRouteTable } from "@noname/contracts";
 import { apiFetchData, apiFetchVoid } from "../lib/api";
 import { requireStoreSlug } from "./org";
 
@@ -33,7 +34,9 @@ export interface TeamMemberEntry {
 
 export async function fetchScopeCollections(): Promise<ScopeCatalogEntry[]> {
   const storeSlug = requireStoreSlug();
-  return apiFetchData<ScopeCatalogEntry[]>(`/api/auth/${storeSlug}/scope/collections`);
+  return apiFetchData<ScopeCatalogEntry[]>(
+    scopePath(scopeRouteTable.listCollections, { orgId: storeSlug }),
+  );
 }
 
 export async function createScopeCollection(
@@ -44,7 +47,7 @@ export async function createScopeCollection(
   const storeSlug = requireStoreSlug();
   const body: { slug: string; label?: string; parentId?: string | null } = { slug, label };
   if (parentId !== undefined) body.parentId = parentId;
-  await apiFetchVoid(`/api/auth/${storeSlug}/scope/collections`, {
+  await apiFetchVoid(scopePath(scopeRouteTable.listCollections, { orgId: storeSlug }), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -53,17 +56,23 @@ export async function createScopeCollection(
 
 export async function fetchScopeTeams(): Promise<ScopeCatalogEntry[]> {
   const storeSlug = requireStoreSlug();
-  return apiFetchData<ScopeCatalogEntry[]>(`/api/auth/${storeSlug}/scope/teams`);
+  return apiFetchData<ScopeCatalogEntry[]>(
+    scopePath(scopeRouteTable.listTeams, { orgId: storeSlug }),
+  );
 }
 
 export async function fetchScopeBindings(): Promise<CollectionTeamBinding[]> {
   const storeSlug = requireStoreSlug();
-  return apiFetchData<CollectionTeamBinding[]>(`/api/auth/${storeSlug}/scope/bindings`);
+  return apiFetchData<CollectionTeamBinding[]>(
+    scopePath(scopeRouteTable.listBindings, { orgId: storeSlug }),
+  );
 }
 
 export async function fetchScopeAgentBindings(): Promise<CollectionAgentBinding[]> {
   const storeSlug = requireStoreSlug();
-  return apiFetchData<CollectionAgentBinding[]>(`/api/auth/${storeSlug}/scope/agent-bindings`);
+  return apiFetchData<CollectionAgentBinding[]>(
+    scopePath(scopeRouteTable.listAgentBindings, { orgId: storeSlug }),
+  );
 }
 
 export async function unbindCollectionAgentEditors(
@@ -72,7 +81,7 @@ export async function unbindCollectionAgentEditors(
 ): Promise<void> {
   const storeSlug = requireStoreSlug();
   await apiFetchVoid(
-    `/api/auth/${storeSlug}/scope/collection/${encodeURIComponent(collection)}/agents/${encodeURIComponent(agent)}/editors`,
+    scopePath(scopeRouteTable.removeAgentEditor, { orgId: storeSlug, collection, agent }),
     { method: "DELETE" },
   );
 }
@@ -80,13 +89,13 @@ export async function unbindCollectionAgentEditors(
 export async function fetchTeamMembers(team: string): Promise<TeamMemberEntry[]> {
   const storeSlug = requireStoreSlug();
   return apiFetchData<TeamMemberEntry[]>(
-    `/api/auth/${storeSlug}/scope/team/${encodeURIComponent(team)}/members`,
+    scopePath(scopeRouteTable.teamMembers, { orgId: storeSlug, team }),
   );
 }
 
 export async function createScopeTeam(slug: string, label?: string): Promise<void> {
   const storeSlug = requireStoreSlug();
-  await apiFetchVoid(`/api/auth/${storeSlug}/scope/teams`, {
+  await apiFetchVoid(scopePath(scopeRouteTable.listTeams, { orgId: storeSlug }), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ slug, label }),
@@ -95,14 +104,14 @@ export async function createScopeTeam(slug: string, label?: string): Promise<voi
 
 export async function deleteScopeCollection(slug: string): Promise<void> {
   const storeSlug = requireStoreSlug();
-  await apiFetchVoid(`/api/auth/${storeSlug}/scope/collections/${encodeURIComponent(slug)}`, {
+  await apiFetchVoid(scopePath(scopeRouteTable.deleteCollection, { orgId: storeSlug, slug }), {
     method: "DELETE",
   });
 }
 
 export async function deleteScopeTeam(slug: string): Promise<void> {
   const storeSlug = requireStoreSlug();
-  await apiFetchVoid(`/api/auth/${storeSlug}/scope/teams/${encodeURIComponent(slug)}`, {
+  await apiFetchVoid(scopePath(scopeRouteTable.deleteTeam, { orgId: storeSlug, slug }), {
     method: "DELETE",
   });
 }
@@ -110,7 +119,12 @@ export async function deleteScopeTeam(slug: string): Promise<void> {
 export async function bindCollectionTeamEditors(collection: string, team: string): Promise<void> {
   const storeSlug = requireStoreSlug();
   await apiFetchVoid(
-    `/api/auth/${storeSlug}/scope/collection/${encodeURIComponent(collection)}/teams/${encodeURIComponent(team)}/editors`,
+    scopePath(scopeRouteTable.grantCollectionTeam, {
+      orgId: storeSlug,
+      collection,
+      team,
+      relation: "editors",
+    }),
     { method: "PUT" },
   );
 }
@@ -121,7 +135,12 @@ export async function bindCollectionTeamPublishers(
 ): Promise<void> {
   const storeSlug = requireStoreSlug();
   await apiFetchVoid(
-    `/api/auth/${storeSlug}/scope/collection/${encodeURIComponent(collection)}/teams/${encodeURIComponent(team)}/publishers`,
+    scopePath(scopeRouteTable.grantCollectionTeam, {
+      orgId: storeSlug,
+      collection,
+      team,
+      relation: "publishers",
+    }),
     { method: "PUT" },
   );
 }
@@ -129,7 +148,12 @@ export async function bindCollectionTeamPublishers(
 export async function unbindCollectionTeamEditors(collection: string, team: string): Promise<void> {
   const storeSlug = requireStoreSlug();
   await apiFetchVoid(
-    `/api/auth/${storeSlug}/scope/collection/${encodeURIComponent(collection)}/teams/${encodeURIComponent(team)}/editors`,
+    scopePath(scopeRouteTable.revokeCollectionTeam, {
+      orgId: storeSlug,
+      collection,
+      team,
+      relation: "editors",
+    }),
     { method: "DELETE" },
   );
 }
@@ -140,54 +164,55 @@ export async function unbindCollectionTeamPublishers(
 ): Promise<void> {
   const storeSlug = requireStoreSlug();
   await apiFetchVoid(
-    `/api/auth/${storeSlug}/scope/collection/${encodeURIComponent(collection)}/teams/${encodeURIComponent(team)}/publishers`,
+    scopePath(scopeRouteTable.revokeCollectionTeam, {
+      orgId: storeSlug,
+      collection,
+      team,
+      relation: "publishers",
+    }),
     { method: "DELETE" },
   );
 }
 
 export async function grantTeamEditor(team: string, userId: string): Promise<void> {
   const storeSlug = requireStoreSlug();
-  await apiFetchVoid(
-    `/api/auth/${storeSlug}/scope/team/${encodeURIComponent(team)}/editors/${encodeURIComponent(userId)}`,
-    { method: "PUT" },
-  );
+  await apiFetchVoid(scopePath(scopeRouteTable.teamEditor, { orgId: storeSlug, team, userId }), {
+    method: "PUT",
+  });
 }
 
 export async function revokeTeamEditor(team: string, userId: string): Promise<void> {
   const storeSlug = requireStoreSlug();
-  await apiFetchVoid(
-    `/api/auth/${storeSlug}/scope/team/${encodeURIComponent(team)}/editors/${encodeURIComponent(userId)}`,
-    { method: "DELETE" },
-  );
+  await apiFetchVoid(scopePath(scopeRouteTable.teamEditor, { orgId: storeSlug, team, userId }), {
+    method: "DELETE",
+  });
 }
 
 export async function grantTeamPublisher(team: string, userId: string): Promise<void> {
   const storeSlug = requireStoreSlug();
-  await apiFetchVoid(
-    `/api/auth/${storeSlug}/scope/team/${encodeURIComponent(team)}/publishers/${encodeURIComponent(userId)}`,
-    { method: "PUT" },
-  );
+  await apiFetchVoid(scopePath(scopeRouteTable.teamPublisher, { orgId: storeSlug, team, userId }), {
+    method: "PUT",
+  });
 }
 
 export async function revokeTeamPublisher(team: string, userId: string): Promise<void> {
   const storeSlug = requireStoreSlug();
-  await apiFetchVoid(
-    `/api/auth/${storeSlug}/scope/team/${encodeURIComponent(team)}/publishers/${encodeURIComponent(userId)}`,
-    { method: "DELETE" },
-  );
+  await apiFetchVoid(scopePath(scopeRouteTable.teamPublisher, { orgId: storeSlug, team, userId }), {
+    method: "DELETE",
+  });
 }
 
 export async function fetchDocumentEditors(documentId: string): Promise<DocumentEditor[]> {
   const storeSlug = requireStoreSlug();
   return apiFetchData<DocumentEditor[]>(
-    `/api/auth/${storeSlug}/scope/document/${encodeURIComponent(documentId)}/editors`,
+    scopePath(scopeRouteTable.documentEditors, { orgId: storeSlug, documentId }),
   );
 }
 
 export async function grantDocumentEditor(documentId: string, userId: string): Promise<void> {
   const storeSlug = requireStoreSlug();
   await apiFetchVoid(
-    `/api/auth/${storeSlug}/scope/document/${encodeURIComponent(documentId)}/editors/${encodeURIComponent(userId)}`,
+    scopePath(scopeRouteTable.documentEditor, { orgId: storeSlug, documentId, userId }),
     { method: "PUT" },
   );
 }
@@ -195,7 +220,7 @@ export async function grantDocumentEditor(documentId: string, userId: string): P
 export async function revokeDocumentEditor(documentId: string, userId: string): Promise<void> {
   const storeSlug = requireStoreSlug();
   await apiFetchVoid(
-    `/api/auth/${storeSlug}/scope/document/${encodeURIComponent(documentId)}/editors/${encodeURIComponent(userId)}`,
+    scopePath(scopeRouteTable.documentEditor, { orgId: storeSlug, documentId, userId }),
     { method: "DELETE" },
   );
 }
@@ -203,14 +228,14 @@ export async function revokeDocumentEditor(documentId: string, userId: string): 
 export async function fetchDocumentPublishers(documentId: string): Promise<DocumentEditor[]> {
   const storeSlug = requireStoreSlug();
   return apiFetchData<DocumentEditor[]>(
-    `/api/auth/${storeSlug}/scope/document/${encodeURIComponent(documentId)}/publishers`,
+    scopePath(scopeRouteTable.documentPublishers, { orgId: storeSlug, documentId }),
   );
 }
 
 export async function grantDocumentPublisher(documentId: string, userId: string): Promise<void> {
   const storeSlug = requireStoreSlug();
   await apiFetchVoid(
-    `/api/auth/${storeSlug}/scope/document/${encodeURIComponent(documentId)}/publishers/${encodeURIComponent(userId)}`,
+    scopePath(scopeRouteTable.documentPublisher, { orgId: storeSlug, documentId, userId }),
     { method: "PUT" },
   );
 }
@@ -218,7 +243,7 @@ export async function grantDocumentPublisher(documentId: string, userId: string)
 export async function revokeDocumentPublisher(documentId: string, userId: string): Promise<void> {
   const storeSlug = requireStoreSlug();
   await apiFetchVoid(
-    `/api/auth/${storeSlug}/scope/document/${encodeURIComponent(documentId)}/publishers/${encodeURIComponent(userId)}`,
+    scopePath(scopeRouteTable.documentPublisher, { orgId: storeSlug, documentId, userId }),
     { method: "DELETE" },
   );
 }

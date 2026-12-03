@@ -320,6 +320,7 @@ export {
   scheduleRunsSchema,
   scheduleViewDtoSchema,
 } from "./schedules";
+export * from "./scope";
 export { type TenantSlugResolution, tenantSlugResolutionSchema } from "./tenancy";
 export {
   type PurgeResultDto,
