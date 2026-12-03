@@ -21,8 +21,8 @@ export interface UpsertPublishedOptions<Row extends { id: string; status?: strin
   /** Where an existing row is updated, when the caller has something to change. */
   updatePath?: (id: string) => string;
   updateBody?: unknown;
-  /** Where a row is published. */
-  publishPath: (id: string) => string;
+  /** Where a row is published. Absent for rows that have no publish step (a feature flag is live when written). */
+  publishPath?: (id: string) => string;
   /** Human name for the log lines. */
   label: string;
   /** An existing row is kept rather than updated — the idempotent half of a re-run. */
@@ -51,7 +51,7 @@ export async function upsertPublished<Row extends { id: string; status?: string 
     if (options.updatePath && options.updateBody !== undefined) {
       await api("PUT", options.updatePath(existing.id), options.updateBody);
     }
-    if (existing.status !== "published") {
+    if (options.publishPath && existing.status !== "published") {
       await api("PUT", options.publishPath(existing.id));
       return { id: existing.id, created: false, published: true };
     }
@@ -63,6 +63,8 @@ export async function upsertPublished<Row extends { id: string; status?: string 
     options.createPath,
     options.createBody,
   );
+  // A row with no publish step is live when written (a flag), so there is nothing to finish.
+  if (!options.publishPath) return { id: created.id, created: true, published: false };
   await api("PUT", options.publishPath(created.id));
   return { id: created.id, created: true, published: true };
 }

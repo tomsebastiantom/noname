@@ -193,18 +193,23 @@ async function upsertLayout(
 }
 
 async function ensureDemoFlag(): Promise<void> {
-  const { data: flags } = await api<{ data: Array<{ key: string }> }>("GET", "/api/flags");
-  if (flags.some((f) => f.key === "show_summer_sale")) {
-    console.log("show_summer_sale flag already exists — skipping create.");
-    return;
-  }
-  await api("POST", "/api/flags", {
-    key: "show_summer_sale",
-    type: "boolean",
-    description: "Show summer sale banner on storefront home",
-    defaultValue: true,
+  const result = await upsertPublished<{ id: string; key?: string; status?: string }>(api, {
+    listPath: "/api/flags",
+    match: (row) => row.key === "show_summer_sale",
+    createPath: "/api/flags",
+    createBody: {
+      key: "show_summer_sale",
+      type: "boolean",
+      description: "Show summer sale banner on storefront home",
+      defaultValue: true,
+    },
+    label: "show_summer_sale flag",
   });
-  console.log("show_summer_sale flag created.");
+  console.log(
+    result.created
+      ? "show_summer_sale flag created."
+      : "show_summer_sale flag already exists — skipping create.",
+  );
 }
 
 async function syncKetoOrgEditorAccess(): Promise<void> {
@@ -619,27 +624,21 @@ async function ensurePageContentType(): Promise<void> {
 }
 
 async function ensureDemoPageEntry(): Promise<string> {
-  const { data: existing } = await api<{ data: { id: string; status: string }[] }>(
-    "GET",
-    "/api/documents/page",
+  const result = await upsertPublished<{ id: string; status?: string }>(api, {
+    listPath: "/api/documents/page",
+    // The demo owns the page that is already live; a draft is completed rather than duplicated.
+    match: (row) => row.status === "published",
+    createPath: "/api/documents/page?locale=en-US",
+    createBody: { title: "Welcome", body: "Edit this page in Admin → Content." },
+    publishPath: (id) => `/api/documents/page/${id}/publish`,
+    label: "Demo page entry",
+  });
+  console.log(
+    result.created
+      ? `Demo page entry published (${result.id}).`
+      : "Demo page entry already published.",
   );
-  const published = existing.find((row) => row.status === "published");
-  if (published) {
-    console.log("Demo page entry already published.");
-    return published.id;
-  }
-
-  const { data: created } = await api<{ data: { id: string } }>(
-    "POST",
-    "/api/documents/page?locale=en-US",
-    {
-      title: "Welcome",
-      body: "Edit this page in Admin → Content.",
-    },
-  );
-  await api("PUT", `/api/documents/page/${created.id}/publish`);
-  console.log(`Demo page entry published (${created.id}).`);
-  return created.id;
+  return result.id;
 }
 
 async function ensurePageRouting(pageContentId: string): Promise<void> {

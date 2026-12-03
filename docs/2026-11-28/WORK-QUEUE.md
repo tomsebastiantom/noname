@@ -71,7 +71,7 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 
 ### seeding (1)
 
-- [ ] **W-030 · `SEED-05`** — the other eight call sites, each the same conversion with its own matcher — `ensureDemoPageEntry` (page entry), `ensureDemoFlag` (flags), the commerce profile's `publishCommerceLayout`, its demo product publish, and the four remaining platform helpers (content type, page routing, machines, teams) — which is why this row is converted group by group like CAT-07 rather than in one edit.
+- [ ] **W-030 · `SEED-05`** — `publishCommerceLayout` and the commerce demo product publish, plus the four platform helpers (content type, page routing, machines, teams) — same conversion, each with its own matcher. Gates: workspace typecheck 0, biome 0, contracts 0, full suite **2712 passed / 13 skipped**, seeding 44.
 
 ### server (13)
 

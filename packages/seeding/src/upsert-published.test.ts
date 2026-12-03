@@ -81,4 +81,23 @@ describe("upsertPublished", () => {
     expect(result).toEqual({ id: "row-1", created: false, published: false });
     expect(calls).toHaveLength(1);
   });
+
+  it("creates a row with no publish step without pretending it published", async () => {
+    // A feature flag is live when written; the procedure must not invent a publish call for it.
+    const { api, calls } = apiWith([], "flag-1");
+
+    const result = await upsertPublished(api, {
+      listPath: "/api/flags",
+      match: (row: Row) => row.key === "show_summer_sale",
+      createPath: "/api/flags",
+      createBody: { key: "show_summer_sale", type: "boolean" },
+      label: "show_summer_sale flag",
+    });
+
+    expect(result).toEqual({ id: "flag-1", created: true, published: false });
+    expect(calls.map(([method, path]) => `${method} ${path}`)).toEqual([
+      "GET /api/flags",
+      "POST /api/flags",
+    ]);
+  });
 });
