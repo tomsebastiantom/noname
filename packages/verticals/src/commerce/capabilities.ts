@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { type CheckoutSnapshot, readCheckoutSnapshot } from "./checkout-snapshot";
+import { type Clock, systemClock } from "./clock";
 import type { MachineInstanceDTO, MachineInstanceSearch } from "./machine-contract";
 import { cartOrderStates } from "./machines";
 import {
@@ -187,6 +188,8 @@ export type CommerceContributionDeps = {
   integrations: CommerceIntegrations;
   catalog?: CommerceCatalog;
   evidence?: CommerceEvidencePort;
+  /** Time as an input (VER-08): omit for real time, inject to make a projection replayable. */
+  clock?: Clock;
 };
 
 /**
@@ -214,9 +217,11 @@ export type CommerceCapabilityName = (typeof COMMERCE_CAPABILITY_NAMES)[number];
 export type CommerceContribution = Record<CommerceCapabilityName, CapabilityDescriptor>;
 
 export function createCommerceContribution(deps: CommerceContributionDeps): CommerceContribution {
+  const clock = deps.clock ?? systemClock;
   // The factory's return type already is this record; annotating again would be a second copy that can drift.
   const handlers = createCommerceCapabilities({
     ...deps,
+    clock,
     checkoutProviders: createCheckoutProviderRegistry({ stripe: createStripeCheckoutAdapter() }),
     refundProviders: createRefundProviderRegistry({ stripe: createStripeRefundAdapter() }),
     supportedCurrencies: DEFAULT_CHECKOUT_CURRENCIES,
@@ -502,6 +507,7 @@ function readDate(value: unknown): Date | undefined {
 }
 
 async function buildCheckoutSnapshot(
+  clock: Clock,
   catalog: CommerceCatalog | undefined,
   orgId: string,
   cartContext: Record<string, unknown>,
@@ -571,7 +577,7 @@ async function buildCheckoutSnapshot(
     minorUnitExponent: currencyExponent(currency),
     totalMinor,
     lines: lines.map(({ currency: _currency, ...line }) => line),
-    capturedAt: new Date().toISOString(),
+    capturedAt: clock.now().toISOString(),
   };
 }
 
@@ -807,7 +813,10 @@ export function createCommerceCapabilities(deps: {
   refundProviders?: Record<string, RefundProviderAdapter>;
   supportedCurrencies?: readonly string[];
   evidence?: CommerceEvidencePort;
+  /** Time as an input (VER-08); defaults to the system clock so the capability keeps working without one. */
+  clock?: Clock;
 }): Record<CommerceCapabilityName, CapabilityHandler> {
+  const clock = deps.clock ?? systemClock;
   return {
     "commerce.checkout": async (rawInput, context) => {
       const input = checkoutInput.parse(rawInput);
@@ -844,6 +853,7 @@ export function createCommerceCapabilities(deps: {
       if (!provider) throw new Error("Checkout provider is not configured");
       if (instance.currentState === "active") {
         checkoutSnapshot = await buildCheckoutSnapshot(
+          clock,
           deps.catalog,
           context.orgId,
           cartContext,

@@ -685,4 +685,61 @@ describe("commerce provider event mappings", () => {
       params: { reason: "refused", currency: "cad" },
     });
   });
+
+  it("takes the snapshot's timestamp from the injected clock (VER-08)", async () => {
+    // The clock is an input, not the process: this is what lets a replay reproduce "when" instead of stamping the wall clock again.
+    let cart = {
+      id: instanceId,
+      machineName: "cart",
+      currentState: "active" as string,
+      context: {
+        guest: true,
+        currency: "usd",
+        items: [{ productId: "p1", quantity: 1, price: 1 }],
+      },
+      revision: 1,
+      createdAt: new Date("2026-10-01T12:00:00Z"),
+      updatedAt: new Date("2026-10-01T12:00:00Z"),
+    };
+    const transition = vi.fn(
+      async (_orgId: string, _id: string, event: string, params: Record<string, unknown>) => {
+        cart = {
+          ...cart,
+          currentState: event === "checkout_reserving" ? "checkout_pending" : "awaiting_payment",
+          context: { ...cart.context, ...params },
+          revision: cart.revision + 1,
+        };
+        return cart;
+      },
+    );
+
+    const capabilities = createCommerceCapabilities({
+      machines: { getInstance: async () => cart, transition },
+      integrations: {
+        proxyProvider: vi.fn(async () => ({
+          id: "cs_1",
+          url: "https://checkout.test/cs_1",
+        })) as never,
+      },
+      catalog: {
+        findByType: async () => [
+          {
+            data: { id: "p1", price: 12.5, currency: "USD", title: "Item One" },
+            status: "published",
+          },
+        ],
+      },
+      checkoutProviders: { stripe: createStripeCheckoutAdapter() },
+      clock: { now: () => new Date("2030-01-02T03:04:05Z") },
+    });
+
+    await capabilities["commerce.checkout"](
+      { instanceId, integrationId: "stripe", metadata: { successUrl: "/success" } },
+      { orgId: "org-1", requestId: "request-1", idempotencyKey: "attempt-clock" },
+    );
+
+    const snapshot = (cart.context as { checkoutSnapshot?: { capturedAt?: string } })
+      .checkoutSnapshot;
+    expect(snapshot?.capturedAt).toBe("2030-01-02T03:04:05.000Z");
+  });
 });
