@@ -25,43 +25,7 @@ import type { ComponentCtx } from "../../../core/components/types";
  * The one exception — a CSV download — is also an action: the handler puts the text in state, this component turns
  * it into a file.
  */
-export type FormsAdminProps = {
-  title?: string;
-  description?: string | null;
-  empty: string;
-  newFormLabel: string;
-  newFormTitleLabel: string;
-  createLabel: string;
-  saveLabel: string;
-  savingLabel: string;
-  publishLabel: string;
-  publishingLabel: string;
-  archiveLabel: string;
-  submissionsLabel: string;
-  exportLabel: string;
-  deleteLabel: string;
-  backLabel: string;
-  addFieldLabel: string;
-  removeLabel: string;
-  moveUpLabel: string;
-  moveDownLabel: string;
-  fieldLabelLabel: string;
-  fieldKeyLabel: string;
-  fieldTypeLabel: string;
-  fieldRequiredLabel: string;
-  optionsLabel: string;
-  fieldOptionsPlaceholder: string;
-  noSubmissionsLabel: string;
-  statusLabel: string;
-  receivedLabel: string;
-  answerLabel: string;
-  questionLabel: string;
-  publishedMessage: string;
-  savedMessage: string;
-  archivedMessage: string;
-  deletedMessage: string;
-  notFoundLabel: string;
-};
+export type FormsAdminProps = import("@noname/catalog").AdminComponentProps<"FormsAdmin">;
 
 type View = "list" | "edit" | "submissions";
 

@@ -19,21 +19,7 @@ type CartSnapshot = {
   context: { items?: CartItem[]; total?: number; currency?: string };
 };
 
-type CartDrawerProps = {
-  title: string;
-  openLabel: string;
-  closeLabel: string;
-  loadingLabel: string;
-  emptyLabel: string;
-  errorLabel: string;
-  subtotalLabel: string;
-  removeItemLabel: string;
-  decreaseQuantityLabel: string;
-  increaseQuantityLabel: string;
-  checkoutLabel: string;
-  priceUnavailableLabel: string;
-  currency: string;
-};
+type CartDrawerProps = import("@noname/catalog").CommerceComponentProps<"CartDrawer">;
 
 export function CartDrawer({ props }: ComponentCtx<CartDrawerProps>) {
   const { execute } = useActions();
@@ -220,12 +206,7 @@ export function CartDrawer({ props }: ComponentCtx<CartDrawerProps>) {
   );
 }
 
-type CheckoutButtonProps = {
-  checkoutLabel: string;
-  loadingLabel: string;
-  errorLabel: string;
-  variant: "primary" | "outline" | "link";
-};
+type CheckoutButtonProps = import("@noname/catalog").CommerceComponentProps<"CheckoutButton">;
 
 const checkoutClasses: Record<CheckoutButtonProps["variant"], string> = {
   primary: "rounded-md bg-primary px-5 py-3 font-medium text-primary-foreground",
@@ -269,27 +250,28 @@ export function CheckoutButton({ props }: ComponentCtx<CheckoutButtonProps>) {
   );
 }
 
-type ListingBaseProps = {
-  listingKey: string;
-  contentType: string;
-  collectionSlug: string | null;
-  pageSize: number;
-  currency: string;
-  productIdField: string;
-  titleField: string;
-  priceField: string;
-  imageField: string;
-  descriptionField: string;
-  title: string;
-  loadingLabel: string;
-  emptyLabel: string;
-  errorLabel: string;
-  priceUnavailableLabel: string;
-  addToCartLabel: string;
-  addingLabel: string;
-  addedToCartMessage: string;
-  addFailedMessage: string;
-};
+type ListingBaseProps = Pick<
+  import("@noname/catalog").CommerceComponentProps<"CollectionPage">,
+  | "listingKey"
+  | "contentType"
+  | "collectionSlug"
+  | "pageSize"
+  | "currency"
+  | "title"
+  | "loadingLabel"
+  | "emptyLabel"
+  | "errorLabel"
+  | "priceUnavailableLabel"
+  | "addToCartLabel"
+  | "addingLabel"
+  | "addedToCartMessage"
+  | "addFailedMessage"
+  | "productIdField"
+  | "titleField"
+  | "priceField"
+  | "imageField"
+  | "descriptionField"
+>;
 
 type ListingCardItem = StorefrontListingState["items"][number];
 
@@ -499,14 +481,9 @@ export function SearchResults({ props }: ComponentCtx<SearchResultsProps>) {
   );
 }
 
-export function Pagination({
-  props,
-}: ComponentCtx<{
-  listingKey: string;
-  previousLabel: string;
-  nextLabel: string;
-  pageLabel: string;
-}>) {
+type PaginationProps = import("@noname/catalog").CommerceComponentProps<"Pagination">;
+
+export function Pagination({ props }: ComponentCtx<PaginationProps>) {
   const { execute } = useActions();
   const executeRef = useRef(execute);
   executeRef.current = execute;

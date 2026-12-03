@@ -6,11 +6,7 @@ import type { ComponentCtx } from "../../../core/components/types";
  * Rendered instead of a console the caller may not see. It owns no copy: every string comes from the layout props, so
  * the same component serves the platform console, an admin settings page, or any future gated surface.
  */
-type NoAccessPanelProps = {
-  title: string;
-  description: string;
-  hint?: string | null;
-};
+type NoAccessPanelProps = import("@noname/catalog").AdminComponentProps<"NoAccessPanel">;
 
 export function NoAccessPanel({ props }: ComponentCtx<NoAccessPanelProps>) {
   const { title, description, hint } = props;

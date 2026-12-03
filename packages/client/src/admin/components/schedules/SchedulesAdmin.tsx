@@ -15,10 +15,7 @@ export type ScheduleView = ScheduleViewDto;
 
 type Definition = { name: string; description: string; defaultPattern: string };
 
-export type SchedulesAdminProps = {
-  title?: string;
-  description?: string | null;
-};
+export type SchedulesAdminProps = import("@noname/catalog").AdminComponentProps<"SchedulesAdmin">;
 
 export function SchedulesAdmin({ props }: Readonly<ComponentCtx<SchedulesAdminProps>>) {
   const { execute } = useActions();

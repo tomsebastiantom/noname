@@ -18,10 +18,8 @@ type HistoryEvent = {
   metadata?: { to?: string; from?: string };
 };
 
-export type PlatformTenantsAdminProps = {
-  title?: string;
-  description?: string | null;
-};
+export type PlatformTenantsAdminProps =
+  import("@noname/catalog").AdminComponentProps<"PlatformTenantsAdmin">;
 
 export function PlatformTenantsAdmin({ props }: Readonly<ComponentCtx<PlatformTenantsAdminProps>>) {
   const { execute } = useActions();

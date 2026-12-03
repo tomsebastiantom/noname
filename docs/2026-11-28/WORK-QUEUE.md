@@ -7,9 +7,9 @@ Generated from `AUDIT-STATUS.json` by `scripts/build-work-queue.mts`; regenerate
 | | count |
 |---|---|
 | findings in the pack | 190 |
-| closed | **162** |
-| remaining rows | 28 |
-| of those: work items | **28** |
+| closed | **163** |
+| remaining rows | 27 |
+| of those: work items | **27** |
 | of those: owner decisions still open | **0** |
 
 Owner decisions are taken on the recorded recommendation (standing authorisation, 2026-12-01), so nothing waits here for a person.
@@ -39,15 +39,14 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 - [ ] **W-019 · `VER-04`** — **no clause of the Fix is implemented.** `createCommerceContribution` returns a capability record, not a `VerticalManifest` (`{ id, capabilities, guards, machines, activityTypes, providerMappings, evidenceTypes, publicRoutes, permissions }`) read as one value by the six bootstrap sites (`:310`, `:311`, `:326–339`, `:345`, `:402`, `:406`, `:906`); `createCapabilityRegistry` (`registry.ts:47`) still takes `Record<string, Capabil
 - [ ] **W-020 · `VER-05`** — the type half — the vertical still re-declares `ProviderEventMapping` structurally (it cannot import `@noname/server`) and `Guard` inline, so the two definitions can drift until the shared-contract dependency exists (§43).
 
-…then 8 more, by area below.
+…then 7 more, by area below.
 
 ## The same items grouped by area
 
-### catalog + capabilities (3)
+### catalog + capabilities (2)
 
-- [ ] **W-023 · `CAT-02`** — those five — `OrdersAdminProps`, `CartDrawerProps`, `CheckoutButtonProps`, `ListingBaseProps` (a shared base for several listing components, so it needs a decision about whether one catalogue type can serve them) and one inline `ComponentCtx<{` in `storefront-components.tsx` — plus the 11 client-admin declarations, which are not catalogue-driven. Gates: workspace typecheck 0, biome 0, contracts 0, full suite **2718 passed / 13
-- [ ] **W-024 · `CAT-04`** — the versioning half — the tenant pack is still single-slot with `version: 1` hardcoded by the worker, `manifest.private` still holds one entry, and the compiled pack builds its own catalog with no reference to `@noname/catalog`; that is a registration/versioning contract, i.e. design work rather than a list to fix.
-- [ ] **W-025 · `CAT-06`** — only 1 of 63 components parses its props at render, so a stored block that omits a defaulted prop still renders `undefined` — closing that needs the shared renderer wrapper and the write gate calling one `parseProps`, which is the finding's larger half.
+- [ ] **W-023 · `CAT-04`** — the versioning half — the tenant pack is still single-slot with `version: 1` hardcoded by the worker, `manifest.private` still holds one entry, and the compiled pack builds its own catalog with no reference to `@noname/catalog`; that is a registration/versioning contract, i.e. design work rather than a list to fix.
+- [ ] **W-024 · `CAT-06`** — only 1 of 63 components parses its props at render, so a stored block that omits a defaulted prop still renders `undefined` — closing that needs the shared renderer wrapper and the write gate calling one `parseProps`, which is the finding's larger half.
 
 ### client shell (5)
 
@@ -59,11 +58,11 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 
 ### contracts + client boundary (1)
 
-- [ ] **W-026 · `CON-01`** — the finding is the **client** boundary — **91 cast sites and 140 `/api/` literals**, untouched again — plus the server deficits in auth (42), tenant-registry (15), forms (9), eval (8), integrations (8), tenant (7), webhooks (7), workflows (7), evidence (5), preview (4), capabilities (2), collab (2) and edge (2).
+- [ ] **W-025 · `CON-01`** — the finding is the **client** boundary — **91 cast sites and 140 `/api/` literals**, untouched again — plus the server deficits in auth (42), tenant-registry (15), forms (9), eval (8), integrations (8), tenant (7), webhooks (7), workflows (7), evidence (5), preview (4), capabilities (2), collab (2) and edge (2).
 
 ### extensions (1)
 
-- [ ] **W-027 · `EXT-02`** — bucket separation (infra), digest-addressed keys, adapter change (remove `publicUrl`, add `signedUrl`), authorised minting, and the tests for expiry, revoked-vs-unknown 404, digest keys and the absence of a public URL constructor. Steps in `docs/2026-11-28/PLAN-DECIDED-WORK.md` §M.
+- [ ] **W-026 · `EXT-02`** — bucket separation (infra), digest-addressed keys, adapter change (remove `publicUrl`, add `signedUrl`), authorised minting, and the tests for expiry, revoked-vs-unknown 404, digest keys and the absence of a public URL constructor. Steps in `docs/2026-11-28/PLAN-DECIDED-WORK.md` §M.
 
 ### server (12)
 
@@ -90,4 +89,4 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 
 ### workers + edge (1)
 
-- [ ] **W-028 · `WRK-01`** — SAFETY: Verified 2026-11-29: the literals are in the current tree (docker-compose, config, deploy overlay, seeding, init scripts, smoke) and in history (147b900). 13 docs redacted; runtime files untouched pending rotation (FINDINGS-STATUS §14). **Status note 2026-12-02:** the remaining work is an **owner-side operational action** — rotate the live credentials, then rewrite the literals in the runtime files (docker-compose, con
+- [ ] **W-027 · `WRK-01`** — SAFETY: Verified 2026-11-29: the literals are in the current tree (docker-compose, config, deploy overlay, seeding, init scripts, smoke) and in history (147b900). 13 docs redacted; runtime files untouched pending rotation (FINDINGS-STATUS §14). **Status note 2026-12-02:** the remaining work is an **owner-side operational action** — rotate the live credentials, then rewrite the literals in the runtime files (docker-compose, con

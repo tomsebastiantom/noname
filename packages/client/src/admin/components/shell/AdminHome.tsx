@@ -19,12 +19,7 @@ function adminHomeLinkProps(href: string): { href: string; onClick?: (e: MouseEv
   };
 }
 
-type AdminHomeProps = {
-  title: string;
-  description: string | null;
-  links: { id: string; href: string }[];
-  linksConfig: Record<string, { label: string; description: string }>;
-};
+type AdminHomeProps = import("@noname/catalog").AdminComponentProps<"AdminHome">;
 
 export function AdminHome({ props }: ComponentCtx<AdminHomeProps>) {
   const labels = props;

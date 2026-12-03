@@ -9,9 +9,9 @@ import { describe, expect, it } from "vitest";
  * → `ctaText`) compiled everywhere and broke at render. `CommerceComponentProps<"X">` asks the catalogue instead. Conversion is mechanical but wide, so this records
  * how many hand-written copies remain and fails when a new one appears; it can only go down.
  *
- * Measured 2026-12-02 after converting Hero, ProductCard, ProductGrid, ProductInfo and CartSummary.
+ * Measured 2026-12-02: every extension component derives its props from the catalogue, so the ratchet is at zero and any hand-written copy is a regression.
  */
-const HAND_WRITTEN = 5;
+const HAND_WRITTEN = 0;
 const ROOT = "packages/extensions/src";
 
 function files(dir: string, found: string[] = []): string[] {

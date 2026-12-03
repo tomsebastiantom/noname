@@ -7,27 +7,14 @@ import { AdminNav } from "./AdminNav";
 import { AdminPageHeader } from "./AdminPageHeader";
 import { resolveNavItems } from "./nav-utils";
 
-type AdminShellProps = {
+type AdminShellProps = import("@noname/catalog").AdminComponentProps<"AdminShell"> & {
+  /** Derived at render, not carried by the spec. */
   activeNav: string;
   navItems: { id: string; href: string }[];
   settingsItems: { id: string; href: string }[];
   observabilityItems?: { id: string; href: string }[];
   accountSecurityHref: string;
   storefrontHref: string;
-  title: string;
-  description?: string | null;
-  sidebarTitle: string;
-  productName: string;
-  settingsSectionLabel: string;
-  observabilitySectionLabel?: string;
-  nav: Record<string, string>;
-  settings: Record<string, string>;
-  observability?: Record<string, string>;
-  accountSectionLabel?: string;
-  accountSecurity: string;
-  storefront: string;
-  signOut: string;
-  signIn: string;
 };
 
 export function AdminShell({ props, children }: ComponentCtx<AdminShellProps>) {
