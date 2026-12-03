@@ -2,6 +2,64 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createMastraExecutor } from "./executor";
 import { parseOrchestrateOutput } from "./orchestrate-output";
 
+/** The executor's collaborators, shared by every case so one fixture cannot drift from another. */
+function baseExecutorDeps(layoutCreate: ReturnType<typeof vi.fn>) {
+  return {
+    approvals: { approvedTools: vi.fn(async () => ["generateLayoutDraft"]) },
+    secrets: {
+      resolveLlmApiKey: vi.fn(async () => null),
+    },
+    authorization: {
+      check: vi.fn(async () => true),
+      grant: vi.fn(),
+      revoke: vi.fn(),
+      listDirectUserEditors: vi.fn(async () => []),
+      listDirectUserPublishers: vi.fn(async () => []),
+      listRelationTuples: vi.fn(async () => []),
+    },
+    documents: {
+      findDocumentById: vi.fn(async () => null),
+      findCollectionIdBySlug: vi.fn(async () => null),
+      findCollectionSlug: vi.fn(async () => null),
+      listDocuments: vi.fn(async () => []),
+      recordDocumentOp: vi.fn(async () => ({ serverVersion: 1 })),
+    },
+    analytics: {
+      query: vi.fn(async () => []),
+      aggregate: vi.fn(async () => []),
+    },
+    integrations: {
+      triggerOAuthAction: vi.fn(async () => ({ ok: true })),
+    },
+    aiPipeline: {
+      generateLayout: vi.fn(async () => ({
+        id: "gen-1",
+        orgId: "org-1",
+        prompt: "hero",
+        response: { type: "container", children: [] },
+        model: "mock",
+        tokens: 10,
+        createdAt: new Date(),
+      })),
+      generateContent: vi.fn(),
+      generateMachine: vi.fn(),
+    },
+    layout: {
+      create: layoutCreate,
+      update: vi.fn(),
+      get: vi.fn(async () => null),
+    },
+    content: { create: vi.fn(), updateById: vi.fn() },
+    machines: { define: vi.fn() },
+    layoutCollabRooms: {
+      getSpec: vi.fn(async () => ({ root: "", elements: {} })),
+      applySpec: vi.fn(async (_orgId, _id, spec) => spec),
+      flushPersist: vi.fn(async () => undefined),
+      broadcastAgentTask: vi.fn(),
+    },
+  };
+}
+
 const generateMock = vi.fn();
 
 vi.mock("@mastra/core/agent", () => ({
@@ -45,60 +103,7 @@ describe("createMastraExecutor", () => {
       status: "draft",
     }));
 
-    const baseDeps = {
-      approvals: { approvedTools: vi.fn(async () => ["generateLayoutDraft"]) },
-      secrets: {
-        resolveLlmApiKey: vi.fn(async () => null),
-      },
-      authorization: {
-        check: vi.fn(async () => true),
-        grant: vi.fn(),
-        revoke: vi.fn(),
-        listDirectUserEditors: vi.fn(async () => []),
-        listDirectUserPublishers: vi.fn(async () => []),
-        listRelationTuples: vi.fn(async () => []),
-      },
-      documents: {
-        findDocumentById: vi.fn(async () => null),
-        findCollectionIdBySlug: vi.fn(async () => null),
-        findCollectionSlug: vi.fn(async () => null),
-        listDocuments: vi.fn(async () => []),
-        recordDocumentOp: vi.fn(async () => ({ serverVersion: 1 })),
-      },
-      analytics: {
-        query: vi.fn(async () => []),
-        aggregate: vi.fn(async () => []),
-      },
-      integrations: {
-        triggerOAuthAction: vi.fn(async () => ({ ok: true })),
-      },
-      aiPipeline: {
-        generateLayout: vi.fn(async () => ({
-          id: "gen-1",
-          orgId: "org-1",
-          prompt: "hero",
-          response: { type: "container", children: [] },
-          model: "mock",
-          tokens: 10,
-          createdAt: new Date(),
-        })),
-        generateContent: vi.fn(),
-        generateMachine: vi.fn(),
-      },
-      layout: {
-        create: layoutCreate,
-        update: vi.fn(),
-        get: vi.fn(async () => null),
-      },
-      content: { create: vi.fn(), updateById: vi.fn() },
-      machines: { define: vi.fn() },
-      layoutCollabRooms: {
-        getSpec: vi.fn(async () => ({ root: "", elements: {} })),
-        applySpec: vi.fn(async (_orgId, _id, spec) => spec),
-        flushPersist: vi.fn(async () => undefined),
-        broadcastAgentTask: vi.fn(),
-      },
-    };
+    const baseDeps = baseExecutorDeps(layoutCreate);
     const executor = createMastraExecutor(baseDeps);
 
     const result = await executor.execute("org-1", "orchestrate", "Improve checkout", {
@@ -187,5 +192,59 @@ describe("createMastraExecutor", () => {
     await expect(
       executor.execute("org-1", "generate_layout", "prompt", { taskId: "task-1" }),
     ).rejects.toThrow(/orchestrate/);
+  });
+  it("stops at a step boundary when the budget is gone under a stop policy (SRV-EX-09)", async () => {
+    // The hook is the SDK's per-step callback; the test drives it the way Mastra would, with the org already over budget.
+    generateMock.mockResolvedValue({
+      text: "done",
+      finishReason: "stop",
+      usage: { totalTokens: 5 },
+      steps: [],
+    });
+    const executor = createMastraExecutor({
+      ...baseExecutorDeps(vi.fn()),
+      budget: {
+        policy: async () => ({
+          runCeiling: 1_000_000,
+          monthlyBudget: 100,
+          warnAtPercent: 80,
+          inflightOnExhaustion: "stop" as const,
+        }),
+        spendSince: async () => 250,
+      },
+    });
+
+    await executor.execute("org-1", "orchestrate", "Improve checkout", { taskId: "task-1" });
+
+    const options = generateMock.mock.calls.at(-1)?.[1] as { onStepFinish?: () => Promise<void> };
+    expect(options.onStepFinish).toBeTypeOf("function");
+    await expect(options.onStepFinish?.()).rejects.toThrow(/exhausted mid-run/);
+  });
+
+  it("lets the step pass when the tenant chose finish (SRV-EX-09)", async () => {
+    generateMock.mockResolvedValue({
+      text: "done",
+      finishReason: "stop",
+      usage: { totalTokens: 5 },
+      steps: [],
+    });
+    const executor = createMastraExecutor({
+      ...baseExecutorDeps(vi.fn()),
+      budget: {
+        policy: async () => ({
+          runCeiling: 1_000_000,
+          monthlyBudget: 100,
+          warnAtPercent: 80,
+          inflightOnExhaustion: "finish" as const,
+        }),
+        spendSince: async () => 250,
+      },
+    });
+
+    await executor.execute("org-1", "orchestrate", "Improve checkout", { taskId: "task-1" });
+    const options = generateMock.mock.calls.at(-1)?.[1] as { onStepFinish?: () => Promise<void> };
+
+    // Both behaviours, asserted: the same spend and different policy produce different outcomes.
+    await expect(options.onStepFinish?.()).resolves.toBeUndefined();
   });
 });

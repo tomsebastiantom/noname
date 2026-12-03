@@ -107,6 +107,8 @@ export function createAgentDomain(deps: AgentDomainDeps) {
           const settings = await deps.tenantSettings?.get(orgId);
           return resolveBudgetPolicy(settings?.agentBudget ?? null);
         },
+        // The step hook asks what the org has spent since the period start; the same aggregate the guard uses (SRV-EX-09).
+        spendSince: (orgId: string, since: Date) => taskStorage.sumTokensSince(orgId, since),
       }
     : undefined;
 

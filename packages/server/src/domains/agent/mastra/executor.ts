@@ -19,7 +19,7 @@ import type { SecretsService } from "../../secrets/ports";
 import { createAgentCollabRuntime } from "../collab/agent-collab-runtime";
 import { layoutCollabSessionOptions } from "../collab/layout-collab-session-options";
 import type { AgentTaskStorage } from "../ports";
-import { type AgentBudgetPolicy, exceedsRunCeiling } from "../spend";
+import { type AgentBudgetPolicy, exceedsRunCeiling, periodStart, stepDecision } from "../spend";
 
 /** Whether a tool needs a person before use — the same table the admin renders (SRV-EX-08). */
 function requiresApproval(tool: string): boolean {
@@ -103,7 +103,11 @@ export interface MastraExecutorDeps {
   /** Human tool approvals for this run (SRV-EX-08). Absent → no approval-guarded tool may run. */
   approvals?: Pick<AgentTaskStorage, "approvedTools">;
   /** The tenant's spend policy, so the per-run ceiling is the tenant's own (SRV-EX-09). */
-  budget?: { policy(orgId: string): Promise<AgentBudgetPolicy> };
+  budget?: {
+    policy(orgId: string): Promise<AgentBudgetPolicy>;
+    /** Tokens the org spent since an instant; the step hook asks this rather than caching a total (SRV-EX-09). */
+    spendSince?(orgId: string, since: Date): Promise<number>;
+  };
   /** Parking a run that is waiting for a human decision, and the resume that follows (SRV-EX-08). */
   taskStatus?: { parkForApproval(orgId: string, taskId: string, tools: string[]): Promise<void> };
   analytics: Pick<AnalyticsService, "query" | "aggregate">;
@@ -227,6 +231,9 @@ export function createMastraExecutor(deps: MastraExecutorDeps): AgentExecutor {
         );
       }
 
+      // The policy is resolved once, before the run: the ceiling check at the end and the step-boundary check both read it (SRV-EX-09).
+      const budgetPolicy = deps.budget ? await deps.budget.policy(orgId) : null;
+
       const activeTools = resolveActiveTools(allowedTools, { approved }).filter(
         (name) => name in tools,
       );
@@ -329,6 +336,23 @@ export function createMastraExecutor(deps: MastraExecutorDeps): AgentExecutor {
         const result = await agent.generate(userPrompt, {
           maxSteps,
           activeTools: effectiveActiveTools,
+          // SRV-EX-09's in-flight half: the budget is checked at each step boundary, and the tenant's policy decides whether work already going may finish.
+          ...(budgetPolicy
+            ? {
+                onStepFinish: async () => {
+                  const spend = deps.budget?.spendSince
+                    ? await deps.budget.spendSince(orgId, periodStart(new Date()))
+                    : 0;
+                  const decision = stepDecision({ spend, policy: budgetPolicy });
+                  if (decision.action === "stop") {
+                    throw new ValidationError(
+                      "budget",
+                      `The agent budget for this period was exhausted mid-run (${spend} of ${budgetPolicy.monthlyBudget} tokens); the run stopped at a step boundary`,
+                    );
+                  }
+                },
+              }
+            : {}),
         });
 
         const steps = mapMastraSteps(result.steps ?? []);
@@ -338,7 +362,6 @@ export function createMastraExecutor(deps: MastraExecutorDeps): AgentExecutor {
         const plannerTokensRaw = result.totalUsage?.totalTokens ?? result.usage?.totalTokens ?? 0;
         const tokensSoFar = plannerTokensRaw + pipelineTokens.total();
         // The per-run ceiling (SRV-EX-09): the policy is the tenant's, resolved the same way the pre-enqueue guard resolves it.
-        const budgetPolicy = deps.budget ? await deps.budget.policy(orgId) : null;
         const overCeiling = budgetPolicy ? exceedsRunCeiling(tokensSoFar, budgetPolicy) : false;
 
         const stoppedReason = overCeiling

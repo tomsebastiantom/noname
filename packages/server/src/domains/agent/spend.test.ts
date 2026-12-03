@@ -9,6 +9,7 @@ import {
   inflightDecisionAtExhaustion,
   periodStart,
   resolveBudgetPolicy,
+  stepDecision,
 } from "./spend";
 
 /**
@@ -80,5 +81,27 @@ describe("agent spend ceilings", () => {
       inflightDecisionAtExhaustion(resolveBudgetPolicy({ inflightOnExhaustion: "finish" })),
     ).toBe("finish");
     expect(inflightDecisionAtExhaustion(resolveBudgetPolicy({}))).toBe("stop");
+  });
+
+  it("stops a run at a step boundary when the budget is gone and the policy says stop", () => {
+    const policy = resolveBudgetPolicy({ monthlyBudget: 1000, inflightOnExhaustion: "stop" });
+
+    expect(stepDecision({ spend: 999, policy })).toEqual({
+      action: "continue",
+      reason: "within_budget",
+    });
+    expect(stepDecision({ spend: 1000, policy })).toEqual({
+      action: "stop",
+      reason: "budget_exhausted",
+    });
+  });
+
+  it("lets the run finish when the tenant chose finish, and reports that the policy allowed it", () => {
+    const policy = resolveBudgetPolicy({ monthlyBudget: 1000, inflightOnExhaustion: "finish" });
+
+    expect(stepDecision({ spend: 4000, policy })).toEqual({
+      action: "continue",
+      reason: "policy_allows_finish",
+    });
   });
 });

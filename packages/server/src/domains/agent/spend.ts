@@ -107,3 +107,21 @@ export function exceedsRunCeiling(tokens: number, policy: AgentBudgetPolicy): bo
 export function inflightDecisionAtExhaustion(policy: AgentBudgetPolicy): "stop" | "finish" {
   return policy.inflightOnExhaustion;
 }
+
+/**
+ * The step-boundary decision: keep going, or stop because the budget is gone.
+ *
+ * Called after each model step with what that step cost. `finish` is the tenant's explicit choice to keep spending, and the caller records that the policy allowed it —
+ * which is why the decision returns the policy rather than hiding it.
+ */
+export function stepDecision(input: { spend: number; policy: AgentBudgetPolicy }): {
+  action: "continue" | "stop";
+  reason: "within_budget" | "budget_exhausted" | "policy_allows_finish";
+} {
+  if (input.spend < input.policy.monthlyBudget)
+    return { action: "continue", reason: "within_budget" };
+  if (input.policy.inflightOnExhaustion === "finish") {
+    return { action: "continue", reason: "policy_allows_finish" };
+  }
+  return { action: "stop", reason: "budget_exhausted" };
+}
