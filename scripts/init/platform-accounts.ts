@@ -444,7 +444,7 @@ async function emitCredentialEvents(input: {
 }): Promise<void> {
   const keyPath = process.env.PROVISIONER_KEY_PATH?.trim() ?? "zitadel_keys/provisioner-sa.json";
   const issuer = process.env.ZITADEL_ISSUER ?? "http://localhost:8080";
-  const apiBase = process.env.API_BASE?.trim() ?? "http://localhost:3000";
+  const apiBase = process.env.API_BASE?.trim() ?? `http://localhost:${process.env.PORT ?? "3100"}`;
   const bootstrap = !input.provisionerWasPresent;
 
   try {

@@ -23,7 +23,8 @@ const PROVIDER = process.env.PROVIDER ?? "stripe";
 const STORE_SLUG = process.env.STORE_SLUG ?? "yogastore";
 const CONNECTION_ID = process.env.CONNECTION_ID ?? `${STORE_SLUG}-${PROVIDER}-test`;
 const API_KEY = process.env.CREDENTIAL_API_KEY?.trim();
-const API_BASE = process.env.API_BASE ?? "http://localhost:3000";
+// Same rule: the API listens on 3100 in local dev (PORT overrides); 3000 is in Windows' reserved range.
+const API_BASE = process.env.API_BASE ?? `http://localhost:${process.env.PORT ?? "3100"}`;
 const DEMO_ORG_ID = process.env.ZITADEL_DEMO_ORG_ID?.trim() ?? "";
 
 function rootEnv(key: string): string | undefined {

@@ -19,8 +19,20 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const NANGO_HOST = process.env.NANGO_HOST ?? "http://localhost:3003";
 // The API runs on the host in local dev, so Nango's provider callback must come back to localhost.
 // `host.docker.internal` only exists inside a container, which is no longer where the API runs.
-const NANGO_WEBHOOK_BASE_URL = process.env.NANGO_WEBHOOK_BASE_URL ?? "http://localhost:3000";
+// The API's port, not 3000: Windows reserves 2964–3063, and 3000 is documented as unusable here. A callback registered against a port nothing serves is a silently dead webhook.
+const API_PORT = process.env.PORT ?? "3100";
+const NANGO_WEBHOOK_BASE_URL = process.env.NANGO_WEBHOOK_BASE_URL ?? `http://localhost:${API_PORT}`;
 const NANGO_PROVIDER_WEBHOOK_URL = `${NANGO_WEBHOOK_BASE_URL.replace(/\/$/, "")}/api/integrations/nango/incoming`;
+
+// Fail loudly rather than registering a callback that cannot reach anything: this is exactly how a provider path dies quietly.
+{
+  const callbackPort = new URL(NANGO_WEBHOOK_BASE_URL).port || "80";
+  if (callbackPort !== String(API_PORT)) {
+    throw new Error(
+      `NANGO_WEBHOOK_BASE_URL (${NANGO_WEBHOOK_BASE_URL}) points at port ${callbackPort} but the API serves ${API_PORT} — the provider callback cannot reach the API. Set NANGO_WEBHOOK_BASE_URL or PORT.`,
+    );
+  }
+}
 const ADMIN_NAME = process.env.NANGO_ADMIN_NAME ?? "Noname Admin";
 const ADMIN_EMAIL = process.env.NANGO_ADMIN_EMAIL ?? "admin@noname.localhost";
 const ADMIN_PASSWORD = process.env.NANGO_ADMIN_PASSWORD ?? "NonameDev123!x";
