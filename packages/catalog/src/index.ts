@@ -6,6 +6,7 @@ export {
   type RendererComponentType,
 } from "./renderer-components";
 
+import { shadcnComponentDefinitions } from "@json-render/shadcn/catalog";
 import type { z } from "zod";
 import { adminComponentSchemas } from "./admin-components";
 import { commerceComponentSchemas } from "./commerce";
@@ -29,7 +30,8 @@ export * from "./admin-actions";
 export * from "./admin-components";
 export * from "./admin-shared";
 
-import { shadcnComponentDefinitions } from "@json-render/shadcn/catalog";
+import { type CatalogComponentType, catalogComponentSchemas } from "./catalog-schemas";
+import { parseComponentProps } from "./parse-props";
 
 export * from "./commerce";
 export * from "./core";
@@ -37,22 +39,7 @@ export * from "./editor-actions";
 export * from "./editor-components";
 export * from "./login-form-labels";
 export * from "./shared";
-
-/**
- * Every catalog component the platform ships: the renderer vocabulary (shadcn) plus core, commerce, admin and editor shells (CAT-03).
- *
- * shadcn is spread **first** so a platform schema wins a name conflict — measured, the only conflict today is `Pagination`. Deriving the map here is what
- * removes the hand-kept 36-name copy the finding warned would go stale on a shadcn bump.
- */
-export const catalogComponentSchemas = {
-  ...shadcnComponentDefinitions,
-  ...coreComponentSchemas,
-  ...commerceComponentSchemas,
-  ...adminComponentSchemas,
-  ...editorComponentSchemas,
-};
-
-export type CatalogComponentType = keyof typeof catalogComponentSchemas;
+export { type CatalogComponentType, catalogComponentSchemas };
 
 /**
  * Every component type the platform can render: the catalogue's own schemas plus the renderer's vocabulary (CAT-03).
@@ -144,12 +131,13 @@ export function validateCatalogElement(element: ElementLike): CatalogValidation 
 
   if (hasDynamicBinding(element.props)) return { ok: true };
 
-  const parsed = definition.props.safeParse(element.props ?? {});
-  if (parsed.success) return { ok: true };
+  // One parser for both directions (CAT-06): the write gate and the renderer ask the same question of the same schema.
+  const parsed = parseComponentProps(type, element.props ?? {});
+  if (parsed.ok) return { ok: true };
 
-  const issues = parsed.error.issues
+  const issues = (parsed.issues ?? [])
     .slice(0, 3)
-    .map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`)
+    .map((issue) => `${issue.path}: ${issue.message}`)
     .join("; ");
   return { ok: false, reason: `invalid props for "${type}": ${issues}` };
 }
@@ -191,3 +179,5 @@ export function catalogSchemasFor(groups: readonly CatalogSchemaGroup[]): Record
   for (const group of groups) Object.assign(merged, CATALOG_SCHEMA_GROUPS[group]);
   return merged;
 }
+
+export { type ParsedProps, parseComponentProps } from "./parse-props";

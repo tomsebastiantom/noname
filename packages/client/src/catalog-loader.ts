@@ -8,6 +8,7 @@ import { mergeRegistries, type NamedRegistry } from "./catalog-merge";
 import { remotePacksFor } from "./catalog-remotes";
 import { type ExtensionLoader, loadExtensionRegistries } from "./extension-registry-loader";
 import { initMfRuntime } from "./mf-init";
+import { dedupedParseReporter, withParsedProps } from "./platform/parsed-props";
 import { registry as platformRegistry } from "./platform/registry";
 
 export interface TenantBootstrap {
@@ -170,7 +171,11 @@ export async function loadCatalogs(manifest: TenantBootstrap): Promise<LoadedCat
       `[catalog-loader] component "${conflict.key}" from ${conflict.ignoredFrom} conflicts with ${conflict.keptFrom}; keeping ${conflict.keptFrom}. Declare it in catalogOverrides to replace it.`,
     );
   }
-  const registry = merged.registry;
+  // CAT-06: extension components go through the same parser as the platform's, so a defaulted prop behaves identically wherever the block came from.
+  const registry = withParsedProps(
+    merged.registry as unknown as Record<string, (context: never) => unknown>,
+    dedupedParseReporter(),
+  ) as unknown as typeof merged.registry;
   catalogCache = { key: cacheKey, registry, actionHandlerFactories, lifecycles };
   return { registry, actionHandlerFactories };
 }
