@@ -28,6 +28,9 @@ export * from "./actions";
 export * from "./admin-actions";
 export * from "./admin-components";
 export * from "./admin-shared";
+
+import { shadcnComponentDefinitions } from "@json-render/shadcn/catalog";
+
 export * from "./commerce";
 export * from "./core";
 export * from "./editor-actions";
@@ -35,8 +38,14 @@ export * from "./editor-components";
 export * from "./login-form-labels";
 export * from "./shared";
 
-/** Every catalog component the platform ships (core + commerce extension + admin/editor shells). */
+/**
+ * Every catalog component the platform ships: the renderer vocabulary (shadcn) plus core, commerce, admin and editor shells (CAT-03).
+ *
+ * shadcn is spread **first** so a platform schema wins a name conflict — measured, the only conflict today is `Pagination`. Deriving the map here is what
+ * removes the hand-kept 36-name copy the finding warned would go stale on a shadcn bump.
+ */
 export const catalogComponentSchemas = {
+  ...shadcnComponentDefinitions,
   ...coreComponentSchemas,
   ...commerceComponentSchemas,
   ...adminComponentSchemas,
