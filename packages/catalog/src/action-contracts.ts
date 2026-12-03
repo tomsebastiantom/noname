@@ -1,3 +1,5 @@
+import type { PermissionKey } from "@noname/auth";
+
 /**
  * Action → capability contracts.
  *
@@ -12,8 +14,9 @@
 export type ActionContract = {
   capability: string;
   extension: string;
-  /** Permission the capability is expected to declare (drift between this and the registry is a failure). */
-  permission: string;
+  /** Permission the capability is expected to declare (drift between this and the registry is a failure). Typed, so a rename is a compile error rather than a
+   * runtime eval failure (VER-03). */
+  permission: PermissionKey;
   /**
    * Roles for whom this action exists. Mandatory: eval checks that at least one of these roles holds the
    * permission. Validated against the platform role list at import (see @noname/eval).

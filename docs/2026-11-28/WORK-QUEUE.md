@@ -84,7 +84,7 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 
 ### other (1)
 
-- [ ] **W-050 · `BSDK-10`** — the two flags handlers that conceal a real failure (`flags.ts:60` blind retry, `:126` swallowed evaluate) are BSDK-07's parked decision, and `transport.ts`/`replay-compress.ts` still have no tests.
+- [ ] **W-050 · `BSDK-10`** — the two flags handlers (`flags.ts:60` blind retry, `:126` swallowed evaluate) — this row's own text assigns them to BSDK-07's parked decision, so nothing in BSDK-10's own scope is outstanding.
 
 ### seeding (2)
 
@@ -119,7 +119,7 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 
 ### verticals (6)
 
-- [ ] **W-027 · `VER-03`** — implement RFC steps 1–2 and 4–5 when the second vertical lands (the trigger), and land step 3 now because it is independent: `catalog/src/action-contracts.ts` should import `PermissionKey` instead of spelling `"commerce:orders_view"`, which is the only live typo surface left in this finding and is unblocked since catalog gained the auth dependency.
+- [ ] **W-027 · `VER-03`** — RFC steps 1–2 and 4–5 are gated on the recorded trigger (the second vertical landing) and are not startable before it.
 - [ ] **W-028 · `VER-04`** — **no clause of the Fix is implemented.** `createCommerceContribution` returns a capability record, not a `VerticalManifest` (`{ id, capabilities, guards, machines, activityTypes, providerMappings, evidenceTypes, publicRoutes, permissions }`) read as one value by the six bootstrap sites (`:310`, `:311`, `:326–339`, `:345`, `:402`, `:406`, `:906`); `createCapabilityRegistry` (`registry.ts:47`) still takes `Record<string, Capabil
 - [ ] **W-029 · `VER-05`** — the type half — the vertical still re-declares `ProviderEventMapping` structurally (it cannot import `@noname/server`) and `Guard` inline, so the two definitions can drift until the shared-contract dependency exists (§43).
 - [ ] **W-030 · `VER-06`** — `OrderSummary` as a contract in `@noname/contracts` consumed by `extensions/orders-admin-api.ts` — blocked on the same dependency rule (decision section 36). @noname/contracts is now a dependency of @noname/extensions. **Unblocked 2026-12-01** (owner authorised the install): the dependency was declared and linked from the local store with `pnpm install --offline` — 0 bytes downloaded, workspace typecheck green. The remainder i

@@ -1,3 +1,4 @@
+import type { ActionContract } from "@noname/catalog";
 import { describe, expect, it } from "vitest";
 import { validateActionContracts } from "./contracts";
 
@@ -6,14 +7,23 @@ import { validateActionContracts } from "./contracts";
  * mismatch. The validator now checks the permission against the vocabulary, the same way it already checked roles.
  */
 describe("action contract validation", () => {
-  const valid = {
+  // Deliberately invalid values below step outside the type: the compiler rejects them now, and the validator must too (AUTH-08, VER-03).
+  const invalidPermission = (permission: string): ActionContract =>
+    ({
+      capability: "commerce.checkout",
+      extension: "commerce",
+      permission,
+      audience: ["customer"],
+    }) as unknown as ActionContract;
+
+  const valid: Record<string, ActionContract> = {
     checkout: {
       capability: "commerce.checkout",
       extension: "commerce",
       permission: "storefront:view",
       audience: ["customer"],
     },
-  };
+  } as Record<string, ActionContract>;
 
   it("accepts a contract whose permission and roles exist", () => {
     expect(() => validateActionContracts(valid)).not.toThrow();
@@ -23,7 +33,7 @@ describe("action contract validation", () => {
     expect(() =>
       validateActionContracts({
         ...valid,
-        checkout: { ...valid.checkout, permission: "commerce:orders_vieww" },
+        checkout: invalidPermission("commerce:orders_vieww"),
       }),
     ).toThrow(/unknown permission "commerce:orders_vieww"/);
   });
@@ -31,7 +41,7 @@ describe("action contract validation", () => {
   it("rejects a permission that is empty rather than a vocabulary member", () => {
     expect(() =>
       validateActionContracts({
-        checkout: { ...valid.checkout, permission: "" },
+        checkout: invalidPermission(""),
       }),
     ).toThrow(/unknown permission/);
   });
