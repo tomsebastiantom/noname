@@ -39,7 +39,6 @@ export interface TenantCatalogService {
   /** Check the status of a catalog build. */
   getBuildStatus(orgId: string, buildId: string): Promise<BuildStatus | null>;
   /** Clear the tenant's own remote entry (the release pointer, if any, is untouched). */
-  removeComponent(orgId: string, name: string): Promise<void>;
 }
 
 /** Resolves the client bundle URL a tenant should load (D1 C1). Null means "keep the stored manifest". */

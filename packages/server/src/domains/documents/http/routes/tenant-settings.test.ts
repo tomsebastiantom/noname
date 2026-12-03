@@ -10,7 +10,6 @@ function settings(current: Record<string, unknown> = {}) {
   const stored = {
     id: "settings-1",
     orgId: "org-1",
-    privateEntry: null,
     publishableKey: null,
     slug: "yogastore",
     locales: ["en-US"],

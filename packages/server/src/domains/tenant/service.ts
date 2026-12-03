@@ -96,13 +96,5 @@ export function createTenantCatalogService(deps: TenantCatalogDeps): TenantCatal
     async getBuildStatus(_orgId, buildId) {
       return buildStore.getBuildStatus(buildId);
     },
-
-    async removeComponent(orgId, _name) {
-      if (!tenantSettings) return;
-      // Clearing `privateEntry` is an explicit null, not an omission — the adapter distinguishes them.
-      const current = await tenantSettings.get(orgId);
-      const { id: _id, orgId: _currentOrg, ...rest } = current;
-      await tenantSettings.upsert(orgId, { ...rest, privateEntry: null });
-    },
   };
 }

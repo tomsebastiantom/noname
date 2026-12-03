@@ -72,7 +72,6 @@ export function mockStorage(docs: Record<string, DocumentDTO>): DocumentStorage 
     auth: { ...DEFAULT_TENANT_AUTH },
     branding: {},
     extensions: [],
-    privateEntry: null,
     publishableKey: null,
   };
 

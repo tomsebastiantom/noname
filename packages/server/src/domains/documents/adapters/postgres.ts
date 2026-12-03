@@ -135,10 +135,6 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
         // Same preserve rule as the key: an unrelated writer (auth, branding, integrations) that
         // omits `extensions` must not silently disable the tenant's extensions.
         extensions: data.extensions ?? existingData.extensions ?? [],
-        // `privateEntry` has three states: absent = preserve, null = clear (component removed),
-        // object = replace (build finished). `??` would collapse the clear case into preserve.
-        privateEntry:
-          data.privateEntry !== undefined ? data.privateEntry : (existingData.privateEntry ?? null),
         // Omitted key preserves the stored one — unrelated writers (auth,
         // integrations) must never rotate or wipe it by accident.
         publishableKey: data.publishableKey ?? existingKey,
@@ -948,10 +944,6 @@ function toTenantSettings(row: DocumentRow): TenantSettingsDTO {
     extensions: Array.isArray(data.extensions)
       ? data.extensions.filter((value): value is string => typeof value === "string")
       : [],
-    privateEntry:
-      data.privateEntry && typeof data.privateEntry === "object"
-        ? (data.privateEntry as TenantSettingsDTO["privateEntry"])
-        : null,
     publishableKey:
       typeof data.publishableKey === "string" && data.publishableKey.trim() !== ""
         ? data.publishableKey.trim()

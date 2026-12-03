@@ -194,7 +194,6 @@ export const tenantSettingsDtoSchema = z.object({
     .loose(),
   branding: z.record(z.string(), z.unknown()),
   extensions: z.array(z.string()),
-  privateEntry: z.record(z.string(), z.unknown()).nullable(),
   publishableKey: z.string().nullable(),
 });
 

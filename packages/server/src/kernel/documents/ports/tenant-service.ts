@@ -1,9 +1,8 @@
-import type { CatalogManifestRemote } from "@noname/documents";
 import type { TenantBrandingConfig, TenantSettingsDTO } from "./tenant";
 
 export type TenantSettingsUpsert = Omit<
   TenantSettingsDTO,
-  "id" | "orgId" | "publishableKey" | "branding" | "privateEntry" | "extensions"
+  "id" | "orgId" | "publishableKey" | "branding" | "extensions"
 > & {
   publishableKey?: string | null;
   /** Omitted by unrelated writers (auth, integrations) so branding is preserved. */
@@ -11,7 +10,6 @@ export type TenantSettingsUpsert = Omit<
   /** Omitted by unrelated writers so the enabled-extension list is preserved. */
   extensions?: string[];
   /** Written only by the catalog build worker; explicit `null` clears it. */
-  privateEntry?: CatalogManifestRemote | null;
 };
 
 /**

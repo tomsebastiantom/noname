@@ -1,6 +1,6 @@
 import { PERMISSIONS } from "@noname/auth";
 import type { Hono } from "hono";
-import { noContent, notFound, ok } from "../../../../kernel/http/respond";
+import { notFound, ok } from "../../../../kernel/http/respond";
 import { assertActingOrg } from "../../../../platform/acting-org";
 import { resolveRouteOrgId } from "../../../../platform/site-id";
 import { denyUnless } from "../../../auth/http/middleware";
@@ -41,18 +41,5 @@ export function registerTenantComponentRoutes(routes: Hono, deps: TenantRouteDep
     }
 
     return ok(c, status);
-  });
-
-  routes.delete("/:id/components/:name", async (c) => {
-    const denied = await denyUnless(c, PERMISSIONS.TENANT_MANAGE);
-    if (denied) return denied;
-    const orgId = await resolveRouteOrgId(tenantSettings, c.req.param("id"));
-    if (!orgId) return notFound(c);
-    const crossTenant = assertActingOrg(c, orgId);
-    if (crossTenant) return crossTenant;
-    const name = c.req.param("name");
-
-    await service.removeComponent(orgId, name);
-    return noContent(c);
   });
 }

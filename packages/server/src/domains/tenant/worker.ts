@@ -16,8 +16,8 @@ const tracer = trace.getTracer("tenant-catalog-worker");
 export function startCatalogBuildWorker(
   storage: CatalogBundleStorage,
   buildStore: CatalogBuildStore,
-  tenantSettings?: Pick<TenantSettingsService, "get" | "upsert">,
-  signPack?: PackSigner,
+  _tenantSettings?: Pick<TenantSettingsService, "get" | "upsert">,
+  _signPack?: PackSigner,
 ): Worker<CatalogBuildJobData> | null {
   if (!workersEnabled()) return null;
 
@@ -61,22 +61,7 @@ export function startCatalogBuildWorker(
 
               // The build output is the tenant's own remote entry. It is durable in tenant settings now
               // (a release pointer, if one exists, still wins on read).
-              if (tenantSettings) {
-                const current = await tenantSettings.get(orgId);
-                const { id: _id, orgId: _currentOrg, ...rest } = current;
-                const pack = { name: orgId, url: entryUrl, hash: output.hash, version: 1 };
-                // Signed over (name, version, hash): the loader verifies this before executing anything (EXT-02).
-                const signature = await signPack?.({
-                  name: pack.name,
-                  hash: pack.hash,
-                  version: pack.version,
-                });
-                await tenantSettings.upsert(orgId, {
-                  ...rest,
-                  privateEntry: signature ? { ...pack, signature } : pack,
-                });
-              }
-
+              // The build store records the artifact this produced (remoteEntry + hash); there is no second copy to keep, and nothing reads one (CAT-04).
               await buildStore.setBuildStatus(buildId, "completed", {
                 remoteEntry: { filename: output.remoteEntry.filename, url: entryUrl },
                 hash: output.hash,

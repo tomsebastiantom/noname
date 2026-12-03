@@ -16,7 +16,6 @@ function settings(overrides: Partial<TenantSettingsView> = {}): TenantSettingsSe
     auth: {} as TenantSettingsView["auth"],
     branding: {},
     extensions: ["commerce"],
-    privateEntry: null,
     publishableKey: "pk_test_abc",
     ...overrides,
   };

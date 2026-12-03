@@ -7,9 +7,9 @@ Generated from `AUDIT-STATUS.json` by `scripts/build-work-queue.mts`; regenerate
 | | count |
 |---|---|
 | findings in the pack | 190 |
-| closed | **166** |
-| remaining rows | 24 |
-| of those: work items | **24** |
+| closed | **167** |
+| remaining rows | 23 |
+| of those: work items | **23** |
 | of those: owner decisions still open | **0** |
 
 Owner decisions are taken on the recorded recommendation (standing authorisation, 2026-12-01), so nothing waits here for a person.
@@ -39,13 +39,9 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 - [ ] **W-019 · `VER-06`** — `OrderSummary` as a contract in `@noname/contracts` consumed by `extensions/orders-admin-api.ts` — blocked on the same dependency rule (decision section 36). @noname/contracts is now a dependency of @noname/extensions. **Unblocked 2026-12-01** (owner authorised the install): the dependency was declared and linked from the local store with `pnpm install --offline` — 0 bytes downloaded, workspace typecheck green. The remainder i
 - [ ] **W-020 · `VER-08`** — (1) no injected `Clock` — the fallback is the persisted transition, so the seam the finding asks for does not exist as a type; (2) **parked (§52)**: `commerce.orders.search` still filters on `contextDateField: "paidAt"` while the summary displays `paidAt ?? instance.createdAt`, so the filter and the shown date disagree whenever a provider sends no event time. "Order date" is ambiguous between the payment instant, the persisted
 
-…then 4 more, by area below.
+…then 3 more, by area below.
 
 ## The same items grouped by area
-
-### catalog + capabilities (1)
-
-- [ ] **W-021 · `CAT-04`** — the versioning half — the tenant pack is still single-slot with `version: 1` hardcoded by the worker, `manifest.private` still holds one entry, and the compiled pack builds its own catalog with no reference to `@noname/catalog`; that is a registration/versioning contract, i.e. design work rather than a list to fix.
 
 ### client shell (5)
 
@@ -57,11 +53,11 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 
 ### contracts + client boundary (1)
 
-- [ ] **W-022 · `CON-01`** — the finding is the **client** boundary — **91 cast sites and 140 `/api/` literals**, untouched again — plus the server deficits in auth (42), tenant-registry (15), forms (9), eval (8), integrations (8), tenant (7), webhooks (7), workflows (7), evidence (5), preview (4), capabilities (2), collab (2) and edge (2).
+- [ ] **W-021 · `CON-01`** — the finding is the **client** boundary — **91 cast sites and 140 `/api/` literals**, untouched again — plus the server deficits in auth (42), tenant-registry (15), forms (9), eval (8), integrations (8), tenant (7), webhooks (7), workflows (7), evidence (5), preview (4), capabilities (2), collab (2) and edge (2).
 
 ### extensions (1)
 
-- [ ] **W-023 · `EXT-02`** — bucket separation (infra), digest-addressed keys, adapter change (remove `publicUrl`, add `signedUrl`), authorised minting, and the tests for expiry, revoked-vs-unknown 404, digest keys and the absence of a public URL constructor. Steps in `docs/2026-11-28/PLAN-DECIDED-WORK.md` §M.
+- [ ] **W-022 · `EXT-02`** — bucket separation (infra), digest-addressed keys, adapter change (remove `publicUrl`, add `signedUrl`), authorised minting, and the tests for expiry, revoked-vs-unknown 404, digest keys and the absence of a public URL constructor. Steps in `docs/2026-11-28/PLAN-DECIDED-WORK.md` §M.
 
 ### server (10)
 
@@ -86,4 +82,4 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 
 ### workers + edge (1)
 
-- [ ] **W-024 · `WRK-01`** — SAFETY: Verified 2026-11-29: the literals are in the current tree (docker-compose, config, deploy overlay, seeding, init scripts, smoke) and in history (147b900). 13 docs redacted; runtime files untouched pending rotation (FINDINGS-STATUS §14). **Status note 2026-12-02:** the remaining work is an **owner-side operational action** — rotate the live credentials, then rewrite the literals in the runtime files (docker-compose, con
+- [ ] **W-023 · `WRK-01`** — SAFETY: Verified 2026-11-29: the literals are in the current tree (docker-compose, config, deploy overlay, seeding, init scripts, smoke) and in history (147b900). 13 docs redacted; runtime files untouched pending rotation (FINDINGS-STATUS §14). **Status note 2026-12-02:** the remaining work is an **owner-side operational action** — rotate the live credentials, then rewrite the literals in the runtime files (docker-compose, con

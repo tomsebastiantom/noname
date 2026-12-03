@@ -36,7 +36,6 @@ function settings(overrides: Partial<TenantSettingsView> = {}): TenantSettingsSe
     auth: {} as TenantSettingsView["auth"],
     branding: {},
     extensions: [],
-    privateEntry: null,
     publishableKey: null,
     ...overrides,
   };
@@ -115,14 +114,8 @@ describe("getManifest (composed, never stored)", () => {
     const service = createTenantCatalogService({
       buildStore,
       extensionInstalls: noInstalls,
-      tenantSettings: settings({
-        privateEntry: {
-          name: "org-1",
-          url: "tenants/org-1/remoteEntry.js",
-          hash: "h1",
-          version: 1,
-        },
-      }),
+      // The pair the audit worried about: a release bundle in the pointer, and (before CAT-04) a tenant pack in settings.
+      tenantSettings: settings({}),
       clientBundle: bundle(),
     });
 
@@ -146,33 +139,5 @@ describe("getManifest (composed, never stored)", () => {
     });
 
     await expect(service.getManifest("org-1")).resolves.toEqual(DEFAULT_MANIFEST);
-  });
-});
-
-describe("removeComponent", () => {
-  it("clears privateEntry with an explicit null (a release pointer is untouched)", async () => {
-    let written: unknown;
-    const service = createTenantCatalogService({
-      buildStore,
-      extensionInstalls: noInstalls,
-      tenantSettings: {
-        ...settings({
-          privateEntry: {
-            name: "org-1",
-            url: "tenants/org-1/remoteEntry.js",
-            hash: "h1",
-            version: 1,
-          },
-        }),
-        async upsert(_orgId, data) {
-          written = data;
-          return { ...settings().get("org-1") } as never;
-        },
-      },
-    });
-
-    await service.removeComponent("org-1", "org-1");
-
-    expect((written as { privateEntry: unknown }).privateEntry).toBeNull();
   });
 });

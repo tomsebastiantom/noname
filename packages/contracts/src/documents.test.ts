@@ -198,7 +198,6 @@ describe("document asset wire shapes", () => {
       auth: { providers: ["password"], idpIds: {}, allowPassword: true },
       branding: {},
       extensions: ["commerce"],
-      privateEntry: null,
       publishableKey: null,
     };
 

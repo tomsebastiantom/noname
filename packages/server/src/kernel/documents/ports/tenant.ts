@@ -1,5 +1,4 @@
 import type { CommsProviderName } from "@noname/contracts";
-import type { CatalogManifestRemote } from "@noname/documents";
 import type { MediaRef } from "../refs";
 
 export interface TenantSeoConfig {
@@ -97,7 +96,6 @@ export interface TenantSettingsDTO {
    * build worker. It is the fallback when no release pointer projects a `client_bundle`; releases win.
    * Not client-writable: the PUT route never accepts it.
    */
-  privateEntry: CatalogManifestRemote | null;
   /**
    * Publishable key (`pk_test_*` / `pk_live_*`) for anonymous storefront
    * access. Public by design (sent by browsers) — capability is limited
