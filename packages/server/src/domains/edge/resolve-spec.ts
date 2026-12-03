@@ -31,7 +31,10 @@ export function resolveSpecWithState(
       ...element,
       props:
         props && typeof props === "object" && !Array.isArray(props)
-          ? resolveElementProps(props, ctx)
+          ? containsItemScope(props)
+            ? // Item-scoped expressions are the **client's** to resolve inside a repeat; resolving them here has no scope to read and would delete them (SRV-C-03).
+              props
+            : resolveElementProps(props, ctx)
           : props,
     };
   }
@@ -48,4 +51,13 @@ export function parseContentRef(contentRef: string): { type: string; id: string 
   const id = trimmed.slice(colon + 1);
   if (!type || !id) return null;
   return { type, id };
+}
+
+/** True when any prop value (at any depth) is an `{ "$item": … }` binding. */
+function containsItemScope(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(containsItemScope);
+  if (!value || typeof value !== "object") return false;
+  const record = value as Record<string, unknown>;
+  if ("$item" in record) return true;
+  return Object.values(record).some(containsItemScope);
 }

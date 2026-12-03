@@ -773,7 +773,8 @@ async function runCommerceSeed(context: SeedContext) {
     );
   }
 
-  await publishCommerceLayout(HOME_LAYOUT_KEY, commerceSpec, contentRef);
+  // No content ref on the list page: a single-item ref makes the server resolve the grid's `$item` expressions against ONE product's state, which drops them (SRV-CM-03).
+  await publishCommerceLayout(HOME_LAYOUT_KEY, commerceSpec, null);
   console.log(`  Layout:  home ← commerce (precedence 3/3; this profile owns it now)`);
   await publishCommerceLayout(PRODUCT_DETAIL_LAYOUT_KEY, productDetailSpec, contentRef);
   await publishCommerceLayout(COLLECTION_LAYOUT_KEY, collectionSpec, null);
