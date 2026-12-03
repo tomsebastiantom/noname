@@ -195,6 +195,15 @@ export const tenantSettingsDtoSchema = z.object({
   branding: z.record(z.string(), z.unknown()),
   extensions: z.array(z.string()),
   publishableKey: z.string().nullable(),
+  agentBudget: z
+    .object({
+      runCeiling: z.number().int().positive().optional(),
+      monthlyBudget: z.number().int().positive().optional(),
+      warnAtPercent: z.number().int().min(1).max(100).optional(),
+      inflightOnExhaustion: z.enum(["stop", "finish"]).optional(),
+    })
+    .nullable()
+    .optional(),
 });
 
 /** One storefront content item: its id and the public fields the caller may read. */

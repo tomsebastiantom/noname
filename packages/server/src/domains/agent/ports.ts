@@ -101,6 +101,8 @@ export interface AgentTaskStorage {
     reason?: string | null;
     actorId: string;
   }): Promise<ToolApprovalDTO>;
+  /** Tokens this org spent since an instant (SRV-EX-09's period aggregate). */
+  sumTokensSince(orgId: string, since: Date): Promise<number>;
   /** Park a run that is waiting for a human decision about these tools (SRV-EX-08). */
   parkForApproval(orgId: string, taskId: string, tools: string[]): Promise<void>;
   /** Resume a parked run once nothing it needs is outstanding: back to `pending`, claimable again. */

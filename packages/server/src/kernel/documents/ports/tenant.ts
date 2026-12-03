@@ -85,6 +85,16 @@ export interface TenantSettingsDTO {
   auth: TenantAuthConfig;
   branding: TenantBrandingConfig;
   /**
+   * The tenant's agent spend policy (SRV-EX-09). Null means "use the platform defaults"; a partial object overrides field by field, so a tenant can raise its budget
+   * without also restating its run ceiling.
+   */
+  agentBudget?: {
+    runCeiling?: number;
+    monthlyBudget?: number;
+    warnAtPercent?: number;
+    inflightOnExhaustion?: "stop" | "finish";
+  } | null;
+  /**
    * Enabled first-party extension bundles (e.g. "commerce"). This is tenant configuration, not a
    * deployment artifact: the client mounts these at boot and the server uses them for extension
    * dispatch. It replaced the Redis-stored catalog manifest (`extensions` field) on 2026-11-28 —

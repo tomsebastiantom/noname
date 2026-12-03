@@ -132,6 +132,8 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
         integrations: data.integrations,
         auth: data.auth,
         branding: data.branding ?? existingData.branding ?? {},
+        // Omitted preserves the stored policy, like every other settings field (SRV-EX-09).
+        agentBudget: data.agentBudget ?? existingData.agentBudget ?? null,
         // Same preserve rule as the key: an unrelated writer (auth, branding, integrations) that
         // omits `extensions` must not silently disable the tenant's extensions.
         extensions: data.extensions ?? existingData.extensions ?? [],
@@ -941,6 +943,10 @@ function toTenantSettings(row: DocumentRow): TenantSettingsDTO {
       data.branding && typeof data.branding === "object" && !Array.isArray(data.branding)
         ? (data.branding as TenantSettingsDTO["branding"])
         : {},
+    agentBudget:
+      data.agentBudget && typeof data.agentBudget === "object" && !Array.isArray(data.agentBudget)
+        ? (data.agentBudget as TenantSettingsDTO["agentBudget"])
+        : null,
     extensions: Array.isArray(data.extensions)
       ? data.extensions.filter((value): value is string => typeof value === "string")
       : [],

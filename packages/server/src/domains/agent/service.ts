@@ -1,15 +1,43 @@
 import { DEFAULT_RETRY_POLICY, SINGLE_ATTEMPT_POLICY, toBullmqRetry } from "@noname/retry";
+import { ValidationError } from "../../kernel/errors/domain-error";
 import { flushEvents } from "../../platform/aggregate-root";
 import { injectTraceCarrier } from "../../platform/bullmq-trace";
 import { taskAuditRecord } from "../../platform/task-audit";
 import { AgentTask } from "./entity";
 import type { AgentService, AgentTaskStorage } from "./ports";
 import { getAgentQueue } from "./queue";
+import { type AgentBudgetPolicy, budgetStateFor, periodStart } from "./spend";
 import { requireAgentTask, requireCompletedTask } from "./task-guards";
 
-export function createAgentService(storage: AgentTaskStorage): AgentService {
+export interface AgentBudgetDeps {
+  /** The tenant's policy, or the platform defaults when it has none. */
+  policy(orgId: string): Promise<AgentBudgetPolicy>;
+  /** Emit the warn notice for this period exactly once. */
+  warn(orgId: string, state: { spend: number; policy: AgentBudgetPolicy }): Promise<void>;
+}
+
+export function createAgentService(
+  storage: AgentTaskStorage,
+  budget?: AgentBudgetDeps,
+  now: () => Date = () => new Date(),
+): AgentService {
   return {
     async create(orgId, input, audit) {
+      // SRV-EX-09: a new run is refused once the org has spent its budget for the period, and the warn threshold fires once per period rather than per run.
+      if (budget) {
+        const policy = await budget.policy(orgId);
+        const since = periodStart(now());
+        const spend = await storage.sumTokensSince(orgId, since);
+        const state = budgetStateFor(spend, policy);
+        if (state === "blocked") {
+          throw new ValidationError(
+            "budget",
+            `The agent budget for this period is exhausted (${spend} of ${policy.monthlyBudget} tokens used); new runs are refused until it resets`,
+          );
+        }
+        if (state === "warned") await budget.warn(orgId, { spend, policy });
+      }
+
       const registeredAgentId = input.registeredAgentId ?? null;
       const entity = AgentTask.create(
         orgId,

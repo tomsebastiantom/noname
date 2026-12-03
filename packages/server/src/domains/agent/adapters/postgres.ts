@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import { StorageError } from "../../../kernel/errors/domain-error";
 import type { AgentTaskDTO, AgentTaskStorage, TaskAuditRecord, ToolApprovalDTO } from "../ports";
@@ -120,6 +120,15 @@ export function createPostgresAgentTaskStorage(db: Database): AgentTaskStorage {
         .update(agentTasks)
         .set({ heartbeatAt: new Date(), updated_at: new Date() })
         .where(and(eq(agentTasks.orgId, orgId), eq(agentTasks.id, id)));
+    },
+
+    async sumTokensSince(orgId, since) {
+      const [row] = await db
+        .select({ total: sql<string | null>`sum(${agentTasks.tokens})` })
+        .from(agentTasks)
+        .where(and(eq(agentTasks.orgId, orgId), gte(agentTasks.created_at, since)));
+      // No rows means no spend; sum() answers null and Number(null) is 0.
+      return Number(row?.total ?? 0);
     },
 
     async parkForApproval(orgId, taskId, tools) {
