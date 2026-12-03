@@ -115,6 +115,8 @@ const commerceSpec = {
         { minColumnWidthPx: 260, gap: 20 },
         { title: "Featured products", description: null },
       ),
+      // Repeating content: the contract requires the container to name the state array and its key, and only then is the child's {$item} in scope.
+      repeat: { statePath: "/products", key: "id" },
       children: ["product1"],
     },
     cart: {
