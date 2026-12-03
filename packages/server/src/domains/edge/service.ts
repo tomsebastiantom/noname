@@ -19,6 +19,7 @@ import type {
 } from "../audiences/ports";
 import { redactAuthProviderSecrets } from "../documents";
 import { normalizeRoutePath } from "../documents/services/pages.service";
+import { pickLocalizedValue } from "../documents/shared/locale";
 import type { FlagService } from "../flags/ports";
 import { type DroppedBlock, filterSpecForPermissions } from "./filter-spec";
 import { evaluationsToFlagMap } from "./flags-map";
@@ -682,7 +683,10 @@ async function listStateForRepeat(
       {
         id: entry.id,
         productId: data.productId,
-        title: typeof data.title === "string" ? data.title : data.productId,
+        // Titles are stored localized (`{ "en-US": … }`); resolve through the shared helper so the card shows the real title, not the slug.
+        title:
+          (pickLocalizedValue(data.title, locale ?? "en-US", "en-US") as string | undefined) ??
+          data.productId,
         price: typeof data.price === "number" ? data.price : Number(data.price ?? Number.NaN),
         currency: typeof data.currency === "string" ? data.currency : "CAD",
       },

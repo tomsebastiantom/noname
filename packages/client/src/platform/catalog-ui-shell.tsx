@@ -97,15 +97,21 @@ export function CatalogUiShell({
 
   const navigate = useMemo(() => (path: string) => navigateApp(path), []);
 
+  // Initial renderer state (SRV-C-03): the edge supplies a bounded `state` for list-driven layouts, and the store is seeded the same way flags are — one path per key,
+  // because the renderer resolves `repeat.statePath` against this store rather than against the spec.
   useEffect(() => {
     const updates: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(flags)) {
       updates[`/flags/${key}`] = value;
     }
+    const initialState = (spec as { state?: Record<string, unknown> | null }).state;
+    for (const [key, value] of Object.entries(initialState ?? {})) {
+      updates[`/${key}`] = value;
+    }
     if (Object.keys(updates).length > 0) {
       store.update(updates);
     }
-  }, [flags, store]);
+  }, [flags, spec, store]);
 
   return (
     <JSONUIProvider

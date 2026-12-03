@@ -166,12 +166,12 @@ const commerceSpec = {
       type: "ProductCard",
       props: specProps(
         {
-          productId: { $state: "productId" },
-          title: { $state: "title" },
-          price: { $state: "price" },
-          image: { $state: "image" },
-          description: { $state: "description" },
-          currency: { $state: "currency" },
+          productId: { $item: "productId" },
+          title: { $item: "title" },
+          price: { $item: "price" },
+          image: { $item: "image" },
+          description: { $item: "description" },
+          currency: { $item: "currency" },
         },
         {
           addToCart: "Add to Cart",
