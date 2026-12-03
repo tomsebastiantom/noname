@@ -51,6 +51,7 @@ export const coreComponentSchemas = {
       variant: z.enum(["h1", "h2", "h3", "body", "caption"]).default("body"),
       align: z.enum(["left", "center", "right"]).default("left"),
     }),
+    capabilities: { propAliases: { text: "content" } as Record<string, string> },
     description: "Text block with variant styles",
   },
   ButtonBase: {

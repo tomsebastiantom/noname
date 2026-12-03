@@ -309,6 +309,9 @@ importers:
 
   packages/documents:
     dependencies:
+      '@noname/catalog':
+        specifier: workspace:*
+        version: link:../catalog
       '@noname/shared':
         specifier: workspace:*
         version: link:../shared

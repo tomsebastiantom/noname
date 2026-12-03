@@ -1,20 +1,31 @@
+import { propAliasesOf } from "@noname/catalog/capabilities";
+
 type SpecElement = {
   type?: string;
   props?: Record<string, unknown>;
 };
 
-/** Fix common LLM mistakes on TextBase blocks (copy lives at props.content — flat props). */
+/**
+ * Fix common model mistakes on text blocks (copy lives at `props.content` — flat props).
+ *
+ * Which legacy names a block accepts is **declared by the catalogue** (`propAliasesOf`), not hard-coded here: the shim used to test `type === "TextBase"` and
+ * rename `text` itself, so renaming the block or the field changed behaviour silently instead of breaking a compile (CAT-07).
+ */
 export function normalizeLayoutSpec(spec: Record<string, unknown>): Record<string, unknown> {
   const next = JSON.parse(JSON.stringify(spec)) as Record<string, unknown>;
   const elements = next.elements as Record<string, SpecElement> | undefined;
   if (!elements || typeof elements !== "object") return next;
 
   for (const el of Object.values(elements)) {
-    if (el.type !== "TextBase" || !el.props || typeof el.props !== "object") continue;
+    if (!el.props || typeof el.props !== "object") continue;
+    const aliases = propAliasesOf(el.type);
+    if (Object.keys(aliases).length === 0) continue;
     const props = el.props;
-    if (typeof props.text === "string" && props.content === undefined) {
-      props.content = props.text;
-      delete props.text;
+    for (const [from, to] of Object.entries(aliases)) {
+      if (typeof props[from] === "string" && props[to] === undefined) {
+        props[to] = props[from];
+        delete props[from];
+      }
     }
   }
 

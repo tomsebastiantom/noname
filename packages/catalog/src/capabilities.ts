@@ -27,3 +27,20 @@ export function flowsHorizontally(
   if (axis === "from-props") return props?.direction === "row";
   return false;
 }
+
+/**
+ * Legacy prop names this block accepts, as `old -> new` (CAT-07).
+ *
+ * A normalizer used to test `type === "TextBase"` and rename `text` to `content` itself, so renaming the block or the field changed behaviour silently.
+ * Declared here, the knowledge moves with the block.
+ */
+export function propAliasesOf(type: string | null | undefined): Record<string, string> {
+  if (!type) return {};
+  const definition = (
+    catalogComponentSchemas as Record<
+      string,
+      { capabilities?: { propAliases?: Record<string, string> } }
+    >
+  )[type];
+  return definition?.capabilities?.propAliases ?? {};
+}

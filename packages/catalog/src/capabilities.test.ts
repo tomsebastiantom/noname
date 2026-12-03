@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { childAxisOf, flowsHorizontally } from "./capabilities";
+import { childAxisOf, flowsHorizontally, propAliasesOf } from "./capabilities";
 
 /**
  * CAT-07: the editor tested `parent.type === "GridBase"` in three places to decide the drag axis — a name the catalogue
@@ -35,5 +35,12 @@ describe("child axis capability", () => {
 
     expect(dropUtils).not.toContain('"GridBase"');
     expect(dropUtils).toContain("flowsHorizontally");
+  });
+
+  it("declares a block's legacy prop names instead of letting a consumer hard-code them", () => {
+    // CAT-07: a normalizer used to test `type === "TextBase"` and rename `text` itself. The knowledge moves with the block.
+    expect(propAliasesOf("TextBase")).toEqual({ text: "content" });
+    expect(propAliasesOf("StackBase")).toEqual({});
+    expect(propAliasesOf(null)).toEqual({});
   });
 });
