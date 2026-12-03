@@ -135,7 +135,14 @@ describe("seeding public surface", () => {
     await runSeedProfile({
       profile: "platform",
       context,
-      steps: [{ id: "platform", run: async () => calls.push("platform") }],
+      steps: [
+        {
+          id: "platform",
+          run: async () => {
+            calls.push("platform");
+          },
+        },
+      ],
     });
 
     expect(calls).toEqual(["platform"]);
