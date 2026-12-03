@@ -1,5 +1,9 @@
 import { PERMISSIONS, type PermissionKey, writeAuditFromActor } from "@noname/auth";
-import { agentRouteTable, agentTaskRejectionDtoSchema } from "@noname/contracts";
+import {
+  APPROVAL_GUARDED_TOOLS,
+  agentRouteTable,
+  agentTaskRejectionDtoSchema,
+} from "@noname/contracts";
 import type { Context, Hono } from "hono";
 import { ServiceUnavailableError, ValidationError } from "../../../../kernel/errors/domain-error";
 import { parseWire } from "../../../../kernel/http/parsed-response";
@@ -215,6 +219,17 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
       reason: typeof body.reason === "string" ? body.reason : null,
       actorId: auth.userId,
     });
+    // Resume the run if nothing it needs is still outstanding; a parked run becomes claimable again (SRV-EX-08).
+    if (task.status === "awaiting_approval") {
+      const approvedNow = await taskStorage.approvedTools(orgId, task.id);
+      const decisions = await taskStorage.listToolApprovals(orgId, task.id);
+      // Blocked means: a guarded tool was decided against and is still not approved. Nothing else keeps a parked run parked.
+      const stillBlocked = decisions
+        .filter((row) => row.decision === "rejected")
+        .map((row) => row.tool)
+        .filter((tool) => APPROVAL_GUARDED_TOOLS.includes(tool) && !approvedNow.includes(tool));
+      if (stillBlocked.length === 0) await taskStorage.resumeFromApproval(orgId, task.id);
+    }
     return ok(c, parseWire(agentRouteTable.recordToolApproval.response, approval, "tool approval"));
   });
 

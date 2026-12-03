@@ -1,5 +1,6 @@
 import type { ToolsInput } from "@mastra/core/agent";
 import { Agent } from "@mastra/core/agent";
+import { APPROVAL_GUARDED_TOOLS } from "@noname/contracts";
 import { SpanStatusCode, trace } from "@opentelemetry/api";
 import type { AuthorizationPort } from "../../../kernel/auth/ports";
 import type {
@@ -18,6 +19,12 @@ import type { SecretsService } from "../../secrets/ports";
 import { createAgentCollabRuntime } from "../collab/agent-collab-runtime";
 import { layoutCollabSessionOptions } from "../collab/layout-collab-session-options";
 import type { AgentTaskStorage } from "../ports";
+
+/** Whether a tool needs a person before use — the same table the admin renders (SRV-EX-08). */
+function requiresApproval(tool: string): boolean {
+  return APPROVAL_GUARDED_TOOLS.includes(tool);
+}
+
 import type { AgentExecuteOptions, AgentExecutor, AgentToolResult } from "../tools";
 import { createArtifactCollector } from "./artifacts";
 import { type AgentRunContext, createTokenAccumulator, parseAgentRunContext } from "./context";
@@ -94,6 +101,8 @@ export interface MastraExecutorDeps {
   >;
   /** Human tool approvals for this run (SRV-EX-08). Absent → no approval-guarded tool may run. */
   approvals?: Pick<AgentTaskStorage, "approvedTools">;
+  /** Parking a run that is waiting for a human decision, and the resume that follows (SRV-EX-08). */
+  taskStatus?: { parkForApproval(orgId: string, taskId: string, tools: string[]): Promise<void> };
   analytics: Pick<AnalyticsService, "query" | "aggregate">;
   integrations: Pick<IntegrationsService, "triggerOAuthAction">;
   aiPipeline: Pick<AIPipeline, "generateLayout" | "generateContent" | "generateMachine">;
@@ -201,6 +210,20 @@ export function createMastraExecutor(deps: MastraExecutorDeps): AgentExecutor {
         deps.approvals && taskId !== "unknown"
           ? await deps.approvals.approvedTools(orgId, taskId)
           : [];
+
+      // Park rather than proceed without the tools the caller asked for: a run told it may draft that cannot draft is a run whose output is misleading (SRV-EX-08).
+      // The trigger is the *requested* allowlist, not a guess mid-model — "this run was created to draft" is known before it starts.
+      const blocked = (allowedTools ?? []).filter(
+        (tool) => requiresApproval(tool) && !approved.includes(tool),
+      );
+      if (blocked.length > 0 && deps.taskStatus) {
+        await deps.taskStatus.parkForApproval(orgId, taskId, blocked);
+        throw new ValidationError(
+          "approval",
+          `This run needs a person's approval before it can use: ${blocked.join(", ")}`,
+        );
+      }
+
       const activeTools = resolveActiveTools(allowedTools, { approved }).filter(
         (name) => name in tools,
       );

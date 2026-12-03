@@ -122,6 +122,32 @@ export function createPostgresAgentTaskStorage(db: Database): AgentTaskStorage {
         .where(and(eq(agentTasks.orgId, orgId), eq(agentTasks.id, id)));
     },
 
+    async parkForApproval(orgId, taskId, tools) {
+      // The tools are recorded in the error so the admin surface has something to explain the wait with; the status is what makes the run visibly parked.
+      await db
+        .update(agentTasks)
+        .set({
+          status: "awaiting_approval",
+          error: `Awaiting approval for: ${tools.join(", ")}`,
+          updated_at: new Date(),
+        })
+        .where(and(eq(agentTasks.orgId, orgId), eq(agentTasks.id, taskId)));
+    },
+
+    async resumeFromApproval(orgId, taskId) {
+      // Only a parked run resumes; a completed one is not revived by a late decision.
+      await db
+        .update(agentTasks)
+        .set({ status: "pending", error: null, updated_at: new Date() })
+        .where(
+          and(
+            eq(agentTasks.orgId, orgId),
+            eq(agentTasks.id, taskId),
+            eq(agentTasks.status, "awaiting_approval"),
+          ),
+        );
+    },
+
     async recordToolApproval(input) {
       // One decision per (task, tool): a later decision replaces an earlier one rather than stacking grants.
       const [row] = await db

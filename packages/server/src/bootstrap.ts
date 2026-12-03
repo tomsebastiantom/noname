@@ -408,6 +408,8 @@ export async function createApp(): Promise<Hono> {
       layoutCollabRooms: collab.rooms,
       // The gate opens only through this store: a recorded approval, never a caller's claim (SRV-EX-08).
       approvals: agentTaskStorage,
+      // Parking and resuming a run that waits for a person (SRV-EX-08).
+      taskStatus: agentTaskStorage,
     }),
   });
 

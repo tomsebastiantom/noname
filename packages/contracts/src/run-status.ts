@@ -35,6 +35,8 @@ export function isTerminalRunStatus(status: RunStatus): boolean {
 export const AGENT_TASK_RUN_STATUS_MAP = {
   pending: "queued",
   running: "running",
+  // Parked for a person: it is waiting, not finished (SRV-EX-08).
+  awaiting_approval: "waiting",
   completed: "succeeded",
   failed: "failed",
   approved: "succeeded",

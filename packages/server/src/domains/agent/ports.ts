@@ -18,6 +18,7 @@ export type AgentTaskType =
 export type AgentTaskStatus =
   | "pending"
   | "running"
+  | "awaiting_approval"
   | "completed"
   | "failed"
   | "approved"
@@ -100,6 +101,10 @@ export interface AgentTaskStorage {
     reason?: string | null;
     actorId: string;
   }): Promise<ToolApprovalDTO>;
+  /** Park a run that is waiting for a human decision about these tools (SRV-EX-08). */
+  parkForApproval(orgId: string, taskId: string, tools: string[]): Promise<void>;
+  /** Resume a parked run once nothing it needs is outstanding: back to `pending`, claimable again. */
+  resumeFromApproval(orgId: string, taskId: string): Promise<void>;
   /** The tool names a person has approved for this run — exactly what the executor may use. */
   approvedTools(orgId: string, taskId: string): Promise<string[]>;
   /** Every decision recorded for a run, newest first (the admin's view). */

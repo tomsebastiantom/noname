@@ -85,4 +85,53 @@ describe.skipIf(!databaseUrl)("agent tool approvals against a real database", ()
     expect(forTool[0]?.decision).toBe("rejected");
     expect(forTool[0]?.actorId).toBe("user-2");
   });
+
+  it("parks a run that needs an unapproved tool, and resumes it once approved (SRV-EX-08)", async () => {
+    const parked = randomUUID();
+    await db.insert(agentTasks).values({
+      id: parked,
+      orgId: ORG,
+      type: "orchestrate",
+      status: "pending",
+      prompt: "parked acceptance",
+      input: {},
+    });
+
+    await storage.parkForApproval(ORG, parked, ["generateLayoutDraft"]);
+    const [parkedRow] = await db.select().from(agentTasks).where(eq(agentTasks.id, parked));
+    // The run is visibly waiting, and the reason is on the row the admin reads.
+    expect(parkedRow?.status).toBe("awaiting_approval");
+    expect(parkedRow?.error).toContain("generateLayoutDraft");
+
+    await storage.recordToolApproval({
+      orgId: ORG,
+      taskId: parked,
+      tool: "generateLayoutDraft",
+      decision: "approved",
+      actorId: "user-1",
+    });
+    await storage.resumeFromApproval(ORG, parked);
+
+    const [resumed] = await db.select().from(agentTasks).where(eq(agentTasks.id, parked));
+    expect(resumed?.status).toBe("pending");
+    expect(resumed?.error).toBeNull();
+  });
+
+  it("does not revive a finished run with a late decision", async () => {
+    const done = randomUUID();
+    await db.insert(agentTasks).values({
+      id: done,
+      orgId: ORG,
+      type: "orchestrate",
+      status: "completed",
+      prompt: "finished acceptance",
+      input: {},
+    });
+
+    await storage.resumeFromApproval(ORG, done);
+
+    const [row] = await db.select().from(agentTasks).where(eq(agentTasks.id, done));
+    // Only a parked run resumes; a completed one keeps its outcome.
+    expect(row?.status).toBe("completed");
+  });
 });

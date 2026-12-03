@@ -22,6 +22,8 @@ export const agentTaskType = pgEnum("agent_task_type", [
 export const agentTaskStatus = pgEnum("agent_task_status", [
   "pending",
   "running",
+  // Waiting for a human decision about a tool this run needs (SRV-EX-08).
+  "awaiting_approval",
   "completed",
   "failed",
   "approved",
