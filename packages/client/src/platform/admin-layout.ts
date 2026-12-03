@@ -40,7 +40,16 @@ export function assertAdminPanelSpec(spec: unknown): Spec {
   return candidate as Spec;
 }
 
-/** Panel page title/description from the primary panel component. */
+/**
+ * Panel page copy: **the panel's layout document owns it, the shell renders it** (CLI-10, decided 2026-12-02).
+ *
+ * The alternative — each panel rendering its own header — was rejected on live evidence: the admin shows exactly one page heading today
+ * (`/admin/settings/users` → "Team members"), the panel components do not carry a header of their own, and moving it into every panel would mean editing every admin
+ * layout document to keep the screens looking the same. So the spec keeps ownership and the shell keeps the single renderer; what this row removes is the *implicitness*:
+ * the contract is now tested (`admin-layout.test.ts`) instead of being a behaviour nobody had written down.
+ *
+ * First titled, non-transparent element in document order wins. Transparent wrappers (Stack, panel blocks) are skipped because they wrap content without owning copy.
+ */
 export function panelChromeFromSpec(
   spec: Spec,
 ): { title: string; description?: string | null } | null {
