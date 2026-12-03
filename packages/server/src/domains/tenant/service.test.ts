@@ -103,42 +103,15 @@ describe("getManifest (composed, never stored)", () => {
       clientBundle: bundle(),
     });
 
+    // EXT-01: the platform projection stays; the remote-extension payload is not sent at all.
     await expect(service.getManifest("org-1")).resolves.toEqual({
       platform: { version: "v7", hash: "sha256:r_1" },
       extensions: ["commerce"],
-      private: {
-        name: "release",
-        url: "tenants/org-1/releases/r_1/remoteEntry.js",
-        hash: "sha256:r_1",
-        version: "r_1",
-      },
     });
   });
 
-  it("falls back to the tenant's own built entry when there is no release", async () => {
-    const service = createTenantCatalogService({
-      buildStore,
-      extensionInstalls: noInstalls,
-      tenantSettings: settings({
-        privateEntry: {
-          name: "org-1",
-          url: "tenants/org-1/remoteEntry.js",
-          hash: "h1",
-          version: 1,
-        },
-      }),
-    });
-
-    const manifest = await service.getManifest("org-1");
-    expect(manifest.private).toEqual({
-      name: "org-1",
-      url: "tenants/org-1/remoteEntry.js",
-      hash: "h1",
-      version: 1,
-    });
-  });
-
-  it("prefers the release over the tenant's own entry", async () => {
+  it("omits the private payload even when a release bundle and a tenant entry are both configured", async () => {
+    // EXT-01: extensions stay disabled, so no remote bundle is ever advertised — the audit's worry was exactly this pair being sent.
     const service = createTenantCatalogService({
       buildStore,
       extensionInstalls: noInstalls,
@@ -154,7 +127,8 @@ describe("getManifest (composed, never stored)", () => {
     });
 
     const manifest = await service.getManifest("org-1");
-    expect(manifest.private?.name).toBe("release");
+    expect(manifest).not.toHaveProperty("private");
+    expect(manifest.platform).toEqual({ version: "v7", hash: "sha256:r_1" });
   });
 
   it("degrades to the default manifest when settings fail", async () => {

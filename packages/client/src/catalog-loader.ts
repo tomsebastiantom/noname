@@ -5,6 +5,7 @@ import type { CatalogManifestRemote } from "@noname/documents";
 import { type ExtensionActionHandlerFactory, extensionLoaders } from "@noname/extensions";
 import { LOGIN_EVENT } from "./auth/session";
 import { mergeRegistries, type NamedRegistry } from "./catalog-merge";
+import { remotePacksFor } from "./catalog-remotes";
 import { initMfRuntime } from "./mf-init";
 import { registry as platformRegistry } from "./platform/registry";
 
@@ -173,10 +174,11 @@ export async function loadCatalogs(manifest: TenantBootstrap): Promise<LoadedCat
     ...extensionRegistries,
   ];
 
-  if (manifest.private) {
-    const { name, url } = manifest.private;
+  // EXT-01: the rule lives in ./catalog-remotes so it is testable without booting this module graph; today it yields nothing.
+  for (const pack of remotePacksFor(manifest)) {
+    const { name, url } = pack;
     // Integrity before execution: a pack that is not signed by the trusted key is not registered at all (EXT-02).
-    const integrity = await verifyCatalogPack(manifest.private, pinnedPackKey());
+    const integrity = await verifyCatalogPack(pack, pinnedPackKey());
     if (!integrity.ok) {
       console.error(
         `[catalog-loader] pack.integrity_failed (${integrity.reason}); refusing to load "${name}"`,

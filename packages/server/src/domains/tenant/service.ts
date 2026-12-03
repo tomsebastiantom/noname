@@ -32,7 +32,7 @@ const DEFAULT_PLATFORM = { version: "1", hash: "init" };
 export function createTenantCatalogService(deps: TenantCatalogDeps): TenantCatalogService {
   const { buildStore, extensionInstalls, tenantSettings, clientBundle } = deps;
 
-  async function settingsFor(orgId: string) {
+  async function _settingsFor(orgId: string) {
     if (!tenantSettings) return null;
     try {
       return await tenantSettings.get(orgId);
@@ -54,23 +54,20 @@ export function createTenantCatalogService(deps: TenantCatalogDeps): TenantCatal
 
   return {
     async getManifest(orgId): Promise<TenantManifest> {
-      const [settings, bundle, extensions] = await Promise.all([
-        settingsFor(orgId),
+      // `settingsFor` is deliberately not read here any more: it existed only to supply the `private` payload, which the decision removes (EXT-01).
+      const [bundle, extensions] = await Promise.all([
         bundleFor(orgId),
         extensionInstalls.enabledNames(orgId).catch(() => [] as string[]),
       ]);
 
-      // A release owns the bundle when one is assigned; the tenant's own built entry is the fallback.
-      const remote = bundle
-        ? { name: "release", url: bundle.url, hash: bundle.hash, version: bundle.version }
-        : (settings?.privateEntry ?? undefined);
+      // EXT-01: no `private` payload is composed. A remote extension bundle is only meaningful to a host that can run one; the extensions are disabled by decision,
+      // and sending the URL anyway would be an instruction the client cannot follow. When a host decision is taken, this is where its payload returns.
 
       return {
         platform: bundle
           ? { version: bundle.platformVersion, hash: bundle.hash }
           : { ...DEFAULT_PLATFORM },
         extensions,
-        ...(remote ? { private: remote } : {}),
       };
     },
 
