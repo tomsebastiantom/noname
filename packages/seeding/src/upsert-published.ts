@@ -1,0 +1,68 @@
+/**
+ * The seeder's "find it, else create it, then publish it" procedure, once (SEED-05).
+ *
+ * Nine helpers hand-rolled this: list a collection, match a row by some key, PUT the existing one or POST a new one, then publish what is not published yet. The
+ * differences between them are the list path, the matcher, the create body and the publish path — everything else is the same procedure, and each copy is a place
+ * where the order (create → publish → report) can drift.
+ *
+ * `api` is injected so the procedure can be tested without an HTTP server or a fake global.
+ */
+
+export type SeederApi = <T>(method: string, path: string, body?: unknown) => Promise<T>;
+
+export interface UpsertPublishedOptions<Row extends { id: string; status?: string }> {
+  /** Where the collection is listed. */
+  listPath: string;
+  /** Which row this call owns. Two helpers matching differently is the whole reason this is a parameter. */
+  match: (row: Row) => boolean;
+  /** Where a new row is created, and what to send. */
+  createPath: string;
+  createBody: unknown;
+  /** Where an existing row is updated, when the caller has something to change. */
+  updatePath?: (id: string) => string;
+  updateBody?: unknown;
+  /** Where a row is published. */
+  publishPath: (id: string) => string;
+  /** Human name for the log lines. */
+  label: string;
+  /** An existing row is kept rather than updated — the idempotent half of a re-run. */
+  skipIfExists?: boolean;
+}
+
+export interface UpsertPublishedResult {
+  id: string;
+  created: boolean;
+  published: boolean;
+}
+
+/**
+ * Apply the procedure and report what happened, so the caller's log line can say "created and published" versus "already published" instead of guessing.
+ */
+export async function upsertPublished<Row extends { id: string; status?: string }>(
+  api: SeederApi,
+  options: UpsertPublishedOptions<Row>,
+): Promise<UpsertPublishedResult> {
+  const { data: rows } = await api<{ data: Row[] }>("GET", options.listPath);
+  const existing = rows.find(options.match);
+
+  if (existing) {
+    if (options.skipIfExists)
+      return { id: existing.id, created: false, published: existing.status === "published" };
+    if (options.updatePath && options.updateBody !== undefined) {
+      await api("PUT", options.updatePath(existing.id), options.updateBody);
+    }
+    if (existing.status !== "published") {
+      await api("PUT", options.publishPath(existing.id));
+      return { id: existing.id, created: false, published: true };
+    }
+    return { id: existing.id, created: false, published: false };
+  }
+
+  const { data: created } = await api<{ data: { id: string } }>(
+    "POST",
+    options.createPath,
+    options.createBody,
+  );
+  await api("PUT", options.publishPath(created.id));
+  return { id: created.id, created: true, published: true };
+}

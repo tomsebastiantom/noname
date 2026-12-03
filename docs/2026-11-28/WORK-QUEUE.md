@@ -71,7 +71,7 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 
 ### seeding (1)
 
-- [ ] **W-030 · `SEED-05`** — nine helpers in the platform profile and the commerce profile's `publishCommerceLayout` still hand-roll the same procedure, and the second helper shape (`upsertLayout(..., { skipIfExists })`) has not been folded in — converting them is mechanical per helper but each has its own matcher to declare.
+- [ ] **W-030 · `SEED-05`** — the other eight call sites, each the same conversion with its own matcher — `ensureDemoPageEntry` (page entry), `ensureDemoFlag` (flags), the commerce profile's `publishCommerceLayout`, its demo product publish, and the four remaining platform helpers (content type, page routing, machines, teams) — which is why this row is converted group by group like CAT-07 rather than in one edit.
 
 ### server (13)
 

@@ -28,6 +28,7 @@ import { existingIconDocumentId } from "../../idempotency";
 import { SEED_API_BASE as API_BASE, resolveSeedIdentity } from "../../identity";
 import type { SeedContext } from "../../index";
 import { schemaDrifted } from "../../schema-digest";
+import { upsertPublished } from "../../upsert-published";
 import {
   authProviderContentType,
   editorPrefsContentType,
@@ -167,40 +168,28 @@ async function upsertLayout(
   },
 ): Promise<void> {
   const meta: Record<string, unknown> = {};
-  if (options?.renderAs) {
-    meta.renderAs = options.renderAs;
-  }
-  if (options?.shellRef) {
-    meta.shellRef = options.shellRef;
-  }
+  if (options?.renderAs) meta.renderAs = options.renderAs;
+  if (options?.shellRef) meta.shellRef = options.shellRef;
 
-  const { data: layouts } = await api<{ data: LayoutRow[] }>(
-    "GET",
-    `/api/documents/layout?segment=default&templateName=${templateName}`,
-  );
-  const existing = layouts.find((row) => row.key === templateName);
-
-  if (existing) {
-    if (options?.skipIfExists) {
-      console.log(`${templateName} layout already published — skipping create.`);
-      return;
-    }
-    await api("PUT", `/api/documents/layout/${existing.id}`, { spec, ...meta });
-    if (existing.status !== "published") {
-      await api("PUT", `/api/documents/layout/${existing.id}/publish`);
-    }
-    console.log(`${templateName} layout updated.`);
-    return;
-  }
-
-  const { data: created } = await api<{ data: { id: string } }>("POST", "/api/documents/layout", {
-    templateName,
-    segment: "default",
-    spec,
-    ...meta,
+  // SEED-05: the find/create/update/publish order lives in one helper; this caller only names its matcher and paths.
+  const result = await upsertPublished<LayoutRow>(api, {
+    listPath: `/api/documents/layout?segment=default&templateName=${templateName}`,
+    match: (row) => row.key === templateName,
+    createPath: "/api/documents/layout",
+    createBody: { templateName, segment: "default", spec, ...meta },
+    updatePath: (id) => `/api/documents/layout/${id}`,
+    updateBody: { spec, ...meta },
+    publishPath: (id) => `/api/documents/layout/${id}/publish`,
+    label: `${templateName} layout`,
+    ...(options?.skipIfExists ? { skipIfExists: true } : {}),
   });
-  await api("PUT", `/api/documents/layout/${created.id}/publish`);
-  console.log(`${templateName} layout created and published.`);
+  console.log(
+    result.created
+      ? `${templateName} layout created and published.`
+      : result.published
+        ? `${templateName} layout updated.`
+        : `${templateName} layout already published — skipping create.`,
+  );
 }
 
 async function ensureDemoFlag(): Promise<void> {
