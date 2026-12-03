@@ -1,0 +1,35 @@
+# Retention-trigger check (SRV-DO-09).
+#
+# The decision on 2026-12-02 was NOT to add retention sweeps: measured then, schedule_runs held 11,632 rows / 6.0 MB and comms_deliveries far less — two orders of
+# magnitude below the trigger of 1,000,000 rows or 5 GB per table. What the decision also says is that "revisit when a table crosses a stated size" cannot rot
+# silently, so this Job measures both tables weekly and FAILS when a limit is crossed. A failed Job is the visible warning; it does not drop or archive anything.
+#
+# Apply after the app env Secret exists (see deploy/base/app/api.yaml):
+#   kubectl apply -f deploy/base/jobs/retention-check.yaml
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: retention-check
+  namespace: noname
+spec:
+  # Weekly, Monday 06:00. A retention decision is not urgent enough to page; it is urgent enough not to forget.
+  schedule: "0 6 * * 1"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      ttlSecondsAfterFinished: 604800
+      template:
+        spec:
+          restartPolicy: Never
+          enableServiceLinks: false
+          containers:
+            - name: retention-check
+              image: localhost/noname-api:dev
+              imagePullPolicy: IfNotPresent
+              command: ["/app/node_modules/.bin/tsx", "packages/server/scripts/check-retention-triggers.mts"]
+              workingDir: /app
+              envFrom:
+                - secretRef: { name: noname-env }
