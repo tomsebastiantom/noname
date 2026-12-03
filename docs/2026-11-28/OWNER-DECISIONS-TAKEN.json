@@ -172,6 +172,14 @@
       "detail": "Reading both implementations showed they are not the same rule, so a mechanical dedupe would have changed behaviour. `verticals/commerce/money` resolves the exponent through Intl/CLDR and throws on bad input, because it only ever sees trusted server amounts. `extensions/commerce/money` keeps a hand-written zero/three-decimal table and returns null, because the catalogue stores prices as text that may not be representable. The shared module therefore keeps both contracts at the call boundary (strict and try), with one exponent source and one conversion each. Cost accepted: extensions' exotic-currency behaviour follows CLDR instead of its table (strictly more correct), and every UI call site must keep its null check. Precedent for the split: Rust's `FromStr` vs `try_parse` idiom, and Node's `parseInt` (lenient) beside `Number.isInteger` validation; libraries such as zod expose the same strict/try pairing (`parse` vs `safeParse`).",
       "ownerDecision": false,
       "standingAuthorisation": "2026-12-01"
+    },
+    {
+      "id": "CAT-05-tables",
+      "date": "2026-12-02",
+      "decision": "Keep ACTION_PERMISSIONS and the catalogue's actionContracts as two tables: they describe disjoint action namespaces (platform admin vs commerce), so the zero intersection is by construction, not drift.",
+      "detail": "Measured, not assumed. ACTION_PERMISSIONS holds 23 platform actions (tenant provisioning, schedules, layout/content publishing, flags, team users); actionContracts holds 6 commerce actions (checkout, order reads, cancel/fulfil/refund). No name is shared, and none should be: the first is the projection's strip-list for platform surfaces, the second is the client-to-capability wiring table for the storefront. Merging them would put commerce actions into a platform permission table whose consumers never see a storefront spec, and would make the projection strip storefront actions it should pass through. Precedent for separate registries per surface: Zanzibar/Keto style systems keep one relation namespace per resource family, and OPA/OpenFGA bundles usually split policy per surface for the same reason. Cost accepted: two tables must be read together when a new action is added.",
+      "ownerDecision": false,
+      "standingAuthorisation": "2026-12-01"
     }
   ],
   "standingPolicy": {

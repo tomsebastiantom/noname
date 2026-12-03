@@ -4,6 +4,7 @@ import {
   COMPONENT_PERMISSIONS,
   matchesPermissionRule,
 } from "@noname/auth";
+import { catalogActionProps } from "@noname/catalog";
 
 /**
  * Permission projection for layout documents (docs/2026-11-16/PERMISSION-PROJECTION-RFC.md).
@@ -74,21 +75,30 @@ function filterNavItems(
   });
 }
 
+/**
+ * Strip every action the caller may not run, from every prop the catalogue declares as an action prop for this component — not just `props.action`.
+ * Unclassified components declare no action props, so a core block is untouched (CAT-05).
+ */
 function filterAction(
+  type: string,
   props: Record<string, unknown> | undefined,
   permissions: ReadonlySet<string>,
   strippedActions: string[],
 ): Record<string, unknown> | undefined {
   if (!props) return props;
-  const action = props.action;
-  if (typeof action !== "string" || !Object.hasOwn(ACTION_PERMISSIONS, action)) return props;
-  if (matchesPermissionRule(ACTION_PERMISSIONS[action], permissions)) return props;
-
-  const rest = { ...props };
-  delete rest.action;
-  delete rest.actionParams;
-  strippedActions.push(action);
-  return rest;
+  const declared = catalogActionProps(type);
+  const names = declared.length > 0 ? declared : ["action"];
+  let rest: Record<string, unknown> | undefined;
+  for (const name of names) {
+    const action = rest?.[name] ?? props[name];
+    if (typeof action !== "string" || !Object.hasOwn(ACTION_PERMISSIONS, action)) continue;
+    if (matchesPermissionRule(ACTION_PERMISSIONS[action], permissions)) continue;
+    rest = { ...(rest ?? props) };
+    delete rest[name];
+    delete rest[`${name}Params`];
+    strippedActions.push(action);
+  }
+  return rest ?? props;
 }
 
 export function filterSpecForPermissions(
@@ -162,6 +172,7 @@ export function filterSpecForPermissions(
       };
     }
     const propsWithoutActions = filterAction(
+      typeof next.type === "string" ? next.type : "",
       next.props as Record<string, unknown> | undefined,
       permissions,
       result.strippedActions,

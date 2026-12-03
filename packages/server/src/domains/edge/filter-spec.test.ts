@@ -181,4 +181,47 @@ describe("the projected spec keeps its shape (CON-06)", () => {
     expect(spec).not.toBeNull();
     expect(layoutSpecSchema.safeParse(spec).success).toBe(true);
   });
+
+  it("strips an action from a declared action prop, not only props.action", () => {
+    // CAT-05: a Hero CTA emits through `ctaAction`; the catalogue declares it, so a session without the capability must not receive it.
+    const spec: Spec = {
+      root: "hero",
+      elements: {
+        hero: {
+          type: "Hero",
+          props: {
+            title: "Welcome",
+            ctaAction: "publishContentEntry",
+            ctaActionParams: { id: "about" },
+          },
+        },
+      },
+    };
+
+    const projected = filterSpecForPermissions(spec, CUSTOMER);
+    const props = projected.spec?.elements?.hero?.props as Record<string, unknown> | undefined;
+
+    expect(props?.ctaAction).toBeUndefined();
+    expect(props?.ctaActionParams).toBeUndefined();
+    expect(props?.title).toBe("Welcome");
+    expect(projected.strippedActions).toEqual(["publishContentEntry"]);
+  });
+
+  it("keeps a declared action prop the caller may run", () => {
+    const spec: Spec = {
+      root: "hero",
+      elements: {
+        hero: {
+          type: "Hero",
+          props: { title: "Welcome", ctaAction: "saveContentEntry" },
+        },
+      },
+    };
+
+    const projected = filterSpecForPermissions(spec, TENANT_ADMIN);
+    const props = projected.spec?.elements?.hero?.props as Record<string, unknown> | undefined;
+
+    expect(props?.ctaAction).toBe("saveContentEntry");
+    expect(projected.strippedActions).toEqual([]);
+  });
 });
