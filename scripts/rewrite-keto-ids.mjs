@@ -77,11 +77,15 @@ if (unscoped.length === 0) {
 const pruneOrphans = process.argv.includes("--prune-orphans");
 if (pruneOrphans) {
   const known = new Set(orgOf.keys());
-  const orphans = documents.filter((tuple) => !String(tuple.object).includes(":") && !known.has(String(tuple.object)));
+  const orphans = documents.filter(
+    (tuple) => !String(tuple.object).includes(":") && !known.has(String(tuple.object)),
+  );
   console.log(`orphans to prune: ${orphans.length}`);
   let pruned = 0;
   for (const tuple of orphans) {
-    const res = await fetch(`${WRITE}/admin/relation-tuples${tupleQuery(tuple)}`, { method: "DELETE" });
+    const res = await fetch(`${WRITE}/admin/relation-tuples${tupleQuery(tuple)}`, {
+      method: "DELETE",
+    });
     if (res.ok || res.status === 404) pruned += 1;
   }
   console.log(`pruned: ${pruned} (snapshot is the rollback: ${snapshotPath})`);
@@ -116,7 +120,9 @@ for (const tuple of unscoped) {
     );
     continue;
   }
-  const del = await fetch(`${WRITE}/admin/relation-tuples${tupleQuery(tuple)}`, { method: "DELETE" });
+  const del = await fetch(`${WRITE}/admin/relation-tuples${tupleQuery(tuple)}`, {
+    method: "DELETE",
+  });
   if (!del.ok && del.status !== 404) {
     console.log(`DELETE failed for ${tuple.object}: HTTP ${del.status}`);
     continue;
