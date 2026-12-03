@@ -29,6 +29,13 @@ export const evidenceRecords = pgTable(
     integrityHash: text("integrity_hash"),
   },
   (table) => [
+    /**
+     * "The latest evidence in this org", with no type or subject filter (SRV-DO-10).
+     *
+     * `listRecords` always filters by org, filters type/subject only when the caller asks, and always orders by `recorded_at` desc with a limit. Without this index
+     * that unfiltered case falls back to the org+type index (whose second column cannot be skipped) or a sort of every row in the org — measured with EXPLAIN below.
+     */
+    index("evidence_records_org_recorded_idx").on(table.orgId, table.recordedAt),
     index("evidence_records_org_type_recorded_idx").on(table.orgId, table.type, table.recordedAt),
     index("evidence_records_org_subject_idx").on(table.orgId, table.subjectType, table.subjectId),
     /**
