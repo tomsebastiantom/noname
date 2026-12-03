@@ -58,3 +58,19 @@ export function isPageBlock(type: string | null | undefined): boolean {
   )[type];
   return definition?.capabilities?.pageBlock ?? true;
 }
+
+/**
+ * The branding role a block plays in the login layout, if any (CAT-07).
+ *
+ * The branding contract used to test the type against "AuthLayout" (and the form beside it), so renaming either block broke branding without a compile
+ * error. The role is a fact about the block, so the block declares it.
+ */
+export type BrandingRole = "auth" | "form";
+
+export function brandingRoleOf(type: string | null | undefined): BrandingRole | null {
+  if (!type) return null;
+  const definition = (
+    catalogComponentSchemas as Record<string, { capabilities?: { brandingHost?: BrandingRole } }>
+  )[type];
+  return definition?.capabilities?.brandingHost ?? null;
+}

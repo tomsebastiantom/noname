@@ -1,3 +1,5 @@
+import { brandingRoleOf } from "@noname/catalog/capabilities";
+
 /**
  * Login layout branding contract — the one place that knows which elements of the shared login spec carry
  * tenant branding.
@@ -59,9 +61,7 @@ function elementsOf(spec: Record<string, unknown>): Record<string, unknown> | nu
 }
 
 function brandingKind(type: unknown): "auth" | "form" | null {
-  if (type === LOGIN_AUTH_TYPE) return "auth";
-  if (type === LOGIN_FORM_TYPE) return "form";
-  return null;
+  return brandingRoleOf(typeof type === "string" ? type : null);
 }
 
 /** Returns the changed props, or `null` when every patch value already matched. */
@@ -165,13 +165,13 @@ export function readLoginBranding(spec: Record<string, unknown>): LoginBrandingV
     if (!isRecord(element) || !isRecord(element.props)) continue;
     const props = element.props;
 
-    if (element.type === LOGIN_AUTH_TYPE) {
+    if (brandingRoleOf(typeof element.type === "string" ? element.type : null) === "auth") {
       if (props.layout === "centered" || props.layout === "split") values.layout = props.layout;
       if (typeof props.brandTitle === "string") values.brandTitle = props.brandTitle;
       if (typeof props.brandSubtitle === "string") values.brandSubtitle = props.brandSubtitle;
     }
 
-    if (element.type === LOGIN_FORM_TYPE) {
+    if (brandingRoleOf(typeof element.type === "string" ? element.type : null) === "form") {
       if (typeof props.logoUrl === "string") values.logoUrl = props.logoUrl;
       if (typeof props.footerText === "string") values.footerText = props.footerText;
       const views = isRecord(props.views) ? props.views : {};
