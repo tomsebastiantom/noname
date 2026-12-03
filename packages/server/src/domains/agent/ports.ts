@@ -40,6 +40,8 @@ export interface AgentTaskDTO {
   rejectedBy: TaskAuditRecord | null;
   createdAt: Date;
   updatedAt: Date;
+  /** When the current run last reported progress (SRV-EX-01); null before it starts. */
+  heartbeatAt: Date | null;
 }
 
 export interface CreateAgentTaskInput {
@@ -64,6 +66,19 @@ export interface AgentTaskStorage {
   findById(orgId: string, id: string): Promise<AgentTaskDTO | null>;
   list(orgId: string, filters?: AgentTaskFilters): Promise<AgentTaskDTO[]>;
   update(orgId: string, id: string, patch: Partial<AgentTaskDTO>): Promise<AgentTaskDTO>;
+  /**
+   * Record that a running task is still being worked on (SRV-EX-01).
+   *
+   * Without a heartbeat a task whose worker died is indistinguishable from a slow one, so nothing may safely claim it again.
+   */
+  heartbeat(orgId: string, id: string): Promise<void>;
+  /**
+   * Turn abandoned runs back into claimable work, and return what was reclaimed.
+   *
+   * "Abandoned" means `running` with a heartbeat older than the window. A row with **no** heartbeat is not reclaimed here: it never started, and deciding what to do with
+   * the backlog is a separate act from reclaiming a live claim.
+   */
+  reclaimStale(olderThan: Date, limit?: number): Promise<AgentTaskDTO[]>;
 }
 
 export interface AgentService {

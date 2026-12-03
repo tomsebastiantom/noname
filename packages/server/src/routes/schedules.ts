@@ -38,6 +38,10 @@ export type ScheduleDeps = {
   verifyAuditChains: typeof VerifyAuditChains;
   digestVariables(items: Array<{ variables?: Record<string, string> }>): Record<string, string>;
   workflowSweepLimit: number;
+  /** Abandoned agent runs come back as claimable work (SRV-EX-01). */
+  agentTasks: { reclaimStale(olderThan: Date, limit?: number): Promise<unknown[]> };
+  /** How old a heartbeat must be before its run counts as abandoned. */
+  agentStaleAfterMs: number;
 };
 
 /**
@@ -55,6 +59,15 @@ export function createSchedules(deps: ScheduleDeps): ReturnType<typeof createSch
         if (dryRun) return { items: 0, dryRun };
         const { deleted } = await sweepAudienceReceipts(deps.db as never);
         return { items: deleted, dryRun };
+      },
+      // A run whose worker died stops being a run and becomes claimable work again, bounded per tick (SRV-EX-01).
+      "agent-reclaim-stale": async ({ dryRun }) => {
+        if (dryRun) return { items: 0, dryRun };
+        const reclaimed = await deps.agentTasks.reclaimStale(
+          new Date(Date.now() - deps.agentStaleAfterMs),
+          50,
+        );
+        return { items: reclaimed.length, dryRun };
       },
       // Read-only: warns when a table crosses the size that reopens the retention decision (SRV-DO-09). Dry-run is irrelevant here and is reported through.
       "retention-threshold-watch": async ({ dryRun }) => {

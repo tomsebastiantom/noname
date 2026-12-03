@@ -40,6 +40,13 @@ export const agentTasks = pgTable(
     output: jsonb("output"),
     error: text("error"),
     model: text("model"),
+    /**
+     * When the current run last reported progress (SRV-EX-01).
+     *
+     * Set when the task starts running, and refreshed by the worker; a `running` row whose heartbeat is older than the reclaim window is a run nobody is working on.
+     * Null on rows that never started, including every row that predates this column — the backfill in the migration sets those to `updated_at`.
+     */
+    heartbeatAt: timestamp("heartbeat_at"),
     tokens: integer("tokens"),
     createdActorType: text("created_actor_type"),
     createdActorId: text("created_actor_id"),
@@ -58,6 +65,8 @@ export const agentTasks = pgTable(
   },
   (t) => ({
     tenantStatus: index("agent_tasks_tenant_status").on(t.orgId, t.status),
+    /** "which runs have gone quiet" is the reclaim query. */
+    staleRuns: index("agent_tasks_status_heartbeat").on(t.status, t.heartbeatAt),
     tenantType: index("agent_tasks_tenant_type").on(t.orgId, t.type),
   }),
 );

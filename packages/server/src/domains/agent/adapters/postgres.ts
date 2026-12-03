@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import { StorageError } from "../../../kernel/errors/domain-error";
 import type { AgentTaskDTO, AgentTaskStorage, TaskAuditRecord } from "../ports";
@@ -84,7 +84,11 @@ export function createPostgresAgentTaskStorage(db: Database): AgentTaskStorage {
       const set: Partial<typeof agentTasks.$inferInsert> = {
         updated_at: new Date(),
       };
-      if (patch.status !== undefined) set.status = patch.status;
+      if (patch.status !== undefined) {
+        set.status = patch.status;
+        // Starting a run starts its lease: the heartbeat is what a reclaimer reads.
+        if (patch.status === "running") set.heartbeatAt = new Date();
+      }
       if (patch.output !== undefined) set.output = patch.output as Record<string, unknown> | null;
       if (patch.error !== undefined) set.error = patch.error;
       if (patch.model !== undefined) set.model = patch.model;
@@ -109,6 +113,23 @@ export function createPostgresAgentTaskStorage(db: Database): AgentTaskStorage {
         .returning();
       if (!row) throw new StorageError("Failed to update agent task");
       return mapTask(row);
+    },
+
+    async heartbeat(orgId, id) {
+      await db
+        .update(agentTasks)
+        .set({ heartbeatAt: new Date(), updated_at: new Date() })
+        .where(and(eq(agentTasks.orgId, orgId), eq(agentTasks.id, id)));
+    },
+
+    async reclaimStale(olderThan, limit = 50) {
+      // One statement, so two reclaimers racing cannot both win the same row: the `running` condition is evaluated by the database under the row lock.
+      const rows = await db
+        .update(agentTasks)
+        .set({ status: "pending", updated_at: new Date() })
+        .where(and(eq(agentTasks.status, "running"), lt(agentTasks.heartbeatAt, olderThan)))
+        .returning();
+      return rows.slice(0, limit).map(mapTask);
     },
   };
 }
@@ -161,5 +182,6 @@ function mapTask(row: AgentTaskRow): AgentTaskDTO {
     ),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    heartbeatAt: row.heartbeatAt ?? null,
   };
 }

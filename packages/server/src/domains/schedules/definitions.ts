@@ -31,6 +31,14 @@ export const SCHEDULE_DEFINITIONS: ScheduleDefinition[] = [
     dryRunDefault: false,
   },
   {
+    // Not dry-run: an abandoned run is work nobody is doing, and reclaiming it is the fix, not a rehearsal (SRV-EX-01).
+    name: "agent-reclaim-stale",
+    description:
+      "Return agent runs whose worker stopped heartbeating to the pending queue, so a dead claim does not strand a task for ever. Bounded per tick.",
+    defaultPattern: "*/15 * * * *",
+    dryRunDefault: false,
+  },
+  {
     name: "retention-threshold-watch",
     description:
       "Warn when a table crosses the size that reopens the retention decision (SRV-DO-09, FINDINGS-STATUS §19): schedule_runs or comms_deliveries above 1,000,000 rows or 5 GB. Read-only — it samples sizes and logs, so dry-run changes nothing.",

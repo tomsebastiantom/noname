@@ -127,6 +127,7 @@ export class AgentTask extends AggregateRoot {
       rejectedBy: null,
       createdAt: this.createdAt,
       updatedAt: this.updatedAt,
+      heartbeatAt: null,
     };
   }
 

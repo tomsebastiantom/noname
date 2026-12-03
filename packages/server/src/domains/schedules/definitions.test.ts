@@ -38,6 +38,8 @@ describe("schedule definitions", () => {
   const NOT_DRY_RUN_BY_DECISION: Record<string, string> = {
     // Retaining subject and facts makes the retention window the control, so a dry-run default would reproduce the bug SRV-CX-09 was decided to fix.
     "audience-receipts-retention": "SRV-CX-09",
+    // Not running strands tasks: an abandoned claim stays `running` for ever. Reclaiming it is the fix, not a rehearsal.
+    "agent-reclaim-stale": "SRV-EX-01",
   };
 
   it("starts every new schedule in dry-run, except where a decision says it must run", () => {

@@ -194,6 +194,12 @@
       "date": "2026-12-02",
       "decision": "The panel's layout document owns the page copy; the admin shell renders it. Ownership does not move into the panels.",
       "detail": "CLI-10 asked which component renders the page title. Live evidence decided it: signed into the admin on 2026-12-02, `/admin/settings/users` shows exactly one page heading (\"Team members\"), `/admin/pages` shows \"Pages\", and `/admin/settings/auth` shows the access-denied panel's own copy — in each case the copy comes from the active panel's layout document and the shell renders it, with no duplicate header. Moving rendering into every panel would mean editing every admin layout document to keep the screens identical, for no change in behaviour. What the row was really missing is the contract being written down and tested: `admin-layout.test.ts` now pins that the copy comes from the spec, that a transparent wrapper does not hide it, that a panel with no copy leaves the shell's own title alone, and that a panel title overrides the shell's. Accepted cost: the copy-up stays (a spec-level fact flowing into shell props) instead of being replaced by panel-local headers."
+    },
+    {
+      "id": "SRV-EX-01-reclaim-runs",
+      "date": "2026-12-02",
+      "decision": "agent-reclaim-stale runs for real (not dry-run) from the start.",
+      "detail": "Every schedule starts dry-run so a destructive default cannot ship unnoticed; this one is the documented exception, because **not running** is the defect: an agent task whose worker died stays `running` for ever, and the whole point of SRV-EX-01's reclaim is to return it to the queue. A dry-run default would leave tasks stranded exactly as they are today. The handler is bounded per tick (50 rows) and only touches `running` rows whose heartbeat is older than 15 minutes, so the action is 'make abandoned work claimable', not 'delete or restart work'. Accepted cost: a bug here could re-queue a run that was merely slow; the heartbeat window is the mitigation and the schedule records what it reclaimed."
     }
   ],
   "standingPolicy": {

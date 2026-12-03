@@ -678,6 +678,9 @@ export async function createApp(): Promise<Hono> {
 
   const schedules = createSchedules({
     db,
+    agentTasks: createPostgresAgentTaskStorage(db),
+    // Fifteen minutes without a heartbeat means the worker is gone, not slow: the reclaim schedule runs on that cadence.
+    agentStaleAfterMs: 15 * 60 * 1000,
     evidence: evidence.service,
     retentionHandler,
     audiences,
