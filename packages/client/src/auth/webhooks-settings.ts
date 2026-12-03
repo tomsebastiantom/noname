@@ -1,35 +1,22 @@
-import { apiFetch } from "../lib/api";
+import {
+  webhookOutboundDeliveriesSchema,
+  webhookRetryResultSchema,
+  webhookSubscriptionSchema,
+  webhookSubscriptionsSchema,
+  webhooksPath,
+  webhooksRouteTable,
+} from "@noname/contracts";
+import { apiFetchDataParsed, apiFetchVoid } from "../lib/api";
 
-export interface WebhookSubscriptionRow {
-  id: string;
-  orgId: string;
-  url: string;
-  eventTypes: string[];
-  enabled: boolean;
-  description: string | null;
-  consecutiveFailures: number;
-  hasSigningSecret: boolean;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface WebhookOutboundDeliveryRow {
-  id: string;
-  orgId: string;
-  subscriptionId: string;
-  eventType: string;
-  eventId: string;
-  status: string;
-  attemptCount: number;
-  lastStatusCode: number | null;
-  error: string | null;
-  createdAt: string;
-  deliveredAt: string | null;
-}
+/** The shapes live in `@noname/contracts` now; these names stay for the components that imported them (CON-01). */
+export type WebhookSubscriptionRow = import("zod").infer<typeof webhookSubscriptionSchema>;
+export type WebhookOutboundDeliveryRow = import("zod").infer<
+  typeof import("@noname/contracts").webhookOutboundDeliverySchema
+>;
 
 export async function loadWebhookSubscriptions(): Promise<WebhookSubscriptionRow[]> {
-  const body = await apiFetch<{ data?: WebhookSubscriptionRow[] }>("/api/webhooks/subscriptions");
-  return body.data ?? [];
+  // Parsed through the contract; the `?? []` fallback went with the cast.
+  return apiFetchDataParsed(webhooksRouteTable.subscriptions.path, webhookSubscriptionsSchema);
 }
 
 export async function createWebhookSubscription(input: {
@@ -39,15 +26,15 @@ export async function createWebhookSubscription(input: {
   description?: string;
   signingSecret?: string;
 }): Promise<WebhookSubscriptionRow> {
-  const body = await apiFetch<{ data?: WebhookSubscriptionRow }>("/api/webhooks/subscriptions", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(input),
-  });
-  if (!body.data?.id) {
-    throw new Error("Failed to create webhook subscription");
-  }
-  return body.data;
+  return apiFetchDataParsed(
+    webhooksPath(webhooksRouteTable.createSubscription),
+    webhookSubscriptionSchema,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    },
+  );
 }
 
 export async function updateWebhookSubscription(
@@ -60,22 +47,19 @@ export async function updateWebhookSubscription(
     signingSecret?: string;
   },
 ): Promise<WebhookSubscriptionRow> {
-  const body = await apiFetch<{ data?: WebhookSubscriptionRow }>(
-    `/api/webhooks/subscriptions/${encodeURIComponent(subscriptionId)}`,
+  return apiFetchDataParsed(
+    webhooksPath(webhooksRouteTable.subscription, { subscriptionId }),
+    webhookSubscriptionSchema,
     {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(input),
     },
   );
-  if (!body.data?.id) {
-    throw new Error("Failed to update webhook subscription");
-  }
-  return body.data;
 }
 
 export async function deleteWebhookSubscription(subscriptionId: string): Promise<void> {
-  await apiFetch(`/api/webhooks/subscriptions/${encodeURIComponent(subscriptionId)}`, {
+  await apiFetchVoid(webhooksPath(webhooksRouteTable.deleteSubscription, { subscriptionId }), {
     method: "DELETE",
   });
 }
@@ -83,21 +67,18 @@ export async function deleteWebhookSubscription(subscriptionId: string): Promise
 export async function loadWebhookOutboundDeliveries(
   limit = 50,
 ): Promise<WebhookOutboundDeliveryRow[]> {
-  const body = await apiFetch<{ data?: WebhookOutboundDeliveryRow[] }>(
-    `/api/webhooks/outbound/deliveries?limit=${limit}`,
+  return apiFetchDataParsed(
+    webhooksPath(webhooksRouteTable.outboundDeliveries, {}, { limit }),
+    webhookOutboundDeliveriesSchema,
   );
-  return body.data ?? [];
 }
 
 export async function retryWebhookOutboundDelivery(
   deliveryId: string,
 ): Promise<{ deliveryId: string; jobId: string }> {
-  const body = await apiFetch<{ data?: { deliveryId: string; jobId: string } }>(
-    `/api/webhooks/outbound/deliveries/${encodeURIComponent(deliveryId)}/retry`,
+  return apiFetchDataParsed(
+    webhooksPath(webhooksRouteTable.retryDelivery, { deliveryId }),
+    webhookRetryResultSchema,
     { method: "POST" },
   );
-  if (!body.data?.deliveryId) {
-    throw new Error("Retry failed");
-  }
-  return body.data;
 }
