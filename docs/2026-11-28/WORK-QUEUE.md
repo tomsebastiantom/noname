@@ -7,9 +7,9 @@ Generated from `AUDIT-STATUS.json` by `scripts/build-work-queue.mts`; regenerate
 | | count |
 |---|---|
 | findings in the pack | 190 |
-| closed | **156** |
-| remaining rows | 34 |
-| of those: work items | **34** |
+| closed | **157** |
+| remaining rows | 33 |
+| of those: work items | **33** |
 | of those: owner decisions still open | **0** |
 
 Owner decisions are taken on the recorded recommendation (standing authorisation, 2026-12-01), so nothing waits here for a person.
@@ -39,7 +39,7 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 - [ ] **W-019 · `VER-03`** — RFC steps 1–2 and 4–5 are gated on the recorded trigger (the second vertical landing) and are not startable before it.
 - [ ] **W-020 · `VER-04`** — **no clause of the Fix is implemented.** `createCommerceContribution` returns a capability record, not a `VerticalManifest` (`{ id, capabilities, guards, machines, activityTypes, providerMappings, evidenceTypes, publicRoutes, permissions }`) read as one value by the six bootstrap sites (`:310`, `:311`, `:326–339`, `:345`, `:402`, `:406`, `:906`); `createCapabilityRegistry` (`registry.ts:47`) still takes `Record<string, Capabil
 
-…then 14 more, by area below.
+…then 13 more, by area below.
 
 ## The same items grouped by area
 
@@ -65,13 +65,9 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 
 - [ ] **W-032 · `CON-01`** — the finding is the **client** boundary — **91 cast sites and 140 `/api/` literals**, untouched again — plus the server deficits in auth (42), tenant-registry (15), forms (9), eval (8), integrations (8), tenant (7), webhooks (7), workflows (7), evidence (5), preview (4), capabilities (2), collab (2) and edge (2).
 
-### eval (1)
-
-- [ ] **W-033 · `EVAL-08`** — enforce `kubernetes`/`agent` in production and reject `token`/`approle`; delete the per-org AppRole env map and its cache; add `serviceAccountName: noname-eval` to the app Deployment (browser pool keeps `automountServiceAccountToken: false`); tests for a missing key (`VaultSecretNotFoundError`), the production mode guard, and the identity-based read. See `docs/2026-11-28/ADR-EVAL-WORKLOAD-IDENTITY.md`. This is now code work, n
-
 ### extensions (1)
 
-- [ ] **W-034 · `EXT-02`** — bucket separation (infra), digest-addressed keys, adapter change (remove `publicUrl`, add `signedUrl`), authorised minting, and the tests for expiry, revoked-vs-unknown 404, digest keys and the absence of a public URL constructor. Steps in `docs/2026-11-28/PLAN-DECIDED-WORK.md` §M.
+- [ ] **W-033 · `EXT-02`** — bucket separation (infra), digest-addressed keys, adapter change (remove `publicUrl`, add `signedUrl`), authorised minting, and the tests for expiry, revoked-vs-unknown 404, digest keys and the absence of a public URL constructor. Steps in `docs/2026-11-28/PLAN-DECIDED-WORK.md` §M.
 
 ### seeding (2)
 

@@ -4,12 +4,6 @@ export type VaultAuthConfig =
   | { mode: "token"; token: string }
   | { mode: "agent"; tokenFile: string }
   | {
-      mode: "approle";
-      addr: string;
-      credentials: Record<string, { roleId: string; secretId: string }>;
-      mount: string;
-    }
-  | {
       mode: "kubernetes";
       addr: string;
       roles: Record<string, string>;
@@ -38,61 +32,32 @@ function parseMap(value: string | undefined, name: string): Record<string, strin
   }
 }
 
-function parseCredentials(
-  value: string | undefined,
-): Record<string, { roleId: string; secretId: string }> {
-  if (!value) return {};
-  try {
-    const parsed = JSON.parse(value) as Record<string, { roleId?: string; secretId?: string }>;
-    const result: Record<string, { roleId: string; secretId: string }> = {};
-    for (const [orgId, entry] of Object.entries(parsed)) {
-      if (!entry?.roleId || !entry?.secretId) {
-        throw new Error(`entry ${orgId} needs roleId and secretId`);
-      }
-      result[orgId] = { roleId: entry.roleId, secretId: entry.secretId };
-    }
-    return result;
-  } catch (cause) {
-    throw new Error(
-      `VAULT_APPROLE_CREDENTIALS must map orgId -> {roleId, secretId}: ${String(cause)}`,
-    );
-  }
-}
-
 /**
  * Explicit Vault auth selection. There is no fallback chain: the deployment chooses one mode.
  *
  * - `token`: local development only; refuses to run with NODE_ENV=production.
  * - `agent`: Vault Agent/CSI writes a short-lived token file.
- * - `approle`: one role, one secret id per tenant (per-tenant policy).
  * - `kubernetes`: one or more roles bound to the workload's service account.
  */
 export function vaultAuthFromEnv(env: NodeJS.ProcessEnv = process.env): VaultAuthConfig {
   const mode = env.VAULT_AUTH_MODE?.trim();
   if (!mode) {
-    throw new Error("VAULT_AUTH_MODE is required (token | agent | approle | kubernetes)");
+    throw new Error("VAULT_AUTH_MODE is required (token | agent | kubernetes)");
+  }
+
+  if (env.NODE_ENV === "production" && mode !== "agent" && mode !== "kubernetes") {
+    // ADR-EVAL-WORKLOAD-IDENTITY: production authenticates as the workload, never with a credential passed in from outside.
+    throw new Error(
+      `VAULT_AUTH_MODE=${mode} is not allowed in production; use agent or kubernetes (the eval workload's service-account identity)`,
+    );
   }
 
   if (mode === "token") {
-    if (env.NODE_ENV === "production") {
-      throw new Error(
-        "VAULT_AUTH_MODE=token is local development only; use agent, approle or kubernetes",
-      );
-    }
     return { mode: "token", token: required(env, "VAULT_TOKEN") };
   }
 
   if (mode === "agent") {
     return { mode: "agent", tokenFile: required(env, "VAULT_TOKEN_FILE") };
-  }
-
-  if (mode === "approle") {
-    return {
-      mode: "approle",
-      addr: required(env, "VAULT_ADDR"),
-      credentials: parseCredentials(env.VAULT_APPROLE_CREDENTIALS),
-      mount: env.VAULT_APPROLE_MOUNT?.trim() || "approle",
-    };
   }
 
   if (mode === "kubernetes") {
@@ -108,7 +73,7 @@ export function vaultAuthFromEnv(env: NodeJS.ProcessEnv = process.env): VaultAut
     };
   }
 
-  throw new Error(`unknown VAULT_AUTH_MODE "${mode}" (token | agent | approle | kubernetes)`);
+  throw new Error(`unknown VAULT_AUTH_MODE "${mode}" (token | agent | kubernetes)`);
 }
 
 async function login(
@@ -146,17 +111,6 @@ export async function getVaultToken(
 
   if (config.mode === "agent") {
     return readFileSync(config.tokenFile, "utf8").trim();
-  }
-
-  if (config.mode === "approle") {
-    const entry = config.credentials[orgId];
-    if (!entry) throw new Error(`no Vault AppRole credentials configured for org ${orgId}`);
-    const result = await login(config.addr, config.mount, {
-      role_id: entry.roleId,
-      secret_id: entry.secretId,
-    });
-    cache.set(cacheKey, result);
-    return result.token;
   }
 
   const role = config.roles[orgId] ?? config.defaultRole;
