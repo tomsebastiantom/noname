@@ -49,6 +49,11 @@ export interface AdvanceDeps {
   /** Set by the service: how an `export` step creates a report and mints its link. */
   export?: ExportHandler;
   /**
+   * Cooperative cancellation (SRV-EX-04): a timed-out advance must stop calling effects, not merely stop being awaited. Checked at every step boundary, so a
+   * cancelled run stops between steps instead of mid-write.
+   */
+  signal?: AbortSignal;
+  /**
    * Why a parked run is advancing. `event` completes the `await` with an external fact and follows its
    * normal continuation; `deadline` (the default, and what a manual resume means) takes `onTimeout`.
    */
@@ -188,6 +193,10 @@ export async function advance(
   }
 
   for (let executed = 0; executed < budget; executed += 1) {
+    if (deps.signal?.aborted) {
+      // The caller gave up on this advance. Stop here, at a step boundary, and leave the run as it stands for the lease to recover.
+      return run;
+    }
     if (current === null) {
       return finish(run, deps, "no more steps");
     }

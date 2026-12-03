@@ -111,13 +111,26 @@ const SWEEP_CONCURRENCY = 8;
 /** A single advance that exceeds this is counted as failed and left to the lease to recover. */
 const SWEEP_ITEM_TIMEOUT_MS = 30_000;
 
-async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | "timeout"> {
+/**
+ * Race an operation against a deadline, and **cancel it** when the deadline wins (SRV-EX-04).
+ *
+ * The operation receives a signal it must honour; without that, the loser of the race keeps calling effects while the lease expires and another worker reclaims
+ * the run — two workers, one run. Racing alone cannot stop a promise, so cancellation is cooperative by construction.
+ */
+async function withTimeout<T>(
+  operation: (signal: AbortSignal) => Promise<T>,
+  ms: number,
+): Promise<T | "timeout"> {
+  const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<"timeout">((resolve) => {
-    timer = setTimeout(() => resolve("timeout"), ms);
+    timer = setTimeout(() => {
+      controller.abort();
+      resolve("timeout");
+    }, ms);
   });
   try {
-    return await Promise.race([promise, timeout]);
+    return await Promise.race([operation(controller.signal), timeout]);
   } finally {
     if (timer) clearTimeout(timer);
   }
@@ -246,6 +259,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
     orgId: string,
     run: WorkflowRunRow,
     resume?: { reason: "deadline" | "event"; payload?: unknown },
+    signal?: AbortSignal,
   ): Promise<WorkflowRunView> {
     const definition = await deps.store.getDefinition(orgId, run.definitionId);
     if (!definition) {
@@ -265,6 +279,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       subWorkflow: runSubWorkflow,
       ...(deps.export ? { export: deps.export } : {}),
       ...(resume ? { resume } : {}),
+      ...(signal ? { signal } : {}),
     });
     return runView(orgId, advanced);
   }
@@ -399,7 +414,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
           // Per-run isolation: one bad definition must not stop the sweep.
           try {
             const view = await withTimeout(
-              advanceAndView(run.orgId, run, { reason: "deadline" }),
+              (signal) => advanceAndView(run.orgId, run, { reason: "deadline" }, signal),
               SWEEP_ITEM_TIMEOUT_MS,
             );
             if (view === "timeout") {

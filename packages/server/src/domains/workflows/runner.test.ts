@@ -879,4 +879,60 @@ describe("condition matching", () => {
     expect(matchesCondition({ country: "US", "cart.total": { gt: 100 } }, scope)).toBe(true);
     expect(matchesCondition({ country: "US", "cart.total": { gt: 200 } }, scope)).toBe(false);
   });
+
+  it("stops at a step boundary when the caller aborts", async () => {
+    // SRV-EX-04: a timed-out advance must not keep calling effects while another worker reclaims the lease.
+    const controller = new AbortController();
+    const calls: string[] = [];
+    let advanced = 0;
+    const run = {
+      id: "run-abort",
+      orgId: "org-1",
+      definitionId: "def-1",
+      status: "running",
+      currentStep: "one",
+      input: {},
+      facts: {},
+      stepCount: 0,
+      attempt: 1,
+      actorPermissions: [],
+    } as unknown as Parameters<typeof advance>[0];
+
+    const definition = {
+      id: "def-1",
+      orgId: "org-1",
+      document: {
+        name: "abortable",
+        steps: [
+          { id: "one", type: "effect", port: "probe" },
+          { id: "two", type: "effect", port: "probe" },
+        ],
+      },
+    } as unknown as Parameters<typeof advance>[1];
+
+    const deps = {
+      store: {
+        appendEvent: async () => {
+          advanced += 1;
+          // The first step boundary is where the cancellation is observed.
+          controller.abort();
+        },
+        saveRun: async () => undefined,
+      },
+      ports: {
+        probe: async () => {
+          calls.push("probe");
+          return {};
+        },
+      },
+      signal: controller.signal,
+    } as unknown as Parameters<typeof advance>[2];
+
+    const result = await advance(run, definition, deps);
+
+    // The run is left for the lease to recover; it did not march through every step.
+    expect(result.status).toBe("running");
+    expect(calls.length).toBeLessThan(2);
+    expect(advanced).toBeGreaterThan(0);
+  });
 });
