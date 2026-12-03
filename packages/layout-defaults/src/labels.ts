@@ -820,6 +820,12 @@ export const agentsAdminLabels = {
   stepStatusDeniedLabel: "denied",
   stepStatusErrorLabel: "error",
   runningTaskLabel: "Task is running — refreshing every few seconds…",
+  approvalsSectionTitle: "Tool approvals",
+  approveToolLabel: "Approve",
+  rejectToolLabel: "Reject",
+  approvedToolLabel: "Approved",
+  rejectedToolLabel: "Rejected",
+  awaitingApprovalLabel: "This tool needs a person's decision before the run may use it.",
 };
 
 export const accountCommunicationPrefsLabels = {

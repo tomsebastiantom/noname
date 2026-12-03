@@ -269,11 +269,8 @@ async function runPlatformSeed(context: SeedContext) {
 
   const googleIdpId = process.env.ZITADEL_GOOGLE_IDP_ID?.trim();
 
-  // Extensions are tenant configuration now; there is no stored catalog manifest to write
-  // (docs/2026-11-28/BOOTSTRAP-AND-MANIFEST.md). The PUT merges, so it only clears the list.
-  await api("PUT", "/api/documents/tenant_settings/default", {
-    extensions: [],
-  });
+  // Extensions are their own install records now (EXT-04): the settings endpoint rejects the field, and enabling/disabling goes through
+  // POST /api/catalog/extensions/:name/enable|disable. Writing it here failed the whole platform seed with a 400.
 
   // Only tenant-owned layouts are seeded. Product chrome (admin shell/panels, login, no_access)
   // resolves from @noname/layout-defaults and must never be written into an org — a re-seed would

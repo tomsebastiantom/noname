@@ -151,3 +151,29 @@ export const agentRouteTable = {
   string,
   { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; response: z.ZodTypeAny }
 >;
+
+/**
+ * What each orchestrate tool may do without a person (SRV-EX-08).
+ *
+ * Shared for the same reason the run vocabulary is: the executor gates with it and the admin renders a decision surface from it, and two copies would drift into a tool
+ * that is gated in code and invisible in the console.
+ */
+export type AgentToolGuard = "auto" | "human_approval" | "denied";
+
+export const AGENT_TOOL_GUARDS: Record<string, AgentToolGuard> = {
+  readAnalytics: "auto",
+  readDocument: "auto",
+  listFolderDocuments: "auto",
+  nango_trigger: "auto",
+  generateLayoutDraft: "human_approval",
+  generateContentDraft: "human_approval",
+  generateMachineDraft: "human_approval",
+  updateDraftField: "human_approval",
+  patchLayoutDraft: "human_approval",
+  publish: "denied",
+};
+
+/** The tools a person must decide about before a run may use them. */
+export const APPROVAL_GUARDED_TOOLS: readonly string[] = Object.entries(AGENT_TOOL_GUARDS)
+  .filter(([, guard]) => guard === "human_approval")
+  .map(([tool]) => tool);

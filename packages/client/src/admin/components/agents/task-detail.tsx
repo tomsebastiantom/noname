@@ -1,5 +1,8 @@
 import type { useActions } from "@json-render/react";
+import { APPROVAL_GUARDED_TOOLS } from "@noname/contracts";
+import { useCallback, useEffect, useState } from "react";
 import type { AgentTask, OrchestrateOutput } from "../../../auth/agents";
+import { fetchToolApprovals, recordToolApproval, type ToolApproval } from "../../../auth/agents";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
@@ -19,6 +22,34 @@ export function TaskDetail({
   orchestrateOutput,
   execute,
 }: TaskDetailProps) {
+  // The decisions recorded for this run; fetched on open and after each decision, because the run's toolset depends on them (SRV-EX-08).
+  const [approvals, setApprovals] = useState<ToolApproval[]>([]);
+  const [deciding, setDeciding] = useState<string | null>(null);
+  const taskId = selectedTaskDetail.id;
+
+  const reload = useCallback(async () => {
+    try {
+      setApprovals(await fetchToolApprovals(taskId));
+    } catch {
+      // A run with no decisions answers with an empty list; a real failure leaves the surface empty rather than blocking the panel.
+      setApprovals([]);
+    }
+  }, [taskId]);
+
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+
+  const decide = async (tool: string, decision: "approved" | "rejected") => {
+    setDeciding(tool);
+    try {
+      await recordToolApproval(taskId, { tool, decision });
+      await reload();
+    } finally {
+      setDeciding(null);
+    }
+  };
+
   return (
     <div className="space-y-4 rounded-lg border p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -38,6 +69,47 @@ export function TaskDetail({
           <AlertDescription>{selectedTaskDetail.error}</AlertDescription>
         </Alert>
       ) : null}
+
+      <div className="space-y-2 rounded-md border p-3">
+        <h4 className="text-sm font-medium">{labels.approvalsSectionTitle}</h4>
+        <p className="text-xs text-muted-foreground">{labels.awaitingApprovalLabel}</p>
+        <ul className="space-y-2">
+          {APPROVAL_GUARDED_TOOLS.map((tool) => {
+            const decision = approvals.find((approval) => approval.tool === tool);
+            return (
+              <li key={tool} className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <code className="text-xs">{tool}</code>
+                  {decision ? (
+                    <Badge variant={decision.decision === "approved" ? "success" : "muted"}>
+                      {decision.decision === "approved"
+                        ? labels.approvedToolLabel
+                        : labels.rejectedToolLabel}
+                    </Badge>
+                  ) : null}
+                </div>
+                <div className="flex gap-2">
+                  <Button
+                    size="sm"
+                    disabled={deciding === tool}
+                    onClick={() => void decide(tool, "approved")}
+                  >
+                    {labels.approveToolLabel}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={deciding === tool}
+                    onClick={() => void decide(tool, "rejected")}
+                  >
+                    {labels.rejectToolLabel}
+                  </Button>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
 
       {orchestrateOutput ? (
         <>

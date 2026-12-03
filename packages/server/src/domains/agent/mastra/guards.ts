@@ -1,17 +1,9 @@
-export type ToolGuard = "auto" | "human_approval" | "denied";
+// The table lives in @noname/contracts so the admin can render a decision surface from the same facts the executor gates on (SRV-EX-08).
+import { AGENT_TOOL_GUARDS, type AgentToolGuard } from "@noname/contracts";
 
-export const TOOL_GUARDS: Record<string, ToolGuard> = {
-  readAnalytics: "auto",
-  readDocument: "auto",
-  listFolderDocuments: "auto",
-  nango_trigger: "auto",
-  generateLayoutDraft: "human_approval",
-  generateContentDraft: "human_approval",
-  generateMachineDraft: "human_approval",
-  updateDraftField: "human_approval",
-  patchLayoutDraft: "human_approval",
-  publish: "denied",
-};
+export type ToolGuard = AgentToolGuard;
+
+export const TOOL_GUARDS: Record<string, ToolGuard> = AGENT_TOOL_GUARDS;
 
 export const ORCHESTRATE_TOOL_IDS = [
   "readAnalytics",

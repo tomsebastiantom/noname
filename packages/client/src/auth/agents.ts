@@ -1,4 +1,5 @@
-import { apiFetchData, apiFetchVoid } from "../lib/api";
+import { agentRouteTable } from "@noname/contracts";
+import { apiFetchData, apiFetchDataParsed, apiFetchVoid } from "../lib/api";
 
 export interface RegisteredAgent {
   id: string;
@@ -199,4 +200,39 @@ export function parseOrchestrateOutput(
       : "completed";
   if (!summary && steps.length === 0 && artifacts.length === 0) return null;
   return { summary, steps, artifacts, stoppedReason };
+}
+
+export type ToolApproval = {
+  id: string;
+  taskId: string;
+  tool: string;
+  decision: "approved" | "rejected";
+  reason: string | null;
+  actorId: string;
+  createdAt: Date;
+};
+
+/** A tool's decisions for one run (SRV-EX-08). */
+export async function fetchToolApprovals(taskId: string): Promise<ToolApproval[]> {
+  const payload: { approvals: ToolApproval[] } = await apiFetchDataParsed(
+    agentRouteTable.toolApprovals.path.replace(":id", encodeURIComponent(taskId)),
+    agentRouteTable.toolApprovals.response,
+  );
+  return payload.approvals;
+}
+
+/** Record a person's decision about one tool on one run. */
+export async function recordToolApproval(
+  taskId: string,
+  input: { tool: string; decision: "approved" | "rejected"; reason?: string },
+): Promise<ToolApproval> {
+  return apiFetchDataParsed(
+    agentRouteTable.recordToolApproval.path.replace(":id", encodeURIComponent(taskId)),
+    agentRouteTable.recordToolApproval.response,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    },
+  );
 }

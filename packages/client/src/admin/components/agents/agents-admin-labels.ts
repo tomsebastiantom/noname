@@ -52,4 +52,10 @@ export type AgentsAdminLabels = {
   stepStatusDeniedLabel: string;
   stepStatusErrorLabel: string;
   runningTaskLabel: string;
+  approvalsSectionTitle: string;
+  approveToolLabel: string;
+  rejectToolLabel: string;
+  approvedToolLabel: string;
+  rejectedToolLabel: string;
+  awaitingApprovalLabel: string;
 };

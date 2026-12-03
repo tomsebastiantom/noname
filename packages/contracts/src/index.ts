@@ -5,6 +5,7 @@
  * package: everything here is a request/response shape that crosses the HTTP boundary.
  */
 
+export * from "./agent";
 export {
   type AgentTaskDto,
   agentOkDtoSchema,
