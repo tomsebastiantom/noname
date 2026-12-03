@@ -5,6 +5,7 @@ import { createRequestContext, logLine, REQUEST_CONTEXT_KEY } from "./request-co
 import { createApiProxyRoutes } from "./routes/proxy";
 import { createStaticRoutes } from "./routes/static";
 import { createStorefrontRoutes } from "./routes/storefront";
+import { endRequestSpan, startRequestSpan } from "./tracing";
 import type { Env } from "./types";
 
 type Variables = { requestContext: import("./request-context").RequestContext };
@@ -24,6 +25,8 @@ app.use("*", async (c, next) => {
     lane: c.env.EDGE_ASSERTION_PRIVATE_KEY ? "assertion" : "hmac",
   });
   c.set(REQUEST_CONTEXT_KEY, context);
+  // WRK-10: the span opens where the context is stamped, so a log line and its span carry the same request id.
+  const span = startRequestSpan(context);
 
   await next();
 
@@ -36,10 +39,12 @@ app.use("*", async (c, next) => {
     }
   }
 
+  const durationMs = Date.now() - context.startedAt;
+  endRequestSpan(span, c.res.status, durationMs);
   logLine(context, {
     level: c.res.status >= 500 ? "error" : "info",
     message: "request",
-    durationMs: Date.now() - context.startedAt,
+    durationMs,
   });
 });
 
