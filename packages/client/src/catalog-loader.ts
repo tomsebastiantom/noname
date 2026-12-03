@@ -6,6 +6,7 @@ import { type ExtensionActionHandlerFactory, extensionLoaders } from "@noname/ex
 import { LOGIN_EVENT } from "./auth/session";
 import { mergeRegistries, type NamedRegistry } from "./catalog-merge";
 import { remotePacksFor } from "./catalog-remotes";
+import { type ExtensionLoader, loadExtensionRegistries } from "./extension-registry-loader";
 import { initMfRuntime } from "./mf-init";
 import { registry as platformRegistry } from "./platform/registry";
 
@@ -117,39 +118,6 @@ export function disposeExtensionLifecycles(): void {
   wiredLifecycle.clear();
 }
 
-async function loadExtensionRegistries(extensions: string[]): Promise<{
-  registries: NamedRegistry[];
-  actionHandlerFactories: ExtensionActionHandlerFactory[];
-  lifecycles: Array<{ name: string; onLogin: () => void }>;
-}> {
-  const registries: NamedRegistry[] = [];
-  const actionHandlerFactories: ExtensionActionHandlerFactory[] = [];
-  const lifecycles: Array<{ name: string; onLogin: () => void }> = [];
-
-  for (const name of extensions) {
-    const loader = extensionLoaders[name];
-    if (!loader) continue;
-    try {
-      const mod = await loader();
-      // Refuse a module built against a host API we do not provide, instead of running it half-wired (EXT-03).
-      if (mod.hostApiVersion !== HOST_API_VERSION) {
-        throw new Error(
-          `extension "${name}" targets host API ${mod.hostApiVersion}; this host provides ${HOST_API_VERSION}`,
-        );
-      }
-      registries.push({ name, registry: mod.registry, overrides: mod.catalogOverrides });
-      if (mod.handlers) actionHandlerFactories.push(mod.handlers);
-      if (mod.lifecycle?.onLogin) {
-        lifecycles.push({ name, onLogin: mod.lifecycle.onLogin });
-      }
-    } catch (err) {
-      console.error(`[catalog-loader] failed to load extension "${name}":`, err);
-    }
-  }
-
-  return { registries, actionHandlerFactories, lifecycles };
-}
-
 export async function loadCatalogs(manifest: TenantBootstrap): Promise<LoadedCatalogs> {
   const cacheKey = manifestCacheKey(manifest);
   if (catalogCache?.key === cacheKey) {
@@ -168,7 +136,12 @@ export async function loadCatalogs(manifest: TenantBootstrap): Promise<LoadedCat
     registries: extensionRegistries,
     actionHandlerFactories,
     lifecycles,
-  } = await loadExtensionRegistries(manifest.extensions);
+  } = await loadExtensionRegistries<ComponentRegistry, ExtensionActionHandlerFactory>(
+    manifest.extensions,
+    // The extension packages type their loaders against their own module shape; the loader only needs the host-API number, the registry and the optional hooks.
+    extensionLoaders as unknown as Record<string, ExtensionLoader>,
+    HOST_API_VERSION,
+  );
   const registries: NamedRegistry[] = [
     { name: "platform", registry: platformRegistry },
     ...extensionRegistries,

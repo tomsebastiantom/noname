@@ -72,7 +72,7 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 ### extensions (2)
 
 - [ ] **W-028 · `EXT-02`** — bucket separation (infra), digest-addressed keys, adapter change (remove `publicUrl`, add `signedUrl`), authorised minting, and the tests for expiry, revoked-vs-unknown 404, digest keys and the absence of a public URL constructor. Steps in `docs/2026-11-28/PLAN-DECIDED-WORK.md` §M.
-- [ ] **W-029 · `EXT-12`** — rendering, checkout and lifecycle wiring are still untested — the finding's rendering tests depend on the extension host (EXT-01, parked §40).
+- [ ] **W-029 · `EXT-12`** — **rendering and checkout wiring** — the first needs a render pass over a real spec (the extension host question is settled, so it can be written against local extensions only), and the second is the commerce checkout action handler's round trip; neither is the loader path this round covered, so the row stays PARTIAL rather than claiming the finding.
 
 ### seeding (2)
 
