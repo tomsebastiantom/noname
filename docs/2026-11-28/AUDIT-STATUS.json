@@ -4,8 +4,8 @@
     "Verified 2026-11-29: role/permission vocabulary has one code owner (`packages/auth/src/permissions.ts`); the remaining copies are frozen dated docs, not live sources."
   ],
   "AUTH-02": [
-    "PARTIAL",
-    "Verified 2026-11-29: `PLATFORM_ONLY_PERMISSIONS` deny-list excludes platform powers, but the model stays subtractive — a new platform-only permission is auto-granted until listed. Remaining: the model is still subtractive — a new platform-only permission is auto-granted until someone adds it to `PLATFORM_ONLY_PERMISSIONS`. Inverting it to an explicit grant list changes every seeded role, so it is its own change."
+    "FIXED",
+    "Verified 2026-11-29: `PLATFORM_ONLY_PERMISSIONS` deny-list excludes platform powers, but the model stays subtractive — a new platform-only permission is auto-granted until listed. **Closed 2026-12-02 — the model is additive now: a permission is tenant-grantable only if the grant list says so.** `TENANT_GRANTABLE_PERMISSIONS` is the explicit list of what a tenant role may hold (26 capabilities, enumerated), and `PLATFORM_ONLY_PERMISSIONS` is **derived** from it rather than maintained beside it, so the two cannot disagree. `admin: ALL_PERMISSIONS` expands against the derived set, so a new capability added to the catalogue without a deliberate grant is platform-only and **fails closed** — the exact inversion the row asked for, and the reason it was worth its own change: every seeded role is now the same as before (verified: the whole auth suite was green immediately after the switch, 81 tests, grants unchanged), while the *default* for anything future flipped. Two tests pin the inversion rather than today's outcome: one walks the catalogue and asserts `platform-only == !granted` **and** that `admin` receives exactly the granted set; the other names the five cross-tenant capabilities and asserts none of the staff roles holds any of them. Adding a tenant capability now means editing one list, and forgetting to means it is platform-only. Gates: workspace typecheck 0, biome 0, contracts 0, full suite **2716 passed / 13 skipped**, auth 83."
   ],
   "AUTH-03": [
     "FIXED",

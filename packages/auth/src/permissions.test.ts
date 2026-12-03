@@ -10,6 +10,8 @@ import {
   primaryTeamRole,
   ROLE_PERMISSIONS,
   SERVICE_ROLE_PERMISSIONS,
+  STAFF_ROLES,
+  TENANT_GRANTABLE_PERMISSIONS,
 } from "./permissions";
 
 describe("permissions", () => {
@@ -115,5 +117,33 @@ describe("permissions", () => {
       PERMISSIONS.RELEASES_PLATFORM_WRITE,
     );
     expect(SERVICE_ROLE_PERMISSIONS.eval_operator).toContain(PERMISSIONS.EVAL_TENANT_READ);
+  });
+
+  it("treats an unlisted permission as platform-only, so a new capability fails closed (AUTH-02)", () => {
+    // The model is additive now: the grant list decides what a tenant role may hold, and anything absent from it is
+    // platform-only. A permission added to the catalogue without a deliberate grant therefore cannot reach a tenant.
+    for (const permission of Object.values(PERMISSIONS)) {
+      const granted = TENANT_GRANTABLE_PERMISSIONS.has(permission);
+      expect(PLATFORM_ONLY_PERMISSIONS.has(permission)).toBe(!granted);
+      expect(ROLE_PERMISSIONS.admin.includes(permission)).toBe(granted);
+    }
+  });
+
+  it("keeps the cross-tenant capabilities out of every tenant role", () => {
+    // These are the permissions whose leak matters: they cross tenants or are platform-wide.
+    const crossTenant = [
+      PERMISSIONS.RELEASES_PLATFORM_READ,
+      PERMISSIONS.RELEASES_PLATFORM_WRITE,
+      PERMISSIONS.EVAL_TENANT_READ,
+      PERMISSIONS.EVAL_RECORD_WRITE,
+      PERMISSIONS.PLATFORM_AUDIT_READ,
+    ];
+
+    for (const permission of crossTenant) {
+      expect(TENANT_GRANTABLE_PERMISSIONS.has(permission)).toBe(false);
+      for (const role of STAFF_ROLES) {
+        expect(ROLE_PERMISSIONS[role]).not.toContain(permission);
+      }
+    }
   });
 });

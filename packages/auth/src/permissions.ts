@@ -93,19 +93,56 @@ export const STAFF_ROLES = PLATFORM_ROLES.filter((role): role is StaffRole => ro
 const ALL_PERMISSIONS: readonly PermissionKey[] = Object.values(PERMISSIONS);
 
 /**
- * Permissions that only a platform identity may hold. They are excluded from tenant role expansion so
- * `admin: ALL_PERMISSIONS` cannot grant cross-tenant powers by accident.
+ * Permissions a **tenant** role may hold.
+ *
+ * This is an explicit grant list, not a subtraction (AUTH-02): the earlier shape was
+ * `ALL_PERMISSIONS - PLATFORM_ONLY`, so a permission added to the catalogue was handed to tenant roles —
+ * including `admin` — until someone remembered to add it to the platform-only list. New capabilities are
+ * cross-tenant by default often enough (releases, eval, platform audit) that the safe default is "not
+ * granted", and granting is the deliberate act.
+ *
+ * Adding a tenant capability therefore means adding it here; forgetting to means the permission is
+ * platform-only, which fails closed.
  */
-export const PLATFORM_ONLY_PERMISSIONS: ReadonlySet<PermissionKey> = new Set([
-  PERMISSIONS.RELEASES_PLATFORM_READ,
-  PERMISSIONS.RELEASES_PLATFORM_WRITE,
-  PERMISSIONS.EVAL_TENANT_READ,
-  PERMISSIONS.EVAL_RECORD_WRITE,
-  PERMISSIONS.PLATFORM_AUDIT_READ,
+export const TENANT_GRANTABLE_PERMISSIONS: ReadonlySet<PermissionKey> = new Set<PermissionKey>([
+  PERMISSIONS.STOREFRONT_VIEW,
+  PERMISSIONS.CONTENT_DRAFT_WRITE,
+  PERMISSIONS.CONTENT_PUBLISH,
+  PERMISSIONS.LAYOUT_DRAFT_WRITE,
+  PERMISSIONS.LAYOUT_PUBLISH,
+  PERMISSIONS.PAGE_DRAFT_WRITE,
+  PERMISSIONS.PAGE_PUBLISH,
+  PERMISSIONS.AUTH_MANAGE,
+  PERMISSIONS.SCOPE_MANAGE,
+  PERMISSIONS.ANALYTICS_VIEW,
+  PERMISSIONS.COMMERCE_ORDERS_VIEW,
+  PERMISSIONS.COMMERCE_ORDERS_MANAGE,
+  PERMISSIONS.TRACES_VIEW,
+  PERMISSIONS.SESSION_REPLAY,
+  PERMISSIONS.FLAGS_WRITE,
+  PERMISSIONS.TENANT_MANAGE,
+  PERMISSIONS.INTEGRATIONS_MANAGE,
+  PERMISSIONS.AGENT_MANAGE,
+  PERMISSIONS.MACHINES_DEFINE,
+  PERMISSIONS.MACHINES_READ,
+  PERMISSIONS.AUDIT_READ,
+  PERMISSIONS.REPORTS_READ,
+  PERMISSIONS.REPORTS_EXPORT,
+  PERMISSIONS.WORKFLOW_EXPORT,
+  PERMISSIONS.RELEASES_READ,
+  PERMISSIONS.RELEASES_WRITE,
 ]);
 
-const TENANT_PERMISSIONS: readonly PermissionKey[] = ALL_PERMISSIONS.filter(
-  (permission) => !PLATFORM_ONLY_PERMISSIONS.has(permission),
+/**
+ * Permissions that only a platform identity may hold, derived from the grant list so the two cannot disagree.
+ * `admin: ALL_PERMISSIONS` expands against this, so a cross-tenant capability cannot be granted by accident.
+ */
+export const PLATFORM_ONLY_PERMISSIONS: ReadonlySet<PermissionKey> = new Set(
+  ALL_PERMISSIONS.filter((permission) => !TENANT_GRANTABLE_PERMISSIONS.has(permission)),
+);
+
+const TENANT_PERMISSIONS: readonly PermissionKey[] = ALL_PERMISSIONS.filter((permission) =>
+  TENANT_GRANTABLE_PERMISSIONS.has(permission),
 );
 
 const DRAFT_PERMISSIONS: readonly PermissionKey[] = [
