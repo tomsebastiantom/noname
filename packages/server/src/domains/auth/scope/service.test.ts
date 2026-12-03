@@ -311,7 +311,7 @@ describe("createScopeService", () => {
     await scope.grantDocumentEditor("org-1", "doc-1", "user-bob");
     expect(grant).toHaveBeenCalledWith({
       namespace: "Document",
-      objectId: "doc-1",
+      objectId: "org-1:doc-1",
       relation: "editors",
       subject: { type: "User", id: "user-bob" },
     });
@@ -330,7 +330,7 @@ describe("createScopeService", () => {
     await scope.grantDocumentPublisher("org-1", "doc-1", "user-bob");
     expect(grant).toHaveBeenCalledWith({
       namespace: "Document",
-      objectId: "doc-1",
+      objectId: "org-1:doc-1",
       relation: "publishers",
       subject: { type: "User", id: "user-bob" },
     });

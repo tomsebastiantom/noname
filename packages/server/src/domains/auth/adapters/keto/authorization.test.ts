@@ -18,7 +18,7 @@ describe("createKetoAuthorizationAdapter", () => {
       subject: { type: "User", id: "user-1" },
       permission: "edit",
       namespace: "Document",
-      objectId: "doc-1",
+      objectId: "org-1:doc-1",
     });
 
     expect(allowed).toBe(true);
@@ -27,7 +27,7 @@ describe("createKetoAuthorizationAdapter", () => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         namespace: "Document",
-        object: "doc-1",
+        object: "org-1:doc-1",
         relation: "edit",
         subject_id: "User:user-1",
       }),
@@ -47,7 +47,7 @@ describe("createKetoAuthorizationAdapter", () => {
 
     await authz.grant({
       namespace: "Document",
-      objectId: "doc-1",
+      objectId: "org-1:doc-1",
       relation: "editors",
       subject: { type: "User", id: "user-1" },
     });
@@ -57,7 +57,7 @@ describe("createKetoAuthorizationAdapter", () => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         namespace: "Document",
-        object: "doc-1",
+        object: "org-1:doc-1",
         relation: "editors",
         subject_id: "User:user-1",
       }),
@@ -77,7 +77,7 @@ describe("createKetoAuthorizationAdapter", () => {
 
     await authz.grant({
       namespace: "Document",
-      objectId: "doc-1",
+      objectId: "org-1:doc-1",
       relation: "parents",
       subject: { type: "Team", id: "org-1:marketing" },
     });
@@ -87,7 +87,7 @@ describe("createKetoAuthorizationAdapter", () => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         namespace: "Document",
-        object: "doc-1",
+        object: "org-1:doc-1",
         relation: "parents",
         subject_set: { namespace: "Team", object: "org-1:marketing", relation: "" },
       }),
@@ -137,13 +137,13 @@ describe("createKetoAuthorizationAdapter", () => {
 
     await authz.revoke({
       namespace: "Document",
-      objectId: "doc-1",
+      objectId: "org-1:doc-1",
       relation: "editors",
       subject: { type: "User", id: "user-1" },
     });
 
     expect(fetchImpl).toHaveBeenCalledWith(
-      "http://keto-write/admin/relation-tuples?namespace=Document&object=doc-1&relation=editors&subject_id=User%3Auser-1",
+      "http://keto-write/admin/relation-tuples?namespace=Document&object=org-1%3Adoc-1&relation=editors&subject_id=User%3Auser-1",
       { method: "DELETE" },
     );
   });
@@ -165,7 +165,7 @@ describe("createKetoAuthorizationAdapter", () => {
       fetchImpl,
     });
 
-    await expect(authz.listDirectUserEditors("Document", "doc-1")).resolves.toEqual([
+    await expect(authz.listDirectUserEditors("Document", "org-1:doc-1")).resolves.toEqual([
       { type: "User", id: "user-1" },
       { type: "User", id: "user-2" },
     ]);

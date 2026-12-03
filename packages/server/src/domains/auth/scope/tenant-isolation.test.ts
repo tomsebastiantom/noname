@@ -73,7 +73,7 @@ describe("tenant isolation of Keto tuples", () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
-  it("still accepts a Document tuple, whose id is a UUID", async () => {
+  it("refuses an unscoped Document tuple, so every namespace has one id shape", async () => {
     const fetchImpl = vi.fn(async () => ({
       ok: true,
       text: async () => "",
@@ -84,13 +84,14 @@ describe("tenant isolation of Keto tuples", () => {
       fetchImpl,
     });
 
+    // A UUID is globally unique, but a second id shape would be invisible to scoped reads — the decision keeps one shape everywhere.
     await expect(
       authz.grant({
         namespace: "Document",
         objectId: "8f14e45f-ceea-467a-9a3b-1f0a1a2b3c4d",
         relation: "editors",
-        subject: { type: "User", id: "user-1" },
+        subject: { type: "User", id: "user-bob" },
       }),
-    ).resolves.toBeUndefined();
+    ).rejects.toThrow(/org-scoped/);
   });
 });

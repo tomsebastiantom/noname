@@ -8,12 +8,15 @@ import type {
 } from "../../../../kernel/auth/ports";
 import { ServiceUnavailableError, ValidationError } from "../../../../kernel/errors/domain-error";
 
-/** Namespaces whose object ids are tenant-local slugs, and therefore must carry the org. */
-const SLUG_KEYED_NAMESPACES = new Set(["Collection", "Team", "Agent", "Store"]);
+/**
+ * Namespaces whose object ids must carry the org (SRV-ID-02). `Document` included on purpose: a UUID is globally unique, but one id shape for every namespace
+ * is what keeps the write path, the read path and the rewrite script in agreement — the second shape is how a tuple ends up invisible to a scoped read.
+ */
+const ORG_SCOPED_NAMESPACES = new Set(["Collection", "Team", "Agent", "Store", "Document"]);
 
 /** Reject an unscoped slug-keyed object id before it reaches Keto (SRV-ID-02). */
 function requireScopedObjectId(namespace: string, objectId: string): void {
-  if (!SLUG_KEYED_NAMESPACES.has(namespace)) return;
+  if (!ORG_SCOPED_NAMESPACES.has(namespace)) return;
   if (!objectId.includes(":")) {
     throw new ValidationError(
       "objectId",
