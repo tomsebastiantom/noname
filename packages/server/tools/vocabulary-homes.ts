@@ -39,16 +39,21 @@ function walk(dir: string, found: string[] = []): string[] {
 }
 
 /** A declaration of one of the names, ignoring comments (a doc line quoting a constant is not a declaration). */
+/** Remove import statements (single- and multi-line), whose `type X,` members are not declarations. */
+function withoutImports(source: string): string {
+  return source
+    .replace(/^\s*import\s[\s\S]*?from\s+"[^"]+";/gm, "")
+    .replace(/^\s*import\s+"[^"]+";/gm, "");
+}
+
 function declaresName(source: string, name: string): boolean {
   const declaration = new RegExp(
     `^\\s*(?:export\\s+)?(?:const|let|var|type|interface|enum)\\s+${name}\\b`,
     "m",
   );
-  return source
+  return withoutImports(source)
     .split("\n")
     .filter((line) => !/^\s*(?:\*|\/\/)/.test(line))
-    .join("\n")
-    .split("\n")
     .some((line) => declaration.test(line));
 }
 
@@ -94,4 +99,9 @@ export function kernelStillCarriesVocabulary(): boolean {
     fs.existsSync(path.join(shared, "comms-providers.ts")) ||
     /COMMS_[A-Z0-9_]*PROVIDERS/.test(fs.readFileSync(path.join(shared, "index.ts"), "utf8"))
   );
+}
+
+/** Exposed for the guard's own test: does this source declare the name (imports excluded)? */
+export function declaresNameForTest(source: string, name: string): boolean {
+  return declaresName(source, name);
 }

@@ -220,6 +220,7 @@ export {
   publicFlagsSchema,
   targetingRuleSchema,
 } from "./flags";
+export * from "./integrations";
 export {
   type MachineDefinitionDto,
   type MachineInstanceDto,

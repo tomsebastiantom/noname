@@ -1,5 +1,13 @@
-import type { CommsProviderName } from "@noname/contracts";
-import { apiFetch } from "../lib/api";
+import {
+  type CommsProviderName,
+  commsIntegrationSchema,
+  integrationsPath,
+  integrationsRouteTable,
+  llmIntegrationSchema,
+  oauthConnectionsSchema,
+  oauthConnectSessionSchema,
+} from "@noname/contracts";
+import { apiFetchDataParsed } from "../lib/api";
 import { requireStoreSlug } from "./org";
 
 export type LlmProviderName = "openai" | "anthropic";
@@ -40,28 +48,19 @@ export interface CommsIntegrationState {
 
 export async function loadLlmIntegration(): Promise<LlmIntegrationState> {
   const storeSlug = requireStoreSlug();
-  const body = await apiFetch<{ data?: LlmIntegrationState }>(
-    `/api/integrations/${encodeURIComponent(storeSlug)}/llm`,
+  // Parsed through the contract: the payload is guaranteed, so there is no default to fall back to (CON-01).
+  return apiFetchDataParsed(
+    integrationsPath(integrationsRouteTable.llm, storeSlug),
+    llmIntegrationSchema,
   );
-  return {
-    provider: body.data?.provider ?? "openai",
-    hasOrgKey: body.data?.hasOrgKey === true,
-    allowPlatformFallback: body.data?.allowPlatformFallback !== false,
-  };
 }
 
 export async function loadCommsIntegration(): Promise<CommsIntegrationState> {
   const storeSlug = requireStoreSlug();
-  const body = await apiFetch<{ data?: CommsIntegrationState }>(
-    `/api/integrations/${encodeURIComponent(storeSlug)}/comms`,
+  return apiFetchDataParsed(
+    integrationsPath(integrationsRouteTable.comms, storeSlug),
+    commsIntegrationSchema,
   );
-  return {
-    emailProvider: body.data?.emailProvider ?? "resend",
-    hasOrgKey: body.data?.hasOrgKey === true,
-    fromEmail: body.data?.fromEmail,
-    fromName: body.data?.fromName,
-    mailgunDomain: body.data?.mailgunDomain,
-  };
 }
 
 export async function saveCommsIntegration(input: {
@@ -72,8 +71,9 @@ export async function saveCommsIntegration(input: {
   mailgunDomain?: string;
 }): Promise<CommsIntegrationState> {
   const storeSlug = requireStoreSlug();
-  const body = await apiFetch<{ data?: CommsIntegrationState }>(
-    `/api/integrations/${encodeURIComponent(storeSlug)}/comms`,
+  return apiFetchDataParsed(
+    integrationsPath(integrationsRouteTable.updateComms, storeSlug),
+    commsIntegrationSchema,
     {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
@@ -86,13 +86,6 @@ export async function saveCommsIntegration(input: {
       }),
     },
   );
-  return {
-    emailProvider: body.data?.emailProvider ?? input.emailProvider,
-    hasOrgKey: body.data?.hasOrgKey === true,
-    fromEmail: body.data?.fromEmail,
-    fromName: body.data?.fromName,
-    mailgunDomain: body.data?.mailgunDomain,
-  };
 }
 
 export async function saveLlmIntegration(input: {
@@ -101,8 +94,9 @@ export async function saveLlmIntegration(input: {
   allowPlatformFallback: boolean;
 }): Promise<LlmIntegrationState> {
   const storeSlug = requireStoreSlug();
-  const body = await apiFetch<{ data?: LlmIntegrationState }>(
-    `/api/integrations/${encodeURIComponent(storeSlug)}/llm`,
+  return apiFetchDataParsed(
+    integrationsPath(integrationsRouteTable.updateLlm, storeSlug),
+    llmIntegrationSchema,
     {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
@@ -113,36 +107,26 @@ export async function saveLlmIntegration(input: {
       }),
     },
   );
-  return {
-    provider: body.data?.provider ?? input.provider,
-    hasOrgKey: body.data?.hasOrgKey === true,
-    allowPlatformFallback: body.data?.allowPlatformFallback !== false,
-  };
 }
 
 export async function loadOAuthConnections(): Promise<OAuthConnectionsState> {
   const storeSlug = requireStoreSlug();
-  const body = await apiFetch<{ data?: OAuthConnectionsState }>(
-    `/api/integrations/${encodeURIComponent(storeSlug)}/nango/connections`,
+  return apiFetchDataParsed(
+    integrationsPath(integrationsRouteTable.oauthConnections, storeSlug),
+    oauthConnectionsSchema,
   );
-  return {
-    oauthConfigured: body.data?.oauthConfigured === true,
-    connections: body.data?.connections ?? [],
-  };
 }
 
 export async function startOAuthConnect(integrationId: string): Promise<OAuthConnectSession> {
   const storeSlug = requireStoreSlug();
-  const body = await apiFetch<{ data?: OAuthConnectSession }>(
-    `/api/integrations/${encodeURIComponent(storeSlug)}/nango/session`,
+  // Parsed through the contract: a session without a link or token is now a contract failure, not a check after the fact.
+  return apiFetchDataParsed(
+    integrationsPath(integrationsRouteTable.oauthSession, storeSlug),
+    oauthConnectSessionSchema,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ integrationId }),
     },
   );
-  if (!body.data?.connectLink || !body.data.token) {
-    throw new Error("Failed to start OAuth connect session");
-  }
-  return body.data;
 }

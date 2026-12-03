@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  declaresNameForTest,
   exportedNames,
   kernelStillCarriesVocabulary,
   vocabularyHomeViolations,
@@ -27,6 +28,25 @@ describe("vocabulary homes", () => {
 
   it("finds no other declaration or re-export of those names", () => {
     expect(vocabularyHomeViolations()).toEqual([]);
+  });
+
+  it("does not read an inline type import as a declaration", () => {
+    // The guard once flagged `type CommsProviderName,` inside a multi-line import; imports are references, not declarations.
+    const source = [
+      "import {",
+      "  type CommsProviderName,",
+      "  commsProviderSchema,",
+      '} from "@noname/contracts";',
+      "export const providers: CommsProviderName[] = [];",
+    ].join("\n");
+
+    expect(declaresNameForTest(source, "CommsProviderName")).toBe(false);
+  });
+
+  it("still catches a real re-declaration", () => {
+    expect(
+      declaresNameForTest("export type CommsProviderName = string;", "CommsProviderName"),
+    ).toBe(true);
   });
 
   it("leaves the kernel package free of the vocabulary", () => {
