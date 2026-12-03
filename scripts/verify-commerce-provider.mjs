@@ -8,6 +8,8 @@ import fs from "node:fs";
  * `integrations` settings populated. This checks them in that order and names the first one that is missing, so the next attempt starts there instead of at "the checkout does not
  * work".
  *
+ * Every probe is caught: a dead dependency (a stopped port-forward, a cluster that is down) is a **finding to report**, never an exception that hides the other three checks.
+ *
  * Usage: `node scripts/verify-commerce-provider.mjs`
  */
 const env = fs.readFileSync(".env", "utf8");
@@ -23,30 +25,36 @@ const check = (label, ok, detail = "") => {
   if (!ok) failures += 1;
 };
 
-// 1. Nango reachable.
-try {
-  const res = await fetch(`${host}/health`, { signal: AbortSignal.timeout(5_000) });
-  check("Nango reachable", res.ok, `${host} → ${res.status}`);
-} catch (error) {
-  check(
-    "Nango reachable",
-    false,
-    `${host} → ${error instanceof Error ? error.message : String(error)}`,
-  );
+/** Probe helper: returns the failure instead of throwing it. */
+const probe = async (url, init = {}) => {
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(5_000), ...init });
+    return { ok: res.ok, status: res.status, error: null };
+  } catch (error) {
+    return { ok: false, status: 0, error: error instanceof Error ? error.message : String(error) };
+  }
+};
+
+const describe = (result) => (result.error ? result.error : String(result.status));
+
+// 1. Nango reachable (its port-forward is a separate process and dies quietly).
+{
+  const res = await probe(`${host}/health`);
+  check("Nango reachable", res.ok, `${host} → ${describe(res)}`);
 }
 
-// 2. The Stripe integration exists in Nango (needs the secret).
+// 2. The Stripe integration exists in Nango.
 if (!secret) {
   check("NANGO_SECRET_KEY present", false, "run `pnpm init:nango`");
 } else {
   check("NANGO_SECRET_KEY present", true);
-  const res = await fetch(`${host}/config/stripe`, {
+  const res = await probe(`${host}/config/stripe`, {
     headers: { Authorization: `Bearer ${secret}` },
   });
-  check("Stripe integration provisioned", res.status !== 404, `GET /config/stripe → ${res.status}`);
+  check("Stripe integration provisioned", res.ok, `GET /config/stripe → ${describe(res)}`);
 
   // 3. A connection for the tenant — the link that needs a Stripe test key.
-  const conn = await fetch(`${host}/connection/${connectionId}?provider_config_key=stripe`, {
+  const conn = await probe(`${host}/connection/${connectionId}?provider_config_key=stripe`, {
     headers: { Authorization: `Bearer ${secret}` },
   });
   check(
@@ -54,29 +62,44 @@ if (!secret) {
     conn.ok,
     conn.ok
       ? connectionId
-      : `${connectionId} → ${conn.status} (run: CREDENTIAL_API_KEY=rk_test_… pnpm init:nango:connect)`,
+      : `${connectionId} → ${describe(conn)} (run: CREDENTIAL_API_KEY=rk_test_… pnpm init:nango:connect)`,
   );
 }
 
-// 4. The tenant's settings record the connection (what handleProviderWebhook resolves the org from).
-const settings = execSync(
-  `kubectl exec -n noname postgres-54fbd8d96b-rq84l -- psql -U noname -d app -tAc "select coalesce(jsonb_pretty(data->'integrations'), 'null') from documents where type='tenant_settings' limit 1"`,
-  { encoding: "utf8" },
-).trim();
-let integrations = null;
+// 4. The tenant's settings record the connection — what `handleProviderWebhook` resolves the org from.
+let settings = "";
+let clusterError = null;
 try {
-  integrations = JSON.parse(settings);
-} catch {
-  integrations = null;
+  settings = execSync(
+    `kubectl exec -n noname postgres-54fbd8d96b-rq84l -- psql -U noname -d app -tAc "select coalesce(jsonb_pretty(data->'integrations'), 'null') from documents where type='tenant_settings' limit 1"`,
+    { encoding: "utf8", stdio: "pipe" },
+  ).trim();
+} catch (error) {
+  clusterError = (error instanceof Error ? error.message : String(error))
+    .split("\n")[0]
+    .slice(0, 120);
 }
-// Formatted JSON is not the string "{}": parse, then ask whether it has any key.
-const populated =
-  Boolean(integrations) && typeof integrations === "object" && Object.keys(integrations).length > 0;
-check(
-  "Tenant settings carry provider integrations",
-  populated,
-  populated ? "present" : "integrations: {} (no connection wired)",
-);
+
+if (clusterError) {
+  check("Cluster reachable for the tenant read", false, clusterError);
+} else {
+  let integrations = null;
+  try {
+    integrations = JSON.parse(settings);
+  } catch {
+    integrations = null;
+  }
+  // Formatted JSON is not the string "{}": parse, then ask whether it has any key.
+  const populated =
+    Boolean(integrations) &&
+    typeof integrations === "object" &&
+    Object.keys(integrations).length > 0;
+  check(
+    "Tenant settings carry provider integrations",
+    populated,
+    populated ? "present" : "integrations: {} (no connection wired)",
+  );
+}
 
 console.log(
   failures === 0
