@@ -7,9 +7,9 @@ Generated from `AUDIT-STATUS.json` by `scripts/build-work-queue.mts`; regenerate
 | | count |
 |---|---|
 | findings in the pack | 190 |
-| closed | **168** |
-| remaining rows | 22 |
-| of those: work items | **22** |
+| closed | **169** |
+| remaining rows | 21 |
+| of those: work items | **21** |
 | of those: owner decisions still open | **0** |
 
 Owner decisions are taken on the recorded recommendation (standing authorisation, 2026-12-01), so nothing waits here for a person.
@@ -35,28 +35,27 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 - [ ] **W-015 · `VER-06`** — `OrderSummary` as a contract in `@noname/contracts` consumed by `extensions/orders-admin-api.ts` — blocked on the same dependency rule (decision section 36). @noname/contracts is now a dependency of @noname/extensions. **Unblocked 2026-12-01** (owner authorised the install): the dependency was declared and linked from the local store with `pnpm install --offline` — 0 bytes downloaded, workspace typecheck green. The remainder i
 - [ ] **W-016 · `VER-08`** — **clause (2) is parked (§52)** — `commerce.orders.search` still filters on `contextDateField: "paidAt"` while the summary displays `paidAt ?? instance.createdAt`, so filter and shown date disagree when a provider sends no event time; that is the "order date" ambiguity the parked decision covers, and it is not re-decided here. Gates: workspace typecheck 0, biome 0, contracts 0, full suite **2734 passed / 13 skipped**, verticals
 - [ ] **W-017 · `CLI-01`** — item (1), `paths`/`nav` on `LayoutDefault` with `ROUTE_TABLE` derived — **and the row's "install-blocked (§36)" note is stale**: offline workspace installs now work (this session added `react-dom` to `@noname/extensions` and types to match, 0 bytes downloaded), so what remains is the derivation itself, not permission to take the dependency. Item (3) belongs to CLI-02. Gates: workspace typecheck 0, biome 0, contracts 0, full su
-- [ ] **W-018 · `CLI-03`** — the integrity and origin parts of the finding belong to the extension host: a remote still executes in the platform origin, `manifest.private.url` is still loaded as a module (now only after the pack signature check added for EXT-02), and no CSP exists on the storefront HTML.
-- [ ] **W-019 · `CLI-05`** — the admin **component registry** is still static (`platform/registry.ts` spreads `adminComponents`), so admin components remain in the initial graph even though the view does not; splitting that needs the registry to be composed per surface, which is the finding's larger half.
-- [ ] **W-020 · `CON-01`** — the finding is the **client** boundary — **91 cast sites and 140 `/api/` literals**, untouched again — plus the server deficits in auth (42), tenant-registry (15), forms (9), eval (8), integrations (8), tenant (7), webhooks (7), workflows (7), evidence (5), preview (4), capabilities (2), collab (2) and edge (2).
+- [ ] **W-018 · `CLI-05`** — the admin **component registry** is still static (`platform/registry.ts` spreads `adminComponents`), so admin components remain in the initial graph even though the view does not; splitting that needs the registry to be composed per surface, which is the finding's larger half.
+- [ ] **W-019 · `CON-01`** — the finding is the **client** boundary — **91 cast sites and 140 `/api/` literals**, untouched again — plus the server deficits in auth (42), tenant-registry (15), forms (9), eval (8), integrations (8), tenant (7), webhooks (7), workflows (7), evidence (5), preview (4), capabilities (2), collab (2) and edge (2).
+- [ ] **W-020 · `EXT-02`** — bucket separation (infra), digest-addressed keys, adapter change (remove `publicUrl`, add `signedUrl`), authorised minting, and the tests for expiry, revoked-vs-unknown 404, digest keys and the absence of a public URL constructor. Steps in `docs/2026-11-28/PLAN-DECIDED-WORK.md` §M.
 
-…then 2 more, by area below.
+…then 1 more, by area below.
 
 ## The same items grouped by area
 
-### client shell (4)
+### client shell (3)
 
 - [ ] **W-001 · `CLI-09`** — Decided - Adopt `@noname/contracts` across all 203 client call sites in one round (big bang). One consistent boundary in a single reviewed change, accepting a large diff. The round must land the whole boundary — request/response types, the fetch wrappers typed against them, and the cast/literal ratchet moved down at the same time — because a half-migrated boundary is worse than either end state. Verified live in the browser af
 - [ ] **W-017 · `CLI-01`** — item (1), `paths`/`nav` on `LayoutDefault` with `ROUTE_TABLE` derived — **and the row's "install-blocked (§36)" note is stale**: offline workspace installs now work (this session added `react-dom` to `@noname/extensions` and types to match, 0 bytes downloaded), so what remains is the derivation itself, not permission to take the dependency. Item (3) belongs to CLI-02. Gates: workspace typecheck 0, biome 0, contracts 0, full su
-- [ ] **W-018 · `CLI-03`** — the integrity and origin parts of the finding belong to the extension host: a remote still executes in the platform origin, `manifest.private.url` is still loaded as a module (now only after the pack signature check added for EXT-02), and no CSP exists on the storefront HTML.
-- [ ] **W-019 · `CLI-05`** — the admin **component registry** is still static (`platform/registry.ts` spreads `adminComponents`), so admin components remain in the initial graph even though the view does not; splitting that needs the registry to be composed per surface, which is the finding's larger half.
+- [ ] **W-018 · `CLI-05`** — the admin **component registry** is still static (`platform/registry.ts` spreads `adminComponents`), so admin components remain in the initial graph even though the view does not; splitting that needs the registry to be composed per surface, which is the finding's larger half.
 
 ### contracts + client boundary (1)
 
-- [ ] **W-020 · `CON-01`** — the finding is the **client** boundary — **91 cast sites and 140 `/api/` literals**, untouched again — plus the server deficits in auth (42), tenant-registry (15), forms (9), eval (8), integrations (8), tenant (7), webhooks (7), workflows (7), evidence (5), preview (4), capabilities (2), collab (2) and edge (2).
+- [ ] **W-019 · `CON-01`** — the finding is the **client** boundary — **91 cast sites and 140 `/api/` literals**, untouched again — plus the server deficits in auth (42), tenant-registry (15), forms (9), eval (8), integrations (8), tenant (7), webhooks (7), workflows (7), evidence (5), preview (4), capabilities (2), collab (2) and edge (2).
 
 ### extensions (1)
 
-- [ ] **W-021 · `EXT-02`** — bucket separation (infra), digest-addressed keys, adapter change (remove `publicUrl`, add `signedUrl`), authorised minting, and the tests for expiry, revoked-vs-unknown 404, digest keys and the absence of a public URL constructor. Steps in `docs/2026-11-28/PLAN-DECIDED-WORK.md` §M.
+- [ ] **W-020 · `EXT-02`** — bucket separation (infra), digest-addressed keys, adapter change (remove `publicUrl`, add `signedUrl`), authorised minting, and the tests for expiry, revoked-vs-unknown 404, digest keys and the absence of a public URL constructor. Steps in `docs/2026-11-28/PLAN-DECIDED-WORK.md` §M.
 
 ### server (10)
 
@@ -81,4 +80,4 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 
 ### workers + edge (1)
 
-- [ ] **W-022 · `WRK-01`** — SAFETY: Verified 2026-11-29: the literals are in the current tree (docker-compose, config, deploy overlay, seeding, init scripts, smoke) and in history (147b900). 13 docs redacted; runtime files untouched pending rotation (FINDINGS-STATUS §14). **Status note 2026-12-02:** the remaining work is an **owner-side operational action** — rotate the live credentials, then rewrite the literals in the runtime files (docker-compose, con
+- [ ] **W-021 · `WRK-01`** — SAFETY: Verified 2026-11-29: the literals are in the current tree (docker-compose, config, deploy overlay, seeding, init scripts, smoke) and in history (147b900). 13 docs redacted; runtime files untouched pending rotation (FINDINGS-STATUS §14). **Status note 2026-12-02:** the remaining work is an **owner-side operational action** — rotate the live credentials, then rewrite the literals in the runtime files (docker-compose, con

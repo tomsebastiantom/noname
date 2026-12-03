@@ -4,6 +4,7 @@ import { storeSlugFromHost } from "@noname/shared";
 import { Hono } from "hono";
 import { readCachedData, readEnvelopeData } from "../boundary";
 import { botSchemaCacheKey, getCached, setCache } from "../cache";
+import { storefrontCsp } from "../csp";
 import { hmacHeaders } from "../hmac";
 import { logLine, type RequestContext, requestContextOf } from "../request-context";
 import { resolveSite } from "../resolve-slug";
@@ -106,6 +107,8 @@ async function serveIndexHtml(env: Env): Promise<Response | null> {
   object.writeHttpMetadata(headers);
   headers.set("Content-Type", "text/html; charset=utf-8");
   headers.set("Cache-Control", "public, max-age=60");
+  // CLI-03: the shell carries a policy, so a stored script has to get past it rather than relying on the template's care.
+  headers.set("Content-Security-Policy", storefrontCsp({ issuer: env.ZITADEL_ISSUER }));
 
   return new Response(object.body, { headers });
 }
