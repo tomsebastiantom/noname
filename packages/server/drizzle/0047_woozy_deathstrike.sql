@@ -1,0 +1,1 @@
+ALTER TABLE "agent_tasks" ADD COLUMN "usage_budget_state" text;

@@ -11,12 +11,15 @@ import { AgentTask } from "./entity";
 import { mergeOrchestrateProgress } from "./orchestrate-progress";
 import type { AgentTaskStorage } from "./ports";
 import type { AgentJobData } from "./queue";
+import { type AgentBudgetPolicy, budgetStateFor, periodStart } from "./spend";
 import { requireAgentTask } from "./task-guards";
 import { persistAgentTask } from "./task-lifecycle";
 import type { AgentExecutor } from "./tools";
 
 export interface AgentWorkerDeps extends AgentWorkerHooks {
   registryStorage?: AgentRegistryStorage;
+  /** The tenant's spend policy, for the run's budget outcome (SRV-EX-09). */
+  budget?: { policy(orgId: string): Promise<AgentBudgetPolicy> };
 }
 
 export interface AgentTaskCompletedContext {
@@ -95,6 +98,16 @@ export function startAgentWorker(
               span.setAttribute("agent.model", result.model);
               span.setAttribute("agent.tokens", result.tokens);
               entity.complete(result.output, result.model, result.tokens);
+              // The run's spend outcome (SRV-EX-09): the ceiling stopped it, or the org crossed a threshold once this spend landed.
+              if (deps.budget) {
+                const policy = await deps.budget.policy(orgId);
+                const stopped =
+                  (result.output as { stoppedReason?: unknown }).stoppedReason === "token_ceiling";
+                const spend = await storage.sumTokensSince(orgId, periodStart(new Date()));
+                await storage.update(orgId, taskId, {
+                  usageBudgetState: stopped ? "stopped" : budgetStateFor(spend, policy),
+                });
+              }
               await persistAgentTask(storage, orgId, entity);
               if (deps.onTaskCompleted) {
                 await deps.onTaskCompleted({

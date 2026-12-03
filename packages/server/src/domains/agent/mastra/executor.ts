@@ -19,6 +19,7 @@ import type { SecretsService } from "../../secrets/ports";
 import { createAgentCollabRuntime } from "../collab/agent-collab-runtime";
 import { layoutCollabSessionOptions } from "../collab/layout-collab-session-options";
 import type { AgentTaskStorage } from "../ports";
+import { type AgentBudgetPolicy, exceedsRunCeiling } from "../spend";
 
 /** Whether a tool needs a person before use — the same table the admin renders (SRV-EX-08). */
 function requiresApproval(tool: string): boolean {
@@ -101,6 +102,8 @@ export interface MastraExecutorDeps {
   >;
   /** Human tool approvals for this run (SRV-EX-08). Absent → no approval-guarded tool may run. */
   approvals?: Pick<AgentTaskStorage, "approvedTools">;
+  /** The tenant's spend policy, so the per-run ceiling is the tenant's own (SRV-EX-09). */
+  budget?: { policy(orgId: string): Promise<AgentBudgetPolicy> };
   /** Parking a run that is waiting for a human decision, and the resume that follows (SRV-EX-08). */
   taskStatus?: { parkForApproval(orgId: string, taskId: string, tools: string[]): Promise<void> };
   analytics: Pick<AnalyticsService, "query" | "aggregate">;
@@ -332,13 +335,23 @@ export function createMastraExecutor(deps: MastraExecutorDeps): AgentExecutor {
         recordStepSpans(taskId, steps);
         trace.getActiveSpan()?.setAttribute("agent.planner_credential_source", credentialSource);
 
-        const stoppedReason = stoppedReasonFromFinish(result.finishReason);
+        const plannerTokensRaw = result.totalUsage?.totalTokens ?? result.usage?.totalTokens ?? 0;
+        const tokensSoFar = plannerTokensRaw + pipelineTokens.total();
+        // The per-run ceiling (SRV-EX-09): the policy is the tenant's, resolved the same way the pre-enqueue guard resolves it.
+        const budgetPolicy = deps.budget ? await deps.budget.policy(orgId) : null;
+        const overCeiling = budgetPolicy ? exceedsRunCeiling(tokensSoFar, budgetPolicy) : false;
+
+        const stoppedReason = overCeiling
+          ? ("token_ceiling" as const)
+          : stoppedReasonFromFinish(result.finishReason);
         const patchedLayout = steps.some(
           (step) => step.tool === "patchLayoutDraft" && step.status === "ok",
         );
         let summary = result.text?.trim();
         if (!summary) {
-          if (stoppedReason === "max_steps") {
+          if (overCeiling && budgetPolicy) {
+            summary = `This run hit its cost ceiling (${tokensSoFar} of ${budgetPolicy.runCeiling} tokens). Clear chat and send a smaller edit.`;
+          } else if (stoppedReason === "max_steps") {
             summary =
               "Reached the step limit before applying the edit. Clear chat and try again — the layout spec is already loaded.";
           } else if (!patchedLayout && prompt.toLowerCase().includes("sale")) {
@@ -356,8 +369,7 @@ export function createMastraExecutor(deps: MastraExecutorDeps): AgentExecutor {
           stoppedReason,
         });
 
-        const plannerTokens = result.totalUsage?.totalTokens ?? result.usage?.totalTokens ?? 0;
-        const tokens = plannerTokens + pipelineTokens.total();
+        const tokens = tokensSoFar;
 
         return {
           output: output as unknown as Record<string, unknown>,

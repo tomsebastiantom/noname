@@ -93,6 +93,7 @@ export function createPostgresAgentTaskStorage(db: Database): AgentTaskStorage {
       if (patch.error !== undefined) set.error = patch.error;
       if (patch.model !== undefined) set.model = patch.model;
       if (patch.tokens !== undefined) set.tokens = patch.tokens;
+      if (patch.usageBudgetState !== undefined) set.usageBudgetState = patch.usageBudgetState;
       if (patch.approvedBy !== undefined) {
         set.approvedActorType = patch.approvedBy?.actorType ?? null;
         set.approvedActorId = patch.approvedBy?.actorId ?? null;
@@ -279,5 +280,6 @@ function mapTask(row: AgentTaskRow): AgentTaskDTO {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     heartbeatAt: row.heartbeatAt ?? null,
+    usageBudgetState: (row.usageBudgetState as AgentTaskDTO["usageBudgetState"]) ?? null,
   };
 }

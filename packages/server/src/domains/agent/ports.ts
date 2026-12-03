@@ -43,6 +43,8 @@ export interface AgentTaskDTO {
   updatedAt: Date;
   /** When the current run last reported progress (SRV-EX-01); null before it starts. */
   heartbeatAt: Date | null;
+  /** How the spend policy judged this run (SRV-EX-09); null before it runs. */
+  usageBudgetState?: "ok" | "warned" | "blocked" | "stopped" | null;
 }
 
 export interface CreateAgentTaskInput {

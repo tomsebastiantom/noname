@@ -49,6 +49,11 @@ export const agentTasks = pgTable(
      * Null on rows that never started, including every row that predates this column — the backfill in the migration sets those to `updated_at`.
      */
     heartbeatAt: timestamp("heartbeat_at"),
+    /**
+     * How the spend policy judged this run (SRV-EX-09). Null on rows that predate the column or never ran; the admin shows the mapped state rather than
+     * recomputing a period total per row.
+     */
+    usageBudgetState: text("usage_budget_state"),
     tokens: integer("tokens"),
     createdActorType: text("created_actor_type"),
     createdActorId: text("created_actor_id"),

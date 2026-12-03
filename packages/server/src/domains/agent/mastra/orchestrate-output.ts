@@ -24,7 +24,7 @@ export const orchestrateOutputSchema = z.object({
   summary: z.string(),
   steps: z.array(agentStepRecordSchema),
   artifacts: z.array(agentArtifactSchema),
-  stoppedReason: z.enum(["completed", "max_steps", "error", "denied"]),
+  stoppedReason: z.enum(["completed", "max_steps", "error", "denied", "token_ceiling"]),
 });
 
 export function parseOrchestrateOutput(value: unknown): OrchestrateOutput | null {

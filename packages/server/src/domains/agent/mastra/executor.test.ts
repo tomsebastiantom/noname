@@ -45,7 +45,7 @@ describe("createMastraExecutor", () => {
       status: "draft",
     }));
 
-    const executor = createMastraExecutor({
+    const baseDeps = {
       approvals: { approvedTools: vi.fn(async () => ["generateLayoutDraft"]) },
       secrets: {
         resolveLlmApiKey: vi.fn(async () => null),
@@ -98,7 +98,8 @@ describe("createMastraExecutor", () => {
         flushPersist: vi.fn(async () => undefined),
         broadcastAgentTask: vi.fn(),
       },
-    });
+    };
+    const executor = createMastraExecutor(baseDeps);
 
     const result = await executor.execute("org-1", "orchestrate", "Improve checkout", {
       taskId: "task-1",
@@ -113,6 +114,29 @@ describe("createMastraExecutor", () => {
     expect(output!.steps.length).toBeGreaterThanOrEqual(2);
     expect(output!.stoppedReason).toBe("completed");
     expect(result.tokens).toBeGreaterThanOrEqual(42);
+    // SRV-EX-09: the same run, judged against a ceiling it exceeded, reports why it stopped.
+    const ceilingExecutor = createMastraExecutor({
+      ...baseDeps,
+      budget: {
+        policy: async () => ({
+          runCeiling: 10,
+          monthlyBudget: 1000,
+          warnAtPercent: 80,
+          inflightOnExhaustion: "stop" as const,
+        }),
+      },
+    });
+    const capped = await ceilingExecutor.execute("org-1", "orchestrate", "Improve checkout", {
+      taskId: "task-1",
+      registeredAgentId: "agent-1",
+      agentSlug: "demo",
+      onBehalfOf: "user-1",
+    });
+    const cappedOutput = parseOrchestrateOutput(capped.output);
+    expect(cappedOutput?.stoppedReason).toBe("token_ceiling");
+    // The run's spend is reported even though the model wrote its own summary; the synthetic text is only a fallback for an empty summary.
+    expect(capped.tokens).toBeGreaterThan(10);
+
     expect(generateMock).toHaveBeenCalledWith(
       "Improve checkout",
       expect.objectContaining({

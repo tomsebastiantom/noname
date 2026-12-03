@@ -110,7 +110,18 @@ export function createAgentDomain(deps: AgentDomainDeps) {
         ? { layout: deps.layout, layoutCollabRooms: deps.layoutCollabRooms }
         : undefined,
   });
+  // One policy resolver for the executor's ceiling, the worker's judgement and the pre-enqueue guard (SRV-EX-09).
+  const budgetDeps = deps.tenantSettings
+    ? {
+        policy: async (orgId: string) => {
+          const settings = await deps.tenantSettings?.get(orgId);
+          return resolveBudgetPolicy(settings?.agentBudget ?? null);
+        },
+      }
+    : undefined;
+
   const worker = startAgentWorker(taskStorage, deps.executor, {
+    budget: budgetDeps,
     registryStorage,
     ...deps.workerHooks,
   });
