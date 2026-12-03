@@ -79,7 +79,7 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 
 - [ ] **W-040 · `EXT-01`** — Decided - option (c) only — tenant bundles stay disabled. Option (b) is NOT decided. The only thing settled is today's state: packs are off behind `ENABLE_TENANT_BUNDLES` (default off), so `manifest.private` is not emitted and no tenant-authored code executes in the platform origin. The trade is explicit — the capability is withdrawn until a real boundary exists, and it has no verified external user today (only first-party dem
 - [ ] **W-041 · `EXT-02`** — bucket separation (infra), digest-addressed keys, adapter change (remove `publicUrl`, add `signedUrl`), authorised minting, and the tests for expiry, revoked-vs-unknown 404, digest keys and the absence of a public URL constructor. Steps in `docs/2026-11-28/PLAN-DECIDED-WORK.md` §M.
-- [ ] **W-042 · `EXT-06`** — nothing on this row — the in-process path no longer exists.
+- [ ] **W-042 · `EXT-06`** — nothing on this row — certification passes at 18/18.
 - [ ] **W-043 · `EXT-12`** — rendering, checkout and lifecycle wiring are still untested — the finding's rendering tests depend on the extension host (EXT-01, parked §40).
 
 ### other (1)

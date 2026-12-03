@@ -9,11 +9,11 @@ import { type BundleInput, bundleCatalog } from "./bundler";
  * Buffers do not survive `postMessage` as Buffers, so the payload is base64 on the wire and rebuilt on arrival — the transfer format is the only thing this module
  * adds to `bundleCatalog`.
  */
-interface OffloadRequest {
+interface OffloadJob {
   input: BundleInput;
 }
 
-export interface OffloadSuccess {
+export interface OffloadOk {
   ok: true;
   output: {
     remoteEntry: { filename: string; contentB64: string };
@@ -22,20 +22,20 @@ export interface OffloadSuccess {
   };
 }
 
-export interface OffloadFailure {
+export interface OffloadErr {
   ok: false;
   message: string;
 }
 
-export type OffloadResponse = OffloadSuccess | OffloadFailure;
+export type OffloadReply = OffloadOk | OffloadErr;
 
 if (!parentPort) throw new ServiceUnavailableError("bundler-worker must run as a worker thread");
 const port = parentPort;
 
-port.on("message", async ({ input }: OffloadRequest) => {
+port.on("message", async ({ input }: OffloadJob) => {
   try {
     const output = await bundleCatalog(input);
-    const response: OffloadResponse = {
+    const response: OffloadReply = {
       ok: true,
       output: {
         remoteEntry: {
@@ -51,7 +51,7 @@ port.on("message", async ({ input }: OffloadRequest) => {
     };
     port.postMessage(response);
   } catch (error) {
-    const response: OffloadResponse = {
+    const response: OffloadReply = {
       ok: false,
       message: error instanceof Error ? error.message : String(error),
     };
