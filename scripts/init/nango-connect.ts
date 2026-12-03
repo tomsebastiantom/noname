@@ -24,7 +24,9 @@ const STORE_SLUG = process.env.STORE_SLUG ?? "yogastore";
 const CONNECTION_ID = process.env.CONNECTION_ID ?? `${STORE_SLUG}-${PROVIDER}-test`;
 const API_KEY = process.env.CREDENTIAL_API_KEY?.trim();
 // Same rule: the API listens on 3100 in local dev (PORT overrides); 3000 is in Windows' reserved range.
-const API_BASE = process.env.API_BASE ?? `http://localhost:${process.env.PORT ?? "3100"}`;
+// Through the edge, like every other client: the API refuses requests that did not come through the edge worker.
+const EDGE_PORT = process.env.EDGE_PORT ?? "8787";
+const API_BASE = process.env.API_BASE ?? `http://localhost:${EDGE_PORT}`;
 const DEMO_ORG_ID = process.env.ZITADEL_DEMO_ORG_ID?.trim() ?? "";
 
 function rootEnv(key: string): string | undefined {
