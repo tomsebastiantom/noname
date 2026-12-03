@@ -1,5 +1,5 @@
-import { scopePath, scopeRouteTable } from "@noname/contracts";
-import { apiFetchData, apiFetchVoid } from "../lib/api";
+import { scopePath, scopeResponseSchemas, scopeRouteTable } from "@noname/contracts";
+import { apiFetchDataParsed, apiFetchVoid } from "../lib/api";
 import { requireStoreSlug } from "./org";
 
 export interface DocumentEditor {
@@ -34,8 +34,9 @@ export interface TeamMemberEntry {
 
 export async function fetchScopeCollections(): Promise<ScopeCatalogEntry[]> {
   const storeSlug = requireStoreSlug();
-  return apiFetchData<ScopeCatalogEntry[]>(
+  return apiFetchDataParsed(
     scopePath(scopeRouteTable.listCollections, { orgId: storeSlug }),
+    scopeResponseSchemas.listCollections,
   );
 }
 
@@ -56,22 +57,25 @@ export async function createScopeCollection(
 
 export async function fetchScopeTeams(): Promise<ScopeCatalogEntry[]> {
   const storeSlug = requireStoreSlug();
-  return apiFetchData<ScopeCatalogEntry[]>(
+  return apiFetchDataParsed(
     scopePath(scopeRouteTable.listTeams, { orgId: storeSlug }),
+    scopeResponseSchemas.listTeams,
   );
 }
 
 export async function fetchScopeBindings(): Promise<CollectionTeamBinding[]> {
   const storeSlug = requireStoreSlug();
-  return apiFetchData<CollectionTeamBinding[]>(
+  return apiFetchDataParsed(
     scopePath(scopeRouteTable.listBindings, { orgId: storeSlug }),
+    scopeResponseSchemas.listBindings,
   );
 }
 
 export async function fetchScopeAgentBindings(): Promise<CollectionAgentBinding[]> {
   const storeSlug = requireStoreSlug();
-  return apiFetchData<CollectionAgentBinding[]>(
+  return apiFetchDataParsed(
     scopePath(scopeRouteTable.listAgentBindings, { orgId: storeSlug }),
+    scopeResponseSchemas.listAgentBindings,
   );
 }
 
@@ -88,8 +92,9 @@ export async function unbindCollectionAgentEditors(
 
 export async function fetchTeamMembers(team: string): Promise<TeamMemberEntry[]> {
   const storeSlug = requireStoreSlug();
-  return apiFetchData<TeamMemberEntry[]>(
+  return apiFetchDataParsed(
     scopePath(scopeRouteTable.teamMembers, { orgId: storeSlug, team }),
+    scopeResponseSchemas.teamMembers,
   );
 }
 
@@ -204,8 +209,9 @@ export async function revokeTeamPublisher(team: string, userId: string): Promise
 
 export async function fetchDocumentEditors(documentId: string): Promise<DocumentEditor[]> {
   const storeSlug = requireStoreSlug();
-  return apiFetchData<DocumentEditor[]>(
+  return apiFetchDataParsed(
     scopePath(scopeRouteTable.documentEditors, { orgId: storeSlug, documentId }),
+    scopeResponseSchemas.documentEditors,
   );
 }
 
@@ -227,8 +233,9 @@ export async function revokeDocumentEditor(documentId: string, userId: string): 
 
 export async function fetchDocumentPublishers(documentId: string): Promise<DocumentEditor[]> {
   const storeSlug = requireStoreSlug();
-  return apiFetchData<DocumentEditor[]>(
+  return apiFetchDataParsed(
     scopePath(scopeRouteTable.documentPublishers, { orgId: storeSlug, documentId }),
+    scopeResponseSchemas.documentPublishers,
   );
 }
 

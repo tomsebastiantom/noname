@@ -3,7 +3,6 @@
   "packages/client/src/auth/agents.ts": 9,
   "packages/client/src/auth/auth-settings.ts": 3,
   "packages/client/src/auth/config.ts": 1,
-  "packages/client/src/auth/document-scope.ts": 7,
   "packages/client/src/auth/idp-login.ts": 2,
   "packages/client/src/auth/integrations-settings.ts": 6,
   "packages/client/src/auth/notifications-settings.ts": 3,

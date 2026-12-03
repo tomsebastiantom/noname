@@ -1,3 +1,50 @@
+import { z } from "zod";
+
+/** A collection or team as the scope surface lists it (CON-01's other half: these used to be casts). */
+export const scopeCatalogEntrySchema = z.object({
+  id: z.string().optional(),
+  slug: z.string(),
+  label: z.string(),
+  parentId: z.string().nullable().optional(),
+});
+
+/** The server returns everything for a collection; `id` is only present on collections, which is why it is optional above. */
+export const scopeCatalogListSchema = z.array(scopeCatalogEntrySchema);
+
+export const collectionTeamBindingSchema = z.object({
+  collection: z.string(),
+  team: z.string(),
+  editors: z.boolean(),
+  publishers: z.boolean(),
+});
+
+export const collectionTeamBindingsSchema = z.array(collectionTeamBindingSchema);
+
+export const collectionAgentBindingSchema = z.object({
+  collection: z.string(),
+  agent: z.string(),
+});
+
+export const collectionAgentBindingsSchema = z.array(collectionAgentBindingSchema);
+
+export const teamMemberEntrySchema = z.object({
+  userId: z.string(),
+  editors: z.boolean(),
+  publishers: z.boolean(),
+});
+
+export const teamMembersSchema = z.array(teamMemberEntrySchema);
+
+/** A person holding a slot on a document or team: the scope surface returns "User" tuples. */
+export const documentEditorSchema = z.object({ type: z.literal("User"), id: z.string() });
+export const documentEditorsSchema = z.array(documentEditorSchema);
+
+export type DocumentEditor = z.infer<typeof documentEditorSchema>;
+export type ScopeCatalogEntry = z.infer<typeof scopeCatalogEntrySchema>;
+export type CollectionTeamBinding = z.infer<typeof collectionTeamBindingSchema>;
+export type CollectionAgentBinding = z.infer<typeof collectionAgentBindingSchema>;
+export type TeamMemberEntry = z.infer<typeof teamMemberEntrySchema>;
+
 /**
  * The tenant scope surface: collections, teams, members and the editor/publisher bindings.
  *
@@ -67,6 +114,17 @@ export const scopeRouteTable = {
     method: "DELETE",
     path: "/api/auth/:orgId/scope/collection/:collection/teams/:team/:relation",
   },
+} as const;
+
+/** What each read route answers — the half the client used to declare by cast. */
+export const scopeResponseSchemas = {
+  listCollections: scopeCatalogListSchema,
+  listTeams: scopeCatalogListSchema,
+  listBindings: collectionTeamBindingsSchema,
+  listAgentBindings: collectionAgentBindingsSchema,
+  teamMembers: teamMembersSchema,
+  documentEditors: documentEditorsSchema,
+  documentPublishers: documentEditorsSchema,
 } as const;
 
 /** Build a path from the table, encoding every parameter. */
