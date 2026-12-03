@@ -297,6 +297,8 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
 
       const tree = body.layout as Spec | null;
       if (!tree) throw new Error("No layout spec returned");
+      // Initial state for list-driven layouts: the edge supplies a bounded `state` so a repeat has something to iterate on the first paint (SRV-C-03).
+      if (body.state) tree.state = body.state;
       setPreview(body.preview);
       setPreviewMode(body.previewMode);
 

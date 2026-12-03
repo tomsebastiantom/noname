@@ -66,6 +66,11 @@ export const edgeSchemaResponseSchema = z.object({
   /** Content entry merged into the layout for this URL (e.g. `product:uuid`). */
   contentRef: z.string().nullable(),
   /** Blocks the permission projection withheld for this session (decision 18 telemetry). */
+  /**
+   * Initial renderer state for list-driven layouts (SRV-C-03). Present only when the layout repeats over a collection the edge can resolve — today `/products` — and always
+   * **bounded**: the storefront's own limit, never a whole catalogue.
+   */
+  state: z.record(z.string(), z.unknown()).nullable().optional(),
   dropped: z.array(edgeDroppedSchema),
 });
 // Strict: an added server field must fail here, not be silently stripped. A zod object strips unknown keys

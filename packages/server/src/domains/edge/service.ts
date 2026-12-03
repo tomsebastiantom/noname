@@ -255,6 +255,7 @@ export function createEdgeService(
           preview: null,
           previewMode: options.previewEnvironment ?? null,
           contentRef: effectiveContentRef,
+          state: await listStateForRepeat(siteId, layoutSpec, content, locale),
           dropped: [],
         });
       }
@@ -308,6 +309,7 @@ export function createEdgeService(
         preview,
         previewMode: options.previewEnvironment ?? null,
         contentRef: effectiveContentRef,
+        state: await listStateForRepeat(siteId, layoutSpec, content, locale),
         dropped,
       });
     },
@@ -538,6 +540,8 @@ function buildSchemaResponse(input: {
   /** Non-null only for a signed preview session: the page resolved preview rows. */
   previewMode: "preview" | null;
   contentRef: string | null;
+  /** Bounded initial state for list-driven layouts (SRV-C-03). */
+  state?: Record<string, unknown> | null;
   dropped: DroppedBlock[];
 }): EdgeSchemaResponse {
   return {
@@ -553,6 +557,7 @@ function buildSchemaResponse(input: {
     preview: input.preview,
     previewMode: input.previewMode,
     contentRef: input.contentRef,
+    state: input.state ?? null,
     dropped: input.dropped,
   };
 }
@@ -632,6 +637,59 @@ function canonicalLocale(locale: string | null): string | null {
 function validSessionId(value: string | null | undefined): string | null {
   const normalized = value?.trim();
   return normalized && SESSION_ID_RE.test(normalized) ? normalized : null;
+}
+
+/**
+ * Initial state for a layout that **repeats** over a collection (SRV-C-03).
+ *
+ * A repeat names a state path (`/products`), and the renderer iterates whatever array sits there. A content-bound page needs none of this — its props are resolved from one
+ * ref — but a list page has no ref, so the edge supplies the array. **Bounded by the storefront's own limit**, because an unbounded embed turns a page response into a catalogue
+ * dump; the renderer's pagination story is out of scope for this fix and named as such.
+ */
+export const STOREFRONT_PRODUCT_LIMIT = 24;
+
+function repeatPaths(spec: Record<string, unknown> | null): string[] {
+  const elements = (
+    spec as { elements?: Record<string, { repeat?: { statePath?: unknown } }> } | null
+  )?.elements;
+  if (!elements) return [];
+  const paths: string[] = [];
+  for (const element of Object.values(elements)) {
+    const path = element?.repeat?.statePath;
+    if (typeof path === "string") paths.push(path);
+  }
+  return paths;
+}
+
+async function listStateForRepeat(
+  orgId: string,
+  spec: Record<string, unknown> | null,
+  content: ContentDocumentService,
+  locale: string | null,
+): Promise<Record<string, unknown> | null> {
+  const paths = repeatPaths(spec);
+  if (!paths.some((path) => path === "/products" || path.startsWith("/products/"))) return null;
+  const entries = await content.findByType(orgId, "product", { limit: STOREFRONT_PRODUCT_LIMIT });
+  const products = entries.flatMap((entry) => {
+    const data = entry.data as {
+      productId?: unknown;
+      title?: unknown;
+      price?: unknown;
+      currency?: unknown;
+    };
+    if (typeof data?.productId !== "string") return [];
+    return [
+      {
+        id: entry.id,
+        productId: data.productId,
+        title: typeof data.title === "string" ? data.title : data.productId,
+        price: typeof data.price === "number" ? data.price : Number(data.price ?? Number.NaN),
+        currency: typeof data.currency === "string" ? data.currency : "CAD",
+      },
+    ];
+  });
+  void locale;
+  return { products };
 }
 
 async function mergeContentIntoSpec(
