@@ -7,9 +7,9 @@ Generated from `AUDIT-STATUS.json` by `scripts/build-work-queue.mts`; regenerate
 | | count |
 |---|---|
 | findings in the pack | 190 |
-| closed | **154** |
-| remaining rows | 36 |
-| of those: work items | **36** |
+| closed | **155** |
+| remaining rows | 35 |
+| of those: work items | **35** |
 | of those: owner decisions still open | **0** |
 
 Owner decisions are taken on the recorded recommendation (standing authorisation, 2026-12-01), so nothing waits here for a person.
@@ -39,13 +39,13 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 - [ ] **W-019 · `CLI-10`** — the title is still copied up — with a shared store the panel could write it, but moving ownership of the title is a UI decision about which component renders it.
 - [ ] **W-020 · `VER-03`** — RFC steps 1–2 and 4–5 are gated on the recorded trigger (the second vertical landing) and are not startable before it.
 
-…then 16 more, by area below.
+…then 15 more, by area below.
 
 ## The same items grouped by area
 
 ### auth + identity (1)
 
-- [ ] **W-034 · `AUTH-02`** — the model is still subtractive — a new platform-only permission is auto-granted until someone adds it to `PLATFORM_ONLY_PERMISSIONS`. Inverting it to an explicit grant list changes every seeded role, so it is its own change.
+- [ ] **W-032 · `AUTH-02`** — the model is still subtractive — a new platform-only permission is auto-granted until someone adds it to `PLATFORM_ONLY_PERMISSIONS`. Inverting it to an explicit grant list changes every seeded role, so it is its own change.
 
 ### catalog + capabilities (3)
 
@@ -63,21 +63,20 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 
 ### contracts + client boundary (1)
 
-- [ ] **W-035 · `CON-01`** — the finding is the **client** boundary — **91 cast sites and 140 `/api/` literals**, untouched again — plus the server deficits in auth (42), tenant-registry (15), forms (9), eval (8), integrations (8), tenant (7), webhooks (7), workflows (7), evidence (5), preview (4), capabilities (2), collab (2) and edge (2).
+- [ ] **W-033 · `CON-01`** — the finding is the **client** boundary — **91 cast sites and 140 `/api/` literals**, untouched again — plus the server deficits in auth (42), tenant-registry (15), forms (9), eval (8), integrations (8), tenant (7), webhooks (7), workflows (7), evidence (5), preview (4), capabilities (2), collab (2) and edge (2).
 
 ### eval (1)
 
-- [ ] **W-036 · `EVAL-08`** — enforce `kubernetes`/`agent` in production and reject `token`/`approle`; delete the per-org AppRole env map and its cache; add `serviceAccountName: noname-eval` to the app Deployment (browser pool keeps `automountServiceAccountToken: false`); tests for a missing key (`VaultSecretNotFoundError`), the production mode guard, and the identity-based read. See `docs/2026-11-28/ADR-EVAL-WORKLOAD-IDENTITY.md`. This is now code work, n
+- [ ] **W-034 · `EVAL-08`** — enforce `kubernetes`/`agent` in production and reject `token`/`approle`; delete the per-org AppRole env map and its cache; add `serviceAccountName: noname-eval` to the app Deployment (browser pool keeps `automountServiceAccountToken: false`); tests for a missing key (`VaultSecretNotFoundError`), the production mode guard, and the identity-based read. See `docs/2026-11-28/ADR-EVAL-WORKLOAD-IDENTITY.md`. This is now code work, n
 
-### extensions (2)
+### extensions (1)
 
-- [ ] **W-028 · `EXT-02`** — bucket separation (infra), digest-addressed keys, adapter change (remove `publicUrl`, add `signedUrl`), authorised minting, and the tests for expiry, revoked-vs-unknown 404, digest keys and the absence of a public URL constructor. Steps in `docs/2026-11-28/PLAN-DECIDED-WORK.md` §M.
-- [ ] **W-029 · `EXT-12`** — **rendering and checkout wiring** — the first needs a render pass over a real spec (the extension host question is settled, so it can be written against local extensions only), and the second is the commerce checkout action handler's round trip; neither is the loader path this round covered, so the row stays PARTIAL rather than claiming the finding.
+- [ ] **W-035 · `EXT-02`** — bucket separation (infra), digest-addressed keys, adapter change (remove `publicUrl`, add `signedUrl`), authorised minting, and the tests for expiry, revoked-vs-unknown 404, digest keys and the absence of a public URL constructor. Steps in `docs/2026-11-28/PLAN-DECIDED-WORK.md` §M.
 
 ### seeding (2)
 
-- [ ] **W-030 · `SEED-05`** — nine helpers in the platform profile and the commerce profile's `publishCommerceLayout` still hand-roll the same procedure, and the second helper shape (`upsertLayout(..., { skipIfExists })`) has not been folded in — converting them is mechanical per helper but each has its own matcher to declare.
-- [ ] **W-031 · `SEED-06`** — the org id is still a module constant inside the profiles for their dozens of internal uses, so the context org reaches the entry check but not every call; and the catalog hashes are still fabricated (`demo`, `commerce-demo`), which needs a decision about what a seeded release's hash should be.
+- [ ] **W-028 · `SEED-05`** — nine helpers in the platform profile and the commerce profile's `publishCommerceLayout` still hand-roll the same procedure, and the second helper shape (`upsertLayout(..., { skipIfExists })`) has not been folded in — converting them is mechanical per helper but each has its own matcher to declare.
+- [ ] **W-029 · `SEED-06`** — the org id is still a module constant inside the profiles for their dozens of internal uses, so the context org reaches the entry check but not every call; and the catalog hashes are still fabricated (`demo`, `commerce-demo`), which needs a decision about what a seeded release's hash should be.
 
 ### server (14)
 
@@ -106,5 +105,5 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 
 ### workers + edge (2)
 
-- [ ] **W-032 · `WRK-01`** — SAFETY: Verified 2026-11-29: the literals are in the current tree (docker-compose, config, deploy overlay, seeding, init scripts, smoke) and in history (147b900). 13 docs redacted; runtime files untouched pending rotation (FINDINGS-STATUS §14). **Status note 2026-12-02:** the remaining work is an **owner-side operational action** — rotate the live credentials, then rewrite the literals in the runtime files (docker-compose, con
-- [ ] **W-033 · `WRK-10`** — no span is emitted (the worker has no OpenTelemetry SDK, and adding one is blocked by the no-install rule). the OpenTelemetry SDK is now a dependency of @noname/workers (SDK, trace-base and api at the server's versions). **Unblocked 2026-12-01** (owner authorised the install): the dependency was declared and linked from the local store with `pnpm install --offline` — 0 bytes downloaded, workspace typecheck green. The remainder
+- [ ] **W-030 · `WRK-01`** — SAFETY: Verified 2026-11-29: the literals are in the current tree (docker-compose, config, deploy overlay, seeding, init scripts, smoke) and in history (147b900). 13 docs redacted; runtime files untouched pending rotation (FINDINGS-STATUS §14). **Status note 2026-12-02:** the remaining work is an **owner-side operational action** — rotate the live credentials, then rewrite the literals in the runtime files (docker-compose, con
+- [ ] **W-031 · `WRK-10`** — no span is emitted (the worker has no OpenTelemetry SDK, and adding one is blocked by the no-install rule). the OpenTelemetry SDK is now a dependency of @noname/workers (SDK, trace-base and api at the server's versions). **Unblocked 2026-12-01** (owner authorised the install): the dependency was declared and linked from the local store with `pnpm install --offline` — 0 bytes downloaded, workspace typecheck green. The remainder
