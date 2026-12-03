@@ -851,9 +851,9 @@ A PARTIAL row means: **the contained half is fixed, and the rest is named in the
 
 | Category | Count | What unblocks it |
 |---|---|---|
-| Plain remaining work | 27 | another round |
+| Plain remaining work | 26 | another round |
 | Needs an owner decision | 0 | a choice among options already written down |
-| Blocked by the no-install rule | 0 | permission to run `pnpm install` once |
+| Blocked by the no-install rule | 1 | permission to run `pnpm install` once |
 | Needs an operational act | 0 | DDL / DB roles, not code |
 
 Classification is mechanical: a remainder naming GRANTs, DDL, credential rotation or the ClickHouse `ORDER BY` is "operational"; otherwise a remainder naming an install or a missing workspace dependency is "no-install"; otherwise a finding named inside a Decision section is "needs a decision"; everything else is plain work.
@@ -862,9 +862,9 @@ Classification is mechanical: a remainder naming GRANTs, DDL, credential rotatio
 
 
 
-### Blocked by the no-install rule (0)
+### Blocked by the no-install rule (1)
 
-
+CLI-01
 
 No row is blocked by a dependency: the owner authorised `pnpm install`, so a missing package is ordinary work rather than a gate.
 
@@ -872,9 +872,9 @@ No row is blocked by a dependency: the owner authorised `pnpm install`, so a mis
 
 
 
-### Plain work (27)
+### Plain work (26)
 
-CAT-02, CAT-04, CAT-06, CLI-01, CLI-03, CLI-05, CLI-09, CLI-10, CON-01, EXT-02, SRV-C-08, SRV-CM-05, SRV-CM-12, SRV-CX-02, SRV-CX-03, SRV-EX-01, SRV-EX-08, SRV-EX-09, SRV-EX-11, SRV-ID-04, SRV-ID-05, SRV-ID-08, VER-03, VER-04, VER-05, VER-06, VER-08
+CAT-02, CAT-04, CAT-06, CLI-03, CLI-05, CLI-09, CLI-10, CON-01, EXT-02, SRV-C-08, SRV-CM-05, SRV-CM-12, SRV-CX-02, SRV-CX-03, SRV-EX-01, SRV-EX-08, SRV-EX-09, SRV-EX-11, SRV-ID-04, SRV-ID-05, SRV-ID-08, VER-03, VER-04, VER-05, VER-06, VER-08
 
 ### Also open, and why
 

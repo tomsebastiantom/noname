@@ -121,7 +121,7 @@ export const ROUTE_TABLE: readonly PlatformRouteEntry[] = [
   },
   {
     path: "/admin/settings/auth",
-    template: "admin_dashboard",
+    template: "admin_auth",
     requiresAuth: true,
     adminRouteId: "auth",
   },

@@ -43,4 +43,24 @@ describe("route table and layout catalogue agree", () => {
       expect(routed.has(key), `${key} has a route, so it is not routeless`).toBe(false);
     }
   });
+
+  it("makes every settings route name its own surface (CLI-01)", () => {
+    // The drift this catches: `/admin/settings/auth` resolved to `admin_dashboard`, so that URL rendered another surface's layout. The key existed, so "“every
+    // route names a layout that exists” was satisfied and the guard could not see it. The rule is now path → template, with one documented alias.
+    const aliases: Record<string, string> = {
+      // The account-security panel is named for the surface it shows, not for the URL segment.
+      security: "admin_account_security",
+    };
+    const settings = [
+      ...readFileSync(CLIENT_ROUTES, "utf8").matchAll(
+        /path:\s*"(\/admin\/settings\/([^"/]+))",\s*(?:prefix: true,\s*)?template:\s*"([^"]+)"/g,
+      ),
+    ].map((match) => ({ path: match[1], segment: match[2], template: match[3] }));
+
+    expect(settings.length).toBeGreaterThan(5);
+    for (const route of settings) {
+      const expected = aliases[route.segment as string] ?? `admin_${route.segment}`;
+      expect(route.template, `${route.path} should render ${expected}`).toBe(expected);
+    }
+  });
 });

@@ -160,7 +160,7 @@ function panelProps(
   return specProps(config, { title, description, ...labels });
 }
 
-export const adminDashboardSpec = adminPanelSpec(["authSettings"], {
+export const adminAuthSpec = adminPanelSpec(["authSettings"], {
   authSettings: {
     type: "AuthSettingsForm",
     props: panelProps(
