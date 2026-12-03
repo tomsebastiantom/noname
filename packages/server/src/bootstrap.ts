@@ -26,6 +26,7 @@ import { createReplayBlobStorage } from "./domains/analytics/replay-storage";
 import { vaultSigningConfigFromEnv } from "./domains/attestation";
 import { createAuthDomain, createAuthorization } from "./domains/auth/composition";
 import {
+  capabilityEntries,
   createCapabilityIdempotencyStore,
   createCapabilityRegistry,
   registerCapabilityRoutes,
@@ -696,7 +697,7 @@ export async function createApp(): Promise<Hono> {
     schedules,
   });
 
-  const capabilities = createCapabilityRegistry(commerce);
+  const capabilities = createCapabilityRegistry(capabilityEntries(commerce));
   const capabilityRoutes = new Hono();
   registerCapabilityRoutes(
     capabilityRoutes,

@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import { installTestJwks, signTestToken } from "../../auth/testing/test-tokens";
 import type { CapabilityIdempotencyStore, IdempotencyClaim } from "../idempotency";
-import { createCapabilityRegistry } from "../registry";
+import { capabilityEntries, createCapabilityRegistry } from "../registry";
 import { registerCapabilityRoutes } from "./routes";
 
 vi.mock("../../../platform/zitadel-project-id", () => ({
@@ -56,15 +56,17 @@ function createTestApp(handler: (input: unknown) => Promise<unknown>) {
   });
   registerCapabilityRoutes(
     app,
-    createCapabilityRegistry({
-      "commerce.checkout": {
-        handler: async (input) => handler(input),
-        kind: "command",
-        permission: PERMISSIONS.STOREFRONT_VIEW,
-        extension: "commerce",
-        publicAccess: "publishable-key",
-      },
-    }),
+    createCapabilityRegistry(
+      capabilityEntries({
+        "commerce.checkout": {
+          handler: async (input) => handler(input),
+          kind: "command",
+          permission: PERMISSIONS.STOREFRONT_VIEW,
+          extension: "commerce",
+          publicAccess: "publishable-key",
+        },
+      }),
+    ),
     { get: async () => ({ publishableKey: "public-key" }) } as never,
     createFakeIdempotency(),
     { isExtensionInstalled: async () => true },
@@ -167,18 +169,20 @@ describe("capability idempotency", () => {
     });
     registerCapabilityRoutes(
       app,
-      createCapabilityRegistry({
-        "commerce.checkout": {
-          handler: async (_input, context) => ({
-            actorId: context.actorId,
-            call: ++calls,
-          }),
-          kind: "command",
-          permission: PERMISSIONS.STOREFRONT_VIEW,
-          extension: "commerce",
-          publicAccess: "publishable-key",
-        },
-      }),
+      createCapabilityRegistry(
+        capabilityEntries({
+          "commerce.checkout": {
+            handler: async (_input, context) => ({
+              actorId: context.actorId,
+              call: ++calls,
+            }),
+            kind: "command",
+            permission: PERMISSIONS.STOREFRONT_VIEW,
+            extension: "commerce",
+            publicAccess: "publishable-key",
+          },
+        }),
+      ),
       { get: async () => ({ publishableKey: "public-key" }) } as never,
       createFakeIdempotency(),
       { isExtensionInstalled: async () => true },
@@ -213,18 +217,20 @@ describe("capability idempotency", () => {
     });
     registerCapabilityRoutes(
       app,
-      createCapabilityRegistry({
-        "commerce.checkout": {
-          handler: async (_input, context) => {
-            actorId = context.actorId;
-            return { ok: true };
+      createCapabilityRegistry(
+        capabilityEntries({
+          "commerce.checkout": {
+            handler: async (_input, context) => {
+              actorId = context.actorId;
+              return { ok: true };
+            },
+            kind: "command",
+            permission: PERMISSIONS.STOREFRONT_VIEW,
+            extension: "commerce",
+            publicAccess: "publishable-key",
           },
-          kind: "command",
-          permission: PERMISSIONS.STOREFRONT_VIEW,
-          extension: "commerce",
-          publicAccess: "publishable-key",
-        },
-      }),
+        }),
+      ),
       { get: async () => ({ publishableKey: "public-key" }) } as never,
       createFakeIdempotency(),
       { isExtensionInstalled: async () => true },
@@ -255,19 +261,21 @@ describe("capability idempotency", () => {
       fail: vi.fn(async () => undefined),
     };
     const app = createPolicyApp(
-      createCapabilityRegistry({
-        "commerce.orders.search": {
-          handler: async (input, context) => ({
-            call: ++calls,
-            input,
-            orgId: context.orgId,
-            actorId: context.actorId,
-          }),
-          kind: "query",
-          permission: PERMISSIONS.COMMERCE_ORDERS_VIEW,
-          extension: "commerce",
-        },
-      }),
+      createCapabilityRegistry(
+        capabilityEntries({
+          "commerce.orders.search": {
+            handler: async (input, context) => ({
+              call: ++calls,
+              input,
+              orgId: context.orgId,
+              actorId: context.actorId,
+            }),
+            kind: "query",
+            permission: PERMISSIONS.COMMERCE_ORDERS_VIEW,
+            extension: "commerce",
+          },
+        }),
+      ),
       { isExtensionInstalled: async () => true },
       idempotency,
     );
@@ -296,14 +304,16 @@ describe("capability idempotency", () => {
   it("enforces manage permission and installation before executing a command", async () => {
     const handler = vi.fn(async () => ({ ok: true }));
     const app = createPolicyApp(
-      createCapabilityRegistry({
-        "commerce.orders.cancel": {
-          handler,
-          kind: "command",
-          permission: PERMISSIONS.COMMERCE_ORDERS_MANAGE,
-          extension: "commerce",
-        },
-      }),
+      createCapabilityRegistry(
+        capabilityEntries({
+          "commerce.orders.cancel": {
+            handler,
+            kind: "command",
+            permission: PERMISSIONS.COMMERCE_ORDERS_MANAGE,
+            extension: "commerce",
+          },
+        }),
+      ),
       { isExtensionInstalled: async () => true },
       createFakeIdempotency(),
     );
@@ -321,14 +331,16 @@ describe("capability idempotency", () => {
     expect(handler).not.toHaveBeenCalled();
 
     const unavailable = createPolicyApp(
-      createCapabilityRegistry({
-        "commerce.orders.cancel": {
-          handler,
-          kind: "command",
-          permission: PERMISSIONS.COMMERCE_ORDERS_MANAGE,
-          extension: "commerce",
-        },
-      }),
+      createCapabilityRegistry(
+        capabilityEntries({
+          "commerce.orders.cancel": {
+            handler,
+            kind: "command",
+            permission: PERMISSIONS.COMMERCE_ORDERS_MANAGE,
+            extension: "commerce",
+          },
+        }),
+      ),
       { isExtensionInstalled: async () => false },
       createFakeIdempotency(),
     );
@@ -349,13 +361,15 @@ describe("capability idempotency", () => {
   it("fails closed if a command has no idempotency store", async () => {
     const handler = vi.fn(async () => ({ ok: true }));
     const app = createPolicyApp(
-      createCapabilityRegistry({
-        "commerce.orders.cancel": {
-          handler,
-          kind: "command",
-          permission: PERMISSIONS.COMMERCE_ORDERS_MANAGE,
-        },
-      }),
+      createCapabilityRegistry(
+        capabilityEntries({
+          "commerce.orders.cancel": {
+            handler,
+            kind: "command",
+            permission: PERMISSIONS.COMMERCE_ORDERS_MANAGE,
+          },
+        }),
+      ),
     );
     const response = await app.request("/commerce.orders.cancel", {
       method: "POST",
@@ -376,15 +390,17 @@ describe("capability idempotency", () => {
     const authorize = vi.fn(async () => false);
     const handler = vi.fn(async () => ({ ok: true }));
     const app = createPolicyApp(
-      createCapabilityRegistry({
-        "commerce.orders.cancel": {
-          handler,
-          kind: "command",
-          permission: PERMISSIONS.COMMERCE_ORDERS_MANAGE,
-          extension: "commerce",
-          authorize,
-        },
-      }),
+      createCapabilityRegistry(
+        capabilityEntries({
+          "commerce.orders.cancel": {
+            handler,
+            kind: "command",
+            permission: PERMISSIONS.COMMERCE_ORDERS_MANAGE,
+            extension: "commerce",
+            authorize,
+          },
+        }),
+      ),
       { isExtensionInstalled: async () => true },
       idempotency,
     );
@@ -406,14 +422,16 @@ describe("capability idempotency", () => {
   it("binds command idempotency to the authenticated actor", async () => {
     let calls = 0;
     const app = createPolicyApp(
-      createCapabilityRegistry({
-        "commerce.orders.cancel": {
-          handler: async () => ({ call: ++calls }),
-          kind: "command",
-          permission: PERMISSIONS.COMMERCE_ORDERS_MANAGE,
-          extension: "commerce",
-        },
-      }),
+      createCapabilityRegistry(
+        capabilityEntries({
+          "commerce.orders.cancel": {
+            handler: async () => ({ call: ++calls }),
+            kind: "command",
+            permission: PERMISSIONS.COMMERCE_ORDERS_MANAGE,
+            extension: "commerce",
+          },
+        }),
+      ),
       { isExtensionInstalled: async () => true },
       createFakeIdempotency(),
     );

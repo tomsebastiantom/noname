@@ -45,32 +45,51 @@ function normalizeRegistration(registration: CapabilityRegistration): Capability
   return { ...registration };
 }
 
+export interface CapabilityEntry {
+  name: string;
+  registration: CapabilityRegistration;
+}
+
+/**
+ * Entries rather than a record, so a duplicate is a value this code can reject (VER-04).
+ *
+ * With a `Record` the duplicate never arrived: the object literal had already dropped the first one, and no check could have seen it. The finding's target is a
+ * `VerticalManifest[]` boundary; this is the same guarantee at the registry's own edge.
+ */
 export function createCapabilityRegistry(
-  handlers: Record<string, CapabilityRegistration> = {},
+  entries: readonly CapabilityEntry[] = [],
 ): CapabilityRegistry {
-  const entries = new Map(
-    Object.entries(handlers).map(([name, registration]) => [
-      normalizeCapabilityName(name),
-      normalizeRegistration(registration),
-    ]),
-  );
+  const registered = new Map<string, CapabilityDefinition>();
+  for (const entry of entries) {
+    const name = normalizeCapabilityName(entry.name);
+    if (registered.has(name)) throw new ConflictError(`Capability already registered: ${name}`);
+    registered.set(name, normalizeRegistration(entry.registration));
+  }
+  const entriesByName = registered;
   return {
     register(name, registration) {
       const normalized = normalizeCapabilityName(name);
-      if (entries.has(normalized))
+      if (entriesByName.has(normalized))
         throw new ConflictError(`Capability already registered: ${normalized}`);
-      entries.set(normalized, normalizeRegistration(registration));
+      entriesByName.set(normalized, normalizeRegistration(registration));
     },
     resolve(name) {
-      return entries.get(normalizeCapabilityName(name))?.handler;
+      return entriesByName.get(normalizeCapabilityName(name))?.handler;
     },
     definition(name) {
-      return entries.get(normalizeCapabilityName(name));
+      return entriesByName.get(normalizeCapabilityName(name));
     },
     names() {
-      return [...entries.keys()].sort();
+      return [...entriesByName.keys()].sort();
     },
   };
+}
+
+/** A contribution record as entries. The record cannot express a duplicate, which is why the registry takes entries instead (VER-04). */
+export function capabilityEntries(
+  contributions: Record<string, CapabilityRegistration>,
+): CapabilityEntry[] {
+  return Object.entries(contributions).map(([name, registration]) => ({ name, registration }));
 }
 
 export function normalizeCapabilityName(name: string): string {

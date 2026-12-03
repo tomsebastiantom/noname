@@ -1,0 +1,36 @@
+import { describe, expect, it } from "vitest";
+import { capabilityEntries, createCapabilityRegistry } from "./registry";
+
+/**
+ * VER-04: the registry accepted a `Record`, where a duplicate key has already been dropped by JavaScript before this code runs — so "silently overwrites a duplicate"
+ * was true by construction. Entries make the duplicate a value the registry can reject.
+ */
+const handler = async () => ({ ok: true });
+
+describe("capability registry", () => {
+  it("rejects a duplicate entry instead of keeping the last one", () => {
+    expect(() =>
+      createCapabilityRegistry([
+        { name: "commerce.checkout", registration: handler },
+        { name: "commerce.checkout", registration: handler },
+      ]),
+    ).toThrow(/already registered/);
+  });
+
+  it("normalises the name before deciding it is a duplicate", () => {
+    expect(() =>
+      createCapabilityRegistry([
+        { name: "commerce.checkout", registration: handler },
+        { name: " Commerce.Checkout ", registration: handler },
+      ]),
+    ).toThrow(/already registered/);
+  });
+
+  it("still accepts a distinct set, and maps a record to entries", () => {
+    const registry = createCapabilityRegistry(
+      capabilityEntries({ "commerce.checkout": handler, "commerce.orders.search": handler }),
+    );
+
+    expect(registry.names()).toEqual(["commerce.checkout", "commerce.orders.search"]);
+  });
+});
