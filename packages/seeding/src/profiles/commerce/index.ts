@@ -441,10 +441,15 @@ async function obtainSeedAdminToken(): Promise<void> {
 }
 
 async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
+  // A request that never completes must fail, not hang: an unbounded fetch is how the seeder "ran forever" instead of reporting the layout that never rendered
+  // (SRV-CM-03). The bound is generous because publishing layouts is slow, but it is finite and the error names the call.
   const res = await fetch(`${API_BASE}${path}`, {
     method,
     headers: await orgHeaders(),
     body: body === undefined ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(120000),
+  }).catch((cause) => {
+    throw new Error(`${method} ${path} did not answer within 120000ms: ${String(cause)}`);
   });
   if (!res.ok) {
     const text = await res.text();
