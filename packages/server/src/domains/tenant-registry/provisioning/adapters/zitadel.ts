@@ -1,4 +1,5 @@
 import { ContractError, ServiceUnavailableError } from "../../../../kernel/errors/domain-error";
+import { noteSwallowed } from "../../../../platform/swallowed";
 import { zitadelAdminPat, zitadelProjectId } from "../../../../platform/zitadel-credentials";
 import { zitadelIssuer } from "../../../../platform/zitadel-issuer";
 
@@ -10,29 +11,13 @@ import { zitadelIssuer } from "../../../../platform/zitadel-issuer";
  * adapter authenticates with `ZITADEL_ADMIN_PAT` and **fails closed** when it is absent — a tenant must never be
  * recorded as `ready` because the IdP half was silently skipped.
  */
-export type ProvisionedOrg = { orgId: string };
+// One definition of the port, in the service that drives it; the adapter asserted its own copy, so a member added there did not reach here.
+import type { ProvisionerPort } from "../service";
 
-export type ProvisionerPort = {
-  /** Disables the tenant's eval account. Idempotent: an already-disabled account is not an error. */
-  deactivateEvalAccount(input: {
-    orgId: string;
-    accountName: string;
-  }): Promise<{ deactivated: boolean }>;
-  /** Human platform operator: a person in the platform org holding `platform_operator`. */
-  ensurePlatformOperator(input: { orgId: string; email: string }): Promise<{ userId: string }>;
-  /** First human admin of the tenant org (invite-first). Idempotent by email. */
-  ensureHumanAdmin(input: { orgId: string; email: string }): Promise<{ userId: string }>;
-  /** Creates the tenant's ZITADEL org (idempotent by name). */
-  ensureOrg(name: string): Promise<ProvisionedOrg>;
-  /** Grants the shared project (with tenant roles) to that org. */
-  ensureProjectGrant(orgId: string, roleKeys: string[]): Promise<void>;
-  /** Creates `eval-runner-<org>` inside the tenant org, with a key and the eval role. */
-  ensureEvalAccount(input: {
-    orgId: string;
-    roleKey: string;
-    accountName: string;
-  }): Promise<{ userId: string }>;
-};
+export type { ProvisionerPort };
+
+/** What `ensureOrg` resolves to: the tenant's org id, and whether this run created it. */
+export type ProvisionedOrg = { orgId: string; created: boolean };
 
 type AdminConfig = { issuer: string; pat: string; projectId: string };
 
@@ -68,14 +53,34 @@ async function call<T>(
   });
   const text = await response.text();
   if (!response.ok) {
+    // ZITADEL answers with gRPC status codes in the body; `6` is Already Exists. Carried as data so retry classification does not read prose (SRV-ID-08).
+    let code: number | undefined;
+    try {
+      code = (JSON.parse(text) as { code?: number }).code;
+    } catch (cause) {
+      // Expected for a non-JSON body (a proxy's HTML error page, an empty 502). Counted rather than swallowed: a rate of these is a fact an operator should see.
+      noteSwallowed("zitadel.error-body-not-json", cause);
+      code = undefined;
+    }
     throw new ServiceUnavailableError(
       `${method} ${path} → ${response.status}: ${text.slice(0, 300)}`,
-      {
-        status: response.status,
-      },
+      { status: response.status, ...(code === undefined ? {} : { code }) },
     );
   }
   return (text ? JSON.parse(text) : {}) as T;
+}
+
+/**
+ * Whether a failed call means "this already exists", which provisioning treats as success.
+ *
+ * The adapter classified retries by matching the message text — `/already exists|409|Conflict/i` — which is the root cause SRV-ID-08 names: a wording change in
+ * ZITADEL, or a tenant name that happens to contain "conflict", would reclassify a real failure as a retry. The status and ZITADEL's own gRPC code are data now.
+ */
+export function isAlreadyExists(cause: unknown): boolean {
+  const details = (cause as { details?: { status?: number; code?: number } } | null)?.details;
+  if (!details) return false;
+  // 409 is HTTP's own "already exists"; 6 is ZITADEL's gRPC Already Exists (which some endpoints report with a 400).
+  return details.status === 409 || details.code === 6;
 }
 
 const ORG_SEARCH_PAGE = 100;
@@ -109,7 +114,7 @@ export function createZitadelProvisioner(): ProvisionerPort {
       // Paged: a single page of 100 made the lookup miss once the deployment had more orgs, so a re-run created a
       // duplicate instead of finding the existing one (SRV-ID-08).
       const found = await findOrgByName(admin, name);
-      if (found) return { orgId: found.id };
+      if (found) return { orgId: found.id, created: false };
       const created = await call<{ organizationId: string }>(
         admin,
         "POST",
@@ -119,7 +124,19 @@ export function createZitadelProvisioner(): ProvisionerPort {
           name,
         },
       );
-      return { orgId: created.organizationId };
+      return { orgId: created.organizationId, created: true };
+    },
+
+    async retireOrg(orgId) {
+      const admin = config();
+      try {
+        await call(admin, "POST", `/management/v1/orgs/${orgId}/_deactivate`, null);
+        return { retired: true };
+      } catch (cause) {
+        // Already inactive is the outcome we wanted; anything else must reach the caller, which records it on the row.
+        if (isAlreadyExists(cause)) return { retired: false };
+        throw cause;
+      }
     },
 
     async ensureProjectGrant(orgId, roleKeys) {
@@ -132,7 +149,7 @@ export function createZitadelProvisioner(): ProvisionerPort {
           displayName: roleKey.replace(/_/g, " "),
           group: "Tenant",
         }).catch((cause) => {
-          if (!/already exists|409|Conflict|Role\\.AlreadyExists/i.test(String(cause))) throw cause;
+          if (!isAlreadyExists(cause)) throw cause;
         });
       }
       try {
@@ -143,7 +160,7 @@ export function createZitadelProvisioner(): ProvisionerPort {
         });
       } catch (cause) {
         // A grant is a fact, not a counter: re-running provisioning must reuse it rather than fail the tenant.
-        if (!/already exists|409|Conflict/i.test(String(cause))) throw cause;
+        if (!isAlreadyExists(cause)) throw cause;
       }
 
       // Read it back. A grant with no roles is a bridge with no lanes: the tenant org can see the project but none of
@@ -177,7 +194,7 @@ export function createZitadelProvisioner(): ProvisionerPort {
         projectId,
         roleKeys: ["platform_operator"],
       }).catch((cause) => {
-        if (!/already exists|409|Conflict/i.test(String(cause))) throw cause;
+        if (!isAlreadyExists(cause)) throw cause;
       });
       return { userId };
     },
@@ -217,7 +234,7 @@ export function createZitadelProvisioner(): ProvisionerPort {
         userId,
         roles: ["ORG_OWNER"],
       }).catch((cause) => {
-        if (!/already exists|409|Conflict|AlreadyExists/i.test(String(cause))) throw cause;
+        if (!isAlreadyExists(cause)) throw cause;
       });
       return { userId };
     },
@@ -284,12 +301,13 @@ export function createZitadelProvisioner(): ProvisionerPort {
           break;
         } catch (cause) {
           lastError = cause;
-          const message = String(cause);
-          if (/already exists|409|Conflict/i.test(message)) {
+          if (isAlreadyExists(cause)) {
             lastError = undefined;
             break;
           }
-          if (!/Project Grant not found/i.test(message)) break;
+          // Still prose, and only here: "Project Grant not found" is a transient read-after-write on a resource ZITADEL has just created, and the API exposes no
+          // typed code for it. Named in the register rather than dressed up as typed.
+          if (!/Project Grant not found/i.test(String(cause))) break;
           await new Promise((resolve) => setTimeout(resolve, 800));
         }
       }

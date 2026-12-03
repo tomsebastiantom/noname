@@ -7,9 +7,9 @@ Generated from `AUDIT-STATUS.json` by `scripts/build-work-queue.mts`; regenerate
 | | count |
 |---|---|
 | findings in the pack | 190 |
-| closed | **164** |
-| remaining rows | 26 |
-| of those: work items | **26** |
+| closed | **165** |
+| remaining rows | 25 |
+| of those: work items | **25** |
 | of those: owner decisions still open | **0** |
 
 Owner decisions are taken on the recorded recommendation (standing authorisation, 2026-12-01), so nothing waits here for a person.
@@ -30,40 +30,40 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 - [ ] **W-010 · `SRV-EX-11`** — the five lockstep step lists and the property-keyed step shape — a discriminated-union rewrite of a 778-line contract used by seeds and tests, taken as its own issue.
 - [ ] **W-011 · `SRV-ID-04`** — add `auth_provider` to `OrgSecretKind` and a `secretRef`-aware resolver, write the extract-and-store path, run the idempotent migration, scrub `document_ops` payloads, delete the inline fallback, and prove it with a login round-trip. Steps in `docs/2026-11-28/PLAN-DECIDED-WORK.md` §E.
 - [ ] **W-012 · `SRV-ID-05`** — the second half of the row — splitting **identity** from **authorization** (two ports, two services) rather than only separating factory from library.
-- [ ] **W-013 · `SRV-ID-08`** — the compensation envelope — an IdP org created before a later step fails is still live with no way to delete it (no `deleteOrg` on the port), and retry classification is still by error text (`/already exists|409|Conflict/i`), which is the root cause the finding names: the adapter cannot express a typed outcome.
-- [ ] **W-014 · `CLI-01`** — item (1), `paths`/`nav` on `LayoutDefault` with `ROUTE_TABLE` derived — **and the row's "install-blocked (§36)" note is stale**: offline workspace installs now work (this session added `react-dom` to `@noname/extensions` and types to match, 0 bytes downloaded), so what remains is the derivation itself, not permission to take the dependency. Item (3) belongs to CLI-02. Gates: workspace typecheck 0, biome 0, contracts 0, full su
-- [ ] **W-015 · `CLI-03`** — the integrity and origin parts of the finding belong to the extension host: a remote still executes in the platform origin, `manifest.private.url` is still loaded as a module (now only after the pack signature check added for EXT-02), and no CSP exists on the storefront HTML.
-- [ ] **W-016 · `CLI-05`** — the admin **component registry** is still static (`platform/registry.ts` spreads `adminComponents`), so admin components remain in the initial graph even though the view does not; splitting that needs the registry to be composed per surface, which is the finding's larger half.
-- [ ] **W-017 · `CLI-10`** — the title is still copied up — with a shared store the panel could write it, but moving ownership of the title is a UI decision about which component renders it.
-- [ ] **W-018 · `VER-03`** — RFC steps 1–2 and 4–5 are gated on the recorded trigger (the second vertical landing) and are not startable before it.
-- [ ] **W-019 · `VER-04`** — **no clause of the Fix is implemented.** `createCommerceContribution` returns a capability record, not a `VerticalManifest` (`{ id, capabilities, guards, machines, activityTypes, providerMappings, evidenceTypes, publicRoutes, permissions }`) read as one value by the six bootstrap sites (`:310`, `:311`, `:326–339`, `:345`, `:402`, `:406`, `:906`); `createCapabilityRegistry` (`registry.ts:47`) still takes `Record<string, Capabil
-- [ ] **W-020 · `VER-05`** — the type half — the vertical still re-declares `ProviderEventMapping` structurally (it cannot import `@noname/server`) and `Guard` inline, so the two definitions can drift until the shared-contract dependency exists (§43).
+- [ ] **W-013 · `CLI-01`** — item (1), `paths`/`nav` on `LayoutDefault` with `ROUTE_TABLE` derived — **and the row's "install-blocked (§36)" note is stale**: offline workspace installs now work (this session added `react-dom` to `@noname/extensions` and types to match, 0 bytes downloaded), so what remains is the derivation itself, not permission to take the dependency. Item (3) belongs to CLI-02. Gates: workspace typecheck 0, biome 0, contracts 0, full su
+- [ ] **W-014 · `CLI-03`** — the integrity and origin parts of the finding belong to the extension host: a remote still executes in the platform origin, `manifest.private.url` is still loaded as a module (now only after the pack signature check added for EXT-02), and no CSP exists on the storefront HTML.
+- [ ] **W-015 · `CLI-05`** — the admin **component registry** is still static (`platform/registry.ts` spreads `adminComponents`), so admin components remain in the initial graph even though the view does not; splitting that needs the registry to be composed per surface, which is the finding's larger half.
+- [ ] **W-016 · `CLI-10`** — the title is still copied up — with a shared store the panel could write it, but moving ownership of the title is a UI decision about which component renders it.
+- [ ] **W-017 · `VER-03`** — RFC steps 1–2 and 4–5 are gated on the recorded trigger (the second vertical landing) and are not startable before it.
+- [ ] **W-018 · `VER-04`** — **no clause of the Fix is implemented.** `createCommerceContribution` returns a capability record, not a `VerticalManifest` (`{ id, capabilities, guards, machines, activityTypes, providerMappings, evidenceTypes, publicRoutes, permissions }`) read as one value by the six bootstrap sites (`:310`, `:311`, `:326–339`, `:345`, `:402`, `:406`, `:906`); `createCapabilityRegistry` (`registry.ts:47`) still takes `Record<string, Capabil
+- [ ] **W-019 · `VER-05`** — the type half — the vertical still re-declares `ProviderEventMapping` structurally (it cannot import `@noname/server`) and `Guard` inline, so the two definitions can drift until the shared-contract dependency exists (§43).
+- [ ] **W-020 · `VER-06`** — `OrderSummary` as a contract in `@noname/contracts` consumed by `extensions/orders-admin-api.ts` — blocked on the same dependency rule (decision section 36). @noname/contracts is now a dependency of @noname/extensions. **Unblocked 2026-12-01** (owner authorised the install): the dependency was declared and linked from the local store with `pnpm install --offline` — 0 bytes downloaded, workspace typecheck green. The remainder i
 
-…then 6 more, by area below.
+…then 5 more, by area below.
 
 ## The same items grouped by area
 
 ### catalog + capabilities (1)
 
-- [ ] **W-023 · `CAT-04`** — the versioning half — the tenant pack is still single-slot with `version: 1` hardcoded by the worker, `manifest.private` still holds one entry, and the compiled pack builds its own catalog with no reference to `@noname/catalog`; that is a registration/versioning contract, i.e. design work rather than a list to fix.
+- [ ] **W-022 · `CAT-04`** — the versioning half — the tenant pack is still single-slot with `version: 1` hardcoded by the worker, `manifest.private` still holds one entry, and the compiled pack builds its own catalog with no reference to `@noname/catalog`; that is a registration/versioning contract, i.e. design work rather than a list to fix.
 
 ### client shell (5)
 
 - [ ] **W-001 · `CLI-09`** — Decided - Adopt `@noname/contracts` across all 203 client call sites in one round (big bang). One consistent boundary in a single reviewed change, accepting a large diff. The round must land the whole boundary — request/response types, the fetch wrappers typed against them, and the cast/literal ratchet moved down at the same time — because a half-migrated boundary is worse than either end state. Verified live in the browser af
-- [ ] **W-014 · `CLI-01`** — item (1), `paths`/`nav` on `LayoutDefault` with `ROUTE_TABLE` derived — **and the row's "install-blocked (§36)" note is stale**: offline workspace installs now work (this session added `react-dom` to `@noname/extensions` and types to match, 0 bytes downloaded), so what remains is the derivation itself, not permission to take the dependency. Item (3) belongs to CLI-02. Gates: workspace typecheck 0, biome 0, contracts 0, full su
-- [ ] **W-015 · `CLI-03`** — the integrity and origin parts of the finding belong to the extension host: a remote still executes in the platform origin, `manifest.private.url` is still loaded as a module (now only after the pack signature check added for EXT-02), and no CSP exists on the storefront HTML.
-- [ ] **W-016 · `CLI-05`** — the admin **component registry** is still static (`platform/registry.ts` spreads `adminComponents`), so admin components remain in the initial graph even though the view does not; splitting that needs the registry to be composed per surface, which is the finding's larger half.
-- [ ] **W-017 · `CLI-10`** — the title is still copied up — with a shared store the panel could write it, but moving ownership of the title is a UI decision about which component renders it.
+- [ ] **W-013 · `CLI-01`** — item (1), `paths`/`nav` on `LayoutDefault` with `ROUTE_TABLE` derived — **and the row's "install-blocked (§36)" note is stale**: offline workspace installs now work (this session added `react-dom` to `@noname/extensions` and types to match, 0 bytes downloaded), so what remains is the derivation itself, not permission to take the dependency. Item (3) belongs to CLI-02. Gates: workspace typecheck 0, biome 0, contracts 0, full su
+- [ ] **W-014 · `CLI-03`** — the integrity and origin parts of the finding belong to the extension host: a remote still executes in the platform origin, `manifest.private.url` is still loaded as a module (now only after the pack signature check added for EXT-02), and no CSP exists on the storefront HTML.
+- [ ] **W-015 · `CLI-05`** — the admin **component registry** is still static (`platform/registry.ts` spreads `adminComponents`), so admin components remain in the initial graph even though the view does not; splitting that needs the registry to be composed per surface, which is the finding's larger half.
+- [ ] **W-016 · `CLI-10`** — the title is still copied up — with a shared store the panel could write it, but moving ownership of the title is a UI decision about which component renders it.
 
 ### contracts + client boundary (1)
 
-- [ ] **W-024 · `CON-01`** — the finding is the **client** boundary — **91 cast sites and 140 `/api/` literals**, untouched again — plus the server deficits in auth (42), tenant-registry (15), forms (9), eval (8), integrations (8), tenant (7), webhooks (7), workflows (7), evidence (5), preview (4), capabilities (2), collab (2) and edge (2).
+- [ ] **W-023 · `CON-01`** — the finding is the **client** boundary — **91 cast sites and 140 `/api/` literals**, untouched again — plus the server deficits in auth (42), tenant-registry (15), forms (9), eval (8), integrations (8), tenant (7), webhooks (7), workflows (7), evidence (5), preview (4), capabilities (2), collab (2) and edge (2).
 
 ### extensions (1)
 
-- [ ] **W-025 · `EXT-02`** — bucket separation (infra), digest-addressed keys, adapter change (remove `publicUrl`, add `signedUrl`), authorised minting, and the tests for expiry, revoked-vs-unknown 404, digest keys and the absence of a public URL constructor. Steps in `docs/2026-11-28/PLAN-DECIDED-WORK.md` §M.
+- [ ] **W-024 · `EXT-02`** — bucket separation (infra), digest-addressed keys, adapter change (remove `publicUrl`, add `signedUrl`), authorised minting, and the tests for expiry, revoked-vs-unknown 404, digest keys and the absence of a public URL constructor. Steps in `docs/2026-11-28/PLAN-DECIDED-WORK.md` §M.
 
-### server (12)
+### server (11)
 
 - [ ] **W-002 · `SRV-CM-05`** — **Decided 2026-11-28 (owner): option (a), split inside the domain in two steps, boundary untouched.** §G step 2 continues. **`template/` is done (2026-12-01):** `resolveTemplateId`, `resolveChannels` and `readTriggerMap` moved out of `outbound.ts` — a file named after *sending* — into `template/index.ts`, where the policy has a home, with six unit tests. Channel resolution had none, so "which channels does this trigger go out 
 - [ ] **W-003 · `SRV-C-08`** — ** stage 4 only — `kernel/run` once §53 lands, and `kernel/runtime` after the rounds that touch it.
@@ -76,16 +76,15 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 - [ ] **W-010 · `SRV-EX-11`** — the five lockstep step lists and the property-keyed step shape — a discriminated-union rewrite of a 778-line contract used by seeds and tests, taken as its own issue.
 - [ ] **W-011 · `SRV-ID-04`** — add `auth_provider` to `OrgSecretKind` and a `secretRef`-aware resolver, write the extract-and-store path, run the idempotent migration, scrub `document_ops` payloads, delete the inline fallback, and prove it with a login round-trip. Steps in `docs/2026-11-28/PLAN-DECIDED-WORK.md` §E.
 - [ ] **W-012 · `SRV-ID-05`** — the second half of the row — splitting **identity** from **authorization** (two ports, two services) rather than only separating factory from library.
-- [ ] **W-013 · `SRV-ID-08`** — the compensation envelope — an IdP org created before a later step fails is still live with no way to delete it (no `deleteOrg` on the port), and retry classification is still by error text (`/already exists|409|Conflict/i`), which is the root cause the finding names: the adapter cannot express a typed outcome.
 
 ### verticals (5)
 
-- [ ] **W-018 · `VER-03`** — RFC steps 1–2 and 4–5 are gated on the recorded trigger (the second vertical landing) and are not startable before it.
-- [ ] **W-019 · `VER-04`** — **no clause of the Fix is implemented.** `createCommerceContribution` returns a capability record, not a `VerticalManifest` (`{ id, capabilities, guards, machines, activityTypes, providerMappings, evidenceTypes, publicRoutes, permissions }`) read as one value by the six bootstrap sites (`:310`, `:311`, `:326–339`, `:345`, `:402`, `:406`, `:906`); `createCapabilityRegistry` (`registry.ts:47`) still takes `Record<string, Capabil
-- [ ] **W-020 · `VER-05`** — the type half — the vertical still re-declares `ProviderEventMapping` structurally (it cannot import `@noname/server`) and `Guard` inline, so the two definitions can drift until the shared-contract dependency exists (§43).
-- [ ] **W-021 · `VER-06`** — `OrderSummary` as a contract in `@noname/contracts` consumed by `extensions/orders-admin-api.ts` — blocked on the same dependency rule (decision section 36). @noname/contracts is now a dependency of @noname/extensions. **Unblocked 2026-12-01** (owner authorised the install): the dependency was declared and linked from the local store with `pnpm install --offline` — 0 bytes downloaded, workspace typecheck green. The remainder i
-- [ ] **W-022 · `VER-08`** — (1) no injected `Clock` — the fallback is the persisted transition, so the seam the finding asks for does not exist as a type; (2) **parked (§52)**: `commerce.orders.search` still filters on `contextDateField: "paidAt"` while the summary displays `paidAt ?? instance.createdAt`, so the filter and the shown date disagree whenever a provider sends no event time. "Order date" is ambiguous between the payment instant, the persisted
+- [ ] **W-017 · `VER-03`** — RFC steps 1–2 and 4–5 are gated on the recorded trigger (the second vertical landing) and are not startable before it.
+- [ ] **W-018 · `VER-04`** — **no clause of the Fix is implemented.** `createCommerceContribution` returns a capability record, not a `VerticalManifest` (`{ id, capabilities, guards, machines, activityTypes, providerMappings, evidenceTypes, publicRoutes, permissions }`) read as one value by the six bootstrap sites (`:310`, `:311`, `:326–339`, `:345`, `:402`, `:406`, `:906`); `createCapabilityRegistry` (`registry.ts:47`) still takes `Record<string, Capabil
+- [ ] **W-019 · `VER-05`** — the type half — the vertical still re-declares `ProviderEventMapping` structurally (it cannot import `@noname/server`) and `Guard` inline, so the two definitions can drift until the shared-contract dependency exists (§43).
+- [ ] **W-020 · `VER-06`** — `OrderSummary` as a contract in `@noname/contracts` consumed by `extensions/orders-admin-api.ts` — blocked on the same dependency rule (decision section 36). @noname/contracts is now a dependency of @noname/extensions. **Unblocked 2026-12-01** (owner authorised the install): the dependency was declared and linked from the local store with `pnpm install --offline` — 0 bytes downloaded, workspace typecheck green. The remainder i
+- [ ] **W-021 · `VER-08`** — (1) no injected `Clock` — the fallback is the persisted transition, so the seam the finding asks for does not exist as a type; (2) **parked (§52)**: `commerce.orders.search` still filters on `contextDateField: "paidAt"` while the summary displays `paidAt ?? instance.createdAt`, so the filter and the shown date disagree whenever a provider sends no event time. "Order date" is ambiguous between the payment instant, the persisted
 
 ### workers + edge (1)
 
-- [ ] **W-026 · `WRK-01`** — SAFETY: Verified 2026-11-29: the literals are in the current tree (docker-compose, config, deploy overlay, seeding, init scripts, smoke) and in history (147b900). 13 docs redacted; runtime files untouched pending rotation (FINDINGS-STATUS §14). **Status note 2026-12-02:** the remaining work is an **owner-side operational action** — rotate the live credentials, then rewrite the literals in the runtime files (docker-compose, con
+- [ ] **W-025 · `WRK-01`** — SAFETY: Verified 2026-11-29: the literals are in the current tree (docker-compose, config, deploy overlay, seeding, init scripts, smoke) and in history (147b900). 13 docs redacted; runtime files untouched pending rotation (FINDINGS-STATUS §14). **Status note 2026-12-02:** the remaining work is an **owner-side operational action** — rotate the live credentials, then rewrite the literals in the runtime files (docker-compose, con

@@ -12,7 +12,15 @@ import type {
 import type { ProvisioningSteps } from "./schema";
 
 export type ProvisionerPort = {
-  ensureOrg(name: string): Promise<{ orgId: string }>;
+  /** `created` is false when the org already existed — compensation must never retire a tenant that predates the run. */
+  ensureOrg(name: string): Promise<{ orgId: string; created: boolean }>;
+  /**
+   * Retire an org this run created, when a later step fails (SRV-ID-08).
+   *
+   * Deactivation rather than deletion: ZITADEL's management API offers `_deactivate`, deletion is not always permitted, and a retired org can be recovered by an
+   * operator who sees a failed provisioning row. That is the point — the finding is that a half-provisioned org stayed **live** with no way to take it back.
+   */
+  retireOrg(orgId: string): Promise<{ retired: boolean }>;
   ensureHumanAdmin(input: { orgId: string; email: string }): Promise<{ userId: string }>;
   ensurePlatformOperator(input: { orgId: string; email: string }): Promise<{ userId: string }>;
   deactivateEvalAccount(input: {
@@ -125,7 +133,7 @@ export function createTenantProvisioningService(
           await enqueue(record.orgId);
         } else {
           // No queue configured (tests, scripts): run inline, still recording every step.
-          void run(record.orgId).catch(() => {});
+          void runWithCompensation(record.orgId).catch(() => {});
         }
       }
       return { record, created: !existing };
@@ -229,10 +237,55 @@ export function createTenantProvisioningService(
       });
     },
 
-    run: (orgId) => run(orgId),
+    run: (orgId) => runWithCompensation(orgId),
   };
 
-  async function run(orgId: string): Promise<ProvisioningRecord> {
+  /**
+   * Run the steps, then take back whatever the run created if it escapes with an error.
+   *
+   * Both entry points (the queue and the inline path used by tests and scripts) go through here, so compensation cannot be missing from one of them.
+   */
+  async function runWithCompensation(orgId: string): Promise<ProvisioningRecord> {
+    const state: RunState = { createdOrgId: null };
+    try {
+      return await run(orgId, state);
+    } catch (cause) {
+      if (state.createdOrgId) await retireCreatedOrg(orgId, state.createdOrgId);
+      throw cause;
+    }
+  }
+
+  /**
+   * Take back an org this run created, when a later step failed.
+   *
+   * Deactivation, not deletion: ZITADEL's management API offers `_deactivate`, and a retired org is recoverable by an operator looking at the failed row. The finding
+   * was that a half-provisioned org stayed live; leaving the row as the only trace, with the org still usable, is the state this removes.
+   *
+   * Best effort: the row already records why the run failed, and losing that to a compensation failure would be worse than a live org.
+   */
+  async function retireCreatedOrg(orgId: string, createdOrgId: string): Promise<void> {
+    const record = await store.get(orgId);
+    if (!record) return;
+    try {
+      const { retired } = (await provisioner?.retireOrg(createdOrgId)) ?? { retired: false };
+      if (retired) {
+        await store.update(orgId, {
+          lastError: `${record.lastError ?? "provisioning failed"}; retired the org this run created`,
+        });
+      }
+    } catch (cause) {
+      await store.update(orgId, {
+        lastError: `${record.lastError ?? "provisioning failed"}; retiring the org it created also failed: ${describeError(cause)}`,
+      });
+    }
+  }
+
+  /** What a run created, so a failed run can take it back (SRV-ID-08). */
+  type RunState = { createdOrgId: string | null };
+
+  async function run(orgId: string, state: RunState): Promise<ProvisioningRecord> {
+    // Compensation state (SRV-ID-08): an org created by this run, retired if a later step fails. Null when the org already existed.
+    state.createdOrgId = null;
     let record = await store.get(orgId);
     if (!record) throw new NotFoundError("Tenant provisioning", orgId);
 
@@ -268,6 +321,7 @@ export function createTenantProvisioningService(
     if (provisioner) {
       try {
         const org = await provisioner.ensureOrg(slugFromRecord(record));
+        if (org.created) state.createdOrgId = org.orgId;
         // The tenant's identity is the record's org id. If the IdP resolved a different org, granting its id would put
         // the eval credential on someone else's tenant, and "a failed row that does not describe reality" is worse than
         // a failed row that says why (SRV-ID-08).

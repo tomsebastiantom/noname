@@ -229,4 +229,45 @@ describe("provisioning identity steps (SRV-ID-08)", () => {
     expect(granted).toEqual(["org-new"]);
     expect(done.steps.identity?.status).toBe("done");
   });
+
+  it("retires the org it created when a later step fails (SRV-ID-08)", async () => {
+    const store = memoryStore();
+    const directory = { upsert: vi.fn(async () => {}) };
+    const provisioner = {
+      // This run creates the org, then the grant fails — the half-provisioned state the finding describes.
+      ensureOrg: vi.fn(async () => ({ orgId: "org-new", created: true })),
+      ensureProjectGrant: vi.fn(async () => {
+        throw new Error("grant failed");
+      }),
+      retireOrg: vi.fn(async () => ({ retired: true })),
+    };
+    const service = createTenantProvisioningService(store, directory, provisioner as never);
+
+    await store.create(input);
+    await expect(service.run("org-new")).rejects.toThrow(/grant failed/);
+
+    expect(provisioner.retireOrg).toHaveBeenCalledWith("org-new");
+    // The row says what happened, including that it was taken back.
+    expect(store.rows.get("org-new")?.lastError).toMatch(/retired the org this run created/);
+    expect(store.rows.get("org-new")?.state).toBe("failed");
+  });
+
+  it("does not retire an org that already existed before the run (SRV-ID-08)", async () => {
+    const store = memoryStore();
+    const directory = { upsert: vi.fn(async () => {}) };
+    const provisioner = {
+      ensureOrg: vi.fn(async () => ({ orgId: "org-new", created: false })),
+      ensureProjectGrant: vi.fn(async () => {
+        throw new Error("grant failed");
+      }),
+      retireOrg: vi.fn(async () => ({ retired: true })),
+    };
+    const service = createTenantProvisioningService(store, directory, provisioner as never);
+
+    await store.create(input);
+    await expect(service.run("org-new")).rejects.toThrow(/grant failed/);
+
+    // Retiring a pre-existing tenant because a later step failed would be worse than the failure.
+    expect(provisioner.retireOrg).not.toHaveBeenCalled();
+  });
 });
