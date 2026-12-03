@@ -7,12 +7,26 @@
  * no-op and an operator can see the version.
  *
  * Usage: `pnpm clickhouse:migrate` (requires CLICKHOUSE_URL and, in production, credentials).
+ *
+ * It lives under `packages/server/` because `@clickhouse/client` is that package's dependency — from the repo root the import cannot resolve, which is how the
+ * documented command came to be broken.
  */
+import "dotenv/config";
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { createClient } from "@clickhouse/client";
 
-const migrationsDir = join(process.cwd(), "packages/server/clickhouse/migrations");
+// Resolved from this file, not from the caller's cwd: the deploy Job runs it from /app, a developer from anywhere.
+const migrationsDir = join(dirname(fileURLToPath(import.meta.url)), "..", "clickhouse", "migrations");
+
+/** Drop `-- …` line comments, leaving the statements. Prose is not SQL, and a comment may contain a semicolon. */
+function stripSqlComments(sql: string): string {
+  return sql
+    .split("\n")
+    .filter((line) => !line.trimStart().startsWith("--"))
+    .join("\n");
+}
 const client = createClient({
   url: process.env.CLICKHOUSE_URL ?? "http://localhost:8123",
   username: process.env.CLICKHOUSE_USER ?? "noname",
@@ -42,11 +56,12 @@ if (pending.length === 0) {
   for (const name of pending) {
     const version = name.replace(/\.sql$/, "");
     const sql = readFileSync(join(migrationsDir, name), "utf8");
-    // Statements are separated by semicolons; ClickHouse's HTTP interface runs one command per request.
-    for (const statement of sql
+    // Comments are stripped before splitting: a migration may explain itself in prose, including prose that contains a semicolon, and none of that is SQL.
+    // Statements are then separated by semicolons, because ClickHouse's HTTP interface runs one command per request.
+    for (const statement of stripSqlComments(sql)
       .split(";")
       .map((part) => part.trim())
-      .filter((part) => part && !part.startsWith("--"))) {
+      .filter(Boolean)) {
       await client.command({ query: statement });
     }
     await client.insert({

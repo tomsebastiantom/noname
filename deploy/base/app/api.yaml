@@ -160,3 +160,32 @@ spec:
           workingDir: /app/packages/server
           envFrom:
             - secretRef: { name: noname-env }
+
+---
+# ClickHouse DDL, applied by a Job for the same reason as the Postgres one: ClickHouse has no transactional DDL, so boot-time DDL races between replicas
+# and turns a schema failure into a crash-looping pod instead of a failed deploy. This runs `scripts/clickhouse-migrate.mts`, which applies the versioned SQL
+# in packages/server/clickhouse/migrations and records each version in `schema_migrations`, so a re-run is a no-op and an operator can see what is applied.
+#
+# Ordering: the data plane must exist before the API reports ready against it. Apply this file and wait for both `migrate` Jobs to complete before rolling
+# the API out (see scripts/k8s-up.ps1).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: clickhouse-migrate
+  namespace: noname
+spec:
+  backoffLimit: 3
+  ttlSecondsAfterFinished: 3600
+  template:
+    spec:
+      restartPolicy: OnFailure
+      enableServiceLinks: false
+      containers:
+        - name: clickhouse-migrate
+          image: localhost/noname-api:dev
+          imagePullPolicy: IfNotPresent
+          # Runs from the repo root; the script resolves the migrations directory from its own location.
+          command: ["/app/node_modules/.bin/tsx", "packages/server/scripts/clickhouse-migrate.mts"]
+          workingDir: /app
+          envFrom:
+            - secretRef: { name: noname-env }
