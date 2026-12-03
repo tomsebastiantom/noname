@@ -1,3 +1,4 @@
+import { storeSlugFromHost } from "@noname/shared";
 import { extensionFetch } from "../shared/fetch";
 
 const STORAGE_TOKEN = "noname:access_token";
@@ -25,7 +26,9 @@ export async function getPublishableKey(force = false): Promise<string | null> {
   const cached = sessionStorage.getItem(PUBLISHABLE_KEY_KEY);
   if (cached && !force) return cached;
   if (force) sessionStorage.removeItem(PUBLISHABLE_KEY_KEY);
-  const slug = window.location.hostname.split(".")[0] ?? "";
+  // One implementation of "which tenant is this host" (SHD-02): the hand split turned `www`/`api`/`localhost` into slugs and dropped the port.
+  const slug = storeSlugFromHost(window.location.hostname);
+  if (!slug) return null;
   try {
     const res = await extensionFetch(`/api/tenants/${encodeURIComponent(slug)}/bootstrap`);
     const body = (await res.json()) as { data?: { publishableKey?: string | null } };
