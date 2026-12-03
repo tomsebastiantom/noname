@@ -3,6 +3,7 @@ import {
   commerceComponentSchemas,
   coreComponentSchemas,
 } from "@noname/catalog";
+import { isPageBlock } from "@noname/catalog/capabilities";
 import { describe, expect, it } from "vitest";
 import { PALETTE_EXCLUDED_TYPES } from "./editor-overrides";
 
@@ -34,5 +35,14 @@ describe("storefront palette exclusions", () => {
     // A palette that excluded a real block is the same drift in the other direction.
     expect(draggable).toContain("TextBase");
     expect(draggable).toContain("Hero");
+  });
+
+  it("derives the session-bound exclusions from the catalogue, not from a list", () => {
+    // CAT-07: these three were named by hand here; now the component declares pageBlock: false and the set derives from that.
+    for (const type of ["LoginForm", "AuthLayout", "MountAction"]) {
+      expect(isPageBlock(type)).toBe(false);
+      expect(PALETTE_EXCLUDED_TYPES.has(type)).toBe(true);
+    }
+    expect(isPageBlock("TextBase")).toBe(true);
   });
 });

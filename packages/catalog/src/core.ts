@@ -83,6 +83,7 @@ export const coreComponentSchemas = {
       showPasswordToggle: z.boolean().default(true),
       providerList: z.array(z.enum(["google", "github", "apple"])).default([]),
     }),
+    capabilities: { pageBlock: false },
     description: "Email/password sign-in form (ZITADEL behind the scenes)",
   },
   AuthLayout: {
@@ -92,6 +93,7 @@ export const coreComponentSchemas = {
       layout: z.enum(["centered", "split"]).default("centered"),
     }),
     slots: ["default"],
+    capabilities: { pageBlock: false },
     description: "Login page chrome — centered card or split brand panel",
   },
   MountAction: {
@@ -99,6 +101,7 @@ export const coreComponentSchemas = {
       action: z.string().min(1),
       params: z.record(z.string(), z.unknown()).nullable().optional(),
     }),
+    capabilities: { pageBlock: false },
     description: "Run a catalog action on mount (layout-declared data load)",
   },
   AccountNotificationsInbox: {

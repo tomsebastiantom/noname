@@ -1,17 +1,17 @@
-import { adminComponentSchemas } from "@noname/catalog";
+import { adminComponentSchemas, catalogComponentSchemas } from "@noname/catalog";
+import { isPageBlock } from "@noname/catalog/capabilities";
 
 /**
  * Not draggable in the storefront visual editor.
  *
  * The admin panels are derived from the catalogue rather than listed: an admin component that exists cannot be dragged
- * into a storefront, and adding one to the catalogue does not require remembering this file (CAT-04). The three below
- * are storefront components that are session-bound or app-level rather than page blocks, so they are excluded by name.
+ * into a storefront, and adding one to the catalogue does not require remembering this file (CAT-04). The storefront
+ * components are derived too (CAT-07): one that declares `capabilities.pageBlock: false` — session-bound or app-level
+ * rather than a page block — cannot be dragged into a page, so renaming it cannot silently make it draggable.
  */
-export const PALETTE_EXCLUDED_TYPES = new Set([
-  "MountAction",
-  "LoginForm",
-  "AuthLayout",
+export const PALETTE_EXCLUDED_TYPES = new Set<string>([
   ...Object.keys(adminComponentSchemas),
+  ...Object.keys(catalogComponentSchemas).filter((type) => !isPageBlock(type)),
 ]);
 
 export type EditorComponentOverride = {

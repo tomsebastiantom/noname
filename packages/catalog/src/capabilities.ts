@@ -44,3 +44,17 @@ export function propAliasesOf(type: string | null | undefined): Record<string, s
   )[type];
   return definition?.capabilities?.propAliases ?? {};
 }
+
+/**
+ * Whether this component can be placed in a page (CAT-07).
+ *
+ * `LoginForm`, `AuthLayout` and `MountAction` are session-bound or app-level rather than page blocks, so the editor's palette excluded them by name. Declared
+ * here, the exclusion follows the component instead of a list that a rename can stale.
+ */
+export function isPageBlock(type: string | null | undefined): boolean {
+  if (!type) return false;
+  const definition = (
+    catalogComponentSchemas as Record<string, { capabilities?: { pageBlock?: boolean } }>
+  )[type];
+  return definition?.capabilities?.pageBlock ?? true;
+}
