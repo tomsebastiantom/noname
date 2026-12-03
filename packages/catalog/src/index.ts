@@ -168,3 +168,26 @@ export function catalogActionProps(type: string): readonly string[] {
     | undefined;
   return entry?.actionProps ?? [];
 }
+
+/** A surface's slice of the catalogue, in merge order (later wins). */
+export type CatalogSchemaGroup = "renderer" | "core" | "commerce" | "admin" | "editor";
+
+const CATALOG_SCHEMA_GROUPS: Record<CatalogSchemaGroup, Record<string, unknown>> = {
+  renderer: shadcnComponentDefinitions as unknown as Record<string, unknown>,
+  core: coreComponentSchemas,
+  commerce: commerceComponentSchemas,
+  admin: adminComponentSchemas,
+  editor: editorComponentSchemas,
+};
+
+/**
+ * The schemas one surface renders, merged with the platform winning name conflicts (CAT-03).
+ *
+ * Scoped on purpose: a surface that asked for the whole catalogue would receive blocks it can never render — a storefront would get admin and editor schemas —
+ * which is how a block ends up validated against the wrong contract. Asking for groups makes that impossible rather than merely unlikely.
+ */
+export function catalogSchemasFor(groups: readonly CatalogSchemaGroup[]): Record<string, unknown> {
+  const merged: Record<string, unknown> = {};
+  for (const group of groups) Object.assign(merged, CATALOG_SCHEMA_GROUPS[group]);
+  return merged;
+}
