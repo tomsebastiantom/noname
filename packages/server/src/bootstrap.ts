@@ -19,7 +19,6 @@ import { createAIGenerationStorage } from "./domains/ai-generation/adapters/post
 import { createAnalyticsDomain } from "./domains/analytics";
 import {
   createClickHouseAnalyticsStorage,
-  getClickHouseReadiness,
   startClickHouseEnsure,
 } from "./domains/analytics/adapters/clickhouse";
 import { getAnalyticsQueue } from "./domains/analytics/queue";
@@ -93,7 +92,6 @@ import { orgTracingMiddleware } from "./platform/org-tracing";
 import { assertProductionSecrets } from "./platform/production-secrets";
 import { r2ConfigFromEnv } from "./platform/r2";
 import { redisCounter } from "./platform/redis-counter";
-import { getRedisFanoutStatus } from "./platform/redis-fanout-status";
 import { noteSwallowed } from "./platform/swallowed";
 import { zitadelAdminPat } from "./platform/zitadel-credentials";
 import { zitadelIssuer } from "./platform/zitadel-issuer";
@@ -191,21 +189,6 @@ export async function createApp(): Promise<Hono> {
     if (handled) return handled;
     console.error(err);
     return c.json({ error: "Internal server error" }, 500);
-  });
-  app.get("/health", (c) => {
-    // Always 200 — Redis fan-out degrading to single-instance mode doesn't mean this replica is
-    // unhealthy (it's still serving requests), so we don't want liveness probes restarting it.
-    // `redis` is for alerting/dashboards to poll and page on, not for the orchestrator to act on.
-    const { degraded, subsystems } = getRedisFanoutStatus();
-    // Same reasoning for analytics: ClickHouse being unreachable degrades event ingest, not
-    // request serving, so it is reported rather than treated as replica unhealthiness.
-    const ch = getClickHouseReadiness();
-    return c.json({
-      status: "ok",
-      version: "0.0.1",
-      redis: { degraded, subsystems },
-      analytics: { ready: ch.ready, attempts: ch.attempts, lastError: ch.lastError },
-    });
   });
 
   /** Readiness/metrics state: the probe is assigned once the pool exists, below. Until then the replica is correctly reported unready. */

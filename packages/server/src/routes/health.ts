@@ -5,6 +5,7 @@ import { recordDatabaseProbe, registry, renderMetrics } from "../platform/metric
 import type { ObservabilityInput } from "../platform/observability";
 import { buildReadiness } from "../platform/observability";
 import { getRedisFanoutStatus } from "../platform/redis-fanout-status";
+import { replicaRole } from "../platform/worker-runtime";
 
 /**
  * Mounts `/ready` and `/metrics`. Extracted from `bootstrap.ts` (SRV-C-01): the block needs a database probe and the observability readers, all of which are
@@ -36,6 +37,25 @@ export function mountHealthRoutes(
       now: Date.now(),
     };
   }
+
+  /**
+   * Liveness — always 200: neither a degraded fan-out nor an unreachable ClickHouse makes a replica unable to serve requests, and a probe that restarts it would
+   * be wrong. They are reported for alerting, not acted on by the orchestrator.
+   *
+   * Moved here from `bootstrap.ts`: the payload reads the same two status sources `/ready` already needs, and `bootstrap` should not grow for it.
+   */
+  app.get("/health", (c) => {
+    const { degraded, subsystems } = getRedisFanoutStatus();
+    const ch = getClickHouseReadiness();
+    return c.json({
+      status: "ok",
+      version: "0.0.1",
+      redis: { degraded, subsystems },
+      analytics: { ready: ch.ready, attempts: ch.attempts, lastError: ch.lastError },
+      // SRV-DO-12: what this replica is for, stated rather than inferred from which factories happened to start.
+      role: replicaRole(),
+    });
+  });
 
   /** Readiness — what an orchestrator may act on. Unlike `/health`, this can fail. */
   app.get("/ready", async (c) => {

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { workersEnabled } from "./worker-runtime";
+import { replicaRole, workersEnabled } from "./worker-runtime";
 
 /**
  * `SRV-C-10`: the worker gate defaults **off**, and the scheduler obeys it.
@@ -29,5 +29,28 @@ describe("worker gate", () => {
     expect(workersEnabled()).toBe(false);
 
     vi.unstubAllEnvs();
+  });
+});
+
+describe("replica role", () => {
+  it("prefers WORKER_ROLE, which is the explicit statement", () => {
+    // SRV-DO-12: both deployments set RUN_WORKERS today; WORKER_ROLE names the role directly and wins.
+    expect(replicaRole({ WORKER_ROLE: "api", RUN_WORKERS: "true" } as NodeJS.ProcessEnv)).toBe(
+      "api",
+    );
+    expect(replicaRole({ WORKER_ROLE: "worker" } as NodeJS.ProcessEnv)).toBe("worker");
+    expect(replicaRole({ WORKER_ROLE: "all" } as NodeJS.ProcessEnv)).toBe("all");
+  });
+
+  it("falls back to RUN_WORKERS, so an existing environment keeps its meaning", () => {
+    expect(replicaRole({ RUN_WORKERS: "true" } as NodeJS.ProcessEnv)).toBe("worker");
+    expect(replicaRole({} as NodeJS.ProcessEnv)).toBe("api");
+  });
+
+  it("refuses an unrecognised role instead of silently becoming an API replica", () => {
+    // A typo here would leave a worker replica that never drains a queue.
+    expect(() => replicaRole({ WORKER_ROLE: "workers" } as NodeJS.ProcessEnv)).toThrow(
+      /WORKER_ROLE must be/,
+    );
   });
 });
