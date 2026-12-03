@@ -1,0 +1,1 @@
+CREATE INDEX "agent_tasks_org_created" ON "agent_tasks" USING btree ("org_id","created_at");

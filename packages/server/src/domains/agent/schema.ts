@@ -75,6 +75,8 @@ export const agentTasks = pgTable(
     /** "which runs have gone quiet" is the reclaim query. */
     staleRuns: index("agent_tasks_status_heartbeat").on(t.status, t.heartbeatAt),
     tenantType: index("agent_tasks_tenant_type").on(t.orgId, t.type),
+    /** The spend aggregate: sum(tokens) for one org since a period start (SRV-EX-09). */
+    orgCreated: index("agent_tasks_org_created").on(t.orgId, t.created_at),
   }),
 );
 

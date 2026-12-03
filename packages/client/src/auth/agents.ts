@@ -70,6 +70,8 @@ export interface AgentTask {
   error: string | null;
   model: string | null;
   tokens: number | null;
+  /** How the spend policy judged this run (SRV-EX-09); null before it ran. */
+  usageBudgetState?: "ok" | "warned" | "blocked" | "stopped" | null;
   registeredAgentId: string | null;
   createdBy: TaskAuditRecord | null;
   approvedBy: TaskAuditRecord | null;

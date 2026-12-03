@@ -50,9 +50,17 @@ export function taskColumns({
         // The shared run vocabulary (SRV-EX-01): the domain's own word stays in the API, the surface shows what it means.
         const status: RunStatus = mapAgentTaskStatus(row.status);
         return (
-          <Badge variant={badgeVariantForRunStatus(status)} title={row.status}>
-            {status}
-          </Badge>
+          <span className="inline-flex items-center gap-2">
+            <Badge variant={badgeVariantForRunStatus(status)} title={row.status}>
+              {status}
+            </Badge>
+            {row.usageBudgetState && row.usageBudgetState !== "ok" ? (
+              // The budget's judgement on this run: stopped by the ceiling, or the org crossed a threshold (SRV-EX-09).
+              <Badge variant={row.usageBudgetState === "stopped" ? "muted" : "outline"}>
+                {row.usageBudgetState}
+              </Badge>
+            ) : null}
+          </span>
         );
       },
     },
