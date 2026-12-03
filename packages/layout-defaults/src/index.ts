@@ -53,7 +53,11 @@ export { type LayoutSpecValidation, validateLayoutSpec } from "./validate-spec";
 
 export type LayoutOwner = "product" | "tenant";
 export type LayoutSurface = "tenant" | "platform";
-export type LayoutRenderAs = "standalone" | "shell" | "panel" | "editor";
+
+// One home (CON-05): the union is the contract's. Imported for local use and re-exported so callers keep the same import path.
+import type { LayoutRenderAs } from "@noname/contracts";
+
+export type { LayoutRenderAs };
 
 export interface LayoutDefault {
   key: string;

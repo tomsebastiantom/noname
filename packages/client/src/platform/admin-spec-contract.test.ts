@@ -36,12 +36,9 @@ describe("contract declarations have one home", () => {
       if ((cause as { status?: number }).status !== 1) throw cause;
     }
 
-    // Packages that cannot import the contract (no dependency yet) keep a local copy until they can;
-    // everything else must import it. Removing these entries is part of adopting contracts package-wide.
-    const allowed = new Set([
-      "packages/layout-defaults/src/index.ts",
-      "packages/eval/src/checks/routes.ts",
-    ]);
+    // Empty on purpose (CON-02, CON-05): both former copies are gone — layout-defaults re-exports the contract union, and eval's lenient probe type is now
+    // named for what it is rather than shadowing a contract name. A new local copy fails here.
+    const allowed = new Set<string>([]);
     const offenders = output
       .split("\n")
       .filter(Boolean)

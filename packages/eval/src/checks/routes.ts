@@ -23,7 +23,8 @@ type PageTreeResponse = {
   };
 };
 
-type EdgeSchemaResponse = {
+/** A lenient shape for probing an untrusted response: every field optional, so a malformed body is a finding rather than a type error (CON-02). */
+type EdgeSchemaProbe = {
   data?: {
     templateName?: string;
     layout?: {
@@ -46,7 +47,7 @@ type LayoutRecord = {
 type LayoutsResponse = { data?: LayoutRecord[] };
 
 /** Identity of a resolved page: the template plus the shape of its element tree. */
-function signatureOf(response: EdgeSchemaResponse): string {
+function signatureOf(response: EdgeSchemaProbe): string {
   const template = response.data?.templateName ?? "(none)";
   const elementKeys = Object.keys(response.data?.layout?.elements ?? {}).sort();
   return `${template}|${elementKeys.join(",")}`;
@@ -181,7 +182,7 @@ const routes: Check["run"] = async (ctx) => {
   // Measure the fallback rather than assuming it: a route that cannot exist tells us what the edge
   // serves for a miss.
   const probeRoute = `/_eval_probe_${Date.now().toString(36)}`;
-  const probe = await ctx.client.getJson<EdgeSchemaResponse>(
+  const probe = await ctx.client.getJson<EdgeSchemaProbe>(
     `/api/edge/schema/${encodeURIComponent(ctx.tenantSlug)}?url=${encodeURIComponent(probeRoute)}`,
   );
   const fallbackSignature = probe.ok ? signatureOf(probe.data) : null;
@@ -235,7 +236,7 @@ const routes: Check["run"] = async (ctx) => {
 
   for (const { route, pageId } of changedRoutes) {
     const start = results.length;
-    const response = await ctx.client.getJson<EdgeSchemaResponse>(
+    const response = await ctx.client.getJson<EdgeSchemaProbe>(
       `/api/edge/schema/${encodeURIComponent(ctx.tenantSlug)}?url=${encodeURIComponent(route)}`,
     );
 
