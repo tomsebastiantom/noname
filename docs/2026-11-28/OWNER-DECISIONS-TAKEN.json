@@ -180,6 +180,14 @@
       "detail": "Measured, not assumed. ACTION_PERMISSIONS holds 23 platform actions (tenant provisioning, schedules, layout/content publishing, flags, team users); actionContracts holds 6 commerce actions (checkout, order reads, cancel/fulfil/refund). No name is shared, and none should be: the first is the projection's strip-list for platform surfaces, the second is the client-to-capability wiring table for the storefront. Merging them would put commerce actions into a platform permission table whose consumers never see a storefront spec, and would make the projection strip storefront actions it should pass through. Precedent for separate registries per surface: Zanzibar/Keto style systems keep one relation namespace per resource family, and OPA/OpenFGA bundles usually split policy per surface for the same reason. Cost accepted: two tables must be read together when a new action is added.",
       "ownerDecision": false,
       "standingAuthorisation": "2026-12-01"
+    },
+    {
+      "id": "CAT-03-editor-order",
+      "date": "2026-12-02",
+      "decision": "The editor keeps its current spread order (editor-local schemas first, the catalogue's renderer slice last) instead of inheriting the catalogue's platform-wins rule.",
+      "detail": "Measured before deciding: the editor's schemas come from client ./schemas/components, not from a catalogue group, and no test pins a name conflict between them and the renderer, so flipping the order would change which definition wins with nothing to prove the new one is right. Behaviour is preserved, the direct shadcn import is gone (it now asks the catalogue for the renderer slice), and the inconsistency is recorded so that folding the editor's local schemas into a catalogue `editor` group can settle it deliberately. Cost accepted: two surfaces order conflicts differently until that fold, which the vocabulary test makes visible rather than silent.",
+      "ownerDecision": false,
+      "standingAuthorisation": "2026-12-01"
     }
   ],
   "standingPolicy": {

@@ -2,7 +2,7 @@ import { defineCatalog } from "@json-render/core";
 import { defineRegistry } from "@json-render/react";
 import { schema } from "@json-render/react/schema";
 import { shadcnComponents } from "@json-render/shadcn";
-import { shadcnComponentDefinitions } from "@json-render/shadcn/catalog";
+import { catalogSchemasFor } from "@noname/catalog";
 import {
   EditorCanvasSlot,
   EditorLayerTreeSlot,
@@ -23,7 +23,8 @@ export { VisualEditorShell } from "./components/shell/VisualEditorShell";
 import { editorActionHandlers } from "./actions";
 
 const editorCatalog = defineCatalog(schema, {
-  components: { ...editorComponentSchemas, ...shadcnComponentDefinitions },
+  // Editor-local schemas first, the catalogue's renderer slice last: the current precedence is preserved (CAT-03 records it as an open inconsistency).
+  components: { ...editorComponentSchemas, ...catalogSchemasFor(["renderer"]) },
   actions: editorActionSchemas,
 });
 

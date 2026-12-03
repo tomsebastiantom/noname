@@ -7,9 +7,9 @@ Generated from `AUDIT-STATUS.json` by `scripts/build-work-queue.mts`; regenerate
 | | count |
 |---|---|
 | findings in the pack | 190 |
-| closed | **145** |
-| remaining rows | 45 |
-| of those: work items | **45** |
+| closed | **146** |
+| remaining rows | 44 |
+| of those: work items | **44** |
 | of those: owner decisions still open | **0** |
 
 Owner decisions are taken on the recorded recommendation (standing authorisation, 2026-12-01), so nothing waits here for a person.
@@ -39,49 +39,48 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 - [ ] **W-019 · `SRV-ID-05`** — the second half of the row — splitting **identity** from **authorization** (two ports, two services) rather than only separating factory from library.
 - [ ] **W-020 · `SRV-ID-08`** — the compensation envelope — an IdP org created before a later step fails is still live with no way to delete it (no `deleteOrg` on the port), and retry classification is still by error text (`/already exists|409|Conflict/i`), which is the root cause the finding names: the adapter cannot express a typed outcome.
 
-…then 25 more, by area below.
+…then 24 more, by area below.
 
 ## The same items grouped by area
 
 ### auth + identity (1)
 
-- [ ] **W-043 · `AUTH-02`** — the model is still subtractive — a new platform-only permission is auto-granted until someone adds it to `PLATFORM_ONLY_PERMISSIONS`. Inverting it to an explicit grant list changes every seeded role, so it is its own change.
+- [ ] **W-042 · `AUTH-02`** — the model is still subtractive — a new platform-only permission is auto-granted until someone adds it to `PLATFORM_ONLY_PERMISSIONS`. Inverting it to an explicit grant list changes every seeded role, so it is its own change.
 
-### catalog + capabilities (5)
+### catalog + capabilities (4)
 
-- [ ] **W-021 · `CAT-02`** — the other 20 hand-written prop declarations (9 inline `ComponentCtx<{…}>` and 11 named `*Props`) still restate their schemas; converting them is mechanical but wide, and the guard that would catch a new hand-written copy does not exist yet. Correction (round 212): the client's hand-written Hero/ProductCard schema file that this round deleted was itself unreachable (CAT-09) — so two of the three copies the finding counted were 
-- [ ] **W-022 · `CAT-03`** — convert the two render-catalog sites to the helper and decide the editor's group list, then the row is done.
-- [ ] **W-023 · `CAT-04`** — the versioning half — the tenant pack is still single-slot with `version: 1` hardcoded by the worker, `manifest.private` still holds one entry, and the compiled pack builds its own catalog with no reference to `@noname/catalog`; that is a registration/versioning contract, i.e. design work rather than a list to fix.
-- [ ] **W-024 · `CAT-06`** — only 1 of 63 components parses its props at render, so a stored block that omits a defaulted prop still renders `undefined` — closing that needs the shared renderer wrapper and the write gate calling one `parseProps`, which is the finding's larger half.
-- [ ] **W-025 · `CAT-07`** — the other ten of the thirteen sites — `AdminShell` nav filtering and the `AdminHome` link case in `filter-spec.ts`, the `TextBase` rename shim in `normalize-layout-spec.ts`, the `MountAction`/`StackBase`/`AdminShell` chrome walk in `admin-layout.ts`, the `VisualEditorShell` label lookup, `Pagination` precedence in `catalog-loader.ts`, the `LoginForm`/`AuthLayout` branding keys in `login-branding.ts` and the non-draggable list 
+- [ ] **W-030 · `CAT-02`** — the other 20 hand-written prop declarations (9 inline `ComponentCtx<{…}>` and 11 named `*Props`) still restate their schemas; converting them is mechanical but wide, and the guard that would catch a new hand-written copy does not exist yet. Correction (round 212): the client's hand-written Hero/ProductCard schema file that this round deleted was itself unreachable (CAT-09) — so two of the three copies the finding counted were 
+- [ ] **W-031 · `CAT-04`** — the versioning half — the tenant pack is still single-slot with `version: 1` hardcoded by the worker, `manifest.private` still holds one entry, and the compiled pack builds its own catalog with no reference to `@noname/catalog`; that is a registration/versioning contract, i.e. design work rather than a list to fix.
+- [ ] **W-032 · `CAT-06`** — only 1 of 63 components parses its props at render, so a stored block that omits a defaulted prop still renders `undefined` — closing that needs the shared renderer wrapper and the write gate calling one `parseProps`, which is the finding's larger half.
+- [ ] **W-033 · `CAT-07`** — the other ten of the thirteen sites — `AdminShell` nav filtering and the `AdminHome` link case in `filter-spec.ts`, the `TextBase` rename shim in `normalize-layout-spec.ts`, the `MountAction`/`StackBase`/`AdminShell` chrome walk in `admin-layout.ts`, the `VisualEditorShell` label lookup, `Pagination` precedence in `catalog-loader.ts`, the `LoginForm`/`AuthLayout` branding keys in `login-branding.ts` and the non-draggable list 
 
 ### client shell (5)
 
 - [ ] **W-001 · `CLI-09`** — Decided - Adopt `@noname/contracts` across all 203 client call sites in one round (big bang). One consistent boundary in a single reviewed change, accepting a large diff. The round must land the whole boundary — request/response types, the fetch wrappers typed against them, and the cast/literal ratchet moved down at the same time — because a half-migrated boundary is worse than either end state. Verified live in the browser af
-- [ ] **W-026 · `CLI-01`** — (1) add `paths?: readonly string[]` and `nav?: { id, group, order }` to `LayoutDefault` and derive `ROUTE_TABLE` from it, which needs `@noname/client` to depend on `@noname/layout-defaults` (install-blocked, §36); (2) the second drift the finding verified is still live — `/admin/settings/auth` resolves to template `admin_dashboard` while its path says `auth`, and there is no `admin_auth` layout key, so that URL renders another
-- [ ] **W-027 · `CLI-03`** — the integrity and origin parts of the finding belong to the extension host: a remote still executes in the platform origin, `manifest.private.url` is still loaded as a module (now only after the pack signature check added for EXT-02), and no CSP exists on the storefront HTML.
-- [ ] **W-028 · `CLI-05`** — the admin **component registry** is still static (`platform/registry.ts` spreads `adminComponents`), so admin components remain in the initial graph even though the view does not; splitting that needs the registry to be composed per surface, which is the finding's larger half.
-- [ ] **W-029 · `CLI-10`** — the title is still copied up — with a shared store the panel could write it, but moving ownership of the title is a UI decision about which component renders it.
+- [ ] **W-021 · `CLI-01`** — (1) add `paths?: readonly string[]` and `nav?: { id, group, order }` to `LayoutDefault` and derive `ROUTE_TABLE` from it, which needs `@noname/client` to depend on `@noname/layout-defaults` (install-blocked, §36); (2) the second drift the finding verified is still live — `/admin/settings/auth` resolves to template `admin_dashboard` while its path says `auth`, and there is no `admin_auth` layout key, so that URL renders another
+- [ ] **W-022 · `CLI-03`** — the integrity and origin parts of the finding belong to the extension host: a remote still executes in the platform origin, `manifest.private.url` is still loaded as a module (now only after the pack signature check added for EXT-02), and no CSP exists on the storefront HTML.
+- [ ] **W-023 · `CLI-05`** — the admin **component registry** is still static (`platform/registry.ts` spreads `adminComponents`), so admin components remain in the initial graph even though the view does not; splitting that needs the registry to be composed per surface, which is the finding's larger half.
+- [ ] **W-024 · `CLI-10`** — the title is still copied up — with a shared store the panel could write it, but moving ownership of the title is a UI decision about which component renders it.
 
 ### contracts + client boundary (1)
 
-- [ ] **W-044 · `CON-01`** — the finding is the **client** boundary — **91 cast sites and 140 `/api/` literals**, untouched again — plus the server deficits in auth (42), tenant-registry (15), forms (9), eval (8), integrations (8), tenant (7), webhooks (7), workflows (7), evidence (5), preview (4), capabilities (2), collab (2) and edge (2).
+- [ ] **W-043 · `CON-01`** — the finding is the **client** boundary — **91 cast sites and 140 `/api/` literals**, untouched again — plus the server deficits in auth (42), tenant-registry (15), forms (9), eval (8), integrations (8), tenant (7), webhooks (7), workflows (7), evidence (5), preview (4), capabilities (2), collab (2) and edge (2).
 
 ### eval (1)
 
-- [ ] **W-045 · `EVAL-08`** — enforce `kubernetes`/`agent` in production and reject `token`/`approle`; delete the per-org AppRole env map and its cache; add `serviceAccountName: noname-eval` to the app Deployment (browser pool keeps `automountServiceAccountToken: false`); tests for a missing key (`VaultSecretNotFoundError`), the production mode guard, and the identity-based read. See `docs/2026-11-28/ADR-EVAL-WORKLOAD-IDENTITY.md`. This is now code work, n
+- [ ] **W-044 · `EVAL-08`** — enforce `kubernetes`/`agent` in production and reject `token`/`approle`; delete the per-org AppRole env map and its cache; add `serviceAccountName: noname-eval` to the app Deployment (browser pool keeps `automountServiceAccountToken: false`); tests for a missing key (`VaultSecretNotFoundError`), the production mode guard, and the identity-based read. See `docs/2026-11-28/ADR-EVAL-WORKLOAD-IDENTITY.md`. This is now code work, n
 
 ### extensions (4)
 
-- [ ] **W-035 · `EXT-01`** — Decided - option (c) only — tenant bundles stay disabled. Option (b) is NOT decided. The only thing settled is today's state: packs are off behind `ENABLE_TENANT_BUNDLES` (default off), so `manifest.private` is not emitted and no tenant-authored code executes in the platform origin. The trade is explicit — the capability is withdrawn until a real boundary exists, and it has no verified external user today (only first-party dem
-- [ ] **W-036 · `EXT-02`** — bucket separation (infra), digest-addressed keys, adapter change (remove `publicUrl`, add `signedUrl`), authorised minting, and the tests for expiry, revoked-vs-unknown 404, digest keys and the absence of a public URL constructor. Steps in `docs/2026-11-28/PLAN-DECIDED-WORK.md` §M.
-- [ ] **W-037 · `EXT-06`** — nothing on this row — certification passes at 18/18.
-- [ ] **W-038 · `EXT-12`** — rendering, checkout and lifecycle wiring are still untested — the finding's rendering tests depend on the extension host (EXT-01, parked §40).
+- [ ] **W-034 · `EXT-01`** — Decided - option (c) only — tenant bundles stay disabled. Option (b) is NOT decided. The only thing settled is today's state: packs are off behind `ENABLE_TENANT_BUNDLES` (default off), so `manifest.private` is not emitted and no tenant-authored code executes in the platform origin. The trade is explicit — the capability is withdrawn until a real boundary exists, and it has no verified external user today (only first-party dem
+- [ ] **W-035 · `EXT-02`** — bucket separation (infra), digest-addressed keys, adapter change (remove `publicUrl`, add `signedUrl`), authorised minting, and the tests for expiry, revoked-vs-unknown 404, digest keys and the absence of a public URL constructor. Steps in `docs/2026-11-28/PLAN-DECIDED-WORK.md` §M.
+- [ ] **W-036 · `EXT-06`** — nothing on this row — certification passes at 18/18.
+- [ ] **W-037 · `EXT-12`** — rendering, checkout and lifecycle wiring are still untested — the finding's rendering tests depend on the extension host (EXT-01, parked §40).
 
 ### seeding (2)
 
-- [ ] **W-039 · `SEED-05`** — nine helpers in the platform profile and the commerce profile's `publishCommerceLayout` still hand-roll the same procedure, and the second helper shape (`upsertLayout(..., { skipIfExists })`) has not been folded in — converting them is mechanical per helper but each has its own matcher to declare.
-- [ ] **W-040 · `SEED-06`** — the org id is still a module constant inside the profiles for their dozens of internal uses, so the context org reaches the entry check but not every call; and the catalog hashes are still fabricated (`demo`, `commerce-demo`), which needs a decision about what a seeded release's hash should be.
+- [ ] **W-038 · `SEED-05`** — nine helpers in the platform profile and the commerce profile's `publishCommerceLayout` still hand-roll the same procedure, and the second helper shape (`upsertLayout(..., { skipIfExists })`) has not been folded in — converting them is mechanical per helper but each has its own matcher to declare.
+- [ ] **W-039 · `SEED-06`** — the org id is still a module constant inside the profiles for their dozens of internal uses, so the context org reaches the entry check but not every call; and the catalog hashes are still fabricated (`demo`, `commerce-demo`), which needs a decision about what a seeded release's hash should be.
 
 ### server (19)
 
@@ -107,13 +106,13 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 
 ### verticals (5)
 
-- [ ] **W-030 · `VER-03`** — RFC steps 1–2 and 4–5 are gated on the recorded trigger (the second vertical landing) and are not startable before it.
-- [ ] **W-031 · `VER-04`** — **no clause of the Fix is implemented.** `createCommerceContribution` returns a capability record, not a `VerticalManifest` (`{ id, capabilities, guards, machines, activityTypes, providerMappings, evidenceTypes, publicRoutes, permissions }`) read as one value by the six bootstrap sites (`:310`, `:311`, `:326–339`, `:345`, `:402`, `:406`, `:906`); `createCapabilityRegistry` (`registry.ts:47`) still takes `Record<string, Capabil
-- [ ] **W-032 · `VER-05`** — the type half — the vertical still re-declares `ProviderEventMapping` structurally (it cannot import `@noname/server`) and `Guard` inline, so the two definitions can drift until the shared-contract dependency exists (§43).
-- [ ] **W-033 · `VER-06`** — `OrderSummary` as a contract in `@noname/contracts` consumed by `extensions/orders-admin-api.ts` — blocked on the same dependency rule (decision section 36). @noname/contracts is now a dependency of @noname/extensions. **Unblocked 2026-12-01** (owner authorised the install): the dependency was declared and linked from the local store with `pnpm install --offline` — 0 bytes downloaded, workspace typecheck green. The remainder i
-- [ ] **W-034 · `VER-08`** — (1) no injected `Clock` — the fallback is the persisted transition, so the seam the finding asks for does not exist as a type; (2) **parked (§52)**: `commerce.orders.search` still filters on `contextDateField: "paidAt"` while the summary displays `paidAt ?? instance.createdAt`, so the filter and the shown date disagree whenever a provider sends no event time. "Order date" is ambiguous between the payment instant, the persisted
+- [ ] **W-025 · `VER-03`** — RFC steps 1–2 and 4–5 are gated on the recorded trigger (the second vertical landing) and are not startable before it.
+- [ ] **W-026 · `VER-04`** — **no clause of the Fix is implemented.** `createCommerceContribution` returns a capability record, not a `VerticalManifest` (`{ id, capabilities, guards, machines, activityTypes, providerMappings, evidenceTypes, publicRoutes, permissions }`) read as one value by the six bootstrap sites (`:310`, `:311`, `:326–339`, `:345`, `:402`, `:406`, `:906`); `createCapabilityRegistry` (`registry.ts:47`) still takes `Record<string, Capabil
+- [ ] **W-027 · `VER-05`** — the type half — the vertical still re-declares `ProviderEventMapping` structurally (it cannot import `@noname/server`) and `Guard` inline, so the two definitions can drift until the shared-contract dependency exists (§43).
+- [ ] **W-028 · `VER-06`** — `OrderSummary` as a contract in `@noname/contracts` consumed by `extensions/orders-admin-api.ts` — blocked on the same dependency rule (decision section 36). @noname/contracts is now a dependency of @noname/extensions. **Unblocked 2026-12-01** (owner authorised the install): the dependency was declared and linked from the local store with `pnpm install --offline` — 0 bytes downloaded, workspace typecheck green. The remainder i
+- [ ] **W-029 · `VER-08`** — (1) no injected `Clock` — the fallback is the persisted transition, so the seam the finding asks for does not exist as a type; (2) **parked (§52)**: `commerce.orders.search` still filters on `contextDateField: "paidAt"` while the summary displays `paidAt ?? instance.createdAt`, so the filter and the shown date disagree whenever a provider sends no event time. "Order date" is ambiguous between the payment instant, the persisted
 
 ### workers + edge (2)
 
-- [ ] **W-041 · `WRK-01`** — SAFETY: Verified 2026-11-29: the literals are in the current tree (docker-compose, config, deploy overlay, seeding, init scripts, smoke) and in history (147b900). 13 docs redacted; runtime files untouched pending rotation (FINDINGS-STATUS §14). **Status note 2026-12-02:** the remaining work is an **owner-side operational action** — rotate the live credentials, then rewrite the literals in the runtime files (docker-compose, con
-- [ ] **W-042 · `WRK-10`** — no span is emitted (the worker has no OpenTelemetry SDK, and adding one is blocked by the no-install rule). the OpenTelemetry SDK is now a dependency of @noname/workers (SDK, trace-base and api at the server's versions). **Unblocked 2026-12-01** (owner authorised the install): the dependency was declared and linked from the local store with `pnpm install --offline` — 0 bytes downloaded, workspace typecheck green. The remainder
+- [ ] **W-040 · `WRK-01`** — SAFETY: Verified 2026-11-29: the literals are in the current tree (docker-compose, config, deploy overlay, seeding, init scripts, smoke) and in history (147b900). 13 docs redacted; runtime files untouched pending rotation (FINDINGS-STATUS §14). **Status note 2026-12-02:** the remaining work is an **owner-side operational action** — rotate the live credentials, then rewrite the literals in the runtime files (docker-compose, con
+- [ ] **W-041 · `WRK-10`** — no span is emitted (the worker has no OpenTelemetry SDK, and adding one is blocked by the no-install rule). the OpenTelemetry SDK is now a dependency of @noname/workers (SDK, trace-base and api at the server's versions). **Unblocked 2026-12-01** (owner authorised the install): the dependency was declared and linked from the local store with `pnpm install --offline` — 0 bytes downloaded, workspace typecheck green. The remainder
