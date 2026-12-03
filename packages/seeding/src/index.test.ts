@@ -88,4 +88,56 @@ describe("seeding public surface", () => {
     // that nothing calls invites a caller to depend on behaviour no path exercises.
     expect("deterministicSeedId" in module).toBe(false);
   });
+
+  it("skips steps a previous run completed, and still satisfies dependants", async () => {
+    const calls: string[] = [];
+    const context = createSeedContext({
+      profile: "full",
+      runId: "test-run-2",
+      now: new Date("2026-09-14T00:00:00.000Z"),
+    });
+
+    const result = await runSeedProfile({
+      profile: "full",
+      context,
+      skip: ["platform"],
+      steps: [
+        {
+          id: "commerce",
+          dependsOn: ["platform"],
+          run: async () => {
+            calls.push("commerce");
+          },
+        },
+        {
+          id: "platform",
+          run: async () => {
+            calls.push("platform");
+          },
+        },
+      ],
+    });
+
+    // The dependent step ran because its dependency was satisfied; the skipped step never executed.
+    expect(calls).toEqual(["commerce"]);
+    // Both are reported as completed, so the ledger does not make the next run redo the skipped one.
+    expect(result.steps.map((step) => step.id).sort()).toEqual(["commerce", "platform"]);
+  });
+
+  it("runs everything when nothing is skipped", async () => {
+    const calls: string[] = [];
+    const context = createSeedContext({
+      profile: "platform",
+      runId: "test-run-3",
+      now: new Date("2026-09-14T00:00:00.000Z"),
+    });
+
+    await runSeedProfile({
+      profile: "platform",
+      context,
+      steps: [{ id: "platform", run: async () => calls.push("platform") }],
+    });
+
+    expect(calls).toEqual(["platform"]);
+  });
 });

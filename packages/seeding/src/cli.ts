@@ -35,9 +35,25 @@ const ledger = process.env.DATABASE_URL
   ? createSeedRunLedger(createDatabase(process.env.DATABASE_URL))
   : null;
 
+// SEED-02: a re-run skips what the previous run completed, unless explicitly forced.
+const force = process.argv.includes("--force") || process.env.SEED_FORCE === "1";
+let alreadyCompleted: string[] = [];
+
 if (ledger) {
   const previous = await ledger.last(profile).catch(() => null);
-  if (previous) console.log(describePreviousRun(profile, previous));
+  if (previous) {
+    console.log(describePreviousRun(profile, previous));
+    if (!force) {
+      alreadyCompleted = previous.steps
+        .filter((step) => step.status === "completed")
+        .map((step) => step.id);
+      if (alreadyCompleted.length > 0) {
+        console.log(
+          `Resuming: skipping ${alreadyCompleted.join(", ")} (completed by ${previous.id}). Use --force to re-run them.`,
+        );
+      }
+    }
+  }
   await ledger.start({ id: runId, profile }).catch((error: unknown) => {
     console.warn(
       `Could not record the run (continuing): ${error instanceof Error ? error.message : String(error)}`,
@@ -48,6 +64,7 @@ if (ledger) {
 runSeedProfile({
   profile,
   steps,
+  skip: alreadyCompleted,
   context: createSeedContext({
     profile,
     runId,
