@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { isPermissionKey } from "@noname/auth";
-import { and, asc, desc, eq, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, lte, notInArray, sql } from "drizzle-orm";
 import type { Database } from "../../drizzle";
 import { StorageError } from "../../kernel/errors/domain-error";
+import { WORKFLOW_TERMINAL_STATUSES } from "../runs/status";
 import type { WorkflowDocument } from "./document";
 import type {
   CreateDefinitionInput,
@@ -25,6 +26,15 @@ import { workflowDefinitions, workflowRunEvents, workflowRuns } from "./schema";
  * - `appendEvent` assigns `seq` inside a subquery so two writers cannot pick the same number; the
  *   unique index on `(run_id, seq)` then makes a collision a failed insert, not a silent overwrite.
  */
+/**
+ * The terminal workflow statuses as a SQL literal list, quoted — derived from the shared union (SRV-EX-01) rather than repeated in each query.
+ *
+ * Safe as `sql.raw`: the values come from a closed union in this repository, never from input.
+ */
+function quotedTerminalStatuses(): string {
+  return WORKFLOW_TERMINAL_STATUSES.map((status) => `'${status}'`).join(", ");
+}
+
 export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
   return {
     async nextVersion(orgId, name) {
@@ -155,7 +165,7 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
           and(
             eq(workflowRuns.id, run.id),
             // A terminal run is immutable: a late writer cannot revive it.
-            sql`${workflowRuns.status} not in ('done', 'failed', 'cancelled')`,
+            notInArray(workflowRuns.status, [...WORKFLOW_TERMINAL_STATUSES]),
             // A claimed run is writable only by its lease holder; after a reclaim the stale worker's
             // token no longer matches, so its late save is dropped instead of overwriting the resumer.
             run.leaseToken ? sql`${workflowRuns.leaseToken} = ${run.leaseToken}` : sql`true`,
@@ -249,7 +259,7 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
           lease_token = null,
           lease_expires_at = null,
           finished_at = ${at.toISOString()}
-        where id = ${id} and org_id = ${orgId} and status not in ('done', 'failed', 'cancelled')
+        where id = ${id} and org_id = ${orgId} and status not in (${sql.raw(quotedTerminalStatuses())})
         returning *
       `);
       const rows = rawRows(result);
@@ -293,7 +303,7 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
         const events = await tx.execute(sql`
           delete from workflow_run_events where run_id in (
             select id from workflow_runs
-            where status in ('done', 'failed', 'cancelled')
+            where status in (${sql.raw(quotedTerminalStatuses())})
               and finished_at is not null and finished_at < ${cutoffIso}
             order by finished_at asc
             limit ${limit}
@@ -304,7 +314,7 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
           delete from workflow_runs
           where ctid in (
             select ctid from workflow_runs
-            where status in ('done', 'failed', 'cancelled')
+            where status in (${sql.raw(quotedTerminalStatuses())})
               and finished_at is not null and finished_at < ${cutoffIso}
             order by finished_at asc
             limit ${limit}
