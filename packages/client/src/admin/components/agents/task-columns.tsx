@@ -1,4 +1,5 @@
 import type { useActions } from "@json-render/react";
+import { mapAgentTaskStatus, type RunStatus } from "@noname/contracts";
 import type { AgentTask } from "../../../auth/agents";
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
@@ -13,6 +14,16 @@ type TaskColumnsProps = {
   execute: ReturnType<typeof useActions>["execute"];
   canReviewTask: (task: AgentTask) => boolean;
 };
+
+/** A run's outcome decides how loudly it should read. `failed` is not a quiet grey badge. */
+function badgeVariantForRunStatus(
+  status: RunStatus,
+): "default" | "secondary" | "muted" | "success" | "outline" {
+  if (status === "failed") return "muted";
+  if (status === "running") return "default";
+  if (status === "succeeded") return "success";
+  return "outline";
+}
 
 export function formatReviewer(task: AgentTask): string | null {
   const record = task.approvedBy ?? task.rejectedBy;
@@ -35,9 +46,15 @@ export function taskColumns({
     {
       key: "status",
       header: labels.statusColumnHeader,
-      cell: (row) => (
-        <Badge variant={row.status === "running" ? "default" : "secondary"}>{row.status}</Badge>
-      ),
+      cell: (row) => {
+        // The shared run vocabulary (SRV-EX-01): the domain's own word stays in the API, the surface shows what it means.
+        const status: RunStatus = mapAgentTaskStatus(row.status);
+        return (
+          <Badge variant={badgeVariantForRunStatus(status)} title={row.status}>
+            {status}
+          </Badge>
+        );
+      },
     },
     {
       key: "prompt",
