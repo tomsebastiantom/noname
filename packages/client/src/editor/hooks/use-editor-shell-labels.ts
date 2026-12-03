@@ -1,4 +1,5 @@
 import type { Spec } from "@json-render/core";
+import { isSessionBound } from "@noname/catalog/capabilities";
 import { useEffect, useState } from "react";
 import { getLayoutForTemplate } from "../layout-entries";
 import {
@@ -15,7 +16,10 @@ export function parseShellFromSpec(spec: Spec | null | undefined): {
 } {
   if (!spec?.root) return { labels: null, valid: false };
   const shell = spec.elements?.[spec.root];
-  if (shell?.type !== "VisualEditorShell") return { labels: null, valid: false };
+  if (!shell) return { labels: null, valid: false };
+  // The shell declares itself session-bound (CAT-07); the name is not the contract.
+  const shellType = typeof shell.type === "string" ? shell.type : null;
+  if (!isSessionBound(shellType)) return { labels: null, valid: false };
   const parsed = editorShellLabelsSchema.safeParse(shell.props);
   return { labels: parsed.success ? parsed.data : null, valid: true };
 }

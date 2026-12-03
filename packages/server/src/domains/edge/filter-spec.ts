@@ -5,6 +5,7 @@ import {
   matchesPermissionRule,
 } from "@noname/auth";
 import { catalogActionProps } from "@noname/catalog";
+import { hasChrome } from "@noname/catalog/capabilities";
 
 /**
  * Permission projection for layout documents (docs/2026-11-16/PERMISSION-PROJECTION-RFC.md).
@@ -154,7 +155,7 @@ export function filterSpecForPermissions(
         (child) => typeof child === "string" && reachable.has(child),
       );
     }
-    if (element.type === "AdminShell" && element.props) {
+    if (hasChrome(typeof element.type === "string" ? element.type : null) && element.props) {
       const props: Record<string, unknown> = { ...element.props };
       for (const propName of NAV_PROP_NAMES) {
         if (props[propName] !== undefined) {

@@ -55,6 +55,7 @@ export const adminComponentSchemas = {
       ...adminShellConfig,
     }),
     slots: ["default"],
+    capabilities: { chrome: true },
     description: "Admin dashboard shell with sidebar navigation",
   },
   AuthSettingsForm: {

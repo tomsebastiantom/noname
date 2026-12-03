@@ -74,3 +74,35 @@ export function brandingRoleOf(type: string | null | undefined): BrandingRole | 
   )[type];
   return definition?.capabilities?.brandingHost ?? null;
 }
+
+/** Whether this block is page chrome that carries permission-filtered navigation (CAT-07). */
+export function hasChrome(type: string | null | undefined): boolean {
+  if (!type) return false;
+  const definition = (
+    catalogComponentSchemas as Record<string, { capabilities?: { chrome?: boolean } }>
+  )[type];
+  return definition?.capabilities?.chrome ?? false;
+}
+
+/** Whether this block is bound to a live session rather than being static page content (CAT-07). */
+export function isSessionBound(type: string | null | undefined): boolean {
+  if (!type) return false;
+  const definition = (
+    catalogComponentSchemas as Record<string, { capabilities?: { sessionBound?: boolean } }>
+  )[type];
+  return definition?.capabilities?.sessionBound ?? false;
+}
+
+/**
+ * Whether this block is a wrapper rather than content (CAT-07).
+ *
+ * `MountAction` and `StackBase` carry no meaning of their own in a panel, so the chrome walk looked *through* them — by name — to find the block that owns the
+ * title. Declared here, adding another wrapper does not require editing that walk.
+ */
+export function isTransparent(type: string | null | undefined): boolean {
+  if (!type) return false;
+  const definition = (
+    catalogComponentSchemas as Record<string, { capabilities?: { transparent?: boolean } }>
+  )[type];
+  return definition?.capabilities?.transparent ?? false;
+}

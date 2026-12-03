@@ -192,6 +192,7 @@ export const editorComponentSchemas = {
       ...editorShellConfig,
     }),
     slots: ["palette", "layers", "canvas", "panel"],
+    capabilities: { sessionBound: true },
     description: "Storefront page visual editor chrome with four zones",
   },
   EditorPalette: {

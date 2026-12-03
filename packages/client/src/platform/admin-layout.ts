@@ -1,13 +1,14 @@
 import type { Spec } from "@json-render/core";
-
-const SKIP_PANEL_CHROME = new Set(["MountAction", "StackBase"]);
+import { hasChrome, isTransparent } from "@noname/catalog/capabilities";
 
 type ShellProps = Record<string, unknown>;
 
 /** Read AdminShell props from a shell layout spec. */
 export function adminShellPropsFromSpec(spec: Spec): ShellProps | null {
   const rootEl = spec.elements[spec.root];
-  if (rootEl?.type !== "AdminShell") return null;
+  if (!rootEl) return null;
+  // The shell declares itself chrome (CAT-07); the name is not the contract.
+  if (!hasChrome(typeof rootEl.type === "string" ? rootEl.type : null)) return null;
   return rootEl.props as ShellProps;
 }
 
@@ -31,7 +32,7 @@ export function assertAdminPanelSpec(spec: unknown): Spec {
     throw new Error("Admin panel layout is not a spec (missing root or elements)");
   }
   const rootEl = candidate.elements[candidate.root];
-  if (rootEl?.type === "AdminShell") {
+  if (hasChrome(typeof rootEl?.type === "string" ? rootEl.type : null)) {
     throw new Error(
       "Admin panel layout must be panel-only (no AdminShell). Publish chrome in a shell layout.",
     );
@@ -46,7 +47,7 @@ export function panelChromeFromSpec(
   function visit(key: string): { title: string; description?: string | null } | null {
     const el = spec.elements[key];
     if (!el) return null;
-    if (SKIP_PANEL_CHROME.has(el.type)) {
+    if (isTransparent(typeof el.type === "string" ? el.type : null)) {
       for (const child of el.children ?? []) {
         const found = visit(child);
         if (found) return found;

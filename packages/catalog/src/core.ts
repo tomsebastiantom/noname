@@ -42,7 +42,7 @@ export const coreComponentSchemas = {
      * A stack's axis is *not* fixed — `props.direction` decides it — so it declares the capability as dynamic and the
      * editor reads the prop. Declaring nothing would have pushed the name back into the editor.
      */
-    capabilities: { childAxis: "from-props" as const },
+    capabilities: { childAxis: "from-props" as const, transparent: true },
     description: "Flexbox stack container",
   },
   TextBase: {
@@ -101,7 +101,7 @@ export const coreComponentSchemas = {
       action: z.string().min(1),
       params: z.record(z.string(), z.unknown()).nullable().optional(),
     }),
-    capabilities: { pageBlock: false },
+    capabilities: { pageBlock: false, transparent: true },
     description: "Run a catalog action on mount (layout-declared data load)",
   },
   AccountNotificationsInbox: {
