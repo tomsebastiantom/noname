@@ -18,6 +18,7 @@
   "dependencies": {
     "@noname/auth": "workspace:*",
     "@noname/contracts": "workspace:*",
+    "@noname/shared": "workspace:*",
     "zod": "^4.4.3"
   },
   "devDependencies": {

@@ -6,6 +6,13 @@
  */
 export { coerceScalarString } from "./coerce-scalar-string";
 export {
+  currencyExponent,
+  fromMinorUnits,
+  normalizeCurrency,
+  toMinorUnits,
+  tryToMinorUnits,
+} from "./money";
+export {
   assertValidStoreSlug,
   normalizeStoreSlug,
   storeSlugFromHost,

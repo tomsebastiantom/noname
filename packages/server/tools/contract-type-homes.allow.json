@@ -1,4 +1,3 @@
 {
-  "packages/browser-sdk/src/types.ts#AnalyticsEvent": "producer-side SDK type: it describes what the SDK *sends* (a subset), not what the server returns",
-  "packages/eval/src/checks/routes.ts#EdgeSchemaResponse": "eval's manifest check names this structurally; CON-03 §5.1's own allowlist names it"
+  "packages/browser-sdk/src/types.ts#AnalyticsEvent": "producer-side SDK type: it describes what the SDK *sends* (a subset), not what the server returns"
 }
