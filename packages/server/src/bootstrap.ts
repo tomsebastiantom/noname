@@ -387,6 +387,9 @@ export async function createApp(): Promise<Hono> {
     secrets: secrets.service,
   });
 
+  // One storage instance serves the agent domain and the executor's approval gate (SRV-EX-08).
+  const agentTaskStorage = createPostgresAgentTaskStorage(db);
+
   const agentExecutor = createCompositeAgentExecutor({
     legacy: createLegacyAgentExecutor({
       aiPipeline: aiPipeline.service,
@@ -403,12 +406,14 @@ export async function createApp(): Promise<Hono> {
       content: docs.service.content,
       machines: machines.engine,
       layoutCollabRooms: collab.rooms,
+      // The gate opens only through this store: a recorded approval, never a caller's claim (SRV-EX-08).
+      approvals: agentTaskStorage,
     }),
   });
 
   const agent = createAgentDomain({
     registryStorage: createAgentRegistryStorage(db),
-    taskStorage: createPostgresAgentTaskStorage(db),
+    taskStorage: agentTaskStorage,
     authorization,
     // The composition root owns ZITADEL provisioning: paths, fetch, issuer and rotation age are
     // resolved here, once, instead of at module import (audit: provisioning bound env/fs at module scope).

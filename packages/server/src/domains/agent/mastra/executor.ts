@@ -17,6 +17,7 @@ import type { MachineEngine } from "../../machines/ports";
 import type { SecretsService } from "../../secrets/ports";
 import { createAgentCollabRuntime } from "../collab/agent-collab-runtime";
 import { layoutCollabSessionOptions } from "../collab/layout-collab-session-options";
+import type { AgentTaskStorage } from "../ports";
 import type { AgentExecuteOptions, AgentExecutor, AgentToolResult } from "../tools";
 import { createArtifactCollector } from "./artifacts";
 import { type AgentRunContext, createTokenAccumulator, parseAgentRunContext } from "./context";
@@ -91,6 +92,8 @@ export interface MastraExecutorDeps {
     | "listDocuments"
     | "recordDocumentOp"
   >;
+  /** Human tool approvals for this run (SRV-EX-08). Absent → no approval-guarded tool may run. */
+  approvals?: Pick<AgentTaskStorage, "approvedTools">;
   analytics: Pick<AnalyticsService, "query" | "aggregate">;
   integrations: Pick<IntegrationsService, "triggerOAuthAction">;
   aiPipeline: Pick<AIPipeline, "generateLayout" | "generateContent" | "generateMachine">;
@@ -192,7 +195,15 @@ export function createMastraExecutor(deps: MastraExecutorDeps): AgentExecutor {
         ),
       } satisfies ToolsInput;
 
-      const activeTools = resolveActiveTools(allowedTools).filter((name) => name in tools);
+      // A run may use an approval-guarded tool only when a person approved that tool for this task. Reading approvals here (rather than trusting the caller) is what
+      // makes the five guards a gate: they cannot be enabled by anything except a recorded decision.
+      const approved =
+        deps.approvals && taskId !== "unknown"
+          ? await deps.approvals.approvedTools(orgId, taskId)
+          : [];
+      const activeTools = resolveActiveTools(allowedTools, { approved }).filter(
+        (name) => name in tools,
+      );
 
       if (shouldUseMockOrchestrate()) {
         const mockResult = await runMockOrchestrate(

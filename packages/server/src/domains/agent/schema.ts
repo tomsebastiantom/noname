@@ -114,3 +114,30 @@ export const agentTokenGrants = pgTable(
     expiresIdx: index("agent_token_grants_expires").on(t.expiresAt),
   }),
 );
+
+export const agentApprovalDecision = pgEnum("agent_approval_decision", ["approved", "rejected"]);
+
+/**
+ * A human decision about one tool on one run (SRV-EX-08).
+ *
+ * The five `human_approval` tools used to run like any other: the label was declared and nothing read it. A run can now use such a tool only when a row here says
+ * `approved` for that (task, tool) pair — and the row keeps who, when and why, which is what "an approval record" means.
+ */
+export const agentApprovals = pgTable(
+  "agent_approvals",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    orgId: text("org_id").notNull(),
+    taskId: uuid("task_id").notNull(),
+    tool: text("tool").notNull(),
+    decision: agentApprovalDecision("decision").notNull(),
+    reason: text("reason"),
+    actorId: text("actor_id").notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    // One decision per tool per run: approving twice is a correction, not a second grant.
+    uniqueIndex("agent_approvals_task_tool").on(t.taskId, t.tool),
+    index("agent_approvals_org_created").on(t.orgId, t.createdAt),
+  ],
+);

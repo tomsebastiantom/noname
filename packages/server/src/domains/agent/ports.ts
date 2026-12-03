@@ -61,6 +61,16 @@ export interface AgentTaskFilters {
   limit?: number;
 }
 
+export interface ToolApprovalDTO {
+  id: string;
+  taskId: string;
+  tool: string;
+  decision: "approved" | "rejected";
+  reason: string | null;
+  actorId: string;
+  createdAt: Date;
+}
+
 export interface AgentTaskStorage {
   create(orgId: string, input: AgentTaskDTO): Promise<AgentTaskDTO>;
   findById(orgId: string, id: string): Promise<AgentTaskDTO | null>;
@@ -79,6 +89,21 @@ export interface AgentTaskStorage {
    * the backlog is a separate act from reclaiming a live claim.
    */
   reclaimStale(olderThan: Date, limit?: number): Promise<AgentTaskDTO[]>;
+  /**
+   * Record a human decision for one tool on one run (SRV-EX-08). A second decision for the same pair replaces the first.
+   */
+  recordToolApproval(input: {
+    orgId: string;
+    taskId: string;
+    tool: string;
+    decision: "approved" | "rejected";
+    reason?: string | null;
+    actorId: string;
+  }): Promise<ToolApprovalDTO>;
+  /** The tool names a person has approved for this run — exactly what the executor may use. */
+  approvedTools(orgId: string, taskId: string): Promise<string[]>;
+  /** Every decision recorded for a run, newest first (the admin's view). */
+  listToolApprovals(orgId: string, taskId: string): Promise<ToolApprovalDTO[]>;
 }
 
 export interface AgentService {

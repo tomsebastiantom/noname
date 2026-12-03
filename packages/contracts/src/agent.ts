@@ -81,6 +81,21 @@ export type AgentTaskDto = z.infer<typeof agentTaskDtoSchema>;
 export type RegisteredAgentDto = z.infer<typeof registeredAgentDtoSchema>;
 
 /** The agents API (mounted at `/api/agents`), as descriptors. */
+/** One human decision about one tool on one run (SRV-EX-08). */
+export const agentToolApprovalDtoSchema = z.object({
+  id: z.string(),
+  taskId: z.string(),
+  tool: z.string(),
+  decision: z.enum(["approved", "rejected"]),
+  reason: z.string().nullable(),
+  actorId: z.string(),
+  createdAt: z.coerce.date(),
+});
+
+export const agentToolApprovalsDtoSchema = z.object({
+  approvals: z.array(agentToolApprovalDtoSchema),
+});
+
 export const agentRouteTable = {
   registry: {
     method: "GET",
@@ -93,6 +108,17 @@ export const agentRouteTable = {
     response: registeredAgentDtoSchema,
   },
   deleteAgent: { method: "DELETE", path: "/api/agents/registry/:id", response: agentOkDtoSchema },
+  // A person's decision about one tool on one run (SRV-EX-08).
+  toolApprovals: {
+    method: "GET",
+    path: "/api/agents/tasks/:id/tool-approvals",
+    response: agentToolApprovalsDtoSchema,
+  },
+  recordToolApproval: {
+    method: "PUT",
+    path: "/api/agents/tasks/:id/tool-approvals",
+    response: agentToolApprovalDtoSchema,
+  },
   mintToken: {
     method: "POST",
     path: "/api/agents/registry/:id/token",

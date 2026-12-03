@@ -316,6 +316,13 @@
       "when": 1796304267968,
       "tag": "0044_soft_raider",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1796306423617,
+      "tag": "0045_whole_hobgoblin",
+      "breakpoints": true
     }
   ]
 }

@@ -1,8 +1,8 @@
 import { and, asc, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import { StorageError } from "../../../kernel/errors/domain-error";
-import type { AgentTaskDTO, AgentTaskStorage, TaskAuditRecord } from "../ports";
-import { agentTasks } from "../schema";
+import type { AgentTaskDTO, AgentTaskStorage, TaskAuditRecord, ToolApprovalDTO } from "../ports";
+import { agentApprovals, agentTasks } from "../schema";
 
 type AgentTaskRow = typeof agentTasks.$inferSelect;
 
@@ -122,6 +122,55 @@ export function createPostgresAgentTaskStorage(db: Database): AgentTaskStorage {
         .where(and(eq(agentTasks.orgId, orgId), eq(agentTasks.id, id)));
     },
 
+    async recordToolApproval(input) {
+      // One decision per (task, tool): a later decision replaces an earlier one rather than stacking grants.
+      const [row] = await db
+        .insert(agentApprovals)
+        .values({
+          orgId: input.orgId,
+          taskId: input.taskId,
+          tool: input.tool,
+          decision: input.decision,
+          reason: input.reason ?? null,
+          actorId: input.actorId,
+        })
+        .onConflictDoUpdate({
+          target: [agentApprovals.taskId, agentApprovals.tool],
+          set: {
+            decision: input.decision,
+            reason: input.reason ?? null,
+            actorId: input.actorId,
+            createdAt: new Date(),
+          },
+        })
+        .returning();
+      if (!row) throw new StorageError("Failed to record tool approval");
+      return mapApproval(row);
+    },
+
+    async approvedTools(orgId, taskId) {
+      const rows = await db
+        .select()
+        .from(agentApprovals)
+        .where(
+          and(
+            eq(agentApprovals.orgId, orgId),
+            eq(agentApprovals.taskId, taskId),
+            eq(agentApprovals.decision, "approved"),
+          ),
+        );
+      return rows.map((row) => row.tool);
+    },
+
+    async listToolApprovals(orgId, taskId) {
+      const rows = await db
+        .select()
+        .from(agentApprovals)
+        .where(and(eq(agentApprovals.orgId, orgId), eq(agentApprovals.taskId, taskId)))
+        .orderBy(desc(agentApprovals.createdAt));
+      return rows.map(mapApproval);
+    },
+
     async reclaimStale(olderThan, limit = 50) {
       // One statement, so two reclaimers racing cannot both win the same row: the `running` condition is evaluated by the database under the row lock.
       const rows = await db
@@ -146,6 +195,18 @@ function mapAuditRecord(
     actorId,
     onBehalfOf,
     at,
+  };
+}
+
+function mapApproval(row: typeof agentApprovals.$inferSelect): ToolApprovalDTO {
+  return {
+    id: row.id,
+    taskId: row.taskId,
+    tool: row.tool,
+    decision: row.decision,
+    reason: row.reason,
+    actorId: row.actorId,
+    createdAt: row.createdAt,
   };
 }
 

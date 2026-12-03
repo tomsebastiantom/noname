@@ -60,7 +60,7 @@ async function listFiltersForActor(
 }
 
 export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): void {
-  const { service, registryStorage, layoutPatchRevert } = deps;
+  const { service, registryStorage, layoutPatchRevert, taskStorage } = deps;
   if (!registryStorage) {
     throw new ServiceUnavailableError("Agent task routes require registryStorage");
   }
@@ -172,6 +172,50 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
     });
     const approved = await service.approve(orgId, c.req.param("id"), audit);
     return ok(c, parseWire(agentRouteTable.approveTask.response, approved, "agent task"));
+  });
+
+  routes.get("/tasks/:id/tool-approvals", async (c) => {
+    const auth = await requireTaskListAccess(c);
+    if (auth instanceof Response) return auth;
+    const orgId = getOrgId(c);
+    const task = await service.get(orgId, c.req.param("id"));
+    if (!task) return c.json({ error: "Not found" }, 404);
+    const approvals = await taskStorage.listToolApprovals(orgId, task.id);
+    return ok(
+      c,
+      parseWire(agentRouteTable.toolApprovals.response, { approvals }, "tool approvals"),
+    );
+  });
+
+  routes.put("/tasks/:id/tool-approvals", async (c) => {
+    const auth = await requireTaskListAccess(c);
+    if (auth instanceof Response) return auth;
+    const orgId = getOrgId(c);
+    const task = await service.get(orgId, c.req.param("id"));
+    if (!task) return c.json({ error: "Not found" }, 404);
+    const allowed = await canReviewAgentTask(
+      registryStorage,
+      orgId,
+      task,
+      auth.userId,
+      auth.permissions,
+    );
+    if (!allowed) return c.json({ error: "Forbidden" }, 403);
+    const body = await c.req.json<{ tool?: unknown; decision?: unknown; reason?: unknown }>();
+    const tool = typeof body.tool === "string" ? body.tool.trim() : "";
+    if (!tool) return c.json({ error: "tool is required" }, 400);
+    if (body.decision !== "approved" && body.decision !== "rejected") {
+      return c.json({ error: "decision must be approved or rejected" }, 400);
+    }
+    const approval = await taskStorage.recordToolApproval({
+      orgId,
+      taskId: task.id,
+      tool,
+      decision: body.decision,
+      reason: typeof body.reason === "string" ? body.reason : null,
+      actorId: auth.userId,
+    });
+    return ok(c, parseWire(agentRouteTable.recordToolApproval.response, approval, "tool approval"));
   });
 
   routes.put("/tasks/:id/reject", async (c) => {

@@ -1,15 +1,46 @@
 import { describe, expect, it } from "vitest";
-import { ORCHESTRATE_TOOL_IDS, resolveActiveTools } from "./guards";
+import { ORCHESTRATE_TOOL_IDS, requiresHumanApproval, resolveActiveTools } from "./guards";
 
 describe("resolveActiveTools", () => {
-  it("returns all orchestrate tools when allowedTools is empty", () => {
-    expect(resolveActiveTools(null)).toEqual([...ORCHESTRATE_TOOL_IDS]);
+  it("exposes only the tools that need no approval when allowedTools is empty", () => {
+    // SRV-EX-08: the five human_approval tools used to be exposed like any other — a gate that gated nothing.
+    expect(resolveActiveTools(null)).toEqual([
+      "readAnalytics",
+      "readDocument",
+      "listFolderDocuments",
+      "nango_trigger",
+    ]);
+  });
+
+  it("adds an approval-guarded tool only when that tool was approved", () => {
+    expect(resolveActiveTools(null, { approved: ["generateLayoutDraft"] })).toContain(
+      "generateLayoutDraft",
+    );
+    expect(resolveActiveTools(null, { approved: ["generateLayoutDraft"] })).not.toContain(
+      "patchLayoutDraft",
+    );
+    expect(resolveActiveTools(null)).not.toContain("generateLayoutDraft");
+  });
+
+  it("keeps every approval-guarded tool behind its own approval, not one for all", () => {
+    const guarded = ORCHESTRATE_TOOL_IDS.filter((name) => requiresHumanApproval(name));
+    expect(guarded).toHaveLength(5);
+    for (const tool of guarded) {
+      expect(resolveActiveTools(null, { approved: [tool] })).toContain(tool);
+      for (const other of guarded.filter((name) => name !== tool)) {
+        expect(resolveActiveTools(null, { approved: [tool] })).not.toContain(other);
+      }
+    }
+  });
+
+  it("never exposes a denied tool even when it was approved", () => {
+    expect(resolveActiveTools(["publish"], { approved: ["publish"] })).toEqual([]);
   });
 
   it("never exposes denied tools such as publish", () => {
+    // generateLayoutDraft is approval-guarded now, so it is not exposed by listing alone.
     expect(resolveActiveTools(["readAnalytics", "publish", "generateLayoutDraft"])).toEqual([
       "readAnalytics",
-      "generateLayoutDraft",
     ]);
   });
 

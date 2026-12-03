@@ -46,6 +46,7 @@ describe("createMastraExecutor", () => {
     }));
 
     const executor = createMastraExecutor({
+      approvals: { approvedTools: vi.fn(async () => ["generateLayoutDraft"]) },
       secrets: {
         resolveLlmApiKey: vi.fn(async () => null),
       },

@@ -51,6 +51,7 @@ export function createAgentDomain(deps: AgentDomainDeps) {
   });
   const routes = createAgentRoutes({
     service: taskService,
+    taskStorage,
     registry,
     registryStorage: registryStorage,
     layoutPatchRevert:
