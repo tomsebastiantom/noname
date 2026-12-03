@@ -815,15 +815,15 @@ rather than for a reason.
 
 ## 48. Where the pack stands (generated)
 
-140 of 190 findings are fixed, 49 are partial with a named remainder, 1 are open, and none is unverified. This section is regenerated from `AUDIT-STATUS.json` by `scripts/build-closeout-sections.mjs` — the numbers are computed, not typed.
+141 of 190 findings are fixed, 48 are partial with a named remainder, 1 are open, and none is unverified. This section is regenerated from `AUDIT-STATUS.json` by `scripts/build-closeout-sections.mjs` — the numbers are computed, not typed.
 
 | Severity | Total | Fixed | Partial | Open |
 |---|---|---|---|---|
 | S1 | 37 | 27 | 9 | 1 |
 | S2 | 94 | 69 | 25 | 0 |
-| S3 | 54 | 39 | 15 | 0 |
+| S3 | 54 | 40 | 14 | 0 |
 | S4 | 5 | 5 | 0 | 0 |
-| **total** | **190** | **140** | **49** | **1** |
+| **total** | **190** | **141** | **48** | **1** |
 
 ### S1 (1 open, 9 partial)
 
@@ -845,13 +845,13 @@ Two of them are safety items that a code change cannot close:
 A closure names a test that fails on its parent commit, or states plainly that only a shape could be pinned and why. A row is never marked fixed on a test that passes on the parent — one such claim (`CLI-01`) was caught by review this round and reverted to PARTIAL.
 
 
-## 49. Why 49 findings are PARTIAL, and which need the owner
+## 49. Why 48 findings are PARTIAL, and which need the owner
 
 A PARTIAL row means: **the contained half is fixed, and the rest is named in the row**. It does not mean "nearly done", and it does not usually mean "waiting on the owner".
 
 | Category | Count | What unblocks it |
 |---|---|---|
-| Plain remaining work | 49 | another round |
+| Plain remaining work | 48 | another round |
 | Needs an owner decision | 0 | a choice among options already written down |
 | Blocked by the no-install rule | 0 | permission to run `pnpm install` once |
 | Needs an operational act | 0 | DDL / DB roles, not code |
@@ -872,9 +872,9 @@ No row is blocked by a dependency: the owner authorised `pnpm install`, so a mis
 
 
 
-### Plain work (49)
+### Plain work (48)
 
-AUTH-02, AUTH-08, BSDK-10, CAT-02, CAT-03, CAT-04, CAT-05, CAT-06, CAT-07, CLI-01, CLI-03, CLI-05, CLI-09, CLI-10, CON-01, EVAL-08, EXT-01, EXT-02, EXT-06, EXT-12, SEED-05, SEED-06, SHD-02, SRV-C-08, SRV-CM-05, SRV-CM-12, SRV-CX-02, SRV-CX-03, SRV-CX-09, SRV-DO-08, SRV-DO-09, SRV-DO-10, SRV-DO-12, SRV-EX-01, SRV-EX-04, SRV-EX-08, SRV-EX-09, SRV-EX-11, SRV-EX-12, SRV-ID-04, SRV-ID-05, SRV-ID-08, VER-03, VER-04, VER-05, VER-06, VER-07, VER-08, WRK-10
+AUTH-02, BSDK-10, CAT-02, CAT-03, CAT-04, CAT-05, CAT-06, CAT-07, CLI-01, CLI-03, CLI-05, CLI-09, CLI-10, CON-01, EVAL-08, EXT-01, EXT-02, EXT-06, EXT-12, SEED-05, SEED-06, SHD-02, SRV-C-08, SRV-CM-05, SRV-CM-12, SRV-CX-02, SRV-CX-03, SRV-CX-09, SRV-DO-08, SRV-DO-09, SRV-DO-10, SRV-DO-12, SRV-EX-01, SRV-EX-04, SRV-EX-08, SRV-EX-09, SRV-EX-11, SRV-EX-12, SRV-ID-04, SRV-ID-05, SRV-ID-08, VER-03, VER-04, VER-05, VER-06, VER-07, VER-08, WRK-10
 
 ### Also open, and why
 
@@ -882,7 +882,7 @@ AUTH-02, AUTH-08, BSDK-10, CAT-02, CAT-03, CAT-04, CAT-05, CAT-06, CAT-07, CLI-0
 
 ## 50. Grouping the remaining work (generated)
 
-50 rows remain unfixed (49 partial, 1 open). They are not 50 independent jobs: they cluster by shared mechanism, and a cluster can often be closed in one round because the design decision and the test shape are the same.
+49 rows remain unfixed (48 partial, 1 open). They are not 49 independent jobs: they cluster by shared mechanism, and a cluster can often be closed in one round because the design decision and the test shape are the same.
 
 | Cluster | Rows | Members |
 |---|---|---|
@@ -897,7 +897,7 @@ AUTH-02, AUTH-08, BSDK-10, CAT-02, CAT-03, CAT-04, CAT-05, CAT-06, CAT-07, CLI-0
 | Error taxonomy sweep | 1 | `SRV-C-05` |
 | Migration and retry hygiene | 2 | `SRV-EX-06`, `SRV-DO-07` |
 | Single large items | 3 | `EVAL-03`, `SRV-EX-11`, `SRV-C-01` |
-| Gated or singleton (below) | 31 | see the list |
+| Gated or singleton (below) | 30 | see the list |
 
 ### Order within each cluster
 
@@ -926,9 +926,9 @@ AUTH-02, AUTH-08, BSDK-10, CAT-02, CAT-03, CAT-04, CAT-05, CAT-06, CAT-07, CLI-0
 
 The loop is still one issue in flight. A cluster is a plan, not a licence to commit several issues at once. What it changes is that consecutive rounds share a design vocabulary, so the second row in a cluster is faster than the first and its test reuses the first's harness.
 
-### The 31 gated or singleton rows
+### The 30 gated or singleton rows
 
-`AUTH-08`, `BSDK-10`, `CAT-05`, `CLI-01`, `CLI-03`, `CLI-09`, `EVAL-08`, `EXT-01`, `EXT-02`, `EXT-12`, `SHD-02`, `SRV-C-08`, `SRV-CM-12`, `SRV-CX-02`, `SRV-CX-09`, `SRV-DO-08`, `SRV-DO-09`, `SRV-DO-10`, `SRV-DO-12`, `SRV-EX-04`, `SRV-EX-08`, `SRV-EX-09`, `SRV-EX-12`, `SRV-ID-04`, `VER-03`, `VER-05`, `VER-06`, `VER-07`, `VER-08`, `WRK-01`, `WRK-10`
+`BSDK-10`, `CAT-05`, `CLI-01`, `CLI-03`, `CLI-09`, `EVAL-08`, `EXT-01`, `EXT-02`, `EXT-12`, `SHD-02`, `SRV-C-08`, `SRV-CM-12`, `SRV-CX-02`, `SRV-CX-09`, `SRV-DO-08`, `SRV-DO-09`, `SRV-DO-10`, `SRV-DO-12`, `SRV-EX-04`, `SRV-EX-08`, `SRV-EX-09`, `SRV-EX-12`, `SRV-ID-04`, `VER-03`, `VER-05`, `VER-06`, `VER-07`, `VER-08`, `WRK-01`, `WRK-10`
 
 Each is gated on the owner (see §49) or is a small singleton that will be taken in sequence. None of them is forgotten: this list is generated from the register, so a row cannot fall out of the plan by being overlooked.
 
