@@ -164,6 +164,14 @@
       "detail": "Keto has no cascade, so hard-deleting a document leaves relation tuples nobody can attribute to an org. Precedent: Zanzibar treats stale tuples as garbage to be reaped; SpiceDB documents DeleteRelationships for exactly this; OpenFGA's guidance is to clean tuples up when the resource is deleted. Leaving them is the option with the worse failure mode: an id reused by a future document would inherit grants silently. Cost accepted: a restored document needs its grants re-granted by an admin, which is auditable.",
       "ownerDecision": false,
       "standingAuthorisation": "2026-12-01"
+    },
+    {
+      "id": "VER-07-money",
+      "date": "2026-12-02",
+      "decision": "One money module in @noname/shared with two entries: `toMinorUnits` staying strict (throws) for trusted server data, and `tryToMinorUnits` returning null for catalogue text; exponent from Intl/CLDR, not a hand-kept table.",
+      "detail": "Reading both implementations showed they are not the same rule, so a mechanical dedupe would have changed behaviour. `verticals/commerce/money` resolves the exponent through Intl/CLDR and throws on bad input, because it only ever sees trusted server amounts. `extensions/commerce/money` keeps a hand-written zero/three-decimal table and returns null, because the catalogue stores prices as text that may not be representable. The shared module therefore keeps both contracts at the call boundary (strict and try), with one exponent source and one conversion each. Cost accepted: extensions' exotic-currency behaviour follows CLDR instead of its table (strictly more correct), and every UI call site must keep its null check. Precedent for the split: Rust's `FromStr` vs `try_parse` idiom, and Node's `parseInt` (lenient) beside `Number.isInteger` validation; libraries such as zod expose the same strict/try pairing (`parse` vs `safeParse`).",
+      "ownerDecision": false,
+      "standingAuthorisation": "2026-12-01"
     }
   ],
   "standingPolicy": {
