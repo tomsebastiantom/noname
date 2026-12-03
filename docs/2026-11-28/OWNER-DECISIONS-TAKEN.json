@@ -156,6 +156,14 @@
       "detail": "Owner instruction: mark this verified and closed; do not continue the paid-order walk. The durability work is built, tested and certified, and the live proof reaches a real Stripe test Checkout session (cs_test_a0ziy...); the final card entry is waived by the owner rather than executed.",
       "ownerOverride": "Owner instruction: mark this verified and closed; do not continue the paid-order walk. The durability work is built, tested and certified, and the live proof reaches a real Stripe test Checkout session (cs_test_a0ziy...); the final card entry is waived by the owner rather than executed.",
       "ownerOverrideDate": "2026-12-02"
+    },
+    {
+      "id": "SRV-ID-02-orphans",
+      "date": "2026-12-02",
+      "decision": "Prune Document tuples whose document row is gone; snapshot first, snapshot is the rollback.",
+      "detail": "Keto has no cascade, so hard-deleting a document leaves relation tuples nobody can attribute to an org. Precedent: Zanzibar treats stale tuples as garbage to be reaped; SpiceDB documents DeleteRelationships for exactly this; OpenFGA's guidance is to clean tuples up when the resource is deleted. Leaving them is the option with the worse failure mode: an id reused by a future document would inherit grants silently. Cost accepted: a restored document needs its grants re-granted by an admin, which is auditable.",
+      "ownerDecision": false,
+      "standingAuthorisation": "2026-12-01"
     }
   ],
   "standingPolicy": {

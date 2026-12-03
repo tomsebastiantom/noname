@@ -16,6 +16,23 @@ const WRITE = "http://127.0.0.1:30467";
 const stamp = new Date().toISOString().replace(/[:.]/g, "-");
 const snapshotPath = `${process.env.TEMP}\\keto-tuples-${stamp}.json`;
 
+/** Query string identifying one tuple for DELETE: Keto needs the subject, not just the object. */
+const tupleQuery = (tuple) => {
+  const parts = [
+    `namespace=Document`,
+    `object=${encodeURIComponent(tuple.object)}`,
+    `relation=${encodeURIComponent(tuple.relation)}`,
+  ];
+  if (tuple.subject_id) {
+    parts.push(`subject_id=${encodeURIComponent(tuple.subject_id)}`);
+  } else if (tuple.subject_set) {
+    parts.push(`subject_set.namespace=${encodeURIComponent(tuple.subject_set.namespace)}`);
+    parts.push(`subject_set.object=${encodeURIComponent(tuple.subject_set.object)}`);
+    parts.push(`subject_set.relation=${encodeURIComponent(tuple.subject_set.relation)}`);
+  }
+  return `?${parts.join("&")}`;
+};
+
 const listTuples = async (namespace) => {
   const res = await fetch(`${READ}/relation-tuples?namespace=${namespace}`);
   if (!res.ok) throw new Error(`list ${namespace}: HTTP ${res.status}`);
@@ -56,6 +73,20 @@ if (unscoped.length === 0) {
   process.exit(0);
 }
 
+// ---- prune orphans when asked (missing --prune-orphans leaves them untouched) ---
+const pruneOrphans = process.argv.includes("--prune-orphans");
+if (pruneOrphans) {
+  const known = new Set(orgOf.keys());
+  const orphans = documents.filter((tuple) => !String(tuple.object).includes(":") && !known.has(String(tuple.object)));
+  console.log(`orphans to prune: ${orphans.length}`);
+  let pruned = 0;
+  for (const tuple of orphans) {
+    const res = await fetch(`${WRITE}/admin/relation-tuples${tupleQuery(tuple)}`, { method: "DELETE" });
+    if (res.ok || res.status === 404) pruned += 1;
+  }
+  console.log(`pruned: ${pruned} (snapshot is the rollback: ${snapshotPath})`);
+}
+
 // ---- rewrite, additive then destructive ---------------------------------------
 const created = [];
 const skipped = [];
@@ -85,10 +116,7 @@ for (const tuple of unscoped) {
     );
     continue;
   }
-  const del = await fetch(
-    `${WRITE}/admin/relation-tuples?namespace=Document&object=${encodeURIComponent(tuple.object)}&relation=${encodeURIComponent(tuple.relation)}${tuple.subject_id ? `&subject_id=${encodeURIComponent(tuple.subject_id)}` : ""}`,
-    { method: "DELETE" },
-  );
+  const del = await fetch(`${WRITE}/admin/relation-tuples${tupleQuery(tuple)}`, { method: "DELETE" });
   if (!del.ok && del.status !== 404) {
     console.log(`DELETE failed for ${tuple.object}: HTTP ${del.status}`);
     continue;
