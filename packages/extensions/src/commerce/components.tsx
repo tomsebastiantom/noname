@@ -54,18 +54,7 @@ export function Hero({ props, emit }: ComponentCtx<HeroProps>) {
 
 type CartItem = { productId: string; quantity: number; price?: number };
 
-type ProductCardProps = {
-  addToCart: string;
-  adding: string;
-  addedToCart: string;
-  addFailed: string;
-  productId: string;
-  title: string;
-  price: number;
-  currency?: string;
-  image: string | null;
-  description: unknown;
-};
+type ProductCardProps = import("@noname/catalog").CommerceComponentProps<"ProductCard">;
 
 export function ProductCard({ props }: ComponentCtx<ProductCardProps>) {
   const labels = props;
@@ -128,12 +117,7 @@ export function ProductCard({ props }: ComponentCtx<ProductCardProps>) {
   );
 }
 
-type ProductGridProps = {
-  title: string;
-  description: string | null;
-  minColumnWidthPx: number;
-  gap: number;
-};
+type ProductGridProps = import("@noname/catalog").CommerceComponentProps<"ProductGrid">;
 
 export function ProductGrid({ props, children }: ComponentCtx<ProductGridProps>) {
   return (
@@ -155,23 +139,7 @@ export function ProductGrid({ props, children }: ComponentCtx<ProductGridProps>)
   );
 }
 
-type ProductInfoProps = {
-  productId: string;
-  title: string;
-  price: number;
-  currency: string;
-  image: string | null;
-  imageAlt: string | null;
-  description: unknown;
-  quantityLabel: string;
-  decreaseQuantityLabel: string;
-  increaseQuantityLabel: string;
-  addToCartLabel: string;
-  addingLabel: string;
-  addedToCartMessage: string;
-  addFailedMessage: string;
-  maxQuantity: number;
-};
+type ProductInfoProps = import("@noname/catalog").CommerceComponentProps<"ProductInfo">;
 
 export function ProductInfo({ props }: ComponentCtx<ProductInfoProps>) {
   const { execute } = useActions();
@@ -265,25 +233,7 @@ export function ProductInfo({ props }: ComponentCtx<ProductInfoProps>) {
   );
 }
 
-type CartSummaryProps = {
-  title: string;
-  checkoutLabel: string;
-  viewCartLabel: string;
-  hideCartLabel: string;
-  loadingLabel: string;
-  emptyLabel: string;
-  itemLabel: string;
-  itemsLabel: string;
-  removeItemLabel: string;
-  decreaseQuantityLabel: string;
-  increaseQuantityLabel: string;
-  priceUnavailableLabel: string;
-  signInLabel: string;
-  signInRequiredLabel: string;
-  paymentPendingLabel: string;
-  paymentSuccessLabel: string;
-  paymentFailedLabel: string;
-};
+type CartSummaryProps = import("@noname/catalog").CommerceComponentProps<"CartSummary">;
 
 export function CartSummary({ props }: ComponentCtx<CartSummaryProps>) {
   const { execute } = useActions();

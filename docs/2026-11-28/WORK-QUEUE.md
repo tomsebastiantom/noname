@@ -45,7 +45,7 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 
 ### catalog + capabilities (3)
 
-- [ ] **W-023 · `CAT-02`** — the other 20 hand-written prop declarations (9 inline `ComponentCtx<{…}>` and 11 named `*Props`) still restate their schemas; converting them is mechanical but wide, and the guard that would catch a new hand-written copy does not exist yet. Correction (round 212): the client's hand-written Hero/ProductCard schema file that this round deleted was itself unreachable (CAT-09) — so two of the three copies the finding counted were 
+- [ ] **W-023 · `CAT-02`** — those five — `OrdersAdminProps`, `CartDrawerProps`, `CheckoutButtonProps`, `ListingBaseProps` (a shared base for several listing components, so it needs a decision about whether one catalogue type can serve them) and one inline `ComponentCtx<{` in `storefront-components.tsx` — plus the 11 client-admin declarations, which are not catalogue-driven. Gates: workspace typecheck 0, biome 0, contracts 0, full suite **2718 passed / 13
 - [ ] **W-024 · `CAT-04`** — the versioning half — the tenant pack is still single-slot with `version: 1` hardcoded by the worker, `manifest.private` still holds one entry, and the compiled pack builds its own catalog with no reference to `@noname/catalog`; that is a registration/versioning contract, i.e. design work rather than a list to fix.
 - [ ] **W-025 · `CAT-06`** — only 1 of 63 components parses its props at render, so a stored block that omits a defaulted prop still renders `undefined` — closing that needs the shared renderer wrapper and the write gate calling one `parseProps`, which is the finding's larger half.
 
