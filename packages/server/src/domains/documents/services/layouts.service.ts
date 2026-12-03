@@ -216,6 +216,18 @@ export function createLayoutService(storage: DocumentStorage): LayoutDocumentSer
       return requireLayoutDocument(storage, id, orgId) as Promise<LayoutDTO>;
     },
 
+    /** What was live, and when (SRV-CX-03). */
+    async listVersions(orgId, id) {
+      await requireLayoutDocument(storage, id, orgId);
+      return storage.listVersions(orgId, id);
+    },
+
+    /** The version that was live at `at`, or null before the first publish. */
+    async versionAt(orgId, id, at) {
+      await requireLayoutDocument(storage, id, orgId);
+      return storage.versionAt(orgId, id, at);
+    },
+
     async list(orgId, filters) {
       const rows = await storage.listDocuments(orgId, {
         type: "layout",

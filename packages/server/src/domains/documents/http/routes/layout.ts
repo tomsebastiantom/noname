@@ -63,6 +63,32 @@ export function registerLayoutRoutes(routes: Hono, deps: DocumentsRouteDeps): vo
     return found ? ok(c, parseWire(layoutRouteTable.get.response, found, "layout")) : notFound(c);
   });
 
+  routes.get("/layout/:id/versions", async (c) => {
+    const orgId = getOrgId(c);
+    const documentId = c.req.param("id");
+    const at = c.req.query("at");
+    if (at !== undefined) {
+      const parsed = new Date(at);
+      if (Number.isNaN(parsed.getTime()))
+        return c.json({ error: "at must be an ISO timestamp" }, 400);
+      const version = await layout.versionAt(orgId, documentId, parsed);
+      return ok(
+        c,
+        parseWire(
+          layoutRouteTable.versions.response
+            .extend({
+              version: layoutRouteTable.versions.response.shape.versions.element.nullable(),
+            })
+            .pick({ version: true }),
+          { version },
+          "layout version",
+        ),
+      );
+    }
+    const versions = await layout.listVersions(orgId, documentId);
+    return ok(c, parseWire(layoutRouteTable.versions.response, { versions }, "layout versions"));
+  });
+
   routes.put("/layout/:id", async (c) => {
     const orgId = getOrgId(c);
     const layoutId = c.req.param("id");

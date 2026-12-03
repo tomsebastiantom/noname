@@ -115,6 +115,8 @@ export function mockStorage(docs: Record<string, DocumentDTO>): DocumentStorage 
     publishDocument: async () => {
       throw new Error("not used");
     },
+    listVersions: async () => [],
+    versionAt: async () => null,
     archiveDocument: async () => {
       throw new Error("not used");
     },

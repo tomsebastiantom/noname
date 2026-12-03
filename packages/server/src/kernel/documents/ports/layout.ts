@@ -1,5 +1,5 @@
 import type { WriteAudit } from "@noname/auth";
-import type { DocumentDTO, DocumentEnvironment } from "./common";
+import type { DocumentDTO, DocumentEnvironment, DocumentVersionDTO } from "./common";
 
 export type LayoutStatus = "draft" | "published" | "archived";
 
@@ -82,4 +82,6 @@ export interface LayoutDocumentService {
     segment: string,
     options?: { surface?: "tenant" | "platform"; environment?: DocumentEnvironment },
   ): Promise<ResolvedLayout | null>;
+  listVersions(orgId: string, id: string): Promise<DocumentVersionDTO[]>;
+  versionAt(orgId: string, id: string, at: Date): Promise<DocumentVersionDTO | null>;
 }

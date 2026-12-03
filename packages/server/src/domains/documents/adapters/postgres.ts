@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lte, or, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import type {
   ContentSnapshotDTO,
@@ -9,6 +9,7 @@ import type {
   DocumentOpDTO,
   DocumentStorage,
   DocumentType,
+  DocumentVersionDTO,
   PublishedContentFilters,
   TenantSettingsDTO,
 } from "../../../kernel/documents/ports";
@@ -23,8 +24,15 @@ import {
   documentOps,
   documents,
   documentTypes,
+  documentVersions,
 } from "../schema";
 import { normalizeAuthConfig } from "../tenant/auth-config";
+
+/** The actor who published, when the announcement carries one (SRV-CX-03: the version records who, not only what). */
+function publishedByActor(payload: unknown): string | null {
+  const actorId = (payload as { actorId?: unknown } | undefined)?.actorId;
+  return typeof actorId === "string" ? actorId : null;
+}
 
 export function createPostgresDocumentStorage(db: Database): DocumentStorage {
   return {
@@ -574,6 +582,21 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
           .returning();
         if (!row) throw new NotFoundError("Document", id);
 
+        // What just went live, recorded immutably (SRV-CX-03): editing the row later must not rewrite history.
+        await tx.insert(documentVersions).values({
+          orgId: row.orgId,
+          documentId: row.id,
+          type: row.type,
+          key: row.key,
+          segment: row.segment,
+          environment: row.environment,
+          version: row.version,
+          data: row.data as Record<string, unknown>,
+          meta: (row.meta ?? {}) as Record<string, unknown>,
+          publishedAt: new Date(),
+          publishedBy: publishedByActor(announce?.payload),
+        });
+
         if (announce) {
           await createPostgresOutboxStore(db).enqueue(tx, {
             orgId,
@@ -585,6 +608,38 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
         return mapDocument(row);
       });
     },
+    /**
+     * The history of a document's live content (SRV-CX-03), newest first.
+     *
+     * Bounded by the document, not the tenant: the question this answers is "what did this page look like", and an unbounded tenant-wide scan would be a different
+     * (and unpaged) feature.
+     */
+    async listVersions(orgId, documentId) {
+      const rows = await db
+        .select()
+        .from(documentVersions)
+        .where(and(eq(documentVersions.orgId, orgId), eq(documentVersions.documentId, documentId)))
+        .orderBy(desc(documentVersions.publishedAt));
+      return rows as unknown as DocumentVersionDTO[];
+    },
+
+    /** The version that was live at `at`: the newest publish at or before that instant. */
+    async versionAt(orgId, documentId, at) {
+      const [row] = await db
+        .select()
+        .from(documentVersions)
+        .where(
+          and(
+            eq(documentVersions.orgId, orgId),
+            eq(documentVersions.documentId, documentId),
+            lte(documentVersions.publishedAt, at),
+          ),
+        )
+        .orderBy(desc(documentVersions.publishedAt))
+        .limit(1);
+      return (row as unknown as DocumentVersionDTO) ?? null;
+    },
+
     async archiveDocument(orgId, id, announce) {
       // The archive and its announcement commit together when the caller supplies one (SRV-C-03).
       return db.transaction(async (tx) => {

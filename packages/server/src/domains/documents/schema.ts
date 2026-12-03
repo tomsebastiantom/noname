@@ -51,6 +51,39 @@ export const contentSnapshots = pgTable(
   (t) => [index("content_snapshots_org_state").on(t.orgId, t.state)],
 );
 
+/**
+ * What was live, and when (SRV-CX-03).
+ *
+ * Publishing used to only flip `status` on the row, and editing that row changed what visitors saw — so "what was live at time T" could not be reconstructed: the
+ * previous content was gone. A publish now writes an immutable copy here, inside the same transaction as the flip, so history is a fact rather than a hope.
+ *
+ * The row keeps its `data` for live reads (that is the fast path); this table is the record.
+ */
+export const documentVersions = pgTable(
+  "document_versions",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    orgId: text("org_id").notNull(),
+    documentId: uuid("document_id").notNull(),
+    type: text("type").notNull(),
+    key: text("key").notNull(),
+    segment: text("segment").notNull().default("default"),
+    environment: text("environment").notNull().default("live"),
+    /** The document's optimistic-concurrency version at the moment it went live. */
+    version: integer("version").notNull(),
+    data: jsonb("data").notNull(),
+    meta: jsonb("meta").default({}),
+    publishedAt: timestamp("published_at", { withTimezone: true }).notNull().defaultNow(),
+    publishedBy: text("published_by"),
+  },
+  (t) => [
+    // "the history of this document", newest first.
+    index("document_versions_document_idx").on(t.documentId, t.publishedAt),
+    // "what was live for this tenant at time T".
+    index("document_versions_org_time_idx").on(t.orgId, t.publishedAt),
+  ],
+);
+
 export const documents = pgTable(
   "documents",
   {

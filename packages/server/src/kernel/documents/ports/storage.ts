@@ -1,7 +1,7 @@
 import type { WriteAudit } from "@noname/auth";
 import type { ContentTypeSchema } from "@noname/documents";
 import type { DocumentOpPayload } from "../document-op-payload";
-import type { DocumentDTO, DocumentEnvironment, DocumentOpDTO } from "./common";
+import type { DocumentDTO, DocumentEnvironment, DocumentOpDTO, DocumentVersionDTO } from "./common";
 import type { ContentSnapshotDTO, ContentTypeDTO } from "./content";
 import type { DocumentFilters, PublishedContentFilters } from "./content-queries";
 import type { CreateDocumentInput } from "./content-services";
@@ -122,6 +122,15 @@ export interface DocumentStorage {
     announce?: { topic: string; payload: Record<string, unknown> },
   ): Promise<DocumentDTO>;
   deleteDocument(orgId: string, id: string): Promise<void>;
+  /**
+   * What was live, when (SRV-CX-03).
+   *
+   * Every publish appends a version, so this is the history of a document's live content — the question "what was visitors' experience at T" is answered from stored data
+   * rather than from the current row.
+   */
+  listVersions(orgId: string, documentId: string): Promise<DocumentVersionDTO[]>;
+  /** The version that was live at a given instant, or null if the document had not been published yet. */
+  versionAt(orgId: string, documentId: string, at: Date): Promise<DocumentVersionDTO | null>;
   findAssetByHash(orgId: string, hash: string): Promise<DocumentDTO | null>;
   findDocumentsWithDataMentioning(orgId: string, needle: string): Promise<DocumentDTO[]>;
   findDocumentsBySearchText(orgId: string, type: string, query: string): Promise<DocumentDTO[]>;

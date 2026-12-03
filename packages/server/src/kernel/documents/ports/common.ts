@@ -27,6 +27,27 @@ export type DocumentType =
 
 export type DocumentStatus = "draft" | "published" | "archived";
 
+/**
+ * What a document's live content was at one instant (SRV-CX-03).
+ *
+ * A snapshot, not a reference: the row keeps changing, this does not.
+ */
+export interface DocumentVersionDTO {
+  id: string;
+  orgId: string;
+  documentId: string;
+  type: string;
+  key: string;
+  segment: string;
+  environment: string;
+  /** The document's optimistic-concurrency version when this copy went live. */
+  version: number;
+  data: Record<string, unknown>;
+  meta: Record<string, unknown>;
+  publishedAt: Date;
+  publishedBy: string | null;
+}
+
 export interface DocumentDTO {
   id: string;
   orgId: string;

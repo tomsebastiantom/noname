@@ -470,10 +470,40 @@ export const routingPageViewDtoSchema = z.object({
 export const routingPagesDtoSchema = z.array(routingPageViewDtoSchema);
 
 /** The layouts API (mounted at `/api/documents`). */
+/** A document's live content as it was at one instant (SRV-CX-03). A snapshot, not a reference. */
+export const documentVersionDtoSchema = z.object({
+  id: z.string(),
+  orgId: z.string(),
+  documentId: z.string(),
+  type: z.string(),
+  key: z.string(),
+  segment: z.string(),
+  environment: z.string(),
+  version: z.number(),
+  data: z.record(z.string(), z.unknown()),
+  meta: z.record(z.string(), z.unknown()),
+  publishedAt: z.coerce.date(),
+  publishedBy: z.string().nullable(),
+});
+
+export const layoutVersionsDtoSchema = z.object({ versions: z.array(documentVersionDtoSchema) });
+export const layoutVersionAtDtoSchema = z.object({ version: documentVersionDtoSchema.nullable() });
+
 export const layoutRouteTable = {
   create: { method: "POST", path: "/api/documents/layout", response: layoutDtoSchema },
   list: { method: "GET", path: "/api/documents/layout", response: layoutsDtoSchema },
   get: { method: "GET", path: "/api/documents/layout/:id", response: layoutDtoSchema },
+  // What was live, and when (SRV-CX-03). `?at=<iso>` asks the second question.
+  versions: {
+    method: "GET",
+    path: "/api/documents/layout/:id/versions",
+    response: layoutVersionsDtoSchema,
+  },
+  versionAt: {
+    method: "GET",
+    path: "/api/documents/layout/:id/versions?at",
+    response: layoutVersionAtDtoSchema,
+  },
   update: { method: "PUT", path: "/api/documents/layout/:id", response: layoutDtoSchema },
   publish: {
     method: "PUT",
