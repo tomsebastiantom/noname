@@ -1,4 +1,5 @@
-import { apiFetchData } from "../lib/api";
+import { authAccountPath, authAccountRouteTable } from "@noname/contracts";
+import { apiFetchDataParsed } from "../lib/api";
 import { loadOidcConfig } from "./config";
 import {
   clearOAuthState,
@@ -31,8 +32,9 @@ export async function startIdpLogin(
     codeChallenge,
   });
 
-  const data = await apiFetchData<{ authorizeUrl?: string }>(
-    `/api/auth/${storeSlug}/idp/${provider}/start?${params.toString()}`,
+  const data = await apiFetchDataParsed(
+    `${authAccountPath(authAccountRouteTable.idpStart, storeSlug).replace(":provider", encodeURIComponent(provider))}?${params.toString()}`,
+    authAccountRouteTable.idpStart.response,
   ).catch((err: unknown) => {
     throw new Error(
       err instanceof Error && !err.message.startsWith("HTTP")
@@ -40,9 +42,7 @@ export async function startIdpLogin(
         : `Could not start ${provider} sign-in`,
     );
   });
-  if (!data?.authorizeUrl) {
-    throw new Error("Missing authorize URL");
-  }
+  // The schema guarantees the field; there is nothing to check after the parse.
 
   window.location.href = data.authorizeUrl;
 }
@@ -58,21 +58,20 @@ export async function completeOAuthCallback(code: string): Promise<string> {
     throw new Error("Missing oidc.json — run pnpm init:zitadel");
   }
 
-  const data = await apiFetchData<{
-    accessToken?: string;
-    expiresIn?: number;
-    email?: string | null;
-    displayName?: string | null;
-  }>(`/api/auth/${saved.state.storeSlug}/callback`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      code,
-      codeVerifier: saved.codeVerifier,
-      clientId: oidc.clientId,
-      redirectUri: oauthRedirectUri(),
-    }),
-  }).catch((err: unknown) => {
+  const data = await apiFetchDataParsed(
+    authAccountPath(authAccountRouteTable.callback, saved.state.storeSlug),
+    authAccountRouteTable.callback.response,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        code,
+        codeVerifier: saved.codeVerifier,
+        clientId: oidc.clientId,
+        redirectUri: oauthRedirectUri(),
+      }),
+    },
+  ).catch((err: unknown) => {
     throw new Error(
       err instanceof Error && !err.message.startsWith("HTTP") ? err.message : "Sign-in failed",
     );

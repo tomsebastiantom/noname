@@ -111,6 +111,7 @@ export {
   registeredActivityTypeSchema,
 } from "./audiences";
 export * from "./auth-account";
+export * from "./collab";
 export {
   COMMS_EMAIL_PROVIDERS,
   COMMS_PROVIDERS,

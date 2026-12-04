@@ -1,17 +1,22 @@
-import { apiFetchData } from "../../lib/api";
+import { collabRouteTable } from "@noname/contracts";
+import { apiFetchDataParsed } from "../../lib/api";
 import { collabHumanDisplayName } from "./collab-display-name";
 
 export async function mintLayoutCollabTicket(
   layoutDocumentId: string,
 ): Promise<{ ticket: string; expiresIn: number }> {
-  return apiFetchData<{ ticket: string; expiresIn: number }>("/api/collab/layout/ticket", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      layoutDocumentId,
-      displayName: collabHumanDisplayName(),
-    }),
-  });
+  return apiFetchDataParsed(
+    collabRouteTable.layoutTicket.path,
+    collabRouteTable.layoutTicket.response,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        layoutDocumentId,
+        displayName: collabHumanDisplayName(),
+      }),
+    },
+  );
 }
 
 export async function mintRichTextCollabTicket(input: {
@@ -19,8 +24,9 @@ export async function mintRichTextCollabTicket(input: {
   fieldKey: string;
   locale: string;
 }): Promise<{ ticket: string; expiresIn: number; roomName: string }> {
-  return apiFetchData<{ ticket: string; expiresIn: number; roomName: string }>(
-    "/api/collab/richtext/ticket",
+  return apiFetchDataParsed(
+    collabRouteTable.richTextTicket.path,
+    collabRouteTable.richTextTicket.response,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },

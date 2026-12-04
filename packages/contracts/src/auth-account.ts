@@ -25,6 +25,9 @@ export const sessionTokensSchema = z.object({
   displayName: z.string().nullable().optional(),
 });
 
+/** Where an IdP sign-in is sent: the provider's authorize URL, already carrying the tenant's state. */
+export const idpStartSchema = z.object({ authorizeUrl: z.string() });
+
 /** What the sign-in page and the auth settings panel read: the resolved providers and the policy switches. */
 export const authConfigSchema = z.object({
   providers: z.array(z.string()).optional(),
@@ -52,6 +55,12 @@ export const authAccountRouteTable = {
   },
   register: { method: "POST", path: "/api/auth/:orgId/register", response: z.object({}) },
   login: { method: "POST", path: "/api/auth/:orgId/login", response: loginResultSchema },
+  idpStart: {
+    method: "GET",
+    path: "/api/auth/:orgId/idp/:provider/start",
+    response: idpStartSchema,
+  },
+  callback: { method: "POST", path: "/api/auth/:orgId/callback", response: sessionTokensSchema },
   config: { method: "GET", path: "/api/auth/:orgId/config", response: authConfigSchema },
   updateConfig: { method: "PUT", path: "/api/auth/:orgId/config", response: authConfigSchema },
   mfaVerify: {
