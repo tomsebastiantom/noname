@@ -12,26 +12,19 @@ import {
   ValidationError,
 } from "../../kernel/errors/domain-error";
 import { injectTraceCarrier } from "../../platform/bullmq-trace";
-import { broadcast, userTopic } from "../../platform/sse-manager";
 import type { SecretsService } from "../secrets/ports";
 import type { NotificationsStorage } from "./adapters/postgres";
-import { toDeliveryDTO, toDeliveryEventDTO, toInboxItemDTO } from "./adapters/postgres";
-import { supportsPushPlatform } from "./adapters/push";
-import { PUSH_MAX_BODY_CHARS, truncatePushText } from "./adapters/push/ports";
+import { toDeliveryDTO, toDeliveryEventDTO } from "./adapters/postgres";
 import type { Admission } from "./admission";
 import { createBroadcastModule, SYNC_BROADCAST_LIMIT } from "./broadcast/service";
 import { createConsentOperations } from "./consent-operations";
-import type { CommsChannel, CommsContactStorage, ConsentPurpose } from "./contacts";
+import type { CommsContactStorage, ConsentPurpose } from "./contacts";
 import { normalizeEmail, normalizePhone } from "./contacts";
+import { createDeliveryModule } from "./delivery/fan-out";
 import type { DigestItem } from "./digest";
-import {
-  loadPublishedNotificationEmail,
-  renderChannelText,
-  renderNotificationEmail,
-  truncateSms,
-} from "./email-template";
+import { loadPublishedNotificationEmail, renderNotificationEmail } from "./email-template";
 import type { FatigueCap } from "./fatigue";
-import type { CommsGate, Deliverability as GateDecision } from "./gate";
+import type { CommsGate } from "./gate";
 import { overridesInObserve, resolveGateMode } from "./gate-mode";
 import { createInboxProjection } from "./inbox-projection";
 import {
@@ -52,7 +45,6 @@ import type {
   NotificationsService,
   NotifyInput,
   SendEmailInput,
-  SendEmailResult,
   SendTemplatedEmailInput,
 } from "./ports";
 import { DEFAULT_NOTIFICATION_PREFERENCES, shouldDeliverNotification } from "./preferences";
@@ -121,6 +113,24 @@ export function createNotificationsService(deps: {
   });
 
   const queueDeps = { secrets, storage, queue, admit: deps.admit };
+
+  // Built once, like the broadcast module. Email goes through the public `enqueueTemplatedEmail` path,
+  // so the module needs the finished service object: the reference is assigned before anything can call it.
+  const delivery = createDeliveryModule({
+    storage,
+    ...(deps.contacts ? { contacts: deps.contacts } : {}),
+    ...(deps.gate ? { gate: deps.gate } : {}),
+    enqueueTemplatedEmail: (orgId, input) => {
+      if (!serviceRef) {
+        throw new ServiceUnavailableError(
+          "notifications service used before construction finished",
+        );
+      }
+      return serviceRef.enqueueTemplatedEmail(orgId, input);
+    },
+    enqueueSms: (orgId, input) => queueRenderedSms(queueDeps, orgId, input),
+    enqueuePush: (orgId, input) => queueRenderedPush(queueDeps, orgId, input),
+  });
 
   const service: NotificationsService = {
     async enqueueEmail(orgId: string, input: SendEmailInput) {
@@ -227,8 +237,6 @@ export function createNotificationsService(deps: {
         : DEFAULT_NOTIFICATION_PREFERENCES;
 
       const rendered = await renderNotificationEmail(template, input.variables ?? {});
-      const vars = input.variables ?? {};
-      let last: SendEmailResult = { deliveryId: "", jobId: "", skipped: true };
 
       // RFC-COMMS-001 §4.1: one contact per person per tenant, created on the first send. ZITADEL
       // stays the identity source; this row is the delivery projection.
@@ -324,210 +332,20 @@ export function createNotificationsService(deps: {
           }
         }
       }
-      const decide = (channel: CommsChannel, address?: string | null): Promise<GateDecision> =>
-        deps.gate
-          ? deps.gate(orgId, {
-              channel,
-              purpose,
-              contactId: contact?.id ?? null,
-              userId: input.userId ?? null,
-              address: address ?? null,
-            })
-          : Promise.resolve({
-              ok: true,
-              to: address ?? "",
-              contactId: contact?.id ?? null,
-              sandbox: false,
-            });
-
-      /**
-       * A policy skip is a normal outcome; record why so "why didn't Jane get it?" has an answer.
-       * In observe mode a blocked decision is recorded as `would_skip` and the send continues —
-       * except for the two reasons that are safety controls rather than policy (`test_mode_blocked`,
-       * `no_address`), which still block.
-       */
-      const applyGateMode = async (
-        channel: CommsChannel,
-        decision: GateDecision,
-        fallbackAddress: string | null,
-      ): Promise<GateDecision> => {
-        if (decision.ok || !contact || !deps.contacts) return decision;
-
-        const reason = `${channel}:${decision.reason}`;
-        if (overridesInObserve(gateMode, decision.reason) && fallbackAddress) {
-          await deps.contacts.recordContactEvent({
-            orgId,
-            contactId: contact.id,
-            type: "would_skip",
-            reason,
-          });
-          return { ok: true, to: fallbackAddress, contactId: contact.id, sandbox: false };
-        }
-
-        await deps.contacts.recordContactEvent({
-          orgId,
-          contactId: contact.id,
-          type: "skipped",
-          reason,
-        });
-        return decision;
-      };
-
-      const emailDecision = await applyGateMode(
-        "email",
-        await decide("email", input.to),
-        contact?.email ?? normalizeEmail(input.to),
-      );
-      if (
-        channels.includes("email") &&
-        emailDecision.ok &&
-        shouldDeliverNotification({
-          channel: "email",
-          category: template.category,
-          trigger: input.trigger,
-          preferences,
-        })
-      ) {
-        last = await this.enqueueTemplatedEmail(orgId, {
-          to: emailDecision.to,
-          templateId,
-          variables: input.variables,
-          userId: input.userId,
-          locale: input.locale,
-          trigger: input.trigger,
-          idempotencyKey: input.idempotencyKey,
-          contactId: contact?.id,
-          purpose,
-        });
-      }
-
-      const inAppDecision = await applyGateMode(
-        "in_app",
-        await decide("in_app", input.userId),
-        input.userId ?? null,
-      );
-      if (
-        channels.includes("in_app") &&
-        input.userId &&
-        inAppDecision.ok &&
-        shouldDeliverNotification({
-          channel: "in_app",
-          category: template.category,
-          trigger: input.trigger,
-          preferences,
-        })
-      ) {
-        const itemId = crypto.randomUUID();
-        const inAppContent = template.channels?.in_app;
-        const item = await storage.insertInboxItem({
-          id: itemId,
-          orgId,
-          userId: input.userId,
-          title: inAppContent ? renderChannelText(inAppContent.title, vars) : rendered.subject,
-          body: inAppContent
-            ? renderChannelText(inAppContent.body, vars)
-            : (rendered.text ?? rendered.subject),
-          trigger: input.trigger,
-          metadata: {
-            templateId,
-            variables: input.variables ?? {},
-            ...(inAppContent?.deepLink ? { deepLink: inAppContent.deepLink } : {}),
-          },
-        });
-        // Published to that user's topic only. Previously this was an org-wide broadcast carrying a
-        // `userId` in the payload, which an anonymous storefront stream also received.
-        if (input.userId) {
-          broadcast(userTopic(orgId, input.userId), {
-            type: "comms.inbox",
-            userId: input.userId,
-            item: toInboxItemDTO(item),
-          });
-        }
-        last = { deliveryId: itemId, jobId: itemId };
-      }
-
-      const phone = input.phone ?? input.variables?.phone;
-      const smsDecision = await applyGateMode(
-        "sms",
-        await decide("sms", phone),
-        contact?.phone ?? normalizePhone(phone),
-      );
-      if (
-        channels.includes("sms") &&
-        smsDecision.ok &&
-        shouldDeliverNotification({
-          channel: "sms",
-          category: template.category,
-          trigger: input.trigger,
-          preferences,
-        })
-      ) {
-        const smsKey = input.idempotencyKey ? `${input.idempotencyKey}:sms` : undefined;
-        const smsContent = template.channels?.sms;
-        last = await queueRenderedSms(queueDeps, orgId, {
-          to: smsDecision.to,
-          body: smsContent
-            ? truncateSms(renderChannelText(smsContent.body, vars))
-            : (rendered.text ?? rendered.subject),
-          userId: input.userId,
-          trigger: input.trigger,
-          templateId,
-          idempotencyKey: smsKey,
-          contactId: contact?.id,
-          purpose,
-        });
-      }
-
-      // Push (RFC-COMMS-002 §6): one delivery per device. A platform without a transport is skipped
-      // and recorded, rather than written as a delivery that can only fail.
-      if (channels.includes("push") && input.userId && contact && deps.contacts) {
-        const devices = await storage.listDeviceTokens(orgId, input.userId);
-        const pushAllowed = shouldDeliverNotification({
-          channel: "push",
-          category: template.category,
-          trigger: input.trigger,
-          preferences,
-        });
-
-        for (const device of devices) {
-          if (!pushAllowed) break;
-          const decision = await applyGateMode(
-            "push",
-            await decide("push", device.token),
-            device.token,
-          );
-          if (!decision.ok) continue;
-
-          if (!supportsPushPlatform(device.platform)) {
-            await deps.contacts.recordContactEvent({
-              orgId,
-              contactId: contact.id,
-              type: "skipped",
-              reason: `push:no_provider:${device.platform}`,
-            });
-            continue;
-          }
-
-          const pushContent = template.channels?.push;
-          last = await queueRenderedPush(queueDeps, orgId, {
-            token: decision.to,
-            platform: device.platform,
-            title: pushContent ? renderChannelText(pushContent.title, vars) : rendered.subject,
-            body: pushContent
-              ? renderChannelText(pushContent.body, vars)
-              : truncatePushText(rendered.text ?? rendered.subject, PUSH_MAX_BODY_CHARS),
-            ...(pushContent?.deepLink ? { deepLink: pushContent.deepLink } : {}),
-            userId: input.userId,
-            trigger: input.trigger,
-            templateId,
-            idempotencyKey: input.idempotencyKey,
-            contactId: contact.id,
-            purpose,
-          });
-        }
-      }
-
-      return last;
+      // Which channels go out, in what order, and what each one recorded is `delivery/` (SRV-CM-05).
+      return delivery.deliver({
+        orgId,
+        input,
+        templateId,
+        template,
+        rendered,
+        vars: input.variables ?? {},
+        channels,
+        preferences,
+        contact,
+        purpose,
+        gateMode,
+      });
     },
 
     async listDeliveries(orgId: string, query?: ListDeliveriesQuery) {
