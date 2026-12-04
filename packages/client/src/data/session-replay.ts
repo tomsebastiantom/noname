@@ -1,5 +1,6 @@
 import { type ReplaySessionSummary, replaySessionsSchema } from "@noname/contracts";
-import { apiFetch, apiFetchDataParsed } from "../lib/api";
+import { analyticsReplayRouteTable } from "@noname/contracts";
+import { apiFetchDataParsed, apiFetchOptional } from "../lib/api";
 
 export type { ReplaySessionSummary };
 
@@ -28,7 +29,7 @@ export async function fetchReplaySessions(
   filter?: ReplaySessionListFilter,
 ): Promise<ReplaySessionSummary[]> {
   const parsed = await apiFetchDataParsed(
-    `/api/analytics/replay/sessions${replaySessionsQuery(filter)}`,
+    `${analyticsReplayRouteTable.sessions.path}${replaySessionsQuery(filter)}`,
     replaySessionsSchema,
   );
   return parsed.sessions;
@@ -36,7 +37,8 @@ export async function fetchReplaySessions(
 
 export async function fetchReplayChunk(storageKey: string): Promise<unknown[]> {
   const encodedKey = storageKey.split("/").map(encodeURIComponent).join("/");
-  const events = await apiFetch<unknown>(`/api/analytics/replay/chunks/${encodedKey}`);
+  // A chunk is storage-shaped data, not a contract: the server publishes the key and the console forwards whatever it finds.
+  const events = await apiFetchOptional<unknown>(`/api/analytics/replay/chunks/${encodedKey}`);
   return Array.isArray(events) ? events : [];
 }
 

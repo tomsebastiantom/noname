@@ -1,28 +1,9 @@
-import { apiFetch } from "../lib/api";
+import { analyticsQueryRouteTable } from "@noname/contracts";
+import { apiFetchDataParsed } from "../lib/api";
 
-export interface AnalyticsEventRow {
-  eventId: string;
-  orgId: string;
-  eventType: string;
-  eventSource: "server" | "frontend";
-  timestamp: string;
-  sessionId: string;
-  schemaId: string | null;
-  variantId: string | null;
-  audienceKey: string | null;
-  audienceDefinitionVersion: number | null;
-  bindingId: string | null;
-  bindingVersion: number | null;
-  decisionId: string | null;
-  pageKey: string | null;
-  locale: string | null;
-  meta: Record<string, unknown>;
-}
+export type AnalyticsEventRow = import("@noname/contracts").AnalyticsEvent;
 
-export interface AnalyticsAggregationRow {
-  key: string;
-  count: number;
-}
+export type AnalyticsAggregationRow = import("@noname/contracts").AggregationResult;
 
 export type AnalyticsGroupBy =
   | "eventType"
@@ -62,8 +43,11 @@ export async function fetchAnalyticsEvents(
   for (const [key, value] of Object.entries(filters)) {
     if (value !== undefined && value !== "") params.set(key, String(value));
   }
-  const body = await apiFetch<{ data?: AnalyticsEventRow[] }>(`/api/analytics/events?${params}`);
-  return body.data ?? [];
+  // The table owns the path; the schema owns the payload (CON-01).
+  return apiFetchDataParsed(
+    `${analyticsQueryRouteTable.events.path}?${params}`,
+    analyticsQueryRouteTable.events.response,
+  );
 }
 
 export async function fetchAnalyticsAggregations(
@@ -71,8 +55,8 @@ export async function fetchAnalyticsAggregations(
   limit = 50,
 ): Promise<AnalyticsAggregationRow[]> {
   const params = new URLSearchParams({ groupBy, limit: String(limit) });
-  const body = await apiFetch<{ data?: AnalyticsAggregationRow[] }>(
-    `/api/analytics/aggregations?${params}`,
+  return apiFetchDataParsed(
+    `${analyticsQueryRouteTable.aggregations.path}?${params}`,
+    analyticsQueryRouteTable.aggregations.response,
   );
-  return body.data ?? [];
 }
