@@ -3,13 +3,13 @@ import { renderChannelText, truncateSms } from "../email-template";
 import type { SendEmailResult } from "../ports";
 import { shouldDeliverNotification } from "../preferences";
 import type { ChannelGate } from "./channel-gate";
-import type { DeliveryDeps, DeliveryRequest } from "./types";
+import type { DeliveryDeps, DeliveryPlan } from "./types";
 
 /** SMS: one message, truncated at a word boundary; the body falls back to the email text. */
 export async function deliverSms(
   deps: Pick<DeliveryDeps, "enqueueSms">,
   gate: ChannelGate,
-  request: DeliveryRequest,
+  request: DeliveryPlan,
 ): Promise<SendEmailResult | null> {
   const {
     orgId,

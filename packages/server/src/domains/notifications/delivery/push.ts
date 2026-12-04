@@ -4,7 +4,7 @@ import { renderChannelText } from "../email-template";
 import type { SendEmailResult } from "../ports";
 import { shouldDeliverNotification } from "../preferences";
 import type { ChannelGate } from "./channel-gate";
-import type { DeliveryDeps, DeliveryRequest } from "./types";
+import type { DeliveryDeps, DeliveryPlan } from "./types";
 
 /**
  * Push (RFC-COMMS-002 §6): one delivery per device. A platform without a transport is skipped and
@@ -13,7 +13,7 @@ import type { DeliveryDeps, DeliveryRequest } from "./types";
 export async function deliverPush(
   deps: Pick<DeliveryDeps, "storage" | "contacts" | "enqueuePush">,
   gate: ChannelGate,
-  request: DeliveryRequest,
+  request: DeliveryPlan,
 ): Promise<SendEmailResult | null> {
   const { orgId, input, template, templateId, rendered, vars, channels, preferences, contact } =
     request;

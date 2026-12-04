@@ -4,7 +4,7 @@ import { renderChannelText } from "../email-template";
 import type { SendEmailResult } from "../ports";
 import { shouldDeliverNotification } from "../preferences";
 import type { ChannelGate } from "./channel-gate";
-import type { DeliveryDeps, DeliveryRequest } from "./types";
+import type { DeliveryDeps, DeliveryPlan } from "./types";
 
 /**
  * In-app: the delivery row *is* the inbox item, and the live event goes to that person's topic only.
@@ -14,7 +14,7 @@ import type { DeliveryDeps, DeliveryRequest } from "./types";
 export async function deliverInApp(
   deps: Pick<DeliveryDeps, "storage">,
   gate: ChannelGate,
-  request: DeliveryRequest,
+  request: DeliveryPlan,
 ): Promise<SendEmailResult | null> {
   const { orgId, input, template, templateId, rendered, vars, channels, preferences } = request;
 

@@ -2,7 +2,7 @@ import { normalizeEmail } from "../contacts";
 import type { SendEmailResult } from "../ports";
 import { shouldDeliverNotification } from "../preferences";
 import type { ChannelGate } from "./channel-gate";
-import type { DeliveryDeps, DeliveryRequest } from "./types";
+import type { DeliveryDeps, DeliveryPlan } from "./types";
 
 /**
  * Email through the service's templated path, so marketing compliance and the per-person preference
@@ -11,7 +11,7 @@ import type { DeliveryDeps, DeliveryRequest } from "./types";
 export async function deliverEmail(
   deps: Pick<DeliveryDeps, "enqueueTemplatedEmail">,
   gate: ChannelGate,
-  request: DeliveryRequest,
+  request: DeliveryPlan,
 ): Promise<SendEmailResult | null> {
   const { orgId, input, template, templateId, channels, preferences, contact, purpose } = request;
 
