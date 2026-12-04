@@ -224,7 +224,8 @@
       "overrideDate": "2026-12-04",
       "overrideReason": "Owner instruction 2026-12-04: fix all issues.",
       "decision": "Filter and display read the same date expression: `paidAt ?? transition.instance.updatedAt`.",
-      "reason": "A filter and a label that disagree about 'the order date' is a correctness defect, not a style choice; Shopify separates processed_at from created_at but exposes both rather than letting them diverge."
+      "reason": "A filter and a label that disagree about 'the order date' is a correctness defect, not a style choice; Shopify separates processed_at from created_at but exposes both rather than letting them diverge.",
+      "wordingCorrection": "The decision says `paidAt ?? transition.instance.updatedAt`; the code uses `instance.createdAt`. The code is right and the wording was imprecise: updatedAt moves on EVERY transition, so using it as the order date would make the date drift when an order is fulfilled, and a replay could change it, while createdAt is the recording instant and immutable. Both the filter (created_at) and the summary (instance.createdAt) already read the same column, so the decided intent — one expression on both sides — holds. Recorded 2026-12-04 instead of silently following the literal wording."
     },
     {
       "id": "SRV-CX-02-document-storage-split",

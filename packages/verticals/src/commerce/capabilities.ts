@@ -418,6 +418,11 @@ export type CommerceProviderMappingOptions = {
  */
 const CANONICAL_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
+/** The stored value, accepted only if it is ALREADY the canonical shape the filter parses. No normalisation: a date-only value must fall back on both sides. */
+function storedInstant(value: unknown): string | undefined {
+  return typeof value === "string" && CANONICAL_INSTANT.test(value) ? value : undefined;
+}
+
 function canonicalInstant(value: unknown): string | undefined {
   const parsed = readDate(value);
   if (!parsed) return undefined;
@@ -822,7 +827,8 @@ function toOrderSummary(instance: MachineInstanceDTO) {
     minorUnitExponent: snapshot?.minorUnitExponent ?? currencyExponent(currency),
     lineItems: snapshot?.lines ?? [],
     detailCompleteness: snapshot ? "complete" : "partial",
-    createdAt: readDate(context.paidAt)?.toISOString() ?? instance.createdAt?.toISOString() ?? null,
+    // The stored value is taken only if the filter could parse it; otherwise both sides use the recording instant.
+    createdAt: storedInstant(context.paidAt) ?? instance.createdAt?.toISOString() ?? null,
     updatedAt: instance.updatedAt?.toISOString() ?? null,
     revision: instance.revision ?? 1,
   };

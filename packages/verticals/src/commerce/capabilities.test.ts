@@ -818,3 +818,50 @@ describe("order date agreement (VER-08 clause 2)", () => {
     expect(event?.params.paidAt).toBeUndefined();
   });
 });
+
+describe("order summary date agrees with the filter (VER-08 clause 2)", () => {
+  const orderInstance = (context: Record<string, unknown>) => ({
+    id: instanceId,
+    machineName: "cart",
+    currentState: "paid",
+    context: { currency: "cad", items: [], paymentRef: "pi_1", checkoutAmount: 1234, ...context },
+    revision: 1,
+    createdAt: new Date("2026-10-02T09:00:00.000Z"),
+    updatedAt: new Date("2026-10-02T09:00:00.000Z"),
+  });
+
+  const summaryFor = async (context: Record<string, unknown>) => {
+    const capabilities = createCommerceCapabilities({
+      machines: {
+        getInstance: async () => null,
+        transition: vi.fn(),
+        searchInstances: vi.fn(async () => ({
+          items: [orderInstance(context)] as never,
+          nextCursor: null,
+        })),
+      },
+      integrations: { call: async <T>() => ({}) as T },
+      checkoutProviders: { stripe: createStripeCheckoutAdapter() },
+    });
+    const result = (await capabilities["commerce.orders.search"](
+      { search: "order", limit: 10 },
+      { orgId: "org-1", requestId: "query-date", idempotencyKey: "query-date" },
+    )) as { items: Array<{ createdAt: string | null }> };
+    return result.items[0]?.createdAt ?? null;
+  };
+
+  it("shows the canonical paidAt when the provider sent one", async () => {
+    expect(await summaryFor({ paidAt: "2026-10-01T18:00:00.000Z" })).toBe(
+      "2026-10-01T18:00:00.000Z",
+    );
+  });
+
+  it("falls back to the recording instant when paidAt is not the shape the filter parses", async () => {
+    // This is the disagreement the row is about: the SQL predicate would fall back to created_at for a date-only value, so the label must too.
+    expect(await summaryFor({ paidAt: "2026-10-01" })).toBe("2026-10-02T09:00:00.000Z");
+  });
+
+  it("falls back when the provider sent no time at all", async () => {
+    expect(await summaryFor({})).toBe("2026-10-02T09:00:00.000Z");
+  });
+});
