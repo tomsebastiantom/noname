@@ -2,7 +2,7 @@ import type { Hono } from "hono";
 import { notFound, ok } from "../../../../kernel/http/respond";
 import { parseBody } from "../../../../platform/parse-body";
 import { resolveRouteOrgId } from "../../../../platform/site-id";
-import type { AuthRouteDeps } from "./deps";
+import type { IdentityRouteDeps } from "./deps";
 import { loginBodySchema, mfaVerifyBodySchema } from "./schemas";
 
 /**
@@ -10,7 +10,7 @@ import { loginBodySchema, mfaVerifyBodySchema } from "./schemas";
  * credential, and recording every login would drown the privileged ones.
  */
 async function recordPlatformToken(
-  deps: AuthRouteDeps,
+  deps: IdentityRouteDeps,
   orgId: string,
   result: { accessToken: string; expiresIn?: number },
 ): Promise<void> {
@@ -32,15 +32,15 @@ async function recordPlatformToken(
   });
 }
 
-export function registerAuthLoginRoutes(routes: Hono, deps: AuthRouteDeps): void {
-  const { service, tenantSettings } = deps;
+export function registerAuthLoginRoutes(routes: Hono, deps: IdentityRouteDeps): void {
+  const { identity, tenantSettings } = deps;
 
   routes.post("/:orgId/login", async (c) => {
     const orgId = await resolveRouteOrgId(tenantSettings, c.req.param("orgId"));
     if (!orgId) return notFound(c);
     const body = parseBody(loginBodySchema.safeParse(await c.req.json()), "login payload");
 
-    const result = await service.login({
+    const result = await identity.login({
       orgId,
       email: body.email,
       password: body.password,
@@ -77,7 +77,7 @@ export function registerAuthLoginRoutes(routes: Hono, deps: AuthRouteDeps): void
     if (!orgId) return notFound(c);
     const body = parseBody(mfaVerifyBodySchema.safeParse(await c.req.json()), "MFA payload");
 
-    const result = await service.verifyMfa({ orgId, ...body });
+    const result = await identity.verifyMfa({ orgId, ...body });
     return ok(c, {
       accessToken: result.accessToken,
       expiresIn: result.expiresIn,

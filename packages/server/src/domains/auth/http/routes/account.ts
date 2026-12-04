@@ -2,15 +2,15 @@ import type { Hono } from "hono";
 import { created, notFound, ok } from "../../../../kernel/http/respond";
 import { parseBody } from "../../../../platform/parse-body";
 import { resolveRouteOrgId } from "../../../../platform/site-id";
-import type { AuthRouteDeps } from "./deps";
+import type { IdentityRouteDeps } from "./deps";
 import {
   passwordResetConfirmSchema,
   passwordResetRequestSchema,
   registerBodySchema,
 } from "./schemas";
 
-export function registerAuthAccountRoutes(routes: Hono, deps: AuthRouteDeps): void {
-  const { service, tenantSettings } = deps;
+export function registerAuthAccountRoutes(routes: Hono, deps: IdentityRouteDeps): void {
+  const { identity, tenantSettings } = deps;
 
   routes.post("/:orgId/password-reset/request", async (c) => {
     const orgId = await resolveRouteOrgId(tenantSettings, c.req.param("orgId"));
@@ -20,7 +20,7 @@ export function registerAuthAccountRoutes(routes: Hono, deps: AuthRouteDeps): vo
       "password reset payload",
     );
 
-    await service.requestPasswordReset({ orgId, email: body.email });
+    await identity.requestPasswordReset({ orgId, email: body.email });
     return ok(c, { ok: true });
   });
 
@@ -32,7 +32,7 @@ export function registerAuthAccountRoutes(routes: Hono, deps: AuthRouteDeps): vo
       "password reset confirmation payload",
     );
 
-    await service.confirmPasswordReset({
+    await identity.confirmPasswordReset({
       orgId,
       userId: body.userId,
       verificationCode: body.verificationCode,
@@ -51,7 +51,7 @@ export function registerAuthAccountRoutes(routes: Hono, deps: AuthRouteDeps): vo
 
     return created(
       c,
-      await service.register({
+      await identity.register({
         orgId,
         email: body.email,
         password: body.password,

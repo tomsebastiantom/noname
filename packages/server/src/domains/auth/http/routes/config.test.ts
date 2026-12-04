@@ -28,7 +28,7 @@ function appFor(
   });
   const updateConfig = vi.fn(async () => ({ providers: [] }));
   registerAuthConfigRoutes(routes, {
-    service: { getConfig: vi.fn(async () => ({ providers: [] })), updateConfig },
+    identity: { getConfig: vi.fn(async () => ({ providers: [] })), updateConfig },
     tenantSettings,
   } as never);
   return { routes, updateConfig };

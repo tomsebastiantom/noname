@@ -14,16 +14,18 @@ export {
 export type {
   AuthNamespace,
   AuthorizationPort,
-  AuthService,
   AuthSubject,
-  LoginCredentials,
-  LoginResult,
   RelationTuple,
   ResourcePermission,
 } from "../../kernel/auth/ports";
-export { createTupleWriter } from "./adapters/create-authorization";
 export {
   denyUnlessCollectionAccess,
   denyUnlessDocumentAccess,
 } from "./http/deny-unless-document-access";
+export type {
+  AuthorizationService,
+  IdentityService,
+  LoginCredentials,
+  LoginResult,
+} from "./ports";
 export { createAuthProviderPublishHandler } from "./providers/publish";

@@ -1,3 +1,4 @@
+import type { TeamMemberEntry } from "../ports";
 import type { ScopeDeps } from "./deps";
 import {
   assertTeamSlotRole,
@@ -5,7 +6,6 @@ import {
   revokeAllTeamTuples,
   scopedId,
   slugOrThrow,
-  type TeamMemberEntry,
 } from "./helpers";
 
 export function createTeamOps(deps: ScopeDeps) {

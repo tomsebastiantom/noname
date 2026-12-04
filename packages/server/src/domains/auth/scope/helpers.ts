@@ -83,24 +83,6 @@ export function slugOrThrow(raw: string, label: string): string {
   return slug;
 }
 
-export interface CollectionTeamBinding {
-  collection: string;
-  team: string;
-  editors: boolean;
-  publishers: boolean;
-}
-
-export interface CollectionAgentBinding {
-  collection: string;
-  agent: string;
-}
-
-export interface TeamMemberEntry {
-  userId: string;
-  editors: boolean;
-  publishers: boolean;
-}
-
 export async function assertTeamSlotRole(
   resolveUserStaffRole: (orgId: string, userId: string) => Promise<StaffRole | null>,
   orgId: string,

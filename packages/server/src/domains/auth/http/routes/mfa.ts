@@ -3,11 +3,11 @@ import { requireAuthenticatedUser } from "../../../../kernel/auth/http/guards";
 import { notFound, ok } from "../../../../kernel/http/respond";
 import { parseBody } from "../../../../platform/parse-body";
 import { resolveRouteOrgId } from "../../../../platform/site-id";
-import type { AuthRouteDeps } from "./deps";
+import type { IdentityRouteDeps } from "./deps";
 import { mfaEnrollmentConfirmSchema } from "./schemas";
 
-export function registerAuthMfaRoutes(routes: Hono, deps: AuthRouteDeps): void {
-  const { service, tenantSettings } = deps;
+export function registerAuthMfaRoutes(routes: Hono, deps: IdentityRouteDeps): void {
+  const { identity, tenantSettings } = deps;
 
   routes.post("/:orgId/mfa/totp/register", async (c) => {
     const orgId = await resolveRouteOrgId(tenantSettings, c.req.param("orgId"));
@@ -17,7 +17,7 @@ export function registerAuthMfaRoutes(routes: Hono, deps: AuthRouteDeps): void {
 
     return ok(
       c,
-      await service.startTotpEnrollment({
+      await identity.startTotpEnrollment({
         userId: auth.userId,
         userToken: auth.userToken,
       }),
@@ -35,7 +35,7 @@ export function registerAuthMfaRoutes(routes: Hono, deps: AuthRouteDeps): void {
       "TOTP confirmation payload",
     );
 
-    await service.confirmTotpEnrollment({
+    await identity.confirmTotpEnrollment({
       orgId,
       userId: auth.userId,
       userToken: auth.userToken,

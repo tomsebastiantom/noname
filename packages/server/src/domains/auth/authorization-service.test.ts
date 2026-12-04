@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { contentCollections, contentTeams } from "../../documents/schema";
-import { createScopeService } from "./service";
+import { contentCollections, contentTeams } from "../documents/schema";
+import { createAuthorizationService } from "./authorization-service";
 
 function _mockDbList(rows: { id?: string; slug: string; label: string }[]) {
   const rowData = rows.map((r) => ({
@@ -94,7 +94,7 @@ function baseScopeDeps(overrides: Record<string, unknown> = {}) {
 const teams: Array<{ slug: string; label: string }> = [];
 const collections: Array<{ id: string; slug: string; label: string; parentId: string | null }> = [];
 
-describe("createScopeService", () => {
+describe("createAuthorizationService", () => {
   // Every test that resolves a team needs the adapter to know it; the listing test then overwrites this.
   beforeEach(() => {
     teams.length = 0;
@@ -110,7 +110,7 @@ describe("createScopeService", () => {
     // Teams arrive through the documents adapter now (SRV-C-04), so the fixture is the adapter's data rather than a db mock.
     teams.length = 0;
     teams.push({ slug: "landing", label: "Landing" }, { slug: "marketing", label: "Marketing" });
-    const scope = createScopeService({ ...baseScopeDeps({}) });
+    const scope = createAuthorizationService({ ...baseScopeDeps({}) });
     await expect(scope.listTeams("org-1")).resolves.toEqual([
       { slug: "landing", label: "Landing" },
       { slug: "marketing", label: "Marketing" },
@@ -119,7 +119,7 @@ describe("createScopeService", () => {
 
   it("grants team editor tuple", async () => {
     const grant = vi.fn();
-    const scope = createScopeService({
+    const scope = createAuthorizationService({
       ...baseScopeDeps({
         db: mockDbMutate([{ slug: "marketing", label: "Marketing" }]),
         tupleWriter: { grant, revoke: vi.fn() },
@@ -135,7 +135,7 @@ describe("createScopeService", () => {
   });
 
   it("rejects editor on publisher slot", async () => {
-    const scope = createScopeService(baseScopeDeps());
+    const scope = createAuthorizationService(baseScopeDeps());
     await expect(scope.grantTeamPublisher("org-1", "marketing-team", "user-1")).rejects.toThrow(
       /cannot join team publishers slot/,
     );
@@ -162,7 +162,7 @@ describe("createScopeService", () => {
       delete: vi.fn(() => ({ where: vi.fn(async () => undefined) })),
       update: vi.fn(() => ({ set: vi.fn(() => ({ where: vi.fn(async () => undefined) })) })),
     };
-    const scope = createScopeService({
+    const scope = createAuthorizationService({
       ...baseScopeDeps({
         db: db as never,
         tupleWriter: { grant, revoke: vi.fn() },
@@ -180,7 +180,7 @@ describe("createScopeService", () => {
   it("rejects delete when folder has subfolders", async () => {
     // Existence and the child count both come from the port now, so the fixture carries the child.
     collections.push({ id: "child-id", slug: "child", label: "Child", parentId: "marketing-id" });
-    const scope = createScopeService(baseScopeDeps());
+    const scope = createAuthorizationService(baseScopeDeps());
     await expect(scope.deleteCollection("org-1", "marketing")).rejects.toThrow(/subfolders/);
   });
 
@@ -195,7 +195,7 @@ describe("createScopeService", () => {
       },
     ]);
     const db = mockDbMutate([{ slug: "marketing", label: "Marketing" }]);
-    const scope = createScopeService({
+    const scope = createAuthorizationService({
       ...baseScopeDeps({
         db,
         tupleWriter: { grant: vi.fn(), revoke },
@@ -214,7 +214,7 @@ describe("createScopeService", () => {
 
   it("unbinds collection team editors", async () => {
     const revoke = vi.fn();
-    const scope = createScopeService({
+    const scope = createAuthorizationService({
       ...baseScopeDeps({
         db: mockDbMutate([{ slug: "marketing", label: "Marketing" }]),
         tupleWriter: { grant: vi.fn(), revoke },
@@ -264,7 +264,7 @@ describe("createScopeService", () => {
         })),
       })),
     };
-    const scope = createScopeService({
+    const scope = createAuthorizationService({
       ...baseScopeDeps({
         db: db as never,
         tupleReader: { ...emptyTupleReader, listRelationTuples },
@@ -283,7 +283,7 @@ describe("createScopeService", () => {
   it("lists team members with editor and publisher slots", async () => {
     const listDirectUserEditors = vi.fn(async () => [{ type: "User" as const, id: "user-1" }]);
     const listDirectUserPublishers = vi.fn(async () => [{ type: "User" as const, id: "user-2" }]);
-    const scope = createScopeService({
+    const scope = createAuthorizationService({
       ...baseScopeDeps({
         db: mockDbMutate([{ slug: "marketing-team", label: "Marketing team" }]),
         tupleReader: {
@@ -302,7 +302,7 @@ describe("createScopeService", () => {
   it("grants direct document editor tuple", async () => {
     const grant = vi.fn();
     const doc = { id: "doc-1", orgId: "org-1", collectionId: null };
-    const scope = createScopeService({
+    const scope = createAuthorizationService({
       ...baseScopeDeps({
         storage: { findDocumentById: vi.fn(async () => doc) } as never,
         tupleWriter: { grant, revoke: vi.fn() },
@@ -320,7 +320,7 @@ describe("createScopeService", () => {
   it("grants direct document publisher tuple when role is publisher", async () => {
     const grant = vi.fn();
     const doc = { id: "doc-1", orgId: "org-1", collectionId: null };
-    const scope = createScopeService({
+    const scope = createAuthorizationService({
       ...baseScopeDeps({
         storage: { findDocumentById: vi.fn(async () => doc) } as never,
         tupleWriter: { grant, revoke: vi.fn() },

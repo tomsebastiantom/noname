@@ -9,12 +9,7 @@ function ketoAdapter(): AuthorizationPort {
   });
 }
 
-/** Document scope checks — always Keto (requires Keto running). */
+/** Document scope checks and tuple writes — always Keto (requires Keto running). */
 export function createAuthorization(): AuthorizationPort {
-  return ketoAdapter();
-}
-
-/** Tuple writes — always Keto (same as checks). */
-export function createTupleWriter(): Pick<AuthorizationPort, "grant" | "revoke"> {
   return ketoAdapter();
 }

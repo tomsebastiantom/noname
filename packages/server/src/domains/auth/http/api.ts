@@ -1,10 +1,9 @@
 import { Hono } from "hono";
-import type { AuthService } from "../../../kernel/auth/ports";
 import type { TenantSettingsService } from "../../../kernel/documents/ports";
-import type { ScopeService } from "../scope/service";
+import type { AuthorizationService, IdentityService } from "../ports";
 import { registerAuthAccountRoutes } from "./routes/account";
 import { registerAuthConfigRoutes } from "./routes/config";
-import type { AuthRouteDeps } from "./routes/deps";
+import type { IdentityRouteDeps } from "./routes/deps";
 import { registerAuthLoginRoutes } from "./routes/login";
 import { registerAuthMfaRoutes } from "./routes/mfa";
 import { registerAuthOAuthRoutes } from "./routes/oauth";
@@ -12,14 +11,20 @@ import { registerAuthScopeRoutes } from "./routes/scope";
 import { registerAuthSessionRoutes } from "./routes/session";
 import { registerAuthTeamRoutes } from "./routes/team";
 
-export function createAuthRoutes(
-  service: AuthService,
-  tenantSettings?: TenantSettingsService,
-  scope?: ScopeService,
-  audit?: AuthRouteDeps["audit"],
-) {
+/**
+ * Mounts the auth routes over the two services (SRV-ID-05).
+ *
+ * Each registrar takes the narrower dep type it needs — identity for login/config/account/MFA/IdP/team, the
+ * authorization service for `/scope`, both for `/session` — and the full deps object satisfies all of them
+ * structurally. The HTTP surface is unchanged: same paths, same bodies, same status codes.
+ */
+export function createAuthRoutes(deps: {
+  identity: IdentityService;
+  authorization: AuthorizationService;
+  tenantSettings?: TenantSettingsService;
+  audit?: IdentityRouteDeps["audit"];
+}): Hono {
   const routes = new Hono();
-  const deps: AuthRouteDeps = { service, tenantSettings, audit };
 
   registerAuthConfigRoutes(routes, deps);
   registerAuthOAuthRoutes(routes, deps);
@@ -28,9 +33,7 @@ export function createAuthRoutes(
   registerAuthAccountRoutes(routes, deps);
   registerAuthSessionRoutes(routes, deps);
   registerAuthTeamRoutes(routes, deps);
-  if (scope) {
-    registerAuthScopeRoutes(routes, { ...deps, scope });
-  }
+  registerAuthScopeRoutes(routes, deps);
 
   return routes;
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createAuthService } from "./service";
+import { createIdentityService } from "./identity-service";
 
 vi.mock("../../kernel/auth/zitadel/authorizations", () => ({
   teamRoleAssignments: vi.fn(),
@@ -24,7 +24,7 @@ describe("inviteTeamUser welcome notification", () => {
   it("calls notify with welcome trigger after invite, and writes through the contact", async () => {
     const notify = vi.fn(async () => ({ deliveryId: "d1", jobId: "j1" }));
     const upsertContact = vi.fn(async () => ({ id: "contact-1" }));
-    const service = createAuthService({
+    const identity = createIdentityService({
       tenantSettings: {
         get: vi.fn(async () => ({
           id: "ts-1",
@@ -45,7 +45,7 @@ describe("inviteTeamUser welcome notification", () => {
       contacts: { upsertContact } as never,
     });
 
-    const result = await service.inviteTeamUser("org-1", {
+    const result = await identity.inviteTeamUser("org-1", {
       email: "new@example.com",
       givenName: "Sam",
       familyName: "Lee",

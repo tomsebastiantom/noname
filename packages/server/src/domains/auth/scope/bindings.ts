@@ -1,13 +1,7 @@
 import { mapWithConcurrency } from "../../../platform/concurrency";
+import type { CollectionAgentBinding, CollectionTeamBinding } from "../ports";
 import type { ScopeDeps } from "./deps";
-import {
-  type CollectionAgentBinding,
-  type CollectionTeamBinding,
-  ensureCollectionExists,
-  ensureTeamExists,
-  scopedId,
-  slugOrThrow,
-} from "./helpers";
+import { ensureCollectionExists, ensureTeamExists, scopedId, slugOrThrow } from "./helpers";
 
 export function createBindingOps(deps: ScopeDeps) {
   return {

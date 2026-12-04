@@ -1,7 +1,7 @@
 import { PERMISSIONS, registerVerticalManifest } from "@noname/auth";
 import { commerceManifest } from "@noname/verticals/commerce";
 import { beforeEach, describe, expect, it } from "vitest";
-import { roleAssignmentRefusal } from "./role-guards";
+import { roleAssignmentRefusal } from "./role-assignment";
 
 /**
  * VER-03's last gap: a tenant admin could only assign a platform role, so a vertical's role was unreachable through the product — assignable only in ZITADEL or by

@@ -4,11 +4,11 @@ import { notFound, ok } from "../../../../kernel/http/respond";
 import { parseBody } from "../../../../platform/parse-body";
 import { resolveRouteOrgId } from "../../../../platform/site-id";
 import { isSupportedLoginProvider } from "../../../documents/contracts";
-import type { AuthRouteDeps } from "./deps";
+import type { IdentityRouteDeps } from "./deps";
 import { oauthCallbackBodySchema, oauthStartQuerySchema } from "./schemas";
 
-export function registerAuthOAuthRoutes(routes: Hono, deps: AuthRouteDeps): void {
-  const { service, tenantSettings } = deps;
+export function registerAuthOAuthRoutes(routes: Hono, deps: IdentityRouteDeps): void {
+  const { identity, tenantSettings } = deps;
 
   routes.get("/:orgId/idp/:provider/start", async (c) => {
     const orgId = await resolveRouteOrgId(tenantSettings, c.req.param("orgId"));
@@ -29,7 +29,7 @@ export function registerAuthOAuthRoutes(routes: Hono, deps: AuthRouteDeps): void
 
     return ok(
       c,
-      await service.startIdpLogin({
+      await identity.startIdpLogin({
         orgId,
         provider,
         clientId: query.clientId,
@@ -44,7 +44,7 @@ export function registerAuthOAuthRoutes(routes: Hono, deps: AuthRouteDeps): void
       oauthCallbackBodySchema.safeParse(await c.req.json()),
       "OAuth callback payload",
     );
-    const result = await service.exchangeOAuthCallback(body);
+    const result = await identity.exchangeOAuthCallback(body);
     return ok(c, {
       accessToken: result.accessToken,
       expiresIn: result.expiresIn,

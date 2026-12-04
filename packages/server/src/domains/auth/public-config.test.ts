@@ -4,7 +4,7 @@ import type {
   ContentDocumentService,
   TenantSettingsService,
 } from "../../kernel/documents/ports";
-import { createAuthService } from "./service";
+import { createIdentityService } from "./identity-service";
 
 describe("auth publicConfig", () => {
   it("merges built-in label and icon from published auth_provider CMS entries", async () => {
@@ -82,8 +82,8 @@ describe("auth publicConfig", () => {
       findByHash: vi.fn(),
     };
 
-    const service = createAuthService({ tenantSettings, content, assets });
-    const config = await service.getConfig("org-1");
+    const identity = createIdentityService({ tenantSettings, content, assets });
+    const config = await identity.getConfig("org-1");
 
     expect(config.providers).toEqual(["google"]);
     expect(config.providerLabels.google).toBe("Continue with Sign in with Google");

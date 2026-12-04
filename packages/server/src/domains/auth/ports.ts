@@ -1,0 +1,280 @@
+import type { PermissionKey, PlatformRole, StaffRole, VerticalPermissionKey } from "@noname/auth";
+import type { AuthSubject } from "../../kernel/auth/ports";
+
+/**
+ * The auth domain's two ports (SRV-ID-05, second half).
+ *
+ * **Identity** answers *who this person is and how they proved it*: ZITADEL people, invitations, sessions, MFA,
+ * password reset, the login configuration and IdP/OAuth login. **Authorization** answers *what an actor may
+ * do*: the Keto relation tuples, the scope catalog those tuples key on, and the permission projection a
+ * session carries.
+ *
+ * They are two interfaces rather than one service with a wide surface because they have two audiences. A route
+ * that renders a login form must not be able to grant a relation tuple; a route that grants a tuple must not be
+ * able to reset a password. Splitting the factory from the barrel (the row's first half) made the *build* a
+ * separate concern; this is the seam inside the build.
+ *
+ * They live here, not in `kernel/auth/ports.ts`, because only this domain consumes them. The kernel keeps what
+ * both sides and other domains genuinely need: the `AuthorizationPort` Keto tuple adapter, the subject
+ * vocabulary it speaks, and the actor-resolution guards every route imports.
+ */
+
+// ---- Identity: people, sessions, MFA, login configuration, IdP ----
+
+export interface LoginCredentials {
+  orgId: string;
+  email: string;
+  password: string;
+  clientId: string;
+  redirectUri: string;
+  codeVerifier: string;
+}
+
+export interface LoginResult {
+  accessToken: string;
+  expiresIn: number;
+  /** Human identity from the ID token — for collab presence labels (access tokens carry no claims). */
+  email: string | null;
+  displayName: string | null;
+}
+
+export interface LoginResponse {
+  accessToken?: string;
+  expiresIn?: number;
+  mfaRequired?: boolean;
+  sessionId?: string;
+  sessionToken?: string;
+  authRequestId?: string;
+  /** Identity claims from the ID token — used for collab presence labels. */
+  email?: string | null;
+  displayName?: string | null;
+}
+
+export interface PasswordResetRequestInput {
+  orgId: string;
+  email: string;
+}
+
+export interface PasswordResetConfirmInput {
+  orgId: string;
+  userId: string;
+  verificationCode: string;
+  newPassword: string;
+}
+
+export interface RegisterInput {
+  orgId: string;
+  email: string;
+  password: string;
+  givenName?: string;
+  familyName?: string;
+}
+
+export interface MfaVerifyInput {
+  orgId: string;
+  sessionId: string;
+  sessionToken: string;
+  authRequestId: string;
+  totpCode: string;
+  clientId: string;
+  redirectUri: string;
+  codeVerifier: string;
+}
+
+export interface MfaEnrollmentConfirmInput {
+  orgId: string;
+  userId: string;
+  userToken: string;
+  code: string;
+}
+
+export interface OAuthStartInput {
+  orgId: string;
+  provider: string;
+  clientId: string;
+  redirectUri: string;
+  codeChallenge: string;
+}
+
+export interface OAuthCallbackInput {
+  clientId: string;
+  redirectUri: string;
+  code: string;
+  codeVerifier: string;
+}
+
+export interface AuthConfig {
+  providers: string[];
+  allowPassword: boolean;
+  allowSignUp: boolean;
+  allowPasswordReset: boolean;
+  requireMfaForAdmin: boolean;
+  providerLabels: Record<string, string>;
+  providerIcons: Record<string, string>;
+}
+
+/**
+ * Identity facts about a session. Deliberately *not* the answer the `/session` route returns: what the caller
+ * may do (`roles`, `permissions`, `teamRole`) is projected by the authorization service, and keeping those
+ * fields off this type is what stops identity from answering an authority question.
+ */
+export interface IdentitySessionStatus {
+  requireMfaForAdmin: boolean;
+  mfaEnrolled: boolean;
+  userId: string;
+}
+
+export interface TeamUser {
+  userId: string;
+  email: string;
+  displayName: string;
+  state: string;
+  role: StaffRole;
+  mfaEnrolled: boolean;
+}
+
+export interface AuthConfigUpdate {
+  providers?: string[];
+  idpIds?: Record<string, string>;
+  allowPassword?: boolean;
+  allowSignUp?: boolean;
+  allowPasswordReset?: boolean;
+  requireMfaForAdmin?: boolean;
+  googleOAuth?: {
+    clientId: string;
+    clientSecret: string;
+  };
+  githubOAuth?: {
+    clientId: string;
+    clientSecret: string;
+  };
+  appleOAuth?: {
+    clientId: string;
+    teamId: string;
+    keyId: string;
+    privateKey: string;
+  };
+}
+
+export interface IdentityService {
+  login(input: LoginCredentials): Promise<LoginResponse>;
+  verifyMfa(input: MfaVerifyInput): Promise<LoginResult>;
+  startTotpEnrollment(input: {
+    userId: string;
+    userToken: string;
+  }): Promise<{ uri: string; secret: string }>;
+  confirmTotpEnrollment(input: MfaEnrollmentConfirmInput): Promise<void>;
+  requestPasswordReset(input: PasswordResetRequestInput): Promise<void>;
+  confirmPasswordReset(input: PasswordResetConfirmInput): Promise<void>;
+  register(input: RegisterInput): Promise<{ userId: string }>;
+  getConfig(orgId: string): Promise<AuthConfig>;
+  updateConfig(orgId: string, patch: AuthConfigUpdate): Promise<AuthConfig>;
+  getSessionStatus(orgId: string, userId: string): Promise<IdentitySessionStatus>;
+  listTeamUsers(orgId: string): Promise<TeamUser[]>;
+  /**
+   * Invitation is identity, including the staff role it writes: a ZITADEL project role is an attribute of the
+   * person in the IdP, not a Keto grant. *Who may hand out which role* is the authority question, and it is
+   * answered by the route's role guard before this is called.
+   */
+  inviteTeamUser(
+    orgId: string,
+    input: { email: string; givenName?: string; familyName?: string; role: string },
+  ): Promise<{ userId: string }>;
+  /**
+   * Set the person's project roles: a platform role, or a role a registered vertical declared (VER-03). The authority check happens in the route's guard; this
+   * port only says which key to write.
+   */
+  updateTeamUserRole(orgId: string, userId: string, role: string): Promise<void>;
+  startIdpLogin(input: OAuthStartInput): Promise<{ authorizeUrl: string }>;
+  exchangeOAuthCallback(input: OAuthCallbackInput): Promise<LoginResult>;
+}
+
+// ---- Authorization: Keto scopes, relation tuples, permission projection ----
+
+/** What the session consumer gets from the projection: the caller's roles and the flat permission list. */
+export interface SessionAuthority {
+  roles: PlatformRole[];
+  /**
+   * One flat list: the client evaluates the same projection rules the server does (`matchesPermissionRule`), so a
+   * vertical key such as `commerce:orders_view` has to arrive here or the orders panel would be projected away
+   * from every session (VER-03 item 7).
+   */
+  permissions: (PermissionKey | VerticalPermissionKey)[];
+  teamRole: PlatformRole | null;
+}
+
+export interface CollectionTeamBinding {
+  collection: string;
+  team: string;
+  editors: boolean;
+  publishers: boolean;
+}
+
+export interface CollectionAgentBinding {
+  collection: string;
+  agent: string;
+}
+
+export interface TeamMemberEntry {
+  userId: string;
+  editors: boolean;
+  publishers: boolean;
+}
+
+/**
+ * The scope catalog and the tuples that grant on it.
+ *
+ * Collections and teams are part of authorization rather than content: they exist to be the object a tuple
+ * binds to. Creating one is a catalog write plus (for a nested folder) a `parents` tuple, which is why both
+ * live behind this port instead of one half behind identity.
+ */
+export interface AuthorizationService {
+  // Collections: the namespace tuples bind to.
+  listCollections(
+    orgId: string,
+  ): Promise<{ id: string; slug: string; label: string; parentId: string | null }[]>;
+  createCollection(
+    orgId: string,
+    slug: string,
+    label: string,
+    parentId?: string | null,
+  ): Promise<void>;
+  deleteCollection(orgId: string, slug: string): Promise<void>;
+
+  // Teams: the group subject tuples bind to, and the slot rules that decide who may hold a slot.
+  listTeams(orgId: string): Promise<{ slug: string; label: string }[]>;
+  createTeam(orgId: string, slug: string, label: string): Promise<void>;
+  deleteTeam(orgId: string, slug: string): Promise<void>;
+  grantTeamEditor(orgId: string, team: string, userId: string): Promise<void>;
+  revokeTeamEditor(orgId: string, team: string, userId: string): Promise<void>;
+  grantTeamPublisher(orgId: string, team: string, userId: string): Promise<void>;
+  revokeTeamPublisher(orgId: string, team: string, userId: string): Promise<void>;
+  listTeamMembers(orgId: string, team: string): Promise<TeamMemberEntry[]>;
+
+  // Bindings: Collection → Team / Collection → Agent subject sets.
+  listCollectionTeamBindings(orgId: string): Promise<CollectionTeamBinding[]>;
+  listCollectionAgentBindings(orgId: string): Promise<CollectionAgentBinding[]>;
+  unbindCollectionAgentEditors(orgId: string, collection: string, agentSlug: string): Promise<void>;
+  bindCollectionTeamEditors(orgId: string, collection: string, team: string): Promise<void>;
+  bindCollectionTeamPublishers(orgId: string, collection: string, team: string): Promise<void>;
+  unbindCollectionTeamEditors(orgId: string, collection: string, team: string): Promise<void>;
+  unbindCollectionTeamPublishers(orgId: string, collection: string, team: string): Promise<void>;
+
+  // Direct document grants, beside the collection inheritance the tuples express.
+  listDocumentEditors(orgId: string, documentId: string): Promise<AuthSubject[]>;
+  grantDocumentEditor(orgId: string, documentId: string, userId: string): Promise<void>;
+  revokeDocumentEditor(orgId: string, documentId: string, userId: string): Promise<void>;
+  listDocumentPublishers(orgId: string, documentId: string): Promise<AuthSubject[]>;
+  grantDocumentPublisher(orgId: string, documentId: string, userId: string): Promise<void>;
+  revokeDocumentPublisher(orgId: string, documentId: string, userId: string): Promise<void>;
+
+  /**
+   * Project the caller's authority from a verified token: roles, the flat permission list and the primary team
+   * role. It lives here, not in the route, because projecting permissions *is* the authorization decision the
+   * client mirrors — and not on identity, because identity must not answer what the caller may do.
+   */
+  projectSessionAuthority(input: {
+    userToken: string;
+    payload: Record<string, unknown>;
+  }): Promise<SessionAuthority>;
+}

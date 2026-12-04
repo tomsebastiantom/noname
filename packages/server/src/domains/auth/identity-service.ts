@@ -1,4 +1,3 @@
-import type { AuthConfig, AuthService } from "../../kernel/auth/ports";
 import { teamRoleAssignments, upsertUserTeamRole } from "../../kernel/auth/zitadel/authorizations";
 import { upsertZitadelIdp } from "../../kernel/auth/zitadel/management";
 import type {
@@ -50,8 +49,16 @@ import {
   publicProviderLabels,
   resolveIdpUpdate,
 } from "./idp-registry";
+import type { AuthConfig, IdentityService } from "./ports";
 
-export function createAuthService(deps: {
+/**
+ * The identity service: ZITADEL people, sessions, MFA, password flows, the login configuration and IdP login.
+ *
+ * Nothing here answers "what may this person do" — that is the authorization service (`authorization-service.ts`).
+ * The one place the two meet is `/session`, where the route asks this service for the identity facts and the
+ * authorization service for the projection, and returns them as one JSON body (SRV-ID-05).
+ */
+export function createIdentityService(deps: {
   tenantSettings: TenantSettingsService;
   assets: AssetDocumentService;
   content: Pick<ContentDocumentService, "findByType">;
@@ -61,7 +68,7 @@ export function createAuthService(deps: {
    * The contact row is a projection for sending; it must not wait for the first message.
    */
   contacts?: Pick<CommsContactStorage, "upsertContact">;
-}): AuthService {
+}): IdentityService {
   const { tenantSettings, assets, content, notifications, contacts } = deps;
 
   async function ensureContact(
@@ -384,9 +391,3 @@ export function createAuthService(deps: {
     exchangeOAuthCallback: (input) => exchangeAuthorizationCode(input),
   };
 }
-
-export {
-  DEFAULT_TENANT_AUTH,
-  enabledProviders,
-  normalizeAuthConfig,
-} from "../documents/contracts";
