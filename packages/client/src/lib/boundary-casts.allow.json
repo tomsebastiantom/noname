@@ -3,7 +3,6 @@
   "packages/client/src/auth/config.ts": 1,
   "packages/client/src/auth/idp-login.ts": 2,
   "packages/client/src/auth/org.ts": 1,
-  "packages/client/src/core/actions/audiences.ts": 1,
   "packages/client/src/core/actions/auth.ts": 1,
   "packages/client/src/core/forms-api.ts": 1,
   "packages/client/src/core/hooks/useCommsInboxStream.ts": 1,

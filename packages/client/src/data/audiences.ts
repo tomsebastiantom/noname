@@ -30,7 +30,6 @@ export type {
   RegisteredActivityType,
 } from "@noname/contracts";
 
-const _BASE = "/api/audiences";
 const jsonHeaders = { "Content-Type": "application/json" };
 
 export function listActivityTypes(): Promise<RegisteredActivityType[]> {
