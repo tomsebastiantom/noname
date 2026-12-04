@@ -43,6 +43,8 @@ export async function publishAuthProviderSideEffect(
   }
   const entry = {
     ...parseAuthProviderEntryData({ ...row.data, client_secret: resolved.clientSecret }),
+    // The guard above proved a secret exists; the type needs to carry that proof into buildGenericOAuthPayload.
+    clientSecret: resolved.clientSecret,
   };
   const providerId = providerIdFromKey(entry.providerKey);
   const settings = await deps.tenantSettings.get(orgId);

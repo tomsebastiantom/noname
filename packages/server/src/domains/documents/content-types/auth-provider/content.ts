@@ -12,8 +12,8 @@ export interface AuthProviderDisplayData {
 
 export interface AuthProviderEntryData extends AuthProviderDisplayData {
   clientId: string;
-  /** Absent in the row once the write path has moved it to the secret store; callers that need it resolve it there. */
-  clientSecret?: string;
+  /** `null` when the row no longer holds it (the write path moved it to the store); callers that need it resolve it there. */
+  clientSecret: string | null;
   authorizationEndpoint: string;
   tokenEndpoint: string;
   userEndpoint: string;
@@ -60,7 +60,7 @@ export function parseAuthProviderDisplayData(
   return { name, providerKey, enabled };
 }
 
-/** Full OAuth entry — required credential fields for custom providers only. */
+/** Full OAuth entry — required credential fields for custom providers only — the secret is required as a value OR a secretRef. */
 export function parseAuthProviderEntryData(data: Record<string, unknown>): AuthProviderEntryData {
   const display = parseAuthProviderDisplayData(data);
   if (!display) {
@@ -71,7 +71,8 @@ export function parseAuthProviderEntryData(data: Record<string, unknown>): AuthP
   }
 
   const clientId = coerceScalarString(data.client_id).trim();
-  const clientSecret = coerceScalarString(data.client_secret).trim();
+  // `null`, not "": an empty string was a second way to say "no secret", which made every caller test the wrong thing.
+  const clientSecret = coerceScalarString(data.client_secret).trim() || null;
   const authorizationEndpoint = coerceScalarString(data.authorization_endpoint).trim();
   const tokenEndpoint = coerceScalarString(data.token_endpoint).trim();
   const userEndpoint = coerceScalarString(data.user_endpoint).trim();
@@ -84,6 +85,14 @@ export function parseAuthProviderEntryData(data: Record<string, unknown>): AuthP
   }
 
   if (!clientId) throw new ValidationError("client_id", "client_id is required");
+  // A provider must be able to authenticate: the secret is either inline (an un-migrated row) or behind a secretRef (the final shape).
+  const secretRef = coerceScalarString(data.secretRef).trim();
+  if (!clientSecret && !secretRef) {
+    throw new ValidationError(
+      "client_secret",
+      "client_secret or secretRef is required for a custom provider",
+    );
+  }
   if (!authorizationEndpoint || !tokenEndpoint || !userEndpoint) {
     throw new ValidationError(
       "authorization_endpoint",
@@ -112,7 +121,12 @@ export function parseIconAssetId(data: Record<string, unknown>): string | null {
   return documentIdFromRef(data.icon);
 }
 
-export function buildGenericOAuthPayload(entry: AuthProviderEntryData): Record<string, unknown> {
+export function buildGenericOAuthPayload(
+  entry: AuthProviderEntryData & { clientSecret: string },
+): Record<string, unknown> {
+  // The type carries the guarantee: registering an IdP without a secret is a bug, not a configuration.
+  if (!entry.clientSecret)
+    throw new ValidationError("client_secret", "client_secret is required to register a provider");
   return {
     name: entry.name,
     clientId: entry.clientId,

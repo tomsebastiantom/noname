@@ -218,3 +218,33 @@ describe("auth-provider history scrub (SRV-ID-04 step 5)", () => {
     expect(result.changed).toBe(false);
   });
 });
+
+describe("entry parsing after the secret move (review findings)", () => {
+  const base = {
+    name: "Acme",
+    provider_key: "acme",
+    client_id: "id-1",
+    authorization_endpoint: "https://acme/auth",
+    token_endpoint: "https://acme/token",
+    user_endpoint: "https://acme/user",
+  };
+
+  it("parses a row that carries only a secretRef — the final shape", () => {
+    // This is the regression the round-trip found: the reader must not require a field the writer removed.
+    const entry = parseAuthProviderEntryData({ ...base, secretRef: "auth_provider/acme" });
+    expect(entry.clientId).toBe("id-1");
+    // null, not "": one encoding of "no inline secret", so callers cannot test the wrong thing.
+    expect(entry.clientSecret).toBeNull();
+  });
+
+  it("rejects a row with neither a secret nor a secretRef", () => {
+    // Accepting it would turn a fail-safe (the provider drops out of the login list) into a fail-open (a dead button).
+    expect(() => parseAuthProviderEntryData({ ...base })).toThrow(/client_secret or secretRef/);
+  });
+
+  it("still rejects a built-in provider carrying credentials", () => {
+    expect(() =>
+      parseAuthProviderEntryData({ ...base, provider_key: "google", client_secret: "s" }),
+    ).toThrow(/Built-in providers/);
+  });
+});
