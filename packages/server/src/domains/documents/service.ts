@@ -60,7 +60,7 @@ export function createDocumentsService(
         ids,
         resolvedLocale,
         defaultLocale,
-        (oid, documentId) => assets.get(oid, documentId),
+        (oid, documentId, grant) => assets.get(oid, documentId, grant),
         refOptions,
       );
     },

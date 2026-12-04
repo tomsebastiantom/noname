@@ -1,6 +1,6 @@
 import type { InboundRefHit } from "../refs/inbound";
 import type { ResolvedDocumentRef } from "../refs/resolve";
-import type { AssetDocumentService } from "./assets";
+import type { AssetDocumentService, AssetReadGrant } from "./assets";
 import type { DocumentEnvironment } from "./common";
 import type { ContentDocumentService, ContentTypeDocumentService } from "./content-services";
 import type { LayoutDocumentService } from "./layout";
@@ -19,7 +19,12 @@ export interface DocumentService {
     ids: string[],
     locale?: string,
     /** Preview resolves from the snapshot; the default (live) never returns a preview row. */
-    options?: { environment?: DocumentEnvironment; snapshotId?: string | null },
+    options?: {
+      environment?: DocumentEnvironment;
+      snapshotId?: string | null;
+      /** Present only for an authorised read; it is what lets a draft asset resolve to a signed URL (EXT-02). */
+      grant?: AssetReadGrant;
+    },
   ): Promise<Record<string, ResolvedDocumentRef | null>>;
   findInboundRefs(orgId: string, documentId: string): Promise<InboundRefHit[]>;
 }

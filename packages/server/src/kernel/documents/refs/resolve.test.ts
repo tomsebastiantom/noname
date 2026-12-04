@@ -255,3 +255,74 @@ describe("resolveLabelForRow", () => {
     );
   });
 });
+
+describe("draft assets in rich text (EXT-02)", () => {
+  const draftRow = (id: string) => ({
+    id,
+    orgId: "org-1",
+    type: "asset",
+    key: "icon-key",
+    status: "draft",
+    // The live resolver refuses a row without these two: it uses them for the preview guard and the identity lookup.
+    environment: "live",
+    segment: "default",
+    data: {
+      fileName: "draft.svg",
+      storageKey: "assets/v1/org-1/hash/original",
+      mimeType: "image/svg+xml",
+    },
+  });
+
+  const resolveOne = async (options: { grant?: unknown }) => {
+    const seen: Array<{ grant?: unknown }> = [];
+    const resolved = await resolveDocumentRefs(
+      {
+        findDocumentsByIds: async () => [draftRow("asset-1")],
+        findDocumentById: async () => draftRow("asset-1"),
+        findContentTypeByName: async () => null,
+      } as never,
+      "org-1",
+      ["asset-1"],
+      "en-US",
+      "en-US",
+      async (_orgId, _documentId, grant) => {
+        seen.push({ grant });
+        // A draft projects a URL only because the resolver handed the grant on; without it the service returns no url and the reference carries none.
+        return grant
+          ? ({
+              orgId: "org-1",
+              type: "asset",
+              status: "draft",
+              data: { fileName: "draft.svg" },
+              url: "https://signed.test/draft.svg",
+            } as never)
+          : ({
+              orgId: "org-1",
+              type: "asset",
+              status: "draft",
+              data: { fileName: "draft.svg" },
+            } as never);
+      },
+      options as never,
+    );
+    return { resolved, seen };
+  };
+
+  it("hands the grant to the asset read so a draft can project a URL", async () => {
+    const grant = { orgId: "org-1", actorId: "user-1" };
+    const { resolved, seen } = await resolveOne({ grant });
+
+    // The threading is the change: the resolver hands the grant to the asset reader, which is what lets the service mint for a draft.
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.grant).toBe(grant);
+    expect(resolved["asset-1"]).not.toBeNull();
+  });
+
+  it("passes no grant by default, so an unauthorised read cannot turn a draft into a link", async () => {
+    const { seen } = await resolveOne({});
+
+    // Without a grant the reader gets none, so a draft cannot project a URL on an unauthorised read.
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.grant).toBeUndefined();
+  });
+});

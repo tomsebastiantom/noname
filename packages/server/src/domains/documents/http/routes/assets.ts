@@ -16,7 +16,7 @@ import { processImage, sha256 } from "../../assets/binary";
 import type { DocumentsRouteDeps } from "./deps";
 import { asString, parseFocalPoint } from "./helpers";
 
-function actorIdentifier(actor: AuthActor): string {
+export function actorIdentifier(actor: AuthActor): string {
   if (actor.type === "human") return actor.userId;
   return actor.type === "agent" ? actor.agentId : actor.serviceId;
 }

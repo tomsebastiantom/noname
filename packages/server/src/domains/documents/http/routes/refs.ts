@@ -1,9 +1,13 @@
+import { PERMISSIONS } from "@noname/auth";
 import { documentRefRouteTable } from "@noname/contracts";
 import type { Hono } from "hono";
 import { parseRefIdsParam } from "../../../../kernel/documents/refs/resolve";
 import { parseWire } from "../../../../kernel/http/parsed-response";
 import { ok } from "../../../../kernel/http/respond";
 import { getOrgId } from "../../../../platform/org";
+import { requireActorPermission } from "../../../auth/http/middleware";
+import { grantAssetRead } from "../../assets/access";
+import { actorIdentifier } from "./assets";
 import type { DocumentsRouteDeps } from "./deps";
 
 export function registerRefRoutes(routes: Hono, deps: DocumentsRouteDeps): void {
@@ -31,7 +35,12 @@ export function registerRefRoutes(routes: Hono, deps: DocumentsRouteDeps): void 
     if (environment === "preview" && !snapshotId) {
       return c.json({ error: "preview refs require ?snapshot=<id>" }, 400);
     }
-    const resolved = await resolveRefs(orgId, ids, locale, { environment, snapshotId });
+    // A draft asset in rich text gets a signed URL only because this read is authorised: the same permission the asset read routes require, and the real actor on the
+    // grant, so the audit trail names a person rather than an organisation. The resolver refuses without a grant.
+    const actor = await requireActorPermission(c, PERMISSIONS.CONTENT_DRAFT_WRITE);
+    if (actor instanceof Response) return actor;
+    const grant = grantAssetRead({ orgId, actorId: actorIdentifier(actor) });
+    const resolved = await resolveRefs(orgId, ids, locale, { environment, snapshotId, grant });
     return ok(c, parseWire(documentRefRouteTable.resolveRefs.response, resolved, "resolved refs"));
   });
 }

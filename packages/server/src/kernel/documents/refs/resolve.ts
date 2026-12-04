@@ -2,6 +2,7 @@ import { iconUrlFromAsset, labelFromContentData } from "@noname/documents";
 import { coerceScalarString } from "@noname/shared";
 import type {
   AssetDTO,
+  AssetReadGrant,
   ContentTypeSchema,
   DocumentDTO,
   DocumentEnvironment,
@@ -22,6 +23,11 @@ const MAX_BATCH = 50;
 export interface ResolveRefsOptions {
   /** Defaults to `live`; a live read never resolves a preview row by id. */
   environment?: DocumentEnvironment;
+  /**
+   * Present only when the caller already passed a permission check. It is what lets a DRAFT asset resolve to a URL; without it a draft resolves to no image, which is the
+   * safe default rather than an unauthorised link (EXT-02).
+   */
+  grant?: AssetReadGrant;
   /** Required for preview: the snapshot whose copy of a reference wins over the live one. */
   snapshotId?: string | null;
 }
@@ -32,7 +38,7 @@ export async function resolveDocumentRefs(
   ids: string[],
   locale: string,
   defaultLocale: string,
-  getAsset: (orgId: string, documentId: string) => Promise<AssetDTO | null>,
+  getAsset: (orgId: string, documentId: string, grant?: AssetReadGrant) => Promise<AssetDTO | null>,
   options: ResolveRefsOptions = {},
 ): Promise<Record<string, ResolvedDocumentRef | null>> {
   const unique = [...new Set(ids.map((id) => id.trim()).filter(Boolean))].slice(0, MAX_BATCH);
@@ -81,7 +87,8 @@ export async function resolveDocumentRefs(
     if (row.type === "asset") {
       // Assets still use the injected single-row reader: only asset references take this branch, and
       // the caller supplies a cached reader where it matters.
-      const asset = await getAsset(orgId, row.id);
+      // The grant, when the caller has one, is what lets a DRAFT asset project a URL. Without it a draft resolves to no image at all, which is the safe default.
+      const asset = await getAsset(orgId, row.id, options.grant);
       const data = (asset?.data ?? row.data) as Record<string, unknown>;
       out[documentId] = {
         documentId,

@@ -23,13 +23,13 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 - [ ] **W-001 · `SRV-C-08`** — ** stage 4's real remaining half is **`kernel/runtime` alone** — `metric-labels` plus the queue, cache, storage, identity, event-bus, metrics and lifecycle modules still living in `platform/` (`bullmq-*.ts`, `redis.ts`, `r2.ts`, `zitadel-*.ts`, `event-bus.ts`, `metrics.ts`, `lifecycle.ts`, `metric-labels.ts`); `kernel/runtime` does not exist yet. Two documentation corrections this round disproved: the earlier line in this very
 - [ ] **W-002 · `SRV-CX-02`** — ** split `DocumentStorage` by aggregate behind the composite type, aggregate by aggregate, with the first slice landing as its own reviewed commit and the composite shrinking as callers move.
 - [ ] **W-003 · `SRV-ID-05`** — the second half of the row — splitting **identity** from **authorization** (two ports, two services) rather than only separating factory from library.
-- [ ] **W-004 · `EXT-02`** — ** (1) prod R2 must deny anonymous reads on the private bucket — **not verifiable from this stack**, since s3rver neither validates the signature value nor enforces bucket policy; signature correctness is proven by an independent SigV4 verifier and the private-unreachable property by a transport that models the policy; (2) draft asset thumbnails inside admin rich text still render without a URL until an authorised read path is
+- [ ] **W-004 · `EXT-02`** — ** (1) prod R2 must deny anonymous reads on the private bucket — **not verifiable from this stack**, since s3rver neither validates the signature value nor enforces bucket policy; signature correctness is proven by an independent SigV4 verifier and the private-unreachable property by a transport that models the policy. That is the only item left, and it is infrastructure, not code. Gates: workspace typecheck 0, biome 0, contra
 
 ## The same items grouped by area
 
 ### extensions (1)
 
-- [ ] **W-004 · `EXT-02`** — ** (1) prod R2 must deny anonymous reads on the private bucket — **not verifiable from this stack**, since s3rver neither validates the signature value nor enforces bucket policy; signature correctness is proven by an independent SigV4 verifier and the private-unreachable property by a transport that models the policy; (2) draft asset thumbnails inside admin rich text still render without a URL until an authorised read path is
+- [ ] **W-004 · `EXT-02`** — ** (1) prod R2 must deny anonymous reads on the private bucket — **not verifiable from this stack**, since s3rver neither validates the signature value nor enforces bucket policy; signature correctness is proven by an independent SigV4 verifier and the private-unreachable property by a transport that models the policy. That is the only item left, and it is infrastructure, not code. Gates: workspace typecheck 0, biome 0, contra
 
 ### server (3)
 
