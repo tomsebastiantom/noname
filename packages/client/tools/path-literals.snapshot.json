@@ -18,7 +18,6 @@
   "packages/client/src/data/audiences.ts": 1,
   "packages/client/src/data/login-branding.ts": 2,
   "packages/client/src/data/session-replay.ts": 2,
-  "packages/client/src/documents/content-entries.ts": 13,
   "packages/client/src/documents/layout-entries.ts": 4,
   "packages/client/src/editor/collab/collab-api.ts": 2,
   "packages/client/src/editor/editor-prefs-api.ts": 3,

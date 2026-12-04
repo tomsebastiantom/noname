@@ -1,11 +1,35 @@
 import {
+  contentRouteTable,
+  contentTypeRouteTable,
+  documentAssetRouteTable,
+  documentRefRouteTable,
+} from "@noname/contracts";
+import {
   type ContentTypeSchema,
   DEFAULT_CONTENT_LOCALE,
   emptyRichTextDocument,
   parseRichTextFieldValue,
 } from "@noname/documents";
 import { coerceScalarString } from "@noname/shared";
-import { apiFetch, apiFetchDataOptional, apiFetchOptional, apiFetchVoid } from "../lib/api";
+import { apiFetchDataOptionalParsed, apiFetchDataParsed, apiFetchVoid } from "../lib/api";
+
+/** Fill a table path's parameters, and append a query when given (CON-01: no hand-spelled paths remain here). */
+function fillPath(
+  route: { path: string },
+  params: Record<string, string>,
+  query?: Record<string, string>,
+): string {
+  const filled = Object.entries(params).reduce(
+    (path, [name, value]) => path.replace(`:${name}`, encodeURIComponent(value)),
+    route.path,
+  );
+  if (!query) return filled;
+  const search = Object.entries(query)
+    .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`)
+    .join("&");
+  return search ? `${filled}?${search}` : filled;
+}
+
 import { assetUrlFromData } from "../lib/asset-url";
 import { clientOpHeaders } from "../lib/client-op";
 
@@ -119,21 +143,26 @@ export function isEditableField(type: string): boolean {
 }
 
 export async function listContentTypes(): Promise<ContentTypeSummary[]> {
-  const body = await apiFetch<{ data?: ContentTypeSummary[] }>("/api/documents/content-types");
-  return body.data ?? [];
+  const rows = await apiFetchDataParsed(
+    contentTypeRouteTable.list.path,
+    contentTypeRouteTable.list.response,
+  );
+  return rows.map((row) => ({ name: row.name, schema: row.schema }));
 }
 
 export async function getContentType(name: string): Promise<ContentTypeSummary | null> {
-  return apiFetchDataOptional<ContentTypeSummary>(
-    `/api/documents/content-types/${encodeURIComponent(name)}`,
+  const row = await apiFetchDataOptionalParsed(
+    fillPath(contentTypeRouteTable.get, { name }),
+    contentTypeRouteTable.get.response,
   );
+  return row ? { name: row.name, schema: row.schema } : null;
 }
 
 export async function listEntries(contentType: string): Promise<ContentEntryRow[]> {
-  const body = await apiFetch<{ data?: ContentEntryRow[] }>(
-    `/api/documents/${encodeURIComponent(contentType)}`,
+  return apiFetchDataParsed(
+    fillPath(contentRouteTable.list, { type: contentType }),
+    contentRouteTable.list.response,
   );
-  return body.data ?? [];
 }
 
 export async function loadEntryFields(
@@ -141,10 +170,11 @@ export async function loadEntryFields(
   id: string,
   locale = DEFAULT_LOCALE,
 ): Promise<Record<string, string>> {
-  const body = await apiFetch<{ data?: Record<string, unknown> }>(
-    `/api/documents/${encodeURIComponent(contentType)}/${id}/resolve?locale=${encodeURIComponent(locale)}`,
+  const resolved = await apiFetchDataParsed(
+    fillPath(contentRouteTable.resolve, { type: contentType, id }, { locale }),
+    contentRouteTable.resolve.response,
   );
-  return fieldsFromResolved(body.data ?? {});
+  return fieldsFromResolved(resolved);
 }
 
 export async function saveContentEntry(input: {
@@ -161,7 +191,7 @@ export async function saveContentEntry(input: {
 
   if (Object.keys(localizable).length > 0) {
     await apiFetchVoid(
-      `/api/documents/${encodeURIComponent(input.contentType)}/${input.id}?locale=${encodeURIComponent(locale)}`,
+      fillPath(contentRouteTable.update, { type: input.contentType, id: input.id }, { locale }),
       { method: "PUT", headers, body: JSON.stringify(localizable) },
     );
   }
@@ -172,16 +202,19 @@ export async function saveContentEntry(input: {
   }
 
   if (Object.keys(globalBody).length > 0) {
-    await apiFetchVoid(`/api/documents/${encodeURIComponent(input.contentType)}/${input.id}`, {
-      method: "PUT",
-      headers,
-      body: JSON.stringify(globalBody),
-    });
+    await apiFetchVoid(
+      fillPath(contentRouteTable.update, { type: input.contentType, id: input.id }),
+      {
+        method: "PUT",
+        headers,
+        body: JSON.stringify(globalBody),
+      },
+    );
   }
 }
 
 export async function publishContentEntry(contentType: string, id: string): Promise<void> {
-  await apiFetchVoid(`/api/documents/${encodeURIComponent(contentType)}/${id}/publish`, {
+  await apiFetchVoid(fillPath(contentRouteTable.publish, { type: contentType, id }), {
     method: "PUT",
   });
 }
@@ -201,12 +234,12 @@ export async function createContentEntry(input: {
     body.collectionId = input.collectionId;
   }
 
-  const created = await apiFetch<{ data?: { id: string } }>(
-    `/api/documents/${encodeURIComponent(input.contentType)}?locale=${encodeURIComponent(locale)}`,
+  const created = await apiFetchDataParsed(
+    fillPath(contentRouteTable.create, { type: input.contentType }, { locale }),
+    contentRouteTable.create.response,
     { method: "POST", headers, body: JSON.stringify(body) },
   );
-  if (!created.data?.id) throw new Error("Create succeeded but no entry id returned");
-  return created.data.id;
+  return created.id;
 }
 
 export { DEFAULT_LOCALE as CONTENT_DEFAULT_LOCALE };
@@ -233,31 +266,30 @@ function assetFromRow(row: {
 }
 
 export async function listAssets(): Promise<AssetSummary[]> {
-  const body = await apiFetch<{
-    data?: { id: string; key: string; data?: Record<string, unknown> }[];
-  }>("/api/documents/assets");
-  return (body.data ?? []).map((row) => assetFromRow({ ...row, data: row.data ?? {} }));
+  const rows = await apiFetchDataParsed(
+    documentAssetRouteTable.list.path,
+    documentAssetRouteTable.list.response,
+  );
+  return rows.map((row) => assetFromRow({ ...row, data: row.data ?? {} }));
 }
 
 export async function uploadAsset(file: File): Promise<AssetSummary> {
   const form = new FormData();
   form.append("file", file);
-  const body = await apiFetch<{
-    data?: { id: string; key: string; data?: Record<string, unknown> };
-  }>("/api/documents/assets/upload", {
-    method: "POST",
-    body: form,
-  });
-  if (!body.data) throw new Error("Upload succeeded but no asset returned");
-  return assetFromRow(body.data);
+  const asset = await apiFetchDataParsed(
+    documentAssetRouteTable.upload.path,
+    documentAssetRouteTable.upload.response,
+    { method: "POST", body: form },
+  );
+  return assetFromRow(asset);
 }
 
 export async function getAsset(assetId: string): Promise<AssetSummary | null> {
-  const body = await apiFetchOptional<{
-    data?: { id: string; key: string; data?: Record<string, unknown> };
-  }>(`/api/documents/assets/${encodeURIComponent(assetId)}`);
-  if (!body?.data) return null;
-  return assetFromRow(body.data);
+  const asset = await apiFetchDataOptionalParsed(
+    fillPath(documentAssetRouteTable.get, { assetId }),
+    documentAssetRouteTable.get.response,
+  );
+  return asset ? assetFromRow(asset) : null;
 }
 
 export interface InboundRefHit {
@@ -269,15 +301,14 @@ export interface InboundRefHit {
 }
 
 export async function fetchRefBackrefs(documentId: string): Promise<InboundRefHit[]> {
-  const body = await apiFetch<{ data?: InboundRefHit[] }>(
-    `/api/documents/ref-backrefs?documentId=${encodeURIComponent(documentId)}`,
+  return apiFetchDataParsed(
+    fillPath(documentRefRouteTable.backrefs, {}, { documentId }),
+    documentRefRouteTable.backrefs.response,
   );
-  return body.data ?? [];
 }
 
 export async function deleteContentEntry(contentType: string, id: string): Promise<void> {
-  await apiFetchVoid(
-    `/api/documents/${encodeURIComponent(contentType)}/${encodeURIComponent(id)}`,
-    { method: "DELETE" },
-  );
+  await apiFetchVoid(fillPath(contentRouteTable.remove, { type: contentType, id }), {
+    method: "DELETE",
+  });
 }

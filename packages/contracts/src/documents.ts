@@ -327,6 +327,35 @@ export const documentAssetRouteTable = {
 export type DocumentDto = z.infer<typeof documentDtoSchema>;
 export type AssetDto = z.infer<typeof assetDtoSchema>;
 
+/** One field of a content type's model; the vocabulary is `@noname/documents`' `FieldType`, validated server-side. */
+export const contentTypeFieldTypeSchema = z.enum([
+  "text",
+  "longText",
+  "richText",
+  "number",
+  "boolean",
+  "date",
+  "media",
+  "mediaList",
+  "reference",
+  "array",
+  "json",
+  "enum",
+]);
+
+export const contentTypeFieldSchema = z.object({
+  key: z.string(),
+  type: contentTypeFieldTypeSchema,
+  required: z.boolean().default(false),
+  isLocalizable: z.boolean().default(false),
+  label: z.string().default(""),
+  references: z.string().optional(),
+  constraints: z.record(z.string(), z.unknown()).optional(),
+  items: z.object({ type: contentTypeFieldTypeSchema }).optional(),
+  options: z.array(z.string()).optional(),
+  permissions: z.object({ read: z.array(z.string()), write: z.array(z.string()) }).optional(),
+});
+
 /** A content type's definition: the tenant's field model. */
 export const contentTypeDtoSchema = z.object({
   id: z.string(),
@@ -335,9 +364,7 @@ export const contentTypeDtoSchema = z.object({
   // The wire envelope: the server validates field models against `@noname/documents`, so the contract asserts the shape both sides
   // actually exchange (a field list, each entry with a key and a type), and leaves the field-type vocabulary to that package.
   schema: z.object({
-    fields: z.array(
-      z.object({ key: z.string(), type: z.string(), required: z.boolean().optional() }).loose(),
-    ),
+    fields: z.array(contentTypeFieldSchema),
   }),
   createdAt: z.string(),
   updatedAt: z.string(),
