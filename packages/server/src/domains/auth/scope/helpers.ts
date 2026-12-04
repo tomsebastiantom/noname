@@ -67,7 +67,7 @@ export async function revokeAllTeamTuples(
 }
 
 export async function requireDocumentInOrg(
-  storage: DocumentStorage,
+  storage: Pick<DocumentStorage, "findDocumentById">,
   orgId: string,
   documentId: string,
 ): Promise<void> {

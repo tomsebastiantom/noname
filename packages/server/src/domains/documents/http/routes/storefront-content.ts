@@ -20,7 +20,7 @@ const MAX_QUERY_LENGTH = 160;
 
 type StorefrontContentDeps = {
   contentTypes: ContentTypeDocumentService;
-  storage: DocumentStorage;
+  storage: Pick<DocumentStorage, "findCollectionIdBySlug" | "listPublishedContent">;
   tenantSettings: TenantSettingsService;
 };
 

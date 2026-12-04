@@ -5,7 +5,7 @@ import {
   validateFormDefinition,
   validatePublishableForm,
 } from "@noname/documents";
-import type { DocumentDTO, DocumentStorage } from "../../kernel/documents/ports";
+import type { DocumentDTO, DocumentRowStore } from "../../kernel/documents/ports";
 import { ConflictError, NotFoundError, ValidationError } from "../../kernel/errors/domain-error";
 import { slugify } from "../../platform/utils/slugify";
 import {
@@ -67,7 +67,7 @@ function required<T>(value: T | null, formId: string): T {
   return value;
 }
 
-export function createFormsService(deps: { storage: DocumentStorage }): FormsService {
+export function createFormsService(deps: { storage: DocumentRowStore }): FormsService {
   const { storage } = deps;
 
   async function loadForm(orgId: string, formId: string): Promise<DocumentDTO | null> {

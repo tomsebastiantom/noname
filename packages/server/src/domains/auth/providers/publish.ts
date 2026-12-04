@@ -18,7 +18,7 @@ import {
 export async function publishAuthProviderSideEffect(
   deps: {
     tenantSettings: TenantSettingsService;
-    storage: DocumentStorage;
+    storage: Pick<DocumentStorage, "findDocumentById">;
     secretStore: AuthProviderSecretStore;
   },
   orgId: string,
@@ -76,7 +76,7 @@ export async function publishAuthProviderSideEffect(
 }
 
 export function createAuthProviderPublishHandler(deps: {
-  storage: DocumentStorage;
+  storage: Pick<DocumentStorage, "findDocumentById">;
   tenantSettings: TenantSettingsService;
   secretStore: AuthProviderSecretStore;
 }) {

@@ -6,7 +6,7 @@ import { authSubjectFromActor, isStoreAdmin } from "../auth/http/middleware";
 /** Same hybrid Keto check as HTTP layout write — for collab ticket + WS join. */
 export async function canEditLayoutDocument(
   authorization: AuthorizationPort,
-  storage: DocumentStorage,
+  storage: Pick<DocumentStorage, "findCollectionSlug" | "findDocumentById">,
   orgId: string,
   layoutDocumentId: string,
   actor: AuthActor,

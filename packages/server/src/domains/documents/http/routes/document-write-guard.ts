@@ -9,7 +9,7 @@ export async function denyUnlessDocumentWrite(
   c: Context,
   platformPermission: PermissionKey,
   authorization: AuthorizationPort,
-  storage: DocumentStorage,
+  storage: Pick<DocumentStorage, "findCollectionSlug" | "findDocumentById">,
   orgId: string,
   documentId: string | null | undefined,
 ): Promise<Response | null> {
@@ -39,7 +39,7 @@ export async function denyUnlessDocumentPublish(
   c: Context,
   platformPermission: PermissionKey,
   authorization: AuthorizationPort,
-  storage: DocumentStorage,
+  storage: Pick<DocumentStorage, "findCollectionSlug" | "findDocumentById">,
   orgId: string,
   documentId: string,
 ): Promise<Response | null> {

@@ -14,7 +14,7 @@ const BLOCKED_DOCUMENT_TYPES = new Set([
 /** Same hybrid Keto check as HTTP content write — for rich-text collab ticket + WS join. */
 export async function canEditContentDocument(
   authorization: AuthorizationPort,
-  storage: DocumentStorage,
+  storage: Pick<DocumentStorage, "findCollectionSlug" | "findDocumentById">,
   orgId: string,
   contentDocumentId: string,
   actor: AuthActor,
