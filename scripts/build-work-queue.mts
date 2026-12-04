@@ -52,7 +52,15 @@ function clean(value) {
 
 function action(row) {
   const flat = (value: string) => value.replaceAll("**", "");
-  const remainder = after(row.text, "Remaining:").trim();
+  // A row is a history: the original finding, then one paragraph per increment. The CURRENT state is the last paragraph, and a `Remaining:` token that sits in the
+  // opening text describes work that may be years old. Prefer the last paragraph, and only use the Remaining clause when it lives in the row's second half.
+  // A row is a history: the opening text describes work that may be long finished. The current state is the END of the row, so when the `Remaining:` token sits in the
+  // opening text the item shows the tail (marked with an ellipsis) instead of an opening paragraph dressed up as remaining work.
+  const remainderAt = row.text.lastIndexOf("Remaining:");
+  const remainder =
+    remainderAt > row.text.length * 0.5
+      ? after(row.text, "Remaining:").trim()
+      : `\u2026${row.text.slice(-430)}`;
   // A decided row's instruction is "implement the decision", which tells the reader nothing; show the decision itself.
   if (!remainder || remainder.startsWith("implement the decision exactly as recorded")) {
     const decided = /\*\*Decided [\d-]+ \(owner\):([\s\S]*?)(?= Remaining:|$)/.exec(row.text);
@@ -64,9 +72,7 @@ function action(row) {
       return flat(`Decided - ${body}`).slice(0, 430);
     }
   }
-  return clean(remainder || row.text)
-    .replace(/\s+/g, " ")
-    .slice(0, 430);
+  return clean(remainder).replace(/\s+/g, " ").slice(0, 430);
 }
 
 const GROUP_NAMES = {

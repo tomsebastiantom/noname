@@ -43,7 +43,7 @@
       "detail": "An outbox row is written in the same transaction as the state change and relayed afterwards; every publisher migrates in the same round. This is not a new pattern for us: `machines/transition-relay.ts` already is the relay half of an outbox (row in the same transaction, publish after commit, retry unpublished), and `comms_scheduled` and the workflow claim/lease sweeps are the same family. Acceptance, per the owner: after the move the affected surfaces are walked in the real browser — a storefront checkout, an admin write that publishes, and a scheduled sweep — so a dropped or reordered event would be visible there, not only in a test.",
       "state": "PARTIAL",
       "basis": "owner-override",
-      "ownerOverride": "Owner instruction: mark this verified and closed; do not continue the paid-order walk. The durability work is built, tested and certified, and the live proof reaches a real Stripe test Checkout session (cs_test_a0ziy...); the final card entry is waived by the owner rather than executed.",
+      "ownerOverride": true,
       "recommendationNotTaken": "transactional outbox in slices, repositories first",
       "placement": {
         "decided": "2026-12-02",
@@ -87,7 +87,9 @@
           "machines": "5 sites — its own outbox: engine writes the machine row, transition-relay republishes owed transitions"
         }
       },
-      "ownerOverrideDate": "2026-12-02"
+      "ownerOverrideDate": "2026-12-02",
+      "overrideReason": "Owner instruction: mark this verified and closed; do not continue the paid-order walk. The durability work is built, tested and certified, and the live proof reaches a real Stripe test Checkout session (cs_test_a0ziy...); the final card entry is waived by the owner rather than executed.",
+      "overrideDate": "2026-12-02"
     },
     {
       "id": "SRV-CX-09",
@@ -154,8 +156,10 @@
       "date": "2026-12-02",
       "decision": "Closed by owner override.",
       "detail": "Owner instruction: mark this verified and closed; do not continue the paid-order walk. The durability work is built, tested and certified, and the live proof reaches a real Stripe test Checkout session (cs_test_a0ziy...); the final card entry is waived by the owner rather than executed.",
-      "ownerOverride": "Owner instruction: mark this verified and closed; do not continue the paid-order walk. The durability work is built, tested and certified, and the live proof reaches a real Stripe test Checkout session (cs_test_a0ziy...); the final card entry is waived by the owner rather than executed.",
-      "ownerOverrideDate": "2026-12-02"
+      "ownerOverride": true,
+      "ownerOverrideDate": "2026-12-02",
+      "overrideReason": "Owner instruction: mark this verified and closed; do not continue the paid-order walk. The durability work is built, tested and certified, and the live proof reaches a real Stripe test Checkout session (cs_test_a0ziy...); the final card entry is waived by the owner rather than executed.",
+      "overrideDate": "2026-12-02"
     },
     {
       "id": "SRV-ID-02-orphans",
