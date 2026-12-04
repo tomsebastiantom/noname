@@ -1,5 +1,5 @@
+import { tenantBootstrapSchema, tenantPath, tenantRouteTable } from "@noname/contracts";
 import { storeSlugFromHost } from "@noname/shared";
-import type { TenantBootstrap } from "../catalog-loader";
 
 /**
  * The store's publishable key, as delivered by the boot document.
@@ -31,12 +31,14 @@ async function fetchKey(): Promise<string | null> {
   const slug = slugFromLocation();
   if (!slug) return null;
   try {
-    const res = await fetch(`/api/tenants/${encodeURIComponent(slug)}/bootstrap`, {
+    // Anonymous by design: this runs before a session exists, so it uses `fetch` rather than the authenticated helper.
+    const res = await fetch(tenantPath(tenantRouteTable.bootstrap, { id: slug }), {
       headers: { accept: "application/json" },
     });
     if (!res.ok) return null;
-    const body = (await res.json()) as { data?: TenantBootstrap };
-    return body.data?.publishableKey ?? null;
+    const envelope = (await res.json()) as { data?: unknown };
+    const parsed = tenantBootstrapSchema.safeParse(envelope.data);
+    return parsed.success ? parsed.data.publishableKey : null;
   } catch {
     return null;
   }

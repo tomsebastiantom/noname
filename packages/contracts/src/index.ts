@@ -327,6 +327,7 @@ export {
 export * from "./scope";
 export * from "./team";
 export { type TenantSlugResolution, tenantSlugResolutionSchema } from "./tenancy";
+export * from "./tenant";
 export {
   type PurgeResultDto,
   type PurgeStateDto,

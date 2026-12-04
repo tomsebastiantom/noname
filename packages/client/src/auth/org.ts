@@ -1,5 +1,6 @@
+import { tenantPath, tenantRouteTable } from "@noname/contracts";
 import { storeSlugFromHost } from "@noname/shared";
-import { apiFetchOptional } from "../lib/api";
+import { apiFetchDataOptionalParsed } from "../lib/api";
 
 let cached: { key: string; orgId: string } | null = null;
 
@@ -19,10 +20,11 @@ export async function resolveOrgIdFromHostname(hostname: string): Promise<string
   if (cached?.key === sub) return cached.orgId;
 
   try {
-    const body = await apiFetchOptional<{ data?: { orgId?: string } }>(
-      `/api/tenants/resolve/${encodeURIComponent(sub)}`,
+    const resolved = await apiFetchDataOptionalParsed(
+      tenantPath(tenantRouteTable.resolve, { slug: sub }),
+      tenantRouteTable.resolve.response,
     );
-    const orgId = body?.data?.orgId ?? null;
+    const orgId = resolved?.orgId ?? null;
     if (orgId) cached = { key: sub, orgId };
     return orgId;
   } catch {

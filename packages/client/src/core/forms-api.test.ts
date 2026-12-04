@@ -48,7 +48,13 @@ describe("anonymous capability calls", () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (resource, init) => {
       const url = String(resource);
       if (url.includes("/bootstrap")) {
-        return json({ data: { publishableKey: "pk_new" } });
+        return json({
+          data: {
+            publishableKey: "pk_new",
+            platform: { version: "0.0.1", hash: "test" },
+            extensions: ["commerce"],
+          },
+        });
       }
       seen.push(new Headers(init?.headers).get("x-publishable-key"));
       return seen.length === 1
@@ -72,7 +78,13 @@ describe("anonymous capability calls", () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (resource) => {
       const url = String(resource);
       if (url.includes("/bootstrap")) {
-        return json({ data: { publishableKey: "pk_new" } });
+        return json({
+          data: {
+            publishableKey: "pk_new",
+            platform: { version: "0.0.1", hash: "test" },
+            extensions: ["commerce"],
+          },
+        });
       }
       calls += 1;
       return json({ error: "Authentication required" }, 401);
