@@ -21,7 +21,9 @@
     "db:migrate": "drizzle-kit migrate",
     "db:check": "drizzle-kit check",
     "verify:comms-outbox": "tsx scripts/verify-comms-outbox.mts",
-    "verify:bundle-offload": "tsx scripts/verify-bundle-offload.mts"
+    "verify:bundle-offload": "tsx scripts/verify-bundle-offload.mts",
+    "check:private-bucket": "tsx scripts/check-private-bucket.mts",
+    "prove:auth-provider-secrets": "tsx scripts/prove-auth-provider-secrets.mts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.50.0",
