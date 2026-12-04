@@ -48,6 +48,32 @@ describe("commerce capability names", () => {
     expect(withoutHandler).toEqual([]);
   });
 
+  it("derives its public routes and permissions from the descriptors (VER-04)", () => {
+    const publicNames = Object.entries(contribution.capabilities)
+      .filter(([, descriptor]) => descriptor.publicAccess)
+      .map(([name]) => name)
+      .sort();
+    const permissions = [
+      ...new Set(
+        Object.values(contribution.capabilities).map((descriptor) => descriptor.permission),
+      ),
+    ].sort();
+
+    // The manifest is a projection of the descriptors, not a second list that can go stale.
+    expect([...contribution.publicRoutes].sort()).toEqual(publicNames);
+    expect([...contribution.permissions].sort()).toEqual(permissions);
+    expect(contribution.publicRoutes.length).toBeGreaterThan(0);
+  });
+
+  it("carries the evidence vocabulary the evidence domain merges", () => {
+    expect(contribution.evidenceTypes).toEqual([
+      "commerce.order.created",
+      "commerce.order.cancelled",
+      "commerce.order.fulfilled",
+      "commerce.payment.receipt",
+    ]);
+  });
+
   it("declares exactly the descriptors it registers", () => {
     // A runtime oracle for the union: `Record` already enforces coverage at compile time.
     expect(Object.keys(contribution.capabilities).sort()).toEqual(

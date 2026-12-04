@@ -1,4 +1,5 @@
 import {
+  type CommerceStaticContribution,
   createCommerceContribution,
   createCommerceStaticContribution,
   type VerticalManifest,
@@ -15,7 +16,7 @@ export function createCommerceStaticManifest() {
 }
 
 export function composeCommerceContribution(
-  staticManifest: Omit<VerticalManifest, "capabilities">,
+  staticManifest: CommerceStaticContribution,
   deps: Parameters<typeof createCommerceContribution>[0],
 ): VerticalManifest {
   return { ...staticManifest, ...createCommerceContribution(deps) };

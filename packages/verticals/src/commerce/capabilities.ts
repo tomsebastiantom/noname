@@ -6,6 +6,7 @@ import {
 } from "./activity-types";
 import { type CheckoutSnapshot, readCheckoutSnapshot } from "./checkout-snapshot";
 import { type Clock, systemClock } from "./clock";
+import { commerceEvidencePermissions } from "./evidence";
 import type { MachineInstanceDTO, MachineInstanceSearch } from "./machine-contract";
 import { cartOrderStates, commerceMachineDefinitions } from "./machines";
 import {
@@ -231,6 +232,12 @@ export interface VerticalManifest {
   guards: ReturnType<typeof createCommerceMachineGuards>;
   providerMappings: readonly ProviderEventMapping[];
   activityTypes: readonly CommerceRegisteredActivityType[];
+  /** The evidence record types this vertical writes — from `commerceEvidencePermissions`, which the evidence domain already merges. */
+  evidenceTypes: readonly string[];
+  /** The capabilities a publishable key may call, read off the descriptors rather than restated. */
+  publicRoutes: readonly string[];
+  /** Every permission the contribution requires, derived from the descriptors. */
+  permissions: readonly string[];
 }
 
 /**
@@ -239,13 +246,19 @@ export interface VerticalManifest {
  * The machines domain needs the guards, and the capabilities need the machines domain, so a single factory cannot serve both without a cycle. This is the part that has no
  * dependency on either: definitions, guards, provider mappings and activity types.
  */
-export function createCommerceStaticContribution(): Omit<VerticalManifest, "capabilities"> {
+export type CommerceStaticContribution = Omit<
+  VerticalManifest,
+  "capabilities" | "publicRoutes" | "permissions"
+>;
+
+export function createCommerceStaticContribution(): CommerceStaticContribution {
   return {
     id: "commerce",
     machines: commerceMachineDefinitions,
     guards: createCommerceMachineGuards(),
     providerMappings: createCommerceProviderEventMappings(),
     activityTypes: [COMMERCE_ORDER_PAID_ACTIVITY_V1],
+    evidenceTypes: Object.keys(commerceEvidencePermissions.recordTypes),
   };
 }
 
@@ -345,7 +358,16 @@ export function createCommerceContribution(deps: CommerceContributionDeps): Vert
       },
     ),
   };
-  return { ...createCommerceStaticContribution(), capabilities } satisfies VerticalManifest;
+  const staticHalf = createCommerceStaticContribution();
+  const descriptors = Object.entries(capabilities) as Array<
+    [CommerceCapabilityName, CapabilityDescriptor]
+  >;
+  return {
+    ...staticHalf,
+    capabilities,
+    publicRoutes: descriptors.filter(([, d]) => d.publicAccess).map(([name]) => name),
+    permissions: [...new Set(descriptors.map(([, d]) => d.permission as string))],
+  } satisfies VerticalManifest;
 }
 
 export type CommerceProviderMappingOptions = {
