@@ -3,6 +3,7 @@ import { findInboundRefs as collectInboundRefs } from "../../kernel/documents/re
 import { resolveDocumentRefs } from "../../kernel/documents/refs/resolve";
 import { createAssetsService } from "./services/assets.service";
 import { DEFAULT_DEFAULT_LOCALE } from "./services/constants";
+import type { ContentServiceOptions } from "./services/content.service";
 import { createContentService } from "./services/content.service";
 import { createContentTypesService } from "./services/content-types.service";
 import { createLayoutService } from "./services/layouts.service";
@@ -14,6 +15,8 @@ export { normalizeRoutePath };
 
 export interface DocumentsServiceOptions {
   onContentPublished?: (orgId: string, type: string, id: string) => Promise<void>;
+  /** Forwarded to the content service; the auth-provider type uses it to move credentials (SRV-ID-04). */
+  beforePersist?: ContentServiceOptions["beforePersist"];
 }
 
 export function createDocumentsService(

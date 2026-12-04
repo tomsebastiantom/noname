@@ -25,6 +25,18 @@ export interface ContentServiceOptions {
   getAsset?: (orgId: string, documentId: string) => Promise<AssetDTO | null>;
   /** Cached tenant-settings reader (one lookup per request); defaults to a direct storage read. */
   getSettings?: SettingsReader;
+  /**
+   * Last chance to reshape data before it is persisted (SRV-ID-04).
+   *
+   * The auth-provider content type uses it to move credentials into the secret store and leave a `secretRef`; a hook rather than a special case here, because the content service
+   * must not know which content types hold secrets.
+   */
+  beforePersist?: (
+    orgId: string,
+    type: string,
+    data: Record<string, unknown>,
+    actorId: string,
+  ) => Promise<Record<string, unknown>>;
 }
 
 export function createContentService(
@@ -33,6 +45,17 @@ export function createContentService(
   options: ContentServiceOptions = {},
 ): ContentDocumentService {
   const readSettings = options.getSettings ?? storageSettingsReader(storage);
+
+  /** Runs the configured write hook when there is one; identity otherwise. */
+  async function persistReady(
+    orgId: string,
+    type: string,
+    data: Record<string, unknown>,
+    actorId: string | undefined,
+  ): Promise<Record<string, unknown>> {
+    if (!options.beforePersist) return data;
+    return options.beforePersist(orgId, type, data, actorId ?? "system");
+  }
 
   return {
     async create(orgId, type, data, opts) {
@@ -52,10 +75,10 @@ export function createContentService(
       );
 
       const schemaRow = await storage.findContentTypeByName(orgId, type);
-      const meta = schemaRow !== null ? contentSearchMeta(schemaRow.schema, builtData) : {};
-
       const audit = opts?.audit;
-      const entity = ContentDocument.create(orgId, type, builtData, audit);
+      const persistedData = await persistReady(orgId, type, builtData, audit?.actorId);
+      const meta = schemaRow !== null ? contentSearchMeta(schemaRow.schema, persistedData) : {};
+      const entity = ContentDocument.create(orgId, type, persistedData, audit);
       const createdPayload = { id: entity.id, orgId, type, data: entity.data };
       const saved = await storage.createDocument(
         {
@@ -130,13 +153,14 @@ export function createContentService(
       );
 
       const schemaRow = await storage.findContentTypeByName(orgId, type);
+      const audit = opts?.audit;
+      const persistedData = await persistReady(orgId, type, builtData, audit?.actorId);
       const meta =
         schemaRow !== null
-          ? contentSearchMeta(schemaRow.schema, builtData, existing.meta)
+          ? contentSearchMeta(schemaRow.schema, persistedData, existing.meta)
           : existing.meta;
 
-      const audit = opts?.audit;
-      const updatedPayload = { id: existing.id, orgId, type, data: builtData };
+      const updatedPayload = { id: existing.id, orgId, type, data: persistedData };
       const updated = await storage.updateDocument(
         orgId,
         existing.id,

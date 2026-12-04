@@ -136,6 +136,52 @@ export function authProviderSecretProvider(providerKey: string): string {
   return providerKey.trim().toLowerCase();
 }
 
+/** What the write path needs: the same store, writing instead of reading. */
+export interface AuthProviderSecretWriter {
+  putOrgSecret(input: {
+    orgId: string;
+    kind: "auth_provider";
+    provider: string;
+    payload: Record<string, string>;
+    updatedBy: string;
+  }): Promise<void>;
+}
+
+/**
+ * Move an auth-provider entry's credentials into the secret store (SRV-ID-04, step 3 of §E).
+ *
+ * Returns the data to persist — every display field unchanged, the secrets gone, and a `secretRef` naming where they went — plus whether anything was moved. A row with no
+ * secret is returned untouched, so this is safe to run on every write and on every row of the migration.
+ */
+export async function extractAuthProviderSecrets(
+  orgId: string,
+  data: Record<string, unknown>,
+  store: AuthProviderSecretWriter,
+  updatedBy: string,
+): Promise<{ data: Record<string, unknown>; moved: boolean }> {
+  const display = parseAuthProviderDisplayData(data);
+  const clientSecret = coerceScalarString(data.client_secret ?? data.clientSecret).trim();
+  const privateKey = coerceScalarString(data.private_key ?? data.privateKey).trim();
+  if (!display || (!clientSecret && !privateKey)) return { data, moved: false };
+
+  const provider = authProviderSecretProvider(display.providerKey);
+  await store.putOrgSecret({
+    orgId,
+    kind: "auth_provider",
+    provider,
+    payload: {
+      ...(clientSecret ? { client_secret: clientSecret } : {}),
+      ...(privateKey ? { private_key: privateKey } : {}),
+    },
+    updatedBy,
+  });
+
+  const next = { ...data };
+  for (const field of SECRET_FIELDS) delete next[field];
+  next.secretRef = `auth_provider/${provider}`;
+  return { data: next, moved: true };
+}
+
 /** What the resolver needs from the secret store; a narrow port keeps this module pure and testable. */
 export interface AuthProviderSecretStore {
   getOrgSecret(input: {

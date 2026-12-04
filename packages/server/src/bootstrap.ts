@@ -2,6 +2,7 @@ import { labelOf } from "@noname/documents";
 import { sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { composeCommerceContribution, createCommerceStaticManifest } from "./composition/commerce";
+import { createSecretStore } from "./composition/secrets";
 import type { DomainEventName } from "./domain-events";
 import { createAgentDomain } from "./domains/agent";
 import { createPostgresAgentTaskStorage } from "./domains/agent/adapters/postgres";
@@ -53,12 +54,7 @@ import { createReportsDomain } from "./domains/reports";
 import { createPostgresReportExportRepository } from "./domains/reports/adapters/postgres";
 import { createReportsObjectStorage } from "./domains/reports/storage";
 import type { ScheduleHandler } from "./domains/schedules/definitions";
-import {
-  createEnvFallbackSecretStore,
-  createSecretsDomain,
-  createVaultSecretStore,
-  vaultConfigFromEnv,
-} from "./domains/secrets";
+import { createSecretsDomain } from "./domains/secrets";
 import { createTenantDomain } from "./domains/tenant";
 import { createCatalogBuildStore } from "./domains/tenant/adapters/build-store";
 import { createExtensionInstallStore } from "./domains/tenant/adapters/postgres-installs";
@@ -226,22 +222,19 @@ export async function createApp(): Promise<Hono> {
 
   const authorization = createAuthorization();
 
+  // The raw store, before the documents domain: its write hook moves an auth-provider secret out of the content row (SRV-ID-04), and the store depends only on the vault config.
+  const secretStore = createSecretStore();
+
   const docs = mountDocumentRoutes(app, {
     storage,
     assetBinary: createAssetStorage(r2),
     authorization,
+    secretStore,
     onContentPublished: async (orgId, type, id) => {
       await authProviderPublished.run(orgId, type, id);
     },
   });
 
-  const vaultConfig = vaultConfigFromEnv();
-  if (!vaultConfig) {
-    console.warn("[secrets] VAULT_ADDR/VAULT_TOKEN not set - using env fallback (no org BYOK)");
-  }
-  const secretStore = vaultConfig
-    ? createVaultSecretStore(vaultConfig)
-    : createEnvFallbackSecretStore();
   const secrets = createSecretsDomain({
     store: secretStore,
     tenantSettings: docs.service.tenantSettings,

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildGenericOAuthPayload,
   customProviderId,
+  extractAuthProviderSecrets,
   parseAuthProviderDisplayData,
   parseAuthProviderEntryData,
   providerIdFromKey,
@@ -117,5 +118,75 @@ describe("auth-provider secret resolution (SRV-ID-04 step 2)", () => {
     );
 
     expect(resolved?.privateKey).toBe("KEY");
+  });
+});
+
+describe("auth-provider secret extraction (SRV-ID-04 step 3)", () => {
+  const writer = () => {
+    const calls: Array<Record<string, unknown>> = [];
+    return {
+      calls,
+      store: {
+        putOrgSecret: async (input: {
+          orgId: string;
+          kind: "auth_provider";
+          provider: string;
+          payload: Record<string, string>;
+          updatedBy: string;
+        }) => {
+          calls.push(input);
+        },
+      },
+    };
+  };
+
+  const entry = {
+    name: "Acme",
+    provider_key: "acme",
+    enabled: true,
+    client_id: "id-1",
+    client_secret: "shhh",
+    private_key: "KEY",
+    authorization_endpoint: "https://acme/auth",
+    token_endpoint: "https://acme/token",
+    user_endpoint: "https://acme/user",
+  };
+
+  it("moves the credentials to the store and leaves only a secretRef", async () => {
+    const { calls, store } = writer();
+    const result = await extractAuthProviderSecrets("org-1", entry, store, "user-1");
+
+    expect(result.moved).toBe(true);
+    expect(calls).toEqual([
+      {
+        orgId: "org-1",
+        kind: "auth_provider",
+        provider: "acme",
+        payload: { client_secret: "shhh", private_key: "KEY" },
+        updatedBy: "user-1",
+      },
+    ]);
+    // The row keeps every display and endpoint field; the secrets are gone, not blanked.
+    expect(result.data).toMatchObject({
+      name: "Acme",
+      provider_key: "acme",
+      client_id: "id-1",
+      secretRef: "auth_provider/acme",
+    });
+    expect(result.data).not.toHaveProperty("client_secret");
+    expect(result.data).not.toHaveProperty("private_key");
+  });
+
+  it("leaves a row with no secret untouched", async () => {
+    const { calls, store } = writer();
+    const bare = { ...entry } as Record<string, unknown>;
+    delete bare.client_secret;
+    delete bare.private_key;
+
+    const result = await extractAuthProviderSecrets("org-1", bare, store, "user-1");
+
+    expect(result.moved).toBe(false);
+    expect(result.data).toBe(bare);
+    expect(calls).toEqual([]);
   });
 });
