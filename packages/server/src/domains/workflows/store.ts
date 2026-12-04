@@ -3,7 +3,7 @@ import { isPermissionKey } from "@noname/auth";
 import { and, asc, desc, eq, lte, notInArray, sql } from "drizzle-orm";
 import type { Database } from "../../drizzle";
 import { StorageError } from "../../kernel/errors/domain-error";
-import { WORKFLOW_TERMINAL_STATUSES } from "../runs/status";
+import { WORKFLOW_TERMINAL_STATUSES } from "../../kernel/run/status";
 import type { WorkflowDocument } from "./document";
 import type {
   CreateDefinitionInput,
