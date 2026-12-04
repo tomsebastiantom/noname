@@ -318,7 +318,7 @@ export {
   scheduleDefinitionDtoSchema,
   scheduleExecutionSchema,
   scheduleListSchema,
-  scheduleRoutes,
+  schedulePath,
   scheduleRouteTable,
   scheduleRunDtoSchema,
   scheduleRunsSchema,

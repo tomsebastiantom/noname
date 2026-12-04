@@ -1,4 +1,4 @@
-import { scheduleRoutes, scheduleRouteTable } from "@noname/contracts";
+import { schedulePath, scheduleRouteTable } from "@noname/contracts";
 import { apiFetchDataParsed, apiFetchVoid } from "../../lib/api";
 import { ADMIN_STATE } from "../admin-state";
 import type { CatalogActionHandler } from "./types";
@@ -16,7 +16,10 @@ async function loadSchedules(setState: (path: string, value: unknown) => void): 
   setState(STATE.error, null);
   try {
     // The panel needs both halves: the schedules to show and the definitions it may create from.
-    const data = await apiFetchDataParsed(scheduleRoutes.list, scheduleRouteTable.list.response);
+    const data = await apiFetchDataParsed(
+      scheduleRouteTable.list.path,
+      scheduleRouteTable.list.response,
+    );
     setState(STATE.list, { schedules: data.schedules, definitions: data.definitions });
   } catch (cause) {
     setState(STATE.error, cause instanceof Error ? cause.message : "Failed to load schedules");
@@ -38,7 +41,7 @@ export const scheduleActions = {
     try {
       // The run result is parsed like every other schedule response (CON-01).
       const result = await apiFetchDataParsed(
-        scheduleRoutes.run(name),
+        schedulePath(scheduleRouteTable.run, { id: name }),
         scheduleRouteTable.run.response,
         { method: "POST" },
       );
@@ -59,10 +62,8 @@ export const scheduleActions = {
     if (!name) return;
     try {
       await apiFetchVoid(
-        `/api/platform/schedules/${encodeURIComponent(name)}/${paused ? "pause" : "resume"}`,
-        {
-          method: "POST",
-        },
+        schedulePath(paused ? scheduleRouteTable.pause : scheduleRouteTable.resume, { id: name }),
+        { method: "POST" },
       );
       setState(STATE.notice, paused ? `${name} paused.` : `${name} resumed.`);
       await loadSchedules(setState);
@@ -75,7 +76,7 @@ export const scheduleActions = {
     const { id: name, pattern } = params as { id?: string; pattern?: string | null };
     if (!name) return;
     try {
-      await apiFetchVoid(`/api/platform/schedules/${encodeURIComponent(name)}/pattern`, {
+      await apiFetchVoid(schedulePath(scheduleRouteTable.pattern, { id: name }), {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ pattern: pattern?.trim() ? pattern.trim() : null }),
@@ -91,7 +92,7 @@ export const scheduleActions = {
     const { id: name, dryRun } = params as { id?: string; dryRun?: boolean };
     if (!name) return;
     try {
-      await apiFetchVoid(`/api/platform/schedules/${encodeURIComponent(name)}/dry-run`, {
+      await apiFetchVoid(schedulePath(scheduleRouteTable.dryRun, { id: name }), {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ dryRun: Boolean(dryRun) }),
@@ -113,7 +114,7 @@ export const scheduleCreateActions = {
     };
     if (!definition || !pattern) return;
     try {
-      await apiFetchVoid("/api/platform/schedules", {
+      await apiFetchVoid(scheduleRouteTable.create.path, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ definition, pattern, label: label?.trim() || undefined }),
@@ -130,7 +131,7 @@ export const scheduleCreateActions = {
     if (!id) return;
     if (!window.confirm("Remove this schedule? Its run history is kept.")) return;
     try {
-      await apiFetchVoid(`/api/platform/schedules/${id}`, { method: "DELETE" });
+      await apiFetchVoid(schedulePath(scheduleRouteTable.remove, { id }), { method: "DELETE" });
       setState(STATE.notice, "Schedule removed; history kept.");
       await loadSchedules(setState);
     } catch (cause) {

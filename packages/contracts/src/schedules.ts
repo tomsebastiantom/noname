@@ -96,14 +96,15 @@ export const scheduleRouteTable = {
   { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; response: z.ZodTypeAny }
 >;
 
-/** Every path the table names, derived from it, so a client cannot spell one independently. */
-export const scheduleRoutes = {
-  list: scheduleRouteTable.list.path,
-  byId: (id: string) => `/api/schedules/${encodeURIComponent(id)}`,
-  runs: (id: string) => `/api/schedules/${encodeURIComponent(id)}/runs`,
-  run: (id: string) => `/api/schedules/${encodeURIComponent(id)}/run`,
-  pause: (id: string) => `/api/schedules/${encodeURIComponent(id)}/pause`,
-  resume: (id: string) => `/api/schedules/${encodeURIComponent(id)}/resume`,
-  pattern: (id: string) => `/api/schedules/${encodeURIComponent(id)}/pattern`,
-  dryRun: (id: string) => `/api/schedules/${encodeURIComponent(id)}/dry-run`,
-} as const;
+/**
+ * Fill a schedule path's parameters, encoding each.
+ *
+ * This replaces a hand-derived `scheduleRoutes` map that spelled `/api/schedules/...` while the server mounts the routes at `/api/platform/schedules` — every call in
+ * the schedules panel was a 404, and the two spellings never disagreed loudly because each lived in a different file (CON-01's exact failure mode).
+ */
+export function schedulePath(route: { path: string }, params: Record<string, string> = {}): string {
+  return Object.entries(params).reduce(
+    (path, [name, value]) => path.replace(`:${name}`, encodeURIComponent(value)),
+    route.path,
+  );
+}
