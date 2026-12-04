@@ -1,0 +1,83 @@
+import type { DocumentDTO, DocumentEnvironment } from "./common";
+import type { DocumentFilters } from "./content-queries";
+import type { CreateDocumentInput } from "./content-services";
+
+/**
+ * The shared document row (`documents`), every document type behind one table.
+ *
+ * This is the one interface no single aggregate owns — and that is the finding, not an
+ * oversight: `content`, `layout`, `page`, `page_tree`, `asset` and the forms' own type are all
+ * written through these ten methods, because the row is polymorphic and the lifecycle (create /
+ * find / list / update / publish / archive / delete) is identical for all of them. Duplicating
+ * these ten into each type-scoped interface would fake a partition that the schema does not have,
+ * so they stay here, named after what they store: a document row.
+ *
+ * `DocumentStorage` composes this with the type-scoped reads, which is why the type-scoped
+ * services can eventually take `LayoutDocumentStore & DocumentRowStore` and drop the rest.
+ */
+export interface DocumentRowStore {
+  /**
+   * Creates a document. With `announce`, the event is written in the **same transaction**; the builder receives the inserted row, which is the only way a payload that
+   * needs the row's id can be expressed (SRV-C-03).
+   */
+  createDocument(
+    input: CreateDocumentInput,
+    announce?: (row: DocumentDTO) => { topic: string; payload: Record<string, unknown> },
+  ): Promise<DocumentDTO>;
+  listDocuments(orgId: string, filters?: DocumentFilters): Promise<DocumentDTO[]>;
+  findDocument(
+    orgId: string,
+    type: string,
+    key: string,
+    segment?: string,
+    /** Defaults to `live`: a preview document must never be returned to a live read. */
+    environment?: DocumentEnvironment,
+  ): Promise<DocumentDTO | null>;
+  /**
+   * Document identity is `(orgId, id)`.
+   *
+   * Every read/write below takes `orgId` so the tenant boundary is enforced in
+   * SQL: a document belonging to another org is indistinguishable from a missing
+   * one. Previously these took only `id`, which meant tenancy held only by
+   * convention — each of ~30 call sites had to remember to re-check `orgId`, and
+   * two of them did not.
+   */
+  findDocumentById(orgId: string, id: string): Promise<DocumentDTO | null>;
+  /** Batch form of `findDocumentById`: one query for a page of references (the ref resolver uses it). */
+  findDocumentsByIds(orgId: string, ids: string[]): Promise<DocumentDTO[]>;
+  /** With `announce`, the event commits with the update (SRV-C-03). */
+  updateDocument(
+    orgId: string,
+    id: string,
+    data: Record<string, unknown>,
+    meta?: Record<string, unknown>,
+    collectionId?: string | null,
+    announce?: { topic: string; payload: Record<string, unknown> },
+  ): Promise<DocumentDTO>;
+  /**
+   * Publishes a document. When `announce` is given, the announcement is written **in the same transaction** as the status flip (SRV-C-03) and the relay publishes it;
+   * without it the caller keeps announcing inline, which is how the other publish paths still work.
+   */
+  publishDocument(
+    orgId: string,
+    id: string,
+    announce?: { topic: string; payload: Record<string, unknown> },
+  ): Promise<DocumentDTO>;
+  /**
+   * Archives a document. With `announce`, the event is written **in the same transaction** as the status flip (SRV-C-03); without it the caller announces inline as before.
+   */
+  archiveDocument(
+    orgId: string,
+    id: string,
+    announce?: { topic: string; payload: Record<string, unknown> },
+  ): Promise<DocumentDTO>;
+  deleteDocument(orgId: string, id: string): Promise<void>;
+  /**
+   * Reverse-reference lookup: rows of **any** type whose `data` mentions `needle`.
+   *
+   * Cross-type by nature — a layout may embed a content ref, a page may embed both — so it cannot
+   * belong to a type-scoped store without that store reaching into its siblings' rows.
+   */
+  findDocumentsWithDataMentioning(orgId: string, needle: string): Promise<DocumentDTO[]>;
+  findDocumentsBySearchText(orgId: string, type: string, query: string): Promise<DocumentDTO[]>;
+}

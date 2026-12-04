@@ -21,7 +21,7 @@ Owner decisions are taken on the recorded recommendation (standing authorisation
 The first block is the goal's specified rounds (the S1 fix and the big-bang refactors). After that the long tail runs largest area first.
 
 - [ ] **W-001 · `EXT-02`** — ** run it against production once the bucket policy is in place; there is no code left in this row, only a deployment action whose outcome that command reports.
-- [ ] **W-002 · `SRV-CX-02`** — ** split `DocumentStorage` by aggregate behind the composite type, aggregate by aggregate, with the first slice landing as its own reviewed commit and the composite shrinking as callers move.
+- [ ] **W-002 · `SRV-CX-02`** — ** increment 2 — narrow the first consumer off the composite: `layouts.service.ts` onto `DocumentRowStore & DocumentVersionHistory & DocumentOpLog` (13 of 34) is the review's recommendation; `tenant-settings.service.ts` onto the 4-method `TenantSettingsStore` is the smallest blast radius; `assets.service.ts` onto `AssetDocumentStore & DocumentRowStore` is the literal fewest-consumers rule. Pick one, narrow it, and update `test
 
 ## The same items grouped by area
 
@@ -31,4 +31,4 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 
 ### server (1)
 
-- [ ] **W-002 · `SRV-CX-02`** — ** split `DocumentStorage` by aggregate behind the composite type, aggregate by aggregate, with the first slice landing as its own reviewed commit and the composite shrinking as callers move.
+- [ ] **W-002 · `SRV-CX-02`** — ** increment 2 — narrow the first consumer off the composite: `layouts.service.ts` onto `DocumentRowStore & DocumentVersionHistory & DocumentOpLog` (13 of 34) is the review's recommendation; `tenant-settings.service.ts` onto the 4-method `TenantSettingsStore` is the smallest blast radius; `assets.service.ts` onto `AssetDocumentStore & DocumentRowStore` is the literal fewest-consumers rule. Pick one, narrow it, and update `test
