@@ -21,7 +21,7 @@ Owner decisions are taken on the recorded recommendation (standing authorisation
 The first block is the goal's specified rounds (the S1 fix and the big-bang refactors). After that the long tail runs largest area first.
 
 - [ ] **W-001 · `EXT-02`** — ** run it against production once the bucket policy is in place; there is no code left in this row, only a deployment action whose outcome that command reports.
-- [ ] **W-002 · `SRV-CX-02`** — ** increment 4 — `assets.service.ts` onto `AssetDocumentStore & DocumentRowStore` (12 of 34), then the services that legitimately need the shared row plus one or two stores (`content.service.ts`, `pages.service.ts`, `content-types.service.ts`); each increment narrows the consumer's type AND removes a cast from its fake, and the next one should re-check its helpers for the same hiding place increment 3 found.
+- [ ] **W-002 · `SRV-CX-02`** — ** increment 5 — the services that legitimately need the shared row plus one or two stores: `content.service.ts`, `pages.service.ts`, `content-types.service.ts`; then the snapshot-facing paths that need `ContentSnapshotStore` in the mix. Each increment narrows the consumer, removes a cast from its fake, and greps its helpers for the composite hiding place increment 3 found.
 
 ## The same items grouped by area
 
@@ -31,4 +31,4 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 
 ### server (1)
 
-- [ ] **W-002 · `SRV-CX-02`** — ** increment 4 — `assets.service.ts` onto `AssetDocumentStore & DocumentRowStore` (12 of 34), then the services that legitimately need the shared row plus one or two stores (`content.service.ts`, `pages.service.ts`, `content-types.service.ts`); each increment narrows the consumer's type AND removes a cast from its fake, and the next one should re-check its helpers for the same hiding place increment 3 found.
+- [ ] **W-002 · `SRV-CX-02`** — ** increment 5 — the services that legitimately need the shared row plus one or two stores: `content.service.ts`, `pages.service.ts`, `content-types.service.ts`; then the snapshot-facing paths that need `ContentSnapshotStore` in the mix. Each increment narrows the consumer, removes a cast from its fake, and greps its helpers for the composite hiding place increment 3 found.

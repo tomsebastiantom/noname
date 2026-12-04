@@ -1,8 +1,9 @@
 import type {
   AssetDocumentService,
+  AssetDocumentStore,
   AssetDTO,
   AssetReadGrant,
-  DocumentStorage,
+  DocumentRowStore,
 } from "../../../kernel/documents/ports";
 import { DomainError } from "../../../kernel/errors/domain-error";
 import type { AssetBinaryStorage } from "../assets/binary";
@@ -17,8 +18,11 @@ function emitAssetProcessed(orgId: string, id: string, mimeType: string): void {
   }
 }
 
+// The asset aggregate is the row store plus one identity lookup, findAssetByHash (SRV-CX-02 increment 4).
+type AssetStores = AssetDocumentStore & DocumentRowStore;
+
 export function createAssetsService(
-  storage: DocumentStorage,
+  storage: AssetStores,
   binary: AssetBinaryStorage,
 ): AssetDocumentService {
   /**

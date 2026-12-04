@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { DocumentDTO, DocumentStorage } from "../../../kernel/documents/ports";
+import type {
+  AssetDocumentStore,
+  DocumentDTO,
+  DocumentRowStore,
+} from "../../../kernel/documents/ports";
 import { grantAssetRead } from "../assets/access";
 import type { AssetBinaryStorage } from "../assets/binary";
 import { createDocumentsService } from "../service";
@@ -10,13 +14,15 @@ const CATEGORY_ID = "cat-row-1";
 const DIGEST = "b".repeat(64);
 const ORIGINAL_KEY = `assets/v1/${ORG}/${DIGEST}/original`;
 
-function mockAssetsStorage(docs: Record<string, DocumentDTO>): DocumentStorage {
+function mockAssetsStorage(
+  docs: Record<string, DocumentDTO>,
+): AssetDocumentStore & DocumentRowStore {
   return {
     findDocumentById: async (orgId, id) => {
       const doc = docs[id];
       return doc && doc.orgId === orgId ? doc : null;
     },
-  } as DocumentStorage;
+  } as AssetDocumentStore & DocumentRowStore;
 }
 
 function fakeBinary(overrides: Partial<AssetBinaryStorage> = {}): AssetBinaryStorage {
