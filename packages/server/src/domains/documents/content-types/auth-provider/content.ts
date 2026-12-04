@@ -12,7 +12,8 @@ export interface AuthProviderDisplayData {
 
 export interface AuthProviderEntryData extends AuthProviderDisplayData {
   clientId: string;
-  clientSecret: string;
+  /** Absent in the row once the write path has moved it to the secret store; callers that need it resolve it there. */
+  clientSecret?: string;
   authorizationEndpoint: string;
   tokenEndpoint: string;
   userEndpoint: string;
@@ -82,8 +83,7 @@ export function parseAuthProviderEntryData(data: Record<string, unknown>): AuthP
     );
   }
 
-  if (!clientId || !clientSecret)
-    throw new ValidationError("client_id", "client_id and client_secret are required");
+  if (!clientId) throw new ValidationError("client_id", "client_id is required");
   if (!authorizationEndpoint || !tokenEndpoint || !userEndpoint) {
     throw new ValidationError(
       "authorization_endpoint",
