@@ -1,5 +1,6 @@
-import { isPermissionKey, isPlatformRole } from "@noname/auth";
+import { isKnownPermission, isPlatformRole, registerVerticalManifest } from "@noname/auth";
 import { type ActionContract, actionContracts } from "@noname/catalog";
+import { commerceManifest } from "@noname/verticals/commerce";
 
 /**
  * Contract validation for the audience model.
@@ -7,14 +8,19 @@ import { type ActionContract, actionContracts } from "@noname/catalog";
  * Runs at import time: an action without an audience, or with a role that does not exist, must fail the build
  * rather than become a runtime skip. A skipped check must mean “data unavailable”, never “contract forgot to
  * declare who it is for”.
+ *
+ * The vocabulary is the same one the server registers at boot (VER-03 item 7): a vertical's permission is a
+ * known name because its manifest is registered here, so a contract naming `commerce:orders_view` is valid
+ * while a typo or a stale literal stays an "unknown permission" failure.
  */
 export function validateActionContracts(contracts: Record<string, ActionContract>): void {
+  registerVerticalManifest(commerceManifest);
   const problems: string[] = [];
 
   for (const [action, contract] of Object.entries(contracts)) {
     // A permission is part of the vocabulary, not a free-form string: a typo used to compile and surface later as a
     // capability mismatch instead of a vocabulary error (AUTH-08).
-    if (typeof contract.permission !== "string" || !isPermissionKey(contract.permission)) {
+    if (typeof contract.permission !== "string" || !isKnownPermission(contract.permission)) {
       problems.push(`"${action}": unknown permission "${String(contract.permission)}"`);
     }
 

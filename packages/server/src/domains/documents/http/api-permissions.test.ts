@@ -29,8 +29,14 @@ function adminToken(): string {
 }
 
 const mockAssetBinary: AssetBinaryStorage = {
-  put: vi.fn(async () => "https://cdn.test/asset"),
-  putVariant: vi.fn(async () => "https://cdn.test/variant"),
+  // EXT-02: a write answers with a content-addressed key, never a URL.
+  put: vi.fn(async () => ({
+    key: `assets/v1/org-1/${"a".repeat(64)}/original`,
+    digest: "a".repeat(64),
+  })),
+  signedUrl: vi.fn(() => "https://s3.test/private?sig=test"),
+  deliveryUrl: vi.fn((key: string) => `https://cdn.test/${key}`),
+  promote: vi.fn(async () => undefined),
 };
 
 function mockStorage(): DocumentStorage {

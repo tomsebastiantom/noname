@@ -1,11 +1,22 @@
-import { PERMISSIONS, type PermissionKey, ROLE_PERMISSIONS, STAFF_ROLES } from "./permissions";
+import {
+  isPermissionKey,
+  PERMISSIONS,
+  type PermissionKey,
+  ROLE_PERMISSIONS,
+  STAFF_ROLES,
+} from "./permissions";
+import {
+  isKnownPermission,
+  type PermissionName,
+  type VerticalPermissionKey,
+} from "./vertical-permissions";
 
 /**
  * Capability declarations for the spec projection (see docs/2026-11-16/PERMISSION-PROJECTION-RFC.md).
  *
  * One table per axis — component, route, action — and every rule is expressed in the same permission keys the server
- * guards already use. The vocabulary is code-owned: a rule may only reference a `PERMISSIONS` value, so a typo is a
- * type error and an invented key cannot exist.
+ * guards already use. A rule may reference a `PERMISSIONS` value or a name a vertical declared for this table's
+ * consumer; the kernel vocabulary itself stays closed (VER-03 item 7).
  *
  * Rules are optional. The default depends on the surface (RFC decision 17):
  *   - an unlisted component in `adminComponentSchemas` is **hidden** (operator tools fail closed, and the catalog
@@ -16,9 +27,9 @@ import { PERMISSIONS, type PermissionKey, ROLE_PERMISSIONS, STAFF_ROLES } from "
  */
 export type PermissionRule = {
   /** Every permission listed must be held. */
-  all?: readonly PermissionKey[];
+  all?: readonly PermissionName[];
   /** At least one permission listed must be held. */
-  any?: readonly PermissionKey[];
+  any?: readonly PermissionName[];
 };
 
 /**
@@ -40,6 +51,17 @@ const WRITE_PLATFORM: PermissionRule = { all: [PERMISSIONS.RELEASES_PLATFORM_WRI
 const MANAGE_SCOPE_OR_AUTH: PermissionRule = {
   any: [PERMISSIONS.AUTH_MANAGE, PERMISSIONS.SCOPE_MANAGE],
 };
+
+/**
+ * The commerce vertical's order-read permission, referenced by the operator surfaces (VER-03 item 7).
+ *
+ * The kernel does not *own* this name — the commerce manifest declares it and `registerVerticalManifest`
+ * records the owner at boot. The projection table still has to reference it, because the orders panel and
+ * nav item are classified by capability rather than by extension. `assertCapabilityPermissionReferences`
+ * fails startup when a name used here is not declared by a registered vertical, which is what keeps a
+ * reference honest now that it is no longer a kernel union member.
+ */
+const COMMERCE_ORDERS_VIEW: VerticalPermissionKey = "commerce:orders_view";
 
 /**
  * Admin catalog components → the capability a session needs to receive them in a spec.
@@ -65,7 +87,7 @@ export const COMPONENT_PERMISSIONS: Record<string, PermissionRule> = {
   LayoutEntryAdmin: { all: [PERMISSIONS.LAYOUT_DRAFT_WRITE] },
 
   // commerce
-  OrdersAdmin: { all: [PERMISSIONS.COMMERCE_ORDERS_VIEW] },
+  OrdersAdmin: { all: [COMMERCE_ORDERS_VIEW] },
 
   // auth / team / scope
   AuthSettingsForm: { all: [PERMISSIONS.AUTH_MANAGE] },
@@ -110,7 +132,7 @@ export const ADMIN_ROUTE_PERMISSIONS: Record<string, PermissionRule> = {
   pages: { all: [PERMISSIONS.PAGE_DRAFT_WRITE] },
   content: { all: [PERMISSIONS.CONTENT_DRAFT_WRITE] },
   layout: { all: [PERMISSIONS.LAYOUT_DRAFT_WRITE] },
-  orders: { all: [PERMISSIONS.COMMERCE_ORDERS_VIEW] },
+  orders: { all: [COMMERCE_ORDERS_VIEW] },
   auth: { all: [PERMISSIONS.AUTH_MANAGE] },
   login: { all: [PERMISSIONS.AUTH_MANAGE] },
   integrations: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
@@ -178,4 +200,40 @@ export function matchesPermissionRule(
   if (rule.any && rule.any.length > 0 && !rule.any.some((permission) => granted.has(permission)))
     return false;
   return true;
+}
+
+/**
+ * Every permission name the three tables reference that is not part of the kernel vocabulary.
+ *
+ * Such a name can only be legal because a vertical declared it, so this is the list the boot check below
+ * validates. The walk lives here, next to the tables that can drift, rather than in the validator.
+ */
+export function verticalPermissionReferences(): readonly VerticalPermissionKey[] {
+  const referenced = new Set<VerticalPermissionKey>();
+  const rules: readonly PermissionRule[] = [
+    ...Object.values(COMPONENT_PERMISSIONS),
+    ...Object.values(ADMIN_ROUTE_PERMISSIONS),
+    ...Object.values(ACTION_PERMISSIONS),
+  ];
+  for (const rule of rules) {
+    for (const permission of [...(rule.all ?? []), ...(rule.any ?? [])]) {
+      if (!isPermissionKey(permission)) referenced.add(permission);
+    }
+  }
+  return [...referenced];
+}
+
+/**
+ * Fail closed when a projection table names a vertical permission no registered manifest declares.
+ *
+ * Called by the composition root immediately after the vertical manifests register, before the server
+ * accepts traffic. Without registration the reference is a dead rule: `matchesPermissionRule` would
+ * withdraw the orders panel and nav item from every session and nothing would say why.
+ */
+export function assertCapabilityPermissionReferences(): void {
+  const unregistered = verticalPermissionReferences().filter((key) => !isKnownPermission(key));
+  if (unregistered.length === 0) return;
+  throw new Error(
+    `capability tables reference vertical permissions no registered manifest declares: ${unregistered.join(", ")}; register the vertical manifest during composition (registerVerticalManifest)`,
+  );
 }

@@ -21,7 +21,7 @@ import { config as loadEnv } from "dotenv";
 import {
   findUserIdByEmail,
   loginWithCredentials,
-  upsertUserTeamRole,
+  upsertUserProjectRoles,
 } from "../../../../server/src/seed";
 import { ensure } from "../../ensure";
 import { existingIconDocumentId } from "../../idempotency";
@@ -36,7 +36,7 @@ import {
   pageContentType,
 } from "./demo-content-types";
 import { demoSpec } from "./demo-spec";
-import { seedDemoTeamAndScope, subFromAccessToken } from "./demo-users";
+import { DEMO_ADMIN_ROLE_KEYS, seedDemoTeamAndScope, subFromAccessToken } from "./demo-users";
 import { seedOrgEditorAccess } from "./keto-tuples";
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
@@ -93,8 +93,8 @@ async function ensureDemoAdminRole(): Promise<void> {
     return;
   }
 
-  await upsertUserTeamRole(demoOrgId(), projectId, userId, "admin");
-  console.log(`Granted ZITADEL admin role to ${adminEmail}`);
+  await upsertUserProjectRoles(demoOrgId(), projectId, userId, DEMO_ADMIN_ROLE_KEYS);
+  console.log(`Granted ${DEMO_ADMIN_ROLE_KEYS.join(" + ")} to ${adminEmail}`);
 }
 
 async function obtainSeedAdminToken(): Promise<void> {

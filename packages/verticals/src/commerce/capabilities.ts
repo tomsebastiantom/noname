@@ -18,6 +18,7 @@ import {
   cartOrderStates,
   commerceMachineDefinitions,
 } from "./machines";
+import { COMMERCE_PERMISSION_KEYS } from "./manifest";
 import {
   currencyExponent,
   DEFAULT_CHECKOUT_CURRENCIES,
@@ -305,37 +306,37 @@ export function createCommerceContribution(deps: CommerceContributionDeps): Vert
     "commerce.orders.search": capabilityDescriptor(
       handlers["commerce.orders.search"],
       "query",
-      PERMISSIONS.COMMERCE_ORDERS_VIEW,
+      COMMERCE_PERMISSION_KEYS.ORDERS_VIEW,
       { extension },
     ),
     "commerce.orders.get": capabilityDescriptor(
       handlers["commerce.orders.get"],
       "query",
-      PERMISSIONS.COMMERCE_ORDERS_VIEW,
+      COMMERCE_PERMISSION_KEYS.ORDERS_VIEW,
       { extension, authorize: authorizeOrder },
     ),
     "commerce.orders.cancel": capabilityDescriptor(
       handlers["commerce.orders.cancel"],
       "command",
-      PERMISSIONS.COMMERCE_ORDERS_MANAGE,
+      COMMERCE_PERMISSION_KEYS.ORDERS_MANAGE,
       { extension, authorize: authorizeOrder },
     ),
     "commerce.orders.fulfill": capabilityDescriptor(
       handlers["commerce.orders.fulfill"],
       "command",
-      PERMISSIONS.COMMERCE_ORDERS_MANAGE,
+      COMMERCE_PERMISSION_KEYS.ORDERS_MANAGE,
       { extension, authorize: authorizeOrder },
     ),
     "commerce.orders.refund": capabilityDescriptor(
       handlers["commerce.orders.refund"],
       "command",
-      PERMISSIONS.COMMERCE_ORDERS_MANAGE,
+      COMMERCE_PERMISSION_KEYS.ORDERS_MANAGE,
       { extension, authorize: authorizeOrder },
     ),
     "commerce.inventory.reserve": capabilityDescriptor(
       handlers["commerce.inventory.reserve"],
       "command",
-      PERMISSIONS.COMMERCE_ORDERS_MANAGE,
+      COMMERCE_PERMISSION_KEYS.ORDERS_MANAGE,
       {
         extension,
         authorize: async (rawInput: unknown, context: CapabilityContext) => {
@@ -349,7 +350,7 @@ export function createCommerceContribution(deps: CommerceContributionDeps): Vert
     "commerce.inventory.release": capabilityDescriptor(
       handlers["commerce.inventory.release"],
       "command",
-      PERMISSIONS.COMMERCE_ORDERS_MANAGE,
+      COMMERCE_PERMISSION_KEYS.ORDERS_MANAGE,
       {
         extension,
         authorize: async (rawInput: unknown, context: CapabilityContext) => {

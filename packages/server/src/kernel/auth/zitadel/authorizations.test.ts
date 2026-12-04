@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { teamRoleAssignments, upsertUserTeamRole } from "./authorizations";
+import { teamRoleAssignments, upsertUserProjectRoles, upsertUserTeamRole } from "./authorizations";
 
 vi.mock("./management", () => ({
   connectRequest: vi.fn(),
@@ -93,6 +93,58 @@ describe("upsertUserTeamRole", () => {
       {
         id: "auth-1",
         roleKeys: ["admin"],
+      },
+    );
+  });
+});
+
+describe("upsertUserProjectRoles", () => {
+  beforeEach(() => {
+    connectRequestMock.mockReset();
+  });
+
+  it("sends every role key, because the grant replaces the whole set", async () => {
+    // A platform role plus the vertical bundle assigned with it (VER-03 item 7). Sending only the
+    // platform role would silently revoke the vertical one on every seed run.
+    connectRequestMock.mockResolvedValueOnce({ authorizations: [] });
+    connectRequestMock.mockResolvedValueOnce({ id: "auth-new" });
+
+    await upsertUserProjectRoles("org-1", "proj-1", "user-1", ["analyst", "commerce:viewer"]);
+
+    expect(connectRequestMock).toHaveBeenLastCalledWith(
+      "org-1",
+      "/zitadel.authorization.v2.AuthorizationService/CreateAuthorization",
+      {
+        userId: "user-1",
+        projectId: "proj-1",
+        organizationId: "org-1",
+        roleKeys: ["analyst", "commerce:viewer"],
+      },
+    );
+  });
+
+  it("keeps the whole set on update too", async () => {
+    connectRequestMock.mockResolvedValueOnce({
+      authorizations: [
+        {
+          id: "auth-1",
+          user: { id: "user-1" },
+          project: { id: "proj-1" },
+          organization: { id: "org-1" },
+          roles: [{ key: "admin" }],
+        },
+      ],
+    });
+    connectRequestMock.mockResolvedValueOnce({});
+
+    await upsertUserProjectRoles("org-1", "proj-1", "user-1", ["admin", "commerce:operator"]);
+
+    expect(connectRequestMock).toHaveBeenLastCalledWith(
+      "org-1",
+      "/zitadel.authorization.v2.AuthorizationService/UpdateAuthorization",
+      {
+        id: "auth-1",
+        roleKeys: ["admin", "commerce:operator"],
       },
     );
   });

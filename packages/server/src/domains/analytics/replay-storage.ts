@@ -1,8 +1,7 @@
 import { gunzipSync } from "node:zlib";
-import { GetObjectCommand } from "@aws-sdk/client-s3";
+import { GetObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { createS3Client, type R2Config, r2ConfigFromEnv } from "../../platform/r2";
 import { noteSwallowed } from "../../platform/swallowed";
-import { createR2AssetStorage } from "../documents/assets/r2";
 import { isGzipBuffer, replayChunkExtension, replayStorageKeyPrefix } from "./replay-ingest";
 
 export interface ReplayBlobStorage {
@@ -21,7 +20,6 @@ export function createReplayBlobStorage(config?: R2Config | null): ReplayBlobSto
   const cfg = config ?? r2ConfigFromEnv();
   if (!cfg) return null;
 
-  const assets = createR2AssetStorage(cfg);
   const client = createS3Client(cfg);
 
   return {
@@ -29,7 +27,17 @@ export function createReplayBlobStorage(config?: R2Config | null): ReplayBlobSto
       const ext = replayChunkExtension(gzip);
       const key = `${replayStorageKeyPrefix(orgId)}${sessionId}/${chunkId}${ext}`;
       const mimeType = gzip ? "application/gzip" : "application/json";
-      await assets.put(key, body, mimeType);
+      // Replay chunks are not assets: their keys are session-scoped and never leave the server, so they write
+      // through the client directly. (EXT-02 moved the asset adapter to digest-addressed keys the caller cannot
+      // choose; borrowing it here was the reason this module used to pass its own key.)
+      await client.send(
+        new PutObjectCommand({
+          Bucket: cfg.bucket,
+          Key: key,
+          Body: body,
+          ContentType: mimeType,
+        }),
+      );
       return key;
     },
 

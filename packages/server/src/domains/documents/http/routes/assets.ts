@@ -1,15 +1,42 @@
-import { PERMISSIONS } from "@noname/auth";
+import { type AuthActor, PERMISSIONS } from "@noname/auth";
 import { documentAssetRouteTable } from "@noname/contracts";
-import type { Hono } from "hono";
-import type { AssetVariant, UploadAssetInput } from "../../../../kernel/documents/ports";
+import type { Context, Hono } from "hono";
+import type {
+  AssetReadGrant,
+  AssetVariantInput,
+  UploadAssetInput,
+} from "../../../../kernel/documents/ports";
 import { parseWire } from "../../../../kernel/http/parsed-response";
 import { created, deleted, notFound, ok } from "../../../../kernel/http/respond";
 import { getOrgId } from "../../../../platform/org";
-import { denyUnless } from "../../../auth/http/middleware";
+import { denyUnless, requireActorPermission } from "../../../auth/http/middleware";
+import { grantAssetRead } from "../../assets/access";
 import type { AssetBinaryStorage } from "../../assets/binary";
 import { processImage, sha256 } from "../../assets/binary";
 import type { DocumentsRouteDeps } from "./deps";
-import { asString, parseFocalPoint, sanitizeName } from "./helpers";
+import { asString, parseFocalPoint } from "./helpers";
+
+function actorIdentifier(actor: AuthActor): string {
+  if (actor.type === "human") return actor.userId;
+  return actor.type === "agent" ? actor.agentId : actor.serviceId;
+}
+
+/**
+ * Read assets only with a grant in hand: the permission check happens **before** the URL is minted, which is
+ * the whole point of `EXT-02`. Reads use the same `content:draft_write` permission the domain's other read
+ * routes use, so a reader of drafts is an editor.
+ */
+async function authorisedAssetRead(c: Context): Promise<AssetReadGrant | Response> {
+  const actor = await requireActorPermission(c, PERMISSIONS.CONTENT_DRAFT_WRITE);
+  if (actor instanceof Response) return actor;
+  return grantAssetRead({ orgId: getOrgId(c), actorId: actorIdentifier(actor) });
+}
+
+async function authorisedAssetPublish(c: Context): Promise<AssetReadGrant | Response> {
+  const actor = await requireActorPermission(c, PERMISSIONS.CONTENT_PUBLISH);
+  if (actor instanceof Response) return actor;
+  return grantAssetRead({ orgId: getOrgId(c), actorId: actorIdentifier(actor) });
+}
 
 export function registerAssetRoutes(
   routes: Hono,
@@ -21,6 +48,8 @@ export function registerAssetRoutes(
   routes.post("/assets/upload", async (c) => {
     const denied = await denyUnless(c, PERMISSIONS.CONTENT_DRAFT_WRITE);
     if (denied) return denied;
+    const grant = await authorisedAssetRead(c);
+    if (grant instanceof Response) return grant;
     const orgId = getOrgId(c);
     const form = await c.req.parseBody({ all: true });
     const file = form.file;
@@ -31,33 +60,39 @@ export function registerAssetRoutes(
     const mimeType = file.type || "application/octet-stream";
     const hash = sha256(bytes);
 
-    const existing = await assets.findByHash(orgId, hash);
+    const existing = await assets.findByHash(orgId, hash, grant);
     if (existing) {
       return ok(c, parseWire(documentAssetRouteTable.upload.response, existing, "document asset"));
     }
 
-    const baseKey = `${orgId}/${hash}/${sanitizeName(file.name)}`;
     const focalPoint = parseFocalPoint(form.focalPoint);
 
-    let variants: Record<string, AssetVariant>;
+    let variants: Record<string, AssetVariantInput>;
     let width: number | null = null;
     let height: number | null = null;
 
     if (mimeType.startsWith("image/")) {
-      const result = await processImage(assetBinary, baseKey, bytes, mimeType, focalPoint);
+      const result = await processImage(assetBinary, { orgId, bytes, mimeType, focalPoint });
       variants = result.variants;
       width = result.width;
       height = result.height;
     } else {
-      const url = await assetBinary.put(baseKey, bytes, mimeType);
-      variants = { original: { url, width: null, height: null } };
+      const stored = await assetBinary.put({
+        orgId,
+        variant: "original",
+        bytes,
+        contentType: mimeType,
+      });
+      variants = { original: { key: stored.key, width: null, height: null } };
     }
 
     const input: UploadAssetInput = {
       fileName: file.name,
       mimeType,
       fileSizeBytes: bytes.length,
-      storageKey: baseKey,
+      // A digest-addressed object key (`assets/v1/<org>/<sha256>/original`) — the bytes live behind a
+      // private bucket, so the key is not a link.
+      storageKey: variants.original?.key ?? "",
       width,
       height,
       altText: asString(form.altText) ?? null,
@@ -66,7 +101,7 @@ export function registerAssetRoutes(
       variants,
       hash,
     };
-    const createdAsset = await assets.create(orgId, input);
+    const createdAsset = await assets.create(orgId, input, grant);
     return created(
       c,
       parseWire(documentAssetRouteTable.upload.response, createdAsset, "document asset"),
@@ -74,16 +109,24 @@ export function registerAssetRoutes(
   });
 
   routes.get("/assets", async (c) => {
+    const grant = await authorisedAssetRead(c);
+    if (grant instanceof Response) return grant;
     const orgId = getOrgId(c);
     return ok(
       c,
-      parseWire(documentAssetRouteTable.list.response, await assets.list(orgId), "document assets"),
+      parseWire(
+        documentAssetRouteTable.list.response,
+        await assets.list(orgId, grant),
+        "document assets",
+      ),
     );
   });
 
   routes.get("/assets/:assetId", async (c) => {
+    const grant = await authorisedAssetRead(c);
+    if (grant instanceof Response) return grant;
     const orgId = getOrgId(c);
-    const found = await assets.get(orgId, c.req.param("assetId"));
+    const found = await assets.get(orgId, c.req.param("assetId"), grant);
     return found
       ? ok(c, parseWire(documentAssetRouteTable.get.response, found, "document asset"))
       : notFound(c);
@@ -92,13 +135,15 @@ export function registerAssetRoutes(
   routes.put("/assets/:assetId", async (c) => {
     const denied = await denyUnless(c, PERMISSIONS.CONTENT_DRAFT_WRITE);
     if (denied) return denied;
+    const grant = await authorisedAssetRead(c);
+    if (grant instanceof Response) return grant;
     const orgId = getOrgId(c);
     const body = await c.req.json<{
       altText?: string | null;
       caption?: string | null;
       focalPoint?: { x: number; y: number } | null;
     }>();
-    const updated = await assets.update(orgId, c.req.param("assetId"), body);
+    const updated = await assets.update(orgId, c.req.param("assetId"), body, grant);
     return ok(c, parseWire(documentAssetRouteTable.update.response, updated, "document asset"));
   });
 
@@ -111,10 +156,10 @@ export function registerAssetRoutes(
   });
 
   routes.put("/assets/:assetId/publish", async (c) => {
-    const denied = await denyUnless(c, PERMISSIONS.CONTENT_PUBLISH);
-    if (denied) return denied;
+    const grant = await authorisedAssetPublish(c);
+    if (grant instanceof Response) return grant;
     const orgId = getOrgId(c);
-    const published = await assets.publish(orgId, c.req.param("assetId"));
+    const published = await assets.publish(orgId, c.req.param("assetId"), grant);
     return ok(c, parseWire(documentAssetRouteTable.publish.response, published, "document asset"));
   });
 }

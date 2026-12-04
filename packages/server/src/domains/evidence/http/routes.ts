@@ -1,4 +1,4 @@
-import type { PermissionKey } from "@noname/auth";
+import type { PermissionName } from "@noname/auth";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -8,13 +8,13 @@ import { requireActorPermission, requirePermission } from "../../auth/http/middl
 import type { EvidenceService } from "../ports";
 
 export type EvidenceRouteOptions = {
-  permission?: PermissionKey;
+  permission?: PermissionName;
   /** Permission required for `/audit` specifically (records keep their own mapping). */
-  auditPermission?: PermissionKey;
+  auditPermission?: PermissionName;
   recordType?: string;
   subjectType?: string;
-  permissionsByRecordType?: Record<string, PermissionKey>;
-  permissionsBySubjectType?: Record<string, PermissionKey>;
+  permissionsByRecordType?: Record<string, PermissionName>;
+  permissionsBySubjectType?: Record<string, PermissionName>;
 };
 
 export function createEvidenceRoutes(service: EvidenceService, options: EvidenceRouteOptions = {}) {
@@ -49,7 +49,7 @@ export function createEvidenceRoutes(service: EvidenceService, options: Evidence
       subjectId: c.req.query("subjectId"),
       limit,
     });
-    const permissionCache = new Map<PermissionKey, boolean>();
+    const permissionCache = new Map<PermissionName, boolean>();
     const visible = [];
     for (const record of records) {
       const permission =
@@ -80,7 +80,7 @@ export function createEvidenceRoutes(service: EvidenceService, options: Evidence
     if (!options.permissionsByRecordType && !options.permissionsBySubjectType) {
       return ok(c, links);
     }
-    const permissionCache = new Map<PermissionKey, boolean>();
+    const permissionCache = new Map<PermissionName, boolean>();
     const visible = [];
     for (const link of links) {
       const [from, to] = await Promise.all([
@@ -119,7 +119,7 @@ export function createEvidenceRoutes(service: EvidenceService, options: Evidence
       if (denied instanceof Response) return denied;
     }
     const records = await service.listAudit(orgId, subjectType, c.req.query("subjectId"));
-    const permissionCache = new Map<PermissionKey, boolean>();
+    const permissionCache = new Map<PermissionName, boolean>();
     const visible = [];
     for (const record of records) {
       const permission = options.permissionsBySubjectType?.[record.subjectType];
@@ -134,8 +134,8 @@ export function createEvidenceRoutes(service: EvidenceService, options: Evidence
 
 async function hasEvidencePermission(
   c: Context,
-  permission: PermissionKey,
-  cache: Map<PermissionKey, boolean>,
+  permission: PermissionName,
+  cache: Map<PermissionName, boolean>,
 ): Promise<boolean> {
   const cached = cache.get(permission);
   if (cached !== undefined) return cached;

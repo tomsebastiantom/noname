@@ -1,14 +1,27 @@
-import { hasPermission, PERMISSIONS, type PermissionKey } from "./permissions";
+import { hasPermission, isPermissionKey, PERMISSIONS, type PermissionKey } from "./permissions";
+import type { PermissionName, VerticalPermissionKey } from "./vertical-permissions";
 
 export type ActorType = "human" | "agent" | "machine";
 
-export interface HumanActor {
+/**
+ * A vertical permission the caller holds, kept beside the core set (VER-03 item 7).
+ *
+ * Deliberately a second field rather than widening `permissions`: `PermissionKey[]` is the core
+ * vocabulary every existing consumer already has, and merging a vertical key into it would either lie
+ * about the type or force every consumer to widen. Only humans can hold one (a vertical role key comes
+ * from the IdP); agents and machine principals stay core-only.
+ */
+export interface VerticalActorPermissions {
+  verticalPermissions?: readonly VerticalPermissionKey[];
+}
+
+export interface HumanActor extends VerticalActorPermissions {
   type: "human";
   userId: string;
   permissions: PermissionKey[];
 }
 
-export interface AgentActor {
+export interface AgentActor extends VerticalActorPermissions {
   type: "agent";
   agentId: string;
   agentSlug: string;
@@ -24,7 +37,7 @@ export interface AgentActor {
  * without borrowing a human's JWT. `orgId` scopes it to one tenant; permissions are checked exactly like a
  * human's, so a service token with `machines:read` cannot write definitions.
  */
-export interface MachineActor {
+export interface MachineActor extends VerticalActorPermissions {
   type: "machine";
   serviceId: string;
   orgId: string;
@@ -59,6 +72,14 @@ export function intersectAgentPermissions(
   return out;
 }
 
-export function actorHasPermission(actor: AuthActor, permission: PermissionKey): boolean {
-  return hasPermission(actor.permissions, permission);
+/**
+ * Guard helper: does this actor hold the required name?
+ *
+ * A core key is checked against the actor's core set, a vertical key against its vertical set — the two
+ * vocabularies are separate on purpose (RFC-VERTICAL-PERMISSIONS §3), and this is the single place that
+ * knows how to read both.
+ */
+export function actorHasPermission(actor: AuthActor, permission: PermissionName): boolean {
+  if (isPermissionKey(permission)) return hasPermission(actor.permissions, permission);
+  return (actor.verticalPermissions ?? []).some((granted) => granted === permission);
 }

@@ -1,4 +1,4 @@
-import type { PermissionKey } from "@noname/auth";
+import type { PermissionKey, PermissionName } from "@noname/auth";
 import { PERMISSIONS } from "@noname/auth";
 import type { CapabilityContext } from "@noname/verticals";
 import { ConflictError, ValidationError } from "../../kernel/errors/domain-error";
@@ -15,7 +15,7 @@ export type CapabilityKind = "command" | "query";
 
 export interface CapabilityPolicy {
   kind: CapabilityKind;
-  permission?: PermissionKey;
+  permission?: PermissionName;
   /** Named extension required to be installed for the context organization. */
   extension?: string;
   /** Public access still requires server validation of the publishable key. */

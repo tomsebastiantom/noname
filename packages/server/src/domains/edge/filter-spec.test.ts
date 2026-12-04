@@ -1,5 +1,6 @@
 import { PERMISSIONS } from "@noname/auth";
 import { layoutSpecSchema } from "@noname/contracts";
+import { COMMERCE_PERMISSION_KEYS } from "@noname/verticals/commerce";
 import { describe, expect, it } from "vitest";
 import { filterSpecForPermissions, type Spec } from "./filter-spec";
 
@@ -13,7 +14,7 @@ const TENANT_ADMIN = perms(
   PERMISSIONS.SCOPE_MANAGE,
   PERMISSIONS.ANALYTICS_VIEW,
   PERMISSIONS.FLAGS_WRITE,
-  PERMISSIONS.COMMERCE_ORDERS_VIEW,
+  COMMERCE_PERMISSION_KEYS.ORDERS_VIEW,
 );
 
 const OPERATOR = perms(PERMISSIONS.RELEASES_PLATFORM_READ, PERMISSIONS.RELEASES_PLATFORM_WRITE);

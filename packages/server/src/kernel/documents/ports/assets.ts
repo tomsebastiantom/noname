@@ -1,10 +1,33 @@
 import type { DocumentDTO } from "./common";
 
+/** One generated image variant of an asset, as it appears on the wire: a URL the server minted for this response. */
 export interface AssetVariant {
   url: string;
   width: number | null;
   height: number | null;
   format?: string;
+}
+
+/** A variant as the storage adapter addressed it: a content-addressed key, no URL (`EXT-02`). */
+export interface AssetVariantInput {
+  key: string;
+  width: number | null;
+  height: number | null;
+  format?: string;
+}
+
+/**
+ * Proof that an asset read was authorised before its URL was minted (`EXT-02`).
+ *
+ * The type is structural, but it is not constructible in practice: the documents domain registers grants in a
+ * `WeakSet` and the signing port refuses anything that was not registered by `grantAssetRead`, which a route
+ * calls only after `denyUnless` passed. Keeping the type in the port lets the service express "this read was
+ * checked" without the kernel importing the domain.
+ */
+export interface AssetReadGrant {
+  readonly orgId: string;
+  readonly actorId: string;
+  readonly source: "asset.read";
 }
 
 export interface AssetDTO extends DocumentDTO {
@@ -15,24 +38,34 @@ export interface UploadAssetInput {
   fileName: string;
   mimeType: string;
   fileSizeBytes: number;
-  // Binary storage key (where the bytes live, e.g. R2 object key).
+  // Binary storage key (where the bytes live — a digest-addressed object key, never a URL).
   storageKey: string;
   width?: number | null;
   height?: number | null;
   altText?: string | null;
   caption?: string | null;
   focalPoint?: { x: number; y: number } | null;
-  variants?: Record<string, AssetVariant>;
+  variants?: Record<string, AssetVariantInput>;
   hash?: string;
 }
 
 export interface AssetDocumentService {
-  create(orgId: string, input: UploadAssetInput): Promise<AssetDTO>;
-  get(orgId: string, assetId: string): Promise<AssetDTO | null>;
-  list(orgId: string): Promise<AssetDTO[]>;
-  update(orgId: string, assetId: string, data: Partial<UploadAssetInput>): Promise<AssetDTO>;
-  archive(orgId: string, assetId: string): Promise<AssetDTO>;
+  /**
+   * Every read takes an **optional** grant: with one, draft rows project to short-TTL signed URLs; without
+   * one they project to no URL at all (`published` rows still project to their public delivery URL). There is
+   * no overload that mints a private URL without a grant.
+   */
+  create(orgId: string, input: UploadAssetInput, grant?: AssetReadGrant): Promise<AssetDTO>;
+  get(orgId: string, assetId: string, grant?: AssetReadGrant): Promise<AssetDTO | null>;
+  list(orgId: string, grant?: AssetReadGrant): Promise<AssetDTO[]>;
+  update(
+    orgId: string,
+    assetId: string,
+    data: Partial<UploadAssetInput>,
+    grant?: AssetReadGrant,
+  ): Promise<AssetDTO>;
+  archive(orgId: string, assetId: string, grant?: AssetReadGrant): Promise<AssetDTO>;
   delete(orgId: string, assetId: string): Promise<void>;
-  publish(orgId: string, assetId: string): Promise<AssetDTO>;
-  findByHash(orgId: string, hash: string): Promise<AssetDTO | null>;
+  publish(orgId: string, assetId: string, grant?: AssetReadGrant): Promise<AssetDTO>;
+  findByHash(orgId: string, hash: string, grant?: AssetReadGrant): Promise<AssetDTO | null>;
 }

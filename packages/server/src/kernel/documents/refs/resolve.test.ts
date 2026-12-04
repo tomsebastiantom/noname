@@ -141,7 +141,8 @@ describe("resolveDocumentRefs", () => {
     const storage = mockStorage({
       [assetId]: row(assetId, "asset", "icon-key", {
         fileName: "google.svg",
-        storageKey: "org-1/hash/google.svg",
+        // EXT-02: a resolved reference reads the URL the asset service projected, not a key-derived one.
+        original: { url: "https://cdn.test/assets/v1/org-1/hash/google.svg" },
         mimeType: "image/svg+xml",
       }),
     });

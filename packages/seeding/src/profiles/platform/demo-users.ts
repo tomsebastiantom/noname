@@ -4,11 +4,12 @@
  */
 import { randomBytes } from "node:crypto";
 import type { StaffRole } from "@noname/auth";
+import { COMMERCE_ROLE_KEYS } from "@noname/verticals/commerce";
 import {
   findUserIdByEmail,
   loginWithCredentials,
   registerHumanUser,
-  upsertUserTeamRole,
+  upsertUserProjectRoles,
 } from "../../../../server/src/seed";
 import { seedMarketingScopeDemo, seedOrgEditorAccess, subFromAccessToken } from "./keto-tuples";
 
@@ -20,6 +21,11 @@ export interface DemoTeamUserSpec {
   givenName: string;
   familyName: string;
   role: StaffRole;
+  /**
+   * Vertical role keys granted with the platform role (VER-03 item 7). A platform role cannot hold a
+   * vertical permission, so the bundle that carries it is a second ZITADEL role key assigned here.
+   */
+  verticalRoles?: readonly string[];
   /** Human-readable note for seed output */
   access: string;
 }
@@ -64,6 +70,9 @@ export function demoTeamUserSpecs(): DemoTeamUserSpec[] {
       givenName: "Eve",
       familyName: "Analyst",
       role: "analyst",
+      // The analyst used to read orders through `ROLE_PERMISSIONS.analyst`; the kernel no longer holds
+      // a vertical's permission, so the same access now comes from the commerce bundle assigned with it.
+      verticalRoles: [COMMERCE_ROLE_KEYS.VIEWER],
       access: "Analytics only (org-wide, no Keto doc scope)",
     },
     {
@@ -93,7 +102,7 @@ export function demoTeamUserSpecs(): DemoTeamUserSpec[] {
   ];
 }
 
-async function ensureDemoTeamUser(
+export async function ensureDemoTeamUser(
   orgId: string,
   projectId: string,
   spec: DemoTeamUserSpec,
@@ -111,9 +120,28 @@ async function ensureDemoTeamUser(
   } else {
     console.log(`Demo user ${spec.email} already exists`);
   }
-  await upsertUserTeamRole(orgId, projectId, userId, spec.role);
-  console.log(`Assigned ${spec.role} role to ${spec.email}`);
+  const roleKeys = demoTeamUserRoleKeys(spec);
+  await upsertUserProjectRoles(orgId, projectId, userId, roleKeys);
+  console.log(`Assigned ${roleKeys.join(" + ")} to ${spec.email}`);
 }
+
+/**
+ * The project role keys a demo user is granted: its platform role plus the vertical bundles provisioned
+ * with it. Exported and used by {@link ensureDemoTeamUser}, so a test asserts the keys the grant
+ * actually receives instead of restating the intention beside it.
+ */
+export function demoTeamUserRoleKeys(spec: DemoTeamUserSpec): readonly string[] {
+  return [spec.role, ...(spec.verticalRoles ?? [])];
+}
+
+/**
+ * Role keys the demo org admin is granted.
+ *
+ * The tenant admin used to hold both commerce permissions through `ROLE_PERMISSIONS.admin`; the kernel
+ * no longer carries a vertical's vocabulary, so the operator bundle (view + manage) is assigned with the
+ * platform role. Without it the demo admin loses order management, not just order read.
+ */
+export const DEMO_ADMIN_ROLE_KEYS = ["admin", COMMERCE_ROLE_KEYS.OPERATOR] as const;
 
 async function loginDemoSub(
   orgId: string,

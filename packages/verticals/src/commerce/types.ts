@@ -1,4 +1,4 @@
-import { PERMISSIONS, type PermissionKey } from "@noname/auth";
+import { PERMISSIONS, type PermissionKey, type PermissionName } from "@noname/auth";
 
 /**
  * The canonical capability execution context (RFC-CLEANUP-001). `@noname/verticals` owns the
@@ -22,7 +22,12 @@ export type CapabilityHandler = (input: unknown, context: CapabilityContext) => 
 export interface CapabilityDescriptor {
   handler: CapabilityHandler;
   kind: "command" | "query";
-  permission: PermissionKey;
+  /**
+   * The capability's permission: a core `PermissionKey` or a key this vertical declared in its
+   * manifest (VER-03 item 7). The manifest is validated at boot, so the name is known before a
+   * capability can be called.
+   */
+  permission: PermissionName;
   extension: string;
   publicAccess?: "publishable-key";
   authorize?: (input: unknown, context: CapabilityContext) => Promise<boolean>;
@@ -31,10 +36,11 @@ export interface CapabilityDescriptor {
 export function capabilityDescriptor(
   handler: CapabilityHandler,
   kind: CapabilityDescriptor["kind"],
-  permission: PermissionKey,
+  permission: PermissionName,
   options: Pick<CapabilityDescriptor, "extension" | "publicAccess" | "authorize">,
 ): CapabilityDescriptor {
   return { handler, kind, permission, ...options };
 }
 
+export type { PermissionKey };
 export { PERMISSIONS };

@@ -25,6 +25,12 @@ const PLATFORM_PROJECT_ROLES = [
   { roleKey: "flags_manager", displayName: "Flags manager", group: "Team" },
   { roleKey: "trace_viewer", displayName: "Trace viewer", group: "Team" },
   { roleKey: "customer", displayName: "Customer", group: "Shopper" },
+  // Vertical roles (VER-03 item 7). The key exists here; what it grants is declared once, in the
+  // vertical's manifest (`@noname/verticals/commerce`'s `commerceManifest`), and validated at boot —
+  // this script must not restate a permission bundle. `commerce:viewer` is the bundle assigned to the
+  // analyst role so order read access survives the kernel's vocabulary move.
+  { roleKey: "commerce:viewer", displayName: "Commerce viewer", group: "Commerce" },
+  { roleKey: "commerce:operator", displayName: "Commerce operator", group: "Commerce" },
 ] as const;
 const REDIRECT_URI = "http://localhost:5173/auth/callback";
 const ACCESS_TOKEN_TYPE = "OIDC_TOKEN_TYPE_JWT";

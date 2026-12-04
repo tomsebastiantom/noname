@@ -2,4 +2,4 @@
 
 export { loginWithCredentials } from "./domains/auth/adapters/zitadel/client";
 export { findUserIdByEmail, registerHumanUser } from "./domains/auth/adapters/zitadel/users";
-export { upsertUserTeamRole } from "./kernel/auth/zitadel/authorizations";
+export { upsertUserProjectRoles, upsertUserTeamRole } from "./kernel/auth/zitadel/authorizations";

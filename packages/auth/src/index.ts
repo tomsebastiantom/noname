@@ -11,10 +11,12 @@ export {
 export {
   ACTION_PERMISSIONS,
   ADMIN_ROUTE_PERMISSIONS,
+  assertCapabilityPermissionReferences,
   COMPONENT_PERMISSIONS,
   matchesPermissionRule,
   type PermissionRule,
   STAFF_PERMISSION_ANY,
+  verticalPermissionReferences,
 } from "./capabilities";
 export {
   catalogPackSignatureInput,
@@ -58,6 +60,7 @@ export { decodeAccessTokenPayload, userIdFromAccessToken } from "./jwt/decode";
 export {
   allowProjectIdFallbackFromEnv,
   type RoleLookupOptions,
+  roleKeysFromTokenPayload,
   rolesFromTokenPayload,
   zitadelProjectRolesClaimKey,
 } from "./jwt/roles";
@@ -77,6 +80,7 @@ export {
   staffUiRoleFromJwt,
   /** @deprecated use staffUiRoleFromJwt */
   teamRoleFromJwt,
+  verticalPermissionsFromJwt,
 } from "./oidc/resolve-auth-context";
 export { fetchUserinfo, rolesFromUserinfo } from "./oidc/userinfo";
 export {
@@ -111,6 +115,19 @@ export {
   canJoinTeamEditorSlot,
   canJoinTeamPublisherSlot,
 } from "./team-slot-validation";
+export {
+  isKnownPermission,
+  type PermissionName,
+  registeredVerticalRolePermissions,
+  registerVerticalManifest,
+  type VerticalManifest,
+  VerticalManifestError,
+  type VerticalManifestRule,
+  type VerticalPermission,
+  type VerticalPermissionKey,
+  verticalPermissionOwner,
+  verticalPermissionsForRoleKeys,
+} from "./vertical-permissions";
 export {
   type WriteAudit,
   withWriteAudit,

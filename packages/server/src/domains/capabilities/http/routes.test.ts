@@ -1,4 +1,5 @@
-import { PERMISSIONS, zitadelProjectRolesClaimKey } from "@noname/auth";
+import { PERMISSIONS, registerVerticalManifest, zitadelProjectRolesClaimKey } from "@noname/auth";
+import { COMMERCE_PERMISSION_KEYS, commerceManifest } from "@noname/verticals/commerce";
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import { installTestJwks, signTestToken } from "../../auth/testing/test-tokens";
@@ -11,11 +12,17 @@ vi.mock("../../../platform/zitadel-project-id", () => ({
 }));
 
 installTestJwks();
+// Boot registration, mirrored: the capability guards resolve a vertical permission only for a role
+// bundle a registered manifest declares (VER-03 item 7).
+registerVerticalManifest(commerceManifest);
 
-function jwt(userId: string, role = "admin"): string {
+function jwt(userId: string, ...roles: string[]): string {
+  // The default is the tenant admin plus the commerce bundle the provisioning assigns with it: the
+  // kernel no longer gives `admin` the vertical's permissions, so the role keys carry them.
+  const keys = roles.length > 0 ? roles : ["admin", "commerce:operator"];
   return signTestToken({
     sub: userId,
-    [zitadelProjectRolesClaimKey("proj-123")]: { [role]: {} },
+    [zitadelProjectRolesClaimKey("proj-123")]: Object.fromEntries(keys.map((role) => [role, {}])),
   });
 }
 
@@ -271,7 +278,7 @@ describe("capability idempotency", () => {
               actorId: context.actorId,
             }),
             kind: "query",
-            permission: PERMISSIONS.COMMERCE_ORDERS_VIEW,
+            permission: COMMERCE_PERMISSION_KEYS.ORDERS_VIEW,
             extension: "commerce",
           },
         }),
@@ -283,7 +290,7 @@ describe("capability idempotency", () => {
       app.request("/commerce.orders.search", {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${jwt("analyst-1", "analyst")}`,
+          Authorization: `Bearer ${jwt("analyst-1", "analyst", "commerce:viewer")}`,
           "x-test-verified-user": "analyst-1",
           "content-type": "application/json",
         },
@@ -309,7 +316,7 @@ describe("capability idempotency", () => {
           "commerce.orders.cancel": {
             handler,
             kind: "command",
-            permission: PERMISSIONS.COMMERCE_ORDERS_MANAGE,
+            permission: COMMERCE_PERMISSION_KEYS.ORDERS_MANAGE,
             extension: "commerce",
           },
         }),
@@ -320,7 +327,7 @@ describe("capability idempotency", () => {
     const denied = await app.request("/commerce.orders.cancel", {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${jwt("analyst-1", "analyst")}`,
+        Authorization: `Bearer ${jwt("analyst-1", "analyst", "commerce:viewer")}`,
         "x-test-verified-user": "analyst-1",
         "content-type": "application/json",
         "Idempotency-Key": "denied-command",
@@ -336,7 +343,7 @@ describe("capability idempotency", () => {
           "commerce.orders.cancel": {
             handler,
             kind: "command",
-            permission: PERMISSIONS.COMMERCE_ORDERS_MANAGE,
+            permission: COMMERCE_PERMISSION_KEYS.ORDERS_MANAGE,
             extension: "commerce",
           },
         }),
@@ -366,7 +373,7 @@ describe("capability idempotency", () => {
           "commerce.orders.cancel": {
             handler,
             kind: "command",
-            permission: PERMISSIONS.COMMERCE_ORDERS_MANAGE,
+            permission: COMMERCE_PERMISSION_KEYS.ORDERS_MANAGE,
           },
         }),
       ),
@@ -395,7 +402,7 @@ describe("capability idempotency", () => {
           "commerce.orders.cancel": {
             handler,
             kind: "command",
-            permission: PERMISSIONS.COMMERCE_ORDERS_MANAGE,
+            permission: COMMERCE_PERMISSION_KEYS.ORDERS_MANAGE,
             extension: "commerce",
             authorize,
           },
@@ -427,7 +434,7 @@ describe("capability idempotency", () => {
           "commerce.orders.cancel": {
             handler: async () => ({ call: ++calls }),
             kind: "command",
-            permission: PERMISSIONS.COMMERCE_ORDERS_MANAGE,
+            permission: COMMERCE_PERMISSION_KEYS.ORDERS_MANAGE,
             extension: "commerce",
           },
         }),

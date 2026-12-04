@@ -8,7 +8,7 @@ import {
   createCommerceProviderEventMappings,
   createStripeCheckoutAdapter,
 } from "./capabilities";
-import { PERMISSIONS } from "./types";
+import { COMMERCE_PERMISSION_KEYS } from "./manifest";
 
 const instanceId = "00000000-0000-4000-8000-000000000001";
 
@@ -555,12 +555,12 @@ describe("commerce order capabilities", () => {
 
     expect(contribution.capabilities["commerce.orders.search"]).toMatchObject({
       kind: "query",
-      permission: PERMISSIONS.COMMERCE_ORDERS_VIEW,
+      permission: COMMERCE_PERMISSION_KEYS.ORDERS_VIEW,
       extension: "commerce",
     });
     expect(contribution.capabilities["commerce.orders.cancel"]).toMatchObject({
       kind: "command",
-      permission: PERMISSIONS.COMMERCE_ORDERS_MANAGE,
+      permission: COMMERCE_PERMISSION_KEYS.ORDERS_MANAGE,
       extension: "commerce",
       authorize: expect.any(Function),
     });

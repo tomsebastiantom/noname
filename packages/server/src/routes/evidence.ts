@@ -1,4 +1,4 @@
-import { PERMISSIONS, type PermissionKey } from "@noname/auth";
+import { PERMISSIONS, type PermissionName } from "@noname/auth";
 import { createCommerceOrderProjector } from "@noname/verticals/commerce";
 import type { Hono } from "hono";
 import { createEvidenceDomain } from "../domains/evidence";
@@ -16,8 +16,8 @@ export function mountEvidenceRoutes(
     db: Parameters<typeof createEvidencePostgresService>[0];
     /** The commerce vocabulary, handed in by the composition root from the vertical's manifest (VER-04). */
     evidencePermissions: {
-      recordTypes: Record<string, PermissionKey>;
-      subjectTypes: Record<string, PermissionKey>;
+      recordTypes: Record<string, PermissionName>;
+      subjectTypes: Record<string, PermissionName>;
     };
   },
 ): {

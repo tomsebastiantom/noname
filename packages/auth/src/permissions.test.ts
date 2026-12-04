@@ -22,7 +22,6 @@ describe("permissions", () => {
     expect(perms).toContain(PERMISSIONS.AUTH_MANAGE);
     expect(perms).toContain(PERMISSIONS.ANALYTICS_VIEW);
     expect(perms).toContain(PERMISSIONS.TRACES_VIEW);
-    expect(perms).toContain(PERMISSIONS.COMMERCE_ORDERS_MANAGE);
   });
 
   it("trace_viewer role includes traces view only", () => {
@@ -31,7 +30,7 @@ describe("permissions", () => {
     expect(perms).toContain(PERMISSIONS.STOREFRONT_VIEW);
     expect(perms).not.toContain(PERMISSIONS.ANALYTICS_VIEW);
     expect(perms).not.toContain(PERMISSIONS.CONTENT_DRAFT_WRITE);
-    expect(perms).not.toContain(PERMISSIONS.COMMERCE_ORDERS_MANAGE);
+    expect(perms).not.toContain(PERMISSIONS.TENANT_MANAGE);
   });
 
   it("editor role includes draft keys but not publish or analytics view", () => {
@@ -51,10 +50,15 @@ describe("permissions", () => {
     expect(expandPermissions(["analyst"])).not.toContain(PERMISSIONS.WORKFLOW_EXPORT);
     expect(expandPermissions(["customer"])).not.toContain(PERMISSIONS.WORKFLOW_EXPORT);
   });
-  it("analyst can view orders but cannot manage them", () => {
-    const perms = expandPermissions(["analyst"]);
-    expect(perms).toContain(PERMISSIONS.COMMERCE_ORDERS_VIEW);
-    expect(perms).not.toContain(PERMISSIONS.COMMERCE_ORDERS_MANAGE);
+  it("keeps a vertical's vocabulary out of the kernel union (VER-03 item 7)", () => {
+    // `commerce:*` left the kernel entirely: a vertical declares its own names in its manifest and
+    // `registerVerticalManifest` rejects a declaration that would shadow a core permission. The analyst
+    // role keeps order read access through the `commerce:viewer` role key, which ZITADEL now assigns
+    // alongside `analyst` — a platform role cannot hold a vertical key by construction.
+    for (const permission of Object.values(PERMISSIONS)) {
+      expect(permission.startsWith("commerce:")).toBe(false);
+    }
+    expect(expandPermissions(["analyst"])).not.toContain("commerce:orders_view");
   });
 
   it("customer role is storefront view only", () => {

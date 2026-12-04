@@ -1,4 +1,5 @@
-import { PERMISSIONS, type PermissionKey } from "@noname/auth";
+import type { PermissionKey } from "@noname/auth";
+import { COMMERCE_PERMISSION_KEYS } from "@noname/verticals/commerce";
 import { type Context, Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import type { EvidenceService } from "../ports";
@@ -116,8 +117,8 @@ describe("evidence routes", () => {
       },
     ]);
     const app = createTestApp(evidence, {
-      permissionsByRecordType: { "commerce.order.created": PERMISSIONS.COMMERCE_ORDERS_VIEW },
-      permissionsBySubjectType: { "commerce.order": PERMISSIONS.COMMERCE_ORDERS_VIEW },
+      permissionsByRecordType: { "commerce.order.created": COMMERCE_PERMISSION_KEYS.ORDERS_VIEW },
+      permissionsBySubjectType: { "commerce.order": COMMERCE_PERMISSION_KEYS.ORDERS_VIEW },
     });
 
     const response = await app.request("/evidence/records");
@@ -140,8 +141,8 @@ describe("evidence routes", () => {
       recordedAt: new Date(),
     });
     const app = createTestApp(evidence, {
-      permissionsByRecordType: { "commerce.order.created": PERMISSIONS.COMMERCE_ORDERS_VIEW },
-      permissionsBySubjectType: { "commerce.order": PERMISSIONS.COMMERCE_ORDERS_VIEW },
+      permissionsByRecordType: { "commerce.order.created": COMMERCE_PERMISSION_KEYS.ORDERS_VIEW },
+      permissionsBySubjectType: { "commerce.order": COMMERCE_PERMISSION_KEYS.ORDERS_VIEW },
     });
 
     const recordResponse = await app.request("/evidence/records?type=commerce.order.created");
@@ -191,8 +192,8 @@ describe("evidence routes", () => {
       },
     ]);
     const app = createTestApp(evidence, {
-      permissionsByRecordType: { "commerce.order.created": PERMISSIONS.COMMERCE_ORDERS_VIEW },
-      permissionsBySubjectType: { "commerce.order": PERMISSIONS.COMMERCE_ORDERS_VIEW },
+      permissionsByRecordType: { "commerce.order.created": COMMERCE_PERMISSION_KEYS.ORDERS_VIEW },
+      permissionsBySubjectType: { "commerce.order": COMMERCE_PERMISSION_KEYS.ORDERS_VIEW },
     });
 
     const response = await app.request("/evidence/links/00000000-0000-4000-8000-000000000001");
@@ -215,8 +216,8 @@ describe("evidence routes", () => {
       },
     ]);
     const app = createTestApp(evidence, {
-      permissionsByRecordType: { "commerce.order.created": PERMISSIONS.COMMERCE_ORDERS_VIEW },
-      permissionsBySubjectType: { "commerce.order": PERMISSIONS.COMMERCE_ORDERS_VIEW },
+      permissionsByRecordType: { "commerce.order.created": COMMERCE_PERMISSION_KEYS.ORDERS_VIEW },
+      permissionsBySubjectType: { "commerce.order": COMMERCE_PERMISSION_KEYS.ORDERS_VIEW },
     });
 
     const response = await app.request("/evidence/records?type=commerce.order.created", {

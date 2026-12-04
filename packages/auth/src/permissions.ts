@@ -6,12 +6,18 @@
  *   - PLATFORM_ROLES — role keys recognized from ZITADEL tokens
  *   - ROLE_PERMISSIONS — what each role key means (role → permissions)
  *
+ * This file is the **core** vocabulary only. A vertical's permissions and role bundles live in that
+ * vertical's manifest and are registered at boot (`vertical-permissions.ts`, VER-03 item 7): the
+ * kernel stopped authoring `commerce:*`, and the union below is the closed kernel set.
+ *
  * RUNTIME (no redeploy — ZITADEL admin / Users UI):
  *   - Which user holds which role key for an org
  *   - Invite, revoke, role assignment changes
  *
  * Canonical spec: docs/2026-08-03/ACCESS-AND-ROLES.md
  */
+
+import type { PermissionName } from "./vertical-permissions";
 
 /** Platform-wide permission keys — same for every store (org). */
 export const PERMISSIONS = {
@@ -27,10 +33,6 @@ export const PERMISSIONS = {
   SCOPE_MANAGE: "scope:manage",
   /** Events, dashboards, funnels. */
   ANALYTICS_VIEW: "analytics:view",
-  /** Commerce order and payment evidence read access. */
-  COMMERCE_ORDERS_VIEW: "commerce:orders_view",
-  /** Cancel/fulfill Commerce orders; does not imply refunds. */
-  COMMERCE_ORDERS_MANAGE: "commerce:orders_manage",
   /** Jaeger-lite distributed traces in admin. */
   TRACES_VIEW: "traces:view",
   /** Watch rrweb session replays (PII — separate from analytics). */
@@ -115,8 +117,6 @@ export const TENANT_GRANTABLE_PERMISSIONS: ReadonlySet<PermissionKey> = new Set<
   PERMISSIONS.AUTH_MANAGE,
   PERMISSIONS.SCOPE_MANAGE,
   PERMISSIONS.ANALYTICS_VIEW,
-  PERMISSIONS.COMMERCE_ORDERS_VIEW,
-  PERMISSIONS.COMMERCE_ORDERS_MANAGE,
   PERMISSIONS.TRACES_VIEW,
   PERMISSIONS.SESSION_REPLAY,
   PERMISSIONS.FLAGS_WRITE,
@@ -173,7 +173,6 @@ const ACCESS_MANAGER_PERMISSIONS: readonly PermissionKey[] = [
 const ANALYST_PERMISSIONS: readonly PermissionKey[] = [
   PERMISSIONS.STOREFRONT_VIEW,
   PERMISSIONS.ANALYTICS_VIEW,
-  PERMISSIONS.COMMERCE_ORDERS_VIEW,
   // An analyst reads reports; exporting is deliberate, so it is granted here and revocable by role.
   PERMISSIONS.REPORTS_READ,
   PERMISSIONS.REPORTS_EXPORT,
@@ -277,9 +276,16 @@ export function expandPermissionsFromKeys(roleKeys: Iterable<string>): Permissio
   return expandPermissions(roles);
 }
 
+/**
+ * Guard helper: does a granted set contain the required name?
+ *
+ * Accepts `PermissionKey | VerticalPermissionKey` (RFC-VERTICAL-PERMISSIONS §3): the kernel vocabulary
+ * stays closed, and a vertical's declared key is checked by the same helper without widening
+ * `PermissionKey`. `isPermissionKey` remains the runtime test for "is this a *kernel* permission".
+ */
 export function hasPermission(
-  permissions: Iterable<PermissionKey>,
-  required: PermissionKey,
+  permissions: Iterable<PermissionName>,
+  required: PermissionName,
 ): boolean {
   for (const permission of permissions) {
     if (permission === required) return true;

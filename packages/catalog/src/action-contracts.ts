@@ -1,4 +1,4 @@
-import { PERMISSIONS, type PermissionKey } from "@noname/auth";
+import { PERMISSIONS, type PermissionName } from "@noname/auth";
 
 /**
  * Action → capability contracts.
@@ -14,9 +14,16 @@ import { PERMISSIONS, type PermissionKey } from "@noname/auth";
 export type ActionContract = {
   capability: string;
   extension: string;
-  /** Permission the capability is expected to declare (drift between this and the registry is a failure). Typed, so a rename is a compile error rather than a
-   * runtime eval failure (VER-03). */
-  permission: PermissionKey;
+  /**
+   * Permission the capability is expected to declare (drift between this and the registry is a failure).
+   *
+   * A `PermissionKey` for a core capability; the commerce vertical's own key (`commerce:orders_view`) for the
+   * order actions, which is a `VerticalPermissionKey` the manifest declares (VER-03 item 7). Both are
+   * vocabulary-typed — the runtime half is `@noname/eval`'s contract check, which resolves the names
+   * against the same vocabulary the server registers at boot, so a typo or a stale literal is a failing
+   * check rather than a capability mismatch at request time.
+   */
+  permission: PermissionName;
   /**
    * Roles for whom this action exists. Mandatory: eval checks that at least one of these roles holds the
    * permission. Validated against the platform role list at import (see @noname/eval).
@@ -28,37 +35,37 @@ export const actionContracts: Record<string, ActionContract> = {
   checkout: {
     capability: "commerce.checkout",
     extension: "commerce",
-    permission: "storefront:view",
+    permission: PERMISSIONS.STOREFRONT_VIEW,
     audience: ["customer"],
   },
   loadOrdersAdmin: {
     capability: "commerce.orders.search",
     extension: "commerce",
-    permission: PERMISSIONS.COMMERCE_ORDERS_VIEW,
+    permission: "commerce:orders_view",
     audience: ["admin", "editor", "analyst"],
   },
   loadOrderDetail: {
     capability: "commerce.orders.get",
     extension: "commerce",
-    permission: PERMISSIONS.COMMERCE_ORDERS_VIEW,
+    permission: "commerce:orders_view",
     audience: ["admin", "editor", "analyst"],
   },
   cancelOrder: {
     capability: "commerce.orders.cancel",
     extension: "commerce",
-    permission: PERMISSIONS.COMMERCE_ORDERS_MANAGE,
+    permission: "commerce:orders_manage",
     audience: ["admin"],
   },
   fulfillOrder: {
     capability: "commerce.orders.fulfill",
     extension: "commerce",
-    permission: PERMISSIONS.COMMERCE_ORDERS_MANAGE,
+    permission: "commerce:orders_manage",
     audience: ["admin"],
   },
   refundOrder: {
     capability: "commerce.orders.refund",
     extension: "commerce",
-    permission: PERMISSIONS.COMMERCE_ORDERS_MANAGE,
+    permission: "commerce:orders_manage",
     audience: ["admin"],
   },
 };

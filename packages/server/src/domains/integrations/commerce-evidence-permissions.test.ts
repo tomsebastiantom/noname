@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { PERMISSIONS } from "@noname/auth";
+import { COMMERCE_PERMISSION_KEYS } from "@noname/verticals/commerce";
 import { commerceEvidencePermissions } from "@noname/verticals/commerce/evidence";
 import { describe, expect, it } from "vitest";
 
@@ -24,7 +24,7 @@ describe("commerce evidence permissions", () => {
 
   it("grant the orders permission, not the broad audit one", () => {
     for (const permission of Object.values(commerceEvidencePermissions.recordTypes)) {
-      expect(permission).toBe(PERMISSIONS.COMMERCE_ORDERS_VIEW);
+      expect(permission).toBe(COMMERCE_PERMISSION_KEYS.ORDERS_VIEW);
     }
   });
 

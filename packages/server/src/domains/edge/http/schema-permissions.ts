@@ -3,6 +3,7 @@ import {
   expandPermissionsFromKeys,
   permissionsForServiceRoles,
   resolveAuthContextFromVerifiedPayload,
+  verticalPermissionsForRoleKeys,
 } from "@noname/auth";
 import type { Context } from "hono";
 import type { ProjectAuthorizationsPort } from "../../../kernel/auth/project-authorizations";
@@ -69,7 +70,7 @@ export async function resolveSchemaPermissions(
   // Claims-based resolution: what a tenant user's JWT already carries. A platform machine token has no project roles in
   // the token, so this can legitimately come back empty — it must not abort the ZITADEL lookup below.
   try {
-    const { permissions } = await resolveAuthContextFromVerifiedPayload(
+    const { permissions, verticalPermissions } = await resolveAuthContextFromVerifiedPayload(
       auth.userToken,
       auth.payload,
       {
@@ -79,6 +80,9 @@ export async function resolveSchemaPermissions(
       },
     );
     for (const permission of permissions) granted.add(permission);
+    // A vertical's keys are projected exactly like core ones: the layout declares `OrdersAdmin` and the
+    // `orders` nav item against `commerce:orders_view`, so the projection set must carry it (VER-03 item 7).
+    for (const permission of verticalPermissions) granted.add(permission);
   } catch (error) {
     console.warn("[edge] schema claims resolution failed", {
       orgId,
@@ -101,16 +105,18 @@ export async function resolveSchemaPermissions(
 }
 
 /**
- * Permissions for a set of role keys that may mix the two role families.
+ * Permissions for a set of role keys that may mix the role families.
  *
  * Staff roles (`admin`, `editor`, …) are expanded by the platform role table; service roles (`eval_runner`, agent
- * roles) by the service table. Expanding both is what keeps one resolver correct for a human operator and a machine
- * caller — using only the service table silently grants a human nothing.
+ * roles) by the service table; vertical roles (`commerce:viewer`) by the manifest seed. Expanding all three is what
+ * keeps one resolver correct for a human operator, a machine caller and a role a vertical contributed — using only one
+ * table silently grants that family nothing.
  */
 export function permissionsForAssertedRoles(roles: Iterable<string>): string[] {
   const out = new Set<string>();
   for (const permission of expandPermissionsFromKeys(roles)) out.add(permission);
   for (const permission of permissionsForServiceRoles(roles)) out.add(permission);
+  for (const permission of verticalPermissionsForRoleKeys(roles)) out.add(permission);
   return [...out];
 }
 

@@ -1,11 +1,12 @@
-import { urlFromStorageKey } from "@noname/documents";
 import type {
   AssetDocumentService,
   AssetDTO,
+  AssetReadGrant,
   DocumentStorage,
-  UploadAssetInput,
 } from "../../../kernel/documents/ports";
-import { enrichAssetUrls, validateAssetMime } from "../assets/enrich";
+import { DomainError } from "../../../kernel/errors/domain-error";
+import type { AssetBinaryStorage } from "../assets/binary";
+import { projectAssetUrls, storedVariantEntries, validateAssetMime } from "../assets/enrich";
 import { AssetEvents } from "../events";
 import { publishDocumentEvent } from "../publish-document-event";
 import { requireAssetDocument } from "./document-guards";
@@ -16,23 +17,40 @@ function emitAssetProcessed(orgId: string, id: string, mimeType: string): void {
   }
 }
 
-export function createAssetsService(storage: DocumentStorage): AssetDocumentService {
+export function createAssetsService(
+  storage: DocumentStorage,
+  binary: AssetBinaryStorage,
+): AssetDocumentService {
+  /**
+   * The single projection point. A grant minted for a different organisation is a bug, not a weaker read: the
+   * asset rows of tenant A must never be signed for a reader acting in tenant B.
+   */
+  const toWire = (dto: AssetDTO, grant?: AssetReadGrant): AssetDTO => {
+    if (grant && grant.orgId !== dto.orgId) {
+      throw new DomainError("asset read grant does not cover this organisation", "FORBIDDEN", 403, {
+        reason: "grant-org-mismatch",
+      });
+    }
+    return projectAssetUrls(dto, binary, grant ? { grant } : {});
+  };
+
   return {
-    async create(orgId, input: UploadAssetInput) {
+    async create(orgId, input, grant) {
       validateAssetMime(input.mimeType);
       const assetId = crypto.randomUUID();
+      const variants = input.variants ?? {};
+      // The original's key is the row's storage address; a variant never owns the row.
+      const storageKey = variants.original?.key ?? input.storageKey;
       const data: Record<string, unknown> = {
         fileName: input.fileName,
         mimeType: input.mimeType,
         fileSizeBytes: input.fileSizeBytes,
-        storageKey: input.storageKey,
+        // Digest-addressed object key (`assets/v1/<org>/<digest>/<variant>`), never a URL.
+        storageKey,
+        // Which key/URL shape this row was written against (assets retried with EXT-02 = 2).
+        keySchemeVersion: 2,
         hash: input.hash,
-        original: {
-          url: urlFromStorageKey(input.storageKey),
-          width: input.width ?? null,
-          height: input.height ?? null,
-        },
-        variants: input.variants ?? {},
+        variants,
         altText: input.altText ?? null,
         caption: input.caption ?? null,
         focalPoint: input.focalPoint ?? null,
@@ -49,27 +67,26 @@ export function createAssetsService(storage: DocumentStorage): AssetDocumentServ
       publishDocumentEvent(AssetEvents.CREATED, { orgId, id: dto.id });
       publishDocumentEvent(AssetEvents.UPLOADED, { orgId, id: dto.id });
       emitAssetProcessed(orgId, dto.id, input.mimeType);
-      return dto;
+      return toWire(dto, grant);
     },
 
-    async findByHash(orgId, hash) {
+    async findByHash(orgId, hash, grant) {
       const found = await storage.findAssetByHash(orgId, hash);
-      // The same projection the other reads apply: a duplicate upload must not answer with un-enriched URLs.
-      return found ? enrichAssetUrls(found as unknown as AssetDTO) : null;
+      return found ? toWire(found as unknown as AssetDTO, grant) : null;
     },
 
-    get: async (orgId, documentId) => {
+    async get(orgId, documentId, grant) {
       const found = await storage.findDocumentById(orgId, documentId);
       if (!found || found.orgId !== orgId || found.type !== "asset") return null;
-      return enrichAssetUrls(found as unknown as AssetDTO);
+      return toWire(found as unknown as AssetDTO, grant);
     },
 
-    list: async (orgId) => {
+    async list(orgId, grant) {
       const rows = await storage.listDocuments(orgId, { type: "asset" });
-      return rows.map((r) => enrichAssetUrls(r as unknown as AssetDTO)) as AssetDTO[];
+      return rows.map((r) => toWire(r as unknown as AssetDTO, grant)) as AssetDTO[];
     },
 
-    async update(orgId, documentId, input) {
+    async update(orgId, documentId, input, grant) {
       const existing = await requireAssetDocument(storage, orgId, documentId);
       const data = { ...existing.data };
       if (input.altText !== undefined) data.altText = input.altText;
@@ -77,20 +94,21 @@ export function createAssetsService(storage: DocumentStorage): AssetDocumentServ
       if (input.focalPoint !== undefined) data.focalPoint = input.focalPoint;
       if (input.variants !== undefined) {
         data.variants = input.variants;
+        data.keySchemeVersion = 2;
         emitAssetProcessed(orgId, existing.id, String(existing.data.mimeType ?? ""));
       }
       const updated = await storage.updateDocument(orgId, existing.id, data);
-      return enrichAssetUrls(updated as unknown as AssetDTO);
+      return toWire(updated as unknown as AssetDTO, grant);
     },
 
-    async archive(orgId, documentId) {
+    async archive(orgId, documentId, grant) {
       const existing = await requireAssetDocument(storage, orgId, documentId);
       // The announcement commits with the archive, so a crash cannot leave an archived asset nobody was told about (SRV-C-03).
       const archived = (await storage.archiveDocument(orgId, existing.id, {
         topic: AssetEvents.ARCHIVED,
         payload: { orgId, id: existing.id },
       })) as unknown as AssetDTO;
-      return archived;
+      return toWire(archived, grant);
     },
 
     async delete(orgId, documentId) {
@@ -98,13 +116,17 @@ export function createAssetsService(storage: DocumentStorage): AssetDocumentServ
       await storage.deleteDocument(orgId, existing.id);
     },
 
-    async publish(orgId, documentId) {
+    async publish(orgId, documentId, grant) {
       const existing = await requireAssetDocument(storage, orgId, documentId);
+      // Publication is what makes the bytes public, so the copy happens **before** the status flip: a row
+      // that says `published` always has its objects in the public bucket. Promotion is idempotent.
+      const keys = Object.values(storedVariantEntries(existing.data)).map((entry) => entry.key);
+      await binary.promote(keys);
       const published = (await storage.publishDocument(orgId, existing.id, {
         topic: AssetEvents.PUBLISHED,
         payload: { orgId, id: existing.id },
       })) as unknown as AssetDTO;
-      return published;
+      return toWire(published, grant);
     },
   };
 }

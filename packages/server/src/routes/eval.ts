@@ -1,4 +1,8 @@
-import { expandPermissionsFromKeys, isPlatformRole } from "@noname/auth";
+import {
+  expandPermissionsFromKeys,
+  isPlatformRole,
+  verticalPermissionsForRoleKeys,
+} from "@noname/auth";
 import type { Hono } from "hono";
 import { createEvalDomain } from "../domains/eval";
 import { createEvalResultStore } from "../domains/eval/adapters/redis-results";
@@ -30,16 +34,24 @@ export function mountEvalRoutes(
     if (!projectId) return null;
 
     const rows = await listProjectAuthorizations(orgId, projectId);
-    const roleKeys = new Set<string>();
+    const roles: Record<string, string[]> = {};
+    // Per role holder, not per role *name*: the effective set is the platform bundle plus the vertical
+    // bundles the same person was assigned (`commerce:viewer` travelled with `analyst`, VER-03 item 7).
+    // Attribution to a platform role key then means "a holder of this role can do X in this org", which is
+    // what the audience check asks.
     for (const row of rows) {
-      for (const role of row.roles ?? []) {
-        const key = role.key?.trim();
-        if (key && isPlatformRole(key)) roleKeys.add(key);
+      const keys = (row.roles ?? [])
+        .map((role) => role.key?.trim())
+        .filter((key): key is string => Boolean(key));
+      const permissions = [
+        ...expandPermissionsFromKeys(keys),
+        ...verticalPermissionsForRoleKeys(keys),
+      ];
+      for (const key of keys) {
+        if (!isPlatformRole(key)) continue;
+        roles[key] = [...new Set([...(roles[key] ?? []), ...permissions])];
       }
     }
-
-    const roles: Record<string, string[]> = {};
-    for (const key of roleKeys) roles[key] = expandPermissionsFromKeys([key]);
     return { roles };
   };
 

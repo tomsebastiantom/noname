@@ -87,12 +87,28 @@ export async function upsertUserTeamRole(
   userId: string,
   role: StaffRole,
 ): Promise<void> {
+  await upsertUserProjectRoles(orgId, projectId, userId, [role]);
+}
+
+/**
+ * Set a user's project role keys.
+ *
+ * A grant is not always one key: a vertical's role (`commerce:viewer`, VER-03 item 7) is assigned
+ * alongside the platform role and is what carries that vertical's permissions. ZITADEL replaces the
+ * whole grant, so the caller passes the complete set — a partial set silently revokes the rest.
+ */
+export async function upsertUserProjectRoles(
+  orgId: string,
+  projectId: string,
+  userId: string,
+  roleKeys: readonly string[],
+): Promise<void> {
   const authorizationId = await findAuthorizationId(orgId, projectId, userId);
 
   if (authorizationId) {
     await connectRequest(orgId, `${AUTH_SERVICE}/UpdateAuthorization`, {
       id: authorizationId,
-      roleKeys: [role],
+      roleKeys: [...roleKeys],
     });
     return;
   }
@@ -101,6 +117,6 @@ export async function upsertUserTeamRole(
     userId,
     projectId,
     organizationId: orgId,
-    roleKeys: [role],
+    roleKeys: [...roleKeys],
   });
 }

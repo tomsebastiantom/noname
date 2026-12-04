@@ -1,0 +1,150 @@
+import { createHash, createHmac } from "node:crypto";
+import { type R2Config, s3Addressing } from "../../../platform/r2";
+
+/**
+ * Short-TTL signed reads of a **private** asset object (`EXT-02`).
+ *
+ * Asset bytes live in a bucket with no public base URL. The only URL the server can produce for them is a
+ * presigned GET, minted after an authorisation check (see `access.ts`). The SDK's `s3-request-presigner`
+ * package is not a dependency of this workspace, so the SigV4 query signature is computed here — one
+ * owner of the signing rule, `s3Addressing` being the other half (the presigned URL must be signed for the
+ * same host/path the client will request, or every download is a signature mismatch).
+ *
+ * The TTL is deliberately short: it is the revocation latency for "this asset is no longer readable"
+ * (a 5-minute default, a 15-minute ceiling). Anything longer is a public URL with extra steps.
+ */
+export const DEFAULT_ASSET_URL_TTL_SECONDS = 300;
+export const MAX_ASSET_URL_TTL_SECONDS = 900;
+export const ASSET_URL_TTL_ENV = "ASSET_SIGNED_URL_TTL_SECONDS";
+
+/** The configured TTL, clamped to the ceiling. A malformed value falls back to the default rather than throwing at boot. */
+export function assetSignedUrlTtlSeconds(raw = process.env[ASSET_URL_TTL_ENV]): number {
+  const parsed = Number.parseInt(raw ?? "", 10);
+  if (!Number.isFinite(parsed) || parsed <= 0) return DEFAULT_ASSET_URL_TTL_SECONDS;
+  return Math.min(parsed, MAX_ASSET_URL_TTL_SECONDS);
+}
+
+export interface PresignedAssetUrl {
+  url: string;
+  /** The instant the signature stops being accepted, ISO-8601 — persisted only in logs/tests, never on the wire. */
+  expiresAt: string;
+  ttlSeconds: number;
+  bucket: string;
+  key: string;
+}
+
+export interface PresignAssetGetInput {
+  config: R2Config;
+  /** The bucket to sign for: the private bucket for drafts, the public delivery bucket for published bytes. */
+  bucket: string;
+  key: string;
+  ttlSeconds: number;
+  /** Injectable clock: a test can mint in the past without waiting. */
+  now?: Date;
+}
+
+/**
+ * AWS SigV4 presign for `GET /bucket/key`. Pure and synchronous, so callers that already project a DTO do
+ * not have to become async for a URL.
+ */
+export function presignAssetGet(input: PresignAssetGetInput): PresignedAssetUrl {
+  // Addressing is derived from the *bucket being signed for*: a presigned public-bucket read must carry that
+  // bucket in the path/host, or the signature is for a different object than the one requested.
+  const addressing = s3Addressing({ ...input.config, bucket: input.bucket });
+  const endpoint = new URL(input.config.endpoint);
+  const now = input.now ?? new Date();
+  const amzDate = `${now.toISOString().replace(/[-:]/g, "").split(".")[0]}Z`;
+  const dateStamp = amzDate.slice(0, 8);
+  const scope = `${dateStamp}/${addressing.region}/s3/aws4_request`;
+  const ttlSeconds = Math.max(1, Math.floor(input.ttlSeconds));
+
+  // The path the client will request: path-style keeps `/bucket/` in the URL, virtual-hosted does not.
+  const canonicalUri = `${addressing.basePath}${encodePath(input.key)}`;
+
+  const query = sortEncodedQuery([
+    ["X-Amz-Algorithm", "AWS4-HMAC-SHA256"],
+    ["X-Amz-Credential", `${input.config.accessKeyId}/${scope}`],
+    ["X-Amz-Date", amzDate],
+    ["X-Amz-Expires", String(ttlSeconds)],
+    ["X-Amz-SignedHeaders", "host"],
+  ]);
+
+  const canonicalRequest = [
+    "GET",
+    canonicalUri,
+    query,
+    `host:${addressing.host}\n`,
+    "host",
+    "UNSIGNED-PAYLOAD",
+  ].join("\n");
+
+  const stringToSign = [
+    "AWS4-HMAC-SHA256",
+    amzDate,
+    scope,
+    createHash("sha256").update(canonicalRequest, "utf8").digest("hex"),
+  ].join("\n");
+
+  const signature = hmacHex(
+    signingKey(input.config.secretAccessKey, dateStamp, addressing.region),
+    stringToSign,
+  );
+
+  // The scheme follows the endpoint: s3rver/minio are plain HTTP, R2/AWS are HTTPS.
+  const url = `${endpoint.protocol}//${addressing.host}${canonicalUri}?${query}&X-Amz-Signature=${signature}`;
+
+  return {
+    url,
+    expiresAt: new Date(now.getTime() + ttlSeconds * 1000).toISOString(),
+    ttlSeconds,
+    bucket: input.bucket,
+    key: input.key,
+  };
+}
+
+/**
+ * RFC 3986 encoding for a key, keeping the path separators. `encodeURIComponent` leaves `!'()*` alone;
+ * SigV4 requires them encoded or the canonical request differs from the request the browser sends.
+ */
+function encodePath(key: string): string {
+  return key
+    .split("/")
+    .map((segment) =>
+      encodeURIComponent(segment).replace(
+        /[!'()*]/g,
+        (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
+      ),
+    )
+    .join("/");
+}
+
+function sortEncodedQuery(pairs: Array<[string, string]>): string {
+  return pairs
+    .map(([name, value]) => [encodeRfc3986(name), encodeRfc3986(value)] as const)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([name, value]) => `${name}=${value}`)
+    .join("&");
+}
+
+function encodeRfc3986(value: string): string {
+  return encodeURIComponent(value).replace(
+    /[!'()*]/g,
+    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+}
+
+function hmac(key: Buffer | string, data: string): Buffer {
+  return createHmac("sha256", key).update(data, "utf8").digest();
+}
+
+function hmacHex(key: Buffer, data: string): string {
+  return createHmac("sha256", key).update(data, "utf8").digest("hex");
+}
+
+/** `AWS4<secret>` → date → region → service → `aws4_request`. */
+function signingKey(secretAccessKey: string, dateStamp: string, region: string): Buffer {
+  const dateKey = hmac(`AWS4${secretAccessKey}`, dateStamp);
+  const regionKey = hmac(dateKey, region);
+  const serviceKey = hmac(regionKey, "s3");
+  return hmac(serviceKey, "aws4_request");
+}

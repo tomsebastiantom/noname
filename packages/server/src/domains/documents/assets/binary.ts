@@ -1,33 +1,87 @@
 import { createHash } from "node:crypto";
-import type { AssetVariant } from "../../../kernel/documents/ports";
-import { ServiceUnavailableError } from "../../../kernel/errors/domain-error";
+import type { AssetReadGrant, AssetVariantInput } from "../../../kernel/documents/ports";
+import { ServiceUnavailableError, ValidationError } from "../../../kernel/errors/domain-error";
 import { type R2Config, r2ConfigFromEnv } from "../../../platform/r2";
 import { noteSwallowed } from "../../../platform/swallowed";
 import { createR2AssetStorage } from "./r2";
+import { assetSignedUrlTtlSeconds } from "./signed-url";
 
-// The documents domain only depends on this port, never on a concrete bucket.
-export interface AssetBinaryStorage {
-  put(storageKey: string, bytes: Buffer, mimeType: string): Promise<string>;
-  putVariant(storageKey: string, bytes: Buffer, mimeType: string): Promise<string>;
+/**
+ * The documents domain's binary port (`EXT-02`).
+ *
+ * Two things changed here and both are security properties:
+ *
+ * 1. **There is no URL on the write side.** `put` answers with a content-addressed key, never a URL, so a
+ *    write can no longer hand a caller a fetchable address. The old adapter returned
+ *    `${R2_PUBLIC_URL}/${key}` from `put`, which is how a draft asset ended up world-readable in `data.variants`.
+ * 2. **Reads are explicit about which kind they are.** `signedUrl` is the only way to address a *private*
+ *    object and it demands an `AssetReadGrant`; `deliveryUrl` addresses the *public delivery* bucket and is
+ *    only valid for an object that was promoted there (i.e. an asset row that is `published`). There is no
+ *    constructor that turns an arbitrary key into an unsigned URL for private bytes.
+ */
+export const ASSET_KEY_PREFIX = "assets/v1";
+
+/** A written object. The key is its content address, so writing the same bytes twice is the same key. */
+export interface StoredAssetObject {
+  key: string;
+  digest: string;
 }
-// staging/prod point at Cloudflare R2. The domain only depends on the
-// AssetBinaryStorage port — there is no on-disk fallback anymore.
+
+export interface AssetPutInput {
+  orgId: string;
+  /** `original`, `thumbnail`, `small_webp`, … — part of the key and the only caller-supplied segment. */
+  variant: string;
+  bytes: Buffer;
+  contentType: string;
+}
+
+export interface AssetBinaryStorage {
+  put(input: AssetPutInput): Promise<StoredAssetObject>;
+  /** Presigned, short-TTL GET of a **private** object. Throws unless `grant` was minted by `grantAssetRead`. */
+  signedUrl(key: string, grant: AssetReadGrant, ttlSeconds?: number): string;
+  /** Stable unsigned URL of a **published** object in the public delivery bucket. */
+  deliveryUrl(key: string): string;
+  /** Copy private objects into the public delivery bucket — the publication step. Idempotent. */
+  promote(keys: string[]): Promise<void>;
+}
+
+// staging/prod point at Cloudflare R2. The domain only depends on the AssetBinaryStorage port — there is
+// no on-disk fallback anymore.
 export function createAssetStorage(config?: R2Config | null): AssetBinaryStorage {
   const cfg = config ?? r2ConfigFromEnv();
   if (!cfg) {
     throw new ServiceUnavailableError(
       "Asset storage requires R2/S3 config. For local dev run s3rver " +
-        "(podman compose up) and set R2_BUCKET, R2_ENDPOINT, R2_ACCESS_KEY_ID, " +
-        "R2_SECRET_ACCESS_KEY, R2_PUBLIC_URL. For prod use Cloudflare R2 values.",
+        "(podman compose up) and set R2_BUCKET, R2_ENDPOINT, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY. " +
+        "For prod use Cloudflare R2 values.",
     );
   }
   return createR2AssetStorage(cfg);
 }
 
-// Optional sharp-based image variant generation. Sharp is loaded lazily so the
-// domain builds and runs without it; when installed, real responsive variants
-// (thumbnail/small/medium/large) are produced. Falls back to the original URL
-// when sharp is unavailable.
+/**
+ * `assets/v1/<orgId>/<sha256>/<variant>` — the digest is the address, so a re-upload of the same bytes
+ * cannot change an object a page already references, and different bytes cannot collide onto a live key.
+ * The org segment keeps tenants in disjoint namespaces; neither segment may carry path separators.
+ */
+export function assetObjectKey(orgId: string, digest: string, variant: string): string {
+  if (!/^[A-Za-z0-9_-]+$/.test(orgId)) {
+    throw new ValidationError("orgId", "asset keys require an identifier-shaped organisation id");
+  }
+  if (!/^[a-z0-9_]+$/.test(variant)) {
+    throw new ValidationError("variant", "asset variants are lowercase snake_case");
+  }
+  if (!/^[0-9a-f]{64}$/.test(digest)) {
+    throw new ValidationError("digest", "asset keys require a lowercase hex sha256 digest");
+  }
+  return `${ASSET_KEY_PREFIX}/${orgId}/${digest}/${variant}`;
+}
+
+/**
+ * Optional sharp-based image variant generation. Sharp is loaded lazily so the domain builds and runs
+ * without it; when installed, real responsive variants (thumbnail/small/medium/large) are produced. Every
+ * variant — the original included — is written through the same content-addressed `put`.
+ */
 const IMAGE_SIZES = [
   { name: "thumbnail", width: 150 },
   { name: "small", width: 480 },
@@ -35,26 +89,31 @@ const IMAGE_SIZES = [
   { name: "large", width: 1920 },
 ] as const;
 
-export async function processImage(
-  storage: AssetBinaryStorage,
-  baseKey: string,
-  bytes: Buffer,
-  mimeType: string,
-  focalPoint?: { x: number; y: number } | null,
-): Promise<{
-  variants: Record<string, AssetVariant>;
+export interface ProcessedImage {
+  variants: Record<string, AssetVariantInput>;
   width: number | null;
   height: number | null;
-}> {
-  const originalUrl = await storage.put(baseKey, bytes, mimeType);
-  const variants: Record<string, AssetVariant> = {
-    original: { url: originalUrl, width: null, height: null },
+}
+
+export async function processImage(
+  storage: AssetBinaryStorage,
+  input: {
+    orgId: string;
+    bytes: Buffer;
+    mimeType: string;
+    focalPoint?: { x: number; y: number } | null;
+  },
+): Promise<ProcessedImage> {
+  const { orgId, bytes, mimeType, focalPoint } = input;
+  const original = await storage.put({ orgId, variant: "original", bytes, contentType: mimeType });
+  const variants: Record<string, AssetVariantInput> = {
+    original: { key: original.key, width: null, height: null },
   };
 
   const sharpMod = await loadSharp();
   if (!sharpMod) {
     for (const s of IMAGE_SIZES) {
-      variants[s.name] = { url: originalUrl, width: null, height: null };
+      variants[s.name] = { key: original.key, width: null, height: null };
     }
     return { variants, width: null, height: null };
   }
@@ -69,9 +128,13 @@ export async function processImage(
 
     for (const s of IMAGE_SIZES) {
       const resized = await resizeWithSharp(sharpModRef, bytes, s.width, focalPoint);
-      const variantKey = `${baseKey}__${s.name}`;
-      const url = await storage.putVariant(variantKey, resized, mimeType);
-      variants[s.name] = { url, width: s.width, height: null };
+      const stored = await storage.put({
+        orgId,
+        variant: s.name,
+        bytes: resized,
+        contentType: mimeType,
+      });
+      variants[s.name] = { key: stored.key, width: s.width, height: null };
     }
 
     const srcMime = mimeType || "image/png";
@@ -80,14 +143,32 @@ export async function processImage(
         const buf = await resizeWithSharp(sharpModRef, bytes, s.width, focalPoint);
 
         const webpBuf = await sharpModRef.default(buf).webp().toBuffer();
-        const webpKey = `${baseKey}__${s.name}__webp`;
-        const webpUrl = await storage.putVariant(webpKey, webpBuf, "image/webp");
-        variants[`${s.name}_webp`] = { url: webpUrl, width: s.width, height: null, format: "webp" };
+        const webp = await storage.put({
+          orgId,
+          variant: `${s.name}_webp`,
+          bytes: webpBuf,
+          contentType: "image/webp",
+        });
+        variants[`${s.name}_webp`] = {
+          key: webp.key,
+          width: s.width,
+          height: null,
+          format: "webp",
+        };
 
         const avifBuf = await sharpModRef.default(buf).avif().toBuffer();
-        const avifKey = `${baseKey}__${s.name}__avif`;
-        const avifUrl = await storage.putVariant(avifKey, avifBuf, "image/avif");
-        variants[`${s.name}_avif`] = { url: avifUrl, width: s.width, height: null, format: "avif" };
+        const avif = await storage.put({
+          orgId,
+          variant: `${s.name}_avif`,
+          bytes: avifBuf,
+          contentType: "image/avif",
+        });
+        variants[`${s.name}_avif`] = {
+          key: avif.key,
+          width: s.width,
+          height: null,
+          format: "avif",
+        };
       }
     }
 
@@ -95,7 +176,7 @@ export async function processImage(
   } catch (cause) {
     noteSwallowed("documents.asset-dimensions", cause);
     for (const s of IMAGE_SIZES) {
-      variants[s.name] = { url: originalUrl, width: null, height: null };
+      variants[s.name] = { key: original.key, width: null, height: null };
     }
     return { variants, width: null, height: null };
   }
@@ -126,4 +207,26 @@ async function loadSharp(): Promise<{ default: (input: Buffer) => any } | null> 
 
 export function sha256(bytes: Buffer): string {
   return createHash("sha256").update(bytes).digest("hex");
+}
+
+/** Re-exported so the route layer signs with the one TTL policy owner. */
+export { assetSignedUrlTtlSeconds };
+
+/**
+ * A binary port that refuses every operation. Used by compositions that do not configure object storage (unit
+ * tests, deployments without R2): assets still record metadata, but no URL can be minted — rather than a
+ * placeholder URL that looks like a link and is not one.
+ */
+export function unconfiguredAssetBinary(): AssetBinaryStorage {
+  const refuse = (operation: string): never => {
+    throw new ServiceUnavailableError(
+      `asset binary storage is not configured in this composition ('${operation}' refused)`,
+    );
+  };
+  return {
+    put: async () => refuse("put"),
+    signedUrl: () => refuse("signedUrl"),
+    deliveryUrl: () => refuse("deliveryUrl"),
+    promote: async () => refuse("promote"),
+  };
 }

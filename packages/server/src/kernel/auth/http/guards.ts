@@ -5,8 +5,10 @@ import {
   hasPermission,
   PERMISSIONS,
   type PermissionKey,
+  type PermissionName,
   permissionsForServiceRoles,
   resolveAuthContextFromVerifiedPayload,
+  verticalPermissionsForRoleKeys,
 } from "@noname/auth";
 import type { Context } from "hono";
 import { resolveAgentGrant } from "../../../kernel/auth/agent-grant-resolver";
@@ -177,11 +179,15 @@ export async function requireAuthenticatedActor(
 
   const projectId = zitadelProjectIdOrNull() ?? undefined;
   // Permissions come only from the signature-verified payload.
-  let { permissions } = await resolveAuthContextFromVerifiedPayload(auth.userToken, auth.payload, {
-    projectId,
-    issuer: zitadelIssuer(),
-    allowProjectIdFallback: allowProjectIdFallbackFromEnv(process.env),
-  });
+  let { permissions, verticalPermissions } = await resolveAuthContextFromVerifiedPayload(
+    auth.userToken,
+    auth.payload,
+    {
+      projectId,
+      issuer: zitadelIssuer(),
+      allowProjectIdFallback: allowProjectIdFallbackFromEnv(process.env),
+    },
+  );
 
   // Service accounts do not carry project roles in the token (ZITADEL behavior). If the token has no role-derived
   // permissions, resolve its grants for this org/project server-side. This is the same rule the platform guard uses.
@@ -202,6 +208,9 @@ export async function requireAuthenticatedActor(
           auth.userId,
         );
         permissions = permissionsForServiceRoles(roleKeys);
+        // The same role keys seed the vertical bundles: a service account holding a vertical role gets
+        // exactly what the registered manifest grants it, not a hand-written second list.
+        verticalPermissions = verticalPermissionsForRoleKeys(roleKeys);
       } catch (cause) {
         // Leave permissions empty; the route will return 403 rather than assume a role.
         noteSwallowed("auth.permission-lookup", cause);
@@ -213,13 +222,14 @@ export async function requireAuthenticatedActor(
     type: "human",
     userId: auth.userId,
     permissions,
+    verticalPermissions,
     userToken: auth.userToken,
   };
 }
 
 export async function requireActorPermission(
   c: Context,
-  permission: PermissionKey,
+  permission: PermissionName,
 ): Promise<(AuthActor & { userToken: string }) | Response> {
   const actor = await requireAuthenticatedActor(c);
   if (actor instanceof Response) return actor;
@@ -232,7 +242,7 @@ export async function requireActorPermission(
 /** @deprecated Prefer requireActorPermission for routes that agents may call. */
 export async function requirePermission(
   c: Context,
-  permission: PermissionKey,
+  permission: PermissionName,
 ): Promise<{ userId: string; userToken: string; permissions: PermissionKey[] } | Response> {
   const actor = await requireActorPermission(c, permission);
   if (actor instanceof Response) return actor;
@@ -244,7 +254,7 @@ export async function requirePermission(
 
 export async function requireHumanPermission(
   c: Context,
-  permission: PermissionKey,
+  permission: PermissionName,
 ): Promise<{ userId: string; userToken: string; permissions: PermissionKey[] } | Response> {
   return requirePermission(c, permission);
 }

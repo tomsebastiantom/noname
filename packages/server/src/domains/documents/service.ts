@@ -1,6 +1,8 @@
 import type { DocumentService, DocumentStorage } from "../../kernel/documents/ports";
 import { findInboundRefs as collectInboundRefs } from "../../kernel/documents/refs/inbound";
 import { resolveDocumentRefs } from "../../kernel/documents/refs/resolve";
+import type { AssetBinaryStorage } from "./assets/binary";
+import { unconfiguredAssetBinary } from "./assets/binary";
 import { createAssetsService } from "./services/assets.service";
 import { DEFAULT_DEFAULT_LOCALE } from "./services/constants";
 import type { ContentServiceOptions } from "./services/content.service";
@@ -17,6 +19,11 @@ export interface DocumentsServiceOptions {
   onContentPublished?: (orgId: string, type: string, id: string) => Promise<void>;
   /** Forwarded to the content service; the auth-provider type uses it to move credentials (SRV-ID-04). */
   beforePersist?: ContentServiceOptions["beforePersist"];
+  /**
+   * The asset binary port (`EXT-02`). Required in a real composition (the domain root passes it); omitted only
+   * by compositions without object storage, which then refuse to mint any asset URL rather than invent one.
+   */
+  assetBinary?: AssetBinaryStorage;
 }
 
 export function createDocumentsService(
@@ -26,7 +33,7 @@ export function createDocumentsService(
 ): DocumentService {
   const contentTypes = createContentTypesService(storage);
   const tenantSettings = createTenantSettingsService(storage);
-  const assets = createAssetsService(storage);
+  const assets = createAssetsService(storage, options.assetBinary ?? unconfiguredAssetBinary());
   const getSettings = (orgId: string) => tenantSettings.get(orgId);
   const content = createContentService(storage, validator, {
     ...options,

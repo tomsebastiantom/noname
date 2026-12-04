@@ -22,7 +22,7 @@ export function registerAuthSessionRoutes(routes: Hono, deps: AuthRouteDeps): vo
 
     const status = await service.getSessionStatus(orgId, auth.userId);
     const projectId = zitadelProjectIdOrNull() ?? undefined;
-    const { roles, permissions } = await resolveAuthContextFromVerifiedPayload(
+    const { roles, permissions, verticalPermissions } = await resolveAuthContextFromVerifiedPayload(
       auth.userToken,
       auth.payload,
       {
@@ -35,7 +35,10 @@ export function registerAuthSessionRoutes(routes: Hono, deps: AuthRouteDeps): vo
     return ok(c, {
       ...status,
       roles,
-      permissions,
+      // One flat list for the session consumer: the client evaluates the same projection rules the
+      // server does (`matchesPermissionRule`), so a vertical key such as `commerce:orders_view` has to
+      // arrive here or the orders panel would be projected away from every session (VER-03 item 7).
+      permissions: [...permissions, ...verticalPermissions],
       teamRole,
     });
   });

@@ -66,7 +66,9 @@ describe("auth publicConfig", () => {
               baseVersion: null,
               meta: {},
               collectionId: null,
-              data: { storageKey: "org-1/icons/google.svg" },
+              // EXT-02: the icon comes from the URL the asset service projected (published → delivery URL);
+              // a storage key alone is no longer a link.
+              data: { original: { url: "https://assets.noname.dev/org-1/icons/google.svg" } },
               createdAt: new Date(),
               updatedAt: new Date(),
             }

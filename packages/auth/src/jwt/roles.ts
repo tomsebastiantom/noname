@@ -4,10 +4,14 @@ export function zitadelProjectRolesClaimKey(projectId: string): string {
   return `urn:zitadel:iam:org:project:${projectId}:roles`;
 }
 
-function roleKeysFromClaim(claim: unknown): PlatformRole[] {
+function rawRoleKeysFromClaim(claim: unknown): string[] {
   if (!claim || typeof claim !== "object" || Array.isArray(claim)) return [];
+  return Object.keys(claim as Record<string, unknown>);
+}
+
+function roleKeysFromClaim(claim: unknown): PlatformRole[] {
   const roles: PlatformRole[] = [];
-  for (const key of Object.keys(claim as Record<string, unknown>)) {
+  for (const key of rawRoleKeysFromClaim(claim)) {
     if (isPlatformRole(key)) roles.push(key);
   }
   return roles;
@@ -18,6 +22,31 @@ function projectRolesClaimKeys(payload: Record<string, unknown>, projectId?: str
   return Object.keys(payload).filter(
     (key) => key.startsWith("urn:zitadel:iam:org:project:") && key.endsWith(":roles"),
   );
+}
+
+/**
+ * Every role key carried by the trusted project-role claims, platform or vertical.
+ *
+ * `rolesFromTokenPayload` keeps only `PLATFORM_ROLES`; a vertical's role keys (`commerce:viewer`)
+ * are not platform roles and must still be visible to the manifest seed, so `@noname/auth`'s
+ * vertical-permission expansion reads the raw keys through this function. Trust rules are identical
+ * to `rolesFromTokenPayload`: only project-scoped claim keys, never the cross-project aggregate.
+ */
+export function roleKeysFromTokenPayload(
+  payload: Record<string, unknown>,
+  options?: RoleLookupOptions,
+): string[] {
+  const found = new Set<string>();
+  const claimKeys = projectRolesClaimKeys(payload, options?.projectId);
+  for (const claimKey of claimKeys) {
+    for (const key of rawRoleKeysFromClaim(payload[claimKey])) found.add(key);
+  }
+  if (found.size === 0 && options?.projectId && options.allowProjectIdFallback === true) {
+    for (const claimKey of projectRolesClaimKeys(payload)) {
+      for (const key of rawRoleKeysFromClaim(payload[claimKey])) found.add(key);
+    }
+  }
+  return [...found];
 }
 
 export interface RoleLookupOptions {
