@@ -11,7 +11,7 @@ import { AdminShell } from "../admin/components/shell/AdminShell";
 import { mergeAdminShellWithPanelChrome } from "./admin-layout";
 import { navigateApp } from "./app-navigation";
 import { CatalogUiShell } from "./catalog-ui-shell";
-import { handlers as createHandlers } from "./registry";
+import { handlers as createHandlers } from "./handlers";
 
 type AdminShellProps = Record<string, unknown>;
 

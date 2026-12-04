@@ -9,7 +9,7 @@ import { remotePacksFor } from "./catalog-remotes";
 import { type ExtensionLoader, loadExtensionRegistries } from "./extension-registry-loader";
 import { initMfRuntime } from "./mf-init";
 import { dedupedParseReporter, withParsedProps } from "./platform/parsed-props";
-import { registry as platformRegistry } from "./platform/registry";
+import { type PlatformSurface, storefrontRegistry } from "./platform/registry";
 
 export interface TenantBootstrap {
   platform: { version: string; hash: string };
@@ -31,6 +31,18 @@ let catalogCache: {
   actionHandlerFactories: ExtensionActionHandlerFactory[];
   lifecycles: Array<{ name: string; onLogin: () => void }>;
 } | null = null;
+
+/**
+ * The platform registry for one surface (CLI-05).
+ *
+ * The storefront's is the module-level singleton, so nothing admin can be reached from it statically. The admin set is a
+ * dynamic import: a storefront boot never evaluates it, and an admin/account route pays for it once.
+ */
+export async function platformRegistryFor(surface: PlatformSurface): Promise<ComponentRegistry> {
+  if (surface === "storefront") return storefrontRegistry;
+  const { adminRegistry } = await import("./platform/admin-registry");
+  return adminRegistry;
+}
 
 /** Stable fingerprint for bootstrap change detection (admin soft-nav refresh). */
 export function manifestFingerprint(manifest: TenantBootstrap): string {
@@ -119,8 +131,13 @@ export function disposeExtensionLifecycles(): void {
   wiredLifecycle.clear();
 }
 
-export async function loadCatalogs(manifest: TenantBootstrap): Promise<LoadedCatalogs> {
-  const cacheKey = manifestCacheKey(manifest);
+export async function loadCatalogs(
+  manifest: TenantBootstrap,
+  surface: PlatformSurface,
+): Promise<LoadedCatalogs> {
+  // The surface is part of the key: the same deployment composes a different platform registry per surface, and
+  // returning the storefront's registry to an admin panel would blank every admin block (CLI-05).
+  const cacheKey = `${manifestCacheKey(manifest)}|surface:${surface}`;
   if (catalogCache?.key === cacheKey) {
     for (const lifecycle of catalogCache.lifecycles) {
       wireExtensionLifecycles([lifecycle]);
@@ -144,7 +161,7 @@ export async function loadCatalogs(manifest: TenantBootstrap): Promise<LoadedCat
     HOST_API_VERSION,
   );
   const registries: NamedRegistry[] = [
-    { name: "platform", registry: platformRegistry },
+    { name: "platform", registry: await platformRegistryFor(surface) },
     ...extensionRegistries,
   ];
 

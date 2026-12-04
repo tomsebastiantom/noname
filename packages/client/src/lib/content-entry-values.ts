@@ -1,4 +1,4 @@
-import type { ContentTypeSchema } from "../admin/content-entries";
+import type { ContentTypeSchema } from "@noname/documents";
 
 /**
  * Field types a content entry actually edits. Everything else (relations, computed fields) is server-owned and must not appear in a create form.

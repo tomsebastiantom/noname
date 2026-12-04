@@ -12,7 +12,12 @@ import {
   redirectToLoginAfterUnauthorized,
 } from "../auth/session";
 import { fetchAuthSessionStatus, sessionCanDraft } from "../auth/team-users";
-import { loadCatalogs, manifestFingerprint, type TenantBootstrap } from "../catalog-loader";
+import {
+  loadCatalogs,
+  manifestFingerprint,
+  platformRegistryFor,
+  type TenantBootstrap,
+} from "../catalog-loader";
 import { setPublishableKey } from "../core/publishable-key";
 import { ApiAuthError, isAuthError } from "../lib/api";
 import { adminShellPropsFromSpec, assertAdminPanelSpec } from "./admin-layout";
@@ -28,7 +33,7 @@ import {
   syncBrowserObservabilityContext,
   syncObservabilityUserFromSession,
 } from "./browser-observability";
-import { registry as platformRegistry } from "./registry";
+import { platformSurfaceFor, storefrontRegistry } from "./registry";
 
 export type AdminShellProps = Record<string, unknown>;
 
@@ -137,7 +142,9 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
   const [composeMode, setComposeMode] = useState<"full" | "panel">("full");
   const [adminPanelSpec, setAdminPanelSpec] = useState<Spec | null>(null);
   const [adminBaseShellProps, setAdminBaseShellProps] = useState<AdminShellProps | null>(null);
-  const [registry, setRegistry] = useState<ComponentRegistry>(platformRegistry);
+  // The first paint is the storefront registry: an anonymous visitor's graph never contains the admin set (CLI-05). A
+  // page that needs the admin surface replaces it in the same commit that renders its spec.
+  const [registry, setRegistry] = useState<ComponentRegistry>(storefrontRegistry);
   const [actionHandlerFactories, setActionHandlerFactories] = useState<
     ExtensionActionHandlerFactory[]
   >([]);
@@ -155,6 +162,8 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
   const loadSeqRef = useRef(0);
   const adminShellCacheRef = useRef<{ shellRef: string; props: AdminShellProps } | null>(null);
   const catalogHashRef = useRef<string | null>(null);
+  /** Which surface the registry in state was composed for — null until a registry is chosen for a surface. */
+  const registrySurfaceRef = useRef<"storefront" | "admin" | null>(null);
   const [, startPanelTransition] = useTransition();
 
   const loadPage = useCallback(async () => {
@@ -304,14 +313,29 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
       setPreview(body.preview);
       setPreviewMode(body.previewMode);
 
+      const renderAs = body.renderAs;
+      // Which registry this render needs, before anything renders: the spec is committed together with it below (CLI-05).
+      const surface = platformSurfaceFor({
+        authenticated: adminRoute,
+        editing: editMode,
+        renderAs,
+      });
+
       if (manifest) {
-        const loaded = await loadCatalogs(manifest);
+        const loaded = await loadCatalogs(manifest, surface);
         if (isStale()) return;
         setRegistry(loaded.registry);
         setActionHandlerFactories(loaded.actionHandlerFactories);
+        registrySurfaceRef.current = surface;
+      } else if (registrySurfaceRef.current !== surface) {
+        // No bootstrap (or the manifest was skipped and the surface changed): still give the surface its platform
+        // components. A skipped manifest means nothing changed, so the merged registry — extensions included — stands.
+        const fallbackRegistry = await platformRegistryFor(surface);
+        if (isStale()) return;
+        setRegistry(fallbackRegistry);
+        registrySurfaceRef.current = surface;
       }
 
-      const renderAs = body.renderAs;
       const resolvedTemplateName = body.templateName ?? template;
       setLayoutTemplateName(resolvedTemplateName);
       setPageContentRef(body.contentRef);

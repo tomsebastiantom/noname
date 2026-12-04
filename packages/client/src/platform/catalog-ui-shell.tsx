@@ -12,7 +12,7 @@ import { mergeActionHandlers } from "../catalog-merge";
 import { navigateApp } from "./app-navigation";
 import { withBlockMarkers } from "./block-markers";
 import { getFlagsSnapshot, subscribeFlags } from "./browser-observability";
-import { handlers as createHandlers } from "./registry";
+import { handlers as createHandlers } from "./handlers";
 import { SurfaceBoundary } from "./surface-boundary";
 
 /**
