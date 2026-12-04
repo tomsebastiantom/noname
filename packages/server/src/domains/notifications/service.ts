@@ -1,6 +1,5 @@
 import type { Queue } from "bullmq";
 import type { ContentDocumentService, TenantSettingsService } from "../../kernel/documents/ports";
-import { ServiceUnavailableError } from "../../kernel/errors/domain-error";
 import type { SecretsService } from "../secrets/ports";
 import type { NotificationsStorage } from "./adapters/postgres";
 import type { Admission } from "./admission";
@@ -57,11 +56,6 @@ export function createNotificationsService(deps: NotificationsServiceDeps): Noti
   const { storage, queue } = deps;
   const queueDeps = { secrets: deps.secrets, storage, queue, admit: deps.admit };
 
-  // The message modules and the channel fan-out are built once and call each other: `notify()` hands
-  // delivery the message it resolved, and delivery sends email back through the templated path. The
-  // fan-out is assigned before this function returns, so nothing can observe the half-built pair.
-  let fanOut: ReturnType<typeof createDeliveryModule> | null = null;
-
   const templated = createTemplatedEmailModule({
     secrets: deps.secrets,
     storage,
@@ -72,6 +66,15 @@ export function createNotificationsService(deps: NotificationsServiceDeps): Noti
     ...(deps.admit ? { admit: deps.admit } : {}),
   });
 
+  const fanOut = createDeliveryModule({
+    storage,
+    ...(deps.contacts ? { contacts: deps.contacts } : {}),
+    ...(deps.gate ? { gate: deps.gate } : {}),
+    enqueueTemplatedEmail: templated.enqueueTemplatedEmail,
+    enqueueSms: (orgId, input) => queueRenderedSms(queueDeps, orgId, input),
+    enqueuePush: (orgId, input) => queueRenderedPush(queueDeps, orgId, input),
+  });
+
   const notify = createNotifyModule({
     storage,
     content: deps.content,
@@ -80,23 +83,7 @@ export function createNotificationsService(deps: NotificationsServiceDeps): Noti
     ...(deps.schedule ? { schedule: deps.schedule } : {}),
     ...(deps.digest ? { digest: deps.digest } : {}),
     ...(deps.fatigue ? { fatigue: deps.fatigue } : {}),
-    deliver: (plan) => {
-      if (!fanOut) {
-        throw new ServiceUnavailableError(
-          "notifications delivery used before construction finished",
-        );
-      }
-      return fanOut.deliver(plan);
-    },
-  });
-
-  fanOut = createDeliveryModule({
-    storage,
-    ...(deps.contacts ? { contacts: deps.contacts } : {}),
-    ...(deps.gate ? { gate: deps.gate } : {}),
-    enqueueTemplatedEmail: templated.enqueueTemplatedEmail,
-    enqueueSms: (orgId, input) => queueRenderedSms(queueDeps, orgId, input),
-    enqueuePush: (orgId, input) => queueRenderedPush(queueDeps, orgId, input),
+    deliver: fanOut.deliver,
   });
 
   const records = createDeliveryRecordsModule({ storage, queue });

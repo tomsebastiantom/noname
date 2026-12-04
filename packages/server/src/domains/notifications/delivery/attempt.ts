@@ -21,11 +21,11 @@ import { isRetryableProviderError } from "./retry";
  * has no mail equivalent) and because the recording sites are pinned per path — see the note in
  * `worker.ts`.
  */
-export type AttemptResult = { provider: string; messageId: string };
+type AttemptResult = { provider: string; messageId: string };
 
-export type PushOutcome = ({ kind: "sent" } & AttemptResult) | { kind: "unregistered" };
+type PushOutcome = ({ kind: "sent" } & AttemptResult) | { kind: "unregistered" };
 
-export interface MailingAttemptDeps {
+interface MailingAttemptDeps {
   secrets: Pick<SecretsService, "resolveCommsCredentials">;
   /** Primary → failover order for the tenant (RFC-COMMS-001 §5.4). Absent = single provider. */
   resolveChain?: (orgId: string) => Promise<CommsProviderName[]>;
@@ -34,7 +34,7 @@ export interface MailingAttemptDeps {
   onProvider?: (provider: string) => void;
 }
 
-export interface PushAttemptDeps {
+interface PushAttemptDeps {
   /** The two writes a dead device needs: retire the token, suppress the address. */
   storage: Pick<NotificationsStorage, "deleteDeviceTokenByToken" | "addSuppression">;
 }
