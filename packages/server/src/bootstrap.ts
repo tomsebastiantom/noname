@@ -223,13 +223,14 @@ export async function createApp(): Promise<Hono> {
   const authorization = createAuthorization();
 
   // The raw store, before the documents domain: its write hook moves an auth-provider secret out of the content row (SRV-ID-04), and the store depends only on the vault config.
-  const secretStore = createSecretStore();
+  const { store: secretStore, writable: secretStoreWritable } = createSecretStore();
 
   const docs = mountDocumentRoutes(app, {
     storage,
     assetBinary: createAssetStorage(r2),
     authorization,
-    secretStore,
+    // Only a store that can take a secret is wired as a writer; the env fallback cannot, and wiring it would fail every auth-provider write.
+    secretStore: secretStoreWritable ? secretStore : undefined,
     onContentPublished: async (orgId, type, id) => {
       await authProviderPublished.run(orgId, type, id);
     },
