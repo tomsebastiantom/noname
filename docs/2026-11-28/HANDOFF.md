@@ -133,6 +133,46 @@ After those three, the API boots from current source and `/health` answers 200 o
 refactors in §6b is still outstanding**: the storefront/edge/client still need to be running from current code
 before the five checks mean anything.
 
+## 6b. Live walk of the auth and storage splits — DONE 2026-12-04 17:4x
+
+Stack rebuilt from current source: k8s port-forwards (postgres 5432, dragonfly 6379, s3 30900, zitadel 8080), then
+`pnpm --filter @noname/server dev` (:3100), `@noname/workers dev` (:8787) and `@noname/client dev` (:5173).
+`/health` → 200 and `/ready` → `{"ready":true,"checks":{"database":true,...}}`.
+
+Walked with the DSH sidebar browser, on the **client dev origin** (`yogastore.localhost:5173`):
+
+| # | check | result |
+|---|---|---|
+| 1 | storefront renders seeded content | **PASS** — "Welcome to Noname / Summer sale — 20% off yoga mats this week!" |
+| 2 | admin login (`admin@zitadel.localhost`) | **PASS** — lands on `/` with Preferences / Security / Sign out |
+| 3 | authorization projection (SRV-ID-05) | **PASS** — role-gated admin nav (Overview, Pages, Content, Forms, Layouts, Auth settings, Integrations, Team members, Content access, Login appearance, Agents, Audiences, Observability, Account security) and the draft-write "Edit page" affordance only for the signed-in admin |
+| 4 | storage split read path (SRV-CX-02) | **PASS** — `/admin/content` lists content types (page 2 fields, editor_prefs 5, notification_email 4, auth_provider 10, product 6); `/admin/content/product` lists the entry **Blue Sneakers · published** |
+| 5 | draft asset thumbnail (EXT-02) | **NOT COVERED** — no draft asset in rich text was exercised; still outstanding, and it is the only check without live evidence |
+
+Public endpoints verified directly from the page on current code: `/api/tenants/resolve/yogastore`, `/api/tenants/yogastore/bootstrap`
+and `/api/auth/yogastore/config` all 200 with correct payloads. **The paths are plural and site-scoped** — a singular
+`/api/tenant/resolve/...` 401s because it matches no public route, which is what made a healthy edge look broken for a round.
+
+Known non-defect: the **edge origin (:8787) serves a stale built client**, so its login shell renders empty. The client dev
+origin works; the edge needs a client build before that origin is representative. Not a server regression.
+
+## 6c. The dev stack could not boot, and one default was wrong (2026-12-04)
+
+Restarting from source to verify today's refactors found **two environment gaps and one real defect**:
+
+1. `.env` had **no R2 config**, and `createAssetStorage` throws without it, so `pnpm --filter @noname/server dev`
+   died before binding a port. Fixed additively in `.env` with the s3rver values (`R2_ENDPOINT=http://127.0.0.1:30900`,
+   `R2_BUCKET=noname-assets`, `R2_ACCESS_KEY_ID/SECRET=S3RVER`, `R2_PUBLIC_BUCKET`, `ASSET_PUBLIC_BASE_URL`).
+2. The **s3 port-forward was dead**. Restored with `kubectl -n noname port-forward svc/s3 30900:9000`; `http://127.0.0.1:30900/` → 200.
+3. **`packages/server/src/index.ts` defaulted to port 3000**, which contradicts this repo's own rule that the API is
+   **never** on 3000. A default that disagrees with the documented contract is how a server ends up somewhere nobody
+   looks, and it did: the boot failed with `EACCES 0.0.0.0:3000` before I read the line. The default is now **3100**,
+   and `.env` states `PORT=3100` explicitly.
+
+After those three, the API boots from current source and `/health` answers 200 on :3100. The **live walk of the
+refactors in §6b is still outstanding**: the storefront/edge/client still need to be running from current code
+before the five checks mean anything.
+
 ## 6b. Live verification is OUTSTANDING for today's refactors (2026-12-04)
 
 The stack that is running right now was started at **09:53**, before the auth split (14:00) and the storage split (14:30–16:00), so
