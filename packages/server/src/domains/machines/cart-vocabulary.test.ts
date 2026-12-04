@@ -23,19 +23,24 @@ describe("cart vocabulary has one owner", () => {
     expect(Object.keys(cartMachineDefinition.states)).toContain(CART_PAID_STATE);
   });
 
-  it("core imports the machine name instead of spelling it", () => {
+  it("core neither spells the vocabulary nor imports it from the vertical", () => {
     for (const file of CORE_FILES) {
       const source = readFileSync(file, "utf8");
-      expect(source).toMatch(/CART_MACHINE_NAME/);
+      // The value comes from the composition root's manifest (VER-04), so core has no import of the constants at all.
+      expect(source).not.toMatch(/CART_MACHINE_NAME/);
+      expect(source).not.toMatch(/CART_PAID_STATE/);
       // A hand-written `"cart"` comparison is the drift this finding is about.
       expect(source).not.toMatch(/machineName\s*!==\s*"cart"/);
       expect(source).not.toMatch(/=\s*"cart";/);
+      expect(source).not.toMatch(/currentState\s*!==\s*"paid"/);
     }
   });
 
-  it("the worker no longer compares against a literal paid state", () => {
-    const worker = readFileSync(CORE_FILES[0] ?? "", "utf8");
-    expect(worker).not.toMatch(/currentState\s*!==\s*"paid"/);
-    expect(worker).toMatch(/CART_PAID_STATE/);
+  it("the manifest carries the vocabulary the wirings read", () => {
+    const contribution = readFileSync("packages/verticals/src/commerce/capabilities.ts", "utf8");
+    // One declaration: the manifest's cart fields are the vertical's own constants, not a second pair.
+    expect(contribution).toMatch(
+      /cart: \{ machineName: CART_MACHINE_NAME, paidState: CART_PAID_STATE \}/,
+    );
   });
 });

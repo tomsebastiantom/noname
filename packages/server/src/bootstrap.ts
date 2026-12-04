@@ -299,7 +299,7 @@ export async function createApp(): Promise<Hono> {
   });
   app.route("/api/analytics", analytics.routes);
 
-  const commerceStatic = createCommerceStaticManifest(); // VER-04: one value the vocabulary, guards and capabilities wirings read.
+  const commerceStatic = createCommerceStaticManifest();
   const { evidence, commerceOrderProjector } = mountEvidenceRoutes(app, {
     db,
     evidencePermissions: commerceStatic.evidencePermissions,
@@ -307,7 +307,7 @@ export async function createApp(): Promise<Hono> {
   const machines = createMachineDomain({
     storage: createPostgresMachineStorage(db),
     tenantSettings: docs.service.tenantSettings,
-    guards: commerceStatic.guards,
+    commerce: commerceStatic,
     hooks: {
       onTransitionComplete: createTransitionHook({
         commerceOrderProjector,
@@ -339,6 +339,7 @@ export async function createApp(): Promise<Hono> {
     secrets: secrets.service,
     tenantSettings: docs.service.tenantSettings,
     providerEventMachines: machines.engine,
+    commerce: commerceStatic,
     db,
   });
 
@@ -711,7 +712,6 @@ export async function createApp(): Promise<Hono> {
     schedules,
   });
 
-  // One value: the manifest carries the capability record and the vertical's other pieces (VER-04).
   const capabilities = createCapabilityRegistry(capabilityEntries(commerce.capabilities));
   const capabilityRoutes = new Hono();
   registerCapabilityRoutes(

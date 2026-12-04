@@ -43,6 +43,8 @@ export interface IntegrationsDomainDeps {
   oauth?: IntegrationOAuthPort | null;
   service?: IntegrationsService;
   providerEventMappings?: ProviderEventMapping[];
+  /** The cart's identity and paid state, from the composition root's manifest (VER-04). */
+  cartVocabulary: { machineName: string; paidState: string };
   providerEventMachines?: import("../machines/ports").MachineEngine;
   providerEventReceipts?: ProviderEventReceiptStore;
 }
@@ -78,6 +80,7 @@ export function createIntegrationsDomain(deps: IntegrationsDomainDeps) {
     mappings: deps.providerEventMappings,
     machines: deps.providerEventMachines,
     receipts: deps.providerEventReceipts,
+    cart: deps.cartVocabulary,
   });
 
   return { service, routes, oauth, deliveryWorker, providerEventWorker };

@@ -1,4 +1,4 @@
-import { createCommerceProviderEventMappings } from "@noname/verticals/commerce";
+import type { CommerceStaticContribution } from "@noname/verticals/commerce";
 import type { Hono } from "hono";
 import { createIntegrationsDomain } from "../domains/integrations";
 import { createProviderEventReceiptStore } from "../domains/integrations/provider-event-receipts";
@@ -18,6 +18,8 @@ export function mountIntegrationRoutes(
     secrets: IntegrationsDeps["secrets"];
     tenantSettings: IntegrationsDeps["tenantSettings"];
     providerEventMachines: IntegrationsDeps["providerEventMachines"];
+    /** The vertical's contribution, from the composition root (VER-04): mappings, cart vocabulary and the rest come from this one value. */
+    commerce: CommerceStaticContribution;
     db: Parameters<typeof createProviderEventReceiptStore>[0];
   },
 ): ReturnType<typeof createIntegrationsDomain> {
@@ -27,8 +29,9 @@ export function mountIntegrationRoutes(
     secrets: options.secrets,
     tenantSettings: options.tenantSettings,
     providerEventMachines: options.providerEventMachines,
-    providerEventMappings: createCommerceProviderEventMappings(),
+    providerEventMappings: [...options.commerce.providerMappings],
     providerEventReceipts: createProviderEventReceiptStore(options.db),
+    cartVocabulary: options.commerce.cart,
   });
   app.route("/api/integrations", integrations.routes);
   return integrations;

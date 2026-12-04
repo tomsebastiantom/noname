@@ -1,3 +1,4 @@
+import { createCommerceStaticContribution } from "@noname/verticals/commerce";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MachineEngine, MachineInstanceDTO } from "../../ports";
@@ -48,7 +49,11 @@ function fixture() {
   app.onError((cause, c) => c.json({ error: cause.message }, 409));
   app.route(
     "/",
-    createMachineRoutes(engine, { get: async () => ({ publishableKey: "store-key" }) } as never),
+    createMachineRoutes(
+      engine,
+      { get: async () => ({ publishableKey: "store-key" }) } as never,
+      createCommerceStaticContribution().cart.machineName,
+    ),
   );
   return { app, instances, start, transition };
 }
@@ -306,7 +311,11 @@ describe("machine responses satisfy their descriptors", () => {
     });
     app.route(
       "/",
-      createMachineRoutes(engine, { get: async () => ({ publishableKey: "store-key" }) } as never),
+      createMachineRoutes(
+        engine,
+        { get: async () => ({ publishableKey: "store-key" }) } as never,
+        createCommerceStaticContribution().cart.machineName,
+      ),
     );
     // No custom onError: the assertion must be about the parse failing, not about a stub answering 500 for any throw.
 

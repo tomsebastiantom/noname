@@ -8,7 +8,12 @@ import { type CheckoutSnapshot, readCheckoutSnapshot } from "./checkout-snapshot
 import { type Clock, systemClock } from "./clock";
 import { commerceEvidencePermissions } from "./evidence";
 import type { MachineInstanceDTO, MachineInstanceSearch } from "./machine-contract";
-import { cartOrderStates, commerceMachineDefinitions } from "./machines";
+import {
+  CART_MACHINE_NAME,
+  CART_PAID_STATE,
+  cartOrderStates,
+  commerceMachineDefinitions,
+} from "./machines";
 import {
   currencyExponent,
   DEFAULT_CHECKOUT_CURRENCIES,
@@ -236,6 +241,8 @@ export interface VerticalManifest {
   evidenceTypes: readonly string[];
   /** The record/subject type → permission map the evidence domain merges, so a wiring reads it from the manifest rather than from `. /evidence`. */
   evidencePermissions: typeof commerceEvidencePermissions;
+  /** The cart's identity and the state that means "paid" — core used to import these two constants directly. */
+  cart: { machineName: string; paidState: string };
   /** The capabilities a publishable key may call, read off the descriptors rather than restated. */
   publicRoutes: readonly string[];
   /** Every permission the contribution requires, derived from the descriptors. */
@@ -262,6 +269,7 @@ export function createCommerceStaticContribution(): CommerceStaticContribution {
     activityTypes: [COMMERCE_ORDER_PAID_ACTIVITY_V1],
     evidenceTypes: Object.keys(commerceEvidencePermissions.recordTypes),
     evidencePermissions: commerceEvidencePermissions,
+    cart: { machineName: CART_MACHINE_NAME, paidState: CART_PAID_STATE },
   };
 }
 

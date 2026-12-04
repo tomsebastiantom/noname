@@ -7,9 +7,9 @@ Generated from `AUDIT-STATUS.json` by `scripts/build-work-queue.mts`; regenerate
 | | count |
 |---|---|
 | findings in the pack | 190 |
-| closed | **176** |
-| remaining rows | 14 |
-| of those: work items | **14** |
+| closed | **177** |
+| remaining rows | 13 |
+| of those: work items | **13** |
 | of those: owner decisions still open | **0** |
 
 Owner decisions are taken on the recorded recommendation (standing authorisation, 2026-12-01), so nothing waits here for a person.
@@ -25,24 +25,23 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 - [ ] **W-005 · `SRV-EX-11`** — the five lockstep step lists and the property-keyed step shape — a discriminated-union rewrite of a 778-line contract used by seeds and tests, taken as its own issue.
 - [ ] **W-006 · `SRV-ID-04`** — add `auth_provider` to `OrgSecretKind` and a `secretRef`-aware resolver, write the extract-and-store path, run the idempotent migration, scrub `document_ops` payloads, delete the inline fallback, and prove it with a login round-trip. Steps in `docs/2026-11-28/PLAN-DECIDED-WORK.md` §E.
 - [ ] **W-007 · `SRV-ID-05`** — the second half of the row — splitting **identity** from **authorization** (two ports, two services) rather than only separating factory from library.
-- [ ] **W-008 · `VER-03`** — RFC steps 1–2 and 4–5 are gated on the recorded trigger (the second vertical landing) and are not startable before it.
-- [ ] **W-009 · `VER-04`** — ** two of the six wirings still import the vertical directly — the provider-event worker's cart vocabulary (`CART_MACHINE_NAME`/`CART_PAID_STATE`) and the instance route's cart name; both need the same treatment, and the cart constants are the pattern the row warns about (core spelling a state the vertical owns). Gates: workspace typecheck 0, biome 0, contracts 0, full suite **2769 passed / 19 skipped**.
-- [ ] **W-010 · `VER-08`** — **clause (2) is parked (§52)** — `commerce.orders.search` still filters on `contextDateField: "paidAt"` while the summary displays `paidAt ?? instance.createdAt`, so filter and shown date disagree when a provider sends no event time; that is the "order date" ambiguity the parked decision covers, and it is not re-decided here. Gates: workspace typecheck 0, biome 0, contracts 0, full suite **2734 passed / 13 skipped**, verticals
-- [ ] **W-011 · `CLI-01`** — item (1), `paths`/`nav` on `LayoutDefault` with `ROUTE_TABLE` derived — **and the row's "install-blocked (§36)" note is stale**: offline workspace installs now work (this session added `react-dom` to `@noname/extensions` and types to match, 0 bytes downloaded), so what remains is the derivation itself, not permission to take the dependency. Item (3) belongs to CLI-02. Gates: workspace typecheck 0, biome 0, contracts 0, full su
-- [ ] **W-012 · `CLI-05`** — the admin **component registry** is still static (`platform/registry.ts` spreads `adminComponents`), so admin components remain in the initial graph even though the view does not; splitting that needs the registry to be composed per surface, which is the finding's larger half.
-- [ ] **W-013 · `EXT-02`** — bucket separation (infra), digest-addressed keys, adapter change (remove `publicUrl`, add `signedUrl`), authorised minting, and the tests for expiry, revoked-vs-unknown 404, digest keys and the absence of a public URL constructor. Steps in `docs/2026-11-28/PLAN-DECIDED-WORK.md` §M.
-- [ ] **W-014 · `WRK-01`** — SAFETY: Verified 2026-11-29: the literals are in the current tree (docker-compose, config, deploy overlay, seeding, init scripts, smoke) and in history (147b900). 13 docs redacted; runtime files untouched pending rotation (FINDINGS-STATUS §14). **Status note 2026-12-02:** the remaining work is an **owner-side operational action** — rotate the live credentials, then rewrite the literals in the runtime files (docker-compose, con
+- [ ] **W-008 · `CLI-01`** — item (1), `paths`/`nav` on `LayoutDefault` with `ROUTE_TABLE` derived — **and the row's "install-blocked (§36)" note is stale**: offline workspace installs now work (this session added `react-dom` to `@noname/extensions` and types to match, 0 bytes downloaded), so what remains is the derivation itself, not permission to take the dependency. Item (3) belongs to CLI-02. Gates: workspace typecheck 0, biome 0, contracts 0, full su
+- [ ] **W-009 · `CLI-05`** — the admin **component registry** is still static (`platform/registry.ts` spreads `adminComponents`), so admin components remain in the initial graph even though the view does not; splitting that needs the registry to be composed per surface, which is the finding's larger half.
+- [ ] **W-010 · `VER-03`** — RFC steps 1–2 and 4–5 are gated on the recorded trigger (the second vertical landing) and are not startable before it.
+- [ ] **W-011 · `VER-08`** — **clause (2) is parked (§52)** — `commerce.orders.search` still filters on `contextDateField: "paidAt"` while the summary displays `paidAt ?? instance.createdAt`, so filter and shown date disagree when a provider sends no event time; that is the "order date" ambiguity the parked decision covers, and it is not re-decided here. Gates: workspace typecheck 0, biome 0, contracts 0, full suite **2734 passed / 13 skipped**, verticals
+- [ ] **W-012 · `EXT-02`** — bucket separation (infra), digest-addressed keys, adapter change (remove `publicUrl`, add `signedUrl`), authorised minting, and the tests for expiry, revoked-vs-unknown 404, digest keys and the absence of a public URL constructor. Steps in `docs/2026-11-28/PLAN-DECIDED-WORK.md` §M.
+- [ ] **W-013 · `WRK-01`** — SAFETY: Verified 2026-11-29: the literals are in the current tree (docker-compose, config, deploy overlay, seeding, init scripts, smoke) and in history (147b900). 13 docs redacted; runtime files untouched pending rotation (FINDINGS-STATUS §14). **Status note 2026-12-02:** the remaining work is an **owner-side operational action** — rotate the live credentials, then rewrite the literals in the runtime files (docker-compose, con
 
 ## The same items grouped by area
 
 ### client shell (2)
 
-- [ ] **W-011 · `CLI-01`** — item (1), `paths`/`nav` on `LayoutDefault` with `ROUTE_TABLE` derived — **and the row's "install-blocked (§36)" note is stale**: offline workspace installs now work (this session added `react-dom` to `@noname/extensions` and types to match, 0 bytes downloaded), so what remains is the derivation itself, not permission to take the dependency. Item (3) belongs to CLI-02. Gates: workspace typecheck 0, biome 0, contracts 0, full su
-- [ ] **W-012 · `CLI-05`** — the admin **component registry** is still static (`platform/registry.ts` spreads `adminComponents`), so admin components remain in the initial graph even though the view does not; splitting that needs the registry to be composed per surface, which is the finding's larger half.
+- [ ] **W-008 · `CLI-01`** — item (1), `paths`/`nav` on `LayoutDefault` with `ROUTE_TABLE` derived — **and the row's "install-blocked (§36)" note is stale**: offline workspace installs now work (this session added `react-dom` to `@noname/extensions` and types to match, 0 bytes downloaded), so what remains is the derivation itself, not permission to take the dependency. Item (3) belongs to CLI-02. Gates: workspace typecheck 0, biome 0, contracts 0, full su
+- [ ] **W-009 · `CLI-05`** — the admin **component registry** is still static (`platform/registry.ts` spreads `adminComponents`), so admin components remain in the initial graph even though the view does not; splitting that needs the registry to be composed per surface, which is the finding's larger half.
 
 ### extensions (1)
 
-- [ ] **W-013 · `EXT-02`** — bucket separation (infra), digest-addressed keys, adapter change (remove `publicUrl`, add `signedUrl`), authorised minting, and the tests for expiry, revoked-vs-unknown 404, digest keys and the absence of a public URL constructor. Steps in `docs/2026-11-28/PLAN-DECIDED-WORK.md` §M.
+- [ ] **W-012 · `EXT-02`** — bucket separation (infra), digest-addressed keys, adapter change (remove `publicUrl`, add `signedUrl`), authorised minting, and the tests for expiry, revoked-vs-unknown 404, digest keys and the absence of a public URL constructor. Steps in `docs/2026-11-28/PLAN-DECIDED-WORK.md` §M.
 
 ### server (7)
 
@@ -54,12 +53,11 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 - [ ] **W-006 · `SRV-ID-04`** — add `auth_provider` to `OrgSecretKind` and a `secretRef`-aware resolver, write the extract-and-store path, run the idempotent migration, scrub `document_ops` payloads, delete the inline fallback, and prove it with a login round-trip. Steps in `docs/2026-11-28/PLAN-DECIDED-WORK.md` §E.
 - [ ] **W-007 · `SRV-ID-05`** — the second half of the row — splitting **identity** from **authorization** (two ports, two services) rather than only separating factory from library.
 
-### verticals (3)
+### verticals (2)
 
-- [ ] **W-008 · `VER-03`** — RFC steps 1–2 and 4–5 are gated on the recorded trigger (the second vertical landing) and are not startable before it.
-- [ ] **W-009 · `VER-04`** — ** two of the six wirings still import the vertical directly — the provider-event worker's cart vocabulary (`CART_MACHINE_NAME`/`CART_PAID_STATE`) and the instance route's cart name; both need the same treatment, and the cart constants are the pattern the row warns about (core spelling a state the vertical owns). Gates: workspace typecheck 0, biome 0, contracts 0, full suite **2769 passed / 19 skipped**.
-- [ ] **W-010 · `VER-08`** — **clause (2) is parked (§52)** — `commerce.orders.search` still filters on `contextDateField: "paidAt"` while the summary displays `paidAt ?? instance.createdAt`, so filter and shown date disagree when a provider sends no event time; that is the "order date" ambiguity the parked decision covers, and it is not re-decided here. Gates: workspace typecheck 0, biome 0, contracts 0, full suite **2734 passed / 13 skipped**, verticals
+- [ ] **W-010 · `VER-03`** — RFC steps 1–2 and 4–5 are gated on the recorded trigger (the second vertical landing) and are not startable before it.
+- [ ] **W-011 · `VER-08`** — **clause (2) is parked (§52)** — `commerce.orders.search` still filters on `contextDateField: "paidAt"` while the summary displays `paidAt ?? instance.createdAt`, so filter and shown date disagree when a provider sends no event time; that is the "order date" ambiguity the parked decision covers, and it is not re-decided here. Gates: workspace typecheck 0, biome 0, contracts 0, full suite **2734 passed / 13 skipped**, verticals
 
 ### workers + edge (1)
 
-- [ ] **W-014 · `WRK-01`** — SAFETY: Verified 2026-11-29: the literals are in the current tree (docker-compose, config, deploy overlay, seeding, init scripts, smoke) and in history (147b900). 13 docs redacted; runtime files untouched pending rotation (FINDINGS-STATUS §14). **Status note 2026-12-02:** the remaining work is an **owner-side operational action** — rotate the live credentials, then rewrite the literals in the runtime files (docker-compose, con
+- [ ] **W-013 · `WRK-01`** — SAFETY: Verified 2026-11-29: the literals are in the current tree (docker-compose, config, deploy overlay, seeding, init scripts, smoke) and in history (147b900). 13 docs redacted; runtime files untouched pending rotation (FINDINGS-STATUS §14). **Status note 2026-12-02:** the remaining work is an **owner-side operational action** — rotate the live credentials, then rewrite the literals in the runtime files (docker-compose, con

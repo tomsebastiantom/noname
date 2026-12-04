@@ -2,6 +2,7 @@ import {
   createCommerceMachineGuards,
   createCommerceOrderProjector,
   createCommerceProviderEventMappings,
+  createCommerceStaticContribution,
 } from "@noname/verticals/commerce";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMachineEngine, registerGuard } from "../machines/engine";
@@ -27,6 +28,9 @@ const providerEvent: ProviderForwardedEvent = {
   eventType: "checkout.session.completed",
   payload: {},
 };
+
+/** The vertical's own cart vocabulary: the tests use the real values rather than a hand-written pair. */
+const CART = createCommerceStaticContribution().cart;
 
 const mapping: ProviderEventMapping = {
   integrationId: "stripe",
@@ -331,7 +335,12 @@ describe("provider event worker post-persistence recovery", () => {
       replayPersistedTransition: vi.fn(async () => true),
     };
 
-    await processProviderEventJob(providerEvent, { machines, mappings: [mapping], receipts });
+    await processProviderEventJob(providerEvent, {
+      machines,
+      mappings: [mapping],
+      receipts,
+      cart: CART,
+    });
 
     expect(machines.transition).toHaveBeenCalledWith("tenant-a", "cart-1", "PAYMENT_SUCCEEDED", {
       paymentRef: "pi-1",
@@ -359,7 +368,12 @@ describe("provider event worker post-persistence recovery", () => {
     };
 
     await expect(
-      processProviderEventJob(providerEvent, { machines, mappings: [mapping], receipts }),
+      processProviderEventJob(providerEvent, {
+        machines,
+        mappings: [mapping],
+        receipts,
+        cart: CART,
+      }),
     ).rejects.toThrow("payment transition rejected");
 
     expect(machines.replayPersistedTransition).not.toHaveBeenCalled();
@@ -378,7 +392,12 @@ describe("provider event worker post-persistence recovery", () => {
     };
 
     await expect(
-      processProviderEventJob(providerEvent, { machines, mappings: [mapping], receipts }),
+      processProviderEventJob(providerEvent, {
+        machines,
+        mappings: [mapping],
+        receipts,
+        cart: CART,
+      }),
     ).rejects.toThrow("rejected");
     expect(machines.replayPersistedTransition).not.toHaveBeenCalled();
   });

@@ -1,6 +1,5 @@
 import { PERMISSIONS } from "@noname/auth";
 import { machineRouteTable } from "@noname/contracts";
-import { CART_MACHINE_NAME } from "@noname/verticals/commerce/machines";
 import type { Hono } from "hono";
 import { requirePublicActor } from "../../../../kernel/auth/public-actor";
 import { ConflictError } from "../../../../kernel/errors/domain-error";
@@ -26,9 +25,6 @@ import type { MachineRouteDeps } from "./deps";
  *
  * Generic machine routes below stay JWT-only end to end.
  */
-/** The vertical owns the name; core asks rather than spells it (VER-03). */
-const CART_MACHINE = CART_MACHINE_NAME;
-
 const CLIENT_CART_EVENTS = new Set(["addToCart", "clear"]);
 const SERVER_CONTEXT_FIELDS = new Set(["ownerUserId", "guest"]);
 
@@ -43,6 +39,7 @@ function withoutServerContextFields(input: unknown): Record<string, unknown> {
 
 async function requireCartInstance(
   engine: MachineRouteDeps["engine"],
+  cartMachineName: string,
   orgId: string,
   id: string,
 ): Promise<Awaited<ReturnType<MachineRouteDeps["engine"]["getInstance"]>>> {
@@ -53,7 +50,7 @@ async function requireCartInstance(
     noteSwallowed("machines.instances", cause);
     return null;
   }
-  if (!instance || instance.machineName !== CART_MACHINE) return null;
+  if (!instance || instance.machineName !== cartMachineName) return null;
   return instance;
 }
 
@@ -70,6 +67,8 @@ function canAccessCart(instance: { context: Record<string, unknown> }, userId: s
 
 export function registerMachineInstanceRoutes(routes: Hono, deps: MachineRouteDeps): void {
   const { engine, tenantSettings } = deps;
+  /** The vertical owns the name; core asks rather than spells it (VER-03), and the value comes from the manifest (VER-04). */
+  const CART_MACHINE = deps.cartMachineName;
 
   // --- Scoped public cart lane (registered before generic routes) ---
   // Verified HMAC identity → owned-cart path. Otherwise, a valid publishable
@@ -104,7 +103,7 @@ export function registerMachineInstanceRoutes(routes: Hono, deps: MachineRouteDe
   routes.get("/cart/:id", async (c) => {
     const orgId = getOrgId(c);
     const id = c.req.param("id");
-    const cart = await requireCartInstance(engine, orgId, id);
+    const cart = await requireCartInstance(engine, CART_MACHINE, orgId, id);
     if (!cart) return notFound(c);
     const userId = getUserId(c)?.trim();
     if (userId) {
@@ -123,7 +122,7 @@ export function registerMachineInstanceRoutes(routes: Hono, deps: MachineRouteDe
     const id = c.req.param("id");
     const event = c.req.param("event");
     const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
-    const cart = await requireCartInstance(engine, orgId, id);
+    const cart = await requireCartInstance(engine, CART_MACHINE, orgId, id);
     if (!cart) return notFound(c);
     const userId = getUserId(c)?.trim();
 

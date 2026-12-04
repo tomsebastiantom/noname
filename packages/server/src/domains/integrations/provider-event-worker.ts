@@ -1,4 +1,3 @@
-import { CART_MACHINE_NAME, CART_PAID_STATE } from "@noname/verticals/commerce/machines";
 import { Worker } from "bullmq";
 import { BULLMQ_QUEUES } from "../../platform/bullmq-queues";
 import { registerBullmqWorker } from "../../platform/bullmq-workers";
@@ -20,6 +19,8 @@ import {
 export interface ProviderEventWorkerDeps {
   machines?: Pick<MachineEngine, "transition" | "getInstance" | "replayPersistedTransition">;
   mappings?: ProviderEventMapping[];
+  /** The cart's identity and paid state, from the composition root's manifest (VER-04); required, so a missing value cannot silently stop the projection. */
+  cart: { machineName: string; paidState: string };
   receipts?: ProviderEventReceiptStore;
 }
 
@@ -68,7 +69,11 @@ export async function processProviderEventJob(
             normalized.params,
           );
         } catch (cause) {
-          const recovered = await recoverPersistedPaidCartProjection(normalized, deps.machines);
+          const recovered = await recoverPersistedPaidCartProjection(
+            normalized,
+            deps.machines,
+            deps.cart,
+          );
           if (!recovered) throw cause;
         }
       }
@@ -92,6 +97,7 @@ export async function processProviderEventJob(
 export async function recoverPersistedPaidCartProjection(
   normalized: NormalizedProviderEvent,
   machines: Pick<MachineEngine, "getInstance" | "replayPersistedTransition">,
+  cart: { machineName: string; paidState: string },
 ): Promise<boolean> {
   if (
     normalized.event !== "PAYMENT_SUCCEEDED" ||
@@ -107,8 +113,8 @@ export async function recoverPersistedPaidCartProjection(
   const instance = await machines.getInstance(normalized.orgId, normalized.machineInstanceId);
   if (
     !instance ||
-    instance.machineName !== CART_MACHINE_NAME ||
-    instance.currentState !== CART_PAID_STATE ||
+    instance.machineName !== cart.machineName ||
+    instance.currentState !== cart.paidState ||
     instance.context.paymentRef !== paymentRef
   ) {
     return false;
