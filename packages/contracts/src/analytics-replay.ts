@@ -36,6 +36,12 @@ export type ReplaySessionSummary = z.infer<typeof replaySessionSummarySchema>;
 
 /** The replay surface, as a descriptor. */
 export const analyticsReplayRouteTable = {
+  /** A stored chunk by storage key. The body is recorder-shaped data, so this descriptor carries no response schema. */
+  chunk: {
+    method: "GET",
+    path: "/api/analytics/replay/chunks/:key",
+    response: z.array(z.unknown()),
+  },
   sessions: {
     method: "GET",
     path: "/api/analytics/replay/sessions",

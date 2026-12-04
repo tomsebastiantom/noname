@@ -1,3 +1,4 @@
+import { authAccountPath, authAccountRouteTable } from "@noname/contracts";
 import {
   confirmPasswordReset,
   confirmTotpEnrollment,
@@ -13,7 +14,7 @@ import { performLogout } from "../../auth/logout";
 import { requireStoreSlug } from "../../auth/org";
 import { isLoggedIn } from "../../auth/session";
 import { fetchAuthSessionStatus } from "../../auth/team-users";
-import { apiFetchDataOptional } from "../../lib/api";
+import { apiFetchDataParsed } from "../../lib/api";
 import { ADMIN_STATE } from "../admin-state";
 import {
   ACCOUNT_SECURITY_STATE,
@@ -37,14 +38,10 @@ export const authActions = {
       return;
     }
     try {
-      const data = await apiFetchDataOptional<{
-        providers?: string[];
-        allowPassword?: boolean;
-        allowSignUp?: boolean;
-        allowPasswordReset?: boolean;
-        providerLabels?: Record<string, string>;
-        providerIcons?: Record<string, string>;
-      }>(`/api/auth/${encodeURIComponent(storeSlug)}/config`);
+      const data = await apiFetchDataParsed(
+        authAccountPath(authAccountRouteTable.config, storeSlug),
+        authAccountRouteTable.config.response,
+      );
       if (!data) {
         setState(LOGIN_STATE.authConfig, null);
         return;
@@ -56,7 +53,10 @@ export const authActions = {
         allowSignUp: data.allowSignUp === true,
         allowPasswordReset: data.allowPasswordReset !== false,
         providerLabels: data.providerLabels ?? {},
-        providerIcons: data.providerIcons ?? {},
+        // The wire carries `providerIconAssets` — document references, not URLs — and the panel renders `<img src>`. Resolving an id to a URL needs a server-side
+        // resolution this action does not have, so the map stays empty: the previous code read `providerIcons`, a field the API has never sent, which meant the
+        // icon branch could not fire at all. Recorded as a Discovered item rather than papered over with a wrong shape.
+        providerIcons: {},
       };
       setState(LOGIN_STATE.authConfig, loaded);
     } catch {

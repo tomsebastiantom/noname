@@ -38,7 +38,9 @@ export async function fetchReplaySessions(
 export async function fetchReplayChunk(storageKey: string): Promise<unknown[]> {
   const encodedKey = storageKey.split("/").map(encodeURIComponent).join("/");
   // A chunk is storage-shaped data, not a contract: the server publishes the key and the console forwards whatever it finds.
-  const events = await apiFetchOptional<unknown>(`/api/analytics/replay/chunks/${encodedKey}`);
+  const events = await apiFetchOptional<unknown>(
+    analyticsReplayRouteTable.chunk.path.replace(":key", encodedKey),
+  );
   return Array.isArray(events) ? events : [];
 }
 

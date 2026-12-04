@@ -1,6 +1,6 @@
 import { contentRouteTable } from "@noname/contracts";
 import { sessionUserId } from "../auth/session";
-import { apiFetch, apiFetchDataParsed, apiFetchVoid } from "../lib/api";
+import { apiFetchDataParsed, apiFetchVoid } from "../lib/api";
 import {
   EDITOR_LAYOUT_DEFAULTS,
   EDITOR_LAYOUT_LIMITS,
@@ -180,8 +180,9 @@ async function ensurePrefsEntry(userId: string): Promise<string> {
     return existing.id;
   }
 
-  const created = await apiFetch<{ data?: { id: string } }>(
-    `/api/documents/${encodeURIComponent(EDITOR_PREFS_CONTENT_TYPE)}`,
+  const created = await apiFetchDataParsed(
+    contentRouteTable.create.path.replace(":type", encodeURIComponent(EDITOR_PREFS_CONTENT_TYPE)),
+    contentRouteTable.create.response,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -194,8 +195,7 @@ async function ensurePrefsEntry(userId: string): Promise<string> {
       }),
     },
   );
-  const id = created.data?.id;
-  if (!id) throw new Error("Editor prefs entry was not created");
+  const id = created.id;
   cachedEntryId = id;
   return id;
 }
@@ -224,11 +224,16 @@ export async function saveEditorPrefsToApi(patch: EditorPrefsPatch): Promise<voi
 
   if (Object.keys(body).length === 0) return;
 
-  await apiFetchVoid(`/api/documents/${encodeURIComponent(EDITOR_PREFS_CONTENT_TYPE)}/${id}`, {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
+  await apiFetchVoid(
+    contentRouteTable.remove.path
+      .replace(":type", encodeURIComponent(EDITOR_PREFS_CONTENT_TYPE))
+      .replace(":id", encodeURIComponent(id)),
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    },
+  );
 
   if (cachedData) {
     cachedData = {
