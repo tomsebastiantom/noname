@@ -18,7 +18,7 @@ Owner decisions are taken on the recorded recommendation (standing authorisation
 
 The first block is the goal's specified rounds (the S1 fix and the big-bang refactors). After that the long tail runs largest area first.
 
-- [ ] **W-001 · `SRV-CM-05`** — ** step 2 — retry/backoff lives in `queue.ts` and `worker.ts` (attempts, status transitions) and moves into `delivery/` only with the coverage it needs; `service.ts` then becomes a facade under ~150 lines. Gates at HEAD after the fix: workspace typecheck 0, biome 0, contracts 0.
+- [ ] **W-001 · `SRV-CM-05`** — ** step 2's second half — `worker.ts` still owns `attemptsMade` and the status transitions, and `service.ts` is 591 lines against the ~150 the decision calls for. Gates: workspace typecheck 0, biome 0, contracts 0, full suite **2847 passed / 19 skipped**.
 - [ ] **W-002 · `SRV-C-08`** — ** stage 4 only — `kernel/run` once §53 lands, and `kernel/runtime` after the rounds that touch it.
 - [ ] **W-003 · `SRV-CX-02`** — `DocumentStorage` is still a 30-method repository; splitting it into type-scoped repositories is parked on that decision.
 - [ ] **W-004 · `SRV-ID-04`** — …ITADEL itself), not this row's code; recorded rather than claimed. **Rollback executed:** the provider document and op rows deleted, the Vault secret destroyed (`204`), `idpIds` back to `{}`, the second OIDC app deleted; the org login policy stays, because its absence was a defect. Proof after rollback: `3 passed, 2 skipped, 0 failed`. Gates: workspace typecheck 0, biome 0, contracts 0, full suite **2805 passed / 19 skipped**
@@ -41,7 +41,7 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 
 ### server (5)
 
-- [ ] **W-001 · `SRV-CM-05`** — ** step 2 — retry/backoff lives in `queue.ts` and `worker.ts` (attempts, status transitions) and moves into `delivery/` only with the coverage it needs; `service.ts` then becomes a facade under ~150 lines. Gates at HEAD after the fix: workspace typecheck 0, biome 0, contracts 0.
+- [ ] **W-001 · `SRV-CM-05`** — ** step 2's second half — `worker.ts` still owns `attemptsMade` and the status transitions, and `service.ts` is 591 lines against the ~150 the decision calls for. Gates: workspace typecheck 0, biome 0, contracts 0, full suite **2847 passed / 19 skipped**.
 - [ ] **W-002 · `SRV-C-08`** — ** stage 4 only — `kernel/run` once §53 lands, and `kernel/runtime` after the rounds that touch it.
 - [ ] **W-003 · `SRV-CX-02`** — `DocumentStorage` is still a 30-method repository; splitting it into type-scoped repositories is parked on that decision.
 - [ ] **W-004 · `SRV-ID-04`** — …ITADEL itself), not this row's code; recorded rather than claimed. **Rollback executed:** the provider document and op rows deleted, the Vault secret destroyed (`204`), `idpIds` back to `{}`, the second OIDC app deleted; the org login policy stays, because its absence was a defect. Proof after rollback: `3 passed, 2 skipped, 0 failed`. Gates: workspace typecheck 0, biome 0, contracts 0, full suite **2805 passed / 19 skipped**
