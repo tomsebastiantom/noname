@@ -92,7 +92,8 @@ const GROUP_NAMES = {
 };
 const groupOf = (id) => GROUP_NAMES[id.split("-")[0]] ?? "other";
 
-const remainingAll = rows.filter((row) => row.state !== "FIXED");
+// SKIPPED rows are decisions to stop, not pending work: they leave the list and are counted separately in the footer.
+const remainingAll = rows.filter((row) => row.state !== "FIXED" && row.state !== "SKIPPED");
 const decisions = remainingAll.filter((row) => isOwnerDecision(row.text));
 const work = remainingAll.filter((row) => !isOwnerDecision(row.text));
 
@@ -130,7 +131,19 @@ lines.push("");
 lines.push("| | count |");
 lines.push("|---|---|");
 lines.push(`| findings in the pack | ${total} |`);
+const _skippedRowsHere = rows.filter((row) => row.state === "SKIPPED");
+const skippedRowsHere = rows.filter((row) => row.state === "SKIPPED");
 lines.push(`| closed | **${fixed}** |`);
+if (skippedRowsHere.length > 0) {
+  lines.push(
+    `| skipped (decision to stop) | **${skippedRowsHere.length}** — ${skippedRowsHere.map((row) => row.id).join(", ")} |`,
+  );
+}
+if (skippedRowsHere.length > 0)
+  lines.push(
+    `| skipped (decision to stop) | **${skippedRowsHere.length}** — ${skippedRowsHere.map((row) => row.id).join(", ")} |`,
+  );
+lines.push();
 lines.push(`| remaining rows | ${total - fixed} |`);
 lines.push(`| of those: work items | **${work.length}** |`);
 lines.push(`| of those: owner decisions still open | **${decisions.length}** |`);

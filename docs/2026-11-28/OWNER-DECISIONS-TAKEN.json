@@ -216,6 +216,24 @@
         "packages/client/tools/path-literals.snapshot.json (7, five transports)"
       ],
       "ownerOverride": true
+    },
+    {
+      "id": "VER-08-clause2-order-date",
+      "date": "2026-12-04",
+      "ownerOverride": true,
+      "overrideDate": "2026-12-04",
+      "overrideReason": "Owner instruction 2026-12-04: fix all issues.",
+      "decision": "Filter and display read the same date expression: `paidAt ?? transition.instance.updatedAt`.",
+      "reason": "A filter and a label that disagree about 'the order date' is a correctness defect, not a style choice; Shopify separates processed_at from created_at but exposes both rather than letting them diverge."
+    },
+    {
+      "id": "SRV-CX-02-document-storage-split",
+      "date": "2026-12-04",
+      "ownerOverride": true,
+      "overrideDate": "2026-12-04",
+      "overrideReason": "Owner instruction 2026-12-04: fix all issues.",
+      "decision": "Split DocumentStorage by aggregate into type-scoped repositories, keeping DocumentStorage as a composite so no call site changes at once, then shrink it.",
+      "reason": "One repository per aggregate (Spring Data, Rails); a 30-method port forces every test fake to stub methods the test never calls."
     }
   ],
   "standingPolicy": {
