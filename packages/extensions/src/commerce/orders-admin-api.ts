@@ -1,3 +1,10 @@
+import {
+  type OrderDetailDto,
+  type OrderPageDto,
+  type OrderSummaryDto,
+  orderDetailSchema,
+  orderPageSchema,
+} from "@noname/contracts";
 import { extensionFetch } from "../shared/fetch";
 
 export type CommerceOrderStatus =
@@ -19,32 +26,11 @@ export type CommerceOrderSearchInput = {
 
 export type CommerceOrderLineItem = Record<string, unknown>;
 
-export type CommerceOrderSummary = {
-  id: string;
-  orderRef: string;
-  status: string;
-  paymentStatus: string;
-  fulfillmentStatus: string;
-  paymentRef: string | null;
-  amountMinor: number | null;
-  currency: string;
-  minorUnitExponent: number;
-  lineItems: CommerceOrderLineItem[];
-  detailCompleteness?: "complete" | "partial";
-  createdAt: string | null;
-  updatedAt: string | null;
-  revision: number;
-};
+export type CommerceOrderSummary = OrderSummaryDto;
 
-export type CommerceOrder = CommerceOrderSummary & {
-  evidenceRecords: unknown[];
-  evidenceLinks: unknown[];
-};
+export type CommerceOrder = OrderDetailDto;
 
-export type CommerceOrderPage = {
-  items: CommerceOrderSummary[];
-  nextCursor: string | null;
-};
+export type CommerceOrderPage = OrderPageDto;
 
 export type CancelCommerceOrderInput = {
   orderId: string;
@@ -84,12 +70,15 @@ export class CommerceOrdersHttpError extends Error {
   }
 }
 
-type CapabilityResponse<T> = { data: T };
-
 export async function fetchCommerceOrders(
   input: CommerceOrderSearchInput = {},
 ): Promise<CommerceOrderPage> {
-  const page = await callCommerceCapability<CommerceOrderPage>("commerce.orders.search", input);
+  const page = await callCommerceCapability(
+    "commerce.orders.search",
+    input,
+    false,
+    orderPageSchema,
+  );
   return {
     ...page,
     items: Array.isArray(page.items) ? page.items.map(normalizeOrderSummary) : [],
@@ -97,7 +86,12 @@ export async function fetchCommerceOrders(
 }
 
 export async function fetchCommerceOrder(orderId: string): Promise<CommerceOrder> {
-  const order = await callCommerceCapability<CommerceOrder>("commerce.orders.get", { orderId });
+  const order = await callCommerceCapability(
+    "commerce.orders.get",
+    { orderId },
+    false,
+    orderDetailSchema,
+  );
   return {
     ...normalizeOrderSummary(order),
     evidenceRecords: Array.isArray(order.evidenceRecords) ? order.evidenceRecords : [],
@@ -150,6 +144,7 @@ async function callCommerceCapability<T>(
   capability: string,
   input: unknown,
   command = false,
+  schema?: { parse(value: unknown): T },
 ): Promise<T> {
   const token =
     typeof sessionStorage === "undefined" ? null : sessionStorage.getItem("noname:access_token");
@@ -173,11 +168,13 @@ async function callCommerceCapability<T>(
     );
   }
 
-  const body = (await response.json()) as CapabilityResponse<T>;
+  const body = (await response.json()) as { data?: unknown };
   if (!body || typeof body !== "object" || !("data" in body)) {
     throw new Error("Orders response was invalid");
   }
-  return body.data;
+  // With a schema the payload is checked against the contract; without one the caller's generic still carries it (the command responses, whose
+  // shape is the same summary but which are not the subject of VER-06's finding).
+  return schema ? schema.parse(body.data) : (body.data as T);
 }
 
 function createIdempotencyKey(): string {

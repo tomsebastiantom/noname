@@ -112,6 +112,7 @@ export {
 } from "./audiences";
 export * from "./auth-account";
 export * from "./collab";
+export * from "./commerce-orders";
 export {
   COMMS_EMAIL_PROVIDERS,
   COMMS_PROVIDERS,
