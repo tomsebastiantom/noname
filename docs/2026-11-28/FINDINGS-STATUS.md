@@ -815,19 +815,19 @@ rather than for a reason.
 
 ## 48. Where the pack stands (generated)
 
-180 of 190 findings are fixed, 7 are partial with a named remainder, 1 are open, and none is unverified. This section is regenerated from `AUDIT-STATUS.json` by `scripts/build-closeout-sections.mjs` — the numbers are computed, not typed.
+180 of 190 findings are fixed, 7 are partial with a named remainder, 0 are open, and none is unverified. This section is regenerated from `AUDIT-STATUS.json` by `scripts/build-closeout-sections.mjs` — the numbers are computed, not typed.
 
 | Severity | Total | Fixed | Partial | Open |
 |---|---|---|---|---|
-| S1 | 36 | 35 | 0 | 1 |
+| S1 | 35 | 35 | 0 | 0 |
 | S2 | 93 | 88 | 5 | 0 |
 | S3 | 54 | 52 | 2 | 0 |
 | S4 | 5 | 5 | 0 | 0 |
-| **total** | **190** | **180** | **7** | **1** |
+| **total** | **190** | **180** | **7** | **0** |
 
-### S1 (1 open, 0 partial)
+### S1 (0 open, 0 partial)
 
-Open: `WRK-01`.
+Open: (none).
 
 Partial: (none).
 
@@ -878,11 +878,11 @@ CLI-05, SRV-C-08, SRV-CM-05, SRV-CX-02, SRV-ID-05, VER-03, VER-08
 
 ### Also open, and why
 
-1 rows are open outright: `WRK-01`. Each is either a whole change (`EVAL-03`, `SRV-C-01`, `SRV-EX-11`, `CLI-04`), a safety item (`WRK-01`, `SRV-ID-02`), or an install/decision gate listed above.
+0 rows are open outright: . Each is either a whole change (`EVAL-03`, `SRV-C-01`, `SRV-EX-11`, `CLI-04`), a safety item (`WRK-01`, `SRV-ID-02`), or an install/decision gate listed above.
 
 ## 50. Grouping the remaining work (generated)
 
-10 rows remain unfixed (7 partial, 1 open). They are not 10 independent jobs: they cluster by shared mechanism, and a cluster can often be closed in one round because the design decision and the test shape are the same.
+10 rows remain unfixed (7 partial, 0 open). They are not 10 independent jobs: they cluster by shared mechanism, and a cluster can often be closed in one round because the design decision and the test shape are the same.
 
 | Cluster | Rows | Members |
 |---|---|---|
