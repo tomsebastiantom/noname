@@ -241,3 +241,22 @@ export function verticalPermissionsForRoleKeys(
 export function isKnownPermission(value: string): value is PermissionName {
   return isPermissionKey(value) || owners.has(value);
 }
+
+/**
+ * Is this role key declared by a registered vertical? Declaration is not a grant: this only says the name exists and belongs to a vertical, which is what a tenant
+ * admin needs in order to hand it to a person (VER-03's UI gap).
+ */
+export function isVerticalRole(key: string): boolean {
+  for (const vertical of manifests.values()) {
+    if (Object.hasOwn(vertical.roles, key)) return true;
+  }
+  return false;
+}
+
+/** The vertical that owns a role key, for error messages that name an owner rather than saying "unknown". */
+export function verticalRoleOwner(key: string): string | undefined {
+  for (const vertical of manifests.values()) {
+    if (Object.hasOwn(vertical.roles, key)) return vertical.id;
+  }
+  return undefined;
+}

@@ -117,6 +117,7 @@ export {
 } from "./team-slot-validation";
 export {
   isKnownPermission,
+  isVerticalRole,
   type PermissionName,
   registeredVerticalRolePermissions,
   registerVerticalManifest,
@@ -127,6 +128,7 @@ export {
   type VerticalPermissionKey,
   verticalPermissionOwner,
   verticalPermissionsForRoleKeys,
+  verticalRoleOwner,
 } from "./vertical-permissions";
 export {
   type WriteAudit,

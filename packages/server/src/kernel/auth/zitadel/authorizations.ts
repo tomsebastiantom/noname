@@ -85,7 +85,7 @@ export async function upsertUserTeamRole(
   orgId: string,
   projectId: string,
   userId: string,
-  role: StaffRole,
+  role: string,
 ): Promise<void> {
   await upsertUserProjectRoles(orgId, projectId, userId, [role]);
 }

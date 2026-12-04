@@ -98,16 +98,24 @@ export const staffRoleSchema = z.enum([
   "trace_viewer",
 ]);
 
+/**
+ * A role a tenant admin may hand to a person: a platform role, or a role a registered vertical declared (VER-03).
+ *
+ * Deliberately a string rather than an enum: the vertical vocabulary is registered at boot, so a schema cannot enumerate it. `assertCanAssignRole` decides whether the
+ * name exists and whether this caller may grant it.
+ */
+export const assignableRoleSchema = z.string().min(1).max(64);
+
 export const staffInviteSchema = z.object({
   email: z.email(),
   givenName: z.string().min(1).optional(),
   familyName: z.string().min(1).optional(),
-  role: staffRoleSchema.default("editor"),
+  role: assignableRoleSchema.default("editor"),
 });
 
 /** @deprecated use staffInviteSchema */
 export const teamInviteSchema = staffInviteSchema;
 
 export const teamRoleUpdateSchema = z.object({
-  role: staffRoleSchema,
+  role: assignableRoleSchema,
 });

@@ -153,9 +153,13 @@ export interface AuthService {
   listTeamUsers(orgId: string): Promise<TeamUser[]>;
   inviteTeamUser(
     orgId: string,
-    input: { email: string; givenName?: string; familyName?: string; role: StaffRole },
+    input: { email: string; givenName?: string; familyName?: string; role: string },
   ): Promise<{ userId: string }>;
-  updateTeamUserRole(orgId: string, userId: string, role: StaffRole): Promise<void>;
+  /**
+   * Set the person's project roles: a platform role, or a role a registered vertical declared (VER-03). The authority check happens in the route's guard; this
+   * port only says which key to write.
+   */
+  updateTeamUserRole(orgId: string, userId: string, role: string): Promise<void>;
   startIdpLogin(input: OAuthStartInput): Promise<{ authorizeUrl: string }>;
   exchangeOAuthCallback(input: OAuthCallbackInput): Promise<LoginResult>;
 }
