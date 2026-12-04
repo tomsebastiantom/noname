@@ -17,7 +17,6 @@
   "packages/client/src/data/analytics.ts": 2,
   "packages/client/src/data/audiences.ts": 1,
   "packages/client/src/data/login-branding.ts": 2,
-  "packages/client/src/data/routing-entries.ts": 5,
   "packages/client/src/data/session-replay.ts": 2,
   "packages/client/src/documents/content-entries.ts": 13,
   "packages/client/src/documents/layout-entries.ts": 4,

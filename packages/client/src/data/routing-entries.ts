@@ -1,4 +1,5 @@
-import { apiFetch, apiFetchDataOptional, apiFetchVoid } from "../lib/api";
+import { pageRouteTable } from "@noname/contracts";
+import { apiFetchDataParsed, apiFetchVoid } from "../lib/api";
 
 export interface PageTreeEntry {
   id: string;
@@ -30,11 +31,12 @@ export function routingPageKeyFromPath(pathname: string): string {
 }
 
 export async function loadMainTree(): Promise<MainTreeView | null> {
-  return apiFetchDataOptional<MainTreeView>("/api/documents/page_tree/main");
+  // The table had the path and the schema all along; the client was spelling both (CON-01).
+  return apiFetchDataParsed(pageRouteTable.mainTree.path, pageRouteTable.mainTree.response);
 }
 
 export async function saveMainTree(pages: PageTreeEntry[]): Promise<void> {
-  await apiFetchVoid("/api/documents/page_tree/main", {
+  await apiFetchVoid(pageRouteTable.upsertMainTree.path, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ pages }),
@@ -42,13 +44,13 @@ export async function saveMainTree(pages: PageTreeEntry[]): Promise<void> {
 }
 
 export async function listRoutingPages(): Promise<RoutingPageView[]> {
-  const body = await apiFetch<{ data?: RoutingPageView[] }>("/api/documents/routing/pages");
-  return body.data ?? [];
+  return apiFetchDataParsed(pageRouteTable.routingPages.path, pageRouteTable.routingPages.response);
 }
 
 export async function loadRoutingPage(pageKey: string): Promise<RoutingPageView | null> {
-  return apiFetchDataOptional<RoutingPageView>(
-    `/api/documents/routing/pages/${encodeURIComponent(pageKey)}`,
+  return apiFetchDataParsed(
+    pageRouteTable.routingPage.path.replace(":pageKey", encodeURIComponent(pageKey)),
+    pageRouteTable.routingPage.response,
   );
 }
 
@@ -57,7 +59,7 @@ export async function saveRoutingPage(input: {
   layoutRef: string;
   contentRef?: string | null;
 }): Promise<void> {
-  await apiFetchVoid(`/api/documents/page/${encodeURIComponent(input.pageKey)}`, {
+  await apiFetchVoid(pageRouteTable.upsertPage.path.replace(":pageKey", encodeURIComponent(input.pageKey)), {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
