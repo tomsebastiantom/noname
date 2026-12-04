@@ -410,8 +410,26 @@ export type CommerceProviderMappingOptions = {
  * Read from the event the ingress stamped (VER-08) rather than from `payload`: the payload here is the provider's data
  * object, and for several event types it carries no time at all.
  */
+/**
+ * The only date shape the order filter can parse (`postgres.ts`'s CASE predicate) and therefore the only one worth storing or displaying.
+ *
+ * `toISOString()` is not enough: outside years 1000-9999 it emits an expanded form (`+010000-01-01T…`) that the predicate rejects, and year 0000 matches the
+ * shape but Postgres has no year 0. Both would put the filter on `created_at` while the label showed the other value - the disagreement VER-08 clause 2 is about.
+ */
+const CANONICAL_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+
+function canonicalInstant(value: unknown): string | undefined {
+  const parsed = readDate(value);
+  if (!parsed) return undefined;
+  const iso = parsed.toISOString();
+  return CANONICAL_INSTANT.test(iso) ? iso : undefined;
+}
+
 function providerEventTime(event: ProviderForwardedEvent): string | undefined {
-  return event.occurredAt;
+  // Strict ISO or nothing. The order filter's SQL predicate only parses this one shape and otherwise falls back to the instance's created_at, while the
+  // summary renders whatever a loose `new Date()` accepts - so a sloppier value would make the shown date and the filter disagree (VER-08 clause 2).
+  // Normalising here is what makes the two expressions agree by construction rather than by luck.
+  return canonicalInstant(event.occurredAt);
 }
 
 export function createCommerceProviderEventMappings(

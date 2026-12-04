@@ -752,3 +752,69 @@ describe("commerce provider event mappings", () => {
     expect(snapshot?.capturedAt).toBe("2030-01-02T03:04:05.000Z");
   });
 });
+
+describe("order date agreement (VER-08 clause 2)", () => {
+  const base = {
+    orgId: "org-1",
+    integrationId: "stripe",
+    connectionId: "connection-1",
+    eventType: "checkout.session.completed",
+    payload: {
+      client_reference_id: instanceId,
+      payment_intent: "pi_1",
+      payment_status: "paid",
+      metadata: {},
+    },
+  };
+
+  it("stores paidAt as strict ISO, whichever shape the provider sent", () => {
+    // The filter's SQL predicate parses exactly this shape and otherwise falls back to created_at; the summary renders anything `new Date()` accepts.
+    // Anything else stored here would make the shown date and the filter disagree - so the write path normalises, and this pins it.
+    const mappings = createCommerceProviderEventMappings();
+    const shapes = [
+      "2026-12-04T10:00:00Z",
+      "2026-12-04T10:00:00.123Z",
+      "2026-12-04T10:00:00+00:00",
+      "2026-12-04",
+    ];
+
+    for (const occurredAt of shapes) {
+      const event = mappings[0]?.normalize({
+        ...base,
+        providerEventId: `evt-${occurredAt}`,
+        occurredAt,
+      });
+      const paidAt = event?.params.paidAt as string | undefined;
+
+      expect(paidAt).toBeDefined();
+      // The exact form the SQL predicate accepts: seconds + millis + Z.
+      expect(paidAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+      // And it is the same instant, not a re-interpretation.
+      expect(new Date(paidAt as string).toISOString()).toBe(paidAt);
+    }
+  });
+
+  it("omits paidAt entirely when the provider sent no time, so both sides fall back together", () => {
+    const mappings = createCommerceProviderEventMappings();
+    const event = mappings[0]?.normalize({ ...base, providerEventId: "evt-none" });
+
+    // Absent means the filter and the summary both use the instance's created_at - one expression, two languages.
+    expect(event?.params.paidAt).toBeUndefined();
+  });
+
+  it("rejects an instant the filter cannot parse, instead of storing a date only the label can read", () => {
+    // The review's counter-example: toISOString() outside years 1000-9999 emits an expanded form that the SQL predicate rejects, so storing it would put the
+    // filter on created_at while the summary showed the far date. One predicate now rules both sides, and this is the case that proves it.
+    const mappings = createCommerceProviderEventMappings();
+    const expanded = new Date(253402300800000).toISOString();
+    expect(expanded.startsWith("+")).toBe(true);
+
+    const event = mappings[0]?.normalize({
+      ...base,
+      providerEventId: "evt-expanded",
+      occurredAt: expanded,
+    });
+
+    expect(event?.params.paidAt).toBeUndefined();
+  });
+});
