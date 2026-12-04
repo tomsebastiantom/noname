@@ -76,11 +76,20 @@ spec:
             - -c
             - |
               set -e
+              # Wait once for the API to answer, then ensure each bucket exists. Two buckets, because EXT-02 needs the public mirror to have a different
+              # read policy from the private store: a draft asset used to be reachable by anyone holding its key.
               for i in $(seq 1 30); do
-                if aws --endpoint-url http://s3:9000 s3 ls s3://noname-assets >/dev/null 2>&1; then
-                  echo "bucket already present"; exit 0
+                if aws --endpoint-url http://s3:9000 s3 ls >/dev/null 2>&1; then
+                  break
                 fi
                 echo "waiting for s3 ($i)..."; sleep 2
               done
-              aws --endpoint-url http://s3:9000 s3 mb s3://noname-assets
+              for bucket in noname-assets noname-assets-public; do
+                if aws --endpoint-url http://s3:9000 s3 ls "s3://$bucket" >/dev/null 2>&1; then
+                  echo "bucket $bucket already present"
+                else
+                  aws --endpoint-url http://s3:9000 s3 mb "s3://$bucket"
+                  echo "bucket $bucket created"
+                fi
+              done
               aws --endpoint-url http://s3:9000 s3 ls
