@@ -5,7 +5,6 @@
   "packages/client/src/auth/idp-login.ts": 2,
   "packages/client/src/auth/notifications-settings.ts": 3,
   "packages/client/src/auth/org.ts": 1,
-  "packages/client/src/auth/team-users.ts": 2,
   "packages/client/src/core/actions/audiences.ts": 1,
   "packages/client/src/core/actions/auth.ts": 1,
   "packages/client/src/core/actions/forms-admin.ts": 8,

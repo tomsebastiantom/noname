@@ -322,6 +322,7 @@ export {
   scheduleViewDtoSchema,
 } from "./schedules";
 export * from "./scope";
+export * from "./team";
 export { type TenantSlugResolution, tenantSlugResolutionSchema } from "./tenancy";
 export {
   type PurgeResultDto,

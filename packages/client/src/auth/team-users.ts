@@ -6,30 +6,24 @@ import {
   STAFF_ROLES,
   type StaffRole,
 } from "@noname/auth";
-import { apiFetch, apiFetchData, apiFetchVoid } from "../lib/api";
+import {
+  type AuthSessionStatusDto,
+  authSessionStatusSchema,
+  type TeamUserDto,
+  teamPath,
+  teamRouteTable,
+  teamUsersSchema,
+} from "@noname/contracts";
+import { apiFetchDataParsed, apiFetchVoid } from "../lib/api";
 import { requireStoreSlug } from "./org";
 
 export type { StaffRole };
 
 export const STAFF_ROLE_OPTIONS = STAFF_ROLES;
 
-export interface TeamUser {
-  userId: string;
-  email: string;
-  displayName: string;
-  state: string;
-  role: StaffRole;
-  mfaEnrolled: boolean;
-}
+export type TeamUser = TeamUserDto;
 
-export interface AuthSessionStatus {
-  userId: string;
-  requireMfaForAdmin: boolean;
-  mfaEnrolled: boolean;
-  roles: string[];
-  permissions: string[];
-  teamRole?: StaffRole | null;
-}
+export type AuthSessionStatus = AuthSessionStatusDto;
 
 export function sessionHasPermission(
   session: AuthSessionStatus | null | undefined,
@@ -48,21 +42,16 @@ export { PERMISSIONS };
 
 export async function fetchAuthSessionStatus(): Promise<AuthSessionStatus> {
   const storeSlug = requireStoreSlug();
-  const data = await apiFetchData<AuthSessionStatus>(`/api/auth/${storeSlug}/session`);
-  if (!data.userId) {
-    throw new Error("Invalid session response");
-  }
-  return {
-    ...data,
-    roles: data.roles ?? [],
-    permissions: data.permissions ?? [],
-  };
+  // Parsed: a session without a userId is now a contract failure, not a check after the fact.
+  return apiFetchDataParsed(
+    teamPath(teamRouteTable.session, { orgId: storeSlug }),
+    authSessionStatusSchema,
+  );
 }
 
 export async function fetchTeamUsers(): Promise<TeamUser[]> {
   const storeSlug = requireStoreSlug();
-  const body = await apiFetch<{ data?: TeamUser[] }>(`/api/auth/${storeSlug}/users`);
-  return body.data ?? [];
+  return apiFetchDataParsed(teamPath(teamRouteTable.users, { orgId: storeSlug }), teamUsersSchema);
 }
 
 export async function inviteTeamUser(input: {
@@ -72,7 +61,7 @@ export async function inviteTeamUser(input: {
   role: StaffRole;
 }): Promise<void> {
   const storeSlug = requireStoreSlug();
-  await apiFetchVoid(`/api/auth/${storeSlug}/users/invite`, {
+  await apiFetchVoid(teamPath(teamRouteTable.invite, { orgId: storeSlug }), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
@@ -81,7 +70,7 @@ export async function inviteTeamUser(input: {
 
 export async function updateTeamUserRole(userId: string, role: StaffRole): Promise<void> {
   const storeSlug = requireStoreSlug();
-  await apiFetchVoid(`/api/auth/${storeSlug}/users/${encodeURIComponent(userId)}/role`, {
+  await apiFetchVoid(teamPath(teamRouteTable.updateRole, { orgId: storeSlug, userId }), {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ role }),
