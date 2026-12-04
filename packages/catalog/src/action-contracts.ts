@@ -1,4 +1,4 @@
-import type { PermissionKey } from "@noname/auth";
+import { PERMISSIONS, type PermissionKey } from "@noname/auth";
 
 /**
  * Action → capability contracts.
@@ -34,31 +34,31 @@ export const actionContracts: Record<string, ActionContract> = {
   loadOrdersAdmin: {
     capability: "commerce.orders.search",
     extension: "commerce",
-    permission: "commerce:orders_view",
+    permission: PERMISSIONS.COMMERCE_ORDERS_VIEW,
     audience: ["admin", "editor", "analyst"],
   },
   loadOrderDetail: {
     capability: "commerce.orders.get",
     extension: "commerce",
-    permission: "commerce:orders_view",
+    permission: PERMISSIONS.COMMERCE_ORDERS_VIEW,
     audience: ["admin", "editor", "analyst"],
   },
   cancelOrder: {
     capability: "commerce.orders.cancel",
     extension: "commerce",
-    permission: "commerce:orders_manage",
+    permission: PERMISSIONS.COMMERCE_ORDERS_MANAGE,
     audience: ["admin"],
   },
   fulfillOrder: {
     capability: "commerce.orders.fulfill",
     extension: "commerce",
-    permission: "commerce:orders_manage",
+    permission: PERMISSIONS.COMMERCE_ORDERS_MANAGE,
     audience: ["admin"],
   },
   refundOrder: {
     capability: "commerce.orders.refund",
     extension: "commerce",
-    permission: "commerce:orders_manage",
+    permission: PERMISSIONS.COMMERCE_ORDERS_MANAGE,
     audience: ["admin"],
   },
 };
