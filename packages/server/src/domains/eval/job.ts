@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { signHmacIdentity } from "@noname/auth";
+import type { MachineDefinition } from "@noname/contracts";
 import {
   type AssertionConfig,
   type CheckCache,
@@ -16,7 +17,6 @@ import {
   readTenantEvalKey,
   reuseCachedRun,
 } from "@noname/eval";
-import { commerceMachineDefinitions } from "@noname/verticals/commerce/machines";
 import { ServiceUnavailableError } from "../../kernel/errors/domain-error";
 import { recordEvalReuse } from "../../platform/metrics";
 import { zitadelIssuer } from "../../platform/zitadel-issuer";
@@ -44,6 +44,8 @@ export type EvalJobData = {
 };
 
 export type EvalJobDeps = {
+  /** The vertical's machine definitions, handed in by the composition root from its manifest (VER-04). */
+  machineDefinitions?: readonly MachineDefinition[];
   evidence: EvidenceService;
   run?: () => Promise<EvalResult>;
   apiBase?: string;
@@ -163,7 +165,7 @@ async function evaluateForJob(job: EvalJobData, deps: EvalJobDeps): Promise<Eval
         client,
         tenantSlug: job.tenantSlug,
         machinesDir: process.env.EVAL_MACHINES_DIR ?? "",
-        machineDefinitions: commerceMachineDefinitions,
+        machineDefinitions: deps.machineDefinitions ?? [],
         maxRoutes: 50,
         canReadDefinitions: true,
         browser,

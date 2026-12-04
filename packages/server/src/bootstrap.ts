@@ -737,6 +737,7 @@ export async function createApp(): Promise<Hono> {
   registerFormActivityTypes(audiences.service.activityTypes);
 
   const _evalDomain = mountEvalRoutes(app, {
+    machineDefinitions: commerceStatic.machines,
     capabilities,
     tenants: tenant.service,
     evidence: evidence.service,

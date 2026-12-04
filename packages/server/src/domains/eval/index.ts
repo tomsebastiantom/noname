@@ -18,9 +18,15 @@ export function createEvalDomain(deps: {
   listRoles?: (orgId: string) => Promise<EvalRoleContext | null>;
   /** Constructed by the composition root; the domain never builds its own (audit F5). */
   results: EvalResultStore;
+  /** The vertical's machine definitions, from the composition root's manifest (VER-04). */
+  machineDefinitions: Parameters<typeof startEvalWorker>[0]["machineDefinitions"];
 }) {
   return {
     routes: createEvalRoutes(deps),
-    worker: startEvalWorker({ evidence: deps.evidence, results: deps.results }),
+    worker: startEvalWorker({
+      evidence: deps.evidence,
+      results: deps.results,
+      machineDefinitions: deps.machineDefinitions,
+    }),
   };
 }

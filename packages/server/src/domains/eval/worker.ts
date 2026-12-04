@@ -5,13 +5,15 @@ import { evalJobFailures } from "../../platform/metrics";
 import { getRedisConnection } from "../../platform/redis";
 import { workerConcurrency, workersEnabled } from "../../platform/worker-runtime";
 import type { EvidenceService } from "../evidence/ports";
-import { type EvalJobData, executeEvalJob } from "./job";
+import { type EvalJobData, type EvalJobDeps, executeEvalJob } from "./job";
 import type { EvalResultStore } from "./ports";
 
 /** Everything the eval worker needs, owned by the composition root. */
 export type EvalWorkerDeps = {
   evidence: EvidenceService;
   results: EvalResultStore;
+  /** The vertical's machine definitions, from the composition root's manifest (VER-04). Required so a missing wiring fails to compile. */
+  machineDefinitions: NonNullable<EvalJobDeps["machineDefinitions"]>;
 };
 
 /**
@@ -25,7 +27,12 @@ export function startEvalWorker(deps: EvalWorkerDeps): Worker<EvalJobData> | nul
 
   const worker = new Worker<EvalJobData>(
     BULLMQ_QUEUES.EVAL,
-    async (job) => executeEvalJob(job.data, deps),
+    async (job) =>
+      executeEvalJob(job.data, {
+        evidence: deps.evidence,
+        results: deps.results,
+        machineDefinitions: deps.machineDefinitions,
+      }),
     {
       connection: getRedisConnection(),
       concurrency: workerConcurrency("EVAL_WORKER_CONCURRENCY", 1),
