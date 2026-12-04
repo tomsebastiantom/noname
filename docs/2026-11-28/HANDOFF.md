@@ -10,30 +10,26 @@ This exists because the working session gets compacted, and the durable state is
 
 | | count |
 |---|---|
-| FIXED | **184** |
-| PARTIAL | **4** |
+| FIXED | **187** |
+| PARTIAL | **1** |
 | SKIPPED | **2** |
 | OPEN | **0** |
 
 Register: `docs/2026-11-28/AUDIT-STATUS.json` (live). Frozen: `docs/2026-11-26/**` — never edit.
 Queue: `docs/2026-11-28/WORK-QUEUE.md` (generated). Decisions: `docs/2026-11-28/OWNER-DECISIONS-TAKEN.json`.
-Plan with the decided steps: `docs/2026-11-28/PLAN-DECIDED-WORK.md` (sections A–P).
 
-### The 4 PARTIAL rows — what is genuinely left
+### The 1 PARTIAL row — no code left in it
 
-| row | true remainder |
+| row | remainder |
 |---|---|
-| `SRV-C-08` | **`kernel/runtime` only** — `metric-labels` plus the queue, cache, storage, identity, event-bus, metrics and lifecycle modules still in `platform/`. `kernel/run` already holds the run vocabulary. A lane was dispatched for this; the move is mechanical, the purity guards decide the boundary. |
-| `SRV-ID-05` | split **identity** from **authorization** (two ports, two services) rather than only separating factory from library |
-| `SRV-CX-02` | `DocumentStorage` (30 methods) split by aggregate, composite kept during the move — **decided 2026-12-04**, multi-round |
-| `EXT-02` | **one item, and it is not code:** prod R2 must deny anonymous reads on the private bucket. Unverifiable here — s3rver neither validates the signature value nor enforces bucket policy. |
+| `EXT-02` | **a production bucket policy.** The code half is done: packs are keys plus short-lived signed URLs, assets mint on read behind `AssetReadGrant`, drafts in admin rich text resolve through an authorised path, and `check:private-bucket` sends unsigned GETs and requires 403 for both a known and a missing key. What remains is setting the policy in production and running that command — the dev stack (s3rver) neither validates signatures nor enforces policy, so it cannot answer. |
 
 ### The 2 SKIPPED rows — reasons, not silences
 
 | row | why |
 |---|---|
-| `SRV-ID-04` | every layer proven live against Vault; the last click needs a real external OAuth IdP. ZITADEL answered `Not Found` because the verification provider pointed at ZITADEL itself. |
-| `WRK-01` | the owner rotates the live credentials later; rewriting the runtime literals **before** rotation would leave the same secrets in history. |
+| `SRV-ID-04` | every layer proven live against Vault; the last click needs a real external OAuth IdP. |
+| `WRK-01` | the owner rotates the live credentials later; rewriting the runtime literals before rotation would leave the same secrets in history. |
 
 ## 2. The per-round protocol (do not improvise)
 
@@ -142,11 +138,10 @@ Not everything under `scripts/` is a temporary helper, and the distinction decid
 
 ## 8. What to do next, in order
 
-1. **`SRV-C-08` `kernel/runtime`** — a lane is running it. Integrate: review both axes, full gates, one commit naming the row.
-2. **`SRV-ID-05`** — the identity/authorization split. Two ports, two services; the auth domain already separates factory from library, so this is the next cut.
-3. **`SRV-CX-02`** — `DocumentStorage` by aggregate. Decided; land it aggregate by aggregate with the composite shrinking behind it.
-4. **`EXT-02`** — nothing to code. Set the prod bucket policy that denies anonymous reads on the private bucket, then the row closes.
-5. The two SKIPPED rows need the owner, not an agent: a real external OAuth IdP for `SRV-ID-04`, credential rotation for `WRK-01`.
+1. **`EXT-02`** — set the prod bucket policy that denies anonymous reads on the private bucket, then run `pnpm --filter @noname/server check:private-bucket` against that environment. Exit 0 closes the row. There is nothing to build.
+2. **`SRV-ID-04`** — needs a real external OAuth IdP (Google/GitHub app credentials) to finish the click.
+3. **`WRK-01`** — rotate the live credentials, then rewrite the runtime literals in one pass.
+4. Nothing else in the pack is open. If a new audit pack arrives, start from the queue, not from memory.
 
 ## 9. How this session actually went — the short version
 
