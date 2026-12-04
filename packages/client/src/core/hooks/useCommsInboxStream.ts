@@ -1,6 +1,7 @@
+import { notificationRouteTable } from "@noname/contracts";
 import { useEffect, useRef } from "react";
 import { getAccessToken, hydrateTokenFromCookie, sessionUserId } from "../../auth/session";
-import { apiFetchData } from "../../lib/api";
+import { apiFetchDataParsed } from "../../lib/api";
 
 /** Live inbox refresh via SSE (`GET /api/notifications/stream`). Falls back to caller polling if no token. */
 export function useCommsInboxStream(onInboxEvent: () => void, enabled = true): void {
@@ -20,11 +21,13 @@ export function useCommsInboxStream(onInboxEvent: () => void, enabled = true): v
 
     void (async () => {
       try {
-        const ticket = await apiFetchData<{ ticket: string; expiresIn: number }>(
-          "/api/notifications/stream/ticket",
+        const ticket = await apiFetchDataParsed(
+          notificationRouteTable.streamTicket.path,
+          notificationRouteTable.streamTicket.response,
           { method: "POST" },
         );
         if (cancelled) return;
+        // SSE, not a JSON route: the stream is opened by the browser's EventSource, so it is not in the route table (and the literal guard counts it).
         const url = `/api/notifications/stream?stream_ticket=${encodeURIComponent(ticket.ticket)}`;
         source = new EventSource(url);
       } catch {

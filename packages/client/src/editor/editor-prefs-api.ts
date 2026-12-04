@@ -1,5 +1,6 @@
+import { contentRouteTable } from "@noname/contracts";
 import { sessionUserId } from "../auth/session";
-import { apiFetch, apiFetchVoid } from "../lib/api";
+import { apiFetch, apiFetchDataParsed, apiFetchVoid } from "../lib/api";
 import {
   EDITOR_LAYOUT_DEFAULTS,
   EDITOR_LAYOUT_LIMITS,
@@ -128,10 +129,10 @@ function parseEditorPrefsData(
 }
 
 async function listEditorPrefsEntries(): Promise<EditorPrefsEntry[]> {
-  const body = await apiFetch<{ data?: EditorPrefsEntry[] }>(
-    `/api/documents/${encodeURIComponent(EDITOR_PREFS_CONTENT_TYPE)}`,
-  );
-  return body.data ?? [];
+  return apiFetchDataParsed(
+    contentRouteTable.list.path.replace(":type", encodeURIComponent(EDITOR_PREFS_CONTENT_TYPE)),
+    contentRouteTable.list.response,
+  ) as Promise<EditorPrefsEntry[]>;
 }
 
 async function findPrefsEntryForUser(userId: string): Promise<EditorPrefsEntry | null> {

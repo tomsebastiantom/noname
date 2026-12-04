@@ -3,11 +3,11 @@
   "packages/client/src/auth/idp-login.ts": 2,
   "packages/client/src/core/actions/auth.ts": 1,
   "packages/client/src/core/forms-api.ts": 1,
-  "packages/client/src/core/hooks/useCommsInboxStream.ts": 3,
+  "packages/client/src/core/hooks/useCommsInboxStream.ts": 2,
   "packages/client/src/data/login-branding.ts": 2,
   "packages/client/src/data/session-replay.ts": 1,
   "packages/client/src/editor/collab/collab-api.ts": 2,
-  "packages/client/src/editor/editor-prefs-api.ts": 3,
+  "packages/client/src/editor/editor-prefs-api.ts": 2,
   "packages/client/src/main.tsx": 1,
   "packages/client/src/platform/admin-panel-prefetch.ts": 1,
   "packages/client/src/platform/use-app-page-loader.ts": 3
