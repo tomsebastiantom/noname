@@ -6,6 +6,7 @@ import { noteSwallowed } from "../../platform/swallowed";
 import type { SecretsService } from "../secrets/ports";
 import { parseIntegrationId } from "./integration-id";
 import { mergeOAuthConnections, readOAuthConnectionMap } from "./oauth-connections";
+import { callOperation } from "./operations/call";
 import type {
   CommsIntegrationPublic,
   CommsIntegrationUpdate,
@@ -382,6 +383,47 @@ export function createIntegrationsService(deps: {
      * Provider REST via the store's own OAuth connection (Nango proxy).
      * Resolves connectionId from tenant settings — callers never handle it.
      */
+    async call(orgId, operationId, input) {
+      // The operation module owns validation, provider selection and request building. This wrapper supplies the connection the tenant has, resolved the same way
+      // `proxyProvider` below does — one lookup, one credential path.
+      const settings = await tenantSettings.get(orgId);
+      const connections = readOAuthConnectionMap(settings.integrations);
+      return callOperation(
+        {
+          oauth: oauth
+            ? {
+                isConfigured: () => Boolean(oauth?.isConfigured()),
+                listIntegrations: () =>
+                  Promise.resolve(
+                    Object.entries(connections).map(([integrationId, entry]) => ({
+                      integrationId,
+                      connected: Boolean(entry?.connectionId),
+                    })),
+                  ),
+                proxyProvider: async (request) => {
+                  const connectionId = connections[request.integrationId]?.connectionId;
+                  if (!connectionId) throw new NotFoundError("Connection", request.integrationId);
+                  return oauth!.proxy({
+                    integrationId: request.integrationId,
+                    connectionId,
+                    method: request.method,
+                    endpoint: proxyEndpointPath(request.endpoint),
+                    data: request.data,
+                    params: request.params,
+                    headers: request.headers,
+                  });
+                },
+              }
+            : null,
+          // Enabled providers are the ones the tenant has a connection for: a provider it never connected cannot serve a call either way.
+          enabledProviders: async () => new Set(Object.keys(connections)),
+        },
+        orgId,
+        operationId,
+        input,
+      );
+    },
+
     async proxyProvider<T = unknown>(input: {
       orgId: string;
       integrationId: string;

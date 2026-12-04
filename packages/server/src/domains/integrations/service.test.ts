@@ -304,3 +304,56 @@ describe("createIntegrationsService", () => {
     expect(session.token).toBe("session-tok");
   });
 });
+
+describe("integrations.call (SRV-CM-12)", () => {
+  const connectedSettings = () =>
+    mockTenantSettings({ stripe: { connectionId: "conn-1", connected: true } });
+
+  it("resolves the tenant connection and proxies the canonical request", async () => {
+    const proxy = vi.fn(async () => ({ id: "cs_1" }));
+    const service = createIntegrationsService({
+      secrets: mockSecrets(),
+      tenantSettings: connectedSettings(),
+      oauth: mockOAuth({ proxy }),
+    });
+
+    const result = await service.call("org-1", "checkout.read", { sessionId: "cs/1" });
+
+    expect(result).toEqual({ id: "cs_1" });
+    // The endpoint came from the binding, not from the caller, and the connection came from tenant settings.
+    expect(proxy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        integrationId: "stripe",
+        connectionId: "conn-1",
+        method: "GET",
+        endpoint: "/v1/checkout/sessions/cs%2F1",
+      }),
+    );
+  });
+
+  it("refuses an operation no connected provider serves, as a coded error", async () => {
+    const service = createIntegrationsService({
+      secrets: mockSecrets(),
+      tenantSettings: mockTenantSettings(),
+      oauth: mockOAuth(),
+    });
+
+    await expect(
+      service.call("org-1", "refund.create", { paymentReference: "pi_1", orderRef: "o1" }),
+    ).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
+  });
+
+  it("rejects an unknown operation before touching the transport", async () => {
+    const proxy = vi.fn();
+    const service = createIntegrationsService({
+      secrets: mockSecrets(),
+      tenantSettings: connectedSettings(),
+      oauth: mockOAuth({ proxy }),
+    });
+
+    await expect(service.call("org-1", "/v1/customers", {})).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+    expect(proxy).not.toHaveBeenCalled();
+  });
+});
