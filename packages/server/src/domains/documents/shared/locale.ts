@@ -1,4 +1,4 @@
-import type { DocumentStorage } from "../../../kernel/documents/ports";
+import type { TenantSettingsStore } from "../../../kernel/documents/ports";
 import { DEFAULT_DEFAULT_LOCALE, DEFAULT_LOCALES } from "../services/constants";
 import { type SettingsReader, storageSettingsReader } from "./settings-reader";
 
@@ -8,7 +8,7 @@ export {
 } from "@noname/documents";
 
 export async function resolveTenantLocales(
-  storage: DocumentStorage,
+  storage: Pick<TenantSettingsStore, "getTenantSettings">,
   orgId: string,
   readSettings: SettingsReader = storageSettingsReader(storage),
 ): Promise<{ locales: string[]; defaultLocale: string }> {

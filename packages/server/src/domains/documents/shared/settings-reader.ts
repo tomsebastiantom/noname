@@ -1,4 +1,4 @@
-import type { DocumentStorage } from "../../../kernel/documents/ports";
+import type { TenantSettingsStore } from "../../../kernel/documents/ports";
 
 /**
  * How a documents operation reads tenant settings. The domain wires this to the cached
@@ -10,6 +10,7 @@ export type SettingsReader = (
 ) => Promise<{ locales?: string[]; defaultLocale?: string } | null>;
 
 export const storageSettingsReader =
-  (storage: DocumentStorage): SettingsReader =>
-  (orgId) =>
-    storage.getTenantSettings(orgId);
+  // One method is all this needs; demanding the 34-method composite here is how the composite used to spread (SRV-CX-02).
+    (storage: Pick<TenantSettingsStore, "getTenantSettings">): SettingsReader =>
+    (orgId) =>
+      storage.getTenantSettings(orgId);

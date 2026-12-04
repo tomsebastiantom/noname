@@ -54,7 +54,7 @@ function pagesStorage(options: {
       }
       throw new Error("not found");
     },
-  } as DocumentStorage;
+  } as Parameters<typeof createPagesService>[0];
 }
 
 describe("pages.service events", () => {

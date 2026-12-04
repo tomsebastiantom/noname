@@ -1,9 +1,14 @@
 import type {
-  DocumentStorage,
+  DocumentRowStore,
   PageDTO,
   PageTreeDTO,
   PageTreeService,
+  TenantSettingsStore,
 } from "../../../kernel/documents/ports";
+
+/** PageStores (SRV-CX-02 increment 5). */
+type PageStores = DocumentRowStore & Pick<TenantSettingsStore, "getTenantSettings">;
+
 import { PageEvents, PageTreeEvents } from "../events";
 import { isPublished } from "../shared/document-status";
 import { type SettingsReader, storageSettingsReader } from "../shared/settings-reader";
@@ -18,7 +23,7 @@ export function normalizeRoutePath(url: string): string {
 }
 
 export function createPagesService(
-  storage: DocumentStorage,
+  storage: PageStores,
   readSettings: SettingsReader = storageSettingsReader(storage),
 ): PageTreeService {
   return {
