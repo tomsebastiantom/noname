@@ -1,30 +1,22 @@
-import { agentRouteTable, tenantSettingsRouteTable } from "@noname/contracts";
-import { apiFetchData, apiFetchDataParsed, apiFetchVoid } from "../lib/api";
+import {
+  type AgentTaskDto,
+  agentRouteTable,
+  agentTaskDtoSchema,
+  agentTaskRejectionDtoSchema,
+  agentTasksDtoSchema,
+  mintedAgentTokenDtoSchema,
+  type RegisteredAgentDto,
+  registeredAgentDtoSchema,
+  registeredAgentsDtoSchema,
+  tenantSettingsRouteTable,
+} from "@noname/contracts";
+import { apiFetchDataParsed, apiFetchVoid } from "../lib/api";
 
-export interface RegisteredAgent {
-  id: string;
-  orgId: string;
-  slug: string;
-  label: string;
-  ownerUserId: string;
-  allowedTools: string[];
-  createdAt: string;
-}
+export type RegisteredAgent = RegisteredAgentDto;
 
-export type AgentTaskStatus =
-  | "pending"
-  | "running"
-  | "completed"
-  | "failed"
-  | "approved"
-  | "rejected";
+export type AgentTaskStatus = AgentTaskDto["status"];
 
-export type AgentTaskType =
-  | "generate_layout"
-  | "generate_content"
-  | "generate_machine"
-  | "analyze_analytics"
-  | "orchestrate";
+export type AgentTaskType = AgentTaskDto["type"];
 
 export interface AgentStepRecord {
   index: number;
@@ -59,42 +51,20 @@ export interface TaskAuditRecord {
   at: string;
 }
 
-export interface AgentTask {
-  id: string;
-  orgId: string;
-  type: AgentTaskType;
-  status: AgentTaskStatus;
-  prompt: string;
-  input: Record<string, unknown>;
-  output: Record<string, unknown> | null;
-  error: string | null;
-  model: string | null;
-  tokens: number | null;
-  /** How the spend policy judged this run (SRV-EX-09); null before it ran. */
-  usageBudgetState?: "ok" | "warned" | "blocked" | "stopped" | null;
-  registeredAgentId: string | null;
-  createdBy: TaskAuditRecord | null;
-  approvedBy: TaskAuditRecord | null;
-  rejectedBy: TaskAuditRecord | null;
-  createdAt: string;
-  updatedAt: string;
-}
+export type AgentTask = AgentTaskDto;
 
-export interface MintedAgentToken {
-  token: string;
-  expiresAt: string;
-  permissions: string[];
-}
+/** Epoch seconds on the wire; the interface that said `string` here was wrong (CON-01). */
+export type MintedAgentToken = { token: string; expiresAt: number; permissions: string[] };
 
 export async function fetchRegisteredAgents(): Promise<RegisteredAgent[]> {
-  return apiFetchData<RegisteredAgent[]>("/api/agents/registry");
+  return apiFetchDataParsed(agentRouteTable.registry.path, registeredAgentsDtoSchema);
 }
 
 export async function registerAgent(input: {
   slug: string;
   label?: string;
 }): Promise<RegisteredAgent> {
-  return apiFetchData<RegisteredAgent>("/api/agents/registry", {
+  return apiFetchDataParsed(agentRouteTable.register.path, registeredAgentDtoSchema, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
@@ -102,14 +72,15 @@ export async function registerAgent(input: {
 }
 
 export async function deleteRegisteredAgent(agentId: string): Promise<void> {
-  await apiFetchVoid(`/api/agents/registry/${encodeURIComponent(agentId)}`, {
+  await apiFetchVoid(agentRouteTable.deleteAgent.path.replace(":id", encodeURIComponent(agentId)), {
     method: "DELETE",
   });
 }
 
 export async function mintAgentToken(agentId: string): Promise<MintedAgentToken> {
-  return apiFetchData<MintedAgentToken>(
-    `/api/agents/registry/${encodeURIComponent(agentId)}/token`,
+  return apiFetchDataParsed(
+    agentRouteTable.mintToken.path.replace(":id", encodeURIComponent(agentId)),
+    mintedAgentTokenDtoSchema,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -123,14 +94,16 @@ export async function grantAgentCollectionEditor(
   collectionSlug: string,
 ): Promise<void> {
   await apiFetchVoid(
-    `/api/agents/registry/${encodeURIComponent(agentId)}/collections/${encodeURIComponent(collectionSlug)}/editors`,
+    agentRouteTable.grantCollectionEditor.path
+      .replace(":id", encodeURIComponent(agentId))
+      .replace(":collection", encodeURIComponent(collectionSlug)),
     { method: "PUT" },
   );
 }
 
 export async function fetchAgentTasks(status?: AgentTaskStatus): Promise<AgentTask[]> {
   const query = status ? `?status=${encodeURIComponent(status)}` : "";
-  return apiFetchData<AgentTask[]>(`/api/agents/tasks${query}`);
+  return apiFetchDataParsed(`${agentRouteTable.tasks.path}${query}`, agentTasksDtoSchema);
 }
 
 export async function fetchAgentTasksForLayout(
@@ -142,11 +115,17 @@ export async function fetchAgentTasksForLayout(
     layoutDocumentId,
     limit: String(limit),
   });
-  return apiFetchData<AgentTask[]>(`/api/agents/tasks?${params.toString()}`);
+  return apiFetchDataParsed(
+    `${agentRouteTable.tasks.path}?${params.toString()}`,
+    agentTasksDtoSchema,
+  );
 }
 
 export async function fetchAgentTaskById(taskId: string): Promise<AgentTask> {
-  return apiFetchData<AgentTask>(`/api/agents/tasks/${encodeURIComponent(taskId)}`);
+  return apiFetchDataParsed(
+    agentRouteTable.task.path.replace(":id", encodeURIComponent(taskId)),
+    agentTaskDtoSchema,
+  );
 }
 
 export async function createAgentTask(input: {
@@ -155,7 +134,7 @@ export async function createAgentTask(input: {
   registeredAgentId: string;
   input?: Record<string, unknown>;
 }): Promise<AgentTask> {
-  return apiFetchData<AgentTask>("/api/agents/tasks", {
+  return apiFetchDataParsed(agentRouteTable.createTask.path, agentTaskDtoSchema, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
@@ -163,9 +142,11 @@ export async function createAgentTask(input: {
 }
 
 export async function approveAgentTask(taskId: string): Promise<AgentTask> {
-  return apiFetchData<AgentTask>(`/api/agents/tasks/${encodeURIComponent(taskId)}/approve`, {
-    method: "PUT",
-  });
+  return apiFetchDataParsed(
+    agentRouteTable.approveTask.path.replace(":id", encodeURIComponent(taskId)),
+    agentTaskDtoSchema,
+    { method: "PUT" },
+  );
 }
 
 export type RevertedLayoutSpec = {
@@ -175,15 +156,14 @@ export type RevertedLayoutSpec = {
 };
 
 export type RejectAgentTaskResult = AgentTask & {
-  revertedLayouts?: RevertedLayoutSpec[];
+  revertedLayouts: RevertedLayoutSpec[];
 };
 
 export async function rejectAgentTask(taskId: string): Promise<RejectAgentTaskResult> {
-  return apiFetchData<RejectAgentTaskResult>(
-    `/api/agents/tasks/${encodeURIComponent(taskId)}/reject`,
-    {
-      method: "PUT",
-    },
+  return apiFetchDataParsed(
+    agentRouteTable.rejectTask.path.replace(":id", encodeURIComponent(taskId)),
+    agentTaskRejectionDtoSchema,
+    { method: "PUT" },
   );
 }
 
