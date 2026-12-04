@@ -7,11 +7,11 @@ Generated from `AUDIT-STATUS.json` by `scripts/build-work-queue.mts`; regenerate
 | | count |
 |---|---|
 | findings in the pack | 190 |
-| closed | **186** |
+| closed | **187** |
 | skipped (decision to stop) | **2** — SRV-ID-04, WRK-01 |
 | skipped (decision to stop) | **2** — SRV-ID-04, WRK-01 |
-| remaining rows | 4 |
-| of those: work items | **2** |
+| remaining rows | 3 |
+| of those: work items | **1** |
 | of those: owner decisions still open | **0** |
 
 Owner decisions are taken on the recorded recommendation (standing authorisation, 2026-12-01), so nothing waits here for a person.
@@ -21,14 +21,9 @@ Owner decisions are taken on the recorded recommendation (standing authorisation
 The first block is the goal's specified rounds (the S1 fix and the big-bang refactors). After that the long tail runs largest area first.
 
 - [ ] **W-001 · `EXT-02`** — ** run it against production once the bucket policy is in place; there is no code left in this row, only a deployment action whose outcome that command reports.
-- [ ] **W-002 · `SRV-CX-02`** — ** increment 7 — the snapshot-facing paths (`layouts` preview, `pages` preview, the snapshot routes) still take what they need from the composite, and the `DocumentStorage` composite itself should then be checked for remaining *readers*: any consumer left on it must be one that genuinely spans most stores.
 
 ## The same items grouped by area
 
 ### extensions (1)
 
 - [ ] **W-001 · `EXT-02`** — ** run it against production once the bucket policy is in place; there is no code left in this row, only a deployment action whose outcome that command reports.
-
-### server (1)
-
-- [ ] **W-002 · `SRV-CX-02`** — ** increment 7 — the snapshot-facing paths (`layouts` preview, `pages` preview, the snapshot routes) still take what they need from the composite, and the `DocumentStorage` composite itself should then be checked for remaining *readers*: any consumer left on it must be one that genuinely spans most stores.

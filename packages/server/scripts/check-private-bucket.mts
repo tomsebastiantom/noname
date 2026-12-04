@@ -77,4 +77,6 @@ for (const result of results) {
 
 const failed = results.filter((result) => !result.ok);
 console.log(`\n${results.length - failed.length} passed, ${failed.length} failed`);
-if (failed.length > 0) process.exit(1);
+// `process.exit(1)` here killed the process mid-request on Windows (libuv: "Assertion failed … UV_HANDLE_CLOSING") and reported
+// 0xC0000409 instead of 1, which no deploy script can branch on. Setting the code and letting the loop drain exits cleanly.
+if (failed.length > 0) process.exitCode = 1;
