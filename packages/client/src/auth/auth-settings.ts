@@ -1,5 +1,12 @@
+import {
+  authAccountPath,
+  authAccountRouteTable,
+  authConfigSchema,
+  contentRouteTable,
+  tenantSettingsRouteTable,
+} from "@noname/contracts";
 import { coerceScalarString } from "@noname/shared";
-import { apiFetch, apiFetchVoid } from "../lib/api";
+import { apiFetchDataParsed, apiFetchVoid } from "../lib/api";
 import { requireStoreSlug } from "./org";
 
 export type AuthProvider = "google" | "github" | "apple";
@@ -31,12 +38,14 @@ function idpConfigured(
 }
 
 export async function loadAuthProviderEntries(): Promise<AuthProviderEntryState[]> {
-  const body = await apiFetch<{ data?: Array<{ data?: Record<string, unknown> }> }>(
-    "/api/documents/auth_provider",
-  ).catch(() => ({ data: undefined }));
+  // The provider rows are content documents: the content table owns the path, and each row's payload is read field by field below.
+  const rows = await apiFetchDataParsed(
+    contentRouteTable.list.path.replace(":type", "auth_provider"),
+    contentRouteTable.list.response,
+  ).catch(() => []);
 
   const entries: AuthProviderEntryState[] = [];
-  for (const row of body.data ?? []) {
+  for (const row of rows) {
     const providerKey = coerceScalarString(row.data?.provider_key).trim().toLowerCase();
     if (!ALL_AUTH_PROVIDERS.includes(providerKey as AuthProvider)) continue;
 
@@ -53,28 +62,23 @@ export async function loadAuthProviderEntries(): Promise<AuthProviderEntryState[
 export async function loadAuthSettings(): Promise<AuthSettingsState> {
   const storeSlug = requireStoreSlug();
 
-  const [configBody, settingsBody, authProviders] = await Promise.all([
-    apiFetch<{
-      data?: {
-        allowPassword?: boolean;
-        allowSignUp?: boolean;
-        allowPasswordReset?: boolean;
-        requireMfaForAdmin?: boolean;
-      };
-    }>(`/api/auth/${storeSlug}/config`),
-    apiFetch<{ data?: { auth?: { idpIds?: Record<string, string> } } }>(
-      "/api/documents/tenant_settings/default",
-    ).catch(() => ({ data: undefined }) as { data?: undefined }),
+  const [config, settings, authProviders] = await Promise.all([
+    apiFetchDataParsed(authAccountPath(authAccountRouteTable.config, storeSlug), authConfigSchema),
+    apiFetchDataParsed(
+      tenantSettingsRouteTable.tenantSettings.path,
+      tenantSettingsRouteTable.tenantSettings.response,
+    ).catch(() => null),
     loadAuthProviderEntries(),
   ]);
 
-  const idpIds = settingsBody.data?.auth?.idpIds ?? {};
+  const idpIds = settings?.auth?.idpIds ?? {};
 
   return {
-    allowPassword: configBody.data?.allowPassword !== false,
-    allowSignUp: configBody.data?.allowSignUp === true,
-    allowPasswordReset: configBody.data?.allowPasswordReset !== false,
-    requireMfaForAdmin: configBody.data?.requireMfaForAdmin === true,
+    // The contract guarantees the three booleans; only the MFA switch is optional in the document.
+    allowPassword: config.allowPassword,
+    allowSignUp: config.allowSignUp,
+    allowPasswordReset: config.allowPasswordReset,
+    requireMfaForAdmin: config.requireMfaForAdmin === true,
     authProviders,
     googleConfigured: idpConfigured(idpIds, "google"),
     githubConfigured: idpConfigured(idpIds, "github"),
@@ -93,7 +97,7 @@ export async function saveAuthConfig(input: {
 }): Promise<void> {
   const storeSlug = requireStoreSlug();
 
-  await apiFetchVoid(`/api/auth/${storeSlug}/config`, {
+  await apiFetchVoid(authAccountPath(authAccountRouteTable.updateConfig, storeSlug), {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),

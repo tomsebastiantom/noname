@@ -25,6 +25,17 @@ export const sessionTokensSchema = z.object({
   displayName: z.string().nullable().optional(),
 });
 
+/** What the sign-in page and the auth settings panel read: the resolved providers and the policy switches. */
+export const authConfigSchema = z.object({
+  providers: z.array(z.string()).optional(),
+  allowPassword: z.boolean(),
+  allowSignUp: z.boolean(),
+  allowPasswordReset: z.boolean(),
+  requireMfaForAdmin: z.boolean().optional(),
+  providerLabels: z.record(z.string(), z.string()).optional(),
+  providerIconAssets: z.record(z.string(), z.object({ documentId: z.string() })).optional(),
+});
+
 /** A TOTP enrolment: the provisioning URI and the shared secret. */
 export const totpEnrollmentSchema = z.object({ uri: z.string(), secret: z.string() });
 
@@ -41,6 +52,8 @@ export const authAccountRouteTable = {
   },
   register: { method: "POST", path: "/api/auth/:orgId/register", response: z.object({}) },
   login: { method: "POST", path: "/api/auth/:orgId/login", response: loginResultSchema },
+  config: { method: "GET", path: "/api/auth/:orgId/config", response: authConfigSchema },
+  updateConfig: { method: "PUT", path: "/api/auth/:orgId/config", response: authConfigSchema },
   mfaVerify: {
     method: "POST",
     path: "/api/auth/:orgId/mfa/verify",

@@ -33,7 +33,7 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 - [ ] **W-013 · `VER-08`** — **clause (2) is parked (§52)** — `commerce.orders.search` still filters on `contextDateField: "paidAt"` while the summary displays `paidAt ?? instance.createdAt`, so filter and shown date disagree when a provider sends no event time; that is the "order date" ambiguity the parked decision covers, and it is not re-decided here. Gates: workspace typecheck 0, biome 0, contracts 0, full suite **2734 passed / 13 skipped**, verticals
 - [ ] **W-014 · `CLI-01`** — item (1), `paths`/`nav` on `LayoutDefault` with `ROUTE_TABLE` derived — **and the row's "install-blocked (§36)" note is stale**: offline workspace installs now work (this session added `react-dom` to `@noname/extensions` and types to match, 0 bytes downloaded), so what remains is the derivation itself, not permission to take the dependency. Item (3) belongs to CLI-02. Gates: workspace typecheck 0, biome 0, contracts 0, full su
 - [ ] **W-015 · `CLI-05`** — the admin **component registry** is still static (`platform/registry.ts` spreads `adminComponents`), so admin components remain in the initial graph even though the view does not; splitting that needs the registry to be composed per surface, which is the finding's larger half.
-- [ ] **W-016 · `CON-01`** — **20 cast sites** (6 of them `lib/api.ts`'s transport helpers) and **22 path literals** across twelve files — of which three are the SSE URLs above. Gates: workspace typecheck 0, biome 0, contracts 0, both ratchets green, full suite **2767 passed / 19 skipped**.
+- [ ] **W-016 · `CON-01`** — **17 cast sites** (6 of them `lib/api.ts`'s transport helpers) and **16 path literals** (3 of them the SSE endpoints). Gates: workspace typecheck 0, biome 0, contracts 0, both ratchets green, full suite **2767 passed / 19 skipped**.
 - [ ] **W-017 · `EXT-02`** — bucket separation (infra), digest-addressed keys, adapter change (remove `publicUrl`, add `signedUrl`), authorised minting, and the tests for expiry, revoked-vs-unknown 404, digest keys and the absence of a public URL constructor. Steps in `docs/2026-11-28/PLAN-DECIDED-WORK.md` §M.
 - [ ] **W-018 · `WRK-01`** — SAFETY: Verified 2026-11-29: the literals are in the current tree (docker-compose, config, deploy overlay, seeding, init scripts, smoke) and in history (147b900). 13 docs redacted; runtime files untouched pending rotation (FINDINGS-STATUS §14). **Status note 2026-12-02:** the remaining work is an **owner-side operational action** — rotate the live credentials, then rewrite the literals in the runtime files (docker-compose, con
 
@@ -47,7 +47,7 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 
 ### contracts + client boundary (1)
 
-- [ ] **W-016 · `CON-01`** — **20 cast sites** (6 of them `lib/api.ts`'s transport helpers) and **22 path literals** across twelve files — of which three are the SSE URLs above. Gates: workspace typecheck 0, biome 0, contracts 0, both ratchets green, full suite **2767 passed / 19 skipped**.
+- [ ] **W-016 · `CON-01`** — **17 cast sites** (6 of them `lib/api.ts`'s transport helpers) and **16 path literals** (3 of them the SSE endpoints). Gates: workspace typecheck 0, biome 0, contracts 0, both ratchets green, full suite **2767 passed / 19 skipped**.
 
 ### extensions (1)
 

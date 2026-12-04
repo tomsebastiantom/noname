@@ -1,4 +1,5 @@
 /** Read/write login branding — settings data, not a layout copy. */
+import { tenantSettingsRouteTable } from "@noname/contracts";
 import { overlayLoginBranding, readLoginBranding } from "@noname/documents";
 import { apiFetch, apiFetchVoid } from "../lib/api";
 
@@ -57,7 +58,7 @@ interface LoginBrandingSettingsBody {
 
 export async function loadLoginBrandingSettings(): Promise<LoginBrandingValues> {
   const body = await apiFetch<LoginBrandingSettingsBody>(
-    "/api/documents/tenant_settings/default",
+    tenantSettingsRouteTable.tenantSettings.path,
   ).catch(() => ({}) as LoginBrandingSettingsBody);
   const branding = body.data?.branding ?? {};
   const login = body.data?.auth?.login ?? {};
@@ -73,7 +74,7 @@ export async function loadLoginBrandingSettings(): Promise<LoginBrandingValues> 
 }
 
 export async function saveLoginBrandingSettings(values: LoginBrandingValues): Promise<void> {
-  await apiFetchVoid("/api/documents/tenant_settings/default", {
+  await apiFetchVoid(tenantSettingsRouteTable.updateTenantSettings.path, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
