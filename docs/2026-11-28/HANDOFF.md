@@ -116,6 +116,25 @@ Proof script (safe, read-only): `npx tsx packages/server/scripts/prove-auth-prov
 
 ---
 
+## 6b. Live verification is OUTSTANDING for today's refactors (2026-12-04)
+
+The stack that is running right now was started at **09:53**, before the auth split (14:00) and the storage split (14:30–16:00), so
+it cannot verify them. A browser walk of `http://yogastore.localhost:8787/` at 16:06 reached a login shell that renders **empty**
+(`#root` present, no surface inside) — that is a state of the **stale instance**, not evidence about the refactors, and it must not be
+recorded as either a pass or a regression.
+
+**Do not claim a walk that did not happen.** The correct next step, in this order:
+
+1. Restart API (:3100), edge (:8787) and client (:5173) from current source (`pnpm --filter @noname/server dev` etc., never port 3000).
+2. Walk with the DSH sidebar browser: storefront renders products → login as `admin@zitadel.localhost` → `/api/auth/session` returns
+   `roles`/`permissions`/`teamRole` (the projection moved in SRV-ID-05) → an admin documents list loads (the storage split) →
+   a draft asset in rich text shows a thumbnail (EXT-02's authorised read path).
+3. Record which of those five passed.
+
+Port notes that cost time before: the ZITADEL port-forward dies silently (restore with `kubectl -n noname port-forward svc/zitadel 8080:8080`);
+the issuer answers on `localhost:8080` but **404s on `127.0.0.1`** because it routes by Host; direct API calls 401 unless they come
+through the edge, so probing with curl is not a valid check of a public route.
+
 ## 7. Parallel agents — what worked, what did not
 
 - **Fresh subagent per lane, disjoint write scope** worked: `packages/contracts`, `packages/client`+`layout-defaults`, `domains/notifications`, `domains/workflows` in parallel, each with scoped gates only.
