@@ -1,0 +1,142 @@
+# HANDOFF — continuing the 2026-11-26 audit pack
+
+**Written 2026-12-04 at `8385a1e8`. Read this first, then work from the register, not from this file.**
+
+This exists because the working session gets compacted, and the durable state is the repository, not anyone's memory. Everything below was read from the tree at the commit above; if it disagrees with the tree, **the tree wins**.
+
+---
+
+## 1. State
+
+| | count |
+|---|---|
+| FIXED | **180** |
+| PARTIAL | **9** |
+| OPEN | **1** |
+
+Register: `docs/2026-11-28/AUDIT-STATUS.json` (live). Frozen: `docs/2026-11-26/**` — never edit.
+Queue: `docs/2026-11-28/WORK-QUEUE.md` (generated). Decisions: `docs/2026-11-28/OWNER-DECISIONS-TAKEN.json`.
+Plan with the decided steps: `docs/2026-11-28/PLAN-DECIDED-WORK.md` (sections A–P).
+
+### The 9 PARTIAL rows
+
+| row | true remainder |
+|---|---|
+| `SRV-CM-05` | step 2 second half: `worker.ts` owns `attemptsMade` + status transitions; `service.ts` is 591 lines vs the ~150 the decision calls for |
+| `VER-03` | item 7 only — vertical manifest + validator, RFC exists at `docs/2026-11-28/RFC-VERTICAL-PERMISSIONS.md`; **decided, actionable** |
+| `SRV-C-08` | stage 4 only — `kernel/run`; its dependency `DurableRun` (`SRV-EX-01`) is FIXED, so **actionable** |
+| `SRV-ID-04` | one thing: the login-page click. Everything else (write → Vault → publish → ZITADEL IdP → page listing) is proven live. See §5 |
+| `SRV-ID-05` | split identity from authorization (two ports, two services) |
+| `CLI-05` | admin component registry is static; needs per-surface composition |
+| `EXT-02` | bucket separation, digest keys, `signedUrl` — needs S3 infra |
+| `VER-08` | clause 2 only — **needs an owner decision** (§4) |
+| `SRV-CX-02` | `DocumentStorage` 30-method split — **needs an owner decision** (§4) |
+
+`WRK-01` (OPEN) is owner-side credential rotation. Not agent work.
+
+---
+
+## 2. The per-round protocol (do not improvise)
+
+```
+implement (scoped gates while working)
+  → code-review BOTH axes on the diff      ← before verifying, so a finding cannot invalidate the gate run
+  → fix findings at root cause
+  → verify ONCE: pnpm -r typecheck && pnpm check && npx tsx scripts/check-contracts.mts && npx vitest run
+  → update the register row (PARTIAL rows must end with a literal `Remaining:` token)
+  → node scripts/build-closeout-sections.mjs && npx tsx scripts/build-work-queue.mts
+  → conventional commit naming the row id → push main → verify HEAD == origin/main
+```
+
+Gates in full, from repo root:
+
+```powershell
+pnpm -r typecheck                 # MUST be the last command before a commit
+pnpm check                        # biome
+npx tsx scripts/check-contracts.mts
+npx vitest run
+```
+
+**Lesson paid for twice:** `vitest` transpiles without typechecking. A rename looked verified because tests passed; only `pnpm -r typecheck` caught it. Similarly `scripts/` is **outside** `pnpm -r typecheck`, which hid 24 type errors and a broken import — when you touch a script, typecheck it standalone:
+
+```powershell
+node packages\server\node_modules\typescript\lib\tsc.js --ignoreConfig --noEmit --skipLibCheck `
+  --module esnext --moduleResolution bundler --target es2022 --strict scripts\<file>.ts
+```
+
+**In-flight work is not a claim.** If another lane/agent is mid-edit, the tree is red for its files only; verify and commit only what is independently green, and say so.
+
+---
+
+## 3. Hard constraints that have bitten
+
+- `packages/server/src/bootstrap.ts` — **hard ceiling 753 lines** (ratchet test). Pass one value rather than several fields; extract composition to `packages/server/src/composition/`.
+- Register rows: a PARTIAL row's text must contain a literal `Remaining:` token or `packages/server/src/audit-register.test.ts` fails. When you rewrite a row, finish the prose with `**Remaining:** …`.
+- Error taxonomy: no raw `throw new Error` in `packages/server/src` (ratchet counts them; 1 allowed). Use `ValidationError`/`NotFoundError`/`ServiceUnavailableError`/`ContractError`.
+- Contract census (`scripts/check-contracts.mts`): wire-named interfaces (`*Request|*Response|*Payload`) outside contracts must stay **18**; client path literals **7**; cast sites **10**. Rename internal inputs so they are not wire-named (e.g. `DeliveryPlan`, not `DeliveryRequest`).
+- Biome renames unused params (`_x`) and prunes imports — re-check after scripted edits.
+- Windows/PowerShell: no `&&`, no heredocs. Write a `.mjs` to `$env:TEMP` and run `node` it, with `execSync` for git.
+
+---
+
+## 4. The two decisions still needed from the owner
+
+Both were checked against `OWNER-DECISIONS.md`: **neither is recorded** (section "Open decisions (0)" covers earlier ones only).
+
+**A. `VER-08` clause 2 — what is "the order date"?** The filter uses `contextDateField: "paidAt"`; the summary displays `paidAt ?? instance.createdAt`, so a provider that sends no event time makes filter and label disagree.
+Recommendation **(a)**: filter on the same expression the summary shows. Shopify separates `processed_at` from `created_at` but *exposes both*; it never lets a filter and a label disagree. Cost: an order with no provider timestamp is searchable by our recording time — which is already what the UI shows.
+
+**B. `SRV-CX-02` — split `DocumentStorage`?** One interface, 30 methods, 12 domains; most consumers use 3–5.
+Recommendation **(a)**: split by aggregate, keep `DocumentStorage` as a composite so no call site changes at once, then shrink. Precedent: one repository per aggregate (Spring Data, Rails). Cost: multi-round mechanical refactor across ~54 files; every domain's test fake changes once. Benefit: a test can fake a 4-method port.
+
+Under the standing authorisation the agent may take these and record them; the owner asked to be asked, so ask once and proceed if told "take your recommendations".
+
+---
+
+## 5. `SRV-ID-04` — the one remaining env-dependent item
+
+Proven live against real Vault on 2026-12-04: provider created through the edge → document holds only `secretRef` → Vault holds the secret at `secret/data/noname/orgs/<org>/auth_provider/<key>` → publishing read it back from Vault and ZITADEL accepted it (`idpIds: custom:…`) → the login page rendered "Continue with Verif Roundtrip".
+
+**What remains:** clicking that button. ZITADEL answered `{"code":5,"message":"Not Found"}` because the verification provider pointed at ZITADEL itself (nested IdP loop). Completing it needs a **real external OAuth IdP**. If doing this, also note: the demo org had **no login policy** — it was created (`POST /management/v1/policies/login` with `x-zitadel-orgid`) and **kept**, because its absence was a defect.
+
+Proof script (safe, read-only): `npx tsx packages/server/scripts/prove-auth-provider-secrets.mts` → currently `3 passed, 2 skipped, 0 failed`. SKIPs are printed on purpose; exit code is 1 only on FAIL.
+
+---
+
+## 6. Environment (each fact cost time)
+
+| thing | fact |
+|---|---|
+| API | `:3100`, start from `packages/server` with `$env:PORT="3100"; $env:RUN_WORKERS="true"; node ..\..\node_modules\tsx\dist\cli.mjs src\index.ts` (background job) |
+| edge | `:8787`; login must go **through the edge** — the API answers `{"error":"Request must come through edge worker"}` |
+| client | `:5173`, tenant host `yogastore.localhost` |
+| ZITADEL | `:8080`; the port-forward **dies silently** → API login returns 500 with `ECONNREFUSED`. Restore: `kubectl -n noname port-forward svc/zitadel 8080:8080`. Issuer answers over `localhost:8080` — **`127.0.0.1` 404s because it routes by Host** |
+| Vault | `http://127.0.0.1:30200`, token `dev-root-token`, mount `secret` — **it is running and writable**, contrary to earlier assumptions |
+| demo login | `admin@zitadel.localhost` / `NonameAdmin1!`; token via `POST http://yogastore.localhost:8787/api/auth/yogastore/login` |
+| browser | DSH sidebar tools only; **never open the DSH Plugins page**; one browser instance, so walks serialise |
+
+**DB access:** `kubectl exec -n noname postgres-54fbd8d96b-rq84l -- psql -U noname -d app -tAc "<sql>"`. `document_ops` columns are `operation`, `server_version`, `payload` (not `kind`/`op_type`).
+
+**Data-work rules:** snapshot before destructive change, prefer additive, state the rollback in the same message. Every verification row created this session was deleted afterwards, plus its Vault secret and `idpIds` entry — do the same.
+
+---
+
+## 7. Parallel agents — what worked, what did not
+
+- **Fresh subagent per lane, disjoint write scope** worked: `packages/contracts`, `packages/client`+`layout-defaults`, `domains/notifications`, `domains/workflows` in parallel, each with scoped gates only.
+- **Reviewers paid for themselves twice**: they found a fail-open guard and a `TypeError`-in-the-sweep that no gate could see. Run them **before** verification.
+- **Do not let lanes commit**: one integrator commits, or history interleaves half-migrations.
+- **Serialise**: the register file, `bootstrap.ts`, the full gate run, `git`, and the browser.
+- **Tell every lane**: its scope, its scope's *exclusions*, "never git write", "report, don't fix, what is outside your scope", and "state which gates you ran with exit codes".
+- Give lanes the **known trap**: a lane reported green-in-scope while HEAD was red from the integrator's own half-finished rename — and that report was the most useful message of the batch.
+
+---
+
+## 8. What to do next, in order
+
+1. `SRV-C-08` stage 4 (`kernel/run`) — decided, dependency landed.
+2. `VER-03` item 7 — decided, RFC exists.
+3. `SRV-CM-05` step 2 second half — `worker.ts` transitions + shrink `service.ts`.
+4. Ask the owner §4 A/B once; record and build.
+5. `SRV-ID-05`, `CLI-05` — larger, one at a time.
+6. `EXT-02` needs S3 credentials before it can start.
