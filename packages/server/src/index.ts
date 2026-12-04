@@ -26,7 +26,9 @@ startRedisFanoutMonitor();
 
 const app = await createApp();
 
-const port = Number(process.env.PORT) || 3000;
+// 3100, not the usual 3000: this repo's dev contract is that the API is never on 3000 (the client and edge assume 3100), and a default that disagrees with
+// the documented rule is how a server ends up somewhere nobody looks.
+const port = Number(process.env.PORT) || 3100;
 
 // A restart can overlap the previous process's drain, so the port may be held
 // briefly. Retrying the bind keeps a dev reload from dying and leaving nothing

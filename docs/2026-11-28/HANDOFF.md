@@ -116,6 +116,23 @@ Proof script (safe, read-only): `npx tsx packages/server/scripts/prove-auth-prov
 
 ---
 
+## 6c. The dev stack could not boot, and one default was wrong (2026-12-04)
+
+Restarting from source to verify today's refactors found **two environment gaps and one real defect**:
+
+1. `.env` had **no R2 config**, and `createAssetStorage` throws without it, so `pnpm --filter @noname/server dev`
+   died before binding a port. Fixed additively in `.env` with the s3rver values (`R2_ENDPOINT=http://127.0.0.1:30900`,
+   `R2_BUCKET=noname-assets`, `R2_ACCESS_KEY_ID/SECRET=S3RVER`, `R2_PUBLIC_BUCKET`, `ASSET_PUBLIC_BASE_URL`).
+2. The **s3 port-forward was dead**. Restored with `kubectl -n noname port-forward svc/s3 30900:9000`; `http://127.0.0.1:30900/` → 200.
+3. **`packages/server/src/index.ts` defaulted to port 3000**, which contradicts this repo's own rule that the API is
+   **never** on 3000. A default that disagrees with the documented contract is how a server ends up somewhere nobody
+   looks, and it did: the boot failed with `EACCES 0.0.0.0:3000` before I read the line. The default is now **3100**,
+   and `.env` states `PORT=3100` explicitly.
+
+After those three, the API boots from current source and `/health` answers 200 on :3100. The **live walk of the
+refactors in §6b is still outstanding**: the storefront/edge/client still need to be running from current code
+before the five checks mean anything.
+
 ## 6b. Live verification is OUTSTANDING for today's refactors (2026-12-04)
 
 The stack that is running right now was started at **09:53**, before the auth split (14:00) and the storage split (14:30–16:00), so
