@@ -132,6 +132,15 @@ Proof script (safe, read-only): `npx tsx packages/server/scripts/prove-auth-prov
 
 ---
 
+## 7b. `scripts/` — wired tools vs dead scaffolding (measured 2026-12-04)
+
+Not everything under `scripts/` is a temporary helper, and the distinction decides what must stay green:
+
+- **Wired operational tools** — referenced from a `package.json` script or used as a gate: `dev.mjs`, `check-contracts.mts` (**one of the four gates**), `build-work-queue.mts`, `build-closeout-sections.mjs`, `check-import-surface.mjs`, `layouts.ts`, `comms-backfill.ts`, `k8s.mjs`, `seed-demo-evidence.mts`, and the migrations/proofs added for audit rows (`migrate-auth-provider-secrets.mts`, `scrub-auth-provider-secret-ops.mts`, `prove-auth-provider-secrets.mts`). A broken one of these is a broken gate or a broken operator tool, not a broken experiment.
+- **Dead scaffolding** — never wired, superseded by the sanctioned browser path. **The six `scripts/walk-*.mjs` were deleted on 2026-12-04** because the owner instruction names them: *"No playwright, no `scripts/walk-*.mjs`, no browser automation in a Node script for live verification."* They were unwired, playwright-based, and a trap for the next agent.
+- **Known rot, not yet fixed:** `scripts/workflow-smoke.ts` calls `service.startRun` with the pre-`SRV-DO-05` arity (needs a fourth `actorPermissions` argument, 4 call sites) and `scripts/comms-load.ts` builds a delivery row missing `idempotencyKey`/`bodyHtml`/`bodyText`, plus an implicit-`any` job parameter. Both are **unwired**, which is exactly why they rotted. Fixed in their own round — do not "typecheck all of scripts": the `drizzle-orm`/`bullmq` TS2307s in the root project are module-resolution noise, and burying two real drifts in fourteen fake ones is how the last two rounds of this got missed.
+- Rule: **the wired ones must typecheck; the unwired ones are either fixed when touched or deleted.** `scripts/` is outside `pnpm -r typecheck`, so typecheck a script you touch with the standalone command in §2.
+
 ## 8. What to do next, in order
 
 1. `SRV-C-08` stage 4 (`kernel/run`) — decided, dependency landed.
