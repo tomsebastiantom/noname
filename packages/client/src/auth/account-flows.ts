@@ -1,4 +1,11 @@
-import { apiFetchData, apiFetchVoid } from "../lib/api";
+import {
+  authAccountPath,
+  authAccountRouteTable,
+  loginResultSchema,
+  sessionTokensSchema,
+  totpEnrollmentSchema,
+} from "@noname/contracts";
+import { apiFetchDataParsed, apiFetchVoid } from "../lib/api";
 import { loadOidcConfig } from "./config";
 import { createCodeVerifier } from "./oauth";
 import { requireStoreSlug } from "./org";
@@ -13,7 +20,7 @@ async function loadOidcOrThrow() {
 }
 
 export async function requestPasswordReset(storeSlug: string, email: string): Promise<void> {
-  await apiFetchVoid(`/api/auth/${storeSlug}/password-reset/request`, {
+  await apiFetchVoid(authAccountPath(authAccountRouteTable.passwordResetRequest, storeSlug), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ email }),
@@ -24,7 +31,7 @@ export async function confirmPasswordReset(
   storeSlug: string,
   input: { userId: string; verificationCode: string; newPassword: string },
 ): Promise<void> {
-  await apiFetchVoid(`/api/auth/${storeSlug}/password-reset/confirm`, {
+  await apiFetchVoid(authAccountPath(authAccountRouteTable.passwordResetConfirm, storeSlug), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
@@ -35,7 +42,7 @@ export async function registerAccount(
   storeSlug: string,
   input: { email: string; password: string; givenName?: string; familyName?: string },
 ): Promise<void> {
-  await apiFetchVoid(`/api/auth/${storeSlug}/register`, {
+  await apiFetchVoid(authAccountPath(authAccountRouteTable.register, storeSlug), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
@@ -57,26 +64,21 @@ export async function loginWithPassword(
   const oidc = await loadOidcOrThrow();
   const codeVerifier = await createCodeVerifier();
 
-  const data = await apiFetchData<{
-    accessToken?: string;
-    expiresIn?: number;
-    mfaRequired?: boolean;
-    sessionId?: string;
-    sessionToken?: string;
-    authRequestId?: string;
-    email?: string | null;
-    displayName?: string | null;
-  }>(`/api/auth/${storeSlug}/login`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      email,
-      password,
-      codeVerifier,
-      clientId: oidc.clientId,
-      redirectUri: oidc.redirectUri,
-    }),
-  });
+  const data = await apiFetchDataParsed(
+    authAccountPath(authAccountRouteTable.login, storeSlug),
+    loginResultSchema,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        email,
+        password,
+        codeVerifier,
+        clientId: oidc.clientId,
+        redirectUri: oidc.redirectUri,
+      }),
+    },
+  );
 
   if (data.mfaRequired && data.sessionId && data.sessionToken && data.authRequestId) {
     return {
@@ -103,55 +105,45 @@ export async function verifyMfaAndLogin(
 ): Promise<void> {
   const oidc = await loadOidcOrThrow();
 
-  const data = await apiFetchData<{
-    accessToken?: string;
-    expiresIn?: number;
-    email?: string | null;
-    displayName?: string | null;
-  }>(`/api/auth/${storeSlug}/mfa/verify`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      sessionId: state.sessionId,
-      sessionToken: state.sessionToken,
-      authRequestId: state.authRequestId,
-      totpCode,
-      codeVerifier: state.codeVerifier,
-      clientId: oidc.clientId,
-      redirectUri: oidc.redirectUri,
-    }),
-  });
+  const data = await apiFetchDataParsed(
+    authAccountPath(authAccountRouteTable.mfaVerify, storeSlug),
+    sessionTokensSchema,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sessionId: state.sessionId,
+        sessionToken: state.sessionToken,
+        authRequestId: state.authRequestId,
+        totpCode,
+        codeVerifier: state.codeVerifier,
+        clientId: oidc.clientId,
+        redirectUri: oidc.redirectUri,
+      }),
+    },
+  );
 
-  if (!data.accessToken) {
-    throw new Error("No access token returned");
-  }
-
-  setSessionToken(data.accessToken, data.expiresIn ?? 3600);
+  // The schema guarantees the token; there is nothing left to check after the fact.
+  setSessionToken(data.accessToken, data.expiresIn);
   setSessionIdentity({ email: data.email ?? null, displayName: data.displayName ?? null });
 }
 
 export async function startTotpEnrollment(): Promise<{ uri: string; secret: string }> {
   const storeSlug = requireStoreSlug();
-  const data = await apiFetchData<{ uri?: string; secret?: string }>(
-    `/api/auth/${storeSlug}/mfa/totp/register`,
+  return apiFetchDataParsed(
+    authAccountPath(authAccountRouteTable.totpRegister, storeSlug),
+    totpEnrollmentSchema,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: "{}",
     },
   );
-
-  const uri = data.uri?.trim();
-  const secret = data.secret?.trim();
-  if (!uri || !secret) {
-    throw new Error("No TOTP registration details returned");
-  }
-  return { uri, secret };
 }
 
 export async function confirmTotpEnrollment(code: string): Promise<void> {
   const storeSlug = requireStoreSlug();
-  await apiFetchVoid(`/api/auth/${storeSlug}/mfa/totp/confirm`, {
+  await apiFetchVoid(authAccountPath(authAccountRouteTable.totpConfirm, storeSlug), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ code }),

@@ -1,5 +1,4 @@
 {
-  "packages/client/src/auth/account-flows.ts": 3,
   "packages/client/src/auth/auth-settings.ts": 3,
   "packages/client/src/auth/config.ts": 1,
   "packages/client/src/auth/idp-login.ts": 2,

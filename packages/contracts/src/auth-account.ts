@@ -1,0 +1,67 @@
+import { z } from "zod";
+
+/**
+ * The sign-in and account flows (CON-01): password login with its MFA branch, password reset, registration and TOTP enrolment.
+ *
+ * The login answer is deliberately a *union of two shapes in one object*: a completed sign-in carries `accessToken`, and an MFA challenge carries `sessionId`/
+ * `sessionToken`/`authRequestId` instead. Keeping both optional mirrors what the server sends at each stage, and lets the client branch on `mfaRequired` as it already does.
+ */
+export const loginResultSchema = z.object({
+  accessToken: z.string().optional(),
+  expiresIn: z.number().int().positive().optional(),
+  mfaRequired: z.boolean().optional(),
+  sessionId: z.string().optional(),
+  sessionToken: z.string().optional(),
+  authRequestId: z.string().optional(),
+  email: z.string().nullable().optional(),
+  displayName: z.string().nullable().optional(),
+});
+
+/** The completed half of the same flow: an access token and who it belongs to. */
+export const sessionTokensSchema = z.object({
+  accessToken: z.string(),
+  expiresIn: z.number().int().positive().default(3600),
+  email: z.string().nullable().optional(),
+  displayName: z.string().nullable().optional(),
+});
+
+/** A TOTP enrolment: the provisioning URI and the shared secret. */
+export const totpEnrollmentSchema = z.object({ uri: z.string(), secret: z.string() });
+
+export const authAccountRouteTable = {
+  passwordResetRequest: {
+    method: "POST",
+    path: "/api/auth/:orgId/password-reset/request",
+    response: z.object({}),
+  },
+  passwordResetConfirm: {
+    method: "POST",
+    path: "/api/auth/:orgId/password-reset/confirm",
+    response: z.object({}),
+  },
+  register: { method: "POST", path: "/api/auth/:orgId/register", response: z.object({}) },
+  login: { method: "POST", path: "/api/auth/:orgId/login", response: loginResultSchema },
+  mfaVerify: {
+    method: "POST",
+    path: "/api/auth/:orgId/mfa/verify",
+    response: sessionTokensSchema,
+  },
+  totpRegister: {
+    method: "POST",
+    path: "/api/auth/:orgId/mfa/totp/register",
+    response: totpEnrollmentSchema,
+  },
+  totpConfirm: {
+    method: "POST",
+    path: "/api/auth/:orgId/mfa/totp/confirm",
+    response: z.object({}),
+  },
+} as const;
+
+/** Fill an account-flow path's parameters, encoding each. */
+export function authAccountPath(route: { path: string }, orgId: string): string {
+  return route.path.replace(":orgId", encodeURIComponent(orgId));
+}
+
+export type LoginResultDto = z.infer<typeof loginResultSchema>;
+export type TotpEnrollmentDto = z.infer<typeof totpEnrollmentSchema>;

@@ -110,6 +110,7 @@ export {
   registeredActivityFieldSchema,
   registeredActivityTypeSchema,
 } from "./audiences";
+export * from "./auth-account";
 export {
   COMMS_EMAIL_PROVIDERS,
   COMMS_PROVIDERS,
