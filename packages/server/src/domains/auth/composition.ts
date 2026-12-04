@@ -8,7 +8,7 @@ import type {
   TenantSettingsService,
 } from "../../kernel/documents/ports";
 import type { ContentTeamScopePort } from "../../kernel/documents/ports/content-scope";
-import { zitadelProjectId } from "../../platform/zitadel-project-id";
+import { zitadelProjectId } from "../../kernel/runtime/zitadel-project-id";
 import type { AuthProviderSecretStore } from "../documents/contracts";
 import type { CommsContactStorage } from "../notifications/contacts";
 import type { NotificationsService } from "../notifications/ports";

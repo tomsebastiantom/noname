@@ -1,6 +1,6 @@
 import { gunzipSync } from "node:zlib";
 import { GetObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
-import { createS3Client, type R2Config, r2ConfigFromEnv } from "../../platform/r2";
+import { createS3Client, type R2Config, r2ConfigFromEnv } from "../../kernel/runtime/r2";
 import { noteSwallowed } from "../../platform/swallowed";
 import { isGzipBuffer, replayChunkExtension, replayStorageKeyPrefix } from "./replay-ingest";
 

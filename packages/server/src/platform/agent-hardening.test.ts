@@ -5,7 +5,7 @@ import {
   recordAgentUserInfo,
   renderMetrics,
   resetMetricsForTests,
-} from "./metrics";
+} from "../kernel/runtime/metrics";
 
 describe("agent hardening metrics", () => {
   it("exposes userinfo cache, rate-limit and key-rotation instruments", async () => {

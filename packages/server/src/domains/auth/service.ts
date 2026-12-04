@@ -8,8 +8,8 @@ import type {
   TenantSettingsService,
 } from "../../kernel/documents/ports";
 import { ServiceUnavailableError, ValidationError } from "../../kernel/errors/domain-error";
+import { zitadelProjectId } from "../../kernel/runtime/zitadel-project-id";
 import { mapWithConcurrency } from "../../platform/concurrency";
-import { zitadelProjectId } from "../../platform/zitadel-project-id";
 import {
   idpIdForProvider,
   isBuiltinLoginProvider,

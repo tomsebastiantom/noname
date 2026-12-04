@@ -1,6 +1,6 @@
 import { verifyAccessToken } from "@noname/auth";
-import { zitadelAudienceOverride } from "../../platform/zitadel-credentials";
-import { zitadelIssuer } from "../../platform/zitadel-issuer";
+import { zitadelAudienceOverride } from "../runtime/zitadel-credentials";
+import { zitadelIssuer } from "../runtime/zitadel-issuer";
 import { resolveZitadelJwk } from "./zitadel/jwks";
 
 /**

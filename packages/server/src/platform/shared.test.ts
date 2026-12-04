@@ -5,7 +5,7 @@ describe("shared", () => {
   // Same module-load cost as event-bus.test.ts: importing the bus pulls in ioredis, which can exceed
   // the default 5s timeout under parallel load without any assertion being slow.
   it("event bus publishes and subscribes", { timeout: 20_000 }, async () => {
-    const { eventBus } = await import("./event-bus");
+    const { eventBus } = await import("../kernel/runtime/event-bus");
 
     const received: unknown[] = [];
     eventBus.subscribe("test.event", async (data) => {
@@ -18,7 +18,7 @@ describe("shared", () => {
 
   it("AggregateRoot collects and flushes events", { timeout: 20_000 }, async () => {
     const { AggregateRoot, flushEvents } = await import("./aggregate-root");
-    const { eventBus } = await import("./event-bus");
+    const { eventBus } = await import("../kernel/runtime/event-bus");
 
     class TestAggregate extends AggregateRoot {
       doSomething() {

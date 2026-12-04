@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { PATIENT_RETRY_POLICY, toBullmqRetry } from "@noname/retry";
 import type { Queue } from "bullmq";
 import { ConflictError, NotFoundError, ValidationError } from "../../kernel/errors/domain-error";
-import { injectTraceCarrier } from "../../platform/bullmq-trace";
+import { injectTraceCarrier } from "../../kernel/runtime/bullmq-trace";
 import type { SecretsService } from "../secrets/ports";
 import type { WebhooksStorage } from "./adapters/postgres";
 import { toOutboundDeliveryDTO, toSubscriptionDTO } from "./adapters/postgres";

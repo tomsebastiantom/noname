@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { beginDraining, isDraining, resetLifecycleForTests } from "./lifecycle";
+import { beginDraining, isDraining, resetLifecycleForTests } from "../kernel/runtime/lifecycle";
 import { buildReadiness, type ObservabilityInput } from "./observability";
 
 /**

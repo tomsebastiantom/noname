@@ -1,5 +1,5 @@
+import { retentionRowsDeleted } from "../kernel/runtime/metrics";
 import { logRaw } from "./logger";
-import { retentionRowsDeleted } from "./metrics";
 
 /**
  * Gated retention sweeps.

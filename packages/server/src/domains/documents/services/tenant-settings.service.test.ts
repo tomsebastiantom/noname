@@ -4,7 +4,7 @@ import type {
   TenantSettingsDTO,
   TenantSettingsUpsert,
 } from "../../../kernel/documents/ports";
-import { eventBus } from "../../../platform/event-bus";
+import { eventBus } from "../../../kernel/runtime/event-bus";
 import { TenantSettingsEvents } from "../events";
 import { DEFAULT_TENANT_AUTH } from "../tenant/auth-config";
 import {

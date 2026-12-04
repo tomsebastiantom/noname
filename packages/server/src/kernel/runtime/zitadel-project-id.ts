@@ -1,4 +1,4 @@
-import { ServiceUnavailableError } from "../kernel/errors/domain-error";
+import { ServiceUnavailableError } from "../errors/domain-error";
 
 /** Platform OIDC project id — set by `pnpm init:zitadel` as ZITADEL_PROJECT_ID. */
 export function zitadelProjectId(): string {

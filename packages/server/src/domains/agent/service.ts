@@ -1,7 +1,7 @@
 import { DEFAULT_RETRY_POLICY, SINGLE_ATTEMPT_POLICY, toBullmqRetry } from "@noname/retry";
 import { ValidationError } from "../../kernel/errors/domain-error";
+import { injectTraceCarrier } from "../../kernel/runtime/bullmq-trace";
 import { flushEvents } from "../../platform/aggregate-root";
-import { injectTraceCarrier } from "../../platform/bullmq-trace";
 import { taskAuditRecord } from "../../platform/task-audit";
 import { AgentTask } from "./entity";
 import type { AgentService, AgentTaskStorage } from "./ports";

@@ -1,7 +1,7 @@
 import type { Queue } from "bullmq";
 import { ServiceUnavailableError } from "../../kernel/errors/domain-error";
-import { injectTraceCarrier } from "../../platform/bullmq-trace";
-import { eventBus } from "../../platform/event-bus";
+import { injectTraceCarrier } from "../../kernel/runtime/bullmq-trace";
+import { eventBus } from "../../kernel/runtime/event-bus";
 import type { SecretsService } from "../secrets/ports";
 import type { NotificationsStorage } from "./adapters/postgres";
 import type { Admission } from "./admission";

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { AssetReadGrant, AssetVariantInput } from "../../../kernel/documents/ports";
 import { ServiceUnavailableError, ValidationError } from "../../../kernel/errors/domain-error";
-import { type R2Config, r2ConfigFromEnv } from "../../../platform/r2";
+import { type R2Config, r2ConfigFromEnv } from "../../../kernel/runtime/r2";
 import { signedUrlTtlSeconds } from "../../../platform/s3-presign";
 import { noteSwallowed } from "../../../platform/swallowed";
 import { createR2AssetStorage } from "./r2";

@@ -79,7 +79,9 @@ for (const file of walk("packages")) {
 // The moved file's own relative imports resolve against its OLD directory, so they are re-expressed from the new one.
 const movedSource = fs.readFileSync(to, "utf8");
 const movedRewritten = movedSource.replace(/(["'])(\.\.?\/[^"']*)\1/g, (_whole, quote, spec) => {
-  const resolved = path.resolve(path.dirname(from), spec);
+  // `.replaceAll("\\", "/")` is not cosmetic: `path.relative` and the comparison below use forward slashes, so a Windows-resolved path never matched and the whole
+  // second pass was dead (found while integrating stage 4, where it silently skipped ten importers).
+  const resolved = path.resolve(path.dirname(from), spec).replaceAll("\\", "/");
   const relative = path.relative(path.dirname(to), resolved).replaceAll("\\", "/");
   return `${quote}${relative.startsWith(".") ? relative : `./${relative}`}${quote}`;
 });

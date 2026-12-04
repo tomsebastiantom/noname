@@ -11,8 +11,8 @@ import {
 import type { Context } from "hono";
 import { requireAuthenticatedUser } from "../../../../kernel/auth/http/guards";
 import { ValidationError } from "../../../../kernel/errors/domain-error";
-import { zitadelIssuer } from "../../../../platform/zitadel-issuer";
-import { zitadelProjectIdOrNull } from "../../../../platform/zitadel-project-id";
+import { zitadelIssuer } from "../../../../kernel/runtime/zitadel-issuer";
+import { zitadelProjectIdOrNull } from "../../../../kernel/runtime/zitadel-project-id";
 
 export async function assignerPlatformRoles(c: Context): Promise<PlatformRole[]> {
   const auth = await requireAuthenticatedUser(c);

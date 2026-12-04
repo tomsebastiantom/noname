@@ -1,8 +1,8 @@
 import { SpanStatusCode, trace } from "@opentelemetry/api";
 import { Worker } from "bullmq";
-import { BULLMQ_QUEUES } from "../../platform/bullmq-queues";
-import { registerBullmqWorker } from "../../platform/bullmq-workers";
-import { getRedisConnection } from "../../platform/redis";
+import { BULLMQ_QUEUES } from "../../kernel/runtime/bullmq-queues";
+import { registerBullmqWorker } from "../../kernel/runtime/bullmq-workers";
+import { getRedisConnection } from "../../kernel/runtime/redis";
 import { workerConcurrency, workersEnabled } from "../../platform/worker-runtime";
 import type { AnalyticsStorage } from "./ports";
 import type { AnalyticsJobData } from "./queue";

@@ -38,7 +38,7 @@ vi.mock("@noname/eval", async () => {
   };
 });
 
-vi.mock("../../platform/metrics", () => ({
+vi.mock("../../kernel/runtime/metrics", () => ({
   recordEvalReuse: reuseSpy,
   recordEvalResult: vi.fn(),
 }));

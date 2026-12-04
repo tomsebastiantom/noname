@@ -1,10 +1,10 @@
 import type { Hono } from "hono";
 import { getClickHouseReadiness } from "../domains/analytics/adapters/clickhouse";
-import { isDraining } from "../platform/lifecycle";
-import { recordDatabaseProbe, registry, renderMetrics } from "../platform/metrics";
+import { isDraining } from "../kernel/runtime/lifecycle";
+import { recordDatabaseProbe, registry, renderMetrics } from "../kernel/runtime/metrics";
+import { getRedisFanoutStatus } from "../kernel/runtime/redis-fanout-status";
 import type { ObservabilityInput } from "../platform/observability";
 import { buildReadiness } from "../platform/observability";
-import { getRedisFanoutStatus } from "../platform/redis-fanout-status";
 import { replicaRole } from "../platform/worker-runtime";
 
 /**

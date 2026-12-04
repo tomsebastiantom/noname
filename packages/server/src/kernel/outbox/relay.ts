@@ -1,5 +1,5 @@
-import { eventBus } from "../../platform/event-bus";
 import { createRelayLoop, type RelayLoop } from "../../platform/relay/loop";
+import { eventBus } from "../runtime/event-bus";
 import type { OutboxRow, OutboxStore } from "./ports";
 
 /**

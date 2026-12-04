@@ -1,5 +1,5 @@
 import { ALL_DOMAIN_EVENTS } from "../../domain-events";
-import { eventBus } from "../../platform/event-bus";
+import { eventBus } from "../../kernel/runtime/event-bus";
 import type { AnalyticsService } from "./ports";
 
 export function registerAnalyticsListeners(service: AnalyticsService): void {

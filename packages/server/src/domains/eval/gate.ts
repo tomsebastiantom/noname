@@ -1,5 +1,5 @@
 import type { EvalGateResult } from "@noname/eval";
-import { recordEvalResult } from "../../platform/metrics";
+import { recordEvalResult } from "../../kernel/runtime/metrics";
 import type { EvidenceService } from "../evidence/ports";
 
 /**

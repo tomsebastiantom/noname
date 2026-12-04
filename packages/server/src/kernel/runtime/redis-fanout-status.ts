@@ -1,4 +1,4 @@
-import { logRaw } from "./logger";
+import { logRaw } from "../../platform/logger";
 
 const HEARTBEAT_MS = 5 * 60_000;
 

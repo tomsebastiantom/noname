@@ -1,4 +1,4 @@
-import { ALL_DOMAIN_EVENTS } from "../domain-events";
+import { ALL_DOMAIN_EVENTS } from "../../domain-events";
 
 /**
  * Metric labels must come from a bounded set.

@@ -1,8 +1,8 @@
 import { Worker } from "bullmq";
-import { BULLMQ_QUEUES } from "../../platform/bullmq-queues";
-import { registerBullmqWorker } from "../../platform/bullmq-workers";
-import { eventBus } from "../../platform/event-bus";
-import { getRedisConnection } from "../../platform/redis";
+import { BULLMQ_QUEUES } from "../../kernel/runtime/bullmq-queues";
+import { registerBullmqWorker } from "../../kernel/runtime/bullmq-workers";
+import { eventBus } from "../../kernel/runtime/event-bus";
+import { getRedisConnection } from "../../kernel/runtime/redis";
 import { workerConcurrency, workersEnabled } from "../../platform/worker-runtime";
 import type { MachineEngine } from "../machines/ports";
 import type { ProviderEventJob } from "./provider-event-queue";

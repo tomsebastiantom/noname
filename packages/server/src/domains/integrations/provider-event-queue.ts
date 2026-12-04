@@ -1,6 +1,6 @@
 import { PATIENT_RETRY_POLICY, toBullmqRetry } from "@noname/retry";
-import { getBullmqQueue } from "../../platform/bullmq-queue";
-import { BULLMQ_QUEUES } from "../../platform/bullmq-queues";
+import { getBullmqQueue } from "../../kernel/runtime/bullmq-queue";
+import { BULLMQ_QUEUES } from "../../kernel/runtime/bullmq-queues";
 import type { ProviderForwardedEvent } from "./provider-events";
 
 export interface ProviderEventJob {

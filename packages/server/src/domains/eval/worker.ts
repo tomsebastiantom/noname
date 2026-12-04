@@ -1,8 +1,8 @@
 import { Worker } from "bullmq";
-import { BULLMQ_QUEUES } from "../../platform/bullmq-queues";
-import { registerBullmqWorker } from "../../platform/bullmq-workers";
-import { evalJobFailures } from "../../platform/metrics";
-import { getRedisConnection } from "../../platform/redis";
+import { BULLMQ_QUEUES } from "../../kernel/runtime/bullmq-queues";
+import { registerBullmqWorker } from "../../kernel/runtime/bullmq-workers";
+import { evalJobFailures } from "../../kernel/runtime/metrics";
+import { getRedisConnection } from "../../kernel/runtime/redis";
 import { workerConcurrency, workersEnabled } from "../../platform/worker-runtime";
 import type { EvidenceService } from "../evidence/ports";
 import { type EvalJobData, type EvalJobDeps, executeEvalJob } from "./job";

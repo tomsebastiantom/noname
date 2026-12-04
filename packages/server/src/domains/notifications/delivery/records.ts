@@ -1,6 +1,6 @@
 import type { Queue } from "bullmq";
 import { ConflictError, NotFoundError } from "../../../kernel/errors/domain-error";
-import { injectTraceCarrier } from "../../../platform/bullmq-trace";
+import { injectTraceCarrier } from "../../../kernel/runtime/bullmq-trace";
 import type { NotificationsStorage } from "../adapters/postgres";
 import { toDeliveryDTO, toDeliveryEventDTO } from "../adapters/postgres";
 import { createInboxProjection } from "../inbox-projection";

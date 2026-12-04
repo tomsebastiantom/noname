@@ -4,8 +4,8 @@ import "./tracing-preload";
 
 import { createApp } from "./bootstrap";
 import { initCollabRedisRelay } from "./domains/collab/collab-redis-relay";
-import { initEventBus } from "./platform/event-bus";
-import { startRedisFanoutMonitor } from "./platform/redis-fanout-status";
+import { initEventBus } from "./kernel/runtime/event-bus";
+import { startRedisFanoutMonitor } from "./kernel/runtime/redis-fanout-status";
 
 /**
  * Worker entrypoint — never binds HTTP. Runs the exact same domain wiring as `index.ts` (that's
@@ -48,9 +48,9 @@ async function shutdown(signal: string): Promise<void> {
   forceTimer.unref();
 
   try {
-    const { runShutdownTasks } = await import("./platform/lifecycle");
-    const { closeAllBullmqWorkers } = await import("./platform/bullmq-workers");
-    const { closeAllBullmqQueues } = await import("./platform/bullmq-queue");
+    const { runShutdownTasks } = await import("./kernel/runtime/lifecycle");
+    const { closeAllBullmqWorkers } = await import("./kernel/runtime/bullmq-workers");
+    const { closeAllBullmqQueues } = await import("./kernel/runtime/bullmq-queue");
     // Stop producing first (the transition relay holds an in-flight pass), then let workers drain.
     await runShutdownTasks();
     // Workers first: `close()` lets the job in progress finish. This process exists only to run

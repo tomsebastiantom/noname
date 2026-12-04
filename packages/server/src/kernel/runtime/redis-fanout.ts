@@ -1,5 +1,5 @@
 import Redis from "ioredis";
-import { logRaw } from "./logger";
+import { logRaw } from "../../platform/logger";
 import { getRedisConnection } from "./redis";
 import { registerRedisFanout } from "./redis-fanout-status";
 

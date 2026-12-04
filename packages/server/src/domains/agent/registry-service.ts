@@ -17,9 +17,9 @@ import {
   UnauthorizedError,
   ValidationError,
 } from "../../kernel/errors/domain-error";
-import { recordAgentTokenRateLimited } from "../../platform/metrics";
+import { recordAgentTokenRateLimited } from "../../kernel/runtime/metrics";
+import { zitadelIssuer } from "../../kernel/runtime/zitadel-issuer";
 import { noteSwallowed } from "../../platform/swallowed";
-import { zitadelIssuer } from "../../platform/zitadel-issuer";
 import type { AgentRegistryStorage, RegisteredAgentRow } from "./adapters/registry-postgres";
 import { ORCHESTRATE_TOOL_IDS } from "./mastra/guards";
 import type { AgentProvisionerPort } from "./ports";

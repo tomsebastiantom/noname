@@ -1,5 +1,5 @@
 import { createHash, createHmac } from "node:crypto";
-import { type R2Config, s3Addressing } from "./r2";
+import { type R2Config, s3Addressing } from "../kernel/runtime/r2";
 
 /**
  * Short-TTL signed reads of a **private** asset object (`EXT-02`).

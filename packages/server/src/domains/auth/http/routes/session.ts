@@ -6,9 +6,9 @@ import {
 import type { Hono } from "hono";
 import { requireAuthenticatedUser } from "../../../../kernel/auth/http/guards";
 import { notFound, ok } from "../../../../kernel/http/respond";
+import { zitadelIssuer } from "../../../../kernel/runtime/zitadel-issuer";
+import { zitadelProjectIdOrNull } from "../../../../kernel/runtime/zitadel-project-id";
 import { resolveRouteOrgId } from "../../../../platform/site-id";
-import { zitadelIssuer } from "../../../../platform/zitadel-issuer";
-import { zitadelProjectIdOrNull } from "../../../../platform/zitadel-project-id";
 import type { AuthRouteDeps } from "./deps";
 
 export function registerAuthSessionRoutes(routes: Hono, deps: AuthRouteDeps): void {

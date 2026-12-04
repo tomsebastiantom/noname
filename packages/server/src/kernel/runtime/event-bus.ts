@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
-import type { DomainEventName } from "../domain-events";
-import { logRaw } from "./logger";
+import type { DomainEventName } from "../../domain-events";
+import { logRaw } from "../../platform/logger";
+import { noteSwallowed } from "../../platform/swallowed";
 import { boundedEventLabel } from "./metric-labels";
 import { eventBusSubscriberFailures } from "./metrics";
 import { createRedisFanout, type RedisFanout } from "./redis-fanout";
-import { noteSwallowed } from "./swallowed";
 
 const CHANNEL = "noname:event-bus";
 const INSTANCE_ID = randomUUID();

@@ -1,6 +1,6 @@
 import { createHash, createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import type { R2Config } from "../../../platform/r2";
+import type { R2Config } from "../kernel/runtime/r2";
 import {
   DEFAULT_ASSET_URL_TTL_SECONDS,
   MAX_ASSET_URL_TTL_SECONDS,

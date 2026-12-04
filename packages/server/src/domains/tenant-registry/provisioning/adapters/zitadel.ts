@@ -1,7 +1,7 @@
 import { ContractError, ServiceUnavailableError } from "../../../../kernel/errors/domain-error";
+import { zitadelAdminPat, zitadelProjectId } from "../../../../kernel/runtime/zitadel-credentials";
+import { zitadelIssuer } from "../../../../kernel/runtime/zitadel-issuer";
 import { noteSwallowed } from "../../../../platform/swallowed";
-import { zitadelAdminPat, zitadelProjectId } from "../../../../platform/zitadel-credentials";
-import { zitadelIssuer } from "../../../../platform/zitadel-issuer";
 
 /**
  * IdP provisioning for phases 2–3 of the tenant RFC.

@@ -1,5 +1,5 @@
-import { ServiceUnavailableError } from "../kernel/errors/domain-error";
-import { noteSwallowed } from "./swallowed";
+import { noteSwallowed } from "../../platform/swallowed";
+import { ServiceUnavailableError } from "../errors/domain-error";
 
 /**
  * Connection options derived from `REDIS_URL`.

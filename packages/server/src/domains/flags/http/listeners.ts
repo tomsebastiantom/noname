@@ -1,4 +1,4 @@
-import { eventBus } from "../../../platform/event-bus";
+import { eventBus } from "../../../kernel/runtime/event-bus";
 import { broadcast, flagsTopic } from "../../../platform/sse-manager";
 import { FlagEvents } from "../events";
 

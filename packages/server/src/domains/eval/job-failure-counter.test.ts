@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { evalJobFailures } from "../../platform/metrics";
+import { evalJobFailures } from "../../kernel/runtime/metrics";
 
 /**
  * EVAL-02's last gap: a failed eval job was visible only inside Redis. A counter answers "did the sweep run, and did it

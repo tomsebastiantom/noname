@@ -6,7 +6,7 @@ import {
 } from "@aws-sdk/client-s3";
 import { assetPublicBaseUrl } from "@noname/documents";
 import { ServiceUnavailableError } from "../../../kernel/errors/domain-error";
-import { createS3Client, type R2Config, r2ConfigFromEnv } from "../../../platform/r2";
+import { createS3Client, type R2Config, r2ConfigFromEnv } from "../../../kernel/runtime/r2";
 import { presignS3Get, signedUrlTtlSeconds } from "../../../platform/s3-presign";
 import { noteSwallowed } from "../../../platform/swallowed";
 import { requireAssetReadGrant } from "./access";

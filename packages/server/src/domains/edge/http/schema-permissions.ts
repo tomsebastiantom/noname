@@ -7,8 +7,8 @@ import {
 } from "@noname/auth";
 import type { Context } from "hono";
 import type { ProjectAuthorizationsPort } from "../../../kernel/auth/project-authorizations";
-import { zitadelIssuer } from "../../../platform/zitadel-issuer";
-import { zitadelProjectIdOrNull } from "../../../platform/zitadel-project-id";
+import { zitadelIssuer } from "../../../kernel/runtime/zitadel-issuer";
+import { zitadelProjectIdOrNull } from "../../../kernel/runtime/zitadel-project-id";
 import { getAssertedIdentity, requireAuthenticatedUser } from "../../auth/http/middleware";
 
 const NO_PERMISSIONS: ReadonlySet<string> = new Set<string>();

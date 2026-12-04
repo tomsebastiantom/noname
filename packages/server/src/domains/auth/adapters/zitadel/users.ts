@@ -195,7 +195,7 @@ export async function inviteHumanUser(
 }
 
 /** @internal test hook */
-export { zitadelIssuer } from "../../../../platform/zitadel-issuer";
+export { zitadelIssuer } from "../../../../kernel/runtime/zitadel-issuer";
 
 /** @internal test hook */
 export async function managementTokenForTests(): Promise<string> {

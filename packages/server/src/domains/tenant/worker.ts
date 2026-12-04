@@ -1,9 +1,9 @@
 import { context, propagation, SpanStatusCode, trace } from "@opentelemetry/api";
 import { Worker } from "bullmq";
 import type { TenantSettingsService } from "../../kernel/documents/ports";
-import { BULLMQ_QUEUES } from "../../platform/bullmq-queues";
-import { registerBullmqWorker } from "../../platform/bullmq-workers";
-import { getRedisConnection } from "../../platform/redis";
+import { BULLMQ_QUEUES } from "../../kernel/runtime/bullmq-queues";
+import { registerBullmqWorker } from "../../kernel/runtime/bullmq-workers";
+import { getRedisConnection } from "../../kernel/runtime/redis";
 import { workerConcurrency, workersEnabled } from "../../platform/worker-runtime";
 import type { CatalogBuildStore } from "./adapters/build-store";
 import { bundleCatalogOffThread } from "./adapters/bundler-offload";

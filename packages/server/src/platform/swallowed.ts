@@ -1,5 +1,5 @@
+import { swallowedFailures } from "../kernel/runtime/metrics";
 import { logRaw } from "./logger";
-import { swallowedFailures } from "./metrics";
 
 /**
  * Record a deliberately swallowed failure (SRV-C-05).

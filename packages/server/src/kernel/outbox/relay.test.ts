@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { eventBus } from "../../platform/event-bus";
+import { eventBus } from "../runtime/event-bus";
 import type { OutboxRow, OutboxStore } from "./ports";
 import { createOutboxRelay } from "./relay";
 

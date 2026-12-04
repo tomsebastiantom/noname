@@ -1,4 +1,4 @@
-import { logRaw } from "./logger";
+import { logRaw } from "../../platform/logger";
 
 /**
  * Process lifecycle state, so the readiness endpoint can stop advertising this replica the moment

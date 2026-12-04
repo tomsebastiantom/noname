@@ -1,4 +1,4 @@
-﻿import { eventBus } from "./event-bus";
+﻿import { eventBus } from "../kernel/runtime/event-bus";
 
 export type DomainEvent = { name: string; data: unknown; timestamp: Date };
 

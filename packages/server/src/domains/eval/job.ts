@@ -18,8 +18,8 @@ import {
   reuseCachedRun,
 } from "@noname/eval";
 import { ServiceUnavailableError } from "../../kernel/errors/domain-error";
-import { recordEvalReuse } from "../../platform/metrics";
-import { zitadelIssuer } from "../../platform/zitadel-issuer";
+import { recordEvalReuse } from "../../kernel/runtime/metrics";
+import { zitadelIssuer } from "../../kernel/runtime/zitadel-issuer";
 import type { EvidenceService } from "../evidence/ports";
 import { recordGateDecision } from "./gate";
 import type { EvalResultStore } from "./ports";

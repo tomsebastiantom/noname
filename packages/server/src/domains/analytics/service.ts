@@ -1,5 +1,5 @@
 import type { Queue } from "bullmq";
-import { injectTraceCarrier } from "../../platform/bullmq-trace";
+import { injectTraceCarrier } from "../../kernel/runtime/bullmq-trace";
 import type { AnalyticsEventDTO, AnalyticsService, AnalyticsStorage } from "./ports";
 import { type AnalyticsJobData, analyticsIngestBatchSize, chunkAnalyticsEvents } from "./queue";
 

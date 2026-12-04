@@ -1,6 +1,6 @@
 import { PATIENT_RETRY_POLICY, toBullmqRetry } from "@noname/retry";
-import { closeBullmqQueue, getBullmqQueue } from "../../platform/bullmq-queue";
-import { BULLMQ_QUEUES } from "../../platform/bullmq-queues";
+import { closeBullmqQueue, getBullmqQueue } from "../../kernel/runtime/bullmq-queue";
+import { BULLMQ_QUEUES } from "../../kernel/runtime/bullmq-queues";
 import type { AnalyticsEventDTO } from "./ports";
 
 /**

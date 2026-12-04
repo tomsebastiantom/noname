@@ -28,7 +28,7 @@ import {
   queueNameFor,
 } from "../packages/server/src/domains/notifications/delivery/queue";
 import { commsContacts } from "../packages/server/src/domains/notifications/schema";
-import { getRedisConnection } from "../packages/server/src/platform/redis";
+import { getRedisConnection } from "../packages/server/src/kernel/runtime/redis";
 
 const PROVIDER_LATENCY_MS = 200;
 const ENQUEUE_P99_BUDGET_MS = 50;

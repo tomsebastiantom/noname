@@ -6,7 +6,7 @@ import type {
   TenantSettingsView,
 } from "../../../kernel/documents/ports";
 import { ValidationError } from "../../../kernel/errors/domain-error";
-import { eventBus } from "../../../platform/event-bus";
+import { eventBus } from "../../../kernel/runtime/event-bus";
 import { TenantSettingsEvents } from "../events";
 import { publishDocumentEvent } from "../publish-document-event";
 import { defaultTenantSettings } from "./tenant-defaults";

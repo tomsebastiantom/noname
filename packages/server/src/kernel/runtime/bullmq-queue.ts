@@ -1,5 +1,5 @@
 import { type JobsOptions, Queue } from "bullmq";
-import { logRaw } from "./logger";
+import { logRaw } from "../../platform/logger";
 import { getRedisConnection } from "./redis";
 
 const queues = new Map<string, Queue<unknown>>();

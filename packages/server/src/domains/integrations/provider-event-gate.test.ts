@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { eventBus } from "../../platform/event-bus";
+import { eventBus } from "../../kernel/runtime/event-bus";
 import { processProviderEventJob } from "./provider-event-worker";
 import type { ProviderForwardedEvent } from "./provider-events";
 

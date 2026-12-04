@@ -1,5 +1,5 @@
-import { closeBullmqQueue, getBullmqQueue } from "../../platform/bullmq-queue";
-import { BULLMQ_QUEUES } from "../../platform/bullmq-queues";
+import { closeBullmqQueue, getBullmqQueue } from "../../kernel/runtime/bullmq-queue";
+import { BULLMQ_QUEUES } from "../../kernel/runtime/bullmq-queues";
 
 export interface CatalogBuildJobData {
   buildId: string;

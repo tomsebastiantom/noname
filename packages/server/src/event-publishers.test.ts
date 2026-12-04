@@ -47,7 +47,7 @@ const CLASSIFIED: Record<string, "outbox" | "durable-row" | "exclusion"> = {
   // Infrastructure, not domain publishers: startup announcements, the aggregate-root flush helper the domains call, and the bus transport itself.
   "bootstrap.ts": "durable-row",
   "platform/aggregate-root.ts": "durable-row",
-  "platform/redis-fanout.ts": "durable-row",
+  "kernel/runtime/redis-fanout.ts": "durable-row",
 };
 
 function publishSites(): { file: string; domain: string }[] {

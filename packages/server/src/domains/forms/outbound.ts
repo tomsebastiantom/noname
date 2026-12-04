@@ -1,5 +1,5 @@
 import { identifyingAnswer } from "@noname/documents";
-import type { EventSubscriber } from "../../platform/event-bus";
+import type { EventSubscriber } from "../../kernel/runtime/event-bus";
 import type { NotifyInput } from "../notifications/ports";
 import type { WebhooksService } from "../webhooks/ports";
 import { FORM_SUBMITTED_ACTIVITY_TYPE, FORM_SUBMITTED_ACTIVITY_VERSION } from "./activity";

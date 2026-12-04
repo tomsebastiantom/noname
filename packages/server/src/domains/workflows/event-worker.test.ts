@@ -18,8 +18,8 @@ vi.mock("bullmq", () => ({
     }
   },
 }));
-vi.mock("../../platform/bullmq-workers", () => ({ registerBullmqWorker }));
-vi.mock("../../platform/redis", () => ({ getRedisConnection: () => ({}) }));
+vi.mock("../../kernel/runtime/bullmq-workers", () => ({ registerBullmqWorker }));
+vi.mock("../../kernel/runtime/redis", () => ({ getRedisConnection: () => ({}) }));
 vi.mock("../../platform/worker-runtime", () => ({
   workersEnabled: vi.fn(() => gate),
   workerConcurrency: () => 4,

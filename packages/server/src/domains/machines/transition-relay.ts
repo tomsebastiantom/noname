@@ -1,5 +1,5 @@
-import { eventBus } from "../../platform/event-bus";
-import { transitionRelayRepublished } from "../../platform/metrics";
+import { eventBus } from "../../kernel/runtime/event-bus";
+import { transitionRelayRepublished } from "../../kernel/runtime/metrics";
 import { createRelayLoop, positiveEnvMs } from "../../platform/relay/loop";
 import { MachineEvents } from "./events";
 import type { MachineStorage, PendingTransition } from "./ports";

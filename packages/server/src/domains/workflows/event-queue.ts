@@ -1,7 +1,7 @@
 import { PATIENT_RETRY_POLICY, toBullmqRetry } from "@noname/retry";
-import { getBullmqQueue } from "../../platform/bullmq-queue";
-import { BULLMQ_QUEUES } from "../../platform/bullmq-queues";
-import { injectTraceCarrier } from "../../platform/bullmq-trace";
+import { getBullmqQueue } from "../../kernel/runtime/bullmq-queue";
+import { BULLMQ_QUEUES } from "../../kernel/runtime/bullmq-queues";
+import { injectTraceCarrier } from "../../kernel/runtime/bullmq-trace";
 
 /** One event delivery. The route validates and answers 202; this is what the worker resolves waiting runs from. */
 export interface WorkflowAdvanceJob extends Record<string, unknown> {

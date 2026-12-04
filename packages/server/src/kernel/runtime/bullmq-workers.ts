@@ -1,4 +1,4 @@
-import { logRaw } from "./logger";
+import { logRaw } from "../../platform/logger";
 /**
  * Registry of the in-process BullMQ workers, so shutdown can drain them.
  *

@@ -1,5 +1,5 @@
 import Redis from "ioredis";
-import { getRedisConnection } from "../../../platform/redis";
+import { getRedisConnection } from "../../../kernel/runtime/redis";
 import type { BuildStatus } from "../ports";
 import type { CatalogBuildStore } from "./build-store";
 

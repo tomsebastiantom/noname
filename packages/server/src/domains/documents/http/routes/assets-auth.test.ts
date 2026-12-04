@@ -13,7 +13,7 @@ import { isAssetReadGrant } from "../../assets/access";
 import type { AssetBinaryStorage } from "../../assets/binary";
 import { createDocumentsRoutes } from "../api";
 
-vi.mock("../../../../platform/zitadel-project-id", () => ({
+vi.mock("../../../../kernel/runtime/zitadel-project-id", () => ({
   zitadelProjectIdOrNull: vi.fn(() => "proj-123"),
 }));
 

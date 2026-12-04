@@ -1,4 +1,4 @@
-import type { EventSubscriber } from "../../platform/event-bus";
+import type { EventSubscriber } from "../../kernel/runtime/event-bus";
 import { AgentEvents } from "../agent/events";
 import { MachineEvents } from "../machines/events";
 import { CommsEvents } from "../notifications/events";

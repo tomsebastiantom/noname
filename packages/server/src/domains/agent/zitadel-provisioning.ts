@@ -7,7 +7,7 @@ import {
   serviceAccountToken,
 } from "../../kernel/auth/zitadel-token";
 import { ServiceUnavailableError } from "../../kernel/errors/domain-error";
-import { recordAgentKeyRotation } from "../../platform/metrics";
+import { recordAgentKeyRotation } from "../../kernel/runtime/metrics";
 import type { AgentProvisionerPort, ZitadelAgentRow } from "./ports";
 
 /**

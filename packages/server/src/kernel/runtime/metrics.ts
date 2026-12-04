@@ -1,6 +1,6 @@
 import client from "prom-client";
+import { readinessOf } from "../../platform/readiness";
 import { isDraining } from "./lifecycle";
-import { readinessOf } from "./readiness";
 import { getRedisFanoutStatus } from "./redis-fanout-status";
 
 /**

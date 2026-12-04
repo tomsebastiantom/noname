@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { eventBus } from "../../platform/event-bus";
+import { eventBus } from "../../kernel/runtime/event-bus";
 import type { NotificationsStorage } from "./adapters/postgres";
 import { queueRenderedEmail } from "./outbound";
 

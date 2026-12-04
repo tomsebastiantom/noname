@@ -1,4 +1,4 @@
-import { eventBus } from "../../platform/event-bus";
+import { eventBus } from "../../kernel/runtime/event-bus";
 
 /**
  * The documents domain's only way to announce that something happened (SRV-C-03).

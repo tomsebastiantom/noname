@@ -1,6 +1,6 @@
-import { getBullmqQueue } from "../platform/bullmq-queue";
-import { BULLMQ_QUEUES } from "../platform/bullmq-queues";
-import { setQueueDepthCollector } from "../platform/metrics";
+import { getBullmqQueue } from "../kernel/runtime/bullmq-queue";
+import { BULLMQ_QUEUES } from "../kernel/runtime/bullmq-queues";
+import { setQueueDepthCollector } from "../kernel/runtime/metrics";
 import { noteSwallowed } from "../platform/swallowed";
 import { workersEnabled } from "../platform/worker-runtime";
 

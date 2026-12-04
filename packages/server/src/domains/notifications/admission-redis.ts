@@ -1,5 +1,5 @@
 import IORedis from "ioredis";
-import { getRedisCacheConnection } from "../../platform/redis";
+import { getRedisCacheConnection } from "../../kernel/runtime/redis";
 import type { Counter } from "./admission";
 import type { BreakerStore } from "./breaker";
 

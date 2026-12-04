@@ -178,7 +178,7 @@ describe("createIntegrationsService", () => {
   });
 
   it("normalizes a registered provider event and publishes it", async () => {
-    const { eventBus } = await import("../../platform/event-bus");
+    const { eventBus } = await import("../../kernel/runtime/event-bus");
     const publish = vi.spyOn(eventBus, "publish").mockResolvedValue();
     const enqueueProviderEvent = vi.fn(async () => undefined);
     const service = createIntegrationsService({

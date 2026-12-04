@@ -1,4 +1,4 @@
-import type { EventSubscriber } from "../../platform/event-bus";
+import type { EventSubscriber } from "../../kernel/runtime/event-bus";
 import type { SecretsService } from "../secrets/ports";
 import type { WebhooksStorage } from "./adapters/postgres";
 import { createWebhooksRoutes } from "./http/routes/inbound";

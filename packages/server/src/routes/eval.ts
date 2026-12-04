@@ -7,7 +7,7 @@ import type { Hono } from "hono";
 import { createEvalDomain } from "../domains/eval";
 import { createEvalResultStore } from "../domains/eval/adapters/redis-results";
 import { listProjectAuthorizations } from "../kernel/auth/zitadel/authorizations";
-import { zitadelProjectIdOrNull } from "../platform/zitadel-project-id";
+import { zitadelProjectIdOrNull } from "../kernel/runtime/zitadel-project-id";
 
 type EvalDeps = Parameters<typeof createEvalDomain>[0];
 

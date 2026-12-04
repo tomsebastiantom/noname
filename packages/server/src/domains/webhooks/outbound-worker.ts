@@ -1,11 +1,11 @@
 import { SpanStatusCode, trace } from "@opentelemetry/api";
 import { Worker } from "bullmq";
 import { ServiceUnavailableError } from "../../kernel/errors/domain-error";
-import { BULLMQ_QUEUES } from "../../platform/bullmq-queues";
-import { registerBullmqWorker } from "../../platform/bullmq-workers";
-import { eventBus } from "../../platform/event-bus";
-import { webhookDeliveryOutcomes } from "../../platform/metrics";
-import { getRedisConnection } from "../../platform/redis";
+import { BULLMQ_QUEUES } from "../../kernel/runtime/bullmq-queues";
+import { registerBullmqWorker } from "../../kernel/runtime/bullmq-workers";
+import { eventBus } from "../../kernel/runtime/event-bus";
+import { webhookDeliveryOutcomes } from "../../kernel/runtime/metrics";
+import { getRedisConnection } from "../../kernel/runtime/redis";
 import { signOutboundWebhook } from "../../platform/webhook-signing";
 import { workerConcurrency, workersEnabled } from "../../platform/worker-runtime";
 import type { SecretsService } from "../secrets/ports";

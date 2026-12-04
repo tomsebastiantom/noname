@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { eventBus } from "../../platform/event-bus";
+import { eventBus } from "../../kernel/runtime/event-bus";
 import { recordEvaluation, recordEvaluations } from "./evaluation";
 import { FlagEvents } from "./events";
 import type { EvaluationResult, FlagDTO, FlagEvaluationContext, FlagStorage } from "./ports";

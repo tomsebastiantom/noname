@@ -1,5 +1,5 @@
 import type { SSEStreamingApi } from "hono/streaming";
-import { createRedisFanout, type RedisFanout } from "./redis-fanout";
+import { createRedisFanout, type RedisFanout } from "../kernel/runtime/redis-fanout";
 import { noteSwallowed } from "./swallowed";
 
 const CHANNEL = "noname:sse";
