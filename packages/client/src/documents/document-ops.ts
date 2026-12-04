@@ -1,3 +1,4 @@
+import { documentOpRouteTable } from "@noname/contracts";
 import { apiFetch, unwrapData } from "../lib/api";
 import { clientOpHeaders } from "../lib/client-op";
 import type { DocumentOpPayload } from "./document-op-types";
@@ -35,7 +36,7 @@ export async function listDocumentOps(
     params.set("limit", String(opts.limit));
   }
   const query = params.toString();
-  const path = `/api/documents/document/${documentId}/ops${query ? `?${query}` : ""}`;
+  const path = `${documentOpRouteTable.documentOps.path.replace(":id", encodeURIComponent(documentId))}${query ? `?${query}` : ""}`;
   const response = await apiFetch<{ data?: DocumentOpsResponse }>(path);
   return unwrapData(response);
 }
