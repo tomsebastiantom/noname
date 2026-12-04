@@ -3,6 +3,48 @@ import { describe, expect, it } from "vitest";
 import { ValidationError } from "../../../kernel/errors/domain-error";
 import { createDocumentsService } from "../service";
 import { ASSET_ID, CATEGORY_ID, documentRow, mockStorage, ORG } from "../test-helpers";
+import { contentValidator } from "../validation/validator";
+import { createContentService } from "./content.service";
+
+describe("content write hook and op history (SRV-ID-04)", () => {
+  it("records the op patch from the persisted data, not the incoming payload", async () => {
+    // The live proof found this: a hook that sanitises \`data\` but not the recorded patch leaves the secret in history for ever.
+    const recorded: Array<{ payload: unknown }> = [];
+    const storage = {
+      getTenantSettings: async () => ({ locales: ["en"], defaultLocale: "en" }),
+      findContentTypeByName: async () => ({ schema: { fields: [] } }),
+      createDocument: async (row: { data: Record<string, unknown> }) => ({ id: "doc-1", ...row }),
+      recordDocumentOp: async (op: { payload: unknown }) => {
+        recorded.push(op);
+      },
+      findDocuments: async () => [],
+      listDocuments: async () => [],
+    };
+    const service = createContentService(storage as never, contentValidator, {
+      beforePersist: async (_orgId, _type, data) => ({ ...data, secretRef: "auth_provider/x" }),
+    });
+
+    await service.create(
+      "org-1",
+      "auth_provider",
+      { name: "P", client_secret: "s3cret" },
+      {
+        audit: {
+          actorId: "u1",
+          actorType: "user",
+          onBehalfOf: null,
+          taskId: null,
+          clientId: null,
+          clientSeq: null,
+        },
+      },
+    );
+
+    const patch = JSON.stringify(recorded[0]?.payload ?? {});
+    expect(patch).not.toContain("s3cret");
+    expect(patch).toContain("secretRef");
+  });
+});
 
 describe("content.create — document ref validation", () => {
   const docs = {

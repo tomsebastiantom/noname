@@ -102,7 +102,7 @@ export function createContentService(
           documentId: saved.id,
           operation: "create",
           audit,
-          payload: buildDataPatchPayload(undefined, builtData),
+          payload: buildDataPatchPayload(undefined, persistedData),
         });
       }
       return saved;
@@ -181,7 +181,7 @@ export function createContentService(
           audit,
           payload: buildDataPatchPayload(
             existing.data as Record<string, unknown>,
-            builtData,
+            persistedData,
             existing.updatedAt.toISOString(),
           ),
           clientId: opts?.clientId,
