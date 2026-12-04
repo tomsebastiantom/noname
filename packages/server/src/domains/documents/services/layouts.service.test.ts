@@ -14,12 +14,13 @@ describe("createLayoutService update If-Match", () => {
     };
     layout.updatedAt = new Date("2026-08-05T12:00:00.000Z");
 
+    // Typed to the slice the service declares, so a wider dependency would fail here instead of being absorbed by `as never`.
     const storage = {
       findDocumentById: vi.fn(async () => layout),
       updateDocument: vi.fn(),
-    };
+    } as unknown as Parameters<typeof createLayoutService>[0];
 
-    const service = createLayoutService(storage as never);
+    const service = createLayoutService(storage);
 
     await expect(
       service.update(

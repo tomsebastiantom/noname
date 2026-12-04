@@ -1,9 +1,9 @@
-import type { DocumentDTO, DocumentStorage } from "../../../kernel/documents/ports";
+import type { DocumentDTO, DocumentRowStore } from "../../../kernel/documents/ports";
 import { NotFoundError } from "../../../kernel/errors/domain-error";
 import { isPublished } from "../shared/document-status";
 
 export async function requireAssetDocument(
-  storage: DocumentStorage,
+  storage: DocumentRowStore,
   orgId: string,
   documentId: string,
 ): Promise<DocumentDTO> {
@@ -15,7 +15,7 @@ export async function requireAssetDocument(
 }
 
 export async function requireLayoutDocument(
-  storage: DocumentStorage,
+  storage: DocumentRowStore,
   documentId: string,
   // Required, not optional: an omitted org used to skip the tenant check
   // entirely, which is worse than no check because it reads as guarded.
@@ -29,7 +29,7 @@ export async function requireLayoutDocument(
 }
 
 export async function requirePublishedLayout(
-  storage: DocumentStorage,
+  storage: DocumentRowStore,
   orgId: string,
   templateName: string,
   segment = "default",
@@ -42,7 +42,7 @@ export async function requirePublishedLayout(
 }
 
 export async function requireContentEntry(
-  storage: DocumentStorage,
+  storage: DocumentRowStore,
   orgId: string,
   type: string,
   documentId: string,

@@ -7,7 +7,9 @@ import {
 } from "../../../kernel/documents/document-op-payload";
 import type {
   DocumentDTO,
-  DocumentStorage,
+  DocumentOpLog,
+  DocumentRowStore,
+  DocumentVersionHistory,
   LayoutDocumentService,
   LayoutDTO,
   ResolvedLayout,
@@ -29,7 +31,10 @@ import {
   validateTemplateName,
 } from "./layout-helpers";
 
-export function createLayoutService(storage: DocumentStorage): LayoutDocumentService {
+/** The stores layouts actually read and write: the polymorphic row, the version history every publish appends to, and the op log (SRV-CX-02 increment 3). */
+type LayoutStores = DocumentRowStore & DocumentVersionHistory & DocumentOpLog;
+
+export function createLayoutService(storage: LayoutStores): LayoutDocumentService {
   return {
     async create(orgId, input) {
       validateTemplateName(input.templateName);
