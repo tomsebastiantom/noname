@@ -2,7 +2,6 @@
   "packages/client/src/auth/auth-settings.ts": 3,
   "packages/client/src/auth/config.ts": 1,
   "packages/client/src/auth/idp-login.ts": 2,
-  "packages/client/src/auth/notifications-settings.ts": 3,
   "packages/client/src/auth/org.ts": 1,
   "packages/client/src/core/actions/audiences.ts": 1,
   "packages/client/src/core/actions/auth.ts": 1,
@@ -12,7 +11,6 @@
   "packages/client/src/data/login-branding.ts": 1,
   "packages/client/src/data/session-replay.ts": 1,
   "packages/client/src/documents/document-ops.ts": 1,
-  "packages/client/src/documents/layout-entries.ts": 3,
   "packages/client/src/editor/collab/collab-api.ts": 2,
   "packages/client/src/editor/editor-prefs-api.ts": 2,
   "packages/client/src/lib/api.ts": 6

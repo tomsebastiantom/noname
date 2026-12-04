@@ -9,7 +9,7 @@ import {
   notificationRoutes,
   notificationRouteTable,
 } from "@noname/contracts";
-import { apiFetch, apiFetchDataParsed } from "../lib/api";
+import { apiFetchDataParsed, apiFetchVoid } from "../lib/api";
 
 export type {
   NotificationCategoryPrefsDto as NotificationCategoryPrefs,
@@ -121,24 +121,23 @@ export async function loadCommsObserveReport(): Promise<CommsObserveReport> {
 }
 
 export async function withdrawCommsConsent(contactId: string): Promise<void> {
-  await apiFetch(
-    `/api/notifications/contacts/${encodeURIComponent(contactId)}/withdraw-marketing`,
+  await apiFetchVoid(
+    notificationRouteTable.withdrawMarketingConsent.path.replace(
+      ":id",
+      encodeURIComponent(contactId),
+    ),
     { method: "POST" },
   );
 }
 
 export async function deleteCommsContact(contactId: string): Promise<void> {
-  await apiFetch(`/api/notifications/contacts/${encodeURIComponent(contactId)}`, {
-    method: "DELETE",
-  });
+  await apiFetchVoid(
+    notificationRouteTable.deleteContact.path.replace(":id", encodeURIComponent(contactId)),
+    { method: "DELETE" },
+  );
 }
 
-export interface CommsContactDecision {
-  ok: boolean;
-  reason: string | null;
-  channel: string;
-  purpose: string;
-}
+export type CommsContactDecision = import("@noname/contracts").NotificationContactDecisionDto;
 
 export async function explainCommsContact(input: {
   contactId: string;
@@ -146,11 +145,8 @@ export async function explainCommsContact(input: {
   purpose: string;
 }): Promise<CommsContactDecision> {
   const params = new URLSearchParams({ channel: input.channel, purpose: input.purpose });
-  const body = await apiFetch<{ data?: CommsContactDecision }>(
-    `/api/notifications/contacts/${encodeURIComponent(input.contactId)}/decision?${params.toString()}`,
+  return apiFetchDataParsed(
+    `${notificationRouteTable.contactDecision.path.replace(":id", encodeURIComponent(input.contactId))}?${params.toString()}`,
+    notificationRouteTable.contactDecision.response,
   );
-  if (!body.data) {
-    throw new Error("Decision unavailable");
-  }
-  return body.data;
 }
