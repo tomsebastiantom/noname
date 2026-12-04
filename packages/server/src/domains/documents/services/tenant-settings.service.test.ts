@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
-  DocumentStorage,
   TenantSettingsDTO,
+  TenantSettingsStore,
   TenantSettingsUpsert,
 } from "../../../kernel/documents/ports";
 import { eventBus } from "../../../kernel/runtime/event-bus";
@@ -44,11 +44,13 @@ function makeStorage(initial: TenantSettingsDTO | null) {
     current = { id: "ts-1", orgId, ...data, publishableKey: data.publishableKey ?? null };
     return current;
   });
-  const storage = {
+  // Four methods, typed as the store: no cast, so a change to TenantSettingsStore's shape fails here instead of silently widening the fake.
+  const storage: TenantSettingsStore = {
     getTenantSettings,
     upsertTenantSettings,
     findOrgIdByStoreSlug: vi.fn(async () => null),
-  } as unknown as DocumentStorage;
+    findOrgIdByOAuthConnectionId: vi.fn(async () => null),
+  };
   return { storage, getTenantSettings, upsertTenantSettings };
 }
 

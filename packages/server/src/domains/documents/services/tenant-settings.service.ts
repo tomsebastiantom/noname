@@ -1,8 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import { assertValidStoreSlug, normalizeStoreSlug } from "@noname/shared";
 import type {
-  DocumentStorage,
   TenantSettingsService,
+  TenantSettingsStore,
   TenantSettingsView,
 } from "../../../kernel/documents/ports";
 import { ValidationError } from "../../../kernel/errors/domain-error";
@@ -107,7 +107,13 @@ export function resetTenantSettingsCacheForTests(): void {
   moduleState.invalidationWired = false;
 }
 
-export function createTenantSettingsService(storage: DocumentStorage): TenantSettingsService {
+/**
+ * Tenant settings, typed against `TenantSettingsStore` alone (SRV-CX-02 increment 2).
+ *
+ * This service reads exactly those four methods and nothing else, so it is the first consumer to stop depending on the 34-method composite. The composite still
+ * satisfies the store, which is why no call site changed: narrowing is additive until a fake or a test wants to supply only what it uses.
+ */
+export function createTenantSettingsService(storage: TenantSettingsStore): TenantSettingsService {
   wireInvalidation();
 
   return {
