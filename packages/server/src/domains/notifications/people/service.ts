@@ -38,6 +38,9 @@ export function createPeopleModule(deps: PeopleDeps) {
   });
 
   return {
+    // Everything consentOps exposes keeps its name; the one deliberate rename is spelled out instead of hidden behind a forwarding method.
+    ...consentOps,
+    explainContact: consentOps.explain,
     /** The People page row: reachability and permission, never the whole contact. */
     async listContacts(orgId: string, query?: { limit?: number }) {
       const rows = await storage.listContacts(orgId, query?.limit ?? 50);
@@ -60,27 +63,8 @@ export function createPeopleModule(deps: PeopleDeps) {
       );
     },
 
-    // The consent operations live in their own module; this is the one-line surface.
-    explainContact(
-      orgId: string,
-      contactId: string,
-      query: Parameters<typeof consentOps.explain>[2],
-    ) {
-      return consentOps.explain(orgId, contactId, query);
-    },
-
-    observeReport(orgId: string) {
-      return consentOps.observeReport(orgId);
-    },
-
-    withdrawMarketingConsent(orgId: string, contactId: string) {
-      return consentOps.withdrawMarketingConsent(orgId, contactId);
-    },
-
-    deleteContact(orgId: string, contactId: string) {
-      return consentOps.deleteContact(orgId, contactId);
-    },
-
+    // The consent operations are spread in whole (below) rather than re-delegated one by one: a facade that forwards four calls adds a hop and a place for the
+    // signature to drift, which is the exact Middle Man the review flagged.
     /** Device registration (RFC-COMMS-002 §4). Idempotent; a token moves to whichever user last claimed it. */
     async registerDevice(
       orgId: string,

@@ -234,6 +234,13 @@
       "overrideReason": "Owner instruction 2026-12-04: fix all issues.",
       "decision": "Split DocumentStorage by aggregate into type-scoped repositories, keeping DocumentStorage as a composite so no call site changes at once, then shrink it.",
       "reason": "One repository per aggregate (Spring Data, Rails); a 30-method port forces every test fake to stub methods the test never calls."
+    },
+    {
+      "id": "SRV-CM-05-module-count",
+      "date": "2026-12-04",
+      "decision": "The notifications split has five modules, not the four §8 named: broadcast/, template/, message/, delivery/ and people/.",
+      "reason": "Reaching the decided facade under 150 lines needed people/ for the contacts/devices/preferences/consent surface (RFC-COMMS-001 §4.6). Folding it into contacts.ts would have mixed pure normalisers with a service module. Recorded rather than left as unremarked drift.",
+      "supersedes": "OWNER-DECISIONS.md §8 module list (module count only; the boundary-untouched part is unchanged)"
     }
   ],
   "standingPolicy": {
