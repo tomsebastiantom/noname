@@ -1,4 +1,8 @@
-import type { MachineDefinition, ProviderEventMapping } from "@noname/contracts";
+import type {
+  IntegrationOperationCaller,
+  MachineDefinition,
+  ProviderEventMapping,
+} from "@noname/contracts";
 import { z } from "zod";
 import {
   COMMERCE_ORDER_PAID_ACTIVITY_V1,
@@ -52,18 +56,18 @@ type CommerceMachines = {
   ): Promise<boolean>;
 };
 
-type ProviderProxy = <T = unknown>(input: {
-  orgId: string;
-  integrationId: string;
-  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
-  endpoint: string;
-  data?: unknown;
-  headers?: Record<string, string>;
-}) => Promise<T>;
-
+/**
+ * The commerce vertical reaches providers only through named operations (SRV-CM-12, §J): no method, no endpoint, no provider-supplied path.
+ *
+ * The raw proxy this replaced let the adapter — and therefore any caller of it — pick the provider's URL; the binding owns that now, and the type here cannot express one.
+ */
 type CommerceIntegrations = {
-  proxyProvider: ProviderProxy;
+  call: IntegrationOperationCaller;
 };
+
+/** The provider response fields the commerce flow needs; a narrower read than the whole Stripe object. */
+const checkoutSessionResult = z.object({ id: z.string(), url: z.string() });
+const refundResult = z.object({ id: z.string(), status: z.string().optional() });
 
 type CommerceCatalog = {
   findByType(
@@ -90,26 +94,27 @@ export interface CheckoutSessionResult {
 export interface CheckoutProviderAdapter {
   createSession(
     request: CheckoutSessionRequest,
-    proxy: ProviderProxy,
+    integrations: CommerceIntegrations,
   ): Promise<CheckoutSessionResult>;
 }
 
 export function createStripeCheckoutAdapter(): CheckoutProviderAdapter {
   return {
-    async createSession(request, proxy) {
-      const result = await proxy<{ id?: string; url?: string }>({
-        orgId: request.orgId,
-        integrationId: request.integrationId,
-        method: "POST",
-        endpoint: "/v1/checkout/sessions",
-        headers: {
-          "Content-Type": "application/x-www-form-urlencoded",
-          "Idempotency-Key": request.idempotencyKey,
-        },
-        data: encodeStripeCheckoutForm(request),
+    async createSession(request, integrations) {
+      // One call: the binding builds the form, the schema bounds the money, and the provider path never appears here.
+      const raw = await integrations.call(request.orgId, "checkout.create", {
+        amountMinor: request.amount,
+        currency: request.currency,
+        machineInstanceId: request.machineInstanceId,
+        orderRef: readString(request.metadata.orderRef) ?? request.machineInstanceId,
+        successUrl: readString(request.metadata.successUrl) || undefined,
+        cancelUrl: readString(request.metadata.cancelUrl) || undefined,
+        metadata: request.metadata,
+        idempotencyKey: request.idempotencyKey,
       });
-      if (!result.id || !result.url) throw new Error("Stripe returned an invalid checkout session");
-      return { externalCheckoutId: result.id, redirectUrl: result.url };
+      const parsed = checkoutSessionResult.safeParse(raw);
+      if (!parsed.success) throw new Error("Stripe returned an invalid checkout session");
+      return { externalCheckoutId: parsed.data.id, redirectUrl: parsed.data.url };
     },
   };
 }
@@ -141,32 +146,22 @@ export interface RefundResult {
 }
 
 export interface RefundProviderAdapter {
-  createRefund(request: RefundRequest, proxy: ProviderProxy): Promise<RefundResult>;
+  createRefund(request: RefundRequest, integrations: CommerceIntegrations): Promise<RefundResult>;
 }
 
 export function createStripeRefundAdapter(): RefundProviderAdapter {
   return {
-    async createRefund(request, proxy) {
-      const form = new URLSearchParams({ payment_intent: request.paymentReference });
-      if (request.amountMinor !== undefined) form.set("amount", String(request.amountMinor));
-      // Correlation metadata: the refund event must be attributable to this machine
-      // instance, otherwise it cannot be applied to the right order.
-      form.set("metadata[machineInstanceId]", request.machineInstanceId);
-      form.set("metadata[orderRef]", request.orderRef);
-
-      const result = await proxy<{ id?: string; status?: string }>({
-        orgId: request.orgId,
-        integrationId: request.integrationId,
-        method: "POST",
-        endpoint: "/v1/refunds",
-        headers: {
-          "Content-Type": "application/x-www-form-urlencoded",
-          "Idempotency-Key": request.idempotencyKey,
-        },
-        data: form.toString(),
+    async createRefund(request, integrations) {
+      // Correlation metadata travels as the operation's own fields: the binding decides how the provider wants them.
+      const raw = await integrations.call(request.orgId, "refund.create", {
+        paymentReference: request.paymentReference,
+        amountMinor: request.amountMinor,
+        orderRef: request.orderRef,
+        idempotencyKey: request.idempotencyKey,
       });
-      if (!result.id) throw new Error("Stripe returned an invalid refund");
-      return { refundReference: result.id, status: readString(result.status) ?? "pending" };
+      const parsed = refundResult.safeParse(raw);
+      if (!parsed.success) throw new Error("Stripe returned an invalid refund");
+      return { refundReference: parsed.data.id, status: parsed.data.status ?? "pending" };
     },
   };
 }
@@ -640,7 +635,7 @@ function readOrderSnapshot(value: unknown): CheckoutSnapshot | null {
   return read.ok ? read.snapshot : null;
 }
 
-function encodeStripeCheckoutForm(request: CheckoutSessionRequest): string {
+function _encodeStripeCheckoutForm(request: CheckoutSessionRequest): string {
   const values = new URLSearchParams({
     mode: "payment",
     success_url: request.metadata.successUrl ?? "",
@@ -956,7 +951,7 @@ export function createCommerceCapabilities(deps: {
           idempotencyKey: operationKey,
           metadata: { ...input.metadata, machineInstanceId: instance.id, orderRef },
         },
-        deps.integrations.proxyProvider,
+        deps.integrations,
       );
 
       await deps.machines.transition(
@@ -1186,7 +1181,7 @@ export function createCommerceCapabilities(deps: {
             machineInstanceId: instance.id,
             orderRef,
           },
-          deps.integrations.proxyProvider,
+          deps.integrations,
         );
       } catch (cause) {
         // The provider call fails ambiguously (timeout, 5xx, a body we cannot parse): it may have

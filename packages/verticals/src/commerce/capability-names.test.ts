@@ -21,7 +21,7 @@ const contribution = createCommerceContribution({
       throw new Error("not used by these assertions");
     },
   },
-  integrations: { proxyProvider: async () => ({}) } as never,
+  integrations: { call: async () => ({}) } as never,
 });
 
 describe("commerce capability names", () => {

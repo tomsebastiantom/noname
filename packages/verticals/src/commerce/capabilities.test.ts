@@ -1,3 +1,5 @@
+type CallOperation = (orgId: string, operationId: string, input: unknown) => Promise<unknown>;
+
 import { describe, expect, it, vi } from "vitest";
 import {
   createCommerceCapabilities,
@@ -50,7 +52,7 @@ describe("commerce checkout capability", () => {
         getInstance: async () => cart,
         transition,
       },
-      integrations: { proxyProvider: proxy },
+      integrations: { call: proxy },
       catalog: {
         findByType: async () => [
           {
@@ -72,10 +74,14 @@ describe("commerce checkout capability", () => {
       externalCheckoutId: "cs_1",
       redirectUrl: "https://checkout.test/cs_1",
     });
-    const proxyInput = (proxyMock.mock.calls[0] as unknown[])[0] as { data?: string };
-    expect(
-      new URLSearchParams(proxyInput.data ?? "").get("line_items[0][price_data][unit_amount]"),
-    ).toBe("2500");
+    // The adapter names the operation and hands over minor units; the form encoding is the binding's test.
+    const [, operationId, callInput] = proxyMock.mock.calls[0] as unknown as [
+      string,
+      string,
+      { amountMinor?: number },
+    ];
+    expect(operationId).toBe("checkout.create");
+    expect(callInput.amountMinor).toBe(2500);
     expect(transition).toHaveBeenCalledTimes(2);
     expect(transition).toHaveBeenNthCalledWith(
       1,
@@ -119,10 +125,13 @@ describe("commerce checkout capability", () => {
       }),
       2,
     );
-    const providerInput = (proxyMock.mock.calls[0] as unknown[])[0] as {
-      headers?: Record<string, string>;
-    };
-    expect(providerInput.headers?.["Idempotency-Key"]).toBe(`commerce-checkout:${instanceId}:1`);
+    const [, checkoutOperation, checkoutInput] = proxyMock.mock.calls[0] as unknown as [
+      string,
+      string,
+      { idempotencyKey?: string },
+    ];
+    expect(checkoutOperation).toBe("checkout.create");
+    expect(checkoutInput.idempotencyKey).toBe(`commerce-checkout:${instanceId}:1`);
   });
 
   it("reserves once under concurrent capability keys before creating a provider session", async () => {
@@ -171,7 +180,7 @@ describe("commerce checkout capability", () => {
         transition,
       },
       integrations: {
-        proxyProvider: proxy as unknown as <T = unknown>(input: unknown) => Promise<T>,
+        call: proxy as unknown as CallOperation,
       },
       catalog: {
         findByType: async () => {
@@ -240,7 +249,7 @@ describe("commerce checkout capability", () => {
         transition,
       },
       integrations: {
-        proxyProvider: proxy as unknown as <T = unknown>(input: unknown) => Promise<T>,
+        call: proxy as unknown as CallOperation,
       },
       catalog: { findByType: async () => [{ data: { id: "p1", price: 12.5, currency: "USD" } }] },
       checkoutProviders: { stripe: createStripeCheckoutAdapter() },
@@ -285,7 +294,7 @@ describe("commerce checkout capability", () => {
           transition: vi.fn(async () => cart),
         },
         integrations: {
-          proxyProvider: proxy as unknown as <T = unknown>(input: unknown) => Promise<T>,
+          call: proxy as unknown as CallOperation,
         },
         catalog: { findByType: async () => products as Array<{ data: Record<string, unknown> }> },
         checkoutProviders: { stripe: createStripeCheckoutAdapter() },
@@ -353,7 +362,7 @@ describe("commerce order capabilities", () => {
         transition: vi.fn(async () => paid),
         searchInstances,
       },
-      integrations: { proxyProvider: async <T>() => ({}) as T },
+      integrations: { call: async <T>() => ({}) as T },
       checkoutProviders: { stripe: createStripeCheckoutAdapter() },
     });
 
@@ -433,7 +442,7 @@ describe("commerce order capabilities", () => {
         searchInstances: async () => ({ items: [], nextCursor: null }),
         replayPersistedTransition,
       },
-      integrations: { proxyProvider: async <T>() => ({}) as T },
+      integrations: { call: async <T>() => ({}) as T },
       checkoutProviders: { stripe: createStripeCheckoutAdapter() },
     });
     const context = {
@@ -511,7 +520,7 @@ describe("commerce order capabilities", () => {
         getInstance: async () => paid,
         transition: vi.fn(async () => paid),
       },
-      integrations: { proxyProvider: async <T>() => ({}) as T },
+      integrations: { call: async <T>() => ({}) as T },
       checkoutProviders: { stripe: createStripeCheckoutAdapter() },
       evidence,
     });
@@ -541,7 +550,7 @@ describe("commerce order capabilities", () => {
         transition: vi.fn(async () => null as never),
         searchInstances: async () => ({ items: [], nextCursor: null }),
       },
-      integrations: { proxyProvider: async <T>() => ({}) as T },
+      integrations: { call: async <T>() => ({}) as T },
     });
 
     expect(contribution.capabilities["commerce.orders.search"]).toMatchObject({
@@ -716,7 +725,7 @@ describe("commerce provider event mappings", () => {
     const capabilities = createCommerceCapabilities({
       machines: { getInstance: async () => cart, transition },
       integrations: {
-        proxyProvider: vi.fn(async () => ({
+        call: vi.fn(async () => ({
           id: "cs_1",
           url: "https://checkout.test/cs_1",
         })) as never,

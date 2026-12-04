@@ -75,3 +75,14 @@ export function operationSchema(id: string): z.ZodTypeAny | undefined {
     ? commerceOperations[id as CommerceOperationId].input
     : undefined;
 }
+
+/**
+ * How a caller reaches an operation (SRV-CM-12): the only transport-shaped thing a vertical ever sees.
+ *
+ * A vertical cannot import the server, so this type is the seam: the integrations service implements it, the commerce adapters consume it, and neither learns the other's internals.
+ */
+export type IntegrationOperationCaller = (
+  orgId: string,
+  operationId: string,
+  input: unknown,
+) => Promise<unknown>;

@@ -83,7 +83,7 @@ function harness(
 
   const capabilities = createCommerceCapabilities({
     machines: { getInstance: async () => current, transition },
-    integrations: { proxyProvider: (async () => ({})) as never },
+    integrations: { call: (async () => ({})) as never },
     checkoutProviders: {},
     ...(refundProviders ? { refundProviders } : {}),
   });
@@ -289,20 +289,23 @@ describe("Stripe refund adapter", () => {
         machineInstanceId: ORDER_ID,
         orderRef: "order:test",
       },
-      proxy as never,
+      { call: proxy } as never,
     );
 
     expect(result).toEqual({ refundReference: "re_9", status: "succeeded" });
-    const call = proxy.mock.calls[0]?.[0] as unknown as {
-      endpoint: string;
-      headers: Record<string, string>;
-      data: string;
-    };
-    expect(call.endpoint).toBe("/v1/refunds");
-    expect(call.headers["Idempotency-Key"]).toBe("commerce-refund:order:1");
-    expect(call.data).toContain("payment_intent=pi_123");
-    expect(call.data).toContain("amount=1299");
-    expect(call.data).toContain(`metadata%5BmachineInstanceId%5D=${ORDER_ID}`);
+    // The adapter names an operation; the endpoint and the form are the binding's business.
+    const [, operationId, input] = proxy.mock.calls[0] as unknown as [
+      string,
+      string,
+      Record<string, unknown>,
+    ];
+    expect(operationId).toBe("refund.create");
+    expect(input).toMatchObject({
+      paymentReference: "pi_123",
+      amountMinor: 1299,
+      orderRef: "order:test",
+      idempotencyKey: "commerce-refund:order:1",
+    });
   });
 
   it("rejects an invalid provider response rather than reporting success", async () => {

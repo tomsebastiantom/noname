@@ -49,7 +49,7 @@ export function bindingFor(provider: string, operationId: string): ProviderBindi
 export interface CallOperationOAuthPort {
   isConfigured(): boolean;
   listIntegrations(): Promise<Array<{ integrationId: string; connected?: boolean }>>;
-  proxyProvider(input: {
+  proxy(input: {
     orgId: string;
     integrationId: string;
     method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -119,7 +119,7 @@ export async function callOperation(
 
   const values = parsed.data as Record<string, unknown>;
   const endpoint = fillBindingPath(binding, values);
-  return deps.oauth.proxyProvider({
+  return deps.oauth.proxy({
     orgId,
     integrationId: connection.integrationId,
     method: binding.method,

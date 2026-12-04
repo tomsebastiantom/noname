@@ -6,15 +6,15 @@ import { bindingFor, callOperation, providersForOperation } from "./call";
  * §J step 5, the behavioural half (SRV-CM-12): the five cases the plan names, against fakes — no network, no tenant settings, no Nango.
  */
 const oauth = (options: { connected?: boolean } = {}) => {
-  const proxyProvider = vi.fn(async () => ({ id: "cs_1" }));
+  const proxy = vi.fn(async () => ({ id: "cs_1" }));
   const port = {
     isConfigured: () => true,
     listIntegrations: async () => [
       { integrationId: "stripe", connected: options.connected !== false, displayName: "Stripe" },
     ],
-    proxyProvider,
+    proxy,
   } as unknown as CallOperationOAuthPort;
-  return { port, proxyProvider };
+  return { port, proxy };
 };
 
 const deps = (port: CallOperationOAuthPort, enabled: string[] = ["stripe"]) => ({
@@ -65,10 +65,10 @@ describe("integrations.call (SRV-CM-12 §J)", () => {
   });
 
   it("builds the request from the binding and never from the caller", async () => {
-    const { port, proxyProvider } = oauth();
+    const { port, proxy } = oauth();
     await callOperation(deps(port), "org-1", "checkout.read", { sessionId: "cs/1" });
 
-    expect(proxyProvider).toHaveBeenCalledWith({
+    expect(proxy).toHaveBeenCalledWith({
       orgId: "org-1",
       integrationId: "stripe",
       method: "GET",
@@ -80,7 +80,7 @@ describe("integrations.call (SRV-CM-12 §J)", () => {
   });
 
   it("cannot be given a path or a provider by the caller", async () => {
-    const { port, proxyProvider } = oauth();
+    const { port, proxy } = oauth();
     // The input carries an extra field; the schema strips it, so it never reaches the endpoint.
     await callOperation(deps(port), "org-1", "checkout.read", {
       sessionId: "cs_1",
@@ -88,7 +88,7 @@ describe("integrations.call (SRV-CM-12 §J)", () => {
       integrationId: "attacker",
     });
 
-    const call = (proxyProvider.mock.calls[0] as unknown as [Record<string, unknown>])[0]!;
+    const call = (proxy.mock.calls[0] as unknown as [Record<string, unknown>])[0]!;
     expect(call.endpoint).toBe("/v1/checkout/sessions/cs_1");
     expect(call.integrationId).toBe("stripe");
   });

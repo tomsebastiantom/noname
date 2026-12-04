@@ -39,7 +39,7 @@ function capabilitiesFor(state: string) {
   };
   const capabilities = createCommerceCapabilities({
     machines: { getInstance: async () => instance, searchInstances: searchSpy },
-    integrations: { proxyProvider: (async () => ({})) as never },
+    integrations: { call: (async () => ({})) as never },
     catalog: { findByType: async () => [] },
   } as never);
   return { capabilities, searchSpy };

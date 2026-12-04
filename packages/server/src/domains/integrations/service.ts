@@ -22,7 +22,7 @@ import { getProviderEventQueue } from "./provider-event-queue";
 import type { ProviderEventReceiptStore } from "./provider-event-receipts";
 import { readProviderEventTime } from "./provider-event-time";
 import type { ProviderEventMapping, ProviderForwardedEvent } from "./provider-events";
-import { proxyEndpointPath, proxyHeaders } from "./proxy-guard";
+import { proxyEndpointPath } from "./proxy-guard";
 
 function normalizeProvider(value: string | undefined): LlmProviderName {
   return value === "anthropic" ? "anthropic" : "openai";
@@ -385,7 +385,7 @@ export function createIntegrationsService(deps: {
      */
     async call(orgId, operationId, input) {
       // The operation module owns validation, provider selection and request building. This wrapper supplies the connection the tenant has, resolved the same way
-      // `proxyProvider` below does — one lookup, one credential path.
+      // `proxy` below does — one lookup, one credential path.
       const settings = await tenantSettings.get(orgId);
       const connections = readOAuthConnectionMap(settings.integrations);
       return callOperation(
@@ -400,7 +400,7 @@ export function createIntegrationsService(deps: {
                       connected: Boolean(entry?.connectionId),
                     })),
                   ),
-                proxyProvider: async (request) => {
+                proxy: async (request) => {
                   const connectionId = connections[request.integrationId]?.connectionId;
                   if (!connectionId) throw new NotFoundError("Connection", request.integrationId);
                   return oauth!.proxy({
@@ -422,38 +422,6 @@ export function createIntegrationsService(deps: {
         operationId,
         input,
       );
-    },
-
-    async proxyProvider<T = unknown>(input: {
-      orgId: string;
-      integrationId: string;
-      method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
-      endpoint: string;
-      data?: unknown;
-      params?: Record<string, string>;
-      headers?: Record<string, string>;
-    }): Promise<T> {
-      if (!oauth?.isConfigured()) {
-        throw new ServiceUnavailableError("OAuth integrations are not configured");
-      }
-
-      const id = parseIntegrationId(input.integrationId);
-      const settings = await tenantSettings.get(input.orgId);
-      const connectionId = readOAuthConnectionMap(settings.integrations)[id]?.connectionId;
-      if (!connectionId) {
-        throw new NotFoundError("Connection", id);
-      }
-
-      // The endpoint is a path on the provider; headers that retarget the transport are dropped.
-      return oauth.proxy<T>({
-        integrationId: id,
-        connectionId,
-        method: input.method,
-        endpoint: proxyEndpointPath(input.endpoint),
-        data: input.data,
-        params: input.params,
-        headers: proxyHeaders(input.headers),
-      });
     },
   };
 }

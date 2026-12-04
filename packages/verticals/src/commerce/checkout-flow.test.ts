@@ -59,8 +59,7 @@ describe("commerce checkout flow contract", () => {
         transition,
       },
       integrations: {
-        proxyProvider: async <T>() =>
-          ({ id: "cs_flow", url: "https://checkout.test/cs_flow" }) as T,
+        call: async <T>() => ({ id: "cs_flow", url: "https://checkout.test/cs_flow" }) as T,
       },
       catalog: {
         findByType: async () => [

@@ -120,16 +120,7 @@ export interface IntegrationsService {
   /**
    * Call a canonical operation (SRV-CM-12): the caller names what it wants, never a provider path.
    *
-   * Sits beside `proxyProvider` until the commerce adapters move across; when they have, the raw proxy is deleted and this is the only way out.
+   * The raw proxy that used to sit here is gone: the commerce adapters name operations now, and a provider path exists only inside a binding.
    */
   call(orgId: string, operationId: string, input: unknown): Promise<unknown>;
-  proxyProvider<T = unknown>(input: {
-    orgId: string;
-    integrationId: string;
-    method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
-    endpoint: string;
-    data?: unknown;
-    params?: Record<string, string>;
-    headers?: Record<string, string>;
-  }): Promise<T>;
 }
