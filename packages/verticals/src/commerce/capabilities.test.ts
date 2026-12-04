@@ -544,12 +544,12 @@ describe("commerce order capabilities", () => {
       integrations: { proxyProvider: async <T>() => ({}) as T },
     });
 
-    expect(contribution["commerce.orders.search"]).toMatchObject({
+    expect(contribution.capabilities["commerce.orders.search"]).toMatchObject({
       kind: "query",
       permission: PERMISSIONS.COMMERCE_ORDERS_VIEW,
       extension: "commerce",
     });
-    expect(contribution["commerce.orders.cancel"]).toMatchObject({
+    expect(contribution.capabilities["commerce.orders.cancel"]).toMatchObject({
       kind: "command",
       permission: PERMISSIONS.COMMERCE_ORDERS_MANAGE,
       extension: "commerce",

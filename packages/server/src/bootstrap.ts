@@ -710,7 +710,8 @@ export async function createApp(): Promise<Hono> {
     schedules,
   });
 
-  const capabilities = createCapabilityRegistry(capabilityEntries(commerce));
+  // One value: the manifest carries the capability record and the vertical's other pieces (VER-04).
+  const capabilities = createCapabilityRegistry(capabilityEntries(commerce.capabilities));
   const capabilityRoutes = new Hono();
   registerCapabilityRoutes(
     capabilityRoutes,

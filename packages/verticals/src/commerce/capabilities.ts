@@ -1,9 +1,13 @@
-import type { ProviderEventMapping } from "@noname/contracts";
+import type { MachineDefinition, ProviderEventMapping } from "@noname/contracts";
 import { z } from "zod";
+import {
+  COMMERCE_ORDER_PAID_ACTIVITY_V1,
+  type CommerceRegisteredActivityType,
+} from "./activity-types";
 import { type CheckoutSnapshot, readCheckoutSnapshot } from "./checkout-snapshot";
 import { type Clock, systemClock } from "./clock";
 import type { MachineInstanceDTO, MachineInstanceSearch } from "./machine-contract";
-import { cartOrderStates } from "./machines";
+import { cartOrderStates, commerceMachineDefinitions } from "./machines";
 import {
   currencyExponent,
   DEFAULT_CHECKOUT_CURRENCIES,
@@ -214,10 +218,22 @@ export const COMMERCE_CAPABILITY_NAMES = [
 
 export type CommerceCapabilityName = (typeof COMMERCE_CAPABILITY_NAMES)[number];
 
-/** What {@link createCommerceContribution} returns: descriptors keyed by a closed union. */
-export type CommerceContribution = Record<CommerceCapabilityName, CapabilityDescriptor>;
+/**
+ * What {@link createCommerceContribution} returns: the vertical's whole contribution as one value (VER-04).
+ *
+ * `capabilities` stays a record keyed by the closed union — that is the shape the registry converts to entries, and converting here would move the duplicate guarantee away
+ * from the registry edge that owns it. The rest are the pieces bootstrap used to import separately.
+ */
+export interface VerticalManifest {
+  id: string;
+  capabilities: Record<CommerceCapabilityName, CapabilityDescriptor>;
+  machines: readonly MachineDefinition[];
+  guards: ReturnType<typeof createCommerceMachineGuards>;
+  providerMappings: readonly ProviderEventMapping[];
+  activityTypes: readonly CommerceRegisteredActivityType[];
+}
 
-export function createCommerceContribution(deps: CommerceContributionDeps): CommerceContribution {
+export function createCommerceContribution(deps: CommerceContributionDeps): VerticalManifest {
   const clock = deps.clock ?? systemClock;
   // The factory's return type already is this record; annotating again would be a second copy that can drift.
   const handlers = createCommerceCapabilities({
@@ -244,7 +260,7 @@ export function createCommerceContribution(deps: CommerceContributionDeps): Comm
       : !ownerUserId && instance.context?.guest === true;
   };
   const extension = "commerce";
-  return {
+  const capabilities: Record<CommerceCapabilityName, CapabilityDescriptor> = {
     "commerce.checkout": capabilityDescriptor(
       handlers["commerce.checkout"],
       "command",
@@ -312,6 +328,14 @@ export function createCommerceContribution(deps: CommerceContributionDeps): Comm
         },
       },
     ),
+  };
+  return {
+    id: extension,
+    capabilities,
+    machines: commerceMachineDefinitions,
+    guards: createCommerceMachineGuards(),
+    providerMappings: createCommerceProviderEventMappings(),
+    activityTypes: [COMMERCE_ORDER_PAID_ACTIVITY_V1],
   };
 }
 

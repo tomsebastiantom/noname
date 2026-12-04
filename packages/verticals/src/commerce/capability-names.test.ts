@@ -32,7 +32,7 @@ describe("commerce capability names", () => {
 
   it("gives every declared name a descriptor", () => {
     const missing = COMMERCE_CAPABILITY_NAMES.filter(
-      (name: CommerceCapabilityName) => contribution[name] === undefined,
+      (name: CommerceCapabilityName) => contribution.capabilities[name] === undefined,
     );
 
     expect(missing).toEqual([]);
@@ -41,7 +41,8 @@ describe("commerce capability names", () => {
   it("gives every descriptor a callable handler", () => {
     // The `!` assertions made "handler: undefined" representable; a union-keyed map does not.
     const withoutHandler = COMMERCE_CAPABILITY_NAMES.filter(
-      (name: CommerceCapabilityName) => typeof contribution[name].handler !== "function",
+      (name: CommerceCapabilityName) =>
+        typeof contribution.capabilities[name].handler !== "function",
     );
 
     expect(withoutHandler).toEqual([]);
@@ -49,6 +50,8 @@ describe("commerce capability names", () => {
 
   it("declares exactly the descriptors it registers", () => {
     // A runtime oracle for the union: `Record` already enforces coverage at compile time.
-    expect(Object.keys(contribution).sort()).toEqual([...COMMERCE_CAPABILITY_NAMES].sort());
+    expect(Object.keys(contribution.capabilities).sort()).toEqual(
+      [...COMMERCE_CAPABILITY_NAMES].sort(),
+    );
   });
 });
