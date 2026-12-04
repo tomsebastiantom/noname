@@ -17,7 +17,9 @@ const SERVER_SRC = path.resolve(__dirname);
  * Lowered to 22 the same day: the documents domain's twelve publishes now go through **one seam** (`publish-document-event.ts`), which is the prerequisite the
  * transactional outbox needs — a single place to attach instead of a dozen to chase. The count can only fall from here.
  */
-const PUBLISH_SITES = 22;
+// 22 -> 21 (2026-12-04): the two identical SENT announcements (push and mail) became one publisher inside
+// delivery/transitions.ts. The ratchet bans growth; a decrease with a named cause is a consolidation.
+const PUBLISH_SITES = 21;
 
 function files(dir: string, found: string[] = []): string[] {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -40,7 +42,7 @@ const CLASSIFIED: Record<string, "outbox" | "durable-row" | "exclusion"> = {
   "domains/machines/engine.ts": "durable-row",
   "domains/machines/transition-relay.ts": "outbox",
   "domains/notifications/outbound.ts": "durable-row",
-  "domains/notifications/worker.ts": "durable-row",
+  "domains/notifications/delivery/transitions.ts": "durable-row",
   "domains/webhooks/outbound-worker.ts": "durable-row",
   // Infrastructure, not domain publishers: startup announcements, the aggregate-root flush helper the domains call, and the bus transport itself.
   "bootstrap.ts": "durable-row",

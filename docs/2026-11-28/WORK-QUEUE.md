@@ -20,7 +20,7 @@ Owner decisions are taken on the recorded recommendation (standing authorisation
 
 The first block is the goal's specified rounds (the S1 fix and the big-bang refactors). After that the long tail runs largest area first.
 
-- [ ] **W-001 · `SRV-CM-05`** — ** (1) extract `delivery/transitions.ts` (recordSent / recordFailed / recordDeviceGone, guarded by expected states, publishing from the durable row) and update those two ratchet lists; note `adapters/webhooks/apply-event.ts:42` is a sixth status writer outside `delivery/`, so the ownership claim was already fractional. Fixed in the same pass: the late-bound `let` cycle is gone (there was no cycle — `DeliveryDeps` never needed 
+- [ ] **W-001 · `SRV-CM-05`** — ** nothing structural is left in this row; it stays PARTIAL only until the deferred items are recorded as done or dropped — the `people/service.ts` Middle Man hop (facade → people → consentOps is one hop more than before) and the broadsheet/people split being five modules where the decision named four. Gates: workspace typecheck 0, biome 0, contracts 0, full suite **2931 passed / 19 skipped**.
 - [ ] **W-002 · `SRV-C-08`** — ** stage 4 only — `kernel/run` once §53 lands, and `kernel/runtime` after the rounds that touch it.
 - [ ] **W-003 · `SRV-CX-02`** — ** split `DocumentStorage` by aggregate behind the composite type, aggregate by aggregate, with the first slice landing as its own reviewed commit and the composite shrinking as callers move.
 - [ ] **W-004 · `SRV-ID-05`** — the second half of the row — splitting **identity** from **authorization** (two ports, two services) rather than only separating factory from library.
@@ -41,7 +41,7 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 
 ### server (4)
 
-- [ ] **W-001 · `SRV-CM-05`** — ** (1) extract `delivery/transitions.ts` (recordSent / recordFailed / recordDeviceGone, guarded by expected states, publishing from the durable row) and update those two ratchet lists; note `adapters/webhooks/apply-event.ts:42` is a sixth status writer outside `delivery/`, so the ownership claim was already fractional. Fixed in the same pass: the late-bound `let` cycle is gone (there was no cycle — `DeliveryDeps` never needed 
+- [ ] **W-001 · `SRV-CM-05`** — ** nothing structural is left in this row; it stays PARTIAL only until the deferred items are recorded as done or dropped — the `people/service.ts` Middle Man hop (facade → people → consentOps is one hop more than before) and the broadsheet/people split being five modules where the decision named four. Gates: workspace typecheck 0, biome 0, contracts 0, full suite **2931 passed / 19 skipped**.
 - [ ] **W-002 · `SRV-C-08`** — ** stage 4 only — `kernel/run` once §53 lands, and `kernel/runtime` after the rounds that touch it.
 - [ ] **W-003 · `SRV-CX-02`** — ** split `DocumentStorage` by aggregate behind the composite type, aggregate by aggregate, with the first slice landing as its own reviewed commit and the composite shrinking as callers move.
 - [ ] **W-004 · `SRV-ID-05`** — the second half of the row — splitting **identity** from **authorization** (two ports, two services) rather than only separating factory from library.

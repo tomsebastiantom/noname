@@ -11,14 +11,14 @@ import type { SecretsService } from "../secrets/ports";
 import type { NotificationsStorage } from "./adapters/postgres";
 import type { Breaker } from "./breaker";
 import { deliverMailingAttempt, deliverPushAttempt } from "./delivery/attempt";
-import { attemptFromJob, beginAttempt, needsRetryReset } from "./delivery/attempts";
+import { attemptFromJob, beginAttempt, needsRetryReset, resetForRetry } from "./delivery/attempts";
 import {
   COMMS_LOCK_DURATION_MS,
   type CommsJobData,
   type CommsLane,
   queueNameFor,
 } from "./delivery/queue";
-import { CommsEvents } from "./events";
+import { recordDeviceGone, recordFailed, recordSent } from "./delivery/transitions";
 
 const tracer = trace.getTracer("notifications-worker");
 
@@ -68,54 +68,30 @@ export function startCommsWorker(
           }
           // A retry is a transition, not an assignment: the row must still be `failed` for it to apply.
           if (needsRetryReset(row)) {
-            await deps.storage.transitionDeliveryStatus({
-              orgId,
-              id: deliveryId,
-              expected: "failed",
-              next: "queued",
-              patch: { error: null, attemptCount: 0 },
-            });
+            await resetForRetry({ storage: deps.storage }, orgId, deliveryId);
           }
 
           if (row.channel === "push") {
             const outcome = await deliverPushAttempt({ storage: deps.storage }, orgId, row);
 
             if (outcome.kind === "unregistered") {
-              const transitioned = await deps.storage.transitionDeliveryStatus({
+              const _transitioned = await recordDeviceGone(
+                { storage: deps.storage, eventBus },
                 orgId,
-                id: deliveryId,
-                expected: ["queued", "sending"],
-                next: "failed",
-                patch: { error: "device unregistered" },
-              });
-              if (transitioned)
-                await eventBus.publish(CommsEvents.FAILED, {
-                  orgId,
-                  deliveryId,
-                  error: "device unregistered",
-                });
+                deliveryId,
+              );
               return;
             }
 
-            const transitioned = await deps.storage.transitionDeliveryStatus({
+            const _transitioned = await recordSent(
+              { storage: deps.storage, eventBus },
               orgId,
-              id: deliveryId,
-              expected: ["queued", "sending"],
-              next: "sent",
-              patch: {
-                provider: outcome.provider,
-                providerMessageId: outcome.messageId,
-                sentAt: new Date(),
-                error: null,
-              },
-            });
-            if (transitioned)
-              await eventBus.publish(CommsEvents.SENT, {
-                orgId,
-                deliveryId,
+              deliveryId,
+              {
                 provider: outcome.provider,
                 messageId: outcome.messageId,
-              });
+              },
+            );
             return;
           }
 
@@ -130,43 +106,25 @@ export function startCommsWorker(
             row,
           );
 
-          const transitioned = await deps.storage.transitionDeliveryStatus({
+          const _transitioned = await recordSent(
+            { storage: deps.storage, eventBus },
             orgId,
-            id: deliveryId,
-            expected: ["queued", "sending"],
-            next: "sent",
-            // The row records the provider that actually delivered, not the one we hoped for.
-            patch: {
-              provider: sent.provider,
-              providerMessageId: sent.messageId,
-              sentAt: new Date(),
-              error: null,
-            },
-          });
-          if (transitioned)
-            await eventBus.publish(CommsEvents.SENT, {
-              orgId,
-              deliveryId,
+            deliveryId,
+            {
               provider: sent.provider,
               messageId: sent.messageId,
-            });
+            },
+          );
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err);
 
           if (attempt.isFinal) {
-            const transitioned = await deps.storage.transitionDeliveryStatus({
+            const _transitioned = await recordFailed(
+              { storage: deps.storage, eventBus },
               orgId,
-              id: deliveryId,
-              expected: ["queued", "sending", "sent"],
-              next: "failed",
-              patch: { error: message },
-            });
-            if (transitioned)
-              await eventBus.publish(CommsEvents.FAILED, {
-                orgId,
-                deliveryId,
-                error: message,
-              });
+              deliveryId,
+              message,
+            );
           }
 
           span.recordException(err as Error);

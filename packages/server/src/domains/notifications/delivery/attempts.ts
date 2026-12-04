@@ -40,3 +40,18 @@ export function beginAttempt(
 export function needsRetryReset(row: Pick<CommsDeliveryRow, "status">): boolean {
   return row.status === "failed";
 }
+
+/** A retry is a transition, not an assignment: the row must still be `failed` for the reset to apply. */
+export async function resetForRetry(
+  deps: { storage: Pick<NotificationsStorage, "transitionDeliveryStatus"> },
+  orgId: string,
+  deliveryId: string,
+): Promise<boolean> {
+  return deps.storage.transitionDeliveryStatus({
+    orgId,
+    id: deliveryId,
+    expected: "failed",
+    next: "queued",
+    patch: { error: null, attemptCount: 0 },
+  });
+}

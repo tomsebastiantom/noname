@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
  */
 const SOURCES = [
   "packages/server/src/domains/notifications/worker.ts",
+  "packages/server/src/domains/notifications/delivery/transitions.ts",
   "packages/server/src/domains/notifications/service.ts",
   "packages/server/src/domains/notifications/outbound.ts",
   "packages/server/src/domains/notifications/adapters/webhooks/apply-event.ts",
@@ -25,11 +26,17 @@ describe("delivery status writes", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("goes through the guarded transition", () => {
-    const worker = readFileSync(SOURCES[0] ?? "", "utf8");
-    expect(worker).toContain("transitionDeliveryStatus");
-    // The retry reset and the send path are the transitions the finding listed as unguarded.
-    expect(worker).toMatch(/expected:\s*"failed"/);
-    expect(worker).toMatch(/next:\s*"sent"/);
+  it("guards every transition with expected states and a next state", () => {
+    // The old assertions ("the worker contains transitionDeliveryStatus", "it does not") were tautologies about file
+    // layout and would break on a comment. What the defect actually looks like is a transition call without a guard.
+    const offenders = SOURCES.flatMap((file) => {
+      const source = readFileSync(file, "utf8");
+      return [...source.matchAll(/transitionDeliveryStatus\(\{[\s\S]*?\}\)/g)]
+        .map((match) => match[0])
+        .filter((call) => !/expected:/.test(call) || !/(next:|next,|next\s*\})/.test(call))
+        .map((call) => `${file}: ${call.split("\n")[0]?.trim()}`);
+    });
+
+    expect(offenders).toEqual([]);
   });
 });
