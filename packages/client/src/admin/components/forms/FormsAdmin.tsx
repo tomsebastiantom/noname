@@ -535,7 +535,9 @@ function EditorView({
                     id={`type-${index}`}
                     className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                     value={field.type}
-                    onChange={(event) => onField(index, { type: event.target.value })}
+                    onChange={(event) =>
+                      onField(index, { type: event.target.value as FormAdminField["type"] })
+                    }
                   >
                     {FIELD_TYPES.map((type) => (
                       <option key={type} value={type}>

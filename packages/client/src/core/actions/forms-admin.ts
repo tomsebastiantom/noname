@@ -1,4 +1,16 @@
-import { apiFetchData, apiFetchText, apiFetchVoid } from "../../lib/api";
+import {
+  type FormAdminFieldDto,
+  type FormAdminRowDto,
+  type FormSubmissionPageDto,
+  type FormSubmissionRowDto,
+  formAdminRowSchema,
+  formAdminRowsSchema,
+  formSubmissionPageSchema,
+  formsPath,
+  formsRouteTable,
+  tenantSettingsRouteTable,
+} from "@noname/contracts";
+import { apiFetchDataParsed, apiFetchText, apiFetchVoid } from "../../lib/api";
 import { ADMIN_STATE } from "../admin-state";
 import type { CatalogActionHandler } from "./types";
 
@@ -10,59 +22,19 @@ import type { CatalogActionHandler } from "./types";
  */
 const STATE = ADMIN_STATE.forms;
 
-export interface FormAdminRow {
-  id: string;
-  slug: string;
-  status: "draft" | "published" | "archived";
-  revision: number;
-  definition: {
-    title: string;
-    description?: string | null;
-    fields: FormAdminField[];
-    settings?: Record<string, unknown>;
-  };
-  updatedAt: string;
-}
+export type FormAdminRow = FormAdminRowDto;
 
-export interface FormAdminField {
-  key: string;
-  type: string;
-  /** A plain string, or a locale map (`{ "en": "Email", "fr": "Courriel" }`). */
-  label: string | Record<string, string>;
-  required?: boolean;
-  helper?: string;
-  placeholder?: string;
-  options?: { value: string; label: string }[];
-  constraints?: Record<string, unknown>;
-  consent?: { purpose: string; version: string; policyHref?: string };
-}
+export type FormAdminField = FormAdminFieldDto;
 
-export interface FormSubmissionRow {
-  id: string;
-  formId: string;
-  formVersion: number;
-  status: string;
-  createdAt: string;
-  data: Record<string, unknown>;
-  consentVersion: string | null;
-  clientKey: string | null;
-}
+export type FormSubmissionRow = FormSubmissionRowDto;
 
-export interface FormSubmissionPage {
-  items: FormSubmissionRow[];
-  nextBefore: string | null;
-  /** Field labels per form revision, keyed `${formId}:${formVersion}` - the contract each row was checked against. */
-  definitions: Record<
-    string,
-    { title: string; fields: { key: string; label: string; type: string }[] }
-  >;
-}
+export type FormSubmissionPage = FormSubmissionPageDto;
 
 async function loadForms(setState: (path: string, value: unknown) => void): Promise<void> {
   setState(STATE.loading, true);
   setState(STATE.error, null);
   try {
-    const rows = await apiFetchData<FormAdminRow[]>("/api/forms");
+    const rows = await apiFetchDataParsed(formsRouteTable.list.path, formAdminRowsSchema);
     setState(STATE.list, rows);
   } catch (cause) {
     setState(STATE.error, cause instanceof Error ? cause.message : "Failed to load forms");
@@ -81,8 +53,9 @@ async function loadSubmissions(
   setState(STATE.submissionsError, null);
   try {
     const query = status ? `?status=${encodeURIComponent(status)}` : "";
-    const page = await apiFetchData<FormSubmissionPage>(
-      `/api/forms/${encodeURIComponent(formId)}/submissions${query}`,
+    const page = await apiFetchDataParsed(
+      `${formsPath(formsRouteTable.submissions, { formId })}${query}`,
+      formSubmissionPageSchema,
     );
     setState(STATE.submissions, page);
   } catch (cause) {
@@ -99,10 +72,11 @@ async function loadSubmissions(
 /** Locales enabled for this tenant, so the editor can offer a translation input per language. */
 async function loadLocales(setState: (path: string, value: unknown) => void): Promise<void> {
   try {
-    const settings = await apiFetchData<{ locales?: string[] }>(
-      "/api/documents/tenant_settings/default",
+    const settings = await apiFetchDataParsed(
+      tenantSettingsRouteTable.tenantSettings.path,
+      tenantSettingsRouteTable.tenantSettings.response,
     );
-    setState(STATE.locales, settings?.locales ?? []);
+    setState(STATE.locales, settings.locales);
   } catch {
     setState(STATE.locales, []);
   }
@@ -118,7 +92,7 @@ export const formsAdminActions = {
     if (!title) return;
     setState(STATE.notice, null);
     try {
-      await apiFetchData("/api/forms", {
+      await apiFetchDataParsed(formsRouteTable.create.path, formAdminRowSchema, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ title, fields: defaultFieldsFor(title) }),
@@ -139,16 +113,20 @@ export const formsAdminActions = {
     };
     setState(STATE.notice, null);
     try {
-      await apiFetchData(`/api/forms/${encodeURIComponent(body.id)}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: body.title,
-          description: body.description,
-          fields: body.fields,
-          settings: body.settings,
-        }),
-      });
+      await apiFetchDataParsed(
+        formsPath(formsRouteTable.update, { formId: body.id }),
+        formAdminRowSchema,
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title: body.title,
+            description: body.description,
+            fields: body.fields,
+            settings: body.settings,
+          }),
+        },
+      );
       setState(STATE.notice, "saved");
       await loadForms(setState);
     } catch (cause) {
@@ -170,18 +148,28 @@ export const formsAdminActions = {
     try {
       // Save first when the editor supplied a draft: "Publish" must never ship the previous revision silently.
       if (body.fields) {
-        await apiFetchData(`/api/forms/${encodeURIComponent(id)}`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            title: body.title,
-            description: body.description ?? null,
-            fields: body.fields,
-            settings: body.settings ?? {},
-          }),
-        });
+        await apiFetchDataParsed(
+          formsPath(formsRouteTable.update, { formId: id }),
+          formAdminRowSchema,
+          {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              title: body.title,
+              description: body.description ?? null,
+              fields: body.fields,
+              settings: body.settings ?? {},
+            }),
+          },
+        );
       }
-      await apiFetchData(`/api/forms/${encodeURIComponent(id)}/publish`, { method: "POST" });
+      await apiFetchDataParsed(
+        formsPath(formsRouteTable.publish, { formId: id }),
+        formAdminRowSchema,
+        {
+          method: "POST",
+        },
+      );
       setState(STATE.notice, "published");
       await loadForms(setState);
     } catch (cause) {
@@ -195,7 +183,13 @@ export const formsAdminActions = {
     if (!id) return;
     setState(STATE.notice, null);
     try {
-      await apiFetchData(`/api/forms/${encodeURIComponent(id)}/archive`, { method: "POST" });
+      await apiFetchDataParsed(
+        formsPath(formsRouteTable.archive, { formId: id }),
+        formAdminRowSchema,
+        {
+          method: "POST",
+        },
+      );
       setState(STATE.notice, "archived");
       await loadForms(setState);
     } catch (cause) {
@@ -213,7 +207,7 @@ export const formsAdminActions = {
     const { formId, submissionId } = params as { formId?: string; submissionId?: string };
     if (!formId || !submissionId) return;
     try {
-      await apiFetchVoid(`/api/forms/submissions/${encodeURIComponent(submissionId)}`, {
+      await apiFetchVoid(formsPath(formsRouteTable.deleteSubmission, { submissionId }), {
         method: "DELETE",
       });
       setState(STATE.notice, "deleted");
@@ -227,7 +221,7 @@ export const formsAdminActions = {
     const formId = String((params as { formId?: string }).formId ?? "");
     if (!formId) return;
     try {
-      const text = await apiFetchText(`/api/forms/${encodeURIComponent(formId)}/submissions.csv`);
+      const text = await apiFetchText(formsPath(formsRouteTable.csv, { formId }));
       setState(STATE.csv, { formId, text });
     } catch (cause) {
       setState(STATE.submissionsError, cause instanceof Error ? cause.message : "Export failed");
