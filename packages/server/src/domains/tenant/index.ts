@@ -32,7 +32,7 @@ export function createTenantDomain(deps: TenantDomainDeps) {
     tenantSettings: deps.tenantSettings,
     clientBundle: deps.clientBundle,
   });
-  const routes = createTenantRoutes(service, deps.tenantSettings, deps.clientBundle);
+  const routes = createTenantRoutes(service, deps.tenantSettings, deps.clientBundle, storage);
   const worker = startCatalogBuildWorker(storage, buildStore, deps.tenantSettings, deps.signPack);
 
   return { service, routes, worker };

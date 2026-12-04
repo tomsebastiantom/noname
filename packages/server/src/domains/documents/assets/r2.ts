@@ -7,6 +7,7 @@ import {
 import { assetPublicBaseUrl } from "@noname/documents";
 import { ServiceUnavailableError } from "../../../kernel/errors/domain-error";
 import { createS3Client, type R2Config, r2ConfigFromEnv } from "../../../platform/r2";
+import { presignS3Get, signedUrlTtlSeconds } from "../../../platform/s3-presign";
 import { noteSwallowed } from "../../../platform/swallowed";
 import { requireAssetReadGrant } from "./access";
 import {
@@ -16,7 +17,6 @@ import {
   type StoredAssetObject,
   sha256,
 } from "./binary";
-import { assetSignedUrlTtlSeconds, presignAssetGet } from "./signed-url";
 
 /**
  * Asset storage over an S3-compatible bucket (`EXT-02`).
@@ -116,11 +116,11 @@ export function createR2AssetStorage(
     signedUrl(key, grant, ttlSeconds) {
       // A grant that did not come from an authorisation check cannot mint a capability URL.
       requireAssetReadGrant(grant);
-      const presigned = presignAssetGet({
+      const presigned = presignS3Get({
         config: cfg,
         bucket: privateBucket,
         key,
-        ttlSeconds: ttlSeconds ?? assetSignedUrlTtlSeconds(),
+        ttlSeconds: ttlSeconds ?? signedUrlTtlSeconds(),
       });
       return presigned.url;
     },

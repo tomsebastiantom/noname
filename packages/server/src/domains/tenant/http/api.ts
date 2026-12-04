@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import type { TenantSettingsService } from "../../../kernel/documents/ports";
+import type { CatalogBundleStorage } from "../adapters/r2";
 import type { ClientBundleResolver, TenantCatalogService } from "../ports";
 import { registerTenantBootstrapRoutes } from "./routes/bootstrap";
 import { registerTenantComponentRoutes } from "./routes/components";
@@ -11,9 +12,10 @@ export function createTenantRoutes(
   service: TenantCatalogService,
   tenantSettings?: TenantSettingsService,
   clientBundle?: ClientBundleResolver,
+  bundleStorage?: CatalogBundleStorage,
 ) {
   const routes = new Hono();
-  const deps: TenantRouteDeps = { service, tenantSettings, clientBundle };
+  const deps: TenantRouteDeps = { service, tenantSettings, clientBundle, bundleStorage };
 
   registerTenantResolveRoutes(routes, deps);
   registerTenantBootstrapRoutes(routes, deps);

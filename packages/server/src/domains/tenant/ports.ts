@@ -25,7 +25,11 @@ export interface TenantBootstrap extends TenantManifest {
 export interface BuildStatus {
   status: "pending" | "running" | "completed" | "failed";
   result?: {
-    remoteEntry?: { filename: string; url: string };
+    /**
+     * Where the last build's remote entry went. The record keeps the **key**: the URL a browser fetches is a short-lived presigned GET minted when the status is read,
+     * so a cached build record can never hand out an expired link, and no public URL exists to leak (EXT-02).
+     */
+    remoteEntry?: { filename: string; key: string };
     hash?: string;
     error?: string;
   };

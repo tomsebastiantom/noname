@@ -2,9 +2,9 @@ import { createHash } from "node:crypto";
 import type { AssetReadGrant, AssetVariantInput } from "../../../kernel/documents/ports";
 import { ServiceUnavailableError, ValidationError } from "../../../kernel/errors/domain-error";
 import { type R2Config, r2ConfigFromEnv } from "../../../platform/r2";
+import { signedUrlTtlSeconds } from "../../../platform/s3-presign";
 import { noteSwallowed } from "../../../platform/swallowed";
 import { createR2AssetStorage } from "./r2";
-import { assetSignedUrlTtlSeconds } from "./signed-url";
 
 /**
  * The documents domain's binary port (`EXT-02`).
@@ -13,7 +13,7 @@ import { assetSignedUrlTtlSeconds } from "./signed-url";
  *
  * 1. **There is no URL on the write side.** `put` answers with a content-addressed key, never a URL, so a
  *    write can no longer hand a caller a fetchable address. The old adapter returned
- *    `${R2_PUBLIC_URL}/${key}` from `put`, which is how a draft asset ended up world-readable in `data.variants`.
+ *    a signed URL minted on read (the write path returns a key and no URL at all), which is how a draft asset ended up world-readable in `data.variants`.
  * 2. **Reads are explicit about which kind they are.** `signedUrl` is the only way to address a *private*
  *    object and it demands an `AssetReadGrant`; `deliveryUrl` addresses the *public delivery* bucket and is
  *    only valid for an object that was promoted there (i.e. an asset row that is `published`). There is no
@@ -210,7 +210,7 @@ export function sha256(bytes: Buffer): string {
 }
 
 /** Re-exported so the route layer signs with the one TTL policy owner. */
-export { assetSignedUrlTtlSeconds };
+export { signedUrlTtlSeconds };
 
 /**
  * A binary port that refuses every operation. Used by compositions that do not configure object storage (unit

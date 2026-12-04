@@ -47,7 +47,7 @@ export function startCatalogBuildWorker(
 
               const prefix = `tenants/${orgId}`;
 
-              const entryUrl = await storage.put(
+              const entryKey = await storage.put(
                 `${prefix}/${output.remoteEntry.filename}`,
                 output.remoteEntry.content,
                 "application/javascript",
@@ -63,7 +63,8 @@ export function startCatalogBuildWorker(
               // (a release pointer, if one exists, still wins on read).
               // The build store records the artifact this produced (remoteEntry + hash); there is no second copy to keep, and nothing reads one (CAT-04).
               await buildStore.setBuildStatus(buildId, "completed", {
-                remoteEntry: { filename: output.remoteEntry.filename, url: entryUrl },
+                // A key, not a URL: the manifest endpoint mints a short-lived signed URL after it has established the tenant may have this pack.
+                remoteEntry: { filename: output.remoteEntry.filename, key: entryKey },
                 hash: output.hash,
               });
             } catch (err) {

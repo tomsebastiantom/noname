@@ -1,7 +1,7 @@
 import type { AssetDTO, AssetReadGrant, AssetVariant } from "../../../kernel/documents/ports";
 import { ValidationError } from "../../../kernel/errors/domain-error";
+import { signedUrlTtlSeconds } from "../../../platform/s3-presign";
 import type { AssetBinaryStorage } from "./binary";
-import { assetSignedUrlTtlSeconds } from "./signed-url";
 
 export function validateAssetMime(mimeType: string): void {
   if (!/^(image|video|application)\//.test(mimeType)) {
@@ -92,7 +92,7 @@ export function projectAssetUrls(
   projection: AssetUrlProjection = {},
 ): AssetDTO {
   const entries = storedVariantEntries(dto.data);
-  const ttlSeconds = projection.ttlSeconds ?? assetSignedUrlTtlSeconds();
+  const ttlSeconds = projection.ttlSeconds ?? signedUrlTtlSeconds();
   const published = dto.status === "published";
 
   const urlFor = (key: string): string | null => {

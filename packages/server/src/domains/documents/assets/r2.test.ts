@@ -1,10 +1,10 @@
 import type { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { R2Config } from "../../../platform/r2";
+import { DEFAULT_ASSET_URL_TTL_SECONDS } from "../../../platform/s3-presign";
 import { grantAssetRead, isAssetReadGrant } from "./access";
 import { assetObjectKey, sha256 } from "./binary";
 import { createR2AssetStorage } from "./r2";
-import { DEFAULT_ASSET_URL_TTL_SECONDS } from "./signed-url";
 
 const CONFIG: R2Config = {
   bucket: "noname-assets",

@@ -2,11 +2,11 @@ import { createHash, createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import type { R2Config } from "../../../platform/r2";
 import {
-  assetSignedUrlTtlSeconds,
   DEFAULT_ASSET_URL_TTL_SECONDS,
   MAX_ASSET_URL_TTL_SECONDS,
-  presignAssetGet,
-} from "./signed-url";
+  presignS3Get,
+  signedUrlTtlSeconds,
+} from "./s3-presign";
 
 const CONFIG: R2Config = {
   bucket: "noname-assets",
@@ -83,26 +83,26 @@ describe("asset signed URL TTL policy", () => {
   it("is short by default and capped well below a public URL", () => {
     expect(DEFAULT_ASSET_URL_TTL_SECONDS).toBe(300);
     expect(MAX_ASSET_URL_TTL_SECONDS).toBe(900);
-    expect(assetSignedUrlTtlSeconds(undefined)).toBe(300);
-    expect(assetSignedUrlTtlSeconds("")).toBe(300);
+    expect(signedUrlTtlSeconds(undefined)).toBe(300);
+    expect(signedUrlTtlSeconds("")).toBe(300);
   });
 
   it("honours a configured value and clamps it to the ceiling", () => {
-    expect(assetSignedUrlTtlSeconds("60")).toBe(60);
-    expect(assetSignedUrlTtlSeconds("99999")).toBe(MAX_ASSET_URL_TTL_SECONDS);
+    expect(signedUrlTtlSeconds("60")).toBe(60);
+    expect(signedUrlTtlSeconds("99999")).toBe(MAX_ASSET_URL_TTL_SECONDS);
     // A malformed or non-positive value is a configuration mistake, not a long-lived capability.
-    expect(assetSignedUrlTtlSeconds("soon")).toBe(DEFAULT_ASSET_URL_TTL_SECONDS);
-    expect(assetSignedUrlTtlSeconds("0")).toBe(DEFAULT_ASSET_URL_TTL_SECONDS);
-    expect(assetSignedUrlTtlSeconds("-30")).toBe(DEFAULT_ASSET_URL_TTL_SECONDS);
+    expect(signedUrlTtlSeconds("soon")).toBe(DEFAULT_ASSET_URL_TTL_SECONDS);
+    expect(signedUrlTtlSeconds("0")).toBe(DEFAULT_ASSET_URL_TTL_SECONDS);
+    expect(signedUrlTtlSeconds("-30")).toBe(DEFAULT_ASSET_URL_TTL_SECONDS);
   });
 });
 
-describe("presignAssetGet", () => {
+describe("presignS3Get", () => {
   const key = "assets/v1/org-1/abc123/thumbnail";
 
   it("signs a GET for the private bucket with the configured expiry", () => {
     const now = new Date("2026-12-04T12:00:00.000Z");
-    const presigned = presignAssetGet({
+    const presigned = presignS3Get({
       config: CONFIG,
       bucket: CONFIG.bucket,
       key,
@@ -122,7 +122,7 @@ describe("presignAssetGet", () => {
 
   it("produces a signature an independent SigV4 verifier accepts", () => {
     const now = new Date("2026-12-04T12:00:00.000Z");
-    const presigned = presignAssetGet({
+    const presigned = presignS3Get({
       config: CONFIG,
       bucket: CONFIG.bucket,
       key,
@@ -134,7 +134,7 @@ describe("presignAssetGet", () => {
 
   it("expires: a URL minted an hour ago with a 60s TTL no longer verifies", () => {
     const mintedAt = new Date("2026-12-04T11:00:00.000Z");
-    const presigned = presignAssetGet({
+    const presigned = presignS3Get({
       config: CONFIG,
       bucket: CONFIG.bucket,
       key,
@@ -164,14 +164,14 @@ describe("presignAssetGet", () => {
       endpoint: "https://account.r2.cloudflarestorage.com",
       region: "auto",
     };
-    const presigned = presignAssetGet({ config: r2, bucket: r2.bucket, key, ttlSeconds: 60 });
+    const presigned = presignS3Get({ config: r2, bucket: r2.bucket, key, ttlSeconds: 60 });
     const parsed = new URL(presigned.url);
     expect(parsed.host).toBe("noname-assets.account.r2.cloudflarestorage.com");
     expect(parsed.pathname).toBe(`/${key}`);
   });
 
   it("signs for the bucket it is told to, not the configured default", () => {
-    const presigned = presignAssetGet({
+    const presigned = presignS3Get({
       config: CONFIG,
       bucket: "noname-assets-public",
       key,

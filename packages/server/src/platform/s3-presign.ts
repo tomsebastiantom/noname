@@ -1,5 +1,5 @@
 import { createHash, createHmac } from "node:crypto";
-import { type R2Config, s3Addressing } from "../../../platform/r2";
+import { type R2Config, s3Addressing } from "./r2";
 
 /**
  * Short-TTL signed reads of a **private** asset object (`EXT-02`).
@@ -15,16 +15,16 @@ import { type R2Config, s3Addressing } from "../../../platform/r2";
  */
 export const DEFAULT_ASSET_URL_TTL_SECONDS = 300;
 export const MAX_ASSET_URL_TTL_SECONDS = 900;
-export const ASSET_URL_TTL_ENV = "ASSET_SIGNED_URL_TTL_SECONDS";
+export const SIGNED_URL_TTL_ENV = "SIGNED_URL_TTL_SECONDS";
 
 /** The configured TTL, clamped to the ceiling. A malformed value falls back to the default rather than throwing at boot. */
-export function assetSignedUrlTtlSeconds(raw = process.env[ASSET_URL_TTL_ENV]): number {
+export function signedUrlTtlSeconds(raw = process.env[SIGNED_URL_TTL_ENV]): number {
   const parsed = Number.parseInt(raw ?? "", 10);
   if (!Number.isFinite(parsed) || parsed <= 0) return DEFAULT_ASSET_URL_TTL_SECONDS;
   return Math.min(parsed, MAX_ASSET_URL_TTL_SECONDS);
 }
 
-export interface PresignedAssetUrl {
+export interface PresignedS3Url {
   url: string;
   /** The instant the signature stops being accepted, ISO-8601 — persisted only in logs/tests, never on the wire. */
   expiresAt: string;
@@ -33,7 +33,7 @@ export interface PresignedAssetUrl {
   key: string;
 }
 
-export interface PresignAssetGetInput {
+export interface PresignS3GetInput {
   config: R2Config;
   /** The bucket to sign for: the private bucket for drafts, the public delivery bucket for published bytes. */
   bucket: string;
@@ -47,7 +47,7 @@ export interface PresignAssetGetInput {
  * AWS SigV4 presign for `GET /bucket/key`. Pure and synchronous, so callers that already project a DTO do
  * not have to become async for a URL.
  */
-export function presignAssetGet(input: PresignAssetGetInput): PresignedAssetUrl {
+export function presignS3Get(input: PresignS3GetInput): PresignedS3Url {
   // Addressing is derived from the *bucket being signed for*: a presigned public-bucket read must carry that
   // bucket in the path/host, or the signature is for a different object than the one requested.
   const addressing = s3Addressing({ ...input.config, bucket: input.bucket });

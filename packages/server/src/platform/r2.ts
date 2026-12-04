@@ -11,7 +11,6 @@ export interface R2Config {
   endpoint: string;
   accessKeyId: string;
   secretAccessKey: string;
-  publicUrl?: string;
   region?: string;
 }
 
@@ -35,7 +34,6 @@ export function r2ConfigFromEnv(): R2Config | null {
     endpoint,
     accessKeyId,
     secretAccessKey,
-    publicUrl: process.env.R2_PUBLIC_URL,
     region: process.env.R2_REGION,
   };
 }
