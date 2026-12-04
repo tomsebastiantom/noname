@@ -233,6 +233,22 @@ export interface VerticalManifest {
   activityTypes: readonly CommerceRegisteredActivityType[];
 }
 
+/**
+ * The vertical's contribution without the engine-dependent half.
+ *
+ * The machines domain needs the guards, and the capabilities need the machines domain, so a single factory cannot serve both without a cycle. This is the part that has no
+ * dependency on either: definitions, guards, provider mappings and activity types.
+ */
+export function createCommerceStaticContribution(): Omit<VerticalManifest, "capabilities"> {
+  return {
+    id: "commerce",
+    machines: commerceMachineDefinitions,
+    guards: createCommerceMachineGuards(),
+    providerMappings: createCommerceProviderEventMappings(),
+    activityTypes: [COMMERCE_ORDER_PAID_ACTIVITY_V1],
+  };
+}
+
 export function createCommerceContribution(deps: CommerceContributionDeps): VerticalManifest {
   const clock = deps.clock ?? systemClock;
   // The factory's return type already is this record; annotating again would be a second copy that can drift.
@@ -329,14 +345,7 @@ export function createCommerceContribution(deps: CommerceContributionDeps): Vert
       },
     ),
   };
-  return {
-    id: extension,
-    capabilities,
-    machines: commerceMachineDefinitions,
-    guards: createCommerceMachineGuards(),
-    providerMappings: createCommerceProviderEventMappings(),
-    activityTypes: [COMMERCE_ORDER_PAID_ACTIVITY_V1],
-  };
+  return { ...createCommerceStaticContribution(), capabilities } satisfies VerticalManifest;
 }
 
 export type CommerceProviderMappingOptions = {

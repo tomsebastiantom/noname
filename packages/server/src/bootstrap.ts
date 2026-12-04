@@ -1,10 +1,7 @@
 import { labelOf } from "@noname/documents";
-import {
-  createCommerceContribution,
-  createCommerceMachineGuards,
-} from "@noname/verticals/commerce";
 import { sql } from "drizzle-orm";
 import { Hono } from "hono";
+import { composeCommerceContribution, createCommerceStaticManifest } from "./composition/commerce";
 import type { DomainEventName } from "./domain-events";
 import { createAgentDomain } from "./domains/agent";
 import { createPostgresAgentTaskStorage } from "./domains/agent/adapters/postgres";
@@ -303,10 +300,11 @@ export async function createApp(): Promise<Hono> {
   app.route("/api/analytics", analytics.routes);
 
   const { evidence, commerceOrderProjector } = mountEvidenceRoutes(app, { db });
+  const commerceStatic = createCommerceStaticManifest();
   const machines = createMachineDomain({
     storage: createPostgresMachineStorage(db),
     tenantSettings: docs.service.tenantSettings,
-    guards: createCommerceMachineGuards(),
+    guards: commerceStatic.guards,
     hooks: {
       onTransitionComplete: createTransitionHook({
         commerceOrderProjector,
@@ -341,7 +339,7 @@ export async function createApp(): Promise<Hono> {
     db,
   });
 
-  const commerce = createCommerceContribution({
+  const commerce = composeCommerceContribution(commerceStatic, {
     machines: machines.engine,
     integrations: integrations.service,
     catalog: docs.service.content,
