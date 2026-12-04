@@ -27,7 +27,7 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 - [ ] **W-005 · `VER-03`** — ** the RFC §4 cross-check guard test (scan each vertical for permission literals, assert each is declared by that vertical and each declared key is referenced), and the product gap — `domains/auth/service.ts:334,360` accept only a `StaffRole`, so a tenant admin cannot grant a vertical role through the UI; vertical roles are assignable only in ZITADEL or by seeding. Gates: `pnpm -r typecheck` 0 across 20 packages, biome clean o
 - [ ] **W-006 · `VER-08`** — ** implement the decided date expression in `commerce.orders.search` (the filter and the summary must read one expression), with a test that an order whose provider sent no event time is findable by its recording date.
 - [ ] **W-007 · `CLI-05`** — the admin **component registry** is still static (`platform/registry.ts` spreads `adminComponents`), so admin components remain in the initial graph even though the view does not; splitting that needs the registry to be composed per surface, which is the finding's larger half.
-- [ ] **W-008 · `EXT-02`** — bucket separation (infra), digest-addressed keys, adapter change (remove `publicUrl`, add `signedUrl`), authorised minting, and the tests for expiry, revoked-vs-unknown 404, digest keys and the absence of a public URL constructor. Steps in `docs/2026-11-28/PLAN-DECIDED-WORK.md` §M.
+- [ ] **W-008 · `EXT-02`** — ** (1) the `s3-init` job must also create `<bucket>-public` — created by hand in dev, so the manifest is the gap; (2) prod R2 must deny anonymous reads on the private bucket, which **cannot be verified from this stack** — s3rver neither validates the signature value nor enforces bucket policy, so signature correctness is proven by an independent SigV4 verifier and the private-unreachable property by a transport that models the
 
 ## The same items grouped by area
 
@@ -37,7 +37,7 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 
 ### extensions (1)
 
-- [ ] **W-008 · `EXT-02`** — bucket separation (infra), digest-addressed keys, adapter change (remove `publicUrl`, add `signedUrl`), authorised minting, and the tests for expiry, revoked-vs-unknown 404, digest keys and the absence of a public URL constructor. Steps in `docs/2026-11-28/PLAN-DECIDED-WORK.md` §M.
+- [ ] **W-008 · `EXT-02`** — ** (1) the `s3-init` job must also create `<bucket>-public` — created by hand in dev, so the manifest is the gap; (2) prod R2 must deny anonymous reads on the private bucket, which **cannot be verified from this stack** — s3rver neither validates the signature value nor enforces bucket policy, so signature correctness is proven by an independent SigV4 verifier and the private-unreachable property by a transport that models the
 
 ### server (4)
 
