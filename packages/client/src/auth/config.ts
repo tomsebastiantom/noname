@@ -1,3 +1,4 @@
+import { oidcConfigSchema } from "@noname/contracts";
 import { apiFetchOptional } from "../lib/api";
 
 export interface OidcConfig {
@@ -25,9 +26,11 @@ function configPath(): string {
 export async function loadOidcConfig(): Promise<OidcConfig | null> {
   if (cached) return cached;
   try {
-    const data = await apiFetchOptional<OidcConfig>(configPath());
-    if (!data?.clientId) return null;
-    cached = data;
+    const raw = await apiFetchOptional<unknown>(configPath());
+    const parsed = oidcConfigSchema.safeParse(raw);
+    // A missing clientId used to be a falsy check after an untyped read; the schema refuses the file instead.
+    if (!parsed.success) return null;
+    cached = parsed.data;
     return cached;
   } catch {
     return null;

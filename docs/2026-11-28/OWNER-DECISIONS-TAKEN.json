@@ -200,6 +200,18 @@
       "date": "2026-12-02",
       "decision": "agent-reclaim-stale runs for real (not dry-run) from the start.",
       "detail": "Every schedule starts dry-run so a destructive default cannot ship unnoticed; this one is the documented exception, because **not running** is the defect: an agent task whose worker died stays `running` for ever, and the whole point of SRV-EX-01's reclaim is to return it to the queue. A dry-run default would leave tasks stranded exactly as they are today. The handler is bounded per tick (50 rows) and only touches `running` rows whose heartbeat is older than 15 minutes, so the action is 'make abandoned work claimable', not 'delete or restart work'. Accepted cost: a bug here could re-queue a run that was merely slow; the heartbeat window is the mitigation and the schedule records what it reclaimed."
+    },
+    {
+      "id": "CLI-09-incremental-supersedes-bigbang",
+      "date": "2026-12-02",
+      "decision": "The client contracts boundary (CLI-09 / CON-01) is adopted incrementally, family by family, instead of in one big-bang round.",
+      "detail": "CLI-09's recorded owner decision was one round covering all 203 call sites. The owner then instructed (2026-12-02, in the goal) that work proceeds **incrementally in smaller steps, and a round that reports no increment is a defect** — which is incompatible with a change that only lands at the end. An owner instruction beats a recorded recommendation, so the big-bang plan is superseded and the supersession is recorded here rather than left implicit. The boundary was then adopted over twenty-two reviewed rounds, each keeping the tree green, with the ratchets lowered in the same commit as the conversions. **Where it ended (measured, not asserted):** client cast sites 91 → 10 and client path literals 140 → 7, in five files. Every remaining site is deliberate and explained in place: six casts are `lib/api.ts`'s own transport helpers (the boundary itself); `login-branding.ts` narrows the tenant-settings `branding`/`auth` record envelopes the contract **deliberately** leaves loose; `forms-api.ts` reads capability responses whose shapes are declared per capability at the edge; `session-replay.ts` reads recorder-shaped chunk data; `auth/config.ts` fetches the `oidc.json` deployment artifact through the optional transport (a file, not a JSON envelope). The literals: three SSE endpoints, two collab WebSocket URLs, the edge schema URL, and the preview exit. Return on the accepted cost of the big-bang (one large reviewed diff) was replaced by a return of twenty-two small reviewed diffs, each verified against the same four gates.",
+      "evidence": [
+        "docs/2026-11-28/AUDIT-STATUS.json CON-01 and CLI-09 (per-round increments, final counts)",
+        "packages/client/src/lib/boundary-casts.allow.json (10, six of them lib/api.ts)",
+        "packages/client/tools/path-literals.snapshot.json (7, five transports)"
+      ],
+      "ownerOverride": true
     }
   ],
   "standingPolicy": {

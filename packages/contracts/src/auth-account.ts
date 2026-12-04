@@ -25,6 +25,16 @@ export const sessionTokensSchema = z.object({
   displayName: z.string().nullable().optional(),
 });
 
+/**
+ * The deployment artifact `pnpm init:zitadel` writes and the browser loads (`/oidc.json`). Not an API route — a file — but it is read by code that needs a checked shape,
+ * and a missing `clientId` used to be discovered only by a falsy check after the read.
+ */
+export const oidcConfigSchema = z.object({
+  issuer: z.string(),
+  clientId: z.string(),
+  redirectUri: z.string(),
+});
+
 /** Where an IdP sign-in is sent: the provider's authorize URL, already carrying the tenant's state. */
 export const idpStartSchema = z.object({ authorizeUrl: z.string() });
 
