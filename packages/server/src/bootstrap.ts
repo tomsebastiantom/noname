@@ -299,8 +299,11 @@ export async function createApp(): Promise<Hono> {
   });
   app.route("/api/analytics", analytics.routes);
 
-  const { evidence, commerceOrderProjector } = mountEvidenceRoutes(app, { db });
-  const commerceStatic = createCommerceStaticManifest();
+  const commerceStatic = createCommerceStaticManifest(); // VER-04: one value the vocabulary, guards and capabilities wirings read.
+  const { evidence, commerceOrderProjector } = mountEvidenceRoutes(app, {
+    db,
+    evidencePermissions: commerceStatic.evidencePermissions,
+  });
   const machines = createMachineDomain({
     storage: createPostgresMachineStorage(db),
     tenantSettings: docs.service.tenantSettings,

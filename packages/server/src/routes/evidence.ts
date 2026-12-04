@@ -1,6 +1,5 @@
-import { PERMISSIONS } from "@noname/auth";
+import { PERMISSIONS, type PermissionKey } from "@noname/auth";
 import { createCommerceOrderProjector } from "@noname/verticals/commerce";
-import { commerceEvidencePermissions } from "@noname/verticals/commerce/evidence";
 import type { Hono } from "hono";
 import { createEvidenceDomain } from "../domains/evidence";
 import { createEvidencePostgresService } from "../domains/evidence/adapters/postgres";
@@ -13,7 +12,14 @@ import { createEvidencePostgresService } from "../domains/evidence/adapters/post
  */
 export function mountEvidenceRoutes(
   app: Hono,
-  options: { db: Parameters<typeof createEvidencePostgresService>[0] },
+  options: {
+    db: Parameters<typeof createEvidencePostgresService>[0];
+    /** The commerce vocabulary, handed in by the composition root from the vertical's manifest (VER-04). */
+    evidencePermissions: {
+      recordTypes: Record<string, PermissionKey>;
+      subjectTypes: Record<string, PermissionKey>;
+    };
+  },
 ): {
   evidence: ReturnType<typeof createEvidenceDomain>;
   commerceOrderProjector: ReturnType<typeof createCommerceOrderProjector>;
@@ -24,10 +30,10 @@ export function mountEvidenceRoutes(
       auditPermission: PERMISSIONS.AUDIT_READ,
       // The commerce rows and who may read them come from the vertical; core lists only its own (VER-03).
       permissionsByRecordType: {
-        ...commerceEvidencePermissions.recordTypes,
+        ...options.evidencePermissions.recordTypes,
       },
       permissionsBySubjectType: {
-        ...commerceEvidencePermissions.subjectTypes,
+        ...options.evidencePermissions.subjectTypes,
         "tenant.storefront": PERMISSIONS.AUDIT_READ,
         "platform.environment": PERMISSIONS.AUDIT_READ,
         "platform.release_channel": PERMISSIONS.AUDIT_READ,

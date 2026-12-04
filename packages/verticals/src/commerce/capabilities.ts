@@ -234,6 +234,8 @@ export interface VerticalManifest {
   activityTypes: readonly CommerceRegisteredActivityType[];
   /** The evidence record types this vertical writes — from `commerceEvidencePermissions`, which the evidence domain already merges. */
   evidenceTypes: readonly string[];
+  /** The record/subject type → permission map the evidence domain merges, so a wiring reads it from the manifest rather than from `. /evidence`. */
+  evidencePermissions: typeof commerceEvidencePermissions;
   /** The capabilities a publishable key may call, read off the descriptors rather than restated. */
   publicRoutes: readonly string[];
   /** Every permission the contribution requires, derived from the descriptors. */
@@ -259,6 +261,7 @@ export function createCommerceStaticContribution(): CommerceStaticContribution {
     providerMappings: createCommerceProviderEventMappings(),
     activityTypes: [COMMERCE_ORDER_PAID_ACTIVITY_V1],
     evidenceTypes: Object.keys(commerceEvidencePermissions.recordTypes),
+    evidencePermissions: commerceEvidencePermissions,
   };
 }
 

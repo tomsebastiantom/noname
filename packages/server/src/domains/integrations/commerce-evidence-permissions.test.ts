@@ -39,6 +39,11 @@ describe("commerce evidence permissions", () => {
 
     // The block is merged from the vertical now; a literal "commerce." here is the drift this finding records.
     expect(evidenceBlock).not.toMatch(/"commerce\./);
-    expect(evidenceRoutes).toContain("commerceEvidencePermissions.recordTypes");
+    // VER-04 moved the source one step back: the routes take the map as a REQUIRED option, and bootstrap fills it from the vertical's manifest. Both halves are asserted, because
+    // an optional option that silently merges nothing would reintroduce the very defect this test exists for.
+    expect(evidenceBlock).toContain("options.evidencePermissions.recordTypes");
+    expect(evidenceBlock).not.toContain("?:");
+    const bootstrap = readFileSync("packages/server/src/bootstrap.ts", "utf8");
+    expect(bootstrap).toContain("evidencePermissions: commerceStatic.evidencePermissions");
   });
 });
