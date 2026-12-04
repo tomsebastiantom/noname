@@ -224,6 +224,7 @@ export {
   targetingRuleSchema,
 } from "./flags";
 export * from "./forms";
+export * from "./integration-operations";
 export * from "./integrations";
 export {
   type MachineDefinitionDto,
