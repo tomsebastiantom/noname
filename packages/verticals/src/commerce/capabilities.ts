@@ -1,3 +1,4 @@
+import type { ProviderEventMapping } from "@noname/contracts";
 import { z } from "zod";
 import { type CheckoutSnapshot, readCheckoutSnapshot } from "./checkout-snapshot";
 import { type Clock, systemClock } from "./clock";
@@ -330,22 +331,9 @@ export type CommerceProviderMappingOptions = {
 };
 
 /**
- * Local structural view of a provider event mapping. Deliberately not imported
- * from `@noname/server`: the commerce vertical must not depend on the server
- * package (audit report 03 section 4). The shape is structurally compatible with
- * the integrations domain's `ProviderEventMapping`.
+ * The mapping shape is the shared contract's (VER-05): the vertical may not depend on the server package, so it used to re-declare this structurally — and two declarations of
+ * one shape can drift. `@noname/contracts` is a dependency of both sides, so the single declaration lives there.
  */
-type CommerceNormalizedEvent = {
-  event: string;
-  params: Record<string, unknown>;
-  machineInstanceId?: string;
-};
-
-type CommerceProviderEventMapping = {
-  integrationId: string;
-  eventType: string;
-  normalize: (event: ProviderForwardedEvent) => CommerceNormalizedEvent | null;
-};
 
 /**
  * The provider's own event time, when the payload carries one (VER-08).
@@ -414,7 +402,7 @@ export function createCommerceProviderEventMappings(
     };
   };
 
-  const mappings: CommerceProviderEventMapping[] = [
+  const mappings: ProviderEventMapping[] = [
     {
       integrationId: options.integrationId,
       eventType: options.successEventType,

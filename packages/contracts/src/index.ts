@@ -283,6 +283,7 @@ export {
   notificationWebhookAckDtoSchema,
 } from "./notifications";
 export * from "./platform";
+export * from "./provider-events";
 export {
   type ReleaseArtifactDto,
   type ReleaseDeployResultDto,

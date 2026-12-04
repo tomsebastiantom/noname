@@ -1,29 +1,3 @@
-export interface MachineDefinition {
-  name: string;
-  initial: string;
-  states: Record<string, MachineState>;
-  /** Current or pinned version; metadata, not part of the stored JSON. */
-  version?: number;
-}
-
-export interface MachineState {
-  on?: Record<string, MachineTransition>;
-  entry?: string[];
-  exit?: string[];
-  final?: boolean;
-}
-
-export interface MachineTransition {
-  target: string;
-  guard?: GuardDefinition;
-  actions?: string[];
-}
-
-export interface GuardDefinition {
-  type: string;
-  params?: Record<string, unknown>;
-}
-
 /**
  * The adapter's view of an instance: every field the database row guarantees.
  *
@@ -187,3 +161,14 @@ export interface MachineEngine {
     expectedFromState?: string,
   ): Promise<boolean>;
 }
+
+import type {
+  GuardDefinition,
+  MachineDefinition,
+  MachineState,
+  MachineTransition,
+} from "@noname/contracts";
+
+// These four shapes are declared once, in @noname/contracts (VER-05): the verticals own the JSON that the engine loads, so a second declaration here was a mirror kept honest
+// only by an assignability test. Re-exported so this module's public surface is unchanged.
+export type { GuardDefinition, MachineDefinition, MachineState, MachineTransition };

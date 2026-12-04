@@ -9,35 +9,10 @@ import inventoryJson from "./inventory.json";
  * (EXT-09). They are typed imports now.
  */
 /**
- * Structural mirror of the server's `MachineDefinition` (SRV-EX-01).
- *
- * The vertical cannot import `@noname/server`, so this is the one place the shape is restated — and it must stay
- * *identical*, because the JSON is handed to the engine. It said `guard?: unknown`, which is not assignable to the
- * server's `GuardDefinition`; a server-side test now asserts mutual assignability, so the two cannot drift apart
- * silently again.
+ * The machine definition is a shared contract (SRV-EX-01, completed by VER-05): `@noname/contracts` is a dependency of both the vertical and the server, so the shape is
+ * declared once and the JSON this package owns is typed by it. The server-side assignability test that guarded the former mirror stays as a belt.
  */
-export type CommerceMachineDefinition = {
-  name: string;
-  initial: string;
-  states: Record<
-    string,
-    {
-      on?: Record<
-        string,
-        {
-          target: string;
-          guard?: { type: string; params?: Record<string, unknown> };
-          actions?: string[];
-        }
-      >;
-      entry?: string[];
-      exit?: string[];
-      final?: boolean;
-    }
-  >;
-  /** Current or pinned version; metadata, not part of the stored JSON. */
-  version?: number;
-};
+export type CommerceMachineDefinition = import("@noname/contracts").MachineDefinition;
 
 export const cartMachineDefinition = cartJson as CommerceMachineDefinition;
 export const inventoryMachineDefinition = inventoryJson as CommerceMachineDefinition;

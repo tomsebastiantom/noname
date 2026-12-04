@@ -9,56 +9,25 @@
  * matter how many integrations exist.
  */
 
+import type {
+  NormalizedProviderEvent,
+  ProviderEventGuard,
+  ProviderEventMapping,
+  ProviderForwardedEvent,
+} from "@noname/contracts";
+
+// One declaration of these shapes lives in @noname/contracts (VER-05): the verticals could not import this module, so they re-declared the mapping structurally and the
+// two could drift. They are re-exported here so this domain's public surface is unchanged.
+export type {
+  NormalizedProviderEvent,
+  ProviderEventGuard,
+  ProviderEventMapping,
+  ProviderForwardedEvent,
+};
+
 import { ConflictError } from "../../kernel/errors/domain-error";
 
 /** Nango-forwarded provider event, attributed to an org + connection. */
-export interface ProviderForwardedEvent {
-  orgId: string;
-  integrationId: string;
-  connectionId: string;
-  providerEventId?: string;
-  deliveryId?: string;
-  eventType: string;
-  /**
-   * The provider's own event time as an ISO string, read from the envelope at ingress (VER-08).
-   *
-   * A string, not a `Date`: this event is serialized into the BullMQ job, and a `Date` would arrive as a string anyway —
-   * with `instanceof Date` false on the other side. The conversion happens once, here.
-   */
-  occurredAt?: string;
-  payload: Record<string, unknown>;
-}
-
-export interface NormalizedProviderEvent {
-  orgId: string;
-  integrationId: string;
-  connectionId: string;
-  providerEventId?: string;
-  deliveryId?: string;
-  sourceEventType: string;
-  event: string;
-  params: Record<string, unknown>;
-  machineInstanceId?: string;
-  /** Carried through from the forwarded event: the provider's own time, never a clock read (VER-08). */
-  occurredAt?: string;
-}
-
-export interface ProviderEventMapping {
-  integrationId: string;
-  eventType: string;
-  normalize: (
-    event: ProviderForwardedEvent,
-  ) => Omit<
-    NormalizedProviderEvent,
-    | "orgId"
-    | "integrationId"
-    | "connectionId"
-    | "providerEventId"
-    | "deliveryId"
-    | "sourceEventType"
-    | "occurredAt"
-  > | null;
-}
 
 export const PROVIDER_EVENT_RECEIVED = "provider.event.received";
 export const PROVIDER_EVENT_NORMALIZED = "provider.event.normalized";
