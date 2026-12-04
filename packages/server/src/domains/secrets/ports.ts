@@ -1,7 +1,13 @@
 import type { CommsProviderName } from "@noname/contracts";
 import type { LLMProvider } from "../ai-generation/ports";
 
-export type OrgSecretKind = "llm" | "comms" | "webhooks";
+/**
+ * What a tenant-level secret is for.
+ *
+ * `auth_provider` is SRV-ID-04's move: an OAuth client secret belongs in the store, not in a content document's data column, and this kind is what lets it live there under the
+ * same rules as the LLM and comms keys.
+ */
+export type OrgSecretKind = "llm" | "comms" | "webhooks" | "auth_provider";
 
 export interface CommsCredentials {
   provider: CommsProviderName;

@@ -131,6 +131,52 @@ export function buildGenericOAuthPayload(entry: AuthProviderEntryData): Record<s
 // the camelCase spellings are kept as a defensive second pass.
 const SECRET_FIELDS = ["client_secret", "clientSecret", "private_key", "privateKey"] as const;
 
+/** The secret-store provider key for a custom provider: `auth_provider/<providerKey>`. */
+export function authProviderSecretProvider(providerKey: string): string {
+  return providerKey.trim().toLowerCase();
+}
+
+/** What the resolver needs from the secret store; a narrow port keeps this module pure and testable. */
+export interface AuthProviderSecretStore {
+  getOrgSecret(input: {
+    orgId: string;
+    kind: "auth_provider";
+    provider: string;
+  }): Promise<Record<string, string> | null>;
+}
+
+/**
+ * The OAuth client secret for a provider entry (SRV-ID-04, step 2 of §E).
+ *
+ * The store wins when the row carries a `secretRef`; the inline field is the fallback for rows the migration has not reached yet, and step 7 deletes it. Returning null means
+ * "not configured" — a caller must not paper over that with a placeholder, because a wrong secret fails at the provider, where the error is unreadable.
+ */
+export async function resolveAuthProviderSecret(
+  orgId: string,
+  data: Record<string, unknown>,
+  store: AuthProviderSecretStore,
+): Promise<{ clientSecret: string; privateKey: string | null; source: "store" | "inline" } | null> {
+  const inlineSecret = coerceScalarString(data.client_secret ?? data.clientSecret).trim();
+  const inlinePrivateKey = coerceScalarString(data.private_key ?? data.privateKey).trim() || null;
+  const secretRef = coerceScalarString(data.secretRef).trim();
+
+  if (secretRef) {
+    const provider = authProviderSecretProvider(secretRef.replace(/^auth_provider\//, ""));
+    const stored = await store.getOrgSecret({ orgId, kind: "auth_provider", provider });
+    const clientSecret = stored?.client_secret?.trim() ?? "";
+    if (clientSecret) {
+      return { clientSecret, privateKey: stored?.private_key?.trim() || null, source: "store" };
+    }
+    // A `secretRef` whose secret is missing is a broken row, not a fallback case: the migration wrote the pointer, so the value must exist.
+    if (inlineSecret)
+      return { clientSecret: inlineSecret, privateKey: inlinePrivateKey, source: "inline" };
+    return null;
+  }
+
+  if (!inlineSecret) return null;
+  return { clientSecret: inlineSecret, privateKey: inlinePrivateKey, source: "inline" };
+}
+
 /**
  * Strip credentials from an auth-provider content entry before it leaves the API.
  *

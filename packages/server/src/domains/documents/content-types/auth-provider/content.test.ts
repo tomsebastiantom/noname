@@ -5,6 +5,7 @@ import {
   parseAuthProviderDisplayData,
   parseAuthProviderEntryData,
   providerIdFromKey,
+  resolveAuthProviderSecret,
 } from "./content";
 
 describe("auth-provider-content", () => {
@@ -72,5 +73,49 @@ describe("auth-provider-content", () => {
 
     expect(payload.authorizationEndpoint).toBe("https://example.com/auth");
     expect(payload.usePkce).toBe(true);
+  });
+});
+
+describe("auth-provider secret resolution (SRV-ID-04 step 2)", () => {
+  const store = (value: Record<string, string> | null) => ({
+    getOrgSecret: async () => value,
+  });
+
+  it("prefers the store when the row carries a secretRef", async () => {
+    const resolved = await resolveAuthProviderSecret(
+      "org-1",
+      { secretRef: "auth_provider/acme", client_secret: "inline-old" },
+      store({ client_secret: "stored-new", private_key: "pk" }),
+    );
+
+    expect(resolved).toEqual({ clientSecret: "stored-new", privateKey: "pk", source: "store" });
+  });
+
+  it("falls back to the inline field for a row the migration has not reached", async () => {
+    const resolved = await resolveAuthProviderSecret(
+      "org-1",
+      { client_secret: "inline-only" },
+      store(null),
+    );
+
+    expect(resolved).toEqual({ clientSecret: "inline-only", privateKey: null, source: "inline" });
+  });
+
+  it("returns null when neither the store nor the row has a secret", async () => {
+    // A placeholder here would be worse than null: the provider would reject it with an unreadable error.
+    expect(await resolveAuthProviderSecret("org-1", {}, store(null))).toBeNull();
+    expect(
+      await resolveAuthProviderSecret("org-1", { secretRef: "auth_provider/acme" }, store(null)),
+    ).toBeNull();
+  });
+
+  it("reads the Apple private key from the store as well", async () => {
+    const resolved = await resolveAuthProviderSecret(
+      "org-1",
+      { secretRef: "auth_provider/apple" },
+      store({ client_secret: "s", private_key: "KEY" }),
+    );
+
+    expect(resolved?.privateKey).toBe("KEY");
   });
 });
