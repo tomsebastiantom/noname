@@ -1,3 +1,4 @@
+import type { AdminRouteId } from "@noname/layout-defaults";
 import { ROUTE_TABLE } from "../platform-routes";
 
 /**
@@ -6,28 +7,10 @@ import { ROUTE_TABLE } from "../platform-routes";
  * Authorization is **not** here: the server projects the layout (docs/2026-11-16/PERMISSION-PROJECTION-RFC.md), so the
  * nav a shell receives already excludes routes the session may not use. This module only answers navigation questions —
  * which id a path is, and which path an id is — for highlighting and link handling.
+ *
+ * The id union itself lives in `@noname/layout-defaults`: the catalogue declares which URLs exist and which admin id
+ * each one is, so the ids and the routes are written once.
  */
-
-/** Admin sidebar / settings route ids — must match seed nav `item.id` values. */
-export type AdminRouteId =
-  | "home"
-  | "pages"
-  | "content"
-  | "forms"
-  | "orders"
-  | "layout"
-  | "auth"
-  | "integrations"
-  | "login"
-  | "users"
-  | "scope"
-  | "analytics"
-  | "flags"
-  | "audiences"
-  | "replay"
-  | "traces"
-  | "agents"
-  | "platform";
 
 /** Derived from ROUTE_TABLE — add the route there, not here. Shortest path wins. */
 export const ADMIN_ROUTE_PATHS: Record<AdminRouteId, string> = (() => {

@@ -54,6 +54,11 @@ export { type LayoutSpecValidation, validateLayoutSpec } from "./validate-spec";
 export type LayoutOwner = "product" | "tenant";
 export type LayoutSurface = "tenant" | "platform";
 
+import type { LayoutPath } from "./routes";
+
+/** Route identity and ids live with the catalogue that declares them, so `@noname/client` can derive its table. */
+export type { AccountRouteId, AdminRouteId, LayoutPath } from "./routes";
+
 // One home (CON-05): the union is the contract's. Imported for local use and re-exported so callers keep the same import path.
 import type { LayoutRenderAs } from "@noname/contracts";
 
@@ -66,6 +71,17 @@ export interface LayoutDefault {
   renderAs: LayoutRenderAs;
   shellRef?: string;
   surfaces: readonly LayoutSurface[];
+  /**
+   * URLs this layout answers. The client's route table is derived from these, so a path and the layout that renders it
+   * are declared once. A layout with no paths is reached without a URL of its own (shells, the storefront default and
+   * the no-access fallback) or belongs to an org's documents.
+   */
+  paths?: readonly LayoutPath[];
+  /**
+   * Nav id these URLs light up in the shell (`ROUTE_TABLE` entries carry it as `navId`). Absent means the route's
+   * admin/account id is the highlight — the common case, since an admin surface and its sidebar item share an id.
+   */
+  nav?: string;
 }
 
 /** Bumped when the shared product UI changes in a way that matters to a running process. */
@@ -80,6 +96,10 @@ export const LAYOUT_CATALOGUE: readonly LayoutDefault[] = [
     spec: loginSpec,
     renderAs: "standalone",
     surfaces: ["tenant", "platform"],
+    paths: [
+      { path: "/login", requiresAuth: false },
+      { path: "/auth/callback", requiresAuth: false },
+    ],
   },
   {
     key: HOME_LAYOUT_KEY,
@@ -117,6 +137,7 @@ export const LAYOUT_CATALOGUE: readonly LayoutDefault[] = [
     renderAs: "panel",
     shellRef,
     surfaces: ["platform"],
+    paths: [{ path: "/admin/platform", requiresAuth: true, adminRouteId: "platform" }],
   },
   {
     key: "admin_auth",
@@ -125,6 +146,7 @@ export const LAYOUT_CATALOGUE: readonly LayoutDefault[] = [
     renderAs: "panel",
     shellRef,
     surfaces: ["tenant"],
+    paths: [{ path: "/admin/settings/auth", requiresAuth: true, adminRouteId: "auth" }],
   },
   {
     key: "admin_integrations",
@@ -133,6 +155,9 @@ export const LAYOUT_CATALOGUE: readonly LayoutDefault[] = [
     renderAs: "panel",
     shellRef,
     surfaces: ["tenant"],
+    paths: [
+      { path: "/admin/settings/integrations", requiresAuth: true, adminRouteId: "integrations" },
+    ],
   },
   {
     key: "admin_flags",
@@ -141,6 +166,7 @@ export const LAYOUT_CATALOGUE: readonly LayoutDefault[] = [
     renderAs: "panel",
     shellRef,
     surfaces: ["tenant"],
+    paths: [{ path: "/admin/settings/flags", requiresAuth: true, adminRouteId: "flags" }],
   },
   {
     key: "form_page",
@@ -148,6 +174,8 @@ export const LAYOUT_CATALOGUE: readonly LayoutDefault[] = [
     spec: formPageSpec,
     renderAs: "standalone",
     surfaces: ["tenant"],
+    // Canonical shareable URL for a published form: /f/<slug>. Public, standalone (no admin shell).
+    paths: [{ path: "/f", prefix: true, requiresAuth: false }],
   },
   {
     key: "admin_forms",
@@ -156,6 +184,7 @@ export const LAYOUT_CATALOGUE: readonly LayoutDefault[] = [
     renderAs: "panel",
     shellRef,
     surfaces: ["tenant"],
+    paths: [{ path: "/admin/forms", requiresAuth: true, adminRouteId: "forms" }],
   },
   {
     key: "admin_audiences",
@@ -164,6 +193,7 @@ export const LAYOUT_CATALOGUE: readonly LayoutDefault[] = [
     renderAs: "panel",
     shellRef,
     surfaces: ["tenant"],
+    paths: [{ path: "/admin/settings/audiences", requiresAuth: true, adminRouteId: "audiences" }],
   },
   {
     key: "admin_replay",
@@ -172,6 +202,7 @@ export const LAYOUT_CATALOGUE: readonly LayoutDefault[] = [
     renderAs: "panel",
     shellRef,
     surfaces: ["tenant"],
+    paths: [{ path: "/admin/settings/replay", requiresAuth: true, adminRouteId: "replay" }],
   },
   {
     key: "admin_traces",
@@ -180,6 +211,7 @@ export const LAYOUT_CATALOGUE: readonly LayoutDefault[] = [
     renderAs: "panel",
     shellRef,
     surfaces: ["tenant"],
+    paths: [{ path: "/admin/settings/traces", requiresAuth: true, adminRouteId: "traces" }],
   },
   {
     key: "admin_analytics",
@@ -188,6 +220,7 @@ export const LAYOUT_CATALOGUE: readonly LayoutDefault[] = [
     renderAs: "panel",
     shellRef,
     surfaces: ["tenant"],
+    paths: [{ path: "/admin/settings/analytics", requiresAuth: true, adminRouteId: "analytics" }],
   },
   {
     key: "admin_orders",
@@ -196,6 +229,7 @@ export const LAYOUT_CATALOGUE: readonly LayoutDefault[] = [
     renderAs: "panel",
     shellRef,
     surfaces: ["tenant"],
+    paths: [{ path: "/admin/orders", prefix: true, requiresAuth: true, adminRouteId: "orders" }],
   },
   {
     key: "admin_scope",
@@ -204,6 +238,7 @@ export const LAYOUT_CATALOGUE: readonly LayoutDefault[] = [
     renderAs: "panel",
     shellRef,
     surfaces: ["tenant"],
+    paths: [{ path: "/admin/settings/scope", requiresAuth: true, adminRouteId: "scope" }],
   },
   {
     key: "admin_users",
@@ -212,6 +247,7 @@ export const LAYOUT_CATALOGUE: readonly LayoutDefault[] = [
     renderAs: "panel",
     shellRef,
     surfaces: ["tenant"],
+    paths: [{ path: "/admin/settings/users", requiresAuth: true, adminRouteId: "users" }],
   },
   {
     key: "admin_agents",
@@ -220,6 +256,7 @@ export const LAYOUT_CATALOGUE: readonly LayoutDefault[] = [
     renderAs: "panel",
     shellRef,
     surfaces: ["tenant"],
+    paths: [{ path: "/admin/settings/agents", requiresAuth: true, adminRouteId: "agents" }],
   },
   {
     key: "admin_login",
@@ -228,6 +265,7 @@ export const LAYOUT_CATALOGUE: readonly LayoutDefault[] = [
     renderAs: "panel",
     shellRef,
     surfaces: ["tenant"],
+    paths: [{ path: "/admin/settings/login", requiresAuth: true, adminRouteId: "login" }],
   },
   {
     key: "admin_account_security",
@@ -236,6 +274,9 @@ export const LAYOUT_CATALOGUE: readonly LayoutDefault[] = [
     renderAs: "panel",
     shellRef,
     surfaces: ["tenant"],
+    // The shell's "Account security" link is its own nav id, not a settings-section item.
+    nav: "account_security",
+    paths: [{ path: "/admin/settings/security", requiresAuth: true }],
   },
   {
     key: "admin_content",
@@ -244,6 +285,7 @@ export const LAYOUT_CATALOGUE: readonly LayoutDefault[] = [
     renderAs: "panel",
     shellRef,
     surfaces: ["tenant"],
+    paths: [{ path: "/admin/content", prefix: true, requiresAuth: true, adminRouteId: "content" }],
   },
   {
     key: "admin_layout",
@@ -252,6 +294,7 @@ export const LAYOUT_CATALOGUE: readonly LayoutDefault[] = [
     renderAs: "panel",
     shellRef,
     surfaces: ["tenant"],
+    paths: [{ path: "/admin/layout", prefix: true, requiresAuth: true, adminRouteId: "layout" }],
   },
   {
     key: "admin_home",
@@ -260,6 +303,15 @@ export const LAYOUT_CATALOGUE: readonly LayoutDefault[] = [
     renderAs: "panel",
     shellRef,
     surfaces: ["tenant"],
+    paths: [
+      // The exact pair covers the bare home URL; the prefix entry keeps the long-standing startsWith("/admin")
+      // behaviour for paths no route names (see `matchRoute` in the client).
+      { path: "/admin", requiresAuth: true, adminRouteId: "home" },
+      { path: "/admin/", requiresAuth: true, adminRouteId: "home" },
+      { path: "/admin", prefix: true, requiresAuth: true, adminRouteId: "home" },
+      // /account with no account page below it falls back to the admin home panel.
+      { path: "/account", prefix: true, requiresAuth: true },
+    ],
   },
   {
     key: "admin_pages",
@@ -268,6 +320,7 @@ export const LAYOUT_CATALOGUE: readonly LayoutDefault[] = [
     renderAs: "panel",
     shellRef,
     surfaces: ["tenant"],
+    paths: [{ path: "/admin/pages", prefix: true, requiresAuth: true, adminRouteId: "pages" }],
   },
   {
     key: "admin_pages_tree",
@@ -276,6 +329,7 @@ export const LAYOUT_CATALOGUE: readonly LayoutDefault[] = [
     renderAs: "panel",
     shellRef,
     surfaces: ["tenant"],
+    paths: [{ path: "/admin/pages/tree", prefix: true, requiresAuth: true, adminRouteId: "pages" }],
   },
   {
     key: "account_security",
@@ -283,6 +337,10 @@ export const LAYOUT_CATALOGUE: readonly LayoutDefault[] = [
     spec: accountSecuritySpec,
     renderAs: "standalone",
     surfaces: ["tenant"],
+    nav: "account_security",
+    paths: [
+      { path: "/account/security", prefix: true, requiresAuth: true, accountRouteId: "security" },
+    ],
   },
   {
     key: "account_notifications",
@@ -290,6 +348,15 @@ export const LAYOUT_CATALOGUE: readonly LayoutDefault[] = [
     spec: accountNotificationsSpec,
     renderAs: "standalone",
     surfaces: ["tenant"],
+    nav: "account_notifications",
+    paths: [
+      {
+        path: "/account/notifications",
+        prefix: true,
+        requiresAuth: true,
+        accountRouteId: "notifications",
+      },
+    ],
   },
   {
     key: "account_communication_preferences",
@@ -297,6 +364,15 @@ export const LAYOUT_CATALOGUE: readonly LayoutDefault[] = [
     spec: accountCommunicationPrefsSpec,
     renderAs: "standalone",
     surfaces: ["tenant"],
+    nav: "account_communication_preferences",
+    paths: [
+      {
+        path: "/account/communication-preferences",
+        prefix: true,
+        requiresAuth: true,
+        accountRouteId: "preferences",
+      },
+    ],
   },
 ];
 

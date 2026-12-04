@@ -1,3 +1,4 @@
+import type { AccountRouteId } from "@noname/layout-defaults";
 import { ROUTE_TABLE } from "../platform-routes";
 import type { AuthSessionStatus } from "./team-users";
 
@@ -12,10 +13,11 @@ import type { AuthSessionStatus } from "./team-users";
  *
  * Org-level comms (provider config, delivery log, webhooks) live under
  * `/admin/settings/integrations` and require `integrations:manage`.
+ *
+ * The route ids live in `@noname/layout-defaults` with the URLs they name; this module derives the paths.
  */
-export type AccountRouteId = "preferences" | "notifications" | "security";
 
-/** Derived from ROUTE_TABLE — add the route there, not here. */
+/** Derived from ROUTE_TABLE, which is derived from the layout catalogue. */
 export const ACCOUNT_ROUTE_PATHS: Record<AccountRouteId, string> = (() => {
   const paths = {} as Record<AccountRouteId, string>;
   for (const entry of ROUTE_TABLE) {

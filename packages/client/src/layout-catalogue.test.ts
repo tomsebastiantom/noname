@@ -2,20 +2,67 @@ import { LAYOUT_CATALOGUE, layoutEntry } from "@noname/layout-defaults";
 import { describe, expect, it } from "vitest";
 import { ROUTE_TABLE } from "./platform-routes";
 
-describe("layout catalogue completeness", () => {
-  it("covers every route template", () => {
-    const missing = [...new Set(ROUTE_TABLE.map((route) => route.template))].filter(
-      (template) => !layoutEntry(template),
-    );
-    expect(missing).toEqual([]);
+/**
+ * CLI-01: the client's `ROUTE_TABLE` is derived from the layout catalogue, so these tests check the two directions of
+ * the only relationship that can now drift — a catalogue path with no route (a URL the app cannot serve) and a route
+ * with no catalogue path (a URL the catalogue does not know it answers).
+ */
+
+/** Layouts a visitor reaches without a URL of their own: shells, the editor host, the storefront default, the fallback. */
+const ROUTELESS = ["admin_shell", "home", "no_access", "visual_editor"];
+
+const DECLARED = LAYOUT_CATALOGUE.flatMap((entry) =>
+  (entry.paths ?? []).map((declared) => ({ layout: entry.key, nav: entry.nav, ...declared })),
+);
+
+function sameRoute(a: { path: string; prefix?: boolean }, b: { path: string; prefix?: boolean }) {
+  return a.path === b.path && Boolean(a.prefix) === Boolean(b.prefix);
+}
+
+describe("route table derived from the layout catalogue", () => {
+  it("declares exactly one route per catalogue path", () => {
+    // A mismatch here is a route the table invented or a declaration it dropped.
+    expect(ROUTE_TABLE).toHaveLength(DECLARED.length);
   });
 
-  it("covers the storefront default, shells and the no-access fallback", () => {
-    for (const key of ["home", "admin_shell", "visual_editor", "no_access"]) {
-      expect(layoutEntry(key), key).toBeDefined();
+  it("carries every declared path with the layout's key and nav", () => {
+    for (const declared of DECLARED) {
+      const route = ROUTE_TABLE.find((candidate) => sameRoute(candidate, declared));
+      expect(route, `${declared.layout} declares ${declared.path}`).toBeDefined();
+      expect(route).toEqual({
+        path: declared.path,
+        prefix: declared.prefix,
+        requiresAuth: declared.requiresAuth,
+        adminRouteId: declared.adminRouteId,
+        accountRouteId: declared.accountRouteId,
+        template: declared.layout,
+        navId: declared.nav,
+      });
     }
   });
 
+  it("has no route the catalogue does not declare", () => {
+    for (const route of ROUTE_TABLE) {
+      const layout = layoutEntry(route.template);
+      expect(layout, `${route.path} names an unknown layout ${route.template}`).toBeDefined();
+      const declared = (layout?.paths ?? []).find((candidate) => sameRoute(candidate, route));
+      expect(declared, `${route.path} is not declared by ${route.template}`).toBeDefined();
+      expect(route.navId).toBe(layout?.nav);
+      expect(route.requiresAuth).toBe(declared?.requiresAuth);
+      expect(route.adminRouteId).toBe(declared?.adminRouteId);
+      expect(route.accountRouteId).toBe(declared?.accountRouteId);
+    }
+  });
+
+  it("keeps the routeless layouts an explicit, honest set", () => {
+    const routeless = LAYOUT_CATALOGUE.filter((entry) => (entry.paths ?? []).length === 0)
+      .map((entry) => entry.key)
+      .sort();
+    expect(routeless).toEqual([...ROUTELESS].sort());
+  });
+});
+
+describe("layout catalogue completeness", () => {
   it("resolves every shellRef to a product shell", () => {
     for (const entry of LAYOUT_CATALOGUE) {
       if (!entry.shellRef) continue;

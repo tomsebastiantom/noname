@@ -1,6 +1,7 @@
 import { ADMIN_ROUTE_PERMISSIONS, matchesPermissionRule } from "@noname/auth";
+import type { AdminRouteId } from "@noname/layout-defaults";
 import { useEffect, useState } from "react";
-import { ADMIN_ROUTE_PATHS, type AdminRouteId } from "./admin-routes";
+import { ADMIN_ROUTE_PATHS } from "./admin-routes";
 import { isLoggedIn } from "./session";
 import { type AuthSessionStatus, fetchAuthSessionStatus } from "./team-users";
 
@@ -12,7 +13,6 @@ import { type AuthSessionStatus, fetchAuthSessionStatus } from "./team-users";
  * What remains here decides whether a panel the caller *can* open should be editable — read-only vs. write controls —
  * by evaluating the same capability table the server uses. The client owns no rules of its own.
  */
-export type { AdminRouteId } from "./admin-routes";
 export {
   ADMIN_ROUTE_PATHS,
   adminRouteIdFromHref,
