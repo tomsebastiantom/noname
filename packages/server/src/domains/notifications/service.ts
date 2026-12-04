@@ -1,63 +1,34 @@
 import type { Queue } from "bullmq";
-import type {
-  CommsGateMode,
-  ContentDocumentService,
-  TenantIntegrations,
-  TenantSettingsService,
-} from "../../kernel/documents/ports";
-import {
-  ConflictError,
-  NotFoundError,
-  ServiceUnavailableError,
-  ValidationError,
-} from "../../kernel/errors/domain-error";
-import { injectTraceCarrier } from "../../platform/bullmq-trace";
+import type { ContentDocumentService, TenantSettingsService } from "../../kernel/documents/ports";
+import { ServiceUnavailableError } from "../../kernel/errors/domain-error";
 import type { SecretsService } from "../secrets/ports";
 import type { NotificationsStorage } from "./adapters/postgres";
-import { toDeliveryDTO, toDeliveryEventDTO } from "./adapters/postgres";
 import type { Admission } from "./admission";
-import { createBroadcastModule, SYNC_BROADCAST_LIMIT } from "./broadcast/service";
-import { createConsentOperations } from "./consent-operations";
-import type { CommsContactStorage, ConsentPurpose } from "./contacts";
-import { normalizeEmail, normalizePhone } from "./contacts";
+import { createBroadcastModule } from "./broadcast/service";
+import type { CommsContactStorage } from "./contacts";
 import { createDeliveryModule } from "./delivery/fan-out";
-import { handleProviderWebhook, handleResendWebhook } from "./delivery/provider-webhooks";
 import type { CommsJobData, CommsLane } from "./delivery/queue";
-import { laneForPurpose } from "./delivery/queue";
-import type { DigestItem } from "./digest";
-import { loadPublishedNotificationEmail, renderNotificationEmail } from "./email-template";
+import { createDeliveryRecordsModule } from "./delivery/records";
 import type { FatigueCap } from "./fatigue";
 import type { CommsGate } from "./gate";
-import { overridesInObserve, resolveGateMode } from "./gate-mode";
-import { createInboxProjection } from "./inbox-projection";
-import {
-  applyMarketingEmailCompliance,
-  buildUnsubscribeUrl,
-  resolvePublicOrigin,
-} from "./marketing-compliance";
-import {
-  loadUserPreferences,
-  queueRenderedEmail,
-  queueRenderedPush,
-  queueRenderedSms,
-} from "./outbound";
-import type {
-  BroadcastStore,
-  ListDeliveriesQuery,
-  NotificationCategory,
-  NotificationsService,
-  NotifyInput,
-  SendEmailInput,
-  SendTemplatedEmailInput,
-} from "./ports";
-import { DEFAULT_NOTIFICATION_PREFERENCES, shouldDeliverNotification } from "./preferences";
-import { applyQuietHours, localHourIn } from "./quiet-hours";
-import type { ScheduledPayload } from "./scheduled";
-import { resolveChannels, resolveTemplateId } from "./template";
+import { createNotifyModule, type DigestPort, type SchedulePort } from "./message/notify";
+import { createTemplatedEmailModule } from "./message/templated-email";
+import { queueRenderedPush, queueRenderedSms } from "./outbound";
+import { createPeopleModule } from "./people/service";
+import type { BroadcastStore, NotificationsService } from "./ports";
 import { unsubscribeByToken as applyUnsubscribeByToken } from "./unsubscribe";
-import { signUnsubscribeToken } from "./unsubscribe-token";
 
-export function createNotificationsService(deps: {
+/**
+ * The notifications **facade** (SRV-CM-05 step 2, the shape the recorded decision asks for).
+ *
+ * Every method is one line or one delegate: the policy has a home beside its concern —
+ * `message/notify.ts` (what is sent), `delivery/` (where it goes, the attempts, the retries, the
+ * records), `people/service.ts` (who may receive it), `broadcast/` and `template/`. This file only
+ * composes them, so the public surface the router and the 22 responders use does not move.
+ *
+ * Not to be confused with `delivery/`: nothing here decides anything.
+ */
+export interface NotificationsServiceDeps {
   secrets: Pick<SecretsService, "resolveCommsCredentials">;
   storage: NotificationsStorage;
   queue: (lane: CommsLane) => Queue<CommsJobData>;
@@ -70,26 +41,9 @@ export function createNotificationsService(deps: {
   /** RFC-COMMS-001 §5.2 — per-tenant fairness; absent in unit tests. */
   admit?: Admission;
   /** RFC-COMMS-003 §4 — scheduling; absent means `sendAt`/`delayMs` are unsupported. */
-  schedule?: {
-    schedule(input: {
-      orgId: string;
-      deliverAt: Date;
-      payload: ScheduledPayload;
-      cancellationKey?: string;
-    }): Promise<{ id: string; deliverAt: Date }>;
-    cancel(orgId: string, cancellationKey: string): Promise<number>;
-    list?(orgId: string): Promise<Array<{ id: string; deliverAt: Date; payload: unknown }>>;
-  };
+  schedule?: SchedulePort;
   /** RFC-COMMS-003b — digest buffering; absent means `digestKey` is unsupported. */
-  digest?: {
-    append(input: {
-      orgId: string;
-      userId: string;
-      digestKey: string;
-      windowMs: number;
-      item: DigestItem;
-    }): Promise<{ id: string; dueAt: Date }>;
-  };
+  digest?: DigestPort;
   /** RFC-COMMS-004 §6.3 — per-person daily cap; absent means no cap. */
   fatigue?: FatigueCap;
   /** RFC-COMMS-004 §3 — the reverse index from an audience to the people to message. */
@@ -97,422 +51,75 @@ export function createNotificationsService(deps: {
   /** RFC-COMMS-004 §3 — persistence for broadcasts too large to finish in one request. */
   broadcasts?: BroadcastStore;
   enqueueBroadcast?: (id: string) => Promise<void>;
-}): NotificationsService {
-  const { secrets, storage, queue, content, tenantSettings } = deps;
+}
 
-  // Assigned immediately after the object is built; the delegates below only run later, so the cycle is safe and the module is built once.
-  let serviceRef: NotificationsService | null = null;
-  const inbox = createInboxProjection({ storage });
+export function createNotificationsService(deps: NotificationsServiceDeps): NotificationsService {
+  const { storage, queue } = deps;
+  const queueDeps = { secrets: deps.secrets, storage, queue, admit: deps.admit };
 
-  const consentOps = createConsentOperations({
+  // The message modules and the channel fan-out are built once and call each other: `notify()` hands
+  // delivery the message it resolved, and delivery sends email back through the templated path. The
+  // fan-out is assigned before this function returns, so nothing can observe the half-built pair.
+  let fanOut: ReturnType<typeof createDeliveryModule> | null = null;
+
+  const templated = createTemplatedEmailModule({
+    secrets: deps.secrets,
     storage,
-    gate: deps.gate,
-    // The gate mode is the tenant's; reading it is the caller's job so the ledger needs no settings access.
-    gateMode: async (orgId: string) =>
-      readGateMode(tenantSettings ? await tenantSettings.get(orgId) : null),
+    queue,
+    content: deps.content,
+    ...(deps.tenantSettings ? { tenantSettings: deps.tenantSettings } : {}),
+    ...(deps.contacts ? { contacts: deps.contacts } : {}),
+    ...(deps.admit ? { admit: deps.admit } : {}),
   });
 
-  const queueDeps = { secrets, storage, queue, admit: deps.admit };
+  const notify = createNotifyModule({
+    storage,
+    content: deps.content,
+    ...(deps.tenantSettings ? { tenantSettings: deps.tenantSettings } : {}),
+    ...(deps.contacts ? { contacts: deps.contacts } : {}),
+    ...(deps.schedule ? { schedule: deps.schedule } : {}),
+    ...(deps.digest ? { digest: deps.digest } : {}),
+    ...(deps.fatigue ? { fatigue: deps.fatigue } : {}),
+    deliver: (plan) => {
+      if (!fanOut) {
+        throw new ServiceUnavailableError(
+          "notifications delivery used before construction finished",
+        );
+      }
+      return fanOut.deliver(plan);
+    },
+  });
 
-  // Built once, like the broadcast module. Email goes through the public `enqueueTemplatedEmail` path,
-  // so the module needs the finished service object: the reference is assigned before anything can call it.
-  const delivery = createDeliveryModule({
+  fanOut = createDeliveryModule({
     storage,
     ...(deps.contacts ? { contacts: deps.contacts } : {}),
     ...(deps.gate ? { gate: deps.gate } : {}),
-    enqueueTemplatedEmail: (orgId, input) => {
-      if (!serviceRef) {
-        throw new ServiceUnavailableError(
-          "notifications service used before construction finished",
-        );
-      }
-      return serviceRef.enqueueTemplatedEmail(orgId, input);
-    },
+    enqueueTemplatedEmail: templated.enqueueTemplatedEmail,
     enqueueSms: (orgId, input) => queueRenderedSms(queueDeps, orgId, input),
     enqueuePush: (orgId, input) => queueRenderedPush(queueDeps, orgId, input),
   });
 
-  const service: NotificationsService = {
-    async enqueueEmail(orgId: string, input: SendEmailInput) {
-      return queueRenderedEmail(queueDeps, orgId, input);
-    },
+  const records = createDeliveryRecordsModule({ storage, queue });
+  const people = createPeopleModule({
+    storage,
+    ...(deps.contacts ? { contacts: deps.contacts } : {}),
+    ...(deps.tenantSettings ? { tenantSettings: deps.tenantSettings } : {}),
+    ...(deps.gate ? { gate: deps.gate } : {}),
+  });
+  const broadcasts = createBroadcastModule({
+    storage,
+    notify: notify.notify,
+    ...(deps.listAudienceMembers ? { listAudienceMembers: deps.listAudienceMembers } : {}),
+    ...(deps.broadcasts ? { broadcasts: deps.broadcasts } : {}),
+    ...(deps.enqueueBroadcast ? { enqueueBroadcast: deps.enqueueBroadcast } : {}),
+  });
 
-    async enqueueTemplatedEmail(orgId: string, input: SendTemplatedEmailInput) {
-      const template = await loadPublishedNotificationEmail(
-        content,
-        orgId,
-        input.templateId,
-        input.locale ?? "en-US",
-      );
-      if (!template) {
-        throw new NotFoundError("Notification email template", input.templateId);
-      }
-
-      if (input.userId) {
-        const preferences = await loadUserPreferences(storage, orgId, input.userId);
-        if (
-          !shouldDeliverNotification({
-            channel: "email",
-            category: template.category,
-            trigger: input.trigger,
-            preferences,
-          })
-        ) {
-          return { deliveryId: "", jobId: "", skipped: true };
-        }
-      }
-
-      const rendered = await renderNotificationEmail(template, input.variables ?? {});
-
-      // `to` may come from the caller, or from the contact the caller identified by user id.
-      const contact =
-        input.userId && deps.contacts
-          ? await deps.contacts.findContactByUserId(orgId, input.userId)
-          : null;
-      const to = input.to ?? contact?.email ?? undefined;
-      if (!to) {
-        throw new ValidationError("to", "Notification email requires an address");
-      }
-
-      let emailPayload = rendered;
-      let emailHeaders: Record<string, string> | undefined;
-      if (template.category === "marketing") {
-        const settings = tenantSettings ? await tenantSettings.get(orgId) : null;
-        const origin = resolvePublicOrigin(settings?.slug ?? null);
-        const prefsUrl = `${origin}/account/communication-preferences`;
-        // RFC 8058: the unsubscribe URL must identify this recipient, so it is signed per contact.
-        // Without a contact we fall back to the account page and drop the one-click promise.
-        const recipient =
-          contact ??
-          (deps.contacts ? await deps.contacts.findContactByAddress(orgId, "email", to) : null);
-        const unsubscribeUrl = recipient
-          ? buildUnsubscribeUrl(origin, signUnsubscribeToken({ orgId, contactId: recipient.id }))
-          : undefined;
-
-        const compliant = applyMarketingEmailCompliance(rendered, {
-          prefsUrl,
-          ...(unsubscribeUrl ? { unsubscribeUrl } : {}),
-        });
-        emailPayload = {
-          subject: compliant.subject,
-          html: compliant.html,
-          text: compliant.text,
-        };
-        emailHeaders = compliant.headers;
-      }
-
-      return queueRenderedEmail(queueDeps, orgId, {
-        to,
-        subject: emailPayload.subject,
-        html: emailPayload.html,
-        text: emailPayload.text,
-        userId: input.userId,
-        trigger: input.trigger,
-        templateId: input.templateId,
-        idempotencyKey: input.idempotencyKey,
-        headers: emailHeaders,
-        contactId: input.contactId ?? contact?.id,
-        purpose: input.purpose ?? purposeForCategory(template.category),
-      });
-    },
-
-    async notify(orgId: string, input: NotifyInput) {
-      const settings = tenantSettings ? await tenantSettings.get(orgId) : null;
-      const integrations = settings?.integrations as Record<string, unknown> | undefined;
-      const templateId = await resolveTemplateId(tenantSettings, orgId, input.trigger);
-      const channels = resolveChannels(integrations, input.trigger);
-
-      const template = await loadPublishedNotificationEmail(
-        content,
-        orgId,
-        templateId,
-        input.locale ?? "en-US",
-      );
-      if (!template) {
-        throw new NotFoundError("Notification template", templateId);
-      }
-
-      const preferences = input.userId
-        ? await loadUserPreferences(storage, orgId, input.userId)
-        : DEFAULT_NOTIFICATION_PREFERENCES;
-
-      const rendered = await renderNotificationEmail(template, input.variables ?? {});
-
-      // RFC-COMMS-001 §4.1: one contact per person per tenant, created on the first send. ZITADEL
-      // stays the identity source; this row is the delivery projection.
-      const contact = deps.contacts
-        ? await deps.contacts.upsertContact({
-            orgId,
-            userId: input.userId ?? null,
-            email: normalizeEmail(input.to),
-            phone: normalizePhone(input.phone ?? input.variables?.phone),
-            source: "send",
-          })
-        : null;
-
-      const purpose = purposeForCategory(template.category);
-
-      // RFC-COMMS-003b: buffer into a digest instead of sending. A flush groups the items and sends
-      // one message; the item keeps everything the eventual send needs.
-      if (input.digestKey && deps.digest && input.userId) {
-        const buffered = await deps.digest.append({
-          orgId,
-          userId: input.userId,
-          digestKey: input.digestKey,
-          windowMs: input.digestWindowMs ?? 15 * 60 * 1000,
-          item: {
-            trigger: input.trigger,
-            to: input.to,
-            phone: input.phone,
-            variables: input.variables,
-            locale: input.locale,
-          },
-        });
-        return { deliveryId: buffered.id, jobId: buffered.id, buffered: true };
-      }
-
-      // RFC-COMMS-003: schedule instead of sending. Quiet hours defer non-transactional mail to the
-      // next window in the recipient's timezone; transactional mail ignores the window.
-      if ((input.sendAt || input.delayMs) && deps.schedule) {
-        const requested = input.sendAt
-          ? new Date(input.sendAt)
-          : new Date(Date.now() + Math.max(0, input.delayMs ?? 0));
-        if (Number.isNaN(requested.getTime())) {
-          throw new ValidationError("sendAt", "sendAt must be an ISO timestamp");
-        }
-        const deliverAt = applyQuietHours({
-          requestedAt: requested,
-          timezone: contact?.timezone ?? null,
-          transactional: template.category === "transactional",
-        });
-        const scheduled = await deps.schedule.schedule({
-          orgId,
-          deliverAt,
-          cancellationKey: input.cancellationKey,
-          payload: {
-            trigger: input.trigger,
-            to: input.to,
-            phone: input.phone,
-            variables: input.variables,
-            userId: input.userId,
-            locale: input.locale,
-            idempotencyKey: input.idempotencyKey,
-          } satisfies ScheduledPayload,
-        });
-        return { deliveryId: scheduled.id, jobId: scheduled.id, scheduled: true };
-      }
-      // RFC-COMMS-001 §6.5: `observe` records what enforce would block, then sends anyway.
-      const gateMode = readGateMode(settings);
-
-      // RFC-COMMS-004 §6.3: the per-person cap runs once per message, before any channel fans out,
-      // so a message that uses email + SMS + push still counts once. Marketing only.
-      if (purpose === "marketing" && contact && deps.fatigue) {
-        const cap = await deps.fatigue({
-          orgId,
-          contactId: contact.id,
-          category: purpose,
-        });
-        if (!cap.allowed) {
-          const reason = `marketing:fatigued:${cap.count}/${cap.limit}`;
-          if (overridesInObserve(gateMode, "fatigued")) {
-            await deps.contacts?.recordContactEvent({
-              orgId,
-              contactId: contact.id,
-              type: "would_skip",
-              reason,
-            });
-          } else {
-            await deps.contacts?.recordContactEvent({
-              orgId,
-              contactId: contact.id,
-              type: "skipped",
-              reason,
-            });
-            return { deliveryId: "", jobId: "", skipped: true };
-          }
-        }
-      }
-      // Which channels go out, in what order, and what each one recorded is `delivery/` (SRV-CM-05).
-      return delivery.deliver({
-        orgId,
-        input,
-        templateId,
-        template,
-        rendered,
-        vars: input.variables ?? {},
-        channels,
-        preferences,
-        contact,
-        purpose,
-        gateMode,
-      });
-    },
-
-    async listDeliveries(orgId: string, query?: ListDeliveriesQuery) {
-      const rows = await storage.listDeliveries(orgId, query);
-      if (!query?.includeEvents) {
-        return rows.map((row) => toDeliveryDTO(row));
-      }
-
-      const deliveryIds = rows.map((row) => row.id);
-      const eventRows = await storage.listDeliveryEventsForDeliveries(deliveryIds);
-      const eventsByDelivery = new Map<string, ReturnType<typeof toDeliveryEventDTO>[]>();
-      for (const eventRow of eventRows) {
-        const dto = toDeliveryEventDTO(eventRow);
-        const list = eventsByDelivery.get(eventRow.deliveryId) ?? [];
-        list.push(dto);
-        eventsByDelivery.set(eventRow.deliveryId, list);
-      }
-
-      return rows.map((row) => toDeliveryDTO(row, eventsByDelivery.get(row.id) ?? []));
-    },
-
-    async handleProviderWebhook(
-      provider: string,
-      rawBody: string,
-      headers: Record<string, string | undefined>,
-      options?: { webhookUrl?: string },
-    ) {
-      return handleProviderWebhook(storage, provider, rawBody, headers, options);
-    },
-
-    async handleResendWebhook(rawBody, headers) {
-      return handleResendWebhook(storage, rawBody, headers);
-    },
-
-    async retryDelivery(orgId: string, deliveryId: string) {
-      const row = await storage.findDelivery(orgId, deliveryId);
-      if (!row) {
-        throw new NotFoundError("Delivery", deliveryId);
-      }
-      if (row.status !== "failed") {
-        throw new ConflictError(`Delivery is not failed: ${row.status}`);
-      }
-      if (row.channel === "sms") {
-        if (!row.bodyText) {
-          throw new ConflictError("SMS delivery has no stored body to retry");
-        }
-      } else if (!row.bodyHtml || !row.subject) {
-        throw new ConflictError("Delivery has no stored content to retry");
-      }
-
-      // One step, not a pair: the row update used to happen before the enqueue, so a crash in between left
-      // a "queued" delivery that no worker would ever pick up. The job id makes a double click a no-op while
-      // the job is pending, and the worker owns the row transition when it starts.
-      const job = await queue(laneForPurpose(row.purpose)).add(
-        "send",
-        { deliveryId: row.id, orgId, ...injectTraceCarrier() },
-        { jobId: `retry:${row.id}`, removeOnComplete: true, removeOnFail: true },
-      );
-
-      return { deliveryId: row.id, jobId: job.id ?? row.id };
-    },
-
-    // The inbox is a read model over deliveries; it lives in its own module (SRV-CM-05).
-    listInbox(orgId, userId, query) {
-      return inbox.list(orgId, userId, query);
-    },
-
-    markInboxRead(orgId, userId, itemId) {
-      return inbox.markRead(orgId, userId, itemId);
-    },
-
-    countUnreadInbox(orgId, userId) {
-      return inbox.countUnread(orgId, userId);
-    },
-
-    markAllInboxRead(orgId, userId) {
-      return inbox.markAllRead(orgId, userId);
-    },
-
-    /** Delegates to `broadcast/service.ts` (`SRV-CM-05` step 1); the public surface is unchanged. */
-    async broadcast(orgId, input) {
-      return broadcastModule.broadcast(orgId, input);
-    },
-
-    async getBroadcastStatus(orgId, id) {
-      return broadcastModule.getBroadcastStatus(orgId, id);
-    },
-
-    async runBroadcastBatch(id, batchSize = SYNC_BROADCAST_LIMIT) {
-      return broadcastModule.runBroadcastBatch(id, batchSize);
-    },
-
-    /** People page (RFC-COMMS-001 §4.6): the row answers "can we reach them, and are we allowed?" */
-    async listContacts(orgId, query) {
-      const rows = await storage.listContacts(orgId, query?.limit ?? 50);
-      return Promise.all(
-        rows.map(async (contact) => ({
-          id: contact.id,
-          userId: contact.userId,
-          email: contact.email,
-          phone: contact.phone,
-          locale: contact.locale,
-          marketingConsent: await storage.getConsentState(orgId, contact.id, "marketing"),
-          emailSuppressed: contact.email
-            ? await storage.isSuppressed(orgId, "email", contact.email)
-            : false,
-          phoneSuppressed: contact.phone
-            ? await storage.isSuppressed(orgId, "sms", contact.phone)
-            : false,
-          createdAt: contact.createdAt,
-        })),
-      );
-    },
-
-    // The consent operations live in their own module; the service is the facade.
-    explainContact(orgId, contactId, query) {
-      return consentOps.explain(orgId, contactId, query);
-    },
-
-    observeReport(orgId) {
-      return consentOps.observeReport(orgId);
-    },
-
-    withdrawMarketingConsent(orgId, contactId) {
-      return consentOps.withdrawMarketingConsent(orgId, contactId);
-    },
-
-    deleteContact(orgId, contactId) {
-      return consentOps.deleteContact(orgId, contactId);
-    },
-
-    /** Device registration (RFC-COMMS-002 §4). Idempotent; a token moves to whichever user last claimed it. */
-    async registerDevice(orgId, userId, input) {
-      const row = await storage.upsertDeviceToken({
-        orgId,
-        userId,
-        platform: input.platform,
-        token: input.token,
-      });
-      return { id: row.id, platform: row.platform, token: row.token };
-    },
-
-    removeDevice(orgId, userId, deviceId) {
-      return storage.deleteDeviceToken(orgId, userId, deviceId);
-    },
-
-    /** Guest timezone capture (RFC-COMMS-003 quiet hours): no account, discovered at checkout. */
-    async rememberContactTimeZone(orgId, input) {
-      if (!deps.contacts) {
-        throw new ServiceUnavailableError("Contacts are not available in this deployment");
-      }
-      const timezone = input.timezone.trim();
-      if (!timezone || localHourIn(timezone, new Date()) === null) {
-        throw new ValidationError("timezone", "timezone must be an IANA zone name");
-      }
-      const email = normalizeEmail(input.email);
-      if (!email) {
-        throw new ValidationError("email", "a valid email address is required");
-      }
-      await deps.contacts.upsertContact({ orgId, email, timezone, source: "storefront" });
-      return { ok: true as const };
-    },
-
-    /** RFC 8058: the public, login-free unsubscribe the email header points at. */
-    unsubscribeByToken(token) {
-      return applyUnsubscribeByToken(storage, token);
-    },
+  return {
+    ...templated,
+    ...notify,
+    ...records,
+    ...people,
+    ...broadcasts,
 
     /** Operator actions for scheduled sends (RFC-COMMS-003 §4). */
     async cancelScheduled(orgId, cancellationKey) {
@@ -530,62 +137,9 @@ export function createNotificationsService(deps: {
       }));
     },
 
-    async getPreferences(orgId, userId) {
-      const row = await storage.getPreferences(orgId, userId);
-      const contact = deps.contacts ? await deps.contacts.findContactByUserId(orgId, userId) : null;
-      return { ...row.preferences, timezone: contact?.timezone ?? null };
+    /** RFC 8058: the public, login-free unsubscribe the email header points at. */
+    unsubscribeByToken(token) {
+      return applyUnsubscribeByToken(storage, token);
     },
-
-    async updatePreferences(orgId, userId, patch) {
-      const { timezone, ...preferencesPatch } = patch;
-
-      if (timezone !== undefined && deps.contacts) {
-        if (timezone !== null && localHourIn(timezone, new Date()) === null) {
-          throw new ValidationError("timezone", "timezone must be an IANA zone name");
-        }
-        const contact = await deps.contacts.upsertContact({
-          orgId,
-          userId,
-          source: "preferences",
-        });
-        await deps.contacts.updateContactTimeZone(orgId, contact.id, timezone);
-      }
-
-      const row = await storage.upsertPreferences(orgId, userId, preferencesPatch);
-      const contact = deps.contacts ? await deps.contacts.findContactByUserId(orgId, userId) : null;
-      return { ...row.preferences, timezone: contact?.timezone ?? null };
-    },
-  };
-
-  const broadcastModule = createBroadcastModule({
-    storage,
-    notify: (orgId, input) => {
-      if (!serviceRef)
-        throw new ServiceUnavailableError(
-          "notifications service used before construction finished",
-        );
-      return serviceRef.notify(orgId, input);
-    },
-    ...(deps.listAudienceMembers ? { listAudienceMembers: deps.listAudienceMembers } : {}),
-    ...(deps.broadcasts ? { broadcasts: deps.broadcasts } : {}),
-    ...(deps.enqueueBroadcast ? { enqueueBroadcast: deps.enqueueBroadcast } : {}),
-  });
-
-  serviceRef = service;
-  return service;
-}
-
-/**
- * Template category → consent purpose. They are the same idea with different names: a receipt is
- * `transactional`, an invoice reminder is `service`, an offer is `marketing`.
- */
-function purposeForCategory(category: NotificationCategory): ConsentPurpose {
-  if (category === "marketing") return "marketing";
-  if (category === "operational") return "service";
-  return "transactional";
-}
-
-/** Tenant setting wins; `COMMS_GATE_MODE` is the platform default; enforce is the fallback. */
-function readGateMode(settings: { integrations?: TenantIntegrations } | null): CommsGateMode {
-  return resolveGateMode(settings?.integrations?.comms?.gateMode);
+  } satisfies NotificationsService;
 }

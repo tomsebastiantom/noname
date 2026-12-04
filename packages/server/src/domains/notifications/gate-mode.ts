@@ -12,7 +12,7 @@
  * The rest (`suppressed`, `no_consent`) are exactly what the rollout is for.
  */
 
-import type { CommsGateMode } from "../../kernel/documents/ports/tenant";
+import type { CommsGateMode, TenantIntegrations } from "../../kernel/documents/ports/tenant";
 
 export function resolveGateMode(
   configured: unknown,
@@ -26,4 +26,11 @@ export function resolveGateMode(
 export function overridesInObserve(mode: CommsGateMode, reason: string): boolean {
   if (mode !== "observe") return false;
   return reason === "suppressed" || reason === "no_consent" || reason === "fatigued";
+}
+
+/** Tenant setting wins; `COMMS_GATE_MODE` is the platform default; enforce is the fallback. */
+export function readGateMode(
+  settings: { integrations?: TenantIntegrations } | null,
+): CommsGateMode {
+  return resolveGateMode(settings?.integrations?.comms?.gateMode);
 }
