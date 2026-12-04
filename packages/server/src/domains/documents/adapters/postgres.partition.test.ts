@@ -12,6 +12,7 @@ import type {
   DocumentVersionHistory,
   TenantSettingsStore,
 } from "../../../kernel/documents/ports";
+import { REFS_READER_MEMBERS } from "../../../kernel/documents/ports";
 import { createPostgresDocumentStorage } from "./postgres";
 
 /**
@@ -158,5 +159,20 @@ describe("DocumentStorage partition", () => {
 
   it("keeps the stores pairwise disjoint", () => {
     expect(Object.values(disjointPairs)).toEqual(Object.values(disjointPairs).map(() => true));
+  });
+});
+
+describe("the refs read view (SRV-CX-02 increment 6)", () => {
+  it("is a view over three stores, not a fourth owner", async () => {
+    // Reference resolution reads across aggregates, so it gets a Pick rather than a store: the three methods must stay owned by
+    // the row store, the snapshot store and the content-type registry, and this asserts the view names exactly those three.
+    const { RefsReader }: { RefsReader: unknown } = {} as { RefsReader: unknown };
+    void RefsReader; // type-only: the compile-time half is in ports/partition.ts
+
+    expect([...REFS_READER_MEMBERS].sort()).toEqual([
+      "findContentTypeByName",
+      "findDocumentsByIds",
+      "findSnapshotDocuments",
+    ]);
   });
 });

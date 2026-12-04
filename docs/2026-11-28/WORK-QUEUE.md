@@ -21,7 +21,7 @@ Owner decisions are taken on the recorded recommendation (standing authorisation
 The first block is the goal's specified rounds (the S1 fix and the big-bang refactors). After that the long tail runs largest area first.
 
 - [ ] **W-001 · `EXT-02`** — ** run it against production once the bucket policy is in place; there is no code left in this row, only a deployment action whose outcome that command reports.
-- [ ] **W-002 · `SRV-CX-02`** — ** increment 6 — declare `RefsReader` in the partition (with its ledger entry and the partition test updated), narrow `content.service.ts`/`content-write.ts`/the rich-text resolver onto it, then return to the snapshot-facing paths.
+- [ ] **W-002 · `SRV-CX-02`** — ** increment 7 — the snapshot-facing paths (`layouts` preview, `pages` preview, the snapshot routes) still take what they need from the composite, and the `DocumentStorage` composite itself should then be checked for remaining *readers*: any consumer left on it must be one that genuinely spans most stores.
 
 ## The same items grouped by area
 
@@ -31,4 +31,4 @@ The first block is the goal's specified rounds (the S1 fix and the big-bang refa
 
 ### server (1)
 
-- [ ] **W-002 · `SRV-CX-02`** — ** increment 6 — declare `RefsReader` in the partition (with its ledger entry and the partition test updated), narrow `content.service.ts`/`content-write.ts`/the rich-text resolver onto it, then return to the snapshot-facing paths.
+- [ ] **W-002 · `SRV-CX-02`** — ** increment 7 — the snapshot-facing paths (`layouts` preview, `pages` preview, the snapshot routes) still take what they need from the composite, and the `DocumentStorage` composite itself should then be checked for remaining *readers*: any consumer left on it must be one that genuinely spans most stores.

@@ -4,7 +4,7 @@ import {
   isRichTextDocument,
   type RichTextDocument,
 } from "@noname/documents";
-import type { AssetDTO, DocumentStorage } from "../../../kernel/documents/ports";
+import type { AssetDTO, RefsReader, TenantSettingsStore } from "../../../kernel/documents/ports";
 import { resolveDocumentRefs } from "../../../kernel/documents/refs/resolve";
 import { DEFAULT_DEFAULT_LOCALE } from "../services/constants";
 import { type SettingsReader, storageSettingsReader } from "./settings-reader";
@@ -15,7 +15,7 @@ export async function resolveRichTextFieldValue(
   value: unknown,
   orgId: string,
   locale: string,
-  storage: DocumentStorage,
+  storage: RefsReader & Pick<TenantSettingsStore, "getTenantSettings">,
   getAsset: GetAsset,
   readSettings: SettingsReader = storageSettingsReader(storage),
 ): Promise<unknown> {
@@ -50,7 +50,7 @@ export async function resolveRichTextFieldsInRecord(
   fieldTypes: Map<string, string>,
   orgId: string,
   locale: string,
-  storage: DocumentStorage,
+  storage: RefsReader & Pick<TenantSettingsStore, "getTenantSettings">,
   getAsset: GetAsset,
   readSettings: SettingsReader = storageSettingsReader(storage),
 ): Promise<Record<string, unknown>> {

@@ -6,8 +6,23 @@ import {
 import type {
   AssetDTO,
   ContentDocumentService,
-  DocumentStorage,
+  ContentDocumentStore,
+  ContentSnapshotStore,
+  ContentTypeRegistry,
+  DocumentOpLog,
+  DocumentRowStore,
+  RefsReader,
+  TenantSettingsStore,
 } from "../../../kernel/documents/ports";
+
+type ContentStores = ContentTypeRegistry &
+  DocumentRowStore &
+  ContentDocumentStore &
+  ContentSnapshotStore &
+  DocumentOpLog &
+  RefsReader &
+  Pick<TenantSettingsStore, "getTenantSettings">;
+
 import { flushEvents } from "../../../platform/aggregate-root";
 import { ContentDocument } from "../entity";
 import { ContentEvents } from "../events";
@@ -40,7 +55,7 @@ export interface ContentServiceOptions {
 }
 
 export function createContentService(
-  storage: DocumentStorage,
+  storage: ContentStores,
   validator: typeof contentValidator = contentValidator,
   options: ContentServiceOptions = {},
 ): ContentDocumentService {

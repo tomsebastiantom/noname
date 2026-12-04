@@ -6,7 +6,7 @@ import type {
   ContentTypeSchema,
   DocumentDTO,
   DocumentEnvironment,
-  DocumentStorage,
+  RefsReader,
 } from "../ports";
 
 export interface ResolvedDocumentRef {
@@ -33,7 +33,7 @@ export interface ResolveRefsOptions {
 }
 
 export async function resolveDocumentRefs(
-  storage: DocumentStorage,
+  storage: RefsReader,
   orgId: string,
   ids: string[],
   locale: string,

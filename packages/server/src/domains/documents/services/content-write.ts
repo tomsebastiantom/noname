@@ -1,8 +1,17 @@
 import type {
+  ContentTypeRegistry,
   ContentTypeSchema,
   DocumentDTO,
-  DocumentStorage,
+  DocumentRowStore,
+  RefsReader,
+  TenantSettingsStore,
 } from "../../../kernel/documents/ports";
+
+type ContentWriteStores = ContentTypeRegistry &
+  DocumentRowStore &
+  RefsReader &
+  Pick<TenantSettingsStore, "getTenantSettings">;
+
 import { documentIdFromRef } from "../../../kernel/documents/refs";
 import { NotFoundError, ValidationError } from "../../../kernel/errors/domain-error";
 import { deepClone } from "../merge";
@@ -58,7 +67,7 @@ export function buildContentData(
 }
 
 export async function assertDocumentRefs(
-  storage: DocumentStorage,
+  storage: ContentWriteStores,
   schema: ContentTypeSchema,
   data: Record<string, unknown>,
   orgId: string,
@@ -90,7 +99,7 @@ export async function assertDocumentRefs(
 }
 
 async function checkDocumentRef(
-  storage: DocumentStorage,
+  storage: ContentWriteStores,
   orgId: string,
   fieldKey: string,
   value: unknown,
@@ -156,7 +165,7 @@ export interface ContentWriteValidator {
 
 /** Shared create/update pipeline — permissions, locale merge, refs, schema validation. */
 export async function prepareContentWrite(
-  storage: DocumentStorage,
+  storage: ContentWriteStores,
   validator: ContentWriteValidator,
   orgId: string,
   type: string,

@@ -15,6 +15,7 @@ export * from "./facade";
 export * from "./layout";
 export * from "./pages";
 export { DOCUMENT_STORE_PARTITION } from "./partition";
+export { REFS_READER_MEMBERS, type RefsReader } from "./refs-reader";
 export * from "./storage";
 export * from "./tenant";
 export * from "./tenant-service";
