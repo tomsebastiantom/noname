@@ -93,14 +93,11 @@ describe("auth-provider secret resolution (SRV-ID-04 step 2)", () => {
     expect(resolved).toEqual({ clientSecret: "stored-new", privateKey: "pk", source: "store" });
   });
 
-  it("falls back to the inline field for a row the migration has not reached", async () => {
-    const resolved = await resolveAuthProviderSecret(
-      "org-1",
-      { client_secret: "inline-only" },
-      store(null),
-    );
-
-    expect(resolved).toEqual({ clientSecret: "inline-only", privateKey: null, source: "inline" });
+  it("refuses an un-migrated row, naming the command that migrates it (step 7)", async () => {
+    // The fallback is deleted: reading the inline field silently is how the secret stays in the content column for ever.
+    await expect(
+      resolveAuthProviderSecret("org-1", { client_secret: "inline-only" }, store(null)),
+    ).rejects.toThrow(/migrate-auth-provider-secrets\.mts/);
   });
 
   it("returns null when neither the store nor the row has a secret", async () => {

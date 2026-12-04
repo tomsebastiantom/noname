@@ -9,6 +9,7 @@ import type {
 } from "../../kernel/documents/ports";
 import type { ContentTeamScopePort } from "../../kernel/documents/ports/content-scope";
 import { zitadelProjectId } from "../../platform/zitadel-project-id";
+import type { AuthProviderSecretStore } from "../documents/contracts";
 import type { CommsContactStorage } from "../notifications/contacts";
 import type { NotificationsService } from "../notifications/ports";
 import { createAuthRoutes } from "./http/api";
@@ -33,6 +34,8 @@ export function createAuthDomain(deps: {
   assets: AssetDocumentService;
   content: Pick<ContentDocumentService, "findByType">;
   storage: DocumentStorage;
+  /** The secret store, for the provider publish handler (SRV-ID-04). */
+  secretStore: AuthProviderSecretStore;
   /** Chosen by the composition root: a domain may depend on the content-scope port, never on the documents adapter (SRV-C-08). */
   teams: ContentTeamScopePort;
   notifications?: Pick<NotificationsService, "notify">;
@@ -64,6 +67,7 @@ export function createAuthDomain(deps: {
   const onAuthProviderPublished = createAuthProviderPublishHandler({
     storage: deps.storage,
     tenantSettings: deps.tenantSettings,
+    secretStore: deps.secretStore,
   });
   return { service, routes, scope, onAuthProviderPublished };
 }

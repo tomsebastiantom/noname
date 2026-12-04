@@ -192,35 +192,37 @@ export interface AuthProviderSecretStore {
 }
 
 /**
- * The OAuth client secret for a provider entry (SRV-ID-04, step 2 of §E).
+ * The OAuth client secret for a provider entry (SRV-ID-04 — final shape, step 7 of §E).
  *
- * The store wins when the row carries a `secretRef`; the inline field is the fallback for rows the migration has not reached yet, and step 7 deletes it. Returning null means
- * "not configured" — a caller must not paper over that with a placeholder, because a wrong secret fails at the provider, where the error is unreadable.
+ * The store is the only source. A row that still carries an inline secret is an **un-migrated row**, not a fallback case: it throws with the command that fixes it, because silently
+ * reading the inline field is how the secret stays in the content column forever. `null` still means "no secret configured" — a legitimate state for a provider that is not set up.
  */
 export async function resolveAuthProviderSecret(
   orgId: string,
   data: Record<string, unknown>,
   store: AuthProviderSecretStore,
-): Promise<{ clientSecret: string; privateKey: string | null; source: "store" | "inline" } | null> {
-  const inlineSecret = coerceScalarString(data.client_secret ?? data.clientSecret).trim();
-  const inlinePrivateKey = coerceScalarString(data.private_key ?? data.privateKey).trim() || null;
+): Promise<{ clientSecret: string; privateKey: string | null; source: "store" } | null> {
+  const hasInlineSecret = SECRET_FIELDS.some((field) => {
+    const value = data[field];
+    return typeof value === "string" && value.trim() !== "";
+  });
   const secretRef = coerceScalarString(data.secretRef).trim();
 
-  if (secretRef) {
-    const provider = authProviderSecretProvider(secretRef.replace(/^auth_provider\//, ""));
-    const stored = await store.getOrgSecret({ orgId, kind: "auth_provider", provider });
-    const clientSecret = stored?.client_secret?.trim() ?? "";
-    if (clientSecret) {
-      return { clientSecret, privateKey: stored?.private_key?.trim() || null, source: "store" };
+  if (!secretRef) {
+    if (hasInlineSecret) {
+      throw new ValidationError(
+        "secretRef",
+        "This provider row still stores its client secret inline — run packages/server/scripts/migrate-auth-provider-secrets.mts --apply",
+      );
     }
-    // A `secretRef` whose secret is missing is a broken row, not a fallback case: the migration wrote the pointer, so the value must exist.
-    if (inlineSecret)
-      return { clientSecret: inlineSecret, privateKey: inlinePrivateKey, source: "inline" };
     return null;
   }
 
-  if (!inlineSecret) return null;
-  return { clientSecret: inlineSecret, privateKey: inlinePrivateKey, source: "inline" };
+  const provider = authProviderSecretProvider(secretRef.replace(/^auth_provider\//, ""));
+  const stored = await store.getOrgSecret({ orgId, kind: "auth_provider", provider });
+  const clientSecret = stored?.client_secret?.trim() ?? "";
+  if (!clientSecret) return null;
+  return { clientSecret, privateKey: stored?.private_key?.trim() || null, source: "store" };
 }
 
 /** The marker a scrubbed history payload carries where a secret used to be. */

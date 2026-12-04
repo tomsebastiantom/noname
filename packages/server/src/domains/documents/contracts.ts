@@ -4,6 +4,7 @@ export {
   AUTH_PROVIDER_CONTENT_TYPE,
   type AuthProviderDisplayData,
   type AuthProviderEntryData,
+  type AuthProviderSecretStore,
   buildGenericOAuthPayload,
   customProviderId,
   isBuiltinLoginProvider,
@@ -15,6 +16,7 @@ export {
   parseAuthProviderEntryData,
   parseIconAssetId,
   providerIdFromKey,
+  resolveAuthProviderSecret,
   resolveLoginProviders,
 } from "./content-types/auth-provider";
 export {

@@ -254,6 +254,7 @@ export async function createApp(): Promise<Hono> {
   });
 
   const auth = createAuthDomain({
+    secretStore,
     teams: createContentTeamScope(db),
     authorization,
     audit: async (input) => {
