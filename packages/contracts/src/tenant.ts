@@ -8,10 +8,19 @@ import { z } from "zod";
  * rather than behind a cast.
  */
 
-/** The tenant's own component bundle, if it has one (falls back to the release pointer's bundle). */
+/** The signature the client verifies before registering a remote (EXT-02): a pack not signed by a trusted key is not loaded. */
+export const catalogPackSignatureSchema = z.object({
+  keyId: z.string(),
+  value: z.string(),
+});
+
+/** The tenant's own component bundle, as `CatalogManifestRemote` defines it: a signed, hash-addressed remote. */
 export const catalogRemoteSchema = z.object({
-  remoteEntry: z.string(),
-  hash: z.string().optional(),
+  name: z.string(),
+  url: z.string(),
+  hash: z.string(),
+  version: z.union([z.number(), z.string()]),
+  signature: catalogPackSignatureSchema.optional(),
 });
 
 export const tenantManifestSchema = z.object({

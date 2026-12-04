@@ -1,5 +1,6 @@
 import type { Spec } from "@json-render/core";
 import type { ComponentRegistry } from "@json-render/react";
+import { tenantBootstrapSchema, tenantPath, tenantRouteTable } from "@noname/contracts";
 import type { ExtensionActionHandlerFactory } from "@noname/extensions";
 import { fetchWithTimeout, HTTP_BUDGETS } from "@noname/http";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
@@ -68,13 +69,14 @@ async function fetchTenantBootstrap(
 ): Promise<TenantBootstrap | null> {
   try {
     const res = await fetchWithTimeout(
-      `/api/tenants/${slug}/bootstrap`,
+      tenantPath(tenantRouteTable.bootstrap, { id: slug }),
       { headers },
       HTTP_BUDGETS.prefetch,
     );
     if (!res.ok) return null;
-    const body = (await res.json()) as { data?: TenantBootstrap };
-    return body?.data ?? null;
+    const envelope = (await res.json()) as { data?: unknown };
+    const parsed = tenantBootstrapSchema.safeParse(envelope.data);
+    return parsed.success ? parsed.data : null;
   } catch {
     return null;
   }
