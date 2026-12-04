@@ -6,6 +6,7 @@ import {
   parseAuthProviderDisplayData,
   parseAuthProviderEntryData,
   providerIdFromKey,
+  redactAuthProviderOpPayload,
   resolveAuthProviderSecret,
 } from "./content";
 
@@ -188,5 +189,35 @@ describe("auth-provider secret extraction (SRV-ID-04 step 3)", () => {
     expect(result.moved).toBe(false);
     expect(result.data).toBe(bare);
     expect(calls).toEqual([]);
+  });
+});
+
+describe("auth-provider history scrub (SRV-ID-04 step 5)", () => {
+  it("replaces a secret anywhere in the payload and keeps the key", () => {
+    const { value, changed } = redactAuthProviderOpPayload({
+      data: { client_secret: "shhh", name: "Acme" },
+      before: { client_secret: "older" },
+    });
+
+    expect(changed).toBe(true);
+    // The key survives: history still shows that a secret was set, which is the audit value.
+    expect(value).toEqual({
+      data: { client_secret: "<redacted: migrated to secret store>", name: "Acme" },
+      before: { client_secret: "<redacted: migrated to secret store>" },
+    });
+  });
+
+  it("returns the same object when there is nothing to redact", () => {
+    const payload = { data: { name: "Acme", client_id: "id" } };
+    const result = redactAuthProviderOpPayload(payload);
+
+    expect(result.changed).toBe(false);
+    expect(result.value).toBe(payload);
+  });
+
+  it("leaves empty values alone, because there is no secret to hide", () => {
+    const result = redactAuthProviderOpPayload({ data: { client_secret: "" } });
+
+    expect(result.changed).toBe(false);
   });
 });

@@ -223,6 +223,45 @@ export async function resolveAuthProviderSecret(
   return { clientSecret: inlineSecret, privateKey: inlinePrivateKey, source: "inline" };
 }
 
+/** The marker a scrubbed history payload carries where a secret used to be. */
+export const AUTH_PROVIDER_SECRET_MARKER = "<redacted: migrated to secret store>";
+
+/**
+ * Replace secret values anywhere inside a stored op payload (SRV-ID-04, step 5 of §E).
+ *
+ * Recursive because an op payload is a document patch: the secret can sit at the top level or under `data`. The key survives so the history still shows *that* a secret was set;
+ * only the value is replaced, which is why this is a scrub and not a delete. Returns the same object when nothing matched, so a scrub run can report "unchanged" honestly.
+ */
+export function redactAuthProviderOpPayload(
+  payload: unknown,
+  marker: string = AUTH_PROVIDER_SECRET_MARKER,
+): { value: unknown; changed: boolean } {
+  let changed = false;
+
+  const walk = (node: unknown): unknown => {
+    if (Array.isArray(node)) {
+      const next = node.map(walk);
+      return next;
+    }
+    if (!node || typeof node !== "object") return node;
+
+    const out: Record<string, unknown> = {};
+    for (const [key, raw] of Object.entries(node as Record<string, unknown>)) {
+      const isSecretField = (SECRET_FIELDS as readonly string[]).includes(key);
+      if (isSecretField && raw !== undefined && raw !== null && raw !== "") {
+        out[key] = marker;
+        changed = true;
+        continue;
+      }
+      out[key] = walk(raw);
+    }
+    return out;
+  };
+
+  const value = walk(payload);
+  return { value: changed ? value : payload, changed };
+}
+
 /**
  * Strip credentials from an auth-provider content entry before it leaves the API.
  *
