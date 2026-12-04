@@ -1,6 +1,6 @@
 import { HTTP_BUDGETS } from "@noname/http";
 import { describe, expect, it } from "vitest";
-import { COMMS_LOCK_DURATION_MS } from "../queue";
+import { COMMS_LOCK_DURATION_MS } from "../delivery/queue";
 import { providerCall } from "./provider-call";
 
 /**

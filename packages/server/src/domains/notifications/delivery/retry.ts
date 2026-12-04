@@ -1,4 +1,4 @@
-import { isProviderSendError } from "./adapters/provider-error";
+import { isProviderSendError } from "../adapters/provider-error";
 
 /**
  * Provider failover classification (RFC-COMMS-001 §5.4).

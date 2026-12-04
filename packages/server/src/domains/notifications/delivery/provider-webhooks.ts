@@ -2,12 +2,12 @@ import {
   ServiceUnavailableError,
   UnauthorizedError,
   ValidationError,
-} from "../../kernel/errors/domain-error";
-import type { NotificationsStorage } from "./adapters/postgres";
-import { providerCall } from "./adapters/provider-call";
-import { applyCommsWebhookEvent } from "./adapters/webhooks/apply-event";
-import { getCommsWebhookAdapter } from "./adapters/webhooks/registry";
-import { isCommsDeliveryWebhookEvent } from "./adapters/webhooks/types";
+} from "../../../kernel/errors/domain-error";
+import type { NotificationsStorage } from "../adapters/postgres";
+import { providerCall } from "../adapters/provider-call";
+import { applyCommsWebhookEvent } from "../adapters/webhooks/apply-event";
+import { getCommsWebhookAdapter } from "../adapters/webhooks/registry";
+import { isCommsDeliveryWebhookEvent } from "../adapters/webhooks/types";
 
 export async function handleProviderWebhook(
   storage: NotificationsStorage,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ProviderSendError } from "./adapters/provider-error";
-import { isRetryableProviderError, providerCandidates } from "./delivery";
+import { isRetryableProviderError, providerCandidates } from "./delivery/retry";
 
 describe("isRetryableProviderError", () => {
   it("retries 5xx, 429 and transport failures", () => {

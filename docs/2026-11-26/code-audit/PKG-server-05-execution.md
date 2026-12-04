@@ -196,7 +196,7 @@ than its executable subset, mirrored across parallel lists.
   others 3, delay 2000), `analytics/queue.ts:63` (5, 1000), `webhooks/service.ts:139,194` and
   `webhooks/queue.ts:8` (5, 5000), `tenant/service.ts:39` (3, 5000), `tenant-registry/provisioning/queue.ts:31`
   (3, 2000), `integrations/provider-event-queue.ts:12` (5, 2000), `integrations/extension-dispatcher.ts:67`
-  (5, 2000), `notifications/broadcast-queue.ts:13` (3, 10000), `notifications/queue.ts:31` (5, 5000).
+  (5, 2000), `notifications/broadcast-queue.ts:13` (3, 10000), `notifications/delivery/queue.ts:31` (5, 5000).
   Hand-rolled loops: `runner.ts:198-204` (immediate, no delay, no jitter), the same loop again inside `foreach`
   (`runner.ts:689-702`), and `analytics/adapters/clickhouse.ts:157`. The tenant grammar caps attempts at 5
   (`document.ts:55,187-189`) and the manifest states the limitation honestly (`workflows/capabilities.ts:131`) —

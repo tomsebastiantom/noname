@@ -6,11 +6,11 @@ import type { SecretsService } from "../secrets/ports";
 import type { NotificationsStorage } from "./adapters/postgres";
 import type { Admission } from "./admission";
 import type { ConsentPurpose } from "./contacts";
+import type { CommsJobData, CommsLane } from "./delivery/queue";
+import { laneForPurpose } from "./delivery/queue";
 import { CommsEvents } from "./events";
 import type { SendEmailInput, SendEmailResult } from "./ports";
 import type { NotificationPreferences } from "./preferences";
-import type { CommsJobData, CommsLane } from "./queue";
-import { laneForPurpose } from "./queue";
 
 export type CommsChannel = "email" | "sms" | "push" | "in_app";
 /**

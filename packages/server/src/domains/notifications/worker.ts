@@ -13,9 +13,14 @@ import { getEmailSender } from "./adapters/email";
 import type { CommsDeliveryRow, NotificationsStorage } from "./adapters/postgres";
 import { getPushSender } from "./adapters/push";
 import type { Breaker } from "./breaker";
-import { isRetryableProviderError } from "./delivery";
+import {
+  COMMS_LOCK_DURATION_MS,
+  type CommsJobData,
+  type CommsLane,
+  queueNameFor,
+} from "./delivery/queue";
+import { isRetryableProviderError } from "./delivery/retry";
 import { CommsEvents } from "./events";
-import { COMMS_LOCK_DURATION_MS, type CommsJobData, type CommsLane, queueNameFor } from "./queue";
 
 const tracer = trace.getTracer("notifications-worker");
 

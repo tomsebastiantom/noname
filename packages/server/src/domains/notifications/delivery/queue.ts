@@ -1,5 +1,5 @@
-import { closeBullmqQueue, getBullmqQueue } from "../../platform/bullmq-queue";
-import { BULLMQ_QUEUES } from "../../platform/bullmq-queues";
+import { closeBullmqQueue, getBullmqQueue } from "../../../platform/bullmq-queue";
+import { BULLMQ_QUEUES } from "../../../platform/bullmq-queues";
 
 /**
  * RFC-COMMS-001 §5.1 — two lanes, two worker pools.

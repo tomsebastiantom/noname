@@ -14,7 +14,7 @@ workflow RFC set. Read-only; no servers started, no migrations, no tests run.
   definition of done is 0/6: `domains/machines` is still the only execution engine.
 - **What exists is a queue-and-transition substrate, unevenly matured.** 11 BullMQ workers are built as a
   side effect of domain wiring and gated by `RUN_WORKERS` (`shared/worker-runtime.ts:21`), with real retry
-  policy on comms, webhooks and provider events (`domains/notifications/queue.ts:30-35`,
+  policy on comms, webhooks and provider events (`domains/notifications/delivery/queue.ts:30-35`,
   `domains/webhooks/queue.ts:6-14`, `domains/integrations/provider-event-queue.ts:10-17`). The agent,
   schedule and machine-route paths are not in that class.
 - **The likeliest production incident is authorization, not durability.** The generic machine-invoke route

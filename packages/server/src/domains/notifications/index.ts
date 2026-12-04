@@ -7,12 +7,12 @@ import { redisBreakerStore, redisCounter } from "./admission-redis";
 import { createBreaker } from "./breaker";
 import { getCommsBroadcastQueue } from "./broadcast-queue";
 import { startCommsBroadcastWorker } from "./broadcast-worker";
+import { getCommsQueue } from "./delivery/queue";
 import { createCommsDeliveryRelay } from "./delivery-relay";
 import { createFatigueCap } from "./fatigue";
 import { createCommsGate } from "./gate";
 import { createNotificationsRoutes } from "./http/api";
 import type { NotificationsStore } from "./ports";
-import { getCommsQueue } from "./queue";
 import { createNotificationsService } from "./service";
 import { startCommsWorker } from "./worker";
 

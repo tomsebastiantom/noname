@@ -10,7 +10,7 @@
  */
 
 import { noteSwallowed } from "../../platform/swallowed";
-import type { CommsLane } from "./queue";
+import type { CommsLane } from "./delivery/queue";
 
 export type AdmissionDecision = { ok: true } | { ok: false; retryAfterMs: number };
 

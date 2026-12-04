@@ -3,9 +3,9 @@ import { createRelayLoop, positiveEnvMs } from "../../platform/relay/loop";
 import type { SecretsService } from "../secrets/ports";
 import type { NotificationsStorage, UnqueuedDelivery } from "./adapters/postgres";
 import type { Admission } from "./admission";
+import type { CommsJobData, CommsLane } from "./delivery/queue";
+import { laneForPurpose } from "./delivery/queue";
 import { enqueueSend } from "./outbound";
-import type { CommsJobData, CommsLane } from "./queue";
-import { laneForPurpose } from "./queue";
 
 const DEFAULT_INTERVAL_MS = 15_000;
 const DEFAULT_SETTLE_MS = 30_000;

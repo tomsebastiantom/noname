@@ -21,6 +21,9 @@ import { createConsentOperations } from "./consent-operations";
 import type { CommsContactStorage, ConsentPurpose } from "./contacts";
 import { normalizeEmail, normalizePhone } from "./contacts";
 import { createDeliveryModule } from "./delivery/fan-out";
+import { handleProviderWebhook, handleResendWebhook } from "./delivery/provider-webhooks";
+import type { CommsJobData, CommsLane } from "./delivery/queue";
+import { laneForPurpose } from "./delivery/queue";
 import type { DigestItem } from "./digest";
 import { loadPublishedNotificationEmail, renderNotificationEmail } from "./email-template";
 import type { FatigueCap } from "./fatigue";
@@ -48,9 +51,6 @@ import type {
   SendTemplatedEmailInput,
 } from "./ports";
 import { DEFAULT_NOTIFICATION_PREFERENCES, shouldDeliverNotification } from "./preferences";
-import { handleProviderWebhook, handleResendWebhook } from "./provider-webhooks";
-import type { CommsJobData, CommsLane } from "./queue";
-import { laneForPurpose } from "./queue";
 import { applyQuietHours, localHourIn } from "./quiet-hours";
 import type { ScheduledPayload } from "./scheduled";
 import { resolveChannels, resolveTemplateId } from "./template";

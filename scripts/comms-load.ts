@@ -26,7 +26,7 @@ import {
   type CommsJobData,
   getCommsQueue,
   queueNameFor,
-} from "../packages/server/src/domains/notifications/queue";
+} from "../packages/server/src/domains/notifications/delivery/queue";
 import { commsContacts } from "../packages/server/src/domains/notifications/schema";
 import { getRedisConnection } from "../packages/server/src/platform/redis";
 
