@@ -10,7 +10,7 @@ function documentWith(from: string) {
   return {
     name: "resolve-source",
     trigger: { event: "cart.abandoned" },
-    steps: [{ id: "lookup", resolve: { fact: "subject", from, key: "vip" } }],
+    steps: [{ id: "lookup", kind: "resolve", params: { fact: "subject", from, key: "vip" } }],
   };
 }
 

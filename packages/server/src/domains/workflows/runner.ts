@@ -1,12 +1,11 @@
 import type { PermissionKey } from "@noname/auth";
 import { DEFAULT_RETRY_POLICY, retryDelayMs } from "@noname/retry";
-import { ContractError, DomainError } from "../../kernel/errors/domain-error";
+import { DomainError } from "../../kernel/errors/domain-error";
 import { noteSwallowed } from "../../platform/swallowed";
 import {
   durationToMs,
   END_TARGET,
   WORKFLOW_LIMITS,
-  WORKFLOW_STEP_TYPES,
   type WorkflowStep,
   type WorkflowStepType,
 } from "./document";
@@ -157,7 +156,7 @@ export async function advance(
   // `onTimeout`. Both are recorded, because "why did this branch" is the audit question.
   if (awaited && resumeReason) {
     const awaitStep = byId.get(awaited.stepId);
-    if (!awaitStep || !("await" in awaitStep)) {
+    if (awaitStep?.kind !== "await") {
       return fail(run, deps, `awaited step "${awaited.stepId}" is not an await step`);
     }
     const following = followingStepId(steps, awaitStep);
@@ -435,25 +434,19 @@ function followingStepId(steps: WorkflowStep[], step: WorkflowStep): string | nu
 }
 
 /**
- * One executor per vocabulary step. The capabilities manifest derives its step list from the same
- * grammar, and the drift test asserts this registry's keys match it — so a manifest step without an
- * executor (or an executor the manifest does not publish) fails a test instead of a run.
+ * One executor per step kind. `satisfies` — not a type annotation — is what makes the registry
+ * exhaustive: every kind in the union needs an entry, each entry receives its own variant, and a
+ * step that the grammar accepts but the runner cannot execute is a compile error rather than a run
+ * that fails at 3am. The registry is the runner's only step list; there is no second one to drift.
  */
-type StepExecutor = (step: WorkflowStep, context: StepContext) => Promise<StepResult>;
+type StepOf<K extends WorkflowStepType> = Extract<WorkflowStep, { kind: K }>;
 
-const EXECUTORS: Record<WorkflowStepType, StepExecutor> = {
-  send: (step, context) => {
-    if (!("send" in step)) return unknownStep();
-    return executeSend(step, context);
-  },
-  resolve: (step, context) => {
-    if (!("resolve" in step)) return unknownStep();
-    return executeResolve(step, context);
-  },
-  transform: async (step, context) => {
-    if (!("transform" in step)) return unknownStep();
+const EXECUTORS = {
+  send: (step: StepOf<"send">, context) => executeSend(step, context),
+  resolve: (step: StepOf<"resolve">, context) => executeResolve(step, context),
+  transform: async (step: StepOf<"transform">, context) => {
     try {
-      const expression = compileTransformExpression(step.transform.expr);
+      const expression = compileTransformExpression(step.params.expr);
       const value = await expression.evaluate({
         facts: context.facts,
         input: context.input,
@@ -468,12 +461,8 @@ const EXECUTORS: Record<WorkflowStepType, StepExecutor> = {
       return { kind: "fail", error: `transform: ${messageOf(cause)}` };
     }
   },
-  foreach: (step, context) => {
-    if (!("foreach" in step)) return unknownStep();
-    return executeForeach(step, context);
-  },
-  workflow: async (step, context) => {
-    if (!("workflow" in step)) return unknownStep();
+  foreach: (step: StepOf<"foreach">, context) => executeForeach(step, context),
+  workflow: async (step: StepOf<"workflow">, context) => {
     if (!context.subWorkflow) {
       return {
         kind: "fail",
@@ -483,8 +472,8 @@ const EXECUTORS: Record<WorkflowStepType, StepExecutor> = {
     try {
       const result = await context.subWorkflow({
         orgId: context.orgId,
-        name: step.workflow.name,
-        input: step.workflow.input ?? {},
+        name: step.params.name,
+        input: step.params.input ?? {},
         parentRunId: context.runId,
         parentStepId: step.id,
       });
@@ -502,19 +491,18 @@ const EXECUTORS: Record<WorkflowStepType, StepExecutor> = {
         // Honest refusal: a parent that must wait on a child is a run-state design not in v1.
         return {
           kind: "fail",
-          error: `workflow: "${step.workflow.name}" parks; a blocking sub-workflow is not supported yet`,
+          error: `workflow: "${step.params.name}" parks; a blocking sub-workflow is not supported yet`,
         };
       }
       return {
         kind: "fail",
-        error: `workflow: "${step.workflow.name}" ${result.status}${result.error ? `: ${result.error}` : ""}`,
+        error: `workflow: "${step.params.name}" ${result.status}${result.error ? `: ${result.error}` : ""}`,
       };
     } catch (cause) {
       return { kind: "fail", error: `workflow: ${messageOf(cause)}` };
     }
   },
-  export: async (step, context) => {
-    if (!("export" in step)) return unknownStep();
+  export: async (step: StepOf<"export">, context) => {
     if (!context.export) {
       return {
         kind: "fail",
@@ -524,8 +512,8 @@ const EXECUTORS: Record<WorkflowStepType, StepExecutor> = {
     try {
       const result = await context.export({
         orgId: context.orgId,
-        dataset: step.export.dataset,
-        ...(step.export.filters ? { filters: step.export.filters } : {}),
+        dataset: step.params.dataset,
+        ...(step.params.filters ? { filters: step.params.filters } : {}),
         // A resumed run reuses the export row instead of writing a second file (REPORTS-001 §8.1).
         idempotencyKey: `${context.runId}:${step.id}`,
         workflowRunId: context.runId,
@@ -550,36 +538,30 @@ const EXECUTORS: Record<WorkflowStepType, StepExecutor> = {
       return { kind: "fail", error: `export: ${code}${messageOf(cause)}` };
     }
   },
-  switch: (step, context) => {
-    if (!("switch" in step)) return unknownStep();
-    return Promise.resolve(executeSwitch(step, context));
-  },
-  wait: (step, context) => {
-    if (!("wait" in step)) return unknownStep();
-    return Promise.resolve({
+  switch: (step: StepOf<"switch">, context) => Promise.resolve(executeSwitch(step, context)),
+  wait: (step: StepOf<"wait">, context) =>
+    Promise.resolve({
       kind: "park",
-      nextStepAt: new Date(context.now.getTime() + durationToMs(step.wait)),
+      nextStepAt: new Date(context.now.getTime() + durationToMs(step.params)),
       awaitedEvent: null,
       nextStepId: nextAfter(step, context),
-    });
-  },
-  await: (step, context) => {
-    if (!("await" in step)) return unknownStep();
+    }),
+  await: (step: StepOf<"await">, context) => {
     const timeoutAt = new Date(
-      context.now.getTime() + durationToMs(step.await.timeout),
+      context.now.getTime() + durationToMs(step.params.timeout),
     ).toISOString();
     let correlationKey: string | null = null;
-    if (step.await.correlationKey) {
+    if (step.params.correlationKey) {
       // Same scope shape as `transform`: `{ input, facts }` — so `input.userId` means what it reads as.
       const value = resolvePathValue(
         { input: context.input, facts: context.facts },
-        step.await.correlationKey,
+        step.params.correlationKey,
       );
       if (value === undefined || value === null || value === "") {
         // Failing is the safe answer: a null key would match every run waiting on this event.
         return Promise.resolve({
           kind: "fail",
-          error: `await: correlationKey "${step.await.correlationKey}" resolved to nothing`,
+          error: `await: correlationKey "${step.params.correlationKey}" resolved to nothing`,
         });
       }
       correlationKey = String(value);
@@ -588,20 +570,19 @@ const EXECUTORS: Record<WorkflowStepType, StepExecutor> = {
       kind: "park",
       nextStepAt: new Date(timeoutAt),
       awaitedEvent: {
-        event: step.await.event,
+        event: step.params.event,
         timeoutAt,
         stepId: step.id,
-        onTimeout: step.await.onTimeout ?? null,
+        onTimeout: step.params.onTimeout ?? null,
         correlationKey,
       },
       nextStepId: nextAfter(step, context),
       holdStep: true,
     });
   },
-  end: (step) => {
-    if (!("end" in step)) return unknownStep();
-    return Promise.resolve({ kind: "finish", reason: step.end.reason });
-  },
+  end: (step: StepOf<"end">) => Promise.resolve({ kind: "finish", reason: step.params.reason }),
+} satisfies {
+  [K in WorkflowStepType]: (step: StepOf<K>, context: StepContext) => Promise<StepResult>;
 };
 
 /** The registered executors, keyed by step type — the manifest↔executor drift test reads this. */
@@ -609,27 +590,25 @@ export function workflowExecutorTypes(): WorkflowStepType[] {
   return Object.keys(EXECUTORS) as WorkflowStepType[];
 }
 
-function unknownStep(): Promise<StepResult> {
-  return Promise.resolve({ kind: "fail", error: "unknown step" });
-}
-
-function stepKind(step: WorkflowStep): WorkflowStepType {
-  const kind = WORKFLOW_STEP_TYPES.find((candidate) => candidate in step);
-  if (!kind)
-    throw new ContractError("workflow step (unreachable: step without a step type)", [
-      "step kind missing after narrowing",
-    ]);
-  return kind;
-}
+type StepExecutor = (step: WorkflowStep, context: StepContext) => Promise<StepResult>;
 
 async function executeStep(step: WorkflowStep, context: StepContext): Promise<StepResult> {
-  return EXECUTORS[stepKind(step)](step, context);
+  // The registry above is total over the union (`satisfies` proves it) and keyed by the same
+  // discriminant, but TypeScript cannot correlate `step.kind` with the entry at that key; this is
+  // the one assertion that does, and the parameter type per entry is still checked at `satisfies`.
+  const executor = EXECUTORS[step.kind] as StepExecutor | undefined;
+  // A pinned document written before the union existed has no `kind`, so the lookup misses. Failing the step with a named error is the difference between a run that
+  // reports "unknown step kind" and one that throws a TypeError inside the sweep, retries forever and never reaches `failed` (found by review).
+  if (!executor) {
+    return {
+      kind: "fail",
+      error: `unknown step kind "${String((step as { kind?: unknown }).kind)}" — a document pinned before the discriminated-union grammar needs re-pinning`,
+    };
+  }
+  return executor(step, context);
 }
 
-async function executeSend(
-  step: Extract<WorkflowStep, { send: unknown }>,
-  context: StepContext,
-): Promise<StepResult> {
+async function executeSend(step: StepOf<"send">, context: StepContext): Promise<StepResult> {
   if (!context.ports.notify) {
     return {
       kind: "fail",
@@ -637,23 +616,23 @@ async function executeSend(
     };
   }
 
-  const recipient = step.send.to
-    ? firstString(resolvePathValue({ input: context.input, facts: context.facts }, step.send.to))
+  const recipient = step.params.to
+    ? firstString(resolvePathValue({ input: context.input, facts: context.facts }, step.params.to))
     : firstString(context.facts.to, context.input.to, context.input.email);
   if (!recipient) {
     return {
       kind: "fail",
-      error: step.send.to
-        ? `send: "to" (${step.send.to}) resolved to nothing — a foreach item must carry an address`
+      error: step.params.to
+        ? `send: "to" (${step.params.to}) resolved to nothing — a foreach item must carry an address`
         : "send: no recipient — supply input.to (a contact lookup lands with the comms consumer, P3)",
     };
   }
 
   const userId = firstString(context.input.userId, context.facts.userId);
-  const variables = toStringVariables(step.send.variables);
+  const variables = toStringVariables(step.params.variables);
   try {
     const result = await context.ports.notify(context.orgId, {
-      trigger: step.send.trigger,
+      trigger: step.params.trigger,
       to: recipient,
       // The key is stable across a crash-retry of the *same* step (stepCount is unchanged), yet a
       // legitimate re-entry through a back-edge gets a new one. The run's `attempt` is a tick counter,
@@ -664,7 +643,7 @@ async function executeSend(
       }`,
       ...(userId ? { userId } : {}),
       ...(variables ? { variables } : {}),
-      ...(step.send.locale ? { locale: step.send.locale } : {}),
+      ...(step.params.locale ? { locale: step.params.locale } : {}),
     });
 
     if (result.skipped) {
@@ -673,7 +652,7 @@ async function executeSend(
         kind: "next",
         next: nextAfter(step, context),
         facts: { [step.id]: result },
-        event: { type: "send_skipped", payload: { trigger: step.send.trigger, ...result } },
+        event: { type: "send_skipped", payload: { trigger: step.params.trigger, ...result } },
       };
     }
     return { kind: "next", next: nextAfter(step, context), facts: { [step.id]: result } };
@@ -682,11 +661,8 @@ async function executeSend(
   }
 }
 
-async function executeResolve(
-  step: Extract<WorkflowStep, { resolve: unknown }>,
-  context: StepContext,
-): Promise<StepResult> {
-  const { fact, from, key } = step.resolve;
+async function executeResolve(step: StepOf<"resolve">, context: StepContext): Promise<StepResult> {
+  const { fact, from, key } = step.params;
 
   if (from === "audience") {
     if (!context.ports.audienceMemberships) {
@@ -723,23 +699,20 @@ async function executeResolve(
  * The item is bound in facts as `item` (or `as`), `index` is always available, and each item's
  * nested step outputs are collected under the foreach step's fact as an array.
  */
-async function executeForeach(
-  step: Extract<WorkflowStep, { foreach: unknown }>,
-  context: StepContext,
-): Promise<StepResult> {
-  const items = resolvePathValue({ input: context.input, facts: context.facts }, step.foreach.over);
+async function executeForeach(step: StepOf<"foreach">, context: StepContext): Promise<StepResult> {
+  const items = resolvePathValue({ input: context.input, facts: context.facts }, step.params.over);
   if (!Array.isArray(items)) {
     return {
       kind: "fail",
-      error: `foreach: "${step.foreach.over}" did not resolve to a list`,
+      error: `foreach: "${step.params.over}" did not resolve to a list`,
     };
   }
-  const max = step.foreach.max ?? WORKFLOW_LIMITS.maxForeachItems;
+  const max = step.params.max ?? WORKFLOW_LIMITS.maxForeachItems;
   if (items.length > max) {
     return { kind: "fail", error: `foreach: ${items.length} items exceeds max ${max}` };
   }
 
-  const binding = step.foreach.as ?? "item";
+  const binding = step.params.as ?? "item";
   const results: Record<string, unknown>[] = [];
 
   for (let index = 0; index < items.length; index += 1) {
@@ -750,11 +723,10 @@ async function executeForeach(
     };
     const collected: Record<string, unknown> = {};
 
-    for (const nested of step.foreach.steps) {
-      const nestedStep = nested as unknown as WorkflowStep;
-      const attempts = nested.retry?.attempts ?? 1;
+    for (const nestedStep of step.params.steps) {
+      const attempts = nestedStep.retry?.attempts ?? 1;
       const runNested = () =>
-        EXECUTORS[stepKind(nestedStep)](nestedStep, {
+        executeStep(nestedStep, {
           ...context,
           facts: iterationFacts,
           iteration: String(index),
@@ -791,12 +763,9 @@ async function executeForeach(
   };
 }
 
-function executeSwitch(
-  step: Extract<WorkflowStep, { switch: unknown }>,
-  context: StepContext,
-): StepResult {
+function executeSwitch(step: StepOf<"switch">, context: StepContext): StepResult {
   const scope = { ...context.input, ...context.facts };
-  for (const branch of step.switch) {
+  for (const branch of step.params) {
     if (branch.when === undefined || matchesCondition(branch.when, scope)) {
       const target = branch.goto;
       return {

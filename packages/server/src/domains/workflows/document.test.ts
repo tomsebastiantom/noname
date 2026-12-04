@@ -20,34 +20,44 @@ const cartRecovery = {
   name: "cart-recovery",
   trigger: { event: "cart.abandoned" },
   steps: [
-    { id: "wait1", wait: { hours: 1 } },
-    { id: "alive", resolve: { fact: "audience", from: "audience", key: "vip" } },
-    { id: "summary", transform: { expr: "$string(facts.cart)" } },
+    { id: "wait1", kind: "wait", params: { hours: 1 } },
+    { id: "alive", kind: "resolve", params: { fact: "audience", from: "audience", key: "vip" } },
+    { id: "summary", kind: "transform", params: { expr: "$string(facts.cart)" } },
     {
       id: "lines",
-      foreach: {
+      kind: "foreach",
+      params: {
         over: "input.items",
         as: "line",
-        steps: [{ id: "line_total", transform: { expr: "$sum(facts.line.price)" } }],
+        steps: [
+          { id: "line_total", kind: "transform", params: { expr: "$sum(facts.line.price)" } },
+        ],
       },
     },
     {
       id: "branch",
-      switch: [{ when: { "cart.exists": true }, goto: "email" }, { goto: "end" }],
+      kind: "switch",
+      params: [{ when: { "cart.exists": true }, goto: "email" }, { goto: "end" }],
     },
     {
       id: "email",
-      send: {
+      kind: "send",
+      params: {
         trigger: "cart.recovery",
         channel: "email",
         variables: { firstName: "$.firstName" },
       },
     },
-    { id: "wait2", wait: { hours: 24 } },
-    { id: "followup", workflow: { name: "order-followup", input: { source: "cart" } } },
+    { id: "wait2", kind: "wait", params: { hours: 24 } },
+    {
+      id: "followup",
+      kind: "workflow",
+      params: { name: "order-followup", input: { source: "cart" } },
+    },
     {
       id: "pay",
-      await: { event: "payment.succeeded", timeout: { days: 5 } },
+      kind: "await",
+      params: { event: "payment.succeeded", timeout: { days: 5 } },
     },
   ],
 };
@@ -77,7 +87,7 @@ describe("workflow document grammar (P0)", () => {
       validateWorkflowDocument({
         name: "ping",
         trigger: { event: "order.paid" },
-        steps: [{ id: "done", end: { reason: "nothing to do" } }],
+        steps: [{ id: "done", kind: "end", params: { reason: "nothing to do" } }],
       }).valid,
     ).toBe(true);
   });
@@ -86,7 +96,7 @@ describe("workflow document grammar (P0)", () => {
     const result = validateWorkflowDocument({
       name: "typo",
       trigger: { event: "order.paid" },
-      steps: [{ id: "a", sned: { trigger: "cart.recovery" } }],
+      steps: [{ id: "a", kind: "sned", params: { trigger: "cart.recovery" } }],
     });
 
     expect(result.valid).toBe(false);
@@ -100,7 +110,7 @@ describe("workflow document grammar (P0)", () => {
     const result = validateWorkflowDocument({
       name: "param-typo",
       trigger: { event: "order.paid" },
-      steps: [{ id: "a", send: { trigger: "cart.recovery", chanel: "email" } }],
+      steps: [{ id: "a", kind: "send", params: { trigger: "cart.recovery", chanel: "email" } }],
     });
 
     expect(result.valid).toBe(false);
@@ -114,8 +124,8 @@ describe("workflow document grammar (P0)", () => {
       name: "dup",
       trigger: { event: "order.paid" },
       steps: [
-        { id: "same", end: {} },
-        { id: "same", end: {} },
+        { id: "same", kind: "end", params: {} },
+        { id: "same", kind: "end", params: {} },
       ],
     });
 
@@ -126,7 +136,7 @@ describe("workflow document grammar (P0)", () => {
     const result = validateWorkflowDocument({
       name: "reserved",
       trigger: { event: "order.paid" },
-      steps: [{ id: END_TARGET, end: {} }],
+      steps: [{ id: END_TARGET, kind: "end", params: {} }],
     });
 
     expect(codesOf(result)).toContain("reserved_step_id");
@@ -136,7 +146,7 @@ describe("workflow document grammar (P0)", () => {
     const result = validateWorkflowDocument({
       name: "dangling",
       trigger: { event: "order.paid" },
-      steps: [{ id: "a", end: {}, next: "missing" }],
+      steps: [{ id: "a", kind: "end", params: {}, next: "missing" }],
     });
 
     expect(codesOf(result)).toContain("unknown_target");
@@ -149,9 +159,10 @@ describe("workflow document grammar (P0)", () => {
       steps: [
         {
           id: "s",
-          switch: [{ goto: "a" }, { when: { "cart.exists": true }, goto: "a" }, { goto: "a" }],
+          kind: "switch",
+          params: [{ goto: "a" }, { when: { "cart.exists": true }, goto: "a" }, { goto: "a" }],
         },
-        { id: "a", end: {} },
+        { id: "a", kind: "end", params: {} },
       ],
     });
 
@@ -164,9 +175,13 @@ describe("workflow document grammar (P0)", () => {
       name: "inline",
       trigger: { event: "order.paid" },
       steps: [
-        { id: "pause", wait: { hours: 1 } },
-        { id: "catch", await: { event: "payment.succeeded", timeout: { days: 1 } } },
-        { id: "done", end: {} },
+        { id: "pause", kind: "wait", params: { hours: 1 } },
+        {
+          id: "catch",
+          kind: "await",
+          params: { event: "payment.succeeded", timeout: { days: 1 } },
+        },
+        { id: "done", kind: "end", params: {} },
       ],
     };
 
@@ -183,7 +198,7 @@ describe("workflow document grammar (P0)", () => {
         validateWorkflowDocument({
           name: "two-units",
           trigger: { event: "order.paid" },
-          steps: [{ id: "w", wait: { hours: 1, minutes: 30 } }],
+          steps: [{ id: "w", kind: "wait", params: { hours: 1, minutes: 30 } }],
         }),
       ),
     ).toContain("invalid_value");
@@ -191,7 +206,7 @@ describe("workflow document grammar (P0)", () => {
     const tooLong = validateWorkflowDocument({
       name: "too-long",
       trigger: { event: "order.paid" },
-      steps: [{ id: "w", wait: { days: WORKFLOW_LIMITS.maxWaitDays + 1 } }],
+      steps: [{ id: "w", kind: "wait", params: { days: WORKFLOW_LIMITS.maxWaitDays + 1 } }],
     });
     expect(tooLong.valid).toBe(false);
     expect(tooLong.issues.length).toBeGreaterThan(0);
@@ -204,7 +219,8 @@ describe("workflow document grammar (P0)", () => {
       steps: [
         {
           id: "s",
-          switch: [{ when: { expr: "facts.orderTotal > 100" }, goto: "end" }],
+          kind: "switch",
+          params: [{ when: { expr: "facts.orderTotal > 100" }, goto: "end" }],
         },
       ],
     });
@@ -215,7 +231,8 @@ describe("workflow document grammar (P0)", () => {
   it("caps the step count", () => {
     const steps = Array.from({ length: WORKFLOW_LIMITS.maxSteps + 1 }, (_, index) => ({
       id: `s${index}`,
-      end: {},
+      kind: "end",
+      params: {},
     }));
     const result = validateWorkflowDocument({
       name: "too-many",
@@ -226,15 +243,22 @@ describe("workflow document grammar (P0)", () => {
     expect(codesOf(result)).toContain("limit_exceeded");
   });
 
-  it("rejects a step that carries two step types at once", () => {
+  it("rejects the old property-keyed step instead of accepting a step with no kind", () => {
+    // The legacy `{ send: {...} }` shape must fail loudly: a step without a discriminant is a
+    // document written against the previous grammar, not a step the runner should guess at.
     const result = validateWorkflowDocument({
-      name: "two-verbs",
+      name: "legacy-shape",
       trigger: { event: "order.paid" },
-      steps: [{ id: "a", wait: { hours: 1 }, end: {} }],
+      steps: [{ id: "a", send: { trigger: "cart.recovery" } }],
     });
 
     expect(result.valid).toBe(false);
-    expect(result.issues.length).toBeGreaterThan(0);
+    expect(codesOf(result)).toContain("missing_parameter");
+    expect(
+      issuesOf(result)
+        .map((issue) => issue.message)
+        .join(" "),
+    ).toContain("kind");
   });
 
   it("rejects `next` on a switch or an end step", () => {
@@ -242,8 +266,8 @@ describe("workflow document grammar (P0)", () => {
       name: "next-misuse",
       trigger: { event: "order.paid" },
       steps: [
-        { id: "s", switch: [{ goto: "done" }], next: "done" },
-        { id: "done", end: {}, next: "s" },
+        { id: "s", kind: "switch", params: [{ goto: "done" }], next: "done" },
+        { id: "done", kind: "end", params: {}, next: "s" },
       ],
     });
 
@@ -258,10 +282,11 @@ describe("workflow document grammar (P0)", () => {
       steps: [
         {
           id: "pay",
-          await: { event: "payment.succeeded", timeout: { days: 1 }, onTimeout: "late" },
+          kind: "await",
+          params: { event: "payment.succeeded", timeout: { days: 1 }, onTimeout: "late" },
         },
-        { id: "paid", end: { reason: "paid" } },
-        { id: "late", end: { reason: "timeout" } },
+        { id: "paid", kind: "end", params: { reason: "paid" } },
+        { id: "late", kind: "end", params: { reason: "timeout" } },
       ],
     });
     expect(valid.valid).toBe(true);
@@ -272,38 +297,36 @@ describe("workflow document grammar (P0)", () => {
       steps: [
         {
           id: "pay",
-          await: { event: "payment.succeeded", timeout: { days: 1 }, onTimeout: "missing" },
+          kind: "await",
+          params: { event: "payment.succeeded", timeout: { days: 1 }, onTimeout: "missing" },
         },
-        { id: "paid", end: {} },
+        { id: "paid", kind: "end", params: {} },
       ],
     });
     expect(dangling.valid).toBe(false);
     expect(codesOf(dangling)).toContain("unknown_target");
   });
 
-  it("covers every step type with at least one accepted example", () => {
-    // The manifest promises these ten; a type with no accepted shape would be a phantom capability.
-    expect(WORKFLOW_STEP_TYPES).toEqual([
-      "send",
-      "wait",
-      "await",
-      "resolve",
-      "transform",
-      "switch",
-      "foreach",
-      "workflow",
-      "export",
-      "end",
-    ]);
-    const extraExamples: Record<string, unknown> = {
-      export: { id: "export", export: { dataset: "forms.submissions" } },
-    };
-    for (const type of WORKFLOW_STEP_TYPES) {
-      if (type === "end") continue;
-      const example =
-        extraExamples[type] ?? cartRecovery.steps.find((step) => type in step) ?? null;
-      expect(example).not.toBeNull();
-    }
+  it("accepts an example of every published kind, so no kind is a phantom capability", () => {
+    // Every kind the union publishes must have an accepted shape; one without would be a step the
+    // manifest offers and the validator rejects. `cartRecovery` covers seven of them, so only the
+    // two it does not use are spelled here.
+    const examples = new Map(cartRecovery.steps.map((step) => [step.kind, step]));
+    examples.set("export", {
+      id: "export",
+      kind: "export",
+      params: { dataset: "forms.submissions" },
+    });
+    examples.set("end", { id: "finish", kind: "end", params: { reason: "done" } });
+
+    expect([...examples.keys()].sort()).toEqual([...WORKFLOW_STEP_TYPES].sort());
+    const result = validateWorkflowDocument({
+      name: "all-kinds",
+      trigger: { event: "order.paid" },
+      steps: [...examples.values()],
+    });
+    expect(result.issues).toEqual([]);
+    expect(result.valid).toBe(true);
   });
 
   it("accepts an export step and refuses an unknown format or a malformed dataset key", () => {
@@ -313,9 +336,10 @@ describe("workflow document grammar (P0)", () => {
       steps: [
         {
           id: "export",
-          export: { dataset: "forms.submissions", filters: { formId: "form-1" } },
+          kind: "export",
+          params: { dataset: "forms.submissions", filters: { formId: "form-1" } },
         },
-        { id: "done", end: {} },
+        { id: "done", kind: "end", params: {} },
       ],
     });
     expect(valid.valid).toBe(true);
@@ -324,8 +348,8 @@ describe("workflow document grammar (P0)", () => {
       name: "daily-orders",
       trigger: { event: "order.paid" },
       steps: [
-        { id: "export", export: { dataset: "forms.submissions", format: "xlsx" } },
-        { id: "done", end: {} },
+        { id: "export", kind: "export", params: { dataset: "forms.submissions", format: "xlsx" } },
+        { id: "done", kind: "end", params: {} },
       ],
     });
     expect(codesOf(badFormat)).toContain("invalid_value");
@@ -334,8 +358,8 @@ describe("workflow document grammar (P0)", () => {
       name: "daily-orders",
       trigger: { event: "order.paid" },
       steps: [
-        { id: "export", export: { dataset: "Commerce Orders" } },
-        { id: "done", end: {} },
+        { id: "export", kind: "export", params: { dataset: "Commerce Orders" } },
+        { id: "done", kind: "end", params: {} },
       ],
     });
     expect(badDataset.valid).toBe(false);
@@ -346,8 +370,12 @@ describe("workflow document grammar (P0)", () => {
       name: "parent",
       trigger: { event: "order.paid" },
       steps: [
-        { id: "child", workflow: { name: "order-followup", input: { source: "parent" } } },
-        { id: "done", end: {} },
+        {
+          id: "child",
+          kind: "workflow",
+          params: { name: "order-followup", input: { source: "parent" } },
+        },
+        { id: "done", kind: "end", params: {} },
       ],
     });
     expect(valid.valid).toBe(true);
@@ -355,7 +383,7 @@ describe("workflow document grammar (P0)", () => {
     const recursive = validateWorkflowDocument({
       name: "parent",
       trigger: { event: "order.paid" },
-      steps: [{ id: "self", workflow: { name: "parent" } }],
+      steps: [{ id: "self", kind: "workflow", params: { name: "parent" } }],
     });
     expect(recursive.valid).toBe(false);
     expect(
@@ -372,10 +400,17 @@ describe("workflow document grammar (P0)", () => {
       steps: [
         {
           id: "lines",
-          foreach: {
+          kind: "foreach",
+          params: {
             over: "input.items",
             max: 10,
-            steps: [{ id: "notify", send: { trigger: "item.ready", to: "facts.item.email" } }],
+            steps: [
+              {
+                id: "notify",
+                kind: "send",
+                params: { trigger: "item.ready", to: "facts.item.email" },
+              },
+            ],
           },
         },
       ],
@@ -389,7 +424,11 @@ describe("workflow document grammar (P0)", () => {
       steps: [
         {
           id: "lines",
-          foreach: { over: "input.items", steps: [{ id: "pause", wait: { seconds: 1 } }] },
+          kind: "foreach",
+          params: {
+            over: "input.items",
+            steps: [{ id: "pause", kind: "wait", params: { seconds: 1 } }],
+          },
         },
       ],
     });
@@ -401,11 +440,12 @@ describe("workflow document grammar (P0)", () => {
       steps: [
         {
           id: "lines",
-          foreach: {
+          kind: "foreach",
+          params: {
             over: "input.items",
             steps: [
-              { id: "same", transform: { expr: "facts.item" } },
-              { id: "same", transform: { expr: "facts.item" } },
+              { id: "same", kind: "transform", params: { expr: "facts.item" } },
+              { id: "same", kind: "transform", params: { expr: "facts.item" } },
             ],
           },
         },
@@ -420,12 +460,13 @@ describe("workflow document grammar (P0)", () => {
       steps: [
         {
           id: "lines",
-          foreach: {
+          kind: "foreach",
+          params: {
             over: "input.items",
             steps: [
-              { id: "a", transform: { expr: "facts.item" } },
-              { id: "b", transform: { expr: "facts.item" } },
-              { id: "c", transform: { expr: "facts.item" } },
+              { id: "a", kind: "transform", params: { expr: "facts.item" } },
+              { id: "b", kind: "transform", params: { expr: "facts.item" } },
+              { id: "c", kind: "transform", params: { expr: "facts.item" } },
             ],
           },
         },
@@ -439,8 +480,8 @@ describe("workflow document grammar (P0)", () => {
       name: "transform",
       trigger: { event: "order.paid" },
       steps: [
-        { id: "total", transform: { expr: "$sum(input.items.price)" } },
-        { id: "done", end: {} },
+        { id: "total", kind: "transform", params: { expr: "$sum(input.items.price)" } },
+        { id: "done", kind: "end", params: {} },
       ],
     });
     expect(valid.valid).toBe(true);
@@ -448,7 +489,7 @@ describe("workflow document grammar (P0)", () => {
     const nondeterministic = validateWorkflowDocument({
       name: "transform-clock",
       trigger: { event: "order.paid" },
-      steps: [{ id: "clock", transform: { expr: "$now()" } }],
+      steps: [{ id: "clock", kind: "transform", params: { expr: "$now()" } }],
     });
     expect(nondeterministic.valid).toBe(false);
     expect(
@@ -460,7 +501,7 @@ describe("workflow document grammar (P0)", () => {
     const unparsable = validateWorkflowDocument({
       name: "transform-broken",
       trigger: { event: "order.paid" },
-      steps: [{ id: "broken", transform: { expr: "$sum(" } }],
+      steps: [{ id: "broken", kind: "transform", params: { expr: "$sum(" } }],
     });
     expect(unparsable.valid).toBe(false);
     expect(
@@ -477,12 +518,13 @@ describe("workflow document grammar (P0)", () => {
       steps: [
         {
           id: "send",
-          send: { trigger: "review.request" },
+          kind: "send",
+          params: { trigger: "review.request" },
           retry: { attempts: 3 },
           catch: "failed-branch",
         },
-        { id: "done", end: {} },
-        { id: "failed-branch", end: { reason: "gave up" } },
+        { id: "done", kind: "end", params: {} },
+        { id: "failed-branch", kind: "end", params: { reason: "gave up" } },
       ],
     });
     expect(valid.valid).toBe(true);
@@ -490,14 +532,23 @@ describe("workflow document grammar (P0)", () => {
     const tooMany = validateWorkflowDocument({
       name: "too-many-attempts",
       trigger: { event: "order.paid" },
-      steps: [{ id: "send", send: { trigger: "review.request" }, retry: { attempts: 99 } }],
+      steps: [
+        {
+          id: "send",
+          kind: "send",
+          params: { trigger: "review.request" },
+          retry: { attempts: 99 },
+        },
+      ],
     });
     expect(tooMany.valid).toBe(false);
 
     const danglingCatch = validateWorkflowDocument({
       name: "dangling-catch",
       trigger: { event: "order.paid" },
-      steps: [{ id: "send", send: { trigger: "review.request" }, catch: "missing" }],
+      steps: [
+        { id: "send", kind: "send", params: { trigger: "review.request" }, catch: "missing" },
+      ],
     });
     expect(codesOf(danglingCatch)).toContain("unknown_target");
   });

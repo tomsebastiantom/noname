@@ -55,15 +55,16 @@ describe("workflow runner (P1)", () => {
       name: "review-flow",
       trigger: { event: "order.paid" },
       steps: [
-        { id: "send", send: { trigger: "review.request" } },
+        { id: "send", kind: "send", params: { trigger: "review.request" } },
         {
           id: "branch",
-          switch: [
+          kind: "switch",
+          params: [
             { when: { "send.deliveryId": { exists: true } }, goto: "done" },
             { goto: "end" },
           ],
         },
-        { id: "done", end: { reason: "review requested" } },
+        { id: "done", kind: "end", params: { reason: "review requested" } },
       ],
     };
     const store = createMemoryWorkflowStore();
@@ -96,8 +97,8 @@ describe("workflow runner (P1)", () => {
       name: "idempotent",
       trigger: { event: "order.paid" },
       steps: [
-        { id: "send", send: { trigger: "review.request" } },
-        { id: "done", end: {} },
+        { id: "send", kind: "send", params: { trigger: "review.request" } },
+        { id: "done", kind: "end", params: {} },
       ],
     };
     const store = createMemoryWorkflowStore();
@@ -116,8 +117,8 @@ describe("workflow runner (P1)", () => {
       name: "skipped",
       trigger: { event: "order.paid" },
       steps: [
-        { id: "send", send: { trigger: "review.request" } },
-        { id: "done", end: {} },
+        { id: "send", kind: "send", params: { trigger: "review.request" } },
+        { id: "done", kind: "end", params: {} },
       ],
     };
     const store = createMemoryWorkflowStore();
@@ -139,7 +140,7 @@ describe("workflow runner (P1)", () => {
     const document: WorkflowDocument = {
       name: "no-recipient",
       trigger: { event: "order.paid" },
-      steps: [{ id: "send", send: { trigger: "review.request" } }],
+      steps: [{ id: "send", kind: "send", params: { trigger: "review.request" } }],
     };
     const store = createMemoryWorkflowStore();
     const run = await start(store, document);
@@ -161,13 +162,14 @@ describe("workflow runner (P1)", () => {
       steps: [
         {
           id: "pay",
-          await: {
+          kind: "await",
+          params: {
             event: "payment.succeeded",
             timeout: { days: 1 },
             correlationKey: "input.userId",
           },
         },
-        { id: "done", end: {} },
+        { id: "done", kind: "end", params: {} },
       ],
     };
     const store = createMemoryWorkflowStore();
@@ -189,7 +191,8 @@ describe("workflow runner (P1)", () => {
       steps: [
         {
           id: "pay",
-          await: {
+          kind: "await",
+          params: {
             event: "payment.succeeded",
             timeout: { days: 1 },
             correlationKey: "input.userId",
@@ -215,8 +218,8 @@ describe("workflow runner (P1)", () => {
       name: "waiting",
       trigger: { event: "order.paid" },
       steps: [
-        { id: "pause", wait: { hours: 2 } },
-        { id: "done", end: {} },
+        { id: "pause", kind: "wait", params: { hours: 2 } },
+        { id: "done", kind: "end", params: {} },
       ],
     };
     const store = createMemoryWorkflowStore();
@@ -251,8 +254,8 @@ describe("workflow runner (P1)", () => {
       name: "awaiting",
       trigger: { event: "order.paid" },
       steps: [
-        { id: "pay", await: { event: "payment.succeeded", timeout: { days: 1 } } },
-        { id: "done", end: {} },
+        { id: "pay", kind: "await", params: { event: "payment.succeeded", timeout: { days: 1 } } },
+        { id: "done", kind: "end", params: {} },
       ],
     };
     const store = createMemoryWorkflowStore();
@@ -280,9 +283,9 @@ describe("workflow runner (P1)", () => {
       name: "await-event",
       trigger: { event: "order.paid" },
       steps: [
-        { id: "pay", await: { event: "payment.succeeded", timeout: { days: 1 } } },
-        { id: "done", end: { reason: "paid" } },
-        { id: "late", end: { reason: "timeout" } },
+        { id: "pay", kind: "await", params: { event: "payment.succeeded", timeout: { days: 1 } } },
+        { id: "done", kind: "end", params: { reason: "paid" } },
+        { id: "late", kind: "end", params: { reason: "timeout" } },
       ],
     };
     const store = createMemoryWorkflowStore();
@@ -318,10 +321,11 @@ describe("workflow runner (P1)", () => {
       steps: [
         {
           id: "pay",
-          await: { event: "payment.succeeded", timeout: { days: 1 }, onTimeout: "late" },
+          kind: "await",
+          params: { event: "payment.succeeded", timeout: { days: 1 }, onTimeout: "late" },
         },
-        { id: "paid", end: { reason: "paid" } },
-        { id: "late", end: { reason: "timeout" } },
+        { id: "paid", kind: "end", params: { reason: "paid" } },
+        { id: "late", kind: "end", params: { reason: "timeout" } },
       ],
     };
     const store = createMemoryWorkflowStore();
@@ -351,13 +355,14 @@ describe("workflow runner (P1)", () => {
       name: "transform-branch",
       trigger: { event: "order.paid" },
       steps: [
-        { id: "total", transform: { expr: "$sum(input.items.price)" } },
+        { id: "total", kind: "transform", params: { expr: "$sum(input.items.price)" } },
         {
           id: "branch",
-          switch: [{ when: { total: { gte: 40 } }, goto: "big" }, { goto: "small" }],
+          kind: "switch",
+          params: [{ when: { total: { gte: 40 } }, goto: "big" }, { goto: "small" }],
         },
-        { id: "big", end: { reason: "big order" } },
-        { id: "small", end: { reason: "small order" } },
+        { id: "big", kind: "end", params: { reason: "big order" } },
+        { id: "small", kind: "end", params: { reason: "small order" } },
       ],
     };
     const store = createMemoryWorkflowStore();
@@ -383,7 +388,7 @@ describe("workflow runner (P1)", () => {
     const document: WorkflowDocument = {
       name: "transform-error",
       trigger: { event: "order.paid" },
-      steps: [{ id: "boom", transform: { expr: '$error("boom")' } }],
+      steps: [{ id: "boom", kind: "transform", params: { expr: '$error("boom")' } }],
     };
     const store = createMemoryWorkflowStore();
     const run = await start(store, document);
@@ -403,8 +408,8 @@ describe("workflow runner (P1)", () => {
       name: "retrying",
       trigger: { event: "order.paid" },
       steps: [
-        { id: "send", send: { trigger: "review.request" }, retry: { attempts: 2 } },
-        { id: "done", end: {} },
+        { id: "send", kind: "send", params: { trigger: "review.request" }, retry: { attempts: 2 } },
+        { id: "done", kind: "end", params: {} },
       ],
     };
     const store = createMemoryWorkflowStore();
@@ -450,12 +455,13 @@ describe("workflow runner (P1)", () => {
       steps: [
         {
           id: "send",
-          send: { trigger: "review.request" },
+          kind: "send",
+          params: { trigger: "review.request" },
           retry: { attempts: 2 },
           catch: "give-up",
         },
-        { id: "done", end: {} },
-        { id: "give-up", end: { reason: "provider down" } },
+        { id: "done", kind: "end", params: {} },
+        { id: "give-up", kind: "end", params: { reason: "provider down" } },
       ],
     };
     const store = createMemoryWorkflowStore();
@@ -490,8 +496,8 @@ describe("workflow runner (P1)", () => {
       name: "caught-end",
       trigger: { event: "order.paid" },
       steps: [
-        { id: "boom", transform: { expr: '$error("boom")' }, catch: "end" },
-        { id: "done", end: {} },
+        { id: "boom", kind: "transform", params: { expr: '$error("boom")' }, catch: "end" },
+        { id: "done", kind: "end", params: {} },
       ],
     };
     const store = createMemoryWorkflowStore();
@@ -517,17 +523,26 @@ describe("workflow runner (P1)", () => {
       steps: [
         {
           id: "lines",
-          foreach: {
+          kind: "foreach",
+          params: {
             over: "input.lines",
             as: "line",
             max: 10,
             steps: [
-              { id: "notify", send: { trigger: "line.ready", to: "facts.line.email" } },
-              { id: "label", transform: { expr: "facts.line.email & ':' & facts.index" } },
+              {
+                id: "notify",
+                kind: "send",
+                params: { trigger: "line.ready", to: "facts.line.email" },
+              },
+              {
+                id: "label",
+                kind: "transform",
+                params: { expr: "facts.line.email & ':' & facts.index" },
+              },
             ],
           },
         },
-        { id: "done", end: {} },
+        { id: "done", kind: "end", params: {} },
       ],
     };
     const store = createMemoryWorkflowStore();
@@ -575,7 +590,11 @@ describe("workflow runner (P1)", () => {
       steps: [
         {
           id: "lines",
-          foreach: { over: "input.lines", steps: [{ id: "t", transform: { expr: "facts.item" } }] },
+          kind: "foreach",
+          params: {
+            over: "input.lines",
+            steps: [{ id: "t", kind: "transform", params: { expr: "facts.item" } }],
+          },
         },
       ],
     };
@@ -594,10 +613,11 @@ describe("workflow runner (P1)", () => {
       steps: [
         {
           id: "lines",
-          foreach: {
+          kind: "foreach",
+          params: {
             over: "input.lines",
             max: 2,
-            steps: [{ id: "t", transform: { expr: "facts.item" } }],
+            steps: [{ id: "t", kind: "transform", params: { expr: "facts.item" } }],
           },
         },
       ],
@@ -616,8 +636,12 @@ describe("workflow runner (P1)", () => {
       name: "parent",
       trigger: { event: "order.paid" },
       steps: [
-        { id: "child", workflow: { name: "order-followup", input: { source: "parent" } } },
-        { id: "done", end: {} },
+        {
+          id: "child",
+          kind: "workflow",
+          params: { name: "order-followup", input: { source: "parent" } },
+        },
+        { id: "done", kind: "end", params: {} },
       ],
     };
     const store = createMemoryWorkflowStore();
@@ -655,7 +679,7 @@ describe("workflow runner (P1)", () => {
     const document = {
       name: "daily-orders",
       trigger: { event: "order.paid" },
-      steps: [{ id: "report", export: { dataset: "forms.submissions" } }],
+      steps: [{ id: "report", kind: "export", params: { dataset: "forms.submissions" } }],
     };
     const store = createMemoryWorkflowStore();
     const run = await start(store, document);
@@ -685,8 +709,12 @@ describe("workflow runner (P1)", () => {
       name: "daily-orders",
       trigger: { event: "order.paid" },
       steps: [
-        { id: "report", export: { dataset: "forms.submissions", filters: { formId: "f-1" } } },
-        { id: "done", end: {} },
+        {
+          id: "report",
+          kind: "export",
+          params: { dataset: "forms.submissions", filters: { formId: "f-1" } },
+        },
+        { id: "done", kind: "end", params: {} },
       ],
     };
     const store = createMemoryWorkflowStore();
@@ -731,8 +759,8 @@ describe("workflow runner (P1)", () => {
       name: "daily-orders",
       trigger: { event: "order.paid" },
       steps: [
-        { id: "report", export: { dataset: "forms.submissions" } },
-        { id: "done", end: {} },
+        { id: "report", kind: "export", params: { dataset: "forms.submissions" } },
+        { id: "done", kind: "end", params: {} },
       ],
     };
     const store = createMemoryWorkflowStore();
@@ -752,7 +780,7 @@ describe("workflow runner (P1)", () => {
     const document: WorkflowDocument = {
       name: "parent",
       trigger: { event: "order.paid" },
-      steps: [{ id: "child", workflow: { name: "parking-child" } }],
+      steps: [{ id: "child", kind: "workflow", params: { name: "parking-child" } }],
     };
     const store = createMemoryWorkflowStore();
 
@@ -783,13 +811,14 @@ describe("workflow runner (P1)", () => {
       name: "audience-branch",
       trigger: { event: "order.paid" },
       steps: [
-        { id: "who", resolve: { fact: "audience", from: "audience", key: "vip" } },
+        { id: "who", kind: "resolve", params: { fact: "audience", from: "audience", key: "vip" } },
         {
           id: "branch",
-          switch: [{ when: { "audience.member": true }, goto: "vip-end" }, { goto: "plain-end" }],
+          kind: "switch",
+          params: [{ when: { "audience.member": true }, goto: "vip-end" }, { goto: "plain-end" }],
         },
-        { id: "vip-end", end: { reason: "vip" } },
-        { id: "plain-end", end: { reason: "plain" } },
+        { id: "vip-end", kind: "end", params: { reason: "vip" } },
+        { id: "plain-end", kind: "end", params: { reason: "plain" } },
       ],
     };
     const store = createMemoryWorkflowStore();
@@ -814,7 +843,7 @@ describe("workflow runner (P1)", () => {
     const document: WorkflowDocument = {
       name: "loop",
       trigger: { event: "order.paid" },
-      steps: [{ id: "again", switch: [{ goto: "again" }] }],
+      steps: [{ id: "again", kind: "switch", params: [{ goto: "again" }] }],
     };
     const store = createMemoryWorkflowStore();
     const run = await start(store, document);
@@ -836,7 +865,7 @@ describe("workflow runner (P1)", () => {
     const document: WorkflowDocument = {
       name: "runaway",
       trigger: { event: "order.paid" },
-      steps: [{ id: "again", switch: [{ goto: "again" }] }],
+      steps: [{ id: "again", kind: "switch", params: [{ goto: "again" }] }],
     };
     const store = createMemoryWorkflowStore();
     let run = await start(store, document);

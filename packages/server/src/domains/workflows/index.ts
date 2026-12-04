@@ -18,21 +18,21 @@ export type {
   WorkflowIssueCode,
   WorkflowStep,
   WorkflowStepType,
+  WorkflowStepVariant,
   WorkflowValidationResult,
 } from "./document";
 export {
   durationToMs,
   END_TARGET,
-  stepIsBlocking,
-  stepParametersSchema,
   validateWorkflowDocument,
   WORKFLOW_CAPABILITIES_VERSION,
   WORKFLOW_DRIVERS,
   WORKFLOW_LIMITS,
-  WORKFLOW_STEP_SUMMARIES,
   WORKFLOW_STEP_TYPES,
+  WORKFLOW_STEP_VARIANTS,
   workflowDocumentSchema,
   workflowStepSchema,
+  workflowStepVariant,
 } from "./document";
 export { createMemoryWorkflowStore } from "./memory-store";
 export type {

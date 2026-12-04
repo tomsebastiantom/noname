@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { ContractError } from "../../kernel/errors/domain-error";
 import { validateTransformExpression } from "./expressions";
 
 /**
@@ -10,9 +9,17 @@ import { validateTransformExpression } from "./expressions";
  * reject a step this file accepts that the runner cannot execute (`capabilities.ts` carries the
  * notYet list so the difference is stated, never silent).
  *
- * Six steps in v1: send, wait, await, resolve, switch, end. `task` is deliberately absent
- * (RFC-WORKFLOW-007, trigger-gated), and so are the v1.1 additions (transform, foreach, retry/catch,
- * sub-workflows) — they are listed in `notYet` with the reason.
+ * A step is a **discriminated union on `kind`**. One list — `STEP_VARIANTS`, below — declares each
+ * step kind once, with its parameter schema, its summary, whether it parks a run and whether
+ * `foreach` accepts it; the published type union, the document schema, the capability manifest and
+ * the runner's dispatch are derived from that list. Adding a step kind is two edits — its variant here and its executor in runner.ts — and the compiler names the second if you forget, so the grammar cannot drift even though the edit is not literally single.
+ * compiler names every place that must grow with it (SRV-EX-11: the five hand-kept lists that had
+ * to move in lockstep, and the property-keyed `{ send: {...} } | { wait: {...} }` shape they
+ * belonged to, are gone).
+ *
+ * `task` is deliberately absent (RFC-WORKFLOW-007, trigger-gated), and so are the v1.1 additions
+ * (retry/catch semantics beyond a bounded attempt count, `fork`, `call`) — they are listed in
+ * `notYet` with the reason.
  *
  * Two rules that shape every schema below:
  *
@@ -21,20 +28,6 @@ import { validateTransformExpression } from "./expressions";
  * 2. **No silent fallback.** A `switch` with no matching case and no default is a validation error,
  *    because "the workflow quietly did nothing" is the failure mode the epic exists to prevent.
  */
-
-export const WORKFLOW_STEP_TYPES = [
-  "send",
-  "wait",
-  "await",
-  "resolve",
-  "transform",
-  "switch",
-  "foreach",
-  "workflow",
-  "export",
-  "end",
-] as const;
-export type WorkflowStepType = (typeof WORKFLOW_STEP_TYPES)[number];
 
 export const WORKFLOW_DRIVERS = ["inline", "durable"] as const;
 export type WorkflowDriver = (typeof WORKFLOW_DRIVERS)[number];
@@ -202,25 +195,8 @@ export const workflowRetrySchema = z.strictObject({
  * `foreach` in v1 is deliberately narrow: a bounded list, linear nested steps, and **no parking**.
  * A wait inside a loop needs a per-item cursor on the run, which is a different (and much larger)
  * durability design; refusing it at publish is honest, silently rejecting it at run time is not.
+ * The nested union is the nestable tier declared below, so the ban is a shape, not a second list.
  */
-const nestedStepSchema = z.union([
-  z.strictObject({
-    id: z.string().regex(STEP_ID_RE),
-    retry: workflowRetrySchema.optional(),
-    send: sendParameters,
-  }),
-  z.strictObject({
-    id: z.string().regex(STEP_ID_RE),
-    retry: workflowRetrySchema.optional(),
-    resolve: resolveParameters,
-  }),
-  z.strictObject({
-    id: z.string().regex(STEP_ID_RE),
-    retry: workflowRetrySchema.optional(),
-    transform: transformParameters,
-  }),
-]);
-
 const foreachParameters = z.strictObject({
   /** Dot path into `{ input, facts }` that must resolve to an array. */
   over: z.string().regex(FACT_PATH_RE).max(128),
@@ -228,8 +204,11 @@ const foreachParameters = z.strictObject({
   as: z.string().regex(FACT_NAME_RE).optional(),
   /** Hard ceiling on items; the run fails rather than truncating. */
   max: z.number().int().min(1).max(WORKFLOW_LIMITS.maxForeachItems).optional(),
-  /** Linear; no `next`, no `catch`, no nested `foreach`. */
-  steps: z.array(nestedStepSchema).min(1).max(WORKFLOW_LIMITS.maxForeachSteps),
+  /** Linear; no `next`, no `catch`, no nested `foreach` — the nested union is the nestable tier. */
+  steps: z
+    .array(z.lazy(() => nestedStepSchema))
+    .min(1)
+    .max(WORKFLOW_LIMITS.maxForeachSteps),
 });
 
 /**
@@ -256,33 +235,161 @@ const stepBase = {
   ...stepModifiers,
 };
 
-const stepSchemas = {
-  send: z.strictObject({ ...stepBase, send: sendParameters }),
-  wait: z.strictObject({ ...stepBase, wait: waitParameters }),
-  await: z.strictObject({ ...stepBase, await: awaitParameters }),
-  resolve: z.strictObject({ ...stepBase, resolve: resolveParameters }),
-  transform: z.strictObject({ ...stepBase, transform: transformParameters }),
-  switch: z.strictObject({ ...stepBase, switch: switchParameters }),
-  foreach: z.strictObject({ ...stepBase, foreach: foreachParameters }),
-  workflow: z.strictObject({ ...stepBase, workflow: workflowParameters }),
-  export: z.strictObject({ ...stepBase, export: exportParameters }),
-  end: z.strictObject({ ...stepBase, end: endParameters }),
-} satisfies Record<WorkflowStepType, z.ZodType>;
+/** A nested step carries an id and a retry; `next`/`catch` belong to the enclosing step. */
+const foreachStepBase = {
+  id: stepBase.id,
+  retry: stepBase.retry,
+};
 
-export type WorkflowStepSchema = (typeof stepSchemas)[WorkflowStepType];
+/**
+ * One step kind, in the document grammar: the single declaration of a step type.
+ *
+ * The parameter schema, the one-liner the builder and the agent read, whether the step parks a run
+ * and the step's own schema are properties of one entry, and `kind` is the only place the type is
+ * spelled. Everything downstream — the published union, the capability manifest, the runner's
+ * dispatch — reads this list, so a new kind is one edit and the compiler names what must grow with
+ * it (SRV-EX-11: five hand-kept lists, and a property-keyed `{ send: {...} }` shape, used to have to
+ * move in lockstep).
+ */
+function defineStep<
+  const K extends string,
+  const P extends z.ZodType,
+  const B extends z.ZodRawShape,
+>(kind: K, parameters: P, base: B, traits: { summary: string; blocking: boolean }) {
+  return {
+    kind,
+    parameters,
+    summary: traits.summary,
+    /** Parks the run; the inline driver forbids it (RFC-002 §7 acceptance 7). */
+    blocking: traits.blocking,
+    schema: z.strictObject({ ...base, kind: z.literal(kind), params: parameters }),
+  };
+}
 
-export const workflowStepSchema = z.union([
-  stepSchemas.send,
-  stepSchemas.wait,
-  stepSchemas.await,
-  stepSchemas.resolve,
-  stepSchemas.transform,
-  stepSchemas.switch,
-  stepSchemas.foreach,
-  stepSchemas.workflow,
-  stepSchemas.export,
-  stepSchemas.end,
-]);
+/**
+ * The kinds a `foreach` may run. Extra constraints (no `next`, no `catch`, no nested `foreach`) are
+ * the nested base, not a list of bans: a kind is nestable because it is declared here, and this is
+ * the only tier the recursive `foreach.steps` can see — which is also what keeps the grammar's types
+ * acyclic, since `foreach` is not yet part of the union these entries feed.
+ */
+function defineForeachStep<const K extends string, const P extends z.ZodType>(
+  kind: K,
+  parameters: P,
+  traits: { summary: string; blocking: boolean },
+) {
+  return {
+    ...defineStep(kind, parameters, stepBase, traits),
+    foreachSchema: z.strictObject({
+      ...foreachStepBase,
+      kind: z.literal(kind),
+      params: parameters,
+    }),
+  };
+}
+
+const FOREACH_STEP_VARIANTS = [
+  defineForeachStep("send", sendParameters, {
+    summary:
+      "Perform a comms send through notify(); the whole gate applies (consent, suppression, quiet hours, cap).",
+    blocking: false,
+  }),
+  defineForeachStep("resolve", resolveParameters, {
+    summary: "Fetch one fact into facts (audience membership, cart, order, contact).",
+    blocking: false,
+  }),
+  defineForeachStep("transform", transformParameters, {
+    summary:
+      "Evaluate a pure JSONata expression over facts and input; the result becomes a fact. A mapping, not a program.",
+    blocking: false,
+  }),
+] as const;
+
+type ForeachStepSchema = (typeof FOREACH_STEP_VARIANTS)[number]["foreachSchema"];
+
+const nestedStepSchema = z.discriminatedUnion(
+  "kind",
+  // The tuple is what `z.discriminatedUnion` takes; the members are the tier above, not a copy.
+  FOREACH_STEP_VARIANTS.map((variant) => variant.foreachSchema) as [
+    ForeachStepSchema,
+    ...ForeachStepSchema[],
+  ],
+);
+
+const STEP_VARIANTS = [
+  ...FOREACH_STEP_VARIANTS,
+  defineStep("wait", waitParameters, stepBase, {
+    summary: "Let time pass. Nothing may arrive; the run parks until the deadline.",
+    blocking: true,
+  }),
+  defineStep("await", awaitParameters, stepBase, {
+    summary:
+      "Let time pass until an external event arrives, or until the timeout — the timeout is itself a branch.",
+    blocking: true,
+  }),
+  defineStep("switch", switchParameters, stepBase, {
+    summary: "Branch on facts. Pure and recorded: the run shows the facts it decided on.",
+    blocking: false,
+  }),
+  defineStep("foreach", foreachParameters, stepBase, {
+    summary:
+      "Run a short linear sequence once per item in a bounded list. One step, no waits inside; the item is bound in facts.",
+    blocking: false,
+  }),
+  defineStep("workflow", workflowParameters, stepBase, {
+    summary:
+      "Call another published workflow; its version is pinned onto a child run. v1 requires a callee that does not wait.",
+    blocking: false,
+  }),
+  defineStep("export", exportParameters, stepBase, {
+    summary:
+      "Create a report export (dataset + declared filters) and put its id, link and row count into facts for a later send.",
+    blocking: false,
+  }),
+  defineStep("end", endParameters, stepBase, {
+    summary: "Terminate the run, optionally recording why.",
+    blocking: false,
+  }),
+];
+
+/** A step kind: the union's discriminant and the key of every derived table in this file. */
+export type WorkflowStepType = (typeof STEP_VARIANTS)[number]["kind"];
+
+/** One step variant, as it is published to the builder and the capability manifest. */
+export interface WorkflowStepVariant {
+  kind: WorkflowStepType;
+  /** The parameters this kind accepts — the schema the document validates, not a copy of it. */
+  parameters: z.ZodType;
+  /** A one-liner the builder and the agent both read. */
+  summary: string;
+  /** Parks the run; the inline driver forbids it. Required, so a new kind cannot silently default to non-blocking. */
+  blocking: boolean;
+}
+
+/** The one step list: everything that names a step kind derives from this. */
+export const WORKFLOW_STEP_VARIANTS: readonly WorkflowStepVariant[] = STEP_VARIANTS;
+
+export const WORKFLOW_STEP_TYPES: readonly WorkflowStepType[] = STEP_VARIANTS.map(
+  (variant) => variant.kind,
+);
+
+// The map is built from the list itself, so the assertion only states its totality — there is no
+// second source from which a missing kind could arrive.
+const VARIANT_BY_KIND = Object.fromEntries(
+  STEP_VARIANTS.map((variant) => [variant.kind, variant]),
+) as Record<WorkflowStepType, (typeof STEP_VARIANTS)[number]>;
+
+/** The variant for one kind — its parameters schema, summary and traits, from the one list above. */
+export function workflowStepVariant(type: WorkflowStepType): WorkflowStepVariant {
+  return VARIANT_BY_KIND[type];
+}
+
+type StepSchema = (typeof STEP_VARIANTS)[number]["schema"];
+
+export const workflowStepSchema = z.discriminatedUnion(
+  "kind",
+  // As above: the tuple type is the API's shape, the members are derived from `STEP_VARIANTS`.
+  STEP_VARIANTS.map((variant) => variant.schema) as [StepSchema, ...StepSchema[]],
+);
 
 export const workflowDocumentSchema = z.strictObject({
   name: z.string().regex(DOC_NAME_RE),
@@ -293,56 +400,6 @@ export const workflowDocumentSchema = z.strictObject({
 
 export type WorkflowDocument = z.infer<typeof workflowDocumentSchema>;
 export type WorkflowStep = z.infer<typeof workflowStepSchema>;
-
-/** Parameter schema for one step type — the manifest's source, not a copy of it. */
-export function stepParametersSchema(type: WorkflowStepType): z.ZodType {
-  switch (type) {
-    case "send":
-      return sendParameters;
-    case "wait":
-      return waitParameters;
-    case "await":
-      return awaitParameters;
-    case "resolve":
-      return resolveParameters;
-    case "transform":
-      return transformParameters;
-    case "switch":
-      return switchParameters;
-    case "foreach":
-      return foreachParameters;
-    case "workflow":
-      return workflowParameters;
-    case "export":
-      return exportParameters;
-    case "end":
-      return endParameters;
-  }
-}
-
-/** Human one-liners the builder and the agent both read. */
-export const WORKFLOW_STEP_SUMMARIES: Record<WorkflowStepType, string> = {
-  send: "Perform a comms send through notify(); the whole gate applies (consent, suppression, quiet hours, cap).",
-  wait: "Let time pass. Nothing may arrive; the run parks until the deadline.",
-  await:
-    "Let time pass until an external event arrives, or until the timeout — the timeout is itself a branch.",
-  resolve: "Fetch one fact into facts (audience membership, cart, order, contact).",
-  transform:
-    "Evaluate a pure JSONata expression over facts and input; the result becomes a fact. A mapping, not a program.",
-  switch: "Branch on facts. Pure and recorded: the run shows the facts it decided on.",
-  foreach:
-    "Run a short linear sequence once per item in a bounded list. One step, no waits inside; the item is bound in facts.",
-  workflow:
-    "Call another published workflow; its version is pinned onto a child run. v1 requires a callee that does not wait.",
-  export:
-    "Create a report export (dataset + declared filters) and put its id, link and row count into facts for a later send.",
-  end: "Terminate the run, optionally recording why.",
-};
-
-/** Steps that park a run. Inline driver forbids them (RFC-002 §7 acceptance 7). */
-export function stepIsBlocking(type: WorkflowStepType): boolean {
-  return type === "wait" || type === "await";
-}
 
 export interface WorkflowDuration {
   seconds?: number;
@@ -378,7 +435,7 @@ export type WorkflowIssueCode =
 
 export interface WorkflowIssue {
   code: WorkflowIssueCode;
-  /** Dotted path into the document, e.g. `steps[2].send.trigger`. */
+  /** Dotted path into the document, e.g. `steps[2].params.trigger`. */
   path: string;
   message: string;
   /** For an unknown name: the closest supported name, when one is close enough. */
@@ -439,7 +496,7 @@ function formatPath(path: readonly PropertyKey[]): string {
 }
 
 function stepKeysFor(type: WorkflowStepType): string[] {
-  const shape = stepParametersSchema(type);
+  const shape = workflowStepVariant(type).parameters;
   const jsonSchema = z.toJSONSchema(shape, { io: "input" }) as {
     properties?: Record<string, unknown>;
     anyOf?: { properties?: Record<string, unknown> }[];
@@ -455,51 +512,91 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Which step type a raw step object claims, and what it contains that we do not know. */
-function detectStepKind(step: Record<string, unknown>): {
-  type: WorkflowStepType | null;
-  unknownKeys: string[];
-  candidates: string[];
-} {
-  // Modifiers are legal on every step, so they are not "verbs" when deciding what the step is.
-  const MODIFIER_KEYS = new Set(["id", "next", "retry", "catch"]);
-  const candidates = Object.keys(step).filter((key) => !MODIFIER_KEYS.has(key));
-  const known = candidates.filter(isStepType);
-  const unknownKeys = candidates.filter((key) => !isStepType(key));
-  if (known.length === 1) return { type: known[0] ?? null, unknownKeys, candidates };
-  return { type: null, unknownKeys, candidates };
+/** The value at a zod issue path, or null when the path does not exist in the raw input. */
+function rawAtPath(root: unknown, path: readonly PropertyKey[]): unknown {
+  let current: unknown = root;
+  for (const segment of path) {
+    if (typeof segment === "number") {
+      if (!Array.isArray(current)) return null;
+      current = current[segment];
+    } else {
+      if (!isPlainObject(current)) return null;
+      current = current[String(segment)];
+    }
+  }
+  return current ?? null;
+}
+
+/** The innermost step object a zod issue belongs to, by the `kind` it declares. */
+function stepAtPath(root: unknown, path: readonly PropertyKey[]): Record<string, unknown> | null {
+  let step: Record<string, unknown> | null = null;
+  for (let depth = 1; depth <= path.length; depth += 1) {
+    const node = rawAtPath(root, path.slice(0, depth));
+    if (isPlainObject(node) && typeof node.kind === "string" && isStepType(node.kind)) step = node;
+  }
+  return step;
+}
+
+/** The kind a raw step object declares, or null when it is absent or not one we publish. */
+function claimedKind(step: Record<string, unknown> | null): WorkflowStepType | null {
+  const kind = step?.kind;
+  return typeof kind === "string" && isStepType(kind) ? kind : null;
 }
 
 function mapZodIssue(
   issue: z.core.$ZodIssue,
-  rawSteps: readonly unknown[],
+  rawDocument: Record<string, unknown>,
   prefix: readonly PropertyKey[] = [],
 ): WorkflowIssue {
   const path = [...prefix, ...(issue.path ?? [])];
   const rendered = formatPath(path);
-  const stepIndex = path[0] === "steps" && typeof path[1] === "number" ? path[1] : null;
-  const rawStep =
-    stepIndex !== null && typeof rawSteps[stepIndex] === "object" && rawSteps[stepIndex] !== null
-      ? (rawSteps[stepIndex] as Record<string, unknown>)
-      : null;
-  const detected = rawStep ? detectStepKind(rawStep) : null;
+  // The step the issue belongs to, looked up on the issue's own path so a nested step reads as
+  // itself and not as the `foreach` that contains it.
+  const step = stepAtPath(rawDocument, path);
+  const kind = claimedKind(step);
+
+  // A discriminated union reports an unknown (or absent) `kind` here, with no branch errors: that is
+  // the one failure this grammar can name better than zod, because the author is one typo from a
+  // supported name.
+  if (issue.code === "invalid_union" && issue.discriminator) {
+    // The claimed value is read from the raw document on the issue's own path: zod reports the
+    // failing object as `input`, but the message must quote what the author actually wrote.
+    const container = rawAtPath(rawDocument, path.slice(0, -1));
+    const claimed = isPlainObject(container) ? container[issue.discriminator] : undefined;
+    if (claimed === undefined || claimed === null) {
+      return {
+        code: "missing_parameter",
+        path: rendered,
+        message: `A step must declare "kind": one of ${WORKFLOW_STEP_TYPES.join(", ")}.`,
+      };
+    }
+    const suggestion = closestName(String(claimed), WORKFLOW_STEP_TYPES);
+    return {
+      code: "unknown_step_type",
+      path: rendered,
+      message: suggestion
+        ? `Unknown step type "${String(claimed)}" — did you mean "${suggestion}"? Supported steps: ${WORKFLOW_STEP_TYPES.join(", ")}.`
+        : `Unknown step type "${String(claimed)}". Supported steps: ${WORKFLOW_STEP_TYPES.join(", ")}.`,
+      ...(suggestion ? { closest: suggestion } : {}),
+    };
+  }
 
   if (issue.code === "invalid_union") {
-    // A step is a union of six strict objects, so zod reports the failure at the step and hides the
-    // branch detail inside `errors`. Take the branch that got furthest (fewest issues) — that is the
-    // one the author meant — and re-map its first issue so the message names the real problem.
+    // Parameter-level unions (`wait`'s duration, a condition's value) report one branch per
+    // alternative. Take the branch that got furthest (fewest issues) — that is the one the author
+    // meant — and re-map its first issue so the message names the real problem.
     const branches = (issue.errors ?? []) as z.core.$ZodIssue[][];
     const best = branches.reduce<z.core.$ZodIssue[]>(
       (current, candidate) => (candidate.length < current.length ? candidate : current),
       branches[0] ?? [],
     );
     const [first] = best;
-    if (first) return mapZodIssue(first, rawSteps, path);
+    if (first) return mapZodIssue(first, rawDocument, path);
   }
 
   if (issue.code === "unrecognized_keys") {
     const keys = issue.keys ?? [];
-    const allowed = detected?.type ? stepKeysFor(detected.type) : [];
+    const allowed = kind ? stepKeysFor(kind) : [];
     const suggestion = keys.length === 1 ? closestName(keys[0] ?? "", allowed) : null;
     const named = keys.map((key) => `"${key}"`).join(", ");
     const allowedText = allowed.length ? ` Supported parameters: ${allowed.join(", ")}.` : "";
@@ -509,19 +606,6 @@ function mapZodIssue(
       message: suggestion
         ? `Unknown parameter ${named} — did you mean "${suggestion}"?`
         : `Unknown parameter ${named}.${allowedText}`,
-      ...(suggestion ? { closest: suggestion } : {}),
-    };
-  }
-
-  if (detected?.type && detected.unknownKeys.length > 0) {
-    const key = detected.unknownKeys[0] ?? "";
-    const suggestion = closestName(key, WORKFLOW_STEP_TYPES);
-    return {
-      code: "unknown_step_type",
-      path: rendered,
-      message: suggestion
-        ? `Unknown step type "${key}" — did you mean "${suggestion}"? Supported steps: ${WORKFLOW_STEP_TYPES.join(", ")}.`
-        : `Unknown step type "${key}". Supported steps: ${WORKFLOW_STEP_TYPES.join(", ")}.`,
       ...(suggestion ? { closest: suggestion } : {}),
     };
   }
@@ -546,10 +630,10 @@ function collectTargets(step: WorkflowStep): string[] {
   const targets: string[] = [];
   if (step.next) targets.push(step.next);
   if (step.catch) targets.push(step.catch);
-  if ("switch" in step) {
-    for (const entry of step.switch) targets.push(entry.goto);
+  if (step.kind === "switch") {
+    for (const entry of step.params) targets.push(entry.goto);
   }
-  if ("await" in step && step.await.onTimeout) targets.push(step.await.onTimeout);
+  if (step.kind === "await" && step.params.onTimeout) targets.push(step.params.onTimeout);
   return targets;
 }
 
@@ -585,54 +669,17 @@ export function validateWorkflowDocument(
   const rawSteps = Array.isArray(raw.steps) ? raw.steps : [];
   const prePassPaths = new Set<string>();
 
-  // 1. Friendly step-type detection runs before zod, so an unknown step reads as "did you mean",
-  //    not as zod's union error.
+  // 1. One failure the union cannot explain in the author's terms: a duration is one unit, and two
+  //    units is a typo the union reports as an unrecognised parameter on every branch, which reads
+  //    as if `minutes` were not a duration at all. Everything else — an unknown or absent `kind`
+  //    included — is mapped from the union's own issue in `mapZodIssue`.
   rawSteps.forEach((step, index) => {
-    if (typeof step !== "object" || step === null || Array.isArray(step)) {
-      issues.push({
-        code: "invalid_value",
-        path: `steps[${index}]`,
-        message: `steps[${index}] must be an object.`,
-      });
-      prePassPaths.add(`steps[${index}]`);
-      return;
-    }
-    const detected = detectStepKind(step as Record<string, unknown>);
-    if (detected.candidates.length > 1) {
-      issues.push({
-        code: "invalid_value",
-        path: `steps[${index}]`,
-        message: `A step must have exactly one step verb; found ${detected.candidates.join(", ")}.`,
-      });
-      prePassPaths.add(`steps[${index}]`);
-      return;
-    }
-    if (detected.type === null) {
-      const claimed = detected.candidates[0] ?? "";
-      const suggestion = closestName(claimed, WORKFLOW_STEP_TYPES);
-      issues.push({
-        code: claimed ? "unknown_step_type" : "missing_parameter",
-        path: `steps[${index}]`,
-        message: claimed
-          ? suggestion
-            ? `Unknown step type "${claimed}" — did you mean "${suggestion}"? Supported steps: ${WORKFLOW_STEP_TYPES.join(", ")}.`
-            : `Unknown step type "${claimed}". Supported steps: ${WORKFLOW_STEP_TYPES.join(", ")}.`
-          : "A step must have exactly one of: send, wait, await, resolve, switch, end.",
-        ...(suggestion ? { closest: suggestion } : {}),
-      });
-      prePassPaths.add(`steps[${index}]`);
-      return;
-    }
-
-    // A duration is one unit. Two units is a typo the union would report as an unknown parameter,
-    // which reads as if `minutes` were not a duration at all.
-    const stepObject = step as Record<string, unknown>;
+    if (!isPlainObject(step)) return;
     const durations: { path: string; value: unknown }[] = [];
-    if (detected.type === "wait") {
-      durations.push({ path: `steps[${index}].wait`, value: stepObject.wait });
-    }
-    if (detected.type === "await" && isPlainObject(stepObject.await)) {
-      durations.push({ path: `steps[${index}].await.timeout`, value: stepObject.await.timeout });
+    if (step.kind === "wait")
+      durations.push({ path: `steps[${index}].params`, value: step.params });
+    if (step.kind === "await" && isPlainObject(step.params)) {
+      durations.push({ path: `steps[${index}].params.timeout`, value: step.params.timeout });
     }
     for (const duration of durations) {
       if (!isPlainObject(duration.value)) continue;
@@ -652,7 +699,7 @@ export function validateWorkflowDocument(
   const parsed = workflowDocumentSchema.safeParse(input);
   if (!parsed.success) {
     for (const issue of parsed.error.issues) {
-      const mapped = mapZodIssue(issue, rawSteps);
+      const mapped = mapZodIssue(issue, raw);
       // The pre-pass already reported this step more precisely.
       const duplicate = issues.some(
         (existing) => existing.path === mapped.path && existing.message === mapped.message,
@@ -702,18 +749,18 @@ export function validateWorkflowDocument(
       }
     }
 
-    if ("transform" in step) {
-      const problem = validateTransformExpression(step.transform.expr);
+    if (step.kind === "transform") {
+      const problem = validateTransformExpression(step.params.expr);
       if (problem) {
         issues.push({
           code: "invalid_value",
-          path: `steps[${index}].transform.expr`,
+          path: `steps[${index}].params.expr`,
           message: problem,
         });
       }
     }
 
-    if ("foreach" in step) {
+    if (step.kind === "foreach") {
       if (step.next) {
         issues.push({
           code: "invalid_value",
@@ -722,44 +769,45 @@ export function validateWorkflowDocument(
         });
       }
       const nestedIds = new Set<string>();
-      step.foreach.steps.forEach((nested, nestedIndex) => {
+      step.params.steps.forEach((nested, nestedIndex) => {
         if (nested.id === END_TARGET) {
           issues.push({
             code: "reserved_step_id",
-            path: `steps[${index}].foreach.steps[${nestedIndex}].id`,
+            path: `steps[${index}].params.steps[${nestedIndex}].id`,
             message: `"${END_TARGET}" is reserved as a target; give the nested step another id.`,
           });
         } else if (nestedIds.has(nested.id)) {
           issues.push({
             code: "duplicate_step_id",
-            path: `steps[${index}].foreach.steps[${nestedIndex}].id`,
+            path: `steps[${index}].params.steps[${nestedIndex}].id`,
             message: `Nested step id "${nested.id}" is already used in this foreach.`,
           });
         }
         nestedIds.add(nested.id);
       });
-      const maxItems = step.foreach.max ?? WORKFLOW_LIMITS.maxForeachItems;
-      const worstCase = maxItems * step.foreach.steps.length;
+      const maxItems = step.params.max ?? WORKFLOW_LIMITS.maxForeachItems;
+      const nestedCount = step.params.steps.length;
+      const worstCase = maxItems * nestedCount;
       if (worstCase > WORKFLOW_LIMITS.maxForeachExecutions) {
         issues.push({
           code: "limit_exceeded",
-          path: `steps[${index}].foreach`,
-          message: `Worst case is ${maxItems} items × ${step.foreach.steps.length} nested steps = ${worstCase} executions; the ceiling is ${WORKFLOW_LIMITS.maxForeachExecutions}. Lower \`max\` or shorten the sequence.`,
+          path: `steps[${index}].params`,
+          message: `Worst case is ${maxItems} items × ${nestedCount} nested steps = ${worstCase} executions; the ceiling is ${WORKFLOW_LIMITS.maxForeachExecutions}. Lower \`max\` or shorten the sequence.`,
         });
       }
     }
 
-    if ("workflow" in step) {
-      if (step.workflow.name === document.name) {
+    if (step.kind === "workflow") {
+      if (step.params.name === document.name) {
         issues.push({
           code: "invalid_value",
-          path: `steps[${index}].workflow.name`,
+          path: `steps[${index}].params.name`,
           message: `A workflow cannot call itself ("${document.name}"); there is no recursion guard in grammar, so it is refused here.`,
         });
       }
     }
 
-    if ("switch" in step) {
+    if (step.kind === "switch") {
       if (step.next) {
         issues.push({
           code: "invalid_value",
@@ -767,20 +815,20 @@ export function validateWorkflowDocument(
           message: "A switch step routes through its cases; remove `next`.",
         });
       }
-      const defaults = step.switch.filter((entry) => entry.when === undefined);
+      const defaults = step.params.filter((entry) => entry.when === undefined);
       if (defaults.length > 1) {
         issues.push({
           code: "multiple_switch_defaults",
-          path: `steps[${index}].switch`,
+          path: `steps[${index}].params`,
           message: "A switch may have at most one case without `when`.",
         });
       }
-      const lastIndex = step.switch.length - 1;
-      step.switch.forEach((entry, caseIndex) => {
+      const lastIndex = step.params.length - 1;
+      step.params.forEach((entry, caseIndex) => {
         if (entry.when === undefined && caseIndex !== lastIndex) {
           issues.push({
             code: "switch_default_not_last",
-            path: `steps[${index}].switch[${caseIndex}]`,
+            path: `steps[${index}].params[${caseIndex}]`,
             message: "The default case (no `when`) must be last.",
           });
         }
@@ -789,7 +837,7 @@ export function validateWorkflowDocument(
         if (entry.when && Object.hasOwn(entry.when, "expr")) {
           issues.push({
             code: "feature_not_yet",
-            path: `steps[${index}].switch[${caseIndex}].when.expr`,
+            path: `steps[${index}].params[${caseIndex}].when.expr`,
             message:
               "Expressions are not part of v1. Use a declarative condition (a fact path mapped to a value or operator); `expr` is listed in capabilities.notYet.",
           });
@@ -797,7 +845,7 @@ export function validateWorkflowDocument(
       });
     }
 
-    if ("end" in step && step.next) {
+    if (step.kind === "end" && step.next) {
       issues.push({
         code: "invalid_value",
         path: `steps[${index}].next`,
@@ -805,7 +853,7 @@ export function validateWorkflowDocument(
       });
     }
 
-    if (driver === "inline" && stepIsBlocking(stepTypeOf(step))) {
+    if (driver === "inline" && workflowStepVariant(step.kind).blocking) {
       issues.push({
         code: "inline_driver_cannot_block",
         path: `steps[${index}]`,
@@ -825,15 +873,6 @@ export function validateWorkflowDocument(
   return issues.length > 0
     ? { valid: false, document: null, issues: dedupe(issues) }
     : { valid: true, document, issues: [] };
-}
-
-function stepTypeOf(step: WorkflowStep): WorkflowStepType {
-  const type = WORKFLOW_STEP_TYPES.find((candidate) => candidate in step);
-  if (!type)
-    throw new ContractError("workflow step (unreachable: step without a type)", [
-      "step type missing after validation",
-    ]);
-  return type;
 }
 
 function dedupe(issues: WorkflowIssue[]): WorkflowIssue[] {

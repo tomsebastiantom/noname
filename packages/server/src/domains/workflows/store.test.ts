@@ -5,7 +5,7 @@ import { createMemoryWorkflowStore } from "./memory-store";
 const document: WorkflowDocument = {
   name: "store-test",
   trigger: { event: "store.request" },
-  steps: [{ id: "done", end: {} }],
+  steps: [{ id: "done", kind: "end", params: {} }],
 };
 
 async function waitingRun(

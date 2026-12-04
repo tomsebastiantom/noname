@@ -16,8 +16,8 @@ const linear = {
   name: "linear",
   trigger: { event: "order.paid" },
   steps: [
-    { id: "send", send: { trigger: "review.request" } },
-    { id: "done", end: {} },
+    { id: "send", kind: "send", params: { trigger: "review.request" } },
+    { id: "done", kind: "end", params: {} },
   ],
 };
 
@@ -25,8 +25,8 @@ const waiting = {
   name: "waiting",
   trigger: { event: "order.paid" },
   steps: [
-    { id: "pause", wait: { hours: 1 } },
-    { id: "done", end: {} },
+    { id: "pause", kind: "wait", params: { hours: 1 } },
+    { id: "done", kind: "end", params: {} },
   ],
 };
 
@@ -50,7 +50,7 @@ describe("workflow service (P1)", () => {
     const result = await service.createDraft("org-1", "admin-1", {
       name: "bad",
       trigger: { event: "order.paid" },
-      steps: [{ id: "a", sned: { trigger: "review.request" } }],
+      steps: [{ id: "a", kind: "sned", params: { trigger: "review.request" } }],
     });
 
     expect(result.ok).toBe(false);
@@ -67,7 +67,7 @@ describe("workflow service (P1)", () => {
     // A second draft exists but is not published: the run must pin v1.
     const second = await service.createDraft("org-1", "admin-1", {
       ...linear,
-      steps: [...linear.steps, { id: "extra", end: { reason: "v2" } }],
+      steps: [...linear.steps, { id: "extra", kind: "end", params: { reason: "v2" } }],
     });
     expect(second.ok).toBe(true);
 
@@ -145,8 +145,8 @@ describe("workflow service (P1)", () => {
       name: "await-pay",
       trigger: { event: "order.paid" },
       steps: [
-        { id: "pay", await: { event: "payment.succeeded", timeout: { days: 1 } } },
-        { id: "done", end: { reason: "paid" } },
+        { id: "pay", kind: "await", params: { event: "payment.succeeded", timeout: { days: 1 } } },
+        { id: "done", kind: "end", params: { reason: "paid" } },
       ],
     };
     await publish(service, awaiting);
@@ -177,13 +177,14 @@ describe("workflow service (P1)", () => {
       steps: [
         {
           id: "pay",
-          await: {
+          kind: "await",
+          params: {
             event: "payment.succeeded",
             timeout: { days: 1 },
             correlationKey: "input.userId",
           },
         },
-        { id: "done", end: { reason: "paid" } },
+        { id: "done", kind: "end", params: { reason: "paid" } },
       ],
     };
     await publish(service, keyed);
@@ -246,16 +247,16 @@ describe("workflow service (P1)", () => {
       name: "child-flow",
       trigger: { event: "order.paid" },
       steps: [
-        { id: "mark", transform: { expr: "'ok'" } },
-        { id: "done", end: {} },
+        { id: "mark", kind: "transform", params: { expr: "'ok'" } },
+        { id: "done", kind: "end", params: {} },
       ],
     });
     await publish(service, {
       name: "parent-flow",
       trigger: { event: "order.paid" },
       steps: [
-        { id: "call", workflow: { name: "child-flow" } },
-        { id: "done", end: {} },
+        { id: "call", kind: "workflow", params: { name: "child-flow" } },
+        { id: "done", kind: "end", params: {} },
       ],
     });
 
@@ -283,14 +284,14 @@ describe("workflow service (P1)", () => {
       name: "parking-child",
       trigger: { event: "order.paid" },
       steps: [
-        { id: "pause", wait: { hours: 1 } },
-        { id: "done", end: {} },
+        { id: "pause", kind: "wait", params: { hours: 1 } },
+        { id: "done", kind: "end", params: {} },
       ],
     });
     await publish(service, {
       name: "parent-parks",
       trigger: { event: "order.paid" },
-      steps: [{ id: "call", workflow: { name: "parking-child" } }],
+      steps: [{ id: "call", kind: "workflow", params: { name: "parking-child" } }],
     });
 
     const parks = await service.startRun("org-1", "admin-1", { name: "parent-parks" });
@@ -301,7 +302,7 @@ describe("workflow service (P1)", () => {
     await publish(service, {
       name: "parent-missing",
       trigger: { event: "order.paid" },
-      steps: [{ id: "call", workflow: { name: "does-not-exist" } }],
+      steps: [{ id: "call", kind: "workflow", params: { name: "does-not-exist" } }],
     });
     const missing = await service.startRun("org-1", "admin-1", { name: "parent-missing" });
     if (!missing.ok) throw new Error(missing.error);

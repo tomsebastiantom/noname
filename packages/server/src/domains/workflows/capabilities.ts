@@ -1,11 +1,8 @@
 import { z } from "zod";
 import {
-  stepIsBlocking,
-  stepParametersSchema,
   WORKFLOW_CAPABILITIES_VERSION,
   WORKFLOW_LIMITS,
-  WORKFLOW_STEP_SUMMARIES,
-  WORKFLOW_STEP_TYPES,
+  WORKFLOW_STEP_VARIANTS,
   type WorkflowDriver,
   type WorkflowStepType,
   workflowRetrySchema,
@@ -14,10 +11,11 @@ import {
 /**
  * The capability manifest: `GET /api/workflows/capabilities`.
  *
- * Every entry derives from `document.ts` — the step list is the schema's own key list, each parameter
- * schema is the one the validator uses, and the summaries live beside the schema. That is the point:
- * a builder or an agent cannot be offered a step the validator would reject, because there is only
- * one source. The drift test asserts the derived list still matches the schema.
+ * Every entry derives from `document.ts`'s single step list — the step type, the summary, the
+ * blocking trait and the parameter schema are the variant's own fields, and the JSON Schema is
+ * generated from the same schema the validator uses. That is the point: a builder or an agent
+ * cannot be offered a step the validator would reject, because there is only one source. A step
+ * kind with no variant does not exist, so there is no drift for a test to catch.
  *
  * `notYet` is deliberate, not a TODO list. The epic's rule is that anything a tenant can describe is
  * either run or rejected at publish with the reason — so the reasons live here and in the error.
@@ -113,14 +111,16 @@ export function workflowCapabilities(): WorkflowCapabilities {
         id: "inline",
         summary:
           "Advances synchronously inside the caller's request and must finish there, so it cannot park.",
-        forbids: WORKFLOW_STEP_TYPES.filter(stepIsBlocking),
+        forbids: WORKFLOW_STEP_VARIANTS.filter((variant) => variant.blocking).map(
+          (variant) => variant.kind,
+        ),
       },
     ],
-    steps: WORKFLOW_STEP_TYPES.map((type) => ({
-      type,
-      summary: WORKFLOW_STEP_SUMMARIES[type],
-      blocking: stepIsBlocking(type),
-      parameters: z.toJSONSchema(stepParametersSchema(type), {
+    steps: WORKFLOW_STEP_VARIANTS.map((variant) => ({
+      type: variant.kind,
+      summary: variant.summary,
+      blocking: variant.blocking,
+      parameters: z.toJSONSchema(variant.parameters, {
         io: "input",
       }) as Record<string, unknown>,
     })),

@@ -8,15 +8,16 @@ export const linearFeature: WorkflowDraft = {
   description: "send -> switch on the delivery fact -> end",
   trigger: { event: "smoke.request" },
   steps: [
-    { id: "send", send: { trigger: "review.request" } },
+    { id: "send", kind: "send", params: { trigger: "review.request" } },
     {
       id: "branch",
-      switch: [
+      kind: "switch",
+      params: [
         { when: { "send.deliveryId": { exists: true } }, goto: "done" },
         { goto: "end" },
       ],
     },
-    { id: "done", end: { reason: "delivered" } },
+    { id: "done", kind: "end", params: { reason: "delivered" } },
   ],
 };
 
@@ -26,9 +27,9 @@ export const durableFeature: WorkflowDraft = {
   description: "send -> wait one second -> send",
   trigger: { event: "smoke.request" },
   steps: [
-    { id: "first", send: { trigger: "smoke.first" } },
-    { id: "pause", wait: { seconds: 1 } },
-    { id: "second", send: { trigger: "smoke.second" } },
+    { id: "first", kind: "send", params: { trigger: "smoke.first" } },
+    { id: "pause", kind: "wait", params: { seconds: 1 } },
+    { id: "second", kind: "send", params: { trigger: "smoke.second" } },
   ],
 };
 
@@ -38,8 +39,8 @@ export const awaitEventFeature: WorkflowDraft = {
   description: "await payment.succeeded -> end paid",
   trigger: { event: "smoke.request" },
   steps: [
-    { id: "pay", await: { event: "payment.succeeded", timeout: { days: 1 } } },
-    { id: "paid", end: { reason: "paid" } },
+    { id: "pay", kind: "await", params: { event: "payment.succeeded", timeout: { days: 1 } } },
+    { id: "paid", kind: "end", params: { reason: "paid" } },
   ],
 };
 
@@ -49,12 +50,9 @@ export const awaitTimeoutFeature: WorkflowDraft = {
   description: "await with a one-second timeout, branching to `late`",
   trigger: { event: "smoke.request" },
   steps: [
-    {
-      id: "pay",
-      await: { event: "payment.succeeded", timeout: { seconds: 1 }, onTimeout: "late" },
-    },
-    { id: "paid", end: { reason: "paid" } },
-    { id: "late", end: { reason: "timeout" } },
+    { id: "pay", kind: "await", params: { event: "payment.succeeded", timeout: { seconds: 1 }, onTimeout: "late" } },
+    { id: "paid", kind: "end", params: { reason: "paid" } },
+    { id: "late", kind: "end", params: { reason: "timeout" } },
   ],
 };
 
@@ -64,15 +62,16 @@ export const transformFeature: WorkflowDraft = {
   description: "$sum the order items and branch on the total",
   trigger: { event: "smoke.request" },
   steps: [
-    { id: "total", transform: { expr: "$sum(input.items.price)" } },
+    { id: "total", kind: "transform", params: { expr: "$sum(input.items.price)" } },
     {
       id: "branch",
-      switch: [
+      kind: "switch",
+      params: [
         { when: { total: { gte: 40 } }, goto: "big" },
         { goto: "end" },
       ],
     },
-    { id: "big", end: { reason: "big order" } },
+    { id: "big", kind: "end", params: { reason: "big order" } },
   ],
 };
 
@@ -82,8 +81,8 @@ export const retryFeature: WorkflowDraft = {
   description: "send with two attempts against a flaky provider",
   trigger: { event: "smoke.request" },
   steps: [
-    { id: "send", send: { trigger: "smoke.flaky" }, retry: { attempts: 2 } },
-    { id: "done", end: { reason: "sent" } },
+    { id: "send", kind: "send", params: { trigger: "smoke.flaky" }, retry: { attempts: 2 } },
+    { id: "done", kind: "end", params: { reason: "sent" } },
   ],
 };
 
@@ -95,13 +94,14 @@ export const foreachFeature: WorkflowDraft = {
   steps: [
     {
       id: "lines",
-      foreach: {
+      kind: "foreach",
+      params: {
         over: "input.lines",
         max: 5,
-        steps: [{ id: "notify", send: { trigger: "smoke.line", to: "facts.item.email" } }],
+        steps: [{ id: "notify", kind: "send", params: { trigger: "smoke.line", to: "facts.item.email" } }],
       },
     },
-    { id: "done", end: { reason: "all sent" } },
+    { id: "done", kind: "end", params: { reason: "all sent" } },
   ],
 };
 
@@ -111,8 +111,8 @@ export const childFeature: WorkflowDraft = {
   description: "transform then end — safe to call as a sub-workflow",
   trigger: { event: "smoke.request" },
   steps: [
-    { id: "mark", transform: { expr: "'child-ok'" } },
-    { id: "done", end: { reason: "child done" } },
+    { id: "mark", kind: "transform", params: { expr: "'child-ok'" } },
+    { id: "done", kind: "end", params: { reason: "child done" } },
   ],
 };
 
@@ -122,7 +122,7 @@ export const parentFeature: WorkflowDraft = {
   description: "call smoke-child and record the child result",
   trigger: { event: "smoke.request" },
   steps: [
-    { id: "child", workflow: { name: "smoke-child", input: { source: "smoke" } } },
-    { id: "done", end: { reason: "parent done" } },
+    { id: "child", kind: "workflow", params: { name: "smoke-child", input: { source: "smoke" } } },
+    { id: "done", kind: "end", params: { reason: "parent done" } },
   ],
 };

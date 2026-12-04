@@ -27,8 +27,8 @@ const validDocument = {
   name: "order-thanks",
   trigger: { event: "order.paid" },
   steps: [
-    { id: "wait", wait: { days: 2 } },
-    { id: "ask", send: { trigger: "review.request", channel: "email" } },
+    { id: "wait", kind: "wait", params: { days: 2 } },
+    { id: "ask", kind: "send", params: { trigger: "review.request", channel: "email" } },
   ],
 };
 
@@ -62,12 +62,14 @@ describe("workflow contract routes (P0)", () => {
       data: { version: string; steps: { type: string }[]; notYet: { feature: string }[] };
     };
     expect(body.data.version).toBe("1");
+    // Derived, not restated: the route serves the union's own kind list, in the union's order.
+    // Pinned literally: the manifest is built from WORKFLOW_STEP_TYPES, so comparing it to that list could never fail. Order is part of what a client sees.
     expect(body.data.steps.map((step) => step.type)).toEqual([
       "send",
-      "wait",
-      "await",
       "resolve",
       "transform",
+      "wait",
+      "await",
       "switch",
       "foreach",
       "workflow",
@@ -101,7 +103,7 @@ describe("workflow contract routes (P0)", () => {
         document: {
           name: "typo",
           trigger: { event: "order.paid" },
-          steps: [{ id: "a", sned: { trigger: "review.request" } }],
+          steps: [{ id: "a", kind: "sned", params: { trigger: "review.request" } }],
         },
       }),
     });

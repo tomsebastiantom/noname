@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { workflowCapabilities } from "./capabilities";
 import {
-  stepParametersSchema,
   WORKFLOW_LIMITS,
-  WORKFLOW_STEP_SUMMARIES,
   WORKFLOW_STEP_TYPES,
+  WORKFLOW_STEP_VARIANTS,
+  workflowStepVariant,
 } from "./document";
 import { workflowExecutorTypes } from "./runner";
 
@@ -25,12 +25,20 @@ describe("workflow capability manifest (P0 drift gate)", () => {
     expect(new Set(workflowExecutorTypes()).size).toBe(WORKFLOW_STEP_TYPES.length);
   });
 
-  it("has a parameter schema and summary for every step, and no schema for a type not in the list", () => {
+  it("publishes one variant per step kind, each with its own schema and summary", () => {
+    // One entry per kind, read from the union the document schema is built out of — so this asserts
+    // the manifest is the variant list, not a copy of it.
+    expect(WORKFLOW_STEP_VARIANTS.map((variant) => variant.kind)).toEqual([...WORKFLOW_STEP_TYPES]);
     for (const type of WORKFLOW_STEP_TYPES) {
-      expect(stepParametersSchema(type)).toBeDefined();
-      expect(WORKFLOW_STEP_SUMMARIES[type].length).toBeGreaterThan(0);
+      expect(workflowStepVariant(type).parameters).toBeDefined();
+      expect(workflowStepVariant(type).summary.length).toBeGreaterThan(0);
     }
-    expect(Object.keys(WORKFLOW_STEP_SUMMARIES).sort()).toEqual([...WORKFLOW_STEP_TYPES].sort());
+    expect(manifest.steps.map((step) => step.summary)).toEqual(
+      WORKFLOW_STEP_VARIANTS.map((variant) => variant.summary),
+    );
+    expect(manifest.steps.map((step) => step.blocking)).toEqual(
+      WORKFLOW_STEP_VARIANTS.map((variant) => variant.blocking),
+    );
   });
 
   it("generates JSON Schema, not prose, for each step's parameters", () => {
@@ -43,7 +51,7 @@ describe("workflow capability manifest (P0 drift gate)", () => {
 
   it("rejects empty parameters for every step except `end`", () => {
     for (const type of WORKFLOW_STEP_TYPES) {
-      const schema = stepParametersSchema(type);
+      const schema = workflowStepVariant(type).parameters;
       if (type === "end") {
         expect(schema.safeParse({}).success).toBe(true);
       } else {
