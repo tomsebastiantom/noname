@@ -10,31 +10,30 @@ This exists because the working session gets compacted, and the durable state is
 
 | | count |
 |---|---|
-| FIXED | **180** |
-| PARTIAL | **9** |
-| OPEN | **1** |
+| FIXED | **184** |
+| PARTIAL | **4** |
+| SKIPPED | **2** |
+| OPEN | **0** |
 
 Register: `docs/2026-11-28/AUDIT-STATUS.json` (live). Frozen: `docs/2026-11-26/**` — never edit.
 Queue: `docs/2026-11-28/WORK-QUEUE.md` (generated). Decisions: `docs/2026-11-28/OWNER-DECISIONS-TAKEN.json`.
 Plan with the decided steps: `docs/2026-11-28/PLAN-DECIDED-WORK.md` (sections A–P).
 
-### The 9 PARTIAL rows
+### The 4 PARTIAL rows — what is genuinely left
 
 | row | true remainder |
 |---|---|
-| `SRV-CM-05` | step 2 second half: `worker.ts` owns `attemptsMade` + status transitions; `service.ts` is 591 lines vs the ~150 the decision calls for |
-| `VER-03` | item 7 only — vertical manifest + validator, RFC exists at `docs/2026-11-28/RFC-VERTICAL-PERMISSIONS.md`; **decided, actionable** |
-| `SRV-C-08` | stage 4 only — `kernel/run`; its dependency `DurableRun` (`SRV-EX-01`) is FIXED, so **actionable** |
-| `SRV-ID-04` | one thing: the login-page click. Everything else (write → Vault → publish → ZITADEL IdP → page listing) is proven live. See §5 |
-| `SRV-ID-05` | split identity from authorization (two ports, two services) |
-| `CLI-05` | admin component registry is static; needs per-surface composition |
-| `EXT-02` | bucket separation, digest keys, `signedUrl` — needs S3 infra |
-| `VER-08` | clause 2 only — **needs an owner decision** (§4) |
-| `SRV-CX-02` | `DocumentStorage` 30-method split — **needs an owner decision** (§4) |
+| `SRV-C-08` | **`kernel/runtime` only** — `metric-labels` plus the queue, cache, storage, identity, event-bus, metrics and lifecycle modules still in `platform/`. `kernel/run` already holds the run vocabulary. A lane was dispatched for this; the move is mechanical, the purity guards decide the boundary. |
+| `SRV-ID-05` | split **identity** from **authorization** (two ports, two services) rather than only separating factory from library |
+| `SRV-CX-02` | `DocumentStorage` (30 methods) split by aggregate, composite kept during the move — **decided 2026-12-04**, multi-round |
+| `EXT-02` | **one item, and it is not code:** prod R2 must deny anonymous reads on the private bucket. Unverifiable here — s3rver neither validates the signature value nor enforces bucket policy. |
 
-`WRK-01` (OPEN) is owner-side credential rotation. Not agent work.
+### The 2 SKIPPED rows — reasons, not silences
 
----
+| row | why |
+|---|---|
+| `SRV-ID-04` | every layer proven live against Vault; the last click needs a real external OAuth IdP. ZITADEL answered `Not Found` because the verification provider pointed at ZITADEL itself. |
+| `WRK-01` | the owner rotates the live credentials later; rewriting the runtime literals **before** rotation would leave the same secrets in history. |
 
 ## 2. The per-round protocol (do not improvise)
 
@@ -143,9 +142,18 @@ Not everything under `scripts/` is a temporary helper, and the distinction decid
 
 ## 8. What to do next, in order
 
-1. `SRV-C-08` stage 4 (`kernel/run`) — decided, dependency landed.
-2. `VER-03` item 7 — decided, RFC exists.
-3. `SRV-CM-05` step 2 second half — `worker.ts` transitions + shrink `service.ts`.
-4. Ask the owner §4 A/B once; record and build.
-5. `SRV-ID-05`, `CLI-05` — larger, one at a time.
-6. `EXT-02` needs S3 credentials before it can start.
+1. **`SRV-C-08` `kernel/runtime`** — a lane is running it. Integrate: review both axes, full gates, one commit naming the row.
+2. **`SRV-ID-05`** — the identity/authorization split. Two ports, two services; the auth domain already separates factory from library, so this is the next cut.
+3. **`SRV-CX-02`** — `DocumentStorage` by aggregate. Decided; land it aggregate by aggregate with the composite shrinking behind it.
+4. **`EXT-02`** — nothing to code. Set the prod bucket policy that denies anonymous reads on the private bucket, then the row closes.
+5. The two SKIPPED rows need the owner, not an agent: a real external OAuth IdP for `SRV-ID-04`, credential rotation for `WRK-01`.
+
+## 9. How this session actually went — the short version
+
+Eighteen rows closed in the last stretch, and **almost every one of them was caught or corrected by something other than the author**:
+
+- **Reviews rejected three of my own "fixes"**: a README-level rename where the real defect was a persisted public URL; a "guard relaxed" that turned a fail-safe into a fail-open; and a frozen-test argument I had accepted for leaving transitions in the adapter. Two-axis review before verification is what caught them.
+- **Lanes refused bad briefs**, correctly and three times: the workflow contract was not in the package I named; `DurableRun` was deliberately never built; option B could not compile without a type lie. A lane that executes a wrong brief produces a wrong commit.
+- **Tests caught five silent no-op edits** — a patch whose anchor text had been reformatted by biome is a patch that never applied while looking applied. The rule that survived: if an edit matters, assert the outcome before believing the edit.
+- **Ratchets caught what reading could not**: the route census noticed a second `ok()`; the publisher ratchet noticed a count drop; the import-graph test noticed a re-added edge.
+- **Register truth mattered more than register size**: two rows were describing a *worse* state than the tree (`CLI-05`, `SRV-C-08`), which is the same defect class as one describing a better state — both send the next agent somewhere wrong.
