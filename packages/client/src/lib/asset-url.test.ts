@@ -1,37 +1,27 @@
 import { describe, expect, it } from "vitest";
-import { assetUrlFromData, urlFromStorageKey } from "./asset-url";
+import { assetUrlFromData } from "./asset-url";
 
 describe("assetUrlFromData", () => {
-  it("prefers storageKey over stale original.url", () => {
-    expect(
-      assetUrlFromData({
-        storageKey: "org-1/hash/icon.svg",
-        original: { url: "https://assets.noname.dev/stale/icon.svg" },
-      }),
-    ).toBe("https://assets.noname.dev/org-1/hash/icon.svg");
-  });
-
-  it("falls back to original.url when storageKey is missing", () => {
+  it("reads the minted original url", () => {
     expect(assetUrlFromData({ original: { url: "https://cdn.example/icon.png" } })).toBe(
       "https://cdn.example/icon.png",
     );
   });
 
-  it("falls back to variants.original.url", () => {
+  it("falls back to the minted variants.original url", () => {
     expect(
       assetUrlFromData({
-        variants: { original: { url: "https://cdn.example/variant.png" } },
+        variants: { original: { url: "https://cdn.example/signed.png?sig=abc" } },
       }),
-    ).toBe("https://cdn.example/variant.png");
+    ).toBe("https://cdn.example/signed.png?sig=abc");
+  });
+
+  it("never builds a URL from a storage key", () => {
+    // EXT-02: the browser is not an authority on where private bytes live.
+    expect(assetUrlFromData({ storageKey: "assets/v1/org-1/abc/icon.png" })).toBeNull();
   });
 
   it("returns null when no url source exists", () => {
     expect(assetUrlFromData({})).toBeNull();
-  });
-});
-
-describe("urlFromStorageKey", () => {
-  it("joins default base and key", () => {
-    expect(urlFromStorageKey("org/a.png")).toBe("https://assets.noname.dev/org/a.png");
   });
 });

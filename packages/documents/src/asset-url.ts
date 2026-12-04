@@ -1,8 +1,14 @@
 /**
- * Asset URL vocabulary (moved out of the server so every layer can use it without importing the
- * documents domain). `iconUrlFromAsset` takes a structural shape — it only reads `data` — so the
- * caller's DTO stays its own type.
+ * Asset URL vocabulary (`EXT-02`).
+ *
+ * There is deliberately **no** constructor here that turns a storage key into a URL. That constructor —
+ * `urlFromStorageKey` — was the seam that made every draft asset world-readable: anyone who knew a key could
+ * write the public URL themselves. Asset URLs now arrive on the wire already minted by the server (a short-TTL
+ * signed URL for private objects, the public delivery base for published ones), so a reader only has to pick
+ * one out of the payload.
  */
+
+/** The public delivery base — the CDN/custom domain in front of the published-assets bucket. */
 export function assetPublicBaseUrl(): string {
   // The package has no Node type definitions: read the value structurally so the same module works
   // in the server and in a browser bundle (where the env is absent and the default applies).
@@ -11,23 +17,22 @@ export function assetPublicBaseUrl(): string {
   return env?.ASSET_PUBLIC_BASE_URL || "https://assets.noname.dev";
 }
 
-export function urlFromStorageKey(storageKey: string): string {
-  return `${assetPublicBaseUrl()}/${storageKey}`;
-}
+/** The URL a projected asset row carries for its original object: `data.original.url`, then `data.variants.original.url`. */
+export function assetUrlFromData(data: unknown): string | null {
+  if (typeof data !== "object" || data === null) return null;
+  const record = data as Record<string, unknown>;
 
-/** Public URL for an asset row — storageKey, original.url, or variants.original.url. */
-export function iconUrlFromAsset(asset: { data: unknown } | null): string | null {
-  if (!asset) return null;
-  const data = asset.data as Record<string, unknown>;
-  const storageKey = typeof data.storageKey === "string" ? data.storageKey.trim() : "";
-  if (storageKey) {
-    return urlFromStorageKey(storageKey);
-  }
-  const original = data.original as { url?: string } | undefined;
+  const original = record.original as { url?: unknown } | undefined;
   if (typeof original?.url === "string" && original.url.trim() !== "") {
     return original.url;
   }
-  const variants = data.variants as Record<string, { url?: string }> | undefined;
+
+  const variants = record.variants as Record<string, { url?: unknown }> | undefined;
   const variantUrl = variants?.original?.url;
   return typeof variantUrl === "string" && variantUrl.trim() !== "" ? variantUrl : null;
+}
+
+/** Display icon for an asset row: the projected original URL, or null when the caller may not read the bytes. */
+export function iconUrlFromAsset(asset: { data: unknown } | null): string | null {
+  return asset ? assetUrlFromData(asset.data) : null;
 }

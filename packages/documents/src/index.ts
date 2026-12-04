@@ -1,4 +1,4 @@
-export { assetPublicBaseUrl, iconUrlFromAsset, urlFromStorageKey } from "./asset-url";
+export { assetPublicBaseUrl, assetUrlFromData, iconUrlFromAsset } from "./asset-url";
 export { specProps } from "./catalog-props";
 export {
   type CollabAgentTaskServerMessage,

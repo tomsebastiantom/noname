@@ -1,5 +1,4 @@
 import { S3Client } from "@aws-sdk/client-s3";
-import { noteSwallowed } from "./swallowed";
 
 /**
  * One owner for the S3-compatible bucket configuration (Cloudflare R2 in production, s3rver in
