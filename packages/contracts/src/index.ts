@@ -278,6 +278,7 @@ export {
   notificationUnreadDtoSchema,
   notificationWebhookAckDtoSchema,
 } from "./notifications";
+export * from "./platform";
 export {
   type ReleaseArtifactDto,
   type ReleaseDeployResultDto,

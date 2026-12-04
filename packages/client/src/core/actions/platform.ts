@@ -1,4 +1,14 @@
-import { apiFetchData, apiFetchVoid } from "../../lib/api";
+import {
+  platformHistorySchema,
+  platformPath,
+  platformRouteTable,
+  provisioningRecordSchema,
+  rolloutResultSchema,
+  tenantBackfillResultSchema,
+  tenantListDtoSchema,
+  tenantVerdictSchema,
+} from "@noname/contracts";
+import { apiFetchDataParsed, apiFetchVoid } from "../../lib/api";
 import { ADMIN_STATE } from "../admin-state";
 import type { CatalogActionHandler } from "./types";
 
@@ -9,17 +19,7 @@ import type { CatalogActionHandler } from "./types";
  * through an action handler that writes to `$state`, and the component renders what it reads. That keeps one place
  * where the console talks to the API, and keeps the copy/behaviour in the layout document.
  */
-type TenantRow = {
-  orgId: string;
-  slug: string;
-  status: string;
-  plan: string | null;
-  /** Recorded purge progress (SRV-ID-07); null until a purge starts. */
-  purgeState?: {
-    steps: Record<string, string>;
-    lastError?: string;
-  } | null;
-};
+type TenantRow = import("@noname/contracts").TenantDirectoryEntryDto;
 
 /** One line per tenant: "none", "done", or the step that stopped the purge. */
 function purgeSummary(state: TenantRow["purgeState"]): string {
@@ -51,20 +51,22 @@ async function loadRows(setState: (path: string, value: unknown) => void): Promi
   setState(STATE.loading, true);
   setState(STATE.error, null);
   try {
-    const data = await apiFetchData<{ tenants?: TenantRow[] }>("/api/platform/tenants");
-    const tenants = data.tenants ?? [];
+    const data = await apiFetchDataParsed(platformRouteTable.tenants.path, tenantListDtoSchema);
+    const tenants = data.tenants;
     setState(STATE.tenants, tenants);
 
     const states: Record<string, TenantState> = {};
     await Promise.all(
       tenants.map(async (tenant) => {
         const [provisioning, verdict] = await Promise.all([
-          apiFetchData<{ state: string }>(
-            `/api/platform/tenants/${tenant.orgId}/provisioning`,
+          apiFetchDataParsed(
+            platformPath(platformRouteTable.provisioning, { orgId: tenant.orgId }),
+            provisioningRecordSchema,
           ).catch(() => null),
-          apiFetchData<{ status: string }>(`/api/platform/tenants/${tenant.orgId}/verdict`).catch(
-            () => null,
-          ),
+          apiFetchDataParsed(
+            platformPath(platformRouteTable.verdict, { orgId: tenant.orgId }),
+            tenantVerdictSchema,
+          ).catch(() => null),
         ]);
         states[tenant.orgId] = {
           // No provisioning record means the tenant predates the feature: a state, not a failure.
@@ -95,7 +97,7 @@ export const platformActions = {
     if (!slug) return;
     setState(STATE.notice, null);
     try {
-      await apiFetchVoid("/api/platform/tenants", {
+      await apiFetchVoid(platformRouteTable.createTenant.path, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         // The API answers 202: steps run after the response, so this is "accepted", never "done".
@@ -110,8 +112,9 @@ export const platformActions = {
 
   backfillPlatformTenants: (async (_params, setState) => {
     try {
-      const result = await apiFetchData<{ examined: number; created: number }>(
-        "/api/platform/tenants/backfill",
+      const result = await apiFetchDataParsed(
+        platformRouteTable.backfill.path,
+        tenantBackfillResultSchema,
         { method: "POST" },
       );
       setState(STATE.notice, `Backfill: examined ${result.examined}, created ${result.created}.`);
@@ -125,7 +128,7 @@ export const platformActions = {
     const { orgId, email } = params as { orgId?: string; email?: string };
     if (!orgId || !email) return;
     try {
-      await apiFetchVoid(`/api/platform/tenants/${orgId}/invite`, {
+      await apiFetchVoid(platformPath(platformRouteTable.invite, { orgId }), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email }),
@@ -140,7 +143,7 @@ export const platformActions = {
     const { orgId, reason } = params as { orgId?: string; reason?: string };
     if (!orgId || !reason) return;
     try {
-      await apiFetchVoid(`/api/platform/tenants/${orgId}/verdict/ack`, {
+      await apiFetchVoid(platformPath(platformRouteTable.ackVerdict, { orgId }), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ releaseId: "unassigned", reason }),
@@ -161,13 +164,15 @@ export const platformActions = {
       return;
     }
     try {
-      const result = await apiFetchData<{
-        results?: Array<{ orgId: string; status: string; reason?: string }>;
-      }>(`/api/releases/${encodeURIComponent(releaseId)}/rollout`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ orgIds: [orgId], dryRun: false }),
-      });
+      const result = await apiFetchDataParsed(
+        platformPath(platformRouteTable.rollout, { releaseId }),
+        rolloutResultSchema,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ orgIds: [orgId], dryRun: false }),
+        },
+      );
       const outcome = result.results?.find((item) => item.orgId === orgId);
       setState(
         STATE.promoteResult,
@@ -184,7 +189,9 @@ export const platformActions = {
     const orgId = orgIdOf(params);
     if (!orgId) return;
     try {
-      await apiFetchVoid(`/api/platform/tenants/${orgId}`, { method: "DELETE" });
+      await apiFetchVoid(platformPath(platformRouteTable.deleteTenant, { orgId }), {
+        method: "DELETE",
+      });
       setState(STATE.notice, "Tenant marked deleted — hidden from this list, rows retained.");
       await loadRows(setState);
     } catch (cause) {
@@ -202,7 +209,7 @@ export const platformActions = {
       return;
     }
     try {
-      await apiFetchVoid(`/api/platform/tenants/${orgId}/purge`, { method: "POST" });
+      await apiFetchVoid(platformPath(platformRouteTable.purge, { orgId }), { method: "POST" });
       setState(STATE.notice, "Tenant purged. The audit row stays in the platform stream.");
       await loadRows(setState);
     } catch (cause) {
@@ -214,7 +221,7 @@ export const platformActions = {
     const orgId = orgIdOf(params);
     if (!orgId) return;
     try {
-      await apiFetchVoid(`/api/platform/tenants/${orgId}/rollback`, { method: "POST" });
+      await apiFetchVoid(platformPath(platformRouteTable.rollback, { orgId }), { method: "POST" });
       setState(STATE.promoteResult, "rolled back");
       await loadRows(setState);
     } catch (cause) {
@@ -227,9 +234,10 @@ export const platformActions = {
     const orgId = orgIdOf(params);
     if (!orgId) return;
     try {
-      const events = await apiFetchData<
-        Array<{ action: string; recordedAt: string; metadata?: unknown }>
-      >(`/api/platform/tenants/${orgId}/history`);
+      const events = await apiFetchDataParsed(
+        platformPath(platformRouteTable.history, { orgId }),
+        platformHistorySchema,
+      );
       setState(STATE.historyOrgId, orgId);
       setState(STATE.history, events);
     } catch (cause) {
