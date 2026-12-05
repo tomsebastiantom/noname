@@ -1,9 +1,9 @@
 # Coordinator — progress
 
-**State:** wave-1-l1-final (three merged; L1 round 5)
-**Branch / SHA:** `main` @ `b00215d6`; L1 `167b60a6` (fixing rename/move invariant)
-**Coordinator:** generation 1, round 16
-**Updated:** 2026-12-05T02:42:00-05:00
+**State:** wave-1-l1-final (three merged; L1 round 5 verifying)
+**Branch / SHA:** `main` @ `7f6d90b0`; L1 `3a514225` (transition gate)
+**Coordinator:** generation 1, round 17
+**Updated:** 2026-12-05T02:55:00-05:00
 
 ## Done
 
