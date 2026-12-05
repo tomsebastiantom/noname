@@ -346,6 +346,8 @@ function CmsFieldInput({
             locale={contentDraft.locale}
             mediaLabels={mediaLabels}
             contentDocumentId={contentDraft.contentRef}
+            // The visual editor is where people edit the same field at once; this is the surface that opts in.
+            collab
             onChange={(value) => contentDraft.onFieldChange(stateKey, value)}
             onFieldFocus={() =>
               contentDraft.onFieldFocus?.({

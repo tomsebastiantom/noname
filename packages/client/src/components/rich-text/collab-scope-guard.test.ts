@@ -1,0 +1,77 @@
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+
+/**
+ * The collab scope rule, guarded at the wiring (2026-12-04).
+ *
+ * `should-enable-collab.test.ts` proves the predicate is right. It cannot prove the rule the owner actually cares about — *"collab must not run in admin,
+ * where nobody collaborates"* — because that is a property of who passes the opt-in, and a future admin caller could add `collab` and every predicate test
+ * would still pass. The rule lived only in a comment, which is the defect class this repo keeps paying for.
+ *
+ * So: the surfaces that may opt in are listed here, and the test fails when a surface outside the list starts passing it. Adding one is a deliberate edit
+ * to this file — which is exactly the review conversation the rule deserves.
+ */
+const MAY_OPT_IN = new Set([
+  // The visual editor is where two people edit the same field at once.
+  "packages/client/src/editor/components/panel/PropsPanel.tsx",
+]);
+
+const SEARCH_ROOTS = [
+  "packages/client/src/admin",
+  "packages/client/src/editor",
+  "packages/client/src/components",
+];
+
+function sourceFiles(dir: string): string[] {
+  const out: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      out.push(...sourceFiles(path));
+      continue;
+    }
+    if (path.endsWith(".tsx") && !path.endsWith(".test.tsx")) out.push(path);
+  }
+  return out;
+}
+
+/**
+ * An **opt-in**, not a relay.
+ *
+ * `<Field collab />` and `<Field collab={true} />` decide the value; `<Field collab={collab} />` merely forwards one it was given, and the field inputs do
+ * exactly that. Counting relays would make every pass-through a "surface that opted in" and the allowlist meaningless.
+ */
+function optsInToCollab(source: string): boolean {
+  return (
+    /^\s+collab(?:=\{true\})?(?:\s|\/?>|$)/m.test(source) && !/^\s+collab=\{collab\}/m.test(source)
+  );
+}
+
+describe("collab is opt-in by surface", () => {
+  it("is passed only by the surfaces allowed to opt in", () => {
+    const offenders: string[] = [];
+    for (const root of SEARCH_ROOTS) {
+      for (const file of sourceFiles(root)) {
+        if (MAY_OPT_IN.has(file.replaceAll("\\", "/"))) continue;
+        if (optsInToCollab(readFileSync(file, "utf8"))) offenders.push(file);
+      }
+    }
+
+    expect(offenders).toEqual([]);
+  });
+
+  it("is passed by the visual editor, so the rule is not silently inert", () => {
+    // The other direction: an allowlist entry that no longer passes it would describe a surface it does not control.
+    const optedIn = [...MAY_OPT_IN].filter((file) => {
+      try {
+        statSync(file);
+        return optsInToCollab(readFileSync(file, "utf8"));
+      } catch {
+        return false;
+      }
+    });
+
+    expect(optedIn.sort()).toEqual([...MAY_OPT_IN].sort());
+  });
+});

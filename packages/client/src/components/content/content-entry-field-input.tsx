@@ -26,6 +26,7 @@ export function ContentEntryFieldInput({
   referenceLabels = defaultReferenceLabels,
   referenceOptions,
   contentDocumentId,
+  collab,
   onFieldFocus,
 }: {
   field: ContentFieldSchema;
@@ -37,6 +38,8 @@ export function ContentEntryFieldInput({
   referenceLabels?: ReferenceFieldLabels;
   referenceOptions?: Record<string, ReferenceFieldOptions>;
   contentDocumentId?: string | null;
+  /** Live collaboration is opt-in by the surface that renders the field — see shouldEnableCollab. */
+  collab?: boolean;
   onFieldFocus?: () => void;
 }) {
   if (contentType === "notification_email" && field.key === "spec") {
@@ -137,6 +140,7 @@ export function ContentEntryFieldInput({
         mediaLabels={mediaLabels}
         constraints={field.constraints}
         contentDocumentId={contentDocumentId}
+        collab={collab}
         fieldKey={field.key}
         locale={locale}
         onFocus={onFieldFocus}

@@ -42,6 +42,7 @@ import { PasteSanitize } from "./tiptap-paste-sanitize";
 import {
   type RichTextCollabBinding,
   richTextCollabExtensions,
+  shouldEnableCollab,
   useRichTextCollab,
 } from "./use-rich-text-collab";
 
@@ -548,6 +549,7 @@ export function RichTextTipTapEditor({
   fieldKey,
   locale = "en-US",
   onFocus,
+  collab: collabRequested,
 }: Readonly<{
   label: string;
   required?: boolean;
@@ -560,8 +562,14 @@ export function RichTextTipTapEditor({
   fieldKey?: string;
   locale?: string;
   onFocus?: () => void;
+  /** Opt in to live collaboration. Only the visual editor does; an admin form is a single-editor surface. */
+  collab?: boolean;
 }>) {
-  const collabEnabled = Boolean(contentDocumentId && fieldKey);
+  const collabEnabled = shouldEnableCollab({
+    collab: collabRequested,
+    contentDocumentId,
+    fieldKey,
+  });
   const collab = useRichTextCollab({
     enabled: collabEnabled,
     contentDocumentId,

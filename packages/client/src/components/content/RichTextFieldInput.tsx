@@ -16,6 +16,7 @@ export function RichTextFieldInput({
   mediaLabels,
   constraints,
   contentDocumentId,
+  collab,
   fieldKey,
   locale,
   onFocus,
@@ -28,6 +29,8 @@ export function RichTextFieldInput({
   mediaLabels?: MediaFieldLabels;
   constraints?: Record<string, unknown>;
   contentDocumentId?: string | null;
+  /** Live collaboration is opt-in by the surface that renders the field — see shouldEnableCollab. */
+  collab?: boolean;
   fieldKey?: string;
   locale?: string;
   onFocus?: () => void;
@@ -55,6 +58,7 @@ export function RichTextFieldInput({
         mediaLabels={labels}
         constraints={constraints}
         contentDocumentId={contentDocumentId}
+        collab={collab}
         fieldKey={fieldKey}
         locale={locale}
         onFocus={onFocus}
