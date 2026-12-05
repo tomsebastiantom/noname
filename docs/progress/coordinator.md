@@ -51,6 +51,12 @@
   unapproved); and four apply kinds are 503 until the wiring. **Standards adds:** the worker's `killSwitch`/`drafts`
   deps are optional by type (fail-open by construction), the draft read gate is kind-blind, the approve route has no
   contract descriptor, and draft evidence hardcodes `actorType:"user"`. **Fix round in flight.**
+- **L9 round 2** (`aec558eb`, 517 scoped): order is now assertReady → fresh read → write → audit → purge →
+  directory; a directory/purge failure records `tenant.slug.change_incomplete` and 503s after the purge/audit; the
+  retry re-purges both slugs from the incomplete row; the settings contract's `slug` is optional and only
+  `siteDomain` passes it (one upsert, not two); platform override 404s unknown/deleted tenants; the purge response
+  must cover every requested slug; purge identity is `internal`/`api` bound to the body digest. **Final verification
+  running.**
 - **L7 returned** (`4931769c`, 156 tests): workflow admin surface — list/detail, step-list builder derived from the
   server's `GET /capabilities` JSON Schema, inline verdict from `POST /validate` (tagged to the draft revision),
   audience picker with the runner's switch scope, template preview of the `notify()` input, and run history with
