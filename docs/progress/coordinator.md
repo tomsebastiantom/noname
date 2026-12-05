@@ -46,8 +46,9 @@
   tests): `notify-port` forwards the channel (one-line handoff), canonical-JSON seed idempotency, quiet hours on an
   immediate send (defer to `comms_scheduled` or refuse `quiet_hours`), one `CommsSkipReason` union (a skip cannot
   exist without a reason), the callback enqueues instead of advancing inline, cursor `total` + fingerprint, reserved
-  facts stripped from the API, and the handoff is 4 edits net −3 (no `MAX_LINES` change). **Final verification
-  running, including the server suite.**
+  facts stripped from the API, and the handoff is 4 edits net −3 (no `MAX_LINES` change). **Verification blocked round 3:**
+  the full server suite is red on the publisher ratchet (new `DELIVERY_OUTCOME` publisher unclassified; 22 vs 21), and
+  the deferred-send result returns a `deliveryId` its own rule says it cannot have. **Round 3 in flight.**
 - **L5 returned** (`6ae3e701`, 194 scoped tests): signed single-use upload (ticket row as the authorization;
   presign binds size/type/digest; finalize re-reads head+magic and spends once); `FieldPayment` from the frozen
   revision, `awaiting_payment` before money, mismatch refused; partial capture same-row with retention/resume and a
