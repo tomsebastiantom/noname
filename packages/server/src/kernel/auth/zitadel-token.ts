@@ -1,4 +1,10 @@
-import { createSign } from "node:crypto";
+import {
+  type FetchLike,
+  type OAuthTokenResponse,
+  parseTokenResponse,
+  requestServiceAccountToken,
+  type ServiceAccountKey,
+} from "@noname/auth/service-account";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { noteSwallowed } from "../../platform/swallowed";
 import { ContractError, DomainError } from "../errors/domain-error";
@@ -11,15 +17,15 @@ import { ContractError, DomainError } from "../errors/domain-error";
  *   2. Token exchange (RFC 8693) → a token for the user, with the agent as `act`.
  *
  * The private key stays with the caller (secret manager); ZITADEL holds the public key.
+ *
+ * The RFC 7523 half (assertion, POST, response parse) is owned by `@noname/auth/service-account`
+ * (D6); this module only maps its result onto the API's typed errors. The RFC 8693 half stays here
+ * because only the API performs delegation.
  */
-export type ServiceAccountKey = {
-  type: "serviceaccount";
-  keyId: string;
-  key: string;
-  userId: string;
-};
+export type { FetchLike, ServiceAccountKey } from "@noname/auth/service-account";
 
-export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
+/** Re-exported so existing callers keep one token-response shape; the parser is shared. */
+export type TokenResponse = OAuthTokenResponse;
 
 /**
  * Typed IdP failure so callers can map credential errors (401/403) separately from IdP outages (503).
@@ -66,76 +72,41 @@ async function tokenError(prefix: string, response: Response): Promise<ZitadelTo
   );
 }
 
-function base64url(value: Buffer | string): string {
-  return Buffer.from(value).toString("base64url");
-}
-
-export function buildServiceAccountAssertion(
-  key: ServiceAccountKey,
-  issuer: string,
-  nowSeconds = Math.floor(Date.now() / 1000),
-): string {
-  const header = { alg: "RS256", typ: "JWT", kid: key.keyId };
-  const payload = {
-    iss: key.userId,
-    sub: key.userId,
-    aud: issuer,
-    iat: nowSeconds,
-    exp: nowSeconds + 300,
-  };
-  const signingInput = `${base64url(JSON.stringify(header))}.${base64url(JSON.stringify(payload))}`;
-  const signer = createSign("RSA-SHA256");
-  signer.update(signingInput);
-  signer.end();
-  return `${signingInput}.${base64url(signer.sign(key.key))}`;
-}
-
-export type TokenResponse = {
-  accessToken: string;
-  expiresIn: number;
-  tokenType: string;
-  /** Present when the exchange requests `openid`; carries the subject's ID-token claims. */
-  idToken?: string;
-  /** RFC 8693 response field; validated against the requested token type. */
-  issuedTokenType?: string;
-};
-
-function parseTokenResponse(body: unknown): TokenResponse | null {
-  if (!body || typeof body !== "object") return null;
-  const record = body as Record<string, unknown>;
-  if (typeof record.access_token !== "string" || record.access_token === "") return null;
-  return {
-    accessToken: record.access_token,
-    expiresIn: typeof record.expires_in === "number" ? record.expires_in : 0,
-    tokenType: typeof record.token_type === "string" ? record.token_type : "Bearer",
-    idToken: typeof record.id_token === "string" ? record.id_token : undefined,
-    issuedTokenType:
-      typeof record.issued_token_type === "string" ? record.issued_token_type : undefined,
-  };
-}
-
 /** RFC 7523: exchange a signed service-account assertion for an access token. */
 export async function serviceAccountToken(
   input: { issuer: string; key: ServiceAccountKey; scopes?: string },
   fetchImpl: FetchLike = fetch,
 ): Promise<TokenResponse> {
-  const body = new URLSearchParams({
-    grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
-    assertion: buildServiceAccountAssertion(input.key, input.issuer),
-    scope: input.scopes ?? "openid",
-  });
-
-  const response = await fetchImpl(`${input.issuer.replace(/\/$/, "")}/oauth/v2/token`, {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body,
-  });
-  if (!response.ok) {
-    throw await tokenError("ZITADEL service-account token failed", response);
+  const result = await requestServiceAccountToken(input, fetchImpl);
+  if (!result.ok) {
+    // A 2xx without a token is a contract violation, not an IdP outage — keep the distinction.
+    if (result.status >= 400) {
+      // The old in-kernel parser reported an undecodable error body; the shared request returns that
+      // signal instead of dropping it, so the metric keeps the same site label (SRV-C-05).
+      if (!result.bodyDecoded) {
+        noteSwallowed(
+          "platform.zitadel-error-body",
+          new Error(`non-JSON ZITADEL token error body (HTTP ${result.status})`),
+        );
+      }
+      throw new ZitadelTokenError(
+        `ZITADEL service-account token failed: ${result.message}`,
+        result.status,
+        result.errorCode,
+        result.description,
+      );
+    }
+    throw new ContractError("ZITADEL service-account token", [
+      result.description ?? "no access_token",
+    ]);
   }
-  const parsed = parseTokenResponse(await response.json());
-  if (!parsed) throw new ContractError("ZITADEL service-account token", ["no access_token"]);
-  return parsed;
+  return {
+    accessToken: result.accessToken,
+    expiresIn: result.expiresIn,
+    tokenType: result.tokenType,
+    idToken: result.idToken,
+    issuedTokenType: result.issuedTokenType,
+  };
 }
 
 /** RFC 8693: user (subject) + agent service account (actor) → delegated token with `act`. */

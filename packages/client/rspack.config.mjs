@@ -78,6 +78,7 @@ export default {
           join(dir, "../shared/src"),
           join(dir, "../documents/src"),
           join(dir, "../catalog/src"),
+          join(dir, "../collab/src"),
           join(dir, "../http/src"),
           join(dir, "../layout-defaults/src"),
           // `@noname/auth` re-exports the edge assertion, which imports `@noname/signing`.

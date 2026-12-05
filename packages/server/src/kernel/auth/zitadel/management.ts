@@ -1,6 +1,6 @@
-import { createSign } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { requestServiceAccountToken, type ServiceAccountKey } from "@noname/auth/service-account";
 import { ConflictError, ServiceUnavailableError } from "../../../kernel/errors/domain-error";
 import { noteSwallowed } from "../../../platform/swallowed";
 import { zitadelIssuer } from "../../runtime/zitadel-issuer";
@@ -9,12 +9,6 @@ import { jsonRequestBody } from "./json-body";
 const issuer = zitadelIssuer();
 const MANAGEMENT_BASE = `${issuer}/management/v1`;
 export const ZITADEL_V2_BASE = `${issuer}/v2`;
-
-interface ServiceAccountKey {
-  keyId: string;
-  userId: string;
-  key: string;
-}
 
 function loadServiceAccountKey(): ServiceAccountKey {
   if (process.env.ZITADEL_MACHINE_KEY_JSON) {
@@ -38,25 +32,6 @@ function loadServiceAccountKey(): ServiceAccountKey {
   );
 }
 
-function signAssertion(sa: ServiceAccountKey): string {
-  const now = Math.floor(Date.now() / 1000);
-  const header = Buffer.from(JSON.stringify({ alg: "RS256", kid: sa.keyId })).toString("base64url");
-  const payload = Buffer.from(
-    JSON.stringify({
-      iss: sa.userId,
-      sub: sa.userId,
-      aud: issuer,
-      iat: now,
-      exp: now + 300,
-    }),
-  ).toString("base64url");
-  const input = `${header}.${payload}`;
-  const sign = createSign("RSA-SHA256");
-  sign.update(input);
-  sign.end();
-  return `${input}.${sign.sign(sa.key).toString("base64url")}`;
-}
-
 /** The module's process-wide mutable state, in one named object rather than a loose binding. */
 const moduleState: { cachedToken: { value: string; expiresAt: number } | null } = {
   cachedToken: null,
@@ -69,32 +44,24 @@ async function getManagementToken(): Promise<string> {
   }
 
   const sa = loadServiceAccountKey();
-  const res = await fetch(`${issuer}/oauth/v2/token`, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
-      scope: "openid urn:zitadel:iam:org:project:id:zitadel:aud",
-      assertion: signAssertion(sa),
-    }),
+  // Same RFC 7523 exchange as the API's actor token and the eval worker (one implementation, D6);
+  // management only differs in scope and in caching by the IdP's `expires_in`.
+  const result = await requestServiceAccountToken({
+    issuer,
+    key: sa,
+    scopes: "openid urn:zitadel:iam:org:project:id:zitadel:aud",
   });
-
-  const body = (await res.json()) as {
-    access_token?: string;
-    expires_in?: number;
-    error_description?: string;
-  };
-  if (!res.ok || !body.access_token) {
+  if (!result.ok) {
     throw new ServiceUnavailableError(
-      `ZITADEL management token failed: ${body.error_description ?? res.status}`,
+      `ZITADEL management token failed: ${result.description ?? result.status}`,
     );
   }
 
   moduleState.cachedToken = {
-    value: body.access_token,
-    expiresAt: Date.now() + (body.expires_in ?? 3600) * 1000,
+    value: result.accessToken,
+    expiresAt: Date.now() + (result.expiresIn || 3600) * 1000,
   };
-  return body.access_token;
+  return result.accessToken;
 }
 
 function orgHeaders(orgId: string, token: string): Record<string, string> {

@@ -11,6 +11,11 @@ import {
   specToAutomergeDoc,
 } from "./automerge-spec";
 
+/**
+ * `@json-render/core` is a **test-only** dependency of this package (declared as a devDependency):
+ * the protocol takes `object` trees, and only these fixtures need the real `Spec` shape.
+ */
+
 const commerceSpec: Spec = {
   root: "main",
   elements: {
@@ -70,7 +75,7 @@ describe("reorderChildrenListOps", () => {
       elements.main!.children!.push("banner");
     });
     const merged = Automerge.merge(alice, bob);
-    const spec = automergeDocToSpec(merged);
+    const spec = automergeDocToSpec<Spec>(merged);
     expect(spec.elements!.main!.children).toEqual(["intro", "hero", "products", "banner"]);
     expect(spec.elements!.banner).toBeDefined();
   });
@@ -119,7 +124,7 @@ describe("pushLocalSpecChange", () => {
     };
     let doc = specToAutomergeDoc(twoColumnSpec);
     doc = pushLocalSpecChange(doc, twoColumnSpec, reparented);
-    const spec = automergeDocToSpec(doc);
+    const spec = automergeDocToSpec<Spec>(doc);
     expect(spec.elements!["col-a"]!.children).toEqual(["hero", "intro"]);
     expect(spec.elements!["col-b"]!.children).toEqual(["products"]);
   });
@@ -134,7 +139,11 @@ describe("pushLocalSpecChange", () => {
       },
     };
     doc = pushLocalSpecChange(doc, commerceSpec, reordered);
-    expect(automergeDocToSpec(doc).elements!.main!.children).toEqual(["intro", "hero", "products"]);
+    expect(automergeDocToSpec<Spec>(doc).elements!.main!.children).toEqual([
+      "intro",
+      "hero",
+      "products",
+    ]);
   });
 });
 
@@ -169,7 +178,7 @@ describe("applyLocalSpecToDraft", () => {
     const doc = Automerge.change(specToAutomergeDoc(prev), (draft) => {
       applyLocalSpecToDraft(draft, prev, next);
     });
-    const props = automergeDocToSpec(doc).elements!.promo!.props as { content: string };
+    const props = automergeDocToSpec<Spec>(doc).elements!.promo!.props as { content: string };
     expect(props.content).toBe("Winter Sale — 20% off yoga mats v this week!");
   });
 });

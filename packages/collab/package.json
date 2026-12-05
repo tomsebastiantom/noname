@@ -1,0 +1,23 @@
+{
+  "name": "@noname/collab",
+  "version": "0.0.1",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./spec-equal": "./src/spec-equal.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "biome lint",
+    "format": "biome format --write"
+  },
+  "dependencies": {
+    "@automerge/automerge": "^3.4.0"
+  },
+  "devDependencies": {
+    "@json-render/core": "^0.20.0",
+    "typescript": "^7.0.0"
+  }
+}

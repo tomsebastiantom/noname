@@ -19,6 +19,7 @@
   "dependencies": {
     "commander": "^15.0.0",
     "execa": "^9.0.0",
+    "@noname/auth": "workspace:*",
     "@noname/eval": "workspace:*",
     "dotenv": "^17.0.0"
   },

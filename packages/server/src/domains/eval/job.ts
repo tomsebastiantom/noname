@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { signHmacIdentity } from "@noname/auth";
+import { createServiceAccountToken } from "@noname/auth/service-account";
 import type { MachineDefinition } from "@noname/contracts";
 import {
   type AssertionConfig,
@@ -8,7 +9,6 @@ import {
   computeChecksVersion,
   createBrowserObserver,
   createHttpClient,
-  createServiceAccountToken,
   type EvalResult,
   evaluate,
   isCacheableRun,

@@ -42,6 +42,7 @@
     "@nangohq/node": "^0.71.3",
     "@noname/auth": "workspace:*",
     "@noname/catalog": "workspace:*",
+    "@noname/collab": "workspace:*",
     "@noname/contracts": "workspace:*",
     "@noname/documents": "workspace:*",
     "@noname/eval": "workspace:*",

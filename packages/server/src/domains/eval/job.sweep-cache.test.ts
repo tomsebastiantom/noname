@@ -13,13 +13,16 @@ import type { EvalResultStore } from "./ports";
 
 const { evaluate, reuseSpy } = vi.hoisted(() => ({ evaluate: vi.fn(), reuseSpy: vi.fn() }));
 
+vi.mock("@noname/auth/service-account", () => ({
+  createServiceAccountToken: async () => ({ accessToken: "token", userId: "user" }),
+}));
+
 vi.mock("@noname/eval", async () => {
   const actual = await vi.importActual<typeof import("@noname/eval")>("@noname/eval");
   return {
     computeChecksVersion: () => "checks-v1",
     createBrowserObserver: () => undefined,
     createHttpClient: () => ({}),
-    createServiceAccountToken: async () => ({ accessToken: "token", userId: "user" }),
     evalBaseKey: () => "base-key",
     evalRunKey: () => "run-key",
     evaluate: (...args: unknown[]) => evaluate(...args),
