@@ -142,17 +142,20 @@ export function createReportsService(deps: ReportsServiceDeps): ReportsService {
     async expireRunExports(orgId, workflowRunId, reason, exportId) {
       if (!workflowRunId) return 0;
       const changed = await deps.repository.expireForRun(orgId, workflowRunId, exportId);
-      // The facts are emitted for the run's withdrawn exports, not only for the rows this call changed: if the audit
-      // loop failed half-way, the retry finds nothing left to withdraw and would otherwise drop the remaining facts for
-      // good. Re-emitting is safe — every fact carries `reports.export.revoked:{id}`, which the sink de-duplicates.
-      const facts =
-        changed.length > 0
-          ? changed
-          : await deps.repository.findExpiredForRun(orgId, workflowRunId, exportId);
+      // The facts are emitted for **every** withdrawn export of the run, not only for the rows this call changed, and not
+      // narrowed to `exportId`: a fact can be lost when the sink fails after the status write, and the recovery call may
+      // be about a different export of the same run. Re-emitting is safe — every fact carries
+      // `reports.export.revoked:{id}`, which the sink de-duplicates — so the cost of never losing one is re-sending the
+      // run's withdrawn set on each call.
+      const known = await deps.repository.findExpiredForRun(orgId, workflowRunId);
+      const facts = dedupeById([...changed, ...known]);
       if (facts.length === 0) return 0;
       // The row says "withdrawn"; it cannot say when or why without a column this slice may not add (wave 1 has one
       // migration lane and it is not this one), so the fact goes to the tenant audit stream instead — the record §10 asks
       // for, per affected export.
+      //
+      // A re-emitted fact carries **this** call's `occurredAt` and `reason`, not the original's: there is nowhere in the
+      // row to remember them, and the sink keeps the first write it received for the key. Stated rather than implied.
       const occurredAt = now();
       for (const row of facts) {
         const fact: ReportExpiryAuditInput = {
@@ -229,4 +232,13 @@ export function createReportsService(deps: ReportsServiceDeps): ReportsService {
 function fileNameFor(row: ReportExportDTO): string {
   const stamp = row.createdAt.toISOString().slice(0, 10);
   return `${row.dataset.replaceAll(".", "-")}-${stamp}.csv`;
+}
+
+/** Joined by export id, keeping the first occurrence: the "changed" rows and the "already withdrawn" rows overlap. */
+function dedupeById(rows: readonly ReportExportDTO[]): ReportExportDTO[] {
+  const byId = new Map<string, ReportExportDTO>();
+  for (const row of rows) {
+    if (!byId.has(row.id)) byId.set(row.id, row);
+  }
+  return [...byId.values()];
 }

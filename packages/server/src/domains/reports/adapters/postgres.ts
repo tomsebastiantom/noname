@@ -130,9 +130,9 @@ export function createPostgresReportExportRepository(db: Database): ReportExport
         .returning();
       return rows.map(map);
     },
-    async findExpiredForRun(orgId, workflowRunId, exportId) {
-      // The read half of the same predicate, minus `status = 'ready'` and with `expired` instead: this is what a retry
-      // re-emits its audit facts from.
+    async findExpiredForRun(orgId, workflowRunId) {
+      // Deliberately **not** narrowed to one export: this is the retry's source, and the recovery call may be about a
+      // different export of the same run than the one whose fact was lost.
       const rows = await db
         .select()
         .from(reportExports)
@@ -142,7 +142,6 @@ export function createPostgresReportExportRepository(db: Database): ReportExport
             eq(reportExports.workflowRunId, workflowRunId),
             eq(reportExports.status, "expired"),
             isNull(reportExports.deletedAt),
-            ...(exportId ? [eq(reportExports.id, exportId)] : []),
           ),
         )
         .orderBy(desc(reportExports.createdAt));

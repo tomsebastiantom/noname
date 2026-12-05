@@ -197,13 +197,15 @@ describe("createPostgresReportExportRepository.findExpiredForRun", () => {
     expect(statement.params).toEqual(["org-1", "run-1", "expired"]);
   });
 
-  it("narrows to one export when the retry is about a single one", async () => {
+  it("returns the whole run's withdrawn exports, because the recovery call may be about another export", async () => {
+    // Not narrowed to one export on purpose: if a fact was lost for export A and the next skip is about export B, only a
+    // run-wide read lets the retry re-emit A. The sink de-duplicates on the idempotency key, so re-sending is free.
     const { captured, repo } = capturedSelect([existingRow]);
 
-    await repo.findExpiredForRun("org-1", "run-1", "rep-1");
+    await repo.findExpiredForRun("org-1", "run-1");
 
     const statement = new PgDialect().sqlToQuery(captured.where as never);
-    expect(statement.sql).toContain('"report_exports"."id" = $4');
-    expect(statement.params).toEqual(["org-1", "run-1", "expired", "rep-1"]);
+    expect(statement.sql).not.toContain('"report_exports"."id"');
+    expect(statement.params).toEqual(["org-1", "run-1", "expired"]);
   });
 });

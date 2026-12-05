@@ -29,6 +29,17 @@ export const FORMS_SUBMISSIONS_DATASET = "forms.submissions";
 const FORMS_MAX_ROWS = 10_000;
 
 /**
+ * What an operator can do about the forms cap, in one string used by **both** refusals this dataset can produce.
+ *
+ * Unlike the other datasets there is no narrowing axis here: no range, and the `status` filter cannot be pushed into the
+ * source query until forms' repository takes one. "Narrow the range or add a filter" would be advice this dataset cannot
+ * follow, so the service's 413 and this dataset's own 409 both end with this sentence.
+ */
+const FORMS_CAP_HINT =
+  "this dataset has no filter that narrows the set yet, so the only routes are the form's own submissions export " +
+  "or a raised cap (a composition change)";
+
+/**
  * `forms.submissions` — the existing forms export, now an export object (RFC-REPORTS-001 §5).
  *
  * The filter set is closed on purpose: `formId` (required) and `status` (optional). No user-written filter, no column list
@@ -41,12 +52,8 @@ export function createFormsSubmissionsDataset(source: SubmissionRowSource): Repo
     permission: PERMISSIONS.CONTENT_DRAFT_WRITE,
     pii: "high",
     maxRows: FORMS_MAX_ROWS,
-    // Unlike the other datasets, there is no narrowing axis here yet: no range, and the status filter cannot be pushed
-    // into the source query until forms' repository takes one. Saying "narrow the range or add a filter" to this operator
-    // would be advice the dataset cannot follow.
-    capHint:
-      "this dataset has no filter that narrows the set yet, so the only routes are the form's own submissions export " +
-      "or a raised cap (a composition change)",
+    // The same sentence the 409 uses below: one dataset, one explanation of why the cap cannot be narrowed around.
+    capHint: FORMS_CAP_HINT,
     async resolve(orgId, filters) {
       const reader = readClosedFilters(FORMS_SUBMISSIONS_DATASET, ["formId", "status"], filters);
       const formId = reader.text("formId");
@@ -76,8 +83,7 @@ export function createFormsSubmissionsDataset(source: SubmissionRowSource): Repo
       if (status && all.length >= limit && rows.length < all.length) {
         throw new DomainError(
           `The ${status} filter cannot be applied within the ${FORMS_MAX_ROWS} row cap: this form has more submissions ` +
-            "than the cap, so rows beyond it cannot be filtered. This dataset has no filter that narrows the set yet — " +
-            "export the form from its own submissions page, or have the cap raised (a composition change).",
+            `than the cap, so rows beyond it cannot be filtered. ${FORMS_CAP_HINT}.`,
           "EXPORT_FILTER_INCOMPLETE",
           409,
           { dataset: FORMS_SUBMISSIONS_DATASET, status, maxRows: FORMS_MAX_ROWS },

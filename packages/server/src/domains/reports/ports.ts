@@ -62,7 +62,15 @@ export interface ReportExpiryAuditInput {
   idempotencyKey: string;
 }
 
-export type ReportExpiryAudit = (input: ReportExpiryAuditInput) => Promise<void>;
+/**
+ * The audit sink.
+ *
+ * `Promise<unknown>`, not `Promise<void>`: `EvidenceService.audit` resolves to the recorded event, so the natural
+ * composition line — `audit: (input) => evidence.service.audit(input)` — is a **type error** against a `void`-returning
+ * port (TS2322) even though nothing reads the result. Widening the return keeps the documented wiring honest; the
+ * in-tree precedent is `domains/agent/index.ts`'s `evidence?: { audit(input): Promise<unknown> }`.
+ */
+export type ReportExpiryAudit = (input: ReportExpiryAuditInput) => Promise<unknown>;
 
 /**
  * The stored spec is the wire spec's **input** shape — what a producer writes.
@@ -115,17 +123,14 @@ export interface ReportExportRepository {
    */
   expireForRun(orgId: string, workflowRunId: string, exportId?: string): Promise<ReportExportDTO[]>;
   /**
-   * The exports of a run that are already withdrawn.
+   * The exports of a run that are already withdrawn — **all** of them, never narrowed to one.
    *
-   * Exists for the retry case: if the audit emission failed half-way, the next call finds nothing left to withdraw and
-   * would otherwise never record the facts it missed. Re-emitting them is safe because the audit sink de-duplicates on
-   * the fact's `idempotencyKey`.
+   * This is the retry's source of facts: the fact for an export can be lost if the sink fails after the status write, and
+   * the recovery has to work from a *later* call, which may be about a different export of the same run (a run with two
+   * export steps, or a `foreach`). Re-emitting is safe because the sink de-duplicates on the fact's `idempotencyKey`; the
+   * cost of never losing a fact is re-sending the run's whole withdrawn set on each call.
    */
-  findExpiredForRun(
-    orgId: string,
-    workflowRunId: string,
-    exportId?: string,
-  ): Promise<ReportExportDTO[]>;
+  findExpiredForRun(orgId: string, workflowRunId: string): Promise<ReportExportDTO[]>;
   recordDownload(input: {
     orgId: string;
     exportId: string;
@@ -171,7 +176,9 @@ export interface ReportDataset {
    *
    * The service's 413 says "narrow the window or the filters", and for most datasets that is true. `forms.submissions`
    * has neither a range nor a working filter (its `status` filter cannot be pushed into the query yet), so a generic
-   * message would advise something the dataset cannot do. When set, this sentence is appended to the 413 and 409 text.
+   * message would advise something the dataset cannot do. When set, the dataset's own `capHint` string is appended to the
+   * **413** and — because this dataset also refuses a filtered export it cannot complete — to its 409's advice clause.
+   * Both refusals therefore say the same thing, from one constant in `datasets.ts`.
    */
   capHint?: string;
   /** Validates and resolves the request into a stored spec, or throws ValidationError. */

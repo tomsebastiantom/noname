@@ -533,7 +533,7 @@ describe("gate-skip expiry shortening (REPORT-001 §8 rule 3)", () => {
     expect((await harness.service.listExports(ORG)).map((row) => row.status)).toEqual(["expired"]);
   });
 
-  it("re-emits the facts on a retry, so a partial audit loop cannot lose a revocation", async () => {
+  it("re-emits every withdrawn fact of the run on a retry, so a partial audit loop does not lose one", async () => {
     let failures = 1;
     const seen: string[] = [];
     const audit = vi.fn(async (event: { idempotencyKey: string }) => {
@@ -550,10 +550,54 @@ describe("gate-skip expiry shortening (REPORT-001 §8 rule 3)", () => {
     await expect(harness.service.expireRunExports(ORG, "run-1", "send-skipped")).resolves.toBe(1);
     expect(seen).toEqual([]);
 
-    // Retry: no `ready` rows are left, but the fact is re-emitted from the already-withdrawn set — same idempotency key,
-    // so the sink records it exactly once.
+    // Retry: no `ready` rows are left, but the run's withdrawn set is re-emitted — same idempotency key, so the sink
+    // records it exactly once.
     await expect(harness.service.expireRunExports(ORG, "run-1", "send-skipped")).resolves.toBe(0);
     expect(seen).toEqual([`reports.export.revoked:${created.row.id}`]);
+  });
+
+  it("recovers a lost fact when the later skip is about a different export of the same run", async () => {
+    // The scope of the retry guarantee, exactly: the re-emit is keyed on the **run**, not the export, so a fact lost for
+    // export A is recovered by a later call about export B. (A fact lost on the very last call, with no later call for
+    // that run, is not recovered — which is why the failure is also counted.)
+    const lost: string[] = [];
+    let failNext = true;
+    const audit = vi.fn(async (event: { idempotencyKey: string }) => {
+      if (failNext) {
+        failNext = false;
+        throw new Error("sink down");
+      }
+      lost.push(event.idempotencyKey);
+    });
+    const harness = serviceWith(dataset({ maxRows: 10 }), memoryRepository(), audit);
+    const first = await createFor(harness.service, "run-1", "export-1");
+    const second = await createFor(harness.service, "run-1", "export-2");
+
+    // Skip about export A: withdrawn, fact lost.
+    await harness.service.expireRunExports(ORG, "run-1", "send-skipped", first.row.id);
+    expect(lost).toEqual([]);
+
+    // A later skip about export B: withdraws B and re-emits A's fact too.
+    await harness.service.expireRunExports(ORG, "run-1", "send-skipped", second.row.id);
+    expect([...lost].sort()).toEqual(
+      [`reports.export.revoked:${first.row.id}`, `reports.export.revoked:${second.row.id}`].sort(),
+    );
+  });
+
+  it("stamps a re-emitted fact with the retry's time and reason — the row cannot remember the original", async () => {
+    const facts: Array<{ idempotencyKey: string; occurredAt: Date; reason: string }> = [];
+    const harness = serviceWith(dataset({ maxRows: 10 }), memoryRepository(), async (event) => {
+      facts.push(event as unknown as (typeof facts)[number]);
+    });
+    await createFor(harness.service, "run-1");
+
+    await harness.service.expireRunExports(ORG, "run-1", "send-skipped");
+    await harness.service.expireRunExports(ORG, "run-1", "run-cancelled");
+
+    // Two writes for the same fact (the sink keeps the first); the second carries the second call's reason. The exact
+    // scope of "no lost fact" is the idempotency key, not the original timestamp.
+    expect(facts.map((fact) => fact.reason)).toEqual(["send-skipped", "run-cancelled"]);
+    expect(facts[0]?.idempotencyKey).toBe(facts[1]?.idempotencyKey);
   });
 
   it("notes the absence of an audit sink instead of discarding the fact silently", async () => {
