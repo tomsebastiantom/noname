@@ -203,10 +203,10 @@ describe("forms admin routes", () => {
     );
   });
 
-  it("accepts the body an untouched draft produces, including empty logic sections (P0)", async () => {
-    // `saveBody` for a form with no steps/endings/computed/tests sends `[]` for each. That is how "delete every
-    // ending" is expressed, so the wire and the service must accept it — refusing `endings: []` made every legacy
-    // form unsavable.
+  it("forwards the body an untouched draft produces, including empty logic sections", async () => {
+    // Route-forwarding pin, not proof of the P0: the service is mocked here, so this would pass on the parent too
+    // (the refusal lived in `validateEndings`). What it holds is the wire half — `[]` reaches the service unchanged
+    // rather than being stripped by the body schema. The service-level P0 tests are the behavioural proof.
     const res = await harness.app.request(`/${FORM_ID}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },

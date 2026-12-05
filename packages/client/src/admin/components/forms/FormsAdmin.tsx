@@ -18,6 +18,8 @@ import {
   type LogicDraft,
   type LogicLabels,
   moveFieldInDraft,
+  removeFieldInDraft,
+  renameFieldKeyInDraft,
   resolveLabels,
   saveBody,
 } from "../../../core/components/forms/logic-model";
@@ -78,6 +80,8 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
 
   const [view, setView] = useState<View>("list");
   const [draft, setDraft] = useState<Draft | null>(null);
+  /** A refused transition (e.g. a move that would interleave two steps), shown next to the notice. */
+  const [stepProblem, setStepProblem] = useState<string | null>(null);
   const [activeForm, setActiveForm] = useState<FormAdminRow | null>(null);
   const [newTitle, setNewTitle] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
@@ -149,6 +153,17 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
   function updateField(index: number, patch: Partial<FormAdminField>) {
     setDraft((current) => {
       if (!current) return current;
+      // A rename is not a patch: steps and every condition/expression name the field by key, so the references are
+      // rewritten in the same transition (`renameFieldKeyInDraft`). Any other edit is local.
+      if (patch.key !== undefined && patch.key !== current.fields[index]?.key) {
+        const next = renameFieldKeyInDraft(current, index, patch.key);
+        return {
+          ...next,
+          fields: next.fields.map((field, position) =>
+            position === index ? { ...field, ...patch } : field,
+          ),
+        };
+      }
       const fields = current.fields.map((field, position) =>
         position === index ? { ...field, ...patch } : field,
       );
@@ -157,9 +172,18 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
   }
 
   function moveField(index: number, direction: -1 | 1) {
-    // Reordering questions reorders what each step's field list has to be, and can invert two steps: the model
-    // normalises both in the same transition, so a moved question cannot make the definition unsavable.
-    setDraft((current) => (current ? moveFieldInDraft(current, index, direction) : current));
+    // Reordering questions can interleave two steps' questions, which no reordering of the step list fixes: the model
+    // either repairs the order or refuses the move, and a refusal is explained rather than silently ignored.
+    setStepProblem(null);
+    setDraft((current) => {
+      if (!current) return current;
+      const moved = moveFieldInDraft(current, index, direction);
+      if (moved.problem) {
+        setStepProblem(moved.problem);
+        return current;
+      }
+      return moved.draft;
+    });
   }
 
   function addField() {
@@ -174,10 +198,7 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
   }
 
   function removeField(index: number) {
-    setDraft((current) => {
-      if (!current) return current;
-      return { ...current, fields: current.fields.filter((_, position) => position !== index) };
-    });
+    setDraft((current) => (current ? removeFieldInDraft(current, index) : current));
   }
 
   function save() {
@@ -211,6 +232,14 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
       {noticeText ? (
         <p className="rounded-md border border-border bg-muted px-3 py-2 text-sm" role="status">
           {noticeText}
+        </p>
+      ) : null}
+      {stepProblem ? (
+        <p
+          className="rounded-md border border-destructive/40 px-3 py-2 text-sm text-destructive"
+          role="alert"
+        >
+          {stepProblem}
         </p>
       ) : null}
       {error ? (

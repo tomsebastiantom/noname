@@ -611,20 +611,22 @@ export function addEndingToDraft(draft: LogicDraft): LogicDraft {
   return { ...draft, endings };
 }
 
-export interface AddStepResult {
+export interface StepTransition {
   draft: LogicDraft;
-  /** Set when no free field can form a valid step — the button explains rather than creating an invalid row. */
+  /** Set when the action would produce a definition the server refuses; the draft is then returned unchanged. */
   problem: string | null;
 }
 
 /**
- * Adds a step containing the next **free** field, inserted where that field belongs in the declaration order.
+ * Adds a step containing the next **free** field, or refuses.
  *
- * Two rules of the definition make the naive version wrong: a step needs a field (`invalid_step`), and steps must
- * follow `fields[]` order (`step_order`). A new step is therefore placed by its field's position rather than
- * appended, and when every field already belongs to a step nothing is created.
+ * The definition's rule is stronger than "a step needs a field, and steps are in order": read the steps in order and
+ * their fields must be **globally non-decreasing** in `fields[]`. That means a free field lying *inside another
+ * step's span* (a step may legitimately own a non-adjacent subset, e.g. `[a, c]`) cannot become a step of its own —
+ * `[a, c]` then `[b]` is out of order and no reordering of the step list fixes it. That case is refused with an
+ * explanation instead of producing a draft Save has to reject.
  */
-export function addStepToDraft(draft: LogicDraft): AddStepResult {
+export function addStepToDraft(draft: LogicDraft): StepTransition {
   const assigned = new Set(draft.steps.flatMap((step) => step.fields));
   const free = draft.fields.find((field) => !assigned.has(field.key));
   if (!free) {
@@ -634,6 +636,21 @@ export function addStepToDraft(draft: LogicDraft): AddStepResult {
     };
   }
   const order = new Map(draft.fields.map((field, index) => [field.key, index]));
+  const freeIndex = order.get(free.key) ?? 0;
+  const straddling = draft.steps.find((step) => {
+    const positions = step.fields.map((key) => order.get(key) ?? -1);
+    return (
+      positions.length > 0 &&
+      Math.min(...positions) < freeIndex &&
+      freeIndex < Math.max(...positions)
+    );
+  });
+  if (straddling) {
+    return {
+      draft,
+      problem: `"${free.key}" sits between questions that already belong to the step "${straddling.key}" — a step may only cover a contiguous span of questions. Move it past that step's questions, or put it in the step.`,
+    };
+  }
   const step: FormStepDto = {
     key: nextKey(
       "step",
@@ -642,43 +659,212 @@ export function addStepToDraft(draft: LogicDraft): AddStepResult {
     title: "Step",
     fields: [free.key],
   };
-  const insertedAt = draft.steps.findIndex(
-    (candidate) =>
-      Math.min(...candidate.fields.map((key) => order.get(key) ?? Number.MAX_SAFE_INTEGER)) >
-      (order.get(free.key) ?? Number.MAX_SAFE_INTEGER),
-  );
-  const steps =
-    insertedAt < 0
-      ? [...draft.steps, step]
-      : [...draft.steps.slice(0, insertedAt), step, ...draft.steps.slice(insertedAt)];
+  const steps = orderedSteps([...draft.steps, step], draft.fields);
+  if (!steps) {
+    return {
+      draft,
+      problem:
+        "That question cannot start a step without reordering the questions — move it first.",
+    };
+  }
   return { draft: { ...draft, steps }, problem: null };
 }
 
 /**
- * Moves a field, keeping the step structure valid.
+ * Moves a field, or refuses when the move cannot keep the steps valid.
  *
- * Reordering `fields[]` reorders what a step's field list has to be and can invert the order of two steps, so the
- * steps are normalised in the same transition — the operator sorts questions, not step keys.
+ * Reordering `fields[]` reorders what each step's field list has to be, and a move that slides a question *between*
+ * two questions of one step (`one=[a,b]`, `two=[c,d]`, `b` moved below `c`) interleaves the spans: no ordering of the
+ * step list satisfies the global rule, and reassigning questions between steps would be a structural change the
+ * operator did not ask for. The move is therefore refused, with the draft returned untouched.
  */
-export function moveFieldInDraft(draft: LogicDraft, index: number, direction: -1 | 1): LogicDraft {
+export function moveFieldInDraft(
+  draft: LogicDraft,
+  index: number,
+  direction: -1 | 1,
+): StepTransition {
   const target = index + direction;
-  if (target < 0 || target >= draft.fields.length) return draft;
+  if (target < 0 || target >= draft.fields.length) return { draft, problem: null };
   const fields = [...draft.fields];
   const [moved] = fields.splice(index, 1);
-  if (!moved) return draft;
+  if (!moved) return { draft, problem: null };
   fields.splice(target, 0, moved);
-  return { ...draft, fields, steps: normalizeSteps(draft.steps, fields) };
+  const steps = orderedSteps(draft.steps, fields);
+  if (!steps) {
+    return {
+      draft,
+      problem: `Moving "${moved.key}" there would interleave the questions of two steps — move every question of a step together, or edit the step membership first.`,
+    };
+  }
+  return { draft: { ...draft, fields, steps }, problem: null };
 }
 
-/** Sorts each step's fields and the steps themselves into declaration order. */
-export function normalizeSteps(steps: FormStepDto[], fields: FormAdminFieldDto[]): FormStepDto[] {
+/**
+ * Removes a field, pruning its step membership.
+ *
+ * A step that loses its last question is removed too: an empty step is `invalid_step`, and keeping it would leave
+ * the operator with a Save that refuses for a row they just emptied. A *logic* reference to the removed key is not
+ * rewritten (that would silently change a condition) — it surfaces as a problem naming the field.
+ */
+export function removeFieldInDraft(draft: LogicDraft, index: number): LogicDraft {
+  const removed = draft.fields[index];
+  if (!removed) return draft;
+  const fields = draft.fields.filter((_, position) => position !== index);
+  const pruned = draft.steps
+    .map((step) => ({ ...step, fields: step.fields.filter((key) => key !== removed.key) }))
+    .filter((step) => step.fields.length > 0);
+  return { ...draft, fields, steps: orderedSteps(pruned, fields) ?? pruned };
+}
+
+/**
+ * Renames a field key, rewriting every reference in the same transition.
+ *
+ * Steps and conditions name fields by key, so a rename that only edits `fields[]` turns every reference into
+ * `unknown_field`. The references are rewritten in one place — step membership, field conditions, step conditions,
+ * ending conditions and computed expressions — so the operator renames a question instead of hunting its citations.
+ */
+export function renameFieldKeyInDraft(
+  draft: LogicDraft,
+  index: number,
+  nextKey: string,
+): LogicDraft {
+  const current = draft.fields[index];
+  if (!current || current.key === nextKey) return draft;
+  const from = current.key;
+  const fields = draft.fields.map((field, position) =>
+    position === index ? { ...field, key: nextKey } : field,
+  );
+  const steps = draft.steps.map((step) => ({
+    ...step,
+    fields: sortStepFields(
+      step.fields.map((key) => (key === from ? nextKey : key)),
+      fields,
+    ),
+    ...(step.visibleIf === undefined
+      ? {}
+      : { visibleIf: renameInCondition(step.visibleIf, from, nextKey) }),
+  }));
+  return {
+    ...draft,
+    fields: fields.map((field) => ({
+      ...field,
+      ...(field.visibleIf === undefined
+        ? {}
+        : { visibleIf: renameInCondition(field.visibleIf, from, nextKey) }),
+      ...(field.requiredIf === undefined
+        ? {}
+        : { requiredIf: renameInCondition(field.requiredIf, from, nextKey) }),
+    })),
+    steps: orderedSteps(steps, fields) ?? steps,
+    computed: draft.computed.map((entry) => ({
+      ...entry,
+      expression: renameInExpression(entry.expression, from, nextKey),
+    })),
+    endings: draft.endings.map((ending) => ({
+      ...ending,
+      ...(ending.visibleIf === undefined
+        ? {}
+        : { visibleIf: renameInCondition(ending.visibleIf, from, nextKey) }),
+    })),
+  };
+}
+
+function renameInCondition(node: FormConditionDto, from: string, to: string): FormConditionDto {
+  if ("all" in node) return { all: node.all.map((child) => renameInCondition(child, from, to)) };
+  if ("any" in node) return { any: node.any.map((child) => renameInCondition(child, from, to)) };
+  const clause = node as { field: string; operator: string; value?: unknown };
+  return { ...clause, field: clause.field === from ? to : clause.field } as FormConditionDto;
+}
+
+function renameInExpression(
+  expression: FormExpressionDto,
+  from: string,
+  to: string,
+): FormExpressionDto {
+  if (typeof expression === "number") return expression;
+  const operator = Object.keys(expression)[0];
+  const argument = (expression as Record<string, unknown>)[operator ?? ""];
+  const renameKey = (key: unknown) => (key === from ? to : key);
+  switch (operator) {
+    case "field":
+    case "count":
+    case "length":
+      return { [operator]: renameKey(argument) } as FormExpressionDto;
+    case "map": {
+      const lookup = argument as { field: string; table: Record<string, number> };
+      return { map: { ...lookup, field: lookup.field === from ? to : lookup.field } };
+    }
+    case "add":
+    case "sub":
+    case "mul":
+    case "div":
+    case "round": {
+      const pair = argument as [FormExpressionDto, unknown];
+      return { [operator]: [renameInExpression(pair[0], from, to), pair[1]] } as FormExpressionDto;
+    }
+    case "sum":
+    case "min":
+    case "max":
+    case "avg":
+      return {
+        [operator]: (argument as FormExpressionDto[]).map((child) =>
+          renameInExpression(child, from, to),
+        ),
+      } as FormExpressionDto;
+    case "if": {
+      const [condition, thenBranch, elseBranch] = argument as [
+        FormConditionDto,
+        FormExpressionDto,
+        FormExpressionDto,
+      ];
+      return {
+        if: [
+          renameInCondition(condition, from, to),
+          renameInExpression(thenBranch, from, to),
+          renameInExpression(elseBranch, from, to),
+        ],
+      };
+    }
+    default:
+      return expression;
+  }
+}
+
+/**
+ * Sorts each step's fields and the steps themselves, and returns `null` when the spans **interleave**.
+ *
+ * The validator walks the steps in order and requires every field position to be greater than the previous one, so
+ * a step owning a non-adjacent subset (`[a, c]`) makes the *next* step's `[b]` invalid. Sorting cannot fix that;
+ * the caller must repair membership or refuse the action.
+ */
+export function orderedSteps(
+  steps: FormStepDto[],
+  fields: FormAdminFieldDto[],
+): FormStepDto[] | null {
   const order = new Map(fields.map((field, index) => [field.key, index]));
-  const firstIndexOf = (step: FormStepDto): number =>
-    step.fields.reduce(
-      (first, key) => Math.min(first, order.get(key) ?? Number.MAX_SAFE_INTEGER),
-      Number.MAX_SAFE_INTEGER,
-    );
-  return steps
+  const sorted = steps
     .map((step) => ({ ...step, fields: sortStepFields(step.fields, fields) }))
-    .sort((left, right) => firstIndexOf(left) - firstIndexOf(right));
+    .sort((left, right) => firstIndex(left, order) - firstIndex(right, order));
+  let last = -1;
+  for (const step of sorted) {
+    for (const key of step.fields) {
+      const position = order.get(key);
+      if (position === undefined) return null;
+      if (position < last) return null;
+      last = position;
+    }
+  }
+  return sorted;
+}
+
+function firstIndex(step: FormStepDto, order: Map<string, number>): number {
+  return step.fields.reduce(
+    (first, key) => Math.min(first, order.get(key) ?? Number.MAX_SAFE_INTEGER),
+    Number.MAX_SAFE_INTEGER,
+  );
+}
+
+/** Sorts each step's fields and the steps themselves into declaration order (best effort; see `orderedSteps`). */
+export function normalizeSteps(steps: FormStepDto[], fields: FormAdminFieldDto[]): FormStepDto[] {
+  return orderedSteps(steps, fields) ?? steps;
 }

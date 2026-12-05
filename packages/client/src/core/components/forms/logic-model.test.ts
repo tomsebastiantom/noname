@@ -28,6 +28,8 @@ import {
   parseClauseValue,
   promoteDefault,
   recordExpectation,
+  removeFieldInDraft,
+  renameFieldKeyInDraft,
   resolveLabels,
   runCases,
   saveBody,
@@ -218,9 +220,139 @@ describe("the panel's click sequences produce savable drafts", () => {
     });
     // Move `name` below `topic`: the two steps swap order, and each step's own list stays sorted.
     const moved = moveFieldInDraft(draft, 0, 1);
-    expect(moved.fields.map((field) => field.key)).toEqual(["topic", "name", "amount", "agree"]);
-    expect(moved.steps.map((step) => step.key)).toEqual(["money", "about"]);
-    expect(draftProblems(draftDefinition(moved))).toEqual([]);
+    expect(moved.problem).toBeNull();
+    expect(moved.draft.fields.map((field) => field.key)).toEqual([
+      "topic",
+      "name",
+      "amount",
+      "agree",
+    ]);
+    expect(moved.draft.steps.map((step) => step.key)).toEqual(["money", "about"]);
+    expect(draftProblems(draftDefinition(moved.draft))).toEqual([]);
+  });
+
+  // --- multi-field steps: where "sort the steps" is not enough ---------------------------------------------
+
+  /** `one=[name,topic]`, `two=[amount,agree]` — the shape that exposes interleaving. */
+  function twoSpans(): LogicDraft {
+    return draftOf({
+      steps: [
+        { key: "one", title: "One", fields: ["name", "topic"] },
+        { key: "two", title: "Two", fields: ["amount", "agree"] },
+      ],
+    });
+  }
+
+  it("refuses a move that interleaves two multi-field steps", () => {
+    // `topic` moved below `amount` would make the spans overlap: one={name,topic}, two={amount,agree} with
+    // fields [name, amount, topic, agree] — no ordering of the step list satisfies the validator.
+    const moved = moveFieldInDraft(twoSpans(), 1, 1);
+    expect(moved.problem).toContain("interleave");
+    // The refusal is a no-op: the draft is untouched, so Save still works.
+    expect(moved.draft).toEqual(twoSpans());
+    expect(draftProblems(draftDefinition(moved.draft))).toEqual([]);
+  });
+
+  it("accepts a move that keeps multi-field spans ordered", () => {
+    // `agree` moved above `amount`: two's own list re-sorts to [agree, amount], spans stay disjoint and ordered.
+    const moved = moveFieldInDraft(twoSpans(), 3, -1);
+    expect(moved.problem).toBeNull();
+    expect(moved.draft.steps.map((step) => [step.key, step.fields])).toEqual([
+      ["one", ["name", "topic"]],
+      ["two", ["agree", "amount"]],
+    ]);
+    expect(draftProblems(draftDefinition(moved.draft))).toEqual([]);
+  });
+
+  it("refuses a new step for a free field that straddles another step's span", () => {
+    // A step may own a non-adjacent subset (`one=[name, amount]`), so a free field can sit *between* its questions.
+    const straddled = draftOf({
+      steps: [{ key: "one", title: "One", fields: ["name", "amount"] }],
+    });
+    const added = addStepToDraft(straddled);
+    expect(added.problem).toContain("sits between");
+    expect(added.draft.steps).toHaveLength(1);
+  });
+
+  it("prunes a removed field from its step, dropping a step left empty", () => {
+    const draft = draftOf({
+      steps: [
+        { key: "one", title: "One", fields: ["name"] },
+        { key: "two", title: "Two", fields: ["topic", "amount"] },
+      ],
+    });
+    const removed = removeFieldInDraft(draft, 0);
+    expect(removed.fields.map((field) => field.key)).toEqual(["topic", "amount", "agree"]);
+    // `one` lost its only question: keeping an empty step would be `invalid_step` for an action the operator took.
+    expect(removed.steps.map((step) => step.key)).toEqual(["two"]);
+    expect(draftProblems(draftDefinition(removed))).toEqual([]);
+
+    const pruned = removeFieldInDraft(draft, 1);
+    expect(pruned.steps[1]?.fields).toEqual(["amount"]);
+    expect(draftProblems(draftDefinition(pruned))).toEqual([]);
+  });
+
+  it("rewrites every reference when a field key is renamed", () => {
+    const draft = draftOf({
+      fields: fieldList,
+      steps: [{ key: "one", title: "One", fields: ["name", "topic"] }],
+      computed: [{ key: "length", label: "Length", expression: { length: "name" } }],
+    });
+    const withCondition: LogicDraft = {
+      ...draft,
+      endings: [
+        {
+          key: "go",
+          title: "Go",
+          visibleIf: { all: [{ field: "name", operator: "exists" }] },
+        },
+        { key: "thanks", title: "Thanks", default: true },
+      ],
+    };
+    const renamed = renameFieldKeyInDraft(withCondition, 0, "fullName");
+    expect(renamed.fields[0]?.key).toBe("fullName");
+    expect(renamed.steps[0]?.fields).toEqual(["fullName", "topic"]);
+    expect(renamed.computed[0]?.expression).toEqual({ length: "fullName" });
+    expect(renamed.endings[0]?.visibleIf).toEqual({
+      all: [{ field: "fullName", operator: "exists" }],
+    });
+    expect(draftProblems(draftDefinition(renamed))).toEqual([]);
+  });
+
+  it("holds the invariant: from a valid multi-field draft, every action yields a valid draft or a refusal", () => {
+    // The property the builder exists for. Each entry is one click; the accepted path must be savable, the refused
+    // path must explain itself and leave the draft untouched.
+    const start = twoSpans();
+    const actions: { name: string; run: () => { draft: LogicDraft; problem: string | null } }[] = [
+      { name: "add step", run: () => addStepToDraft(start) },
+      { name: "move down", run: () => moveFieldInDraft(start, 1, 1) },
+      { name: "move up", run: () => moveFieldInDraft(start, 3, -1) },
+      {
+        name: "remove field",
+        run: () => ({ draft: removeFieldInDraft(start, 1), problem: null }),
+      },
+      {
+        name: "rename field",
+        run: () => ({ draft: renameFieldKeyInDraft(start, 0, "fullName"), problem: null }),
+      },
+      { name: "add ending", run: () => ({ draft: addEndingToDraft(start), problem: null }) },
+    ];
+    for (const action of actions) {
+      const result = action.run();
+      if (result.problem) {
+        expect({ name: action.name, same: result.draft }).toEqual({
+          name: action.name,
+          same: start,
+        });
+        continue;
+      }
+      expect({ name: action.name, problems: draftProblems(draftDefinition(result.draft)) }).toEqual(
+        {
+          name: action.name,
+          problems: [],
+        },
+      );
+    }
   });
 });
 
