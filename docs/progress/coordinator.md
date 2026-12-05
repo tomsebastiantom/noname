@@ -1,9 +1,9 @@
 # Coordinator — progress
 
-**State:** wave-1-fix-rounds (L1/L2/L3 second rounds; D-001c in review)
-**Branch / SHA:** `main` @ `eccbee06`; L1 `ee8a0b3e`, L2 `261e05f0`, L3 `d8ee5bd0`, fix `317617f9`
-**Coordinator:** generation 1, round 8
-**Updated:** 2026-12-05T00:50:00-05:00
+**State:** wave-1-merging (D-001c merged, gate green; L3/L2 ready, L1 fixing P0)
+**Branch / SHA:** `main` @ `e270ae43`; L1 `c5b4ec33`, L2 `dcc57638`, L3 `90296bfe`
+**Coordinator:** generation 1, round 11
+**Updated:** 2026-12-05T01:45:00-05:00
 
 ## Done
 
@@ -47,11 +47,10 @@
   `readJsonBody` added a bare catch, so the silent-catch ratchet went 0 → 1 (`release=1`); same helper swallows
   `c.req.text()` failures. Fix + run the whole suite (a scoped run cannot see a ratchet). Merge blocked until
   green.
-- **D-001c round 2 done** `9c361272`: one `ALL_VERTICAL_MANIFESTS` used by edge/origin/eval, `app.ts` wiring
-  tested through `./app` (mutation-verified), production fallback removed, acceptance command corrected with
-  preconditions + negative control, parent evidence split by failure mode. **Final merge-readiness review
-  running.** New triage: D-004 service roles (P2); **D-005 per-grant org is P1** (pre-existing, not widened) —
-  target before a production deploy that enables a vertical, not this merge.
+- **D-001c merged** (`e270ae43`, tag `d001c-merged`): edge assertion carries declared vertical role keys; one
+  manifest list; `app.ts` wiring tested; production fallback fenced. Edge restarted; `admin_orders` `dropped: []`;
+  **regression 6/6**; live DSH walk renders the Orders nav + panel; full suite **617 files / 2984 passed**. D-001
+  closed. Branch/worktree retired per the branch rule (directory left with node_modules only).
 
 ## Next
 

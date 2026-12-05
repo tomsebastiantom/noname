@@ -6,7 +6,7 @@ lanes may add a row for something outside their scope but do not fix it.
 
 | ID | Found | Surface | Expected | Seen | Class | Sev | Owner | Target | Status |
 |---|---|---|---|---|---|---|---|---|---|
-| **D-001** | 2026-12-04 live DSH walk | `/admin/orders` (demo admin) | panel renders with order data | "You do not have access to this panel" | **In-scope architecture gap** (edge identity omits vertical roles); seed/project layers fixed | **P0** — regression gate red | coordinator | before the first wave merge | **OPEN — 3 of 4 layers fixed** |
+| **D-001** | 2026-12-04 live DSH walk | `/admin/orders` (demo admin) | panel renders with order data | "You do not have access to this panel" | **In-scope architecture gap** (edge identity omitted vertical roles) | P0 (was) | coordinator | done | **CLOSED** — merged `e270ae43`, edge restarted; `admin_orders` `dropped: []`; regression 6/6; live panel renders |
 | **D-002** | 2026-12-04 lane L3 gate | `pnpm -r typecheck` in a lane worktree | green | client errors (`browser-sdk` unbuilt, `folder-tree` "missing") | **Environment / tooling** (false positive; main green) | P2 | coordinator | rule recorded | **CLOSED** |
 | **D-003** | 2026-12-04 L1 outside-scope report | `packages/client/src/data/folder-tree.ts` | tracked source file | untracked; `.gitignore` `data/` matched `packages/client/src/data/`, so a required module existed only in the main worktree | **Repo integrity** | **P0** — a fresh clone/worktree cannot typecheck | coordinator | fixed | **CLOSED** (`51c57b8d`) |
 | **D-004** | 2026-12-04 D-001c review | service roles in the edge assertion | a service role's permissions are assertable | `resolveIdentityFromTokenPayload` is platform-only; service roles were never asserted (pre-existing, unchanged by D-001c) | **Out-of-scope defect** | P2 | auth/edge owner | when a service consumer needs a projected surface | **OPEN** |
@@ -37,16 +37,13 @@ returns when the project id or user is missing, and nothing verifies the *result
    demo admin's grant could never apply. Added `commerce:viewer`/`commerce:operator` to the project, granted
    `["admin","commerce:operator"]`; a fresh login now carries both role keys and the session permissions include
    `commerce:orders_view`.
-2. ~~**Durable fix (G-001):**~~ **still open** — the seed/init verifies the demo admin's project roles after the
-   grant and fails loudly when a required key is missing (post-condition, not a warning), plus a test for the
-   missing-key check.
-3. **Remaining root cause (P0):** the edge assertion carries only platform roles. `resolveIdentityFromTokenPayload`
-   returns `PlatformRole[]`, and `proxy.ts:231` mints `roles: jwt.roles`, so `commerce:operator` never reaches the
-   origin's projection. Evidence: `GET /api/edge/schema/yogastore?template=admin_orders` returns
-   `dropped: [{component:"OrdersAdmin", reason:"permission"}]`; the shell nav has no orders item. The union fix in
-   `schema-permissions.ts` is correct but unreachable while the assertion lacks the key. **Fix:** propagate the
-   declared vertical role keys in the assertion (auth identity + workers + test), restart the edge, then rerun the
-   regression and the live walk.
+2. **Seed post-condition (G-001):** still open as a follow-up — the seed/init should verify the demo admin's
+   project roles after the grant and fail loudly when a required key is missing, with a test for the check.
+3. **Assertion propagation (the remaining root cause): done and merged** (`e270ae43`, tag `d001c-merged`). The edge
+   now carries declared vertical role keys (`verticalRoleKeysFromJwt`), one `ALL_VERTICAL_MANIFESTS` list is shared
+   by edge/origin/eval, and the `app.ts` registration is tested through the entry point. Edge restarted;
+   `GET /api/edge/schema?template=admin_orders` → `dropped: []`, `OrdersAdmin` present; **regression 6/6**; the live
+   DSH walk renders the Orders nav and panel; full suite on main **617 files / 2984 tests passed**.
 
 **Why it looked like a code defect.** The panel's guard is correct; it projected the surface away because the JWT
 did not carry the key. The defect is in the demo's data/role provisioning, not in the projection.
