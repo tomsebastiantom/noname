@@ -4,8 +4,8 @@ import { parseWire } from "../../../../kernel/http/parsed-response";
 import { notFound, ok } from "../../../../kernel/http/respond";
 import { getOrgId } from "../../../../platform/org";
 import { requireActorPermission } from "../../../auth/http/middleware";
+import type { DocumentsRouteDeps } from "../../deps";
 import { draftWritePermissionForDocumentType } from "../../shared/document-draft-permission";
-import type { DocumentsRouteDeps } from "./deps";
 import { denyUnlessDocumentWrite } from "./document-write-guard";
 
 const DEFAULT_OPS_LIMIT = 50;

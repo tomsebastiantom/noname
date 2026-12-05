@@ -276,7 +276,7 @@ export function createIdentityService(deps: {
       });
 
       await tenantSettings.upsert(orgId, {
-        slug: settings.slug,
+        // No slug: the site-domain service is its only writer (a stale copy here would revert a rename).
         locales: settings.locales,
         defaultLocale: settings.defaultLocale,
         seo: settings.seo,

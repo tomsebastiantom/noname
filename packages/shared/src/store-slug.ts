@@ -21,20 +21,60 @@ const RESERVED_STORE_SLUGS = new Set([
   "www",
 ]);
 
+/**
+ * A slug that fails validation, as a type.
+ *
+ * `assertValidStoreSlug` used to throw a bare `Error`, so a reserved slug became a 500 wherever the
+ * caller did not re-wrap it (the settings write did not). A named error lets the boundary map it to a
+ * 400 deliberately, and lets a caller tell "the caller's input is wrong" from "something broke".
+ */
+export class InvalidStoreSlugError extends Error {
+  readonly code = "INVALID_STORE_SLUG";
+  constructor(message: string) {
+    super(message);
+    this.name = "InvalidStoreSlugError";
+  }
+}
+
 export function normalizeStoreSlug(input: string): string {
   return input.trim().toLowerCase();
+}
+
+/**
+ * The shape rule, as a predicate — the one spelling of the pattern.
+ *
+ * `assertValidStoreSlug` is the throwing form used by write paths; a boundary that needs a boolean (a
+ * zod `refine`, a UI hint) calls this instead of copying the regex, which is how the provisioning route
+ * came to accept `a--b` while the settings write rejected it.
+ */
+export function isValidStoreSlug(input: string): boolean {
+  const normalized = normalizeStoreSlug(input);
+  return normalized.length > 0 && normalized.length <= 63 && STORE_SLUG_PATTERN.test(normalized);
+}
+
+/**
+ * True for an infrastructure label a tenant may never claim (`admin`, `api`, `preview`, …).
+ *
+ * Separate from the shape rule so a creation boundary can apply **both**: the provisioning route used
+ * only the shape and happily accepted `admin`, which the settings write then refused — a tenant could
+ * be created with a slug it could never save.
+ */
+export function isReservedStoreSlug(input: string): boolean {
+  return RESERVED_STORE_SLUGS.has(normalizeStoreSlug(input));
 }
 
 export function assertValidStoreSlug(slug: string): void {
   const normalized = normalizeStoreSlug(slug);
   if (!normalized || normalized.length > 63) {
-    throw new Error("Store slug must be 1–63 characters");
+    throw new InvalidStoreSlugError("Store slug must be 1–63 characters");
   }
   if (!STORE_SLUG_PATTERN.test(normalized)) {
-    throw new Error("Store slug may only contain lowercase letters, numbers, and hyphens");
+    throw new InvalidStoreSlugError(
+      "Store slug may only contain lowercase letters, numbers, and hyphens",
+    );
   }
   if (RESERVED_STORE_SLUGS.has(normalized)) {
-    throw new Error(`Store slug "${normalized}" is reserved`);
+    throw new InvalidStoreSlugError(`Store slug "${normalized}" is reserved`);
   }
 }
 

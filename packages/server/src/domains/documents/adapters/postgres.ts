@@ -12,6 +12,7 @@ import type {
   DocumentVersionDTO,
   PublishedContentFilters,
   TenantSettingsDTO,
+  TenantSettingsUpsert,
 } from "../../../kernel/documents/ports";
 import { parseDocumentRef } from "../../../kernel/documents/refs";
 import { NotFoundError, StorageError } from "../../../kernel/errors/domain-error";
@@ -32,6 +33,43 @@ import { normalizeAuthConfig } from "../tenant/auth-config";
 function publishedByActor(payload: unknown): string | null {
   const actorId = (payload as { actorId?: unknown } | undefined)?.actorId;
   return typeof actorId === "string" ? actorId : null;
+}
+
+/**
+ * The one merge rule for a tenant-settings write, extracted so it is testable without a database.
+ *
+ * `slug` is the field with a **single writer** (the site-domain service): every other writer omits it,
+ * and an omitted field preserves what is stored. Before that, `data.slug ?? null` let a branding write
+ * that had read the document before a rename land `slug:old` after the rename and its purge — the old
+ * host resolved again with no audit row and no cache invalidation.
+ */
+export function mergeTenantSettingsData(
+  existingData: Record<string, unknown>,
+  data: TenantSettingsUpsert,
+): Record<string, unknown> {
+  const existingKey =
+    typeof existingData.publishableKey === "string" && existingData.publishableKey
+      ? existingData.publishableKey
+      : null;
+  const existingSlug = typeof existingData.slug === "string" ? existingData.slug : null;
+  return {
+    // Omitted by every writer except the site-domain service → keep the stored slug.
+    slug: data.slug === undefined ? existingSlug : data.slug,
+    locales: data.locales,
+    defaultLocale: data.defaultLocale,
+    seo: data.seo,
+    integrations: data.integrations,
+    auth: data.auth,
+    branding: data.branding ?? existingData.branding ?? {},
+    // Omitted preserves the stored policy, like every other settings field (SRV-EX-09).
+    agentBudget: data.agentBudget ?? existingData.agentBudget ?? null,
+    // Same preserve rule as the key: an unrelated writer (auth, branding, integrations) that
+    // omits `extensions` must not silently disable the tenant's extensions.
+    extensions: data.extensions ?? existingData.extensions ?? [],
+    // Omitted key preserves the stored one — unrelated writers (auth,
+    // integrations) must never rotate or wipe it by accident.
+    publishableKey: data.publishableKey ?? existingKey,
+  };
 }
 
 export function createPostgresDocumentStorage(db: Database): DocumentStorage {
@@ -120,27 +158,7 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
     async upsertTenantSettings(orgId, data) {
       const existing = await findRow(db, orgId, "tenant_settings", "default");
       const existingData = (existing?.data ?? {}) as Record<string, unknown>;
-      const existingKey =
-        typeof existingData.publishableKey === "string" && existingData.publishableKey
-          ? existingData.publishableKey
-          : null;
-      const merged = {
-        slug: data.slug ?? null,
-        locales: data.locales,
-        defaultLocale: data.defaultLocale,
-        seo: data.seo,
-        integrations: data.integrations,
-        auth: data.auth,
-        branding: data.branding ?? existingData.branding ?? {},
-        // Omitted preserves the stored policy, like every other settings field (SRV-EX-09).
-        agentBudget: data.agentBudget ?? existingData.agentBudget ?? null,
-        // Same preserve rule as the key: an unrelated writer (auth, branding, integrations) that
-        // omits `extensions` must not silently disable the tenant's extensions.
-        extensions: data.extensions ?? existingData.extensions ?? [],
-        // Omitted key preserves the stored one — unrelated writers (auth,
-        // integrations) must never rotate or wipe it by accident.
-        publishableKey: data.publishableKey ?? existingKey,
-      };
+      const merged = mergeTenantSettingsData(existingData, data);
       if (existing) {
         const [row] = await db
           .update(documents)

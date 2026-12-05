@@ -7,8 +7,8 @@ import { ok } from "../../../../kernel/http/respond";
 import { getOrgId } from "../../../../platform/org";
 import { requireActorPermission } from "../../../auth/http/middleware";
 import { grantAssetRead } from "../../assets/access";
+import type { DocumentsRouteDeps } from "../../deps";
 import { actorIdentifier } from "./assets";
-import type { DocumentsRouteDeps } from "./deps";
 
 export function registerRefRoutes(routes: Hono, deps: DocumentsRouteDeps): void {
   const { resolveRefs, findInboundRefs } = deps.service;

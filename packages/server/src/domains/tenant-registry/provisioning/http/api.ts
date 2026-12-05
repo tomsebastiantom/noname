@@ -1,7 +1,9 @@
 import { PERMISSIONS } from "@noname/auth";
+import { isReservedStoreSlug, isValidStoreSlug } from "@noname/shared";
 import { Hono } from "hono";
 import { z } from "zod";
 import { ok } from "../../../../kernel/http/respond";
+import { PLATFORM_HOST_SLUG } from "../../../../platform/site-id";
 import { requirePlatformOperator } from "../../../auth/http/middleware";
 import type { ProvisioningService } from "../ports";
 
@@ -10,11 +12,17 @@ const createSchema = z.object({
   orgId: z.string().min(1).optional(),
   slug: z
     .string()
-    .min(1)
-    .max(63)
-    .regex(/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/, "lowercase, digits and dashes only")
-    // `platform` is the operator surface, not a tenant; mapping it to PLATFORM_ORG_ID must stay unambiguous.
-    .refine((value) => value !== "platform", "`platform` is reserved for the operator console"),
+    // One shape rule, the one the settings write uses: the old local regex here allowed `a--b`,
+    // which the write path then rejected, so provisioning could create a tenant that could not save.
+    .refine(isValidStoreSlug, "lowercase, digits and single dashes; 1–63 characters")
+    // …and the claimability rule, for the same reason: `admin` is a valid shape but not a tenant,
+    // and the settings write refuses it. Creation must not accept a slug the tenant could never save.
+    .refine((value) => !isReservedStoreSlug(value), "reserved for platform infrastructure")
+    // The same constant the tenant admin route and the resolver use: one spelling of the reservation.
+    .refine(
+      (value) => value !== PLATFORM_HOST_SLUG,
+      `\`${PLATFORM_HOST_SLUG}\` is reserved for the operator console`,
+    ),
   /** Same key twice must not create two tenants. Callers pass something stable, e.g. the request id. */
   idempotencyKey: z.string().min(8).max(200),
   seed: z.boolean().optional(),

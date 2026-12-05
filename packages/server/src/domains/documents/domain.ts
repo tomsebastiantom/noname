@@ -6,6 +6,7 @@ import {
   type AuthProviderSecretWriter,
   extractAuthProviderSecrets,
 } from "./content-types/auth-provider";
+import type { DocumentsRouteDeps } from "./deps";
 import { createDocumentsRoutes } from "./http/api";
 import { createDocumentsService } from "./service";
 import { contentValidator } from "./validation/validator";
@@ -23,6 +24,12 @@ export interface DocumentsDomainDeps {
    * Optional because a deployment without the store still serves reads; the write path then leaves the inline field for the fallback branch to read.
    */
   secretStore?: AuthProviderSecretWriter;
+  /**
+   * The site-domain service: the settings document owns `slug`, but a slug change is validated, audited
+   * and purged from the edge cache by that service. Absent means the settings route refuses a slug write
+   * instead of silently renaming without invalidation.
+   */
+  siteDomain?: DocumentsRouteDeps["siteDomain"];
 }
 
 export function createDocumentsDomain(deps: DocumentsDomainDeps) {
@@ -39,6 +46,12 @@ export function createDocumentsDomain(deps: DocumentsDomainDeps) {
             : data
       : undefined,
   });
-  const routes = createDocumentsRoutes(service, storage, deps.assetBinary, deps.authorization);
+  const routes = createDocumentsRoutes(
+    service,
+    storage,
+    deps.assetBinary,
+    deps.authorization,
+    deps.siteDomain,
+  );
   return { storage, service, routes };
 }

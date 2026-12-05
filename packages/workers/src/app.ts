@@ -2,6 +2,7 @@ import { storeSlugFromHost } from "@noname/shared";
 import { Hono } from "hono";
 import { edgeJwks } from "./assertion";
 import { createRequestContext, logLine, REQUEST_CONTEXT_KEY } from "./request-context";
+import { createCachePurgeRoutes } from "./routes/cache-purge";
 import { createApiProxyRoutes } from "./routes/proxy";
 import { createStaticRoutes } from "./routes/static";
 import { createStorefrontRoutes } from "./routes/storefront";
@@ -79,6 +80,12 @@ app.get("/.well-known/jwks.json", async (c) => {
   return c.json(jwks, 200, { "cache-control": "public, max-age=300" });
 });
 
+/**
+ * Cache invalidation is registered **before** the storefront catch-all: it is an origin-to-edge call, not a
+ * tenant page, and the storefront route owns every other path. It lives outside `/api` so the proxy never
+ * forwards it.
+ */
+app.route("/", createCachePurgeRoutes());
 app.route("/api", createApiProxyRoutes());
 app.route("/", createStaticRoutes());
 app.route("/", createStorefrontRoutes());

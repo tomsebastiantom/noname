@@ -2,10 +2,15 @@ import { createTenantDirectoryRoutes, type PurgeStatusView } from "./http/api";
 
 export type { PurgeStatusView };
 
-import type { TenantDirectoryService, TenantDirectoryStore } from "./ports";
+import type { TenantDirectoryService, TenantDirectoryStore, TenantSiteDomainPort } from "./ports";
 import { createTenantDirectoryService } from "./service";
 
-export type { TenantDirectoryEntry, TenantDirectoryService, TenantSelectability } from "./ports";
+export type {
+  TenantDirectoryEntry,
+  TenantDirectoryService,
+  TenantSelectability,
+  TenantSiteDomainPort,
+} from "./ports";
 export { TENANT_STATUSES, type TenantStatus } from "./schema";
 
 export function createTenantDirectoryDomain(deps: {
@@ -30,6 +35,8 @@ export function createTenantDirectoryDomain(deps: {
     checksVersion?: string;
     actorId: string;
   }) => Promise<{ recorded: true }>;
+  /** The site identity service, for the platform operator's domain override. */
+  domain?: TenantSiteDomainPort;
 }) {
   const store = deps.store;
   const service: TenantDirectoryService = createTenantDirectoryService(store);
@@ -43,6 +50,7 @@ export function createTenantDirectoryDomain(deps: {
       purgeStatus: deps.purgeStatus,
       history: deps.history,
       acknowledge: deps.acknowledge,
+      domain: deps.domain,
     }),
   };
 }

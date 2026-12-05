@@ -106,7 +106,6 @@ export function createIntegrationsService(deps: {
 
       const current = await tenantSettings.get(orgId);
       await tenantSettings.upsert(orgId, {
-        slug: current.slug,
         locales: current.locales,
         defaultLocale: current.defaultLocale,
         seo: current.seo,
@@ -150,7 +149,6 @@ export function createIntegrationsService(deps: {
 
       const current = await tenantSettings.get(orgId);
       await tenantSettings.upsert(orgId, {
-        slug: current.slug,
         locales: current.locales,
         defaultLocale: current.defaultLocale,
         seo: current.seo,
@@ -252,7 +250,6 @@ export function createIntegrationsService(deps: {
       connections[integrationId] = { connectionId };
 
       await tenantSettings.upsert(orgId, {
-        slug: current.slug,
         locales: current.locales,
         defaultLocale: current.defaultLocale,
         seo: current.seo,

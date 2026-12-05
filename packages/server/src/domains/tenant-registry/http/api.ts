@@ -1,11 +1,17 @@
 import { PERMISSIONS } from "@noname/auth";
-import { type PurgeStateDto, tenantPurgeRouteTable } from "@noname/contracts";
+import {
+  type PurgeStateDto,
+  siteDomainChangeSchema,
+  siteDomainSchema,
+  tenantPurgeRouteTable,
+} from "@noname/contracts";
 import { Hono } from "hono";
 import { z } from "zod";
 import { parseWire } from "../../../kernel/http/parsed-response";
 import { notFound, ok } from "../../../kernel/http/respond";
+import { getOrgId } from "../../../platform/org";
 import { requirePlatformOperator } from "../../auth/http/middleware";
-import type { TenantDirectoryService } from "../ports";
+import type { TenantDirectoryService, TenantSiteDomainPort } from "../ports";
 import { PROVISIONING_STATES } from "../provisioning/schema";
 import { TENANT_STATUSES } from "../schema";
 
@@ -56,6 +62,8 @@ export interface TenantDirectoryRouteDeps {
     checksVersion?: string;
     actorId: string;
   }) => Promise<{ recorded: true }>;
+  /** The tenant's public site identity, for the platform operator's override. */
+  domain?: TenantSiteDomainPort;
 }
 
 /**
@@ -235,6 +243,67 @@ export function createTenantDirectoryRoutes(
       return c.json({ error: "Invalid tenant", details: parsed.error.flatten() }, 400);
     }
     return ok(c, await directory.upsert(parsed.data));
+  });
+
+  /**
+   * The platform operator's override: read another tenant's site slug.
+   *
+   * Read from the settings document, not from `GET /:orgId`: the directory row's slug is a projection
+   * of the current public host (kept in step by the same service, and what its unique index frees on a
+   * rename), while the settings document is what the edge resolves. Reading the authority avoids a
+   * console that disagrees with the edge for the length of a write.
+   *
+   * The target must be a real, non-deleted tenant: every other platform route 404s an unknown org, and
+   * a rename must not be the exception that creates a settings row for a typo.
+   */
+  routes.get("/:orgId/domain", async (c) => {
+    const operator = await requirePlatformOperator(c);
+    if (operator instanceof Response) return operator;
+    if (!operator.permissions.includes(PERMISSIONS.RELEASES_PLATFORM_READ)) {
+      return c.json({ error: "Forbidden" }, 403);
+    }
+    if (!deps.domain) return c.json({ error: "Site domain is not configured" }, 503);
+
+    const orgId = c.req.param("orgId");
+    const entry = await directory.get(orgId);
+    if (!entry || entry.status === "deleted") return c.json({ error: "Unknown tenant" }, 404);
+    return ok(c, parseWire(siteDomainSchema, await deps.domain.read(orgId), "site domain"));
+  });
+
+  /**
+   * The platform operator's override: rename another tenant's site.
+   *
+   * The platform org is the one place cross-tenant authority lives, so this is the only route that may
+   * name a target other than the caller's own org — and it is gated on the platform write permission.
+   * The same service as the tenant route runs, so validation, uniqueness, audit and the edge purge are
+   * not re-implemented (and cannot drift) here.
+   */
+  routes.put("/:orgId/domain", async (c) => {
+    const operator = await requirePlatformOperator(c);
+    if (operator instanceof Response) return operator;
+    if (!operator.permissions.includes(PERMISSIONS.RELEASES_PLATFORM_WRITE)) {
+      return c.json({ error: "Forbidden" }, 403);
+    }
+    if (!deps.domain) return c.json({ error: "Site domain is not configured" }, 503);
+
+    const orgId = c.req.param("orgId");
+    const entry = await directory.get(orgId);
+    if (!entry || entry.status === "deleted") return c.json({ error: "Unknown tenant" }, 404);
+
+    const parsed = siteDomainChangeSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) {
+      return c.json({ error: "Invalid site domain", details: parsed.error.flatten() }, 400);
+    }
+
+    const changed = await deps.domain.change({
+      orgId,
+      actorOrgId: getOrgId(c),
+      slug: parsed.data.slug,
+      actorId: operator.userId,
+      actorType: "user",
+      via: "platform",
+    });
+    return ok(c, parseWire(siteDomainSchema, changed.domain, "site domain"));
   });
 
   return routes;

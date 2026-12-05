@@ -13,7 +13,7 @@ import { denyUnless, requireActorPermission } from "../../../auth/http/middlewar
 import { grantAssetRead } from "../../assets/access";
 import type { AssetBinaryStorage } from "../../assets/binary";
 import { processImage, sha256 } from "../../assets/binary";
-import type { DocumentsRouteDeps } from "./deps";
+import type { DocumentsRouteDeps } from "../../deps";
 import { asString, parseFocalPoint } from "./helpers";
 
 export function actorIdentifier(actor: AuthActor): string {

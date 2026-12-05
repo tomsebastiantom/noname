@@ -11,8 +11,8 @@ import {
   denyUnlessCollectionAccess,
   requireActorPermission,
 } from "../../../auth/http/middleware";
+import type { DocumentsRouteDeps } from "../../deps";
 import { parseCollectionId } from "../../shared/document-collection";
-import type { DocumentsRouteDeps } from "./deps";
 import { denyUnlessDocumentPublish, denyUnlessDocumentWrite } from "./document-write-guard";
 import { layoutFiltersFrom } from "./helpers";
 

@@ -5,7 +5,7 @@ import { parseWire } from "../../../../kernel/http/parsed-response";
 import { created, notFound, ok } from "../../../../kernel/http/respond";
 import { getOrgId } from "../../../../platform/org";
 import { requireActorPermission } from "../../../auth/http/middleware";
-import type { DocumentsRouteDeps } from "./deps";
+import type { DocumentsRouteDeps } from "../../deps";
 
 /**
  * Preview changesets (PREVIEW-IMPLEMENTATION-PLAN §2.1).

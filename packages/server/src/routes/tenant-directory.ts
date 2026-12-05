@@ -17,21 +17,31 @@ type DirectoryDeps = Parameters<typeof createTenantDirectoryDomain>[0];
  */
 export function createTenantDirectory(options: {
   db: Database;
+  /**
+   * The directory store may be built by the composition root instead: the site-domain service needs the
+   * same instance as its projection, and the two are constructed in opposite order otherwise.
+   */
+  store?: TenantDirectoryStore;
   evidence: EvidenceService;
   verdict: NonNullable<DirectoryDeps["verdict"]>;
   acknowledge: NonNullable<DirectoryDeps["acknowledge"]>;
   rollback: NonNullable<DirectoryDeps["rollback"]>;
+  /** The site identity service, so the platform operator's domain override shares the tenant route's logic. */
+  domain?: DirectoryDeps["domain"];
   purge: (input: {
     orgId: string;
     actorId: string;
   }) => Promise<{ purged: boolean; state: unknown }>;
 }): { directory: ReturnType<typeof createTenantDirectoryDomain>; store: TenantDirectoryStore } {
-  const store = createTenantDirectoryPostgresStore(options.db, {
-    listTenantSlugs: () => listTenantSettingsSlugs(options.db),
-  });
+  const store =
+    options.store ??
+    createTenantDirectoryPostgresStore(options.db, {
+      listTenantSlugs: () => listTenantSettingsSlugs(options.db),
+    });
 
   const directory = createTenantDirectoryDomain({
     store,
+    domain: options.domain,
     verdict: (input) => options.verdict(input),
     acknowledge: (input) => options.acknowledge(input),
     rollback: (input) => options.rollback(input),

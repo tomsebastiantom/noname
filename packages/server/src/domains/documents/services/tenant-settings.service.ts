@@ -1,11 +1,11 @@
 import { createHash, randomBytes } from "node:crypto";
-import { assertValidStoreSlug, normalizeStoreSlug } from "@noname/shared";
+import { assertValidStoreSlug, InvalidStoreSlugError, normalizeStoreSlug } from "@noname/shared";
 import type {
   TenantSettingsService,
   TenantSettingsStore,
   TenantSettingsView,
 } from "../../../kernel/documents/ports";
-import { ValidationError } from "../../../kernel/errors/domain-error";
+import { ConflictError, ValidationError } from "../../../kernel/errors/domain-error";
 import { eventBus } from "../../../kernel/runtime/event-bus";
 import { TenantSettingsEvents } from "../events";
 import { publishDocumentEvent } from "../publish-document-event";
@@ -151,16 +151,31 @@ export function createTenantSettingsService(storage: TenantSettingsStore): Tenan
         inFlight.delete(orgId);
       }
     },
+    async getFresh(orgId) {
+      // Deliberately does not populate the cache: a reader that asked for freshness must not make a
+      // value that a concurrent invalidation just dropped visible to everyone else.
+      const existing = await storage.getTenantSettings(orgId);
+      return existing ?? { id: null, orgId, ...defaultTenantSettings() };
+    },
     async upsert(orgId, data) {
       const nextSlug = data.slug == null ? null : normalizeStoreSlug(data.slug);
+      // Validation and the uniqueness claim live here, once, because this is the only write path for
+      // the document: a route that delegates its slug change to the tenant service must not re-derive
+      // them with a second status code. `ConflictError` (409) is the same answer the kernel gives a
+      // database unique violation, so the pre-check and the index cannot disagree about the code.
       if (nextSlug) {
-        assertValidStoreSlug(nextSlug);
+        try {
+          assertValidStoreSlug(nextSlug);
+        } catch (cause) {
+          // The shared validator throws a typed error; anything else is a bug and must not become a 400.
+          if (cause instanceof InvalidStoreSlugError) {
+            throw new ValidationError("slug", cause.message);
+          }
+          throw cause;
+        }
         const owner = await storage.findOrgIdByStoreSlug(nextSlug);
         if (owner && owner !== orgId) {
-          throw new ValidationError(
-            "tenant_settings",
-            `Store slug "${nextSlug}" is already in use`,
-          );
+          throw new ConflictError(`Store slug "${nextSlug}" is already in use`, { slug: nextSlug });
         }
       }
       const saved = await storage.upsertTenantSettings(orgId, { ...data, slug: nextSlug });

@@ -8,8 +8,8 @@ import { getOrgId } from "../../../../platform/org";
 import { auditFromContext, clientOpFromRequest } from "../../../../platform/request-audit";
 import { denyUnlessCollectionAccess, requireActorPermission } from "../../../auth/http/middleware";
 import { redactAuthProviderSecrets } from "../../content-types/auth-provider/content";
+import type { DocumentsRouteDeps } from "../../deps";
 import { extractCollectionFromBody } from "../../shared/document-collection";
-import type { DocumentsRouteDeps } from "./deps";
 import { denyUnlessDocumentPublish, denyUnlessDocumentWrite } from "./document-write-guard";
 
 async function resolveCollectionSlug(
