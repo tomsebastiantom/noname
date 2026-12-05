@@ -510,6 +510,11 @@ export async function createApp(): Promise<Hono> {
     executor: agentExecutor,
     layout: docs.service.layout,
     layoutCollabRooms: collab.rooms,
+    // F1: apply writes through the same domains the human routes use; the document check is the shared auth rule.
+    content: docs.service.content,
+    machines: machines.engine,
+    audiences: audiences.service,
+    documentAccess: storage,
     workerHooks: {
       async onTaskCompleted({ orgId, type, prompt, input, output }) {
         const notify = parseTaskNotify(input);

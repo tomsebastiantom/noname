@@ -1,3 +1,5 @@
+import type { AgentTaskDTO } from "../domains/agent/ports";
+import { enqueueAgentTask } from "../domains/agent/queue";
 import { sweepAudienceReceipts } from "../domains/audiences/receipt-retention";
 import type { verifyAuditChains as VerifyAuditChains } from "../domains/evidence/chain-verify";
 import type { EvidenceService } from "../domains/evidence/ports";
@@ -39,7 +41,7 @@ export type ScheduleDeps = {
   digestVariables(items: Array<{ variables?: Record<string, string> }>): Record<string, string>;
   workflowSweepLimit: number;
   /** Abandoned agent runs come back as claimable work (SRV-EX-01). */
-  agentTasks: { reclaimStale(olderThan: Date, limit?: number): Promise<unknown[]> };
+  agentTasks: { reclaimStale(olderThan: Date, limit?: number): Promise<AgentTaskDTO[]> };
   /** How old a heartbeat must be before its run counts as abandoned. */
   agentStaleAfterMs: number;
 };
@@ -67,6 +69,16 @@ export function createSchedules(deps: ScheduleDeps): ReturnType<typeof createSch
           new Date(Date.now() - deps.agentStaleAfterMs),
           50,
         );
+        // Reclaimed work is claimable again but not queued by the flip itself: enqueue it, or it sits `pending` forever.
+        for (const task of reclaimed) {
+          await enqueueAgentTask({
+            id: task.id,
+            orgId: task.orgId,
+            type: task.type,
+            prompt: task.prompt,
+            input: task.input,
+          });
+        }
         return { items: reclaimed.length, dryRun };
       },
       // Read-only: warns when a table crosses the size that reopens the retention decision (SRV-DO-09). Dry-run is irrelevant here and is reported through.
