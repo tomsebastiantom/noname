@@ -1,9 +1,9 @@
 # Coordinator — progress
 
-**State:** wave-1-closed (all four merged; verify + build + regression green)
-**Branch / SHA:** `main` @ `7f02211f` + style; tags `d001c-merged`, `l3-merged`, `l2-merged`, `l1-merged`
-**Coordinator:** generation 1, round 19
-**Updated:** 2026-12-05T03:20:00-05:00
+**State:** wave-2-building
+**Branch / SHA:** `main` @ `675702f1`; worktrees `lane/L4|L5|L6` at the same SHA
+**Coordinator:** generation 1, round 20
+**Updated:** 2026-12-05T03:30:00-05:00
 
 ## Done
 
@@ -34,45 +34,15 @@
 
 ## In flight
 
-- **L2 final round done** `dcc57638`: port widened to `Promise<unknown>` (the documented wiring compiles, witness-
-  proven), retry re-emits the run's whole withdrawn set (a later skip recovers an earlier lost fact), exact
-  final-call limit documented, C1 leads with PARTIAL, point 5 unassigned, parent accounting 9/13/16, one cap hint
-  for 413+409. **Delta verification running, including the full suite.**
-- **L1 round 2 done** `c5b4ec33` (195 tests, all seven P1s): aggregates return `null` when uncomputable; render serves
-  the frozen revision and refuses a missing one; one `requiredWhenVisible` predicate; the derivation is closed over
-  what the visitor saw (drop cannot influence visibility/computed/ending); multi-step submit navigates to the
-  first error page; builder promotions/blank rows cannot produce an unsavable draft; labels via `props.labels`;
-  L7 bands (endings may read computed, field conditions may not). **Final merge-readiness review running.**
-- **L3 round 3** (final review): all six round-2 fixes hold, but the **full suite** is red — the new
-  `readJsonBody` added a bare catch, so the silent-catch ratchet went 0 → 1 (`release=1`); same helper swallows
-  `c.req.text()` failures. Fix + run the whole suite (a scoped run cannot see a ratchet). Merge blocked until
-  green.
-- **L1 merged** (`7f02211f`): one `evaluateForm` for submit + renderer; frozen published revision; hidden-answer
-  reject/drop closed over what the visitor saw; required-when-visible; computed AST; steps/endings/piping; builder
-  transitions run through the server's own validator (valid in ⇒ valid or explicit refusal); blank comparisons
-  refused. Live DSH walk: Logic editor opens, the blank-condition default is **refused with the exact message and
-  Save disabled**, typing a value clears it and enables Save. Regression 6/6.
-- **L2 merged** (`28299a1a`): four datasets, split authority (kernel ∪ vertical, fail-closed), UTC timestamps,
-  `expired` lifecycle + audit fact, fail-closed stored bounds, per-export withdrawal, one cap ceiling. Integrator
-  wiring: the three read ports and the §10 audit sink are now in composition, so **C1 is BUILT** — live
-  `POST /api/reports/exports` for `commerce.orders` → **201**, link → 200. Regression **6/6**. C2 stays PARTIAL
-  (workflow `workflowRunId`, expiry call site, L4's run vertical permissions). D-007: bootstrap ratchet 753→765,
-  extraction owed (`composition/reports.ts`).
-- **L3 merged** (`e29183b0`): change detection, skip keys, fail-fidelity, vacuous-pass rejection, read-back
-  invariants, agent preview policy; 161 scoped tests. Integrator wiring: gate DTOs exported from contracts, and the
-  **release HTTP surface mounted** (D-006 — it had never been mounted, so every release route was 404). Regression
-  **6/6** after the mount; `/api/releases` 200, gate 403 for a tenant admin (fail-closed). Full decision walk needs
-  a platform operator (named limit).
-- **Wave 1 gate (green):** `pnpm verify` exit 0 — **636 files / 3257 tests passed, 19 skipped**; `pnpm -r build`
-  exit 0 (client + server); regression **6/6** after an edge restart (the dev edge had exited during the build; it
-  was restarted, not excused). Live matrix: forms Logic editor (blank comparison **refused with the exact message
-  and Save disabled**, typing a value enables it), Orders panel, reports export **201 + link 200**, release mount
-  **403 fail-closed** (a full gate-decision walk needs a platform operator — named limit). Two pre-existing
-  client files were formatter-red at the gate and are fixed in `b99fd443`.
-- **D-001c merged** (`e270ae43`, tag `d001c-merged`): edge assertion carries declared vertical role keys; one
-  manifest list; `app.ts` wiring tested; production fallback fenced. Edge restarted; `admin_orders` `dropped: []`;
-  **regression 6/6**; live DSH walk renders the Orders nav + panel; full suite **617 files / 2984 passed**. D-001
-  closed. Branch/worktree retired per the branch rule (directory left with node_modules only).
+- **L4 `workflow-consumer`** (`lane/L4`): A1 first consumer — `send` through the notify gate, `await` a delivery
+  callback, `resolve`/`switch` on an audience, one seeded flow; A4 follow-ups. Also carries **C2's remainder**:
+  `workflowRunId` into the export handler, the expiry call site from `executeSend`'s skipped branch, and recording
+  the run's vertical permissions (widening the run actor set + store filter).
+- **L5 `forms-capture`** (`lane/L5`): B2 — signed single-use upload → R2 reference, `FieldPayment` via
+  commerce.checkout, partial capture behind a legal flag, spam stack, double opt-in. Migration lane, range
+  0049–0052.
+- **L6 `preview-toolbar`** (`lane/L6`): D1 + D2 + D5 — locale/segment/revision selectors, share link + approval,
+  the five-check staging script.
 
 ## Next
 
