@@ -130,5 +130,9 @@ evidence behind it):
 - **The approval row still records the tenant eval verdict**, not the gate decision id (that is the bootstrap-owned
   `approve` hook, a hot file). The promotion refusal cites the gate evidence id; wiring it into the approval row is
   a named handoff.
+- **Promotion history is bounded to the newest 20 decisions** and ordered by the evidence store's `recordedAt`
+  descending. Two decisions written in the same instant could tie (pre-existing store behaviour); the bound is a
+  reading limit, not the trust boundary — the trust boundary for a posted observation is the platform write
+  permission.
 - **Retention**: decisions live in the evidence stream and follow its retention; no differential-specific retention
   policy was added.
