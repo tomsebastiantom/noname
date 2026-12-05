@@ -48,7 +48,11 @@
   exist without a reason), the callback enqueues instead of advancing inline, cursor `total` + fingerprint, reserved
   facts stripped from the API, and the handoff is 4 edits net −3 (no `MAX_LINES` change). **Verification blocked round 3:**
   the full server suite is red on the publisher ratchet (new `DELIVERY_OUTCOME` publisher unclassified; 22 vs 21), and
-  the deferred-send result returns a `deliveryId` its own rule says it cannot have. **Round 3 in flight.**
+  the deferred-send result returns a `deliveryId` its own rule says it cannot have. **Round 3 done `fbc3d72e`:**
+  publisher classified + `PUBLISH_SITES` 22 with justification; `scheduled: true` arm has **no** `deliveryId` and the
+  runner refuses an `await` keyed on a deferred send instead of parking; cursor bounds + typed push reason. Full
+  server suite red only on `tracing-start` (D-008, pre-existing on base, passes alone). **Scope correction sent:**
+  both L4 and L6 edited the coordinator-owned `discoveries.md`; they revert it and keep the row in their ledger.
 - **L5 returned** (`6ae3e701`, 194 scoped tests): signed single-use upload (ticket row as the authorization;
   presign binds size/type/digest; finalize re-reads head+magic and spends once); `FieldPayment` from the frozen
   revision, `awaiting_payment` before money, mismatch refused; partial capture same-row with retention/resume and a
