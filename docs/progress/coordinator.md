@@ -1,9 +1,9 @@
 # Coordinator — progress
 
-**State:** wave-1-fixing (D-001c fix in flight; L3 fixed, re-reviewing; L2 fixing; L1 reviewing)
-**Branch / SHA:** `main` @ `2f7dc54e`; L1 `ee8a0b3e`, L2 `34144395` (fixing), L3 `d8ee5bd0` (fixed)
-**Coordinator:** generation 1, round 5
-**Updated:** 2026-12-05T00:20:00-05:00
+**State:** wave-1-fixing (D-001c + L2 fixed; re-reviews running)
+**Branch / SHA:** `main` @ `ef340696`; L1 `ee8a0b3e`, L2 `261e05f0` (fixed), L3 `d8ee5bd0` (fixed)
+**Coordinator:** generation 1, round 6
+**Updated:** 2026-12-05T00:30:00-05:00
 
 ## Done
 
@@ -34,9 +34,10 @@
 
 ## In flight
 
-- **L3 re-review** of the fix (`307c62a0..d8ee5bd0`): duplicates worst-wins, read/write split, DTO
-  `superRefine` + reader re-derive, always-required environment gate; 145 tests.
-- **L2 fix** of the in-lane P2s (`lane/L2`); the workflows P1 stays cross-lane.
+- **L2 re-review** of the fix (`34144395..261e05f0`): split authority (`ExportGrant`), UTC date-times, expiry
+  audit fact, adapter SQL test, `ContractError`; 82 scoped tests; C2 PARTIAL with four wiring points.
+- **L3 re-review** of the fix (`307c62a0..d8ee5bd0`): duplicates worst-wins, read/write split, DTO `superRefine` +
+  reader re-derive, always-required environment gate; 145 tests.
 - **L1 reviews** (Standards + Spec/DDD) at `ee8a0b3e`.
 - **D-001c fix** on `fix/d001c` @ `2f7dc54e`: carry declared vertical role keys in the edge assertion.
 
