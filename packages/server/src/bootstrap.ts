@@ -53,7 +53,7 @@ import {
   createPostgresReleaseStore,
 } from "./domains/release/adapters/postgres";
 import { createGateVerdictService } from "./domains/release/verdict";
-import { createReportsDomain } from "./domains/reports";
+import { createExportExpiryHandler, createReportsDomain } from "./domains/reports";
 import { createPostgresReportExportRepository } from "./domains/reports/adapters/postgres";
 import { createReportsObjectStorage } from "./domains/reports/storage";
 import type { ScheduleHandler } from "./domains/schedules/definitions";
@@ -72,6 +72,7 @@ import {
   WORKFLOW_SWEEP_LIMIT,
 } from "./domains/workflows";
 import { createWorkflowExportHandler } from "./domains/workflows/export-handler";
+import { createWorkflowNotifyPort } from "./domains/workflows/notify-port";
 import type { ExportHandler } from "./domains/workflows/ports";
 import { createDatabase } from "./drizzle";
 import { setAgentGrantResolver } from "./kernel/auth/agent-grant-resolver";
@@ -652,20 +653,15 @@ export async function createApp(): Promise<Hono> {
     publicAppUrl: process.env.PUBLIC_APP_URL,
   });
 
+  // C2: a gate-skipped send withdraws the export link it carried (REPORTS-001 §8 rule 3); its only call site.
+  const reportsExportExpiry = createExportExpiryHandler(reports.service);
+
   // WORKFLOW P0+P1: the published contract (capabilities + validate) and the run record. The two
   // effects a step may have are injected here — the runner never imports comms or audiences.
   const workflows = createWorkflowsDomain({
     store: createWorkflowPostgresStore(db),
     ports: {
-      notify: (orgId, input) =>
-        notifications.service.notify(orgId, {
-          trigger: input.trigger,
-          to: input.to,
-          idempotencyKey: input.idempotencyKey,
-          ...(input.userId ? { userId: input.userId } : {}),
-          ...(input.variables ? { variables: input.variables } : {}),
-          ...(input.locale ? { locale: input.locale } : {}),
-        }),
+      notify: createWorkflowNotifyPort(notifications.service.notify),
       audienceMemberships: async (orgId, userId) => {
         const memberships = await audiences.service.getActiveMemberships(orgId, userId);
         return memberships.map((membership) => membership.audienceKey);
@@ -673,6 +669,9 @@ export async function createApp(): Promise<Hono> {
     },
     // The reports seam (RFC-REPORTS-001 §8): the handler is created above this point, so the port is the handler itself.
     export: reportsExportHandler,
+    // C2: a gate-skipped send withdraws the file it carried; the callback subscriber resolves `await` on a delivery.
+    exportExpiry: reportsExportExpiry,
+    subscribe: eventBus.subscribe,
   });
   app.route("/api/workflows", workflows.routes);
 
