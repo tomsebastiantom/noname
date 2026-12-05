@@ -51,8 +51,11 @@
 - **L14 returned** (`7450869d`, 52 tests): `generateForm` as the fourth AI target through one registry/dispatcher,
   validated by the **same** publish validator pair + the contract schema as a gate; one bounded retry, semantic
   field-level patch for regeneration, injection/unvalidatable/provider errors as named 422/503, and the result is a
-  `draft` proposal with no id/slug/write. Mount handoff: +2 lines, +1 mount (ratchet 951/16). **Standards + Spec/DDD
-  review running.**
+  `draft` proposal with no id/slug/write. Mount handoff: +2 lines, +1 mount (ratchet 951/16). **Spec found 2 P1s:**
+  model-chosen `settings`/`presentation` pass the gate (payment/captcha availability unchecked, so "accepted ⇒
+  publishable" is false), and provider HTTP failures become 422 after two calls instead of 503. P2s: patch base hash,
+  ratchet is 952, injection false positives, mock fallback with no degradation signal, bare `FormPatchError` 500.
+  **Round 2 in flight; B4 will be recorded PARTIAL (A1/A2 built; A3/A4 open).**
 - **L15 returned** (`78579ff1`, code `ab543cf5`, 248 tests): one automerge layout protocol in a new
   `@noname/collab` package (both copies deleted; client → collab ← server; dependency-free `spec-equal` subpath),
   one ZITADEL service-account token implementation in `@noname/auth/service-account` (three copies deleted; node-only
