@@ -260,6 +260,21 @@ export const releaseGateDecisionDtoSchema = z
       });
     }
 
+    // `reason` is the fold's answer for that decision, not a free label: `pass` is only ever `verified`, `block`
+    // only `failing_gates`, and `unverified` names one of the three ways a check was not verified.
+    const reasonFits: Record<typeof decision.decision, readonly string[]> = {
+      pass: ["verified"],
+      block: ["failing_gates"],
+      unverified: ["skipped_gates", "unverified_gates", "no_required_gates"],
+    };
+    if (!reasonFits[decision.decision].includes(decision.reason)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["reason"],
+        message: `reason ${decision.reason} cannot accompany decision ${decision.decision}`,
+      });
+    }
+
     if (decision.decision === "pass") {
       const notVerified = decision.gates.filter(
         (gate) => gate.status !== "pass" && gate.status !== "not_required",

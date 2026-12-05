@@ -1,4 +1,4 @@
-﻿import { ContractError, ServiceUnavailableError } from "../../kernel/errors/domain-error";
+import { ContractError, ServiceUnavailableError } from "../../kernel/errors/domain-error";
 import { digestOf } from "../../platform/utils/canonical-json";
 import type { EvidenceRecord, EvidenceService } from "../evidence/ports";
 import {
@@ -442,7 +442,7 @@ function readRecord(record: EvidenceRecord): GateEvaluation {
   const data = recordOf(record.data, "data");
   const storedDecision = memberOf(DECISIONS, stringOf(data, "decision"));
   if (!storedDecision) throw unreadable(`unknown decision ${stringOf(data, "decision")}`);
-  // The stored reason is checked for vocabulary only; the answer comes from the gates.
+  // The stored reason is checked for vocabulary here and for agreement with the gates below.
   if (!memberOf(VERDICT_REASONS, stringOf(data, "reason")))
     throw unreadable(`unknown verdict reason ${stringOf(data, "reason")}`);
   const counts = recordOf(data.counts, "counts");
@@ -523,6 +523,12 @@ function readRecord(record: EvidenceRecord): GateEvaluation {
       `stored decision is ${storedDecision} but its gates derive ${derived.decision}`,
     );
   }
+  // The reason is a function of the gates too, so a stored one that names a different outcome is a second lie.
+  if (derived.reason !== stringOf(data, "reason")) {
+    throw unreadable(
+      `stored reason is ${stringOf(data, "reason")} but its gates derive ${derived.reason}`,
+    );
+  }
   if (derived.counts.verified !== countOf(counts, "verified"))
     throw unreadable("counts.verified disagrees with the stored gates");
   if (derived.counts.unverified !== countOf(counts, "unverified"))
@@ -533,9 +539,12 @@ function readRecord(record: EvidenceRecord): GateEvaluation {
     throw unreadable("counts.skipped disagrees with the stored gates");
   if (derived.counts.notRequired !== countOf(counts, "notRequired"))
     throw unreadable("counts.notRequired disagrees with the stored gates");
+  // Sorted sets: the gate order is a detail of how the row was written, not part of what it means.
+  const derivedBlockers = [...derived.blockedBy].sort();
+  const storedBlockers = [...storedBlockedBy].sort();
   if (
-    derived.blockedBy.length !== storedBlockedBy.length ||
-    derived.blockedBy.some((gateKey, index) => gateKey !== storedBlockedBy[index])
+    derivedBlockers.length !== storedBlockers.length ||
+    derivedBlockers.some((gateKey, index) => gateKey !== storedBlockers[index])
   )
     throw unreadable("blockedBy disagrees with the stored gates");
 

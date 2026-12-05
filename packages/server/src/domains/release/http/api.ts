@@ -5,6 +5,7 @@ import { z } from "zod";
 import { parseWire } from "../../../kernel/http/parsed-response";
 import { created, ok } from "../../../kernel/http/respond";
 import { getOrgId, getUserId } from "../../../platform/org";
+import { noteSwallowed } from "../../../platform/swallowed";
 import {
   denyUnless,
   requireActorPermission,
@@ -27,15 +28,19 @@ import type {
  *
  * `c.req.json()` rejects for both "no body" and "not JSON", and collapsing the two into one answer regressed two
  * routes that legitimately run on defaults (`activate` → `production`, `prune` → `keep: 3`). They are different
- * events: no body is a caller using the defaults, a broken body is a bug worth a 400.
+ * events: no body is a caller using the defaults, a broken body is a bug worth a 400 — and worth a metric, so the
+ * handler is reported rather than swallowed (SRV-C-05: a `catch` that reports nothing turns a failure into silence).
  */
 async function readJsonBody(c: Context): Promise<unknown> {
-  const text = (await c.req.text().catch(() => "")).trim();
+  // `text()` already answers "" for an absent body; a *thrown* read is a broken request, not an empty one, so it is
+  // not caught here — a route that silently defaulted on an unreadable body would act on input nobody sent.
+  const text = (await c.req.text()).trim();
   if (!text) return {};
   try {
     return JSON.parse(text) as unknown;
-  } catch {
-    // Not JSON: hand the schema something it must reject, so the route answers 400 rather than defaulting.
+  } catch (cause) {
+    noteSwallowed("release.http-body", cause);
+    // Not JSON: hand the schema a value it must reject, so the route answers 400 rather than defaulting.
     return null;
   }
 }

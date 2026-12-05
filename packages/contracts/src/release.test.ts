@@ -332,6 +332,24 @@ describe("release wire shapes", () => {
       }).success,
     ).toBe(false);
 
+    // `reason` is the fold's answer for the decision, not a free label.
+    expect(
+      releaseGateDecisionDtoSchema.safeParse({
+        ...base,
+        decision: "unverified",
+        reason: "verified",
+        counts: { verified: 1, unverified: 0, failed: 0, skipped: 0, notRequired: 0 },
+      }).success,
+    ).toBe(false);
+    expect(
+      releaseGateDecisionDtoSchema.safeParse({
+        ...base,
+        decision: "pass",
+        reason: "skipped_gates",
+        counts: { verified: 1, unverified: 0, failed: 0, skipped: 0, notRequired: 0 },
+      }).success,
+    ).toBe(false);
+
     // `blockedBy` is the failed-gate list exactly: a block naming a gate that did not fail is refused.
     expect(
       releaseGateDecisionDtoSchema.safeParse({

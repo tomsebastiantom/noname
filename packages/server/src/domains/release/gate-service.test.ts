@@ -547,6 +547,46 @@ describe("release gate service", () => {
     await expect(gate.latest("platform-org", "rel-2")).rejects.toBeInstanceOf(ContractError);
   });
 
+  it("rejects a stored row that lists one gate twice", async () => {
+    // Two rows for one key make counts and the fold ambiguous, so the reader refuses rather than picking one.
+    const data = {
+      mode: "gate",
+      decision: "pass",
+      reason: "verified",
+      releaseId: "rel-2",
+      checksVersion: "c1",
+      controlReleaseId: "rel-1",
+      counts: { verified: 2, unverified: 0, failed: 0, skipped: 0, notRequired: 0 },
+      blockedBy: [],
+      gates: [gateRow("render", "pass"), gateRow("render", "pass")],
+      skips: [],
+      actor: "operator-1",
+    };
+    const gate = createReleaseGateService(fakeEvidence([storedRecord(data)]).service);
+
+    await expect(gate.latest("platform-org", "rel-2")).rejects.toBeInstanceOf(ContractError);
+  });
+
+  it("rejects a stored row whose skips list does not match its skipped gates", async () => {
+    // A skipped gate with no skip row is the silent skip this lane exists to make unrepresentable.
+    const data = {
+      mode: "gate",
+      decision: "unverified",
+      reason: "skipped_gates",
+      releaseId: "rel-2",
+      checksVersion: "c1",
+      controlReleaseId: "rel-1",
+      counts: { verified: 0, unverified: 1, failed: 0, skipped: 1, notRequired: 0 },
+      blockedBy: [],
+      gates: [gateRow("migration", "skipped", { skipKey: `${"a".repeat(64)}@rel-2@c1` })],
+      skips: [],
+      actor: "operator-1",
+    };
+    const gate = createReleaseGateService(fakeEvidence([storedRecord(data)]).service);
+
+    await expect(gate.latest("platform-org", "rel-2")).rejects.toBeInstanceOf(ContractError);
+  });
+
   it("round-trips a pass", async () => {
     const evidence = fakeEvidence();
     const gate = createReleaseGateService(evidence.service);
