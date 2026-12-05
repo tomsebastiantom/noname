@@ -46,8 +46,11 @@
 
 - **L10 `release-differential`** (`lane/L10`): E2 — four differential result shapes, the verdict (fails closed), the
   run/read path, and promotion refusing on a failing differential.
-- **L11 `preview-comments`** (`lane/L11`): D3 per-section comments + D4 decision trace; the wave's migration range
-  0054–0057; a client comment panel.
+- **L11 returned** (`d26337ff`, 128 tests, migration 0054): per-section comments as a durable aggregate with derived
+  carry-forward/orphaning, reviewer token writes (author derived, no resolve), resolve/reopen under `content:draft_write`;
+  a derived decision trace (governing verdict, approve-vs-current fingerprint using the promote guard's own
+  `snapshotFingerprint`, blockers, revoked links, timeline) and a collapsed client review panel. Bootstrap 2-line
+  handoff; routes 503 until it lands. **Standards + Spec/DDD review running.**
 - **L12 returned** (`38c50873`, 78 tests): `POST /api/mcp` (streamable HTTP, revision 2025-06-18) with
   `initialize`/`ping`/`tools/list`/`tools/call`; tools derived from the capability registry (18 today), one
   authorization path (`invokeCapability`), one audit path (`capability.call` with surface), org only from the edge,
