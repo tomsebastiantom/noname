@@ -58,7 +58,10 @@
   wiring is the handoff. **Spec/DDD found 2 P0s:** G1 is not delivered until A–G lands (a fresh `seed:demo` 503s at the
   slug write), and a committed rename can skip purge+audit when the directory sync throws — the no-op retry never
   repairs. P1s: audit after purge, fail-closed only at purge time, per-isolate/TTL over-claim, no repair path, platform
-  override never checks the tenant exists. **Fix round in flight; wiring lands at merge.**
+  override never checks the tenant exists. **Standards adds:** every other settings writer still writes `slug`, so a
+  branding write can silently revert a rename (no audit/purge) — `TenantSettingsUpsert.slug` must become optional and
+  only `siteDomain` may pass it; handoff G omits `AdminRouteId` and the `PlatformTenantsAdmin` binding. **Fix round in
+  flight; wiring lands at merge.**
 
 ## Next
 
