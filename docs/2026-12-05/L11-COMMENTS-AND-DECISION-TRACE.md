@@ -223,6 +223,10 @@ acknowledgement snippet remains in the D2 doc. What lands at merge is the compos
      commentStore: previewStore,
      audit: previewAudit,
    });
+
+   // This exact shape is typechecked (round 4): `PreviewAuditReader.listAudit` accepts rows whose
+   // `occurredAt` is optional, because `EvidenceAuditEvent.occurredAt` is — so passing
+   // `evidence.service.listAudit` through compiles rather than failing with TS2322.
    ```
 
 3. Pass the guard into the documents mount (line 248). The evidence domain is mounted later (line 372), so
@@ -400,3 +404,18 @@ revision over the cap; another asserts one scan per trace.
 - **Assertions strengthened:** the 20 001-row test now asserts `decide` returns `{kind:"too_large"}` and that
   no approval was stored, and the bar test asserts the markup is the toolbar root followed by the panel
   section (no wrapper introduced), instead of comparing against the first `</div>`.
+### Round 4 — the documented wiring must compile (2026-12-05)
+
+- **B1:** `PreviewAuditReader.listAudit` required `occurredAt: Date`, but `EvidenceAuditEvent.occurredAt` is
+  optional, so "pass `evidence.service.listAudit`" failed `tsc` with TS2322 — a handoff snippet that does not
+  compile is worse than none. The reader now takes `occurredAt?: Date`, `promotionStep` orders by
+  `occurredAt ?? recordedAt` (a row without the former still orders and attributes; it cannot throw outside
+  the read's try/catch), and the §5.1 snippet was compiled against the real types in a scratch check (the
+  counterfactual with the old type reproduces TS2322 at the snippet's assignment).
+- **Tests added:** “takes the newest promotion row when the audit read returns several (out of order)” — three
+  rows, one without `occurredAt`, one of a different action, asserting the newest *by time* wins rather than
+  arrival order; and “says so when no promotion row is found, even though the changeset is promoted”.
+- **Nits:** the acknowledgement set is typed from the contract enum
+  (`ReadonlySet<PreviewTraceBlocker["code"]>`) and moved inside the route factory so the module docblock stays
+  attached to `registerSnapshotRoutes`; the bar test now asserts the first rendered tag carries
+  `role="toolbar"` instead of binding to a Tailwind class prefix.

@@ -33,7 +33,13 @@ import {
  * mounted; without one the step says `unattributed`. A trace that invents a name is not evidence.
  */
 
-/** The audit read the trace needs: the org's rows for one subject, newest-first or not (the trace sorts). */
+/**
+ * The audit read the trace needs: the org's rows for one subject, newest-first or not (the trace sorts).
+ *
+ * `occurredAt` is **optional** on purpose: `EvidenceAuditEvent.occurredAt` is optional, so requiring it here
+ * would make "pass `evidence.service.listAudit`" fail to compile — the one thing a handoff snippet must not
+ * do. A row without it is ordered by `recordedAt`, which every audit row has.
+ */
 export type PreviewAuditReader = {
   listAudit(
     orgId: string,
@@ -45,7 +51,7 @@ export type PreviewAuditReader = {
       actorType: string;
       actorId?: string | null;
       metadata?: Record<string, unknown>;
-      occurredAt: Date;
+      occurredAt?: Date;
       recordedAt: Date;
     }>
   >;
@@ -209,7 +215,11 @@ export function createPreviewTraceService(
     }
     const promoted = rows
       .filter((row) => row.action === PROMOTED_ACTION)
-      .sort((a, b) => b.occurredAt.getTime() - a.occurredAt.getTime())[0];
+      // `occurredAt` is optional in the audit record; `recordedAt` is not, so the order is always total.
+      .sort(
+        (a, b) =>
+          (b.occurredAt ?? b.recordedAt).getTime() - (a.occurredAt ?? a.recordedAt).getTime(),
+      )[0];
     if (!promoted) {
       return step(
         UNATTRIBUTED_LABEL,

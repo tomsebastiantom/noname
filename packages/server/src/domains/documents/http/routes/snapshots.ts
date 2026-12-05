@@ -1,6 +1,9 @@
 import { PERMISSIONS, type PermissionKey } from "@noname/auth";
 import { documentSnapshotRouteTable } from "@noname/contracts";
-import { previewPromoteSnapshotInputSchema } from "@noname/contracts/edge";
+import {
+  type PreviewTraceBlocker,
+  previewPromoteSnapshotInputSchema,
+} from "@noname/contracts/edge";
 import type { Context, Hono } from "hono";
 import { parseWire } from "../../../../kernel/http/parsed-response";
 import { created, error, notFound, ok } from "../../../../kernel/http/respond";
@@ -17,18 +20,22 @@ import type { DocumentsRouteDeps } from "../../deps";
  * selected drafts into `preview`; promote copies the set back to `live` in one transaction. Neither
  * operation mutates the drafts.
  */
-/**
- * The blockers an explicit acknowledgement may accept.
- *
- * A **closed** changeset cannot be promoted at all (`promoteSnapshot` requires `open`), and an
- * **unverifiable** revision would promote a version whose approval nobody could check. Both are refusals,
- * not decisions, so `acknowledge: true` must not bypass them — acknowledging a blocked promotion only makes
- * sense for a judgement call (`no_approval`, `changes_requested`, `stale_approval`).
- */
-const ACKNOWLEDGEABLE_BLOCKERS = new Set(["no_approval", "changes_requested", "stale_approval"]);
-
 export function registerSnapshotRoutes(routes: Hono, deps: DocumentsRouteDeps): void {
   const { storage } = deps;
+
+  /**
+   * The blockers an explicit acknowledgement may accept.
+   *
+   * A **closed** changeset cannot be promoted at all (`promoteSnapshot` requires `open`), and an
+   * **unverifiable** revision would promote a version whose approval nobody could check. Both are refusals,
+   * not decisions, so `acknowledge: true` must not bypass them — acknowledging a blocked promotion only
+   * makes sense for a judgement call (`no_approval`, `changes_requested`, `stale_approval`).
+   */
+  const acknowledgeableBlockers: ReadonlySet<PreviewTraceBlocker["code"]> = new Set([
+    "no_approval",
+    "changes_requested",
+    "stale_approval",
+  ]);
 
   const authorize = async (c: Context, permission: PermissionKey) => {
     const actor = await requireActorPermission(c, permission);
@@ -128,7 +135,7 @@ export function registerSnapshotRoutes(routes: Hono, deps: DocumentsRouteDeps): 
     // One refusal rule: a judgement call needs the acknowledgement, a structural impossibility never
     // passes — `acknowledge: true` over a closed changeset used to reach `promoteSnapshot` and answer 500.
     const unacknowledgeable = blockers.find(
-      (blocker) => !ACKNOWLEDGEABLE_BLOCKERS.has(blocker.code),
+      (blocker) => !acknowledgeableBlockers.has(blocker.code),
     );
     const refused =
       unacknowledgeable ??

@@ -117,7 +117,11 @@ describe("the preview bar's review mount", () => {
     // introduced to hold the panel — that would reindent the whole component) and the panel's section last.
     // If the panel had been nested inside the toolbar, the markup would end with the toolbar's `</div>`
     // instead of `</section>`.
-    expect(html.startsWith('<div class="shrink-0 border-b')).toBe(true);
+    // The first root is the toolbar itself (its own tag carries the region role), so no wrapper element was
+    // introduced to hold the panel. Class names are deliberately not asserted: they are styling, not wiring.
+    const firstTag = html.slice(0, html.indexOf(">"));
+    expect(firstTag.startsWith("<div")).toBe(true);
+    expect(firstTag).toContain('role="toolbar"');
     expect(html.endsWith("</section>")).toBe(true);
     const panelStart = html.lastIndexOf(
       "<section",

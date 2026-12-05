@@ -211,6 +211,79 @@ describe("preview decision trace (D4/P5, re-scoped)", () => {
     expect(promoted?.detail).toContain("accepting: stale_approval");
   });
 
+  it("takes the newest promotion row when the audit read returns several (out of order)", async () => {
+    // The evidence read orders by `recorded_at`; the trace re-sorts by `occurredAt ?? recordedAt`. A second
+    // promotion row (a retried request, or a re-promotion after a revert) must not win by arrival order.
+    const auditRows = [
+      {
+        action: "preview.changeset.promoted",
+        actorType: "user",
+        actorId: "admin-older",
+        metadata: { blockersAcknowledged: [] },
+        occurredAt: new Date("2026-11-29T09:00:00.000Z"),
+        recordedAt: new Date("2026-11-29T09:00:01.000Z"),
+      },
+      {
+        action: "preview.changeset.promoted",
+        actorType: "user",
+        actorId: "admin-newer",
+        metadata: { blockersAcknowledged: ["stale_approval"] },
+        // A row without `occurredAt` (the contract allows it) must still order by recordedAt, not throw.
+        recordedAt: new Date("2026-11-30T12:00:01.000Z"),
+      },
+      {
+        action: "something.else",
+        actorType: "service",
+        actorId: "worker",
+        occurredAt: new Date("2026-12-01T00:00:00.000Z"),
+        recordedAt: new Date("2026-12-01T00:00:00.000Z"),
+      },
+    ];
+    const { trace, documents, shareService } = fixture({
+      audit: { listAudit: async () => auditRows },
+    });
+    await approvedShare(shareService);
+    documents.snapshots[0] = snapshotRow({
+      id: TARGET,
+      state: "promoted",
+      promotedAt: new Date("2026-11-30T12:00:00.000Z"),
+    });
+
+    const result = await trace.trace("org-1", TARGET);
+    const promoted = result?.timeline.find((step) => step.kind === "changeset_promoted");
+    expect(promoted).toMatchObject({ actor: "Agency member" });
+    expect(promoted?.detail).toContain("admin-newer");
+    expect(promoted?.detail).not.toContain("admin-older");
+    expect(promoted?.detail).toContain("accepting: stale_approval");
+  });
+
+  it("says so when no promotion row is found, even though the changeset is promoted", async () => {
+    const { trace, documents, shareService } = fixture({
+      audit: {
+        listAudit: async () => [
+          {
+            action: "something.else",
+            actorType: "service",
+            actorId: "worker",
+            occurredAt: new Date("2026-12-01T00:00:00.000Z"),
+            recordedAt: new Date("2026-12-01T00:00:00.000Z"),
+          },
+        ],
+      },
+    });
+    await approvedShare(shareService);
+    documents.snapshots[0] = snapshotRow({
+      id: TARGET,
+      state: "promoted",
+      promotedAt: new Date("2026-11-30T12:00:00.000Z"),
+    });
+
+    const result = await trace.trace("org-1", TARGET);
+    const promoted = result?.timeline.find((step) => step.kind === "changeset_promoted");
+    expect(promoted).toMatchObject({ actor: "unattributed" });
+    expect(promoted?.detail).toContain("No promotion audit row was found");
+  });
+
   it("does not fail the trace when the audit read fails", async () => {
     const { trace, documents, shareService } = fixture({
       audit: {
