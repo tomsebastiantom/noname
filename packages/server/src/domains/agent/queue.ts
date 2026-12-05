@@ -30,8 +30,9 @@ export interface EnqueueableAgentTask {
  * The one place an agent job is created (F1 review round).
  *
  * Creation used to be the only producer; the resume path reset a parked run to `pending` and nothing ever enqueued
- * it, so park → approve → draft could not happen. Resume and the reclaim sweeper share this helper so "claimable
- * again" and "actually claimable" are the same operation.
+ * it, so park → approve → draft could not happen. Resume uses this helper; the reclaim sweeper does **not** yet
+ * (recorded defect: `routes/schedules.ts` flips abandoned runs to `pending` without enqueuing them — integrator
+ * 2-line fix, see docs/progress/L8.md).
  */
 export async function enqueueAgentTask(task: EnqueueableAgentTask): Promise<void> {
   const queue = getAgentQueue();

@@ -177,6 +177,17 @@ pending; the blocked-enqueue audit is keyed per org+agent+minute; the document-e
 `kernel/auth/document-edit.ts`; and the integration test covers scoped list, CAS, lease steal, cross-org isolation
 (run with `DATABASE_URL`).
 
+**Round 2 (verification P1s).**
+
+- `draft/service.ts` released the claim with `.catch(() => undefined)`, which the error-taxonomy gate bans. It now
+  uses `noteSwallowed("agent.draft#release-claim", cause)`; the full `packages/server` suite is the proof.
+- The catalogue ceiling collapsed to "all tools" on an empty intersection: `resolveActiveTools` treated `[]` like
+  `undefined`. `null` now means unset, `[]` means no tools, and registration validates `allowedTools ⊆
+  catalogue.tools` and defaults a typed agent to its catalogue's tools. This is a security-relevant fix: an agent
+  registered entirely outside its catalogue used to receive the default toolset.
+- Found while pinning `artifacts[].draftId`: the orchestrate-output Zod schema **stripped** the field, so it never
+  reached the task output. The schema now carries it; the mock and draft-capture tests assert it.
+
 ## 7. Wiring request (bootstrap is the integrator's file)
 
 The kill switches and draft **capture** work with no wiring (the storage is the agent domain's existing Postgres
