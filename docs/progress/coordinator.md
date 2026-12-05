@@ -65,8 +65,9 @@
   retry-park still renders "fact recorded" (the `{retries}` fact wins over the parked outcome) and the table prints
   `{retries:n}`; no test covered retry/foreach park, `timed_out` or `event_received`. **Round 3 done `a5943fc1`**
   (210 scoped): retries are engine bookkeeping (never a result), all four park shapes and both failure shapes tested,
-  caught failure and budget paths fixed, second-default disabled, nested resolve `userId`, `END_TARGET`. **Final
-  verification running.**
+  caught failure and budget paths fixed, second-default disabled, nested resolve `userId`, `END_TARGET`. **Verification:
+  one blocker** — the caught-failure fixture uses `{retries}`, but the runner writes `{error}`, so the row still renders
+  `recorded`; test must use the real fact and the failure must win over it. **Round 4 in flight.**
 - **L9 round 2** (`aec558eb`, 517 scoped): order is now assertReady → fresh read → write → audit → purge →
   directory; a directory/purge failure records `tenant.slug.change_incomplete` and 503s after the purge/audit; the
   retry re-purges both slugs from the incomplete row; the settings contract's `slug` is optional and only
