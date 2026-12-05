@@ -33,4 +33,60 @@ describe("capability registry", () => {
 
     expect(registry.names()).toEqual(["commerce.checkout", "commerce.orders.search"]);
   });
+
+  /**
+   * F3: the MCP tool list is derived from the registry, so a capability's declared tool descriptor
+   * is validated where the capability is registered. A malformed schema is a boot failure instead
+   * of a 500 on the first `tools/list`.
+   */
+  it("rejects a malformed MCP tool descriptor at registration, naming the capability", () => {
+    expect(() =>
+      createCapabilityRegistry([
+        {
+          name: "commerce.orders.get",
+          registration: {
+            kind: "query",
+            handler,
+            tool: { inputSchema: { type: "array" } },
+          },
+        },
+      ]),
+    ).toThrow(/commerce\.orders\.get/);
+  });
+
+  it("rejects a descriptor whose properties or required fields are not the JSON Schema types", () => {
+    const build = (inputSchema: Record<string, unknown>) => () =>
+      createCapabilityRegistry([
+        {
+          name: "commerce.orders.get",
+          registration: { kind: "query", handler, tool: { inputSchema } },
+        },
+      ]);
+    expect(build({ type: "object", properties: [] })).toThrow(
+      /capability commerce\.orders\.get: inputSchema\.properties/,
+    );
+    expect(build({ type: "object", required: [1] })).toThrow(
+      /capability commerce\.orders\.get: inputSchema\.required/,
+    );
+  });
+
+  it("keeps a declared MCP tool descriptor on the definition", () => {
+    const registry = createCapabilityRegistry([
+      {
+        name: "commerce.orders.get",
+        registration: {
+          kind: "query",
+          handler,
+          tool: {
+            description: "Read one order.",
+            inputSchema: { type: "object", properties: { orderId: { type: "string" } } },
+          },
+        },
+      },
+    ]);
+    expect(registry.definition("commerce.orders.get")?.tool).toEqual({
+      description: "Read one order.",
+      inputSchema: { type: "object", properties: { orderId: { type: "string" } } },
+    });
+  });
 });

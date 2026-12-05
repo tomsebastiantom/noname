@@ -365,6 +365,25 @@ export function recordAgentKeyRotation(): void {
   agentKeyRotationsTotal.inc();
 }
 
+/**
+ * Capability denials that are not written to the tamper-evident audit chain.
+ *
+ * The chain takes a per-org advisory lock and computes the next link, so a public endpoint that
+ * wrote a row for every pre-identity failure would let anyone append to a tenant's chain and add
+ * inline latency. Those denials are counted instead — by surface, a fixed label — while denials for
+ * an identified actor still get their audit row.
+ */
+const capabilityDenialsTotal = new client.Counter({
+  name: "noname_capability_denials_total",
+  help: "Capability denials without an audit row (pre-identity or unknown capability), by surface.",
+  labelNames: ["surface"] as const,
+  registers: [registry],
+});
+
+export function recordUnauditedCapabilityDenial(surface: "http" | "mcp"): void {
+  capabilityDenialsTotal.inc({ surface });
+}
+
 // ---------------------------------------------------------------- render
 
 export async function renderMetrics(): Promise<string> {

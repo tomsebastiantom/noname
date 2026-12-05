@@ -76,23 +76,29 @@ function createTestApp(handler: (input: unknown) => Promise<unknown>) {
     ),
     { get: async () => ({ publishableKey: "public-key" }) } as never,
     createFakeIdempotency(),
-    { isExtensionInstalled: async () => true },
+    { isExtensionInstalled: async () => true, membership: async () => true },
   );
   return app;
 }
 
 function createPolicyApp(
   registry: ReturnType<typeof createCapabilityRegistry>,
-  options: { isExtensionInstalled?: (orgId: string, extension: string) => Promise<boolean> } = {},
+  options: {
+    isExtensionInstalled?: (orgId: string, extension: string) => Promise<boolean>;
+    membership?: (orgId: string, actorId: string) => Promise<boolean>;
+  } = {},
   idempotency?: CapabilityIdempotencyStore,
 ) {
   const app = new Hono();
   app.use("*", async (c, next) => {
-    c.set("orgId", "org-1");
+    c.set("orgId", c.req.header("x-test-org") ?? "org-1");
     c.set("userId", c.req.header("x-test-verified-user") ?? "");
     await next();
   });
-  registerCapabilityRoutes(app, registry, undefined, idempotency, options);
+  registerCapabilityRoutes(app, registry, undefined, idempotency, {
+    membership: async () => true,
+    ...options,
+  });
   return app;
 }
 
@@ -192,7 +198,7 @@ describe("capability idempotency", () => {
       ),
       { get: async () => ({ publishableKey: "public-key" }) } as never,
       createFakeIdempotency(),
-      { isExtensionInstalled: async () => true },
+      { isExtensionInstalled: async () => true, membership: async () => true },
     );
     const request = (userId: string) =>
       app.request("/commerce.checkout", {
@@ -214,7 +220,7 @@ describe("capability idempotency", () => {
     expect(calls).toBe(1);
   });
 
-  it("uses only server-verified HMAC identity for capability actorId", async () => {
+  it("refuses a request whose verified token and signed user header disagree", async () => {
     let actorId: string | undefined;
     const app = new Hono();
     app.use("*", async (c, next) => {
@@ -240,7 +246,7 @@ describe("capability idempotency", () => {
       ),
       { get: async () => ({ publishableKey: "public-key" }) } as never,
       createFakeIdempotency(),
-      { isExtensionInstalled: async () => true },
+      { isExtensionInstalled: async () => true, membership: async () => true },
     );
 
     const response = await app.request("/commerce.checkout", {
@@ -250,14 +256,16 @@ describe("capability idempotency", () => {
         Authorization: `Bearer ${jwt("verified-account")}`,
         "x-org-id": "org-1",
         "x-user-id": "spoofed-header-user",
-        "x-test-verified-user": "verified-account",
+        "x-test-verified-user": "spoofed-header-user",
         "Idempotency-Key": "identity-check",
       },
       body: JSON.stringify({ input: { value: 1 } }),
     });
 
-    expect(response.status).toBe(200);
-    expect(actorId).toBe("verified-account");
+    // The token subject and the signed edge actor must agree; choosing one silently is how a
+    // spoofed header becomes an identity. Neither is used, and the handler never runs.
+    expect(response.status).toBe(401);
+    expect(actorId).toBeUndefined();
   });
 
   it("executes repeated queries fresh without requiring or claiming an idempotency key", async () => {
@@ -394,6 +402,7 @@ describe("capability idempotency", () => {
 
   it("checks resource authorization before a stored command result can replay", async () => {
     const idempotency = createFakeIdempotency();
+    const claim = vi.spyOn(idempotency, "claim");
     const authorize = vi.fn(async () => false);
     const handler = vi.fn(async () => ({ ok: true }));
     const app = createPolicyApp(
@@ -421,8 +430,137 @@ describe("capability idempotency", () => {
       },
       body: JSON.stringify({ input: { orderId: "not-an-order" } }),
     });
-    expect(response.status).toBe(404);
+    expect(response.status).toBe(403);
     expect(authorize).toHaveBeenCalled();
+    expect(handler).not.toHaveBeenCalled();
+    expect(claim).not.toHaveBeenCalled();
+  });
+
+  it("never claims an idempotency key for a command denied by permission", async () => {
+    const idempotency = createFakeIdempotency();
+    const claim = vi.spyOn(idempotency, "claim");
+    const handler = vi.fn(async () => ({ ok: true }));
+    const app = createPolicyApp(
+      createCapabilityRegistry(
+        capabilityEntries({
+          "commerce.orders.cancel": {
+            handler,
+            kind: "command",
+            permission: COMMERCE_PERMISSION_KEYS.ORDERS_MANAGE,
+            extension: "commerce",
+          },
+        }),
+      ),
+      { isExtensionInstalled: async () => true },
+      idempotency,
+    );
+    const response = await app.request("/commerce.orders.cancel", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${jwt("customer-1", "customer")}`,
+        "x-test-verified-user": "customer-1",
+        "content-type": "application/json",
+        "Idempotency-Key": "denied-before-claim",
+      },
+      body: JSON.stringify({ input: { orderId: "order-1" } }),
+    });
+    expect(response.status).toBe(403);
+    expect(handler).not.toHaveBeenCalled();
+    expect(claim).not.toHaveBeenCalled();
+  });
+
+  it("requires the Idempotency-Key header for a command instead of falling back to the request id", async () => {
+    const idempotency = createFakeIdempotency();
+    const claim = vi.spyOn(idempotency, "claim");
+    const handler = vi.fn(async () => ({ ok: true }));
+    const app = createPolicyApp(
+      createCapabilityRegistry(
+        capabilityEntries({
+          "forms.upload.ticket": {
+            handler,
+            kind: "command",
+            permission: PERMISSIONS.STOREFRONT_VIEW,
+          },
+        }),
+      ),
+      { isExtensionInstalled: async () => true },
+      idempotency,
+    );
+    const response = await app.request("/forms.upload.ticket", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${jwt("admin-1")}`,
+        "x-test-verified-user": "admin-1",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ input: { formId: "f" } }),
+    });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: "Idempotency-Key is required" });
+    expect(handler).not.toHaveBeenCalled();
+    expect(claim).not.toHaveBeenCalled();
+  });
+
+  it("refuses a token whose actor is not a member of the resolved organization", async () => {
+    const handler = vi.fn(async () => ({ ok: true }));
+    const app = createPolicyApp(
+      createCapabilityRegistry(
+        capabilityEntries({
+          "commerce.orders.cancel": {
+            handler,
+            kind: "command",
+            permission: COMMERCE_PERMISSION_KEYS.ORDERS_MANAGE,
+            extension: "commerce",
+          },
+        }),
+      ),
+      {
+        isExtensionInstalled: async () => true,
+        membership: async (orgId, actorId) => orgId === "org-a" && actorId === "admin-1",
+      },
+      createFakeIdempotency(),
+    );
+    const response = await app.request("/commerce.orders.cancel", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${jwt("admin-1")}`,
+        "x-test-verified-user": "admin-1",
+        "x-test-org": "org-b",
+        "content-type": "application/json",
+        "Idempotency-Key": "cross-tenant",
+      },
+      body: JSON.stringify({ input: { orderId: "order-1" } }),
+    });
+    expect(response.status).toBe(403);
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it("refuses a request whose token subject and signed edge actor disagree", async () => {
+    const handler = vi.fn(async () => ({ ok: true }));
+    const app = createPolicyApp(
+      createCapabilityRegistry(
+        capabilityEntries({
+          "commerce.orders.get": {
+            handler,
+            kind: "query",
+            permission: COMMERCE_PERMISSION_KEYS.ORDERS_VIEW,
+            extension: "commerce",
+          },
+        }),
+      ),
+      { isExtensionInstalled: async () => true },
+    );
+    const response = await app.request("/commerce.orders.get", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${jwt("admin-1")}`,
+        "x-test-verified-user": "someone-else",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ input: { orderId: "order-1" } }),
+    });
+    expect(response.status).toBe(401);
+    expect(await response.json()).toMatchObject({ error: "Identity mismatch" });
     expect(handler).not.toHaveBeenCalled();
   });
 

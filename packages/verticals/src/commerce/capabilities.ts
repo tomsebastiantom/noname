@@ -31,6 +31,7 @@ import {
   type CapabilityDescriptor,
   type CapabilityHandler,
   capabilityDescriptor,
+  capabilityToolDescriptor,
   PERMISSIONS,
 } from "./types";
 
@@ -301,37 +302,76 @@ export function createCommerceContribution(deps: CommerceContributionDeps): Vert
       handlers["commerce.checkout"],
       "command",
       PERMISSIONS.STOREFRONT_VIEW,
-      { extension, publicAccess: "publishable-key", authorize: authorizeCheckout },
+      {
+        extension,
+        publicAccess: "publishable-key",
+        authorize: authorizeCheckout,
+        tool: capabilityToolDescriptor(
+          "Reserve the caller's cart and create a provider checkout session; returns the redirect URL.",
+          checkoutInput,
+        ),
+      },
     ),
     "commerce.orders.search": capabilityDescriptor(
       handlers["commerce.orders.search"],
       "query",
       COMMERCE_PERMISSION_KEYS.ORDERS_VIEW,
-      { extension },
+      {
+        extension,
+        tool: capabilityToolDescriptor(
+          "Search placed orders for the current organization.",
+          orderSearchInput,
+        ),
+      },
     ),
     "commerce.orders.get": capabilityDescriptor(
       handlers["commerce.orders.get"],
       "query",
       COMMERCE_PERMISSION_KEYS.ORDERS_VIEW,
-      { extension, authorize: authorizeOrder },
+      {
+        extension,
+        authorize: authorizeOrder,
+        tool: capabilityToolDescriptor("Read one order with its evidence trail.", orderDetailInput),
+      },
     ),
     "commerce.orders.cancel": capabilityDescriptor(
       handlers["commerce.orders.cancel"],
       "command",
       COMMERCE_PERMISSION_KEYS.ORDERS_MANAGE,
-      { extension, authorize: authorizeOrder },
+      {
+        extension,
+        authorize: authorizeOrder,
+        tool: capabilityToolDescriptor(
+          "Cancel a paid order at its current revision.",
+          cancelOrderInput,
+        ),
+      },
     ),
     "commerce.orders.fulfill": capabilityDescriptor(
       handlers["commerce.orders.fulfill"],
       "command",
       COMMERCE_PERMISSION_KEYS.ORDERS_MANAGE,
-      { extension, authorize: authorizeOrder },
+      {
+        extension,
+        authorize: authorizeOrder,
+        tool: capabilityToolDescriptor(
+          "Mark a paid order fulfilled, optionally with a carrier and tracking number.",
+          fulfillOrderInput,
+        ),
+      },
     ),
     "commerce.orders.refund": capabilityDescriptor(
       handlers["commerce.orders.refund"],
       "command",
       COMMERCE_PERMISSION_KEYS.ORDERS_MANAGE,
-      { extension, authorize: authorizeOrder },
+      {
+        extension,
+        authorize: authorizeOrder,
+        tool: capabilityToolDescriptor(
+          "Refund a paid order; the provider confirms asynchronously, so the order can stay refund_pending.",
+          refundOrderInput,
+        ),
+      },
     ),
     "commerce.inventory.reserve": capabilityDescriptor(
       handlers["commerce.inventory.reserve"],
@@ -340,11 +380,18 @@ export function createCommerceContribution(deps: CommerceContributionDeps): Vert
       {
         extension,
         authorize: async (rawInput: unknown, context: CapabilityContext) => {
-          const parsed = z.object({ itemId: z.string() }).safeParse(rawInput);
+          // The gate only needs the identifier it looks up: parsing the full input here made a
+          // `{itemId}`-only reserve fail as 404 before the handler could answer the missing
+          // `quantity` as the 400 it is.
+          const parsed = inventoryReserveInput.pick({ itemId: true }).safeParse(rawInput);
           if (!parsed.success) return false;
           const instance = await deps.machines.getInstance(context.orgId, parsed.data.itemId);
           return !!instance && instance.machineName === "inventory_reservation";
         },
+        tool: capabilityToolDescriptor(
+          "Reserve stock for an inventory item.",
+          inventoryReserveInput,
+        ),
       },
     ),
     "commerce.inventory.release": capabilityDescriptor(
@@ -354,7 +401,7 @@ export function createCommerceContribution(deps: CommerceContributionDeps): Vert
       {
         extension,
         authorize: async (rawInput: unknown, context: CapabilityContext) => {
-          const parsed = z.object({ reservationId: z.string() }).safeParse(rawInput);
+          const parsed = inventoryReleaseInput.pick({ reservationId: true }).safeParse(rawInput);
           if (!parsed.success) return false;
           const instance = await deps.machines.getInstance(
             context.orgId,
@@ -362,6 +409,10 @@ export function createCommerceContribution(deps: CommerceContributionDeps): Vert
           );
           return !!instance && instance.machineName === "inventory_reservation";
         },
+        tool: capabilityToolDescriptor(
+          "Release a stock reservation back to the item.",
+          inventoryReleaseInput,
+        ),
       },
     ),
   };
@@ -717,6 +768,20 @@ const refundOrderInput = z.object({
   expectedRevision: z.number().int().min(1),
   amountMinor: z.number().int().min(0).optional(),
   reason: z.string().trim().max(500).optional(),
+});
+/**
+ * Inventory inputs are declared once: the authorize gate and the handler both parse this object,
+ * and the MCP tool schema is generated from it (F3), so the three cannot disagree.
+ */
+const inventoryReserveInput = z.object({
+  itemId: z.string(),
+  quantity: z.number().int().min(1),
+  orderId: z.string().optional(),
+  reservationReference: z.string().optional(),
+});
+const inventoryReleaseInput = z.object({
+  reservationId: z.string(),
+  reason: z.string().optional(),
 });
 
 type OrderSnapshot = {
@@ -1257,14 +1322,7 @@ export function createCommerceCapabilities(deps: {
       return toOrderSummary(pending);
     },
     "commerce.inventory.reserve": async (rawInput, context) => {
-      const input = z
-        .object({
-          itemId: z.string(),
-          quantity: z.number().int().min(1),
-          orderId: z.string().optional(),
-          reservationReference: z.string().optional(),
-        })
-        .parse(rawInput);
+      const input = inventoryReserveInput.parse(rawInput);
       const instance = await deps.machines.getInstance(context.orgId, input.itemId);
       if (instance?.machineName !== "inventory_reservation") {
         throw new Error("Inventory item not found");
@@ -1292,12 +1350,7 @@ export function createCommerceCapabilities(deps: {
       throw new Error("Inventory reservation failed");
     },
     "commerce.inventory.release": async (rawInput, context) => {
-      const input = z
-        .object({
-          reservationId: z.string(),
-          reason: z.string().optional(),
-        })
-        .parse(rawInput);
+      const input = inventoryReleaseInput.parse(rawInput);
       const instance = await deps.machines.getInstance(context.orgId, input.reservationId);
       if (instance?.machineName !== "inventory_reservation") {
         throw new Error("Inventory reservation not found");

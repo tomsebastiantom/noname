@@ -5,4 +5,5 @@ export * from "./demo-order-evidence";
 export * from "./manifest";
 export * from "./money";
 export * from "./order-projection";
-export type { CapabilityContext } from "./types";
+export type { CapabilityContext, CapabilityToolDescriptor } from "./types";
+export { capabilityToolDescriptor } from "./types";
