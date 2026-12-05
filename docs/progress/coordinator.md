@@ -74,7 +74,10 @@
   commerce owner/guest branches differ), version negotiation over-claims 2025-11-25/2025-03-26. **Fix round in flight.**
   **Standards adds:** the silent-catch ratchet is red (3 bare catches), audit parity is false through the real edge
   (public routes sign an empty `x-user-id`), and pre-identity denials are an unthrottled write into the tamper-evident
-  chain.
+  chain. **Round 2 done `09017fe4`** (full server 2399 passed): identity resolved once + org membership (cross-tenant
+  403, disagreement 401), Idempotency-Key restored for commands, one actor resolver/parity, one MCP revision, silent
+  catches reported, pre-identity denials counted not chained, 403/-32002 + 409/-32009 + 503/-32003, anonymous `_meta`
+  keys, neutral descriptor, full-origin check, trailing slash. **Final verification running.**
 
 ## Next
 
