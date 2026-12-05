@@ -45,7 +45,10 @@
   apply calls the same human services with the reviewer gate, the human permission and a `WriteAudit`; 8-agent
   catalogue with per-agent draft-kind enforcement. F2 kill switches (migration 0052) — tenant and per-agent, checked
   before enqueue **and** worker claim, unreadable = stop, every flip/block audited. Handoff: four deps inside
-  `createAgentDomain`. **Standards + Spec/DDD review running.**
+  `createAgentDomain`. **Spec/DDD found 5 P1s:** force can steal an in-flight apply claim (two live writes); draft
+  transitions are read-check-write, not CAS; the F1 walk cannot pass (a parked run is marked `failed` and resume never
+  enqueues — pre-existing but on the walked path); the catalogue tool allowlist is inert (`nango_trigger` reachable
+  unapproved); and four apply kinds are 503 until the wiring. **Fix round in flight.**
 - **L7 returned** (`4931769c`, 156 tests): workflow admin surface — list/detail, step-list builder derived from the
   server's `GET /capabilities` JSON Schema, inline verdict from `POST /validate` (tagged to the draft revision),
   audience picker with the runner's switch scope, template preview of the `notify()` input, and run history with
