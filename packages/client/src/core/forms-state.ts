@@ -1,3 +1,4 @@
+import type { RenderCaptureSettingsDto } from "@noname/contracts";
 import type { FormDefinition, FormFieldError } from "@noname/documents";
 
 /**
@@ -16,6 +17,8 @@ export const FORM_STATE = {
 export const FORM_CONTROL_KEYS = {
   honeypot: "__hp",
   clientKey: "__clientKey",
+  /** The captcha widget's token (a control key: never an answer, stripped by the server). */
+  captcha: "__captcha",
 } as const;
 
 export interface FormRenderState {
@@ -23,6 +26,11 @@ export interface FormRenderState {
   formId?: string;
   version?: number;
   definition?: FormDefinition;
+  /**
+   * What the published form asked the renderer to do beyond the fields: the partial-capture notice (and its
+   * retention) and the captcha the visitor must solve. Dropping this was how a form captured silently.
+   */
+  capture?: RenderCaptureSettingsDto;
   message?: string;
 }
 
@@ -35,6 +43,17 @@ export interface FormSubmitState {
   ending?: string | null;
   /** The server's computed values; the renderer's live figures are a preview of these. */
   computed?: Record<string, number>;
+  /**
+   * The checkout the server created, when the form has a price. `redirectUrl` is where the visitor pays; without it
+   * a paid submit is a dead end (RFC-FORM-003 §3.3).
+   */
+  payment?: {
+    provider: string | null;
+    checkoutId: string | null;
+    amountMinor: number;
+    currency: string;
+    redirectUrl: string | null;
+  };
   /** Set when the refusal is recoverable by reloading (a stale branch), so the block can say so plainly. */
   reloadRequired?: boolean;
 }

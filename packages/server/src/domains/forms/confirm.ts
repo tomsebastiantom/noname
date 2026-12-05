@@ -124,7 +124,21 @@ export function createFormConsentService(deps: {
   }
 
   function emailOf(row: SubmissionDTO, definition: FormDefinition): string | null {
-    return identifyingAnswer(definition, row.data).email ?? null;
+    return identifyingAnswer(definition, row.data).email?.trim() ?? null;
+  }
+
+  /**
+   * The row's definition, for the two landing actions.
+   *
+   * They used to read `row.data.email` by name — wrong for any form whose address field is `work_email`, `contact`
+   * or localised: the confirmation mail was sent (that path used `identifyingAnswer`) and then the confirmation
+   * could never grant consent, and opt-out threw "no address". That is a compliance defect, not a naming
+   * preference, so all three paths now resolve the same way.
+   */
+  async function definitionOf(row: SubmissionDTO): Promise<FormDefinition | null> {
+    if (!deps.forms) return null;
+    const snapshot = await deps.forms.resolveVersion(row.orgId, row.formId, row.formVersion);
+    return snapshot?.definition ?? null;
   }
 
   return {
@@ -159,11 +173,16 @@ export function createFormConsentService(deps: {
       if (!deps.notifier) return { sent: false, reason: "no_notifier" };
       const row = await deps.submissions.findByClientKey(orgId, input.formId, input.clientKey);
       if (row?.status !== "partial") return { sent: false, reason: "no_partial" };
-      const email = typeof row.data.email === "string" ? row.data.email.trim() : "";
-      if (!email) return { sent: false, reason: "no_address" };
       const snapshot = deps.forms
         ? await deps.forms.resolveVersion(orgId, row.formId, row.formVersion)
         : null;
+      // The same extraction as the confirmation: any identifying field type, never a key named `email`.
+      const email = snapshot
+        ? (identifyingAnswer(snapshot.definition, row.data).email?.trim() ?? "")
+        : typeof row.data.email === "string"
+          ? row.data.email.trim()
+          : "";
+      if (!email) return { sent: false, reason: "no_address" };
       const token = signCaptureToken(
         {
           kind: "resume",
@@ -172,7 +191,13 @@ export function createFormConsentService(deps: {
           submissionId: row.id,
           ...(row.clientKey === null ? {} : { clientKey: row.clientKey }),
         },
-        { now: now() },
+        {
+          now: now(),
+          // The per-form window is honoured; the constant is the default when the operator did not set one.
+          ...(snapshot?.definition.settings?.resumeTtlDays
+            ? { ttlSeconds: snapshot.definition.settings.resumeTtlDays * 24 * 60 * 60 }
+            : {}),
+        },
       );
       await deps.notifier.notify(orgId, {
         trigger: "form-resume",
@@ -204,7 +229,12 @@ export function createFormConsentService(deps: {
         };
 
       let contactConfirmed = false;
-      const email = typeof row.data.email === "string" ? row.data.email : null;
+      const definition = await definitionOf(row);
+      const email = definition
+        ? identifyingAnswer(definition, row.data).email?.trim()
+        : typeof row.data.email === "string"
+          ? row.data.email.trim()
+          : null;
       if (deps.contact?.grantMarketingConsent && email) {
         const contact = await deps.contact.findByEmail(orgId, email);
         if (contact) {
@@ -226,7 +256,12 @@ export function createFormConsentService(deps: {
       if (payload.orgId !== orgId) throw new NotFoundError("Submission", payload.submissionId);
       const row = await loadRow(orgId, payload.submissionId);
 
-      const email = typeof row.data.email === "string" ? row.data.email.trim() : "";
+      const definition = await definitionOf(row);
+      const email = definition
+        ? (identifyingAnswer(definition, row.data).email?.trim() ?? "")
+        : typeof row.data.email === "string"
+          ? row.data.email.trim()
+          : "";
       if (!email)
         throw new ValidationError("token", "this submission has no address to unsubscribe");
       const address = email.toLowerCase();

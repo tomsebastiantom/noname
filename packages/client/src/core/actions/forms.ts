@@ -1,6 +1,11 @@
 import { formatApiError } from "../../lib/api";
 import { FormSubmissionError, renderPublicForm, submitPublicForm } from "../forms-api";
-import { FORM_STATE, type FormRenderState, type FormSubmitState } from "../forms-state";
+import {
+  FORM_CONTROL_KEYS,
+  FORM_STATE,
+  type FormRenderState,
+  type FormSubmitState,
+} from "../forms-state";
 import type { CatalogActionHandler } from "./types";
 
 /** Load a published form definition for `FormBlock` (anonymous, publishable key). */
@@ -31,6 +36,9 @@ const loadPublicForm: CatalogActionHandler = async (params, setState) => {
       formId: result.form.formId,
       version: result.form.version,
       definition: result.form.definition,
+      // The capture settings travel with the render: the notice (and its retention) and the captcha. Dropping them
+      // is how the first version captured partial answers without ever telling the visitor.
+      capture: result.capture,
     } satisfies FormRenderState);
     // A fresh render starts from empty answers and a clean status.
     setState(FORM_STATE.answers, {});
@@ -59,6 +67,12 @@ const submitForm: CatalogActionHandler = async (params, setState, state) => {
   };
   const answers = (state.form ?? {}) as Record<string, unknown>;
   const clientKey = control?.clientKey ?? `k-${Date.now()}`;
+  // The captcha widget's token rides in form state (it is a control key, stripped by the server); a form that
+  // requires a captcha and gets no token is refused by the stack rather than silently accepted.
+  const captchaToken =
+    typeof answers[FORM_CONTROL_KEYS.captcha] === "string"
+      ? (answers[FORM_CONTROL_KEYS.captcha] as string)
+      : undefined;
 
   if (!formId || typeof formVersion !== "number" || !control) {
     setState(FORM_STATE.status, {
@@ -75,16 +89,22 @@ const submitForm: CatalogActionHandler = async (params, setState, state) => {
       formVersion,
       answers,
       slug,
-      control: { ...control, clientKey },
+      control: {
+        ...control,
+        clientKey,
+        ...(captchaToken === undefined ? {} : { captchaToken }),
+      },
       meta: submissionMeta(),
     });
     // The server's ending and computed values are authoritative: the renderer shows these, not its own preview
-    // (RFC-FORM-002 §4.1 — if they disagree, the server wins and the visitor sees the server's figure).
+    // (RFC-FORM-002 §4.1 — if they disagree, the server wins and the visitor sees the server's figure). The payment
+    // block travels too: a paid submit without its redirect is a dead end.
     setState(FORM_STATE.status, {
       status: "success",
       submissionId: result.submissionId,
       ending: result.ending,
       computed: result.computed,
+      ...(result.payment === undefined ? {} : { payment: result.payment }),
     } satisfies FormSubmitState);
   } catch (err) {
     // A stale branch is recoverable by reloading, and the visitor cannot fix it field by field.

@@ -51,9 +51,12 @@ async function setup(options: { checkout?: FormCheckoutPort | undefined } = {}) 
   const created = await forms.create(ORG, { title: "Retreat", fields: paidFields });
   const published = await forms.publish(ORG, created.id);
   const repo = memorySubmissions();
+  const emitted: Array<{ event: string; payload: unknown }> = [];
   const payments = createFormPaymentsService({
     ...(checkout ? { checkout } : {}),
     submissions: repo,
+    forms,
+    emit: (event, payload) => emitted.push({ event, payload }),
   });
   const submissions = createFormSubmissionsService({
     forms,
@@ -68,6 +71,7 @@ async function setup(options: { checkout?: FormCheckoutPort | undefined } = {}) 
     payments,
     submissions,
     checkout,
+    emitted,
   };
 }
 
@@ -306,5 +310,119 @@ describe("FieldPayment — money is a checkout reference", () => {
     expect(
       (await submissions.list(ORG, { formId })).items.filter((row) => row.clientKey === "pay-9"),
     ).toHaveLength(1);
+  });
+});
+
+describe("settlement is not a flip: retries, refunds and the stored answer", () => {
+  async function paid() {
+    const ctx = await setup();
+    const submitted = await ctx.submissions.submit(
+      ORG,
+      { formId: ctx.formId, formVersion: ctx.version, answers, control: control("s1") },
+      { idempotencyKey: "s1" },
+    );
+    const checkoutId = submitted.payment?.checkoutId ?? "";
+    const settled = await ctx.payments.settle({
+      orgId: ORG,
+      checkoutId,
+      provider: "stripe",
+      state: "paid",
+      amountMinor: 2500,
+      currency: "USD",
+    });
+    return { ...ctx, checkoutId, settled, submitted };
+  }
+
+  it("does not create a second checkout and does not un-pay a row on a retried submit", async () => {
+    const { submissions, formId, version, repo, checkout, payments, forms } = await paid();
+    const sessionsBefore = checkout?.sessions.length ?? 0;
+
+    // The browser retries the same client key after paying (a refresh, a double click).
+    const retry = await submissions.submit(
+      ORG,
+      { formId, formVersion: version, answers, control: control("s1") },
+      { idempotencyKey: "s1" },
+    );
+
+    expect(repo.rows[0]?.status).toBe("paid");
+    expect(repo.rows[0]?.payment?.paidAt).toBeInstanceOf(Date);
+    expect(retry.payment?.redirectUrl).toBeNull();
+    // No second session: the row already has one.
+    expect(checkout?.sessions.length).toBe(sessionsBefore);
+    void payments;
+    void forms;
+  });
+
+  it("keeps `paid_at` when a refund settles the row", async () => {
+    const { payments, checkoutId, repo } = await paid();
+    const paidAt = repo.rows[0]?.payment?.paidAt;
+    expect(paidAt).toBeInstanceOf(Date);
+
+    await payments.settle({
+      orgId: ORG,
+      checkoutId,
+      provider: "stripe",
+      state: "refunded",
+      amountMinor: 2500,
+      currency: "USD",
+    });
+    // A refund is not a new payment: the instant the money arrived stays, and the row is not un-submitted.
+    expect(repo.rows[0]?.payment?.paidAt?.getTime()).toBe(paidAt?.getTime());
+    expect(repo.rows[0]?.payment?.state).toBe("refunded");
+    expect(repo.rows[0]?.status).toBe("paid");
+  });
+
+  it("patches the stored answer so the admin and the CSV agree with the columns", async () => {
+    const { repo } = await paid();
+    const stored = repo.rows[0]?.data.deposit as Record<string, unknown>;
+    expect(stored.state).toBe("paid");
+    expect(stored.checkoutId).toBe("cs_1");
+    // Still no card data, and the amount is the frozen one.
+    expect(Object.keys(stored).sort()).toEqual([
+      "amountMinor",
+      "checkoutId",
+      "currency",
+      "provider",
+      "state",
+    ]);
+    expect(stored.amountMinor).toBe(2500);
+  });
+
+  it("emits forms.payment_settled once per settlement", async () => {
+    const { payments, checkoutId, emitted } = await paid();
+    expect(emitted.map((entry) => entry.event)).toContain("forms.payment_settled");
+    // A replayed webhook does not emit again: it returned the stored row unchanged.
+    const replay = await payments.settle({
+      orgId: ORG,
+      checkoutId,
+      provider: "stripe",
+      state: "paid",
+      amountMinor: 2500,
+      currency: "USD",
+    });
+    expect(replay?.status).toBe("paid");
+    expect(emitted.filter((entry) => entry.event === "forms.payment_settled")).toHaveLength(1);
+  });
+
+  it("refuses to attach a checkout to a settled row", async () => {
+    const { repo } = await paid();
+    const row = repo.rows[0]!;
+    const attached = await repo.attachPayment(
+      ORG,
+      row.id,
+      {
+        provider: "stripe",
+        checkoutId: "cs_late",
+        amountMinor: 2500,
+        currency: "USD",
+        state: "awaiting_payment",
+        paidAt: null,
+        redirectUrl: null,
+      },
+      "awaiting_payment",
+    );
+    // Conditional on `payment_state IS NULL OR = 'awaiting_payment'`: the paid row is untouched.
+    expect(attached?.status).toBe("paid");
+    expect(repo.rows[0]?.payment?.checkoutId).toBe("cs_1");
   });
 });

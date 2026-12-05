@@ -19,7 +19,7 @@ const CONFIG: R2Config = {
 /**
  * An **independent** verifier: it rebuilds the canonical request from the URL alone, the way S3 does, and
  * compares the signature. If the presigner encodes, sorts or scopes anything differently from the request a
- * browser would make, this disagrees â€” which is the failure mode that matters (a signature mismatch on every
+ * browser would make, this disagrees - which is the failure mode that matters (a signature mismatch on every
  * download).
  */
 function verifyPresignedUrl(
@@ -151,9 +151,9 @@ describe("presignS3Get", () => {
       ttlSeconds: 60,
       now: mintedAt,
     });
-    // Still valid inside the windowâ€¦
+    // Still valid inside the window...
     expect(verifyPresignedUrl(presigned.url, new Date("2026-12-04T11:00:59.000Z")).ok).toBe(true);
-    // â€¦and rejected one second after it, without any revocation call.
+    // ...and rejected one second after it, without any revocation call.
     expect(verifyPresignedUrl(presigned.url, new Date("2026-12-04T11:01:01.000Z"))).toEqual({
       ok: false,
       reason: "expired",
@@ -197,6 +197,8 @@ describe("presignS3Put — the upload ticket's one-shot write", () => {
     "content-length": "2048",
     "content-type": "image/png",
     "x-amz-meta-sha256": "a".repeat(64),
+    // base64 of the 0xaa byte repeated 32 times: the header the bucket verifies the body against.
+    "x-amz-checksum-sha256": Buffer.alloc(32, 0xaa).toString("base64"),
   };
 
   it("signs the size, the type and the declared digest into the URL", () => {
@@ -214,7 +216,7 @@ describe("presignS3Put — the upload ticket's one-shot write", () => {
     const parsed = new URL(presigned.url);
     // Every header the browser must send is named as signed, sorted the way SigV4 requires.
     expect(parsed.searchParams.get("X-Amz-SignedHeaders")).toBe(
-      "content-length;content-type;host;x-amz-meta-sha256",
+      "content-length;content-type;host;x-amz-checksum-sha256;x-amz-meta-sha256",
     );
     expect(verifyPresignedUrl(presigned.url, now, { method: "PUT", headers }).ok).toBe(true);
     expect(presigned.expiresAt).toBe("2026-12-05T12:05:00.000Z");

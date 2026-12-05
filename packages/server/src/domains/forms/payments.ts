@@ -5,7 +5,13 @@ import {
   ServiceUnavailableError,
 } from "../../kernel/errors/domain-error";
 import { noteSwallowed } from "../../platform/swallowed";
-import type { FormSubmissionsRepository, SubmissionDTO, SubmissionPayment } from "./ports";
+import { FormEvents } from "./events";
+import type {
+  FormSubmissionsRepository,
+  FormsService,
+  SubmissionDTO,
+  SubmissionPayment,
+} from "./ports";
 
 /**
  * Money in a form without a second gateway (RFC-FORM-003 §3.3 / D2).
@@ -16,10 +22,14 @@ import type { FormSubmissionsRepository, SubmissionDTO, SubmissionPayment } from
  *
  * Two rules are enforced here rather than documented:
  *
- * - **The amount is computed from the frozen form version**, never from a request body. A form whose price came
- *   from the payload would let a stranger decide what to pay.
- * - **No card data exists in this domain.** The reference is `{provider, checkoutId, amountMinor, currency, state}`;
- *   there is no field for a card number and no proxy that would accept one.
+ * - **The amount is computed from the frozen form version**, never from a request body.
+ * - **No card data exists in this domain.** The reference is `{provider, checkoutId, amountMinor, currency, state}`.
+ *
+ * Settlement has two failure modes the first version had:
+ *
+ * - a browser retry re-attached `awaiting_payment` to a **paid** row (losing `paid_at` and the answer state). The
+ *   service now drives from the row it got back and only creates a checkout when the row has none;
+ * - a refund nulled `paid_at`. A refund is not a new payment: the instant the money arrived stays.
  */
 
 export interface CheckoutSessionInput {
@@ -43,9 +53,9 @@ export interface CheckoutSession {
 }
 
 /**
- * The checkout port. Implemented in the composition root by `commerce.checkout`'s server-side session creator; this
- * domain never imports commerce's service (the dependency would be a layering break, and L2's read-port rule is the
- * same one).
+ * The checkout port. Implemented by `adapters/integration-checkout.ts` over the integration layer's
+ * `checkout.create` operation (the same provider binding commerce uses), so the form does not import commerce's
+ * service and there is still one provider integration path.
  */
 export interface FormCheckoutPort {
   /** Is this tenant able to take money at all? The publish gate asks before a paid form goes live. */
@@ -56,13 +66,18 @@ export interface FormCheckoutPort {
 export interface FormPaymentsService {
   /** The amount and currency the frozen contract charges, or null when the form has no payment field. */
   priceOf(definition: FormDefinition): { amountMinor: number; currency: string } | null;
-  /** Creates the checkout for a row that already exists, and records the reference on it. */
+  /**
+   * Creates the checkout for a row that already exists **and has no checkout yet**, and records the reference on
+   * it. Returns null when there is nothing to do (no price, or a row that is already settled/awaiting).
+   */
   createForSubmission(input: {
     orgId: string;
     formId: string;
     formVersion: number;
     submissionId: string;
     definition: FormDefinition;
+    /** The row as stored; drives the "already has a checkout" decision instead of rebuilding one. */
+    row?: SubmissionDTO | null;
     idempotencyKey: string;
     successUrl?: string;
     cancelUrl?: string;
@@ -86,6 +101,10 @@ export interface FormPaymentsService {
 export interface FormPaymentsDeps {
   checkout?: FormCheckoutPort;
   submissions: Pick<FormSubmissionsRepository, "findByCheckoutId" | "settlePayment">;
+  /** Resolves the frozen definition so a settlement can patch the stored answer, not only the columns. */
+  forms?: Pick<FormsService, "resolveVersion">;
+  /** Publishes `forms.payment_settled` once a settlement changed the row. */
+  emit?: (event: string, payload: unknown) => void;
   now?: () => Date;
 }
 
@@ -123,7 +142,6 @@ export function createFormPaymentsService(deps: FormPaymentsDeps): FormPaymentsS
       currency = price.currency;
       amountMinor += price.amountMinor;
     }
-    // `currency` is set whenever there is at least one payment field with a price.
     return { amountMinor, currency: currency ?? "" };
   }
 
@@ -136,6 +154,16 @@ export function createFormPaymentsService(deps: FormPaymentsDeps): FormPaymentsS
       if (!deps.checkout) {
         throw new ServiceUnavailableError(PAYMENT_UNAVAILABLE_MESSAGE);
       }
+      // Drive from the stored row: a retried submit of a paid row must not create a second session, and a row that
+      // already has a checkout returns the reference it holds.
+      const current = input.row?.payment ?? null;
+      if (current?.state === "paid") return null;
+      if (current?.checkoutId) {
+        return {
+          payment: current,
+          redirectUrl: (current as SubmissionPayment & { redirectUrl?: string }).redirectUrl ?? "",
+        };
+      }
       const pending: SubmissionPayment = {
         provider: null,
         checkoutId: null,
@@ -143,6 +171,7 @@ export function createFormPaymentsService(deps: FormPaymentsDeps): FormPaymentsS
         currency: price.currency,
         state: "awaiting_payment",
         paidAt: null,
+        redirectUrl: null,
       };
       let session: CheckoutSession;
       try {
@@ -197,15 +226,69 @@ export function createFormPaymentsService(deps: FormPaymentsDeps): FormPaymentsS
       }
       // A row already settled `paid` stays paid: a late `failed` from a retried webhook must not un-pay it.
       if (stored?.state === "paid" && input.state !== "refunded") return row;
-      return deps.submissions.settlePayment(input.orgId, row.id, {
-        state: input.state,
-        provider: input.provider,
-        checkoutId: input.checkoutId,
-        paidAt: input.state === "paid" ? (input.paidAt ?? now()) : null,
-        ...(input.meta === undefined ? {} : { meta: input.meta }),
-      });
+
+      // The stored answer must agree with the columns, or the admin detail and the CSV show "awaiting_payment"
+      // beside a paid row. The patch is built from the frozen definition, not from key guessing.
+      const dataPatch = await answerPatch(deps, row, input);
+      const settled = await deps.submissions.settlePayment(
+        input.orgId,
+        row.id,
+        {
+          state: input.state,
+          provider: input.provider,
+          checkoutId: input.checkoutId,
+          // Only a paid event carries the instant; a refund keeps the original.
+          paidAt: input.state === "paid" ? (input.paidAt ?? now()) : null,
+          ...(input.meta === undefined ? {} : { meta: input.meta }),
+        },
+        dataPatch,
+      );
+      if (settled && deps.emit) {
+        deps.emit(FormEvents.PAYMENT_SETTLED, {
+          orgId: input.orgId,
+          formId: settled.formId,
+          submissionId: settled.id,
+          checkoutId: input.checkoutId,
+          provider: input.provider,
+          state: input.state,
+        });
+      }
+      return settled;
     },
   };
+}
+
+/** The payment answers on the row, updated to the settled state (one per payment field of the frozen revision). */
+async function answerPatch(
+  deps: FormPaymentsDeps,
+  row: SubmissionDTO,
+  settlement: { state: "paid" | "failed" | "refunded"; provider: string; checkoutId: string },
+): Promise<Record<string, unknown> | undefined> {
+  if (!deps.forms) return undefined;
+  const snapshot = await deps.forms.resolveVersion(row.orgId, row.formId, row.formVersion);
+  if (!snapshot) return undefined;
+  const keys = snapshot.definition.fields
+    .filter((field) => field.type === "payment")
+    .map((field) => field.key);
+  if (keys.length === 0) return undefined;
+  const existing = paymentAnswer(
+    row.payment ?? {
+      provider: settlement.provider,
+      checkoutId: settlement.checkoutId,
+      amountMinor: null,
+      currency: null,
+      state: settlement.state,
+      paidAt: null,
+      redirectUrl: null,
+    },
+  );
+  const answer: FormPaymentAnswer = {
+    ...existing,
+    provider: settlement.provider,
+    checkoutId: settlement.checkoutId,
+    state: settlement.state,
+  };
+  return Object.fromEntries(keys.map((key) => [key, answer]));
 }
 
 /** The stored answer for a payment field (never accepted from a request — RFC-FORM-003 §3.3). */

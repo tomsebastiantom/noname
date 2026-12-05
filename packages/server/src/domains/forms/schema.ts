@@ -56,6 +56,8 @@ export const formSubmissions = pgTable(
     paymentCurrency: text("payment_currency"),
     /** awaiting_payment | paid | failed | refunded */
     paymentState: text("payment_state"),
+    /** Where the visitor was told to pay. Kept so a retried submit can send them back instead of a dead end. */
+    paymentRedirectUrl: text("payment_redirect_url"),
     paidAt: timestamp("paid_at"),
     /**
      * Double opt-in (RFC-FORM-003 §3.5): when the confirmation mail went out, and when the signed token came back.
@@ -125,6 +127,12 @@ export const formUploadTickets = pgTable(
     declaredMime: text("declared_mime").notNull(),
     /** The exact length the browser declared, signed into the PUT so the bucket rejects any other body. */
     declaredBytes: integer("declared_bytes").notNull(),
+    /**
+     * The SHA-256 the browser declared, signed into the PUT as `x-amz-checksum-sha256` (the bucket refuses a body
+     * that does not hash to it) and compared again at finalize. Stored, not merely echoed: a claim nobody records
+     * cannot be checked.
+     */
+    declaredSha256: text("declared_sha256").notNull().default(""),
     allowedMimes: jsonb("allowed_mimes").$type<string[]>().notNull(),
     /** pending | available | spent | rejected */
     status: text("status").notNull().default("pending"),
@@ -133,6 +141,12 @@ export const formUploadTickets = pgTable(
     /** What actually arrived, read back from the object — never what the request said. */
     sizeBytes: integer("size_bytes"),
     contentHash: text("content_hash"),
+    /**
+     * The immutable copy made at finalize. The staged key stays the ticket's identity (so a retried claim replays),
+     * while every read and every delete goes to this key — a later PUT to the staging URL cannot change the bytes a
+     * submission references.
+     */
+    finalObjectKey: text("final_object_key"),
     /** The `asset` document created at finalize, so retention and the media admin stay in one place. */
     assetId: uuid("asset_id"),
     /** Why a ticket was refused (`size_mismatch`, `mime_mismatch`) — the operator's timeline, and the scan hook's future home. */

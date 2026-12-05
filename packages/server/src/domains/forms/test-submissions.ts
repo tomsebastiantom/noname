@@ -37,7 +37,9 @@ export function memorySubmissions(): FormSubmissionsRepository & { rows: Submiss
       submittedAt: input.submittedAt ?? null,
       confirmedAt: input.confirmedAt ?? null,
       confirmationSentAt: null,
-      payment: input.payment ?? null,
+      payment: input.payment
+        ? { ...input.payment, redirectUrl: input.payment.redirectUrl ?? null }
+        : null,
       deletedAt: null,
     };
   }
@@ -165,13 +167,15 @@ export function memorySubmissions(): FormSubmissionsRepository & { rows: Submiss
     async attachPayment(orgId, id, payment, status, dataPatch) {
       const row = rows.find((entry) => entry.orgId === orgId && entry.id === id);
       if (!row) return null;
+      // The conditional update the SQL does: never overwrite a settled reference.
+      if (row.payment && row.payment.state !== "awaiting_payment") return row;
       row.payment = payment;
       row.status = status;
       if (dataPatch) row.data = { ...row.data, ...dataPatch };
       return row;
     },
 
-    async settlePayment(orgId, id, settlement: PaymentSettlementInput) {
+    async settlePayment(orgId, id, settlement: PaymentSettlementInput, dataPatch) {
       const row = rows.find((entry) => entry.orgId === orgId && entry.id === id);
       if (!row) return null;
       row.payment = {
@@ -180,8 +184,11 @@ export function memorySubmissions(): FormSubmissionsRepository & { rows: Submiss
         amountMinor: row.payment?.amountMinor ?? null,
         currency: row.payment?.currency ?? null,
         state: settlement.state,
-        paidAt: settlement.paidAt,
+        // A refund is not a new payment: keep the instant the money arrived.
+        paidAt: settlement.state === "paid" ? settlement.paidAt : (row.payment?.paidAt ?? null),
+        redirectUrl: row.payment?.redirectUrl ?? null,
       };
+      if (dataPatch) row.data = { ...row.data, ...dataPatch };
       row.status =
         settlement.state === "paid"
           ? "paid"
@@ -202,6 +209,16 @@ export function memorySubmissions(): FormSubmissionsRepository & { rows: Submiss
     async markConfirmationSent(orgId, id, at) {
       const row = rows.find((entry) => entry.orgId === orgId && entry.id === id);
       if (row) row.confirmationSentAt = at;
+    },
+
+    async listExpired(now, limit) {
+      return rows
+        .filter(
+          (row) =>
+            (row.retentionUntil !== null && row.retentionUntil < now) ||
+            (row.status === "deleted" && row.deletedAt !== null && row.deletedAt < now),
+        )
+        .slice(0, limit);
     },
 
     async purgeExpired() {

@@ -119,6 +119,8 @@ export interface SubmissionPayment {
   currency: string | null;
   state: "awaiting_payment" | "paid" | "failed" | "refunded" | null;
   paidAt: Date | null;
+  /** Where the visitor was sent to pay (null when no session was created). */
+  redirectUrl: string | null;
 }
 
 /**
@@ -237,7 +239,11 @@ export interface FormSubmissionsRepository {
     since: Date,
     limit: number,
   ): Promise<SubmissionDTO[]>;
-  /** Writes the server-created checkout reference onto a row that already exists (and the answer it implies). */
+  /**
+   * Writes the server-created checkout reference onto a row that already exists (and the answer it implies).
+   * **Conditional**: it only applies while the row has no payment state or is still `awaiting_payment`, so a browser
+   * retry (or a webhook that won the race) can never un-pay a settled row or null its `paid_at`.
+   */
   attachPayment(
     orgId: string,
     id: string,
@@ -245,15 +251,24 @@ export interface FormSubmissionsRepository {
     status: SubmissionStatus,
     dataPatch?: Record<string, unknown>,
   ): Promise<SubmissionDTO | null>;
-  /** Idempotent settlement: refuses to move a row backwards, and never rewrites the amount. */
+  /**
+   * Idempotent settlement: refuses to move a row backwards, never rewrites the amount, never nulls `paid_at` on a
+   * refund, and patches the stored answer so `data[paymentField]` agrees with the columns.
+   */
   settlePayment(
     orgId: string,
     id: string,
     settlement: PaymentSettlementInput,
+    dataPatch?: Record<string, unknown>,
   ): Promise<SubmissionDTO | null>;
   /** Double opt-in: marks the row confirmed, once. Returns null when it was already confirmed (single use). */
   markConfirmed(orgId: string, id: string, at: Date): Promise<SubmissionDTO | null>;
   markConfirmationSent(orgId: string, id: string, at: Date): Promise<void>;
+  /**
+   * The rows the retention sweep is about to delete, across tenants. Read before the delete so the caller can
+   * remove the objects their answers reference — a purge that leaves the files behind is a data-retention defect.
+   */
+  listExpired(now: Date, limit: number): Promise<SubmissionDTO[]>;
   /** Hard-deletes rows past `retentionUntil` (or soft-deleted older than the window). Returns the row count. */
   purgeExpired(now: Date, limit: number): Promise<number>;
 }

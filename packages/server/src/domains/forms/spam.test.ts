@@ -199,8 +199,9 @@ describe("spam stack through the submit choke point", () => {
       },
       { idempotencyKey: "spam-heur" },
     );
-    expect(result.status).toBe("spam");
-    expect(result.ending).toBeNull();
+    // The row is spam; the wire answer is the same success shape a real submission gets.
+    expect(result.status).toBe("submitted");
+    expect(repo.rows[0]?.status).toBe("spam");
     expect(repo.rows[0]?.meta.spamReason).toBe("heuristics");
   });
 
@@ -226,7 +227,8 @@ describe("spam stack through the submit choke point", () => {
       },
       { idempotencyKey: "dup-2" },
     );
-    expect(duplicate.status).toBe("spam");
+    expect(duplicate.status).toBe("submitted");
+    expect(repo.rows[1]?.status).toBe("spam");
     expect(repo.rows[1]?.meta.spamReason).toBe("duplicate");
 
     // A payload that fails validation must fail loudly even from the same address: the visitor needs the error,

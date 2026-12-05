@@ -27,11 +27,8 @@ const ticketInput = z.object({
   fileName: z.string().min(1).max(255),
   mimeType: z.string().min(3).max(120),
   bytes: z.number().int().positive(),
-  /** The browser computes this with WebCrypto; it is signed into the PUT and stored on the object. */
-  sha256: z
-    .string()
-    .regex(/^[0-9a-f]{64}$/)
-    .optional(),
+  /** The browser computes this with WebCrypto; the PUT signs it and the bucket refuses a body that differs. */
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
   clientKey: z.string().max(200).optional(),
 });
 
@@ -204,6 +201,19 @@ export function registerFormCaptureCapabilities(
         },
         parsed.ttlSeconds,
       );
+    },
+  });
+
+  // Operator-only: the tenant's stored bytes against the cap — the visible half of the quota (§3.2 "the operator
+  // sees usage in the forms admin before it is a surprise").
+  registry.register("forms.upload.usage", {
+    kind: "query",
+    permission: PERMISSIONS.CONTENT_DRAFT_WRITE,
+    handler: async (_input, context) => {
+      if (!deps.uploads) {
+        throw new ValidationError("upload", "this deployment has no upload storage to meter");
+      }
+      return deps.uploads.usage(context.orgId);
     },
   });
 }

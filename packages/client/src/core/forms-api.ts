@@ -7,15 +7,17 @@ import {
   partialResultSchema,
   type RenderedFormDto,
   type RenderFormResultDto,
+  type ResumeRequestResultDto,
   type ResumeResultDto,
   renderFormResultSchema,
+  resumeRequestResultSchema,
   resumeResultSchema,
   type SubmitFormResultDto,
   submitFormResultSchema,
   type UploadTicketGrantDto,
   uploadTicketGrantSchema,
 } from "@noname/contracts";
-import { z } from "zod";
+import type { z } from "zod";
 import { apiHeaders } from "../auth/session";
 import { unwrapData } from "../lib/api";
 import { getPublishableKey } from "./publishable-key";
@@ -158,12 +160,6 @@ export async function submitPublicForm(input: SubmitFormInput): Promise<SubmitFo
 // CAPTURE (RFC-FORM-003): bytes, abandoned rows, consent.
 // ---------------------------------------------------------------------------
 
-/** The one capture response with no server-side contract of its own: it reports whether a mail was sent, and why not. */
-const resumeRequestResultSchema = z.object({
-  sent: z.boolean(),
-  reason: z.string().optional(),
-});
-
 export interface UploadTicketInput {
   formId: string;
   formVersion: number;
@@ -171,9 +167,11 @@ export interface UploadTicketInput {
   fileName: string;
   mimeType: string;
   bytes: number;
-  /** WebCrypto sha256 of the file; signed into the PUT so the object carries the claim. */
-  sha256?: string;
+  /** WebCrypto sha256 of the file; signed into the PUT and verified by the bucket. */
+  sha256: string;
   clientKey?: string;
+  /** Per-file nonce: two files of the same size must not share an idempotency key. */
+  nonce?: string;
 }
 
 /**
@@ -186,7 +184,7 @@ export async function requestUploadTicket(input: UploadTicketInput): Promise<Upl
     input,
     uploadTicketGrantSchema,
     {
-      idempotencyKey: `upload:${input.formId}:${input.fieldKey}:${input.clientKey ?? "anon"}:${input.bytes}`,
+      idempotencyKey: `upload:${input.formId}:${input.fieldKey}:${input.clientKey ?? "anon"}:${input.bytes}:${input.nonce ?? input.fileName}`,
     },
   );
 }
@@ -216,8 +214,8 @@ export async function resumePartial(token: string): Promise<ResumeResultDto> {
 export async function requestResumeLink(input: {
   formId: string;
   clientKey: string;
-}): Promise<{ sent: boolean; reason?: string }> {
-  return postCapability<{ sent: boolean; reason?: string }>(
+}): Promise<ResumeRequestResultDto> {
+  return postCapability<ResumeRequestResultDto>(
     "forms.resume.request",
     input,
     resumeRequestResultSchema,

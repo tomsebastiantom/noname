@@ -41,6 +41,7 @@ function toPayment(row: Row): SubmissionPayment | null {
     currency: row.paymentCurrency,
     state: (row.paymentState as SubmissionPayment["state"]) ?? null,
     paidAt: row.paidAt,
+    redirectUrl: row.paymentRedirectUrl,
   };
 }
 
@@ -125,6 +126,7 @@ export function createPostgresFormSubmissionsRepository(db: Database): FormSubmi
       paymentAmountMinor: payment.amountMinor,
       paymentCurrency: payment.currency,
       paymentState: payment.state,
+      paymentRedirectUrl: payment.redirectUrl,
       paidAt: payment.paidAt,
     };
   }
@@ -304,7 +306,7 @@ export function createPostgresFormSubmissionsRepository(db: Database): FormSubmi
             eq(formSubmissions.formId, formId),
             // A paid form's completed rows are `submitted` and `paid`: counting only the first would let the
             // response cap drift past its limit by the number of payments.
-            inArray(formSubmissions.status, ["submitted", "paid"]),
+            inArray(formSubmissions.status, ["submitted", "paid", "awaiting_payment"]),
             isNull(formSubmissions.deletedAt),
           ),
         );
@@ -319,7 +321,7 @@ export function createPostgresFormSubmissionsRepository(db: Database): FormSubmi
           and(
             eq(formSubmissions.orgId, orgId),
             eq(formSubmissions.formId, formId),
-            inArray(formSubmissions.status, ["submitted", "paid"]),
+            inArray(formSubmissions.status, ["submitted", "paid", "awaiting_payment"]),
             gte(formSubmissions.createdAt, since),
             isNull(formSubmissions.deletedAt),
           ),
@@ -339,18 +341,30 @@ export function createPostgresFormSubmissionsRepository(db: Database): FormSubmi
             ? { data: sql`${formSubmissions.data} || ${JSON.stringify(dataPatch)}::jsonb` }
             : {}),
         })
-        .where(and(eq(formSubmissions.orgId, orgId), eq(formSubmissions.id, id)))
+        .where(
+          and(
+            eq(formSubmissions.orgId, orgId),
+            eq(formSubmissions.id, id),
+            // A retried submit must not move a settled row back to `awaiting_payment` (RFC-FORM-003 §3.3): the
+            // reference only lands while there is nothing to overwrite.
+            or(
+              isNull(formSubmissions.paymentState),
+              eq(formSubmissions.paymentState, "awaiting_payment"),
+            ),
+          ),
+        )
         .returning();
       return row ? toDTO(row) : null;
     },
 
-    async settlePayment(orgId, id, settlement: PaymentSettlementInput) {
+    async settlePayment(orgId, id, settlement: PaymentSettlementInput, dataPatch) {
       const [row] = await db
         .update(formSubmissions)
         .set({
           paymentState: settlement.state,
           paymentProvider: settlement.provider,
-          paidAt: settlement.paidAt,
+          // A refund is not a new payment: keep the instant the money actually arrived.
+          ...(settlement.state === "paid" ? { paidAt: settlement.paidAt } : {}),
           // A paid row is `paid`; a failed payment leaves the row awaiting, so the operator still sees a row that
           // exists and did not complete (RFC-FORM-003 §3.3). A refund does not un-submit the submission.
           status:
@@ -362,6 +376,9 @@ export function createPostgresFormSubmissionsRepository(db: Database): FormSubmi
           ...(settlement.meta === undefined
             ? {}
             : { meta: sql`${formSubmissions.meta} || ${JSON.stringify(settlement.meta)}::jsonb` }),
+          ...(dataPatch && Object.keys(dataPatch).length > 0
+            ? { data: sql`${formSubmissions.data} || ${JSON.stringify(dataPatch)}::jsonb` }
+            : {}),
         })
         .where(and(eq(formSubmissions.orgId, orgId), eq(formSubmissions.id, id)))
         .returning();
@@ -389,6 +406,23 @@ export function createPostgresFormSubmissionsRepository(db: Database): FormSubmi
         .update(formSubmissions)
         .set({ confirmationSentAt: at })
         .where(and(eq(formSubmissions.orgId, orgId), eq(formSubmissions.id, id)));
+    },
+
+    async listExpired(now, limit) {
+      const rows = await db
+        .select()
+        .from(formSubmissions)
+        .where(
+          or(
+            lt(formSubmissions.retentionUntil, now),
+            and(
+              eq(formSubmissions.status, "deleted"),
+              lt(formSubmissions.deletedAt, new Date(now.getTime() - DELETED_GRACE_MS)),
+            ),
+          ),
+        )
+        .limit(limit);
+      return rows.map(toDTO);
     },
 
     async purgeExpired(now, limit) {

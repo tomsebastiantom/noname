@@ -351,6 +351,13 @@
       "when": 1796459960798,
       "tag": "0049_forms_capture",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1796464650605,
+      "tag": "0050_upload_digest_and_payment",
+      "breakpoints": true
     }
   ]
 }

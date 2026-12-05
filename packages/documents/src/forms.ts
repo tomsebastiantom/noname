@@ -244,6 +244,22 @@ export const DEFAULT_PARTIAL_RETENTION_DAYS = 30;
 /** The upload ticket's life. Five minutes is the RFC's ceiling (§3.2 rule 1). */
 export const UPLOAD_TICKET_TTL_SECONDS = 300;
 
+/**
+ * One allowlist for both halves of an upload.
+ *
+ * The browser's picker, the ticket and the asset writer all read this: a second list is how a ticket accepts a type
+ * the asset pipeline then refuses at finalize — a failure the visitor sees as "the file did not upload" after a
+ * successful PUT. Deliberately images + PDF only: the text family has no magic bytes, so it cannot be verified by
+ * content, and the RFC's rule is that the bytes decide.
+ */
+export const DEFAULT_ALLOWED_UPLOAD_MIMES: readonly string[] = [
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "image/gif",
+  "application/pdf",
+];
+
 export interface FormDefinition extends FormLogicDefinition {
   title: string;
   description?: string | null;

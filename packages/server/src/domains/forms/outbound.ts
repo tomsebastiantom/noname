@@ -60,7 +60,12 @@ export function registerFormOutboundRouter(deps: {
     const snapshot = await deps.forms.resolveVersion(payload.orgId, payload.formId, version);
     const definition = snapshot?.definition;
     const answer = definition ? identifyingAnswer(definition, row.data) : {};
-    const consentGranted = Boolean(row.consentVersion);
+    // Consent is only *granted* when the form does not ask for a confirmation, or the confirmation came back
+    // (RFC-FORM-003 §3.5). Reporting `true` from the mere presence of `consent_version` would tell audiences and
+    // webhooks that a double-opt-in respondent is marketing-eligible before they ever clicked.
+    const consentGranted =
+      Boolean(row.consentVersion) &&
+      (definition?.settings?.doubleOptIn !== true || row.confirmedAt !== null);
 
     // 1. Webhook parity — the escape hatch for tenants who already live in Zapier/HubSpot.
     if (deps.webhooks) {

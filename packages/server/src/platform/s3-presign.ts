@@ -58,7 +58,7 @@ export interface PresignS3PutInput {
   key: string;
   contentType: string;
   contentLength: number;
-  /** Declared sha256 of the body, stored as object metadata. */
+  /** Declared sha256 of the body (hex). Signed twice: as object metadata and as the bucket's checksum header. */
   declaredSha256: string;
   ttlSeconds: number;
   now?: Date;
@@ -86,6 +86,9 @@ export function presignS3Put(input: PresignS3PutInput): PresignedS3Url {
   return presign(input, "PUT", {
     "content-length": String(input.contentLength),
     "content-type": input.contentType,
+    // The bucket verifies this against the body it receives and refuses a mismatch — the one check that makes the
+    // declared digest more than a comment. It must be base64, not hex.
+    "x-amz-checksum-sha256": Buffer.from(input.declaredSha256, "hex").toString("base64"),
     "x-amz-meta-sha256": input.declaredSha256,
   });
 }

@@ -1,6 +1,7 @@
 import type { RenderCaptureSettingsDto } from "@noname/contracts";
 import { describe, expect, it } from "vitest";
 import {
+  currencyFractionDigits,
   fileAnswerSummary,
   formatMoney,
   maxFilesOf,
@@ -57,9 +58,15 @@ describe("capture model", () => {
   });
 
   it("shows the price the frozen contract pins, not a formatted guess", () => {
-    expect(paymentSummary(paymentField)).toBe("25 USD · Booking");
-    expect(formatMoney(1000, "eur")).toBe("10 EUR");
-    expect(formatMoney(1050, "usd")).toBe("10.5 USD");
+    expect(paymentSummary(paymentField)).toContain("25.00");
+    expect(paymentSummary(paymentField)).toContain("Booking");
+    // The exponent comes from the currency, not a hard-coded /100: JPY has none, KWD has three.
+    expect(currencyFractionDigits("USD")).toBe(2);
+    expect(currencyFractionDigits("JPY")).toBe(0);
+    expect(currencyFractionDigits("KWD")).toBe(3);
+    expect(formatMoney(2500, "JPY")).toContain("2,500");
+    expect(formatMoney(2500, "JPY")).not.toContain(".");
+    expect(formatMoney(1050, "USD")).toContain("10.50");
     expect(paymentSummary({ ...paymentField, price: undefined })).toBe("");
   });
 

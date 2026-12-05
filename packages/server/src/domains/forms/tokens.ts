@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { ServiceUnavailableError } from "../../kernel/errors/domain-error";
+import { noteSwallowed } from "../../platform/swallowed";
 
 /**
  * Signed, self-contained links for the capture features (RFC-FORM-003 §3.5, §5.2).
@@ -103,7 +104,10 @@ export function verifyCaptureToken(
   let payload: unknown;
   try {
     payload = JSON.parse(Buffer.from(payloadPart, "base64url").toString("utf8"));
-  } catch {
+  } catch (cause) {
+    // A token a stranger edited is not a failure to report loudly, but it is not nothing either: the count is how a
+    // brute-force attempt becomes visible.
+    noteSwallowed("forms.tokens.payload", cause);
     return null;
   }
   if (typeof payload !== "object" || payload === null) return null;

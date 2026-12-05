@@ -48,7 +48,8 @@ export interface UploadTicketAsk {
   fileName: string;
   mimeType: string;
   bytes: number;
-  sha256?: string;
+  /** Required: the PUT signs it and the bucket verifies the body against it. */
+  sha256: string;
   clientKey?: string;
 }
 
@@ -166,6 +167,7 @@ export async function uploadFile(
       // Both are signed into the URL: the bucket rejects a different type, and the browser's own Content-Length
       // makes a different body a signature mismatch.
       "Content-Type": input.file.type.trim().toLowerCase(),
+      "x-amz-checksum-sha256": checksumBase64(sha256),
       "x-amz-meta-sha256": sha256,
     },
     input.file,
@@ -180,6 +182,15 @@ export async function uploadFile(
     };
   }
   return { ok: true, assetKey: grant.assetKey };
+}
+
+export function checksumBase64(hex: string): string {
+  // Both forms are byte-identical in node and the browser; no Buffer.
+  let binary = "";
+  for (let index = 0; index < hex.length; index += 2) {
+    binary += String.fromCharCode(Number.parseInt(hex.slice(index, index + 2), 16));
+  }
+  return btoa(binary);
 }
 
 export function formatBytes(bytes: number): string {

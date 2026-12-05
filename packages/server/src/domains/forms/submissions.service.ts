@@ -59,6 +59,9 @@ export interface FormRateLimits {
   windowMs: number;
   /** Address window is longer than the tenant window (per-minute, not per-second). */
   addressWindowMs: number;
+  /** Partial saves per browser session per window — a save-per-keystroke client must not become a write amplifier. */
+  partialPerWindow: number;
+  partialWindowMs: number;
 }
 
 export const DEFAULT_FORM_RATE_LIMITS: FormRateLimits = {
@@ -66,7 +69,12 @@ export const DEFAULT_FORM_RATE_LIMITS: FormRateLimits = {
   addressPerWindow: 10,
   windowMs: 1_000,
   addressWindowMs: 60_000,
+  partialPerWindow: 40,
+  partialWindowMs: 60_000,
 };
+
+/** A partial is a handful of answers: 64 KB is generous for text and cannot become a document store. */
+export const PARTIAL_MAX_BYTES = 64 * 1024;
 
 /** Re-exported: the timing floor is part of this service's contract and lives with the stack that uses it. */
 export { MIN_FILL_MS };
@@ -253,6 +261,41 @@ export function createFormSubmissionsService(deps: {
   }
 
   /** The closed page (RFC-FORM-003 §5.3). `closeAfter` counts **completed** submissions, never partials. */
+  /**
+   * The answer a spam verdict sends.
+   *
+   * One helper, so the pre-validation path (honeypot/timing/captcha/heuristics) and the post-validation one
+   * (duplicate) cannot drift into two different shapes. It is the ordinary success response: the ending the
+   * definition derives for these answers, the computed values, and for a paid form the "awaiting payment, no
+   * session" shape a submit gets when the provider is briefly unreachable. The row itself stays `status='spam'`,
+   * which is the operator's filter and never the bot's signal.
+   */
+  function spamResponse(
+    definition: FormDefinition,
+    evaluation: { ending: string | null; computed: Record<string, number> },
+    submissionId: string,
+  ): SubmitFormResult {
+    const paidFields = definition.fields.filter((field) => field.type === "payment");
+    const price = paidFields.length > 0 ? (deps.payments?.priceOf(definition) ?? null) : null;
+    return {
+      submissionId,
+      status: price ? "awaiting_payment" : "submitted",
+      ending: evaluation.ending,
+      computed: evaluation.computed,
+      ...(price
+        ? {
+            payment: {
+              provider: null,
+              checkoutId: null,
+              amountMinor: price.amountMinor,
+              currency: price.currency,
+              redirectUrl: null,
+            },
+          }
+        : {}),
+    };
+  }
+
   async function closedMessage(
     orgId: string,
     form: { id: string; definition: FormDefinition },
@@ -423,12 +466,16 @@ export function createFormSubmissionsService(deps: {
           clientKey: control.clientKey,
           retentionUntil: addDays(now(), 30),
         });
-        return {
-          submissionId: row.id,
-          status: "spam",
-          ending: null,
-          computed: {},
-        };
+        // The response must be the **same success shape** a real submission gets (RFC-FORM-003 §4). The first
+        // version answered `status:"spam", ending:null` — a bot could read that off the wire and the whole stack
+        // became a checklist. The row keeps `status='spam'`; the visitor (and the bot) sees what a respondent sees:
+        // the ending the definition produces for these answers, the computed values, and for a paid form the same
+        // "awaiting payment, no session yet" shape a submit gets when the provider is briefly unreachable.
+        return spamResponse(
+          definition,
+          evaluateForm({ definition, data: answers, mode: "preview" }),
+          row.id,
+        );
       }
 
       // Visibility is re-derived from the submitted data — never echoed by the client. This is the authority:
@@ -486,7 +533,8 @@ export function createFormSubmissionsService(deps: {
           clientKey: control.clientKey,
           retentionUntil: addDays(now(), 30),
         });
-        return { submissionId: row.id, status: "spam", ending: null, computed: {} };
+        // Same success shape as every other spam verdict: the row says spam, the wire says what a respondent sees.
+        return spamResponse(definition, evaluation, row.id);
       }
 
       // Files: the browser sent ticket keys; this is where they become **references**. Nothing is accepted on the
@@ -527,7 +575,7 @@ export function createFormSubmissionsService(deps: {
         );
       }
       const price = paymentFields.length > 0 ? deps.payments?.priceOf(visibleDefinition) : null;
-      let pendingPayment: SubmissionPayment | null = price
+      const pendingPayment: SubmissionPayment | null = price
         ? {
             provider: null,
             checkoutId: null,
@@ -535,6 +583,7 @@ export function createFormSubmissionsService(deps: {
             currency: price.currency,
             state: "awaiting_payment",
             paidAt: null,
+            redirectUrl: null,
           }
         : null;
       if (pendingPayment) {
@@ -569,51 +618,67 @@ export function createFormSubmissionsService(deps: {
         payment: pendingPayment,
       });
 
+      // Money, from the **stored row** — not from the payload and not from the price table.
+      //
+      // A retried submit returns the row `complete` found, which may already be paid or awaiting a provider; driving
+      // from `row.payment` is what stops a browser retry from re-attaching `awaiting_payment` to a settled row. A
+      // checkout is created only when the row has none.
       let payment: SubmitPaymentResult | undefined;
       if (pendingPayment && deps.payments) {
-        let redirectUrl: string | null = null;
-        try {
-          const created = await deps.payments.createForSubmission({
-            orgId,
-            formId: payload.formId,
-            formVersion: payload.formVersion,
-            submissionId: row.id,
-            definition: visibleDefinition,
-            idempotencyKey: `form:${row.id}:checkout`,
-            ...(typeof definition.settings?.successRedirect === "string"
-              ? { successUrl: definition.settings.successRedirect }
-              : {}),
-          });
-          if (created) {
-            const attached = await submissions.attachPayment(
+        const stored = row.payment;
+        let current: SubmissionPayment | null = stored;
+        let redirectUrl: string | null = stored?.redirectUrl ?? null;
+        const needsCheckout =
+          !stored || (stored.checkoutId === null && stored.state === "awaiting_payment");
+        if (needsCheckout && stored?.state !== "paid") {
+          try {
+            const created = await deps.payments.createForSubmission({
               orgId,
-              row.id,
-              created.payment,
-              "awaiting_payment",
-              paymentDataPatch(
-                paymentFields.map((field) => field.key),
+              formId: payload.formId,
+              formVersion: payload.formVersion,
+              submissionId: row.id,
+              definition: visibleDefinition,
+              row,
+              idempotencyKey: `form:${row.id}:checkout`,
+              ...(typeof definition.settings?.successRedirect === "string"
+                ? { successUrl: definition.settings.successRedirect }
+                : {}),
+            });
+            if (created) {
+              const attached = await submissions.attachPayment(
+                orgId,
+                row.id,
                 created.payment,
-              ),
-            );
-            pendingPayment = attached?.payment ?? created.payment;
-            redirectUrl = created.redirectUrl;
+                "awaiting_payment",
+                paymentDataPatch(
+                  paymentFields.map((field) => field.key),
+                  created.payment,
+                ),
+              );
+              // `attachPayment` is conditional: a settled row is not overwritten, so the attached row (or the
+              // stored one) is the truth.
+              current = attached?.payment ?? created.payment;
+              redirectUrl = created.redirectUrl;
+            }
+          } catch (cause) {
+            // The row keeps the amount and an `awaiting_payment` state plus the recorded cause: the visitor can retry
+            // (same client key, same row, provider idempotency) and the operator sees the stall.
+            noteSwallowed("forms.submissions.checkout", cause);
           }
-        } catch (cause) {
-          // The row keeps the amount and a `failed`-less `awaiting_payment` state plus the recorded cause: the
-          // visitor can retry (same client key, same row, provider idempotency) and the operator sees the stall.
-          noteSwallowed("forms.submissions.checkout", cause);
         }
         payment = {
-          provider: pendingPayment.provider,
-          checkoutId: pendingPayment.checkoutId,
-          amountMinor: pendingPayment.amountMinor ?? 0,
-          currency: pendingPayment.currency ?? "",
-          redirectUrl,
+          provider: current?.provider ?? null,
+          checkoutId: current?.checkoutId ?? null,
+          amountMinor: current?.amountMinor ?? price?.amountMinor ?? 0,
+          currency: current?.currency ?? price?.currency ?? "",
+          redirectUrl: current?.state === "paid" ? null : redirectUrl,
         };
       }
 
       return {
         submissionId: row.id,
+        // A paid row re-submitted by a stale tab is still "awaiting payment" from the browser's point of view; the
+        // row's own status is the authority and the client only needs to know whether to send the visitor to pay.
         status: (row.status === "spam" ? "spam" : status) as SubmitFormResult["status"],
         // The row is the record: on an idempotent replay (same client key) the stored derivation is returned, not a
         // fresh calculation over a payload that may have drifted.
@@ -636,7 +701,24 @@ export function createFormSubmissionsService(deps: {
       const closed = await closedMessage(orgId, { id: input.formId, definition });
       if (closed !== null) throw new ValidationError("partial", closed);
 
+      // A partial is a write on a public path, so it gets the same two guards as a submit: a bucket per browser
+      // session (a save-per-keystroke client must not become a write amplifier) and a byte ceiling (a partial is a
+      // few answers, not a document store — the RFC's data-shape rule is why bytes never travel here).
+      const partialOk = await allow(
+        `forms:partial:${orgId}:${input.control.clientKey}`,
+        limits.partialPerWindow,
+        limits.partialWindowMs,
+      );
+      if (!partialOk) throw new ValidationError("partial", "too many saves — slow down");
+
       const answers = stripControlKeys(input.answers);
+      const payloadBytes = Buffer.byteLength(JSON.stringify(answers), "utf8");
+      if (payloadBytes > PARTIAL_MAX_BYTES) {
+        throw new ValidationError(
+          "answers",
+          `a partial may hold at most ${PARTIAL_MAX_BYTES} bytes of answers`,
+        );
+      }
       // "Type and known keys only" (§5.2 rule 3) means an unknown key is still refused: a partial is not a licence
       // to write arbitrary JSON beside the answers. `evaluateForm` in preview mode reports no errors by design, so
       // this check is explicit rather than inherited.
@@ -678,7 +760,12 @@ export function createFormSubmissionsService(deps: {
           partial: true,
         },
         clientKey: input.control.clientKey,
-        retentionUntil: addDays(now(), partialRetentionDays),
+        // The per-form window wins over the platform default: the operator who turned capture on owns how long it
+        // is kept (RFC-FORM-003 §5.2 rule 4), and a setting that is stored but never read is a lie.
+        retentionUntil: addDays(
+          now(),
+          definition.settings?.partialCapture?.retentionDays ?? partialRetentionDays,
+        ),
       });
       const lastStep =
         typeof row.meta.lastStep === "number" ? row.meta.lastStep : (input.step ?? null);
@@ -746,7 +833,15 @@ export function createFormSubmissionsService(deps: {
 
     get: (orgId, submissionId) => submissions.findById(orgId, submissionId),
 
-    softDelete: (orgId, submissionId) => submissions.softDelete(orgId, submissionId),
+    async softDelete(orgId, submissionId) {
+      const deleted = await submissions.softDelete(orgId, submissionId);
+      // The row is a tombstone from here on; its files are personal data with no row left to own them, so they go
+      // with the delete (a mistaken delete can be re-uploaded, a leaked file cannot be un-leaked).
+      if (deleted && deps.uploads) {
+        await deps.uploads.purgeForSubmission(orgId, deleted.data);
+      }
+      return deleted;
+    },
 
     async exportCsv(orgId, formId, limit = EXPORT_ROW_CAP) {
       const form = await forms.get(orgId, formId);
@@ -809,6 +904,15 @@ export function createFormSubmissionsService(deps: {
     },
 
     async purgeExpired(limit = 1_000) {
+      // A file may not outlive the row that holds it (RFC-FORM-003 §3.2 rule 6, §5.2 rule 4, acceptance 8). The
+      // rows are read first so their objects can be deleted, then the rows go: a row deleted before its bytes are
+      // unreachable is a leaked file.
+      if (deps.uploads) {
+        const expiring = await submissions.listExpired(now(), limit);
+        for (const row of expiring) {
+          await deps.uploads.purgeForSubmission(row.orgId, row.data);
+        }
+      }
       return submissions.purgeExpired(now(), limit);
     },
   };

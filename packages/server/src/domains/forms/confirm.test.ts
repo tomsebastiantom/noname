@@ -265,3 +265,119 @@ describe("a submitted answer never carries a payment or a card", () => {
     void MIN_FILL_MS;
   });
 });
+
+describe("the address is whatever the form's identifying field is, not a key named `email`", () => {
+  it("confirms and opts out a form whose address field is `work_email`", async () => {
+    const docs = memoryStorage();
+    const forms = createFormsService({ storage: docs });
+    const created = await forms.create(ORG, {
+      title: "B2B",
+      fields: [
+        { key: "work_email", type: "email" as const, label: "Work email", required: true },
+        {
+          key: "consent",
+          type: "consent" as const,
+          label: "Email me",
+          consent: { purpose: "marketing", version: "v1" },
+        },
+      ],
+      settings: { marketing: true, doubleOptIn: true },
+    });
+    const published = await forms.publish(ORG, created.id);
+    const repo = memorySubmissions();
+    const contact = contactPort();
+    const consentService = createFormConsentService({
+      submissions: repo,
+      forms,
+      contact,
+      notifier: { async notify() {} },
+    });
+    const row = await repo.insert({
+      orgId: ORG,
+      formId: created.id,
+      formVersion: published.revision,
+      status: "submitted",
+      data: {
+        work_email: "ada@example.com",
+        consent: { granted: true, version: "v1", at: "2026-12-01T00:00:00.000Z" },
+      },
+      consentVersion: "v1",
+      clientKey: "client-work",
+    });
+
+    const confirmation = await consentService.sendConfirmation(ORG, row.id, {
+      ...(await forms.resolveVersion(ORG, created.id, published.revision))!.definition,
+    });
+    expect(confirmation.sent).toBe(true);
+
+    const confirmToken = signCaptureToken({
+      kind: "confirm",
+      orgId: ORG,
+      formId: created.id,
+      submissionId: row.id,
+    });
+    const confirmed = await consentService.confirm(ORG, confirmToken);
+    // The contact is granted, which the first version could never do for this form.
+    expect(confirmed.contactConfirmed).toBe(true);
+    expect(contact.granted).toHaveLength(1);
+
+    const optoutToken = signCaptureToken({
+      kind: "optout",
+      orgId: ORG,
+      formId: created.id,
+      submissionId: row.id,
+    });
+    const optedOut = await consentService.optout(ORG, { token: optoutToken, scope: "all" });
+    expect(optedOut).toMatchObject({ withdrawn: true, suppressed: true, email: "ada@example.com" });
+  });
+
+  it("sends a resume link to the identifying address and honours the form's resume window", async () => {
+    const docs = memoryStorage();
+    const forms = createFormsService({ storage: docs });
+    const created = await forms.create(ORG, {
+      title: "Application",
+      fields: [
+        { key: "contact_email", type: "email" as const, label: "Email", required: true },
+        { key: "notes", type: "longText" as const, label: "Notes" },
+      ],
+      settings: { partialCapture: { enabled: true }, resumeTtlDays: 2 },
+    });
+    const published = await forms.publish(ORG, created.id);
+    const repo = memorySubmissions();
+    const sent: Array<{ to?: string; variables?: Record<string, string> }> = [];
+    const consentService = createFormConsentService({
+      submissions: repo,
+      forms,
+      notifier: {
+        async notify(_orgId, input) {
+          sent.push(input as unknown as { to?: string; variables?: Record<string, string> });
+        },
+      },
+    });
+    await repo.savePartial({
+      orgId: ORG,
+      formId: created.id,
+      formVersion: published.revision,
+      status: "partial",
+      data: { contact_email: "ada@example.com" },
+      clientKey: "resume-1",
+    });
+
+    const result = await consentService.requestResume(ORG, {
+      formId: created.id,
+      clientKey: "resume-1",
+    });
+    expect(result.sent).toBe(true);
+    expect(sent[0]?.to).toBe("ada@example.com");
+    const token = sent[0]?.variables?.resume_url_token ?? "";
+    const payload = verifyCaptureToken(token, "resume");
+    expect(payload).not.toBeNull();
+    // `resumeTtlDays: 2` is honoured (the default is 7): a stored setting that is never read is a lie.
+    const days = ((payload?.exp ?? 0) * 1000 - Date.now()) / 86_400_000;
+    expect(days).toBeGreaterThan(1.9);
+    expect(days).toBeLessThan(2.1);
+    // `forms` is optional on the service but required for this path; the unused-variable guard is satisfied by the
+    // assertion above.
+    void repo;
+  });
+});

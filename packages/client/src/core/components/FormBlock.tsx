@@ -19,6 +19,7 @@ import {
   type FormRenderState,
   type FormSubmitState,
 } from "../forms-state";
+import { partialNoticeText } from "./forms/capture-model";
 import {
   CheckboxControl,
   ChoiceGroupControl,
@@ -33,6 +34,8 @@ import {
   TextControl,
   UrlControl,
 } from "./forms/field-controls";
+import { FieldFile, fileFieldProps } from "./forms/field-file";
+import { FieldPayment, paymentFieldProps } from "./forms/field-payment";
 import { buildPages, fieldAnswers, pageIndexOf, pruneHiddenAnswers } from "./forms/render-model";
 import { useMountAction } from "./MountAction";
 import type { ComponentCtx } from "./types";
@@ -135,6 +138,14 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
     return target && isSafeRedirect(target) ? target : null;
   }, [submit?.status, submit?.ending, definition]);
 
+  // A paid form's success is not the end: the visitor pays on the provider's page, and the URL in the submit result
+  // is the only way there (RFC-FORM-003 §3.3). `isSafeRedirect` does not apply — it is the provider's absolute URL,
+  // which the server obtained from the provider, not from the visitor.
+  const payAt = useMemo(
+    () => (submit?.status === "success" ? (submit.payment?.redirectUrl ?? null) : null),
+    [submit?.status, submit?.payment?.redirectUrl],
+  );
+
   // Focus after the page change has rendered: the target field does not exist in the DOM before that.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs once per page change, reading the latest ref
   useEffect(() => {
@@ -148,6 +159,13 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
     if (!redirectTo || typeof window === "undefined") return;
     window.location.assign(redirectTo);
   }, [redirectTo]);
+
+  // The provider's page, after the submit created (or found) the checkout. Same rule as the ending redirect: the URL
+  // came from the server, so it is followed; a blocked navigation still shows the link above.
+  useEffect(() => {
+    if (!payAt || typeof window === "undefined") return;
+    window.location.assign(payAt);
+  }, [payAt]);
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -259,6 +277,14 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
             ))}
           </dl>
         ) : null}
+        {payAt ? (
+          // A real link as well as the redirect: a blocked navigation still leaves the visitor a way to pay.
+          <p className="text-sm">
+            <a className="underline" href={payAt} rel="noreferrer noopener">
+              Continue to payment
+            </a>
+          </p>
+        ) : null}
       </div>
     );
   }
@@ -266,6 +292,9 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
   const currentPage = pages[clampedPageIndex] ?? null;
   const currentKeys = new Set(currentPage?.fieldKeys ?? evaluation?.visible ?? []);
   const shownFields = definition.fields.filter((field) => currentKeys.has(field.key));
+  // Rendered once above the fields, never per field: one visible statement, not a decoration on each question.
+  const notice = render.capture?.partial.enabled ? partialNoticeText(render.capture) : null;
+  const captcha = render.capture?.captcha ?? null;
   const liveTotals = (definition.computed ?? [])
     .filter((entry) => entry.showToRespondent === true)
     .filter((entry) => evaluation && Object.hasOwn(evaluation.computed, entry.key))
@@ -302,6 +331,14 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
         <p className="text-sm text-muted-foreground">{definition.description}</p>
       ) : null}
 
+      {notice ? (
+        // The sentence the RFC requires when partial capture is on (§5.2 rule 1). A visitor who cannot see that
+        // their half-finished answers are kept has not consented to it.
+        <p className="text-xs text-muted-foreground" role="note" data-capture="partial">
+          {notice}
+        </p>
+      ) : null}
+
       {pages.length > 1 ? (
         <p className="text-xs text-muted-foreground">
           {currentPage?.title ?? ""} · step {clampedPageIndex + 1} of {pages.length}
@@ -314,6 +351,9 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
           field={field}
           error={errors[field.key]}
           required={requiredKeys.has(field.key)}
+          formId={render.formId ?? ""}
+          formVersion={render.version ?? 0}
+          clientKey={clientKey.current}
         />
       ))}
 
@@ -339,6 +379,20 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
           />
         )}
       </BoundControl>
+
+      {captcha ? (
+        // The captcha slot. The token is written into `/form/__captcha` by the provider's widget (a control key, so
+        // the server strips it from the answers) and the submit passes it as `captchaToken`. A form that requires a
+        // captcha cannot be published where no verifier is configured, so this slot never appears in a deployment
+        // that cannot check it.
+        <BoundControl path={`${FORM_STATE.answers}/${FORM_CONTROL_KEYS.captcha}`}>
+          {() => (
+            <p className="text-xs text-muted-foreground" data-captcha-provider={captcha.provider}>
+              This form is protected. Complete the check to continue.
+            </p>
+          )}
+        </BoundControl>
+      ) : null}
 
       <div className="flex flex-wrap items-center gap-2">
         {clampedPageIndex > 0 ? (
@@ -429,11 +483,18 @@ function BoundField({
   field,
   error,
   required,
+  formId,
+  formVersion,
+  clientKey,
 }: {
   field: FormField;
   error?: string;
   /** Required *under the current answers* — `requiredIf` included — computed by the evaluator, not guessed here. */
   required: boolean;
+  /** The pinned form, for the upload ticket (a file field cannot mint one without them). */
+  formId: string;
+  formVersion: number;
+  clientKey: string;
 }) {
   const value = useStateValue<unknown>(`${FORM_STATE.answers}/${field.key}`);
   const { set } = useStateStore();
@@ -551,6 +612,23 @@ function BoundField({
           policyHref={field.consent?.policyHref}
         />
       );
+    case "file":
+      // The upload widget is a block of its own (it needs the ticket flow); bound here so the answer path stays
+      // `/form/<key>` and the stored value is the `{assets:[{assetKey}]}` claim the server finalizes.
+      return (
+        <FieldFile
+          props={{
+            ...fileFieldProps(field, formId, formVersion),
+            clientKey,
+            value: isFileAnswer(value) ? value : null,
+          }}
+          bindings={{ value: `${FORM_STATE.answers}/${field.key}` }}
+          emit={() => {}}
+        />
+      );
+    case "payment":
+      // No input: the amount is the pinned price and the checkout is created by the server (§3.3).
+      return <FieldPayment props={paymentFieldProps(field)} emit={() => {}} />;
     default:
       return (
         <TextControl
@@ -561,6 +639,15 @@ function BoundField({
         />
       );
   }
+}
+
+/** The stored/claimed file answer shape, without importing a second copy of the contract. */
+function isFileAnswer(value: unknown): value is { assets: Array<{ assetKey: string }> } {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    Array.isArray((value as { assets?: unknown }).assets)
+  );
 }
 
 function isConsentValue(value: unknown): value is ConsentValue {

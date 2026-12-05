@@ -99,6 +99,7 @@ describe("capture capabilities", () => {
         fileName: "cv.png",
         mimeType: "image/png",
         bytes: 64,
+        sha256: "a".repeat(64),
       },
       { ...context, clientAddress: "203.0.113.9" },
     )) as { assetKey: string };

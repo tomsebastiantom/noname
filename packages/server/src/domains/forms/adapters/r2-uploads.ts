@@ -1,4 +1,5 @@
 import {
+  CopyObjectCommand,
   DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
@@ -94,6 +95,19 @@ export function createR2FormUploadStorage(
       }).url;
     },
 
+    async copy(sourceKey, destinationKey) {
+      // A server-side copy, not a download/upload: the bytes never pass through the API. The destination key is the
+      // immutable one the submission references, so a later PUT to the staging key cannot change what a reader sees.
+      await client.send(
+        new CopyObjectCommand({
+          Bucket: bucket,
+          Key: destinationKey,
+          CopySource: `${bucket}/${sourceKey}`,
+          MetadataDirective: "COPY",
+        }),
+      );
+    },
+
     async delete(key) {
       await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
     },
@@ -116,6 +130,7 @@ export function unconfiguredFormUploadStorage(): FormUploadStorage {
   };
   return {
     presignPut: () => refuse("presignPut"),
+    copy: async () => refuse("copy"),
     head: async () => refuse("head"),
     readPrefix: async () => refuse("readPrefix"),
     signedGet: () => refuse("signedGet"),

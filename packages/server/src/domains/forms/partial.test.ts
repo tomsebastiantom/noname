@@ -249,3 +249,73 @@ describe("close conditions — the contract branch that used to be a lie", () =>
     expect(state.closed).toBe(false);
   });
 });
+
+describe("a partial is a write on a public path, so it is bounded", () => {
+  it("refuses a payload over the byte cap", async () => {
+    const { submissions, formId, version, repo } = await setup({ enabled: true });
+    await expect(
+      submissions.savePartial(ORG, {
+        formId,
+        formVersion: version,
+        answers: { email: "ada@example.com", notes: "x".repeat(70 * 1024) },
+        control: { clientKey: "big-partial" },
+      }),
+    ).rejects.toThrow(/bytes of answers/);
+    expect(repo.rows).toHaveLength(0);
+  });
+
+  it("rate-limits saves per browser session, so a save-per-keystroke client is not a write amplifier", async () => {
+    const docs = memoryStorage();
+    const forms = createFormsService({ storage: docs });
+    const created = await forms.create(ORG, {
+      title: "Application",
+      fields,
+      settings: { partialCapture: { enabled: true } },
+    });
+    const published = await forms.publish(ORG, created.id);
+    let count = 0;
+    const limited = createFormSubmissionsService({
+      forms,
+      submissions: memorySubmissions(),
+      counter: {
+        async increment() {
+          count += 1;
+          return count;
+        },
+      },
+      limits: { partialPerWindow: 2, partialWindowMs: 60_000 },
+    });
+    const save = () =>
+      limited.savePartial(ORG, {
+        formId: created.id,
+        formVersion: published.revision,
+        answers: { email: "ada@example.com" },
+        control: { clientKey: "burst" },
+      });
+    await save();
+    await save();
+    await expect(save()).rejects.toThrow(/too many saves/);
+  });
+
+  it("honours the form's own retention window instead of the platform default", async () => {
+    const docs = memoryStorage();
+    const forms = createFormsService({ storage: docs });
+    const created = await forms.create(ORG, {
+      title: "Short",
+      fields,
+      settings: { partialCapture: { enabled: true, retentionDays: 3 } },
+    });
+    const published = await forms.publish(ORG, created.id);
+    const repo = memorySubmissions();
+    const submissions = createFormSubmissionsService({ forms, submissions: repo });
+    await submissions.savePartial(ORG, {
+      formId: created.id,
+      formVersion: published.revision,
+      answers: { email: "ada@example.com" },
+      control: { clientKey: "short" },
+    });
+    const days = ((repo.rows[0]?.retentionUntil?.getTime() ?? 0) - Date.now()) / 86_400_000;
+    expect(days).toBeGreaterThan(2.9);
+    expect(days).toBeLessThan(3.1);
+  });
+});

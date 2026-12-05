@@ -4,6 +4,10 @@ export {
   FORM_SUBMITTED_ACTIVITY_VERSION,
   registerFormActivityTypes,
 } from "./activity";
+export {
+  createIntegrationFormCheckout,
+  type FormCheckoutAdapterOptions,
+} from "./adapters/integration-checkout";
 export { hashClientAddress, registerFormCapabilities } from "./capabilities";
 export { registerFormCaptureCapabilities } from "./capture-capabilities";
 export {
@@ -14,7 +18,7 @@ export {
   type OptoutScope,
 } from "./confirm";
 export { FormLogicError } from "./errors";
-export { FormEvents } from "./events";
+export { COMMERCE_CHECKOUT_PAID_EVENT, FormEvents } from "./events";
 export { createFormsRoutes } from "./http/routes";
 export { registerFormOutboundRouter } from "./outbound";
 export {
@@ -47,6 +51,10 @@ export {
   type UpdateFormInput,
 } from "./ports";
 export { createFormsService } from "./service";
+export {
+  FORM_SETTLEMENT_EVENT,
+  registerFormSettlementSubscriber,
+} from "./settlement";
 export {
   createFormSubmissionsService,
   DEFAULT_FORM_RATE_LIMITS,

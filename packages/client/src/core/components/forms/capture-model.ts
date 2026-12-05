@@ -1,5 +1,6 @@
 import type { RenderCaptureSettingsDto, SubmitFormResultDto } from "@noname/contracts";
 import {
+  DEFAULT_ALLOWED_UPLOAD_MIMES,
   DEFAULT_MAX_FILE_BYTES,
   DEFAULT_MAX_FILES,
   type FormDefinition,
@@ -26,13 +27,9 @@ export function uploadPolicyOf(field: FormField): UploadPolicy {
   const maxBytes = Math.min(field.file?.maxBytes ?? DEFAULT_MAX_FILE_BYTES, MAX_FILE_BYTES);
   return {
     maxBytes,
-    allowedMimes: field.file?.allowedMimes ?? [
-      "image/png",
-      "image/jpeg",
-      "image/webp",
-      "image/gif",
-      "application/pdf",
-    ],
+    // One allowlist for the picker, the ticket and the asset writer — the same constant the server mints from, so
+    // the browser can never offer a type that finalize would refuse.
+    allowedMimes: field.file?.allowedMimes ?? [...DEFAULT_ALLOWED_UPLOAD_MIMES],
   };
 }
 
@@ -55,10 +52,40 @@ export function paymentSummary(field: FormField): string {
   return `${formatMoney(price.amountMinor, price.currency)}${price.label ? ` · ${price.label}` : ""}`;
 }
 
+/**
+ * Money, formatted the way the pinned currency actually works.
+ *
+ * The first version divided every amount by 100 — right for USD/EUR, wrong for JPY (0 decimals) and KWD (3). The
+ * exponent comes from `Intl` for the currency, so "¥2,500" and 2500 minor units are the same number.
+ */
 export function formatMoney(amountMinor: number, currency: string): string {
-  const amount = amountMinor / 100;
-  const formatted = Number.isInteger(amount) ? String(amount) : amount.toFixed(2).replace(/0$/, "");
-  return `${formatted} ${currency.toUpperCase()}`;
+  const code = (currency || "USD").toUpperCase();
+  const fractionDigits = currencyFractionDigits(code);
+  const amount = amountMinor / 10 ** fractionDigits;
+  try {
+    return new Intl.NumberFormat(undefined, {
+      style: "currency",
+      currency: code,
+      minimumFractionDigits: fractionDigits,
+      maximumFractionDigits: fractionDigits,
+    }).format(amount);
+  } catch {
+    // An unknown ISO code must not crash a form: the plain number with the code beside it.
+    return `${amount.toFixed(fractionDigits)} ${code}`;
+  }
+}
+
+/** Minor-unit exponent for a currency (JPY 0, USD 2, KWD 3). Falls back to 2 for a code `Intl` does not know. */
+export function currencyFractionDigits(currency: string): number {
+  try {
+    const resolved = new Intl.NumberFormat(undefined, {
+      style: "currency",
+      currency,
+    }).resolvedOptions();
+    return resolved.maximumFractionDigits ?? 2;
+  } catch {
+    return 2;
+  }
 }
 
 /** Where a submit result sends the browser: the provider's page, when the form has a price. */

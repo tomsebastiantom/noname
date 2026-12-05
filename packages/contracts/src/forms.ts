@@ -389,6 +389,19 @@ export const uploadDownloadSchema = z.object({
   fileName: z.string().nullable(),
 });
 
+/** The tenant's stored bytes against the cap — the admin's quota panel (§3.2). */
+export const uploadUsageSchema = z.object({
+  usedBytes: z.number().int().nonnegative(),
+  capBytes: z.number().int().positive(),
+  files: z.number().int().nonnegative(),
+});
+
+/** Whether a resume link was sent, and why not when it was not (§5.2 rule 6). */
+export const resumeRequestResultSchema = z.object({
+  sent: z.boolean(),
+  reason: z.string().optional(),
+});
+
 /** What the server believed it rendered — stored with the row, never read back for validation. */
 export const submissionLogicSchema = z.object({
   visible: z.array(z.string()),
@@ -493,3 +506,5 @@ export type ResumeResultDto = z.infer<typeof resumeResultSchema>;
 export type ConfirmResultDto = z.infer<typeof confirmResultSchema>;
 export type OptoutResultDto = z.infer<typeof optoutResultSchema>;
 export type UploadDownloadDto = z.infer<typeof uploadDownloadSchema>;
+export type UploadUsageDto = z.infer<typeof uploadUsageSchema>;
+export type ResumeRequestResultDto = z.infer<typeof resumeRequestResultSchema>;

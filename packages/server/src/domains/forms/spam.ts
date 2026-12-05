@@ -1,4 +1,5 @@
 import { type FormDefinition, identifyingAnswer } from "@noname/documents";
+import { noteSwallowed } from "../../platform/swallowed";
 
 /**
  * The spam stack (RFC-FORM-003 §4) — six layers, one verdict, one success response.
@@ -156,8 +157,10 @@ export async function evaluateSpam(
     if (token !== "") {
       try {
         passed = await input.captcha.verify(token);
-      } catch {
-        // A provider outage must not become a form outage: the row is stored, the signal is visible.
+      } catch (cause) {
+        // A provider outage must not become a form outage: the row is stored, the signal is visible — and the
+        // failure is recorded, because a verifier that silently stops working is a captcha that stops existing.
+        noteSwallowed("forms.spam.captcha", cause);
         signals.push("captcha_unavailable");
         passed = true;
       }

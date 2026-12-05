@@ -107,6 +107,7 @@ export type {
 export {
   blockForFieldType,
   consentAnswers,
+  DEFAULT_ALLOWED_UPLOAD_MIMES,
   DEFAULT_MAX_FILE_BYTES,
   DEFAULT_MAX_FILES,
   DEFAULT_PARTIAL_RETENTION_DAYS,

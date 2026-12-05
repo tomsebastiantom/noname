@@ -99,6 +99,12 @@ export function createFormsService(deps: {
    * customer. Absent means no paid form can be published here.
    */
   checkout?: Pick<FormCheckoutPort, "available">;
+  /**
+   * Whether a captcha verifier is configured for this deployment. A form that turns a captcha on and publishes
+   * where nothing can verify it rejects every visitor — the same broken promise as a paid form without a provider,
+   * so it is gated the same way (RFC-FORM-003 §4).
+   */
+  captchaAvailable?: () => boolean;
 }): FormsService {
   const { storage } = deps;
 
@@ -258,6 +264,19 @@ export function createFormsService(deps: {
             },
           ]);
         }
+      }
+
+      // The same gate for the captcha toggle: publishing a form that rejects every visitor because nothing can
+      // verify the token is not a configuration warning, it is an outage.
+      if (definition.settings?.captcha && !(deps.captchaAvailable?.() ?? false)) {
+        throwValidation([
+          {
+            field: "settings.captcha",
+            code: "captcha_verifier_required",
+            message:
+              "a form that requires a captcha needs a verifier configured in this deployment — turn the captcha off or configure one before publishing",
+          },
+        ]);
       }
 
       const revision = revisionOf(row) + 1;

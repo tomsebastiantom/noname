@@ -106,6 +106,8 @@ describe("upload-client", () => {
     expect(t.puts[0]?.headers).toMatchObject({
       "Content-Type": "image/png",
       "x-amz-meta-sha256": "07".repeat(32),
+      // The bucket verifies this against the body it receives, so a same-length swap is refused before we see it.
+      "x-amz-checksum-sha256": Buffer.from("07".repeat(32), "hex").toString("base64"),
     });
   });
 

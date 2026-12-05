@@ -112,7 +112,7 @@ describe("form submissions service", () => {
     ).rejects.toBeInstanceOf(ValidationError);
   });
 
-  it("stores a honeypot hit as spam with the same success shape", async () => {
+  it("stores a honeypot hit as spam but answers with the same success shape", async () => {
     const result = await service.submit(
       ORG,
       {
@@ -123,12 +123,15 @@ describe("form submissions service", () => {
       },
       { idempotencyKey: "k4" },
     );
-    expect(result.status).toBe("spam");
+    // The row is spam; the response is what a real respondent gets. A bot that reads status:"spam" off the wire
+    // tunes against the stack, which is the one thing the RFC forbids (§4).
+    expect(result.status).toBe("submitted");
+    expect(result.ending).toBeNull();
     expect(repo.rows[0]?.status).toBe("spam");
     expect(repo.rows[0]?.meta).toMatchObject({ spamReason: "honeypot" });
   });
 
-  it("stores an impossibly fast submit as spam", async () => {
+  it("stores an impossibly fast submit as spam, invisibly", async () => {
     const result = await service.submit(
       ORG,
       {
@@ -139,7 +142,8 @@ describe("form submissions service", () => {
       },
       { idempotencyKey: "k5" },
     );
-    expect(result.status).toBe("spam");
+    expect(result.status).toBe("submitted");
+    expect(repo.rows[0]?.status).toBe("spam");
   });
 
   it("is idempotent for the same client key", async () => {
