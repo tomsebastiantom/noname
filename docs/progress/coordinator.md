@@ -65,6 +65,11 @@
   stale approval can look fresh. **Standards adds a P0:** orphan detection reads `data.elements` but the stored layout
   payload is `{spec:{root,elements}}`, so every element comment is orphaned in production (and the fixture encodes the
   same wrong shape); plus a P1 duplicate fingerprint/governing rule. **Fix round in flight.**
+  **Round 2 done `8ba2982a`** (340 tests): reads `data.spec.elements` with the real fixture; one promote guard (503
+  unmounted, 409 on any blocker, ack flag, audit) and one `governingEntry`; P5 re-scope recorded with D4 PARTIAL;
+  fingerprint ordered by id with a 20k refusal and a `fingerprint_truncated` blocker, one scan per trace; orphan
+  resolve, counts, form gating, bar props, roles, tie-break, 503 coverage, bar render test. **Final verification
+  running.**
 - **L12 returned** (`38c50873`, 78 tests): `POST /api/mcp` (streamable HTTP, revision 2025-06-18) with
   `initialize`/`ping`/`tools/list`/`tools/call`; tools derived from the capability registry (18 today), one
   authorization path (`invokeCapability`), one audit path (`capability.call` with surface), org only from the edge,
