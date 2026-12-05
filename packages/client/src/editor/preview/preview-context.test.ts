@@ -3,11 +3,14 @@ import { describe, expect, it } from "vitest";
 import {
   audienceOptions,
   axesFromSession,
+  changesetOptions,
   DEFAULT_PREVIEW_AXES,
+  editorUrlWithoutPreviewParams,
   latestOpenSnapshot,
   localeOptions,
   previewTargetPath,
   revisionOptions,
+  SHARE_NEEDS_CHANGESET,
   sessionInput,
   shareAbsoluteUrl,
   shareStateLabel,
@@ -40,11 +43,26 @@ describe("preview target path", () => {
     expect(target.startsWith("/")).toBe(true);
     expect(target).not.toContain("shop.example");
   });
+
+  it("keeps the editor in edit mode while dropping the preview overrides", () => {
+    // This is the URL the toolbar navigates to after changing an axis or exiting: `?previewAudience=`
+    // outranks the session, so leaving it behind would silently keep the old audience active.
+    expect(
+      editorUrlWithoutPreviewParams(
+        "http://yogastore.localhost:5173/products?edit=true&previewAudience=vip&locale=fr&page=2",
+      ),
+    ).toBe("/products?edit=true&page=2");
+  });
 });
 
 describe("preview axes and session", () => {
   it("shows live when there is no session, because that is what the page resolves as", () => {
-    expect(axesFromSession(null)).toEqual({ environment: "live", audienceKey: null, locale: null });
+    expect(axesFromSession(null)).toEqual({
+      environment: "live",
+      snapshotId: null,
+      audienceKey: null,
+      locale: null,
+    });
     expect(axesFromSession({ active: false })).toEqual(DEFAULT_PREVIEW_AXES);
   });
 
@@ -53,21 +71,35 @@ describe("preview axes and session", () => {
       axesFromSession({
         active: true,
         environment: "preview",
+        snapshotId: "snap-1",
         audienceKey: "vip",
         locale: "fr-FR",
       }),
-    ).toEqual({ environment: "preview", audienceKey: "vip", locale: "fr-FR" });
+    ).toEqual({
+      environment: "preview",
+      snapshotId: "snap-1",
+      audienceKey: "vip",
+      locale: "fr-FR",
+    });
   });
 
   it("sends the whole context in one request, with empty selections cleared", () => {
-    expect(sessionInput({ environment: "preview", audienceKey: "", locale: "" })).toEqual({
+    expect(
+      sessionInput({
+        environment: "preview",
+        snapshotId: "",
+        audienceKey: "",
+        locale: "",
+      }),
+    ).toEqual({
       environment: "preview",
+      snapshotId: null,
       audienceKey: null,
       locale: null,
     });
   });
 
-  it("offers the audience and revision choices without inventing values", () => {
+  it("offers the audience, revision and changeset choices without inventing values", () => {
     expect(audienceOptions(["zeta", "alpha"])).toEqual([
       { value: "", label: "All visitors" },
       { value: "alpha", label: "alpha" },
@@ -80,6 +112,19 @@ describe("preview axes and session", () => {
       "fr",
       "de",
     ]);
+    // Only open changesets can be approved; the empty choice is explicit, never "pick one for me".
+    expect(
+      changesetOptions([
+        { id: "old", label: "Old", state: "open", createdAt: "2026-12-01T00:00:00Z" },
+        { id: "gone", label: "Gone", state: "promoted", createdAt: "2026-12-04T00:00:00Z" },
+        { id: "new", label: "New", state: "open", createdAt: "2026-12-03T00:00:00Z" },
+      ]),
+    ).toEqual([
+      { value: "", label: "No changeset chosen" },
+      { value: "new", label: "New" },
+      { value: "old", label: "Old" },
+    ]);
+    expect(changesetOptions([])).toEqual([{ value: "", label: "No open changeset" }]);
   });
 
   it("shares only an open changeset: a promoted one has nothing left to approve", () => {
@@ -91,6 +136,10 @@ describe("preview axes and session", () => {
     expect(latestOpenSnapshot(snapshots)?.id).toBe("new");
     expect(latestOpenSnapshot(snapshots.slice(2))).toBeNull();
     expect(latestOpenSnapshot([])).toBeNull();
+  });
+
+  it("says why a share without a changeset is refused", () => {
+    expect(SHARE_NEEDS_CHANGESET).toMatch(/changeset/);
   });
 });
 
@@ -134,18 +183,22 @@ describe("the toolbar is wired to the session, not the URL", () => {
   );
   const api = readFileSync(new URL("./preview-api.ts", import.meta.url), "utf8");
 
-  it("renders the three selectors from the signed view context", () => {
+  it("renders the selectors from the signed view context", () => {
     expect(bar).toMatch(/usePreviewContext/);
     expect(bar).toContain("Locale");
     expect(bar).toContain("Audience");
     expect(bar).toContain("Revision");
+    expect(bar).toContain("Changeset");
     // The old path read the parameter from the URL; the toolbar must not.
     expect(bar).not.toMatch(/previewAudience/);
+    // Revocation is a product path, not an OPS note.
+    expect(bar).toContain("Revoke link");
   });
 
   it("uses the contract's route table instead of hand-spelled paths", () => {
     expect(api).toMatch(/previewRoutes\.session/);
     expect(api).toMatch(/previewRoutes\.createShare/);
+    expect(api).toMatch(/previewRoutes\.shareRevoke/);
     expect(api).not.toMatch(/"\/api\//);
   });
 });

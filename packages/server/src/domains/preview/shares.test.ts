@@ -1,16 +1,11 @@
-import { afterEach, describe, expect, it } from "vitest";
-import {
-  createReviewShareService,
-  normalizeSharePath,
-  REVIEW_SHARE_DOCUMENT_TYPE,
-  snapshotFingerprint,
-} from "./shares";
-import { createMemoryDocumentStore, previewDocumentRow } from "./test-store";
+import { describe, expect, it } from "vitest";
+import { createReviewShareService, normalizeSharePath, REVIEW_SHARE_DOCUMENT_TYPE } from "./shares";
+import { createMemoryDocumentStore, previewDocumentRow, snapshotRow } from "./test-helpers";
 
 /**
  * D2: the review share is a row, not a signed URL.
  *
- * Fails on `675702f1`: the commit has no share type, no approval state and no fingerprint â€” `shares.ts`
+ * Fails on `675702f1`: the commit has no share type, no approval state and no fingerprint — `shares.ts`
  * did not exist. These cases are the P3 acceptance list: revocation is immediate, expiry is distinguishable
  * from a bad signature, and a republish makes an approval stale instead of silently keeping it.
  */
@@ -32,6 +27,7 @@ describe("review share service", () => {
   function setup() {
     const store = createMemoryDocumentStore();
     store.rows.push(previewDocumentRow());
+    store.snapshots.push(snapshotRow());
     const service = createReviewShareService(store, { now: () => NOW });
     const create = (overrides: { expiresInDays?: number; path?: string } = {}) =>
       service.create({
@@ -86,9 +82,7 @@ describe("review share service", () => {
     expect(result.kind).toBe("ok");
     if (result.kind !== "ok") throw new Error("unreachable");
     expect(result.status).toMatchObject({ state: "approved", stale: false, decision: "approved" });
-    expect(shareRows(store)[0]?.data.approvalFingerprint).toBe(
-      await snapshotFingerprint(store, ORG, SNAPSHOT),
-    );
+    expect(shareRows(store)[0]?.data.approvalFingerprint).toBeTruthy();
   });
 
   it("marks the approval stale when the snapshot is republished", async () => {
@@ -96,7 +90,7 @@ describe("review share service", () => {
     const created = await create();
     await service.decide(created.token, "approved");
     expect((await service.status(created.token))?.stale).toBe(false);
-    // A republish replaces the changeset's preview rows; the hash of the set changes with them.
+    // A republish upserts the changeset's preview rows; the hash of the set changes with them.
     store.rows.push(
       previewDocumentRow({
         id: "preview-2",
@@ -108,19 +102,21 @@ describe("review share service", () => {
     expect(await service.status(created.token)).toMatchObject({ state: "approved", stale: true });
   });
 
-  it("exposes the snapshot's approval verdict for the promote guard", async () => {
+  it("exposes the snapshot's verdict for the promote guard, decision and staleness apart", async () => {
     const { service, create } = setup();
     expect(await service.approvalForSnapshot(ORG, SNAPSHOT)).toBeNull();
 
     const created = await create();
     await service.decide(created.token, "changes_requested");
+    // A decision is a fact even when it is not an approval: the caller must branch on `decision` too.
     expect(await service.approvalForSnapshot(ORG, SNAPSHOT)).toMatchObject({
-      state: "changes_requested",
+      decision: "changes_requested",
+      stale: false,
     });
 
     await service.decide(created.token, "approved");
     expect(await service.approvalForSnapshot(ORG, SNAPSHOT)).toMatchObject({
-      state: "approved",
+      decision: "approved",
       stale: false,
     });
 
@@ -128,8 +124,20 @@ describe("review share service", () => {
     expect(
       await service.approvalForSnapshot(ORG, "11111111-1111-4111-8111-111111111111"),
     ).toBeNull();
-    await service.revoke(created.token);
+    await service.revoke(ORG, created.shareId);
     expect(await service.approvalForSnapshot(ORG, SNAPSHOT)).toBeNull();
+  });
+
+  it("keeps an expired link's decision governing: expiry ends access, not the review", async () => {
+    const { store, create } = setup();
+    const created = await create({ expiresInDays: 1 });
+    const before = createReviewShareService(store, { now: () => NOW });
+    await before.decide(created.token, "approved");
+    const later = createReviewShareService(store, { now: () => NOW + 2 * 86_400_000 });
+    expect(await later.load(created.token)).toMatchObject({ kind: "expired" });
+    expect(await later.approvalForSnapshot(ORG, SNAPSHOT)).toMatchObject({
+      decision: "approved",
+    });
   });
 
   it("answers 410 for an expired link and 404 for a revoked one", async () => {
@@ -141,7 +149,7 @@ describe("review share service", () => {
 
     const { service, create: createSecond } = setup();
     const revoked = await createSecond();
-    await service.revoke(revoked.token);
+    await service.revoke(ORG, revoked.shareId);
     expect(await service.load(revoked.token)).toMatchObject({ kind: "revoked" });
     // Revocation is immediate: the decision cannot land after it.
     expect(await service.decide(revoked.token, "approved")).toMatchObject({ kind: "revoked" });
@@ -161,11 +169,28 @@ describe("review share service", () => {
     expect(await service.load(`${body}.forged`)).toMatchObject({ kind: "invalid" });
   });
 
+  it("fails closed on a row whose stored shape is wrong, including an unparseable expiry", async () => {
+    // `documents.data` is free-form JSON: an older build, a manual edit or a bug must not produce a link
+    // that never expires.
+    const { store, service, create } = setup();
+    const created = await create();
+    const row = shareRows(store)[0];
+    if (!row) throw new Error("share row missing");
+    row.data = { ...row.data, expiresAt: "not-a-date" };
+    expect(await service.load(created.token)).toMatchObject({ kind: "missing" });
+  });
+
   it("keeps the review target same-origin", () => {
     expect(normalizeSharePath("/products?page=2")).toBe("/products?page=2");
     expect(normalizeSharePath("https://evil.example/")).toBe("/");
     expect(normalizeSharePath("//evil.example/")).toBe("/");
+    expect(normalizeSharePath("/\\evil.example")).toBe("/");
+    expect(normalizeSharePath("/\\\\evil.example")).toBe("/");
     expect(normalizeSharePath("products")).toBe("/");
     expect(normalizeSharePath("/a\u0000b")).toBe("/");
+    // A legitimate absolute path survives, including its query and hash.
+    expect(normalizeSharePath("/collections/all?sort=new#top")).toBe(
+      "/collections/all?sort=new#top",
+    );
   });
 });

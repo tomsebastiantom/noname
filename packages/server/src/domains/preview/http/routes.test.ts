@@ -6,9 +6,9 @@ const { requireActorMock } = vi.hoisted(() => ({ requireActorMock: vi.fn() }));
 vi.mock("../../../kernel/auth/http/guards", () => ({ requireHumanPermission: requireActorMock }));
 
 import { REVIEW_SHARE_DOCUMENT_TYPE } from "../shares";
-import { createMemoryDocumentStore, previewDocumentRow } from "../test-store";
+import { createMemoryDocumentStore, previewDocumentRow, snapshotRow } from "../test-helpers";
 import { signPreviewSession, verifyPreviewSession } from "../token";
-import { createPreviewRoutes, type PreviewRouteDeps, readPreviewSession } from "./routes";
+import { createPreviewRoutes, type PreviewRouteDeps } from "./routes";
 
 const SNAPSHOT = "7f9ecf82-e3be-4fca-a3e7-4ccae491a530";
 
@@ -34,7 +34,12 @@ function denyActor() {
 function shareStore() {
   const store = createMemoryDocumentStore();
   store.rows.push(previewDocumentRow());
+  store.snapshots.push(snapshotRow());
   return store;
+}
+
+function shareRow(store: ReturnType<typeof createMemoryDocumentStore>) {
+  return store.rows.find((row) => row.type === REVIEW_SHARE_DOCUMENT_TYPE);
 }
 
 describe("preview session routes", () => {
@@ -79,6 +84,7 @@ describe("preview session routes", () => {
     expect(response.status).toBe(201);
     const cookie = response.headers.get("set-cookie") ?? "";
     const token = /nn_preview=([^;]+)/.exec(cookie)?.[1] ?? "";
+    const { verifyPreviewSession } = await import("../token");
     expect(verifyPreviewSession(token)).toMatchObject({
       orgId: "org-1",
       environment: "preview",
@@ -86,12 +92,11 @@ describe("preview session routes", () => {
       audienceKey: "vip",
       // Canonicalized once, at the boundary.
       locale: "fr-FR",
+      shareId: null,
     });
   });
 
   it("refuses the audience axis without tenant:manage, server-side", async () => {
-    // The toolbar only offers the selector to callers who can list audiences, but a client flag is not a
-    // permission: the mint re-checks it.
     requireActorMock
       .mockResolvedValueOnce({ type: "human", userId: "editor-1" })
       .mockResolvedValueOnce(new Response("Forbidden", { status: 403 }));
@@ -134,7 +139,6 @@ describe("preview session routes", () => {
 
   it("hardens the cookie in production: __Host- name, Secure, still no Domain", async () => {
     vi.stubEnv("NODE_ENV", "production");
-    // Production refuses to sign with the development literal, so the mint needs a real secret.
     vi.stubEnv("PREVIEW_SESSION_SECRET", "test-preview-session-secret");
     try {
       const response = await api().request("/api/preview/sessions", {
@@ -152,8 +156,6 @@ describe("preview session routes", () => {
   });
 
   it("clears the cookie on exit without requiring a session", async () => {
-    // Public on purpose: the storefront toolbar has no bearer header, and clearing a preview cookie
-    // grants nothing and exposes nothing.
     const response = await api().request("/api/preview/exit", { method: "POST" });
     expect(response.status).toBe(200);
     expect(response.headers.get("set-cookie") ?? "").toContain("nn_preview=;");
@@ -202,17 +204,18 @@ describe("preview session routes", () => {
     expect(((await anonymous.json()) as { data: { active: boolean } }).data.active).toBe(false);
   });
 
-  it("exposes a cookie reader the edge route can trust", async () => {
-    const { token } = signPreviewSession({ orgId: "org-2", snapshotId: SNAPSHOT });
+  it("does not describe a session minted for another org (tenant switch)", async () => {
+    const { token } = signPreviewSession({ orgId: "org-2", audienceKey: "vip" });
     const app = new Hono();
-    let seen: unknown = null;
-    app.get("/probe", (c) => {
-      seen = readPreviewSession(c);
-      return c.text("ok");
+    app.use("*", async (c, next) => {
+      c.set("orgId", "org-1");
+      await next();
     });
-
-    await app.request("/probe", { headers: { cookie: `nn_preview=${token}` } });
-    expect(seen).toMatchObject({ orgId: "org-2", snapshotId: SNAPSHOT, environment: "preview" });
+    app.route("/api/preview", createPreviewRoutes());
+    const response = await app.request("/api/preview/session", {
+      headers: { cookie: `nn_preview=${token}` },
+    });
+    expect(((await response.json()) as { data: { active: boolean } }).data.active).toBe(false);
   });
 });
 
@@ -230,10 +233,26 @@ describe("review share routes (D2)", () => {
     });
   }
 
-  it("answers 503 with a reason when the composition root has not mounted a store", async () => {
-    const response = await createShare(api());
-    expect(response.status).toBe(503);
-    expect(((await response.json()) as { error: string }).error).toMatch(/share store/);
+  it("answers 503 with a reason on every share route when no store is mounted", async () => {
+    // Not just create: the entry, status and approval routes would otherwise 404 through the router and look
+    // like a missing link instead of a missing wiring.
+    const app = api();
+    expect((await createShare(app)).status).toBe(503);
+    expect((await app.request("/api/preview/share/tok.abc")).status).toBe(503);
+    expect((await app.request("/api/preview/share/tok.abc/status")).status).toBe(503);
+    expect(
+      (
+        await app.request("/api/preview/share/tok.abc/approval", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ decision: "approved" }),
+        })
+      ).status,
+    ).toBe(503);
+    const body = (await createShare(app).then((response) => response.json())) as {
+      error: string;
+    };
+    expect(body.error).toMatch(/share store/);
   });
 
   it("creates a link the reviewer can open without a session", async () => {
@@ -251,6 +270,7 @@ describe("review share routes (D2)", () => {
     const page = await app.request(body.data.path);
     expect(page.status).toBe(200);
     expect(page.headers.get("set-cookie") ?? "").toContain("nn_preview=");
+    expect(page.headers.get("cache-control")).toBe("no-store");
     expect(page.headers.get("location")).toBeNull();
     expect(requireActorMock).not.toHaveBeenCalled();
     const html = await page.text();
@@ -258,6 +278,38 @@ describe("review share routes (D2)", () => {
     expect(html).toContain("Request changes");
     expect(html).toContain("Open the page");
     expect(html).not.toContain("/login");
+  });
+
+  it("clamps the reviewer's cookie to minutes and marks it as share-derived", async () => {
+    // Revocation cannot be re-checked per request without a store lookup on the render path, so the
+    // reviewer's credential is short-lived instead of an hour — and it says which share it came from.
+    const app = api({ shareStore: shareStore() });
+    const body = (await (await createShare(app)).json()) as { data: { path: string } };
+    const page = await app.request(body.data.path);
+    const cookie = page.headers.get("set-cookie") ?? "";
+    const maxAge = Number(/Max-Age=(\d+)/i.exec(cookie)?.[1] ?? "0");
+    expect(maxAge).toBeGreaterThan(0);
+    expect(maxAge).toBeLessThanOrEqual(600);
+    const token = /nn_preview=([^;]+)/.exec(cookie)?.[1] ?? "";
+    const session = verifyPreviewSession(token);
+    expect(session?.shareId).toBeTruthy();
+    expect(session?.audienceKey).toBe("vip");
+    // Ten minutes, not the hour an editor's preview gets.
+    expect((session?.exp ?? 0) - Date.now()).toBeLessThanOrEqual(10 * 60 * 1000);
+  });
+
+  it("refuses a changeset that does not exist, and one that is no longer open", async () => {
+    const store = shareStore();
+    const app = api({ shareStore: store });
+    const unknown = await createShare(app, {
+      snapshotId: "11111111-1111-4111-8111-111111111111",
+    });
+    expect(unknown.status).toBe(404);
+
+    store.snapshots[0] = snapshotRow({ state: "promoted" });
+    const promoted = await createShare(app);
+    expect(promoted.status).toBe(409);
+    expect(store.rows.filter((row) => row.type === REVIEW_SHARE_DOCUMENT_TYPE)).toHaveLength(0);
   });
 
   it("records an approval from the anonymous review page and redirects back", async () => {
@@ -272,9 +324,7 @@ describe("review share routes (D2)", () => {
     });
     expect(response.status).toBe(303);
     expect(response.headers.get("location")).toBe(body.data.path);
-    expect(store.rows.find((row) => row.type === REVIEW_SHARE_DOCUMENT_TYPE)?.data).toMatchObject({
-      decision: "approved",
-    });
+    expect(shareRow(store)?.data).toMatchObject({ decision: "approved" });
 
     const page = await app.request(body.data.path);
     expect(await page.text()).toContain("Approved");
@@ -293,36 +343,68 @@ describe("review share routes (D2)", () => {
     expect(status.data).toMatchObject({ state: "changes_requested", stale: false });
   });
 
-  it("404s a revoked link immediately and 410s an expired one", async () => {
+  it("revokes a link through the authenticated route, and the link 404s afterwards", async () => {
     const store = shareStore();
-    const app = api({ shareStore: store, now: () => Date.parse("2026-12-05T12:00:00Z") });
+    const app = api({ shareStore: store });
     const body = (await (await createShare(app)).json()) as { data: { path: string } };
-    // Revoke through the row (the service is the only writer; there is no public revoke route).
-    const row = store.rows.find((candidate) => candidate.type === REVIEW_SHARE_DOCUMENT_TYPE);
+
+    const revoked = await app.request(`${body.data.path}/revoke`, { method: "POST" });
+    expect(revoked.status).toBe(200);
+    const status = (await revoked.json()) as { data: { state: string } };
+    expect(status.data.state).toBe("revoked");
+    expect(shareRow(store)?.data.revokedAt).toBeTruthy();
+
+    expect((await app.request(body.data.path)).status).toBe(404);
+    expect((await app.request(`${body.data.path}/status`)).status).toBe(404);
+    expect(requireActorMock).toHaveBeenCalledWith(expect.anything(), "content:draft_write");
+  });
+
+  it("does not let one tenant revoke another tenant's link", async () => {
+    const store = shareStore();
+    const app = api({ shareStore: store });
+    const body = (await (await createShare(app)).json()) as { data: { path: string } };
+
+    const otherTenant = new Hono();
+    otherTenant.use("*", async (c, next) => {
+      c.set("orgId", "org-2");
+      c.set("userId", "editor-2");
+      await next();
+    });
+    otherTenant.route("/api/preview", createPreviewRoutes({ shareStore: store }));
+    expect((await otherTenant.request(`${body.data.path}/revoke`, { method: "POST" })).status).toBe(
+      404,
+    );
+  });
+
+  it("404s a revoked link with no-store and without setting a cookie", async () => {
+    const store = shareStore();
+    const app = api({ shareStore: store });
+    const body = (await (await createShare(app)).json()) as { data: { path: string } };
+    const row = shareRow(store);
     if (!row) throw new Error("share row missing");
     row.data = { ...row.data, revokedAt: "2026-12-05T12:05:00.000Z" };
     const revoked = await app.request(body.data.path);
     expect(revoked.status).toBe(404);
+    expect(revoked.headers.get("cache-control")).toBe("no-store");
+    // A dead link must not hand out a session on its way to the error page.
+    expect(revoked.headers.get("set-cookie")).toBeNull();
     expect(await revoked.text()).toContain("no longer available");
+  });
 
-    const fresh = shareStore();
-    const expiringApp = api({
-      shareStore: fresh,
-      now: () => Date.parse("2026-12-05T12:00:00Z"),
-    });
-    const expiring = (await (
-      await expiringApp.request("/api/preview/shares", {
+  it("410s an expired link", async () => {
+    const store = shareStore();
+    const created = api({ shareStore: store, now: () => Date.parse("2026-12-05T12:00:00Z") });
+    const body = (await (
+      await created.request("/api/preview/shares", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ snapshotId: SNAPSHOT, expiresInDays: 1 }),
       })
     ).json()) as { data: { path: string } };
-    const daysLater = api({
-      shareStore: fresh,
-      now: () => Date.parse("2026-12-07T12:00:00Z"),
-    });
-    const expired = await daysLater.request(expiring.data.path);
+    const daysLater = api({ shareStore: store, now: () => Date.parse("2026-12-07T12:00:00Z") });
+    const expired = await daysLater.request(body.data.path);
     expect(expired.status).toBe(410);
+    expect(expired.headers.get("cache-control")).toBe("no-store");
     expect(await expired.text()).toContain("expired");
   });
 
@@ -347,10 +429,12 @@ describe("review share routes (D2)", () => {
     expect(missing.status).toBe(404);
   });
 
-  it("requires an editor to create a link but never a session to review one", async () => {
+  it("requires an editor to create or revoke a link but never a session to review one", async () => {
     const app = api({ shareStore: shareStore() });
     denyActor();
-    const denied = await createShare(app);
-    expect(denied.status).toBe(403);
+    expect((await createShare(app)).status).toBe(403);
+    expect(
+      (await app.request("/api/preview/share/tok.abc/revoke", { method: "POST" })).status,
+    ).toBe(403);
   });
 });

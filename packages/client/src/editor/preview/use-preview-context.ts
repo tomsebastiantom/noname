@@ -8,14 +8,16 @@ import {
   loadOpenSnapshots,
   loadPreviewSession,
   loadReviewShareStatus,
+  revokeReviewShare,
   savePreviewAxes,
 } from "./preview-api";
 import {
   axesFromSession,
   DEFAULT_PREVIEW_AXES,
-  latestOpenSnapshot,
+  editorUrlWithoutPreviewParams,
   type PreviewAxes,
   previewTargetPath,
+  SHARE_NEEDS_CHANGESET,
   sessionInput,
   shareAbsoluteUrl,
   shareTokenFromPath,
@@ -31,9 +33,13 @@ export type PreviewShareState = {
  * The preview toolbar's state.
  *
  * The **session is the truth**: the selectors are initialized from `GET /api/preview/session` and every
- * change mints the whole context before reloading, so what the toolbar shows and what the server resolves
- * cannot disagree (the "two sources of truth" failure the old URL parameters had). The share link is the
- * other half: created here, approved by the reviewer there, its state read back from the server.
+ * change mints the whole context before navigating, so what the toolbar shows and what the server resolves
+ * cannot disagree. Navigating after a mint is deliberate: the `?previewAudience=`/`?locale=` parameters
+ * still outrank the session per axis, so they are stripped from the URL first — otherwise "I just selected
+ * this" would be overridden by a stale query string, and "exit" would leave the audience active.
+ *
+ * The share link is the other half: created here against an explicit changeset, approved by the reviewer
+ * there, and revocable from here.
  */
 export function usePreviewContext() {
   const [ready, setReady] = useState(false);
@@ -43,6 +49,7 @@ export function usePreviewContext() {
   const [defaultLocale, setDefaultLocale] = useState("");
   const [audienceKeys, setAudienceKeys] = useState<string[]>([]);
   const [audienceLocked, setAudienceLocked] = useState(false);
+  const [snapshots, setSnapshots] = useState<Awaited<ReturnType<typeof loadOpenSnapshots>>>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -52,10 +59,11 @@ export function usePreviewContext() {
   useEffect(() => {
     mounted.current = true;
     void (async () => {
-      const [session, localesResult, audiences] = await Promise.allSettled([
+      const [session, localesResult, audiences, changesets] = await Promise.allSettled([
         loadPreviewSession(),
         loadLocaleOptions(),
         loadAudienceKeys(),
+        loadOpenSnapshots(),
       ]);
       if (!mounted.current) return;
       if (session.status === "fulfilled") {
@@ -70,6 +78,9 @@ export function usePreviewContext() {
       // always answers 403. Say so instead of rendering an empty select that looks broken.
       if (audiences.status === "fulfilled") setAudienceKeys(audiences.value);
       else setAudienceLocked(true);
+      // A caller without `content:publish` cannot list changesets, and therefore cannot share one. The
+      // toolbar says "no open changeset" rather than picking one silently.
+      if (changesets.status === "fulfilled") setSnapshots(changesets.value);
       setReady(true);
     })();
     return () => {
@@ -77,6 +88,7 @@ export function usePreviewContext() {
     };
   }, []);
 
+  /** Mint the whole context, then navigate to the clean URL so no query parameter outranks it. */
   const applyAxes = useCallback(
     async (patch: Partial<PreviewAxes>) => {
       const next = sessionInput({ ...axes, ...patch });
@@ -85,8 +97,7 @@ export function usePreviewContext() {
       setNotice(null);
       try {
         await savePreviewAxes(next);
-        // The page was resolved with the previous context; only a reload re-resolves it.
-        window.location.reload();
+        window.location.replace(editorUrlWithoutPreviewParams(window.location.href));
       } catch (cause) {
         if (!mounted.current) return;
         setError(formatApiError(cause, "Could not change the preview context"));
@@ -104,7 +115,9 @@ export function usePreviewContext() {
     setBusy(true);
     try {
       await exitPreview();
-      window.location.reload();
+      // Strip the override parameters as well: the cookie is gone, but a `?previewAudience=` left in the
+      // URL is an explicit request that still previews the audience.
+      window.location.replace(editorUrlWithoutPreviewParams(window.location.href));
     } catch (cause) {
       if (!mounted.current) return;
       setError(formatApiError(cause, "Could not exit preview"));
@@ -113,19 +126,16 @@ export function usePreviewContext() {
   }, []);
 
   const createShare = useCallback(async () => {
-    setBusy(true);
     setError(null);
     setNotice(null);
+    if (!axes.snapshotId) {
+      setError(SHARE_NEEDS_CHANGESET);
+      return;
+    }
+    setBusy(true);
     try {
-      const snapshots = await loadOpenSnapshots();
-      const snapshot = latestOpenSnapshot(snapshots);
-      if (!snapshot) {
-        setError("Publish to preview first — a review link has to point at a changeset.");
-        setBusy(false);
-        return;
-      }
       const created = await createReviewShare({
-        snapshotId: snapshot.id,
+        snapshotId: axes.snapshotId,
         audienceKey: axes.audienceKey,
         locale: axes.locale,
         path: previewTargetPath(window.location.href),
@@ -155,6 +165,23 @@ export function usePreviewContext() {
     }
   }, [share]);
 
+  const revokeShare = useCallback(async () => {
+    if (!share) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const status = await revokeReviewShare(share.token);
+      if (mounted.current) {
+        setShare({ ...share, status });
+        setNotice("Review link revoked — it answers 404 from now on.");
+      }
+    } catch (cause) {
+      if (mounted.current) setError(formatApiError(cause, "Could not revoke the review link"));
+    } finally {
+      if (mounted.current) setBusy(false);
+    }
+  }, [share]);
+
   return {
     ready,
     active,
@@ -163,6 +190,7 @@ export function usePreviewContext() {
     defaultLocale,
     audienceKeys,
     audienceLocked,
+    snapshots,
     busy,
     error,
     notice,
@@ -172,5 +200,6 @@ export function usePreviewContext() {
     leavePreview,
     createShare,
     refreshShare,
+    revokeShare,
   };
 }

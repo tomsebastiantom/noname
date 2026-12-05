@@ -24,6 +24,7 @@ function session(overrides: Partial<PreviewSessionPayload> = {}): PreviewSession
     snapshotId: SNAPSHOT,
     audienceKey: null,
     locale: null,
+    shareId: null,
     exp: Date.now() + 60_000,
     ...overrides,
   };
@@ -95,6 +96,29 @@ describe("preview view context", () => {
     expect(view.environment).toBe("preview");
   });
 
+  it("honours a share-derived session's audience without tenant:manage (P1-A)", () => {
+    // The review link's audience was authorized once, at share creation. An anonymous reviewer holds no
+    // permission at all, so re-checking it here would render the default while the page names the audience.
+    const view = resolve({
+      session: session({ audienceKey: "vip", shareId: "share-abc" }),
+      canPreviewAudience: false,
+    });
+    expect(view.audienceKey).toBe("vip");
+    expect(previewSchemaOptions(view).preview).toEqual({ audienceKey: "vip" });
+  });
+
+  it("still refuses an explicit query audience from an anonymous caller holding a share cookie", () => {
+    // The share authorizes its own audience, not an arbitrary one: a reviewer must not be able to ask for
+    // another audience by editing the URL.
+    const view = resolve({
+      session: session({ audienceKey: "vip", shareId: "share-abc" }),
+      requestedAudienceKey: "someone-else",
+      canPreviewAudience: false,
+    });
+    expect(view.audienceRefused).toBe(true);
+    expect(view.audienceKey).toBeNull();
+  });
+
   it("treats live as a real revision: no preview environment, no snapshot", () => {
     const view = resolve({ session: session({ environment: "live", locale: "en-GB" }) });
     expect(view.environment).toBe("live");
@@ -123,6 +147,15 @@ describe("preview view context", () => {
     });
     expect(view.audienceKey).toBeNull();
     expect(view.audienceRefused).toBe(true);
+  });
+
+  it("flags a malformed explicit locale so the route can answer 400, like the mint does", () => {
+    const view = resolve({ session: session({ locale: "fr" }), requestedLocale: "not a locale" });
+    expect(view.localeInvalid).toBe(true);
+    expect(view.locale).toBeNull();
+    // A malformed value must not fall back to the session's locale silently: the caller asked for
+    // something and got a different answer, which is the bug this flag exists to prevent.
+    expect(resolve({ session: null, requestedLocale: "fr" }).localeInvalid).toBe(false);
   });
 
   it("canonicalizes locales and rejects snapshot ids that are not uuids", () => {

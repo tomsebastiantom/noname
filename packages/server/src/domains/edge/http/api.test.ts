@@ -223,4 +223,58 @@ describe("Edge schema reads the signed view context (D1)", () => {
       expect.objectContaining({ preview: null, previewEnvironment: "preview" }),
     );
   });
+
+  it("honours a share-derived session's audience for an anonymous reviewer (P1-A)", async () => {
+    // The review link's audience was authorized when the share was created, by an editor with
+    // tenant:manage. Demanding that permission again from a reviewer who has no account silently dropped
+    // the audience: the review page said "Audience: vip" while the render was the default.
+    const { token } = signPreviewSession({
+      orgId: "org-1",
+      environment: "preview",
+      snapshotId: SNAPSHOT,
+      audienceKey: "vip",
+      shareId: "share-abc",
+    });
+    const anonymous = createTestApp("", []);
+    const response = await anonymous.app.request("/api/edge/schema/org-1?url=/", {
+      headers: { cookie: `nn_preview=${token}` },
+    });
+
+    expect(response.status).toBe(200);
+    expect(anonymous.service.getSchema).toHaveBeenCalledWith(
+      "org-1",
+      expect.objectContaining({
+        preview: { audienceKey: "vip" },
+        previewEnvironment: "preview",
+        previewSnapshotId: SNAPSHOT,
+      }),
+    );
+  });
+
+  it("still drops an anonymous session audience that is not share-derived", async () => {
+    // The share id is what makes the audience trusted. A cookie with no share behind it must not let an
+    // anonymous caller name an audience.
+    const { token } = signPreviewSession({
+      orgId: "org-1",
+      environment: "preview",
+      audienceKey: "vip",
+    });
+    const anonymous = createTestApp("", []);
+    await anonymous.app.request("/api/edge/schema/org-1?url=/", {
+      headers: { cookie: `nn_preview=${token}` },
+    });
+    expect(anonymous.service.getSchema).toHaveBeenCalledWith(
+      "org-1",
+      expect.objectContaining({ preview: null }),
+    );
+  });
+
+  it("rejects a malformed explicit locale instead of silently ignoring it", async () => {
+    const admin = createTestApp("admin-1", ["admin"]);
+    const response = await admin.app.request(
+      "/api/edge/schema/org-1?url=/&locale=not%20a%20locale",
+    );
+    expect(response.status).toBe(400);
+    expect(admin.service.getSchema).not.toHaveBeenCalled();
+  });
 });

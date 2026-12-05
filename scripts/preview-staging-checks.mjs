@@ -2,19 +2,21 @@
 /**
  * Preview staging checks — the RFC-PREVIEW-002 S4 script as an operator-runnable checklist.
  *
- * The five S4 checks need a seeded tenant and a browser; three of them are also unauthenticated HTTP
+ * The five S4 checks need a seeded tenant and a browser; two of them also expose unauthenticated HTTP
  * facts, and those are the ones a script can prove. So this runs every check that needs no credential,
- * prints the checks that need a human with the exact steps and expected result, and writes a report the
- * PR can quote. Exit code 1 if a probe fails, 0 if every probe passed (manual boxes stay unchecked until
- * a person ticks them — a script cannot sign in as an admin for you, and pretending it can is how "the
- * staging script passed" becomes a lie).
+ * prints the checks that need a human with the exact steps and expected result, marks the ones a passing
+ * probe has *partly* proven, and writes a report the PR can quote.
+ *
+ * It never claims S4 was executed. The report says so in its header: a green probe run is evidence about
+ * two HTTP endpoints, not about a client reviewing a page. Exit code 1 if a probe fails, 0 if every probe
+ * passed or was explicitly skipped, 2 on a usage error.
  *
  * Usage:
  *   node scripts/preview-staging-checks.mjs --base=https://yogastore.example.com --site=<siteId>
  *   node scripts/preview-staging-checks.mjs --base=http://yogastore.localhost:5173 --site=<siteId> --json
  *
- * `--site` is the edge site id (the org id the storefront resolves). Probe 1 cannot ask for an audience
- * without it: the route 404s an unknown site before it authorizes the preview.
+ * `--base` must be the **public origin** (the worker), not the API port: the cross-site guard and the
+ * cookie behaviour live at the edge, so probing the origin directly proves neither.
  */
 
 import { writeFileSync } from "node:fs";
@@ -22,7 +24,13 @@ import { writeFileSync } from "node:fs";
 const DEFAULT_TIMEOUT_MS = 15_000;
 
 function parseArgs(argv) {
-  const options = { base: null, site: null, json: false, out: null, timeoutMs: DEFAULT_TIMEOUT_MS };
+  const options = {
+    base: null,
+    site: null,
+    json: false,
+    out: null,
+    timeoutMs: DEFAULT_TIMEOUT_MS,
+  };
   for (const argument of argv) {
     if (argument === "--json") options.json = true;
     else if (argument.startsWith("--base=")) options.base = argument.slice("--base=".length);
@@ -41,8 +49,8 @@ function parseArgs(argv) {
 }
 
 /**
- * S4's five checks. `manual` means a browser and a seeded tenant; the probe named in `probe` is the part
- * that can be asserted over HTTP without one.
+ * S4's five checks. `probe` names the probe that proves the mechanical half of the check; the report marks
+ * the check "auto-proven in part" when that probe passes and never ticks the box.
  */
 const S4_CHECKS = [
   {
@@ -104,10 +112,10 @@ const S4_CHECKS = [
 const VIEW_CONTEXT_CHECKS = [
   {
     id: "D1.1",
-    title: "The editor toolbar selects locale / audience / revision",
+    title: "The editor toolbar selects locale / audience / revision / changeset",
     steps: [
       "Open the visual editor on the staging storefront (`?edit=true`) as a tenant admin.",
-      "In the canvas toolbar, change Locale, then Audience, then Revision.",
+      "In the canvas toolbar, change Locale, then Audience, then Revision, then Changeset.",
     ],
     expected:
       "Each change reloads once and the selectors keep the chosen values; no `previewAudience`/`locale` appears in the URL, and the preview tab renders the chosen locale/audience.",
@@ -125,7 +133,7 @@ const VIEW_CONTEXT_CHECKS = [
     id: "D2.1",
     title: "Share for review creates a link, and the reviewer needs no session",
     steps: [
-      "In the editor toolbar click “Share for review” (the workspace must have an open changeset).",
+      "In the editor toolbar choose a Changeset, then click “Share for review”.",
       "Copy the link and open it in a private window.",
     ],
     expected:
@@ -133,23 +141,30 @@ const VIEW_CONTEXT_CHECKS = [
   },
   {
     id: "D2.2",
-    title: "Approval is recorded, and a republish makes it stale",
+    title: "The reviewer sees the shared audience, and approval is recorded",
     steps: [
-      "As the reviewer, click “Approve this version”.",
-      "Back in the editor, click “Refresh status”.",
-      "Re-publish the changeset to preview, then refresh the status again.",
+      "Share a link with an Audience set; as the reviewer, open “Open the page” and confirm the banner names that audience.",
+      "Click “Approve this version”, then in the editor click “Refresh status”.",
     ],
     expected:
-      "Pending → Approved; after the republish the status reads approved-but-stale, and the review page shows the stale warning.",
+      "The rendered page is the bound variant (not the default), the status goes Pending → Approved.",
   },
   {
     id: "D2.3",
-    title: "A revoked link 404s and an expired one 410s",
+    title: "A republish makes the approval stale",
+    steps: ["Re-publish the changeset to preview, then refresh the status in the editor."],
+    expected: "The status reads approved-but-stale, and the review page shows the stale warning.",
+  },
+  {
+    id: "D2.4",
+    title: "Revoke answers 404 immediately; the reviewer's cookie dies within ten minutes",
     steps: [
-      "Revoke the share row (set `revokedAt`) or create a link with `expiresInDays: 1` and open it after expiry.",
+      "In the editor click “Revoke link”.",
+      "Reload the reviewer tab: the link URL answers 404.",
+      "Wait up to ten minutes and reload the page the reviewer had open.",
     ],
     expected:
-      "404 “no longer available” for revoked; 410 “expired” for expired; neither redirects to login.",
+      "404 “no longer available”; the reviewer's already-open page stops resolving the changeset when its short-lived cookie expires. Neither redirects to login.",
   },
 ];
 
@@ -172,30 +187,32 @@ async function probe(base, path, init, timeoutMs) {
   }
 }
 
-function check(id, description, passed, detail) {
-  return { id, description, passed, detail };
+function check(id, description, passed, detail, extra = {}) {
+  return { id, description, passed, detail, skipped: false, ...extra };
+}
+
+function skippedProbe(id, description, detail) {
+  return check(id, description, false, detail, { skipped: true });
 }
 
 async function runProbes(options) {
   const { base, site, timeoutMs } = options;
   const results = [];
 
+  const session = await probe(base, "/api/preview/session", {}, timeoutMs);
   results.push(
     check(
       "session-anonymous",
-      "GET /api/preview/session without a cookie answers 200 {active:false} (no login redirect)",
-      false,
-      "skipped",
+      "GET /api/preview/session without a cookie answers 200 {active:false}",
+      session.status === 200 && session.body.includes('"active":false') && !session.location,
+      session.status === 0
+        ? `unreachable: ${session.error ?? "no response"}`
+        : `status ${session.status}${session.location ? ` -> ${session.location}` : ""}`,
     ),
   );
-  const session = await probe(base, "/api/preview/session", {}, timeoutMs);
-  results[results.length - 1] = check(
-    "session-anonymous",
-    "GET /api/preview/session without a cookie answers 200 {active:false} (no login redirect)",
-    session.status === 200 && session.body.includes('"active":false') && !session.location,
-    `status ${session.status}${session.location ? ` → ${session.location}` : ""}`,
-  );
 
+  const audienceDescription =
+    "S4.4 — an anonymous audience preview is refused with 403 and no login redirect";
   if (site) {
     const anonymous = await probe(
       base,
@@ -206,17 +223,18 @@ async function runProbes(options) {
     results.push(
       check(
         "anonymous-audience-preview",
-        "S4.4 — an anonymous audience preview is refused with 403 and no login redirect",
+        audienceDescription,
         anonymous.status === 403 && !anonymous.location,
-        `status ${anonymous.status}${anonymous.location ? ` → ${anonymous.location}` : ""}`,
+        anonymous.status === 0
+          ? "unreachable"
+          : `status ${anonymous.status}${anonymous.location ? ` -> ${anonymous.location}` : ""}`,
       ),
     );
   } else {
     results.push(
-      check(
+      skippedProbe(
         "anonymous-audience-preview",
-        "S4.4 — an anonymous audience preview is refused with 403 and no login redirect",
-        false,
+        audienceDescription,
         "skipped: pass --site=<siteId> to probe it",
       ),
     );
@@ -228,17 +246,28 @@ async function runProbes(options) {
     { method: "POST", headers: { "sec-fetch-site": "cross-site" } },
     timeoutMs,
   );
-  results.push(
-    check(
-      "cross-site-exit-refused",
-      "S4.5 guard — a cross-site POST to /api/preview/exit is refused by the edge (403)",
-      crossSiteExit.status === 403,
-      `status ${crossSiteExit.status}` +
-        (crossSiteExit.status === 200
-          ? " — this host is not going through the edge worker, so the guard cannot be probed here"
-          : ""),
-    ),
-  );
+  const crossSiteDescription =
+    "S4.5 guard — a cross-site POST to /api/preview/exit is refused by the edge (403)";
+  if (crossSiteExit.status === 200) {
+    // A direct API origin has no edge guard, so this probe proves nothing there. Skipped, not failed: the
+    // report says which base would answer it.
+    results.push(
+      skippedProbe(
+        "cross-site-exit-refused",
+        crossSiteDescription,
+        "skipped: this base answered 200, so it is not going through the edge worker — run with --base=<public origin>",
+      ),
+    );
+  } else {
+    results.push(
+      check(
+        "cross-site-exit-refused",
+        crossSiteDescription,
+        crossSiteExit.status === 403,
+        `status ${crossSiteExit.status}`,
+      ),
+    );
+  }
 
   for (const [id, token] of [
     ["invalid-review-link", "not-a-token"],
@@ -250,7 +279,9 @@ async function runProbes(options) {
         id,
         `A bad review link (${token}) answers 404 and never redirects to a login page`,
         response.status === 404 && !response.location.toLowerCase().includes("/login"),
-        `status ${response.status}${response.location ? ` → ${response.location}` : ""}`,
+        response.status === 0
+          ? "unreachable"
+          : `status ${response.status}${response.location ? ` -> ${response.location}` : ""}`,
       ),
     );
   }
@@ -258,30 +289,54 @@ async function runProbes(options) {
   return results;
 }
 
+function probeById(probes, id) {
+  return id ? (probes.find((result) => result.id === id) ?? null) : null;
+}
+
+function checkLine(item, probes) {
+  const result = probeById(probes, item.probe);
+  const annotation = result
+    ? result.skipped
+      ? ` _(probe ${result.id}: skipped — ${result.detail})_`
+      : result.passed
+        ? ` _(partly auto-proven by probe ${result.id}: the HTTP half only — the box still needs a person)_`
+        : ` _(probe ${result.id} FAILED — ${result.detail})_`
+    : "";
+  const lines = [`- [ ] **${item.id} ${item.title}**${annotation}`];
+  for (const step of item.steps) lines.push(`  - ${step}`);
+  lines.push(`  - Expected: ${item.expected}`);
+  return lines;
+}
+
 function renderReport(options, probes) {
   const lines = [];
   const stamp = new Date().toISOString();
+  const failed = probes.filter((result) => !result.passed && !result.skipped);
+  const passed = probes.filter((result) => result.passed);
+  const skipped = probes.filter((result) => result.skipped);
+
   lines.push(`# Preview staging checks — ${stamp}`, "");
-  lines.push(`Base: \`${options.base}\`  ·  Site: \`${options.site ?? "not given"}\``, "");
+  lines.push(
+    "**S4 was NOT executed by this run.** The probes below prove two unauthenticated HTTP properties;",
+    "the five S4 checks and the D1/D2 walk need a person, a browser and a seeded tenant. Every box below",
+    "stays unchecked.",
+    "",
+  );
+  lines.push(
+    `Base: \`${options.base}\`  ·  Site: \`${options.site ?? "not given"}\`  ·  ` +
+      `probes: ${passed.length} passed, ${failed.length} failed, ${skipped.length} skipped`,
+    "",
+  );
   lines.push("## Automated probes", "");
   lines.push("| Probe | Result | Detail |", "|---|---|---|");
   for (const result of probes) {
-    lines.push(
-      `| ${result.description} | ${result.passed ? "PASS" : "FAIL"} | ${result.detail.replaceAll("|", "\\|")} |`,
-    );
+    const verdict = result.passed ? "PASS" : result.skipped ? "SKIP" : "FAIL";
+    lines.push(`| ${result.description} | ${verdict} | ${result.detail.replaceAll("|", "\\|")} |`);
   }
-  lines.push("", "## S4 — RFC-PREVIEW-002, five checks", "");
-  for (const item of S4_CHECKS) {
-    lines.push(`- [ ] **${item.id} ${item.title}**`);
-    for (const step of item.steps) lines.push(`  - ${step}`);
-    lines.push(`  - Expected: ${item.expected}`);
-  }
-  lines.push("", "## View context and review links (D1/D2)", "");
-  for (const item of VIEW_CONTEXT_CHECKS) {
-    lines.push(`- [ ] **${item.id} ${item.title}**`);
-    for (const step of item.steps) lines.push(`  - ${step}`);
-    lines.push(`  - Expected: ${item.expected}`);
-  }
+  lines.push("", "## S4 — RFC-PREVIEW-002, five checks (not executed)", "");
+  for (const item of S4_CHECKS) lines.push(...checkLine(item, probes));
+  lines.push("", "## View context and review links (D1/D2, not executed)", "");
+  for (const item of VIEW_CONTEXT_CHECKS) lines.push(...checkLine(item, probes));
   lines.push(
     "",
     "## S5 — recorded trigger, not run",
@@ -299,12 +354,14 @@ async function main() {
   const options = parseArgs(process.argv.slice(2));
   if (options.help) {
     console.log(
-      "usage: node scripts/preview-staging-checks.mjs --base=<url> [--site=<siteId>] [--json] [--out=<file>] [--timeout=ms]",
+      "usage: node scripts/preview-staging-checks.mjs --base=<public origin> [--site=<siteId>] [--json] [--out=<file>] [--timeout=ms]",
     );
     return;
   }
   if (!options.base) {
-    console.error("--base=<url> is required (e.g. --base=http://yogastore.localhost:5173)");
+    console.error(
+      "--base=<url> is required (the public origin, e.g. --base=http://yogastore.localhost:5173)",
+    );
     process.exitCode = 2;
     return;
   }
@@ -319,7 +376,7 @@ async function main() {
     console.log(report);
   }
 
-  const failed = probes.filter((result) => !result.passed);
+  const failed = probes.filter((result) => !result.passed && !result.skipped);
   if (failed.length > 0) {
     console.error(
       `\n${failed.length} probe(s) failed: ${failed.map((item) => item.id).join(", ")}`,

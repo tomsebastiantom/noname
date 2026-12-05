@@ -1,4 +1,5 @@
 import type { PreviewEnvironment } from "@noname/contracts/edge";
+import { noteSwallowed } from "../../platform/swallowed";
 import { isAudienceKey } from "../audiences/audience-key";
 import type { PreviewSessionPayload } from "./token";
 
@@ -38,7 +39,8 @@ export function canonicalLocale(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) return null;
   try {
     return Intl.getCanonicalLocales(value.trim())[0] ?? null;
-  } catch {
+  } catch (cause) {
+    noteSwallowed("preview.view-context#locale", cause);
     return null;
   }
 }
@@ -89,39 +91,69 @@ export type PreviewRequestView = PreviewViewContext & {
    * whole page for a stale cookie of their own would hide content they can legitimately see.
    */
   audienceRefused: boolean;
+  /**
+   * An explicit `?locale=` that is not a language tag. The route answers 400, exactly as the mint does:
+   * a silently ignored request is how "I asked for French and got English" becomes a bug report.
+   */
+  localeInvalid: boolean;
 };
 
 /**
  * Resolve every preview axis for one request.
  *
  * Precedence, per axis:
- *   - audience: explicit `?previewAudience=` > session > none; an unauthorized explicit request is refused
- *     (the route answers 403, exactly as before), an unauthorized session audience is dropped.
- *   - locale: explicit `?locale=` > session > none.
+ *   - audience: explicit `?previewAudience=` > session > none. An explicit request needs `tenant:manage`
+ *     (the route answers 403 otherwise). A **session** audience is honoured when the caller holds
+ *     `tenant:manage` *or* the cookie is share-derived: the review link was authorized once, at creation,
+ *     by an editor with that capability — re-checking it against an anonymous reviewer's empty permission
+ *     set would drop the audience and render a page the reviewer was not shown. That was the defect: the
+ *     review page said "Audience: vip" while the render was the default.
+ *   - locale: explicit `?locale=` > session > none; a malformed explicit value is `localeInvalid` (400).
  *   - environment/snapshot: the session only. `live` means "resolve live rows"; the snapshot is meaningful
  *     only in `preview`, and is dropped in `live` so a snapshot id cannot leak across environments.
  */
 export function resolvePreviewRequest(input: PreviewRequestInput): PreviewRequestView {
   const context = viewContextFromSession(input.session, input.orgId);
+  const sessionView =
+    input.session && input.orgId && input.session.orgId === input.orgId ? input.session : null;
+  // The reviewer's credential: the cookie names the share it was derived from, and that row's audience was
+  // authorized when the share was created.
+  const sessionAudienceTrusted = Boolean(sessionView?.shareId);
+  const mayUseSessionAudience = input.canPreviewAudience || sessionAudienceTrusted;
+
   const requestedAudience = canonicalAudienceKey(input.requestedAudienceKey?.trim() || null);
 
   let audienceKey = context.audienceKey;
   if (input.requestedAudienceKey?.trim() && !requestedAudience) {
     // The route rejects a malformed key with 400 before this runs; refusing here as well means no future
     // caller can reach the resolver with a key the audiences domain would not recognize.
-    return { ...context, audienceKey: null, locale: context.locale, audienceRefused: true };
+    return {
+      ...context,
+      audienceKey: null,
+      locale: canonicalLocale(context.locale),
+      audienceRefused: true,
+      localeInvalid: false,
+    };
   }
   if (requestedAudience) {
     if (!input.canPreviewAudience) {
-      return { ...context, audienceKey: null, locale: context.locale, audienceRefused: true };
+      return {
+        ...context,
+        audienceKey: null,
+        locale: canonicalLocale(context.locale),
+        audienceRefused: true,
+        localeInvalid: false,
+      };
     }
     audienceKey = requestedAudience;
-  } else if (audienceKey && !input.canPreviewAudience) {
+  } else if (audienceKey && !mayUseSessionAudience) {
     audienceKey = null;
   }
 
   const requestedLocale = input.requestedLocale?.trim() || null;
-  const locale = canonicalLocale(requestedLocale) ?? canonicalLocale(context.locale);
+  const requestedCanonical = requestedLocale ? canonicalLocale(requestedLocale) : null;
+  const localeInvalid = requestedLocale !== null && requestedCanonical === null;
+  const locale = localeInvalid ? null : (requestedCanonical ?? canonicalLocale(context.locale));
 
   return {
     environment: context.environment,
@@ -129,6 +161,7 @@ export function resolvePreviewRequest(input: PreviewRequestInput): PreviewReques
     audienceKey,
     locale,
     audienceRefused: false,
+    localeInvalid,
   };
 }
 

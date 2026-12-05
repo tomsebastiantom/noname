@@ -48,6 +48,9 @@ export function createEdgeRoutes(
       requestedLocale,
       canPreviewAudience: permissions.has(PERMISSIONS.TENANT_MANAGE),
     });
+    // An explicit locale that is not a language tag is the caller's mistake, not a silent fallback: the
+    // mint route answers 400 for the same input, and the two must agree.
+    if (view.localeInvalid) return error(c, "Invalid preview locale", 400);
 
     const schema = await service.getSchema(orgId, {
       template: c.req.query("template") || undefined,

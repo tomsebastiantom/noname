@@ -95,3 +95,13 @@ export async function createReviewShare(input: {
 export async function loadReviewShareStatus(token: string): Promise<ReviewShareStatus> {
   return apiFetchDataParsed(previewRoutes.shareStatus(token), reviewShareStatusSchema);
 }
+
+/**
+ * Revoke a link. Editor-side and bearer-authenticated: the server checks `content:draft_write` and that the
+ * share belongs to the caller's tenant, then answers the derived state (`state: "revoked"`).
+ */
+export async function revokeReviewShare(token: string): Promise<ReviewShareStatus> {
+  return apiFetchDataParsed(previewRoutes.shareRevoke(token), reviewShareStatusSchema, {
+    method: "POST",
+  });
+}

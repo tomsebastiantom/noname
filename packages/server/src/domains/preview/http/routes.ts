@@ -21,6 +21,7 @@ import {
   type PreviewSessionPayload,
   previewCookieName,
   previewCookieSecure,
+  REVIEW_SHARE_SESSION_TTL_MS,
   signPreviewSession,
   verifyPreviewSession,
 } from "../token";
@@ -64,7 +65,22 @@ function wantsJson(c: Context): boolean {
   return (c.req.header("content-type") ?? "").includes("application/json");
 }
 
+/**
+ * Everything about a review link is per-request state: the public HTML pages are never cached (a revoked
+ * link must stop rendering immediately, including from a shared cache) and the JSON is tenant data.
+ */
+function noStore(c: Context): void {
+  c.header("cache-control", "no-store");
+}
+
+function noStoreHtml(c: Context): void {
+  noStore(c);
+  // The link is a credential; following a link away from it must not leak the token in a Referer.
+  c.header("referrer-policy", "no-referrer");
+}
+
 function shareUnavailable(c: Context) {
+  noStore(c);
   return error(
     c,
     "Review links need the preview share store, which the composition root has not mounted yet",
@@ -159,23 +175,32 @@ export function createPreviewRoutes(deps: PreviewRouteDeps = {}): Hono {
   /** Read-only probe for the toolbar; the storefront still derives preview mode from the page response. */
   routes.get("/session", async (c) => {
     const session = readPreviewSession(c, now());
-    const state = session
-      ? {
-          active: true,
-          orgId: session.orgId,
-          environment: session.environment,
-          snapshotId: session.snapshotId,
-          audienceKey: session.audienceKey,
-          locale: session.locale,
-          expiresAt: new Date(session.exp).toISOString(),
-        }
-      : { active: false };
+    const requestOrg = getOrgId(c);
+    // A cookie is host-scoped, and one tenant can be reached on more than one host: a session minted for
+    // org A must never describe a context on org B's request, so the mismatch reads as "no session".
+    const applies = Boolean(session) && (!requestOrg || session?.orgId === requestOrg);
+    const state =
+      session && applies
+        ? {
+            active: true,
+            orgId: session.orgId,
+            environment: session.environment,
+            snapshotId: session.snapshotId,
+            audienceKey: session.audienceKey,
+            locale: session.locale,
+            shareId: session.shareId,
+            expiresAt: new Date(session.exp).toISOString(),
+          }
+        : { active: false };
+    noStore(c);
     return ok(c, parseWire(previewSessionStateSchema, state, "preview session"));
   });
 
   /**
    * Create a review link. Authorized like minting: the person handing work to a client is the person who
-   * may draft. The snapshot is required because an approval has to bind to a changeset.
+   * may draft. The snapshot is required because an approval has to bind to a changeset — and it is
+   * **resolved**, not merely parsed: a well-formed id for a changeset that does not exist, belongs to
+   * another tenant or has already been promoted would approve nothing while looking like a review.
    */
   routes.post("/shares", async (c) => {
     if (!shares) return shareUnavailable(c);
@@ -199,6 +224,16 @@ export function createPreviewRoutes(deps: PreviewRouteDeps = {}): Hono {
     if (body.locale && !locale) return error(c, "Invalid review locale", 400);
     const snapshotId = canonicalSnapshotId(body.snapshotId);
     if (!snapshotId) return error(c, "Invalid review snapshot", 400);
+
+    const snapshot = await deps.shareStore?.getSnapshot(orgId, snapshotId);
+    if (!snapshot) return error(c, "Changeset not found", 404);
+    if (snapshot.state !== "open") {
+      return error(
+        c,
+        "This changeset is no longer open; publish the current drafts to preview before sharing",
+        409,
+      );
+    }
 
     const share = await shares.create({
       orgId,
@@ -229,7 +264,9 @@ export function createPreviewRoutes(deps: PreviewRouteDeps = {}): Hono {
    * expired and unknown links all stop here, and the page says which.
    *
    * Opening the link activates the view context (HttpOnly cookie) so the page it points at resolves the
-   * same snapshot, locale and audience without any query string.
+   * same snapshot, locale and audience without any query string. The cookie is **clamped** to
+   * `REVIEW_SHARE_SESSION_TTL_MS`: revocation can only be re-checked against the row with a lookup this
+   * path does not have per request, so the window is stated rather than left at an hour.
    */
   routes.get("/share/:token", async (c) => {
     if (!shares) return shareUnavailable(c);
@@ -246,14 +283,31 @@ export function createPreviewRoutes(deps: PreviewRouteDeps = {}): Hono {
           : loaded.kind === "revoked"
             ? [404, "This review link is no longer available", "The agency has revoked it."]
             : [404, "This review link is not valid", "The link is incomplete or was never issued."];
-      c.header("referrer-policy", "no-referrer");
+      noStoreHtml(c);
       return c.html(renderReviewError(status, title, message), status as 404 | 410);
     }
 
-    void shares.markViewed(loaded.row, loaded.record);
+    // Status first: if it cannot be read, no cookie is set, so a failure does not leave the browser in a
+    // half-entered state it cannot explain.
+    const status = await shares.status(token);
+    if (!status) {
+      noStoreHtml(c);
+      return c.html(
+        renderReviewError(404, "This review link is not valid", "The link could not be loaded."),
+        404,
+      );
+    }
+
+    // Awaited: the view record must not race the approval that may land next, and the service re-reads the
+    // row so a decision written between page load and this call is preserved.
+    await shares.markViewed(loaded.row.orgId, loaded.row.key);
 
     const remainingMs = Date.parse(loaded.record.expiresAt) - now();
-    const ttlMs = Math.min(PREVIEW_SESSION_TTL_MS, Math.max(1_000, remainingMs));
+    const ttlMs = Math.min(
+      PREVIEW_SESSION_TTL_MS,
+      REVIEW_SHARE_SESSION_TTL_MS,
+      Math.max(1_000, remainingMs),
+    );
     const { token: sessionToken } = signPreviewSession(
       {
         orgId: loaded.row.orgId,
@@ -261,22 +315,16 @@ export function createPreviewRoutes(deps: PreviewRouteDeps = {}): Hono {
         snapshotId: loaded.record.snapshotId,
         audienceKey: loaded.record.audienceKey,
         locale: loaded.record.locale,
+        // The reviewer's session is a distinct fact: the edge honours this share's audience without
+        // `tenant:manage`, because the row was authorized when the share was created.
+        shareId: loaded.row.key,
       },
       now(),
       ttlMs,
     );
     setPreviewCookie(c, sessionToken, ttlMs / 1000);
 
-    const status = await shares.status(token);
-    if (!status) {
-      c.header("referrer-policy", "no-referrer");
-      return c.html(
-        renderReviewError(404, "This review link is not valid", "The link could not be loaded."),
-        404,
-      );
-    }
-    c.header("referrer-policy", "no-referrer");
-    c.header("cache-control", "no-store");
+    noStoreHtml(c);
     return c.html(
       renderReviewPage({
         record: loaded.record,
@@ -291,10 +339,40 @@ export function createPreviewRoutes(deps: PreviewRouteDeps = {}): Hono {
     if (!shares) return shareUnavailable(c);
     const token = c.req.param("token") ?? "";
     const status = await shares.status(token);
-    if (status) return ok(c, parseWire(reviewShareStatusSchema, status, "review share status"));
+    if (status) {
+      noStore(c);
+      return ok(c, parseWire(reviewShareStatusSchema, status, "review share status"));
+    }
     const loaded = await shares.load(token);
+    noStore(c);
     if (loaded.kind === "expired") return error(c, "This review link has expired", 410);
     return error(c, "Review link not found", 404);
+  });
+
+  /**
+   * Revoke a link. Editor-side, authenticated: the person who handed the work out is the person who can
+   * take the link back. The token names the share, the session names the tenant, and both must agree — a
+   * share id from another org is indistinguishable from a missing one.
+   */
+  routes.post("/share/:token/revoke", async (c) => {
+    if (!shares) return shareUnavailable(c);
+    const actor = await requireHumanPermission(c, PERMISSIONS.CONTENT_DRAFT_WRITE);
+    if (actor instanceof Response) return actor;
+    const orgId = getOrgId(c);
+    if (!orgId) return error(c, "org required", 400);
+    const token = c.req.param("token") ?? "";
+    const loaded = await shares.load(token);
+    if (loaded.kind !== "ok" || loaded.row.orgId !== orgId) {
+      noStore(c);
+      return error(c, "Review link not found", 404);
+    }
+    const status = await shares.revoke(orgId, loaded.row.key);
+    if (!status) {
+      noStore(c);
+      return error(c, "Review link not found", 404);
+    }
+    noStore(c);
+    return ok(c, parseWire(reviewShareStatusSchema, status, "review share revocation"));
   });
 
   /**
@@ -311,6 +389,7 @@ export function createPreviewRoutes(deps: PreviewRouteDeps = {}): Hono {
       : await c.req.parseBody().catch(() => null);
     const parsed = reviewShareApprovalInputSchema.safeParse(body);
     if (!parsed.success) {
+      noStore(c);
       if (json) return error(c, "Invalid review decision", 400);
       c.header("referrer-policy", "no-referrer");
       return c.html(
@@ -321,10 +400,12 @@ export function createPreviewRoutes(deps: PreviewRouteDeps = {}): Hono {
 
     const result = await shares.decide(token, parsed.data.decision);
     if (result.kind === "ok") {
+      noStore(c);
       if (json) return ok(c, parseWire(reviewShareStatusSchema, result.status, "review approval"));
       // Post/Redirect/Get: a refresh of the confirmation must not re-record the decision.
       return c.redirect(`/api/preview/share/${encodeURIComponent(token)}`, 303);
     }
+    noStore(c);
     if (json) {
       if (result.kind === "expired") return error(c, "This review link has expired", 410);
       return error(c, "Review link not found", 404);

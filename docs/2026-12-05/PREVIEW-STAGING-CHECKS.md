@@ -10,10 +10,12 @@
 
 S4 is five checks that need a seeded tenant and a browser, and the RFC says to record the result in the PR
 rather than in a new doc. A prose checklist is re-typed for every release and drifts from what the build
-does. Three of the five checks are also **unauthenticated HTTP facts**, so they can be asserted; the two that
-need a person are printed with the exact steps and expected result, and stay unticked until someone ticks
-them. A script cannot sign in as a tenant admin, and pretending it did is how "the staging script passed"
-becomes a lie.
+does. Two of the five checks also expose **unauthenticated HTTP facts**, so they can be asserted; the rest
+need a person and stay unticked.
+
+**This script does not execute S4, and the report says so in its header.** A green probe run is evidence
+about two HTTP endpoints, not about a client reviewing a page. Each S4 item whose probe passed is annotated
+*"(partly auto-proven by probe X: the HTTP half only — the box still needs a person)"*; it is never ticked.
 
 ## Running it
 
@@ -23,10 +25,11 @@ node scripts/preview-staging-checks.mjs --base=http://yogastore.localhost:5173 -
 node scripts/preview-staging-checks.mjs --base=... --site=... --out=preview-staging-report.md
 ```
 
-`--site` is the edge site id (the org id the storefront resolves). Without it, probe 1 is skipped with a
-reason: the edge route 404s an unknown site before it authorizes the preview, so there is nothing to assert.
+`--base` must be the **public origin** (the edge worker), not the API port: the cross-site guard and cookie
+behaviour live at the edge, so probing the origin directly proves neither. `--site` is the edge site id (the
+org id the storefront resolves); without it the anonymous-audience probe is skipped with a reason.
 
-Exit codes: `0` every probe passed (manual boxes remain unchecked), `1` at least one probe failed, `2` usage.
+Exit codes: `0` every probe passed or was explicitly skipped, `1` at least one probe failed, `2` usage.
 
 ## The probes (no credential needed)
 
@@ -38,8 +41,9 @@ Exit codes: `0` every probe passed (manual boxes remain unchecked), `1` at least
 | `invalid-review-link` | `/api/preview/share/not-a-token` answers **404**, no login redirect | D2, revoked/unknown link |
 | `empty-review-link` | `/api/preview/share/.` answers **404**, no login redirect | D2, malformed link |
 
-A `200` on `cross-site-exit-refused` means the base URL is not going through the edge worker (the guard
-lives there) — the report says so instead of reporting a false failure.
+A **200** on `cross-site-exit-refused` is reported as **SKIP**, not a failure: a base that answers 200 is
+not going through the edge worker, so the guard cannot be probed there — the report says to re-run with the
+public origin. An unreachable base fails every probe (exit 1), because a wrong base is an operator error.
 
 ## The five S4 checks (a person, a browser, a seeded tenant)
 
@@ -61,11 +65,12 @@ lives there) — the report says so instead of reporting a false failure.
 
 | # | Check | Expected |
 |---|---|---|
-| D1.1 | Editor toolbar: change Locale, then Audience, then Revision | one reload per change, values stick, no `previewAudience`/`locale` in the URL |
+| D1.1 | Editor toolbar: change Locale, then Audience, then Revision, then Changeset | one navigation per change, values stick, no `previewAudience`/`locale` in the URL |
 | D1.2 | With an audience set, click an internal link in the preview tab | the next page still renders the audience variant (context is in the cookie) |
-| D2.1 | *Share for review* → copy → open in a private window | review page opens with the page link and Approve / Request changes; no login |
-| D2.2 | Reviewer approves → editor *Refresh status* → republish the changeset → refresh again | pending → approved → approved **stale** (with the warning on the review page) |
-| D2.3 | Revoke the share row, or expire it | 404 "no longer available" / 410 "expired"; neither redirects to login |
+| D2.1 | Choose a Changeset, *Share for review* → copy → open in a private window | review page opens with the page link and Approve / Request changes; no login |
+| D2.2 | Share with an Audience set; reviewer opens the page | the render is **that** audience (not the default), and approval goes Pending → Approved |
+| D2.3 | Re-publish the changeset to preview → refresh the status | approved **stale** (with the warning on the review page) |
+| D2.4 | *Revoke link* → reload the reviewer's URL; wait ≤10 minutes and reload the open page | 404 "no longer available" immediately; the reviewer's page stops resolving the changeset within ten minutes (cookie TTL) |
 
 ## S5 — recorded trigger, not run
 

@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { ReviewShareDecision, ReviewShareState } from "@noname/contracts/edge";
+import { z } from "zod";
 import type { DocumentStorage } from "../../kernel/documents/ports";
 import type { DocumentDTO } from "../../kernel/documents/ports/common";
 import { noteSwallowed } from "../../platform/swallowed";
@@ -27,31 +28,42 @@ const REVIEW_SHARE_SEGMENT = "default";
 /** Snapshot fingerprints page through the preview environment; this is the repo's own list ceiling. */
 const FINGERPRINT_PAGE_SIZE = 500;
 const FINGERPRINT_MAX_ROWS = 5_000;
+/** Page size and cap for "the approval that governs this changeset" — shares are few, but paging is explicit. */
+const SHARE_LIST_PAGE_SIZE = 200;
+const SHARE_LIST_MAX_ROWS = 2_000;
 
 /** The document-row methods a share needs. No adapter, no new storage interface. */
 export type PreviewShareStore = Pick<
   DocumentStorage,
-  "createDocument" | "findDocument" | "listDocuments" | "updateDocument"
+  "createDocument" | "findDocument" | "getSnapshot" | "listDocuments" | "updateDocument"
 >;
 
-/** Stored share state. Kept as JSON `data`; the wire shape is `reviewShareStatusSchema` in the contracts. */
-export interface ReviewShareRecord {
-  version: 1;
-  snapshotId: string;
-  audienceKey: string | null;
-  locale: string | null;
+/**
+ * Stored share state. Kept as JSON `data`; the wire shape is `reviewShareStatusSchema` in the contracts.
+ *
+ * Parsed on every read rather than trusted: `documents.data` is free-form JSON, and a row written by an
+ * older build, a manual edit or a bug must fail closed. In particular an unparseable `expiresAt` used to
+ * mean "never expires" — a link outliving its row is the one failure a review link must not have.
+ */
+export const reviewShareRecordSchema = z.object({
+  version: z.literal(1),
+  snapshotId: z.string().min(1),
+  audienceKey: z.string().nullable(),
+  locale: z.string().nullable(),
   /** Storefront path the reviewer opens (`/`). Validated on the way in; never a full URL. */
-  path: string;
-  decision: ReviewShareDecision | null;
-  decidedAt: string | null;
+  path: z.string(),
+  decision: z.enum(["approved", "changes_requested"]).nullable(),
+  decidedAt: z.iso.datetime().nullable(),
   /** Canonical hash of the snapshot at the moment of approval — the stale-approval guard. */
-  approvalFingerprint: string | null;
-  revokedAt: string | null;
-  lastViewedAt: string | null;
-  createdAt: string;
-  expiresAt: string;
-  createdBy: string;
-}
+  approvalFingerprint: z.string().nullable(),
+  revokedAt: z.iso.datetime().nullable(),
+  lastViewedAt: z.iso.datetime().nullable(),
+  createdAt: z.iso.datetime(),
+  expiresAt: z.iso.datetime(),
+  createdBy: z.string(),
+});
+
+export type ReviewShareRecord = z.infer<typeof reviewShareRecordSchema>;
 
 export type ReviewShareStatus = {
   shareId: string;
@@ -65,6 +77,21 @@ export type ReviewShareStatus = {
   decidedAt: string | null;
 };
 
+/**
+ * The promote guard's answer.
+ *
+ * Deliberately **not** a status: the caller has to branch on two facts, and a single boolean invites the
+ * wrong default. `decision` says what the reviewer said; `stale` says whether the changeset still matches
+ * what they saw. Promotion is allowed only for `decision === "approved" && !stale` — a
+ * `changes_requested` that is not stale is still not an approval, and an approval that is stale is no
+ * longer true. An expired link's decision still governs: expiry ends the reviewer's access, not the review.
+ */
+export type ReviewApprovalVerdict = {
+  decision: ReviewShareDecision;
+  stale: boolean;
+  decidedAt: string | null;
+};
+
 export type ShareLoadOutcome =
   | { kind: "ok"; row: DocumentDTO; record: ReviewShareRecord }
   | { kind: "invalid" }
@@ -73,37 +100,45 @@ export type ShareLoadOutcome =
   | { kind: "expired" };
 
 const PATH_MAX = 512;
+const SHARE_ORIGIN = "https://share.invalid";
 
-/** Same-origin, rooted, no scheme/host. A share link that can point elsewhere is an open redirect. */
+/**
+ * Same-origin, rooted, no scheme/host. A share link that can point elsewhere is an open redirect.
+ *
+ * Parsed rather than pattern-matched: `/\\evil.example` and `/\evil.example` normalise to another origin
+ * because a backslash is a slash to the URL parser, and a pattern that only rejects `//` lets both through
+ * into an `href`. The URL parser is the authority; the round-trip through it is what makes the answer
+ * same-origin by construction.
+ */
 export function normalizeSharePath(value: unknown): string {
   if (typeof value !== "string") return "/";
   const trimmed = value.trim();
-  if (!trimmed?.startsWith("/") || trimmed.startsWith("//")) return "/";
-  if (trimmed.length > PATH_MAX) return "/";
+  if (!trimmed || trimmed.length > PATH_MAX) return "/";
   // Control characters never belong in a path and exist only to confuse a header or a log. Checked by code
-  // point rather than a character-class regex, which the lint policy forbids precisely because a control
-  // character in source is invisible.
+  // point rather than a character-class regex, which the lint policy forbids.
   for (const character of trimmed) {
     const code = character.codePointAt(0) ?? 0;
     if (code < 0x20 || code === 0x7f) return "/";
   }
-  return trimmed;
+  // Rooted, or nothing: a bare "products" would resolve to "/products" and hide a typo, and a backslash
+  // first character is a slash to the URL parser — which is how `\evil.example` becomes another origin.
+  if (!trimmed.startsWith("/")) return "/";
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed, SHARE_ORIGIN);
+  } catch (cause) {
+    noteSwallowed("preview.shares#path", cause);
+    return "/";
+  }
+  if (parsed.origin !== SHARE_ORIGIN) return "/";
+  if (!parsed.pathname.startsWith("/")) return "/";
+  return `${parsed.pathname}${parsed.search}${parsed.hash}`;
 }
 
-function isRecord(value: unknown): value is ReviewShareRecord {
-  if (typeof value !== "object" || value === null) return false;
-  const record = value as Record<string, unknown>;
-  return (
-    record.version === 1 &&
-    typeof record.snapshotId === "string" &&
-    typeof record.path === "string" &&
-    typeof record.createdAt === "string" &&
-    typeof record.expiresAt === "string" &&
-    typeof record.createdBy === "string" &&
-    (record.decision === null ||
-      record.decision === "approved" ||
-      record.decision === "changes_requested")
-  );
+/** Parse a stored row, failing closed on anything the schema does not describe. */
+export function parseReviewShareRecord(value: unknown): ReviewShareRecord | null {
+  const parsed = reviewShareRecordSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
 }
 
 function stateOf(record: ReviewShareRecord, now: number): ReviewShareState {
@@ -133,15 +168,22 @@ function stableJson(value: unknown): string {
  * Canonical hash of what a snapshot publishes to preview.
  *
  * It covers the *set* of preview rows bound to the snapshot — identity, version and payload — so a
- * republish that replaces any of them changes the hash, and an approval taken before it is stale. It does
- * not cover `updated_at` or row ids, which change for reasons that are not content.
+ * republish that changes any of them changes the hash, and an approval taken before it is stale. A
+ * republish **upserts** the preview row in place (`publishToPreview`); it does not add a version and it
+ * does not archive anything, which is why the payload is part of the hash and the row id alone is not
+ * enough. `updated_at` and row ids are excluded: they change for reasons that are not content.
+ *
+ * **Cap.** The port has no snapshot-scoped list, so this pages the org's preview rows and filters in
+ * memory: at most `FINGERPRINT_MAX_ROWS` (5 000) rows are fingerprinted. A larger changeset needs the
+ * snapshot-scoped read this port does not have yet — recorded beside the guard rather than truncated
+ * silently.
  */
 export async function snapshotFingerprint(
   store: Pick<PreviewShareStore, "listDocuments">,
   orgId: string,
   snapshotId: string,
 ): Promise<string> {
-  const rows: DocumentDTO[] = [];
+  const byId = new Map<string, DocumentDTO>();
   for (let offset = 0; offset < FINGERPRINT_MAX_ROWS; offset += FINGERPRINT_PAGE_SIZE) {
     const page = await store.listDocuments(orgId, {
       environment: "preview",
@@ -150,10 +192,13 @@ export async function snapshotFingerprint(
       offset,
     });
     for (const row of page) {
-      if (row.snapshotId === snapshotId) rows.push(row);
+      if (row.snapshotId === snapshotId) byId.set(row.id, row);
     }
     if (page.length < FINGERPRINT_PAGE_SIZE) break;
   }
+  // `listDocuments` has no ORDER BY, so a page boundary can shift between calls: de-duplicate by id and
+  // sort, making the hash a function of the row *set* rather than of the page order.
+  const rows = [...byId.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const canonical = rows
     .map((row) => [
       row.type,
@@ -200,8 +245,8 @@ export function createReviewShareService(
       decoded.shareId,
       REVIEW_SHARE_SEGMENT,
     );
-    if (!row || !isRecord(row.data)) return { kind: "missing" };
-    const record = row.data;
+    const record = row ? parseReviewShareRecord(row.data) : null;
+    if (!row || !record) return { kind: "missing" };
     const state = stateOf(record, nowMs);
     if (state === "revoked") return { kind: "revoked" };
     if (state === "expired") return { kind: "expired" };
@@ -270,10 +315,25 @@ export function createReviewShareService(
 
     load,
 
-    /** Best-effort view record. A failure here must never fail the reviewer's page. */
-    async markViewed(row: DocumentDTO, record: ReviewShareRecord): Promise<void> {
+    /**
+     * Best-effort view record. A failure here must never fail the reviewer's page.
+     *
+     * It re-reads the row and changes **only** `lastViewedAt`: the record captured when the page loaded may
+     * already be stale, and writing it back whole would erase an approval that landed between the page load
+     * and this write. `updateDocument` replaces `data` wholesale, so a partial field update is expressed as
+     * "fresh read, one field changed", not as a patch.
+     */
+    async markViewed(orgId: string, shareId: string): Promise<void> {
       try {
-        await store.updateDocument(row.orgId, row.id, {
+        const row = await store.findDocument(
+          orgId,
+          REVIEW_SHARE_DOCUMENT_TYPE,
+          shareId,
+          REVIEW_SHARE_SEGMENT,
+        );
+        const record = row ? parseReviewShareRecord(row.data) : null;
+        if (!row || !record) return;
+        await store.updateDocument(orgId, row.id, {
           ...record,
           lastViewedAt: new Date(now()).toISOString(),
         });
@@ -310,7 +370,7 @@ export function createReviewShareService(
         loaded.row.id,
         next as unknown as Record<string, unknown>,
       );
-      const record = isRecord(updated.data) ? updated.data : next;
+      const record = parseReviewShareRecord(updated.data) ?? next;
       return { kind: "ok", status: await statusForRow(loaded.row, record) };
     },
 
@@ -320,45 +380,81 @@ export function createReviewShareService(
      * The approval that governs one changeset, for the promote guard.
      *
      * PREVIEW-IMPLEMENTATION-PLAN P3: promoting a snapshot whose approval went stale needs an explicit
-     * acknowledgement. That decision belongs to the promote route (`domains/documents/http/routes/snapshots.ts`),
-     * which is outside this lane, but the *verdict* is this domain's: a caller asks "is the approval for this
-     * changeset still true" and gets an answer, instead of re-deriving the fingerprint.
+     * acknowledgement. That decision belongs to the promote route
+     * (`domains/documents/http/routes/snapshots.ts`), which is outside this lane, but the *verdict* is this
+     * domain's: a caller asks "is the approval for this changeset still true" and branches on two facts
+     * (`ReviewApprovalVerdict`).
      *
-     * Returns the newest non-revoked share that recorded a decision for the snapshot, or null.
+     * Paged, not one capped read: a tenant with more than one changeset accumulates shares, and a single
+     * page would miss the governing one and answer "no approval" for a changeset that has one. `id` breaks
+     * a `decidedAt` tie so the answer cannot depend on page order. Revoked links are excluded; **expired**
+     * ones are not — expiry ends the reviewer's access, not the review.
      */
     async approvalForSnapshot(
       orgId: string,
       snapshotId: string,
-    ): Promise<ReviewShareStatus | null> {
-      const rows = await store.listDocuments(orgId, {
-        type: REVIEW_SHARE_DOCUMENT_TYPE,
-        limit: FINGERPRINT_PAGE_SIZE,
-      });
-      const candidates = rows
-        .filter((row) => isRecord(row.data))
-        .map((row) => ({ row, record: row.data as unknown as ReviewShareRecord }))
+    ): Promise<ReviewApprovalVerdict | null> {
+      const byId = new Map<string, DocumentDTO>();
+      for (let offset = 0; offset < SHARE_LIST_MAX_ROWS; offset += SHARE_LIST_PAGE_SIZE) {
+        const page = await store.listDocuments(orgId, {
+          type: REVIEW_SHARE_DOCUMENT_TYPE,
+          limit: SHARE_LIST_PAGE_SIZE,
+          offset,
+        });
+        for (const row of page) byId.set(row.id, row);
+        if (page.length < SHARE_LIST_PAGE_SIZE) break;
+      }
+      const candidates = [...byId.values()]
+        .map((row) => ({ row, record: parseReviewShareRecord(row.data) }))
         .filter(
-          (candidate) =>
+          (candidate): candidate is { row: DocumentDTO; record: ReviewShareRecord } =>
+            candidate.record !== null &&
             candidate.record.snapshotId === snapshotId &&
             candidate.record.revokedAt === null &&
             candidate.record.decision !== null,
         )
-        .sort(
-          (a, b) => Date.parse(b.record.decidedAt ?? "") - Date.parse(a.record.decidedAt ?? ""),
-        );
+        .sort((a, b) => {
+          const decided =
+            Date.parse(b.record.decidedAt ?? "") - Date.parse(a.record.decidedAt ?? "");
+          if (decided !== 0) return decided;
+          return a.row.id < b.row.id ? 1 : a.row.id > b.row.id ? -1 : 0;
+        });
       const newest = candidates[0];
-      return newest ? statusForRow(newest.row, newest.record) : null;
+      if (!newest) return null;
+      const status = await statusForRow(newest.row, newest.record);
+      return {
+        decision: newest.record.decision as ReviewShareDecision,
+        stale: status.stale,
+        decidedAt: newest.record.decidedAt,
+      };
     },
 
-    /** Revocation is one update; the next read of the link 404s. The link itself cannot be un-revoked. */
-    async revoke(token: string): Promise<boolean> {
-      const loaded = await load(token);
-      if (loaded.kind !== "ok") return false;
-      await store.updateDocument(loaded.row.orgId, loaded.row.id, {
-        ...loaded.record,
-        revokedAt: new Date(now()).toISOString(),
-      });
-      return true;
+    /**
+     * Revocation is one update; the next read of the link 404s. The link itself cannot be un-revoked.
+     *
+     * Called by `POST /api/preview/share/:token/revoke` (editor, `content:draft_write`). The reviewer's
+     * derived cookie is not revoked here — it is bounded by `REVIEW_SHARE_SESSION_TTL_MS` (ten minutes).
+     * Returns the derived status of the row now that it is revoked, so the caller does not have to guess.
+     */
+    async revoke(orgId: string, shareId: string): Promise<ReviewShareStatus | null> {
+      const row = await store.findDocument(
+        orgId,
+        REVIEW_SHARE_DOCUMENT_TYPE,
+        shareId,
+        REVIEW_SHARE_SEGMENT,
+      );
+      const record = row ? parseReviewShareRecord(row.data) : null;
+      if (!row || !record) return null;
+      const next: ReviewShareRecord = {
+        ...record,
+        revokedAt: record.revokedAt ?? new Date(now()).toISOString(),
+      };
+      const updated = await store.updateDocument(
+        orgId,
+        row.id,
+        next as unknown as Record<string, unknown>,
+      );
+      return statusForRow(row, parseReviewShareRecord(updated.data) ?? next);
     },
   };
 }

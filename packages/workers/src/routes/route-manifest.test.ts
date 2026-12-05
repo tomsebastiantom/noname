@@ -57,4 +57,42 @@ describe("route manifest", () => {
     expect(policyFor("GET", "/api/documents/content-types")).toBeNull();
     expect(policyFor("POST", "/api/documents/content-types")).toBeNull();
   });
+
+  it("lets an anonymous reviewer open a share link, its status and its approval (P0)", () => {
+    // Before this, every `/api/preview/*` except `/exit` fell through to the JWT gate, so the link a
+    // client received always answered 401 at the edge and never reached the origin.
+    for (const [method, pathname] of [
+      ["GET", "/api/preview/share/abc.DEF"],
+      ["GET", "/api/preview/share/abc.DEF/status"],
+      ["POST", "/api/preview/share/abc.DEF/approval"],
+    ] as const) {
+      const policy = policyFor(method, pathname);
+      expect(policy?.public, `${method} ${pathname}`).toBe(true);
+      expect(policy?.orgFrom, `${method} ${pathname}`).toBe("host");
+      expect(policy?.optionalAuth, `${method} ${pathname}`).toBe(false);
+    }
+  });
+
+  it("keeps the preview session probe public but validates a presented token", () => {
+    const policy = policyFor("GET", "/api/preview/session");
+    expect(policy?.public).toBe(true);
+    expect(policy?.optionalAuth).toBe(true);
+    expect(policy?.orgFrom).toBe("host");
+  });
+
+  it("keeps editor-only preview routes behind the JWT gate", () => {
+    // Minting and sharing are the editor's actions; revocation is too (it needs a bearer the origin
+    // checks). Undeclared means "authenticated", which is the intent.
+    expect(policyFor("POST", "/api/preview/sessions")).toBeNull();
+    expect(policyFor("POST", "/api/preview/shares")).toBeNull();
+    expect(policyFor("POST", "/api/preview/share/abc.DEF/revoke")).toBeNull();
+  });
+
+  it("anchors the share entry pattern so it cannot swallow a sub-path", () => {
+    // A loose `^/api/preview/share/` prefix would make status/approval/revoke all match the entry policy.
+    const entry = policyFor("GET", "/api/preview/share/abc.DEF");
+    expect(entry?.pattern.test("/api/preview/share/abc.DEF/status")).toBe(false);
+    expect(entry?.pattern.test("/api/preview/share/abc.DEF/approval")).toBe(false);
+    expect(policyFor("GET", "/api/preview/share/abc.DEF/status")).not.toBe(entry);
+  });
 });

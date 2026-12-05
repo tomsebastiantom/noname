@@ -106,6 +106,8 @@ export const previewSessionStateSchema = z.object({
   snapshotId: z.string().nullable().optional(),
   audienceKey: z.string().nullable().optional(),
   locale: z.string().nullable().optional(),
+  /** The review share this context was derived from (a reviewer's link), or null for an editor preview. */
+  shareId: z.string().nullable().optional(),
   expiresAt: z.string().optional(),
 });
 export type PreviewSessionState = z.infer<typeof previewSessionStateSchema>;
@@ -212,6 +214,11 @@ export const previewRouteTable = {
     path: "/api/preview/share/:token/approval",
     response: reviewShareStatusSchema,
   },
+  shareRevoke: {
+    method: "POST",
+    path: "/api/preview/share/:token/revoke",
+    response: reviewShareStatusSchema,
+  },
 } as const satisfies Record<
   string,
   { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; response: z.ZodTypeAny }
@@ -224,6 +231,7 @@ export const previewRoutes = {
   createShare: previewRouteTable.createShare.path,
   shareStatus: (token: string) => `/api/preview/share/${encodeURIComponent(token)}/status`,
   shareApproval: (token: string) => `/api/preview/share/${encodeURIComponent(token)}/approval`,
+  shareRevoke: (token: string) => `/api/preview/share/${encodeURIComponent(token)}/revoke`,
   /** The reviewer's browser link. Same-origin path; the editor prefixes its own origin. */
   shareEntry: (token: string) => `/api/preview/share/${encodeURIComponent(token)}`,
 } as const;

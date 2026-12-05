@@ -129,6 +129,7 @@ describe("preview view context signing (D1)", () => {
       snapshotId: "snap-1",
       audienceKey: "vip",
       locale: "fr-FR",
+      shareId: "share-abc",
     });
     expect(verifyPreviewSession(token)).toMatchObject({
       orgId: "org-1",
@@ -136,7 +137,19 @@ describe("preview view context signing (D1)", () => {
       snapshotId: "snap-1",
       audienceKey: "vip",
       locale: "fr-FR",
+      shareId: "share-abc",
     });
+  });
+
+  it("distinguishes an editor's preview from a reviewer's share-derived one", () => {
+    const editor = signPreviewSession({ orgId: "org-1", audienceKey: "vip" }).token;
+    expect(verifyPreviewSession(editor)?.shareId).toBeNull();
+    const reviewer = signPreviewSession({
+      orgId: "org-1",
+      audienceKey: "vip",
+      shareId: "share-1",
+    }).token;
+    expect(verifyPreviewSession(reviewer)?.shareId).toBe("share-1");
   });
 
   it("defaults a legacy token (no new fields) to the preview environment and empty axes", () => {
@@ -153,6 +166,7 @@ describe("preview view context signing (D1)", () => {
       environment: "preview",
       audienceKey: null,
       locale: null,
+      shareId: null,
     });
   });
 

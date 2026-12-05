@@ -1,9 +1,10 @@
 import type { CreateDocumentInput } from "../../kernel/documents/ports";
 import type { DocumentDTO } from "../../kernel/documents/ports/common";
+import type { ContentSnapshotDTO } from "../../kernel/documents/ports/content";
 import type { PreviewShareStore } from "./shares";
 
 /**
- * An in-memory `documents` row store for the preview domain's tests.
+ * An in-memory `documents` row store + changeset table for the preview domain's tests.
  *
  * The preview share is a document row (see `shares.ts` for why), so the whole feature — creation, lookup,
  * approval, revocation — is exercised against the port it actually uses instead of a mock with expectations.
@@ -11,16 +12,24 @@ import type { PreviewShareStore } from "./shares";
  * share rows the service writes into the same collection, which is what catches a query that forgets its
  * `type` or `environment` filter.
  *
- * It is a test helper, not a fake production path: nothing here is exported from the domain's index.
+ * It is a test helper, not a fake production path: nothing here is exported from the domain's index. The
+ * `test-helpers.ts` name is also load-bearing — the error-taxonomy ratchet excludes fixtures from the
+ * "raw throw" count (`platform/error-taxonomy.test.ts`), because a fixture's "not implemented" is not the
+ * finding that ratchet tracks.
  */
-export type MemoryDocumentStore = PreviewShareStore & { rows: DocumentDTO[] };
+export type MemoryDocumentStore = PreviewShareStore & {
+  rows: DocumentDTO[];
+  snapshots: ContentSnapshotDTO[];
+};
 
 export function createMemoryDocumentStore(seed: DocumentDTO[] = []): MemoryDocumentStore {
   const rows: DocumentDTO[] = [...seed];
+  const snapshots: ContentSnapshotDTO[] = [];
   let sequence = 0;
 
   return {
     rows,
+    snapshots,
     async createDocument(input: CreateDocumentInput): Promise<DocumentDTO> {
       sequence += 1;
       const row: DocumentDTO = {
@@ -91,6 +100,22 @@ export function createMemoryDocumentStore(seed: DocumentDTO[] = []): MemoryDocum
       const limit = filters.limit ?? 200;
       return matching.slice(offset, offset + limit);
     },
+    async getSnapshot(orgId: string, id: string): Promise<ContentSnapshotDTO | null> {
+      return snapshots.find((snapshot) => snapshot.orgId === orgId && snapshot.id === id) ?? null;
+    },
+  };
+}
+
+export function snapshotRow(overrides: Partial<ContentSnapshotDTO> = {}): ContentSnapshotDTO {
+  return {
+    id: "7f9ecf82-e3be-4fca-a3e7-4ccae491a530",
+    orgId: "org-1",
+    label: "Launch",
+    state: "open",
+    createdBy: "editor-1",
+    createdAt: new Date("2026-12-01T00:00:00.000Z"),
+    promotedAt: null,
+    ...overrides,
   };
 }
 

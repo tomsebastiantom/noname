@@ -28,6 +28,15 @@ export interface PreviewSessionPayload {
   audienceKey: string | null;
   /** The locale the page resolves in (`?locale=` moved into the session). */
   locale: string | null;
+  /**
+   * The review share this session was derived from, when it came from a reviewer's link.
+   *
+   * It is signed into the cookie so the tooling can tell "this browser is reviewing share X" from "this
+   * browser is an editor previewing", and so a future re-validation of the row has something to look up.
+   * It is **not** an authorization: the cookie is already only issued by the share route, and revocation
+   * is bounded by the cookie's own short TTL (see `REVIEW_SHARE_SESSION_TTL_MS`).
+   */
+  shareId: string | null;
   exp: number;
 }
 
@@ -41,6 +50,15 @@ export type ReviewShareToken = {
 export const PREVIEW_SESSION_TTL_MS = 60 * 60 * 1000;
 /** Review links are for a human to read and answer; a day would expire mid-review. */
 export const REVIEW_SHARE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+/**
+ * How long the session a reviewer's link hands out may live.
+ *
+ * The reviewer's browser holds a cookie, and a cookie cannot be re-checked against the share row without a
+ * store lookup per request. Ten minutes is therefore the revocation window for the *derived session*: a
+ * link revoked mid-review stops working within it, while the link itself (the URL) 404s immediately. This
+ * is the deliberate trade — stated here and in the ledger, not discovered later.
+ */
+export const REVIEW_SHARE_SESSION_TTL_MS = 10 * 60 * 1000;
 /** Dev/default name. Production uses the `__Host-` form (see `previewCookieName`). */
 export const PREVIEW_COOKIE = "nn_preview";
 export const PREVIEW_COOKIE_HOST_PREFIXED = "__Host-nn_preview";
@@ -142,6 +160,7 @@ export function signPreviewSession(
     snapshotId?: string | null;
     audienceKey?: string | null;
     locale?: string | null;
+    shareId?: string | null;
   },
   now = Date.now(),
   ttlMs = PREVIEW_SESSION_TTL_MS,
@@ -153,6 +172,7 @@ export function signPreviewSession(
     snapshotId: payload.snapshotId ?? null,
     audienceKey: payload.audienceKey ?? null,
     locale: payload.locale ?? null,
+    shareId: payload.shareId ?? null,
     exp,
   });
   return { token, expiresAt: new Date(exp) };
@@ -170,7 +190,8 @@ export function verifyPreviewSession(
   const snapshotId = nullableString(payload.snapshotId);
   const audienceKey = nullableString(payload.audienceKey);
   const locale = nullableString(payload.locale);
-  if (!snapshotId.ok || !audienceKey.ok || !locale.ok) return null;
+  const shareId = nullableString(payload.shareId);
+  if (!snapshotId.ok || !audienceKey.ok || !locale.ok || !shareId.ok) return null;
   if (typeof payload.exp !== "number" || payload.exp < now) return null;
   return {
     orgId: payload.orgId,
@@ -178,6 +199,7 @@ export function verifyPreviewSession(
     snapshotId: snapshotId.value,
     audienceKey: audienceKey.value,
     locale: locale.value,
+    shareId: shareId.value,
     exp: payload.exp,
   };
 }

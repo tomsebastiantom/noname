@@ -2,6 +2,7 @@ import type { CanvasPreviewWidth } from "../../editor-layout-prefs";
 import { useEditorPrefs } from "../../hooks/use-editor-prefs";
 import {
   audienceOptions,
+  changesetOptions,
   localeOptions,
   revisionOptions,
   shareStatusSummary,
@@ -71,6 +72,7 @@ export function EditorCanvasPreviewBar({ labels }: Readonly<{ labels: EditorShel
 
   const localeChoices = localeOptions(preview.locales, preview.defaultLocale);
   const audienceChoices = audienceOptions(preview.audienceKeys);
+  const changesetChoices = changesetOptions(preview.snapshots);
 
   return (
     <div
@@ -122,10 +124,18 @@ export function EditorCanvasPreviewBar({ labels }: Readonly<{ labels: EditorShel
             value={preview.axes.environment}
             options={revisionOptions()}
             disabled={!preview.ready || preview.busy}
-            hint="Resolve from the preview changeset (unpublished) or from live."
+            hint="Preview renders the last published changeset — edits saved after that publish are not in it. Live renders what visitors see."
             onChange={(value) =>
               void preview.setAxis({ environment: value === "live" ? "live" : "preview" })
             }
+          />
+          <Select
+            label="Changeset"
+            value={preview.axes.snapshotId ?? ""}
+            options={changesetChoices}
+            disabled={!preview.ready || preview.busy}
+            hint="The changeset a review link approves. A link needs one; nothing is chosen for you."
+            onChange={(value) => void preview.setAxis({ snapshotId: value || null })}
           />
         </div>
 
@@ -187,6 +197,14 @@ export function EditorCanvasPreviewBar({ labels }: Readonly<{ labels: EditorShel
             onClick={() => void preview.refreshShare()}
           >
             Refresh status
+          </button>
+          <button
+            type="button"
+            className="rounded-md px-2 py-1 text-muted-foreground hover:text-destructive disabled:opacity-50"
+            disabled={preview.busy || preview.share.status?.state === "revoked"}
+            onClick={() => void preview.revokeShare()}
+          >
+            Revoke link
           </button>
           <span className="text-muted-foreground">{shareStatusSummary(preview.share.status)}</span>
         </div>
