@@ -74,8 +74,10 @@
   `siteDomain` passes it (one upsert, not two); platform override 404s unknown/deleted tenants; the purge response
   must cover every requested slug; purge identity is `internal`/`api` bound to the body digest. **Verification: items
   1–6 closed, but round 2 introduced an encoding ratchet** (mojibake in 4 files: assets/snapshots/tenant-settings) —
-  full server suite red on `encoding-guard`. **Round 3 in flight** (restore UTF-8 + wrap the purge-failure message and
-  repair-path failure).
+  full server suite red on `encoding-guard`. **Round 3 done `9904631e`** (full server 2277 passed): encoding restored
+  (UTF-8-safe, the AUDIT-190 mechanism), purge failure now says the rename committed with both keys, the repair-path
+  purge records an incomplete row, and `isReservedStoreSlug` is shared with provisioning. Two pre-existing `Â§` in
+  `bootstrap.ts`/`forms` are outside the guard's needles. **Final verification running.**
 - **L7 returned** (`4931769c`, 156 tests): workflow admin surface — list/detail, step-list builder derived from the
   server's `GET /capabilities` JSON Schema, inline verdict from `POST /validate` (tagged to the draft revision),
   audience picker with the runner's switch scope, template preview of the `notify()` input, and run history with
