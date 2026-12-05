@@ -15,9 +15,10 @@ const MOUNT = /app\.route\(\s*"([^"]+)"/g;
 /**
  * Paths that legitimately carry more than one sub-app. Each needs its reason here, or the guard below would have to be weakened for every genuine
  * composition: `/api/platform/tenants` is the provisioning routes plus the directory routes, which are two surfaces on one prefix and are mounted from the
- * same module on purpose.
+ * same module on purpose. `/api/releases` is the release control plane (create/list/prune/rollout/gate) plus the attestation record route
+ * (`GET /:id/record`), two routers from two modules on one prefix by design; only the attestation half existed before D-006.
  */
-const COMPOSED_PATHS = new Set(["/api/platform/tenants"]);
+const COMPOSED_PATHS = new Set(["/api/platform/tenants", "/api/releases"]);
 
 function files(dir: string, out: string[] = []): string[] {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
