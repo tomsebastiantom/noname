@@ -50,7 +50,10 @@
   distribution API with absolute URLs + escaped snippets + a locked-down QR SVG (local encoder, no dependency); export
   presets stored on the form document and applied in the query before the cap; `partial` with grouped counts, filters and
   admin badges. No wiring; the only blocker is the path-scoped `frame-ancestors` edge diff (handoff). **Standards +
-  Spec/DDD review running.**
+  Spec/DDD review running.** **Spec found 4 P1s:** share URLs/QR/snippets use the API origin instead of the public
+  `x-forwarded-host` origin; `?columns=contact&statuses=,` leaks partial/spam rows into a contacts export; the embed
+  redirect has no listener and popup loses it (`targetOrigin:"*"` leaks the URL); and B3 is over-claimed (ops residue,
+  `embed.js`, popup trigger missing). **Round 2 in flight; B3 → PARTIAL.**
 - **L14 returned** (`7450869d`, 52 tests): `generateForm` as the fourth AI target through one registry/dispatcher,
   validated by the **same** publish validator pair + the contract schema as a gate; one bounded retry, semantic
   field-level patch for regeneration, injection/unvalidatable/provider errors as named 422/503, and the result is a
