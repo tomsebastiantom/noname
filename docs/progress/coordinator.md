@@ -1,9 +1,9 @@
 # Coordinator — progress
 
-**State:** wave-5-merging (L15 merged; L13/L14 round 2)
-**Branch / SHA:** `main` @ `a3d228df`; tags `d001c-merged`, `l3-merged`, `l2-merged`, `l1-merged`, `l4-merged`, `l6-merged`, `l5-merged`, `l7-merged`, `l8-merged`, `l9-merged`, `l12-merged`
-**Coordinator:** generation 1, round 34
-**Updated:** 2026-12-05T17:20:00-05:00
+**State:** wave-5-merging (L14 + L15 merged; L13 verifying)
+**Branch / SHA:** `main` @ `1e9663b3`; tags `d001c-merged`, `l3-merged`, `l2-merged`, `l1-merged`, `l4-merged`, `l6-merged`, `l5-merged`, `l7-merged`, `l8-merged`, `l9-merged`, `l12-merged`
+**Coordinator:** generation 1, round 35
+**Updated:** 2026-12-05T17:45:00-05:00
 
 ## Done
 
@@ -46,6 +46,7 @@
 
 ## In flight
 
+- **L14 merged** (`b00617bd` + mount `1e9663b3`, tag `l14-merged`): `generateForm` as the fourth target, publish-validator parity, settings/fixtures stripped and preserved on regeneration, one retry scoped by `ContentParseError`, `baseHash`/409, provider 503, injection, `mode`, semantic patches; `/api/ai` mounted with a server-side checkout probe. **Full server suite 2590 passed**; build 0; regression 6/6. **B4 PARTIAL** (A3/A4 open); generate-form walk owed.
 - **L15 merged** (`42694d8b` + containers `a3d228df`, tag `l15-merged`): one `@noname/collab` protocol (both copies deleted; acyclic edges), one `@noname/auth/service-account` token helper (scripts/eval/kernel/management copies gone; capability guard 12/12 with mutation proof), dead surface pruned, cache honours `expires_in`, `noteSwallowed` restored. **Full server suite 2535 passed**; `pnpm -r build` 0 (the package bundles and emits); regression 6/6; container manifests copy `packages/collab`. **Two-tab collab walk owed.**
 - **L13 returned** (`23a6201a`, 313 tests): `/f/<slug>` with `?mode=embed|popup` over the same published revision;
   distribution API with absolute URLs + escaped snippets + a locked-down QR SVG (local encoder, no dependency); export
