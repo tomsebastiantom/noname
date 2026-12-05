@@ -1,9 +1,9 @@
 # Coordinator — progress
 
-**State:** wave-3-building
+**State:** wave-3-merging (L9 merged + wired; L7/L8 pending)
 **Branch / SHA:** `main` @ `8e9eb1d2`; tags `l4-merged`, `l6-merged`, `l5-merged`
-**Coordinator:** generation 1, round 24
-**Updated:** 2026-12-05T07:25:00-05:00
+**Coordinator:** generation 1, round 25
+**Updated:** 2026-12-05T10:25:00-05:00
 
 ## Done
 
@@ -94,7 +94,8 @@
   run history fabricates a `step_completed` for `wait` (the runner parks instead) and mislabels end/failed steps; the
   condition editor drops a second operator and re-coerces values; the headline tests pin helpers the UI never calls.
   **Fix round in flight; H1–H6 are the integrator wiring.**
-- **L9 returned** (`e8d6bb87`, 58 new tests / 486 scoped): one slug writer (validate → uniqueness → settings →
+- **L9 merged** (5cab4d1b + wiring 2c025f4e, tag l9-merged): one slug writer, tenant + platform routes, edge purge of both keys with a body-bound service identity, the admin panel /admin/settings/domain, and the platform override inside PlatformTenantsAdmin. Bootstrap ratchet 861 → 886 (D-012). **Live domain walk owed** (needs EDGE_ORIGIN on the API).
+- **L9 (history)** (`e8d6bb87`, 58 new tests / 486 scoped): one slug writer (validate → uniqueness → settings →
   directory projection → audit → purge), tenant `/api/tenants/domain`, platform `/api/platform/tenants/:orgId/domain`,
   and an edge purge that deletes `slug:<old>` **and** `slug:<new>` in KV + memory, failing loud (503 naming both keys).
   Legacy settings PUT delegates, so there is no un-invalidated rename path. Bootstrap + registry/catalogue/layout
