@@ -34,9 +34,10 @@
 
 ## In flight
 
-- **L2 round 3** (final review): the documented audit wiring is TS2322 (`Promise<void>` port vs
-  `Promise<EvidenceAuditEvent>` sink); widen the port to `Promise<unknown>` or fix every snippet. Plus C1 lead
-  with PARTIAL, wiring-point-5 owner undefined, parent-failure tally corrections, retry-re-emit scope wording.
+- **L2 final round done** `dcc57638`: port widened to `Promise<unknown>` (the documented wiring compiles, witness-
+  proven), retry re-emits the run's whole withdrawn set (a later skip recovers an earlier lost fact), exact
+  final-call limit documented, C1 leads with PARTIAL, point 5 unassigned, parent accounting 9/13/16, one cap hint
+  for 413+409. **Delta verification running, including the full suite.**
 - **L1 round 2 done** `c5b4ec33` (195 tests, all seven P1s): aggregates return `null` when uncomputable; render serves
   the frozen revision and refuses a missing one; one `requiredWhenVisible` predicate; the derivation is closed over
   what the visitor saw (drop cannot influence visibility/computed/ending); multi-step submit navigates to the
