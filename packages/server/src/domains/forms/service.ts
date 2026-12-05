@@ -17,6 +17,7 @@ import {
   ValidationError,
 } from "../../kernel/errors/domain-error";
 import { slugify } from "../../platform/utils/slugify";
+import type { FormCheckoutPort } from "./payments";
 import {
   type CreateFormInput,
   FORM_DOCUMENT_TYPE,
@@ -90,7 +91,21 @@ function required<T>(value: T | null, formId: string): T {
   return value;
 }
 
-export function createFormsService(deps: { storage: DocumentRowStore }): FormsService {
+export function createFormsService(deps: {
+  storage: DocumentRowStore;
+  /**
+   * The checkout provider, when this composition has one. The publish gate asks it before a paid form goes live
+   * (RFC-FORM-003 §3.3): a paid form that cannot take money is a broken promise the operator discovers from a
+   * customer. Absent means no paid form can be published here.
+   */
+  checkout?: Pick<FormCheckoutPort, "available">;
+  /**
+   * Whether a captcha verifier is configured for this deployment. A form that turns a captcha on and publishes
+   * where nothing can verify it rejects every visitor — the same broken promise as a paid form without a provider,
+   * so it is gated the same way (RFC-FORM-003 §4).
+   */
+  captchaAvailable?: () => boolean;
+}): FormsService {
   const { storage } = deps;
 
   async function loadForm(orgId: string, formId: string): Promise<DocumentDTO | null> {
@@ -234,6 +249,35 @@ export function createFormsService(deps: { storage: DocumentRowStore }): FormsSe
       if (!validation.valid) throwValidation(validation.errors);
       const publishable = validatePublishableForm(definition);
       if (!publishable.valid) throwValidation(publishable.errors);
+
+      // The RFC's publish gate, extended (§3.3): a form with a payment field only goes live where the tenant can
+      // actually take money. Checked after the definition is valid so the operator sees authoring errors first.
+      if (definition.fields.some((field) => field.type === "payment")) {
+        const available = deps.checkout ? await deps.checkout.available(orgId) : false;
+        if (!available) {
+          throwValidation([
+            {
+              field: "fields",
+              code: "payment_provider_required",
+              message:
+                "a form that takes payment needs a configured checkout provider — connect one before publishing",
+            },
+          ]);
+        }
+      }
+
+      // The same gate for the captcha toggle: publishing a form that rejects every visitor because nothing can
+      // verify the token is not a configuration warning, it is an outage.
+      if (definition.settings?.captcha && !(deps.captchaAvailable?.() ?? false)) {
+        throwValidation([
+          {
+            field: "settings.captcha",
+            code: "captcha_verifier_required",
+            message:
+              "a form that requires a captcha needs a verifier configured in this deployment — turn the captcha off or configure one before publishing",
+          },
+        ]);
+      }
 
       const revision = revisionOf(row) + 1;
       const snapshot: Record<string, unknown> = {

@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import { resolveFieldLabel } from "./form-text";
 import {
   consentAnswers,
+  DEFAULT_ALLOWED_UPLOAD_MIMES,
   defaultFormPresentation,
   type FormDefinition,
   fieldChecks,
   identifyingAnswer,
+  MAX_FILE_BYTES,
   validateFormDefinition,
   validateFormSubmission,
   validatePublishableForm,
@@ -418,5 +420,220 @@ describe("defaultFormPresentation", () => {
     expect(spec.elements["field-2-topic"]?.type).toBe("Select");
     expect(spec.elements["field-4-startDate"]?.type).toBe("FieldDate");
     expect(spec.elements["field-6-consent"]?.type).toBe("FieldConsent");
+  });
+});
+
+/**
+ * The capture types' sibling boundaries (RFC-FORM-003 �3.1��3.5).
+ *
+ * These are the cases that make the wire and the validator agree about the two *reference* types: a file answer is
+ * a claim the server finalizes (never bytes), a payment answer is the server's own record (never the request's), and
+ * the capture settings have to be publishable, not merely storable.
+ */
+describe("file and payment fields", () => {
+  const fileField = {
+    key: "cv",
+    type: "file" as const,
+    label: "Your CV",
+    file: { maxBytes: 4096, allowedMimes: ["image/png"] },
+  };
+  const paymentField = {
+    key: "deposit",
+    type: "payment" as const,
+    label: "Deposit",
+    price: { amountMinor: 2500, currency: "USD" },
+  };
+
+  it("accepts the two reference field types and maps them to catalogue blocks", () => {
+    const definition: FormDefinition = {
+      title: "Apply",
+      fields: [{ key: "email", type: "email", label: "Email" }, fileField, paymentField],
+    };
+    expect(validateFormDefinition(definition)).toEqual({ valid: true });
+    const spec = defaultFormPresentation(definition, {
+      submitLabel: "Send",
+      successMessage: "Thanks",
+    }) as { elements: Record<string, { type: string }> };
+    expect(spec.elements["field-1-cv"]?.type).toBe("FieldFile");
+    expect(spec.elements["field-2-deposit"]?.type).toBe("FieldPayment");
+  });
+
+  it("requires a positive integer price and an ISO currency on a payment field", () => {
+    const invalid = validateFormDefinition({
+      title: "Pay",
+      fields: [
+        { key: "email", type: "email", label: "Email" },
+        { key: "deposit", type: "payment", label: "Deposit" },
+      ],
+    });
+    expect(invalid.valid).toBe(false);
+    if (invalid.valid) return;
+    expect(invalid.errors.map((error) => error.code)).toContain("price_required");
+    expect(invalid.errors.map((error) => error.code)).toContain("price_currency");
+
+    const zero = validateFormDefinition({
+      title: "Pay",
+      fields: [
+        { key: "email", type: "email", label: "Email" },
+        {
+          key: "deposit",
+          type: "payment",
+          label: "Deposit",
+          price: { amountMinor: 0, currency: "USD" },
+        },
+      ],
+    });
+    expect(zero.valid).toBe(false);
+  });
+
+  it("refuses `required: true` on a payment field: the visitor never answers it", () => {
+    const result = validateFormDefinition({
+      title: "Pay",
+      fields: [
+        { key: "email", type: "email", label: "Email" },
+        { ...paymentField, required: true },
+      ],
+    });
+    expect(result.valid).toBe(false);
+    if (result.valid) return;
+    expect(result.errors.map((error) => error.code)).toContain("payment_not_required");
+  });
+
+  it("bounds the file policy: a ceiling over the platform maximum and a malformed allowlist are refused", () => {
+    const tooBig = validateFormDefinition({
+      title: "Apply",
+      fields: [
+        { key: "email", type: "email", label: "Email" },
+        { ...fileField, file: { maxBytes: MAX_FILE_BYTES + 1 } },
+      ],
+    });
+    expect(tooBig.valid).toBe(false);
+    if (!tooBig.valid) {
+      expect(tooBig.errors.map((error) => error.code)).toContain("invalid_file_policy");
+    }
+    const noMimes = validateFormDefinition({
+      title: "Apply",
+      fields: [
+        { key: "email", type: "email", label: "Email" },
+        { ...fileField, file: { allowedMimes: [] } },
+      ],
+    });
+    expect(noMimes.valid).toBe(false);
+  });
+
+  it("refuses a payment answer supplied by the browser", () => {
+    const definition: FormDefinition = {
+      title: "Pay",
+      fields: [{ key: "email", type: "email", label: "Email", required: true }, paymentField],
+    };
+    const result = validateFormSubmission(definition, {
+      email: "ada@example.com",
+      deposit: {
+        checkoutId: "mine",
+        provider: "x",
+        amountMinor: 1,
+        currency: "USD",
+        state: "paid",
+      },
+    });
+    expect(result.valid).toBe(false);
+    if (result.valid) return;
+    expect(result.errors.map((error) => error.code)).toContain("not_client_writable");
+  });
+
+  it("validates a file answer as the ticket keys it claims, not as a value", () => {
+    const definition: FormDefinition = {
+      title: "Apply",
+      fields: [{ key: "email", type: "email", label: "Email", required: true }, fileField],
+    };
+    const accepted = validateFormSubmission(definition, {
+      email: "ada@example.com",
+      cv: { assets: [{ assetKey: "forms/org/form/cv/t1" }] },
+    });
+    expect(accepted.valid).toBe(true);
+    if (accepted.valid) {
+      expect(accepted.data.cv).toEqual({ assets: [{ assetKey: "forms/org/form/cv/t1" }] });
+    }
+
+    // An entry with no key is not a reference the server can resolve.
+    const bad = validateFormSubmission(definition, {
+      email: "ada@example.com",
+      cv: { assets: [{ fileName: "cv.png" }] },
+    });
+    expect(bad.valid).toBe(false);
+    if (!bad.valid) expect(bad.errors.map((error) => error.code)).toContain("invalid_asset");
+
+    // More files than the field allows.
+    const tooMany = validateFormSubmission(
+      {
+        ...definition,
+        fields: [definition.fields[0]!, { ...fileField, constraints: { maxFiles: 1 } }],
+      },
+      {
+        email: "ada@example.com",
+        cv: { assets: [{ assetKey: "a" }, { assetKey: "b" }] },
+      },
+    );
+    expect(tooMany.valid).toBe(false);
+    if (!tooMany.valid)
+      expect(tooMany.errors.map((error) => error.code)).toContain("too_many_files");
+  });
+
+  it("publishes one default allowlist that the asset writer accepts (no text family without magic bytes)", () => {
+    expect(DEFAULT_ALLOWED_UPLOAD_MIMES).toEqual([
+      "image/png",
+      "image/jpeg",
+      "image/webp",
+      "image/gif",
+      "application/pdf",
+    ]);
+    expect(DEFAULT_ALLOWED_UPLOAD_MIMES.some((mime) => mime.startsWith("text/"))).toBe(false);
+  });
+});
+
+describe("double opt-in and partial capture settings", () => {
+  const marketingFields = [
+    { key: "email", type: "email" as const, label: "Email", required: true },
+    {
+      key: "consent",
+      type: "consent" as const,
+      label: "Email me",
+      consent: { purpose: "marketing", version: "v1" },
+    },
+  ];
+
+  it("refuses double opt-in on a form that is not a marketing form", () => {
+    const result = validatePublishableForm({
+      title: "Plain",
+      fields: marketingFields,
+      settings: { doubleOptIn: true },
+    });
+    expect(result.valid).toBe(false);
+    if (result.valid) return;
+    expect(result.errors.map((error) => error.code)).toContain("double_opt_in_requires_marketing");
+  });
+
+  it("accepts double opt-in on a marketing form with a consent block", () => {
+    expect(
+      validatePublishableForm({
+        title: "Newsletter",
+        fields: marketingFields,
+        settings: { marketing: true, doubleOptIn: true },
+      }),
+    ).toEqual({ valid: true });
+  });
+
+  it("carries the partial-capture settings through the definition validator", () => {
+    expect(
+      validateFormDefinition({
+        title: "Application",
+        fields: marketingFields,
+        settings: {
+          partialCapture: { enabled: true, notice: "We save your progress.", retentionDays: 30 },
+          resumeTtlDays: 7,
+          spamHeuristics: "log",
+        },
+      }),
+    ).toEqual({ valid: true });
   });
 });

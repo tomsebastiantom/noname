@@ -27,6 +27,8 @@ export const formFieldTypeSchema = z.enum([
   "checkbox",
   "consent",
   "rating",
+  "file",
+  "payment",
 ]);
 
 /** Copy that may be localized: one string, or a locale map. */
@@ -42,6 +44,41 @@ export const formFieldConstraintsSchema = z.object({
   pattern: z.string().optional(),
   rows: z.number().int().positive().optional(),
   maxRating: z.number().int().min(3).max(10).optional(),
+  /** `file` only: how many uploads one answer may hold (RFC-FORM-003 §3.2 quota). */
+  maxFiles: z.number().int().positive().optional(),
+});
+
+/** `file` field policy — what the upload ticket is minted from (RFC-FORM-003 §3.2). */
+export const formFieldFilePolicySchema = z.object({
+  maxBytes: z.number().int().positive().optional(),
+  allowedMimes: z.array(z.string()).optional(),
+});
+
+/** `payment` field price in minor units, pinned in the form version (RFC-FORM-003 §3.3). */
+export const formFieldPriceSchema = z.object({
+  amountMinor: z.number().int().positive(),
+  currency: z.string().length(3),
+  label: z.string().optional(),
+});
+
+/** One finalized upload, as stored on the submission: a reference, never bytes. */
+export const formFileReferenceSchema = z.object({
+  assetId: z.string(),
+  fileName: z.string(),
+  mimeType: z.string(),
+  bytes: z.number().int().nonnegative(),
+});
+
+/** The stored answer of a `file` field. */
+export const formFileAnswerSchema = z.object({ assets: z.array(formFileReferenceSchema) });
+
+/** The stored answer of a `payment` field — written by the server, never accepted from a request. */
+export const formPaymentAnswerSchema = z.object({
+  checkoutId: z.string().nullable(),
+  provider: z.string().nullable(),
+  amountMinor: z.number().int().nonnegative(),
+  currency: z.string(),
+  state: z.enum(["awaiting_payment", "paid", "failed", "refunded"]),
 });
 
 export const formFieldConsentSchema = z.object({
@@ -182,8 +219,25 @@ export const formFieldSchema = z.object({
   options: z.array(formFieldOptionSchema).optional(),
   constraints: formFieldConstraintsSchema.optional(),
   consent: formFieldConsentSchema.optional(),
+  /** `file` only (RFC-FORM-003 §3.2). */
+  file: formFieldFilePolicySchema.optional(),
+  /** `payment` only: the amount the server charges, read from the frozen version (§3.3). */
+  price: formFieldPriceSchema.optional(),
   visibleIf: formConditionSchema.optional(),
   requiredIf: formConditionSchema.optional(),
+});
+
+/** Partial capture settings — off unless `enabled` (RFC-FORM-003 §5.2 / D3). */
+export const formPartialCaptureSchema = z.object({
+  enabled: z.boolean().optional(),
+  notice: localizedTextSchema.optional(),
+  retentionDays: z.number().int().positive().optional(),
+});
+
+/** A captcha adapter; off by default, one toggle on (RFC-FORM-003 §4). */
+export const formCaptchaSchema = z.object({
+  provider: z.enum(["turnstile", "recaptcha"]),
+  siteKey: z.string().optional(),
 });
 
 export const formSettingsSchema = z.object({
@@ -195,6 +249,11 @@ export const formSettingsSchema = z.object({
   closedMessage: z.string().nullable().optional(),
   marketing: z.boolean().optional(),
   hiddenFieldPolicy: z.enum(["reject", "drop"]).optional(),
+  partialCapture: formPartialCaptureSchema.optional(),
+  captcha: formCaptchaSchema.optional(),
+  spamHeuristics: z.enum(["log", "enforce"]).optional(),
+  doubleOptIn: z.boolean().optional(),
+  resumeTtlDays: z.number().int().positive().optional(),
 });
 
 /** The authoring contract. `presentation` is a json-render tree, deliberately untyped here. */
@@ -227,6 +286,23 @@ export const formAdminRowsSchema = z.array(formAdminRowSchema);
  * They are parsed on the client (`forms-api.ts`) like every other wire read (CON-01): a render that lost `fields`, or a
  * submit that lost the authoritative `ending`, must fail loudly in the browser rather than render a half-form.
  */
+/**
+ * The capture settings a render carries (RFC-FORM-003 §4, §5.2).
+ *
+ * `partial.notice` is the sentence the renderer must print when capture is on: a visitor who cannot see that their
+ * half-finished answers are kept has not consented to it.
+ */
+export const renderCaptureSettingsSchema = z.object({
+  partial: z.object({
+    enabled: z.boolean(),
+    notice: z.string().nullable(),
+    retentionDays: z.number().int().positive(),
+  }),
+  captcha: z
+    .object({ provider: z.enum(["turnstile", "recaptcha"]), siteKey: z.string().nullable() })
+    .nullable(),
+});
+
 export const renderedFormSchema = z.object({
   formId: z.string(),
   version: z.number().int().nonnegative(),
@@ -235,16 +311,95 @@ export const renderedFormSchema = z.object({
 });
 
 export const renderFormResultSchema = z.union([
-  z.object({ closed: z.literal(false), form: renderedFormSchema }),
+  z.object({
+    closed: z.literal(false),
+    form: renderedFormSchema,
+    capture: renderCaptureSettingsSchema,
+  }),
   z.object({ closed: z.literal(true), message: z.string().nullable() }),
 ]);
 
+/** The checkout reference a submit returns for a form with a payment field (§3.3). */
+export const submitPaymentSchema = z.object({
+  provider: z.string().nullable(),
+  checkoutId: z.string().nullable(),
+  amountMinor: z.number().int().nonnegative(),
+  currency: z.string(),
+  redirectUrl: z.string().nullable(),
+});
+
 export const submitFormResultSchema = z.object({
   submissionId: z.string(),
-  status: z.enum(["submitted", "spam"]),
+  status: z.enum(["submitted", "spam", "awaiting_payment"]),
   /** The server's own derivation: the client shows what it derived while typing, the server wins. */
   ending: z.string().nullable(),
   computed: z.record(z.string(), z.number()),
+  payment: submitPaymentSchema.optional(),
+  /** True when the form requires double opt-in: not marketing-eligible until the visitor confirms (§3.5). */
+  confirmationRequired: z.boolean().optional(),
+});
+
+/** A signed, single-use upload grant (RFC-FORM-003 §3.2). */
+export const uploadTicketGrantSchema = z.object({
+  uploadUrl: z.string(),
+  assetKey: z.string(),
+  expiresAt: z.string(),
+  maxBytes: z.number().int().positive(),
+  allowedMimes: z.array(z.string()),
+});
+
+/** The partial a visitor's browser saved (§5.2). */
+export const partialResultSchema = z.object({
+  submissionId: z.string(),
+  status: z.literal("partial"),
+  lastStep: z.number().int().nullable(),
+  savedAt: z.string(),
+});
+
+/** What a resume link reopens (§5.2 rule 6). */
+export const resumeResultSchema = z.object({
+  formId: z.string(),
+  formVersion: z.number().int().nonnegative(),
+  submissionId: z.string(),
+  clientKey: z.string().nullable(),
+  data: z.record(z.string(), z.unknown()),
+  lastStep: z.number().int().nullable(),
+  definition: formDefinitionSchema.nullable(),
+});
+
+/** Double opt-in outcomes (§3.5). `contactConfirmed:false` is the documented degraded mode. */
+export const confirmResultSchema = z.object({
+  submissionId: z.string(),
+  confirmed: z.boolean(),
+  alreadyConfirmed: z.boolean(),
+  contactConfirmed: z.boolean(),
+});
+
+export const optoutResultSchema = z.object({
+  submissionId: z.string(),
+  withdrawn: z.boolean(),
+  suppressed: z.boolean(),
+  email: z.string().nullable(),
+});
+
+/** A short-lived signed download for an operator (§3.2 rule 4). */
+export const uploadDownloadSchema = z.object({
+  url: z.string(),
+  expiresAt: z.string(),
+  fileName: z.string().nullable(),
+});
+
+/** The tenant's stored bytes against the cap — the admin's quota panel (§3.2). */
+export const uploadUsageSchema = z.object({
+  usedBytes: z.number().int().nonnegative(),
+  capBytes: z.number().int().positive(),
+  files: z.number().int().nonnegative(),
+});
+
+/** Whether a resume link was sent, and why not when it was not (§5.2 rule 6). */
+export const resumeRequestResultSchema = z.object({
+  sent: z.boolean(),
+  reason: z.string().optional(),
 });
 
 /** What the server believed it rendered — stored with the row, never read back for validation. */
@@ -258,12 +413,18 @@ export const formSubmissionRowSchema = z.object({
   id: z.string(),
   formId: z.string(),
   formVersion: z.number().int().nonnegative(),
-  status: z.string(),
+  status: z.enum(["submitted", "partial", "spam", "deleted", "awaiting_payment", "paid"]),
   createdAt: z.string(),
+  /** When the row became a completed submission (later than `createdAt` when a partial completed in place). */
+  submittedAt: z.string().nullable().optional(),
+  /** Double opt-in: null until the signed link came back (RFC-FORM-003 §3.5). */
+  confirmedAt: z.string().nullable().optional(),
   data: z.record(z.string(), z.unknown()),
   consentVersion: z.string().nullable(),
   clientKey: z.string().nullable(),
   logic: submissionLogicSchema.nullable().optional(),
+  /** The settlement reference, never card data (§3.3). */
+  payment: formPaymentAnswerSchema.nullable().optional(),
 });
 
 /** Field labels per form revision, keyed `${formId}:${formVersion}` — the contract each row was checked against. */
@@ -326,9 +487,24 @@ export type FormEndingDto = z.infer<typeof formEndingSchema>;
 export type FormComputedDto = z.infer<typeof formComputedSchema>;
 export type FormLogicTestDto = z.infer<typeof formLogicTestSchema>;
 export type FormSettingsDto = z.infer<typeof formSettingsSchema>;
+export type FormFieldFilePolicyDto = z.infer<typeof formFieldFilePolicySchema>;
+export type FormFieldPriceDto = z.infer<typeof formFieldPriceSchema>;
+export type FormFileReferenceDto = z.infer<typeof formFileReferenceSchema>;
+export type FormFileAnswerDto = z.infer<typeof formFileAnswerSchema>;
+export type FormPaymentAnswerDto = z.infer<typeof formPaymentAnswerSchema>;
 export type RenderedFormDto = z.infer<typeof renderedFormSchema>;
+export type RenderCaptureSettingsDto = z.infer<typeof renderCaptureSettingsSchema>;
 export type RenderFormResultDto = z.infer<typeof renderFormResultSchema>;
+export type SubmitPaymentDto = z.infer<typeof submitPaymentSchema>;
 export type SubmitFormResultDto = z.infer<typeof submitFormResultSchema>;
 export type SubmissionLogicDto = z.infer<typeof submissionLogicSchema>;
 export type FormSubmissionRowDto = z.infer<typeof formSubmissionRowSchema>;
 export type FormSubmissionPageDto = z.infer<typeof formSubmissionPageSchema>;
+export type UploadTicketGrantDto = z.infer<typeof uploadTicketGrantSchema>;
+export type PartialResultDto = z.infer<typeof partialResultSchema>;
+export type ResumeResultDto = z.infer<typeof resumeResultSchema>;
+export type ConfirmResultDto = z.infer<typeof confirmResultSchema>;
+export type OptoutResultDto = z.infer<typeof optoutResultSchema>;
+export type UploadDownloadDto = z.infer<typeof uploadDownloadSchema>;
+export type UploadUsageDto = z.infer<typeof uploadUsageSchema>;
+export type ResumeRequestResultDto = z.infer<typeof resumeRequestResultSchema>;

@@ -21,6 +21,14 @@ import type { DocumentStatus } from "../../kernel/documents/ports";
 export const FORM_DOCUMENT_TYPE = "form";
 export const FORM_VERSION_DOCUMENT_TYPE = "form_version";
 
+/**
+ * A fixed-window counter. Structurally the notifications admission counter, so the composition can pass one
+ * implementation to every domain that needs a bucket.
+ */
+export interface FormRateCounter {
+  increment(key: string, ttlMs: number): Promise<number>;
+}
+
 /** A form as the admin sees it: current definition + the revision that is currently published. */
 export interface FormDTO {
   id: string;
@@ -90,7 +98,30 @@ export interface FormsService {
 // SUBMISSIONS — append-only rows (form_submissions), not documents.
 // ---------------------------------------------------------------------------
 
-export type SubmissionStatus = "submitted" | "partial" | "spam" | "deleted";
+export type SubmissionStatus =
+  | "submitted"
+  | "partial"
+  | "spam"
+  | "deleted"
+  /** A form with a payment field: the row exists so the operator can see the payment-step abandonment (§3.3). */
+  | "awaiting_payment"
+  /** Flipped by the provider's settlement event, never by the browser. */
+  | "paid";
+
+/**
+ * The settlement state stored beside the answers. **No card data exists anywhere in the form system** — four
+ * identifiers and an amount, all of which the server wrote (RFC-FORM-003 §3.3).
+ */
+export interface SubmissionPayment {
+  provider: string | null;
+  checkoutId: string | null;
+  amountMinor: number | null;
+  currency: string | null;
+  state: "awaiting_payment" | "paid" | "failed" | "refunded" | null;
+  paidAt: Date | null;
+  /** Where the visitor was sent to pay (null when no session was created). */
+  redirectUrl: string | null;
+}
 
 /**
  * What the server believed it rendered, stored beside the answers and **never read back for validation**
@@ -121,6 +152,17 @@ export interface SubmissionDTO {
   clientKey: string | null;
   retentionUntil: Date | null;
   createdAt: Date;
+  /** When the row became a completed submission. Equals `createdAt` on the ordinary path; later than it when a partial completed. */
+  submittedAt: Date | null;
+  /**
+   * Double opt-in (RFC-FORM-003 §3.5). Null means "not confirmed", so marketing eligibility is a column the
+   * confirmation capability flips — not a label the UI prints.
+   */
+  confirmedAt: Date | null;
+  /** When the confirmation mail went out; a retried submit must not mail the same person twice. */
+  confirmationSentAt: Date | null;
+  /** Null when the row has no payment or was written before it existed. */
+  payment: SubmissionPayment | null;
   deletedAt: Date | null;
 }
 
@@ -136,6 +178,19 @@ export interface NewSubmissionInput {
   consentVersion?: string | null;
   clientKey?: string | null;
   retentionUntil?: Date | null;
+  submittedAt?: Date | null;
+  confirmedAt?: Date | null;
+  payment?: SubmissionPayment | null;
+}
+
+/** What a settlement writes: the state and the instant, never an amount from the caller (it is compared first). */
+export interface PaymentSettlementInput {
+  state: NonNullable<SubmissionPayment["state"]>;
+  provider: string | null;
+  checkoutId: string;
+  paidAt: Date | null;
+  /** Recorded on the row's meta for the operator's timeline; never contains provider card fields. */
+  meta?: Record<string, unknown>;
 }
 
 export interface SubmissionListFilters {
@@ -149,8 +204,21 @@ export interface SubmissionListFilters {
 export interface FormSubmissionsRepository {
   /** Inserts, or returns the existing row when `clientKey` already exists for this form (one visitor, one submit). */
   insert(input: NewSubmissionInput): Promise<SubmissionDTO>;
+  /**
+   * Partial capture's writer (RFC-FORM-003 §5.2): one row per browser session, upserted as the visitor moves.
+   * It never touches `submitted_at`, `consent_*` or a payment — a partial is not a completed submission.
+   */
+  savePartial(input: NewSubmissionInput): Promise<SubmissionDTO>;
+  /**
+   * Completion: **the same row**, updated in place. Distinct from `insert` on purpose — `insert`'s idempotent
+   * branch exists for a retried request and returns the stored row unchanged, which after a partial would have
+   * left `status='partial'` on a form the visitor actually submitted.
+   */
+  complete(input: NewSubmissionInput): Promise<SubmissionDTO>;
   findByClientKey(orgId: string, formId: string, clientKey: string): Promise<SubmissionDTO | null>;
   findById(orgId: string, id: string): Promise<SubmissionDTO | null>;
+  /** The settlement subscriber's lookup: a provider reference is unique per tenant. */
+  findByCheckoutId(orgId: string, checkoutId: string): Promise<SubmissionDTO | null>;
   list(orgId: string, filters?: SubmissionListFilters): Promise<SubmissionDTO[]>;
   /**
    * Export path (RFC-REPORTS-001 §6): the same rows, **without the page cap**, bounded by the export
@@ -161,6 +229,46 @@ export interface FormSubmissionsRepository {
   /** Soft delete; the row stays for the retention sweep and for audit. */
   softDelete(orgId: string, id: string): Promise<SubmissionDTO | null>;
   countSubmitted(orgId: string, formId: string): Promise<number>;
+  /**
+   * Duplicate suppression's read (RFC-FORM-003 §4): completed rows for one form since an instant, newest first.
+   * Bounded and indexed on `(org_id, form_id, created_at)` so it is one probe, not a scan.
+   */
+  recentSubmitted(
+    orgId: string,
+    formId: string,
+    since: Date,
+    limit: number,
+  ): Promise<SubmissionDTO[]>;
+  /**
+   * Writes the server-created checkout reference onto a row that already exists (and the answer it implies).
+   * **Conditional**: it only applies while the row has no payment state or is still `awaiting_payment`, so a browser
+   * retry (or a webhook that won the race) can never un-pay a settled row or null its `paid_at`.
+   */
+  attachPayment(
+    orgId: string,
+    id: string,
+    payment: SubmissionPayment,
+    status: SubmissionStatus,
+    dataPatch?: Record<string, unknown>,
+  ): Promise<SubmissionDTO | null>;
+  /**
+   * Idempotent settlement: refuses to move a row backwards, never rewrites the amount, never nulls `paid_at` on a
+   * refund, and patches the stored answer so `data[paymentField]` agrees with the columns.
+   */
+  settlePayment(
+    orgId: string,
+    id: string,
+    settlement: PaymentSettlementInput,
+    dataPatch?: Record<string, unknown>,
+  ): Promise<SubmissionDTO | null>;
+  /** Double opt-in: marks the row confirmed, once. Returns null when it was already confirmed (single use). */
+  markConfirmed(orgId: string, id: string, at: Date): Promise<SubmissionDTO | null>;
+  markConfirmationSent(orgId: string, id: string, at: Date): Promise<void>;
+  /**
+   * The rows the retention sweep is about to delete, across tenants. Read before the delete so the caller can
+   * remove the objects their answers reference — a purge that leaves the files behind is a data-retention defect.
+   */
+  listExpired(now: Date, limit: number): Promise<SubmissionDTO[]>;
   /** Hard-deletes rows past `retentionUntil` (or soft-deleted older than the window). Returns the row count. */
   purgeExpired(now: Date, limit: number): Promise<number>;
 }

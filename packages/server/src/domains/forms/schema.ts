@@ -45,6 +45,32 @@ export const formSubmissions = pgTable(
     parentSubmissionId: uuid("parent_submission_id"),
     /** Null means "use the tenant default". A purge is `WHERE retention_until < now()`, not a bespoke job. */
     retentionUntil: timestamp("retention_until"),
+    /**
+     * Money as a **reference** (RFC-FORM-003 §3.3 / D2): a checkout the server created through `commerce.checkout`,
+     * the amount it computed from the frozen price table, and the state the provider's webhook settled. No card
+     * data, no second gateway, no amount accepted from a request.
+     */
+    paymentProvider: text("payment_provider"),
+    paymentCheckoutId: text("payment_checkout_id"),
+    paymentAmountMinor: integer("payment_amount_minor"),
+    paymentCurrency: text("payment_currency"),
+    /** awaiting_payment | paid | failed | refunded */
+    paymentState: text("payment_state"),
+    /** Where the visitor was told to pay. Kept so a retried submit can send them back instead of a dead end. */
+    paymentRedirectUrl: text("payment_redirect_url"),
+    paidAt: timestamp("paid_at"),
+    /**
+     * Double opt-in (RFC-FORM-003 §3.5): when the confirmation mail went out, and when the signed token came back.
+     * A marketing send requires `confirmed_at`; the capability flips it, and null-until-then is the eligibility rule.
+     */
+    confirmedAt: timestamp("confirmed_at"),
+    confirmationSentAt: timestamp("confirmation_sent_at"),
+    /**
+     * Partial capture (RFC-FORM-003 §5.2 / D3): the instant this row stopped being half-finished. `created_at` is
+     * when the visitor *started*, so without this column "how long did the abandoned ones sit" and "when did the
+     * completed ones land" are the same question — and the drop-off report needs them apart.
+     */
+    submittedAt: timestamp("submitted_at"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     deletedAt: timestamp("deleted_at"),
   },
@@ -56,8 +82,88 @@ export const formSubmissions = pgTable(
     index("form_submissions_form_time").on(table.orgId, table.formId, table.createdAt),
     index("form_submissions_org_time").on(table.orgId, table.createdAt),
     index("form_submissions_retention").on(table.retentionUntil),
+    // The settlement subscriber looks a row up by the provider reference, per tenant.
+    index("form_submissions_checkout").on(table.orgId, table.paymentCheckoutId),
+    // Duplicate suppression and the admin's "spam/partials for this form" filter are one probe per form, not a
+    // scan of the tenant's rows: (org, form, status, created_at) is exactly the predicate both use.
+    index("form_submissions_form_status_time").on(
+      table.orgId,
+      table.formId,
+      table.status,
+      table.createdAt,
+    ),
   ],
 );
 
 export type FormSubmissionRow = typeof formSubmissions.$inferSelect;
 export type NewFormSubmissionRow = typeof formSubmissions.$inferInsert;
+
+/**
+ * Upload tickets (RFC-FORM-003 §3.2 / D1) — the one-shot authorization for a direct-to-R2 upload.
+ *
+ * A file never travels through the API body. The browser asks for a ticket, the server writes **this row** and
+ * answers with a presigned PUT scoped to `object_key`, a byte ceiling, a MIME allowlist and ≤5 minutes. The row is
+ * the authorization: it is what makes "spent once", "the org prefix is the tenancy boundary" and "the size is
+ * re-checked against what was declared" implementable at all. A stateless token cannot be spent.
+ *
+ * `status` is the state the RFC keeps for a scanner it has not built yet: `pending → available` is where an async
+ * malware scan slots in without a redesign (`rejected` is a bytes/type mismatch at finalize).
+ */
+export const formUploadTickets = pgTable(
+  "form_upload_tickets",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    orgId: text("org_id").notNull(),
+    formId: uuid("form_id").notNull(),
+    formVersion: integer("form_version").notNull(),
+    fieldKey: text("field_key").notNull(),
+    /** The original file name, for the admin's download list and the stored reference. */
+    fileName: text("file_name"),
+    /** `forms/{orgId}/{formId}/{fieldKey}/{ticketId}` — the org segment is what a quota sum and a prefix delete key on. */
+    objectKey: text("object_key").notNull(),
+    /** The ceiling signed into the PUT (content-length) and re-checked after it. */
+    maxBytes: integer("max_bytes").notNull(),
+    /** What the browser claims the file is; the first bytes are checked against it at finalize (§3.2 rule 5). */
+    declaredMime: text("declared_mime").notNull(),
+    /** The exact length the browser declared, signed into the PUT so the bucket rejects any other body. */
+    declaredBytes: integer("declared_bytes").notNull(),
+    /**
+     * The SHA-256 the browser declared, signed into the PUT as `x-amz-checksum-sha256` (the bucket refuses a body
+     * that does not hash to it) and compared again at finalize. Stored, not merely echoed: a claim nobody records
+     * cannot be checked.
+     */
+    declaredSha256: text("declared_sha256").notNull().default(""),
+    allowedMimes: jsonb("allowed_mimes").$type<string[]>().notNull(),
+    /** pending | available | spent | rejected */
+    status: text("status").notNull().default("pending"),
+    expiresAt: timestamp("expires_at").notNull(),
+    spentAt: timestamp("spent_at"),
+    /** What actually arrived, read back from the object — never what the request said. */
+    sizeBytes: integer("size_bytes"),
+    contentHash: text("content_hash"),
+    /**
+     * The immutable copy made at finalize. The staged key stays the ticket's identity (so a retried claim replays),
+     * while every read and every delete goes to this key — a later PUT to the staging URL cannot change the bytes a
+     * submission references.
+     */
+    finalObjectKey: text("final_object_key"),
+    /** The `asset` document created at finalize, so retention and the media admin stay in one place. */
+    assetId: uuid("asset_id"),
+    /** Why a ticket was refused (`size_mismatch`, `mime_mismatch`) — the operator's timeline, and the scan hook's future home. */
+    rejectReason: text("reject_reason"),
+    clientKey: text("client_key"),
+    ipHash: text("ip_hash"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    // The key *is* the address the submission references; one row per object, forever.
+    uniqueIndex("form_upload_tickets_object_key").on(table.objectKey),
+    index("form_upload_tickets_org_form").on(table.orgId, table.formId, table.createdAt),
+    index("form_upload_tickets_expiry").on(table.expiresAt),
+    // An admin downloads by the `assetId` a submission holds, so that lookup is one probe per tenant.
+    index("form_upload_tickets_asset").on(table.orgId, table.assetId),
+  ],
+);
+
+export type FormUploadTicketRow = typeof formUploadTickets.$inferSelect;
+export type NewFormUploadTicketRow = typeof formUploadTickets.$inferInsert;

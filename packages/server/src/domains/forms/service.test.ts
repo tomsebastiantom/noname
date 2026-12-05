@@ -158,3 +158,35 @@ describe("forms service", () => {
     expect(snapshots.map((row) => row.segment).sort()).toEqual(["r1", "r2"]);
   });
 });
+
+describe("the captcha publish gate", () => {
+  const captchaForm = [
+    { key: "email", type: "email" as const, label: "Email", required: true },
+    { key: "name", type: "text" as const, label: "Name" },
+  ];
+
+  it("refuses to publish a captcha form where no verifier is configured", async () => {
+    const forms = createFormsService({ storage: memoryStorage() });
+    const created = await forms.create(ORG, {
+      title: "Guarded",
+      fields: captchaForm,
+      settings: { captcha: { provider: "turnstile", siteKey: "site-key" } },
+    });
+    // The same shape as the payment gate: publishing a form that rejects every visitor is an outage, not a warning.
+    await expect(forms.publish(ORG, created.id)).rejects.toThrow(/captcha/);
+  });
+
+  it("publishes once a verifier is configured", async () => {
+    const forms = createFormsService({
+      storage: memoryStorage(),
+      captchaAvailable: () => true,
+    });
+    const created = await forms.create(ORG, {
+      title: "Guarded",
+      fields: captchaForm,
+      settings: { captcha: { provider: "turnstile", siteKey: "site-key" } },
+    });
+    const published = await forms.publish(ORG, created.id);
+    expect(published.revision).toBe(1);
+  });
+});

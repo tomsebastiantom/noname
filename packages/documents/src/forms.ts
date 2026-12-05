@@ -26,7 +26,15 @@ import {
 } from "./form-logic";
 import { type LocalizedText, labelOf } from "./form-text";
 
-/** Field types a form input may use. A subset of content fields, plus input-only types. */
+/**
+ * Field types a form input may use. A subset of content fields, plus input-only types.
+ *
+ * `file` and `payment` are **reference** types (RFC-FORM-003 §3.1–§3.3): the answer is not a value the visitor
+ * typed, it is a pointer to something the form system does not own — bytes in object storage, money in commerce.
+ * Their answers are therefore validated for shape only, and the server replaces the reference with what the
+ * upload/commerce pipeline actually produced before the row is written. No bytes and no card data ever reach
+ * `form_submissions.data`.
+ */
 export type FormFieldType =
   | "text"
   | "longText"
@@ -39,7 +47,9 @@ export type FormFieldType =
   | "multiselect"
   | "checkbox"
   | "consent"
-  | "rating";
+  | "rating"
+  | "file"
+  | "payment";
 
 export const FORM_FIELD_TYPES: readonly FormFieldType[] = [
   "text",
@@ -54,6 +64,8 @@ export const FORM_FIELD_TYPES: readonly FormFieldType[] = [
   "checkbox",
   "consent",
   "rating",
+  "file",
+  "payment",
 ];
 
 /** Identifying field types — a publishable form must collect at least one. */
@@ -74,6 +86,33 @@ export interface FormFieldConstraints {
   rows?: number;
   /** Rating upper bound, 3..10. */
   maxRating?: number;
+  /** `file` only: at most this many uploads (default 25, RFC-FORM-003 §3.2 quota). */
+  maxFiles?: number;
+}
+
+/**
+ * `file` field policy. The ticket is minted from this, so it is part of the frozen contract: raising the ceiling
+ * on a published form takes a republish, which is the point (a visitor's browser was told what it may send).
+ */
+export interface FormFieldFilePolicy {
+  /** Per-file ceiling. RFC-FORM-003 §3.2 default 20 MB; the platform maximum is 25 MB. */
+  maxBytes?: number;
+  /** Declared MIME allowlist — a *claim* the server re-checks against the bytes (§3.2 rule 5). */
+  allowedMimes?: string[];
+}
+
+/**
+ * `payment` field price, in minor units of one currency, pinned in the form version.
+ *
+ * The amount is read from **this** frozen contract at submit time and never from the request body (§3.3): a form
+ * that took its price from the payload would let a stranger decide what to pay.
+ */
+export interface FormFieldPrice {
+  amountMinor: number;
+  /** ISO-4217, uppercase. */
+  currency: string;
+  /** Operator-facing line item, e.g. "Deposit". */
+  label?: string;
 }
 
 /**
@@ -95,6 +134,41 @@ export interface FormField extends LogicField {
   constraints?: FormFieldConstraints;
   /** For `consent`: the exact text version the visitor agreed to. */
   consent?: { purpose: string; version: string; policyHref?: string };
+  /** For `file`: the upload policy the ticket is minted from. */
+  file?: FormFieldFilePolicy;
+  /** For `payment`: the pinned price the server charges. */
+  price?: FormFieldPrice;
+}
+
+/** One finalized upload, as stored on the submission. A reference, never bytes (RFC-FORM-003 §3.2). */
+export interface FormFileReference {
+  assetId: string;
+  fileName: string;
+  mimeType: string;
+  bytes: number;
+}
+
+/** The stored answer of a `file` field. */
+export interface FormFileAnswer {
+  assets: FormFileReference[];
+}
+
+/**
+ * The stored answer of a `payment` field. Written by the server from the commerce checkout it created — never
+ * accepted from the request (§3.3). `checkoutId` is the only money-adjacent identifier that exists here.
+ */
+export interface FormPaymentAnswer {
+  checkoutId: string | null;
+  provider: string | null;
+  amountMinor: number;
+  currency: string;
+  /** `awaiting_payment` → `paid` on the provider's webhook; `failed`/`refunded` are commerce's to report. */
+  state: "awaiting_payment" | "paid" | "failed" | "refunded";
+}
+
+/** What a browser may send for a `file` field: the ticket keys it uploaded, nothing else. */
+export interface FormFileUploadClaim {
+  assets: Array<{ assetKey: string }>;
 }
 
 /**
@@ -105,6 +179,28 @@ export interface FormConsentAnswer {
   granted: true;
   version: string;
   at: string;
+}
+
+/**
+ * Partial capture (RFC-FORM-003 §5.2 / D3).
+ *
+ * Off unless `enabled === true`, and that default is the whole design: half-finished answers stored before submit
+ * are personal data a visitor may not expect us to keep, so the tenant opts in per form and the renderer shows the
+ * notice. `retentionDays` is shorter than a completed submission's by default.
+ */
+export interface FormPartialCaptureSettings {
+  enabled?: boolean;
+  /** Shown above the form when capture is on — the visitor must be able to see that it happens. */
+  notice?: LocalizedText;
+  /** Defaults to `DEFAULT_PARTIAL_RETENTION_DAYS` (30). */
+  retentionDays?: number;
+}
+
+/** A captcha adapter, off by default and one toggle on (RFC-FORM-003 §4). */
+export interface FormCaptchaSettings {
+  provider: "turnstile" | "recaptcha";
+  /** Public site key the widget needs; the secret is a deployment secret, never in the form. */
+  siteKey?: string;
 }
 
 export interface FormSettings extends FormLogicSettings {
@@ -119,7 +215,50 @@ export interface FormSettings extends FormLogicSettings {
   closedMessage?: string | null;
   /** True when the form is used to build a marketing audience — a consent field becomes mandatory. */
   marketing?: boolean;
+  /** Partial capture — absent or `enabled:false` means off (RFC-FORM-003 §5.2). */
+  partialCapture?: FormPartialCaptureSettings;
+  /** Captcha adapter. Absent means no captcha; the operator owns this trade-off. */
+  captcha?: FormCaptchaSettings;
+  /**
+   * Content-heuristic mode (RFC-FORM-003 §4). `log` (the default) records the signals on the row and keeps the
+   * submission; `enforce` stores it as spam. The market's false-positive risk is why the default cannot delete a lead.
+   */
+  spamHeuristics?: "log" | "enforce";
+  /**
+   * Double opt-in (RFC-FORM-003 §3.5): the confirmation email carries a signed, single-use token and the
+   * submission is not marketing-eligible until it is confirmed. Requires `marketing`.
+   */
+  doubleOptIn?: boolean;
+  /** Resume-link lifetime for partials, days. Default 7. */
+  resumeTtlDays?: number;
 }
+
+/** Default per-file ceiling (RFC-FORM-003 §3.2): 20 MB. */
+export const DEFAULT_MAX_FILE_BYTES = 20 * 1024 * 1024;
+/** Platform maximum, configurable down per field, never up (§3.2). */
+export const MAX_FILE_BYTES = 25 * 1024 * 1024;
+/** 25 files per submission (§3.2 quota). */
+export const DEFAULT_MAX_FILES = 25;
+/** Partial retention by default: 30 days vs. 365 for a completed submission (§5.2). */
+export const DEFAULT_PARTIAL_RETENTION_DAYS = 30;
+/** The upload ticket's life. Five minutes is the RFC's ceiling (§3.2 rule 1). */
+export const UPLOAD_TICKET_TTL_SECONDS = 300;
+
+/**
+ * One allowlist for both halves of an upload.
+ *
+ * The browser's picker, the ticket and the asset writer all read this: a second list is how a ticket accepts a type
+ * the asset pipeline then refuses at finalize — a failure the visitor sees as "the file did not upload" after a
+ * successful PUT. Deliberately images + PDF only: the text family has no magic bytes, so it cannot be verified by
+ * content, and the RFC's rule is that the bytes decide.
+ */
+export const DEFAULT_ALLOWED_UPLOAD_MIMES: readonly string[] = [
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "image/gif",
+  "application/pdf",
+];
 
 export interface FormDefinition extends FormLogicDefinition {
   title: string;
@@ -143,6 +282,8 @@ const PHONE_RE = /^\+?[0-9][0-9\s().-]{5,19}$/;
 /** http(s) only, host with a dot, no whitespace. Deliberately a shape check, not a DNS lookup. */
 const URL_RE = /^https?:\/\/[^\s/$.?#][^\s]*$/i;
 const KEY_RE = /^[a-z][a-zA-Z0-9_]{0,63}$/;
+const CURRENCY_RE = /^[A-Z]{3}$/;
+const MIME_RE = /^[a-z]+\/[a-zA-Z0-9.+-]+$/;
 const MAX_FIELDS = 100;
 
 function err(field: string, code: string, message: string): FormFieldError {
@@ -225,6 +366,85 @@ export function validateFormDefinition(input: unknown): FormValidation {
         errors.push(
           err(stringKey(raw, path), "consent_version_required", "consent needs a text version"),
         );
+      }
+    }
+    if (type === "payment") {
+      // The visitor never answers a payment field — the server writes the checkout reference — so `required` has
+      // nothing to require and would make every submit fail as "missing" before the checkout could be created.
+      if (raw.required === true) {
+        errors.push(
+          err(
+            stringKey(raw, path),
+            "payment_not_required",
+            "a payment field is settled by the server; do not mark it required",
+          ),
+        );
+      }
+      // The price is part of the frozen contract and the server charges it, so an invalid one is refused at
+      // authoring time rather than at the first checkout (RFC-FORM-003 §3.3).
+      const price = raw.price;
+      if (
+        !isRecord(price) ||
+        typeof price.amountMinor !== "number" ||
+        !Number.isInteger(price.amountMinor) ||
+        price.amountMinor <= 0
+      ) {
+        errors.push(
+          err(
+            stringKey(raw, path),
+            "price_required",
+            "a payment field needs a positive integer price in minor units",
+          ),
+        );
+      }
+      if (
+        !isRecord(price) ||
+        typeof price.currency !== "string" ||
+        !CURRENCY_RE.test(price.currency)
+      ) {
+        errors.push(
+          err(stringKey(raw, path), "price_currency", "a payment field needs an ISO-4217 currency"),
+        );
+      }
+    }
+    if (type === "file") {
+      const policy = raw.file;
+      if (policy !== undefined) {
+        if (!isRecord(policy)) {
+          errors.push(err(stringKey(raw, path), "invalid_file_policy", "file must be an object"));
+        } else {
+          const maxBytes = policy.maxBytes;
+          if (
+            maxBytes !== undefined &&
+            (typeof maxBytes !== "number" ||
+              !Number.isInteger(maxBytes) ||
+              maxBytes <= 0 ||
+              maxBytes > MAX_FILE_BYTES)
+          ) {
+            errors.push(
+              err(
+                stringKey(raw, path),
+                "invalid_file_policy",
+                `maxBytes must be a positive integer no greater than ${MAX_FILE_BYTES}`,
+              ),
+            );
+          }
+          const allowed = policy.allowedMimes;
+          if (
+            allowed !== undefined &&
+            (!Array.isArray(allowed) ||
+              allowed.length === 0 ||
+              allowed.some((mime) => typeof mime !== "string" || !MIME_RE.test(mime)))
+          ) {
+            errors.push(
+              err(
+                stringKey(raw, path),
+                "invalid_file_policy",
+                "allowedMimes must be a non-empty list of types like image/png",
+              ),
+            );
+          }
+        }
       }
     }
     const constraints = raw.constraints;
@@ -347,6 +567,17 @@ export function validatePublishableForm(definition: FormDefinition): FormValidat
       );
     }
   }
+  // Double opt-in is a marketing-consent mechanism: without `marketing` there is no eligibility flag for the
+  // confirmation to flip, so the toggle would be a promise the system cannot keep (RFC-FORM-003 §3.5).
+  if (definition.settings?.doubleOptIn === true && definition.settings.marketing !== true) {
+    errors.push(
+      err(
+        "settings.doubleOptIn",
+        "double_opt_in_requires_marketing",
+        "double opt-in only applies to a marketing form",
+      ),
+    );
+  }
   return errors.length === 0 ? { valid: true } : { valid: false, errors };
 }
 
@@ -378,7 +609,24 @@ export function validateFormSubmission(
     }
   }
 
+  // A payment answer is the server's record of a checkout it created; a payload that carries one is trying to
+  // decide what it paid. Refused by name rather than dropped, so the attempt is visible (RFC-FORM-003 §3.3).
   for (const field of definition.fields) {
+    if (field.type !== "payment") continue;
+    const supplied = input[field.key];
+    if (supplied !== undefined && supplied !== null) {
+      errors.push(
+        err(
+          field.key,
+          "not_client_writable",
+          `${labelOf(field)} is settled by the payment provider, not by the submission`,
+        ),
+      );
+    }
+  }
+
+  for (const field of definition.fields) {
+    if (field.type === "payment") continue;
     const raw = input[field.key];
     const absent =
       raw === undefined || raw === null || (typeof raw === "string" && raw.trim() === "");
@@ -493,6 +741,9 @@ function validateFieldValue(field: FormField, raw: unknown): FieldResult {
     case "consent": {
       return validateConsent(field, raw);
     }
+    case "file": {
+      return validateFileClaim(field, raw);
+    }
     default:
       return {
         ok: false,
@@ -500,6 +751,44 @@ function validateFieldValue(field: FormField, raw: unknown): FieldResult {
         message: `${labelOf(field)} has an unsupported type`,
       };
   }
+}
+
+/**
+ * A `file` answer as the browser sends it: the **ticket keys** it uploaded, never bytes and never an asset id it
+ * made up. The submit path exchanges these for the references the upload pipeline finalized (RFC-FORM-003 §3.2).
+ */
+function validateFileClaim(field: FormField, raw: unknown): FieldResult {
+  if (!isRecord(raw) || !Array.isArray(raw.assets)) {
+    return {
+      ok: false,
+      code: "invalid_type",
+      message: `${labelOf(field)} must be a list of uploaded files`,
+    };
+  }
+  const max = field.constraints?.maxFiles ?? DEFAULT_MAX_FILES;
+  if (raw.assets.length === 0) {
+    return { ok: false, code: "required", message: `${labelOf(field)} needs at least one file` };
+  }
+  if (raw.assets.length > max) {
+    return {
+      ok: false,
+      code: "too_many_files",
+      message: `${labelOf(field)} accepts at most ${max} files`,
+    };
+  }
+  const keys: string[] = [];
+  for (const item of raw.assets) {
+    if (!isRecord(item) || typeof item.assetKey !== "string" || item.assetKey.trim() === "") {
+      return {
+        ok: false,
+        code: "invalid_asset",
+        message: `${labelOf(field)} has an upload the server cannot resolve`,
+      };
+    }
+    const key = item.assetKey.trim();
+    if (!keys.includes(key)) keys.push(key);
+  }
+  return { ok: true, value: { assets: keys.map((assetKey) => ({ assetKey })) } };
 }
 
 function validateConsent(field: FormField, raw: unknown): FieldResult {
@@ -751,5 +1040,9 @@ export function blockForFieldType(type: FormFieldType): string {
       return "FieldConsent";
     case "rating":
       return "FieldRating";
+    case "file":
+      return "FieldFile";
+    case "payment":
+      return "FieldPayment";
   }
 }

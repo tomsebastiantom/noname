@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type {
   FormSubmissionsRepository,
   NewSubmissionInput,
+  PaymentSettlementInput,
   SubmissionDTO,
   SubmissionListFilters,
 } from "./ports";
@@ -9,65 +10,132 @@ import type {
 /**
  * Purpose-built in-memory `FormSubmissionsRepository` for the forms domain tests.
  *
- * It mirrors the Postgres adapter's observable contract — idempotent insert on `clientKey`, soft delete hidden from
- * `list`, the derived `logic` record read from the row — so a service test asserts form behaviour rather than
- * storage internals.
+ * It mirrors the Postgres adapter's observable contract — idempotent insert on `clientKey`, a partial completing the
+ * same row in place, soft delete hidden from `list`, the derived `logic` record read from the row — so a service
+ * test asserts form behaviour rather than storage internals. The order-sensitive parts (`savePartial` never
+ * un-submits, `complete` completes only a partial) are the properties the RFC's §5.2 rules turn on, so they are
+ * implemented here exactly as the SQL does.
  */
 export function memorySubmissions(): FormSubmissionsRepository & { rows: SubmissionDTO[] } {
   const rows: SubmissionDTO[] = [];
+
+  function toRow(input: NewSubmissionInput, id = randomUUID()): SubmissionDTO {
+    return {
+      id,
+      orgId: input.orgId,
+      formId: input.formId,
+      formVersion: input.formVersion,
+      status: input.status,
+      data: input.data,
+      meta: input.logic ? { ...(input.meta ?? {}), logic: input.logic } : (input.meta ?? {}),
+      logic: input.logic ?? null,
+      consentAt: input.consentAt ?? null,
+      consentVersion: input.consentVersion ?? null,
+      clientKey: input.clientKey ?? null,
+      retentionUntil: input.retentionUntil ?? null,
+      createdAt: new Date(),
+      submittedAt: input.submittedAt ?? null,
+      confirmedAt: input.confirmedAt ?? null,
+      confirmationSentAt: null,
+      payment: input.payment
+        ? { ...input.payment, redirectUrl: input.payment.redirectUrl ?? null }
+        : null,
+      deletedAt: null,
+    };
+  }
+
+  function findByClientKey(orgId: string, formId: string, clientKey: string): SubmissionDTO | null {
+    return (
+      rows.find(
+        (row) => row.orgId === orgId && row.formId === formId && row.clientKey === clientKey,
+      ) ?? null
+    );
+  }
+
+  function insert(input: NewSubmissionInput): SubmissionDTO {
+    if (input.clientKey) {
+      const existing = findByClientKey(input.orgId, input.formId, input.clientKey);
+      if (existing) return existing;
+    }
+    const row = toRow(input);
+    rows.push(row);
+    return row;
+  }
+
   return {
     rows,
     async insert(input: NewSubmissionInput) {
-      if (input.clientKey) {
-        const existing = rows.find(
-          (row) =>
-            row.orgId === input.orgId &&
-            row.formId === input.formId &&
-            row.clientKey === input.clientKey,
-        );
-        if (existing) return existing;
+      return insert(input);
+    },
+
+    async savePartial(input: NewSubmissionInput) {
+      const existing = input.clientKey
+        ? findByClientKey(input.orgId, input.formId, input.clientKey)
+        : null;
+      if (existing && existing.status !== "partial") return existing;
+      if (existing) {
+        existing.data = input.data;
+        existing.meta = input.logic
+          ? { ...(input.meta ?? {}), logic: input.logic }
+          : (input.meta ?? {});
+        existing.formVersion = input.formVersion;
+        existing.retentionUntil = input.retentionUntil ?? existing.retentionUntil;
+        return existing;
       }
-      const row: SubmissionDTO = {
-        id: randomUUID(),
-        orgId: input.orgId,
-        formId: input.formId,
-        formVersion: input.formVersion,
-        status: input.status,
-        data: input.data,
-        meta: input.meta ?? {},
-        logic: input.logic ?? null,
-        consentAt: input.consentAt ?? null,
-        consentVersion: input.consentVersion ?? null,
-        clientKey: input.clientKey ?? null,
-        retentionUntil: input.retentionUntil ?? null,
-        createdAt: new Date(),
-        deletedAt: null,
-      };
-      rows.push(row);
-      return row;
+      return insert(input);
     },
+
+    async complete(input: NewSubmissionInput) {
+      const existing = input.clientKey
+        ? findByClientKey(input.orgId, input.formId, input.clientKey)
+        : null;
+      if (existing && existing.status !== "partial") return existing;
+      if (existing) {
+        existing.status = input.status;
+        existing.data = input.data;
+        existing.meta = input.logic
+          ? { ...(input.meta ?? {}), logic: input.logic }
+          : (input.meta ?? {});
+        existing.logic = input.logic ?? null;
+        existing.consentAt = input.consentAt ?? null;
+        existing.consentVersion = input.consentVersion ?? null;
+        existing.retentionUntil = input.retentionUntil ?? null;
+        existing.submittedAt = input.submittedAt ?? new Date();
+        existing.payment = input.payment ?? null;
+        return existing;
+      }
+      return insert(input);
+    },
+
     async findByClientKey(orgId, formId, clientKey) {
-      return (
-        rows.find(
-          (row) => row.orgId === orgId && row.formId === formId && row.clientKey === clientKey,
-        ) ?? null
-      );
+      return findByClientKey(orgId, formId, clientKey);
     },
+
     async findById(orgId, id) {
       return rows.find((row) => row.orgId === orgId && row.id === id) ?? null;
     },
+
+    async findByCheckoutId(orgId, checkoutId) {
+      return (
+        rows.find((row) => row.orgId === orgId && row.payment?.checkoutId === checkoutId) ?? null
+      );
+    },
+
     async list(orgId, filters: SubmissionListFilters = {}) {
       return rows
         .filter((row) => row.orgId === orgId && row.deletedAt === null)
         .filter((row) => !filters.formId || row.formId === filters.formId)
         .filter((row) => !filters.status || row.status === filters.status)
+        .filter((row) => !filters.before || row.createdAt < filters.before)
         .slice(0, filters.limit ?? 50);
     },
+
     async exportRows(orgId, formId, limit) {
       return rows
         .filter((row) => row.orgId === orgId && row.formId === formId && row.deletedAt === null)
         .slice(0, limit);
     },
+
     async softDelete(orgId, id) {
       const row = rows.find((entry) => entry.orgId === orgId && entry.id === id);
       if (!row) return null;
@@ -75,11 +143,84 @@ export function memorySubmissions(): FormSubmissionsRepository & { rows: Submiss
       row.deletedAt = new Date();
       return row;
     },
+
     async countSubmitted(orgId, formId) {
       return rows.filter(
-        (row) => row.orgId === orgId && row.formId === formId && row.status === "submitted",
+        (row) =>
+          row.orgId === orgId &&
+          row.formId === formId &&
+          (row.status === "submitted" || row.status === "paid"),
       ).length;
     },
+
+    async recentSubmitted(orgId, formId, since) {
+      return rows.filter(
+        (row) =>
+          row.orgId === orgId &&
+          row.formId === formId &&
+          (row.status === "submitted" || row.status === "paid") &&
+          row.createdAt >= since &&
+          row.deletedAt === null,
+      );
+    },
+
+    async attachPayment(orgId, id, payment, status, dataPatch) {
+      const row = rows.find((entry) => entry.orgId === orgId && entry.id === id);
+      if (!row) return null;
+      // The conditional update the SQL does: never overwrite a settled reference.
+      if (row.payment && row.payment.state !== "awaiting_payment") return row;
+      row.payment = payment;
+      row.status = status;
+      if (dataPatch) row.data = { ...row.data, ...dataPatch };
+      return row;
+    },
+
+    async settlePayment(orgId, id, settlement: PaymentSettlementInput, dataPatch) {
+      const row = rows.find((entry) => entry.orgId === orgId && entry.id === id);
+      if (!row) return null;
+      row.payment = {
+        provider: settlement.provider,
+        checkoutId: settlement.checkoutId,
+        amountMinor: row.payment?.amountMinor ?? null,
+        currency: row.payment?.currency ?? null,
+        state: settlement.state,
+        // A refund is not a new payment: keep the instant the money arrived.
+        paidAt: settlement.state === "paid" ? settlement.paidAt : (row.payment?.paidAt ?? null),
+        redirectUrl: row.payment?.redirectUrl ?? null,
+      };
+      if (dataPatch) row.data = { ...row.data, ...dataPatch };
+      row.status =
+        settlement.state === "paid"
+          ? "paid"
+          : settlement.state === "failed"
+            ? "awaiting_payment"
+            : "paid";
+      if (settlement.meta) row.meta = { ...row.meta, ...settlement.meta };
+      return row;
+    },
+
+    async markConfirmed(orgId, id, at) {
+      const row = rows.find((entry) => entry.orgId === orgId && entry.id === id);
+      if (!row || row.confirmedAt !== null) return null;
+      row.confirmedAt = at;
+      return row;
+    },
+
+    async markConfirmationSent(orgId, id, at) {
+      const row = rows.find((entry) => entry.orgId === orgId && entry.id === id);
+      if (row) row.confirmationSentAt = at;
+    },
+
+    async listExpired(now, limit) {
+      return rows
+        .filter(
+          (row) =>
+            (row.retentionUntil !== null && row.retentionUntil < now) ||
+            (row.status === "deleted" && row.deletedAt !== null && row.deletedAt < now),
+        )
+        .slice(0, limit);
+    },
+
     async purgeExpired() {
       return 0;
     },
