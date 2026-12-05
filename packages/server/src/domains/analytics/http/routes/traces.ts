@@ -2,7 +2,7 @@ import { analyticsRouteTable } from "@noname/contracts";
 import type { Hono } from "hono";
 import { parseLimitOffset } from "../../../../kernel/http/pagination";
 import { parseWire } from "../../../../kernel/http/parsed-response";
-import { notFound, ok } from "../../../../kernel/http/respond";
+import { error, notFound, ok } from "../../../../kernel/http/respond";
 import { getJaegerTraceForOrg, listJaegerTracesForOrg } from "../../jaeger-client";
 import { denyUnlessTracesView, requireTrustedOrgId } from "../read-guards";
 
@@ -20,7 +20,7 @@ export function registerAnalyticsTracesRoutes(routes: Hono): void {
       return ok(c, parseWire(analyticsRouteTable.traces.response, traces, "analytics traces"));
     } catch (err) {
       const message = err instanceof Error ? err.message : "Jaeger unavailable";
-      return c.json({ error: message }, 503);
+      return error(c, message, 503);
     }
   });
 
@@ -40,7 +40,7 @@ export function registerAnalyticsTracesRoutes(routes: Hono): void {
       );
     } catch (err) {
       const message = err instanceof Error ? err.message : "Jaeger unavailable";
-      return c.json({ error: message }, 503);
+      return error(c, message, 503);
     }
   });
 }
