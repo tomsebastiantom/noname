@@ -1,85 +1,75 @@
 # Coordinator — progress
 
-**State:** wave-1-building
-**Branch / SHA:** `main` @ `5a656f9f` (pushed); lane worktrees rebased to `5a656f9f`
-**Coordinator:** generation 1, round 2
-**Updated:** 2026-12-04T22:55:00-05:00
+**State:** wave-1-built / merge-blocked on D-001
+**Branch / SHA:** `main` @ `51c57b8d` (pushed); lane heads: L1 `ee8a0b3e`, L2 `34144395`, L3 `307c62a0`
+**Coordinator:** generation 1, round 4
+**Updated:** 2026-12-05T00:05:00-05:00
 
 ## Done
 
-- **Round 0 (setup):** audit programme closed and bannered, agent control plane, operating contract, progress
-  ledger, coordinator continuity — commits `1248b6a2`, `890937fe`, `be398139`, all pushed.
-- **Round 1 (this round):** worktrees `C:\Workspace\noname-lane-L1|L2|L3` on branches `lane/L1|L2|L3` at
-  `be398139`; `pnpm install --offline` green in all three; lane progress files created from the template.
-- Wave 1 dispatched: L1 forms-logic, L2 reports-datasets, L3 release-detection.
-- Added the **build-big / verify-big** rule (contract §6a) and the
-  [live verification matrix](../2026-12-04/LIVE-VERIFICATION-MATRIX.md).
-- **Gate policy refined:** after every merge to `main`, **regression first** (`verify-ui` 6/6) and then a **live
-  walk in the DSH sidebar browser** of the RFC's acceptance for the merged surface; full suite + production build +
-  the matrix at the **wave boundary**; restart the stack from the merged SHA when boot/auth/storage/permissions/
-  contracts/edge changed. The headless script is regression, not live proof.
-- **Round 2:** worktrees moved to `5a656f9f`; Wave 1 dispatched with the refined briefs (L1, L2, L3 building).
+- **All three lanes returned**: L1 forms-logic (30 files, 162 scoped tests), L2 reports-datasets (75 tests),
+  L3 release-detection (137 tests). None pushed, none merged.
+- **Reviews complete** for L2 and L3 (Standards + Spec):
+  - **L3 P1s (3):** duplicate supplied results collapsed last-wins (a `fail` can become `pass`); `POST /gate`
+    guarded by a read permission while writing Evidence; the decision DTO accepts `pass` with skipped gates (a
+    contract test blesses it). Plus P2s (no outcomes producer, `verdict.ts` reads `eval.run` not
+    `release.gate`, inert skip key, no weekly sweep).
+  - **L2 P1 (1):** a workflow run can never hold a vertical permission, so `commerce.orders` is unexportable from
+    the RFC's own worked example (kernel-only `actor.permissions` + `isPermissionKey` filter). Plus P2s (naive
+    date-time TZ, permission root cause patched at the caller, no `expired_at`/reason, untested SQL, evidence
+    counts overstated, `RangeError` leak).
+  - Both reviews say the lane work is sound and the P1s are merge conditions.
+- **L1 returned** (no review yet): full RFC-FORM-002 slice, one evaluator shared by server + renderer, hidden-answer
+  rejection, computed/aggregate AST, steps/endings/piping, logic builder. Recorded deviation: builder is
+  hand-written React inside the existing panel, not spec-driven.
+- **D-001 root-caused through three layers:** (a) the ZITADEL project lacked the vertical role keys — added
+  `commerce:viewer`/`commerce:operator`; (b) the demo admin had no grant — now `["admin","commerce:operator"]`,
+  fresh JWT + session carry `commerce:orders_view`; (c) **remaining:** the edge assertion still carries only
+  platform roles, so the origin's projection drops `OrdersAdmin` (`dropped: [{component:"OrdersAdmin",
+  reason:"permission"}]`).
+- **D-003 fixed:** `.gitignore`'s `data/` hid `packages/client/src/data/folder-tree.ts`; the pattern is now
+  `/data/` and the file is tracked (`51c57b8d`). `pnpm -r typecheck` is green on a clean tree.
+- **Fix landed:** `permissionsForAssertedRolesWithVerticals` unions kernel + vertical role expansion in the schema
+  resolver, with a test that fails on the parent (`239540b4`). It is necessary but unreachable until (c) lands.
 
 ## In flight
 
-- **L1 `forms-logic`** (`lane/L1`, worktree `noname-lane-L1`) — RFC-FORM-002: one `evaluateForm` shared by submit
-  and renderer; hidden-field rejection; required-when-visible; forward refs; steps/endings/piping.
-- **L2 `reports-datasets`** (`lane/L2`) — `commerce.orders`, `audiences.members`, `comms.deliveries`; run-time
-  permission check; gate-skip expiry.
-- **L3 `release-detection`** (`lane/L3`) — change detection, skip keys, recorded skips; verdict never upgrades a
-  skip to a pass.
+- None. Lanes idle awaiting review fixes; the coordinator is the only writer.
 
 ## Next
 
-1. Read each `noname-lane-L<n>/docs/progress/L<n>.md` and the returned handoff; reject a stale ledger.
-2. Dispatch dual review + DDD (L1, L2) pinned to each lane SHA; fix findings in-lane.
-3. **Restart the stack from the merged SHA** before the first live gate (the running `:3100/:8787/:5173` predates
-   `be398139`); record the generation.
-4. Merge sequentially with per-merge gates; at the wave boundary run `pnpm verify` + core `6/6` + the matrix rows
-   for forms, reports and release.
+1. **D-001 (c):** carry declared vertical role keys in the edge assertion
+   (`resolveIdentityFromTokenPayload` → workers `proxy.ts:231`), test it, restart the edge, rerun regression.
+2. **Regression:** `node scripts/verify-ui.mjs` must be 6/6. Current: 4/6 — both failures are `/admin` orders.
+3. **Send review findings to L2 and L3** (their context is warm), have them fix P1s at root cause, re-run scoped
+   gates; re-review the changed commits.
+4. **Dispatch L1 reviews** (Standards + Spec + DDD; the hand-written-builder deviation is a spec question).
+5. **Merge order:** L3 (cleanest, only a contracts-barrel export) → gates + live; L2 (bootstrap wiring + C2 stays
+   PARTIAL until L4) → gates + live; L1 (catalogue props) → gates + live.
 
 ## Decisions
 
-| Date | Decision | Options (incl. OSS precedent) | Chosen | Why | Rollback |
-|---|---|---|---|---|---|
-| 2026-12-04 | Coordinator is the lead/integrator | separate coordinator; none; lead | lead | one queue, one lock table, one authority | promote a separate agent later; state/locks unchanged |
-| 2026-12-04 | Coordinator continuity by fenced lease + successor-verified fork | no rotation; autonomous self-fork | planned fork, human re-arm | a fork disarms the goal; successor must be verified before the old stops | rotate workers only if the fork is not needed |
-| 2026-12-04 | Build in coherent slices; verify in batches, thoroughly | micro-patches; verify at the end only | build-big / verify-big + matrix | structure added this month breaks adjacent surfaces; the 6/6 floor misses that | tighten or widen the matrix by wave |
-| 2026-12-04 | Gap-fixing during verification is in scope when aligned | record only; always fix | fix at root cause + record | the contract's overall-adventure rule; avoids a second pass | record as a named item if it changes architecture |
-| 2026-12-04 | Regression `6/6` + **live DSH walk** after every merge; full matrix per wave | matrix per merge; live per wave only; unit tests only | regression then live walk per merge + matrix per wave | the regression catches "app stopped booting"; the live walk proves the RFC acceptance; the matrix is too expensive three times a wave | promote a touched-surface walk into the merge if a merge keeps breaking neighbours |
+- D-001 is an architecture gap, not a projection bug: the guard is correct; the asserted facts are incomplete.
+- The `schema-permissions` union stays even though D-001(c) is needed — both are required, not alternatives.
+- No lane merges on the current red regression.
 
 ## Gates
 
 | Gate | Command | Exit | Counts |
 |---|---|---|---|
-| preflight tree | `git status --porcelain` | 0 | only `traces.ts` (not ours) + `$null` |
-| sync | `git rev-list --left-right --count origin/main...HEAD` | 0 | 0 / 0 |
-| L1 deps | `pnpm install --offline --frozen-lockfile` | 0 | 57 s |
-| L2 deps | same | 0 | 80 s |
-| L3 deps | same | 0 | 80 s |
-| regression 6/6 | `node scripts/verify-ui.mjs` | not run | interrupted before completion; no result claimed |
-
-## Evidence
-
-- Worktrees: `C:\Workspace\noname-lane-L{1,2,3}` on `lane/L{1,2,3}` @ `be398139`.
-- Progress files: `noname-lane-L<n>/docs/progress/L<n>.md` (state `planned`, ownership recorded).
-- `.dsh/run-state.json`: coordinator generation 1, round 1, lanes marked `building`.
+| main typecheck | `pnpm -r typecheck` | 0 | all packages, clean tree |
+| schema permissions | `npx vitest run .../schema-permissions.test.ts` | 0 | 6/6 |
+| regression | `node scripts/verify-ui.mjs` | 1 | **4/6** — `/admin` orders nav + panel (D-001c) |
+| L1 scoped | 15 paths | 0 | 162 tests |
+| L2 scoped | reports + contracts | 0 | 75 tests |
+| L3 scoped | release + contracts | 0 | 137 tests |
 
 ## Blockers
 
-- None for code. The stack is stale relative to `be398139`; restart before the first live gate. Owner-only ops
-  (H1–H4) remain recorded, not blocking.
-
-## Discovered (not acted on this round)
-
-- **`/admin/orders` → "You do not have access to this panel"** for `admin@zitadel.localhost`, seen in the DSH
-  sidebar browser on 2026-12-04. The regression gate did not complete this round, so this is a live observation
-  only. Candidate causes: the admin role does not carry the orders permission after the vertical-role work
-  (`VER-03`), or the permission projection regressed. Root-cause when the wave reaches commerce/roles; it is a
-  candidate defect, not a pass.
+- **D-001 (P0):** the regression gate is red until the edge assertion carries vertical roles. No merge.
 
 ## Resume here
 
-> Round 1 dispatched Wave 1. Read `noname-lane-L<n>/docs/progress/L<n>.md` and the handoffs from each lane; if a
-> lane returned partial work, its last commit must be green and the ledger must say exactly what is next. Then run
-> the review pass, restart the stack from the merge SHA, and merge in order L1 → L2 → L3.
+> Read [discoveries](discoveries.md) D-001. Fix the edge assertion to carry vertical role keys, restart the edge,
+> rerun regression to 6/6. Then send the P1 review findings to L2/L3 and dispatch L1 reviews. Merge only after
+> the gate is green.

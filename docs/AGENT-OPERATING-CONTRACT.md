@@ -132,6 +132,32 @@ The coordinator owns the stack, the full suite, the browser and the live gate
 - **Flakes are defects.** A flaky test or walk is root-caused or quarantined with a named issue and a deadline;
   it is never ignored and never retried until green.
 
+### 6b. Defect triage — no unclassified "do nothing"
+
+Anything found while building or verifying is recorded in
+[`docs/progress/discoveries.md`](progress/discoveries.md), **classified**, severity-rated, and either fixed or
+scheduled. An observation with no class, severity, owner and target is an open triage item — not a decision.
+
+| Class | Meaning | Action |
+|---|---|---|
+| **Regression** | this round broke it | fix before anything else merges; **pauses the merge queue** |
+| **In-scope gap** | pre-existing, on the surface being built, aligned with the architecture | fix at root cause in the same lane, with a test that fails on the parent |
+| **Out-of-scope defect** | real, but not this wave's surface | new work item + severity + target; **never dropped** |
+| **Expected behaviour** | the product/role model says this is correct | fix the seed, expectation or doc — not the code |
+| **Environment/tooling** | stale stack, missing build artefact, dead port-forward, false positive | repair and re-run; record the rule that prevents the next false alarm |
+
+**Severity.** **P0** blocks the wave (tenancy, security, money, data loss, boot, or a red gate on `main`).
+**P1** pauses merges until fixed or explicitly scheduled with an owner (a core user surface is broken).
+**P2** is scheduled into the queue (localised or cosmetic).
+
+Rules:
+
+- root-cause before fixing: mechanism, why it exists, why this shape fixes it;
+- a regression needs a test that fails on the parent, named;
+- P0/P1 pause the merge queue until classified and either fixed or scheduled with an owner and a target;
+- a P2 is added to the current backlog with evidence, not left in prose or in a chat;
+- "expected behaviour" is still a written decision (class + evidence), because it changes what a user sees.
+
 ## 7. Coordination
 
 - One coordinator (the lead/integrator) owns `main`, the shared stack, the full suite, the browser, the register,
