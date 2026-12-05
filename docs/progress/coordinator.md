@@ -1,9 +1,9 @@
 # Coordinator — progress
 
-**State:** wave-1-merging (D-001c merged, gate green; L3/L2 ready, L1 fixing P0)
-**Branch / SHA:** `main` @ `e270ae43`; L1 `c5b4ec33`, L2 `dcc57638`, L3 `90296bfe`
-**Coordinator:** generation 1, round 11
-**Updated:** 2026-12-05T01:45:00-05:00
+**State:** wave-1-merging (D-001c + L3 merged; L2 next, L1 fixing P0)
+**Branch / SHA:** `main` @ `e29183b0`; L1 `c5b4ec33`, L2 `dcc57638`, L3 merged
+**Coordinator:** generation 1, round 12
+**Updated:** 2026-12-05T01:52:00-05:00
 
 ## Done
 
@@ -47,6 +47,11 @@
   `readJsonBody` added a bare catch, so the silent-catch ratchet went 0 → 1 (`release=1`); same helper swallows
   `c.req.text()` failures. Fix + run the whole suite (a scoped run cannot see a ratchet). Merge blocked until
   green.
+- **L3 merged** (`e29183b0`): change detection, skip keys, fail-fidelity, vacuous-pass rejection, read-back
+  invariants, agent preview policy; 161 scoped tests. Integrator wiring: gate DTOs exported from contracts, and the
+  **release HTTP surface mounted** (D-006 — it had never been mounted, so every release route was 404). Regression
+  **6/6** after the mount; `/api/releases` 200, gate 403 for a tenant admin (fail-closed). Full decision walk needs
+  a platform operator (named limit).
 - **D-001c merged** (`e270ae43`, tag `d001c-merged`): edge assertion carries declared vertical role keys; one
   manifest list; `app.ts` wiring tested; production fallback fenced. Edge restarted; `admin_orders` `dropped: []`;
   **regression 6/6**; live DSH walk renders the Orders nav + panel; full suite **617 files / 2984 passed**. D-001
