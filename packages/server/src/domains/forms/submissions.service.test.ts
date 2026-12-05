@@ -310,20 +310,27 @@ describe("form submissions service", () => {
   });
 
   it("reports truncation only past the cap, never at exactly the cap", async () => {
-    for (const key of ["csv-trunc-1", "csv-trunc-2"]) {
+    // Distinct addresses: the second row would otherwise trip duplicate suppression and be stored as spam, and the
+    // default export is completed responses — which is the rule the next test pins.
+    for (const [index, key] of ["csv-trunc-1", "csv-trunc-2"].entries()) {
       await service.submit(
         ORG,
-        { formId, formVersion: publishedVersion, answers, control: control({ clientKey: key }) },
+        {
+          formId,
+          formVersion: publishedVersion,
+          answers: { ...answers, email: `cap-${index}@example.com` },
+          control: control({ clientKey: key }),
+        },
         { idempotencyKey: key },
       );
     }
 
-    const atCap = await service.exportCsv(ORG, formId, 2);
+    const atCap = await service.exportCsv(ORG, formId, { limit: 2 });
     expect(atCap.truncated).toBe(false);
     expect(atCap.rowCount).toBe(2);
     expect(atCap.cap).toBe(2);
 
-    const overCap = await service.exportCsv(ORG, formId, 1);
+    const overCap = await service.exportCsv(ORG, formId, { limit: 1 });
     expect(overCap.truncated).toBe(true);
     expect(overCap.rowCount).toBe(1);
   });

@@ -11,6 +11,7 @@ import type {
   FormSubmissionsRepository,
   NewSubmissionInput,
   PaymentSettlementInput,
+  SubmissionCounts,
   SubmissionDTO,
   SubmissionListFilters,
   SubmissionLogic,
@@ -268,23 +269,72 @@ export function createPostgresFormSubmissionsRepository(db: Database): FormSubmi
       return rows.map(toDTO);
     },
 
-    async exportRows(orgId, formId, limit) {
+    async exportRows(orgId, formId, limit, filters = {}) {
       // Bypasses MAX_LIMIT deliberately; the bound is the export cap (the caller asks for cap+1 to
       // detect overflow), never the page size.
       const bounded = Math.min(Math.max(limit, 1), 10_001);
+      const clauses = [
+        eq(formSubmissions.orgId, orgId),
+        eq(formSubmissions.formId, formId),
+        isNull(formSubmissions.deletedAt),
+      ];
+      // The preset's filter is applied here, before the cap: the caller must never receive "not truncated" for a
+      // read that dropped the rows it was asked for. An **empty** list matches nothing — "no clause" would silently
+      // mean "every status", which is how a contacts export leaked partials and spam.
+      if (filters.allStatuses === true) {
+        // every status: no clause
+      } else if (filters.statuses === undefined) {
+        // legacy callers that pass no filter at all keep the old "every row" read (the reports export)
+      } else if (filters.statuses.length > 0) {
+        clauses.push(inArray(formSubmissions.status, filters.statuses));
+      } else {
+        clauses.push(sql`false`);
+      }
+      if (filters.from) clauses.push(gte(formSubmissions.createdAt, filters.from));
+      if (filters.to) clauses.push(lt(formSubmissions.createdAt, filters.to));
       const rows = await db
         .select()
         .from(formSubmissions)
-        .where(
-          and(
-            eq(formSubmissions.orgId, orgId),
-            eq(formSubmissions.formId, formId),
-            isNull(formSubmissions.deletedAt),
-          ),
-        )
+        .where(and(...clauses))
         .orderBy(desc(formSubmissions.createdAt), desc(formSubmissions.id))
         .limit(bounded);
       return rows.map(toDTO);
+    },
+
+    async countByStatus(orgId, formId) {
+      // One grouped read, not one query per badge: the admin renders six numbers per form.
+      const clauses = [eq(formSubmissions.orgId, orgId), isNull(formSubmissions.deletedAt)];
+      if (formId) clauses.push(eq(formSubmissions.formId, formId));
+      const rows = await db
+        .select({ status: formSubmissions.status, count: sql<number>`count(*)::int` })
+        .from(formSubmissions)
+        .where(and(...clauses))
+        .groupBy(formSubmissions.status);
+      const counts: SubmissionCounts = {
+        total: 0,
+        submitted: 0,
+        partial: 0,
+        spam: 0,
+        awaiting_payment: 0,
+        paid: 0,
+      };
+      for (const row of rows) {
+        counts.total += row.count;
+        switch (row.status) {
+          case "submitted":
+          case "partial":
+          case "spam":
+          case "awaiting_payment":
+          case "paid":
+            counts[row.status] += row.count;
+            break;
+          default:
+            // `deleted` rows carry a `deletedAt` and are excluded by the clause above; an unknown status is counted
+            // in `total` only, so a future lifecycle value cannot be silently reported as one of the five.
+            break;
+        }
+      }
+      return counts;
     },
 
     async softDelete(orgId, id) {

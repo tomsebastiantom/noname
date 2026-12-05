@@ -21,6 +21,14 @@ import {
 } from "../forms-state";
 import { partialNoticeText } from "./forms/capture-model";
 import {
+  canCloseWindow,
+  formPresentationFromSearch,
+  hostOriginFromReferrer,
+  type NavigationContext,
+  paymentNavigation,
+  successNavigation,
+} from "./forms/distribution-model";
+import {
   CheckboxControl,
   ChoiceGroupControl,
   ConsentControl,
@@ -86,6 +94,36 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
     const segments = window.location.pathname.split("/").filter(Boolean);
     return segments[segments.length - 1] ?? "";
   }, [props.formSlug, props.slugFromPath]);
+
+  /**
+   * How this form was opened (RFC-FORM-003 §5.1): the canonical page, an embed, or a popup. It changes two navigation
+   * decisions and nothing else — the same slug, the same published revision, the same `forms.submit`. Read once: a
+   * visitor who lands on `?mode=embed` stays embedded for the life of the page.
+   */
+  const presentation = useMemo(
+    () =>
+      typeof window === "undefined"
+        ? formPresentationFromSearch("")
+        : formPresentationFromSearch(window.location.search),
+    [],
+  );
+
+  /**
+   * Whether this document is inside a frame, and the only origin it may post to.
+   *
+   * `framed` is the real question the redirect logic asks — a popup opened with `window.open` is top-level even though
+   * its mode says "popup". `document.referrer` gives the embedding page's origin because our iframe snippet sets
+   * `referrerpolicy="strict-origin-when-cross-origin"`; when it is absent, nothing is posted and the success screen is
+   * the fallback, because posting with `"*"` would hand the tenant's redirect URL to any framer.
+   */
+  const navigationContext = useMemo<NavigationContext>(
+    () => ({
+      framed: typeof window !== "undefined" && window.parent !== window,
+      hostOrigin:
+        typeof document === "undefined" ? null : hostOriginFromReferrer(document.referrer),
+    }),
+    [],
+  );
 
   useMountAction(
     "loadPublicForm",
@@ -157,15 +195,34 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
 
   useEffect(() => {
     if (!redirectTo || typeof window === "undefined") return;
-    window.location.assign(redirectTo);
-  }, [redirectTo]);
+    // The definition restricts a redirect to a same-origin path; a framed form's host is a different origin, so the
+    // message carries the absolute URL (the iframe's own origin is the tenant's).
+    const absolute = new URL(redirectTo, window.location.origin).href;
+    const navigation = successNavigation(absolute, navigationContext);
+    if (navigation.kind === "assign") {
+      window.location.assign(navigation.url);
+      return;
+    }
+    if (navigation.kind === "post-message") {
+      // Framed: the host page navigates itself (its snippet ships the listener). The target origin is the host's own,
+      // never `"*"`.
+      window.parent?.postMessage(navigation.message, navigation.targetOrigin);
+    }
+    // `none`: framed with no known host origin — the visible success screen is what the visitor gets, which is
+    // honest; posting into the dark or to `"*"` would not be.
+  }, [redirectTo, navigationContext]);
 
   // The provider's page, after the submit created (or found) the checkout. Same rule as the ending redirect: the URL
   // came from the server, so it is followed; a blocked navigation still shows the link above.
   useEffect(() => {
     if (!payAt || typeof window === "undefined") return;
+    if (paymentNavigation(navigationContext) === "open-tab") {
+      // Checkout pages refuse to be framed, so a framed form opens the provider outside the frame.
+      window.open(payAt, "_blank", "noopener,noreferrer");
+      return;
+    }
     window.location.assign(payAt);
-  }, [payAt]);
+  }, [payAt, navigationContext]);
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -285,6 +342,13 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
             </a>
           </p>
         ) : null}
+        {canCloseWindow(presentation) ? (
+          // Popup entry (RFC-FORM-003 §5.1): a window opened by script may close itself, so the visitor gets a way
+          // out that does not leave the host's page in a half-finished state.
+          <Button type="button" variant="outline" onClick={() => window.close()}>
+            Close
+          </Button>
+        ) : null}
       </div>
     );
   }
@@ -325,6 +389,7 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
       onSubmit={(event) => void onSubmit(event)}
       noValidate
       data-form-slug={slug}
+      data-form-mode={presentation.mode}
     >
       {definition.title ? <h2 className="text-lg font-semibold">{definition.title}</h2> : null}
       {definition.description ? (

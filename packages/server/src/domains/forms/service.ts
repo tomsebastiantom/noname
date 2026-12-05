@@ -3,9 +3,11 @@ import {
   type FormComputedValue,
   type FormDefinition,
   type FormEnding,
+  type FormExportPreset,
   type FormFieldError,
   type FormLogicTestCase,
   type FormStep,
+  validateExportPresets,
   validateFormDefinition,
   validatePublishableForm,
 } from "@noname/documents";
@@ -16,6 +18,7 @@ import {
   NotFoundError,
   ValidationError,
 } from "../../kernel/errors/domain-error";
+import { noteSwallowed } from "../../platform/swallowed";
 import { slugify } from "../../platform/utils/slugify";
 import type { FormCheckoutPort } from "./payments";
 import {
@@ -79,6 +82,31 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/**
+ * The form's saved export presets, read from the document row beside the definition.
+ *
+ * A row written before presets existed has none, so an absent (or non-array) value is an empty list — not an error.
+ * Each entry is validated by the **same** rulebook as the write path (`validateExportPresets`): one definition of what
+ * a preset means, so a drifted row cannot reach the export as something the admin would have refused. A row that fails
+ * is dropped and counted through `noteSwallowed` — visible, not fatal: one bad preset must not 500 the submissions
+ * page.
+ */
+function presetsOf(row: DocumentDTO): FormExportPreset[] {
+  const raw = row.data.exportPresets;
+  if (!Array.isArray(raw)) return [];
+  const presets: FormExportPreset[] = [];
+  for (const entry of raw) {
+    if (!isRecord(entry) || typeof entry.key !== "string") continue;
+    const validation = validateExportPresets([entry]);
+    if (!validation.valid) {
+      noteSwallowed("forms.service#exportPresets", validation.errors);
+      continue;
+    }
+    presets.push(entry as unknown as FormExportPreset);
+  }
+  return presets;
+}
+
 function throwValidation(errors: FormFieldError[]): never {
   const detail = errors.map((error) =>
     error.field ? `${error.field}: ${error.message}` : error.message,
@@ -134,6 +162,7 @@ export function createFormsService(deps: {
     input: CreateFormInput,
     slug: string,
     revision: number,
+    exportPresets?: FormExportPreset[],
   ): Record<string, unknown> {
     return {
       title: input.title.trim(),
@@ -148,6 +177,9 @@ export function createFormsService(deps: {
       ...(input.endings !== undefined ? { endings: input.endings } : {}),
       ...(input.computed !== undefined ? { computed: input.computed } : {}),
       ...(input.logicTests !== undefined ? { logicTests: input.logicTests } : {}),
+      // Operations config: carried through a definition write so saving the form does not silently delete the
+      // operator's saved exports (it is not part of `FormDefinition`, so `buildData` is where it would be lost).
+      ...(exportPresets === undefined ? {} : { exportPresets }),
       revision,
     };
   }
@@ -237,7 +269,7 @@ export function createFormsService(deps: {
       const updated = await storage.updateDocument(
         orgId,
         formId,
-        buildData(next, slug, revisionOf(row)),
+        buildData(next, slug, revisionOf(row), presetsOf(row)),
       );
       return toDTO(updated);
     },
@@ -359,7 +391,50 @@ export function createFormsService(deps: {
     async resolveVersion(orgId, formId, revision): Promise<FormSnapshot | null> {
       return loadVersion(orgId, formId, revision);
     },
+
+    async readExportPresets(orgId, formId) {
+      const row = required(await loadForm(orgId, formId), formId);
+      return presetsOf(row);
+    },
+
+    async saveExportPreset(orgId, formId, preset) {
+      const row = required(await loadForm(orgId, formId), formId);
+      // Merge by key: the operator's copy of the list can be stale (a failed load, another tab), so a save must never
+      // be a full replacement — that is how one save deletes presets nobody saw. Order is preserved; a new key appends.
+      const existing = presetsOf(row);
+      const next = existing.some((entry) => entry.key === preset.key)
+        ? existing.map((entry) => (entry.key === preset.key ? preset : entry))
+        : [...existing, preset];
+      return writeExportPresets(orgId, formId, row, next);
+    },
+
+    async deleteExportPreset(orgId, formId, key) {
+      const row = required(await loadForm(orgId, formId), formId);
+      const next = presetsOf(row).filter((entry) => entry.key !== key);
+      return writeExportPresets(orgId, formId, row, next);
+    },
   };
+
+  /**
+   * Validates a preset list against the storage gate and writes it.
+   *
+   * The rulebook is `validateExportPresets` (documents) — the same one the admin's draft and the read path use — so the
+   * cap, the key shape and the contact/partial rule cannot differ between "what the panel sends" and "what is stored".
+   */
+  async function writeExportPresets(
+    orgId: string,
+    formId: string,
+    row: DocumentDTO,
+    presets: FormExportPreset[],
+  ): Promise<FormExportPreset[]> {
+    const validation = validateExportPresets(presets);
+    if (!validation.valid) throwValidation(validation.errors);
+    const updated = await storage.updateDocument(orgId, formId, {
+      ...row.data,
+      exportPresets: presets,
+    });
+    return presetsOf(updated);
+  }
 
   /** Reads a frozen revision row and turns it into a definition (the snapshot has no `presentation` by design). */
   async function loadVersion(

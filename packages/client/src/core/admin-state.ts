@@ -10,6 +10,16 @@ export const ADMIN_STATE = {
     submissionsError: "/admin/forms/submissionsError",
     csv: "/admin/forms/csv",
     locales: "/admin/forms/locales",
+    /** The distribution descriptor for the form being shared (canonical/embed/popup + snippets). */
+    share: "/admin/forms/share",
+    /** The QR as an SVG document (text), fetched because the route answers `image/svg+xml`. */
+    qr: "/admin/forms/qr",
+    shareLoading: "/admin/forms/shareLoading",
+    shareError: "/admin/forms/shareError",
+    /** The form's saved export presets, for the submissions view's picker. */
+    presets: "/admin/forms/presets",
+    /** Set when the preset list could not be loaded — a save is still an upsert, but the operator must see the gap. */
+    presetsError: "/admin/forms/presetsError",
   },
   schedules: {
     list: "/admin/schedules/list",

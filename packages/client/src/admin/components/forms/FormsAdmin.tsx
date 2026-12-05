@@ -7,10 +7,14 @@ import { Label } from "../../../components/ui/label";
 import type {
   FormAdminField,
   FormAdminRow,
+  FormDistribution,
+  FormExportPreset,
   FormSubmissionPage,
   FormSubmissionRow,
 } from "../../../core/actions/forms-admin";
 import { ADMIN_STATE } from "../../../core/admin-state";
+import { presetSummary } from "../../../core/components/forms/export-preset-model";
+import { FormSharePanel } from "../../../core/components/forms/FormSharePanel";
 import { LogicEditor } from "../../../core/components/forms/logic-editor";
 import {
   draftDefinition,
@@ -47,7 +51,11 @@ export type FormsAdminProps = import("@noname/catalog").AdminComponentProps<"For
   labels?: Partial<LogicLabels>;
 };
 
-type View = "list" | "edit" | "logic" | "submissions";
+type View = "list" | "edit" | "logic" | "submissions" | "share";
+
+/** The statuses the panel offers for a new preset, and the ones a preset starts with (the export default). */
+const EXPORT_STATUS_OPTIONS = ["submitted", "partial", "awaiting_payment", "paid", "spam"] as const;
+const DEFAULT_PRESET_STATUSES: string[] = ["submitted", "awaiting_payment", "paid"];
 
 type Draft = LogicDraft;
 
@@ -76,8 +84,16 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
   const page = useStateValue<FormSubmissionPage | null>(ADMIN_STATE.forms.submissions);
   const submissionsLoading = useStateValue<boolean>(ADMIN_STATE.forms.submissionsLoading) ?? false;
   const submissionsError = useStateValue<string | null>(ADMIN_STATE.forms.submissionsError);
-  const csv = useStateValue<{ formId: string; text: string } | null>(ADMIN_STATE.forms.csv);
+  const csv = useStateValue<{ formId: string; text: string; preset?: string } | null>(
+    ADMIN_STATE.forms.csv,
+  );
   const locales = useStateValue<string[]>(ADMIN_STATE.forms.locales) ?? [];
+  const share = useStateValue<FormDistribution | null>(ADMIN_STATE.forms.share) ?? null;
+  const qr = useStateValue<string | null>(ADMIN_STATE.forms.qr) ?? null;
+  const shareLoading = useStateValue<boolean>(ADMIN_STATE.forms.shareLoading) ?? false;
+  const shareError = useStateValue<string | null>(ADMIN_STATE.forms.shareError);
+  const presets = useStateValue<FormExportPreset[]>(ADMIN_STATE.forms.presets) ?? [];
+  const presetsError = useStateValue<string | null>(ADMIN_STATE.forms.presetsError);
 
   const [view, setView] = useState<View>("list");
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -97,7 +113,7 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;
-    anchor.download = `form-${csv.formId}.csv`;
+    anchor.download = `form-${csv.formId}${csv.preset ? `-${csv.preset}` : ""}.csv`;
     anchor.click();
     URL.revokeObjectURL(url);
     set(ADMIN_STATE.forms.csv, null);
@@ -113,6 +129,8 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
         return props.archivedMessage;
       case "deleted":
         return props.deletedMessage;
+      case "savedPreset":
+        return "Export preset saved — it applies to this form's next download.";
       default:
         return null;
     }
@@ -149,6 +167,14 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
     setStatusFilter("");
     setView("submissions");
     run("loadFormSubmissionsAdmin", { formId: form.id });
+    // The picker's options; a failed load leaves the panel on the plain export rather than blocking it.
+    run("loadFormExportPresetsAdmin", { formId: form.id });
+  }
+
+  function openShare(form: FormAdminRow) {
+    setActiveForm(form);
+    setView("share");
+    run("loadFormShareAdmin", { formId: form.id });
   }
 
   /** Runs one gated transition and reports a refusal where it happened. */
@@ -274,6 +300,7 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
           onPublish={(form) => run("publishFormAdmin", { id: form.id })}
           onArchive={(form) => run("archiveFormAdmin", { id: form.id })}
           onSubmissions={openSubmissions}
+          onShare={openShare}
         />
       ) : null}
 
@@ -326,6 +353,8 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
           props={props}
           form={activeForm}
           page={page ?? null}
+          presets={presets}
+          presetsError={presetsError ?? null}
           loading={submissionsLoading}
           error={submissionsError ?? null}
           status={statusFilter}
@@ -342,7 +371,32 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
           onDelete={(id) =>
             run("deleteFormSubmissionAdmin", { formId: activeForm.id, submissionId: id })
           }
-          onExport={() => run("exportFormSubmissionsAdmin", { formId: activeForm.id })}
+          onExport={(preset) =>
+            run("exportFormSubmissionsAdmin", {
+              formId: activeForm.id,
+              ...(preset ? { preset } : {}),
+            })
+          }
+          onSavePreset={(preset) =>
+            run("saveFormExportPresetAdmin", {
+              formId: activeForm.id,
+              ...preset,
+            })
+          }
+          onDeletePreset={(key) =>
+            run("deleteFormExportPresetAdmin", { formId: activeForm.id, key })
+          }
+          onRetryPresets={() => run("loadFormExportPresetsAdmin", { formId: activeForm.id })}
+        />
+      ) : null}
+
+      {view === "share" && activeForm ? (
+        <FormSharePanel
+          distribution={share}
+          qrSvg={qr}
+          loading={shareLoading}
+          error={shareError ?? null}
+          title={`Share “${activeForm.definition.title}”`}
         />
       ) : null}
 
@@ -362,6 +416,7 @@ function Listview({
   onPublish,
   onArchive,
   onSubmissions,
+  onShare,
 }: {
   props: FormsAdminProps;
   forms: FormAdminRow[];
@@ -373,6 +428,7 @@ function Listview({
   onPublish: (form: FormAdminRow) => void;
   onArchive: (form: FormAdminRow) => void;
   onSubmissions: (form: FormAdminRow) => void;
+  onShare: (form: FormAdminRow) => void;
 }) {
   return (
     <div className="space-y-4">
@@ -434,6 +490,11 @@ function Listview({
                       <Button size="sm" variant="outline" onClick={() => onSubmissions(form)}>
                         {props.submissionsLabel}
                       </Button>
+                      {form.status === "published" ? (
+                        <Button size="sm" variant="outline" onClick={() => onShare(form)}>
+                          Share
+                        </Button>
+                      ) : null}
                       {form.status === "published" ? (
                         <Button size="sm" variant="ghost" onClick={() => onArchive(form)}>
                           {props.archiveLabel}
@@ -745,6 +806,8 @@ function SubmissionsView({
   props,
   form,
   page,
+  presets,
+  presetsError,
   loading,
   error,
   status,
@@ -753,10 +816,15 @@ function SubmissionsView({
   onExpand,
   onDelete,
   onExport,
+  onSavePreset,
+  onDeletePreset,
+  onRetryPresets,
 }: {
   props: FormsAdminProps;
   form: FormAdminRow;
   page: FormSubmissionPage | null;
+  presets: FormExportPreset[];
+  presetsError: string | null;
   loading: boolean;
   error: string | null;
   status: string;
@@ -764,9 +832,28 @@ function SubmissionsView({
   onStatus: (status: string) => void;
   onExpand: (id: string) => void;
   onDelete: (id: string) => void;
-  onExport: () => void;
+  onExport: (preset?: string) => void;
+  onSavePreset: (preset: {
+    name: string;
+    columns: "all" | "contact";
+    statuses?: string[];
+    from?: string;
+    to?: string;
+    lastDays?: number;
+  }) => void;
+  onDeletePreset: (key: string) => void;
+  onRetryPresets: () => void;
 }) {
   const items = page?.items ?? [];
+  const counts = page?.counts ?? null;
+  const [preset, setPreset] = useState("");
+  const [presetName, setPresetName] = useState("");
+  const [presetColumns, setPresetColumns] = useState<"all" | "contact">("all");
+  const [presetStatuses, setPresetStatuses] = useState<string[]>(DEFAULT_PRESET_STATUSES);
+  const [presetFrom, setPresetFrom] = useState("");
+  const [presetTo, setPresetTo] = useState("");
+  const [presetDays, setPresetDays] = useState("");
+  const selectedPreset = presets.find((entry) => entry.key === preset) ?? null;
   // Label each row with the revision it was validated against; fall back to the current definition only when the
   // snapshot could not be resolved (e.g. a row from outside this form's history).
   const labelsFor = (row: FormSubmissionRow): Map<string, string> => {
@@ -795,14 +882,196 @@ function SubmissionsView({
             >
               <option value="">All</option>
               <option value="submitted">submitted</option>
+              {/* A real lifecycle status, not a filter value: half-finished rows are counted and listed. */}
+              <option value="partial">partial</option>
+              <option value="awaiting_payment">awaiting_payment</option>
+              <option value="paid">paid</option>
               <option value="spam">spam</option>
             </select>
           </div>
-          <Button variant="outline" onClick={onExport}>
+          <div className="space-y-1">
+            <Label htmlFor="submission-preset">Export</Label>
+            <select
+              id="submission-preset"
+              className="h-10 rounded-md border border-input bg-background px-3 py-2 text-sm"
+              value={preset}
+              onChange={(event) => setPreset(event.target.value)}
+            >
+              {/* Not "completed": the default set is submitted + paid + awaiting_payment — a response whose checkout
+                  was abandoned is still a response, just unpaid. Partial and spam are separate filters. */}
+              <option value="">All columns · responses</option>
+              {presets.map((entry) => (
+                <option key={entry.key} value={entry.key}>
+                  {entry.name}
+                </option>
+              ))}
+            </select>
+            {selectedPreset ? (
+              <p className="text-xs text-muted-foreground" data-preset-summary>
+                {presetSummary(selectedPreset)}
+              </p>
+            ) : null}
+          </div>
+          <Button variant="outline" onClick={() => onExport(preset || undefined)}>
             {props.exportLabel}
           </Button>
+          {selectedPreset ? (
+            <Button
+              variant="ghost"
+              onClick={() => {
+                onDeletePreset(selectedPreset.key);
+                setPreset("");
+              }}
+            >
+              Delete preset
+            </Button>
+          ) : null}
         </div>
       </div>
+
+      {presetsError ? (
+        <p
+          className="rounded-md border border-destructive/40 px-3 py-2 text-sm text-destructive"
+          role="alert"
+        >
+          {presetsError}{" "}
+          <button type="button" className="underline" onClick={onRetryPresets}>
+            Retry
+          </button>
+        </p>
+      ) : null}
+
+      {counts ? (
+        <div className="flex flex-wrap gap-2 text-xs" data-submission-counts>
+          {(
+            [
+              ["submitted", counts.submitted],
+              ["partial", counts.partial],
+              ["awaiting_payment", counts.awaiting_payment],
+              ["paid", counts.paid],
+              ["spam", counts.spam],
+            ] as const
+          ).map(([key, value]) => (
+            <button
+              key={key}
+              type="button"
+              className={`rounded border px-2 py-0.5 ${
+                status === key ? "border-foreground bg-muted font-medium" : "border-border"
+              }`}
+              onClick={() => onStatus(status === key ? "" : key)}
+            >
+              {key} {value}
+            </button>
+          ))}
+          <span className="px-1 py-0.5 text-muted-foreground">total {counts.total}</span>
+        </div>
+      ) : null}
+
+      <form
+        className="flex flex-wrap items-end gap-2 rounded-md border border-border p-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!presetName.trim()) return;
+          // Absolute bounds win over the rolling window: the contract refuses both, and a UI that sent both would be
+          // asking the server to pick. `to` is inclusive in the UI, exclusive in the query — end of day.
+          const from = presetFrom
+            ? new Date(`${presetFrom}T00:00:00.000Z`).toISOString()
+            : undefined;
+          const to = presetTo ? new Date(`${presetTo}T23:59:59.999Z`).toISOString() : undefined;
+          onSavePreset({
+            name: presetName.trim(),
+            columns: presetColumns,
+            statuses: presetStatuses,
+            ...(from || to ? { ...(from ? { from } : {}), ...(to ? { to } : {}) } : {}),
+            ...(!from && !to && Number(presetDays) > 0 ? { lastDays: Number(presetDays) } : {}),
+          });
+          setPresetName("");
+          setPresetDays("");
+          setPresetFrom("");
+          setPresetTo("");
+        }}
+      >
+        <div className="space-y-1">
+          <Label htmlFor="preset-name">Save export preset</Label>
+          <Input
+            id="preset-name"
+            value={presetName}
+            placeholder="Leads, last 30 days"
+            onChange={(event) => setPresetName(event.target.value)}
+          />
+        </div>
+        <div className="space-y-1">
+          <Label htmlFor="preset-columns">Columns</Label>
+          <select
+            id="preset-columns"
+            className="h-10 rounded-md border border-input bg-background px-3 py-2 text-sm"
+            value={presetColumns}
+            onChange={(event) =>
+              setPresetColumns(event.target.value === "contact" ? "contact" : "all")
+            }
+          >
+            <option value="all">all columns</option>
+            <option value="contact">contact fields</option>
+          </select>
+        </div>
+        <fieldset className="space-y-1">
+          <legend className="text-sm font-medium">Statuses</legend>
+          <div className="flex flex-wrap gap-2 text-xs">
+            {EXPORT_STATUS_OPTIONS.map((status) => (
+              <label key={status} className="flex items-center gap-1">
+                <input
+                  type="checkbox"
+                  checked={presetStatuses.includes(status)}
+                  onChange={(event) =>
+                    setPresetStatuses((current) =>
+                      event.target.checked
+                        ? [...current, status]
+                        : current.filter((entry) => entry !== status),
+                    )
+                  }
+                />
+                {status}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <div className="space-y-1">
+          <Label htmlFor="preset-days">Last N days</Label>
+          <Input
+            id="preset-days"
+            className="w-24"
+            inputMode="numeric"
+            value={presetDays}
+            placeholder="30"
+            onChange={(event) => setPresetDays(event.target.value.replace(/[^0-9]/g, ""))}
+          />
+        </div>
+        <div className="space-y-1">
+          <Label htmlFor="preset-from">From</Label>
+          <Input
+            id="preset-from"
+            type="date"
+            value={presetFrom}
+            onChange={(event) => setPresetFrom(event.target.value)}
+          />
+        </div>
+        <div className="space-y-1">
+          <Label htmlFor="preset-to">To</Label>
+          <Input
+            id="preset-to"
+            type="date"
+            value={presetTo}
+            onChange={(event) => setPresetTo(event.target.value)}
+          />
+        </div>
+        <Button
+          type="submit"
+          variant="outline"
+          disabled={!presetName.trim() || presetStatuses.length === 0}
+        >
+          Save preset
+        </Button>
+      </form>
 
       {error ? (
         <p

@@ -19,6 +19,7 @@ import { type Context, Hono } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { TenantSettingsService } from "../../../kernel/documents/ports";
 import { DomainError } from "../../../kernel/errors/domain-error";
+import { requestOrigin } from "../../../platform/http/request-origin";
 import { logLine } from "../../../platform/logger";
 import { getOrgId } from "../../../platform/org";
 import { noteSwallowed } from "../../../platform/swallowed";
@@ -90,25 +91,6 @@ function fail(
     }),
     status as ContentfulStatusCode,
   );
-}
-
-/**
- * The origin this request was served under, as a full `scheme://host[:port]`.
- *
- * An edge request reaches the origin with the public identity in `x-forwarded-host` /
- * `x-forwarded-proto`; a direct call falls back to the request URL. Forwarded headers are only
- * trusted because `orgMiddleware` runs first and rejects a production request that did not arrive
- * through the edge, so a caller cannot choose the origin a check compares against.
- */
-function requestOrigin(c: Context): string | null {
-  const url = new URL(c.req.url);
-  const forwardedHost = c.req.header("x-forwarded-host")?.split(",")[0]?.trim().toLowerCase();
-  const forwardedProto = c.req.header("x-forwarded-proto")?.split(",")[0]?.trim().toLowerCase();
-  const host =
-    forwardedHost || c.req.header("host")?.trim().toLowerCase() || url.host.toLowerCase();
-  if (!host) return null;
-  const proto = forwardedProto || url.protocol.replace(":", "").toLowerCase();
-  return `${proto}://${host}`;
 }
 
 /**

@@ -68,8 +68,14 @@ export const FORM_FIELD_TYPES: readonly FormFieldType[] = [
   "payment",
 ];
 
+/**
+ * Contact field types — the fields that identify a person. One list, two readers: the publish gate (a form must
+ * collect at least one) and the `contact` export preset (only these columns reach a contact list).
+ */
+export const CONTACT_FIELD_TYPES: readonly FormFieldType[] = ["email", "phone"];
+
 /** Identifying field types — a publishable form must collect at least one. */
-const IDENTIFYING_TYPES: readonly FormFieldType[] = ["email", "phone"];
+const IDENTIFYING_TYPES: readonly FormFieldType[] = CONTACT_FIELD_TYPES;
 
 export interface FormFieldOption {
   value: string;
@@ -231,6 +237,249 @@ export interface FormSettings extends FormLogicSettings {
   doubleOptIn?: boolean;
   /** Resume-link lifetime for partials, days. Default 7. */
   resumeTtlDays?: number;
+}
+
+// ---------------------------------------------------------------------------
+// EXPORT PRESETS — operations config stored *beside* the definition (RFC-FORM-003 §6)
+// ---------------------------------------------------------------------------
+
+/**
+ * The lifecycle statuses an export preset may name.
+ *
+ * Deliberately the five the operator filters in the admin — not `deleted`: a soft-deleted row is a tombstone the
+ * export path already hides (`deletedAt` is not null), and offering it here would be a preset that exports nothing.
+ */
+export type FormExportStatus = "submitted" | "partial" | "spam" | "awaiting_payment" | "paid";
+
+export const FORM_EXPORT_STATUSES: readonly FormExportStatus[] = [
+  "submitted",
+  "partial",
+  "spam",
+  "awaiting_payment",
+  "paid",
+];
+
+/**
+ * What a preset exports when it names no statuses: **the responses that came back**.
+ *
+ * `partial` is excluded on purpose. A half-finished row is real operator data, but it is not a response, and an
+ * export that silently mixes 300 abandoned halves into "this month's leads" is a data-quality defect the operator
+ * cannot see in the file. A preset that wants them says so.
+ */
+export const DEFAULT_EXPORT_STATUSES: readonly FormExportStatus[] = [
+  "submitted",
+  "paid",
+  "awaiting_payment",
+];
+
+/**
+ * The statuses a **contact** export may touch (RFC-FORM-003 §5.2 rule 5, §4).
+ *
+ * "A partial … is not exportable in the contacts export", and spam is a filter, never a contact. The validation
+ * refuses a preset that pairs `columns: "contact"` with them rather than filtering at export time: a preset is the
+ * operator's stated intent, and silently dropping half of it would be a lie about what the file contains.
+ */
+export const CONTACT_EXPORT_STATUSES: readonly FormExportStatus[] = [
+  "submitted",
+  "paid",
+  "awaiting_payment",
+];
+
+/** A form may hold this many presets; more is a UI problem, not an export capability. */
+export const MAX_EXPORT_PRESETS = 10;
+
+/** `all` = the union of the columns of every form version in the file. `contact` = the identifying fields only. */
+export type FormExportColumns = "all" | "contact";
+
+/**
+ * A date window. `lastDays` is relative on purpose: a preset named "last 30 days" must still mean that next month,
+ * which an absolute `from`/`to` pair cannot express without editing the preset.
+ */
+export interface FormExportRange {
+  /** ISO 8601 instant, inclusive. */
+  from?: string;
+  /** ISO 8601 instant, exclusive. */
+  to?: string;
+  /** Rolling window in days, resolved against the export instant. Mutually exclusive with `from`/`to`. */
+  lastDays?: number;
+}
+
+/**
+ * A named export definition: which columns and which rows, saved once and applied server-side.
+ *
+ * Stored on the form document (`data.exportPresets`), **not** in the definition: an export is an operation, so
+ * changing one must not freeze a new form version, and a respondent never sees it. The service still validates it
+ * through the shared contract here, because two validators for one stored shape is how the shapes drift apart.
+ */
+export interface FormExportPreset {
+  /** Stable id used in the export URL (`?preset=<key>`). */
+  key: string;
+  name: string;
+  columns: FormExportColumns;
+  /** Absent means `DEFAULT_EXPORT_STATUSES`. */
+  statuses?: FormExportStatus[];
+  range?: FormExportRange;
+}
+
+/** The form's stored presets, as the admin reads and writes them. */
+export interface FormExportPresetList {
+  presets: FormExportPreset[];
+}
+
+const PRESET_KEY_RE = /^[a-z][a-z0-9_-]{0,47}$/;
+const MAX_PRESET_RANGE_DAYS = 3_650;
+
+function isIsoInstant(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/.test(value)) {
+    return false;
+  }
+  return !Number.isNaN(Date.parse(value));
+}
+
+/**
+ * Validates a form's export presets (the stored shape) before it is written.
+ *
+ * The rules that matter are the two a reviewer cannot see in a CSV: a preset must resolve to something, and a
+ * contact-only preset may not name a partial or spam row.
+ */
+export function validateExportPresets(input: unknown): FormValidation {
+  if (!Array.isArray(input)) {
+    return { valid: false, errors: [err("exportPresets", "invalid", "presets must be an array")] };
+  }
+  if (input.length > MAX_EXPORT_PRESETS) {
+    return {
+      valid: false,
+      errors: [
+        err("exportPresets", "too_many", `a form may hold at most ${MAX_EXPORT_PRESETS} presets`),
+      ],
+    };
+  }
+  const errors: FormFieldError[] = [];
+  const seen = new Set<string>();
+  input.forEach((raw, index) => {
+    const path = `exportPresets[${index}]`;
+    if (!isRecord(raw)) {
+      errors.push(err(path, "invalid", "a preset must be an object"));
+      return;
+    }
+    const key = raw.key;
+    if (typeof key !== "string" || !PRESET_KEY_RE.test(key)) {
+      errors.push(
+        err(
+          path,
+          "invalid_key",
+          "preset key must start with a lowercase letter and use only letters, digits, '_' and '-'",
+        ),
+      );
+    } else if (seen.has(key)) {
+      errors.push(err(key, "duplicate_key", `duplicate preset key '${key}'`));
+    } else {
+      seen.add(key);
+    }
+    const name = raw.name;
+    if (typeof name !== "string" || name.trim().length === 0 || name.length > 80) {
+      errors.push(err(stringKey(raw, path), "name_required", "a preset needs a name (1–80 chars)"));
+    }
+    const columns = raw.columns;
+    if (columns !== "all" && columns !== "contact") {
+      errors.push(
+        err(stringKey(raw, path), "invalid_columns", "columns must be 'all' or 'contact'"),
+      );
+    }
+    const statuses = raw.statuses;
+    if (statuses !== undefined) {
+      if (!Array.isArray(statuses) || statuses.length === 0) {
+        errors.push(
+          err(stringKey(raw, path), "invalid_statuses", "statuses must be a non-empty array"),
+        );
+      } else {
+        const unknown = statuses.filter(
+          (status) => !FORM_EXPORT_STATUSES.includes(status as FormExportStatus),
+        );
+        if (unknown.length > 0) {
+          errors.push(
+            err(
+              stringKey(raw, path),
+              "invalid_statuses",
+              `unsupported status '${String(unknown[0])}'`,
+            ),
+          );
+        } else if (new Set(statuses).size !== statuses.length) {
+          errors.push(err(stringKey(raw, path), "duplicate_status", "statuses must be unique"));
+        } else if (columns === "contact") {
+          const exposed = (statuses as FormExportStatus[]).filter(
+            (status) => !CONTACT_EXPORT_STATUSES.includes(status),
+          );
+          if (exposed.length > 0) {
+            errors.push(
+              err(
+                stringKey(raw, path),
+                "contact_preset_restricted",
+                `a contact export cannot include '${exposed[0]}' rows — partials and spam never enter a contact list`,
+              ),
+            );
+          }
+        }
+      }
+    }
+    const range = raw.range;
+    if (range !== undefined) {
+      if (!isRecord(range)) {
+        errors.push(err(stringKey(raw, path), "invalid_range", "range must be an object"));
+      } else {
+        const lastDays = range.lastDays;
+        const from = range.from;
+        const to = range.to;
+        if (lastDays !== undefined) {
+          if (
+            typeof lastDays !== "number" ||
+            !Number.isInteger(lastDays) ||
+            lastDays < 1 ||
+            lastDays > MAX_PRESET_RANGE_DAYS
+          ) {
+            errors.push(
+              err(
+                stringKey(raw, path),
+                "invalid_range",
+                `lastDays must be an integer between 1 and ${MAX_PRESET_RANGE_DAYS}`,
+              ),
+            );
+          }
+          if (from !== undefined || to !== undefined) {
+            errors.push(
+              err(
+                stringKey(raw, path),
+                "invalid_range",
+                "lastDays and from/to are mutually exclusive",
+              ),
+            );
+          }
+        }
+        if (from !== undefined && (typeof from !== "string" || !isIsoInstant(from))) {
+          errors.push(err(stringKey(raw, path), "invalid_range", "from must be an ISO instant"));
+        }
+        if (to !== undefined && (typeof to !== "string" || !isIsoInstant(to))) {
+          errors.push(err(stringKey(raw, path), "invalid_range", "to must be an ISO instant"));
+        }
+        if (
+          typeof from === "string" &&
+          typeof to === "string" &&
+          isIsoInstant(from) &&
+          isIsoInstant(to) &&
+          Date.parse(from) >= Date.parse(to)
+        ) {
+          errors.push(err(stringKey(raw, path), "invalid_range", "from must be before to"));
+        }
+      }
+    }
+  });
+  return errors.length === 0 ? { valid: true } : { valid: false, errors };
+}
+
+/** The statuses a preset resolves to, with the completed set as the default. */
+export function exportStatusesOf(preset: FormExportPreset | null): FormExportStatus[] {
+  if (preset?.statuses && preset.statuses.length > 0) return [...preset.statuses];
+  return [...DEFAULT_EXPORT_STATUSES];
 }
 
 /** Default per-file ceiling (RFC-FORM-003 §3.2): 20 MB. */
