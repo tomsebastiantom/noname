@@ -1,9 +1,9 @@
 # Coordinator — progress
 
-**State:** wave-3-merging (L7 + L9 merged; L8 pending)
+**State:** wave-3-merging (L7 + L9 merged; L8 verifying)
 **Branch / SHA:** `main` @ `8e9eb1d2`; tags `l4-merged`, `l6-merged`, `l5-merged`
-**Coordinator:** generation 1, round 26
-**Updated:** 2026-12-05T10:55:00-05:00
+**Coordinator:** generation 1, round 27
+**Updated:** 2026-12-05T11:10:00-05:00
 
 ## Done
 
@@ -41,6 +41,7 @@
 - **L7 merged** (`3141ea1b` + wiring `2e473406`, tag `l7-merged`): the `/admin/workflows` panel, H1 `GET /api/workflows/runs` (summary projection, paging, typed columns), and the catalogue/registry/layout/auth/nav wiring. **Live:** sidebar Workflows + list shows `welcome-series v1` (7 steps), no console errors; anonymous run-list is 401 (route exists). Regression 6/6.
 - **L7 (history)** (`lane/L7`): A2 — workflow list/detail, step-list builder over the server grammar,
   audience picker, template preview, run history + "why skipped". Registry wiring is a handoff.
+- **L9 live walk (partial):** `GET /api/tenants/domain` → 200 `yogastore`; `PUT` rename → **200** with the new slug; `PUT` revert → 200 `yogastore`. The edge's static shell is host-independent, so the old-host probe (200 HTML) does **not** prove tenant resolution either way; the host-level rejection/cache-purge is bounded by the documented ≤330 s cross-isolate/TTL window and remains the focused follow-up. Server-side rename/revert and the admin panel are verified.
 - **L8 returned** (`1f420f10`, 159 tests, 10 skipped DB): F1 `agent_drafts` (migration 0051) — generation tools now
   report proposals via `onDraft` and never write live state; structural diff + base hash + drift (409 unless force);
   apply calls the same human services with the reviewer gate, the human permission and a `WriteAudit`; 8-agent
