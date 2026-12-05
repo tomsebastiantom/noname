@@ -1,107 +1,102 @@
 # Coordinator — progress
 
 **State:** wave-4-building
-**Branch / SHA:** `main` @ `8e9eb1d2`; tags `l4-merged`, `l6-merged`, `l5-merged`
+**Branch / SHA:** `main` @ `8c36825f`; tags `d001c-merged`, `l3-merged`, `l2-merged`, `l1-merged`, `l4-merged`, `l6-merged`, `l5-merged`, `l7-merged`, `l8-merged`, `l9-merged`
 **Coordinator:** generation 1, round 29
-**Updated:** 2026-12-05T11:55:00-05:00
+**Updated:** 2026-12-05T11:58:00-05:00
 
 ## Done
 
-- **All three lanes returned**: L1 forms-logic (30 files, 162 scoped tests), L2 reports-datasets (75 tests),
-  L3 release-detection (137 tests). None pushed, none merged.
-- **Reviews complete** for L2 and L3 (Standards + Spec):
-  - **L3 P1s (3):** duplicate supplied results collapsed last-wins (a `fail` can become `pass`); `POST /gate`
-    guarded by a read permission while writing Evidence; the decision DTO accepts `pass` with skipped gates (a
-    contract test blesses it). Plus P2s (no outcomes producer, `verdict.ts` reads `eval.run` not
-    `release.gate`, inert skip key, no weekly sweep).
-  - **L2 P1 (1):** a workflow run can never hold a vertical permission, so `commerce.orders` is unexportable from
-    the RFC's own worked example (kernel-only `actor.permissions` + `isPermissionKey` filter). Plus P2s (naive
-    date-time TZ, permission root cause patched at the caller, no `expired_at`/reason, untested SQL, evidence
-    counts overstated, `RangeError` leak).
-  - Both reviews say the lane work is sound and the P1s are merge conditions.
-- **L1 returned** (no review yet): full RFC-FORM-002 slice, one evaluator shared by server + renderer, hidden-answer
-  rejection, computed/aggregate AST, steps/endings/piping, logic builder. Recorded deviation: builder is
-  hand-written React inside the existing panel, not spec-driven.
-- **D-001 root-caused through three layers:** (a) the ZITADEL project lacked the vertical role keys — added
-  `commerce:viewer`/`commerce:operator`; (b) the demo admin had no grant — now `["admin","commerce:operator"]`,
-  fresh JWT + session carry `commerce:orders_view`; (c) **remaining:** the edge assertion still carries only
-  platform roles, so the origin's projection drops `OrdersAdmin` (`dropped: [{component:"OrdersAdmin",
-  reason:"permission"}]`).
-- **D-003 fixed:** `.gitignore`'s `data/` hid `packages/client/src/data/folder-tree.ts`; the pattern is now
-  `/data/` and the file is tracked (`51c57b8d`). `pnpm -r typecheck` is green on a clean tree.
-- **Fix landed:** `permissionsForAssertedRolesWithVerticals` unions kernel + vertical role expansion in the schema
-  resolver, with a test that fails on the parent (`239540b4`). It is necessary but unreachable until (c) lands.
+### Wave 1 (closed)
+- **D-001c** (`e270ae43`): edge assertion carries declared vertical role keys; admin orders panel live.
+- **L3 release gate** (`e29183b0`): change detection, skip keys, fail-fidelity, vacuous-pass rejection; the release
+  control-plane router mounted at `/api/releases` (composed with attestation, D-006), mount guard allowlisted.
+- **L2 reports** (`28299a1a`): four datasets, split authority, `expired` lifecycle, per-export withdrawal; C1 wired
+  (three read ports + audit), live export 201 + link 200.
+- **L1 forms logic** (`7f02211f`): one `evaluateForm` for submit + renderer, frozen revision, hidden-answer
+  reject/drop, builder transitions through the server validator; live Logic-editor refusal/Save evidence.
+- **Wave gate:** `pnpm verify` 0 (**3257 tests**), build 0, regression 6/6; D-008 flake fixed.
+
+### Wave 2 (closed)
+- **L4 workflow consumer** (`33790002` + `756bf57b`, tag `l4-merged`): send via the comms gate with the skip reason
+  in run facts, await on the delivery-callback enqueue, `wait` in `foreach` with a fingerprinted cursor, C2's three
+  seams live. **Live:** run parked at `member` (+2d), resume took the default branch, exactly one branch send.
+- **L6 preview** (`17f908bf`, tag `l6-merged`): view-context cookie, share/approval/revoke, stale fingerprint, edge
+  public route policies + cross-site guard; anonymous share entry 404 / session 200. D2 PARTIAL (approve walk owed).
+- **L5 forms capture** (`6b9bf725` + `ba448b44` + `d354e01c`, tag `l5-merged`): uploads, payments, partial capture,
+  spam stack, double opt-in, wired through routes/bootstrap/checkout/contact + the `commerce.checkout.paid` publish.
+  **Live:** file+partial form published; page renders the notice + file input. B2 PARTIAL (bucket upload/settlement/
+  confirmation mail owed).
+- **Wave gate:** `pnpm verify` 0, build 0, regression 6/6.
+
+### Wave 3 (closed)
+- **L9 domain admin** (`5cab4d1b` + `2c025f4e`, tag `l9-merged`): one slug writer (assertReady → fresh read → write →
+  audit → purge → directory), tenant + platform routes, edge purge of both keys with a body-bound identity, admin
+  panel + platform override. **Live:** GET/PUT rename 200, revert 200. Host-level stop bounded by the edge cache and
+  not yet observed uncached.
+- **L7 workflows panel** (`3141ea1b` + `2e473406`, tag `l7-merged`): `/admin/workflows`, the builder, run history, and
+  H1 `GET /api/workflows/runs`. **Live:** panel lists `welcome-series v1` (7 steps), no console errors.
+- **L8 agent drafts** (`ff2b5eed` + `653b054d` + `623536a5`, tag `l8-merged`): drafts (0051), kill switches (0052),
+  claim lease + CAS (0053), park→approve→apply, catalogue tool ceiling, reclaim enqueue. **Live:** catalogue 8 agents /
+  5 kinds; kill-switch list/enable/clear 200 (migrations 0051–0053 applied to dev).
+- **Wave gate:** `pnpm verify` 0, `pnpm -r build` 0, regression 6/6.
+- **D-008 closed** (30 s timeouts); **D-010/D-011/D-012** recorded.
 
 ## In flight
 
-- **L10 `release-differential`** (`lane/L10`): E2 — the four differential result shapes, the verdict derived from them (fails
-  closed), the run/read path, and a promotion that refuses on a failing differential.
-- **L11 `preview-comments`** (`lane/L11`): D3 per-section comments + D4 decision trace, with the wave's migration range
-  0054–0057 and a client comment panel.
-- **L12 `mcp-endpoint`** (`lane/L12`): F3 — MCP `tools/list`/`tools/call` derived from the capability registry, same
+- **L10 `release-differential`** (`lane/L10`): E2 — four differential result shapes, the verdict (fails closed), the
+  run/read path, and promotion refusing on a failing differential.
+- **L11 `preview-comments`** (`lane/L11`): D3 per-section comments + D4 decision trace; the wave's migration range
+  0054–0057; a client comment panel.
+- **L12 `mcp-endpoint`** (`lane/L12`): F3 — MCP `tools/list`/`tools/call` from the capability registry, same
   authorization and audit; edge policy + origin mount are handoffs.
 
 ## Next
 
-1. **Owed live walks:** workflow flow via the API (send→wait→switch), preview create→approve→stale→revoke with a real
-   changeset, a real upload + provider settlement for B2, and the D5 S4 script against the stack.
-2. **Wave 2 gate:** pnpm verify, pnpm -r build, regression 6/6, and the matrix over workflows, preview, forms,
-   reports, release and orders.
-3. **Wave 3:** L7 workflow builder (A2), L8 agent drafts + kill switches (F1/F2), L9 tenant domain admin + boot
-   consolidation (G1/G2).
+1. Collect the three Wave 4 handoffs; verify each ledger; dual review (Standards + Spec, DDD for L11) pinned to the SHA.
+2. Re-review fixes; merge sequentially with per-merge gates, regression 6/6, and each lane's live walk.
+3. Owed from earlier: F1 draft-apply walk (mock orchestrate), L9 host-level purge observation, D5 S4 script,
+   B2 bucket upload/settlement, preview approve walk.
+4. **D-007 / D-009 / D-012** composition extractions (bootstrap back to ≤861).
+5. Wave 5: B3 forms distribution, A3 API+SDK, G2 boot consolidation (integrator round — hot files).
+
 ## Decisions
 
-- D-001 is an architecture gap, not a projection bug: the guard is correct; the asserted facts are incomplete.
-- The `schema-permissions` union stays even though D-001(c) is needed — both are required, not alternatives.
-- No lane merges on the current red regression.
-- **Branch retention:** merge → verify → optional tag → remove worktree → delete the merged lane branch; the
-## Next
-
-1. Collect the three handoffs; verify each ledger; dispatch Standards + Spec (+ DDD for L8) pinned to the lane SHA.
-2. Re-review fixes; merge sequentially with per-merge gates, regression 6/6 and the lane's live walk.
-3. Still owed from wave 2: the workflow-flow live walk, preview approve walk, a real upload + provider
-   settlement, and the D5 S4 script.
-4. **D-007 / D-009** extractions (`composition/reports.ts`, `composition/forms.ts`) return bootstrap to ≤765.
-5. **G2** boot-call consolidation as an integrator round (hot files: `use-app-page-loader.ts`).
-
-  ledger and commit message carry the SHA. Unmerged branches are never deleted.
+- D-001 is an architecture gap, not a projection bug: the guard is correct; the asserted facts were incomplete.
+- No lane merges on a red regression; a green wave gate is a precondition for closing a wave.
+- **Review protocol:** dual review (Standards + Spec, DDD for domain changes), author fixes own findings, re-review
+  pinned to the new SHA; reviewers never write.
+- **Live verification:** DSH sidebar browser + `verify-ui` 6/6; a change's own walk runs from the merged SHA.
+- **Branch retention:** merge → verify → optional tag → remove worktree → delete the merged lane branch; unmerged
+  branches are never deleted.
+- **Ratchet exceptions** are stated where the number lives (bootstrap 891, publish sites 24) with the extraction owed.
 
 ## Gates
 
-| Gate | Command | Exit | Counts |
-|---|---|---|---|
-| main typecheck | `pnpm -r typecheck` | 0 | all packages, clean tree |
-| schema permissions | `npx vitest run .../schema-permissions.test.ts` | 0 | 6/6 |
-| regression | `node scripts/verify-ui.mjs` | 1 | **4/6** — `/admin` orders nav + panel (D-001c) |
-| L1 scoped | 15 paths | 0 | 162 tests |
-| L2 scoped | reports + contracts | 0 | 75 tests |
-| L3 scoped | release + contracts | 0 | 137 tests |
+| Gate | Result |
+|---|---|
+| `pnpm verify` (wave 3) | 0 |
+| `pnpm -r build` | 0 |
+| regression `verify-ui` | 6/6 |
+| full server suite (latest) | 2302 passed / 29 skipped, 0 failed |
+| contracts | wire interfaces 18/18, routes 297 |
+| encoding guard | green |
 
 ## Blockers
 
-- **D-001 (P0):** the regression gate is red until the edge assertion carries vertical roles. No merge.
+- No code blockers. Environment hazards: ZITADEL's port-forward dies/binds stale (restart it before blaming login);
+  duplicate `tsx` watchers fight for 3100 (one instance only); dev DB needs `db:migrate` after a migration lane merges.
 
-## Merge prep (known, do at the merge)
+## Owed walks
 
-- **L3 barrel handoff:** add `type ReleaseGateChangeDto`, `type ReleaseGateDecisionDto`,
-  `releaseGateChangeDtoSchema`, `releaseGateDecisionDtoSchema` to the `from "./release"` block in
-  `packages/contracts/src/index.ts` (alphabetical, integrator-owned).
-- **D-001c:** after merge, `pnpm install --offline` in the root (workers gain `@noname/verticals`), then restart
-  the **edge** before regression. The live evidence is `verify-ui` check 4; the doc's curl now inspects
-  `layout`/`shell` element types, not a non-existent `components` array.
-- **Merge order:** D-001c first (turns the gate green) → L3 → L2 (C2 PARTIAL) → L1. Each: per-merge gates,
-  regression `6/6`, live DSH walk.
+- F1: draft apply (mock orchestrate park → approve → apply → draft document).
+- L9: host-level stop after a rename on an uncached slug (or KV inspection).
+- B2: real bucket upload + provider settlement + confirmation mail (external credentials).
+- D2: create → approve → stale → revoke with a real changeset.
+- D5: S4 staging script against the stack.
 
 ## Resume here
 
-> Read [discoveries](discoveries.md) D-001. Fix the edge assertion to carry vertical role keys, restart the edge,
-> rerun regression to 6/6. Then send the P1 review findings to L2/L3 and dispatch L1 reviews. Merge only after
-> the gate is green.
-
-## Next
-
-1. Collect the three handoffs; verify each ledger; dual review (Standards + Spec, DDD for L11) pinned to the lane SHA.
-2. Re-review fixes; merge sequentially with per-merge gates, regression 6/6, and each lane's live walk.
-3. Owed from earlier waves: F1 draft-apply walk, L9 host-level purge observation, D-007/D-009/D-012 composition
-   extractions (bootstrap back to ≤861).
-4. Wave 5 candidates: B3 forms distribution, A3 API+SDK, G2 boot consolidation (integrator), F3 if it slips.
+> Wave 4 lanes are building on `main` @ `8c36825f`. On handoff: verify the lane ledger, dispatch dual reviews, fix at
+> the root, then merge with the lane's wiring in the same round. After the last lane: `pnpm verify`, build,
+> regression 6/6, the live walks, and only then close the wave.
