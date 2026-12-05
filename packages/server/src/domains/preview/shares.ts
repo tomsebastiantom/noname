@@ -35,7 +35,12 @@ const SHARE_LIST_MAX_ROWS = 2_000;
 /** The document-row methods a share needs. No adapter, no new storage interface. */
 export type PreviewShareStore = Pick<
   DocumentStorage,
-  "createDocument" | "findDocument" | "getSnapshot" | "listDocuments" | "updateDocument"
+  | "createDocument"
+  | "findDocument"
+  | "findSnapshotDocument"
+  | "getSnapshot"
+  | "listDocuments"
+  | "updateDocument"
 >;
 
 /**
@@ -99,6 +104,16 @@ export type ShareLoadOutcome =
   | { kind: "revoked" }
   | { kind: "expired" };
 
+/**
+ * One share as the decision trace reads it: the stored record, its row (for the id) and whether the
+ * approval still describes the changeset. `stale` is derived — never stored — so it cannot go stale itself.
+ */
+export type ReviewShareTraceEntry = {
+  row: DocumentDTO;
+  record: ReviewShareRecord;
+  stale: boolean;
+};
+
 const PATH_MAX = 512;
 const SHARE_ORIGIN = "https://share.invalid";
 
@@ -147,9 +162,16 @@ export function parseReviewShareRecord(value: unknown): ReviewShareRecord | null
   return parsed.success ? parsed.data : null;
 }
 
-function stateOf(record: ReviewShareRecord, now: number): ReviewShareState {
+/**
+ * The derived lifecycle state of a stored share.
+ *
+ * Exported because the decision trace and the review page must read the same state the guard reads —
+ * `revoked` and `expired` outrank the stored decision, and a second implementation of that order is how a
+ * "approved" that outlives its link gets displayed as if it still governed.
+ */
+export function reviewShareStateOf(record: ReviewShareRecord, nowMs: number): ReviewShareState {
   if (record.revokedAt) return "revoked";
-  if (Date.parse(record.expiresAt) <= now) return "expired";
+  if (Date.parse(record.expiresAt) <= nowMs) return "expired";
   return record.decision ?? "pending";
 }
 
@@ -230,7 +252,7 @@ export function createReviewShareService(
   function toStatus(record: ReviewShareRecord, shareId: string, nowMs: number): ReviewShareStatus {
     return {
       shareId,
-      state: stateOf(record, nowMs),
+      state: reviewShareStateOf(record, nowMs),
       stale: false,
       expiresAt: record.expiresAt,
       snapshotId: record.snapshotId,
@@ -253,7 +275,7 @@ export function createReviewShareService(
     );
     const record = row ? parseReviewShareRecord(row.data) : null;
     if (!row || !record) return { kind: "missing" };
-    const state = stateOf(record, nowMs);
+    const state = reviewShareStateOf(record, nowMs);
     if (state === "revoked") return { kind: "revoked" };
     if (state === "expired") return { kind: "expired" };
     return { kind: "ok", row, record };
@@ -267,6 +289,49 @@ export function createReviewShareService(
     if (record.decision !== "approved" || !record.approvalFingerprint) return base;
     const fingerprint = await snapshotFingerprint(store, row.orgId, record.snapshotId);
     return { ...base, stale: fingerprint !== record.approvalFingerprint };
+  }
+
+  /**
+   * Every share issued against one changeset, newest decision first.
+   *
+   * Paged, not one capped read: a tenant with several changesets accumulates shares, and a single page
+   * would miss the one that governs. `id` breaks a `decidedAt` tie so the answer cannot depend on page
+   * order. Rows carrying an unparseable payload are dropped: `parseReviewShareRecord` fails closed.
+   */
+  async function scanShares(orgId: string, snapshotId: string): Promise<ReviewShareTraceEntry[]> {
+    const byId = new Map<string, DocumentDTO>();
+    for (let offset = 0; offset < SHARE_LIST_MAX_ROWS; offset += SHARE_LIST_PAGE_SIZE) {
+      const page = await store.listDocuments(orgId, {
+        type: REVIEW_SHARE_DOCUMENT_TYPE,
+        limit: SHARE_LIST_PAGE_SIZE,
+        offset,
+      });
+      for (const row of page) byId.set(row.id, row);
+      if (page.length < SHARE_LIST_PAGE_SIZE) break;
+    }
+    const entries = [...byId.values()]
+      .map((row) => ({ row, record: parseReviewShareRecord(row.data) }))
+      .filter(
+        (candidate): candidate is { row: DocumentDTO; record: ReviewShareRecord } =>
+          candidate.record !== null && candidate.record.snapshotId === snapshotId,
+      )
+      .sort((a, b) => {
+        // The decision is the later fact; an undecided share sorts by when it was issued.
+        const aAt = Date.parse(a.record.decidedAt ?? a.record.createdAt);
+        const bAt = Date.parse(b.record.decidedAt ?? b.record.createdAt);
+        if (aAt !== bAt) return bAt - aAt;
+        return a.row.id < b.row.id ? 1 : a.row.id > b.row.id ? -1 : 0;
+      });
+    // One fingerprint read for the whole set: each approved share compares against the same hash.
+    const approved = entries.some((entry) => entry.record.approvalFingerprint !== null);
+    const fingerprint = approved ? await snapshotFingerprint(store, orgId, snapshotId) : null;
+    return entries.map((entry) => ({
+      ...entry,
+      stale:
+        fingerprint !== null &&
+        entry.record.approvalFingerprint !== null &&
+        fingerprint !== entry.record.approvalFingerprint,
+    }));
   }
 
   async function status(token: string): Promise<ReviewShareStatus | null> {
@@ -400,39 +465,27 @@ export function createReviewShareService(
       orgId: string,
       snapshotId: string,
     ): Promise<ReviewApprovalVerdict | null> {
-      const byId = new Map<string, DocumentDTO>();
-      for (let offset = 0; offset < SHARE_LIST_MAX_ROWS; offset += SHARE_LIST_PAGE_SIZE) {
-        const page = await store.listDocuments(orgId, {
-          type: REVIEW_SHARE_DOCUMENT_TYPE,
-          limit: SHARE_LIST_PAGE_SIZE,
-          offset,
-        });
-        for (const row of page) byId.set(row.id, row);
-        if (page.length < SHARE_LIST_PAGE_SIZE) break;
-      }
-      const candidates = [...byId.values()]
-        .map((row) => ({ row, record: parseReviewShareRecord(row.data) }))
-        .filter(
-          (candidate): candidate is { row: DocumentDTO; record: ReviewShareRecord } =>
-            candidate.record !== null &&
-            candidate.record.snapshotId === snapshotId &&
-            candidate.record.revokedAt === null &&
-            candidate.record.decision !== null,
-        )
-        .sort((a, b) => {
-          const decided =
-            Date.parse(b.record.decidedAt ?? "") - Date.parse(a.record.decidedAt ?? "");
-          if (decided !== 0) return decided;
-          return a.row.id < b.row.id ? 1 : a.row.id > b.row.id ? -1 : 0;
-        });
+      const candidates = (await scanShares(orgId, snapshotId)).filter(
+        (entry) => entry.record.revokedAt === null && entry.record.decision !== null,
+      );
       const newest = candidates[0];
       if (!newest) return null;
-      const status = await statusForRow(newest.row, newest.record);
       return {
         decision: newest.record.decision as ReviewShareDecision,
-        stale: status.stale,
+        stale: newest.stale,
         decidedAt: newest.record.decidedAt,
       };
+    },
+
+    /**
+     * The whole review history of one changeset, for the decision trace.
+     *
+     * Unlike `approvalForSnapshot` this keeps revoked links and undecided shares: "a link was issued and
+     * then revoked" is part of why a version is where it is, and a trace that hides it is a summary, not a
+     * trace. Ordering and staleness come from the same scan, so trace and guard cannot disagree.
+     */
+    async listForSnapshot(orgId: string, snapshotId: string): Promise<ReviewShareTraceEntry[]> {
+      return scanShares(orgId, snapshotId);
     },
 
     /**

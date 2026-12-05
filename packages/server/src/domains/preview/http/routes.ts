@@ -1,5 +1,11 @@
 import { PERMISSIONS } from "@noname/auth";
 import {
+  previewCommentDtoSchema,
+  previewCommentInputSchema,
+  previewCommentListSchema,
+  previewCommentResolveInputSchema,
+  previewCommentReviewerInputSchema,
+  previewDecisionTraceSchema,
   previewSessionExitSchema,
   previewSessionInputSchema,
   previewSessionMintedSchema,
@@ -11,10 +17,16 @@ import {
 } from "@noname/contracts/edge";
 import { type Context, Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
+import { z } from "zod";
 import { parseWire } from "../../../kernel/http/parsed-response";
 import { created, error, ok } from "../../../kernel/http/respond";
 import { getOrgId, getUserId } from "../../../platform/org";
 import { requireHumanPermission } from "../../auth/http/middleware";
+import {
+  createPreviewCommentService,
+  type PreviewCommentService,
+  type PreviewCommentStore,
+} from "../comments";
 import { createReviewShareService, normalizeSharePath, type PreviewShareStore } from "../shares";
 import {
   PREVIEW_SESSION_TTL_MS,
@@ -25,6 +37,7 @@ import {
   signPreviewSession,
   verifyPreviewSession,
 } from "../token";
+import { createPreviewTraceService, type PreviewTraceService } from "../trace";
 import { canonicalAudienceKey, canonicalLocale, canonicalSnapshotId } from "../view-context";
 import { renderReviewError, renderReviewPage } from "./review-page";
 
@@ -44,6 +57,8 @@ export function readPreviewSession(c: Context, now = Date.now()): PreviewSession
  */
 export interface PreviewRouteDeps {
   shareStore?: PreviewShareStore;
+  /** `preview_comments` storage. Without it the comment and trace routes answer 503. */
+  commentStore?: PreviewCommentStore;
   now?: () => number;
 }
 
@@ -88,6 +103,17 @@ function shareUnavailable(c: Context) {
   );
 }
 
+function commentsUnavailable(c: Context) {
+  noStore(c);
+  return error(
+    c,
+    "Preview comments need the preview comment store, which the composition root has not mounted yet",
+    503,
+  );
+}
+
+const UUID = z.string().uuid();
+
 /**
  * Preview sessions and review shares, mounted at `/api/preview`.
  *
@@ -104,6 +130,26 @@ export function createPreviewRoutes(deps: PreviewRouteDeps = {}): Hono {
   const routes = new Hono();
   const now = deps.now ?? Date.now;
   const shares = deps.shareStore ? createReviewShareService(deps.shareStore, { now }) : null;
+  const comments: PreviewCommentService | null =
+    deps.commentStore && deps.shareStore
+      ? createPreviewCommentService(
+          { comments: deps.commentStore, documents: deps.shareStore },
+          { now },
+        )
+      : null;
+  const traces: PreviewTraceService | null =
+    deps.shareStore && shares && comments
+      ? createPreviewTraceService({ documents: deps.shareStore, shares, comments }, { now })
+      : null;
+
+  /** The actor id a comment is attributed to: the authenticated member, never the request body. */
+  function actorId(c: Context, actor: unknown): string {
+    if (actor && typeof actor === "object" && "userId" in actor) {
+      const userId = (actor as { userId?: unknown }).userId;
+      if (typeof userId === "string" && userId) return userId;
+    }
+    return getUserId(c) ?? "unknown";
+  }
 
   /**
    * Mint **and activate** in one request. The caller is authorized by its bearer token (the admin UI),
@@ -330,6 +376,16 @@ export function createPreviewRoutes(deps: PreviewRouteDeps = {}): Hono {
         record: loaded.record,
         status,
         approvalPath: `/api/preview/share/${encodeURIComponent(token)}/approval`,
+        commentsPath: `/api/preview/share/${encodeURIComponent(token)}/comments`,
+        // Only the changeset-level notes: the reviewer reviews a version, not one layout element (which
+        // they cannot address without the editor's spec). An unmounted comment store simply hides the box.
+        comments: (
+          (await comments?.list({
+            orgId: loaded.row.orgId,
+            snapshotId: loaded.record.snapshotId,
+            pageKey: "",
+          })) ?? { comments: [] }
+        ).comments,
       }),
     );
   });
@@ -422,6 +478,161 @@ export function createPreviewRoutes(deps: PreviewRouteDeps = {}): Hono {
           : [404, "This review link is not valid", "The link is incomplete or was never issued."];
     c.header("referrer-policy", "no-referrer");
     return c.html(renderReviewError(status, title, message), status as 404 | 410);
+  });
+
+  /**
+   * The reviewer's comment write (P4).
+   *
+   * Authorized by the **signed share token plus the live row** — the same credential and the same rule the
+   * approval uses, and the reason this is not an anonymous write: a revoked or expired link stops here, the
+   * changeset comes from the token rather than the body, and the author is the share itself. A reviewer
+   * cannot resolve, delete, or name themselves.
+   */
+  routes.post("/share/:token/comments", async (c) => {
+    if (!comments || !shares) return commentsUnavailable(c);
+    const token = c.req.param("token") ?? "";
+    const json = wantsJson(c);
+    const body = json
+      ? await c.req.json().catch(() => null)
+      : await c.req.parseBody().catch(() => null);
+    const parsed = previewCommentReviewerInputSchema.safeParse(body);
+    if (!parsed.success) {
+      noStore(c);
+      if (json) return error(c, "A comment needs a body (max 4000 characters)", 400);
+      c.header("referrer-policy", "no-referrer");
+      return c.html(
+        renderReviewError(400, "That comment is empty", "Write something first, then send it."),
+        400,
+      );
+    }
+    const loaded = await shares.load(token);
+    if (loaded.kind !== "ok") {
+      noStoreHtml(c);
+      const [status, title] =
+        loaded.kind === "expired"
+          ? [410, "This review link has expired"]
+          : [404, "This review link is not available"];
+      if (json) return error(c, title, status as 404 | 410);
+      return c.html(renderReviewError(status, title, "Ask for a new link."), status as 404 | 410);
+    }
+    const result = await comments.add({
+      orgId: loaded.row.orgId,
+      snapshotId: loaded.record.snapshotId,
+      pageKey: "",
+      body: parsed.data.body,
+      author: {
+        kind: "reviewer",
+        id: `share:${loaded.row.key}`,
+        shareId: loaded.row.key,
+      },
+    });
+    noStoreHtml(c);
+    if (result.kind === "ok") {
+      if (json) {
+        return created(c, parseWire(previewCommentDtoSchema, result.comment, "preview comment"));
+      }
+      // Post/Redirect/Get: a refresh must not post the same note twice.
+      return c.redirect(`/api/preview/share/${encodeURIComponent(token)}`, 303);
+    }
+    if (result.kind === "closed") {
+      return error(c, "This changeset is no longer open for comments", 409);
+    }
+    return error(c, "The comment could not be added", result.kind === "invalid" ? 400 : 404);
+  });
+
+  /**
+   * The editor's thread for one changeset and page.
+   *
+   * Reading needs `content:draft_write` — the same permission that mints a preview context and issues a
+   * link. Comments are tenant data about unpublished content, so the read is authorized like the review,
+   * not like a public page.
+   */
+  routes.get("/comments", async (c) => {
+    if (!comments) return commentsUnavailable(c);
+    const actor = await requireHumanPermission(c, PERMISSIONS.CONTENT_DRAFT_WRITE);
+    if (actor instanceof Response) return actor;
+    const orgId = getOrgId(c);
+    if (!orgId) return error(c, "org required", 400);
+    const snapshotId = canonicalSnapshotId(c.req.query("snapshotId"));
+    if (!snapshotId) return error(c, "Invalid preview changeset", 400);
+    const pageKey = c.req.query("pageKey") ?? "";
+    if (pageKey.length > 200) return error(c, "Invalid page key", 400);
+    const list = await comments.list({ orgId, snapshotId, pageKey });
+    if (!list) return error(c, "Changeset not found", 404);
+    noStore(c);
+    return ok(c, parseWire(previewCommentListSchema, list, "preview comments"));
+  });
+
+  /** Add a comment as the signed-in member. Resolving is separate so the anchor cannot be rewritten. */
+  routes.post("/comments", async (c) => {
+    if (!comments) return commentsUnavailable(c);
+    const actor = await requireHumanPermission(c, PERMISSIONS.CONTENT_DRAFT_WRITE);
+    if (actor instanceof Response) return actor;
+    const orgId = getOrgId(c);
+    if (!orgId) return error(c, "org required", 400);
+    const parsed = previewCommentInputSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return error(c, "Invalid comment", 400);
+    const snapshotId = canonicalSnapshotId(parsed.data.snapshotId);
+    if (!snapshotId) return error(c, "Invalid preview changeset", 400);
+    const result = await comments.add({
+      ...parsed.data,
+      orgId,
+      snapshotId,
+      author: { kind: "member", id: actorId(c, actor) },
+    });
+    if (result.kind === "not_found") return error(c, "Changeset not found", 404);
+    if (result.kind === "closed") {
+      return error(c, "This changeset is no longer open for comments", 409);
+    }
+    if (result.kind === "invalid") return error(c, "Invalid comment", 400);
+    noStore(c);
+    return created(c, parseWire(previewCommentDtoSchema, result.comment, "preview comment"));
+  });
+
+  /**
+   * Resolve or reopen a thread. Agency-only: the reviewer's token has no route to this, which is the P4
+   * acceptance criterion "a client cannot resolve or delete".
+   */
+  routes.post("/comments/:id/resolve", async (c) => {
+    if (!comments) return commentsUnavailable(c);
+    const actor = await requireHumanPermission(c, PERMISSIONS.CONTENT_DRAFT_WRITE);
+    if (actor instanceof Response) return actor;
+    const orgId = getOrgId(c);
+    if (!orgId) return error(c, "org required", 400);
+    const id = c.req.param("id") ?? "";
+    if (!UUID.safeParse(id).success) return error(c, "Invalid comment id", 400);
+    const parsed = previewCommentResolveInputSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return error(c, "Invalid resolution", 400);
+    const result = await comments.resolve({
+      orgId,
+      id,
+      resolved: parsed.data.resolved,
+      actorId: actorId(c, actor),
+    });
+    if (result.kind === "not_found") return error(c, "Comment not found", 404);
+    if (result.kind === "invalid") return error(c, "Comment not found", 404);
+    noStore(c);
+    return ok(c, parseWire(previewCommentDtoSchema, result.comment, "preview comment"));
+  });
+
+  /**
+   * Why this changeset is (or is not) promotable — the readable decision trace.
+   *
+   * Admin-only, like every other preview read: it names the members, the reviewer's verdict and the
+   * revision, and it exists so nobody has to impersonate a user to answer "why did this version go live".
+   */
+  routes.get("/changesets/:id/trace", async (c) => {
+    if (!traces) return commentsUnavailable(c);
+    const actor = await requireHumanPermission(c, PERMISSIONS.CONTENT_DRAFT_WRITE);
+    if (actor instanceof Response) return actor;
+    const orgId = getOrgId(c);
+    if (!orgId) return error(c, "org required", 400);
+    const snapshotId = canonicalSnapshotId(c.req.param("id"));
+    if (!snapshotId) return error(c, "Invalid preview changeset", 400);
+    const trace = await traces.trace(orgId, snapshotId);
+    if (!trace) return error(c, "Changeset not found", 404);
+    noStore(c);
+    return ok(c, parseWire(previewDecisionTraceSchema, trace, "preview decision trace"));
   });
 
   return routes;

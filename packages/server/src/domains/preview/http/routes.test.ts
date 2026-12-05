@@ -6,7 +6,12 @@ const { requireActorMock } = vi.hoisted(() => ({ requireActorMock: vi.fn() }));
 vi.mock("../../../kernel/auth/http/guards", () => ({ requireHumanPermission: requireActorMock }));
 
 import { REVIEW_SHARE_DOCUMENT_TYPE } from "../shares";
-import { createMemoryDocumentStore, previewDocumentRow, snapshotRow } from "../test-helpers";
+import {
+  createMemoryCommentStore,
+  createMemoryDocumentStore,
+  previewDocumentRow,
+  snapshotRow,
+} from "../test-helpers";
 import { signPreviewSession, verifyPreviewSession } from "../token";
 import { createPreviewRoutes, type PreviewRouteDeps } from "./routes";
 
@@ -33,7 +38,13 @@ function denyActor() {
 
 function shareStore() {
   const store = createMemoryDocumentStore();
-  store.rows.push(previewDocumentRow());
+  // The changeset's published layout: `hero` is a real element, so a comment anchored to it is not an
+  // orphan. The panel's orphan path is exercised in `comments.test.ts`, where an element disappears.
+  store.rows.push(
+    previewDocumentRow({
+      data: { root: "root", elements: { hero: { type: "Hero" } } },
+    }),
+  );
   store.snapshots.push(snapshotRow());
   return store;
 }
@@ -436,5 +447,255 @@ describe("review share routes (D2)", () => {
     expect(
       (await app.request("/api/preview/share/tok.abc/revoke", { method: "POST" })).status,
     ).toBe(403);
+  });
+});
+
+describe("preview comment and trace routes (D3/D4)", () => {
+  beforeEach(() => {
+    requireActorMock.mockReset();
+    allowActor();
+  });
+
+  async function createShare(app: Hono, body: Record<string, unknown> = {}) {
+    return app.request("/api/preview/shares", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ snapshotId: SNAPSHOT, audienceKey: "vip", locale: "fr", ...body }),
+    });
+  }
+
+  function reviewedStore() {
+    const store = shareStore();
+    const comments = createMemoryCommentStore();
+    return { store, comments, deps: { shareStore: store, commentStore: comments } };
+  }
+
+  function commentBody(overrides: Record<string, unknown> = {}) {
+    return JSON.stringify({
+      snapshotId: SNAPSHOT,
+      pageKey: "home",
+      elementId: "hero",
+      elementPath: "Header › Hero",
+      body: "Tighten the headline",
+      ...overrides,
+    });
+  }
+
+  it("answers 503 on the comment and trace routes when no comment store is mounted", async () => {
+    const app = api({ shareStore: shareStore() });
+    const list = await app.request(`/api/preview/comments?snapshotId=${SNAPSHOT}&pageKey=home`);
+    expect(list.status).toBe(503);
+    const trace = await app.request(`/api/preview/changesets/${SNAPSHOT}/trace`);
+    expect(trace.status).toBe(503);
+    const body = (await list.json()) as { error: string };
+    expect(body.error).toMatch(/comment store/);
+  });
+
+  it("adds, lists and resolves a section comment as a signed-in member", async () => {
+    const { deps, comments } = reviewedStore();
+    const app = api(deps);
+
+    const created = await app.request("/api/preview/comments", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: commentBody(),
+    });
+    expect(created.status).toBe(201);
+    const comment = (await created.json()) as {
+      data: {
+        id: string;
+        elementId: string;
+        authorKind: string;
+        authorId: string;
+        orphaned: boolean;
+      };
+    };
+    expect(comment.data).toMatchObject({
+      elementId: "hero",
+      authorKind: "member",
+      authorId: "editor-1",
+      orphaned: false,
+    });
+
+    const list = await app.request(`/api/preview/comments?snapshotId=${SNAPSHOT}&pageKey=home`);
+    expect(list.status).toBe(200);
+    const listed = (await list.json()) as {
+      data: { comments: Array<{ body: string }>; counts: { open: number } };
+    };
+    expect(listed.data.comments.map((entry) => entry.body)).toEqual(["Tighten the headline"]);
+    expect(listed.data.counts.open).toBe(1);
+
+    const resolved = await app.request(`/api/preview/comments/${comment.data.id}/resolve`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ resolved: true }),
+    });
+    expect(resolved.status).toBe(200);
+    const resolvedBody = (await resolved.json()) as {
+      data: { resolvedAt: string | null; resolvedBy: string | null };
+    };
+    expect(resolvedBody.data.resolvedAt).toBeTruthy();
+    expect(resolvedBody.data.resolvedBy).toBe("editor-1");
+    expect(comments.rows).toHaveLength(1);
+  });
+
+  it("refuses an anonymous write with no row, and refuses to resolve without the member permission", async () => {
+    const { deps, comments } = reviewedStore();
+    const app = api(deps);
+    denyActor();
+    const added = await app.request("/api/preview/comments", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: commentBody(),
+    });
+    expect(added.status).toBe(403);
+    expect(comments.rows).toHaveLength(0);
+
+    allowActor();
+    const created = await app.request("/api/preview/comments", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: commentBody(),
+    });
+    const id = ((await created.json()) as { data: { id: string } }).data.id;
+    denyActor();
+    const resolved = await app.request(`/api/preview/comments/${id}/resolve`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ resolved: true }),
+    });
+    expect(resolved.status).toBe(403);
+    expect(comments.rows[0]?.resolvedAt).toBeNull();
+  });
+
+  it("lets a reviewer comment through the signed link but never resolve", async () => {
+    const { deps, comments } = reviewedStore();
+    const app = api(deps);
+    const share = (await (await createShare(app)).json()) as { data: { path: string } };
+
+    // The reviewer has no session and no bearer: the token plus the live row is the credential.
+    requireActorMock.mockClear();
+    const posted = await app.request(`${share.data.path}/comments`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: "body=The+price+is+wrong",
+    });
+    expect(posted.status).toBe(303);
+    expect(posted.headers.get("location")).toBe(share.data.path);
+    expect(requireActorMock).not.toHaveBeenCalled();
+    const row = comments.rows[0];
+    expect(row).toMatchObject({
+      authorKind: "reviewer",
+      pageKey: "",
+      body: "The price is wrong",
+    });
+
+    // Reopening the page shows the note: it is the review bar's thread, rendered by the server.
+    const page = await app.request(share.data.path);
+    const html = await page.text();
+    expect(html).toContain("The price is wrong");
+    expect(html).toContain("Comments on this version");
+    expect(html).toContain("Post comment");
+
+    // A reviewer has no route to resolution — the agency decides what is closed. The member route refuses
+    // the call when the caller does not hold the permission, and no share-scoped resolve route exists.
+    denyActor();
+    expect(
+      (
+        await app.request(`/api/preview/comments/${row?.id ?? "x"}/resolve`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ resolved: true }),
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await app.request(`${share.data.path}/comments/${row?.id ?? "x"}/resolve`, {
+          method: "POST",
+        })
+      ).status,
+    ).toBe(404);
+    allowActor();
+  });
+
+  it("refuses a reviewer comment on a revoked link", async () => {
+    const { deps, comments } = reviewedStore();
+    const app = api(deps);
+    const share = (await (await createShare(app)).json()) as { data: { path: string } };
+    await app.request(`${share.data.path}/revoke`, { method: "POST" });
+
+    const posted = await app.request(`${share.data.path}/comments`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ body: "Too late" }),
+    });
+    expect(posted.status).toBe(404);
+    expect(comments.rows).toHaveLength(0);
+  });
+
+  it("refuses a comment on a promoted changeset", async () => {
+    const { deps, store } = reviewedStore();
+    store.snapshots[0] = snapshotRow({ state: "promoted" });
+    const app = api(deps);
+    const created = await app.request("/api/preview/comments", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: commentBody(),
+    });
+    expect(created.status).toBe(409);
+  });
+
+  it("answers the decision trace for an approved changeset and 404s an unknown one", async () => {
+    const { deps } = reviewedStore();
+    const app = api(deps);
+    const share = (await (await createShare(app)).json()) as { data: { path: string } };
+    await app.request(`${share.data.path}/approval`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ decision: "approved" }),
+    });
+
+    const trace = await app.request(`/api/preview/changesets/${SNAPSHOT}/trace`);
+    expect(trace.status).toBe(200);
+    const body = (await trace.json()) as {
+      data: {
+        verdict: { decision: string; stale: boolean } | null;
+        promotion: { allowed: boolean; blockers: unknown[] };
+        revision: { matches: boolean };
+      };
+    };
+    expect(body.data.verdict).toMatchObject({ decision: "approved", stale: false });
+    expect(body.data.promotion).toMatchObject({ allowed: true, blockers: [] });
+    expect(body.data.revision.matches).toBe(true);
+
+    expect(
+      (await app.request("/api/preview/changesets/11111111-1111-4111-8111-111111111111/trace"))
+        .status,
+    ).toBe(404);
+  });
+
+  it("validates the wire boundary: bad snapshot, missing body and a non-uuid comment id", async () => {
+    const { deps } = reviewedStore();
+    const app = api(deps);
+    expect((await app.request("/api/preview/comments?snapshotId=nope")).status).toBe(400);
+    expect(
+      (
+        await app.request("/api/preview/comments", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ snapshotId: SNAPSHOT, pageKey: "home", body: "   " }),
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await app.request("/api/preview/comments/not-a-uuid/resolve", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ resolved: true }),
+        })
+      ).status,
+    ).toBe(400);
   });
 });

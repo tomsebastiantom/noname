@@ -58,6 +58,12 @@ function layout(title: string, body: string): string {
   button.primary { background: #111; border-color: #111; color: #fff; }
   .note { margin-top: 24px; font-size: 13px; color: #6b7280; }
   .warn { margin: 16px 0; padding: 12px; border: 1px solid #fca5a5; background: #fef2f2; color: #991b1b; border-radius: 8px; font-size: 14px; }
+  h2 { font-size: 15px; margin: 24px 0 8px; }
+  ul.threads { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+  ul.threads li { border: 1px solid #e5e7eb; border-radius: 8px; padding: 10px 12px; font-size: 14px; }
+  ul.threads .meta { display: block; color: #6b7280; font-size: 12px; margin-bottom: 4px; }
+  ul.threads li.resolved { opacity: 0.6; }
+  textarea { width: 100%; box-sizing: border-box; font: inherit; padding: 8px 10px; border: 1px solid #d1d5db; border-radius: 8px; }
 </style>
 </head>
 <body><main>${body}</main></body>
@@ -69,8 +75,18 @@ export function renderReviewPage(input: {
   status: ReviewShareStatus;
   /** Server-relative approval endpoint for this token. */
   approvalPath: string;
+  /** Server-relative comment endpoint for this token. */
+  commentsPath: string;
+  /** The changeset-level notes already written on this version, oldest first. */
+  comments: ReadonlyArray<{
+    id: string;
+    body: string;
+    authorKind: "member" | "reviewer";
+    createdAt: string;
+    resolvedAt: string | null;
+  }>;
 }): string {
-  const { record, status, approvalPath } = input;
+  const { record, status, approvalPath, commentsPath, comments } = input;
   const decided = status.decision !== null;
   const staleWarning = status.stale
     ? `<div class="warn">This changeset was republished after it was approved, so the approval no longer
@@ -83,6 +99,18 @@ export function renderReviewPage(input: {
           : ""
       }</dd>`
     : "";
+  const thread =
+    comments.length === 0
+      ? `<p class="note">No comments on this version yet.</p>`
+      : `<ul class="threads">${comments
+          .map(
+            (comment) => `<li${comment.resolvedAt ? ' class="resolved"' : ""}>
+       <span class="meta">${escapeHtml(comment.authorKind === "reviewer" ? "Reviewer" : "Agency")} · ${escapeHtml(
+         comment.createdAt.slice(0, 16).replace("T", " "),
+       )} UTC${comment.resolvedAt ? " · resolved" : ""}</span>
+       ${escapeHtml(comment.body)}</li>`,
+          )
+          .join("")}</ul>`;
 
   return layout(
     `Review — ${record.path}`,
@@ -105,6 +133,13 @@ export function renderReviewPage(input: {
          <button class="primary" type="submit" name="decision" value="approved">Approve this version</button>
          <button type="submit" name="decision" value="changes_requested">Request changes</button>
        </div>
+     </form>
+     <h2>Comments on this version</h2>
+     ${thread}
+     <form method="post" action="${escapeHtml(commentsPath)}">
+       <textarea name="body" rows="3" maxlength="4000" required
+         placeholder="What should change on this version?"></textarea>
+       <div class="actions"><button class="primary" type="submit">Post comment</button></div>
      </form>
      <p class="note">This link shows unpublished changes and nothing you do here changes the live site.
      Approval records what you reviewed; publishing stays with the agency.</p>`,

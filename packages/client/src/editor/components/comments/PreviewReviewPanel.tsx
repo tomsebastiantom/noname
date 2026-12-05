@@ -1,0 +1,241 @@
+import type { PreviewCommentDto, PreviewDecisionTrace } from "@noname/contracts/edge";
+import { useState } from "react";
+import {
+  commentAuthorLabel,
+  commentCounts,
+  commentState,
+  formatTraceTime,
+  groupComments,
+  shortRevision,
+  traceBlockers,
+  traceHeadline,
+  traceRevisionLabel,
+  traceStepLabel,
+} from "../../preview/review-model";
+
+/**
+ * The editor's review panel: per-section comments and the decision trace, side by side.
+ *
+ * Presentational on purpose — every fact is a prop, and the fetch/mutation state lives in
+ * `usePreviewReview`. That is what lets `renderToStaticMarkup` test the shipped markup in the node test
+ * environment (the repo's existing pattern for a component with a guard worth pinning), and it keeps the
+ * two questions apart: "what does a thread look like" is a rendering decision, "when do we refetch" is not.
+ *
+ * Comments are anchored to the **selected element** when there is one: the panel is where the editor is,
+ * so "comment on what I am looking at" is the default rather than a picker. With nothing selected it
+ * writes a whole-version note, which is also what a reviewer's note is.
+ */
+
+export type ReviewAnchor = { elementId: string | null; elementPath: string | null };
+
+export type PreviewReviewPanelProps = {
+  snapshotId: string | null;
+  /** The element currently selected in the canvas; the anchor for a new comment. */
+  selectedElementId: string | null;
+  comments: readonly PreviewCommentDto[];
+  trace: PreviewDecisionTrace | null;
+  loading: boolean;
+  busy: boolean;
+  error: string | null;
+  notice: string | null;
+  onAdd: (body: string, anchor: ReviewAnchor) => void;
+  onResolve: (comment: PreviewCommentDto, resolved: boolean) => void;
+  onRefresh: () => void;
+  /** Test/standalone convenience; the editor mounts it collapsed so it does not crowd the canvas. */
+  defaultOpen?: boolean;
+};
+
+const STATE_TONE: Record<ReturnType<typeof commentState>, string> = {
+  open: "text-amber-700 dark:text-amber-400",
+  resolved: "text-emerald-700 dark:text-emerald-400",
+  orphaned: "text-destructive",
+};
+
+export function PreviewReviewPanel(props: PreviewReviewPanelProps) {
+  const {
+    snapshotId,
+    selectedElementId,
+    comments,
+    trace,
+    loading,
+    busy,
+    error,
+    notice,
+    onAdd,
+    onResolve,
+    onRefresh,
+    defaultOpen = false,
+  } = props;
+  const [open, setOpen] = useState(defaultOpen);
+  const [draft, setDraft] = useState("");
+  const counts = commentCounts(comments);
+  const groups = groupComments(comments);
+  const anchorLabel = selectedElementId ? selectedElementId : "the whole version";
+
+  return (
+    <section
+      className="shrink-0 border-t border-border bg-background/60 px-3 py-1.5"
+      aria-label="Comments and decision trace"
+    >
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <button
+          type="button"
+          className="rounded-md border border-border bg-background px-2 py-0.5 font-medium hover:bg-muted"
+          aria-expanded={open}
+          onClick={() => setOpen((current) => !current)}
+        >
+          {open ? "Hide review" : "Review"}
+        </button>
+        <span className="text-muted-foreground">
+          {counts.open} open · {counts.resolved} resolved
+          {counts.orphaned > 0 ? ` · ${counts.orphaned} orphaned` : ""}
+        </span>
+        {trace ? <span className="text-muted-foreground">{traceHeadline(trace)}</span> : null}
+        <button
+          type="button"
+          className="ml-auto rounded-md px-2 py-0.5 text-muted-foreground hover:text-foreground disabled:opacity-50"
+          disabled={!snapshotId || loading}
+          onClick={onRefresh}
+        >
+          {loading ? "Loading…" : "Refresh"}
+        </button>
+      </div>
+
+      {open ? (
+        <div className="mt-1.5 grid gap-3 text-xs">
+          {!snapshotId ? (
+            <p className="text-muted-foreground">
+              Publish to preview and choose a changeset to comment on a section and read why the
+              version can be promoted.
+            </p>
+          ) : (
+            <>
+              {error ? (
+                <p className="text-destructive" role="alert">
+                  {error}
+                </p>
+              ) : null}
+              {notice && !error ? (
+                <p className="text-emerald-700 dark:text-emerald-400" role="status">
+                  {notice}
+                </p>
+              ) : null}
+
+              <div className="grid gap-1">
+                <label className="text-muted-foreground" htmlFor="preview-review-comment">
+                  Comment on {anchorLabel}
+                </label>
+                <textarea
+                  id="preview-review-comment"
+                  className="min-h-16 w-full rounded-md border border-border bg-background px-2 py-1 text-xs"
+                  value={draft}
+                  maxLength={4000}
+                  placeholder="What should change here?"
+                  onChange={(event) => setDraft(event.target.value)}
+                />
+                <button
+                  type="button"
+                  className="w-fit rounded-md border border-border bg-background px-2.5 py-1 font-medium hover:bg-muted disabled:opacity-50"
+                  disabled={busy || draft.trim().length === 0}
+                  onClick={() => {
+                    onAdd(draft, {
+                      elementId: selectedElementId,
+                      elementPath: null,
+                    });
+                    setDraft("");
+                  }}
+                >
+                  Add comment
+                </button>
+              </div>
+
+              {groups.length === 0 ? (
+                <p className="text-muted-foreground">No comments on this changeset yet.</p>
+              ) : (
+                groups.map((group) => (
+                  <div key={group.key} className="grid gap-1">
+                    <h4 className="font-medium">{group.label}</h4>
+                    <ul className="grid gap-1">
+                      {group.comments.map((comment) => {
+                        const state = commentState(comment);
+                        return (
+                          <li
+                            key={comment.id}
+                            className="rounded-md border border-border bg-background px-2 py-1"
+                          >
+                            <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
+                              <span>{commentAuthorLabel(comment)}</span>
+                              <span>{formatTraceTime(comment.createdAt)}</span>
+                              <span className={STATE_TONE[state]}>{state}</span>
+                              {comment.carriedFromSnapshotId ? (
+                                <span title="Written against an earlier changeset">
+                                  carried from {comment.carriedFromSnapshotId.slice(0, 8)}
+                                </span>
+                              ) : null}
+                              <button
+                                type="button"
+                                className="ml-auto rounded-md px-1.5 py-0.5 hover:text-foreground disabled:opacity-50"
+                                disabled={busy || state === "orphaned"}
+                                title={
+                                  state === "orphaned"
+                                    ? "The section this comment was written about is gone"
+                                    : undefined
+                                }
+                                onClick={() => onResolve(comment, !comment.resolvedAt)}
+                              >
+                                {comment.resolvedAt ? "Reopen" : "Resolve"}
+                              </button>
+                            </div>
+                            <p className="mt-1 text-foreground">{comment.body}</p>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                ))
+              )}
+
+              <div className="grid gap-1 border-t border-border pt-2">
+                <h4 className="font-medium">Decision trace</h4>
+                {trace ? (
+                  <>
+                    <p className="text-foreground">{traceHeadline(trace)}</p>
+                    <p className="text-muted-foreground">{traceRevisionLabel(trace)}</p>
+                    <p className="text-muted-foreground">
+                      {trace.comments.open} open comment(s) · {trace.comments.resolved} resolved
+                    </p>
+                    {traceBlockers(trace).length > 0 ? (
+                      <ul className="list-disc pl-4 text-destructive">
+                        {traceBlockers(trace).map((message) => (
+                          <li key={message}>{message}</li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="text-emerald-700 dark:text-emerald-400">
+                        No blocker recorded: the approvals and the changeset agree.
+                      </p>
+                    )}
+                    <ol className="grid gap-0.5 text-muted-foreground">
+                      {trace.timeline.map((step) => (
+                        <li key={`${step.at}-${step.kind}-${step.actor}`}>
+                          <span className="text-foreground">{traceStepLabel(step)}</span>{" "}
+                          {formatTraceTime(step.at)} · {step.actor}
+                          {step.kind === "approved" || step.kind === "changes_requested" ? (
+                            <> · rev {shortRevision(trace.revision.approvedFingerprint)}</>
+                          ) : null}
+                          {step.detail ? <> — {step.detail}</> : null}
+                        </li>
+                      ))}
+                    </ol>
+                  </>
+                ) : (
+                  <p className="text-muted-foreground">No decision recorded yet.</p>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      ) : null}
+    </section>
+  );
+}

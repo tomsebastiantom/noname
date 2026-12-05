@@ -1,0 +1,107 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { formatApiError } from "../../lib/api";
+import {
+  addPreviewComment,
+  loadPreviewComments,
+  loadPreviewDecisionTrace,
+  type PreviewComment,
+  type PreviewTrace,
+  resolvePreviewComment,
+} from "./review-api";
+
+/**
+ * The review panel's state: the thread for one changeset + page, and the decision trace for the changeset.
+ *
+ * Refetched together on every mutation instead of patching local state: the server derives `orphaned`,
+ * carry-forward and `stale`, so a client-side patch would show an answer the server did not give. The two
+ * reads are independent — a comment failure must not hide the trace, and vice versa — so they settle
+ * separately and each keeps its own error.
+ */
+export function usePreviewReview(input: { snapshotId: string | null; pageKey: string }) {
+  const { snapshotId, pageKey } = input;
+  const [comments, setComments] = useState<PreviewComment[]>([]);
+  const [trace, setTrace] = useState<PreviewTrace | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const mounted = useRef(true);
+
+  const refresh = useCallback(async () => {
+    if (!snapshotId) {
+      setComments([]);
+      setTrace(null);
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    const [list, decision] = await Promise.allSettled([
+      loadPreviewComments(snapshotId, pageKey),
+      loadPreviewDecisionTrace(snapshotId),
+    ]);
+    if (!mounted.current) return;
+    if (list.status === "fulfilled") setComments(list.value.comments);
+    if (decision.status === "fulfilled") setTrace(decision.value);
+    const failure = [list, decision].find((result) => result.status === "rejected");
+    if (failure?.status === "rejected") {
+      setError(formatApiError(failure.reason, "Could not load the review"));
+    }
+    setLoading(false);
+  }, [snapshotId, pageKey]);
+
+  useEffect(() => {
+    mounted.current = true;
+    void refresh();
+    return () => {
+      mounted.current = false;
+    };
+  }, [refresh]);
+
+  const addComment = useCallback(
+    async (body: string, anchor?: { elementId: string | null; elementPath: string | null }) => {
+      if (!snapshotId) return;
+      setBusy(true);
+      setError(null);
+      setNotice(null);
+      try {
+        await addPreviewComment({
+          snapshotId,
+          pageKey,
+          elementId: anchor?.elementId ?? null,
+          elementPath: anchor?.elementPath ?? null,
+          locale: null,
+          body,
+        });
+        if (!mounted.current) return;
+        setNotice("Comment added.");
+        await refresh();
+      } catch (cause) {
+        if (mounted.current) setError(formatApiError(cause, "Could not add the comment"));
+      } finally {
+        if (mounted.current) setBusy(false);
+      }
+    },
+    [snapshotId, pageKey, refresh],
+  );
+
+  const resolve = useCallback(
+    async (comment: PreviewComment, resolved: boolean) => {
+      setBusy(true);
+      setError(null);
+      setNotice(null);
+      try {
+        await resolvePreviewComment(comment.id, resolved);
+        if (!mounted.current) return;
+        setNotice(resolved ? "Comment resolved." : "Comment reopened.");
+        await refresh();
+      } catch (cause) {
+        if (mounted.current) setError(formatApiError(cause, "Could not update the comment"));
+      } finally {
+        if (mounted.current) setBusy(false);
+      }
+    },
+    [refresh],
+  );
+
+  return { comments, trace, loading, busy, error, notice, refresh, addComment, resolve };
+}

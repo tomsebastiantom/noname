@@ -1,6 +1,7 @@
 import type { CreateDocumentInput } from "../../kernel/documents/ports";
 import type { DocumentDTO } from "../../kernel/documents/ports/common";
 import type { ContentSnapshotDTO } from "../../kernel/documents/ports/content";
+import type { NewPreviewComment, PreviewCommentRow, PreviewCommentStore } from "./comments";
 import type { PreviewShareStore } from "./shares";
 
 /**
@@ -102,6 +103,92 @@ export function createMemoryDocumentStore(seed: DocumentDTO[] = []): MemoryDocum
     },
     async getSnapshot(orgId: string, id: string): Promise<ContentSnapshotDTO | null> {
       return snapshots.find((snapshot) => snapshot.orgId === orgId && snapshot.id === id) ?? null;
+    },
+    async findSnapshotDocument(
+      orgId: string,
+      snapshotId: string,
+      type: string,
+      key: string,
+      segment: string,
+    ): Promise<DocumentDTO | null> {
+      return (
+        rows.find(
+          (row) =>
+            row.orgId === orgId &&
+            row.snapshotId === snapshotId &&
+            row.type === type &&
+            row.key === key &&
+            row.segment === segment,
+        ) ?? null
+      );
+    },
+  };
+}
+
+/**
+ * An in-memory `preview_comments` table for the service and route tests.
+ *
+ * It mirrors the two properties the domain relies on and a naive fake would miss: rows come back in
+ * `createdAt` order (a thread reads forwards), and every read filters by `orgId` — so a query that forgets
+ * the tenant is caught by a test rather than by a support ticket.
+ */
+export type MemoryCommentStore = PreviewCommentStore & { rows: PreviewCommentRow[] };
+
+export function createMemoryCommentStore(seed: PreviewCommentRow[] = []): MemoryCommentStore {
+  const rows: PreviewCommentRow[] = [...seed];
+  let sequence = 0;
+
+  return {
+    rows,
+    async insertComment(input: NewPreviewComment): Promise<PreviewCommentRow> {
+      sequence += 1;
+      const at = input.createdAt ?? new Date("2026-12-01T00:00:00.000Z");
+      const row: PreviewCommentRow = {
+        // A real uuid: the routes validate the id shape, so a "comment-1" fixture would test a path the
+        // production adapter can never produce.
+        id: `00000000-0000-4000-8000-${String(sequence).padStart(12, "0")}`,
+        orgId: input.orgId,
+        snapshotId: input.snapshotId,
+        pageKey: input.pageKey,
+        elementId: input.elementId,
+        elementPath: input.elementPath,
+        locale: input.locale,
+        body: input.body,
+        authorKind: input.authorKind,
+        authorId: input.authorId,
+        shareId: input.shareId,
+        resolvedAt: null,
+        resolvedBy: null,
+        createdAt: at,
+        updatedAt: at,
+      };
+      rows.push(row);
+      return row;
+    },
+    async listCommentsForPage(orgId: string, pageKey: string): Promise<PreviewCommentRow[]> {
+      return rows
+        .filter((row) => row.orgId === orgId && row.pageKey === pageKey)
+        .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+    },
+    async listCommentsForSnapshot(orgId: string, snapshotId: string): Promise<PreviewCommentRow[]> {
+      return rows
+        .filter((row) => row.orgId === orgId && row.snapshotId === snapshotId)
+        .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+    },
+    async findComment(orgId: string, id: string): Promise<PreviewCommentRow | null> {
+      return rows.find((row) => row.orgId === orgId && row.id === id) ?? null;
+    },
+    async setResolved(
+      orgId: string,
+      id: string,
+      resolved: { at: Date; by: string } | null,
+    ): Promise<PreviewCommentRow | null> {
+      const row = rows.find((candidate) => candidate.orgId === orgId && candidate.id === id);
+      if (!row) return null;
+      row.resolvedAt = resolved ? resolved.at : null;
+      row.resolvedBy = resolved ? resolved.by : null;
+      row.updatedAt = resolved ? resolved.at : new Date("2026-12-01T00:00:00.000Z");
+      return row;
     },
   };
 }

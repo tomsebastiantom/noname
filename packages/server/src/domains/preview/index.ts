@@ -1,4 +1,14 @@
 export {
+  CHANGESET_NOTE_PAGE,
+  createPreviewCommentService,
+  type NewPreviewComment,
+  type PreviewCommentAuthor,
+  type PreviewCommentDocuments,
+  type PreviewCommentRow,
+  type PreviewCommentService,
+  type PreviewCommentStore,
+} from "./comments";
+export {
   createPreviewRoutes,
   type PreviewRouteDeps,
   readPreviewSession,
@@ -12,7 +22,9 @@ export {
   type ReviewShareRecord,
   type ReviewShareService,
   type ReviewShareStatus,
+  type ReviewShareTraceEntry,
   reviewShareRecordSchema,
+  reviewShareStateOf,
   snapshotFingerprint,
 } from "./shares";
 export {
@@ -28,6 +40,7 @@ export {
   verifyPreviewSession,
   verifyReviewShare,
 } from "./token";
+export { createPreviewTraceService, type PreviewTraceService } from "./trace";
 export {
   canonicalAudienceKey,
   canonicalLocale,
