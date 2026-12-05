@@ -364,7 +364,11 @@ describe("form logic at submit", () => {
     const snapshot = await forms.resolveVersion(ORG, formId, version);
     expect(snapshot).not.toBeNull();
     if (!snapshot) return;
-    const rendered = evaluateForm({ definition: snapshot.definition, data: answers, mode: "preview" });
+    const rendered = evaluateForm({
+      definition: snapshot.definition,
+      data: answers,
+      mode: "preview",
+    });
     const submitted = await service.submit(
       ORG,
       { formId, formVersion: version, answers, control: control("agree") },
