@@ -92,15 +92,19 @@ Every round, in this order:
 
 1. **Dual code review** — Standards + Spec in parallel, pinned to the commit; plus `ddd-code-reviewer` for
    server/domain/aggregate/layering changes. Fix every finding at root cause and rerun the affected gates.
-2. **Scoped gates while building; per-merge gates on main** — after every merge: `pnpm -r typecheck`,
-   `pnpm check:contracts`, the merged area's tests, `pnpm check`, and a **live `6/6` smoke**
-   (`node scripts/verify-ui.mjs`). Restart the stack from the merged SHA when the merge touched boot, auth,
-   storage, permissions, contracts or the edge; otherwise the watching dev stack is enough and the generation is
-   recorded.
-3. **Batch gates at the wave boundary** — full `pnpm verify`, a production build (`pnpm -r build`) and the
+2. **Per-merge regression on main** — after every merge: `pnpm -r typecheck`, `pnpm check:contracts`, the merged
+   area's tests, `pnpm check`, then `node scripts/verify-ui.mjs` (the automated regression gate, must be **6/6**).
+   Restart the stack from the merged SHA when the merge touched boot, auth, storage, permissions, contracts or
+   the edge; otherwise the watching dev stack is enough and the generation is recorded.
+3. **Per-merge live verification on main** — the regression script is **not** the live check. After it is green,
+   the coordinator drives the **DSH sidebar browser** on the merged build: opens the surface, signs in, performs
+   the RFC's acceptance action, and records what is seen (screenshot + snapshot text + URL). This is the evidence
+   of record for "what we built works as the RFC says". It happens **after the merge**, never during lane work,
+   and it is never replaced by Playwright or by a green unit test.
+4. **Batch gates at the wave boundary** — full `pnpm verify`, a production build (`pnpm -r build`) and the
    [live matrix](2026-12-04/LIVE-VERIFICATION-MATRIX.md) over every touched surface plus its neighbours. A
    skipped check is not a pass; a live walk never replaces a test and a test never replaces a live walk.
-4. **Evidence recorded** — commands, exit codes, counts, URLs, what was seen; in the progress file and the commit
+5. **Evidence recorded** — commands, exit codes, counts, URLs, what was seen; in the progress file and the commit
    message. A claim absent from the evidence is not claimed.
 
 The coordinator owns the stack, the full suite, the browser and the live gate
@@ -112,9 +116,9 @@ The coordinator owns the stack, the full suite, the browser and the live gate
 - **Work in coherent slices, not micro-patches.** A lane is one product-capable slice (a domain feature end to
   end), sized in [LANE-PLAN](2026-12-04/LANE-PLAN.md). Do not split a feature into five "safe" commits that each
   leave the system inconsistent; build the slice, then verify it.
-- **Verify in batches, thoroughly.** Scoped gates per lane; **full gates plus the live matrix** per wave and
-  before any merge that touches boot, auth, storage, permissions, contracts or the edge. The core `6/6` is the
-  floor, not the ceiling: walk every surface the wave touched, plus the adjacent surfaces it could break
+- **Verify in batches, thoroughly.** Scoped gates per lane; **per-merge regression plus a live browser walk** on
+  `main`, and **full gates plus the live matrix** per wave. The regression script's core `6/6` is a floor, not the
+  live check: walk every surface the wave touched, plus the adjacent surfaces it could break
   ([LIVE-VERIFICATION-MATRIX](2026-12-04/LIVE-VERIFICATION-MATRIX.md)).
 - **Size is not an exemption.** A one-line change to a shared surface gets the full gate if it can break shared
   behaviour; a large isolated change still gets the matrix for its own surface.

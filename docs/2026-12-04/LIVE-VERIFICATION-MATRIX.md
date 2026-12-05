@@ -3,19 +3,26 @@
 **Status:** binding for every wave. **Owner:** the coordinator (lanes return a `GATE REQUEST`).
 **Companions:** [AGENT-OPERATING-CONTRACT](../AGENT-OPERATING-CONTRACT.md) §6a · [AGENT-CONTROL-PLANE](AGENT-CONTROL-PLANE.md) §6 · [LANE-PLAN](LANE-PLAN.md) §8.
 
-The core gate `node scripts/verify-ui.mjs` proves **6 paths**. That is the floor. A wave that added structure —
-routes, domains, contracts, a new surface — is verified by walking **every surface it touched plus the adjacent
-surfaces it could break**. A skipped walk is not a pass.
+The core gate `node scripts/verify-ui.mjs` proves **6 paths**. That is the automated regression floor, not the
+live check. Live verification is the coordinator driving the **DSH sidebar browser** on the merged build and
+seeing the feature work as its RFC describes. A wave that added structure — routes, domains, contracts, a new
+surface — is verified by walking **every surface it touched plus the adjacent surfaces it could break**. A
+skipped walk is not a pass.
 
-## Two levels, two costs
+## Three levels, three jobs
 
 | Level | When | What | Cost |
 |---|---|---|---|
-| **Smoke** | after **every merge** to `main` | `node scripts/verify-ui.mjs` → **6/6** on the merged SHA (restart the stack first if boot/auth/storage/contracts/edge changed) | seconds |
-| **Matrix** | at the **wave boundary**, and for any merge touching a shared/reserved surface | core paths + every touched surface + neighbours (this document) | minutes |
+| **Regression** | after **every merge** to `main` | `node scripts/verify-ui.mjs` → **6/6** on the merged SHA (restart first if boot/auth/storage/contracts/edge changed) | seconds |
+| **Live walk** | after every merge, **after** regression | the coordinator drives the **DSH sidebar browser** and performs the RFC's acceptance for the merged surface: URL, action, what the user sees, screenshot + snapshot | minutes |
+| **Matrix** | at the **wave boundary**, and for any merge touching a shared/reserved surface | core paths + every touched surface + neighbours, all in the DSH browser (this document) | longer |
 
-The smoke answers "is the app still alive after this merge?". The matrix answers "do the things this wave touched
-actually work?". Neither replaces a test, and a test never replaces either.
+The regression answers "is the app still alive after this merge?". The live walk answers "does the thing we just
+built actually do what the RFC says?". The matrix answers "do all the surfaces this wave touched still work?".
+
+**The live walk is the evidence of record.** The headless script is regression, not a fallback and not live proof;
+it can be green while a permission panel is denied or a layout is wrong. A live walk never replaces a test, and a
+test never replaces the live walk.
 
 ---
 

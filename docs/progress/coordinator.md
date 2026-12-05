@@ -14,9 +14,10 @@
 - Wave 1 dispatched: L1 forms-logic, L2 reports-datasets, L3 release-detection.
 - Added the **build-big / verify-big** rule (contract §6a) and the
   [live verification matrix](../2026-12-04/LIVE-VERIFICATION-MATRIX.md).
-- **Gate policy refined:** live `6/6` **smoke after every merge**; full suite + production build + the matrix at
-  the **wave boundary**; restart the stack from the merged SHA when boot/auth/storage/permissions/contracts/edge
-  changed.
+- **Gate policy refined:** after every merge to `main`, **regression first** (`verify-ui` 6/6) and then a **live
+  walk in the DSH sidebar browser** of the RFC's acceptance for the merged surface; full suite + production build +
+  the matrix at the **wave boundary**; restart the stack from the merged SHA when boot/auth/storage/permissions/
+  contracts/edge changed. The headless script is regression, not live proof.
 
 ## In flight
 
@@ -44,7 +45,7 @@
 | 2026-12-04 | Coordinator continuity by fenced lease + successor-verified fork | no rotation; autonomous self-fork | planned fork, human re-arm | a fork disarms the goal; successor must be verified before the old stops | rotate workers only if the fork is not needed |
 | 2026-12-04 | Build in coherent slices; verify in batches, thoroughly | micro-patches; verify at the end only | build-big / verify-big + matrix | structure added this month breaks adjacent surfaces; the 6/6 floor misses that | tighten or widen the matrix by wave |
 | 2026-12-04 | Gap-fixing during verification is in scope when aligned | record only; always fix | fix at root cause + record | the contract's overall-adventure rule; avoids a second pass | record as a named item if it changes architecture |
-| 2026-12-04 | Live `6/6` smoke after every merge; full matrix per wave | matrix per merge; live per wave only; unit tests only | smoke per merge + matrix per wave | the smoke catches "app stopped booting" in seconds; the matrix is too expensive three times a wave | promote a touched-surface walk into the merge if a merge keeps breaking neighbours |
+| 2026-12-04 | Regression `6/6` + **live DSH walk** after every merge; full matrix per wave | matrix per merge; live per wave only; unit tests only | regression then live walk per merge + matrix per wave | the regression catches "app stopped booting"; the live walk proves the RFC acceptance; the matrix is too expensive three times a wave | promote a touched-surface walk into the merge if a merge keeps breaking neighbours |
 
 ## Gates
 
@@ -55,6 +56,7 @@
 | L1 deps | `pnpm install --offline --frozen-lockfile` | 0 | 57 s |
 | L2 deps | same | 0 | 80 s |
 | L3 deps | same | 0 | 80 s |
+| regression 6/6 | `node scripts/verify-ui.mjs` | not run | interrupted before completion; no result claimed |
 
 ## Evidence
 
@@ -66,6 +68,14 @@
 
 - None for code. The stack is stale relative to `be398139`; restart before the first live gate. Owner-only ops
   (H1–H4) remain recorded, not blocking.
+
+## Discovered (not acted on this round)
+
+- **`/admin/orders` → "You do not have access to this panel"** for `admin@zitadel.localhost`, seen in the DSH
+  sidebar browser on 2026-12-04. The regression gate did not complete this round, so this is a live observation
+  only. Candidate causes: the admin role does not carry the orders permission after the vertical-role work
+  (`VER-03`), or the permission projection regressed. Root-cause when the wave reaches commerce/roles; it is a
+  candidate defect, not a pass.
 
 ## Resume here
 

@@ -128,18 +128,20 @@ coordinator and waits for the lock.
 
 ## 6. Live verification is a coordinator act
 
-**Every merge** gets a live **smoke**: `node scripts/verify-ui.mjs` must print **6/6** on the merged SHA, or the
-merge is reverted/fixed before anything else merges. Restart the stack first when the merge touched boot, auth,
-storage, permissions, contracts or the edge; otherwise record the generation and run against the watching dev
-stack.
+**Every merge** gets two things, in this order, after the merge to `main`:
+
+1. **Regression:** `node scripts/verify-ui.mjs` must print **6/6** on the merged SHA. Restart the stack first when
+   the merge touched boot, auth, storage, permissions, contracts or the edge; otherwise record the generation and
+   run against the watching dev stack. The script is the automated regression gate — not the live check and not a
+   fallback.
+2. **Live walk:** the coordinator drives the **DSH sidebar browser** on the merged build and performs the RFC's
+   acceptance for the surface just merged (open, sign in, act, observe), recording URL + action + what was seen +
+   screenshot. This is the evidence of record for "what we built works as the RFC says".
 
 **Every wave** gets the **matrix** ([LIVE-VERIFICATION-MATRIX](LIVE-VERIFICATION-MATRIX.md)): the core paths plus
-every surface the wave touched and its neighbours, with evidence.
+every surface the wave touched and its neighbours, walked in the DSH browser.
 
-1. smoke `6/6` after each merge;
-2. the matrix at the wave boundary, and for any merge that changes a shared/reserved surface;
-3. evidence recorded in `.dsh/run-state.json` and the lane handoff, with URL, action, what was seen and a
-   screenshot path.
+3. Evidence recorded in `.dsh/run-state.json` and the lane handoff.
 
 A lane may write the *expected* walk in its handoff. It may not perform it. "I verified it in the browser" from a
 lane is treated as not run — the same rule the repo already applies to a skipped browser check.

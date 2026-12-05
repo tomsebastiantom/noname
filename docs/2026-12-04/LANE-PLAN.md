@@ -202,19 +202,25 @@ pnpm -r typecheck
 pnpm check:contracts
 npx vitest run <the merged lane's test paths>
 pnpm check
-node scripts/verify-ui.mjs        # live smoke: must print 6/6
+node scripts/verify-ui.mjs        # automated regression gate: must print 6/6
 ```
 
-Restart the stack from the merged SHA before the smoke when the merge touched boot, auth, storage, permissions,
-contracts or the edge; otherwise record the generation and run against the watching dev stack.
+Restart the stack from the merged SHA before the regression gate when the merge touched boot, auth, storage,
+permissions, contracts or the edge; otherwise record the generation and run against the watching dev stack.
+
+**Then the live check — after the merge, on the merged build, never during lane work.** The coordinator drives the
+**DSH sidebar browser** (not the headless script) and verifies the RFC's acceptance for the surface just merged:
+open it, sign in if needed, perform the action the RFC describes, confirm what the user sees, and record a
+screenshot + snapshot text + URL. `verify-ui` is the regression gate; this walk is the evidence of record for
+"what we built works as the RFC says". A green 6/6 does not replace it, and the walk never replaces the tests.
 
 **Per-wave gates (once, after the last merge, before the next wave starts):**
 
 ```powershell
 pnpm verify                       # contracts + biome + typecheck + full vitest
 pnpm -r build                     # production build, client + edge
-node scripts/verify-ui.mjs        # 6/6 again on the wave-tip SHA
-# plus the live matrix rows for every touched surface and its neighbours
+node scripts/verify-ui.mjs        # regression 6/6 again on the wave-tip SHA
+# plus the live matrix rows (DSH browser) for every touched surface and its neighbours
 ```
 
 Do not start the next wave on a red wave gate. If a gate fails for an external reason (vendor, credentials),
