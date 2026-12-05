@@ -22,6 +22,7 @@ import {
   renameFieldKeyInDraft,
   resolveLabels,
   saveBody,
+  type TransitionResult,
 } from "../../../core/components/forms/logic-model";
 import { useMountAction } from "../../../core/components/MountAction";
 import type { ComponentCtx } from "../../../core/components/types";
@@ -150,16 +151,31 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
     run("loadFormSubmissionsAdmin", { formId: form.id });
   }
 
+  /** Runs one gated transition and reports a refusal where it happened. */
+  function transition(run: (draft: LogicDraft) => TransitionResult): void {
+    setStepProblem(null);
+    setDraft((current) => {
+      if (!current) return current;
+      const outcome = run(current);
+      if (outcome.problem) setStepProblem(outcome.problem);
+      return outcome.draft;
+    });
+  }
+
   function updateField(index: number, patch: Partial<FormAdminField>) {
     setDraft((current) => {
       if (!current) return current;
       // A rename is not a patch: steps and every condition/expression name the field by key, so the references are
       // rewritten in the same transition (`renameFieldKeyInDraft`). Any other edit is local.
       if (patch.key !== undefined && patch.key !== current.fields[index]?.key) {
-        const next = renameFieldKeyInDraft(current, index, patch.key);
+        const renamed = renameFieldKeyInDraft(current, index, patch.key);
+        if (renamed.problem) {
+          setStepProblem(renamed.problem);
+          return current;
+        }
         return {
-          ...next,
-          fields: next.fields.map((field, position) =>
+          ...renamed.draft,
+          fields: renamed.draft.fields.map((field, position) =>
             position === index ? { ...field, ...patch } : field,
           ),
         };
@@ -172,18 +188,9 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
   }
 
   function moveField(index: number, direction: -1 | 1) {
-    // Reordering questions can interleave two steps' questions, which no reordering of the step list fixes: the model
-    // either repairs the order or refuses the move, and a refusal is explained rather than silently ignored.
-    setStepProblem(null);
-    setDraft((current) => {
-      if (!current) return current;
-      const moved = moveFieldInDraft(current, index, direction);
-      if (moved.problem) {
-        setStepProblem(moved.problem);
-        return current;
-      }
-      return moved.draft;
-    });
+    // Reordering questions can interleave two steps' questions or move a question above the one its condition reads;
+    // the gate refuses either and the message is shown where the operator clicked.
+    transition((current) => moveFieldInDraft(current, index, direction));
   }
 
   function addField() {
@@ -198,7 +205,7 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
   }
 
   function removeField(index: number) {
-    setDraft((current) => (current ? removeFieldInDraft(current, index) : current));
+    transition((current) => removeFieldInDraft(current, index));
   }
 
   function save() {
@@ -275,6 +282,7 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
           props={props}
           locales={locales}
           draft={draft}
+          problems={problems}
           onDraft={setDraft}
           onField={updateField}
           onMove={moveField}
@@ -456,6 +464,7 @@ function EditorView({
   onPublish,
   onLogic,
   canSave,
+  problems,
 }: {
   props: FormsAdminProps;
   /** Tenant locales; the first is the default the primary label input edits. */
@@ -471,6 +480,8 @@ function EditorView({
   onLogic: () => void;
   /** False while the draft is one the server's validator would refuse. */
   canSave: boolean;
+  /** The validator's messages, shown next to Save so a refused draft is never silent. */
+  problems: string[];
 }) {
   const defaultLocale = locales[0] ?? "en";
   const notifyEmails = Array.isArray(draft.settings.notifyEmails)
@@ -700,6 +711,20 @@ function EditorView({
           ))}
         </div>
       </div>
+
+      {problems.length > 0 ? (
+        <div
+          className="rounded-md border border-destructive/40 px-3 py-2 text-sm text-destructive"
+          role="alert"
+        >
+          <p className="font-medium">This draft cannot be saved yet</p>
+          <ul className="mt-1 list-inside list-disc text-xs">
+            {problems.map((problem) => (
+              <li key={problem}>{problem}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
 
       <div className="flex flex-wrap gap-2">
         <Button onClick={onSave} disabled={!canSave}>

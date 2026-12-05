@@ -596,25 +596,69 @@ export function saveBody(draft: LogicDraft): Record<string, unknown> {
 }
 
 /**
+ * The result of one builder click.
+ *
+ * `problem` is set when the click was refused; the draft is then the **original** object, so the panel can keep
+ * showing exactly what the operator had and explain why nothing happened.
+ */
+export interface TransitionResult {
+  draft: LogicDraft;
+  problem: string | null;
+}
+
+/** A transition's body: it may refuse on its own, or hand back a candidate draft for the gate to judge. */
+type TransitionBody = (draft: LogicDraft) => LogicDraft | TransitionResult;
+
+/**
+ * The gate every builder click goes through — the invariant, by construction.
+ *
+ * A transition is *proposed*, then **the server's own validator judges it**. If the result is not valid, the click is
+ * refused: the original draft comes back untouched with the validator's first new problem. That is what makes "a
+ * valid draft in yields a valid draft or an explicit refusal out" true by construction — it covers condition scoping
+ * (a question moved above the one its condition reads), dangling references, step order, endings and the fixture
+ * table, without the model having to enumerate those rules one by one.
+ *
+ * A draft that is *already* invalid (an operator mid-way through typing a key, or a condition they have not fixed
+ * yet) stays editable: the click is allowed as long as it introduces no **new** problem. Refusing everything on an
+ * invalid draft would trap the operator in the state they are fixing.
+ */
+export function applyTransition(draft: LogicDraft, body: TransitionBody): TransitionResult {
+  const proposed = body(draft);
+  if ("problem" in proposed) {
+    return proposed.problem
+      ? { draft, problem: proposed.problem }
+      : { draft: proposed.draft, problem: null };
+  }
+  const existing = new Set(draftProblems(draftDefinition(draft)));
+  const introduced = draftProblems(draftDefinition(proposed)).filter(
+    (problem) => !existing.has(problem),
+  );
+  if (introduced.length > 0) {
+    return { draft, problem: introduced[0] ?? "this change is not valid" };
+  }
+  return { draft: proposed, problem: null };
+}
+
+/**
  * Adds an ending **before the default**, never after it.
  *
  * Appending would place a conditional ending after the fallback and break `default_ending_not_last` on the next
  * save — a click that produces a refused definition. The default stays last by construction.
  */
-export function addEndingToDraft(draft: LogicDraft): LogicDraft {
-  const ending = blankEnding(draft.endings, draft.fields);
-  const defaultIndex = draft.endings.findIndex((candidate) => candidate.default === true);
-  const endings =
-    defaultIndex < 0
-      ? [...draft.endings, ending]
-      : [...draft.endings.slice(0, defaultIndex), ending, ...draft.endings.slice(defaultIndex)];
-  return { ...draft, endings };
-}
-
-export interface StepTransition {
-  draft: LogicDraft;
-  /** Set when the action would produce a definition the server refuses; the draft is then returned unchanged. */
-  problem: string | null;
+export function addEndingToDraft(draft: LogicDraft): TransitionResult {
+  return applyTransition(draft, (current) => {
+    const ending = blankEnding(current.endings, current.fields);
+    const defaultIndex = current.endings.findIndex((candidate) => candidate.default === true);
+    const endings =
+      defaultIndex < 0
+        ? [...current.endings, ending]
+        : [
+            ...current.endings.slice(0, defaultIndex),
+            ending,
+            ...current.endings.slice(defaultIndex),
+          ];
+    return { ...current, endings };
+  });
 }
 
 /**
@@ -626,149 +670,183 @@ export interface StepTransition {
  * `[a, c]` then `[b]` is out of order and no reordering of the step list fixes it. That case is refused with an
  * explanation instead of producing a draft Save has to reject.
  */
-export function addStepToDraft(draft: LogicDraft): StepTransition {
-  const assigned = new Set(draft.steps.flatMap((step) => step.fields));
-  const free = draft.fields.find((field) => !assigned.has(field.key));
-  if (!free) {
-    return {
-      draft,
-      problem: "Every field already belongs to a step — add a field first.",
+export function addStepToDraft(draft: LogicDraft): TransitionResult {
+  return applyTransition(draft, (current) => {
+    const assigned = new Set(current.steps.flatMap((step) => step.fields));
+    const free = current.fields.find((field) => !assigned.has(field.key));
+    if (!free) {
+      return {
+        draft: current,
+        problem: "Every field already belongs to a step - add a field first.",
+      };
+    }
+    const order = new Map(current.fields.map((field, index) => [field.key, index]));
+    const freeIndex = order.get(free.key) ?? 0;
+    const straddling = current.steps.find((step) => {
+      const positions = step.fields.map((key) => order.get(key) ?? -1);
+      return (
+        positions.length > 0 &&
+        Math.min(...positions) < freeIndex &&
+        freeIndex < Math.max(...positions)
+      );
+    });
+    if (straddling) {
+      return {
+        draft: current,
+        problem: `"${free.key}" sits between questions that already belong to the step "${straddling.key}" - a step may only cover a contiguous span of questions. Move it past that step's questions, or put it in the step.`,
+      };
+    }
+    const step: FormStepDto = {
+      key: nextKey(
+        "step",
+        current.steps.map((candidate) => candidate.key),
+      ),
+      title: "Step",
+      fields: [free.key],
     };
-  }
-  const order = new Map(draft.fields.map((field, index) => [field.key, index]));
-  const freeIndex = order.get(free.key) ?? 0;
-  const straddling = draft.steps.find((step) => {
-    const positions = step.fields.map((key) => order.get(key) ?? -1);
-    return (
-      positions.length > 0 &&
-      Math.min(...positions) < freeIndex &&
-      freeIndex < Math.max(...positions)
-    );
+    const steps = orderedSteps([...current.steps, step], current.fields);
+    if (!steps) {
+      return {
+        draft: current,
+        problem:
+          "That question cannot start a step without reordering the questions - move it first.",
+      };
+    }
+    return { ...current, steps };
   });
-  if (straddling) {
-    return {
-      draft,
-      problem: `"${free.key}" sits between questions that already belong to the step "${straddling.key}" — a step may only cover a contiguous span of questions. Move it past that step's questions, or put it in the step.`,
-    };
-  }
-  const step: FormStepDto = {
-    key: nextKey(
-      "step",
-      draft.steps.map((candidate) => candidate.key),
-    ),
-    title: "Step",
-    fields: [free.key],
-  };
-  const steps = orderedSteps([...draft.steps, step], draft.fields);
-  if (!steps) {
-    return {
-      draft,
-      problem:
-        "That question cannot start a step without reordering the questions — move it first.",
-    };
-  }
-  return { draft: { ...draft, steps }, problem: null };
 }
 
 /**
- * Moves a field, or refuses when the move cannot keep the steps valid.
+ * Moves a field, or refuses when the move would produce a definition the server rejects.
  *
- * Reordering `fields[]` reorders what each step's field list has to be, and a move that slides a question *between*
- * two questions of one step (`one=[a,b]`, `two=[c,d]`, `b` moved below `c`) interleaves the spans: no ordering of the
- * step list satisfies the global rule, and reassigning questions between steps would be a structural change the
- * operator did not ask for. The move is therefore refused, with the draft returned untouched.
+ * Two things can go wrong and the gate catches both: a move that slides a question *between* two questions of one
+ * step interleaves the spans (no ordering of the step list fixes it), and a move above a question that its own
+ * condition reads breaks the forward-reference rule (`name.visibleIf = amount exists`, then `name` moved above
+ * `amount`). Reassigning questions between steps, or silently dropping a condition, would be a structural change the
+ * operator did not ask for.
  */
 export function moveFieldInDraft(
   draft: LogicDraft,
   index: number,
   direction: -1 | 1,
-): StepTransition {
-  const target = index + direction;
-  if (target < 0 || target >= draft.fields.length) return { draft, problem: null };
-  const fields = [...draft.fields];
-  const [moved] = fields.splice(index, 1);
-  if (!moved) return { draft, problem: null };
-  fields.splice(target, 0, moved);
-  const steps = orderedSteps(draft.steps, fields);
-  if (!steps) {
-    return {
-      draft,
-      problem: `Moving "${moved.key}" there would interleave the questions of two steps — move every question of a step together, or edit the step membership first.`,
-    };
-  }
-  return { draft: { ...draft, fields, steps }, problem: null };
+): TransitionResult {
+  return applyTransition(draft, (current) => {
+    const target = index + direction;
+    if (target < 0 || target >= current.fields.length) return current;
+    const fields = [...current.fields];
+    const [moved] = fields.splice(index, 1);
+    if (!moved) return current;
+    fields.splice(target, 0, moved);
+    const steps = orderedSteps(current.steps, fields);
+    if (!steps) {
+      return {
+        draft: current,
+        problem: `Moving "${moved.key}" there would interleave the questions of two steps - move every question of a step together, or edit the step membership first.`,
+      };
+    }
+    return { ...current, fields, steps };
+  });
 }
 
 /**
  * Removes a field, pruning its step membership.
  *
  * A step that loses its last question is removed too: an empty step is `invalid_step`, and keeping it would leave
- * the operator with a Save that refuses for a row they just emptied. A *logic* reference to the removed key is not
- * rewritten (that would silently change a condition) — it surfaces as a problem naming the field.
+ * the operator with a Save that refuses for a row they just emptied.
+ *
+ * **A logic reference to the removed key is refused, not rewritten.** Deleting a question that a condition, an
+ * ending or a total reads would silently change what the form decides, so the gate returns the validator's message
+ * naming the reference; the operator removes the clause first. That is a deliberate decision, stated here because
+ * the alternative (pruning every citation) is exactly the kind of silent semantic edit the RFC forbids.
  */
-export function removeFieldInDraft(draft: LogicDraft, index: number): LogicDraft {
-  const removed = draft.fields[index];
-  if (!removed) return draft;
-  const fields = draft.fields.filter((_, position) => position !== index);
-  const pruned = draft.steps
-    .map((step) => ({ ...step, fields: step.fields.filter((key) => key !== removed.key) }))
-    .filter((step) => step.fields.length > 0);
-  return { ...draft, fields, steps: orderedSteps(pruned, fields) ?? pruned };
+export function removeFieldInDraft(draft: LogicDraft, index: number): TransitionResult {
+  return applyTransition(draft, (current) => {
+    const removed = current.fields[index];
+    if (!removed) return current;
+    const fields = current.fields.filter((_, position) => position !== index);
+    const pruned = current.steps
+      .map((step) => ({ ...step, fields: step.fields.filter((key) => key !== removed.key) }))
+      .filter((step) => step.fields.length > 0);
+    return { ...current, fields, steps: orderedSteps(pruned, fields) ?? pruned };
+  });
 }
 
 /**
  * Renames a field key, rewriting every reference in the same transition.
  *
  * Steps and conditions name fields by key, so a rename that only edits `fields[]` turns every reference into
- * `unknown_field`. The references are rewritten in one place — step membership, field conditions, step conditions,
- * ending conditions and computed expressions — so the operator renames a question instead of hunting its citations.
+ * `unknown_field`. The references are rewritten in one place - step membership, field/step/ending conditions,
+ * computed expressions (**both operands of every binary operator**) and the recorded fixtures' answers and expected
+ * visible set - so the operator renames a question instead of hunting its citations.
+ *
+ * A rename onto a key that already exists is refused before anything is written: merging two questions is not a
+ * rename, and `duplicate_key` would arrive against a typo rather than an intent.
  */
 export function renameFieldKeyInDraft(
   draft: LogicDraft,
   index: number,
   nextKey: string,
-): LogicDraft {
-  const current = draft.fields[index];
-  if (!current || current.key === nextKey) return draft;
-  const from = current.key;
-  const fields = draft.fields.map((field, position) =>
-    position === index ? { ...field, key: nextKey } : field,
-  );
-  const steps = draft.steps.map((step) => ({
-    ...step,
-    fields: sortStepFields(
-      step.fields.map((key) => (key === from ? nextKey : key)),
-      fields,
-    ),
-    ...(step.visibleIf === undefined
-      ? {}
-      : { visibleIf: renameInCondition(step.visibleIf, from, nextKey) }),
-  }));
-  return {
-    ...draft,
-    fields: fields.map((field) => ({
-      ...field,
-      ...(field.visibleIf === undefined
+): TransitionResult {
+  return applyTransition(draft, (current) => {
+    const renamed = current.fields[index];
+    if (!renamed || renamed.key === nextKey) return current;
+    if (current.fields.some((field, position) => position !== index && field.key === nextKey)) {
+      return {
+        draft: current,
+        problem: `"${nextKey}" is already a question on this form - a rename cannot merge two questions.`,
+      };
+    }
+    const from = renamed.key;
+    const fields = current.fields.map((field, position) =>
+      position === index ? { ...field, key: nextKey } : field,
+    );
+    const steps = current.steps.map((step) => ({
+      ...step,
+      fields: sortStepFields(
+        step.fields.map((key) => (key === from ? nextKey : key)),
+        fields,
+      ),
+      ...(step.visibleIf === undefined
         ? {}
-        : { visibleIf: renameInCondition(field.visibleIf, from, nextKey) }),
-      ...(field.requiredIf === undefined
-        ? {}
-        : { requiredIf: renameInCondition(field.requiredIf, from, nextKey) }),
-    })),
-    steps: orderedSteps(steps, fields) ?? steps,
-    computed: draft.computed.map((entry) => ({
-      ...entry,
-      expression: renameInExpression(entry.expression, from, nextKey),
-    })),
-    endings: draft.endings.map((ending) => ({
-      ...ending,
-      ...(ending.visibleIf === undefined
-        ? {}
-        : { visibleIf: renameInCondition(ending.visibleIf, from, nextKey) }),
-    })),
-  };
+        : { visibleIf: renameInCondition(step.visibleIf, from, nextKey) }),
+    }));
+    return {
+      ...current,
+      fields: fields.map((field) => ({
+        ...field,
+        ...(field.visibleIf === undefined
+          ? {}
+          : { visibleIf: renameInCondition(field.visibleIf, from, nextKey) }),
+        ...(field.requiredIf === undefined
+          ? {}
+          : { requiredIf: renameInCondition(field.requiredIf, from, nextKey) }),
+      })),
+      steps: orderedSteps(steps, fields) ?? steps,
+      computed: current.computed.map((entry) => ({
+        ...entry,
+        expression: renameInExpression(entry.expression, from, nextKey),
+      })),
+      endings: current.endings.map((ending) => ({
+        ...ending,
+        ...(ending.visibleIf === undefined
+          ? {}
+          : { visibleIf: renameInCondition(ending.visibleIf, from, nextKey) }),
+      })),
+      logicTests: current.logicTests.map((test) => ({
+        ...test,
+        data: Object.fromEntries(
+          Object.entries(test.data).map(([key, value]) => [key === from ? nextKey : key, value]),
+        ),
+        expect: {
+          ...test.expect,
+          ...(test.expect.visible === undefined
+            ? {}
+            : { visible: test.expect.visible.map((key) => (key === from ? nextKey : key)) }),
+        },
+      })),
+    };
+  });
 }
-
 function renameInCondition(node: FormConditionDto, from: string, to: string): FormConditionDto {
   if ("all" in node) return { all: node.all.map((child) => renameInCondition(child, from, to)) };
   if ("any" in node) return { any: node.any.map((child) => renameInCondition(child, from, to)) };
@@ -797,10 +875,18 @@ function renameInExpression(
     case "add":
     case "sub":
     case "mul":
-    case "div":
+    case "div": {
+      // Both operands are expressions — the editor offers a field/nested expression on either side, so renaming
+      // only the left one leaves the right one dangling (`total = add(amount, fee)`, rename `fee`).
+      const [left, right] = argument as [FormExpressionDto, FormExpressionDto];
+      return {
+        [operator]: [renameInExpression(left, from, to), renameInExpression(right, from, to)],
+      } as FormExpressionDto;
+    }
     case "round": {
-      const pair = argument as [FormExpressionDto, unknown];
-      return { [operator]: [renameInExpression(pair[0], from, to), pair[1]] } as FormExpressionDto;
+      // `round(x, places)`: the second operand is a literal place count, not an expression.
+      const [value, places] = argument as [FormExpressionDto, number];
+      return { round: [renameInExpression(value, from, to), places] };
     }
     case "sum":
     case "min":

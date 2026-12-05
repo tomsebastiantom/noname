@@ -967,8 +967,9 @@ function EndingsSection({
           size="sm"
           variant="outline"
           onClick={() => {
-            setProblem(null);
-            onDraft(addEndingToDraft(draft));
+            const added = addEndingToDraft(draft);
+            setProblem(added.problem);
+            if (!added.problem) onDraft(added.draft);
           }}
         >
           {labels.addEnding}

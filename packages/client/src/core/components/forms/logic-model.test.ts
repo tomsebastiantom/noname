@@ -171,10 +171,10 @@ describe("the panel's click sequences produce savable drafts", () => {
   }
 
   it("adds a second ending before the default", () => {
-    const withDefault = addEndingToDraft(draftOf());
+    const withDefault = addEndingToDraft(draftOf()).draft;
     expect(withDefault.endings.map((ending) => ending.default)).toEqual([true]);
 
-    const second = addEndingToDraft(withDefault);
+    const second = addEndingToDraft(withDefault).draft;
     expect(second.endings).toHaveLength(2);
     expect(second.endings[1]?.default).toBe(true);
     expect(draftProblems(draftDefinition(second))).toEqual([]);
@@ -264,6 +264,27 @@ describe("the panel's click sequences produce savable drafts", () => {
     expect(draftProblems(draftDefinition(moved.draft))).toEqual([]);
   });
 
+  it("refuses a move above the question its own condition reads (P1-2)", () => {
+    // Valid before the move: `topic` is conditional on `name`, which is declared above it. Moving `topic` up breaks
+    // the forward-reference rule, so the gate refuses and the draft stays as it was.
+    const conditional: LogicDraft = {
+      ...twoSpans(),
+      fields: fieldList.map((field, index) =>
+        index === 1
+          ? {
+              ...field,
+              visibleIf: { all: [{ field: "name", operator: "exists" }] },
+            }
+          : field,
+      ),
+    };
+    expect(draftProblems(draftDefinition(conditional))).toEqual([]);
+    const moved = moveFieldInDraft(conditional, 1, -1);
+    expect(moved.problem).toContain("declared later");
+    expect(moved.draft).toEqual(conditional);
+    expect(draftProblems(draftDefinition(moved.draft))).toEqual([]);
+  });
+
   it("refuses a new step for a free field that straddles another step's span", () => {
     // A step may own a non-adjacent subset (`one=[name, amount]`), so a free field can sit *between* its questions.
     const straddled = draftOf({
@@ -282,14 +303,34 @@ describe("the panel's click sequences produce savable drafts", () => {
       ],
     });
     const removed = removeFieldInDraft(draft, 0);
-    expect(removed.fields.map((field) => field.key)).toEqual(["topic", "amount", "agree"]);
+    expect(removed.problem).toBeNull();
+    expect(removed.draft.fields.map((field) => field.key)).toEqual(["topic", "amount", "agree"]);
     // `one` lost its only question: keeping an empty step would be `invalid_step` for an action the operator took.
-    expect(removed.steps.map((step) => step.key)).toEqual(["two"]);
-    expect(draftProblems(draftDefinition(removed))).toEqual([]);
+    expect(removed.draft.steps.map((step) => step.key)).toEqual(["two"]);
+    expect(draftProblems(draftDefinition(removed.draft))).toEqual([]);
 
     const pruned = removeFieldInDraft(draft, 1);
-    expect(pruned.steps[1]?.fields).toEqual(["amount"]);
-    expect(draftProblems(draftDefinition(pruned))).toEqual([]);
+    expect(pruned.draft.steps[1]?.fields).toEqual(["amount"]);
+    expect(draftProblems(draftDefinition(pruned.draft))).toEqual([]);
+  });
+
+  it("refuses to remove a field that logic still reads, instead of silently pruning the reference", () => {
+    // Deleting a question a condition depends on would change what the form decides. The gate refuses and names the
+    // reference; the operator removes the clause first (a decision, not a repair).
+    const referenced: LogicDraft = {
+      ...twoSpans(),
+      fields: fieldList.map((field, index) =>
+        index === 1
+          ? {
+              ...field,
+              requiredIf: { all: [{ field: "name", operator: "exists" }] },
+            }
+          : field,
+      ),
+    };
+    const removed = removeFieldInDraft(referenced, 0);
+    expect(removed.problem).toContain("unknown field");
+    expect(removed.draft).toEqual(referenced);
   });
 
   it("rewrites every reference when a field key is renamed", () => {
@@ -297,9 +338,6 @@ describe("the panel's click sequences produce savable drafts", () => {
       fields: fieldList,
       steps: [{ key: "one", title: "One", fields: ["name", "topic"] }],
       computed: [{ key: "length", label: "Length", expression: { length: "name" } }],
-    });
-    const withCondition: LogicDraft = {
-      ...draft,
       endings: [
         {
           key: "go",
@@ -308,34 +346,91 @@ describe("the panel's click sequences produce savable drafts", () => {
         },
         { key: "thanks", title: "Thanks", default: true },
       ],
-    };
-    const renamed = renameFieldKeyInDraft(withCondition, 0, "fullName");
-    expect(renamed.fields[0]?.key).toBe("fullName");
-    expect(renamed.steps[0]?.fields).toEqual(["fullName", "topic"]);
-    expect(renamed.computed[0]?.expression).toEqual({ length: "fullName" });
-    expect(renamed.endings[0]?.visibleIf).toEqual({
+      logicTests: [
+        {
+          name: "answered",
+          data: { name: "Ada" },
+          expect: {
+            visible: ["name", "topic", "amount", "agree"],
+            ending: "go",
+          },
+        },
+      ],
+    });
+    const renamed = renameFieldKeyInDraft(draft, 0, "fullName");
+    expect(renamed.problem).toBeNull();
+    const next = renamed.draft;
+    expect(next.fields[0]?.key).toBe("fullName");
+    expect(next.steps[0]?.fields).toEqual(["fullName", "topic"]);
+    expect(next.computed[0]?.expression).toEqual({ length: "fullName" });
+    expect(next.endings[0]?.visibleIf).toEqual({
       all: [{ field: "fullName", operator: "exists" }],
     });
-    expect(draftProblems(draftDefinition(renamed))).toEqual([]);
+    // The recorded fixture follows the key in both its answers and its expectation, so it does not become stale.
+    expect(next.logicTests[0]?.data).toEqual({ fullName: "Ada" });
+    expect(next.logicTests[0]?.expect.visible).toEqual(["fullName", "topic", "amount", "agree"]);
+    expect(draftProblems(draftDefinition(next))).toEqual([]);
   });
 
-  it("holds the invariant: from a valid multi-field draft, every action yields a valid draft or a refusal", () => {
-    // The property the builder exists for. Each entry is one click; the accepted path must be savable, the refused
-    // path must explain itself and leave the draft untouched.
-    const start = twoSpans();
+  it("rewrites both operands of a binary computed expression on rename (P1-1)", () => {
+    // The editor offers a field operand on either side of every binary operator; renaming only the left one leaves
+    // the right one dangling and the draft invalid.
+    for (const operator of ["add", "sub", "mul", "div"] as const) {
+      const draft: LogicDraft = {
+        ...draftOf({
+          computed: [
+            {
+              key: "total",
+              label: "Total",
+              expression: { [operator]: [{ field: "name" }, { field: "topic" }] } as never,
+            },
+          ],
+        }),
+      };
+      const renamed = renameFieldKeyInDraft(draft, 1, "subject");
+      expect({ operator, problem: renamed.problem }).toEqual({ operator, problem: null });
+      expect({ operator, expression: renamed.draft.computed[0]?.expression }).toEqual({
+        operator,
+        expression: { [operator]: [{ field: "name" }, { field: "subject" }] },
+      });
+      expect(draftProblems(draftDefinition(renamed.draft))).toEqual([]);
+    }
+  });
+
+  it("refuses a rename onto an existing key", () => {
+    const renamed = renameFieldKeyInDraft(twoSpans(), 0, "topic");
+    expect(renamed.problem).toContain("already a question");
+    expect(renamed.draft).toEqual(twoSpans());
+  });
+
+  it("holds the invariant: from a valid draft, every action yields a valid draft or a refusal", () => {
+    // The property the builder exists for, on a fixture that carries every construct the gate must judge: a
+    // condition, a computed value, however many steps, a recorded fixture and two endings. Each entry is one click;
+    // the accepted path must be savable, the refused path must explain itself and leave the draft untouched.
+    const start: LogicDraft = {
+      ...twoSpans(),
+      computed: [{ key: "total", label: "Total", expression: { add: [{ field: "name" }, 1] } }],
+      endings: [
+        {
+          key: "go",
+          title: "Go",
+          visibleIf: { all: [{ field: "topic", operator: "exists" }] },
+        },
+        { key: "thanks", title: "Thanks", default: true },
+      ],
+      // Recorded from the definition itself, so the fixture describes what the form actually does and the gate can
+      // treat a stale expectation as the invalid draft it is.
+      logicTests: [],
+    };
+    start.logicTests = [recordExpectation(start, "start", { name: "Ada" })];
+    expect(draftProblems(draftDefinition(start))).toEqual([]);
     const actions: { name: string; run: () => { draft: LogicDraft; problem: string | null } }[] = [
       { name: "add step", run: () => addStepToDraft(start) },
       { name: "move down", run: () => moveFieldInDraft(start, 1, 1) },
       { name: "move up", run: () => moveFieldInDraft(start, 3, -1) },
-      {
-        name: "remove field",
-        run: () => ({ draft: removeFieldInDraft(start, 1), problem: null }),
-      },
-      {
-        name: "rename field",
-        run: () => ({ draft: renameFieldKeyInDraft(start, 0, "fullName"), problem: null }),
-      },
-      { name: "add ending", run: () => ({ draft: addEndingToDraft(start), problem: null }) },
+      { name: "remove field", run: () => removeFieldInDraft(start, 3) },
+      { name: "rename field", run: () => renameFieldKeyInDraft(start, 0, "fullName") },
+      { name: "add ending", run: () => addEndingToDraft(start) },
     ];
     for (const action of actions) {
       const result = action.run();
@@ -347,10 +442,7 @@ describe("the panel's click sequences produce savable drafts", () => {
         continue;
       }
       expect({ name: action.name, problems: draftProblems(draftDefinition(result.draft)) }).toEqual(
-        {
-          name: action.name,
-          problems: [],
-        },
+        { name: action.name, problems: [] },
       );
     }
   });
