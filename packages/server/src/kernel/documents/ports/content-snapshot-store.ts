@@ -41,4 +41,13 @@ export interface ContentSnapshotStore {
     snapshotId: string,
     refs: ReadonlyArray<{ type: string; key: string; segment: string }>,
   ): Promise<DocumentDTO[]>;
+  /**
+   * Every preview row published into one snapshot, **ordered by id**.
+   *
+   * The preview fingerprint needs a total order: a paged, unordered read lets a page boundary shift between
+   * calls while a republish updates rows in place, which can skip a row and leave a changed changeset
+   * looking unchanged. Ordered by `id` (a stable primary key) the same row set always produces the same
+   * hash, and the read is snapshot-scoped instead of filtering the org's rows in memory.
+   */
+  listSnapshotDocuments(orgId: string, snapshotId: string): Promise<DocumentDTO[]>;
 }

@@ -1,6 +1,14 @@
+import { createPreviewCommentService, type PreviewCommentStore } from "./comments";
+import { createReviewShareService, type PreviewShareStore } from "./shares";
+import { createPreviewTraceService, type PreviewTraceService } from "./trace";
+
 export {
   CHANGESET_NOTE_PAGE,
+  commentAuthorLabel,
   createPreviewCommentService,
+  elementPathOf,
+  type LayoutSpec,
+  layoutSpecOf,
   type NewPreviewComment,
   type PreviewCommentAuthor,
   type PreviewCommentDocuments,
@@ -15,17 +23,22 @@ export {
 } from "./http/routes";
 export {
   createReviewShareService,
+  FINGERPRINT_ROW_CAP,
+  governingEntry,
   type PreviewShareStore,
   parseReviewShareRecord,
   REVIEW_SHARE_DOCUMENT_TYPE,
   type ReviewApprovalVerdict,
   type ReviewShareRecord,
   type ReviewShareService,
+  type ReviewShareSnapshot,
   type ReviewShareStatus,
   type ReviewShareTraceEntry,
   reviewShareRecordSchema,
   reviewShareStateOf,
+  type SnapshotRevision,
   snapshotFingerprint,
+  snapshotRevision,
 } from "./shares";
 export {
   openReviewShare,
@@ -41,6 +54,28 @@ export {
   verifyReviewShare,
 } from "./token";
 export { createPreviewTraceService, type PreviewTraceService } from "./trace";
+
+/**
+ * The promotion guard, built once by the composition root.
+ *
+ * The promote route needs the decision trace and the audit sink; both are composed from the documents
+ * storage and the comment store, so this factory exists to keep `bootstrap.ts` at one import and one line.
+ * It is the same service the preview routes build internally (stateless: both instances read the same rows,
+ * which is what makes the guard and the editor's trace agree).
+ */
+export function createPreviewTrace(deps: {
+  documents: PreviewShareStore;
+  commentStore: PreviewCommentStore;
+  now?: () => number;
+}): PreviewTraceService {
+  const options = deps.now ? { now: deps.now } : {};
+  const shares = createReviewShareService(deps.documents, options);
+  const comments = createPreviewCommentService(
+    { comments: deps.commentStore, documents: deps.documents },
+    options,
+  );
+  return createPreviewTraceService({ documents: deps.documents, shares, comments }, options);
+}
 export {
   canonicalAudienceKey,
   canonicalLocale,

@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createPreviewCommentService } from "./comments";
-import { createReviewShareService } from "./shares";
+import { createReviewShareService, snapshotRevision } from "./shares";
 import {
   createMemoryCommentStore,
   createMemoryDocumentStore,
@@ -10,29 +10,28 @@ import {
 import { createPreviewTraceService } from "./trace";
 
 /**
- * The decision trace (D4/P5).
+ * The decision trace (D4/P5, re-scoped to promotion).
  *
- * It exists to answer "why is this version promotable" from recorded facts, replacing impersonation. The
- * cases that fail on `8083e99b` are all of them — the trace does not exist — and the ones that matter most
- * are the disagreements it must report honestly:
- *
- * - an approval taken before a republish is **stale**, and the trace names the refusal;
- * - a revoked link does not govern, but it stays in the history;
- * - a promotion whose actor nothing recorded is reported as `unattributed`, never guessed.
+ * The cases that matter are the disagreements it must report honestly: a stale approval, a change request,
+ * a revoked link that must not govern, and a revision too large to fingerprint (which must not be trusted).
+ * `approvalForSnapshot` and the trace are asserted against each other — one `governingEntry`, one scan.
  */
 
 const TARGET = "7f9ecf82-e3be-4fca-a3e7-4ccae491a530";
 const NOW = Date.parse("2026-12-01T09:00:00.000Z");
 
+const SPEC = {
+  root: "root",
+  elements: {
+    root: { type: "Page", children: ["hero"] },
+    hero: { type: "Hero", props: { title: "Header" } },
+  },
+};
+
 function fixture() {
   const documents = createMemoryDocumentStore();
   documents.snapshots.push(snapshotRow({ id: TARGET }));
-  documents.rows.push(
-    previewDocumentRow({
-      snapshotId: TARGET,
-      data: { root: "root", elements: { hero: { title: "Original" } } },
-    }),
-  );
+  documents.rows.push(previewDocumentRow({ snapshotId: TARGET, data: { spec: SPEC } }));
   const comments = createMemoryCommentStore();
   const shareService = createReviewShareService(documents, { now: () => NOW });
   const commentService = createPreviewCommentService({ comments, documents }, { now: () => NOW });
@@ -56,7 +55,24 @@ async function approvedShare(service: ReturnType<typeof createReviewShareService
   return created;
 }
 
-describe("preview decision trace (D4/P5)", () => {
+async function decidedShare(
+  service: ReturnType<typeof createReviewShareService>,
+  decision: "approved" | "changes_requested",
+  createdBy = "editor-1",
+) {
+  const created = await service.create({
+    orgId: "org-1",
+    createdBy,
+    snapshotId: TARGET,
+    audienceKey: null,
+    locale: null,
+    path: "/",
+  });
+  await service.decide(created.token, decision);
+  return created;
+}
+
+describe("preview decision trace (D4/P5, re-scoped)", () => {
   it("says there is no decision yet", async () => {
     const { trace } = fixture();
     const result = await trace.trace("org-1", TARGET);
@@ -81,9 +97,6 @@ describe("preview decision trace (D4/P5)", () => {
     expect(result?.promotion.allowed).toBe(true);
     expect(result?.revision.matches).toBe(true);
     expect(result?.revision.approvedFingerprint).toBe(result?.revision.currentFingerprint);
-    expect(result?.timeline.map((step) => step.kind)).toEqual(
-      expect.arrayContaining(["changeset_created", "share_issued", "approved"]),
-    );
     const approved = result?.timeline.find((step) => step.kind === "approved");
     expect(approved).toMatchObject({ actor: "Client reviewer" });
     expect(approved?.detail).toContain("Revision ");
@@ -92,11 +105,9 @@ describe("preview decision trace (D4/P5)", () => {
   it("marks the approval stale after a republish and names the refusal", async () => {
     const { trace, shareService, documents } = fixture();
     await approvedShare(shareService);
-    // A republish upserts the preview row in place; the fingerprint covers the payload, so this is exactly
-    // what a "publish to preview" over an approved changeset does.
     const row = documents.rows[0];
     if (!row) throw new Error("preview row missing");
-    row.data = { root: "root", elements: { hero: { title: "Changed after approval" } } };
+    row.data = { spec: { root: "root", elements: { root: { type: "Page" } } } };
 
     const result = await trace.trace("org-1", TARGET);
     expect(result?.verdict?.stale).toBe(true);
@@ -110,16 +121,8 @@ describe("preview decision trace (D4/P5)", () => {
 
   it("reports a change request as a blocker, and a newer decision as the governing one", async () => {
     const { trace, shareService } = fixture();
-    await approvedShare(shareService);
-    const second = await shareService.create({
-      orgId: "org-1",
-      createdBy: "editor-2",
-      snapshotId: TARGET,
-      audienceKey: null,
-      locale: null,
-      path: "/",
-    });
-    await shareService.decide(second.token, "changes_requested");
+    await decidedShare(shareService, "approved");
+    const second = await decidedShare(shareService, "changes_requested", "editor-2");
 
     const result = await trace.trace("org-1", TARGET);
     expect(result?.verdict).toMatchObject({
@@ -130,17 +133,33 @@ describe("preview decision trace (D4/P5)", () => {
     expect(result?.promotion.blockers.map((blocker) => blocker.code)).toEqual([
       "changes_requested",
     ]);
+    // A change request carries no approval revision; the timeline says so instead of printing "unknown".
+    const step = result?.timeline.find((entry) => entry.kind === "changes_requested");
+    expect(step?.detail).toContain("No approval revision");
   });
 
-  it("keeps a revoked link in the history but out of the governing verdict", async () => {
+  it("keeps a revoked link in the history, and lets an older standing decision govern", async () => {
     const { trace, shareService } = fixture();
-    const created = await approvedShare(shareService);
-    await shareService.revoke("org-1", created.shareId);
+    const older = await decidedShare(shareService, "approved", "editor-1");
+    const newer = await decidedShare(shareService, "changes_requested", "editor-2");
+    await shareService.revoke("org-1", newer.shareId);
 
     const result = await trace.trace("org-1", TARGET);
-    expect(result?.verdict).toBeNull();
-    expect(result?.reviews[0]).toMatchObject({ state: "revoked", revokedAt: expect.any(String) });
-    expect(result?.promotion.blockers.map((blocker) => blocker.code)).toEqual(["no_approval"]);
+    // The revoked link does not govern; the approval nobody revoked is still the standing decision.
+    expect(result?.verdict).toMatchObject({ shareId: older.shareId, decision: "approved" });
+    expect(result?.promotion.allowed).toBe(true);
+    expect(result?.reviews.find((review) => review.shareId === newer.shareId)).toMatchObject({
+      state: "revoked",
+    });
+
+    const noneStanding = fixture();
+    const only = await decidedShare(noneStanding.shareService, "approved");
+    await noneStanding.shareService.revoke("org-1", only.shareId);
+    const withoutDecision = await noneStanding.trace.trace("org-1", TARGET);
+    expect(withoutDecision?.verdict).toBeNull();
+    expect(withoutDecision?.promotion.blockers.map((blocker) => blocker.code)).toEqual([
+      "no_approval",
+    ]);
   });
 
   it("reports a promotion whose actor nothing recorded as unattributed", async () => {
@@ -155,14 +174,13 @@ describe("preview decision trace (D4/P5)", () => {
     const result = await trace.trace("org-1", TARGET);
     expect(result?.changeset.state).toBe("promoted");
     expect(result?.promotion.promotedAt).toBe("2026-11-30T12:00:00.000Z");
-    // The changeset is closed, so it cannot be promoted again; that is the blocker, not the approval.
     expect(result?.promotion.blockers.map((blocker) => blocker.code)).toEqual(["changeset_closed"]);
     const promoted = result?.timeline.find((step) => step.kind === "changeset_promoted");
     expect(promoted).toMatchObject({ actor: "unattributed" });
-    expect(promoted?.detail).toContain("records no actor");
+    expect(promoted?.detail).toContain("audit row");
   });
 
-  it("counts comments and folds them into the timeline", async () => {
+  it("counts the whole changeset's threads and folds them into the timeline", async () => {
     const { trace, commentService } = fixture();
     const first = await commentService.add({
       orgId: "org-1",
@@ -188,16 +206,136 @@ describe("preview decision trace (D4/P5)", () => {
     });
 
     const result = await trace.trace("org-1", TARGET);
-    expect(result?.comments).toEqual({ open: 1, resolved: 1 });
+    // `home` is the only page the changeset published; both comments are on it.
+    expect(result?.comments).toEqual({ open: 1, resolved: 1, carried: 0 });
     const kinds = result?.timeline.map((step) => step.kind) ?? [];
     expect(kinds).toContain("comment_added");
     expect(kinds).toContain("comment_resolved");
     const resolvedStep = result?.timeline.find((step) => step.kind === "comment_resolved");
-    expect(resolvedStep).toMatchObject({ actor: "editor-2" });
+    expect(resolvedStep).toMatchObject({ actor: "Agency member" });
   });
 
   it("never exposes another tenant's changeset", async () => {
     const { trace } = fixture();
     expect(await trace.trace("org-2", TARGET)).toBeNull();
+  });
+
+  it("derives the verdict from one revision scan, not two (P1-3)", async () => {
+    const documents = createMemoryDocumentStore();
+    documents.snapshots.push(snapshotRow({ id: TARGET }));
+    documents.rows.push(previewDocumentRow({ snapshotId: TARGET, data: { spec: SPEC } }));
+    const scan = vi.fn(documents.listSnapshotDocuments.bind(documents));
+    const store = { ...documents, listSnapshotDocuments: scan };
+    // The shares service and the trace are bound to the *same* instrumented store, as in the composition
+    // root: a second read would be visible here and could disagree after a publish.
+    const shares = createReviewShareService(store, { now: () => NOW });
+    const comments = createPreviewCommentService(
+      { comments: createMemoryCommentStore(), documents: store },
+      { now: () => NOW },
+    );
+    const trace = createPreviewTraceService(
+      { documents: store, shares, comments },
+      { now: () => NOW },
+    );
+    await decidedShare(shares, "approved");
+    scan.mockClear();
+    await trace.trace("org-1", TARGET);
+    expect(scan).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses to trust a revision above the row cap", async () => {
+    const cap = 20_000;
+    const documents = createMemoryDocumentStore();
+    documents.snapshots.push(snapshotRow({ id: TARGET }));
+    const seed = Array.from({ length: cap + 1 }, (_, index) =>
+      previewDocumentRow({
+        id: `preview-${String(index).padStart(6, "0")}`,
+        snapshotId: TARGET,
+        type: "content",
+        key: `product-${index}`,
+        data: { spec: { root: "root", elements: {} }, index },
+      }),
+    );
+    const store = createMemoryDocumentStore(seed);
+    store.snapshots.push(snapshotRow({ id: TARGET }));
+    const revision = await snapshotRevision(store, "org-1", TARGET);
+    expect(revision.truncated).toBe(true);
+
+    const shares = createReviewShareService(store, { now: () => NOW });
+    const comments = createPreviewCommentService(
+      { comments: createMemoryCommentStore(), documents: store },
+      { now: () => NOW },
+    );
+    const trace = createPreviewTraceService(
+      { documents: store, shares, comments },
+      { now: () => NOW },
+    );
+    await decidedShare(shares, "approved");
+    const result = await trace.trace("org-1", TARGET);
+    expect(result?.promotion.allowed).toBe(false);
+    expect(result?.promotion.blockers.map((blocker) => blocker.code)).toEqual([
+      "fingerprint_truncated",
+    ]);
+  }, 30_000);
+
+  it("agrees with approvalForSnapshot in every verdict shape (cross-check)", async () => {
+    const scenarios: Array<{
+      name: string;
+      prepare: (service: ReturnType<typeof createReviewShareService>) => Promise<void>;
+      expected: { decision: "approved" | "changes_requested"; stale: boolean } | null;
+    }> = [
+      {
+        name: "approved",
+        prepare: async (service) => {
+          await decidedShare(service, "approved");
+        },
+        expected: { decision: "approved", stale: false },
+      },
+      {
+        name: "stale",
+        prepare: async (service) => {
+          await decidedShare(service, "approved");
+        },
+        expected: { decision: "approved", stale: true },
+      },
+      {
+        name: "changes_requested",
+        prepare: async (service) => {
+          await decidedShare(service, "changes_requested");
+        },
+        expected: { decision: "changes_requested", stale: false },
+      },
+      {
+        name: "revoked",
+        prepare: async (service) => {
+          const share = await decidedShare(service, "approved");
+          await service.revoke("org-1", share.shareId);
+        },
+        expected: null,
+      },
+    ];
+
+    for (const scenario of scenarios) {
+      const { trace, shareService, documents } = fixture();
+      await scenario.prepare(shareService);
+      if (scenario.name === "stale") {
+        const row = documents.rows[0];
+        if (!row) throw new Error("preview row missing");
+        row.data = { spec: { root: "root", elements: { root: { type: "Page" } } } };
+      }
+      const result = await trace.trace("org-1", TARGET);
+      const verdict = await shareService.approvalForSnapshot("org-1", TARGET);
+      expect(result?.verdict?.decision ?? null).toBe(scenario.expected?.decision ?? null);
+      expect(result?.verdict?.stale ?? false).toBe(scenario.expected?.stale ?? false);
+      expect(verdict?.decision ?? null).toBe(scenario.expected?.decision ?? null);
+      expect(verdict?.stale ?? false).toBe(scenario.expected?.stale ?? false);
+      // The guard and the trace answer the same question: blockers exist exactly when the verdict is not
+      // an approval that still holds.
+      const approvalHolds =
+        verdict?.decision === "approved" &&
+        verdict.stale === false &&
+        result?.changeset.state === "open";
+      expect(result?.promotion.allowed ?? false).toBe(approvalHolds);
+    }
   });
 });

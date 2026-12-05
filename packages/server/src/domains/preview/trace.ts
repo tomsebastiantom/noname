@@ -6,42 +6,46 @@ import type {
 } from "@noname/contracts/edge";
 import type { PreviewCommentService } from "./comments";
 import {
+  governingEntry,
   type PreviewShareStore,
-  type ReviewShareTraceEntry,
+  type ReviewShareSnapshot,
   reviewShareStateOf,
-  snapshotFingerprint,
 } from "./shares";
 
 /**
- * The decision trace (PREVIEW-IMPLEMENTATION-PLAN P5, replacing impersonation).
+ * The decision trace (PREVIEW-IMPLEMENTATION-PLAN P5, re-scoped — see §Re-scope in
+ * `docs/2026-12-05/L11-COMMENTS-AND-DECISION-TRACE.md`).
  *
  * **Why derived, and not a new log.** Every fact this answers with already exists durably: the changeset
  * row (who published it, when, its state), the `review_share` rows (who issued the link, what the reviewer
- * decided, at which canonical fingerprint, whether it was revoked), and the comments. A separate decision
- * log would be a second source of truth that can disagree with those rows — and the disagreement would be
- * discovered exactly when it matters, at promotion. Deriving means the trace cannot drift from the guard:
- * `stale` here is the same `snapshotFingerprint` comparison `approvalForSnapshot` makes.
+ * decided, at which revision, whether it was revoked), and the comments. A separate decision log would be a
+ * second source of truth that can disagree with those rows — and the disagreement would be discovered
+ * exactly when it matters, at promotion.
  *
- * **What it is not.** It is not an identity switch: it reads no token, holds no session, and renders
- * nothing as another user. That is the point of replacing impersonation — the question "why did this
- * version get promoted" is answered from recorded facts, never by becoming the person who promoted it.
+ * **One scan, one revision.** `listForSnapshot` returns the shares *and* the revision they were judged
+ * against, so the verdict, `stale`, the fingerprints and the promotion blockers cannot come from two reads
+ * that a publish could separate. `governingEntry` is shared with `approvalForSnapshot`: a second copy of
+ * "newest non-revoked decided share" is how the guard and the trace start disagreeing.
  *
- * **The one fact nothing records.** The promote route
- * (`domains/documents/http/routes/snapshots.ts`) writes no audit row and no actor, so a promotion is
- * reported with `actor: "unattributed"` rather than guessed. That gap is reported to the integrator with a
- * wiring request; the trace shows the gap honestly instead of inventing a name.
+ * **The one fact nothing records.** The promote handler now writes an audit row (the guard's wiring), but a
+ * deployment that has not mounted it still promotes with no actor. That case is reported as
+ * `actor: "unattributed"` rather than guessed: a trace that invents a name is not evidence.
  */
 
 export type PreviewTraceDeps = {
-  documents: Pick<PreviewShareStore, "getSnapshot" | "listDocuments">;
+  documents: Pick<PreviewShareStore, "getSnapshot" | "listSnapshotDocuments">;
   shares: {
-    listForSnapshot(orgId: string, snapshotId: string): Promise<ReviewShareTraceEntry[]>;
+    listForSnapshot(orgId: string, snapshotId: string): Promise<ReviewShareSnapshot>;
   };
   comments: Pick<PreviewCommentService, "counts" | "steps">;
 };
 
 /** The reviewer is the person behind a share link; the row records the issuer, not the viewer. */
 const REVIEWER_LABEL = "Client reviewer";
+/** A member's name is not in this domain's data; the role is the honest label (see `comments.ts`). */
+const MEMBER_LABEL = "Agency member";
+/** No row records who revoked a link or promoted a changeset yet; say so instead of inventing one. */
+const UNATTRIBUTED_LABEL = "unattributed";
 
 export function createPreviewTraceService(
   deps: PreviewTraceDeps,
@@ -49,7 +53,7 @@ export function createPreviewTraceService(
 ) {
   const now = options.now ?? Date.now;
 
-  function reviewOf(entry: ReviewShareTraceEntry): PreviewTraceReview {
+  function reviewOf(entry: ReviewShareSnapshot["entries"][number]): PreviewTraceReview {
     return {
       shareId: entry.row.key,
       state: reviewShareStateOf(entry.record, now()),
@@ -65,12 +69,13 @@ export function createPreviewTraceService(
     };
   }
 
-  function reviewSteps(entry: ReviewShareTraceEntry): PreviewTraceStep[] {
+  function reviewSteps(entry: ReviewShareSnapshot["entries"][number]): PreviewTraceStep[] {
     const steps: PreviewTraceStep[] = [
       {
         at: entry.record.createdAt,
         kind: "share_issued",
-        actor: entry.record.createdBy,
+        // The issuer is a member id; the timeline names the role (the id stays machine-readable on the review).
+        actor: MEMBER_LABEL,
         detail: `Review link for ${entry.record.path}`,
       },
     ];
@@ -90,21 +95,25 @@ export function createPreviewTraceService(
         actor: REVIEWER_LABEL,
         detail: fingerprint
           ? `Revision ${fingerprint.slice(0, 12)}${entry.stale ? " — no longer the published changeset" : ""}`
-          : null,
+          : "No approval revision: the reviewer asked for changes.",
       });
     }
     if (entry.record.revokedAt) {
       steps.push({
         at: entry.record.revokedAt,
         kind: "share_revoked",
-        actor: "Agency member",
-        detail: `Link ${entry.row.key.slice(0, 8)} revoked`,
+        actor: UNATTRIBUTED_LABEL,
+        detail: `Link ${entry.row.key.slice(0, 8)} revoked; the revoking member is not recorded.`,
       });
     }
     return steps;
   }
 
-  function blockersOf(entry: ReviewShareTraceEntry | null, state: string): PreviewTraceBlocker[] {
+  function blockersOf(
+    entry: ReviewShareSnapshot["entries"][number] | null,
+    state: string,
+    truncated: boolean,
+  ): PreviewTraceBlocker[] {
     const blockers: PreviewTraceBlocker[] = [];
     if (state !== "open") {
       blockers.push({
@@ -112,7 +121,14 @@ export function createPreviewTraceService(
         message: `This changeset is ${state}; it cannot be promoted again.`,
       });
     }
-    if (!entry) {
+    // A truncated revision means the hash cannot cover every row: freshness is unverifiable, not proven.
+    if (truncated) {
+      blockers.push({
+        code: "fingerprint_truncated",
+        message:
+          "This changeset is larger than the revision cap, so its approval cannot be verified against every document.",
+      });
+    } else if (!entry) {
       blockers.push({
         code: "no_approval",
         message: "No reviewer has decided on this changeset yet.",
@@ -142,18 +158,11 @@ export function createPreviewTraceService(
       const snapshot = await deps.documents.getSnapshot(orgId, snapshotId);
       if (!snapshot) return null;
 
-      const entries = await deps.shares.listForSnapshot(orgId, snapshotId);
-      // Same hash the promote guard compares against; read once per trace rather than per share.
-      const currentFingerprint = await snapshotFingerprint(deps.documents, orgId, snapshotId);
-      // Revoked links do not govern: the agency took the credential back. An expired one still does —
-      // expiry ends the reviewer's access, not the review.
-      const governing =
-        entries.find(
-          (entry) => entry.record.revokedAt === null && entry.record.decision !== null,
-        ) ?? null;
-
-      const blockers = blockersOf(governing, snapshot.state);
-      const commentCounts = await deps.comments.counts(orgId, snapshotId);
+      // One scan: shares, staleness and the revision they were judged against.
+      const { entries, revision } = await deps.shares.listForSnapshot(orgId, snapshotId);
+      const governing = governingEntry(entries);
+      const blockers = blockersOf(governing, snapshot.state, revision.truncated);
+      const commentCounts = await deps.comments.counts(orgId, snapshotId, revision.pageKeys);
 
       const commentSteps = await deps.comments.steps(orgId, snapshotId);
       const promotionSteps: PreviewTraceStep[] = snapshot.promotedAt
@@ -161,9 +170,9 @@ export function createPreviewTraceService(
             {
               at: snapshot.promotedAt.toISOString(),
               kind: "changeset_promoted",
-              actor: "unattributed",
+              actor: UNATTRIBUTED_LABEL,
               detail:
-                "Promoted to live. The promote route records no actor, so the trace reports the gap instead of guessing.",
+                "Promoted to live. The promote audit row names the actor when the guard is mounted; without it the trace reports the gap.",
             },
           ]
         : [];
@@ -172,7 +181,7 @@ export function createPreviewTraceService(
         {
           at: snapshot.createdAt.toISOString(),
           kind: "changeset_created",
-          actor: snapshot.createdBy,
+          actor: MEMBER_LABEL,
           detail: snapshot.label,
         },
       ];
@@ -195,9 +204,9 @@ export function createPreviewTraceService(
         },
         revision: {
           approvedFingerprint,
-          currentFingerprint,
+          currentFingerprint: revision.fingerprint,
           // No approval means nothing matches: "matches" is a statement about an approval that exists.
-          matches: approvedFingerprint !== null && approvedFingerprint === currentFingerprint,
+          matches: approvedFingerprint !== null && approvedFingerprint === revision.fingerprint,
         },
         verdict: governing
           ? {

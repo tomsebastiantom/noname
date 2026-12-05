@@ -260,6 +260,16 @@ cannot resolve or delete.
 **Acceptance:** for a seeded user it explains the resolution without rendering as them; it never exposes another
 tenant's data.
 
+> **Re-scoped 2026-12-05 (recorded, not silently substituted).** The trace that shipped (D4, `lane/L11`) is a
+> **promotion decision trace**: `trace(org, changeset)` explaining *why a version is (or is not) promotable* —
+> governing reviewer verdict, the revision it was approved at versus the current one, `stale`, the refusal
+> blockers, and the readable history — read from the changeset, its shares and its comments. It does **not**
+> answer the resolution question above: audience match, experience variant, flag values and their sources,
+> granted capabilities and dropped components are not part of it. That work remains open as the original P5;
+> it needs the edge/audiences/flags/capabilities read models, none of which are preview-domain data. The
+> decision and its alternatives are in
+> [L11-COMMENTS-AND-DECISION-TRACE](../2026-12-05/L11-COMMENTS-AND-DECISION-TRACE.md) §3 D4 and §7.
+
 ### P6 — later, only on demand
 
 Agent proposals (`content:suggest` → validated patch → agency accept), batch review (a set of pages → one promote),

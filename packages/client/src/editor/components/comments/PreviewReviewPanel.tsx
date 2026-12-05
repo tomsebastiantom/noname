@@ -8,6 +8,7 @@ import {
   groupComments,
   shortRevision,
   traceBlockers,
+  traceCommentSummary,
   traceHeadline,
   traceRevisionLabel,
   traceStepLabel,
@@ -18,18 +19,23 @@ import {
  *
  * Presentational on purpose — every fact is a prop, and the fetch/mutation state lives in
  * `usePreviewReview`. That is what lets `renderToStaticMarkup` test the shipped markup in the node test
- * environment (the repo's existing pattern for a component with a guard worth pinning), and it keeps the
- * two questions apart: "what does a thread look like" is a rendering decision, "when do we refetch" is not.
+ * environment, and it keeps the two questions apart: "what does a thread look like" is a rendering
+ * decision, "when do we refetch" is not.
  *
- * Comments are anchored to the **selected element** when there is one: the panel is where the editor is,
- * so "comment on what I am looking at" is the default rather than a picker. With nothing selected it
- * writes a whole-version note, which is also what a reviewer's note is.
+ * The two counts are labelled because they answer different questions: the toggle row counts **this page**
+ * (including its changeset notes), while the trace counts **the whole changeset** (every page it published,
+ * including threads carried from earlier versions). Two numbers with one label is how a reader concludes
+ * the product is wrong.
  */
 
-export type ReviewAnchor = { elementId: string | null; elementPath: string | null };
+export type ReviewAnchor = { elementId: string | null };
 
 export type PreviewReviewPanelProps = {
   snapshotId: string | null;
+  /** The layout template the panel is showing; part of the comment's anchor. */
+  pageKey: string;
+  /** The locale the page is being edited in; recorded with a new comment (and shown on the thread). */
+  locale: string | null;
   /** The element currently selected in the canvas; the anchor for a new comment. */
   selectedElementId: string | null;
   comments: readonly PreviewCommentDto[];
@@ -54,6 +60,7 @@ const STATE_TONE: Record<ReturnType<typeof commentState>, string> = {
 export function PreviewReviewPanel(props: PreviewReviewPanelProps) {
   const {
     snapshotId,
+    locale,
     selectedElementId,
     comments,
     trace,
@@ -88,7 +95,7 @@ export function PreviewReviewPanel(props: PreviewReviewPanelProps) {
         </button>
         <span className="text-muted-foreground">
           {counts.open} open · {counts.resolved} resolved
-          {counts.orphaned > 0 ? ` · ${counts.orphaned} orphaned` : ""}
+          {counts.orphaned > 0 ? ` · ${counts.orphaned} orphaned` : ""} on this page
         </span>
         {trace ? <span className="text-muted-foreground">{traceHeadline(trace)}</span> : null}
         <button
@@ -124,6 +131,7 @@ export function PreviewReviewPanel(props: PreviewReviewPanelProps) {
               <div className="grid gap-1">
                 <label className="text-muted-foreground" htmlFor="preview-review-comment">
                   Comment on {anchorLabel}
+                  {locale ? ` (${locale})` : ""}
                 </label>
                 <textarea
                   id="preview-review-comment"
@@ -138,10 +146,7 @@ export function PreviewReviewPanel(props: PreviewReviewPanelProps) {
                   className="w-fit rounded-md border border-border bg-background px-2.5 py-1 font-medium hover:bg-muted disabled:opacity-50"
                   disabled={busy || draft.trim().length === 0}
                   onClick={() => {
-                    onAdd(draft, {
-                      elementId: selectedElementId,
-                      elementPath: null,
-                    });
+                    onAdd(draft, { elementId: selectedElementId });
                     setDraft("");
                   }}
                 >
@@ -166,6 +171,7 @@ export function PreviewReviewPanel(props: PreviewReviewPanelProps) {
                             <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
                               <span>{commentAuthorLabel(comment)}</span>
                               <span>{formatTraceTime(comment.createdAt)}</span>
+                              {comment.locale ? <span>{comment.locale}</span> : null}
                               <span className={STATE_TONE[state]}>{state}</span>
                               {comment.carriedFromSnapshotId ? (
                                 <span title="Written against an earlier changeset">
@@ -175,12 +181,9 @@ export function PreviewReviewPanel(props: PreviewReviewPanelProps) {
                               <button
                                 type="button"
                                 className="ml-auto rounded-md px-1.5 py-0.5 hover:text-foreground disabled:opacity-50"
-                                disabled={busy || state === "orphaned"}
-                                title={
-                                  state === "orphaned"
-                                    ? "The section this comment was written about is gone"
-                                    : undefined
-                                }
+                                disabled={busy}
+                                // Resolution records a state, not a location: an orphaned thread can be
+                                // closed rather than staying open forever.
                                 onClick={() => onResolve(comment, !comment.resolvedAt)}
                               >
                                 {comment.resolvedAt ? "Reopen" : "Resolve"}
@@ -202,7 +205,7 @@ export function PreviewReviewPanel(props: PreviewReviewPanelProps) {
                     <p className="text-foreground">{traceHeadline(trace)}</p>
                     <p className="text-muted-foreground">{traceRevisionLabel(trace)}</p>
                     <p className="text-muted-foreground">
-                      {trace.comments.open} open comment(s) · {trace.comments.resolved} resolved
+                      On this version: {traceCommentSummary(trace)}
                     </p>
                     {traceBlockers(trace).length > 0 ? (
                       <ul className="list-disc pl-4 text-destructive">
@@ -220,7 +223,7 @@ export function PreviewReviewPanel(props: PreviewReviewPanelProps) {
                         <li key={`${step.at}-${step.kind}-${step.actor}`}>
                           <span className="text-foreground">{traceStepLabel(step)}</span>{" "}
                           {formatTraceTime(step.at)} · {step.actor}
-                          {step.kind === "approved" || step.kind === "changes_requested" ? (
+                          {step.kind === "approved" ? (
                             <> · rev {shortRevision(trace.revision.approvedFingerprint)}</>
                           ) : null}
                           {step.detail ? <> — {step.detail}</> : null}

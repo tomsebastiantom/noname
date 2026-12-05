@@ -38,11 +38,21 @@ function denyActor() {
 
 function shareStore() {
   const store = createMemoryDocumentStore();
-  // The changeset's published layout: `hero` is a real element, so a comment anchored to it is not an
-  // orphan. The panel's orphan path is exercised in `comments.test.ts`, where an element disappears.
+  // The changeset's published layout, in the **stored** shape (`data.spec`): `hero` and `cta` are real
+  // elements, so a comment anchored to them is not an orphan. The panel's orphan path is exercised in
+  // `comments.test.ts`, where an element disappears.
   store.rows.push(
     previewDocumentRow({
-      data: { root: "root", elements: { hero: { type: "Hero" } } },
+      data: {
+        spec: {
+          root: "root",
+          elements: {
+            root: { type: "Page", children: ["hero", "cta"] },
+            hero: { type: "Hero", props: { title: "Header" } },
+            cta: { type: "Cta", props: { label: "Buy now" } },
+          },
+        },
+      },
     }),
   );
   store.snapshots.push(snapshotRow());
@@ -475,20 +485,54 @@ describe("preview comment and trace routes (D3/D4)", () => {
       snapshotId: SNAPSHOT,
       pageKey: "home",
       elementId: "hero",
-      elementPath: "Header › Hero",
       body: "Tighten the headline",
       ...overrides,
     });
   }
 
-  it("answers 503 on the comment and trace routes when no comment store is mounted", async () => {
+  it("answers 503 on every comment and trace route when no comment store is mounted", async () => {
     const app = api({ shareStore: shareStore() });
-    const list = await app.request(`/api/preview/comments?snapshotId=${SNAPSHOT}&pageKey=home`);
-    expect(list.status).toBe(503);
-    const trace = await app.request(`/api/preview/changesets/${SNAPSHOT}/trace`);
-    expect(trace.status).toBe(503);
-    const body = (await list.json()) as { error: string };
+    // All four, not a sample: a route that 404s through the router looks like a missing comment rather
+    // than a missing wiring.
+    const responses = await Promise.all([
+      app.request(`/api/preview/comments?snapshotId=${SNAPSHOT}&pageKey=home`),
+      app.request("/api/preview/comments", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: commentBody(),
+      }),
+      app.request("/api/preview/comments/00000000-0000-4000-8000-000000000001/resolve", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ resolved: true }),
+      }),
+      app.request(`/api/preview/changesets/${SNAPSHOT}/trace`),
+    ]);
+    expect(responses.map((response) => response.status)).toEqual([503, 503, 503, 503]);
+    const body = (await responses[0]?.json()) as { error: string };
     expect(body.error).toMatch(/comment store/);
+  });
+
+  it("refuses an anchor this changeset did not publish, and derives the path when it did", async () => {
+    const { deps } = reviewedStore();
+    const app = api(deps);
+    const anchored = await app.request("/api/preview/comments", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: commentBody({ elementId: "cta", body: "Buy button copy" }),
+    });
+    expect(anchored.status).toBe(201);
+    const body = (await anchored.json()) as { data: { elementPath: string | null } };
+    // Derived from the changeset's spec, never sent by the client (the root page wrapper is omitted; `cta`
+    // is a direct child of the root in this fixture).
+    expect(body.data.elementPath).toBe("Buy now");
+
+    const unpublished = await app.request("/api/preview/comments", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: commentBody({ elementId: "not-a-section" }),
+    });
+    expect(unpublished.status).toBe(409);
   });
 
   it("adds, lists and resolves a section comment as a signed-in member", async () => {
@@ -632,6 +676,34 @@ describe("preview comment and trace routes (D3/D4)", () => {
     });
     expect(posted.status).toBe(404);
     expect(comments.rows).toHaveLength(0);
+  });
+
+  it("renders a styled page, not JSON, when the reviewer's form hits an unmounted or closed comment store", async () => {
+    // Unmounted: the reviewer's form post must not answer JSON a browser would render as raw text.
+    const unmounted = api({ shareStore: shareStore() });
+    const share = (await (await createShare(unmounted)).json()) as { data: { path: string } };
+    const noStore = await unmounted.request(`${share.data.path}/comments`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: "body=Hello",
+    });
+    expect(noStore.status).toBe(503);
+    expect(noStore.headers.get("content-type") ?? "").toContain("text/html");
+    expect(await noStore.text()).toContain("Comments are not available yet");
+
+    // Closed: same rule for a form post to a promoted changeset.
+    const { deps, store } = reviewedStore();
+    const app = api(deps);
+    const live = (await (await createShare(app)).json()) as { data: { path: string } };
+    store.snapshots[0] = snapshotRow({ state: "promoted" });
+    const closed = await app.request(`${live.data.path}/comments`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: "body=Too late",
+    });
+    expect(closed.status).toBe(409);
+    expect(closed.headers.get("content-type") ?? "").toContain("text/html");
+    expect(await closed.text()).toContain("closed for comments");
   });
 
   it("refuses a comment on a promoted changeset", async () => {

@@ -17,8 +17,13 @@ import {
  * reads are independent — a comment failure must not hide the trace, and vice versa — so they settle
  * separately and each keeps its own error.
  */
-export function usePreviewReview(input: { snapshotId: string | null; pageKey: string }) {
-  const { snapshotId, pageKey } = input;
+export function usePreviewReview(input: {
+  snapshotId: string | null;
+  pageKey: string;
+  /** The locale the editor is showing; recorded on a new comment. */
+  locale: string | null;
+}) {
+  const { snapshotId, pageKey, locale } = input;
   const [comments, setComments] = useState<PreviewComment[]>([]);
   const [trace, setTrace] = useState<PreviewTrace | null>(null);
   const [loading, setLoading] = useState(false);
@@ -58,7 +63,7 @@ export function usePreviewReview(input: { snapshotId: string | null; pageKey: st
   }, [refresh]);
 
   const addComment = useCallback(
-    async (body: string, anchor?: { elementId: string | null; elementPath: string | null }) => {
+    async (body: string, anchor?: { elementId: string | null }) => {
       if (!snapshotId) return;
       setBusy(true);
       setError(null);
@@ -68,8 +73,7 @@ export function usePreviewReview(input: { snapshotId: string | null; pageKey: st
           snapshotId,
           pageKey,
           elementId: anchor?.elementId ?? null,
-          elementPath: anchor?.elementPath ?? null,
-          locale: null,
+          locale,
           body,
         });
         if (!mounted.current) return;
@@ -81,7 +85,7 @@ export function usePreviewReview(input: { snapshotId: string | null; pageKey: st
         if (mounted.current) setBusy(false);
       }
     },
-    [snapshotId, pageKey, refresh],
+    [snapshotId, pageKey, locale, refresh],
   );
 
   const resolve = useCallback(

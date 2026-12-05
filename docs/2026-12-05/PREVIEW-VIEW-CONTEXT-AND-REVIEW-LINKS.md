@@ -174,18 +174,15 @@ that cap is stated in `shares.ts` beside the guard.
    `previewLocaleLabel`, `previewAudienceLabel`, `previewRevisionLabel`, `previewChangesetLabel`,
    `previewOpenLabel`, `previewShareLabel`, `previewRevokeLabel`, `previewExitLabel`,
    `previewAudienceLockedHint`.
-4. `packages/server/src/domains/documents/http/routes/snapshots.ts` (promote, ~line 84) — ask the preview
-   domain for the verdict and refuse a stale approval without an acknowledgement:
-
-   ```ts
-   // injection: the composition root passes `preview: { approvalForSnapshot }` into the documents routes
-   const approval = await preview.approvalForSnapshot(actor.orgId, snapshot.id);
-   if (approval?.decision === "approved" && approval.stale && body?.acknowledgeStaleApproval !== true) {
-     return c.json({ error: "The approval for this changeset is stale", code: "CONFLICT" }, 409);
-   }
-   ```
-
-   The verdict and its tests exist in this lane; only the refusal is the documents route's decision.
+4. **Superseded 2026-12-05 — one guard, not this snippet.** The refusal now lives in the promote handler
+   itself (`domains/documents/http/routes/snapshots.ts`) and consumes `trace.promotion.blockers` from the
+   preview decision trace — the same list the editor reads, covering `no_approval`, `changes_requested`,
+   `stale_approval`, `changeset_closed` and `fingerprint_truncated`, with one `acknowledge` flag and an audit
+   row. This item's original snippet refused only `approved && stale`, which would have let a
+   `changes_requested` changeset be promoted; it is deleted rather than kept as a second rule. The
+   composition root passes `preview: { trace, audit }` into the documents mount
+   ([L11 doc §5](L11-COMMENTS-AND-DECISION-TRACE.md)). `approvalForSnapshot` remains the cross-check the
+   trace is tested against, not a second guard.
 5. `packages/client/src/main.tsx` (storefront shell) — the reviewer's decision form lives on the review
    page they open, not on every page of the storefront. To put a review bar on the browsed page as well:
    `GET /api/preview/session` now reports `shareId` when the cookie came from a share, so the bar can render

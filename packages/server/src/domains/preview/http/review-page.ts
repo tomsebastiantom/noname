@@ -77,16 +77,20 @@ export function renderReviewPage(input: {
   approvalPath: string;
   /** Server-relative comment endpoint for this token. */
   commentsPath: string;
-  /** The changeset-level notes already written on this version, oldest first. */
+  /** False when the deployment has no comment store: the form is hidden instead of returning a JSON 503. */
+  commentsEnabled: boolean;
+  /** Every thread written on this changeset, oldest first. Read-only: the reviewer cannot resolve. */
   comments: ReadonlyArray<{
     id: string;
     body: string;
     authorKind: "member" | "reviewer";
     createdAt: string;
     resolvedAt: string | null;
+    elementPath: string | null;
+    orphaned: boolean;
   }>;
 }): string {
-  const { record, status, approvalPath, commentsPath, comments } = input;
+  const { record, status, approvalPath, commentsPath, commentsEnabled, comments } = input;
   const decided = status.decision !== null;
   const staleWarning = status.stale
     ? `<div class="warn">This changeset was republished after it was approved, so the approval no longer
@@ -103,14 +107,31 @@ export function renderReviewPage(input: {
     comments.length === 0
       ? `<p class="note">No comments on this version yet.</p>`
       : `<ul class="threads">${comments
-          .map(
-            (comment) => `<li${comment.resolvedAt ? ' class="resolved"' : ""}>
+          .map((comment) => {
+            const anchor = comment.elementPath
+              ? comment.elementPath
+              : comment.orphaned
+                ? "Section no longer in this version"
+                : "Whole version";
+            const state = comment.resolvedAt
+              ? " · resolved"
+              : comment.orphaned
+                ? " · orphaned"
+                : "";
+            return `<li${comment.resolvedAt ? ' class="resolved"' : ""}>
        <span class="meta">${escapeHtml(comment.authorKind === "reviewer" ? "Reviewer" : "Agency")} · ${escapeHtml(
          comment.createdAt.slice(0, 16).replace("T", " "),
-       )} UTC${comment.resolvedAt ? " · resolved" : ""}</span>
-       ${escapeHtml(comment.body)}</li>`,
-          )
+       )} UTC · ${escapeHtml(anchor)}${state}</span>
+       ${escapeHtml(comment.body)}</li>`;
+          })
           .join("")}</ul>`;
+  const commentForm = commentsEnabled
+    ? `<form method="post" action="${escapeHtml(commentsPath)}">
+       <textarea name="body" rows="3" maxlength="4000" required
+         placeholder="What should change on this version?"></textarea>
+       <div class="actions"><button class="primary" type="submit">Post comment</button></div>
+     </form>`
+    : `<p class="note">Commenting is not available on this deployment.</p>`;
 
   return layout(
     `Review — ${record.path}`,
@@ -136,11 +157,7 @@ export function renderReviewPage(input: {
      </form>
      <h2>Comments on this version</h2>
      ${thread}
-     <form method="post" action="${escapeHtml(commentsPath)}">
-       <textarea name="body" rows="3" maxlength="4000" required
-         placeholder="What should change on this version?"></textarea>
-       <div class="actions"><button class="primary" type="submit">Post comment</button></div>
-     </form>
+     ${commentForm}
      <p class="note">This link shows unpublished changes and nothing you do here changes the live site.
      Approval records what you reviewed; publishing stays with the agency.</p>`,
   );

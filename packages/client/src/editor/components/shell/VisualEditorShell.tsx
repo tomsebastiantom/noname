@@ -166,7 +166,11 @@ export function EditorCanvasSlot() {
     // narrow windows instead of the column shrinking (content pans inside).
     // Do not remove — it controls how the editor responds to browser resize.
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-      <EditorCanvasPreviewBar labels={shellLabels} />
+      <EditorCanvasPreviewBar
+        labels={shellLabels}
+        pageKey={templateName}
+        selectedElementId={selection?.elementId ?? null}
+      />
       <EditorCanvas
         previewSpec={previewSpec}
         registry={registry}

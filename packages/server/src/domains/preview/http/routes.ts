@@ -142,15 +142,6 @@ export function createPreviewRoutes(deps: PreviewRouteDeps = {}): Hono {
       ? createPreviewTraceService({ documents: deps.shareStore, shares, comments }, { now })
       : null;
 
-  /** The actor id a comment is attributed to: the authenticated member, never the request body. */
-  function actorId(c: Context, actor: unknown): string {
-    if (actor && typeof actor === "object" && "userId" in actor) {
-      const userId = (actor as { userId?: unknown }).userId;
-      if (typeof userId === "string" && userId) return userId;
-    }
-    return getUserId(c) ?? "unknown";
-  }
-
   /**
    * Mint **and activate** in one request. The caller is authorized by its bearer token (the admin UI),
    * and the response sets the preview cookie — so the credential that authorizes is the credential that
@@ -371,21 +362,19 @@ export function createPreviewRoutes(deps: PreviewRouteDeps = {}): Hono {
     setPreviewCookie(c, sessionToken, ttlMs / 1000);
 
     noStoreHtml(c);
+    // Every thread written on **this** changeset, read-only: the reviewer must be able to see the section
+    // remarks they are approving against, not only the version-level notes. Carried threads from earlier
+    // changesets stay in the editor (they describe a version this link is not about).
+    const threads =
+      (await comments?.allForSnapshot(loaded.row.orgId, loaded.record.snapshotId)) ?? [];
     return c.html(
       renderReviewPage({
         record: loaded.record,
         status,
         approvalPath: `/api/preview/share/${encodeURIComponent(token)}/approval`,
         commentsPath: `/api/preview/share/${encodeURIComponent(token)}/comments`,
-        // Only the changeset-level notes: the reviewer reviews a version, not one layout element (which
-        // they cannot address without the editor's spec). An unmounted comment store simply hides the box.
-        comments: (
-          (await comments?.list({
-            orgId: loaded.row.orgId,
-            snapshotId: loaded.record.snapshotId,
-            pageKey: "",
-          })) ?? { comments: [] }
-        ).comments,
+        commentsEnabled: comments !== null,
+        comments: threads,
       }),
     );
   });
@@ -464,7 +453,25 @@ export function createPreviewRoutes(deps: PreviewRouteDeps = {}): Hono {
     noStore(c);
     if (json) {
       if (result.kind === "expired") return error(c, "This review link has expired", 410);
+      if (result.kind === "too_large") {
+        return error(
+          c,
+          "This changeset is too large to approve: its revision cannot be verified against every document",
+          409,
+        );
+      }
       return error(c, "Review link not found", 404);
+    }
+    if (result.kind === "too_large") {
+      c.header("referrer-policy", "no-referrer");
+      return c.html(
+        renderReviewError(
+          409,
+          "This version is too large to approve",
+          "Its contents cannot be verified against every document, so an approval would not be trustworthy. Ask the agency to split the changeset.",
+        ),
+        409,
+      );
     }
     const [status, title, message] =
       result.kind === "expired"
@@ -489,9 +496,21 @@ export function createPreviewRoutes(deps: PreviewRouteDeps = {}): Hono {
    * cannot resolve, delete, or name themselves.
    */
   routes.post("/share/:token/comments", async (c) => {
-    if (!comments || !shares) return commentsUnavailable(c);
     const token = c.req.param("token") ?? "";
     const json = wantsJson(c);
+    if (!comments || !shares) {
+      // A browser form post must get a styled page, not a JSON 503 it would render as raw text.
+      if (json) return commentsUnavailable(c);
+      noStoreHtml(c);
+      return c.html(
+        renderReviewError(
+          503,
+          "Comments are not available yet",
+          "This deployment has not mounted comment storage. Ask the agency.",
+        ),
+        503,
+      );
+    }
     const body = json
       ? await c.req.json().catch(() => null)
       : await c.req.parseBody().catch(() => null);
@@ -519,6 +538,7 @@ export function createPreviewRoutes(deps: PreviewRouteDeps = {}): Hono {
       orgId: loaded.row.orgId,
       snapshotId: loaded.record.snapshotId,
       pageKey: "",
+      locale: loaded.record.locale,
       body: parsed.data.body,
       author: {
         kind: "reviewer",
@@ -534,10 +554,28 @@ export function createPreviewRoutes(deps: PreviewRouteDeps = {}): Hono {
       // Post/Redirect/Get: a refresh must not post the same note twice.
       return c.redirect(`/api/preview/share/${encodeURIComponent(token)}`, 303);
     }
-    if (result.kind === "closed") {
-      return error(c, "This changeset is no longer open for comments", 409);
+    if (json) {
+      if (result.kind === "closed") {
+        return error(c, "This changeset is no longer open for comments", 409);
+      }
+      return error(c, "The comment could not be added", result.kind === "invalid" ? 400 : 404);
     }
-    return error(c, "The comment could not be added", result.kind === "invalid" ? 400 : 404);
+    c.header("referrer-policy", "no-referrer");
+    const closed = result.kind === "closed";
+    return c.html(
+      closed
+        ? renderReviewError(
+            409,
+            "This version is closed for comments",
+            "It has been promoted or discarded; comments belong to an open review.",
+          )
+        : renderReviewError(
+            400,
+            "That comment could not be added",
+            "The comment must have a body of at most 4000 characters.",
+          ),
+      closed ? 409 : 400,
+    );
   });
 
   /**
@@ -578,11 +616,18 @@ export function createPreviewRoutes(deps: PreviewRouteDeps = {}): Hono {
       ...parsed.data,
       orgId,
       snapshotId,
-      author: { kind: "member", id: actorId(c, actor) },
+      author: { kind: "member", id: actor.userId },
     });
     if (result.kind === "not_found") return error(c, "Changeset not found", 404);
     if (result.kind === "closed") {
       return error(c, "This changeset is no longer open for comments", 409);
+    }
+    if (result.kind === "not_in_changeset") {
+      return error(
+        c,
+        "That section is not in this changeset; publish the current drafts to preview first",
+        409,
+      );
     }
     if (result.kind === "invalid") return error(c, "Invalid comment", 400);
     noStore(c);
@@ -607,7 +652,7 @@ export function createPreviewRoutes(deps: PreviewRouteDeps = {}): Hono {
       orgId,
       id,
       resolved: parsed.data.resolved,
-      actorId: actorId(c, actor),
+      actorId: actor.userId,
     });
     if (result.kind === "not_found") return error(c, "Comment not found", 404);
     if (result.kind === "invalid") return error(c, "Comment not found", 404);

@@ -9,6 +9,7 @@ import {
   groupComments,
   shortRevision,
   traceBlockers,
+  traceCommentSummary,
   traceHeadline,
   traceRevisionLabel,
   traceStepLabel,
@@ -67,7 +68,7 @@ function trace(overrides: Partial<PreviewDecisionTrace> = {}): PreviewDecisionTr
     },
     reviews: [],
     promotion: { allowed: true, blockers: [], promotedAt: null },
-    comments: { open: 1, resolved: 0 },
+    comments: { open: 1, resolved: 0, carried: 0 },
     timeline: [
       {
         at: "2026-11-30T10:00:00.000Z",
@@ -102,7 +103,7 @@ describe("comment state", () => {
     expect(commentAnchorLabel(comment({ elementPath: null, elementId: null }))).toBe(
       "Whole version",
     );
-    expect(commentAuthorLabel(comment())).toBe("editor-1");
+    expect(commentAuthorLabel(comment())).toBe("Agency member");
     expect(commentAuthorLabel(comment({ authorKind: "reviewer", authorId: "share:abc" }))).toBe(
       "Client reviewer",
     );
@@ -237,5 +238,22 @@ describe("decision trace reading", () => {
       }),
     ).toBe("Promoted to live");
     expect(formatTraceTime("2026-12-01T10:00:00.000Z")).toBe("2026-12-01 10:00 UTC");
+  });
+
+  it("reports the changeset-wide comment totals, including carried threads", () => {
+    // The panel's toggle counts this page; the trace counts the version. The label says which is which.
+    expect(traceCommentSummary(trace())).toBe("1 open · 0 resolved");
+    expect(traceCommentSummary(trace({ comments: { open: 2, resolved: 1, carried: 3 } }))).toBe(
+      "2 open · 1 resolved · 3 carried from earlier changesets",
+    );
+  });
+
+  it("keeps the version-scope label distinct from the page-scope one", () => {
+    // A regression here is a reader being told two totals contradict each other.
+    const traceText = traceCommentSummary(
+      trace({ comments: { open: 2, resolved: 0, carried: 1 } }),
+    );
+    expect(traceText).toContain("carried");
+    expect(traceText).not.toContain("this page");
   });
 });

@@ -25,9 +25,6 @@ import { openReviewShare, REVIEW_SHARE_TTL_MS, signReviewShare } from "./token";
 
 export const REVIEW_SHARE_DOCUMENT_TYPE = "review_share";
 const REVIEW_SHARE_SEGMENT = "default";
-/** Snapshot fingerprints page through the preview environment; this is the repo's own list ceiling. */
-const FINGERPRINT_PAGE_SIZE = 500;
-const FINGERPRINT_MAX_ROWS = 5_000;
 /** Page size and cap for "the approval that governs this changeset" — shares are few, but paging is explicit. */
 const SHARE_LIST_PAGE_SIZE = 200;
 const SHARE_LIST_MAX_ROWS = 2_000;
@@ -40,6 +37,7 @@ export type PreviewShareStore = Pick<
   | "findSnapshotDocument"
   | "getSnapshot"
   | "listDocuments"
+  | "listSnapshotDocuments"
   | "updateDocument"
 >;
 
@@ -113,6 +111,29 @@ export type ReviewShareTraceEntry = {
   record: ReviewShareRecord;
   stale: boolean;
 };
+
+/** The review history of one changeset and the revision both facts were derived from — one scan. */
+export type ReviewShareSnapshot = {
+  entries: ReviewShareTraceEntry[];
+  revision: SnapshotRevision;
+};
+
+/**
+ * The share that governs a changeset: the newest one that is neither revoked nor undecided.
+ *
+ * Exported because the trace and the promote guard must answer "who decided" identically. `entries` is
+ * ordered by `scanShares` (newest decision first, `id` breaking a tie), so the first match is the newest.
+ * Revoked links do not govern — the agency took the credential back. **Expired** ones do: expiry ends the
+ * reviewer's access, not the review.
+ */
+export function governingEntry(
+  entries: readonly ReviewShareTraceEntry[],
+): ReviewShareTraceEntry | null {
+  return (
+    entries.find((entry) => entry.record.revokedAt === null && entry.record.decision !== null) ??
+    null
+  );
+}
 
 const PATH_MAX = 512;
 const SHARE_ORIGIN = "https://share.invalid";
@@ -193,6 +214,25 @@ function stableJson(value: unknown): string {
 }
 
 /**
+ * What a changeset publishes, as one revision.
+ *
+ * `truncated` is a first-class result, not a footnote: the hash covers at most `FINGERPRINT_ROW_CAP` rows,
+ * and above that an approval would bind to a hash that cannot see every row. Callers must refuse to trust
+ * a truncated revision (the trace reports `fingerprint_truncated`; `decide` refuses).
+ */
+export type SnapshotRevision = {
+  fingerprint: string;
+  /** Rows the fingerprint covers (at most `FINGERPRINT_ROW_CAP`). */
+  documents: number;
+  truncated: boolean;
+  /** `layout` template keys the changeset published — the pages its comment threads are read per. */
+  pageKeys: string[];
+};
+
+/** A changeset above this many preview rows cannot be fingerprinted, and therefore cannot be approved. */
+export const FINGERPRINT_ROW_CAP = 20_000;
+
+/**
  * Canonical hash of what a snapshot publishes to preview.
  *
  * It covers the *set* of preview rows bound to the snapshot — identity, version and payload — so a
@@ -201,33 +241,22 @@ function stableJson(value: unknown): string {
  * does not archive anything, which is why the payload is part of the hash and the row id alone is not
  * enough. `updated_at` and row ids are excluded: they change for reasons that are not content.
  *
- * **Cap.** The port has no snapshot-scoped list, so this pages the org's preview rows and filters in
- * memory: at most `FINGERPRINT_MAX_ROWS` (5 000) rows are fingerprinted. A larger changeset needs the
- * snapshot-scoped read this port does not have yet — recorded beside the guard rather than truncated
- * silently.
+ * **The read is snapshot-scoped and ordered by id** (`listSnapshotDocuments`): an unordered page scan can
+ * step over a row while a republish updates rows in place, and a changed changeset would then keep its old
+ * hash. Rows are de-duplicated and sorted anyway, so the hash is a function of the row *set*.
  */
-export async function snapshotFingerprint(
-  store: Pick<PreviewShareStore, "listDocuments">,
+export async function snapshotRevision(
+  store: Pick<PreviewShareStore, "listSnapshotDocuments">,
   orgId: string,
   snapshotId: string,
-): Promise<string> {
+): Promise<SnapshotRevision> {
+  const rows = await store.listSnapshotDocuments(orgId, snapshotId);
+  const truncated = rows.length > FINGERPRINT_ROW_CAP;
+  const considered = truncated ? rows.slice(0, FINGERPRINT_ROW_CAP) : rows;
   const byId = new Map<string, DocumentDTO>();
-  for (let offset = 0; offset < FINGERPRINT_MAX_ROWS; offset += FINGERPRINT_PAGE_SIZE) {
-    const page = await store.listDocuments(orgId, {
-      environment: "preview",
-      status: "published",
-      limit: FINGERPRINT_PAGE_SIZE,
-      offset,
-    });
-    for (const row of page) {
-      if (row.snapshotId === snapshotId) byId.set(row.id, row);
-    }
-    if (page.length < FINGERPRINT_PAGE_SIZE) break;
-  }
-  // `listDocuments` has no ORDER BY, so a page boundary can shift between calls: de-duplicate by id and
-  // sort, making the hash a function of the row *set* rather than of the page order.
-  const rows = [...byId.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  const canonical = rows
+  for (const row of considered) byId.set(row.id, row);
+  const unique = [...byId.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const canonical = unique
     .map((row) => [
       row.type,
       row.key,
@@ -240,7 +269,24 @@ export async function snapshotFingerprint(
         `${bType}\u0000${bKey}\u0000${bSegment}`,
       ),
     );
-  return sha256(stableJson({ snapshotId, rows: canonical }));
+  const pageKeys = [
+    ...new Set(unique.filter((row) => row.type === "layout").map((row) => row.key)),
+  ].sort();
+  return {
+    fingerprint: sha256(stableJson({ snapshotId, rows: canonical })),
+    documents: unique.length,
+    truncated,
+    pageKeys,
+  };
+}
+
+/** The fingerprint alone, for callers that only compare two of them. */
+export async function snapshotFingerprint(
+  store: Pick<PreviewShareStore, "listSnapshotDocuments">,
+  orgId: string,
+  snapshotId: string,
+): Promise<string> {
+  return (await snapshotRevision(store, orgId, snapshotId)).fingerprint;
 }
 
 export function createReviewShareService(
@@ -287,18 +333,26 @@ export function createReviewShareService(
   ): Promise<ReviewShareStatus> {
     const base = toStatus(record, row.key, now());
     if (record.decision !== "approved" || !record.approvalFingerprint) return base;
-    const fingerprint = await snapshotFingerprint(store, row.orgId, record.snapshotId);
-    return { ...base, stale: fingerprint !== record.approvalFingerprint };
+    const revision = await snapshotRevision(store, row.orgId, record.snapshotId);
+    // A truncated revision cannot be compared: the row it would have proved is beyond the cap, so the
+    // approval is not "still true" — fail closed rather than report freshness nobody verified.
+    return {
+      ...base,
+      stale: revision.truncated || revision.fingerprint !== record.approvalFingerprint,
+    };
   }
 
   /**
-   * Every share issued against one changeset, newest decision first.
+   * Every share issued against one changeset, newest decision first, **with the changeset's revision**.
    *
-   * Paged, not one capped read: a tenant with several changesets accumulates shares, and a single page
-   * would miss the one that governs. `id` breaks a `decidedAt` tie so the answer cannot depend on page
-   * order. Rows carrying an unparseable payload are dropped: `parseReviewShareRecord` fails closed.
+   * One scan and one fingerprint read serve the whole answer: the trace's verdict and `approvalForSnapshot`
+   * must be derived from the same rows and the same hash, or a publish between two reads can show "ready to
+   * promote" beside a revision that no longer matches. Paged, not one capped read: a tenant with several
+   * changesets accumulates shares, and a single page would miss the one that governs. `id` breaks a
+   * `decidedAt` tie so the answer cannot depend on page order. Rows with an unparseable payload are dropped:
+   * `parseReviewShareRecord` fails closed.
    */
-  async function scanShares(orgId: string, snapshotId: string): Promise<ReviewShareTraceEntry[]> {
+  async function scanShares(orgId: string, snapshotId: string): Promise<ReviewShareSnapshot> {
     const byId = new Map<string, DocumentDTO>();
     for (let offset = 0; offset < SHARE_LIST_MAX_ROWS; offset += SHARE_LIST_PAGE_SIZE) {
       const page = await store.listDocuments(orgId, {
@@ -322,16 +376,16 @@ export function createReviewShareService(
         if (aAt !== bAt) return bAt - aAt;
         return a.row.id < b.row.id ? 1 : a.row.id > b.row.id ? -1 : 0;
       });
-    // One fingerprint read for the whole set: each approved share compares against the same hash.
-    const approved = entries.some((entry) => entry.record.approvalFingerprint !== null);
-    const fingerprint = approved ? await snapshotFingerprint(store, orgId, snapshotId) : null;
-    return entries.map((entry) => ({
-      ...entry,
-      stale:
-        fingerprint !== null &&
-        entry.record.approvalFingerprint !== null &&
-        fingerprint !== entry.record.approvalFingerprint,
-    }));
+    const revision = await snapshotRevision(store, orgId, snapshotId);
+    return {
+      entries: entries.map((entry) => ({
+        ...entry,
+        stale:
+          entry.record.approvalFingerprint !== null &&
+          (revision.truncated || revision.fingerprint !== entry.record.approvalFingerprint),
+      })),
+      revision,
+    };
   }
 
   async function status(token: string): Promise<ReviewShareStatus | null> {
@@ -422,14 +476,18 @@ export function createReviewShareService(
       decision: ReviewShareDecision,
     ): Promise<
       | { kind: "ok"; status: ReviewShareStatus }
-      | { kind: "invalid" | "missing" | "revoked" | "expired" }
+      | { kind: "invalid" | "missing" | "revoked" | "expired" | "too_large" }
     > {
       const loaded = await load(token);
       if (loaded.kind !== "ok") return { kind: loaded.kind };
-      const approvalFingerprint =
-        decision === "approved"
-          ? await snapshotFingerprint(store, loaded.row.orgId, loaded.record.snapshotId)
-          : null;
+      let approvalFingerprint: string | null = null;
+      if (decision === "approved") {
+        const revision = await snapshotRevision(store, loaded.row.orgId, loaded.record.snapshotId);
+        // An approval that cannot cover the whole changeset is not an approval: the hash would miss the
+        // rows beyond the cap and `stale` could stay false after a change there.
+        if (revision.truncated) return { kind: "too_large" };
+        approvalFingerprint = revision.fingerprint;
+      }
       const next: ReviewShareRecord = {
         ...loaded.record,
         decision,
@@ -450,41 +508,35 @@ export function createReviewShareService(
     /**
      * The approval that governs one changeset, for the promote guard.
      *
-     * PREVIEW-IMPLEMENTATION-PLAN P3: promoting a snapshot whose approval went stale needs an explicit
-     * acknowledgement. That decision belongs to the promote route
-     * (`domains/documents/http/routes/snapshots.ts`), which is outside this lane, but the *verdict* is this
-     * domain's: a caller asks "is the approval for this changeset still true" and branches on two facts
-     * (`ReviewApprovalVerdict`).
-     *
-     * Paged, not one capped read: a tenant with more than one changeset accumulates shares, and a single
-     * page would miss the governing one and answer "no approval" for a changeset that has one. `id` breaks
-     * a `decidedAt` tie so the answer cannot depend on page order. Revoked links are excluded; **expired**
-     * ones are not — expiry ends the reviewer's access, not the review.
+     * The *verdict* is this domain's; the refusal is the promote route's (it now consumes
+     * `trace.promotion.blockers`, so this method is the cross-check that the two agree). The governing
+     * share is picked by `governingEntry`, the same function the trace uses — a second copy of "newest
+     * non-revoked decided share" is how the guard and the trace start disagreeing. Revoked links are
+     * excluded; **expired** ones are not — expiry ends the reviewer's access, not the review.
      */
     async approvalForSnapshot(
       orgId: string,
       snapshotId: string,
     ): Promise<ReviewApprovalVerdict | null> {
-      const candidates = (await scanShares(orgId, snapshotId)).filter(
-        (entry) => entry.record.revokedAt === null && entry.record.decision !== null,
-      );
-      const newest = candidates[0];
-      if (!newest) return null;
+      const { entries } = await scanShares(orgId, snapshotId);
+      const governing = governingEntry(entries);
+      if (!governing) return null;
       return {
-        decision: newest.record.decision as ReviewShareDecision,
-        stale: newest.stale,
-        decidedAt: newest.record.decidedAt,
+        decision: governing.record.decision as ReviewShareDecision,
+        stale: governing.stale,
+        decidedAt: governing.record.decidedAt,
       };
     },
 
     /**
-     * The whole review history of one changeset, for the decision trace.
+     * The whole review history of one changeset, for the decision trace, with the changeset's revision.
      *
      * Unlike `approvalForSnapshot` this keeps revoked links and undecided shares: "a link was issued and
      * then revoked" is part of why a version is where it is, and a trace that hides it is a summary, not a
-     * trace. Ordering and staleness come from the same scan, so trace and guard cannot disagree.
+     * trace. Ordering, staleness and the fingerprint all come from the same scan, so trace and guard cannot
+     * disagree — including across a publish that lands between two reads.
      */
-    async listForSnapshot(orgId: string, snapshotId: string): Promise<ReviewShareTraceEntry[]> {
+    async listForSnapshot(orgId: string, snapshotId: string): Promise<ReviewShareSnapshot> {
       return scanShares(orgId, snapshotId);
     },
 

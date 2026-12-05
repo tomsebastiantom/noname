@@ -1,3 +1,4 @@
+import type { PreviewDecisionTrace } from "@noname/contracts/edge";
 import type { AuthorizationPort } from "../../kernel/auth/ports";
 import type {
   DocumentService,
@@ -10,6 +11,26 @@ export interface DocumentsRouteDeps {
   service: DocumentService;
   storage: DocumentStorage;
   authorization: AuthorizationPort;
+  /**
+   * The preview **promotion guard**: the decision trace (one source of blockers, shared with the editor's
+   * trace read) and the audit sink that names who promoted.
+   *
+   * Required for promotion: with no guard mounted the promote route answers 503 rather than promoting a
+   * changeset nobody approved. Structural on purpose — the documents domain does not import the preview
+   * domain, only the contract shape it answers with.
+   */
+  preview?: {
+    trace(orgId: string, snapshotId: string): Promise<PreviewDecisionTrace | null>;
+    audit(input: {
+      orgId: string;
+      action: string;
+      actorType: "user";
+      actorId: string;
+      subjectType: string;
+      subjectId: string;
+      metadata?: Record<string, unknown>;
+    }): Promise<unknown>;
+  };
   /**
    * The site-domain service, reduced to the one operation a settings write needs.
    *

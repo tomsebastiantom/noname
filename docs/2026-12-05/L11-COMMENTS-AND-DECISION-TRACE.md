@@ -138,14 +138,15 @@ revocation, last view), the comments. `stale` is recomputed with the *same* `sna
 guard uses, so the trace cannot call a stale approval fresh. **Why not (c):** nothing preview-related is
 audited today, and the audit stream is platform/tenant-scoped rather than changeset-scoped.
 
-**The one unrecorded fact — reported, not guessed.** The promote handler
-(`domains/documents/http/routes/snapshots.ts`) writes no actor and no verdict, so a promotion is shown as
-`actor: "unattributed"` with the gap in the detail. §5.2 is the wiring request that closes it (audit row +
-guard refusal); when it lands, the trace's timeline gains the actor and the refusal is enforced by the same
-`blockers` list.
+**The one unrecorded fact — reported, not guessed.** The promote handler now writes an audit row naming the
+actor and the blockers it accepted (round 2); a promotion that happened before that wiring — or on a
+deployment that has not mounted the guard — is shown as `actor: "unattributed"` with the gap in the detail.
+The trace never invents a name: an unattributed promotion is a fact about the record, not about the reader.
 
-**Cost, stated.** Each trace recomputes the changeset fingerprint, which pages the org's preview rows
-(5 000-row cap, documented beside `snapshotFingerprint`). A trace is an operator read, not a hot path.
+**Cost, stated.** Each trace takes one snapshot-scoped, id-ordered scan of the changeset's preview rows
+(round 2: `listSnapshotDocuments`), which also serves every share's `stale` comparison. At most
+`FINGERPRINT_ROW_CAP` (20 000) rows are hashed; above that the revision is reported `truncated`, approvals
+are refused and the trace reports `fingerprint_truncated`. A trace is an operator read, not a hot path.
 
 ### D5 — Migrations: 0054 only, generated, journal + snapshot committed
 
@@ -175,71 +176,102 @@ worth testing.
 
 - **No comment notifications.** A reviewer note does not email or notify the agency; notifications
   composition is not in this lane's paths.
-- **No reviewer name or account.** A reviewer's note is attributed to the link ("Client reviewer"), by
-  design until P3 grows a reviewer identity.
+- **No reviewer name or account.** A reviewer's note is attributed to the link ("Client reviewer"), and a
+  member to the role ("Agency member"): this domain has no users read model to turn a UUID into a name, and
+  printing the UUID is worse than the role. A display name needs the users read model (outside the lane).
 - **No comment editing or deletion.** Resolve/reopen is the only mutation after write: an edited comment is
   a rewritten history, and "delete" would let a client erase what they asked for.
-- **The promote guard is not enforced by the promote route yet** — `promotion.blockers` and
-  `approvalForSnapshot` are the inputs; the refusal is the documents route's three lines (§5.2).
+- **P5's resolution trace is not built** — D4 ships the *promotion* decision trace; the audience/variant/
+  flags/capabilities resolution trace is open work (§7).
 - **No live walk from this lane.** §6 is the exact walk the coordinator runs after the merge.
-- The trace's promotion actor is `unattributed` until §5.2 lands (see D4).
 
 ---
 
 ## 5. Wiring requests (the integrator applies)
 
-### 5.1 Mount the comment store (mandatory — the feature is 503 until then)
+The promote guard itself is **in the lane** (`domains/documents/http/routes/snapshots.ts`): no
+acknowledgement snippet remains in the D2 doc. What lands at merge is the composition-root wiring, because
+`bootstrap.ts` is a hot file.
+
+### 5.1 Mount the comment store and the promotion guard (mandatory — routes are 503 until then)
 
 `packages/server/src/bootstrap.ts`:
 
-1. Beside the existing documents-storage import (line 38
+1. Beside the documents-storage import (line 38
    `import { createPostgresDocumentStorage } from "./domains/documents/adapters/postgres";`) add:
 
    ```ts
+   import { createPreviewTrace } from "./domains/preview";
    import { createPostgresPreviewStore } from "./domains/preview/adapters/postgres";
    ```
 
-2. Line 552 becomes:
+2. Before `mountDocumentRoutes(...)` (line 248), build the two stores and the guard — `db` and `storage` are
+   in scope from line 235:
+
+   ```ts
+   const previewStore = createPostgresPreviewStore(db);
+   const previewTrace = createPreviewTrace({ documents: storage, commentStore: previewStore });
+   ```
+
+3. Pass the guard into the documents mount (line 248). The evidence domain is mounted later (line 372), so
+   the audit sink is late-bound exactly like `siteDomain` already is:
+
+   ```ts
+   // declared beside `let siteDomains: SiteDomainService | undefined;` (line 247)
+   let promoteAudit: ((input: {
+     orgId: string;
+     action: string;
+     actorType: "user";
+     actorId: string;
+     subjectType: string;
+     subjectId: string;
+     metadata?: Record<string, unknown>;
+   }) => Promise<unknown>) | undefined;
+
+   // in the mountDocumentRoutes deps (line 248)
+   preview: {
+     trace: (orgId, snapshotId) => previewTrace.trace(orgId, snapshotId),
+     audit: async (input) => {
+       if (!promoteAudit) throw new Error("promote audit is used before the evidence domain is mounted");
+       await promoteAudit(input);
+     },
+   },
+
+   // after `mountEvidenceRoutes` (line 372)
+   promoteAudit = (input) => evidence.service.audit(input);
+   ```
+
+   Without the guard the promote route answers 503; with it, promotion is refused (409) for
+   `no_approval`, `changes_requested`, `stale_approval`, `changeset_closed` and `fingerprint_truncated`,
+   and an acknowledged promotion is audited with the blocker codes it accepted.
+
+4. Line 552 becomes:
 
    ```ts
    app.route(
      "/api/preview",
-     createPreviewRoutes({ shareStore: storage, commentStore: createPostgresPreviewStore(db) }),
+     createPreviewRoutes({ shareStore: storage, commentStore: previewStore }),
    );
    ```
+
+Until this lands, the comment and trace routes answer **503** naming the missing store, and the promote
+route answers **503** naming the missing guard — deliberately, so a compiled-but-unmounted feature says so
+instead of 404ing or, worse, promoting unguarded.
 
 `db` and `storage` are already in scope there. Until this lands, the comment and trace routes answer **503**
 with a message that names the missing store (`commentsUnavailable` in `routes.ts`) — deliberately, so a
 compiled-but-unmounted feature says so instead of 404ing.
 
-### 5.2 Refuse a promotion the trace refuses, and record the actor (closes D4's gap)
+### 5.2 The promotion guard is **in the lane** (no snippet to apply)
 
-`packages/server/src/domains/documents/http/routes/snapshots.ts`, promote handler (~line 84), after
-`getSnapshot` and before `promoteSnapshot`:
+`packages/server/src/domains/documents/http/routes/snapshots.ts` now: refuses with 503 when no guard is
+mounted, parses `{ acknowledge?: boolean }` (`previewPromoteSnapshotInputSchema`), asks
+`deps.preview.trace(...)` for the blockers, refuses with 409 unless `acknowledge === true`, promotes, and
+writes the `preview.changeset.promoted` audit row naming `actor.createdBy` (audit failure is swallowed with
+`noteSwallowed` because the promotion already committed — the trace then reports `unattributed`).
 
-```ts
-const trace = await previewTrace.trace(actor.orgId, snapshot.id);
-const blockers = trace?.promotion.blockers ?? [];
-if (blockers.length > 0 && body?.acknowledge !== true) {
-  return c.json({ error: blockers[0]?.message ?? "Not promotable", code: "CONFLICT" }, 409);
-}
-```
-
-and after a successful promote, write the audit row the trace reads for attribution:
-
-```ts
-await evidence.audit({
-  orgId: actor.orgId,
-  action: "preview.changeset.promoted",
-  actorType: "user",
-  actorId: actor.createdBy,
-  subjectType: "content_snapshot",
-  subjectId: snapshot.id,
-  metadata: { promoted: result.promoted, blockersAcknowledged: blockers.map((b) => b.code) },
-});
-```
-
-The trace already reports the gap honestly; this wiring is what turns `unattributed` into a name.
+The only wiring left is §5.1 item 3 (`preview: { trace, audit }` into `mountDocumentRoutes`) and the audit
+sink's late binding to the evidence domain.
 
 ### 5.3 Optional — contracts barrel
 
@@ -259,23 +291,80 @@ catalogue props. Proposed keys: `previewReviewToggle`, `previewReviewAddComment`
 1. Sign in as an editor on the storefront host whose tenant has a preview changeset (`yogastore.localhost:5173`).
    The earlier stack note applies: walk the client dev origin, not the built edge.
 2. Editor → select a section in the canvas → **Review** in the preview bar → type "tighten the headline" →
-   **Add comment**. Expect the thread to appear under the section's label with `open`, and the toggle row to
-   read `1 open · 0 resolved`.
-3. **Share for review** with that changeset selected, copy the link, open it in a second tab. Expect the
-   review page's *Comments on this version* box → post "the price is wrong" → the page reloads with the note
-   under "Reviewer".
+   **Add comment**. Expect the thread under the section label (`Header › …`, derived from the changeset's
+   spec) with `open`, and the toggle row to read `1 open · 0 resolved on this page`.
+3. **Share for review** with that changeset selected, copy the link, open it in a second tab. The review
+   page now lists the section thread **read-only** (anchor + author role) above the comment box; post "the
+   price is wrong" → the page reloads with the note under "Reviewer".
 4. Back in the editor → **Refresh** in the review panel. Expect two threads: the section one and the
    changeset-level note (`Whole version`).
 5. Open **Decision trace**. Before approving: "No reviewer has decided on this changeset yet." and one
    blocker, *No reviewer has decided…*. Approve on the review page → **Refresh** in the editor → expect
    "Approved at revision `<8 hex>` — ready to promote." and **no** blocker.
-6. Republish the changeset to preview (a second publish of an edited draft) → **Refresh**. Expect the
-   headline "Approved, but the changeset was republished since — the approval is stale." and the blocker
-   *The changeset was republished…*. This is D4's acceptance in one screen.
-7. Promote the changeset. Expect the trace to show *Promoted to live* and the changeset state `promoted`;
-   until §5.2 lands, the promoting step reads `unattributed` (that is the recorded gap, not a bug in the
-   walk).
+6. Add a second reviewer decision of *Request changes* → Refresh → the headline says the reviewer asked for
+   changes and the blocker is *The reviewer asked for changes…*; then try **Promote**: expect **409** and the
+   same sentence. Approve again and republish the changeset → **Refresh**: "Approved, but the changeset was
+   republished since — the approval is stale." and the *stale* blocker. This is D4's acceptance in one screen
+   (stale **and** changes_requested both refuse).
+7. Promote the changeset (with the single acknowledgement if a blocker is accepted). Expect the trace to show
+   *Promoted to live*, state `promoted`, and — when §5.1's audit wiring is mounted — a promoting step
+   attributed to the acting member; without it the step reads `unattributed` (the recorded gap).
 8. Resolve the section comment in the editor → it moves to `resolved` and `Reopen` appears; the reviewer's
-   page shows it struck through as resolved.
+   page shows it struck through as resolved. Resolve an **orphaned** thread too: it must be closable.
 
 Record: URL, screenshot, and the trace text at steps 5–7.
+
+---
+
+## 7. Round-2 review response (2026-12-05, same round)
+
+Two reviews landed on the first commit. Everything below is fixed in the lane, with the test that pins it.
+
+### P0 — orphan detection read the wrong payload path
+
+`comments.ts` read `data.elements`, but a stored layout is `{ spec: { root, elements } }`
+(`layouts.service.ts:53`). Every element-anchored comment was therefore orphaned in production while the
+fixture agreed with the bug. **Fix:** read `data.spec.elements`; `previewDocumentRow` now carries
+`{ spec }`; `comments.test.ts` asserts both directions (a real-shaped layout yields `orphaned:false`; an
+element removed from `spec.elements` yields `true`).
+
+### P1 — one promotion guard, one ack flag, one entry point
+
+The promote handler now refuses on `trace.promotion.blockers` (stale, changes-requested, closed,
+truncated, none), accepts one `{ acknowledge: true }` flag, audits the actor, and answers 503 when the guard
+is not mounted. The D2 doc's `approved && stale` snippet is deleted (it would have allowed a
+changes_requested promotion). `governingEntry` is shared by `approvalForSnapshot` and the trace, and a
+cross-test asserts the two agree for approved/stale/changes_requested/revoked. D4 is recorded **PARTIAL**
+until the composition root mounts the guard.
+
+### P1 — P5 was substituted, not delivered
+
+Recorded as a **re-scope**: the plan's P5 block carries a dated note, and the backlog D4 row says
+"PARTIAL (re-scoped)". What shipped is the *promotion* decision trace; the resolution trace
+(audience/variant/flags/capabilities) is open work that needs other domains' read models.
+
+### P1 — the freshness guarantee was unordered and silently capped
+
+`snapshotFingerprint` paged `listDocuments` with no `ORDER BY` and truncated at 5 000 rows. **Fix:** a
+snapshot-scoped `listSnapshotDocuments(orgId, snapshotId)` on `ContentSnapshotStore`, ordered by `id`;
+`snapshotRevision` returns `{fingerprint, documents, truncated, pageKeys}`; truncation is a
+`fingerprint_truncated` blocker, approval refuses above the cap, and the trace reports it. A test drives a
+revision over the cap; another asserts one scan per trace.
+
+### P2s folded
+
+- `elementPath` has a producer: derived from the changeset's spec at write (root wrapper omitted), never
+  sent by the client.
+- Orphans are resolvable (state, not location), and the panel no longer disables their Resolve control.
+- The panel counts **this page** and the trace counts **the version**, both labelled; the trace's count
+  includes carried threads.
+- The reviewer form is hidden when the store is unmounted, and an unmounted/closed form post renders a styled
+  page instead of JSON.
+- `actorId` duck-typing deleted: the route uses the guard's typed `actor.userId`.
+- The toolbar no longer subscribes to the whole editor session (the shell passes `pageKey` and the selected
+  element); the panel is a sibling array element, not a reindented wrapper.
+- Author UUIDs are rendered as roles ("Agency member" / "Client reviewer"); a change-request timeline step
+  says "No approval revision" instead of printing an unknown revision.
+- The later-changeset gate breaks a same-millisecond tie by id.
+- All four comment/trace routes are covered by the 503 test.
+- The bar now has a **render** test of the mount (hooks mocked), replacing the source-grep claim.

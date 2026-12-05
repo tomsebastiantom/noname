@@ -34,7 +34,7 @@ export async function addPreviewComment(input: {
   snapshotId: string;
   pageKey: string;
   elementId: string | null;
-  elementPath: string | null;
+  /** The locale the page is being edited in; the server records it on the thread. */
   locale: string | null;
   body: string;
 }): Promise<PreviewComment> {

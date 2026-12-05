@@ -30,6 +30,11 @@ export interface DocumentsDomainDeps {
    * instead of silently renaming without invalidation.
    */
   siteDomain?: DocumentsRouteDeps["siteDomain"];
+  /**
+   * The preview promotion guard (decision trace + audit). Absent means the promote route refuses with 503:
+   * promoting a changeset nobody approved is not a default any deployment should get.
+   */
+  preview?: DocumentsRouteDeps["preview"];
 }
 
 export function createDocumentsDomain(deps: DocumentsDomainDeps) {
@@ -52,6 +57,7 @@ export function createDocumentsDomain(deps: DocumentsDomainDeps) {
     deps.assetBinary,
     deps.authorization,
     deps.siteDomain,
+    deps.preview,
   );
   return { storage, service, routes };
 }

@@ -25,6 +25,7 @@ describe("review page", () => {
       status,
       approvalPath: "/api/preview/share/token/approval",
       commentsPath: "/api/preview/share/token/comments",
+      commentsEnabled: true,
       comments: [],
       ...overrides,
     });
@@ -70,6 +71,8 @@ describe("review page", () => {
           authorKind: "reviewer",
           createdAt: "2026-12-01T10:00:00.000Z",
           resolvedAt: null,
+          elementPath: null,
+          orphaned: false,
         },
       ],
     });
@@ -78,6 +81,42 @@ describe("review page", () => {
     expect(html).toContain('action="/api/preview/share/token/comments"');
     expect(html).toContain("&lt;img");
     expect(html).not.toContain("<img src=x");
+  });
+
+  it("shows section threads read-only with their anchor, and marks orphans", () => {
+    const html = page({
+      comments: [
+        {
+          id: "c1",
+          body: "Headline is too long",
+          authorKind: "member",
+          createdAt: "2026-12-01T10:00:00.000Z",
+          resolvedAt: null,
+          elementPath: "Header › Heading",
+          orphaned: false,
+        },
+        {
+          id: "c2",
+          body: "Old section",
+          authorKind: "reviewer",
+          createdAt: "2026-12-01T11:00:00.000Z",
+          resolvedAt: null,
+          elementPath: null,
+          orphaned: true,
+        },
+      ],
+    });
+    // The reviewer sees what they are approving against, and cannot resolve it.
+    expect(html).toContain("Header › Heading");
+    expect(html).toContain("Section no longer in this version");
+    expect(html).toContain("orphaned");
+    expect(html).not.toContain("Resolve");
+  });
+
+  it("hides the form when the deployment has no comment store", () => {
+    const html = page({ commentsEnabled: false });
+    expect(html).toContain("Commenting is not available on this deployment.");
+    expect(html).not.toContain("Post comment");
   });
 
   it("marks a resolved note so the reader knows the thread is closed", () => {
@@ -89,6 +128,8 @@ describe("review page", () => {
           authorKind: "member",
           createdAt: "2026-12-01T10:00:00.000Z",
           resolvedAt: "2026-12-02T10:00:00.000Z",
+          elementPath: null,
+          orphaned: false,
         },
       ],
     });

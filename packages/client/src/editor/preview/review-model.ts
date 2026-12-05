@@ -30,9 +30,9 @@ export function commentAnchorLabel(comment: PreviewCommentDto): string {
   return "Whole version";
 }
 
-/** Who wrote it. The reviewer's identity is the link; the agency's is the member id. */
+/** Who wrote it. The reviewer's identity is the link; a member is shown by role, not by raw user id. */
 export function commentAuthorLabel(comment: PreviewCommentDto): string {
-  return comment.authorKind === "reviewer" ? "Client reviewer" : comment.authorId;
+  return comment.authorKind === "reviewer" ? "Client reviewer" : "Agency member";
 }
 
 export function formatTraceTime(iso: string): string {
@@ -97,6 +97,18 @@ export function traceRevisionLabel(trace: PreviewDecisionTrace): string {
 /** The refusal reasons, as sentences. Empty means a promote guard may proceed. */
 export function traceBlockers(trace: PreviewDecisionTrace): string[] {
   return trace.promotion.blockers.map((blocker) => blocker.message);
+}
+
+/**
+ * The changeset-wide comment totals, labelled with "on this version" by the caller.
+ *
+ * `carried` is the number of threads written on an earlier changeset and still anchored here — the count
+ * that tells an operator an old objection may still be open.
+ */
+export function traceCommentSummary(trace: PreviewDecisionTrace): string {
+  const { open, resolved, carried } = trace.comments;
+  const base = `${open} open · ${resolved} resolved`;
+  return carried > 0 ? `${base} · ${carried} carried from earlier changesets` : base;
 }
 
 export type CommentGroup = {

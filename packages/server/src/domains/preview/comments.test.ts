@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { PreviewCommentRow } from "./comments";
-import { CHANGESET_NOTE_PAGE, createPreviewCommentService } from "./comments";
+import {
+  CHANGESET_NOTE_PAGE,
+  createPreviewCommentService,
+  elementPathOf,
+  type LayoutSpec,
+} from "./comments";
 import {
   createMemoryCommentStore,
   createMemoryDocumentStore,
@@ -11,17 +16,9 @@ import {
 /**
  * The comment service (PREVIEW-IMPLEMENTATION-PLAN P4).
  *
- * These are the cases that fail on `8083e99b` — the whole feature is absent there:
- *
- * - a comment survives a republish while its element exists, and is reported orphaned (with its last
- *   known path) when the element is gone;
- * - a comment written against a **later** changeset is not shown for an earlier one — the thread must not
- *   contain a conversation that had not happened when the version was published;
- * - resolving is reversible, tenant-scoped, and attributes the resolver;
- * - a promoted changeset refuses new comments (the review is over).
- *
- * The fixture uses the memory port, not a mock: the same store answers for both snapshots, so a query that
- * forgets the `orgId` or the `snapshotId` returns the wrong row and the test fails.
+ * Fixtures use the **real** stored layout shape `{ spec: { root, elements } }`. An earlier fixture put
+ * `elements` at the top level, which made every anchored comment look orphaned in production while the
+ * tests stayed green — the first two cases here are that regression, asserted in both directions.
  */
 
 const EARLIER = "11111111-1111-4111-8111-111111111111";
@@ -29,28 +26,41 @@ const TARGET = "7f9ecf82-e3be-4fca-a3e7-4ccae491a530";
 const LATER = "22222222-2222-4222-8222-222222222222";
 const NOW = Date.parse("2026-12-01T09:00:00.000Z");
 
-function fixture() {
+const SPEC: LayoutSpec = {
+  root: "root",
+  elements: {
+    root: { type: "Page", children: ["hero"] },
+    hero: { type: "Hero", props: { title: "Header" }, children: ["cta"] },
+    cta: { type: "Cta", props: { label: "Buy now" } },
+  },
+};
+
+function fixture(overrides: { targetSpec?: LayoutSpec | null } = {}) {
   const documents = createMemoryDocumentStore();
   documents.snapshots.push(
     snapshotRow({ id: EARLIER, createdAt: new Date("2026-11-01T00:00:00.000Z") }),
     snapshotRow({ id: TARGET, createdAt: new Date("2026-11-10T00:00:00.000Z") }),
     snapshotRow({ id: LATER, createdAt: new Date("2026-11-20T00:00:00.000Z") }),
   );
-  // The target changeset's published layout has `hero` and `cta`; `legacy` exists only in the earlier one.
   documents.rows.push(
     previewDocumentRow({
       id: "layout-earlier",
       snapshotId: EARLIER,
       key: "home",
-      data: { root: "root", elements: { hero: { type: "Hero" }, legacy: { type: "Legacy" } } },
-    }),
-    previewDocumentRow({
-      id: "layout-target",
-      snapshotId: TARGET,
-      key: "home",
-      data: { root: "root", elements: { hero: { type: "Hero" }, cta: { type: "Cta" } } },
+      data: { spec: SPEC },
     }),
   );
+  const targetSpec = overrides.targetSpec === undefined ? SPEC : overrides.targetSpec;
+  if (targetSpec) {
+    documents.rows.push(
+      previewDocumentRow({
+        id: "layout-target",
+        snapshotId: TARGET,
+        key: "home",
+        data: { spec: targetSpec },
+      }),
+    );
+  }
   const comments = createMemoryCommentStore();
   const service = createPreviewCommentService({ comments, documents }, { now: () => NOW });
   return { documents, comments, service };
@@ -58,12 +68,12 @@ function fixture() {
 
 function row(overrides: Partial<PreviewCommentRow> = {}): PreviewCommentRow {
   return {
-    id: "seeded-1",
+    id: "00000000-0000-4000-8000-0000000000ff",
     orgId: "org-1",
     snapshotId: TARGET,
     pageKey: "home",
     elementId: "hero",
-    elementPath: "Header › Hero",
+    elementPath: "Header",
     locale: null,
     body: "seeded",
     authorKind: "member",
@@ -77,52 +87,79 @@ function row(overrides: Partial<PreviewCommentRow> = {}): PreviewCommentRow {
   };
 }
 
+describe("element paths", () => {
+  it("walks the stored spec and labels each hop", () => {
+    expect(elementPathOf(SPEC, "cta")).toBe("Header › Buy now");
+    expect(elementPathOf(SPEC, "hero")).toBe("Header");
+    expect(elementPathOf(SPEC, "missing")).toBeNull();
+    expect(elementPathOf(null, "hero")).toBeNull();
+  });
+});
+
 describe("preview comments (D3/P4)", () => {
-  it("carries a thread into a newer changeset while its element exists", async () => {
+  it("reads the real payload shape: an anchored comment on a published section is not orphaned", async () => {
     const { service } = fixture();
     const added = await service.add({
       orgId: "org-1",
-      snapshotId: EARLIER,
+      snapshotId: TARGET,
       pageKey: "home",
       elementId: "hero",
-      elementPath: "Header › Hero",
       body: "Tighten the headline",
       author: { kind: "member", id: "editor-1" },
     });
     expect(added.kind).toBe("ok");
+    if (added.kind !== "ok") return;
+    expect(added.comment.orphaned).toBe(false);
+    // The path is derived from the changeset's spec, not typed by the client.
+    expect(added.comment.elementPath).toBe("Header");
 
     const list = await service.list({ orgId: "org-1", snapshotId: TARGET, pageKey: "home" });
-    expect(list?.comments).toHaveLength(1);
-    expect(list?.comments[0]).toMatchObject({
-      elementId: "hero",
-      orphaned: false,
-      carriedFromSnapshotId: EARLIER,
-      body: "Tighten the headline",
-    });
-    expect(list?.counts).toEqual({ open: 1, resolved: 0, orphaned: 0 });
+    expect(list?.comments[0]).toMatchObject({ elementId: "hero", orphaned: false });
   });
 
-  it("orphans a thread whose element is gone, keeping its last known path", async () => {
+  it("orphans a comment when its element is not in this changeset's spec", async () => {
+    // The target changeset published a spec without `hero`: an approval/comment thread that pointed there
+    // is now orphaned, and keeps the last known path written when it was created.
+    const { service } = fixture({
+      targetSpec: { root: "root", elements: { root: { type: "Page" } } },
+    });
+    await service.add({
+      orgId: "org-1",
+      snapshotId: EARLIER,
+      pageKey: "home",
+      elementId: "hero",
+      body: "Tighten the headline",
+      author: { kind: "member", id: "editor-1" },
+    });
+
+    const list = await service.list({ orgId: "org-1", snapshotId: TARGET, pageKey: "home" });
+    expect(list?.comments[0]).toMatchObject({
+      elementId: "hero",
+      elementPath: "Header",
+      orphaned: true,
+      carriedFromSnapshotId: EARLIER,
+    });
+    expect(list?.counts).toEqual({ open: 1, resolved: 0, orphaned: 1 });
+  });
+
+  it("carries a thread into a newer changeset while its element still exists", async () => {
     const { service } = fixture();
     await service.add({
       orgId: "org-1",
       snapshotId: EARLIER,
       pageKey: "home",
-      elementId: "legacy",
-      elementPath: "Footer › Legacy strip",
-      body: "Drop this strip",
+      elementId: "hero",
+      body: "Tighten the headline",
       author: { kind: "member", id: "editor-1" },
     });
 
     const list = await service.list({ orgId: "org-1", snapshotId: TARGET, pageKey: "home" });
     expect(list?.comments[0]).toMatchObject({
-      elementId: "legacy",
-      elementPath: "Footer › Legacy strip",
-      orphaned: true,
+      elementId: "hero",
+      orphaned: false,
       carriedFromSnapshotId: EARLIER,
     });
-    // Orphaned threads are still counted as open: the conversation is unfinished, not closed.
-    expect(list?.counts).toEqual({ open: 1, resolved: 0, orphaned: 1 });
+    expect(list?.counts).toEqual({ open: 1, resolved: 0, orphaned: 0 });
   });
 
   it("does not show a comment written against a later changeset", async () => {
@@ -146,6 +183,7 @@ describe("preview comments (D3/P4)", () => {
       orgId: "org-1",
       snapshotId: TARGET,
       pageKey: CHANGESET_NOTE_PAGE,
+      locale: "fr",
       body: "The whole hero is wrong",
       author: { kind: "reviewer", id: "share:share-1", shareId: "share-1" },
     });
@@ -155,10 +193,28 @@ describe("preview comments (D3/P4)", () => {
     expect(list?.comments[0]).toMatchObject({
       pageKey: CHANGESET_NOTE_PAGE,
       elementId: null,
+      elementPath: null,
       orphaned: false,
       authorKind: "reviewer",
       authorId: "share:share-1",
+      locale: "fr",
     });
+  });
+
+  it("refuses to anchor a comment to a section this changeset did not publish", async () => {
+    const { service, comments } = fixture({
+      targetSpec: { root: "root", elements: { root: { type: "Page" } } },
+    });
+    const result = await service.add({
+      orgId: "org-1",
+      snapshotId: TARGET,
+      pageKey: "home",
+      elementId: "cta",
+      body: "Buy button copy",
+      author: { kind: "member", id: "editor-1" },
+    });
+    expect(result.kind).toBe("not_in_changeset");
+    expect(comments.rows).toHaveLength(0);
   });
 
   it("refuses a comment on a changeset that is no longer open", async () => {
@@ -230,6 +286,32 @@ describe("preview comments (D3/P4)", () => {
     expect(reopened.comment.resolvedBy).toBeNull();
   });
 
+  it("can resolve an orphaned thread: resolve records a state, not a location", async () => {
+    const { service } = fixture({
+      targetSpec: { root: "root", elements: { root: { type: "Page" } } },
+    });
+    const added = await service.add({
+      orgId: "org-1",
+      snapshotId: EARLIER,
+      pageKey: "home",
+      elementId: "hero",
+      body: "Old section",
+      author: { kind: "member", id: "editor-1" },
+    });
+    if (added.kind !== "ok") throw new Error("comment not created");
+    const resolved = await service.resolve({
+      orgId: "org-1",
+      id: added.comment.id,
+      resolved: true,
+      actorId: "editor-2",
+    });
+    expect(resolved.kind).toBe("ok");
+    if (resolved.kind !== "ok") return;
+    // Resolved against its own changeset, where the element still exists.
+    expect(resolved.comment.resolvedAt).toBeTruthy();
+    expect(resolved.comment.orphaned).toBe(false);
+  });
+
   it("cannot resolve another tenant's comment", async () => {
     const { service } = fixture();
     const added = await service.add({
@@ -249,22 +331,94 @@ describe("preview comments (D3/P4)", () => {
     expect(otherOrg.kind).toBe("not_found");
   });
 
-  it("names the author of a reviewer note without trusting a name from the request", async () => {
+  it("counts the whole changeset, including carried threads, and names roles instead of ids", async () => {
+    const { service } = fixture();
+    await service.add({
+      orgId: "org-1",
+      snapshotId: EARLIER,
+      pageKey: "home",
+      elementId: "hero",
+      body: "Carried thread",
+      author: { kind: "member", id: "editor-1" },
+    });
+    await service.add({
+      orgId: "org-1",
+      snapshotId: TARGET,
+      pageKey: "home",
+      elementId: "cta",
+      body: "Reviewer note",
+      author: { kind: "reviewer", id: "share:abc", shareId: "abc" },
+    });
+
+    const counts = await service.counts("org-1", TARGET, ["home"]);
+    // The changeset published one layout, so its thread is `home`: one carried thread plus its own comment.
+    expect(counts).toEqual({ open: 2, resolved: 0, carried: 1 });
+
+    const steps = await service.steps("org-1", TARGET);
+    expect(steps.map((step) => step.actor)).toEqual(["Client reviewer"]);
+  });
+
+  it("returns every thread of a changeset for the reviewer's read-only view", async () => {
     const { service } = fixture();
     await service.add({
       orgId: "org-1",
       snapshotId: TARGET,
       pageKey: "home",
-      body: "Please fix the price",
+      elementId: "hero",
+      body: "Section remark",
+      author: { kind: "member", id: "editor-1" },
+    });
+    await service.add({
+      orgId: "org-1",
+      snapshotId: TARGET,
+      pageKey: CHANGESET_NOTE_PAGE,
+      body: "Version remark",
       author: { kind: "reviewer", id: "share:abc", shareId: "abc" },
     });
-    const steps = await service.steps("org-1", TARGET);
-    expect(steps).toHaveLength(1);
-    expect(steps[0]).toMatchObject({
-      kind: "comment_added",
-      actor: "Client reviewer",
-      detail: "Please fix the price",
+    const threads = await service.allForSnapshot("org-1", TARGET);
+    expect(threads.map((comment) => comment.body)).toEqual(["Section remark", "Version remark"]);
+    expect(threads.map((comment) => comment.elementPath)).toEqual(["Header", null]);
+  });
+
+  it("orders changesets by createdAt and then by id, not by milliseconds alone", async () => {
+    // Two changesets created in the same millisecond: `createdAt` cannot order them, and treating them as
+    // equal would show a later version's comment on an earlier one.
+    const documents = createMemoryDocumentStore();
+    const sameInstant = new Date("2026-11-10T00:00:00.000Z");
+    const lower = "7f9ecf82-e3be-4fca-a3e7-4ccae491a530";
+    const higher = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+    documents.snapshots.push(
+      snapshotRow({ id: lower, createdAt: sameInstant }),
+      snapshotRow({ id: higher, createdAt: sameInstant }),
+    );
+    documents.rows.push(
+      previewDocumentRow({
+        id: "layout-lower",
+        snapshotId: lower,
+        key: "home",
+        data: { spec: SPEC },
+      }),
+      previewDocumentRow({
+        id: "layout-higher",
+        snapshotId: higher,
+        key: "home",
+        data: { spec: SPEC },
+      }),
+    );
+    const service = createPreviewCommentService(
+      { comments: createMemoryCommentStore(), documents },
+      { now: () => NOW },
+    );
+    await service.add({
+      orgId: "org-1",
+      snapshotId: higher,
+      pageKey: "home",
+      elementId: "hero",
+      body: "Later version remark",
+      author: { kind: "member", id: "editor-1" },
     });
+    const list = await service.list({ orgId: "org-1", snapshotId: lower, pageKey: "home" });
+    expect(list?.comments).toEqual([]);
   });
 
   it("returns null for a changeset that does not exist", async () => {
@@ -280,9 +434,9 @@ describe("preview comments (D3/P4)", () => {
 
   it("seeds a resolved row and counts it, so the counts are not inferred from the write path", async () => {
     const comments = createMemoryCommentStore([
-      row({ id: "a" }),
+      row({ id: "00000000-0000-4000-8000-000000000011" }),
       row({
-        id: "b",
+        id: "00000000-0000-4000-8000-000000000012",
         resolvedAt: new Date("2026-11-16T00:00:00.000Z"),
         resolvedBy: "editor-1",
       }),
@@ -294,7 +448,7 @@ describe("preview comments (D3/P4)", () => {
         id: "layout-target",
         snapshotId: TARGET,
         key: "home",
-        data: { root: "root", elements: { hero: {} } },
+        data: { spec: SPEC },
       }),
     );
     const service = createPreviewCommentService({ comments, documents }, { now: () => NOW });

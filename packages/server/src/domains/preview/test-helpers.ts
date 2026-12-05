@@ -122,6 +122,15 @@ export function createMemoryDocumentStore(seed: DocumentDTO[] = []): MemoryDocum
         ) ?? null
       );
     },
+    async listSnapshotDocuments(orgId: string, snapshotId: string): Promise<DocumentDTO[]> {
+      // Ordered by id, like the SQL adapter: the fingerprint depends on a total order.
+      return rows
+        .filter(
+          (row) =>
+            row.orgId === orgId && row.snapshotId === snapshotId && row.environment === "preview",
+        )
+        .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    },
   };
 }
 
@@ -219,7 +228,9 @@ export function previewDocumentRow(overrides: Partial<DocumentDTO> = {}): Docume
     snapshotId: "7f9ecf82-e3be-4fca-a3e7-4ccae491a530",
     status: "published",
     baseVersion: null,
-    data: { root: "root", elements: {} },
+    // The stored layout payload is `{ spec: { root, elements } }` (layouts.service.ts), not a flat spec: a
+    // fixture with `elements` at the top level would hide a reader that looks in the wrong place.
+    data: { spec: { root: "root", elements: {} } },
     meta: {},
     collectionId: null,
     createdAt: new Date(),

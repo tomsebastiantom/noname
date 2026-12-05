@@ -247,11 +247,22 @@ export const previewCommentInputSchema = z.object({
   snapshotId: z.string().min(1),
   pageKey: z.string().trim().min(1).max(200),
   elementId: z.string().trim().max(200).nullable().optional(),
-  elementPath: z.string().trim().max(500).nullable().optional(),
   locale: z.string().trim().max(35).nullable().optional(),
   body: z.string().trim().min(1).max(4000),
 });
 export type PreviewCommentInput = z.infer<typeof previewCommentInputSchema>;
+
+/**
+ * The promote decision's body.
+ *
+ * `acknowledge` is the **one** acknowledgement flag: a promotion whose trace reports blockers is refused
+ * unless the caller acknowledges them, and acknowledging does not make the blockers disappear — the trace
+ * keeps showing them, and the audit row records that they were accepted.
+ */
+export const previewPromoteSnapshotInputSchema = z.object({
+  acknowledge: z.boolean().optional(),
+});
+export type PreviewPromoteSnapshotInput = z.infer<typeof previewPromoteSnapshotInputSchema>;
 
 /** Resolving is an agency action; the reviewer's token never reaches this route. */
 export const previewCommentResolveInputSchema = z.object({ resolved: z.boolean() });
@@ -312,7 +323,13 @@ export const previewTraceReviewSchema = z.object({
 export type PreviewTraceReview = z.infer<typeof previewTraceReviewSchema>;
 
 export const previewTraceBlockerSchema = z.object({
-  code: z.enum(["no_approval", "changes_requested", "stale_approval", "changeset_closed"]),
+  code: z.enum([
+    "no_approval",
+    "changes_requested",
+    "stale_approval",
+    "changeset_closed",
+    "fingerprint_truncated",
+  ]),
   message: z.string(),
 });
 export type PreviewTraceBlocker = z.infer<typeof previewTraceBlockerSchema>;
@@ -350,7 +367,13 @@ export const previewDecisionTraceSchema = z.object({
     blockers: z.array(previewTraceBlockerSchema),
     promotedAt: z.string().nullable(),
   }),
-  comments: z.object({ open: z.number(), resolved: z.number() }),
+  /**
+   * Thread totals for the **whole changeset**, not one page: `open`/`resolved` count every thread the
+   * changeset's pages carry (including threads carried forward from earlier changesets), and `carried` says
+   * how many of them were written on an earlier changeset. The editor's per-page panel counts its own page
+   * and says so; the two numbers answer different questions and are labelled as such.
+   */
+  comments: z.object({ open: z.number(), resolved: z.number(), carried: z.number() }),
   /** Chronological, readable: what happened, when, and who it can be attributed to. */
   timeline: z.array(previewTraceStepSchema),
 });
