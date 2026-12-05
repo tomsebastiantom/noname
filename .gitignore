@@ -50,8 +50,8 @@ coverage/
 # Wrangler local dev (miniflare KV/R2/cache state)
 .wrangler/
 
-# Docker volumes
-data/
+# Docker volumes (root only: `data/` also matched packages/client/src/data and hid a real source file)
+/data/
 postgres_data/
 dragonfly_data/
 clickhouse_data/
