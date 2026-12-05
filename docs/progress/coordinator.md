@@ -1,9 +1,9 @@
 # Coordinator — progress
 
-**State:** wave-4-closed (L10, L11, L12 merged; verify/build/regression green)
+**State:** wave-5-building
 **Branch / SHA:** `main` @ `360625c2`; tags `d001c-merged`, `l3-merged`, `l2-merged`, `l1-merged`, `l4-merged`, `l6-merged`, `l5-merged`, `l7-merged`, `l8-merged`, `l9-merged`, `l12-merged`
-**Coordinator:** generation 1, round 32
-**Updated:** 2026-12-05T15:25:00-05:00
+**Coordinator:** generation 1, round 33
+**Updated:** 2026-12-05T15:40:00-05:00
 
 ## Done
 
@@ -46,25 +46,21 @@
 
 ## In flight
 
-- **L10 differential** (`lane/L10`, round 3): round 2 (`d4432292`, 234 tests) added exhausted-window refusal, must-verify
-  families, ack route, allowlist/expiry/24-sample rules, validate-before-append, tiebreak, stored-checks read-back.
-  Verification blocked on (a) 12 mojibake lines introduced in three test files and (b) a newer `unverified` still riding
-  an older `pass` — the newest decision must govern. P2 tests/fixes also requested.
-- **L10 merged** (`ae43f822` + doc `5a51d940`, tag `l10-merged`): four differential shapes + fail-closed verdict, E1 skip keys, run/read routes, evidence in the gate row, newest-decision-governs promotion (ack of the exact decision, must-verify families, exhausted-window refusal, validate-before-append). No wiring required. **Full server suite 2434 passed**; regression 6/6; the platform two-release walk is owed.
-- **L11 merged** (`61075c88` + wiring `2cde27db` + wave-close `360625c2`, tag `l11-merged`): comment aggregate (0054), derived carry-forward/orphaning, one promote guard (409 on blockers; closed/truncated never ackable), decision trace with the guard's own fingerprint, promotion attribution read. Wired: comment store, trace, late-bound promote audit. **Live:** comments/trace routes now 401 (wired, not 503); regression 6/6. **Wave 4 gate:** `pnpm verify` 0, `pnpm -r build` 0, regression 6/6.
-- **L11 comments** (history): round 2 (`8ba2982a`, 340 tests) fixed the orphan payload shape, one promote
-  guard, P5 re-scope, ordered/capped fingerprint. Verification blocked on the runtime schema drift
-  (`preview/schema.ts` in the drizzle config but not `drizzle.ts`) and a 500 on `{acknowledge:true}` for a closed
-  changeset; docs/attribution follow-ups requested.
-- **Owed walks:** F1 draft apply (Redis queue resets), L9 host-level purge observation, B2 upload/settlement/mail,
-  D2 approve walk, D5 S4 script, MCP allowed tools/call with a bearer.
+- **L13 `forms-distribution`** (`lane/L13`): B3 — iframe/QR/popup entry points over the published form contract,
+  named export presets, and `partial` as a real lifecycle status.
+- **L14 `ai-form-authoring`** (`lane/L14`): B4 — a `generateForm` target validated by the publish gate, one bounded
+  retry, field-level patch output, never live state.
+- **L15 `duplicate-seams`** (`lane/L15`): D6 — one automerge spec and one service-account token implementation, with a
+  regression guard against a second copy.
 
 ## Next
 
-1. L10 and L11 round-3 heads → verify → merge with wiring in the same round (L11: comment store + trace/audit into
-   documents).
-2. Wave 4 gate: `pnpm verify`, `pnpm -r build`, regression 6/6, then the differential/comments walks.
-3. Owed walks and **D-007 / D-009 / D-012** composition extractions (bootstrap back to ≤861).
+1. Collect the three Wave 5 handoffs; verify each ledger; dual review (Standards + Spec, DDD for L14) pinned to the SHA.
+2. Re-review fixes; merge sequentially with per-merge gates, regression 6/6 and each lane's live walk.
+3. Wave 6: G2 boot consolidation (integrator, hot files), E3/E4/E5 partials, E6/E7 gated decisions.
+4. Owed walks from earlier waves: L10 differential, L11 comments/promote, MCP allowed call, F1 draft apply, L9 host
+   purge, B2 upload/settlement, D2 approve, D5 S4.
+5. **D-007 / D-009 / D-012** composition extractions (bootstrap back to ≤861).
 
 ## Decisions
 
