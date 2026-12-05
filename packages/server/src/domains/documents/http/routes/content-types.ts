@@ -5,7 +5,7 @@ import { parseWire } from "../../../../kernel/http/parsed-response";
 import { created, notFound, ok } from "../../../../kernel/http/respond";
 import { getOrgId } from "../../../../platform/org";
 import { denyUnless } from "../../../auth/http/middleware";
-import type { DocumentsRouteDeps } from "./deps";
+import type { DocumentsRouteDeps } from "../../deps";
 
 export function registerContentTypeRoutes(routes: Hono, deps: DocumentsRouteDeps): void {
   const { contentTypes } = deps.service;

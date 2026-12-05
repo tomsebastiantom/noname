@@ -113,6 +113,15 @@ export const slugCachePurgeRoute = {
   path: "/internal/cache/slug-invalidate",
 } as const;
 
+/**
+ * The identity the API signs as when it invalidates the edge cache.
+ *
+ * Distinct and non-empty on purpose: the edge accepts only this exact org/user pair (plus a `role`
+ * that is the body digest), so a captured edge→origin user signature — which names a real org and
+ * user — cannot be replayed into a cache purge. The values are signed; they are not a secret.
+ */
+export const slugCachePurgeServiceIdentity = { orgId: "internal", userId: "api" } as const;
+
 /** Fill a tenant path's parameters, encoding each. */
 export function tenantPath(route: { path: string }, params: Record<string, string>): string {
   return Object.entries(params).reduce(

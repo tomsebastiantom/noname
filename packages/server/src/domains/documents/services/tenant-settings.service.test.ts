@@ -194,6 +194,67 @@ describe("tenant settings caching", () => {
       }),
     ).rejects.toThrow(/already in use/);
   });
+
+  it("answers a duplicate claim as CONFLICT (409), the same code the unique index produces", async () => {
+    const { storage } = makeStorage(storedSettings());
+    (storage.findOrgIdByStoreSlug as unknown as ReturnType<typeof vi.fn>).mockResolvedValue(
+      "org-other",
+    );
+    const service = createTenantSettingsService(storage);
+
+    await expect(
+      service.upsert(ORG, {
+        slug: "yogastore",
+        locales: ["en-US"],
+        defaultLocale: "en-US",
+        seo: {},
+        integrations: {},
+        auth: { ...DEFAULT_TENANT_AUTH },
+      }),
+    ).rejects.toMatchObject({ code: "CONFLICT", httpStatus: 409 });
+  });
+
+  it("answers a reserved or malformed slug as VALIDATION_ERROR (400), never a 500", async () => {
+    const service = createTenantSettingsService(makeStorage(storedSettings()).storage);
+    const base = {
+      locales: ["en-US"],
+      defaultLocale: "en-US",
+      seo: {},
+      integrations: {},
+      auth: { ...DEFAULT_TENANT_AUTH },
+    };
+
+    await expect(service.upsert(ORG, { ...base, slug: "www" })).rejects.toMatchObject({
+      code: "VALIDATION_ERROR",
+      httpStatus: 400,
+    });
+    await expect(service.upsert(ORG, { ...base, slug: "Not A Slug" })).rejects.toMatchObject({
+      code: "VALIDATION_ERROR",
+      httpStatus: 400,
+    });
+  });
+
+  it("reads past the cache when freshness is asked for, and does not mutate the cached entry", async () => {
+    const { storage, getTenantSettings } = makeStorage(storedSettings({ slug: "cached" }));
+    const service = createTenantSettingsService(storage);
+
+    const cached = await service.get(ORG);
+    expect(cached.slug).toBe("cached");
+    expect(getTenantSettings).toHaveBeenCalledTimes(1);
+
+    // A rename must see the row, not a value cached 30 s ago by another replica.
+    (getTenantSettings as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce(
+      storedSettings({ slug: "row-truth" }),
+    );
+    const fresh = await service.getFresh?.(ORG);
+    expect(fresh?.slug).toBe("row-truth");
+    expect(getTenantSettings).toHaveBeenCalledTimes(2);
+
+    // The fresh read is not written back: the cached display value is unchanged.
+    const stillCached = await service.get(ORG);
+    expect(stillCached.slug).toBe("cached");
+    expect(getTenantSettings).toHaveBeenCalledTimes(2);
+  });
 });
 
 /**

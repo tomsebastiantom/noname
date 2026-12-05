@@ -14,6 +14,8 @@ export {
 } from "./money";
 export {
   assertValidStoreSlug,
+  InvalidStoreSlugError,
+  isValidStoreSlug,
   normalizeStoreSlug,
   storeSlugFromHost,
 } from "./store-slug";

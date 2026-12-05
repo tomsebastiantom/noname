@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { assertValidStoreSlug, normalizeStoreSlug, storeSlugFromHost } from "./store-slug";
+import {
+  assertValidStoreSlug,
+  InvalidStoreSlugError,
+  isValidStoreSlug,
+  normalizeStoreSlug,
+  storeSlugFromHost,
+} from "./store-slug";
 
 describe("normalizeStoreSlug", () => {
   it("trims and lowercases", () => {
@@ -18,6 +24,29 @@ describe("assertValidStoreSlug", () => {
 
   it("rejects invalid characters", () => {
     expect(() => assertValidStoreSlug("bad_slug")).toThrow(/lowercase/i);
+  });
+
+  it("throws a typed error, so a boundary can map it to a 400 on purpose", () => {
+    // It used to be a bare `Error`, which became a 500 wherever the caller did not re-wrap it.
+    expect(() => assertValidStoreSlug("www")).toThrow(InvalidStoreSlugError);
+    try {
+      assertValidStoreSlug("bad_slug");
+    } catch (cause) {
+      expect(cause).toMatchObject({ code: "INVALID_STORE_SLUG" });
+    }
+  });
+});
+
+describe("isValidStoreSlug", () => {
+  it("is the one shape rule: no leading/trailing/repeated dashes, 1–63 chars", () => {
+    expect(isValidStoreSlug("yoga-store-1")).toBe(true);
+    expect(isValidStoreSlug("  YogaStore  ")).toBe(true);
+    expect(isValidStoreSlug("a--b")).toBe(false);
+    expect(isValidStoreSlug("-a")).toBe(false);
+    expect(isValidStoreSlug("a-")).toBe(false);
+    expect(isValidStoreSlug("")).toBe(false);
+    expect(isValidStoreSlug("a".repeat(64))).toBe(false);
+    expect(isValidStoreSlug("bad_slug")).toBe(false);
   });
 });
 

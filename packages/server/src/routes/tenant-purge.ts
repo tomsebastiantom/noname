@@ -104,7 +104,9 @@ export function createTenantPurge(deps: {
           metadata: { slug },
         });
       },
-      // The slug the IdP org was provisioned with; the saga needs it to delete the right organisation.
+      // The tenant's current site slug (the directory row is a projection of it), used only to label
+      // the platform audit entry. The IdP org is deleted by `orgId`, not by slug, so a rename does not
+      // change which organisation is removed.
       slug: async () => entry.slug,
     });
 

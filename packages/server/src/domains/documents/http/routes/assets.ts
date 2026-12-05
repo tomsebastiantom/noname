@@ -13,7 +13,7 @@ import { denyUnless, requireActorPermission } from "../../../auth/http/middlewar
 import { grantAssetRead } from "../../assets/access";
 import type { AssetBinaryStorage } from "../../assets/binary";
 import { processImage, sha256 } from "../../assets/binary";
-import type { DocumentsRouteDeps } from "./deps";
+import type { DocumentsRouteDeps } from "../../deps";
 import { asString, parseFocalPoint } from "./helpers";
 
 export function actorIdentifier(actor: AuthActor): string {
@@ -90,7 +90,7 @@ export function registerAssetRoutes(
       fileName: file.name,
       mimeType,
       fileSizeBytes: bytes.length,
-      // A digest-addressed object key (`assets/v1/<org>/<sha256>/original`) — the bytes live behind a
+      // A digest-addressed object key (`assets/v1/<org>/<sha256>/original`) â€” the bytes live behind a
       // private bucket, so the key is not a link.
       storageKey: variants.original?.key ?? "",
       width,

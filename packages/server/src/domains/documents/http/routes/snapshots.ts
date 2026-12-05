@@ -5,12 +5,12 @@ import { parseWire } from "../../../../kernel/http/parsed-response";
 import { created, notFound, ok } from "../../../../kernel/http/respond";
 import { getOrgId } from "../../../../platform/org";
 import { requireActorPermission } from "../../../auth/http/middleware";
-import type { DocumentsRouteDeps } from "./deps";
+import type { DocumentsRouteDeps } from "../../deps";
 
 /**
- * Preview changesets (PREVIEW-IMPLEMENTATION-PLAN §2.1).
+ * Preview changesets (PREVIEW-IMPLEMENTATION-PLAN Â§2.1).
  *
- * A snapshot groups every document a preview needs — layout **and** content — because a layout-only
+ * A snapshot groups every document a preview needs â€” layout **and** content â€” because a layout-only
  * preview renders new structure with old data, which is worse than no preview. Publishing copies the
  * selected drafts into `preview`; promote copies the set back to `live` in one transaction. Neither
  * operation mutates the drafts.

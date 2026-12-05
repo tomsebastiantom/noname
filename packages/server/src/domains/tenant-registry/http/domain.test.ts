@@ -7,11 +7,15 @@ import { createTenantDirectoryRoutes } from "./api";
  * G1's platform override: a platform operator renames a tenant that is not their own org.
  *
  * This is the one route allowed to name another tenant, so the permission split is the assertion —
- * read is `releases:platform_read`, the write is `releases:platform_write`, and the domain service
- * still receives the platform org as `actorOrgId` so its own guard sees a real override.
+ * read is `releases:platform_read`, the write is `releases:platform_write` — and an unknown or
+ * soft-deleted target is a 404 like every other platform route, not a settings row invented for a typo.
  */
+type Entry = { orgId: string; slug: string; status: string } | null;
+
+let directoryEntry: Entry = { orgId: "org-2", slug: "tenant-site", status: "active" };
+
 const directory = {
-  get: vi.fn(async () => null),
+  get: vi.fn(async () => directoryEntry),
   list: vi.fn(async () => []),
 } as unknown as TenantDirectoryService;
 
@@ -30,8 +34,7 @@ function domain(): TenantSiteDomainPort {
   return {
     read: vi.fn(async (orgId: string) => ({ orgId, slug: "tenant-site" })),
     change: vi.fn(async (input: { orgId: string; slug: string }) => ({
-      orgId: input.orgId,
-      slug: input.slug,
+      domain: { orgId: input.orgId, slug: input.slug },
     })),
   } as TenantSiteDomainPort;
 }
@@ -51,6 +54,7 @@ function app(siteDomain: TenantSiteDomainPort | undefined) {
 
 describe("platform site domain override", () => {
   beforeEach(() => {
+    directoryEntry = { orgId: "org-2", slug: "tenant-site", status: "active" };
     requirePlatformOperatorMock.mockReset();
     requirePlatformOperatorMock.mockResolvedValue({
       userId: "operator-1",
@@ -90,6 +94,37 @@ describe("platform site domain override", () => {
       actorType: "user",
       via: "platform",
     });
+  });
+
+  it("404s an unknown tenant instead of creating a settings row for a typo", async () => {
+    directoryEntry = null;
+    const siteDomain = domain();
+
+    const read = await app(siteDomain).request("/api/platform/tenants/nope/domain");
+    const write = await app(siteDomain).request("/api/platform/tenants/nope/domain", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ slug: "renamed-site" }),
+    });
+
+    expect(read.status).toBe(404);
+    expect(write.status).toBe(404);
+    expect(siteDomain.read).not.toHaveBeenCalled();
+    expect(siteDomain.change).not.toHaveBeenCalled();
+  });
+
+  it("404s a soft-deleted tenant", async () => {
+    directoryEntry = { orgId: "org-2", slug: "tenant-site", status: "deleted" };
+    const siteDomain = domain();
+
+    const response = await app(siteDomain).request("/api/platform/tenants/org-2/domain", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ slug: "renamed-site" }),
+    });
+
+    expect(response.status).toBe(404);
+    expect(siteDomain.change).not.toHaveBeenCalled();
   });
 
   it("refuses an operator without the platform write permission", async () => {

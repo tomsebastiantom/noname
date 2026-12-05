@@ -6,8 +6,8 @@ import {
   type AuthProviderSecretWriter,
   extractAuthProviderSecrets,
 } from "./content-types/auth-provider";
+import type { DocumentsRouteDeps } from "./deps";
 import { createDocumentsRoutes } from "./http/api";
-import type { DocumentsRouteDeps } from "./http/routes/deps";
 import { createDocumentsService } from "./service";
 import { contentValidator } from "./validation/validator";
 

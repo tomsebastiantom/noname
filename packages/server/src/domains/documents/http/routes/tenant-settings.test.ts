@@ -6,8 +6,8 @@ const { denyUnlessMock } = vi.hoisted(() => ({ denyUnlessMock: vi.fn() }));
 
 vi.mock("../../../auth/http/middleware", () => ({ denyUnless: denyUnlessMock }));
 
-function settings(current: Record<string, unknown> = {}) {
-  const stored = {
+function storedSettings(current: Record<string, unknown> = {}) {
+  return {
     id: "settings-1",
     orgId: "org-1",
     publishableKey: null,
@@ -21,6 +21,10 @@ function settings(current: Record<string, unknown> = {}) {
     auth: { providers: [], allowPassword: true, idpIds: {}, providerLabels: {} },
     ...current,
   };
+}
+
+function settings(current: Record<string, unknown> = {}) {
+  const stored = storedSettings(current);
   return {
     get: vi.fn(async () => stored),
     // The adapter returns the stored row, so a PUT that changes one field still answers with every column.
@@ -31,12 +35,20 @@ function settings(current: Record<string, unknown> = {}) {
   };
 }
 
-function siteDomain(next = "new-site") {
+function siteDomain(current: Record<string, unknown> = {}) {
+  const stored = storedSettings(current);
   return {
-    change: vi.fn(async (input: { orgId: string; slug: string }) => ({
-      orgId: input.orgId,
-      slug: next,
-    })),
+    change: vi.fn(
+      async (input: {
+        orgId: string;
+        slug: string;
+        patch?: Record<string, unknown>;
+      }): Promise<{ domain: { orgId: string; slug: string | null }; settings: unknown }> => ({
+        domain: { orgId: input.orgId, slug: input.slug },
+        // One write: the service composes the whole document from the patch and the slug.
+        settings: { ...stored, ...input.patch, slug: input.slug },
+      }),
+    ),
   };
 }
 
@@ -97,13 +109,17 @@ describe("tenant settings slug write (G1)", () => {
     denyUnlessMock.mockResolvedValue(undefined);
   });
 
-  it("delegates a slug change to the one site-domain service, so it is audited and purged", async () => {
+  it("delegates the whole write to the site-domain service, so there is one upsert and not two", async () => {
     const tenantSettings = settings({ slug: "yogastore" });
-    const domain = siteDomain("yogastore-new");
+    const domain = siteDomain({ slug: "yogastore" });
 
-    const response = await put(app(tenantSettings, domain), { slug: "yogastore-new" });
+    const response = await put(app(tenantSettings, domain), {
+      slug: "yogastore-new",
+      defaultLocale: "fr-FR",
+    });
 
     expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ data: { slug: "yogastore-new" } });
     expect(domain.change).toHaveBeenCalledWith({
       orgId: "org-1",
       actorOrgId: "org-1",
@@ -111,12 +127,10 @@ describe("tenant settings slug write (G1)", () => {
       actorId: "user-1",
       actorType: "user",
       via: "tenant",
+      patch: expect.objectContaining({ defaultLocale: "fr-FR" }),
     });
-    // The rest of the document is still written by this route; the slug it writes is the service's answer.
-    expect(tenantSettings.upsert).toHaveBeenCalledWith(
-      "org-1",
-      expect.objectContaining({ slug: "yogastore-new" }),
-    );
+    // The P2: the route used to write the document again after the service had written the slug.
+    expect(tenantSettings.upsert).not.toHaveBeenCalled();
     // Two permission gates: the settings document, then the site identity it now carries.
     expect(denyUnlessMock).toHaveBeenCalledTimes(2);
     expect(denyUnlessMock.mock.calls[1]?.[1]).toBe("tenant:manage");

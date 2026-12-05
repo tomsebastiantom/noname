@@ -31,15 +31,19 @@ contain it: `storeSlugFromHost` uses that same set, and the platform console mus
 
 ## 2. The shape
 
-**One writer.** `domains/tenant/site-domain.ts` owns a slug change: normalize → validate (pattern,
-length, reserved, `platform`) → uniqueness (`resolveStoreSlug`) → write the settings document → sync
-the directory projection → audit → purge both slugs at the edge. Both HTTP surfaces call it:
+**One writer, at the store too.** `domains/tenant/site-domain.ts` owns a slug change: read fresh →
+normalize → policy check (`platform`) → one settings write (validation and uniqueness live in that
+write) → audit → purge both slugs → directory sync. "One writer" is enforced by the port, not by
+convention: `TenantSettingsUpsert.slug` is **optional**, and the store preserves the stored slug when
+it is omitted. Every other writer — auth config, provider publish, integrations (three sites),
+publishable-key rotation, the legacy settings PUT — omits it. Before that, a branding write that had
+read the document before a rename landed `slug:old` afterwards, with no audit and no purge.
 
 | Surface | Route | Authority |
 |---|---|---|
-| tenant admin | `GET/PUT /api/tenants/domain` | `TENANT_MANAGE`; target org is the authenticated org, only |
-| platform override | `GET/PUT /api/platform/tenants/:orgId/domain` | platform operator + `releases:platform_read/write` |
-| legacy settings write | `PUT /api/documents/tenant_settings/default` | delegates any `slug` to the same service; refuses `null` |
+| tenant admin | `GET/PUT /api/tenants/domain` | `TENANT_MANAGE` on both; target org is the authenticated org, only |
+| platform override | `GET/PUT /api/platform/tenants/:orgId/domain` | platform operator + `releases:platform_read/write`; an unknown or soft-deleted tenant is **404** |
+| legacy settings write | `PUT /api/documents/tenant_settings/default` | delegates the **whole write** (slug + patch) to the same service; refuses `null` |
 
 **Cross-tenant is refused, not stripped.** The tenant route derives `orgId` from the edge-signed
 request; a body carrying `orgId` answers **403**, and the contract change schema is `.strict()` so the
@@ -50,22 +54,45 @@ route, which is the one place cross-tenant authority exists (`platform/site-id.t
 **The cache owner owns the key.** The API does not delete KV keys. It posts **slugs** to the edge's
 `POST /internal/cache/slug-invalidate`, and the edge derives `slug:<slug>` with the same
 `slugCacheKey` its resolver writes with, deletes KV, and forgets the isolate's memory entry (a KV
-delete alone leaves the isolate answering from `memCache`). The call is authenticated with the shared
-`WORKER_SERVER_SECRET` as the API's **system identity** (empty org/user/role); the edge refuses any
-signed identity that names a user, so a captured edge→origin signature cannot be replayed into a purge.
-The request carries HMAC + issue time, so replay is bounded to the existing 300 s window.
+delete alone leaves the isolate answering from `memCache`). The call is signed with the shared
+`WORKER_SERVER_SECRET` under a **distinct service identity** (`internal`/`api`), and the identity's
+`role` is the SHA-256 of the request body — so a captured edge→origin user signature is refused, and a
+captured purge signature cannot be replayed with a different slug list. Same-list replay inside the
+300 s issue window is idempotent by construction. The API also refuses a 200 that does not report a
+key for every requested slug (`{purged: []}` is a failed invalidation, not a success to audit).
 
-**Order: write → audit → purge.** The reverse order (purge then write) opens a window in which a
-request re-caches the old mapping *after* the authoritative write — a silent stale key with no error.
-With this order a purge failure is loud: the audit row records `edgeInvalidation: "failed"` and the
-route answers **503** naming `slug:<old>` and `slug:<new>`. The rename has committed at that point, so
-the audit must exist; the 300 s TTL is the backstop, and the operator's fix is a re-purge, not a second
-rename.
+**Order: write → audit → purge → directory.** The audit comes before the purge so a committed rename
+has a row even when the edge call fails, and a retry can recover `previousSlug` from it. The directory
+sync comes last, so its failure cannot sit between the write and the purge. `assertReady()` is called
+**before any state change**: a deployment without `EDGE_ORIGIN` refuses the rename instead of
+discovering it after the write.
+
+Every post-write failure is recorded and loud:
+
+| Failure | Audit | Answer |
+|---|---|---|
+| purge fails | the change row, plus `tenant.slug.change_incomplete` with `edgeInvalidation: "failed"`, `directorySync: "pending"` | 503 naming both `slug:` keys |
+| directory sync fails (after a successful purge) | `tenant.slug.change_incomplete` with `edgeInvalidation: "purged"`, `directorySync: "failed"` | 503 |
+| audit fails | nothing to record | the write stands and the error surfaces |
+
+A retry of the same slug is the **repair path**: the no-op branch re-purges the current slug, and if a
+`change_incomplete` row says a purge failed, it also re-purges the `previousSlug` recovered from that
+row. (If the *change audit* itself failed, only the new slug is known on retry; the old key is then
+TTL-bounded.) A successful repair leaves the failure row in the stream, so later saves of the same slug
+re-purge the old key idempotently.
 
 **The directory is a projection.** `tenant_directory.slug` is kept equal to the current public slug.
 Its unique index is what actually frees the old slug: leaving the stale value would let one rename burn
-a hostname forever (tenant B could never be provisioned with it). The purge saga deletes the IdP org by
-`orgId`, not by slug, so nothing depends on the historical value.
+a hostname forever (tenant B could never be provisioned with it). The sync is required in the service's
+dependencies — silently skipping it would reintroduce exactly that. The purge saga deletes the IdP org
+by `orgId`, not by slug, so nothing depends on the historical value.
+
+**Validation has one owner.** `TenantSettingsService.upsert` validates the slug (pattern, length,
+reserved) and enforces uniqueness; a duplicate is `CONFLICT` (409), the same code the unique index
+produces, and a reserved/malformed value is `VALIDATION_ERROR` (400). `assertValidStoreSlug` throws a
+typed `InvalidStoreSlugError` instead of a bare `Error` (which used to surface as a 500), and the
+pattern has one spelling: `isValidStoreSlug` in `@noname/shared`, used by provisioning too — its old
+local regex accepted `a--b`, which the settings write then rejected.
 
 ## 3. Options and precedents
 
@@ -85,30 +112,54 @@ for hashed keys such as `bot-schema:*`).
 - **Custom domains** (`shop.example.com`) remain out of scope — the slug is the identity; the backlog
   row is about the slug.
 - **`bot-schema:` entries** are keyed by `siteId + path` digests, so they cannot be purged by slug
-  without enumerating paths. A crawler may see the old tenant's HTML for up to 300 s after a rename.
+  without enumerating paths. A crawler may see the old tenant's HTML for up to 330 s after a rename.
   Named as a residual; it is a staleness window, not a wrong-tenant resolution.
 - **The platform console control** for the override needs a catalogue entry + registry line, which are
   integrator-owned hot files; the route and the component are delivered, the wiring is the handoff.
 - **An automatic purge retry/outbox** is not built. A failed purge is 503 + audit; the TTL is the
   bound. If renames become frequent, the durable retry belongs in the same place as the audit stream.
 
+## 4a. The real convergence bound
+
+`slug:<slug>` is cached for 300 s with up to 10 % jitter (**≤330 s**), and a negative miss for 60 s
+(**≤66 s**). A purge deletes the key in the edge's KV and forgets the entry in the serving isolate's
+memory: that isolate is correct immediately. **Other isolates and other PoPs converge asynchronously**
+(KV propagation is not instantaneous), so "the old host stops resolving" is bounded by the TTL above,
+not by the response. Two consequences are stated rather than implied:
+
+- the live walk proves the delete was issued and the new host resolves; it does not prove every PoP has
+  converged (the workspace has one isolate);
+- a visitor routed to an isolate that already has the old entry in memory keeps the old mapping until
+  that isolate's memory TTL expires — the same ≤330 s bound.
+
 ## 5. Verification
 
-- `packages/server/src/domains/tenant/site-domain.test.ts` — one writer, both keys purged, audit
-  written (including on purge failure), cross-tenant 403, reserved/invalid 400, uniqueness 409, no-op
-  repairs the projection.
+- `packages/server/src/domains/tenant/site-domain.test.ts` — the post-write chain in order
+  (write → audit → purge → directory); both keys purged; **a directory failure still purges and audits**
+  with `directorySync: "failed"`; **a retry after a failed purge re-purges the recovered old slug**;
+  `assertReady` fails before any read/write; audit-before-purge; fresh read of `previousSlug`; one-write
+  patch; cross-tenant 403; reserved `platform` 400.
+- `packages/server/src/domains/documents/adapters/postgres-settings-merge.test.ts` — **the one-writer
+  invariant**: read → rename → branding write does not revert the slug.
+- `packages/server/src/domains/documents/services/tenant-settings.service.test.ts` — 400 for a
+  reserved/malformed slug (typed error), 409 for a duplicate, `getFresh` bypasses the cache.
 - `packages/server/src/domains/tenant/http/routes/site-domain.test.ts` — the tenant route refuses a
-  body `orgId` (403) and never reaches the service.
-- `packages/server/src/domains/tenant-registry/http/domain.test.ts` — the platform override, and the
-  permission split between read and write.
+  body `orgId` (403), needs `TENANT_MANAGE` for the read, and never reaches the service on refusal.
+- `packages/server/src/domains/tenant-registry/http/domain.test.ts` — the platform override, the
+  permission split, and **404 for an unknown or soft-deleted tenant**.
 - `packages/workers/src/routes/cache-purge.test.ts` — **the two keys**: `slug:<old>` and `slug:<new>`
-  are deleted from KV and from isolate memory; unsigned, user-signed and wrong-secret requests are
-  refused; a KV failure is a 502, not a silent success.
+  are deleted from KV and from isolate memory; unsigned, user-signed, wrong-secret and **wrong-body**
+  requests are refused; a 200 that purges nothing and a KV failure are failures, not success.
 - `packages/server/src/domains/edge/slug-cache.test.ts` — the API posts slugs (never keys), signs the
-  system identity, and fails closed when `EDGE_ORIGIN`/`WORKER_SERVER_SECRET` are unset.
+  service identity with the body digest, refuses `{purged: []}`, and fails closed when
+  `EDGE_ORIGIN`/`WORKER_SERVER_SECRET` are unset.
 - `packages/client/src/admin/components/settings/site-domain-client.test.ts` — every answer parsed at
-  the wire, the strict body, a 409 surfaced with its code.
-- `packages/contracts/src/tenant.test.ts` — the route/table shapes and the strict change body.
+  the wire, the strict body, a 409 surfaced with its code, and a post-commit 503 recognised so the
+  panel re-reads the slug.
+- `packages/contracts/src/tenant.test.ts` — the route/table shapes, the strict change body, the purge
+  route and the service identity.
+- `packages/shared/src/store-slug.test.ts` — `isValidStoreSlug` as the one shape rule and the typed
+  `InvalidStoreSlugError`.
 
 Operational requirement: `EDGE_ORIGIN` (dev: `http://127.0.0.1:8787`) and the existing
 `WORKER_SERVER_SECRET` must be present in the API environment. Without them a slug change fails with a

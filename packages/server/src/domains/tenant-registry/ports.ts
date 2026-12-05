@@ -75,5 +75,5 @@ export type TenantSiteDomainPort = {
     actorId: string;
     actorType: "user";
     via: "platform";
-  }): Promise<{ orgId: string; slug: string | null }>;
+  }): Promise<{ domain: { orgId: string; slug: string | null } }>;
 };

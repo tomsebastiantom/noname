@@ -24,6 +24,10 @@ export function registerTenantDomainRoutes(routes: Hono, deps: TenantRouteDeps):
 
   routes.get("/domain", async (c) => {
     if (!domain) return notConfigured(c);
+    // The same permission the write needs: the slug is the site's identity, and this surface is the
+    // tenant admin panel, not a public endpoint (the public fact is the resolve route).
+    const denied = await denyUnless(c, PERMISSIONS.TENANT_MANAGE);
+    if (denied) return denied;
     const orgId = getOrgId(c);
     if (!orgId) return error(c, "org id required", 400);
 
@@ -58,6 +62,6 @@ export function registerTenantDomainRoutes(routes: Hono, deps: TenantRouteDeps):
       via: "tenant",
     });
 
-    return ok(c, parseWire(siteDomainSchema, changed, "site domain"));
+    return ok(c, parseWire(siteDomainSchema, changed.domain, "site domain"));
   });
 }

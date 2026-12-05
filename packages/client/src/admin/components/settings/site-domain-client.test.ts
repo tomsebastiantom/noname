@@ -1,8 +1,10 @@
 import { platformTenantDomainRouteTable, tenantPath, tenantRouteTable } from "@noname/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiFailureError } from "../../../lib/api";
 import {
   loadSiteDomain,
   loadTenantSiteDomain,
+  renameMayHaveCommitted,
   saveSiteDomain,
   saveTenantSiteDomain,
 } from "./site-domain-client";
@@ -98,5 +100,18 @@ describe("site domain client", () => {
     expect(url).toBe(tenantPath(platformTenantDomainRouteTable.change, { orgId: "org-2" }));
     expect(init.method).toBe("PUT");
     expect(JSON.parse(String(init.body))).toEqual({ slug: "renamed" });
+  });
+
+  it("recognises a post-commit 503 so the panel can re-read the slug", () => {
+    expect(
+      renameMayHaveCommitted(
+        new ApiFailureError("slug changed, purge failed", "SERVICE_UNAVAILABLE", 503),
+      ),
+    ).toBe(true);
+    // A pre-write refusal (reserved slug, conflict) did not change anything.
+    expect(renameMayHaveCommitted(new ApiFailureError("reserved", "VALIDATION_ERROR", 400))).toBe(
+      false,
+    );
+    expect(renameMayHaveCommitted(new Error("network"))).toBe(false);
   });
 });

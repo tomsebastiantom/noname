@@ -252,6 +252,9 @@ export function createTenantDirectoryRoutes(
    * of the current public host (kept in step by the same service, and what its unique index frees on a
    * rename), while the settings document is what the edge resolves. Reading the authority avoids a
    * console that disagrees with the edge for the length of a write.
+   *
+   * The target must be a real, non-deleted tenant: every other platform route 404s an unknown org, and
+   * a rename must not be the exception that creates a settings row for a typo.
    */
   routes.get("/:orgId/domain", async (c) => {
     const operator = await requirePlatformOperator(c);
@@ -262,6 +265,8 @@ export function createTenantDirectoryRoutes(
     if (!deps.domain) return c.json({ error: "Site domain is not configured" }, 503);
 
     const orgId = c.req.param("orgId");
+    const entry = await directory.get(orgId);
+    if (!entry || entry.status === "deleted") return c.json({ error: "Unknown tenant" }, 404);
     return ok(c, parseWire(siteDomainSchema, await deps.domain.read(orgId), "site domain"));
   });
 
@@ -281,12 +286,15 @@ export function createTenantDirectoryRoutes(
     }
     if (!deps.domain) return c.json({ error: "Site domain is not configured" }, 503);
 
+    const orgId = c.req.param("orgId");
+    const entry = await directory.get(orgId);
+    if (!entry || entry.status === "deleted") return c.json({ error: "Unknown tenant" }, 404);
+
     const parsed = siteDomainChangeSchema.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) {
       return c.json({ error: "Invalid site domain", details: parsed.error.flatten() }, 400);
     }
 
-    const orgId = c.req.param("orgId");
     const changed = await deps.domain.change({
       orgId,
       actorOrgId: getOrgId(c),
@@ -295,7 +303,7 @@ export function createTenantDirectoryRoutes(
       actorType: "user",
       via: "platform",
     });
-    return ok(c, parseWire(siteDomainSchema, changed, "site domain"));
+    return ok(c, parseWire(siteDomainSchema, changed.domain, "site domain"));
   });
 
   return routes;

@@ -16,8 +16,8 @@ function service(overrides: Partial<SiteDomainService> = {}): SiteDomainService 
   return {
     read: vi.fn(async (orgId: string) => ({ orgId, slug: "yogastore" })),
     change: vi.fn(async (input: { orgId: string; slug: string }) => ({
-      orgId: input.orgId,
-      slug: input.slug,
+      domain: { orgId: input.orgId, slug: input.slug },
+      settings: {} as never,
     })),
     ...overrides,
   } as SiteDomainService;
@@ -136,6 +136,16 @@ describe("tenant site domain routes", () => {
 
     expect(response.status).toBe(403);
     expect(domain.change).not.toHaveBeenCalled();
+  });
+
+  it("refuses the read without TENANT_MANAGE", async () => {
+    const domain = service();
+    denyUnlessMock.mockResolvedValue(new Response(null, { status: 403 }));
+
+    const response = await app(domain).request("/domain");
+
+    expect(response.status).toBe(403);
+    expect(domain.read).not.toHaveBeenCalled();
   });
 
   it("answers 503 rather than pretending a domain surface exists when it is not wired", async () => {

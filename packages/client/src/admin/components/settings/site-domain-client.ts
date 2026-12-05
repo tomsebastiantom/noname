@@ -6,7 +6,7 @@ import {
   tenantPath,
   tenantRouteTable,
 } from "@noname/contracts";
-import { apiFetchDataParsed } from "../../../lib/api";
+import { ApiFailureError, apiFetchDataParsed } from "../../../lib/api";
 
 /**
  * The admin side of G1's site-identity surface.
@@ -55,4 +55,15 @@ function putInit(body: unknown): RequestInit {
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   };
+}
+
+/**
+ * True when a failed save may still have committed the rename.
+ *
+ * The server answers 503 for a purge or directory failure *after* the settings row was written — the
+ * panel must not keep showing the old slug as if nothing happened. (A 503 from a missing edge origin
+ * is raised before the write, so re-reading the slug is safe in both cases: it returns the truth.)
+ */
+export function renameMayHaveCommitted(error: unknown): boolean {
+  return error instanceof ApiFailureError && error.status === 503;
 }

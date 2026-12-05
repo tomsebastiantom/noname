@@ -6,8 +6,8 @@ import { parseWire } from "../../../../kernel/http/parsed-response";
 import { error, ok } from "../../../../kernel/http/respond";
 import { getOrgId, getUserId } from "../../../../platform/org";
 import { denyUnless } from "../../../auth/http/middleware";
+import type { DocumentsRouteDeps } from "../../deps";
 import { mergeAuthConfig, normalizeAuthConfig } from "../../tenant/auth-config";
-import type { DocumentsRouteDeps } from "./deps";
 
 export function registerTenantSettingsRoutes(routes: Hono, deps: DocumentsRouteDeps): void {
   const { tenantSettings } = deps.service;
@@ -73,14 +73,30 @@ export function registerTenantSettingsRoutes(routes: Hono, deps: DocumentsRouteD
 
     /**
      * `slug` is the site's public identity, not an ordinary setting: changing it frees one hostname and
-     * claims another, so it must be validated, audited and purged from the edge's KV cache. That logic
-     * is one service (`domains/tenant/site-domain.ts`); this route delegates instead of writing it, so
-     * the settings document cannot become a second, un-invalidated rename path.
+     * claims another, so it must be audited and purged from the edge's KV cache. That logic is one
+     * service (`domains/tenant/site-domain.ts`); this route delegates **the whole write** to it â€” the
+     * rest of the patch travels along â€” so there is one upsert, not a second write that restates the
+     * slug, and the settings document cannot become a second, un-invalidated rename path.
      *
      * A null slug is refused rather than treated as "clear": releasing a hostname with no replacement
      * is the same stale-cache problem without a cache key to purge, and no caller performs it.
      */
-    let slug = current.slug;
+    const patch = {
+      locales: body.locales ?? current.locales,
+      defaultLocale: body.defaultLocale ?? current.defaultLocale,
+      seo: (body.seo ?? current.seo) as never,
+      integrations: (body.integrations ?? current.integrations) as never,
+      extensions: current.extensions,
+      branding: body.branding ? { ...current.branding, ...body.branding } : current.branding,
+      // Merged field by field, like branding: the editor may send only what it changed.
+      agentBudget: body.agentBudget
+        ? { ...(current.agentBudget ?? {}), ...body.agentBudget }
+        : (current.agentBudget ?? null),
+      auth: body.auth
+        ? mergeAuthConfig(normalizeAuthConfig(current.auth), body.auth as Partial<TenantAuthConfig>)
+        : current.auth,
+    };
+
     if ("slug" in body) {
       if (typeof body.slug !== "string" || body.slug.trim() === "") {
         return error(c, "Site slug must be a non-empty string", 400);
@@ -96,26 +112,19 @@ export function registerTenantSettingsRoutes(routes: Hono, deps: DocumentsRouteD
         actorId: getUserId(c),
         actorType: "user",
         via: "tenant",
+        patch,
       });
-      slug = changed.slug;
+      return ok(
+        c,
+        parseWire(
+          tenantSettingsRouteTable.updateTenantSettings.response,
+          changed.settings,
+          "tenant settings",
+        ),
+      );
     }
 
-    const upserted = await tenantSettings.upsert(orgId, {
-      slug,
-      locales: body.locales ?? current.locales,
-      defaultLocale: body.defaultLocale ?? current.defaultLocale,
-      seo: (body.seo ?? current.seo) as never,
-      integrations: (body.integrations ?? current.integrations) as never,
-      extensions: current.extensions,
-      branding: body.branding ? { ...current.branding, ...body.branding } : current.branding,
-      // Merged field by field, like branding: the editor may send only what it changed.
-      agentBudget: body.agentBudget
-        ? { ...(current.agentBudget ?? {}), ...body.agentBudget }
-        : (current.agentBudget ?? null),
-      auth: body.auth
-        ? mergeAuthConfig(normalizeAuthConfig(current.auth), body.auth as Partial<TenantAuthConfig>)
-        : current.auth,
-    });
+    const upserted = await tenantSettings.upsert(orgId, patch);
     return ok(
       c,
       parseWire(

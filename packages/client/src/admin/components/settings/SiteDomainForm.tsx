@@ -15,6 +15,7 @@ import { formatApiError } from "../../../lib/api";
 import {
   loadSiteDomain,
   loadTenantSiteDomain,
+  renameMayHaveCommitted,
   saveSiteDomain,
   saveTenantSiteDomain,
 } from "./site-domain-client";
@@ -43,6 +44,8 @@ type SiteDomainLabels = {
   savingLabel: string;
   loadingLabel: string;
   successMessage: string;
+  /** Shown after a 503: the rename may have committed even though the save reported failure. */
+  renameMayHaveLanded: string;
 };
 
 type SiteDomainFormProps = ComponentCtx<SiteDomainLabels>;
@@ -100,7 +103,25 @@ export function SiteDomainForm({ props }: SiteDomainFormProps) {
       setDraft(next);
       setSuccess(labels.successMessage);
     } catch (cause) {
-      setError(formatApiError(cause));
+      // A post-commit 503 still changed the slug. Re-read it so the panel shows the truth instead of
+      // leaving the operator looking at the old value (and re-submitting it as a "repair").
+      if (renameMayHaveCommitted(cause)) {
+        try {
+          const latest = targetOrgId
+            ? await loadTenantSiteDomain(targetOrgId)
+            : await loadSiteDomain();
+          const next = latest.slug ?? "";
+          setPanel({ status: "ready", slug: next });
+          setDraft(next);
+        } catch {
+          // Keep the local draft; the error below is the message that matters.
+        }
+      }
+      setError(
+        renameMayHaveCommitted(cause)
+          ? `${formatApiError(cause)} ${labels.renameMayHaveLanded}`
+          : formatApiError(cause),
+      );
     } finally {
       setSaving(false);
     }
