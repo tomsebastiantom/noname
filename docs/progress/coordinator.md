@@ -54,8 +54,10 @@
   migration **0053**): owner-scoped claim lease (live claim cannot be stolen; force needs stale+reason), CAS
   transitions with 409, park→approve→draft (worker returns on `awaiting_approval`, resume re-enqueues), catalogue
   allowlist intersected + `nango_trigger` human-approval + untyped agents denied a sink, required worker deps,
-  kind-aware read/apply, `approveDraft` descriptor, `actorType` carried, artifacts `draftId`, If-Match. **Final
-  verification running.** Out-of-scope defect reported: `agent-reclaim-stale` flips to `pending` without enqueueing.
+  kind-aware read/apply, `approveDraft` descriptor, `actorType` carried, artifacts `draftId`, If-Match. **Verification:
+  2 P1s** — the tip is red on `error-taxonomy` (a `.catch(() => undefined)` in the claim release) and an empty tool
+  intersection means "all tools" at the executor (catalogue ceiling bypass; registration does not validate the subset).
+  **Round 3 in flight.** Out-of-scope defect confirmed: `agent-reclaim-stale` flips to `pending` without enqueueing.
 - **L7 round 2** (`780aff16`, 205 scoped): run history now derives from the runner's real vocabulary (`parked` in four
   shapes, `timed_out`, `event_received`, `finished`, `failed`, `step_completed`), so waits/ends/failed steps are no
   longer mislabelled; conditions keep raw value+type (`{gte,lte}`, `"123"`, comma members); one implementation
