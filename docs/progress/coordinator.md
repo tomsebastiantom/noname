@@ -43,10 +43,14 @@
   computed/ending from the visible answers; multi-step submit navigates to the first error page; the builder's
   default-ending promotion cannot create an invalid draft; labels move to props and the deviation is recorded.
   Plus P2s (meta.logic validation, prototype keys, currency, localization, grammar parity, redirect target).
-- **L3 second fix round**: fail-on-skipped must block, vacuous `pass` rejected, read-back re-derives reason +
-  skips, precondition reason kept, plus the standards addendum (bodyless activate/prune, digest, tests).
+- **L3 round 2 done** `be6c8b22` (155 tests): fail-on-skipped now blocks with its failing checks, vacuous `pass`
+  refused, read-back re-derives reason/counts/blockedBy and enforces skips↔gates, plan reasons kept, bodyless
+  activate/prune restored, agent preview allowed / record human-only, failing-check union, digest includes checks.
+  **Final merge-readiness review running.** §5 rule 3 (`mustVerify`) is a recorded gap owned by L15.
 - **D-001c built** `317617f9`: `verticalRoleKeysFromJwt`, `EdgeContext.verticalRoles`, assertion union, workers
-  registers the declaration at module load; 14 files. **Standards + architecture review running.**
+  registers the declaration at module load; 14 files. Review: **no code P0/P1**; second round for the acceptance
+  command, the triplicated declaration list, the untested `app.ts` wiring, the production fallback fence, and the
+  evidence corrections. New triage rows D-004 (service roles) and D-005 (per-grant org).
 
 ## Next
 
