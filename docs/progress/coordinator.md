@@ -50,8 +50,11 @@
   named export presets, and `partial` as a real lifecycle status.
 - **L14 `ai-form-authoring`** (`lane/L14`): B4 — a `generateForm` target validated by the publish gate, one bounded
   retry, field-level patch output, never live state.
-- **L15 `duplicate-seams`** (`lane/L15`): D6 — one automerge spec and one service-account token implementation, with a
-  regression guard against a second copy.
+- **L15 returned** (`78579ff1`, code `ab543cf5`, 248 tests): one automerge layout protocol in a new
+  `@noname/collab` package (both copies deleted; client → collab ← server; dependency-free `spec-equal` subpath),
+  one ZITADEL service-account token implementation in `@noname/auth/service-account` (three copies deleted; node-only
+  subpath excluded from the browser build), and a mutation-checked guard that fails on a second definition/module/copy
+  import/barrel re-export. **Standards + Spec/DDD review running.**
 
 ## Next
 
