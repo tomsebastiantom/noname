@@ -34,10 +34,10 @@
 
 ## In flight
 
-- **L2 second fix round** (standards + spec): the documented `audit` wiring cannot compile (no field on
-  `ReportsDomainDeps`), `boundInstant` fails open, the expiry seam is run-keyed not step-keyed, an audit throw is
-  misreported, `reason` defaults falsely, C1 is not "done" until the bootstrap wiring, cap clamps duplicate the
-  cap, offsets are unbounded. Plus the seam pin + ledger corrections. C2 remains PARTIAL with five wiring points.
+- **L2 round 2 done** `5249e1df` (211 tests): `audit?` on the domain deps + forwarded, idempotent
+  `reports.export.revoked` re-emitted on retry, per-export withdrawal, fail-closed stored bounds, required reason,
+  ±14:00 offsets, adapter table assertion, single row ceiling, corrected 409/413 advice, C1 "on merge with
+  wiring 1", C2 PARTIAL with five points. **Final merge-readiness review running.**
 - **L1 second fix round** (spec/DDD + standards): `sum` of no computable operand must be `null`; render must serve
   the frozen revision (publish→edit→render drift); `nextStep` honours `requiredIf`; `drop` policy re-derives
   computed/ending from the visible answers; multi-step submit navigates to the first error page; the builder's
