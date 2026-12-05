@@ -5,15 +5,14 @@ import { useEffect, useMemo, useState } from "react";
 import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
 import { Label } from "../../../components/ui/label";
-import {
-  FORMS_AI_STATE,
-  type FormAdminField,
-  type FormAdminRow,
-  type FormAiError,
-  type FormDistribution,
-  type FormExportPreset,
-  type FormSubmissionPage,
-  type FormSubmissionRow,
+import type {
+  FormAdminField,
+  FormAdminRow,
+  FormAiError,
+  FormDistribution,
+  FormExportPreset,
+  FormSubmissionPage,
+  FormSubmissionRow,
 } from "../../../core/actions/forms-admin";
 import { formPatchDigest } from "../../../core/actions/forms-ai-model";
 import { ADMIN_STATE } from "../../../core/admin-state";
@@ -34,7 +33,7 @@ import {
 } from "../../../core/components/forms/logic-model";
 import { useMountAction } from "../../../core/components/MountAction";
 import type { ComponentCtx } from "../../../core/components/types";
-import { FormAiAuthoring } from "./FormAiAuthoring";
+import { FormAiAuthoring, type FormAiLabels } from "./FormAiAuthoring";
 
 /**
  * Form builder panel — one surface, five views.
@@ -53,13 +52,26 @@ import { FormAiAuthoring } from "./FormAiAuthoring";
  *
  * Every string the logic builder shows comes from `labels` (defaults live in `logic-model.ts`). The catalogue does
  * not declare that prop yet, so this type widens it locally — the handoff that makes it authorable is recorded in
- * `docs/progress/L1.md`.
+ * `docs/progress/L1.md`. The AI authoring view follows the same rule with `aiLabels` (defaults in
+ * `FormAiAuthoring.tsx`), and the same handoff covers both.
  */
 export type FormsAdminProps = import("@noname/catalog").AdminComponentProps<"FormsAdmin"> & {
   labels?: Partial<LogicLabels>;
+  aiLabels?: Partial<FormAiLabels>;
 };
 
 type View = "list" | "edit" | "logic" | "submissions" | "share" | "ai";
+
+/**
+ * Which views require a loaded form.
+ *
+ * `ai` is the exception: it is also the **creation** mode, entered from the list with no form open, so
+ * requiring `activeForm` there rendered "That form is no longer available." under the prompt box on the
+ * primary entry point. Exported so the rule has a test of its own.
+ */
+export function missingViewTarget(view: View, hasActiveForm: boolean): boolean {
+  return view !== "list" && view !== "ai" && !hasActiveForm;
+}
 
 /** The statuses the panel offers for a new preset, and the ones a preset starts with (the export default). */
 const EXPORT_STATUS_OPTIONS = ["submitted", "partial", "awaiting_payment", "paid", "spam"] as const;
@@ -102,10 +114,12 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
   const shareError = useStateValue<string | null>(ADMIN_STATE.forms.shareError);
   const presets = useStateValue<FormExportPreset[]>(ADMIN_STATE.forms.presets) ?? [];
   const presetsError = useStateValue<string | null>(ADMIN_STATE.forms.presetsError);
-  const aiProposal = useStateValue<GeneratedFormDto | null>(FORMS_AI_STATE.proposal) ?? null;
-  const aiError = useStateValue<FormAiError | null>(FORMS_AI_STATE.error) ?? null;
-  const aiLoading = useStateValue<boolean>(FORMS_AI_STATE.loading) ?? false;
-  const aiApplied = useStateValue<FormAdminRow | null>(FORMS_AI_STATE.applied) ?? null;
+  const aiProposal = useStateValue<GeneratedFormDto | null>(ADMIN_STATE.forms.ai.proposal) ?? null;
+  const aiError = useStateValue<FormAiError | null>(ADMIN_STATE.forms.ai.error) ?? null;
+  const aiLoading = useStateValue<boolean>(ADMIN_STATE.forms.ai.loading) ?? false;
+  const aiApplied = useStateValue<FormAdminRow | null>(ADMIN_STATE.forms.ai.applied) ?? null;
+  /** The stored draft's digest at generation time: the apply-time concurrency re-read compares to it. */
+  const aiBaseline = useStateValue<string | null>(ADMIN_STATE.forms.ai.baseline) ?? null;
 
   const [view, setView] = useState<View>("list");
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -227,7 +241,7 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
     setActiveForm(aiApplied);
     setDraft(draftFromRow(aiApplied));
     setView("edit");
-    set(FORMS_AI_STATE.applied, null);
+    set(ADMIN_STATE.forms.ai.applied, null);
   }, [aiApplied, set]);
 
   /** Runs one gated transition and reports a refusal where it happened. */
@@ -358,8 +372,8 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
             // A fresh entry into create mode starts from a definition proposal; a patch left over from
             // an earlier regeneration would have no draft to apply to here.
             setAiRegenerate(false);
-            set(FORMS_AI_STATE.proposal, null);
-            set(FORMS_AI_STATE.error, null);
+            set(ADMIN_STATE.forms.ai.proposal, null);
+            set(ADMIN_STATE.forms.ai.error, null);
             setView("ai");
           }}
         />
@@ -384,9 +398,9 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
             // A definition proposal has no base to patch, and this mode edits the draft: keeping it
             // would offer an Apply that creates a different form.
             if (aiProposal?.proposal.kind === "definition") {
-              set(FORMS_AI_STATE.proposal, null);
+              set(ADMIN_STATE.forms.ai.proposal, null);
             }
-            set(FORMS_AI_STATE.error, null);
+            set(ADMIN_STATE.forms.ai.error, null);
             setView("ai");
           }}
           canSave={canSave}
@@ -479,26 +493,45 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
           loading={aiLoading}
           locales={locales}
           stale={aiStale}
+          labels={props.aiLabels}
           onGenerate={({ prompt, context }) =>
             run("generateFormDraftAdmin", {
               prompt,
               context,
+              // The form id is what makes the generation record the stored row's digest (`baseline`),
+              // the value the apply-time concurrency re-read compares against.
               ...(aiBase ? { base: aiBase } : {}),
+              ...(aiBase && draft ? { formId: draft.id } : {}),
             })
           }
           onApplyDefinition={(definition) => run("applyGeneratedFormAdmin", { definition })}
           onApplyPatch={(patch) => {
             const formId = draft?.id;
-            // A regeneration always has a draft in hand (the entry point is the editor); the guard is the
-            // write path's, not the UI's.
-            if (!formId || !aiBase) return;
-            run("applyGeneratedPatchAdmin", { formId, base: aiBase, patch });
+            if (!formId || !aiBase) {
+              // Never a silent no-op: the panel hides Apply in this state, so reaching it means the
+              // draft closed underneath the proposal — say so instead of dropping the click.
+              set(ADMIN_STATE.forms.ai.error, {
+                code: "FORM_PATCH_STALE",
+                status: 409,
+                message:
+                  "This proposal edits a draft that is no longer open — open the form and regenerate it from the editor.",
+              } satisfies FormAiError);
+              return;
+            }
+            run("applyGeneratedPatchAdmin", {
+              formId,
+              base: aiBase,
+              patch,
+              baseline: aiBaseline,
+            });
           }}
           onCancel={() => setView(aiRegenerate ? "edit" : "list")}
         />
       ) : null}
 
-      {view !== "list" && !activeForm ? <p className="text-sm">{props.notFoundLabel}</p> : null}
+      {missingViewTarget(view, activeForm !== null) ? (
+        <p className="text-sm">{props.notFoundLabel}</p>
+      ) : null}
     </section>
   );
 }

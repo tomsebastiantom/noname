@@ -417,8 +417,10 @@ export function isProviderUnavailable(error: { code: string; status: number } | 
 }
 
 /**
- * The seeded starter templates (A4). Three, because RFC-FORM-004 §3 says a prompt box with no examples
- * performs worse than three templates, and more than three turns the fallback into a catalogue.
+ * The seeded starter templates (A4). **Nine**, because RFC-FORM-004 §5 asks for 8–12: a prompt box with
+ * no examples performs worse than a handful of templates, and the list is the coverage the RFC names
+ * (booking, contact, feedback, application, order enquiry, waitlist, event RSVP, newsletter, plus the
+ * workshop signup the study's own example uses).
  *
  * Each is parsed by the contract at module load: a seed that drifts (an unknown field type, a select
  * without options) fails the import instead of reaching an operator. Each keeps an identifying field and
@@ -528,6 +530,197 @@ export const FORM_STARTER_TEMPLATES: readonly FormStarterTemplateDto[] = [
           type: "consent",
           label: "I agree to be contacted by email about my request.",
           consent: { purpose: "enquiry", version: "v1" },
+        },
+      ],
+    },
+  }),
+  formStarterTemplateSchema.parse({
+    id: "class-booking",
+    label: "Class booking",
+    description:
+      "Name, email, a date, a class time and a consent block — a recurring class with a calendar picker.",
+    definition: {
+      title: "Class booking",
+      description: "Reserve a place in an upcoming class.",
+      fields: [
+        { key: "full_name", type: "text", label: "Full name", required: true },
+        { key: "email", type: "email", label: "Email", required: true },
+        { key: "class_date", type: "date", label: "Which date?", required: true },
+        {
+          key: "class_time",
+          type: "select",
+          label: "Which time?",
+          required: true,
+          options: [
+            { value: "morning", label: "Morning" },
+            { value: "evening", label: "Evening" },
+          ],
+        },
+        {
+          key: "consent",
+          type: "consent",
+          label: "I agree to be contacted by email about this class.",
+          consent: { purpose: "class_updates", version: "v1" },
+        },
+      ],
+    },
+  }),
+  formStarterTemplateSchema.parse({
+    id: "waitlist",
+    label: "Waitlist",
+    description:
+      "Name, email, the session wanted and a consent block — for a sold-out date or a closed intake.",
+    definition: {
+      title: "Join the waitlist",
+      description: "Tell us which session to hold a place in if one opens.",
+      fields: [
+        { key: "full_name", type: "text", label: "Full name", required: true },
+        { key: "email", type: "email", label: "Email", required: true },
+        {
+          key: "session",
+          type: "select",
+          label: "Which session?",
+          required: true,
+          options: [
+            { value: "spring", label: "Spring" },
+            { value: "summer", label: "Summer" },
+            { value: "autumn", label: "Autumn" },
+          ],
+        },
+        {
+          key: "consent",
+          type: "consent",
+          label: "I agree to be contacted by email if a place opens.",
+          consent: { purpose: "waitlist", version: "v1" },
+        },
+      ],
+    },
+  }),
+  formStarterTemplateSchema.parse({
+    id: "newsletter",
+    label: "Newsletter signup",
+    description:
+      "Email, an optional first name and a consent block — the smallest publishable form.",
+    definition: {
+      title: "Newsletter signup",
+      description: "One email a month; unsubscribe at any time.",
+      fields: [
+        { key: "email", type: "email", label: "Email", required: true },
+        { key: "first_name", type: "text", label: "First name" },
+        {
+          key: "consent",
+          type: "consent",
+          label: "I agree to receive the newsletter by email.",
+          consent: { purpose: "newsletter", version: "v1" },
+        },
+      ],
+    },
+  }),
+  formStarterTemplateSchema.parse({
+    id: "feedback",
+    label: "Feedback",
+    description:
+      "A rating, an optional comment, an email for a follow-up and a consent block — post-event feedback.",
+    definition: {
+      title: "How did we do?",
+      description: "Two minutes, and it shapes the next event.",
+      fields: [
+        {
+          key: "rating",
+          type: "rating",
+          label: "How would you rate it?",
+          required: true,
+          constraints: { maxRating: 5 },
+        },
+        {
+          key: "comment",
+          type: "longText",
+          label: "Anything we should change?",
+          constraints: { rows: 4 },
+        },
+        { key: "email", type: "email", label: "Email (if you would like a reply)" },
+        {
+          key: "consent",
+          type: "consent",
+          label: "I agree to be contacted by email about my feedback.",
+          consent: { purpose: "feedback_followup", version: "v1" },
+        },
+      ],
+    },
+  }),
+  formStarterTemplateSchema.parse({
+    id: "application",
+    label: "Application",
+    description:
+      "Name, email, the role applied for, experience and a consent block — a job or volunteer application.",
+    definition: {
+      title: "Application",
+      description: "Tell us what you would bring to the role.",
+      fields: [
+        { key: "full_name", type: "text", label: "Full name", required: true },
+        { key: "email", type: "email", label: "Email", required: true },
+        {
+          key: "role",
+          type: "select",
+          label: "Which role?",
+          required: true,
+          options: [
+            { value: "instructor", label: "Instructor" },
+            { value: "studio_assistant", label: "Studio assistant" },
+            { value: "front_of_house", label: "Front of house" },
+          ],
+        },
+        {
+          key: "experience",
+          type: "longText",
+          label: "Relevant experience",
+          required: true,
+          constraints: { rows: 5 },
+        },
+        {
+          key: "consent",
+          type: "consent",
+          label: "I agree to be contacted by email about this application.",
+          consent: { purpose: "recruitment", version: "v1" },
+        },
+      ],
+    },
+  }),
+  formStarterTemplateSchema.parse({
+    id: "order-enquiry",
+    label: "Order enquiry",
+    description:
+      "Order reference, email, the kind of problem and details — a support request with a consent block.",
+    definition: {
+      title: "Order enquiry",
+      description: "Tell us what went wrong and we will fix it.",
+      fields: [
+        { key: "order_reference", type: "text", label: "Order reference", required: true },
+        { key: "email", type: "email", label: "Email", required: true },
+        {
+          key: "issue",
+          type: "select",
+          label: "What is the problem?",
+          required: true,
+          options: [
+            { value: "not_received", label: "Not received" },
+            { value: "damaged", label: "Damaged" },
+            { value: "wrong_item", label: "Wrong item" },
+            { value: "other", label: "Something else" },
+          ],
+        },
+        {
+          key: "details",
+          type: "longText",
+          label: "Details",
+          required: true,
+          constraints: { rows: 4 },
+        },
+        {
+          key: "consent",
+          type: "consent",
+          label: "I agree to be contacted by email about this enquiry.",
+          consent: { purpose: "order_support", version: "v1" },
         },
       ],
     },

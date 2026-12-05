@@ -1,7 +1,8 @@
 import type { FormAdminRowDto, FormDefinitionDto } from "@noname/contracts";
 import type { GeneratedFormDto } from "@noname/contracts/ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FORMS_AI_STATE, type FormAiError, formsAdminActions } from "./forms-admin";
+import { ADMIN_STATE } from "../admin-state";
+import { type FormAiError, formsAdminActions } from "./forms-admin";
 import { formPatchDigest, isProviderUnavailable } from "./forms-ai-model";
 
 /**
@@ -14,6 +15,8 @@ import { formPatchDigest, isProviderUnavailable } from "./forms-ai-model";
  * keeps its named code (the templates fallback hangs off it), that a stale patch writes *nothing*, and
  * that a proposal which does not parse never reaches state.
  */
+
+const AI_STATE = ADMIN_STATE.forms.ai;
 
 const DEFINITION: GeneratedFormDto["proposal"] = {
   kind: "definition",
@@ -109,7 +112,7 @@ function harness() {
 }
 
 function errorOf(state: Record<string, unknown>): FormAiError {
-  const error = state[FORMS_AI_STATE.error];
+  const error = state[AI_STATE.error];
   expect(error).toBeTruthy();
   return error as FormAiError;
 }
@@ -151,9 +154,9 @@ describe("generateFormDraftAdmin", () => {
       prompt: "signup for our spring pottery class",
       context,
     });
-    expect(state[FORMS_AI_STATE.proposal]).toEqual(PROPOSAL);
-    expect(state[FORMS_AI_STATE.error]).toBeNull();
-    expect(state[FORMS_AI_STATE.loading]).toBe(false);
+    expect(state[AI_STATE.proposal]).toEqual(PROPOSAL);
+    expect(state[AI_STATE.error]).toBeNull();
+    expect(state[AI_STATE.loading]).toBe(false);
   });
 
   it("sends the current draft as `base` when regenerating", async () => {
@@ -164,6 +167,43 @@ describe("generateFormDraftAdmin", () => {
       setState,
     );
     expect(calls[0]?.body).toEqual({ prompt: "also ask about wheels", base: BASE });
+  });
+
+  it("records the stored row's digest as the baseline a regeneration is applied against", async () => {
+    // The concurrency guard's other half: the digest of the row *as stored when the generation starts*.
+    // It has to be the stored row, not `base`, because `base` may carry the operator's unsaved edits.
+    const calls = stubFetch((call) =>
+      call.method === "GET" ? { body: { data: rowOf(BASE) } } : { body: { data: PROPOSAL } },
+    );
+    const { state, setState } = harness();
+
+    await formsAdminActions.generateFormDraftAdmin(
+      { prompt: "also ask about wheels", base: BASE, formId: "form-1" },
+      setState,
+    );
+
+    expect(calls[0]?.method).toBe("GET");
+    expect(calls[0]?.url).toBe("/api/forms/form-1");
+    expect(state[AI_STATE.baseline]).toBe(await formPatchDigest(BASE));
+    expect(calls[1]?.url).toBe("/api/ai/generate-form");
+  });
+
+  it("still generates when the row cannot be read, and records no baseline", async () => {
+    const calls = stubFetch((call) =>
+      call.method === "GET"
+        ? { status: 500, body: { error: "down", code: "INTERNAL" } }
+        : { body: { data: PROPOSAL } },
+    );
+    const { state, setState } = harness();
+
+    await formsAdminActions.generateFormDraftAdmin(
+      { prompt: "also ask about wheels", base: BASE, formId: "form-1" },
+      setState,
+    );
+
+    expect(state[AI_STATE.baseline]).toBeNull();
+    expect(state[AI_STATE.proposal]).toEqual(PROPOSAL);
+    expect(calls.at(-1)?.url).toBe("/api/ai/generate-form");
   });
 
   it("keeps a provider failure as a named 503 so the templates fallback can open", async () => {
@@ -183,8 +223,8 @@ describe("generateFormDraftAdmin", () => {
     });
     // The surface's decision ("offer templates") reads this, not the wording.
     expect(isProviderUnavailable(error)).toBe(true);
-    expect(state[FORMS_AI_STATE.proposal]).toBeNull();
-    expect(state[FORMS_AI_STATE.loading]).toBe(false);
+    expect(state[AI_STATE.proposal]).toBeNull();
+    expect(state[AI_STATE.loading]).toBe(false);
   });
 
   it("surfaces a refused description with its own code, not a generic failure", async () => {
@@ -211,7 +251,7 @@ describe("generateFormDraftAdmin", () => {
 
     await formsAdminActions.generateFormDraftAdmin({ prompt: "signup" }, setState);
 
-    expect(state[FORMS_AI_STATE.proposal]).toBeNull();
+    expect(state[AI_STATE.proposal]).toBeNull();
     expect(errorOf(state).message).toContain("did not match its contract");
   });
 
@@ -220,7 +260,7 @@ describe("generateFormDraftAdmin", () => {
     const { state, setState } = harness();
     await formsAdminActions.generateFormDraftAdmin({ prompt: "   " }, setState);
     expect(calls).toHaveLength(0);
-    expect(state[FORMS_AI_STATE.proposal]).toBeUndefined();
+    expect(state[AI_STATE.proposal]).toBeUndefined();
   });
 });
 
@@ -242,8 +282,8 @@ describe("applyGeneratedFormAdmin", () => {
     // The write body is the validated definition: no settings, presentation or fixtures.
     expect(calls[0]?.body).toEqual(DEFINITION.definition);
     expect(Object.keys(calls[0]?.body as Record<string, unknown>)).not.toContain("settings");
-    expect(state[FORMS_AI_STATE.applied]).toEqual(created);
-    expect(state[FORMS_AI_STATE.proposal]).toBeNull();
+    expect(state[AI_STATE.applied]).toEqual(created);
+    expect(state[AI_STATE.proposal]).toBeNull();
     expect(state["/admin/forms/notice"]).toBe("generatedDraft");
     // The list reload is what makes the new draft visible without a second click.
     expect(calls.some((call) => call.method === "GET" && call.url === "/api/forms")).toBe(true);
@@ -263,7 +303,36 @@ describe("applyGeneratedFormAdmin", () => {
 
     expect(errorOf(state).code).toBe("VALIDATION_ERROR");
     expect(errorOf(state).status).toBe(422);
-    expect(state[FORMS_AI_STATE.applied]).toBeUndefined();
+    expect(state[AI_STATE.applied]).toBeUndefined();
+  });
+
+  it("disables a second apply while the first is in flight", async () => {
+    // Two POSTs would be two drafts. The flag is the guard the panel's disabled button reads.
+    const created = rowOf({ title: "Pottery class signup", fields: DEFINITION.definition.fields });
+    const { state, setState } = harness();
+    let release: (() => void) | undefined;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init: RequestInit = {}) => {
+        if ((init.method ?? "GET").toUpperCase() === "POST") {
+          await new Promise<void>((resolve) => {
+            release = resolve;
+          });
+        }
+        const body = url === "/api/forms" ? [created] : created;
+        return new Response(JSON.stringify({ data: body }), { status: 200 });
+      }),
+    );
+
+    const pending = formsAdminActions.applyGeneratedFormAdmin(
+      { definition: DEFINITION.definition },
+      setState,
+    );
+    await vi.waitFor(() => expect(release).toBeDefined());
+    expect(state[AI_STATE.loading]).toBe(true);
+    release?.();
+    await pending;
+    expect(state[AI_STATE.loading]).toBe(false);
   });
 });
 
@@ -282,9 +351,12 @@ describe("applyGeneratedPatchAdmin", () => {
       },
     ]);
     const updated = rowOf(BASE, "form-1");
-    const calls = stubFetch((call) =>
-      call.method === "GET" ? { body: { data: [updated] } } : { body: { data: updated } },
-    );
+    const calls = stubFetch((call) => {
+      if (call.method === "PUT") return { body: { data: updated } };
+      // The concurrency re-read: the stored row is still the draft the patch was derived from.
+      if (call.url === "/api/forms/form-1") return { body: { data: updated } };
+      return { body: { data: [updated] } };
+    });
     const { state, setState } = harness();
 
     await formsAdminActions.applyGeneratedPatchAdmin(
@@ -292,9 +364,11 @@ describe("applyGeneratedPatchAdmin", () => {
       setState,
     );
 
-    expect(calls[0]?.method).toBe("PUT");
+    expect(calls[0]?.method).toBe("GET");
     expect(calls[0]?.url).toBe("/api/forms/form-1");
-    const body = calls[0]?.body as FormDefinitionDto;
+    expect(calls[1]?.method).toBe("PUT");
+    expect(calls[1]?.url).toBe("/api/forms/form-1");
+    const body = calls[1]?.body as FormDefinitionDto;
     expect(body.fields.map((field) => field.key)).toEqual([
       "full_name",
       "email",
@@ -303,7 +377,7 @@ describe("applyGeneratedPatchAdmin", () => {
     ]);
     // The rest of the draft is the operator's and survives the apply.
     expect(body.title).toBe(BASE.title);
-    expect(state[FORMS_AI_STATE.applied]).toEqual(updated);
+    expect(state[AI_STATE.applied]).toEqual(updated);
     expect(state["/admin/forms/notice"]).toBe("appliedProposal");
   });
 
@@ -323,16 +397,24 @@ describe("applyGeneratedPatchAdmin", () => {
     // No PUT, no reload: the draft the operator edited was never the one the diff described.
     expect(calls).toHaveLength(0);
     expect(errorOf(state)).toMatchObject({ code: "FORM_PATCH_STALE", status: 409 });
-    expect(state[FORMS_AI_STATE.applied]).toBeUndefined();
+    expect(state[AI_STATE.applied]).toBeUndefined();
   });
 
   it("surfaces a 409 from the save route with its code", async () => {
     // The future server-side binding (the forms route accepts no `baseHash` today — see the handoff).
     const patch = await patchFor([{ op: "remove", key: "full_name" }]);
-    stubFetch(() => ({
-      status: 409,
-      body: { error: "this patch was derived from a different draft", code: "FORM_PATCH_STALE" },
-    }));
+    const updated = rowOf(BASE, "form-1");
+    stubFetch((call) =>
+      call.method === "PUT"
+        ? {
+            status: 409,
+            body: {
+              error: "this patch was derived from a different draft",
+              code: "FORM_PATCH_STALE",
+            },
+          }
+        : { body: { data: updated } },
+    );
     const { state, setState } = harness();
 
     await formsAdminActions.applyGeneratedPatchAdmin(
@@ -361,12 +443,115 @@ describe("applyGeneratedPatchAdmin", () => {
     expect(errorOf(state)).toMatchObject({ code: "FORM_PATCH_INVALID", status: 422 });
   });
 
+  it("refuses when the stored form was saved after the proposal (the re-read)", async () => {
+    // A concurrent save: the stored row is no longer the digest the generation recorded as `baseline`.
+    // Writing our whole draft over it would revert that change — field edits and distribution settings.
+    const patch = await patchFor([{ op: "remove", key: "full_name" }]);
+    const baseline = await formPatchDigest(BASE);
+    const savedElsewhere = {
+      ...BASE,
+      settings: { marketing: true },
+      title: "Renamed in another tab",
+    };
+    const calls = stubFetch(() => ({ body: { data: rowOf(savedElsewhere) } }));
+    const { state, setState } = harness();
+
+    await formsAdminActions.applyGeneratedPatchAdmin(
+      { formId: "form-1", base: BASE, patch, baseline },
+      setState,
+    );
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.method).toBe("GET");
+    expect(errorOf(state)).toMatchObject({ code: "FORM_PATCH_STALE", status: 409 });
+    expect(errorOf(state).message).toContain("revert");
+    expect(state[AI_STATE.applied]).toBeUndefined();
+  });
+
+  it("allows the operator's own unsaved edits when the stored row is unchanged", async () => {
+    // `base` carries a local edit that was never saved; the stored row still matches `baseline`, so the
+    // patch applies and the edit is written with it (the same thing Save would do).
+    const baseline = await formPatchDigest(BASE);
+    const edited: FormDefinitionDto = { ...BASE, title: "Workshop signup (edited)" };
+    const patch = { baseHash: await formPatchDigest(edited), operations: [] as never };
+    const updated = rowOf(edited, "form-1");
+    const calls = stubFetch((call) => {
+      if (call.method === "PUT") return { body: { data: updated } };
+      if (call.url === "/api/forms/form-1") return { body: { data: rowOf(BASE) } };
+      return { body: { data: [updated] } };
+    });
+    const { state, setState } = harness();
+
+    await formsAdminActions.applyGeneratedPatchAdmin(
+      { formId: "form-1", base: edited, patch, baseline },
+      setState,
+    );
+
+    const put = calls.find((call) => call.method === "PUT");
+    expect(put?.body).toMatchObject({ title: "Workshop signup (edited)" });
+    expect(state[AI_STATE.applied]).toEqual(updated);
+  });
+
+  it("fails closed when the stored form cannot be re-read", async () => {
+    const patch = await patchFor([{ op: "remove", key: "full_name" }]);
+    const calls = stubFetch(() => ({
+      status: 500,
+      body: { error: "database is down", code: "INTERNAL" },
+    }));
+    const { state, setState } = harness();
+
+    await formsAdminActions.applyGeneratedPatchAdmin(
+      { formId: "form-1", base: BASE, patch },
+      setState,
+    );
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.method).toBe("GET");
+    expect(errorOf(state).code).toBe("CLIENT_ERROR");
+    expect(state[AI_STATE.applied]).toBeUndefined();
+  });
+
+  it("shows the apply in flight and clears the flag afterwards", async () => {
+    // A double click on Apply must be one write. The flag is set before the request and cleared in
+    // `finally`, so the panel's disabled button and the handler agree.
+    const patch = await patchFor([{ op: "remove", key: "full_name" }]);
+    const updated = rowOf(BASE, "form-1");
+    const { state, setState } = harness();
+    let release: (() => void) | undefined;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init: RequestInit = {}) => {
+        // Only the write waits; the reads answer immediately, so the test can observe the flag while the
+        // save is in flight.
+        if ((init.method ?? "GET").toUpperCase() === "PUT") {
+          await new Promise<void>((resolve) => {
+            release = resolve;
+          });
+        }
+        const body = url === "/api/forms" ? [updated] : updated;
+        return new Response(JSON.stringify({ data: body }), { status: 200 });
+      }),
+    );
+
+    const pending = formsAdminActions.applyGeneratedPatchAdmin(
+      { formId: "form-1", base: BASE, patch },
+      setState,
+    );
+    // The flag is set before the request; waiting for the write itself is what proves it is still set
+    // while the save is in flight.
+    await vi.waitFor(() => expect(release).toBeDefined());
+    expect(state[AI_STATE.loading]).toBe(true);
+    release?.();
+    await pending;
+    expect(state[AI_STATE.loading]).toBe(false);
+  });
+
   it("does nothing without a patch, and refuses one with no draft to apply to", async () => {
     const calls = stubFetch(() => ({ body: { data: rowOf(BASE) } }));
     const { state, setState } = harness();
     await formsAdminActions.applyGeneratedPatchAdmin({}, setState);
     expect(calls).toHaveLength(0);
-    expect(state[FORMS_AI_STATE.error]).toBeUndefined();
+    expect(state[AI_STATE.error]).toBeUndefined();
 
     await formsAdminActions.applyGeneratedPatchAdmin(
       { formId: "form-1", patch: { baseHash: "a".repeat(64), operations: [] } },

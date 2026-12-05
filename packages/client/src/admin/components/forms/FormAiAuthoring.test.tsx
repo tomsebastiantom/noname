@@ -140,6 +140,9 @@ describe("FormAiAuthoring — a mock proposal is a sample", () => {
     expect(html).toContain("data-ai-sample");
     expect(html).toContain("Sample response");
     expect(html).toContain("not a generated draft");
+    // A sample is not a draft and is not saved anywhere: the two claims that would make it read as one.
+    expect(html).toContain("A sample is not stored anywhere.");
+    expect(html).not.toContain("saved as a draft");
     // The one thing a sample must never get: an Apply button that creates a form.
     expect(html).not.toContain("Apply as a new draft");
     expect(html).toContain("data-ai-templates");
@@ -220,6 +223,73 @@ describe("FormAiAuthoring — a regeneration diff", () => {
   });
 });
 
+describe("FormAiAuthoring — guardrails that are not copy", () => {
+  it("does not offer to apply a patch with no draft open", () => {
+    // A patch edits a draft; with no draft there is nothing to apply it to, so the button must not exist
+    // (its handler used to return silently, which read as a dead click).
+    const html = render(
+      <FormAiAuthoring
+        base={null}
+        proposal={proposal({
+          proposal: {
+            kind: "patch",
+            patch: { baseHash: "a".repeat(64), operations: [{ op: "remove", key: "full_name" }] },
+          },
+        })}
+        error={null}
+        loading={false}
+        locales={["en"]}
+        onGenerate={noop}
+        onApplyDefinition={noop}
+        onApplyPatch={noop}
+        onCancel={noop}
+      />,
+    );
+    expect(html).not.toContain("Apply to this draft");
+    expect(html).toContain("data-ai-patch-needs-base");
+  });
+
+  it("disables Apply while a write is in flight", () => {
+    const html = render(
+      <FormAiAuthoring
+        base={null}
+        proposal={proposal()}
+        error={null}
+        loading
+        locales={["en"]}
+        onGenerate={noop}
+        onApplyDefinition={noop}
+        onApplyPatch={noop}
+        onCancel={noop}
+      />,
+    );
+    // Two clicks must not be two drafts; the handler sets the same flag.
+    expect(html).toMatch(/disabled[^>]*>Apply as a new draft/);
+  });
+
+  it("renders the copy from the labels bag, defaults otherwise", () => {
+    const html = render(
+      <FormAiAuthoring
+        base={null}
+        proposal={null}
+        error={null}
+        loading={false}
+        locales={["en"]}
+        labels={{ createTitle: "Describe the form", createAction: "Suggest it" }}
+        onGenerate={noop}
+        onApplyDefinition={noop}
+        onApplyPatch={noop}
+        onCancel={noop}
+      />,
+    );
+    expect(html).toContain("Describe the form");
+    expect(html).toContain("Suggest it");
+    // A partial override keeps the defaults for everything it did not name.
+    expect(html).toContain("What do you need to ask?");
+    expect(html).not.toContain("Draft it from a description");
+  });
+});
+
 describe("FormAiAuthoring — named failures", () => {
   it("prints the code and offers templates when no model is available", () => {
     const html = render(
@@ -238,8 +308,11 @@ describe("FormAiAuthoring — named failures", () => {
     expect(html).toContain('data-code="AI_PROVIDER_UNAVAILABLE"');
     expect(html).toContain("503");
     expect(html).toContain("No model answered for this tenant");
-    // Regenerate mode shows templates only because the provider is gone.
-    expect(html).toContain("data-ai-templates");
+    // A regeneration must not offer to create a different form: the templates belong to the forms list
+    // here, and the panel says so instead of rendering cards that would switch the editor away.
+    expect(html).not.toContain('data-ai-templates="true"');
+    expect(html).not.toContain("Use this template");
+    expect(html).toContain("data-ai-templates-blocked");
   });
 
   it("prints a rejected description's code without pretending it is an outage", () => {

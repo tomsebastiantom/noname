@@ -1,5 +1,9 @@
 import type { FormDefinitionDto } from "@noname/contracts";
-import { formStarterTemplateSchema, type GeneratedFormDto } from "@noname/contracts/ai";
+import {
+  formStarterTemplateSchema,
+  type GeneratedFormDto,
+  generateFormRequestSchema,
+} from "@noname/contracts/ai";
 import { describe, expect, it } from "vitest";
 import {
   applyFormPatchOperations,
@@ -135,6 +139,19 @@ describe("the canonical digest is the server's", () => {
     const edited: FormDefinitionDto = { ...BASE, title: "Edited after the proposal" };
     await expect(isStalePatch(patch, edited)).resolves.toBe(true);
   });
+
+  it("survives the request contract's parse — the digest the server computes is the client's", async () => {
+    // The wire path is `base → JSON → generateFormRequestSchema.parse → formPatchBaseHash`. A future
+    // `.default()`, `.trim()` or key rename in the request schema would silently change the canonical
+    // bytes and make **every** apply read as stale; pin the round-trip, not just the serializer.
+    for (const definition of [PARITY_A, PARITY_B, PARITY_C]) {
+      const parsed = generateFormRequestSchema.parse({ prompt: "regenerate", base: definition });
+      expect(parsed.base).toBeDefined();
+      await expect(formPatchDigest(parsed.base as FormDefinitionDto)).resolves.toBe(
+        await formPatchDigest(definition),
+      );
+    }
+  });
 });
 
 describe("applyFormPatchOperations", () => {
@@ -239,6 +256,152 @@ describe("applyFormPatchOperations", () => {
         ],
       }),
     ).toThrow(/does not match 'email'/);
+  });
+
+  it("replaces the whole field on `update`, not just the label", () => {
+    // `update` is "any other in-place change": the field the server sent *is* the new field. A merge
+    // would keep a `helper` or `constraints` the model removed.
+    const applied = applyFormPatchOperations(BASE, {
+      operations: [
+        {
+          op: "update",
+          key: "email",
+          field: { key: "email", type: "email", label: "Work email", required: false },
+        },
+      ],
+    });
+    expect(applied.fields[1]).toEqual({
+      key: "email",
+      type: "email",
+      label: "Work email",
+      required: false,
+    });
+  });
+
+  it("refuses a rename onto a key that already exists", () => {
+    expect(() =>
+      applyFormPatchOperations(BASE, {
+        operations: [{ op: "rename", from: "full_name", to: "email" }],
+      }),
+    ).toThrow(/targets a key that already exists/);
+  });
+
+  it("refuses a reorder that names a field which is not there", () => {
+    expect(() =>
+      applyFormPatchOperations(BASE, {
+        operations: [
+          { op: "reorder", keys: ["full_name", "email", "session", "consent", "ghost"] },
+        ],
+      }),
+    ).toThrow(/lists 5 keys for 4 fields/);
+    expect(() =>
+      applyFormPatchOperations(BASE, {
+        operations: [{ op: "reorder", keys: ["full_name", "email", "session", "ghost"] }],
+      }),
+    ).toThrow(/references unknown field 'ghost'/);
+  });
+
+  it("reproduces a result produced by the server's own applyFormPatch", () => {
+    // `applied` below is the JSON emitted by `applyFormPatch` in
+    // packages/server/src/domains/ai-generation/form-patch.ts for exactly these operations, over the
+    // same base. The digest fixtures pin the serializer; this pins the *semantics* — operation order,
+    // rename/retype/options/update/add/remove/reorder/meta/logic — so the two appliers cannot drift
+    // into producing a document the server did not validate.
+    const SERVER_BASE: FormDefinitionDto = {
+      title: "Workshop signup",
+      description: null,
+      fields: [
+        { key: "full_name", type: "text", label: "Full name", required: true },
+        { key: "email", type: "email", label: "Email", required: true },
+        {
+          key: "session",
+          type: "select",
+          label: "Which session?",
+          options: [
+            { value: "morning", label: "Morning" },
+            { value: "afternoon", label: "Afternoon" },
+          ],
+        },
+        {
+          key: "consent",
+          type: "consent",
+          label: "I agree to be contacted.",
+          consent: { purpose: "marketing", version: "v1" },
+        },
+      ],
+      settings: {},
+      steps: [],
+      endings: [],
+      computed: [],
+      logicTests: [],
+    };
+    const operations = [
+      { op: "rename" as const, from: "session", to: "slot" },
+      {
+        op: "retype" as const,
+        key: "slot",
+        field: { key: "slot", type: "text" as const, label: "Which slot?" },
+      },
+      {
+        op: "add" as const,
+        index: 3,
+        field: {
+          key: "profile",
+          type: "select" as const,
+          label: "Profile",
+          options: [{ value: "a", label: "A" }],
+        },
+      },
+      { op: "options" as const, key: "profile", options: [{ value: "b", label: "B" }] },
+      {
+        op: "update" as const,
+        key: "full_name",
+        field: {
+          key: "full_name",
+          type: "text" as const,
+          label: "Your full name",
+          helper: "As it appears on the booking",
+        },
+      },
+      { op: "remove" as const, key: "email" },
+      { op: "reorder" as const, keys: ["consent", "full_name", "slot", "profile"] },
+      { op: "meta" as const, title: "Spring workshop signup", description: "Book a place." },
+      {
+        op: "logic" as const,
+        steps: [{ key: "s1", title: "Booking", fields: ["full_name", "slot"] }],
+      },
+    ];
+
+    expect(applyFormPatchOperations(SERVER_BASE, { operations })).toEqual({
+      title: "Spring workshop signup",
+      description: "Book a place.",
+      fields: [
+        {
+          key: "consent",
+          type: "consent",
+          label: "I agree to be contacted.",
+          consent: { purpose: "marketing", version: "v1" },
+        },
+        {
+          key: "full_name",
+          type: "text",
+          label: "Your full name",
+          helper: "As it appears on the booking",
+        },
+        { key: "slot", type: "text", label: "Which slot?" },
+        {
+          key: "profile",
+          type: "select",
+          label: "Profile",
+          options: [{ value: "b", label: "B" }],
+        },
+      ],
+      settings: {},
+      steps: [{ key: "s1", title: "Booking", fields: ["full_name", "slot"] }],
+      endings: [],
+      computed: [],
+      logicTests: [],
+    });
   });
 
   it("names the failure with the code the surface shows", () => {
@@ -354,13 +517,31 @@ describe("which proposals may be applied", () => {
 });
 
 describe("the seeded starter templates (A4)", () => {
-  it("offers three distinct seeds, each a valid template shape", () => {
-    expect(FORM_STARTER_TEMPLATES).toHaveLength(3);
+  it("offers the RFC's 8–12 seeds, each a valid template shape", () => {
+    // RFC-FORM-004 §5 asks for 8–12; the band is asserted, not just "some".
+    expect(FORM_STARTER_TEMPLATES.length).toBeGreaterThanOrEqual(8);
+    expect(FORM_STARTER_TEMPLATES.length).toBeLessThanOrEqual(12);
     const ids = FORM_STARTER_TEMPLATES.map((template) => template.id);
-    expect(new Set(ids).size).toBe(3);
+    expect(new Set(ids).size).toBe(FORM_STARTER_TEMPLATES.length);
     for (const template of FORM_STARTER_TEMPLATES) {
       expect(() => formStarterTemplateSchema.parse(template)).not.toThrow();
     }
+  });
+
+  it("fails a drift loudly: a mutated seed is refused by the contract", () => {
+    // The seeds are parsed at import; this proves the parser is the authority rather than a tautology
+    // (re-parsing an already-parsed value would pass for any shape).
+    const seed = FORM_STARTER_TEMPLATES[0];
+    expect(seed).toBeDefined();
+    if (!seed) return;
+    const drifted = {
+      ...seed,
+      definition: {
+        ...seed.definition,
+        fields: [{ key: "intro", type: "video", label: "Video introduction" }],
+      },
+    };
+    expect(formStarterTemplateSchema.safeParse(drifted).success).toBe(false);
   });
 
   it("keeps every seed publishable-shaped: an identifying field and a consent block", () => {
