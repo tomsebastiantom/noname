@@ -13,6 +13,7 @@ lanes may add a row for something outside their scope but do not fix it.
 | **D-005** | 2026-12-04 D-001c review | assertion org vs project-grant org | a role granted for org A is not assertable for org B | `roleKeysFromTokenPayload` ignores the per-grant `orgId`; the assertion org is the request's org, and the proxy lets host/path beat the token org (pre-existing for `admin`, not widened by D-001c) | **Out-of-scope defect** (cross-tenant authorization) | **P1** | security/coordinator | before the first production deploy that enables a vertical | **OPEN** |
 | **D-006** | 2026-12-05 L3 live smoke | `/api/releases/:id/gate` | the gate route is reachable | **404** — only the **attestation** router was mounted at `/api/releases` (`/:id/record`); the release control-plane router (create/list/prune/rollout/gate) was never mounted, so `/` and `/gate` were dead | **In-scope gap** (missing composition wiring) | **P1** | coordinator | fixed | **CLOSED** — control-plane router mounted at `/api/releases` (`e29183b0`); the mount guard now lists the path as deliberately composed with attestation (`ca61d875`); `/api/releases` 200, gate 403 for a tenant admin (fail-closed) |
 | **D-007** | 2026-12-05 L2 merge | `packages/server/src/bootstrap.ts` | the composition root shrinks | C1's three read ports + the audit sink raised the line ratchet 753 → 765 | **Tech debt** (composition root) | P2 | coordinator | the `composition/reports.ts` extraction commit, which must return ≤753 | **OPEN** |
+| **D-008** | 2026-12-05 L6 gate | `packages/server/src/tracing-start.test.ts` under `npx vitest run packages/server` | green with the lane's suite | `fails open when the SDK cannot start` times out at 15 s; the sibling asserts `start` called twice (leaked mock from the timeout) | **Out-of-scope defect** (load-sensitive test; constructs a real `NodeSDK`) | P2 | SRV-C-09 / tracing owner | next wave | **OPEN** |
 
 ## D-001 — demo admin loses the orders panel
 
@@ -61,3 +62,19 @@ any stale error from before a reset can be misread as a main defect.
 **Rule (recorded):** a lane that needs a generated artefact builds it in its worktree
 (`pnpm --filter @noname/browser-sdk build`) or reports it as environment; the coordinator verifies every
 "pre-existing on main" claim on `main` before acting on it. Class **environment/tooling**, P2, closed.
+
+## D-008 — the tracing fail-open test is load-sensitive
+
+Found by L6 while running the **full** server suite (`npx vitest run packages/server`, as the reviewer asked),
+on `lane/L6` at `d6a8b3c5`. Not caused by a change in this lane: `git diff 675702f1..HEAD` touches neither
+`tracing-start.test.ts` nor `tracing.ts`.
+
+**Evidence.** Alone, the test passes in **9.8–10.5 s** across three runs (budget 15 s). In the full suite it
+times out; the second test then sees `startTracing` called twice because the first test's `vi.doMock` state
+leaked out of the timeout. With this lane's new test files excluded the full suite is green
+(`406 files / 2 006 tests`), so the margin is the whole difference: the test builds a real `NodeSDK`, which is
+slow here, and the 413-file parallel run pushes it past the ceiling.
+
+**Proposed fix (owning lane).** Give the two `startTracing` tests an explicit timeout (`it(..., async () => …,
+30_000)`), the same allowance `vitest.config.ts` already grants the 5 s eval checks under parallel load. Do not
+delete the fail-open assertion: it pins the SRV-C-09 guarantee that an unreachable collector must not stop boot.
