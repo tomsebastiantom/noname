@@ -1,9 +1,9 @@
 # Coordinator — progress
 
-**State:** wave-5-gate (L13, L14, L15 merged; verify running)
-**Branch / SHA:** `main` @ `50b871dc`; tags `d001c-merged`, `l3-merged`, `l2-merged`, `l1-merged`, `l4-merged`, `l6-merged`, `l5-merged`, `l7-merged`, `l8-merged`, `l9-merged`, `l12-merged`
-**Coordinator:** generation 1, round 36
-**Updated:** 2026-12-05T17:55:00-05:00
+**State:** wave-5-closed (L13, L14, L15 merged; verify/build/regression green)
+**Branch / SHA:** `main` @ `38174c02`; tags `d001c-merged`, `l3-merged`, `l2-merged`, `l1-merged`, `l4-merged`, `l6-merged`, `l5-merged`, `l7-merged`, `l8-merged`, `l9-merged`, `l12-merged`
+**Coordinator:** generation 1, round 37
+**Updated:** 2026-12-05T17:52:00-05:00
 
 ## Done
 
@@ -95,6 +95,8 @@
   `.cjs`/`.cts` and per-entry stale checks also requested. **Round 3 in flight (comment-only).**
 
 ## Next
+
+0. **Wave 5 gate green:** `pnpm verify` 0, `pnpm -r build` 0, regression 6/6. Owed walks: two-tab collab, distribution Share/QR/iframe, AI generate-form draft.
 
 1. Collect the three Wave 5 handoffs; verify each ledger; dual review (Standards + Spec, DDD for L14) pinned to the SHA.
 2. Re-review fixes; merge sequentially with per-merge gates, regression 6/6 and each lane's live walk.
