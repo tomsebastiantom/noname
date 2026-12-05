@@ -34,11 +34,10 @@
 
 ## In flight
 
-- **L2 second fix round** (standards): `ReportsDomainDeps` has no `audit` field, so the documented composition
-  change cannot compile and `deps.audit?.()` hides the missing sink; add it, choose a boot/`noteSwallowed`
-  policy, make the fact idempotent. Record the workflow seam as a fifth wiring point and pin the bare-list 403
-  with a test. Plus the cheap P2s (one instant parser, ±14:00 bound, adapter table assertion, audience predicate
-  test, ledger corrections).
+- **L2 second fix round** (standards + spec): the documented `audit` wiring cannot compile (no field on
+  `ReportsDomainDeps`), `boundInstant` fails open, the expiry seam is run-keyed not step-keyed, an audit throw is
+  misreported, `reason` defaults falsely, C1 is not "done" until the bootstrap wiring, cap clamps duplicate the
+  cap, offsets are unbounded. Plus the seam pin + ledger corrections. C2 remains PARTIAL with five wiring points.
 - **L1 second fix round** (spec/DDD + standards): `sum` of no computable operand must be `null`; render must serve
   the frozen revision (publish→edit→render drift); `nextStep` honours `requiredIf`; `drop` policy re-derives
   computed/ending from the visible answers; multi-step submit navigates to the first error page; the builder's
