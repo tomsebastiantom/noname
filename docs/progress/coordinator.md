@@ -34,10 +34,9 @@
 
 ## In flight
 
-- **L2 round 2 done** `5249e1df` (211 tests): `audit?` on the domain deps + forwarded, idempotent
-  `reports.export.revoked` re-emitted on retry, per-export withdrawal, fail-closed stored bounds, required reason,
-  ±14:00 offsets, adapter table assertion, single row ceiling, corrected 409/413 advice, C1 "on merge with
-  wiring 1", C2 PARTIAL with five points. **Final merge-readiness review running.**
+- **L2 round 3** (final review): the documented audit wiring is TS2322 (`Promise<void>` port vs
+  `Promise<EvidenceAuditEvent>` sink); widen the port to `Promise<unknown>` or fix every snippet. Plus C1 lead
+  with PARTIAL, wiring-point-5 owner undefined, parent-failure tally corrections, retry-re-emit scope wording.
 - **L1 second fix round** (spec/DDD + standards): `sum` of no computable operand must be `null`; render must serve
   the frozen revision (publish→edit→render drift); `nextStep` honours `requiredIf`; `drop` policy re-derives
   computed/ending from the visible answers; multi-step submit navigates to the first error page; the builder's
