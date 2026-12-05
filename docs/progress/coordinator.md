@@ -82,6 +82,17 @@
 
 - **D-001 (P0):** the regression gate is red until the edge assertion carries vertical roles. No merge.
 
+## Merge prep (known, do at the merge)
+
+- **L3 barrel handoff:** add `type ReleaseGateChangeDto`, `type ReleaseGateDecisionDto`,
+  `releaseGateChangeDtoSchema`, `releaseGateDecisionDtoSchema` to the `from "./release"` block in
+  `packages/contracts/src/index.ts` (alphabetical, integrator-owned).
+- **D-001c:** after merge, `pnpm install --offline` in the root (workers gain `@noname/verticals`), then restart
+  the **edge** before regression. The live evidence is `verify-ui` check 4; the doc's curl now inspects
+  `layout`/`shell` element types, not a non-existent `components` array.
+- **Merge order:** D-001c first (turns the gate green) → L3 → L2 (C2 PARTIAL) → L1. Each: per-merge gates,
+  regression `6/6`, live DSH walk.
+
 ## Resume here
 
 > Read [discoveries](discoveries.md) D-001. Fix the edge assertion to carry vertical role keys, restart the edge,
