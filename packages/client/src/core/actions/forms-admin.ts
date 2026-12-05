@@ -2,7 +2,10 @@ import {
   type FormAdminFieldDto,
   type FormAdminRowDto,
   type FormComputedDto,
+  type FormDistributionDto,
   type FormEndingDto,
+  type FormExportPresetDto,
+  type FormExportPresetListDto,
   type FormLogicTestDto,
   type FormSettingsDto,
   type FormStepDto,
@@ -10,6 +13,8 @@ import {
   type FormSubmissionRowDto,
   formAdminRowSchema,
   formAdminRowsSchema,
+  formDistributionSchema,
+  formExportPresetListSchema,
   formSubmissionPageSchema,
   formsPath,
   formsRouteTable,
@@ -17,6 +22,7 @@ import {
 } from "@noname/contracts";
 import { apiFetchDataParsed, apiFetchText, apiFetchVoid } from "../../lib/api";
 import { ADMIN_STATE } from "../admin-state";
+import { presetKeyFromName } from "../components/forms/export-preset-model";
 import type { CatalogActionHandler } from "./types";
 
 /**
@@ -34,6 +40,12 @@ export type FormAdminField = FormAdminFieldDto;
 export type FormSubmissionRow = FormSubmissionRowDto;
 
 export type FormSubmissionPage = FormSubmissionPageDto;
+
+export type FormDistribution = FormDistributionDto;
+
+export type FormExportPreset = FormExportPresetDto;
+
+export type FormExportPresetList = FormExportPresetListDto;
 
 async function loadForms(setState: (path: string, value: unknown) => void): Promise<void> {
   setState(STATE.loading, true);
@@ -68,7 +80,12 @@ async function loadSubmissions(
       STATE.submissionsError,
       cause instanceof Error ? cause.message : "Failed to load submissions",
     );
-    setState(STATE.submissions, { items: [], nextBefore: null, definitions: {} });
+    setState(STATE.submissions, {
+      items: [],
+      nextBefore: null,
+      counts: { total: 0, submitted: 0, partial: 0, spam: 0, awaiting_payment: 0, paid: 0 },
+      definitions: {},
+    });
   } finally {
     setState(STATE.submissionsLoading, false);
   }
@@ -203,13 +220,101 @@ export const formsAdminActions = {
   }) satisfies CatalogActionHandler,
 
   exportFormSubmissionsAdmin: (async (params, setState) => {
+    const { formId, preset } = params as { formId?: string; preset?: string };
+    const id = String(formId ?? "");
+    if (!id) return;
+    try {
+      // The preset is resolved **server-side** (columns + filter in one request); the panel only names it. A query
+      // built here would be a second definition of what the preset means.
+      const query = preset ? `?preset=${encodeURIComponent(preset)}` : "";
+      const text = await apiFetchText(`${formsPath(formsRouteTable.csv, { formId: id })}${query}`);
+      setState(STATE.csv, { formId: id, text });
+    } catch (cause) {
+      setState(STATE.submissionsError, cause instanceof Error ? cause.message : "Export failed");
+    }
+  }) satisfies CatalogActionHandler,
+
+  /** The distribution descriptor for a published form: three entry points, their snippets, and the QR target. */
+  loadFormShareAdmin: (async (params, setState) => {
+    const formId = String((params as { formId?: string }).formId ?? "");
+    if (!formId) return;
+    setState(STATE.shareLoading, true);
+    setState(STATE.shareError, null);
+    setState(STATE.share, null);
+    try {
+      const distribution = await apiFetchDataParsed(
+        formsPath(formsRouteTable.distribution, { formId }),
+        formDistributionSchema,
+      );
+      setState(STATE.share, distribution);
+      // The QR route answers `image/svg+xml`, so it is read as text and rendered as a data URI — no second request
+      // per entry point and no `<img src>` that would need the API to be same-origin with the admin.
+      const qr = await apiFetchText(
+        `${formsPath(formsRouteTable.distributionQr, { formId })}?target=canonical`,
+      );
+      setState(STATE.qr, qr);
+    } catch (cause) {
+      setState(
+        STATE.shareError,
+        cause instanceof Error ? cause.message : "Failed to load the share links",
+      );
+    } finally {
+      setState(STATE.shareLoading, false);
+    }
+  }) satisfies CatalogActionHandler,
+
+  loadFormExportPresetsAdmin: (async (params, setState) => {
     const formId = String((params as { formId?: string }).formId ?? "");
     if (!formId) return;
     try {
-      const text = await apiFetchText(formsPath(formsRouteTable.csv, { formId }));
-      setState(STATE.csv, { formId, text });
+      const list = await apiFetchDataParsed(
+        formsPath(formsRouteTable.exportPresets, { formId }),
+        formExportPresetListSchema,
+      );
+      setState(STATE.presets, list.presets);
+    } catch {
+      // A preset list that failed to load must not break the submissions view; the operator can still export.
+      setState(STATE.presets, []);
+    }
+  }) satisfies CatalogActionHandler,
+
+  saveFormExportPresetAdmin: (async (params, setState) => {
+    const { formId, presets, name, columns, lastDays } = params as {
+      formId?: string;
+      presets?: FormExportPreset[];
+      name?: string;
+      columns?: "all" | "contact";
+      lastDays?: number;
+    };
+    const id = String(formId ?? "");
+    const label = String(name ?? "").trim();
+    if (!id || !label) return;
+    const key = presetKeyFromName(label);
+    const preset: FormExportPreset = {
+      key,
+      name: label,
+      columns: columns === "contact" ? "contact" : "all",
+      ...(lastDays && Number.isFinite(lastDays) ? { range: { lastDays } } : {}),
+    };
+    // Replace-by-key, not append: saving "Leads" twice must not fail on a duplicate key the operator cannot see.
+    const next = [...(presets ?? []).filter((entry) => entry.key !== key), preset];
+    try {
+      const saved = await apiFetchDataParsed(
+        formsPath(formsRouteTable.saveExportPresets, { formId: id }),
+        formExportPresetListSchema,
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ presets: next }),
+        },
+      );
+      setState(STATE.presets, saved.presets);
+      setState(STATE.notice, "savedPreset");
     } catch (cause) {
-      setState(STATE.submissionsError, cause instanceof Error ? cause.message : "Export failed");
+      setState(
+        STATE.submissionsError,
+        cause instanceof Error ? cause.message : "Save preset failed",
+      );
     }
   }) satisfies CatalogActionHandler,
 };

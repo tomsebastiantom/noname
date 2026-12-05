@@ -21,6 +21,12 @@ import {
 } from "../forms-state";
 import { partialNoticeText } from "./forms/capture-model";
 import {
+  canCloseWindow,
+  formPresentationFromSearch,
+  paymentNavigation,
+  successNavigation,
+} from "./forms/distribution-model";
+import {
   CheckboxControl,
   ChoiceGroupControl,
   ConsentControl,
@@ -86,6 +92,19 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
     const segments = window.location.pathname.split("/").filter(Boolean);
     return segments[segments.length - 1] ?? "";
   }, [props.formSlug, props.slugFromPath]);
+
+  /**
+   * How this form was opened (RFC-FORM-003 §5.1): the canonical page, an embed, or a popup. It changes two navigation
+   * decisions and nothing else — the same slug, the same published revision, the same `forms.submit`. Read once: a
+   * visitor who lands on `?mode=embed` stays embedded for the life of the page.
+   */
+  const presentation = useMemo(
+    () =>
+      typeof window === "undefined"
+        ? formPresentationFromSearch("")
+        : formPresentationFromSearch(window.location.search),
+    [],
+  );
 
   useMountAction(
     "loadPublicForm",
@@ -157,15 +176,27 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
 
   useEffect(() => {
     if (!redirectTo || typeof window === "undefined") return;
-    window.location.assign(redirectTo);
-  }, [redirectTo]);
+    const navigation = successNavigation(presentation, redirectTo);
+    if (navigation.kind === "assign") {
+      window.location.assign(navigation.url);
+      return;
+    }
+    // Embedded: the iframe must not navigate itself to the tenant's thank-you page inside the host's page. The
+    // operator's snippet listens for this message; the visible success screen below is the fallback when it does not.
+    window.parent?.postMessage(navigation.message, "*");
+  }, [redirectTo, presentation]);
 
   // The provider's page, after the submit created (or found) the checkout. Same rule as the ending redirect: the URL
   // came from the server, so it is followed; a blocked navigation still shows the link above.
   useEffect(() => {
     if (!payAt || typeof window === "undefined") return;
+    if (paymentNavigation(presentation) === "open-tab") {
+      // Checkout pages refuse to be framed, so an embedded form opens the provider outside the iframe.
+      window.open(payAt, "_blank", "noopener,noreferrer");
+      return;
+    }
     window.location.assign(payAt);
-  }, [payAt]);
+  }, [payAt, presentation]);
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -284,6 +315,13 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
               Continue to payment
             </a>
           </p>
+        ) : null}
+        {canCloseWindow(presentation) ? (
+          // Popup entry (RFC-FORM-003 §5.1): a window opened by script may close itself, so the visitor gets a way
+          // out that does not leave the host's page in a half-finished state.
+          <Button type="button" variant="outline" onClick={() => window.close()}>
+            Close
+          </Button>
         ) : null}
       </div>
     );

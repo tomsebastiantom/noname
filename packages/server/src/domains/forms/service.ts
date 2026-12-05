@@ -3,9 +3,11 @@ import {
   type FormComputedValue,
   type FormDefinition,
   type FormEnding,
+  type FormExportPreset,
   type FormFieldError,
   type FormLogicTestCase,
   type FormStep,
+  validateExportPresets,
   validateFormDefinition,
   validatePublishableForm,
 } from "@noname/documents";
@@ -79,6 +81,21 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/**
+ * The form's saved export presets, read from the document row beside the definition.
+ *
+ * A row written before presets existed has none, so an absent (or non-array) value is an empty list — not an error.
+ * Validation runs on write, and this reader does not re-validate: a preset that somehow drifted must not make the
+ * whole admin list fail, and the export path re-resolves it by key anyway (an unknown key is a named refusal).
+ */
+function presetsOf(row: DocumentDTO): FormExportPreset[] {
+  const raw = row.data.exportPresets;
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(
+    (entry): entry is FormExportPreset => isRecord(entry) && typeof entry.key === "string",
+  );
+}
+
 function throwValidation(errors: FormFieldError[]): never {
   const detail = errors.map((error) =>
     error.field ? `${error.field}: ${error.message}` : error.message,
@@ -134,6 +151,7 @@ export function createFormsService(deps: {
     input: CreateFormInput,
     slug: string,
     revision: number,
+    exportPresets?: FormExportPreset[],
   ): Record<string, unknown> {
     return {
       title: input.title.trim(),
@@ -148,6 +166,9 @@ export function createFormsService(deps: {
       ...(input.endings !== undefined ? { endings: input.endings } : {}),
       ...(input.computed !== undefined ? { computed: input.computed } : {}),
       ...(input.logicTests !== undefined ? { logicTests: input.logicTests } : {}),
+      // Operations config: carried through a definition write so saving the form does not silently delete the
+      // operator's saved exports (it is not part of `FormDefinition`, so `buildData` is where it would be lost).
+      ...(exportPresets === undefined ? {} : { exportPresets }),
       revision,
     };
   }
@@ -237,7 +258,7 @@ export function createFormsService(deps: {
       const updated = await storage.updateDocument(
         orgId,
         formId,
-        buildData(next, slug, revisionOf(row)),
+        buildData(next, slug, revisionOf(row), presetsOf(row)),
       );
       return toDTO(updated);
     },
@@ -358,6 +379,24 @@ export function createFormsService(deps: {
 
     async resolveVersion(orgId, formId, revision): Promise<FormSnapshot | null> {
       return loadVersion(orgId, formId, revision);
+    },
+
+    async readExportPresets(orgId, formId) {
+      const row = required(await loadForm(orgId, formId), formId);
+      return presetsOf(row);
+    },
+
+    async saveExportPresets(orgId, formId, presets) {
+      const row = required(await loadForm(orgId, formId), formId);
+      // The storage gate: the same validator the panel's draft is checked against, so a preset the server would
+      // refuse cannot be persisted by a hand-rolled request either (the rule `validateFormDefinition` follows).
+      const validation = validateExportPresets(presets);
+      if (!validation.valid) throwValidation(validation.errors);
+      const updated = await storage.updateDocument(orgId, formId, {
+        ...row.data,
+        exportPresets: presets,
+      });
+      return presetsOf(updated);
     },
   };
 

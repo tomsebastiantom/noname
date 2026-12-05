@@ -234,6 +234,41 @@ export const formPartialCaptureSchema = z.object({
   retentionDays: z.number().int().positive().optional(),
 });
 
+/**
+ * Export presets (RFC-FORM-003 §6): a named columns+filter pair applied server-side to the submissions CSV.
+ *
+ * They are operations config, stored on the form document beside its definition — never part of the frozen version,
+ * so saving a preset neither bumps a revision nor changes what a respondent sees.
+ */
+export const formExportColumnsSchema = z.enum(["all", "contact"]);
+
+export const formExportStatusSchema = z.enum([
+  "submitted",
+  "partial",
+  "spam",
+  "awaiting_payment",
+  "paid",
+]);
+
+export const formExportRangeSchema = z.object({
+  from: z.string().datetime().optional(),
+  to: z.string().datetime().optional(),
+  lastDays: z.number().int().min(1).max(3650).optional(),
+});
+
+export const formExportPresetSchema = z.object({
+  key: z.string().regex(/^[a-z][a-z0-9_-]{0,47}$/),
+  name: z.string().min(1).max(80),
+  columns: formExportColumnsSchema,
+  /** Absent means the completed responses (`submitted`, `paid`, `awaiting_payment`). */
+  statuses: z.array(formExportStatusSchema).min(1).max(5).optional(),
+  range: formExportRangeSchema.optional(),
+});
+
+export const formExportPresetListSchema = z.object({
+  presets: z.array(formExportPresetSchema).max(10),
+});
+
 /** A captcha adapter; off by default, one toggle on (RFC-FORM-003 §4). */
 export const formCaptchaSchema = z.object({
   provider: z.enum(["turnstile", "recaptcha"]),
@@ -409,11 +444,21 @@ export const submissionLogicSchema = z.object({
   ending: z.string().nullable(),
 });
 
+/** Every lifecycle status a row can hold. `partial` is a status with a writer, not a filter value. */
+export const formSubmissionStatusSchema = z.enum([
+  "submitted",
+  "partial",
+  "spam",
+  "deleted",
+  "awaiting_payment",
+  "paid",
+]);
+
 export const formSubmissionRowSchema = z.object({
   id: z.string(),
   formId: z.string(),
   formVersion: z.number().int().nonnegative(),
-  status: z.enum(["submitted", "partial", "spam", "deleted", "awaiting_payment", "paid"]),
+  status: formSubmissionStatusSchema,
   createdAt: z.string(),
   /** When the row became a completed submission (later than `createdAt` when a partial completed in place). */
   submittedAt: z.string().nullable().optional(),
@@ -427,10 +472,27 @@ export const formSubmissionRowSchema = z.object({
   payment: formPaymentAnswerSchema.nullable().optional(),
 });
 
+/**
+ * Row counts per lifecycle status for one form, computed in the same query as the page.
+ *
+ * The admin's status filter needs to say **how many** rows it would show: a filter whose badge is a guess is worse
+ * than no badge, and a second round trip is a second chance for the number and the list to disagree. `total` is the
+ * non-deleted row count; `deleted` rows are tombstones the list never shows.
+ */
+export const formSubmissionCountsSchema = z.object({
+  total: z.number().int().nonnegative(),
+  submitted: z.number().int().nonnegative(),
+  partial: z.number().int().nonnegative(),
+  spam: z.number().int().nonnegative(),
+  awaiting_payment: z.number().int().nonnegative(),
+  paid: z.number().int().nonnegative(),
+});
+
 /** Field labels per form revision, keyed `${formId}:${formVersion}` — the contract each row was checked against. */
 export const formSubmissionPageSchema = z.object({
   items: z.array(formSubmissionRowSchema),
   nextBefore: z.string().nullable(),
+  counts: formSubmissionCountsSchema,
   definitions: z.record(
     z.string(),
     z.object({
@@ -438,6 +500,41 @@ export const formSubmissionPageSchema = z.object({
       fields: z.array(z.object({ key: z.string(), label: z.string(), type: z.string() })),
     }),
   ),
+});
+
+/**
+ * Distribution entry points (RFC-FORM-003 §5.1) for a **published** form.
+ *
+ * Three ways in, one contract: the canonical page, the embeddable iframe variant and the popup variant all resolve the
+ * same slug → the same published revision, so a form cannot be "shared at revision 3 and embedded at revision 5". The
+ * URLs are absolute because they are pasted into sites and encoded into QR codes; the snippets are composed
+ * server-side so the admin never hand-assembles an iframe.
+ */
+export const formDistributionEntrySchema = z.object({
+  /** Absolute URL an operator can paste or encode. */
+  url: z.string(),
+  /** Site-relative path, for same-origin links and debugging. */
+  path: z.string(),
+});
+
+export const formDistributionSchema = z.object({
+  formId: z.string(),
+  slug: z.string(),
+  /** The published revision every entry point resolves to. Distribution of a draft is refused. */
+  revision: z.number().int().min(1),
+  canonical: formDistributionEntrySchema,
+  embed: formDistributionEntrySchema,
+  popup: formDistributionEntrySchema,
+  /** `<iframe …>` for the inline embed; `loading="lazy"` and no fixed height the form would clip. */
+  iframeSnippet: z.string(),
+  /** The popup variant's `window.open` call, with a named window so re-triggers reuse one popup. */
+  popupSnippet: z.string(),
+  /** Absolute `image/svg+xml` URLs that render the QR for each entry point. */
+  qr: z.object({
+    canonical: z.string(),
+    embed: z.string(),
+    popup: z.string(),
+  }),
 });
 
 export const FORM_CSV_ROUTE = {
@@ -469,6 +566,26 @@ export const formsRouteTable = {
     response: z.object({}),
   },
   csv: FORM_CSV_ROUTE,
+  exportPresets: {
+    method: "GET",
+    path: "/api/forms/:formId/export-presets",
+    response: formExportPresetListSchema,
+  },
+  saveExportPresets: {
+    method: "PUT",
+    path: "/api/forms/:formId/export-presets",
+    response: formExportPresetListSchema,
+  },
+  distribution: {
+    method: "GET",
+    path: "/api/forms/:formId/distribution",
+    response: formDistributionSchema,
+  },
+  /** `image/svg+xml`, not JSON: the QR is an image the share panel and a printed page both use. */
+  distributionQr: {
+    method: "GET",
+    path: "/api/forms/:formId/distribution/qr.svg",
+  },
 } as const;
 
 /** Fill a forms path's parameters, encoding each. */
@@ -500,6 +617,13 @@ export type SubmitFormResultDto = z.infer<typeof submitFormResultSchema>;
 export type SubmissionLogicDto = z.infer<typeof submissionLogicSchema>;
 export type FormSubmissionRowDto = z.infer<typeof formSubmissionRowSchema>;
 export type FormSubmissionPageDto = z.infer<typeof formSubmissionPageSchema>;
+export type FormSubmissionCountsDto = z.infer<typeof formSubmissionCountsSchema>;
+export type FormExportColumnsDto = z.infer<typeof formExportColumnsSchema>;
+export type FormExportStatusDto = z.infer<typeof formExportStatusSchema>;
+export type FormExportPresetDto = z.infer<typeof formExportPresetSchema>;
+export type FormExportPresetListDto = z.infer<typeof formExportPresetListSchema>;
+export type FormDistributionEntryDto = z.infer<typeof formDistributionEntrySchema>;
+export type FormDistributionDto = z.infer<typeof formDistributionSchema>;
 export type UploadTicketGrantDto = z.infer<typeof uploadTicketGrantSchema>;
 export type PartialResultDto = z.infer<typeof partialResultSchema>;
 export type ResumeResultDto = z.infer<typeof resumeResultSchema>;

@@ -2,6 +2,7 @@ import type {
   FormComputedValue,
   FormDefinition,
   FormEnding,
+  FormExportPreset,
   FormLogicTestCase,
   FormStep,
 } from "@noname/documents";
@@ -92,6 +93,17 @@ export interface FormsService {
   resolvePublished(orgId: string, idOrSlug: string): Promise<PublishedForm | null>;
   /** The frozen contract for a submission's `form_version`. */
   resolveVersion(orgId: string, formId: string, revision: number): Promise<FormSnapshot | null>;
+  /**
+   * The form's saved export presets (RFC-FORM-003 §6). They live on the form document beside the definition — not in
+   * it — so saving one is not a new form version and a respondent never sees it.
+   */
+  readExportPresets(orgId: string, formId: string): Promise<FormExportPreset[]>;
+  /** Validates and replaces the list. Returns what was stored, so the admin renders the server's copy. */
+  saveExportPresets(
+    orgId: string,
+    formId: string,
+    presets: FormExportPreset[],
+  ): Promise<FormExportPreset[]>;
 }
 
 // ---------------------------------------------------------------------------
@@ -201,6 +213,37 @@ export interface SubmissionListFilters {
   limit?: number;
 }
 
+/**
+ * Row counts per lifecycle status, for the admin's filter badges (RFC-FORM-003 §6).
+ *
+ * `partial` is a lifecycle status with a writer since §5.2: an operator must be able to see that 40 halves are
+ * waiting before deciding a form is "not working". `deleted` is absent because soft-deleted rows are tombstones the
+ * list never shows.
+ */
+export interface SubmissionCounts {
+  total: number;
+  submitted: number;
+  partial: number;
+  spam: number;
+  awaiting_payment: number;
+  paid: number;
+}
+
+/**
+ * The server-side half of an export preset: which rows the CSV contains.
+ *
+ * Applied in the query, never by filtering the fetched page in the service — a filter that runs after the row cap
+ * would report "not truncated" while dropping rows the operator asked for (the export rules' exact defect).
+ */
+export interface ExportRowFilters {
+  /** Empty means "every status" — used by the legacy no-preset export. */
+  statuses?: SubmissionStatus[];
+  /** Inclusive lower bound on `created_at`. */
+  from?: Date;
+  /** Exclusive upper bound on `created_at`. */
+  to?: Date;
+}
+
 export interface FormSubmissionsRepository {
   /** Inserts, or returns the existing row when `clientKey` already exists for this form (one visitor, one submit). */
   insert(input: NewSubmissionInput): Promise<SubmissionDTO>;
@@ -224,8 +267,17 @@ export interface FormSubmissionsRepository {
    * Export path (RFC-REPORTS-001 §6): the same rows, **without the page cap**, bounded by the export
    * cap. `list` clamps at 200, and reusing it made the CSV silently truncate at 200 while reporting
    * "not truncated" — the exact defect the export rules exist to prevent.
+   *
+   * `filters` is the preset's server-side half (statuses, date window); the adapter applies it in SQL.
    */
-  exportRows(orgId: string, formId: string, limit: number): Promise<SubmissionDTO[]>;
+  exportRows(
+    orgId: string,
+    formId: string,
+    limit: number,
+    filters?: ExportRowFilters,
+  ): Promise<SubmissionDTO[]>;
+  /** One grouped read for the admin's per-status counts; never N queries. `formId` omitted counts the whole org. */
+  countByStatus(orgId: string, formId?: string): Promise<SubmissionCounts>;
   /** Soft delete; the row stays for the retention sweep and for audit. */
   softDelete(orgId: string, id: string): Promise<SubmissionDTO | null>;
   countSubmitted(orgId: string, formId: string): Promise<number>;

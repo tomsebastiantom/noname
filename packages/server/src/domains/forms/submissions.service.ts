@@ -1,9 +1,16 @@
 import {
+  CONTACT_EXPORT_STATUSES,
+  CONTACT_FIELD_TYPES,
   consentAnswers,
+  DEFAULT_EXPORT_STATUSES,
   DEFAULT_PARTIAL_RETENTION_DAYS,
   evaluateForm,
   type FormDefinition,
+  type FormExportColumns,
+  type FormExportPreset,
+  type FormExportRange,
   type FormFieldError,
+  type FormFieldType,
   type FormFileAnswer,
   labelOf,
   resolveFieldLabel,
@@ -24,6 +31,7 @@ import type {
   FormRateCounter,
   FormSubmissionsRepository,
   FormsService,
+  SubmissionCounts,
   SubmissionDTO,
   SubmissionListFilters,
   SubmissionLogic,
@@ -142,6 +150,11 @@ export interface SubmissionPage {
   /** Pass back as `before` for the next page. */
   nextBefore: string | null;
   /**
+   * Row counts per lifecycle status for the form being listed (or the org, when no form is named). One grouped read,
+   * not one query per badge: a count that disagrees with the list it filters is worse than no count.
+   */
+  counts: SubmissionCounts;
+  /**
    * Field labels per form revision, for the submissions on this page, keyed `${formId}:${formVersion}`. A submission
    * is labelled with the definition it was validated against, so renaming a field later does not relabel old answers.
    */
@@ -149,6 +162,33 @@ export interface SubmissionPage {
     string,
     { title: string; fields: { key: string; label: string; type: string }[] }
   >;
+}
+
+/**
+ * What an export request selects (RFC-FORM-003 §6). Every field is optional: a named preset supplies them, an inline
+ * parameter overrides one, and an empty request is the historical "everything that came back" export.
+ */
+export interface ExportCsvOptions {
+  /** A saved preset key. An unknown key is a named refusal, never a silent fallback to "all". */
+  preset?: string;
+  /** `all` = every field column; `contact` = the identifying fields only. */
+  columns?: FormExportColumns;
+  statuses?: SubmissionStatus[];
+  from?: Date;
+  to?: Date;
+  /** Rolling window; ignored when `from` is given. */
+  lastDays?: number;
+  limit?: number;
+}
+
+export interface CsvExport {
+  csv: string;
+  truncated: boolean;
+  rowCount: number;
+  cap: number;
+  /** The preset applied, echoed so the route can name the file and a test can assert the resolution. */
+  preset: string | null;
+  columns: FormExportColumns;
 }
 
 export interface SavePartialInput {
@@ -195,12 +235,10 @@ export interface FormSubmissionsService {
   list(orgId: string, filters: SubmissionListFilters): Promise<SubmissionPage>;
   get(orgId: string, submissionId: string): Promise<SubmissionDTO | null>;
   softDelete(orgId: string, submissionId: string): Promise<SubmissionDTO | null>;
-  /** CSV with the field labels of the submission's own form revision as headers. */
-  exportCsv(
-    orgId: string,
-    formId: string,
-    limit?: number,
-  ): Promise<{ csv: string; truncated: boolean; rowCount: number; cap: number }>;
+  /** Per-status counts for one form, for the admin's filter badges. */
+  counts(orgId: string, formId?: string): Promise<SubmissionCounts>;
+  /** CSV with the field labels of the submission's own form revision as headers, filtered by an export preset. */
+  exportCsv(orgId: string, formId: string, options?: ExportCsvOptions): Promise<CsvExport>;
   purgeExpired(limit?: number): Promise<number>;
 }
 
@@ -827,11 +865,16 @@ export function createFormSubmissionsService(deps: {
         items: page,
         nextBefore:
           rows.length > limit ? (page[page.length - 1]?.createdAt.toISOString() ?? null) : null,
+        // Counts are always for the whole form, never for the filtered page: a badge that counted "this page" would
+        // read 50 no matter how many rows exist, which is the number the operator is trying to see past.
+        counts: await submissions.countByStatus(orgId, filters.formId),
         definitions,
       };
     },
 
     get: (orgId, submissionId) => submissions.findById(orgId, submissionId),
+
+    counts: (orgId, formId) => submissions.countByStatus(orgId, formId),
 
     async softDelete(orgId, submissionId) {
       const deleted = await submissions.softDelete(orgId, submissionId);
@@ -843,12 +886,50 @@ export function createFormSubmissionsService(deps: {
       return deleted;
     },
 
-    async exportCsv(orgId, formId, limit = EXPORT_ROW_CAP) {
+    async exportCsv(orgId, formId, options = {}) {
       const form = await forms.get(orgId, formId);
       if (!form) throw new NotFoundError("Form", formId);
-      const cap = Math.min(limit, EXPORT_ROW_CAP);
-      // Ask for one more than the cap: exactly-cap exports must not be called truncated.
-      const fetched = await submissions.exportRows(orgId, formId, cap + 1);
+
+      // The preset is resolved from the **live row**, not the frozen revision: presets are operations config, so a
+      // saved export applies the moment it is saved (and never requires a republish).
+      const presets = await forms.readExportPresets(orgId, formId);
+      const preset: FormExportPreset | undefined = options.preset
+        ? presets.find((candidate) => candidate.key === options.preset)
+        : undefined;
+      if (options.preset && !preset) {
+        throw new ValidationError(
+          "preset",
+          presets.length === 0
+            ? `this form has no saved export preset named '${options.preset}'`
+            : `unknown export preset '${options.preset}' — available: ${presets.map((entry) => entry.key).join(", ")}`,
+        );
+      }
+
+      const columns: FormExportColumns = options.columns ?? preset?.columns ?? "all";
+      const statuses: SubmissionStatus[] = options.statuses ??
+        preset?.statuses ?? [...DEFAULT_EXPORT_STATUSES];
+      // A hand-built URL must not reach a contact list with half-finished or junk rows: the preset rule is a property
+      // of the *selection*, not of the saved document (RFC-FORM-003 §5.2 rule 5).
+      if (columns === "contact") {
+        const contactSafe = new Set<string>(CONTACT_EXPORT_STATUSES);
+        const exposed = statuses.filter((status) => !contactSafe.has(status));
+        if (exposed.length > 0) {
+          throw new ValidationError(
+            "statuses",
+            `a contact export cannot include '${exposed[0]}' rows — partials and spam never enter a contact list`,
+          );
+        }
+      }
+
+      const dateWindow = resolveExportWindow(preset?.range, options, now());
+      const cap = Math.min(options.limit ?? EXPORT_ROW_CAP, EXPORT_ROW_CAP);
+      // The filter is in the query: filtering after the read would report "not truncated" while dropping rows the
+      // operator asked for, which is the export defect the cap rules exist to prevent.
+      const fetched = await submissions.exportRows(orgId, formId, cap + 1, {
+        statuses,
+        ...(dateWindow.from ? { from: dateWindow.from } : {}),
+        ...(dateWindow.to ? { to: dateWindow.to } : {}),
+      });
       const truncated = fetched.length > cap;
       const rows = truncated ? fetched.slice(0, cap) : fetched;
 
@@ -874,6 +955,12 @@ export function createFormSubmissionsService(deps: {
         definitions.set(row.formVersion, snapshot.definition);
       }
       const columnSet = exportColumns(form.definition, [...definitions.values()]);
+      // `contact` keeps the envelope and the identifying columns and drops everything that is not a way to reach a
+      // person: computed values and the ending are form analysis, not contact data.
+      const fieldColumns =
+        columns === "contact"
+          ? columnSet.fields.filter((column) => CONTACT_FIELD_TYPES.includes(column.type))
+          : columnSet.fields;
 
       // `form_version` is appended, not inserted: an export is a file other tools key on by position, so a new
       // column may never shift the ones that already existed.
@@ -881,18 +968,22 @@ export function createFormSubmissionsService(deps: {
         "id",
         "created_at",
         "status",
-        ...columnSet.fields.map((column) => column.label),
-        "Ending",
-        ...columnSet.computed.map((column) => `Computed: ${column.label}`),
+        ...fieldColumns.map((column) => column.label),
+        ...(columns === "all" ? ["Ending"] : []),
+        ...(columns === "all"
+          ? columnSet.computed.map((column) => `Computed: ${column.label}`)
+          : []),
         "form_version",
       ];
       const body = rows.map((row) => [
         row.id,
         row.createdAt.toISOString(),
         row.status,
-        ...columnSet.fields.map((column) => csvValue(row.data[column.key])),
-        csvValue(row.logic?.ending ?? ""),
-        ...columnSet.computed.map((column) => csvValue(row.logic?.computed[column.key])),
+        ...fieldColumns.map((column) => csvValue(row.data[column.key])),
+        ...(columns === "all" ? [csvValue(row.logic?.ending ?? "")] : []),
+        ...(columns === "all"
+          ? columnSet.computed.map((column) => csvValue(row.logic?.computed[column.key]))
+          : []),
         String(row.formVersion),
       ]);
       return {
@@ -900,6 +991,8 @@ export function createFormSubmissionsService(deps: {
         truncated,
         rowCount: rows.length,
         cap,
+        preset: preset?.key ?? null,
+        columns,
       };
     },
 
@@ -941,15 +1034,18 @@ function paymentDataPatch(
  * The columns an export needs: the union of the field sets of every version present (in first-appearance order,
  * labelled by the version that introduced the field), plus the union of computed keys. A form with no rows exports
  * its current shape, so an empty export is still a header an operator recognises.
+ *
+ * `type` travels with each field column because the `contact` preset is defined by type, not by name: a form whose
+ * identifying field is `work_email` must select the same column as one whose field is `email`.
  */
 function exportColumns(
   current: FormDefinition,
   versions: FormDefinition[],
 ): {
-  fields: { key: string; label: string }[];
+  fields: { key: string; label: string; type: FormFieldType }[];
   computed: { key: string; label: string }[];
 } {
-  const fields: { key: string; label: string }[] = [];
+  const fields: { key: string; label: string; type: FormFieldType }[] = [];
   const computed: { key: string; label: string }[] = [];
   const seenFields = new Set<string>();
   const seenComputed = new Set<string>();
@@ -957,7 +1053,7 @@ function exportColumns(
     for (const field of definition.fields) {
       if (seenFields.has(field.key)) continue;
       seenFields.add(field.key);
-      fields.push({ key: field.key, label: labelOf(field) });
+      fields.push({ key: field.key, label: labelOf(field), type: field.type });
     }
     for (const entry of definition.computed ?? []) {
       if (seenComputed.has(entry.key)) continue;
@@ -966,6 +1062,28 @@ function exportColumns(
     }
   }
   return { fields, computed };
+}
+
+/**
+ * The date window an export applies: an inline `from`/`to` wins over the preset's, and `lastDays` only fills a
+ * `from` that is not otherwise set (so "the preset's last 30 days, but ending now" is expressible and a preset's
+ * absolute `to` still bounds it). `to` is exclusive — a half-open window cannot double-count a boundary row.
+ */
+function resolveExportWindow(
+  range: FormExportRange | undefined,
+  options: ExportCsvOptions,
+  now: Date,
+): { from?: Date; to?: Date } {
+  const from = options.from ?? (range?.from ? new Date(range.from) : undefined) ?? undefined;
+  const to = options.to ?? (range?.to ? new Date(range.to) : undefined) ?? undefined;
+  const lastDays = options.lastDays ?? range?.lastDays;
+  if (from === undefined && lastDays !== undefined) {
+    return {
+      from: new Date(now.getTime() - lastDays * 86_400_000),
+      ...(to === undefined ? {} : { to }),
+    };
+  }
+  return { ...(from === undefined ? {} : { from }), ...(to === undefined ? {} : { to }) };
 }
 
 /** Spam rows keep only known field keys, so a hostile payload cannot bloat the table with arbitrary data. */

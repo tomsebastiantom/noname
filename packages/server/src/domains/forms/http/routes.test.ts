@@ -61,10 +61,30 @@ function createApp(overrides: Record<string, unknown> = {}) {
       revision: 1,
     })),
     archive: vi.fn(async () => ({ ...form, status: "archived" })),
+    resolvePublished: vi.fn(async () => ({
+      form: { ...form, status: "published", revision: 2 },
+      definition: form.definition,
+    })),
+    readExportPresets: vi.fn(async () => [
+      { key: "contacts", name: "Contacts", columns: "contact" },
+    ]),
+    saveExportPresets: vi.fn(async (_orgId: string, _formId: string, presets: unknown) => presets),
     ...overrides,
   };
   const submissions = {
-    list: vi.fn(async () => ({ items: [], nextBefore: null })),
+    list: vi.fn(async () => ({
+      items: [],
+      nextBefore: null,
+      counts: {
+        total: 0,
+        submitted: 0,
+        partial: 0,
+        spam: 0,
+        awaiting_payment: 0,
+        paid: 0,
+      },
+      definitions: {},
+    })),
     get: vi.fn(async () => null),
     softDelete: vi.fn(async () => ({ id: SUBMISSION_ID, status: "deleted" })),
     exportCsv: vi.fn(async () => ({
@@ -72,6 +92,8 @@ function createApp(overrides: Record<string, unknown> = {}) {
       truncated: false,
       rowCount: 1,
       cap: 10_000,
+      preset: null,
+      columns: "all",
     })),
   };
   const app = new Hono();
@@ -279,6 +301,8 @@ describe("forms admin routes", () => {
       truncated: true,
       rowCount: 10_000,
       cap: 10_000,
+      preset: null,
+      columns: "all",
     });
 
     const res = await harness.app.request(`/${FORM_ID}/submissions.csv`);
@@ -287,5 +311,114 @@ describe("forms admin routes", () => {
     expect(body.cap).toBe(10_000);
     expect(body.error).toContain("row cap");
     expect(body.hint).toContain("Narrow");
+  });
+
+  it("applies an export preset and inline filters to the CSV request", async () => {
+    harness.submissions.exportCsv.mockResolvedValueOnce({
+      csv: "id",
+      truncated: false,
+      rowCount: 0,
+      cap: 10_000,
+      preset: "contacts",
+      columns: "contact",
+    });
+
+    const res = await harness.app.request(
+      `/${FORM_ID}/submissions.csv?preset=contacts&statuses=submitted,paid&lastDays=30&columns=contact`,
+    );
+    expect(res.status).toBe(200);
+    expect(harness.submissions.exportCsv).toHaveBeenCalledWith("org-1", FORM_ID, {
+      preset: "contacts",
+      columns: "contact",
+      statuses: ["submitted", "paid"],
+      lastDays: 30,
+    });
+    // The preset name travels in the filename so two downloads are distinguishable on disk.
+    expect(res.headers.get("content-disposition")).toContain("form-");
+    expect(res.headers.get("content-disposition")).toContain("-contacts.csv");
+  });
+
+  it("refuses an unknown status in an export query instead of quietly exporting something else", async () => {
+    const res = await harness.app.request(`/${FORM_ID}/submissions.csv?statuses=everything`);
+    expect(res.status).toBe(400);
+    expect(harness.submissions.exportCsv).not.toHaveBeenCalled();
+  });
+
+  it("lists and saves export presets through the contract's own schema", async () => {
+    const listed = await harness.app.request(`/${FORM_ID}/export-presets`);
+    expect(listed.status).toBe(200);
+    expect(((await listed.json()) as { data: { presets: unknown[] } }).data.presets).toHaveLength(
+      1,
+    );
+
+    const saved = await harness.app.request(`/${FORM_ID}/export-presets`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        presets: [
+          { key: "leads", name: "Leads", columns: "contact" },
+          // `lastDays` with `from` is incoherent; the contract refuses it at the boundary as well as in the service.
+          { key: "broken", name: "Broken", columns: "all", range: { lastDays: 7 } },
+        ],
+      }),
+    });
+    expect(saved.status).toBe(200);
+    expect(harness.forms.saveExportPresets).toHaveBeenCalledWith(
+      "org-1",
+      FORM_ID,
+      expect.arrayContaining([expect.objectContaining({ key: "leads", columns: "contact" })]),
+    );
+
+    const invalid = await harness.app.request(`/${FORM_ID}/export-presets`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ presets: [{ key: "Bad Key", name: "", columns: "all" }] }),
+    });
+    expect(invalid.status).toBe(400);
+  });
+
+  it("returns distribution entry points for a published form, from the request's own origin", async () => {
+    const res = await harness.app.request(`/${FORM_ID}/distribution`);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      data: {
+        revision: number;
+        canonical: { url: string; path: string };
+        embed: { url: string };
+        popup: { url: string };
+        iframeSnippet: string;
+      };
+    };
+    expect(body.data.revision).toBe(2);
+    expect(body.data.canonical.path).toBe("/f/spring-intake");
+    expect(body.data.canonical.url).toMatch(/^https?:\/\/[^/]+\/f\/spring-intake$/);
+    expect(body.data.embed.url).toContain("mode=embed");
+    expect(body.data.popup.url).toContain("mode=popup");
+    expect(body.data.iframeSnippet).toContain("referrerpolicy");
+  });
+
+  it("refuses a share link for a form that was never published", async () => {
+    const unpublished = createApp({ resolvePublished: vi.fn(async () => null) });
+    const res = await unpublished.app.request(`/${FORM_ID}/distribution`);
+    expect(res.status).toBe(409);
+    const body = (await res.json()) as { code: string; error: string };
+    expect(body.code).toBe("FORM_NOT_PUBLISHED");
+    expect(body.error).toContain("never been published");
+  });
+
+  it("renders the QR as a locked-down SVG image", async () => {
+    const res = await harness.app.request(`/${FORM_ID}/distribution/qr.svg?target=embed`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("image/svg+xml");
+    expect(res.headers.get("content-security-policy")).toContain("default-src 'none'");
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    const svg = await res.text();
+    expect(svg.startsWith("<svg ")).toBe(true);
+    expect(svg).toContain("<path d=");
+  });
+
+  it("refuses an unknown QR target", async () => {
+    const res = await harness.app.request(`/${FORM_ID}/distribution/qr.svg?target=poster`);
+    expect(res.status).toBe(400);
   });
 });

@@ -8,6 +8,7 @@ import {
   fieldChecks,
   identifyingAnswer,
   MAX_FILE_BYTES,
+  validateExportPresets,
   validateFormDefinition,
   validateFormSubmission,
   validatePublishableForm,
@@ -635,5 +636,92 @@ describe("double opt-in and partial capture settings", () => {
         },
       }),
     ).toEqual({ valid: true });
+  });
+});
+
+describe("validateExportPresets", () => {
+  const valid = [
+    {
+      key: "all_columns",
+      name: "Everything",
+      columns: "all",
+      statuses: ["submitted", "paid", "awaiting_payment"],
+    },
+    {
+      key: "contacts-30d",
+      name: "Contacts, last 30 days",
+      columns: "contact",
+      range: { lastDays: 30 },
+    },
+  ];
+
+  it("accepts a named all-columns preset and a contact preset with a rolling window", () => {
+    expect(validateExportPresets(valid)).toEqual({ valid: true });
+  });
+
+  it("refuses a duplicate key, a bad key and an unnamed preset", () => {
+    const result = validateExportPresets([
+      { key: "dupe", name: "One", columns: "all" },
+      { key: "dupe", name: "", columns: "all" },
+      { key: "Bad Key", name: "Three", columns: "all" },
+      { key: "no_columns", name: "Four", columns: "everything" },
+    ]);
+    expect(result.valid).toBe(false);
+    if (result.valid) return;
+    expect(result.errors.map((error) => error.code)).toEqual(
+      expect.arrayContaining(["duplicate_key", "name_required", "invalid_key", "invalid_columns"]),
+    );
+  });
+
+  it("refuses a contact export that names partial or spam rows (RFC-FORM-003 §5.2 rule 5)", () => {
+    const result = validateExportPresets([
+      {
+        key: "bad_contacts",
+        name: "Leads",
+        columns: "contact",
+        statuses: ["submitted", "partial"],
+      },
+    ]);
+    expect(result.valid).toBe(false);
+    if (result.valid) return;
+    expect(result.errors[0]?.code).toBe("contact_preset_restricted");
+    expect(result.errors[0]?.message).toContain("partial");
+  });
+
+  it("refuses an incoherent date window", () => {
+    const result = validateExportPresets([
+      {
+        key: "window",
+        name: "Window",
+        columns: "all",
+        range: { from: "2026-02-01T00:00:00.000Z", to: "2026-01-01T00:00:00.000Z" },
+      },
+      {
+        key: "both",
+        name: "Both",
+        columns: "all",
+        range: { lastDays: 7, from: "2026-01-01T00:00:00.000Z" },
+      },
+      { key: "bad_date", name: "Bad date", columns: "all", range: { from: "yesterday" } },
+    ]);
+    expect(result.valid).toBe(false);
+    if (result.valid) return;
+    expect(result.errors.map((error) => error.code)).toEqual([
+      "invalid_range",
+      "invalid_range",
+      "invalid_range",
+    ]);
+  });
+
+  it("caps the number of presets a form may hold", () => {
+    const many = Array.from({ length: 11 }, (_, index) => ({
+      key: `preset_${index}`,
+      name: `Preset ${index}`,
+      columns: "all" as const,
+    }));
+    const result = validateExportPresets(many);
+    expect(result.valid).toBe(false);
+    if (result.valid) return;
+    expect(result.errors[0]?.code).toBe("too_many");
   });
 });

@@ -1,19 +1,24 @@
 import { PERMISSIONS } from "@noname/auth";
+import { formDistributionSchema, formExportPresetListSchema } from "@noname/contracts";
 import type {
   FormComputedValue,
   FormConditionNode,
   FormEnding,
+  FormExportPreset,
   FormField,
   FormLogicTestCase,
   FormStep,
 } from "@noname/documents";
 import { Hono } from "hono";
 import { z } from "zod";
+import { ValidationError } from "../../../kernel/errors/domain-error";
 import { created, notFound, ok } from "../../../kernel/http/respond";
 import { getOrgId } from "../../../platform/org";
 import { parseBody } from "../../../platform/parse-body";
 import { requireHumanPermission } from "../../auth/http/middleware";
+import { formDistribution } from "../distribution";
 import type { CreateFormInput, FormsService, SubmissionStatus, UpdateFormInput } from "../ports";
+import { qrSvg } from "../qr";
 import type { FormSubmissionsService } from "../submissions.service";
 
 const formFieldSchema = z.object({
@@ -141,11 +146,37 @@ const formWriteSchema = z.object({
     .optional(),
 });
 
+const submissionStatusSchema = z.enum([
+  "submitted",
+  "partial",
+  "spam",
+  "deleted",
+  "awaiting_payment",
+  "paid",
+]);
+
 const submissionQuerySchema = z.object({
-  status: z.enum(["submitted", "partial", "spam", "deleted"]).optional(),
+  status: submissionStatusSchema.optional(),
   before: z.string().datetime().optional(),
   limit: z.coerce.number().int().min(1).max(200).optional(),
 });
+
+/**
+ * The export query (RFC-FORM-003 §6). `preset` names a saved definition; the rest are inline overrides so an operator
+ * can narrow a preset without saving a new one. Dates are ISO instants; `lastDays` is the rolling shorthand.
+ */
+const exportQuerySchema = z.object({
+  preset: z.string().min(1).max(48).optional(),
+  columns: z.enum(["all", "contact"]).optional(),
+  /** Comma-separated lifecycle statuses; omitted means the completed set. */
+  statuses: z.string().max(200).optional(),
+  from: z.string().datetime().optional(),
+  to: z.string().datetime().optional(),
+  lastDays: z.coerce.number().int().min(1).max(3650).optional(),
+  limit: z.coerce.number().int().min(1).max(10_000).optional(),
+});
+
+const qrTargetSchema = z.enum(["canonical", "embed", "popup"]);
 
 type FormWriteBody = z.infer<typeof formWriteSchema>;
 
@@ -302,21 +333,179 @@ export function createFormsRoutes(forms: FormsService, submissions: FormSubmissi
     if (auth instanceof Response) return auth;
     const orgId = getOrgId(c);
     if (!orgId) return c.json({ error: "org required" }, 400);
-    const { csv, truncated, cap } = await submissions.exportCsv(orgId, c.req.param("formId"));
+    const formId = c.req.param("formId");
+    // The query is parsed, not read: a typo in `columns` or an unknown status must be a named refusal, never a
+    // silently different file (an operator downloads a CSV expecting one thing and reads another).
+    const query = exportQuerySchema.parse({
+      preset: c.req.query("preset") ?? undefined,
+      columns: c.req.query("columns") ?? undefined,
+      statuses: c.req.query("statuses") ?? undefined,
+      from: c.req.query("from") ?? undefined,
+      to: c.req.query("to") ?? undefined,
+      lastDays: c.req.query("lastDays") ?? undefined,
+      limit: c.req.query("limit") ?? undefined,
+    });
+    const statuses: SubmissionStatus[] | undefined = query.statuses
+      ?.split(",")
+      .map((value) => value.trim())
+      .filter(Boolean)
+      .map((value) => {
+        const parsed = submissionStatusSchema.safeParse(value);
+        if (!parsed.success) {
+          throw new ValidationError(
+            "statuses",
+            `unsupported status '${value}' — use submitted, partial, spam, awaiting_payment or paid`,
+          );
+        }
+        return parsed.data as SubmissionStatus;
+      });
+    const result = await submissions.exportCsv(orgId, formId, {
+      ...(query.preset ? { preset: query.preset } : {}),
+      ...(query.columns ? { columns: query.columns } : {}),
+      ...(statuses ? { statuses } : {}),
+      ...(query.from ? { from: new Date(query.from) } : {}),
+      ...(query.to ? { to: new Date(query.to) } : {}),
+      ...(query.lastDays ? { lastDays: query.lastDays } : {}),
+      ...(query.limit ? { limit: query.limit } : {}),
+    });
     // A file with a hidden missing tail is worse than an error (RFC-REPORTS-001 Â§6).
-    if (truncated) {
+    if (result.truncated) {
       return c.json(
         {
-          error: `Export exceeds the ${cap.toLocaleString()} row cap`,
-          cap,
+          error: `Export exceeds the ${result.cap.toLocaleString()} row cap`,
+          cap: result.cap,
           hint: "Narrow the date range or filter by status, then export again.",
         },
         413,
       );
     }
-    return c.body(csv, 200, {
+    // The preset name travels in the filename: two exports of the same form must be distinguishable on disk.
+    const suffix = result.preset ? `-${result.preset}` : "";
+    return c.body(result.csv, 200, {
       "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": `attachment; filename="form-${c.req.param("formId")}.csv"`,
+      "Content-Disposition": `attachment; filename="form-${formId}${suffix}.csv"`,
+    });
+  });
+
+  // --- Export presets (RFC-FORM-003 §6) -------------------------------------------------------------
+
+  routes.get("/:formId/export-presets", async (c) => {
+    const auth = await requireHumanPermission(c, PERMISSIONS.CONTENT_DRAFT_WRITE);
+    if (auth instanceof Response) return auth;
+    const orgId = getOrgId(c);
+    if (!orgId) return c.json({ error: "org required" }, 400);
+    const presets = await forms.readExportPresets(orgId, c.req.param("formId"));
+    return ok(c, formExportPresetListSchema.parse({ presets }));
+  });
+
+  routes.put("/:formId/export-presets", async (c) => {
+    const auth = await requireHumanPermission(c, PERMISSIONS.CONTENT_DRAFT_WRITE);
+    if (auth instanceof Response) return auth;
+    const orgId = getOrgId(c);
+    if (!orgId) return c.json({ error: "org required" }, 400);
+    // The wire schema is the contract's own preset schema: a second validator here is how the shape the panel sends
+    // and the shape the service stores drift apart.
+    const body = parseBody(
+      z.object({ presets: formExportPresetListSchema.shape.presets }).safeParse(await c.req.json()),
+      "export presets",
+    );
+    const presets = await forms.saveExportPresets(
+      orgId,
+      c.req.param("formId"),
+      body.presets as FormExportPreset[],
+    );
+    return ok(c, formExportPresetListSchema.parse({ presets }));
+  });
+
+  // --- Distribution (RFC-FORM-003 §5.1) -------------------------------------------------------------
+
+  /**
+   * A share link must point at something a stranger can open: a draft has no published revision, so its URL would
+   * render the "unavailable" state. Refused by name rather than shipped as a broken link.
+   */
+  async function publishedForSharing(
+    context: Parameters<typeof requireHumanPermission>[0],
+    formId: string,
+  ): Promise<
+    | { refusal: Response }
+    | {
+        refusal?: undefined;
+        orgId: string;
+        formId: string;
+        slug: string;
+        revision: number;
+        origin: string;
+      }
+  > {
+    const orgId = getOrgId(context);
+    if (!orgId) return { refusal: context.json({ error: "org required" }, 400) };
+    const form = await forms.get(orgId, formId);
+    if (!form) return { refusal: notFound(context) };
+    const published = await forms.resolvePublished(orgId, formId);
+    if (!published) {
+      return {
+        refusal: context.json(
+          {
+            error:
+              "this form has never been published — a share link to a draft would open nothing",
+            code: "FORM_NOT_PUBLISHED",
+          },
+          409,
+        ),
+      };
+    }
+    return {
+      orgId,
+      formId,
+      slug: published.form.slug,
+      revision: published.form.revision,
+      origin: new URL(context.req.url).origin,
+    };
+  }
+
+  routes.get("/:formId/distribution", async (c) => {
+    const auth = await requireHumanPermission(c, PERMISSIONS.CONTENT_DRAFT_WRITE);
+    if (auth instanceof Response) return auth;
+    const resolved = await publishedForSharing(c, c.req.param("formId"));
+    if (resolved.refusal) return resolved.refusal;
+    return ok(
+      c,
+      formDistributionSchema.parse(
+        formDistribution({
+          formId: resolved.formId,
+          slug: resolved.slug,
+          revision: resolved.revision,
+          origin: resolved.origin,
+        }),
+      ),
+    );
+  });
+
+  routes.get("/:formId/distribution/qr.svg", async (c) => {
+    const auth = await requireHumanPermission(c, PERMISSIONS.CONTENT_DRAFT_WRITE);
+    if (auth instanceof Response) return auth;
+    const resolved = await publishedForSharing(c, c.req.param("formId"));
+    if (resolved.refusal) return resolved.refusal;
+    const target = qrTargetSchema.parse(c.req.query("target") ?? "canonical");
+    const distribution = formDistribution({
+      formId: resolved.formId,
+      slug: resolved.slug,
+      revision: resolved.revision,
+      origin: resolved.origin,
+    });
+    const url =
+      target === "embed"
+        ? distribution.embed.url
+        : target === "popup"
+          ? distribution.popup.url
+          : distribution.canonical.url;
+    return c.body(qrSvg(url), 200, {
+      "Content-Type": "image/svg+xml; charset=utf-8",
+      // A QR is a snapshot of one slug: caching it past a slug change would keep an old code alive. The SVG carries
+      // no script, and `default-src 'none'` makes that a property of the response rather than of the generator.
+      "Cache-Control": "no-store",
+      "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'",
+      "X-Content-Type-Options": "nosniff",
     });
   });
 

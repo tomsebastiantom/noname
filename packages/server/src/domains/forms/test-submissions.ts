@@ -130,10 +130,44 @@ export function memorySubmissions(): FormSubmissionsRepository & { rows: Submiss
         .slice(0, filters.limit ?? 50);
     },
 
-    async exportRows(orgId, formId, limit) {
+    async exportRows(orgId, formId, limit, filters = {}) {
       return rows
         .filter((row) => row.orgId === orgId && row.formId === formId && row.deletedAt === null)
+        .filter(
+          (row) =>
+            !filters.statuses ||
+            filters.statuses.length === 0 ||
+            filters.statuses.includes(row.status),
+        )
+        .filter((row) => !filters.from || row.createdAt >= filters.from)
+        .filter((row) => !filters.to || row.createdAt < filters.to)
         .slice(0, limit);
+    },
+
+    async countByStatus(orgId, formId) {
+      const counts = {
+        total: 0,
+        submitted: 0,
+        partial: 0,
+        spam: 0,
+        awaiting_payment: 0,
+        paid: 0,
+      };
+      for (const row of rows) {
+        if (row.orgId !== orgId || row.deletedAt !== null) continue;
+        if (formId && row.formId !== formId) continue;
+        counts.total += 1;
+        if (
+          row.status === "submitted" ||
+          row.status === "partial" ||
+          row.status === "spam" ||
+          row.status === "awaiting_payment" ||
+          row.status === "paid"
+        ) {
+          counts[row.status] += 1;
+        }
+      }
+      return counts;
     },
 
     async softDelete(orgId, id) {
@@ -145,11 +179,15 @@ export function memorySubmissions(): FormSubmissionsRepository & { rows: Submiss
     },
 
     async countSubmitted(orgId, formId) {
+      // Mirrors the SQL: a paid form's completed rows are `submitted`, `awaiting_payment` and `paid`; counting only
+      // the first would let the response cap drift past its limit by the number of payments.
       return rows.filter(
         (row) =>
           row.orgId === orgId &&
           row.formId === formId &&
-          (row.status === "submitted" || row.status === "paid"),
+          (row.status === "submitted" ||
+            row.status === "awaiting_payment" ||
+            row.status === "paid"),
       ).length;
     },
 
@@ -158,7 +196,9 @@ export function memorySubmissions(): FormSubmissionsRepository & { rows: Submiss
         (row) =>
           row.orgId === orgId &&
           row.formId === formId &&
-          (row.status === "submitted" || row.status === "paid") &&
+          (row.status === "submitted" ||
+            row.status === "awaiting_payment" ||
+            row.status === "paid") &&
           row.createdAt >= since &&
           row.deletedAt === null,
       );
