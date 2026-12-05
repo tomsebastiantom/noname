@@ -15,6 +15,7 @@ export {
 export {
   assertValidStoreSlug,
   InvalidStoreSlugError,
+  isReservedStoreSlug,
   isValidStoreSlug,
   normalizeStoreSlug,
   storeSlugFromHost,

@@ -90,7 +90,7 @@ export function registerAssetRoutes(
       fileName: file.name,
       mimeType,
       fileSizeBytes: bytes.length,
-      // A digest-addressed object key (`assets/v1/<org>/<sha256>/original`) â€” the bytes live behind a
+      // A digest-addressed object key (`assets/v1/<org>/<sha256>/original`) — the bytes live behind a
       // private bucket, so the key is not a link.
       storageKey: variants.original?.key ?? "",
       width,

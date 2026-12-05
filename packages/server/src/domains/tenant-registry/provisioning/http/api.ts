@@ -1,5 +1,5 @@
 import { PERMISSIONS } from "@noname/auth";
-import { isValidStoreSlug } from "@noname/shared";
+import { isReservedStoreSlug, isValidStoreSlug } from "@noname/shared";
 import { Hono } from "hono";
 import { z } from "zod";
 import { ok } from "../../../../kernel/http/respond";
@@ -15,6 +15,9 @@ const createSchema = z.object({
     // One shape rule, the one the settings write uses: the old local regex here allowed `a--b`,
     // which the write path then rejected, so provisioning could create a tenant that could not save.
     .refine(isValidStoreSlug, "lowercase, digits and single dashes; 1–63 characters")
+    // …and the claimability rule, for the same reason: `admin` is a valid shape but not a tenant,
+    // and the settings write refuses it. Creation must not accept a slug the tenant could never save.
+    .refine((value) => !isReservedStoreSlug(value), "reserved for platform infrastructure")
     // The same constant the tenant admin route and the resolver use: one spelling of the reservation.
     .refine(
       (value) => value !== PLATFORM_HOST_SLUG,

@@ -346,6 +346,14 @@ describe("site domain service", () => {
 
     await expect(h.service.change(tenantChange("new-site"))).rejects.toMatchObject({
       code: "SERVICE_UNAVAILABLE",
+      // The 503 must say the rename committed and name the keys — the port's own error is context-free.
+      message: expect.stringContaining("Site slug changed"),
+      details: {
+        previousSlug: "old-site",
+        slug: "new-site",
+        keys: ["slug:old-site", "slug:new-site"],
+        reason: "edge down",
+      },
     });
     expect(h.audits.map((row) => row.action)).toEqual([
       SITE_DOMAIN_INCOMPLETE_ACTION,
@@ -363,6 +371,31 @@ describe("site domain service", () => {
     expect(retried.domain).toEqual({ orgId: "org-1", slug: "new-site" });
     expect(h.purge).toHaveBeenCalledTimes(2);
     expect(h.purge).toHaveBeenLastCalledWith(["old-site", "new-site"]);
+  });
+
+  it("records a failed repair purge instead of answering a bare 503", async () => {
+    const h = harness({
+      stored: { slug: "old-site" },
+      purge: async () => {
+        throw new ServiceUnavailableError("edge down");
+      },
+    });
+
+    await expect(
+      h.service.change(tenantChange("old-site", { patch: { locales: ["de-DE"] } })),
+    ).rejects.toMatchObject({
+      code: "SERVICE_UNAVAILABLE",
+      message: expect.stringContaining("Site domain is unchanged"),
+      details: { slug: "old-site", keys: ["slug:old-site"], reason: "edge down" },
+    });
+
+    // The patch was already written by the retry; the failure is recorded for the next attempt.
+    expect(h.upserts).toHaveLength(1);
+    expect(h.audits).toHaveLength(1);
+    expect(h.audits[0]).toMatchObject({
+      action: SITE_DOMAIN_INCOMPLETE_ACTION,
+      metadata: { edgeInvalidation: "failed", directorySync: "pending" },
+    });
   });
 
   it("no-op: does not re-write the document, but re-purges the slug and repairs a stale projection", async () => {

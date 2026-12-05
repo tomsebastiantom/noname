@@ -74,8 +74,8 @@ export function registerTenantSettingsRoutes(routes: Hono, deps: DocumentsRouteD
     /**
      * `slug` is the site's public identity, not an ordinary setting: changing it frees one hostname and
      * claims another, so it must be audited and purged from the edge's KV cache. That logic is one
-     * service (`domains/tenant/site-domain.ts`); this route delegates **the whole write** to it â€” the
-     * rest of the patch travels along â€” so there is one upsert, not a second write that restates the
+     * service (`domains/tenant/site-domain.ts`); this route delegates **the whole write** to it — the
+     * rest of the patch travels along — so there is one upsert, not a second write that restates the
      * slug, and the settings document cannot become a second, un-invalidated rename path.
      *
      * A null slug is refused rather than treated as "clear": releasing a hostname with no replacement

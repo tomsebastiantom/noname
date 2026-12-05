@@ -77,9 +77,19 @@ Every post-write failure is recorded and loud:
 
 A retry of the same slug is the **repair path**: the no-op branch re-purges the current slug, and if a
 `change_incomplete` row says a purge failed, it also re-purges the `previousSlug` recovered from that
-row. (If the *change audit* itself failed, only the new slug is known on retry; the old key is then
-TTL-bounded.) A successful repair leaves the failure row in the stream, so later saves of the same slug
-re-purge the old key idempotently.
+row. A repair that fails is recorded the same way (`change_incomplete`, `edgeInvalidation: "failed"`)
+and answers 503 — the patch it carries may already be written, so it must not be a bare error. (If the
+*change audit* itself failed, only the new slug is known on retry; the old key is then TTL-bounded.)
+**Recovery bound:** `listAudit` returns the newest audit page for the org (200 rows). If enough audit
+rows accumulated after the failure that the `change_incomplete` row falls outside that page, the repair
+cannot recover `previousSlug` and purges the new slug only — the old key is then TTL-bounded. A
+successful repair leaves the failure row in the stream, so later saves of the same slug re-purge the
+old key idempotently.
+
+Every 503 from the write path carries the same context — `previousSlug`, `slug`, the `slug:` keys and
+the underlying reason — including a purge failure, where the port's own context-free error is wrapped
+rather than rethrown. The message always says the rename **committed**; the answer must not be
+confused with a pre-write refusal.
 
 **The directory is a projection.** `tenant_directory.slug` is kept equal to the current public slug.
 Its unique index is what actually frees the old slug: leaving the stale value would let one rename burn
@@ -91,8 +101,10 @@ by `orgId`, not by slug, so nothing depends on the historical value.
 reserved) and enforces uniqueness; a duplicate is `CONFLICT` (409), the same code the unique index
 produces, and a reserved/malformed value is `VALIDATION_ERROR` (400). `assertValidStoreSlug` throws a
 typed `InvalidStoreSlugError` instead of a bare `Error` (which used to surface as a 500), and the
-pattern has one spelling: `isValidStoreSlug` in `@noname/shared`, used by provisioning too — its old
-local regex accepted `a--b`, which the settings write then rejected.
+pattern has one spelling: `isValidStoreSlug` in `@noname/shared`. The **reservation** is shared too —
+`isReservedStoreSlug` — so the provisioning route applies shape **and** claimability instead of
+creating a tenant with `admin`, a slug the settings write would then refuse. (`platform` stays a
+separate check because the resolver must keep answering `platform.localhost`.)
 
 ## 3. Options and precedents
 
@@ -118,6 +130,10 @@ for hashed keys such as `bot-schema:*`).
   integrator-owned hot files; the route and the component are delivered, the wiring is the handoff.
 - **An automatic purge retry/outbox** is not built. A failed purge is 503 + audit; the TTL is the
   bound. If renames become frequent, the durable retry belongs in the same place as the audit stream.
+- **Repair is bounded by the audit page.** `pendingPreviousSlug` reads the newest 200 audit rows for
+  the org; if the `change_incomplete` row is older than that, a retry can only purge the new slug. The
+  old key is then TTL-bounded. A dedicated "pending repairs" index would remove the bound; it is not
+  worth a table for a failure this rare.
 
 ## 4a. The real convergence bound
 
@@ -137,8 +153,12 @@ not by the response. Two consequences are stated rather than implied:
 - `packages/server/src/domains/tenant/site-domain.test.ts` — the post-write chain in order
   (write → audit → purge → directory); both keys purged; **a directory failure still purges and audits**
   with `directorySync: "failed"`; **a retry after a failed purge re-purges the recovered old slug**;
-  `assertReady` fails before any read/write; audit-before-purge; fresh read of `previousSlug`; one-write
-  patch; cross-tenant 403; reserved `platform` 400.
+  **a failed repair purge is recorded, not a bare 503**; `assertReady` fails before any read/write;
+  audit-before-purge; fresh read of `previousSlug`; one-write patch; cross-tenant 403; reserved
+  `platform` 400; and every committed-change 503 names the keys and the reason.
+- `packages/server/src/domains/tenant-registry/provisioning/http/api.test.ts` — creation refuses a
+  reserved label (`admin`, `www`), a non-shape slug (`a--b`) and `platform`, and still creates an
+  ordinary tenant.
 - `packages/server/src/domains/documents/adapters/postgres-settings-merge.test.ts` — **the one-writer
   invariant**: read → rename → branding write does not revert the slug.
 - `packages/server/src/domains/documents/services/tenant-settings.service.test.ts` — 400 for a

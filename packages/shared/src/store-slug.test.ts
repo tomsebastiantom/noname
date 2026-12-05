@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   assertValidStoreSlug,
   InvalidStoreSlugError,
+  isReservedStoreSlug,
   isValidStoreSlug,
   normalizeStoreSlug,
   storeSlugFromHost,
@@ -47,6 +48,18 @@ describe("isValidStoreSlug", () => {
     expect(isValidStoreSlug("")).toBe(false);
     expect(isValidStoreSlug("a".repeat(64))).toBe(false);
     expect(isValidStoreSlug("bad_slug")).toBe(false);
+  });
+});
+
+describe("isReservedStoreSlug", () => {
+  it("is the claimability half of the rule, so a creation boundary can apply both", () => {
+    // `platform` is deliberately absent: the resolver must keep answering `platform.localhost`.
+    expect(isReservedStoreSlug("admin")).toBe(true);
+    expect(isReservedStoreSlug("  PREVIEW ")).toBe(true);
+    expect(isReservedStoreSlug("yogastore")).toBe(false);
+    expect(isReservedStoreSlug("platform")).toBe(false);
+    // A reserved label is still a valid *shape*; the two questions are different.
+    expect(isValidStoreSlug("admin")).toBe(true);
   });
 });
 

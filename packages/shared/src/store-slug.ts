@@ -52,6 +52,17 @@ export function isValidStoreSlug(input: string): boolean {
   return normalized.length > 0 && normalized.length <= 63 && STORE_SLUG_PATTERN.test(normalized);
 }
 
+/**
+ * True for an infrastructure label a tenant may never claim (`admin`, `api`, `preview`, …).
+ *
+ * Separate from the shape rule so a creation boundary can apply **both**: the provisioning route used
+ * only the shape and happily accepted `admin`, which the settings write then refused — a tenant could
+ * be created with a slug it could never save.
+ */
+export function isReservedStoreSlug(input: string): boolean {
+  return RESERVED_STORE_SLUGS.has(normalizeStoreSlug(input));
+}
+
 export function assertValidStoreSlug(slug: string): void {
   const normalized = normalizeStoreSlug(slug);
   if (!normalized || normalized.length > 63) {

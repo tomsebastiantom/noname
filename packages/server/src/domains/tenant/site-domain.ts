@@ -220,7 +220,30 @@ export function createSiteDomainService(deps: SiteDomainDeps): SiteDomainService
     }
     const previous = await pendingPreviousSlug(input.orgId, slug);
     const slugs = previous && previous !== slug ? [previous, slug] : [slug];
-    await deps.cache.purge(slugs);
+    try {
+      await deps.cache.purge(slugs);
+    } catch (cause) {
+      // The retry may already have written the patch above; a failed purge must not be a bare 503 that
+      // leaves no record — record it exactly like the main path so the next retry still converges.
+      const reason = messageOf(cause);
+      await auditIncomplete(
+        input,
+        previous,
+        slug,
+        { edgeInvalidation: "failed", directorySync: "pending" },
+        reason,
+      );
+      throw new ServiceUnavailableError(
+        "Site domain is unchanged, but the edge slug cache could not be invalidated",
+        {
+          orgId: input.orgId,
+          previousSlug: previous,
+          slug,
+          keys: slugs.map((key) => `slug:${key}`),
+          reason,
+        },
+      );
+    }
     try {
       await syncDirectory(input.orgId, slug);
     } catch (cause) {
@@ -298,12 +321,16 @@ export function createSiteDomainService(deps: SiteDomainDeps): SiteDomainService
           { edgeInvalidation: "failed", directorySync: "pending" },
           reason,
         );
-        throw cause instanceof DomainError
-          ? cause
-          : new ServiceUnavailableError(
-              "Site slug changed, but the edge slug cache could not be invalidated",
-              { orgId: input.orgId, previousSlug, slug: next, reason },
-            );
+        throw new ServiceUnavailableError(
+          "Site slug changed, but the edge slug cache could not be invalidated",
+          {
+            orgId: input.orgId,
+            previousSlug,
+            slug: next,
+            keys: slugs.map((key) => `slug:${key}`),
+            reason,
+          },
+        );
       }
 
       try {
