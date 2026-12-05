@@ -14,6 +14,23 @@ import { getAssertedIdentity, requireAuthenticatedUser } from "../../auth/http/m
 const NO_PERMISSIONS: ReadonlySet<string> = new Set<string>();
 
 /**
+ * Kernel permissions for an asserted role set, plus the vertical permissions those same role keys grant.
+ *
+ * The edge assertion carries **role keys**, not permissions. A vertical role (`commerce:operator`) is asserted
+ * exactly like a staff role, so expanding only the kernel table drops every vertical surface the role authorises —
+ * the admin shell's `orders` nav and `OrdersAdmin` panel are declared against `commerce:orders_view`. This is the
+ * union the token path already builds (`verticalPermissions` below); the assertion path must use the same answer.
+ */
+export function permissionsForAssertedRolesWithVerticals(roles: readonly string[]): string[] {
+  return [
+    ...new Set<string>([
+      ...permissionsForAssertedRoles(roles),
+      ...verticalPermissionsForRoleKeys(roles),
+    ]),
+  ];
+}
+
+/**
  * Permissions for projecting a schema response (RFC decisions 1, 11, 13).
  *
  * Two sources, one answer:
@@ -49,7 +66,7 @@ export async function resolveSchemaPermissions(
     // **service** roles (`eval_runner`, agent roles). They live in two different tables, so both are expanded: mapping
     // an asserted staff role through the service table alone yields nothing, and the projection then drops every admin
     // panel for a perfectly authorized operator.
-    const granted = new Set<string>(permissionsForAssertedRoles(asserted.roles));
+    const granted = new Set<string>(permissionsForAssertedRolesWithVerticals(asserted.roles));
     if (isPlatformOrg) {
       await addPlatformPermissions(
         granted,
