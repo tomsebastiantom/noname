@@ -39,6 +39,9 @@ describe("workflow capability manifest (P0 drift gate)", () => {
     expect(manifest.steps.map((step) => step.blocking)).toEqual(
       WORKFLOW_STEP_VARIANTS.map((variant) => variant.blocking),
     );
+    expect(manifest.steps.map((step) => step.allowsNext)).toEqual(
+      WORKFLOW_STEP_VARIANTS.map((variant) => variant.allowsNext),
+    );
   });
 
   it("generates JSON Schema, not prose, for each step's parameters", () => {
@@ -65,6 +68,24 @@ describe("workflow capability manifest (P0 drift gate)", () => {
     expect(blocking).toEqual(["wait", "await"]);
     const inline = manifest.drivers.find((driver) => driver.id === "inline");
     expect(inline?.forbids).toEqual(["wait", "await"]);
+  });
+
+  it("publishes allowsNext only where the validator accepts an explicit next", () => {
+    // The builder hides its `next` control from this trait. The three refused kinds are the validator's own
+    // rules (`forEach`/`switch`/`end`); a fourth kind added later must declare the trait or not compile.
+    const allows = Object.fromEntries(manifest.steps.map((step) => [step.type, step.allowsNext]));
+    expect(allows).toEqual({
+      send: true,
+      resolve: true,
+      transform: true,
+      wait: true,
+      await: true,
+      switch: false,
+      foreach: false,
+      workflow: true,
+      export: true,
+      end: false,
+    });
   });
 
   it("states the limits the validator enforces", () => {
