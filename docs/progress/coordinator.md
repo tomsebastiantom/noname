@@ -1,9 +1,9 @@
 # Coordinator — progress
 
-**State:** wave-1-merging (D-001c + L3 + L2 merged; L1 round 4)
-**Branch / SHA:** `main` @ `ca61d875`; L1 `0c786d88` (fixing builder invariant)
-**Coordinator:** generation 1, round 14
-**Updated:** 2026-12-05T02:22:00-05:00
+**State:** wave-1-l1-final (three merged; L1 round 4 verifying)
+**Branch / SHA:** `main` @ `aef3c226`; L1 `167b60a6` (rebase, builder invariant proved)
+**Coordinator:** generation 1, round 15
+**Updated:** 2026-12-05T02:28:00-05:00
 
 ## Done
 
