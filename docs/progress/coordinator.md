@@ -40,8 +40,12 @@
   a message naming the missing input (guard, not a defect).
 - **L7 `workflow-builder`** (`lane/L7`): A2 — workflow list/detail, step-list builder over the server grammar,
   audience picker, template preview, run history + "why skipped". Registry wiring is a handoff.
-- **L8 `agent-drafts`** (`lane/L8`): F1 drafts (table, diff/review/apply, 8-agent vocabulary) + F2 kill switches
-  (per tenant/agent, enforced before a run, audited). The wave's migration lane, range 0050–0053.
+- **L8 returned** (`1f420f10`, 159 tests, 10 skipped DB): F1 `agent_drafts` (migration 0051) — generation tools now
+  report proposals via `onDraft` and never write live state; structural diff + base hash + drift (409 unless force);
+  apply calls the same human services with the reviewer gate, the human permission and a `WriteAudit`; 8-agent
+  catalogue with per-agent draft-kind enforcement. F2 kill switches (migration 0052) — tenant and per-agent, checked
+  before enqueue **and** worker claim, unreadable = stop, every flip/block audited. Handoff: four deps inside
+  `createAgentDomain`. **Standards + Spec/DDD review running.**
 - **L7 returned** (`4931769c`, 156 tests): workflow admin surface — list/detail, step-list builder derived from the
   server's `GET /capabilities` JSON Schema, inline verdict from `POST /validate` (tagged to the draft revision),
   audience picker with the runner's switch scope, template preview of the `notify()` input, and run history with
