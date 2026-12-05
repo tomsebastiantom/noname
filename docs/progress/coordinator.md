@@ -38,7 +38,9 @@
   a delivery-callback bus seam; A4 `wait` inside `foreach` with a per-item cursor (parking sub-workflow recorded,
   not built); C2's three seams live (run id, skip-driven withdrawal with the 2+-exports "withdraw nothing +
   undetermined" choice, vertical permissions end to end). Bootstrap handoff: +5 lines and `MAX_LINES` 765→769
-  (D-007 absorbs the extraction). **Standards + Spec/DDD review running.**
+  (D-007 absorbs the extraction). **Spec/DDD found 4 P1s:** `send.channel` dropped in the composition closure (run
+  records the requested channel), seed idempotency broken by jsonb key order, C2 expiry/callback not composed
+  (must be worded "live on merge"), quiet hours never applied to a workflow send. **Round 2 in flight.**
 - **L5 returned** (`6ae3e701`, 194 scoped tests): signed single-use upload (ticket row as the authorization;
   presign binds size/type/digest; finalize re-reads head+magic and spends once); `FieldPayment` from the frozen
   revision, `awaiting_payment` before money, mismatch refused; partial capture same-row with retention/resume and a
