@@ -1,11 +1,12 @@
-import { DEFAULT_RETRY_POLICY, SINGLE_ATTEMPT_POLICY, toBullmqRetry } from "@noname/retry";
-import { ValidationError } from "../../kernel/errors/domain-error";
-import { injectTraceCarrier } from "../../kernel/runtime/bullmq-trace";
+import { ServiceUnavailableError, ValidationError } from "../../kernel/errors/domain-error";
 import { flushEvents } from "../../platform/aggregate-root";
+import { noteSwallowed } from "../../platform/swallowed";
 import { taskAuditRecord } from "../../platform/task-audit";
 import { AgentTask } from "./entity";
+import type { AgentRunStop } from "./kill-switch/ports";
+import { agentPausedError } from "./kill-switch/service";
 import type { AgentService, AgentTaskStorage } from "./ports";
-import { getAgentQueue } from "./queue";
+import { enqueueAgentTask } from "./queue";
 import { type AgentBudgetPolicy, budgetStateFor, periodStart } from "./spend";
 import { requireAgentTask, requireCompletedTask } from "./task-guards";
 
@@ -16,13 +17,65 @@ export interface AgentBudgetDeps {
   warn(orgId: string, state: { spend: number; policy: AgentBudgetPolicy }): Promise<void>;
 }
 
+/** The pre-run half of F2: asked before anything is written or queued. */
+export interface AgentKillSwitchGuard {
+  check(orgId: string, agentId: string | null): Promise<AgentRunStop | null>;
+  auditBlocked(input: {
+    orgId: string;
+    stop: AgentRunStop;
+    taskId?: string | null;
+    phase: "enqueue" | "start";
+  }): Promise<void>;
+}
+
 export function createAgentService(
   storage: AgentTaskStorage,
   budget?: AgentBudgetDeps,
   now: () => Date = () => new Date(),
+  killSwitch?: AgentKillSwitchGuard,
 ): AgentService {
   return {
     async create(orgId, input, audit) {
+      const registeredAgentId = input.registeredAgentId ?? null;
+
+      // F2: a stopped tenant or agent produces no row and no queue item. The check is before the budget so a
+      // stopped tenant is never told its budget is the reason.
+      if (killSwitch) {
+        let stop: AgentRunStop | null;
+        try {
+          stop = await killSwitch.check(orgId, registeredAgentId);
+        } catch (cause) {
+          // Fail closed: an unreadable switch is not permission to run. The audit attempt is best-effort, because
+          // the same storage failure that broke the read may break the write.
+          try {
+            await killSwitch.auditBlocked({
+              orgId,
+              stop: {
+                scope: "tenant",
+                agentId: null,
+                reason: "the kill-switch state could not be read",
+              },
+              phase: "enqueue",
+            });
+          } catch (auditCause) {
+            noteSwallowed("agent.service#kill-switch-audit", auditCause);
+          }
+          throw new ServiceUnavailableError(
+            "Agent run refused: the kill-switch state could not be read (fail closed)",
+            { cause: cause instanceof Error ? cause.message : String(cause) },
+          );
+        }
+        if (stop) {
+          try {
+            await killSwitch.auditBlocked({ orgId, stop, phase: "enqueue" });
+          } catch (auditCause) {
+            // The refusal is the security decision; a failed audit row must not turn it into a run.
+            noteSwallowed("agent.service#kill-switch-blocked-audit", auditCause);
+          }
+          throw agentPausedError(stop);
+        }
+      }
+
       // SRV-EX-09: a new run is refused once the org has spent its budget for the period, and the warn threshold fires once per period rather than per run.
       if (budget) {
         const policy = await budget.policy(orgId);
@@ -38,7 +91,6 @@ export function createAgentService(
         if (state === "warned") await budget.warn(orgId, { spend, policy });
       }
 
-      const registeredAgentId = input.registeredAgentId ?? null;
       const entity = AgentTask.create(
         orgId,
         input.type,
@@ -57,24 +109,13 @@ export function createAgentService(
       });
       flushEvents(entity);
 
-      const queue = getAgentQueue();
-      await queue.add(
-        entity.type,
-        {
-          taskId: entity.id,
-          orgId,
-          type: entity.type,
-          prompt: entity.prompt,
-          input: entity.input,
-          ...injectTraceCarrier(),
-        },
-        {
-          // An orchestrate call already has an answer; retrying it risks a duplicate generation, so it is single-attempt by policy.
-          ...toBullmqRetry(
-            entity.type === "orchestrate" ? SINGLE_ATTEMPT_POLICY : DEFAULT_RETRY_POLICY,
-          ),
-        },
-      );
+      await enqueueAgentTask({
+        id: entity.id,
+        orgId,
+        type: entity.type,
+        prompt: entity.prompt,
+        input: entity.input,
+      });
 
       return saved;
     },

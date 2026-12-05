@@ -4,6 +4,7 @@ import {
   PERMISSIONS,
   type PermissionKey,
 } from "@noname/auth";
+import { agentCatalogueEntry } from "@noname/contracts";
 import type { AuthorizationPort } from "../../kernel/auth/ports";
 import {
   exchangeDelegatedToken,
@@ -131,7 +132,7 @@ export function createAgentRegistryService(deps: {
 
     async register(
       orgId: string,
-      input: { slug: string; label?: string; allowedTools?: string[] },
+      input: { slug: string; label?: string; allowedTools?: string[]; agentType?: string },
       creator: { userId: string; permissions: PermissionKey[] },
     ): Promise<RegisteredAgentRow> {
       const canRegister =
@@ -141,16 +142,40 @@ export function createAgentRegistryService(deps: {
       if (!canRegister) {
         throw new ValidationError("userId", "Insufficient permissions to register an agent");
       }
+      if (input.agentType !== undefined) {
+        // The type is the tool ceiling the worker enforces; an unknown one would silently mean "unconstrained".
+        if (!agentCatalogueEntry(input.agentType)) {
+          throw new ValidationError("agentType", `unknown agent type: ${input.agentType}`);
+        }
+      }
+      const catalogue = input.agentType ? agentCatalogueEntry(input.agentType) : null;
+      const requestedTools = input.allowedTools;
+      if (catalogue && requestedTools && requestedTools.length > 0) {
+        // Round-2 review P1-2: a registration outside the catalogue used to be stored and then intersect to an
+        // empty list (which the executor read as "all tools"). Reject it instead of storing a contradictory agent.
+        const outside = requestedTools.filter((tool) => !catalogue.tools.includes(tool));
+        if (outside.length > 0) {
+          throw new ValidationError(
+            "allowedTools",
+            `${outside.join(", ")} ${outside.length === 1 ? "is" : "are"} outside the ${catalogue.type} catalogue`,
+          );
+        }
+      }
+      // A typed agent with no explicit list gets its catalogue's tools — never the global orchestrate default.
+      const allowedTools =
+        catalogue && (!requestedTools || requestedTools.length === 0)
+          ? [...catalogue.tools]
+          : requestedTools && requestedTools.length > 0
+            ? requestedTools
+            : [...ORCHESTRATE_TOOL_IDS];
 
       const agent = await deps.storage.create({
         orgId,
         slug: input.slug,
         label: input.label ?? input.slug,
         ownerUserId: creator.userId,
-        allowedTools:
-          input.allowedTools && input.allowedTools.length > 0
-            ? input.allowedTools
-            : [...ORCHESTRATE_TOOL_IDS],
+        allowedTools,
+        agentType: input.agentType ?? null,
       });
 
       await deps.authorization.grant({

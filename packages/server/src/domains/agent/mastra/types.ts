@@ -11,7 +11,13 @@ export interface AgentStepRecord {
 
 export interface AgentArtifact {
   kind: "layout" | "content" | "insight" | "machine";
+  /**
+   * The document the artifact became. Absent for a proposal: nothing is a document until apply produces it, so the
+   * artifact carries `draftId` instead (F1 review round). Live-editor patches keep setting this.
+   */
   documentId?: string;
+  /** The proposed change this artifact came from, until it is applied. */
+  draftId?: string;
   label: string;
   /** Pre-patch layout spec — used to undo on task reject. */
   revertSpec?: Record<string, unknown>;

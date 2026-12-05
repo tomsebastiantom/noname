@@ -168,4 +168,81 @@ describe("createAgentRegistryService", () => {
       subject: { type: "Agent", id: "landing-helper" },
     });
   });
+
+  function registryWith(create: ReturnType<typeof vi.fn>) {
+    return createAgentRegistryService({
+      provisioner: fakeProvisioner,
+      storage: {
+        create,
+        list: vi.fn(),
+        findById: vi.fn(),
+        findBySlug: vi.fn(),
+        delete: vi.fn(),
+      } as never,
+      authorization: {
+        check: vi.fn(),
+        grant: vi.fn(),
+        revoke: vi.fn(),
+        listDirectUserEditors: vi.fn(),
+        listDirectUserPublishers: vi.fn(),
+        listRelationTuples: vi.fn(async () => []),
+      },
+      resolveCreatorPermissions: vi.fn(async () => [PERMISSIONS.CONTENT_DRAFT_WRITE]),
+    });
+  }
+
+  it("rejects an unknown catalogue type and never stores the agent", async () => {
+    const create = vi.fn();
+    const registry = registryWith(create);
+
+    await expect(
+      registry.register(
+        "org-1",
+        { slug: "mystery", agentType: "not-a-type" },
+        { userId: "user-alice", permissions: [PERMISSIONS.CONTENT_DRAFT_WRITE] },
+      ),
+    ).rejects.toThrow(/unknown agent type/);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("rejects a registration whose tools are outside the catalogue", async () => {
+    const create = vi.fn();
+    const registry = registryWith(create);
+
+    await expect(
+      registry.register(
+        "org-1",
+        { slug: "analyst-one", agentType: "analyst", allowedTools: ["nango_trigger"] },
+        { userId: "user-alice", permissions: [PERMISSIONS.CONTENT_DRAFT_WRITE] },
+      ),
+    ).rejects.toThrow(/nango_trigger is outside the analyst catalogue/);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("defaults a typed agent's tools to its catalogue, not the global set", async () => {
+    const create = vi.fn(async (input: { allowedTools: string[] }) => ({
+      id: "agent-1",
+      orgId: "org-1",
+      slug: "site-builder",
+      label: "Site builder",
+      ownerUserId: "user-alice",
+      allowedTools: input.allowedTools,
+      agentType: "site_builder",
+      createdAt: new Date(),
+    }));
+    const registry = registryWith(create);
+
+    await registry.register(
+      "org-1",
+      { slug: "site-builder", agentType: "site_builder" },
+      { userId: "user-alice", permissions: [PERMISSIONS.CONTENT_DRAFT_WRITE] },
+    );
+
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        agentType: "site_builder",
+        allowedTools: ["generateLayoutDraft", "generateContentDraft", "patchLayoutDraft"],
+      }),
+    );
+  });
 });

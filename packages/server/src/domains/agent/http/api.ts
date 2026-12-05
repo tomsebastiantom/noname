@@ -1,5 +1,7 @@
 import { Hono } from "hono";
 import type { AgentRouteDeps } from "./routes/deps";
+import { registerAgentDraftRoutes } from "./routes/drafts";
+import { registerAgentKillSwitchRoutes } from "./routes/kill-switches";
 import { registerAgentRegistryRoutes } from "./routes/registry";
 import { registerAgentTaskRoutes } from "./routes/tasks";
 
@@ -13,9 +15,24 @@ export function createAgentRoutes(deps: AgentRouteDeps) {
     taskStorage: deps.taskStorage,
     budget: deps.budget,
     now: deps.now,
+    drafts: deps.drafts,
   });
   if (deps.registry) {
-    registerAgentRegistryRoutes(routes, deps.registry);
+    registerAgentRegistryRoutes(routes, deps.registry, deps.killSwitches);
+  }
+  // Drafts and switches need the registry to know whose work a reviewer may decide; both routes return 503 when
+  // their service is not wired (a deployment without the migration, or a test that only exercises tasks).
+  if (deps.drafts && deps.registryStorage) {
+    registerAgentDraftRoutes(routes, {
+      draftService: deps.drafts,
+      registryStorage: deps.registryStorage,
+    });
+  }
+  if (deps.killSwitches && deps.registryStorage) {
+    registerAgentKillSwitchRoutes(routes, {
+      service: deps.killSwitches,
+      registryStorage: deps.registryStorage,
+    });
   }
 
   return routes;

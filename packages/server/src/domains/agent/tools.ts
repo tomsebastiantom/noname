@@ -1,11 +1,23 @@
+import type { AgentDraftProposal } from "./draft/ports";
+
 export interface AgentToolResult {
   output: Record<string, unknown>;
   model: string;
   tokens: number;
 }
 
+/** The sink a generation tool reports a proposed change to; the worker persists it as an `agent_drafts` row. */
+export type AgentDraftSink = (proposal: AgentDraftProposal) => Promise<{ id: string }>;
+
 export interface AgentExecuteOptions {
   onProgress?: (output: Record<string, unknown>) => Promise<void>;
+  /**
+   * Report an agent-authored change as a draft (F1).
+   *
+   * Absent means "no way to record a proposal", and the generation tools then refuse to write live state. That is
+   * the point: a draft-only tool must not fall back to the human write path just because its sink is missing.
+   */
+  onDraft?: AgentDraftSink;
 }
 
 export interface AgentExecutor {

@@ -1,16 +1,24 @@
+import type { WriteAudit } from "@noname/auth";
+import { agentCatalogueEntry } from "@noname/contracts";
 import { context, propagation, SpanStatusCode, trace } from "@opentelemetry/api";
 import { Worker } from "bullmq";
 import { BULLMQ_QUEUES } from "../../kernel/runtime/bullmq-queues";
 import { registerBullmqWorker } from "../../kernel/runtime/bullmq-workers";
 import { getRedisConnection } from "../../kernel/runtime/redis";
+import { noteSwallowed } from "../../platform/swallowed";
 import { workerConcurrency, workersEnabled } from "../../platform/worker-runtime";
 import type { AgentRegistryStorage } from "./adapters/registry-postgres";
 import { inferAgentFailurePhase } from "./agent-failure-phase";
 import { humanizeAgentTaskErrorFromUnknown } from "./agent-task-error";
+import type { AgentDraftProposal } from "./draft/ports";
+import type { AgentDraftService } from "./draft/service";
 import { AgentTask } from "./entity";
+import type { AgentRunStop } from "./kill-switch/ports";
 import { mergeOrchestrateProgress } from "./orchestrate-progress";
 import type { AgentTaskStorage } from "./ports";
 import type { AgentJobData } from "./queue";
+import { resolveRunAllowedTools } from "./run-tools";
+import type { AgentKillSwitchGuard } from "./service";
 import { type AgentBudgetPolicy, budgetStateFor, periodStart } from "./spend";
 import { requireAgentTask } from "./task-guards";
 import { persistAgentTask } from "./task-lifecycle";
@@ -20,6 +28,13 @@ export interface AgentWorkerDeps extends AgentWorkerHooks {
   registryStorage?: AgentRegistryStorage;
   /** The tenant's spend policy, for the run's budget outcome (SRV-EX-09). */
   budget?: { policy(orgId: string): Promise<AgentBudgetPolicy> };
+  /**
+   * F2: required, not optional. A worker without the stop check is a worker that runs what the tenant stopped;
+   * the composition root always passes it, and `startAgentWorker` refuses to start without it at the type level.
+   */
+  killSwitch: AgentKillSwitchGuard;
+  /** F1: required for the same reason — without it the generation tools refuse to propose anything. */
+  drafts: Pick<AgentDraftService, "create">;
 }
 
 export interface AgentTaskCompletedContext {
@@ -39,10 +54,72 @@ export interface AgentWorkerHooks {
 
 const tracer = trace.getTracer("agent-worker");
 
+/**
+ * The run-start half of F2: refuse before the task becomes `running`.
+ *
+ * Extracted from the BullMQ callback so the decision is testable without a Redis connection. An unreadable switch
+ * is fail-closed **and terminal**: the run is marked failed with the reason instead of being retried, because an
+ * orchestrate job is single-attempt and a pending row would otherwise never run again.
+ */
+export async function stopRunIfSwitched(input: {
+  storage: Pick<AgentTaskStorage, "update">;
+  killSwitch: AgentKillSwitchGuard;
+  orgId: string;
+  taskId: string;
+  registeredAgentId: string | null;
+}): Promise<AgentRunStop | null> {
+  const { storage, killSwitch, orgId, taskId, registeredAgentId } = input;
+  let stop: AgentRunStop | null;
+  try {
+    stop = await killSwitch.check(orgId, registeredAgentId);
+  } catch (err) {
+    const reason = "the kill-switch state could not be read";
+    try {
+      // Fail closed and finite: record the refusal on the run, then stop. Nothing will retry this row.
+      await storage.update(orgId, taskId, {
+        status: "failed",
+        error: `Agent run not started: ${reason} (fail closed)`,
+        killSwitch: null,
+      });
+    } catch (writeCause) {
+      noteSwallowed("agent.worker#kill-switch-fail-closed-write", writeCause);
+    }
+    try {
+      await killSwitch.auditBlocked({
+        orgId,
+        stop: { scope: "tenant", agentId: null, reason },
+        taskId,
+        phase: "start",
+      });
+    } catch (auditCause) {
+      noteSwallowed("agent.worker#kill-switch-audit", auditCause);
+    }
+    // The stop is returned so the caller records it and does not start the run; the cause is in the row + audit.
+    return {
+      scope: "tenant",
+      agentId: null,
+      reason: `${reason}${err instanceof Error ? `: ${err.message}` : ""}`,
+    };
+  }
+  if (!stop) return null;
+
+  await storage.update(orgId, taskId, {
+    status: "failed",
+    error: `Stopped by the ${stop.scope} kill switch${stop.reason ? `: ${stop.reason}` : ""}`,
+    killSwitch: stop.scope,
+  });
+  try {
+    await killSwitch.auditBlocked({ orgId, stop, taskId, phase: "start" });
+  } catch (auditCause) {
+    noteSwallowed("agent.worker#kill-switch-blocked-audit", auditCause);
+  }
+  return stop;
+}
+
 export function startAgentWorker(
   storage: AgentTaskStorage,
   executor: AgentExecutor,
-  deps: AgentWorkerDeps = {},
+  deps: AgentWorkerDeps,
 ): Worker<AgentJobData> | null {
   if (!workersEnabled()) return null;
 
@@ -63,6 +140,61 @@ export function startAgentWorker(
             span.setAttribute("agent.type", type);
 
             const row = await requireAgentTask(storage, orgId, taskId);
+
+            // F2: the switch may have been flipped between enqueue and this claim. Refuse before `running` so the
+            // run state records a stop, not an execution that started and then failed.
+            const stop = await stopRunIfSwitched({
+              storage,
+              killSwitch: deps.killSwitch,
+              orgId,
+              taskId,
+              registeredAgentId: row.registeredAgentId,
+            });
+            if (stop) {
+              span.setAttribute("agent.kill_switch", stop.scope);
+              return;
+            }
+
+            // The registered agent is loaded once: the executor needs its identity, the catalogue constrains its
+            // tools, and a draft records its type.
+            const registeredAgent = row.registeredAgentId
+              ? ((await deps.registryStorage?.findById(orgId, row.registeredAgentId)) ?? null)
+              : null;
+            const catalogue = registeredAgent
+              ? agentCatalogueEntry(registeredAgent.agentType ?? registeredAgent.slug)
+              : null;
+            const agentType = catalogue?.type ?? null;
+
+            // F1: a registered agent may only propose through a catalogue entry. A legacy agent with neither a type
+            // nor a catalogue slug gets no sink — the tools then refuse to write anything, which is the deny.
+            const drafts = deps.drafts;
+            const draftSink =
+              !registeredAgent || catalogue
+                ? async (proposal: AgentDraftProposal) => {
+                    const audit: WriteAudit = {
+                      actorType: row.registeredAgentId ? "agent" : "machine",
+                      actorId: row.registeredAgentId ?? `agent-task:${row.id}`,
+                      ...(row.createdBy?.actorType === "human" && row.createdBy.actorId
+                        ? { onBehalfOf: row.createdBy.actorId }
+                        : {}),
+                      taskId: row.id,
+                    };
+                    const draft = await drafts.create(
+                      orgId,
+                      {
+                        taskId: row.id,
+                        registeredAgentId: row.registeredAgentId,
+                        agentType,
+                        kind: proposal.kind,
+                        summary: proposal.summary,
+                        payload: proposal.payload,
+                      },
+                      audit,
+                    );
+                    return { id: draft.id };
+                  }
+                : undefined;
+
             const entity = AgentTask.fromDTO(row);
             entity.start();
             await persistAgentTask(storage, orgId, entity);
@@ -72,21 +204,24 @@ export function startAgentWorker(
               if (row.registeredAgentId) {
                 executorInput.registeredAgentId = row.registeredAgentId;
               }
-              if (deps.registryStorage && row.registeredAgentId) {
-                const agent = await deps.registryStorage.findById(orgId, row.registeredAgentId);
-                if (agent) {
-                  const delegatorUserId =
-                    row.createdBy?.actorType === "human" && row.createdBy.actorId
-                      ? row.createdBy.actorId
-                      : agent.ownerUserId;
-                  executorInput = {
-                    ...executorInput,
-                    agentSlug: agent.slug,
-                    agentLabel: agent.label,
-                    onBehalfOf: delegatorUserId,
-                    ...(agent.allowedTools.length > 0 ? { allowedTools: agent.allowedTools } : {}),
-                  };
-                }
+              if (registeredAgent) {
+                const delegatorUserId =
+                  row.createdBy?.actorType === "human" && row.createdBy.actorId
+                    ? row.createdBy.actorId
+                    : registeredAgent.ownerUserId;
+                // P1-4: the catalogue is the tool ceiling. A slug is not a security boundary; the entry is.
+                const allowedTools = resolveRunAllowedTools({
+                  registeredTools: registeredAgent.allowedTools,
+                  catalogueTools: catalogue?.tools ?? null,
+                  catalogueType: catalogue?.type ?? null,
+                });
+                executorInput = {
+                  ...executorInput,
+                  agentSlug: registeredAgent.slug,
+                  agentLabel: registeredAgent.label,
+                  onBehalfOf: delegatorUserId,
+                  ...(allowedTools ? { allowedTools } : {}),
+                };
               }
 
               const result = await executor.execute(orgId, type, prompt, executorInput, {
@@ -94,6 +229,7 @@ export function startAgentWorker(
                   entity.setProgressOutput(partialOutput);
                   await persistAgentTask(storage, orgId, entity);
                 },
+                ...(draftSink ? { onDraft: draftSink } : {}),
               });
               span.setAttribute("agent.model", result.model);
               span.setAttribute("agent.tokens", result.tokens);
@@ -126,6 +262,16 @@ export function startAgentWorker(
               span.setStatus({ code: SpanStatusCode.ERROR });
               const rawMessage = err instanceof Error ? err.message : String(err);
               const traceId = span.spanContext().traceId;
+
+              // P1-3: a run parked for a human decision is not a failed run. The executor called
+              // `parkForApproval` before throwing, so the row is `awaiting_approval`; overwriting it with `failed`
+              // is what made park → approve → resume impossible.
+              const parked = await requireAgentTask(storage, orgId, taskId).catch(() => null);
+              if (parked?.status === "awaiting_approval") {
+                span.setAttribute("agent.parked", true);
+                return;
+              }
+
               const phase = inferAgentFailurePhase(entity.output, rawMessage);
               entity.output = mergeOrchestrateProgress(entity.output ?? {}, {
                 summary: `Failed during ${phase}`,

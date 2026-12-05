@@ -45,6 +45,8 @@ export interface AgentTaskDTO {
   heartbeatAt: Date | null;
   /** How the spend policy judged this run (SRV-EX-09); null before it runs. */
   usageBudgetState?: "ok" | "warned" | "blocked" | "stopped" | null;
+  /** The kill switch that stopped the run before it started (F2); null when nothing stopped it. */
+  killSwitch?: "tenant" | "agent" | null;
 }
 
 export interface CreateAgentTaskInput {
@@ -108,7 +110,7 @@ export interface AgentTaskStorage {
   /** Park a run that is waiting for a human decision about these tools (SRV-EX-08). */
   parkForApproval(orgId: string, taskId: string, tools: string[]): Promise<void>;
   /** Resume a parked run once nothing it needs is outstanding: back to `pending`, claimable again. */
-  resumeFromApproval(orgId: string, taskId: string): Promise<void>;
+  resumeFromApproval(orgId: string, taskId: string): Promise<AgentTaskDTO | null>;
   /** The tool names a person has approved for this run — exactly what the executor may use. */
   approvedTools(orgId: string, taskId: string): Promise<string[]>;
   /** Every decision recorded for a run, newest first (the admin's view). */

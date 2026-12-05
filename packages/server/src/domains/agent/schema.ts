@@ -1,5 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
+  boolean,
+  check,
   index,
   integer,
   jsonb,
@@ -54,6 +56,13 @@ export const agentTasks = pgTable(
      * recomputing a period total per row.
      */
     usageBudgetState: text("usage_budget_state"),
+    /**
+     * The kill switch that stopped this run before it started (F2): `tenant` or `agent`.
+     *
+     * Null on every run that was not stopped, which is every row written before the switches existed. A run blocked
+     * at enqueue never becomes a row, so this is the mid-queue flip made visible in the run state.
+     */
+    killSwitch: text("kill_switch"),
     tokens: integer("tokens"),
     createdActorType: text("created_actor_type"),
     createdActorId: text("created_actor_id"),
@@ -70,14 +79,19 @@ export const agentTasks = pgTable(
     created_at: timestamp("created_at").notNull().defaultNow(),
     updated_at: timestamp("updated_at").notNull().defaultNow(),
   },
-  (t) => ({
-    tenantStatus: index("agent_tasks_tenant_status").on(t.orgId, t.status),
+  (t) => [
+    index("agent_tasks_tenant_status").on(t.orgId, t.status),
     /** "which runs have gone quiet" is the reclaim query. */
-    staleRuns: index("agent_tasks_status_heartbeat").on(t.status, t.heartbeatAt),
-    tenantType: index("agent_tasks_tenant_type").on(t.orgId, t.type),
+    index("agent_tasks_status_heartbeat").on(t.status, t.heartbeatAt),
+    index("agent_tasks_tenant_type").on(t.orgId, t.type),
     /** The spend aggregate: sum(tokens) for one org since a period start (SRV-EX-09). */
-    orgCreated: index("agent_tasks_org_created").on(t.orgId, t.created_at),
-  }),
+    index("agent_tasks_org_created").on(t.orgId, t.created_at),
+    // The column is written by the worker; the CHECK keeps a typo from becoming an unreadable stop reason.
+    check(
+      "agent_tasks_kill_switch_check",
+      sql`${t.killSwitch} IS NULL OR ${t.killSwitch} IN ('tenant', 'agent')`,
+    ),
+  ],
 );
 
 export const registeredAgents = pgTable(
@@ -90,6 +104,11 @@ export const registeredAgents = pgTable(
     ownerUserId: text("owner_user_id").notNull(),
     /** ZITADEL machine-user id backing this agent (one service account per agent). */
     zitadelAgentUserId: text("zitadel_agent_user_id"),
+    /**
+     * The catalogue type this agent is built from (F1 review round). Null means a legacy agent registered before the
+     * column existed: its tool allowlist falls back to the registered list, and it may not propose drafts.
+     */
+    agentType: text("agent_type"),
     allowedTools: jsonb("allowed_tools").notNull().default([]),
     created_at: timestamp("created_at").notNull().defaultNow(),
   },
@@ -148,5 +167,120 @@ export const agentApprovals = pgTable(
     // One decision per tool per run: approving twice is a correction, not a second grant.
     uniqueIndex("agent_approvals_task_tool").on(t.taskId, t.tool),
     index("agent_approvals_org_created").on(t.orgId, t.createdAt),
+  ],
+);
+
+export const agentDraftKind = pgEnum("agent_draft_kind", [
+  "layout",
+  "content",
+  "machine",
+  "audience",
+  "template",
+]);
+
+export const agentDraftStatus = pgEnum("agent_draft_status", [
+  "draft",
+  "approved",
+  "applied",
+  "rejected",
+]);
+
+/**
+ * An agent-authored change, before it is live (F1, RFC-AGENTIC-OPERATING-LAYER §5).
+ *
+ * The table is the missing half of "agents write drafts, never live state": the generate tools used to call the
+ * document/machine services directly, so an agent's output was indistinguishable from a person's edit. A row here
+ * is the proposal — kind, payload, the hash of the live value it was based on, and the audit trail of who
+ * proposed, approved, applied or rejected it. `applied_ref` points at what apply produced, so a rollback is an
+ * ordinary domain rollback rather than a second agent mechanism.
+ */
+export const agentDrafts = pgTable(
+  "agent_drafts",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    orgId: text("org_id").notNull(),
+    /** The run that proposed it; null for a draft written by a non-run producer. */
+    taskId: uuid("task_id"),
+    registeredAgentId: uuid("registered_agent_id"),
+    /** Catalogue type (automation, site_builder, …) when the producer declared one. */
+    agentType: text("agent_type"),
+    kind: agentDraftKind("kind").notNull(),
+    status: agentDraftStatus("status").notNull().default("draft"),
+    /** What will change, in one line — the operator's first read. */
+    summary: text("summary").notNull(),
+    payload: jsonb("payload").notNull().default({}),
+    /** Hash of the live value this draft proposes to replace; null when it creates one. */
+    baseHash: text("base_hash"),
+    /** What apply produced: a layout id, a machine name, a content id, `audienceKey@vN`. */
+    appliedRef: text("applied_ref"),
+    /**
+     * The apply claim: who took it and when (F1 review round).
+     *
+     * Separate from `applied_at` because a crashed apply must be distinguishable from a completed one. The claim is
+     * taken by a conditional update that also checks the status, so two callers cannot both write; `force` may only
+     * reclaim a claim older than the stale window, never a live one.
+     */
+    applyClaimId: text("apply_claim_id"),
+    applyClaimedAt: timestamp("apply_claimed_at"),
+    createdActorType: text("created_actor_type"),
+    createdActorId: text("created_actor_id"),
+    createdOnBehalfOf: text("created_on_behalf_of"),
+    approvedActorType: text("approved_actor_type"),
+    approvedActorId: text("approved_actor_id"),
+    approvedOnBehalfOf: text("approved_on_behalf_of"),
+    approvedAt: timestamp("approved_at"),
+    appliedActorType: text("applied_actor_type"),
+    appliedActorId: text("applied_actor_id"),
+    appliedOnBehalfOf: text("applied_on_behalf_of"),
+    appliedAt: timestamp("applied_at"),
+    rejectedActorType: text("rejected_actor_type"),
+    rejectedActorId: text("rejected_actor_id"),
+    rejectedOnBehalfOf: text("rejected_on_behalf_of"),
+    rejectedAt: timestamp("rejected_at"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    // The operator's list: this tenant's drafts, newest first, optionally by status.
+    index("agent_drafts_org_created").on(t.orgId, t.createdAt),
+    index("agent_drafts_org_status").on(t.orgId, t.status),
+    // "Everything this run proposed" is always asked per tenant; org_id first keeps the index usable for it.
+    index("agent_drafts_task").on(t.orgId, t.taskId),
+  ],
+);
+
+/**
+ * A per-tenant or per-agent stop (F2, RFC-AGENTIC-OPERATING-LAYER §3 rule 4).
+ *
+ * `enabled: true` means stopped. **No row means the current behaviour** — the switch is an additional gate, not a
+ * configuration every tenant must create. A tenant row (`agent_id` null) stops every agent run in the org; an agent
+ * row stops only runs of that registered agent. The unique indexes are partial because Postgres treats NULLs as
+ * distinct, so a plain unique on `(org_id, agent_id)` would allow two tenant rows.
+ */
+export const agentKillSwitches = pgTable(
+  "agent_kill_switches",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    orgId: text("org_id").notNull(),
+    scope: text("scope").notNull(),
+    agentId: uuid("agent_id"),
+    enabled: boolean("enabled").notNull().default(true),
+    reason: text("reason"),
+    actorId: text("actor_id"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("agent_kill_switches_tenant").on(t.orgId).where(sql`${t.scope} = 'tenant'`),
+    uniqueIndex("agent_kill_switches_agent")
+      .on(t.orgId, t.agentId)
+      .where(sql`${t.scope} = 'agent'`),
+    index("agent_kill_switches_org").on(t.orgId),
+    // A tenant row has no agent; an agent row must name one. Two partial indexes already encode this for
+    // uniqueness; the CHECK makes the shape a database rule rather than an application convention.
+    check(
+      "agent_kill_switches_scope_check",
+      sql`(${t.scope} = 'tenant' AND ${t.agentId} IS NULL) OR (${t.scope} = 'agent' AND ${t.agentId} IS NOT NULL)`,
+    ),
   ],
 );

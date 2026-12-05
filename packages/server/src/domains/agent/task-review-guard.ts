@@ -17,6 +17,23 @@ export async function isRegisteredAgentOwner(
   return agent?.ownerUserId === userId;
 }
 
+/**
+ * Who may review one registered agent's work: a store agent admin, or that agent's owner.
+ *
+ * Shared by task review and draft review — a draft is an agent's output too, and two different answers would be a
+ * way to approve work the task surface refuses.
+ */
+export async function canReviewAgentDraft(
+  registry: AgentRegistryStorage,
+  orgId: string,
+  registeredAgentId: string | null | undefined,
+  userId: string,
+  permissions: PermissionKey[],
+): Promise<boolean> {
+  if (isStoreAgentAdmin(permissions)) return true;
+  return isRegisteredAgentOwner(registry, orgId, registeredAgentId, userId);
+}
+
 export async function canReviewAgentTask(
   registry: AgentRegistryStorage,
   orgId: string,
@@ -24,6 +41,5 @@ export async function canReviewAgentTask(
   userId: string,
   permissions: PermissionKey[],
 ): Promise<boolean> {
-  if (isStoreAgentAdmin(permissions)) return true;
-  return isRegisteredAgentOwner(registry, orgId, task.registeredAgentId, userId);
+  return canReviewAgentDraft(registry, orgId, task.registeredAgentId, userId, permissions);
 }

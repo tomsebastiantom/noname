@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  AGENT_CATALOGUE,
+  AGENT_DRAFT_KINDS,
+  agentCatalogueDtoSchema,
+  agentDraftDiffDtoSchema,
+  agentDraftDtoSchema,
+  agentKillSwitchDtoSchema,
   agentRouteTable,
   agentTaskDtoSchema,
   agentTaskRejectionDtoSchema,
@@ -89,5 +95,71 @@ describe("agent wire shapes", () => {
     expect(registeredAgentDtoSchema.safeParse(agent).success).toBe(true);
     const { ownerUserId: _dropped, ...withoutOwner } = agent;
     expect(registeredAgentDtoSchema.safeParse(withoutOwner).success).toBe(false);
+  });
+
+  it("describes the F1/F2 routes at the paths the router registers", () => {
+    expect(agentRouteTable.catalogue.path).toBe("/api/agents/catalogue");
+    expect(agentRouteTable.drafts.path).toBe("/api/agents/drafts");
+    expect(agentRouteTable.draft.path).toBe("/api/agents/drafts/:id");
+    expect(agentRouteTable.approveDraft.path).toBe("/api/agents/drafts/:id/approve");
+    expect(agentRouteTable.applyDraft.path).toBe("/api/agents/drafts/:id/apply");
+    expect(agentRouteTable.killSwitches.path).toBe("/api/agents/kill-switches");
+  });
+
+  it("publishes the 8-agent catalogue and the five draft kinds", () => {
+    const payload = { agents: AGENT_CATALOGUE, draftKinds: [...AGENT_DRAFT_KINDS] };
+    expect(agentCatalogueDtoSchema.safeParse(payload).success).toBe(true);
+    expect(AGENT_CATALOGUE).toHaveLength(8);
+    // The analyst is read-only: an empty allowlist is a value, not a missing one.
+    expect(AGENT_CATALOGUE.find((agent) => agent.type === "analyst")?.draftKinds).toEqual([]);
+  });
+
+  it("accepts a draft with its diff and rejects an unknown kind", () => {
+    const diff = {
+      hasBase: false,
+      baseHash: null,
+      currentHash: null,
+      drifted: false,
+      entries: [{ path: "$.name", change: "added", before: null, after: "receipt-flow" }],
+      truncated: false,
+    };
+    const draft = {
+      id: "draft-1",
+      orgId: "org-1",
+      taskId: "task-1",
+      registeredAgentId: "agent-1",
+      agentType: "automation",
+      kind: "machine",
+      status: "draft",
+      summary: "Define receipt-flow",
+      payload: { name: "receipt-flow" },
+      baseHash: null,
+      appliedRef: null,
+      createdBy: null,
+      approvedBy: null,
+      appliedBy: null,
+      rejectedBy: null,
+      createdAt: "2026-12-05T00:00:00.000Z",
+      updatedAt: "2026-12-05T00:00:00.000Z",
+      diff,
+    };
+
+    expect(agentDraftDtoSchema.safeParse(draft).success).toBe(true);
+    expect(agentDraftDiffDtoSchema.safeParse(diff).success).toBe(true);
+    expect(agentDraftDtoSchema.safeParse({ ...draft, kind: "workflow" }).success).toBe(false);
+  });
+
+  it("accepts a kill switch and rejects a scope the server does not enforce", () => {
+    const row = {
+      orgId: "org-1",
+      scope: "agent",
+      agentId: "agent-1",
+      enabled: true,
+      reason: "runaway spend",
+      updatedBy: "user-1",
+      updatedAt: "2026-12-05T00:00:00.000Z",
+    };
+    expect(agentKillSwitchDtoSchema.safeParse(row).success).toBe(true);
+    expect(agentKillSwitchDtoSchema.safeParse({ ...row, scope: "global" }).success).toBe(false);
   });
 });

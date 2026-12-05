@@ -45,14 +45,18 @@ export interface ApprovalContext {
  * Effective Mastra tools for an orchestrate run.
  *
  * Denied tools are never included. An approval-guarded tool is included only when `approved` names it, so the run cannot use it merely because it was registered —
- * the five guards are a real gate now, and a run without an approval simply does not have those tools.
+ * the guard is a real gate now, and a run without an approval simply does not have those tools.
+ *
+ * `null` means "no allowlist was supplied" and falls back to every orchestrate tool; an **empty array means no
+ * tools**. Those used to be the same case (`allowedTools?.length ? … : all`), which turned a catalogue ceiling of
+ * "nothing allowed" into the full default toolset (round-2 review P1-2).
  */
 export function resolveActiveTools(
   allowedTools: string[] | null,
   approval: ApprovalContext = {},
 ): OrchestrateToolId[] {
   const approved = new Set(approval.approved ?? []);
-  const requested = allowedTools?.length ? allowedTools : [...ORCHESTRATE_TOOL_IDS];
+  const requested = allowedTools === null ? [...ORCHESTRATE_TOOL_IDS] : allowedTools;
   return requested.filter(
     (name): name is OrchestrateToolId =>
       isRegisteredOrchestrateTool(name) &&

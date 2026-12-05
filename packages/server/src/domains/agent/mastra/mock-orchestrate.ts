@@ -1,8 +1,8 @@
 import { noteSwallowed } from "../../../platform/swallowed";
 import type { AnalyticsService } from "../../analytics/ports";
-import type { AgentToolResult } from "../tools";
+import type { AgentDraftSink, AgentToolResult } from "../tools";
 import { createArtifactCollector } from "./artifacts";
-import { createTokenAccumulator, parseAgentRunContext, writeAuditFromRunContext } from "./context";
+import { createTokenAccumulator } from "./context";
 import type { MastraExecutorDeps } from "./executor";
 import { assertOrchestrateOutput } from "./orchestrate-output";
 import type { AgentArtifact, AgentStepRecord } from "./types";
@@ -78,16 +78,21 @@ function publishProgress(
   return onProgress(output as unknown as Record<string, unknown>);
 }
 
+/**
+ * The deterministic orchestrate script used where no model is available (tests, the live smoke walk).
+ *
+ * It writes **drafts**, not live state, exactly like the real tools: the point of the mock is to exercise the
+ * proposal → review → apply path without a planner, so a live write here would hide the feature it proves.
+ */
 export async function runMockOrchestrate(
   deps: MastraExecutorDeps,
   orgId: string,
   prompt: string,
-  input: Record<string, unknown>,
+  _input: Record<string, unknown>,
   activeTools: string[],
   onProgress?: (output: Record<string, unknown>) => Promise<void>,
+  onDraft?: AgentDraftSink,
 ): Promise<AgentToolResult> {
-  const runContext = parseAgentRunContext(orgId, input);
-  const audit = runContext ? writeAuditFromRunContext(runContext) : undefined;
   const artifacts = createArtifactCollector();
   const pipelineTokens = createTokenAccumulator();
   const steps: AgentStepRecord[] = [];
@@ -160,20 +165,25 @@ export async function runMockOrchestrate(
       steps,
       "generateLayoutDraft",
       async () => {
-        const layout = await deps.layout.create(orgId, {
-          templateName,
-          spec: {
-            root: "root",
-            elements: {
-              root: { type: "Container", props: {}, children: [] },
+        if (!onDraft) return { proposed: false, reason: "draft_sink_unavailable" };
+        const draft = await onDraft({
+          kind: "layout",
+          summary: `Create layout "${templateName}"`,
+          payload: {
+            operation: "create",
+            templateName,
+            spec: {
+              root: "root",
+              elements: {
+                root: { type: "Container", props: {}, children: [] },
+              },
             },
           },
-          audit,
         });
-        artifacts.push({ kind: "layout", documentId: layout.id, label: templateName });
-        return { layoutId: layout.id, templateName: layout.key };
+        artifacts.push({ kind: "layout", draftId: draft.id, label: templateName });
+        return { draftId: draft.id, templateName, status: "draft" };
       },
-      () => report("Generated layout draft"),
+      () => report("Proposed a layout draft"),
     );
   }
 
@@ -190,14 +200,33 @@ export async function runMockOrchestrate(
   }
 
   if (activeTools.includes("generateMachineDraft")) {
+    const machineName = slugFromPrompt(prompt, "orchestrate-automation").replace(
+      /[^a-z0-9_-]/g,
+      "-",
+    );
     await runStep(
       steps,
       "generateMachineDraft",
-      async () => ({
-        skipped: true,
-        reason: "mock orchestrate skips machine draft",
-      }),
-      () => report("Skipped machine draft"),
+      async () => {
+        if (!onDraft) return { proposed: false, reason: "draft_sink_unavailable" };
+        const definition = {
+          name: machineName,
+          initial: "idle",
+          states: {
+            idle: { on: { start: { target: "active" } } },
+            active: { on: { complete: { target: "done" } } },
+            done: { final: true },
+          },
+        };
+        const draft = await onDraft({
+          kind: "machine",
+          summary: `Define the "${machineName}" automation`,
+          payload: definition,
+        });
+        artifacts.push({ kind: "machine", draftId: draft.id, label: machineName });
+        return { draftId: draft.id, machineName, status: "draft" };
+      },
+      () => report("Proposed a machine draft"),
     );
   }
 

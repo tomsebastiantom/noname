@@ -1,5 +1,7 @@
+import { DEFAULT_RETRY_POLICY, SINGLE_ATTEMPT_POLICY, toBullmqRetry } from "@noname/retry";
 import { closeBullmqQueue, getBullmqQueue } from "../../kernel/runtime/bullmq-queue";
 import { BULLMQ_QUEUES } from "../../kernel/runtime/bullmq-queues";
+import { injectTraceCarrier } from "../../kernel/runtime/bullmq-trace";
 
 export interface AgentJobData {
   taskId: string;
@@ -13,6 +15,42 @@ export interface AgentJobData {
 
 export function getAgentQueue() {
   return getBullmqQueue<AgentJobData>(BULLMQ_QUEUES.AGENT);
+}
+
+/** The fields a task row must have to become a job. */
+export interface EnqueueableAgentTask {
+  id: string;
+  orgId: string;
+  type: string;
+  prompt: string;
+  input: Record<string, unknown>;
+}
+
+/**
+ * The one place an agent job is created (F1 review round).
+ *
+ * Creation used to be the only producer; the resume path reset a parked run to `pending` and nothing ever enqueued
+ * it, so park → approve → draft could not happen. Resume uses this helper; the reclaim sweeper does **not** yet
+ * (recorded defect: `routes/schedules.ts` flips abandoned runs to `pending` without enqueuing them — integrator
+ * 2-line fix, see docs/progress/L8.md).
+ */
+export async function enqueueAgentTask(task: EnqueueableAgentTask): Promise<void> {
+  const queue = getAgentQueue();
+  await queue.add(
+    task.type,
+    {
+      taskId: task.id,
+      orgId: task.orgId,
+      type: task.type,
+      prompt: task.prompt,
+      input: task.input,
+      ...injectTraceCarrier(),
+    },
+    {
+      // An orchestrate call already has an answer; retrying it risks a duplicate generation, so it is single-attempt.
+      ...toBullmqRetry(task.type === "orchestrate" ? SINGLE_ATTEMPT_POLICY : DEFAULT_RETRY_POLICY),
+    },
+  );
 }
 
 export async function closeQueue(): Promise<void> {
