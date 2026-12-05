@@ -15,6 +15,7 @@ lanes may add a row for something outside their scope but do not fix it.
 | **D-007** | 2026-12-05 L2 merge | `packages/server/src/bootstrap.ts` | the composition root shrinks | C1's three read ports + the audit sink raised the line ratchet 753 → 765 | **Tech debt** (composition root) | P2 | coordinator | the `composition/reports.ts` extraction commit, which must return ≤753 | **OPEN** |
 | **D-008** | 2026-12-05 full server suite | `packages/server/src/tracing-start.test.ts` | passes under the suite | 15 s timeout under the 413-file parallel run; passes alone in ~10–13 s; the same file is red on the base commit too | **Environment / tooling** (load-sensitive flake) | P2 | SRV-C-09 | shared-infra commit: explicit 30 s `testTimeout` or stub the OTel auto-instrumentation barrel | **OPEN** |
 | **D-009** | 2026-12-05 L5 wiring | `packages/server/src/bootstrap.ts` | the composition root shrinks | B2 capture wiring (contact/checkout ports, capture block, settlement subscriber) raised the line ratchet 765 → 861 | **Tech debt** (composition root) | P2 | coordinator | the `composition/forms.ts` extraction commit, which must return this to ≤765 | **OPEN** |
+| **D-010** | 2026-12-05 L7 | send.params.userId | the runner sends to the step user | the grammar accepts it but executeSend ignores it; only input.to addresses a send | **In-scope gap** (workflows grammar/runner) | P2 | workflows owner | wave 4 (L7 follow-up or the A1 consumer) | **OPEN** |
 
 ## D-001 — demo admin loses the orders panel
 
