@@ -40,7 +40,10 @@
   undetermined" choice, vertical permissions end to end). Bootstrap handoff: +5 lines and `MAX_LINES` 765→769
   (D-007 absorbs the extraction). **Spec/DDD found 4 P1s:** `send.channel` dropped in the composition closure (run
   records the requested channel), seed idempotency broken by jsonb key order, C2 expiry/callback not composed
-  (must be worded "live on merge"), quiet hours never applied to a workflow send. **Round 2 in flight.**
+  (must be worded "live on merge"), quiet hours never applied to a workflow send. **Standards adds:** handoff step 2
+  passes the wrong argument (`createExportExpiryHandler(reports.service)`, not `{service}`), `MAX_LINES` is +4 not
+  +5, a missing `exportExpiry` is a silent skip (record `not-configured`), in-app without a recipient should return
+  `no_recipient`, and the evidence/live-walk wording needs correcting. **Round 2 in flight.**
 - **L5 returned** (`6ae3e701`, 194 scoped tests): signed single-use upload (ticket row as the authorization;
   presign binds size/type/digest; finalize re-reads head+magic and spends once); `FieldPayment` from the frozen
   revision, `awaiting_payment` before money, mismatch refused; partial capture same-row with retention/resume and a
