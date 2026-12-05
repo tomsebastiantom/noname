@@ -46,7 +46,7 @@ export function createGenerateContentDraftTool(
 
       deps.artifacts.push({
         kind: "content",
-        documentId: id,
+        draftId: id,
         label: contentType,
       });
 

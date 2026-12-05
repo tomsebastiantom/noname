@@ -1,5 +1,6 @@
 import { hasPermission, type PermissionKey, type WriteAudit } from "@noname/auth";
-import { type AgentDraftKind, type AgentDraftStatus, agentCatalogueEntry } from "@noname/contracts";
+import { type AgentDraftKind, agentCatalogueEntry } from "@noname/contracts";
+import { hasDocumentEditGrant } from "../../../kernel/auth/document-edit";
 import { isStoreAdmin } from "../../../kernel/auth/http/guards";
 import type { AuthorizationPort } from "../../../kernel/auth/ports";
 import type { DocumentStorage } from "../../../kernel/documents/ports";
@@ -10,6 +11,7 @@ import {
   ServiceUnavailableError,
   ValidationError,
 } from "../../../kernel/errors/domain-error";
+import { noteSwallowed } from "../../../platform/swallowed";
 import type { AgentDraftApplier } from "./appliers";
 import { type AgentDraftDiff, buildAgentDraftDiff, hashAgentDraftValue } from "./diff";
 import type {
@@ -24,6 +26,8 @@ import type {
 export type AgentDraftEvidenceAudit = (input: {
   orgId: string;
   action: string;
+  /** The writer's own vocabulary, so the audit can say "an agent proposed this" rather than "a user". */
+  actorType: "human" | "agent" | "machine";
   subjectType: string;
   subjectId: string;
   actorId?: string;
@@ -73,32 +77,43 @@ export interface AgentDraftService {
     audit: WriteAudit,
     reason?: string,
   ): Promise<AgentDraftDTO>;
+  /** Reject every open draft of a run — rejecting the run means rejecting what it proposed. */
+  rejectForTask(
+    orgId: string,
+    taskId: string,
+    actor: AgentDraftActor,
+    audit: WriteAudit,
+    reason?: string,
+  ): Promise<number>;
   apply(
     orgId: string,
     id: string,
     actor: AgentDraftActor,
     audit: WriteAudit,
-    options?: { force?: boolean },
+    options?: { force?: boolean; forceReason?: string },
   ): Promise<AgentDraftDTO>;
   /** The permission the human route for a kind requires; null when the kind has no wired applier. */
   permissionFor(kind: AgentDraftKind): PermissionKey | null;
 }
 
-const REVIEWABLE: readonly AgentDraftStatus[] = ["draft", "approved"];
+/** A claim older than this may be replaced by a forced apply (a crashed process, not a live one). */
+export const APPLY_CLAIM_STALE_MS = 5 * 60_000;
 
 function kindLabel(kind: AgentDraftKind): string {
   return kind === "template" ? "notification template" : kind;
 }
 
 /**
- * The draft lifecycle: propose → review → approve/apply or reject (F1).
+ * The draft lifecycle: propose → review → approve → apply, or reject (F1).
  *
- * Two rules hold the safety story together:
- * 1. An apply is checked against the **live value the draft was based on**. A target edited after the proposal is
- *    drift, and apply refuses it unless the operator forces — the same "review reads what will change" promise the
- *    documents gate makes with `If-Match`.
- * 2. An apply writes through the applier, which calls the human domain service with the human's `WriteAudit`; the
- *    platform permission and the document-level Keto check happen before that call, not inside the agent runtime.
+ * Transitions are compare-and-swap, not read-then-write: `approve` only moves `draft → approved`, `reject` only
+ * moves an **unclaimed** `draft|approved → rejected`, and `apply` only claims an `approved` draft. A concurrent
+ * decision therefore loses with a 409 instead of overwriting the winner (an approve landing after an apply used to
+ * restore a reviewable status on an applied draft).
+ *
+ * The apply claim is a conditional update with an owner id and timestamp: a second apply cannot take a live claim,
+ * and `force` may only replace one older than {@link APPLY_CLAIM_STALE_MS}. Two live writes for one draft require
+ * two live claims, which this rule makes impossible.
  */
 export function createAgentDraftService(deps: AgentDraftServiceDeps): AgentDraftService {
   const now = deps.now ?? (() => new Date());
@@ -114,14 +129,6 @@ export function createAgentDraftService(deps: AgentDraftServiceDeps): AgentDraft
     return applier;
   }
 
-  function assertReviewable(draft: AgentDraftDTO): void {
-    if (!REVIEWABLE.includes(draft.status)) {
-      throw new ConflictError(`Draft ${draft.id} is ${draft.status}, not reviewable`, {
-        status: draft.status,
-      });
-    }
-  }
-
   function assertPermission(actor: AgentDraftActor, applier: AgentDraftApplier): void {
     if (!hasPermission(actor.permissions, applier.permission)) {
       throw new DomainError(
@@ -133,8 +140,15 @@ export function createAgentDraftService(deps: AgentDraftServiceDeps): AgentDraft
     }
   }
 
+  function lostTransition(draft: AgentDraftDTO, wanted: string): ConflictError {
+    return new ConflictError(
+      `Draft ${draft.id} is ${draft.status}; another decision won the ${wanted} transition`,
+      { code: "AGENT_DRAFT_STATE_CONFLICT", status: draft.status, wanted },
+    );
+  }
+
   /**
-   * The document-level half of the human edit check (Keto on the folder, else the document).
+   * The document-level half of the human edit check: the same Keto rule, from one function.
    *
    * Without the document lookup this refuses rather than writes: an agent apply that skipped a check the human
    * route performs would be exactly the privileged shortcut this feature exists to prevent.
@@ -158,26 +172,16 @@ export function createAgentDraftService(deps: AgentDraftServiceDeps): AgentDraft
     const collectionSlug = doc.collectionId
       ? await deps.documentAccess.findCollectionSlug(orgId, doc.collectionId)
       : null;
-    const subject = { type: "User" as const, id: actor.userId };
-    if (collectionSlug) {
-      const allowed = await deps.authorization.check({
-        subject,
-        permission: "edit",
-        namespace: "Collection",
-        objectId: collectionSlug,
-      });
-      if (allowed) return;
-    }
-    const onDocument = await deps.authorization.check({
-      subject,
-      permission: "edit",
-      namespace: "Document",
-      objectId: doc.id,
-    });
-    if (!onDocument) {
-      throw new DomainError("You cannot edit this document", "FORBIDDEN", 403, {
-        documentId,
-      });
+    const allowed = await hasDocumentEditGrant(
+      deps.authorization,
+      { type: "User", id: actor.userId },
+      {
+        id: doc.id,
+        collectionSlug,
+      },
+    );
+    if (!allowed) {
+      throw new DomainError("You cannot edit this document", "FORBIDDEN", 403, { documentId });
     }
   }
 
@@ -187,22 +191,30 @@ export function createAgentDraftService(deps: AgentDraftServiceDeps): AgentDraft
     draft: AgentDraftDTO,
     audit: WriteAudit,
     metadata: Record<string, unknown>,
+    idempotencyKey?: string,
   ): Promise<void> {
     if (!deps.evidence) return;
-    await deps.evidence({
-      orgId,
-      action,
-      subjectType: "agent_draft",
-      subjectId: draft.id,
-      actorId: audit.actorId,
-      idempotencyKey: `${action}:${draft.id}`,
-      metadata: {
-        kind: draft.kind,
-        taskId: draft.taskId,
-        registeredAgentId: draft.registeredAgentId,
-        ...metadata,
-      },
-    });
+    try {
+      await deps.evidence({
+        orgId,
+        action,
+        actorType: audit.actorType,
+        subjectType: "agent_draft",
+        subjectId: draft.id,
+        actorId: audit.actorId,
+        idempotencyKey: idempotencyKey ?? `${action}:${draft.id}`,
+        metadata: {
+          kind: draft.kind,
+          taskId: draft.taskId,
+          registeredAgentId: draft.registeredAgentId,
+          ...metadata,
+        },
+      });
+    } catch (cause) {
+      // The row is the system of record (status + applied_by/rejected_by); the audit row is its projection. A
+      // failed projection must not turn a completed transition into a 500 that a retry then answers with 409.
+      noteSwallowed("agent.draft#evidence-projection", cause);
+    }
   }
 
   return {
@@ -244,6 +256,7 @@ export function createAgentDraftService(deps: AgentDraftServiceDeps): AgentDraft
           payload: input.payload,
           baseHash: null,
           appliedRef: null,
+          applyClaimedAt: null,
           createdBy: null,
           approvedBy: null,
           appliedBy: null,
@@ -275,6 +288,7 @@ export function createAgentDraftService(deps: AgentDraftServiceDeps): AgentDraft
         baseHash:
           input.baseHash !== undefined ? input.baseHash : base ? hashAgentDraftValue(base) : null,
         appliedRef: null,
+        applyClaimedAt: null,
         createdBy,
         approvedBy: null,
         appliedBy: null,
@@ -314,19 +328,21 @@ export function createAgentDraftService(deps: AgentDraftServiceDeps): AgentDraft
     async approve(orgId, id, _actor, audit) {
       const draft = await deps.storage.findDraftById(orgId, id);
       if (!draft) throw new NotFoundError("Agent draft", id);
-      assertReviewable(draft);
-      // Approval is a review decision, not a write: it needs the reviewer gate (in the route), not the write key.
       applierFor(draft.kind);
+      // Approval is a review decision, not a write: it needs the reviewer gate (in the route), not the write key.
       const approvedBy = {
         actorType: audit.actorType,
         actorId: audit.actorId,
         onBehalfOf: audit.onBehalfOf ?? null,
         at: now(),
       };
-      const saved = await deps.storage.updateDraft(orgId, id, {
-        status: "approved",
-        approvedBy,
-      });
+      const saved = await deps.storage.updateDraft(
+        orgId,
+        id,
+        { status: "approved", approvedBy },
+        { statuses: ["draft"] },
+      );
+      if (!saved) throw lostTransition(draft, "approve");
       await evidence(orgId, "agent.draft.approved", saved, audit, { kind: saved.kind });
       return saved;
     },
@@ -334,7 +350,6 @@ export function createAgentDraftService(deps: AgentDraftServiceDeps): AgentDraft
     async reject(orgId, id, _actor, audit, reason) {
       const draft = await deps.storage.findDraftById(orgId, id);
       if (!draft) throw new NotFoundError("Agent draft", id);
-      assertReviewable(draft);
       // Rejecting makes nothing live, so it needs no write permission — the same rule the task reject route uses.
       const rejectedBy = {
         actorType: audit.actorType,
@@ -342,10 +357,14 @@ export function createAgentDraftService(deps: AgentDraftServiceDeps): AgentDraft
         onBehalfOf: audit.onBehalfOf ?? null,
         at: now(),
       };
-      const saved = await deps.storage.updateDraft(orgId, id, {
-        status: "rejected",
-        rejectedBy,
-      });
+      // Only while unclaimed: an apply that has the claim owns the row.
+      const saved = await deps.storage.updateDraft(
+        orgId,
+        id,
+        { status: "rejected", rejectedBy },
+        { statuses: ["draft", "approved"], unclaimed: true },
+      );
+      if (!saved) throw lostTransition(draft, "reject");
       await evidence(orgId, "agent.draft.rejected", saved, audit, {
         kind: saved.kind,
         reason: reason ?? null,
@@ -353,16 +372,54 @@ export function createAgentDraftService(deps: AgentDraftServiceDeps): AgentDraft
       return saved;
     },
 
+    async rejectForTask(orgId, taskId, _actor, audit, reason) {
+      const rejectedBy = {
+        actorType: audit.actorType,
+        actorId: audit.actorId,
+        onBehalfOf: audit.onBehalfOf ?? null,
+        at: now(),
+      };
+      const count = await deps.storage.rejectOpenDraftsForTask(orgId, taskId, rejectedBy);
+      if (count > 0 && deps.evidence) {
+        try {
+          await deps.evidence({
+            orgId,
+            action: "agent.drafts.rejected_with_run",
+            actorType: audit.actorType,
+            subjectType: "agent_task",
+            subjectId: taskId,
+            actorId: audit.actorId,
+            idempotencyKey: `agent.drafts.rejected_with_run:${taskId}`,
+            metadata: { taskId, count, reason: reason ?? null },
+          });
+        } catch (cause) {
+          noteSwallowed("agent.draft#reject-with-run-evidence", cause);
+        }
+      }
+      return count;
+    },
+
     async apply(orgId, id, actor, audit, options = {}) {
       const draft = await deps.storage.findDraftById(orgId, id);
       if (!draft) throw new NotFoundError("Agent draft", id);
-      if (!REVIEWABLE.includes(draft.status)) {
-        throw new ConflictError(`Draft ${draft.id} is ${draft.status}, not applyable`, {
-          status: draft.status,
-        });
+      if (draft.status !== "approved") {
+        // Apply is the second step: review → approve → apply. A draft status here is not "ready to write".
+        throw new ConflictError(
+          draft.status === "draft"
+            ? "Approve the draft before applying it"
+            : `Draft ${draft.id} is ${draft.status}, not applyable`,
+          { code: "AGENT_DRAFT_NOT_APPROVED", status: draft.status },
+        );
       }
       const applier = applierFor(draft.kind);
       assertPermission(actor, applier);
+
+      const force = options.force === true;
+      const forceReason = options.forceReason?.trim();
+      if (force && !forceReason) {
+        // A forced write is the one path that can replace a target/holder; it must say why.
+        throw new ValidationError("forceReason", "a forced apply needs a reason");
+      }
 
       const base = await applier.snapshot(orgId, draft);
       const diff = buildAgentDraftDiff({
@@ -370,7 +427,7 @@ export function createAgentDraftService(deps: AgentDraftServiceDeps): AgentDraft
         proposed: applier.proposedValue(draft),
         baseHash: draft.baseHash,
       });
-      if (diff.drifted && !options.force) {
+      if (diff.drifted && !force) {
         throw new ConflictError(
           "The live value changed since this draft was proposed; re-review it or apply with force",
           {
@@ -384,21 +441,16 @@ export function createAgentDraftService(deps: AgentDraftServiceDeps): AgentDraft
       const targetDocumentId = applier.targetDocumentId(draft);
       if (targetDocumentId) await assertDocumentEdit(orgId, targetDocumentId, actor);
 
-      // The claim is the concurrency guard: one apply per draft, even under a double click or a retried request.
-      const claimed = await deps.storage.claimDraftApply(orgId, id);
+      // The claim is a conditional update: without force only an unclaimed row matches; with force only an
+      // abandoned one (older than the stale window). A live claim is never stolen, so two applies cannot both write.
+      const claimId = crypto.randomUUID();
+      const staleBefore = force ? new Date(now().getTime() - APPLY_CLAIM_STALE_MS) : null;
+      const claimed = await deps.storage.claimDraftApply(orgId, id, claimId, staleBefore);
       if (!claimed) {
-        if (!options.force) {
-          throw new ConflictError("An apply for this draft is already in progress", {
-            code: "AGENT_DRAFT_APPLY_IN_PROGRESS",
-          });
-        }
-        await deps.storage.releaseDraftApply(orgId, id);
-        const reclaimed = await deps.storage.claimDraftApply(orgId, id);
-        if (!reclaimed) {
-          throw new ConflictError("The draft could not be re-claimed for a forced apply", {
-            code: "AGENT_DRAFT_APPLY_IN_PROGRESS",
-          });
-        }
+        throw new ConflictError(
+          "An apply for this draft is already in progress; retry with force only if that apply is abandoned",
+          { code: "AGENT_DRAFT_APPLY_IN_PROGRESS" },
+        );
       }
 
       try {
@@ -409,22 +461,35 @@ export function createAgentDraftService(deps: AgentDraftServiceDeps): AgentDraft
           onBehalfOf: audit.onBehalfOf ?? null,
           at: now(),
         };
-        const saved = await deps.storage.updateDraft(orgId, id, {
-          status: "applied",
+        const saved = await deps.storage.completeDraftApply(orgId, id, claimId, {
           appliedRef,
           appliedBy,
         });
-        await evidence(orgId, "agent.draft.applied", saved, audit, {
-          kind: saved.kind,
-          appliedRef,
-          forced: Boolean(options.force && diff.drifted),
-          baseHash: diff.baseHash,
-          currentHash: diff.currentHash,
-        });
+        if (!saved) {
+          throw new ConflictError("The apply claim was lost before the draft was marked applied", {
+            code: "AGENT_DRAFT_APPLY_CLAIM_LOST",
+          });
+        }
+        // The attempt id is in the key: a forced re-apply is a second audited attempt, not a duplicate replay.
+        await evidence(
+          orgId,
+          "agent.draft.applied",
+          saved,
+          audit,
+          {
+            kind: saved.kind,
+            appliedRef,
+            forced: force,
+            forceReason: forceReason ?? null,
+            baseHash: diff.baseHash,
+            currentHash: diff.currentHash,
+          },
+          `agent.draft.applied:${saved.id}:${claimId}`,
+        );
         return saved;
       } catch (err) {
-        // A failed write must not leave the draft looking applied; the claim goes back so review can retry.
-        await deps.storage.releaseDraftApply(orgId, id).catch(() => undefined);
+        // Only this caller's claim goes back; a forced reclaim by another attempt is untouched.
+        await deps.storage.releaseDraftApply(orgId, id, claimId).catch(() => undefined);
         throw err;
       }
     },

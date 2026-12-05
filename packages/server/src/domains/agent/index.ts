@@ -130,6 +130,7 @@ export function createAgentDomain(deps: AgentDomainDeps) {
           evidence: async (input: {
             orgId: string;
             action: string;
+            actorType: "human" | "agent" | "machine";
             subjectType: string;
             subjectId: string;
             actorId?: string;
@@ -140,13 +141,15 @@ export function createAgentDomain(deps: AgentDomainDeps) {
             evidence.audit({
               orgId: input.orgId,
               action: input.action,
-              actorType: "user",
+              // Evidence has no "agent" actor type; the distinction is kept in the metadata so the stream can
+              // still answer "which agent proposed this" instead of flattening every writer to a person.
+              actorType: input.actorType === "human" ? "user" : "service",
               subjectType: input.subjectType,
               subjectId: input.subjectId,
               ...(input.actorId ? { actorId: input.actorId } : {}),
               reason: input.reason,
               idempotencyKey: input.idempotencyKey,
-              metadata: input.metadata,
+              metadata: { ...input.metadata, writerActorType: input.actorType },
             }),
         }
       : {}),

@@ -103,7 +103,17 @@ function layoutApplier(service: NonNullable<AgentDraftApplyServices["layout"]>):
         const documentId = target(draft);
         if (!documentId)
           throw new ValidationError("documentId", "an update draft needs a documentId");
-        const updated = await service.update(orgId, documentId, { spec }, { audit });
+        // The human route carries If-Match; apply re-reads the row and passes its timestamp, so the write the
+        // reviewer saw is the write that lands. The draft's drift check already compared content; this closes the
+        // gap between that read and this write.
+        const current = await service.get(orgId, documentId);
+        if (!current) throw new NotFoundError("Document", documentId);
+        const updated = await service.update(
+          orgId,
+          documentId,
+          { spec },
+          { audit, ifMatchUpdatedAt: current.updatedAt.toISOString() },
+        );
         return { appliedRef: updated.id };
       }
       const templateName = stringField(draft.payload, "templateName");

@@ -16,6 +16,8 @@ export interface RegisteredAgentRow {
   ownerUserId: string;
   zitadelAgentUserId: string | null;
   allowedTools: string[];
+  /** Catalogue type the agent is built from; null/absent for rows registered before the column existed. */
+  agentType?: string | null;
   createdAt: Date;
 }
 

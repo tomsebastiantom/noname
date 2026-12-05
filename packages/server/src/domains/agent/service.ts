@@ -1,6 +1,4 @@
-import { DEFAULT_RETRY_POLICY, SINGLE_ATTEMPT_POLICY, toBullmqRetry } from "@noname/retry";
 import { ServiceUnavailableError, ValidationError } from "../../kernel/errors/domain-error";
-import { injectTraceCarrier } from "../../kernel/runtime/bullmq-trace";
 import { flushEvents } from "../../platform/aggregate-root";
 import { noteSwallowed } from "../../platform/swallowed";
 import { taskAuditRecord } from "../../platform/task-audit";
@@ -8,7 +6,7 @@ import { AgentTask } from "./entity";
 import type { AgentRunStop } from "./kill-switch/ports";
 import { agentPausedError } from "./kill-switch/service";
 import type { AgentService, AgentTaskStorage } from "./ports";
-import { getAgentQueue } from "./queue";
+import { enqueueAgentTask } from "./queue";
 import { type AgentBudgetPolicy, budgetStateFor, periodStart } from "./spend";
 import { requireAgentTask, requireCompletedTask } from "./task-guards";
 
@@ -111,24 +109,13 @@ export function createAgentService(
       });
       flushEvents(entity);
 
-      const queue = getAgentQueue();
-      await queue.add(
-        entity.type,
-        {
-          taskId: entity.id,
-          orgId,
-          type: entity.type,
-          prompt: entity.prompt,
-          input: entity.input,
-          ...injectTraceCarrier(),
-        },
-        {
-          // An orchestrate call already has an answer; retrying it risks a duplicate generation, so it is single-attempt by policy.
-          ...toBullmqRetry(
-            entity.type === "orchestrate" ? SINGLE_ATTEMPT_POLICY : DEFAULT_RETRY_POLICY,
-          ),
-        },
-      );
+      await enqueueAgentTask({
+        id: entity.id,
+        orgId,
+        type: entity.type,
+        prompt: entity.prompt,
+        input: entity.input,
+      });
 
       return saved;
     },

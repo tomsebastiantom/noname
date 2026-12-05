@@ -101,6 +101,7 @@ describe("agent wire shapes", () => {
     expect(agentRouteTable.catalogue.path).toBe("/api/agents/catalogue");
     expect(agentRouteTable.drafts.path).toBe("/api/agents/drafts");
     expect(agentRouteTable.draft.path).toBe("/api/agents/drafts/:id");
+    expect(agentRouteTable.approveDraft.path).toBe("/api/agents/drafts/:id/approve");
     expect(agentRouteTable.applyDraft.path).toBe("/api/agents/drafts/:id/apply");
     expect(agentRouteTable.killSwitches.path).toBe("/api/agents/kill-switches");
   });

@@ -180,7 +180,7 @@ export async function runMockOrchestrate(
             },
           },
         });
-        artifacts.push({ kind: "layout", documentId: draft.id, label: templateName });
+        artifacts.push({ kind: "layout", draftId: draft.id, label: templateName });
         return { draftId: draft.id, templateName, status: "draft" };
       },
       () => report("Proposed a layout draft"),
@@ -223,7 +223,7 @@ export async function runMockOrchestrate(
           summary: `Define the "${machineName}" automation`,
           payload: definition,
         });
-        artifacts.push({ kind: "machine", documentId: draft.id, label: machineName });
+        artifacts.push({ kind: "machine", draftId: draft.id, label: machineName });
         return { draftId: draft.id, machineName, status: "draft" };
       },
       () => report("Proposed a machine draft"),

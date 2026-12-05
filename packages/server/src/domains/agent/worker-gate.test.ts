@@ -6,6 +6,8 @@ import { stopRunIfSwitched } from "./worker";
  *
  * The switch can be flipped while a job waits in the queue; the worker must refuse before the task becomes
  * `running`. On `13b0ca44` there was no such check — a queued run executed whatever the tenant had just stopped.
+ * The review round made the unreadable-switch path **terminal** (mark failed, never retry): an orchestrate job is
+ * single-attempt, so a thrown retry would leave the row pending forever.
  */
 function storage() {
   return { update: vi.fn(async () => ({}) as never) };
@@ -58,25 +60,29 @@ describe("stopRunIfSwitched", () => {
     expect(db.update).not.toHaveBeenCalled();
   });
 
-  it("fails closed when the switch cannot be read: throws 503 and starts nothing", async () => {
+  it("fails closed and terminal when the switch cannot be read", async () => {
     const db = storage();
     const auditBlocked = vi.fn(async () => {});
-    await expect(
-      stopRunIfSwitched({
-        storage: db,
-        killSwitch: {
-          check: vi.fn(async () => {
-            throw new Error("db down");
-          }),
-          auditBlocked,
-        },
-        orgId: "org-1",
-        taskId: "task-1",
-        registeredAgentId: null,
-      }),
-    ).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
+    const stop = await stopRunIfSwitched({
+      storage: db,
+      killSwitch: {
+        check: vi.fn(async () => {
+          throw new Error("db down");
+        }),
+        auditBlocked,
+      },
+      orgId: "org-1",
+      taskId: "task-1",
+      registeredAgentId: null,
+    });
 
-    expect(db.update).not.toHaveBeenCalled();
+    // Not started, and not retried: the row carries the reason, the refusal is audited.
+    expect(stop).toMatchObject({ scope: "tenant" });
+    expect(db.update).toHaveBeenCalledWith("org-1", "task-1", {
+      status: "failed",
+      error: expect.stringMatching(/could not be read \(fail closed\)/),
+      killSwitch: null,
+    });
     expect(auditBlocked).toHaveBeenCalledWith(
       expect.objectContaining({
         taskId: "task-1",

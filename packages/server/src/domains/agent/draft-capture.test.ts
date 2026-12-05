@@ -6,9 +6,10 @@ import { createGenerateMachineDraftTool } from "./mastra/tools/generate-machine-
 /**
  * Generation tools propose, never write (F1).
  *
- * On `13b0ca44` these three tools called `machines.define`, `layout.create` and `content.create` directly. The
- * assertions that matter are the negatives: with a sink the domain services are untouched, and without one the
- * tool reports the missing sink instead of falling back.
+ * On `13b0ca44` these three tools called `machines.define`, `layout.create` and `content.create` directly.
+ * The tools no longer take those services at all (the type is the guard: there is no writer to call), so these
+ * cases pin the observable half: a sink produces a draft proposal, and a missing sink produces a refusal rather
+ * than a fallback write.
  */
 const artifacts = { push: vi.fn(), list: vi.fn(() => []) };
 const tokens = { add: vi.fn(), total: vi.fn(() => 0) };
@@ -31,8 +32,7 @@ describe("generateMachineDraft", () => {
     })),
   };
 
-  it("reports a machine draft and defines nothing", async () => {
-    const define = vi.fn();
+  it("reports a machine draft instead of defining one", async () => {
     const drafts = vi.fn(async () => ({ id: "draft-1" }));
     const tool = createGenerateMachineDraftTool({ aiPipeline, artifacts, tokens, drafts }, "org-1");
 
@@ -48,7 +48,6 @@ describe("generateMachineDraft", () => {
       }),
     );
     expect(result).toMatchObject({ draftId: "draft-1", kind: "machine", status: "draft" });
-    expect(define).not.toHaveBeenCalled();
   });
 
   it("refuses instead of writing live when no sink is wired", async () => {
@@ -66,7 +65,6 @@ describe("generateMachineDraft", () => {
 
 describe("generateLayoutDraft", () => {
   it("proposes the spec rather than creating a layout", async () => {
-    const create = vi.fn();
     const drafts = vi.fn(async () => ({ id: "draft-2" }));
     const tool = createGenerateLayoutDraftTool(
       {
@@ -97,7 +95,6 @@ describe("generateLayoutDraft", () => {
       }),
     );
     expect(result).toMatchObject({ draftId: "draft-2", kind: "layout" });
-    expect(create).not.toHaveBeenCalled();
   });
 });
 

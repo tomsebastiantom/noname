@@ -15,6 +15,7 @@ export function createAgentRoutes(deps: AgentRouteDeps) {
     taskStorage: deps.taskStorage,
     budget: deps.budget,
     now: deps.now,
+    drafts: deps.drafts,
   });
   if (deps.registry) {
     registerAgentRegistryRoutes(routes, deps.registry, deps.killSwitches);

@@ -1,5 +1,6 @@
 import type { AuthActor, PermissionKey } from "@noname/auth";
 import type { Context } from "hono";
+import { hasDocumentEditGrant } from "../../../kernel/auth/document-edit";
 import {
   authSubjectFromActor,
   isStoreAdmin,
@@ -26,8 +27,13 @@ export async function denyUnlessDocumentAccess(
     return null;
   }
 
-  const subject = authSubjectFromActor(actor);
+  if (action === "edit") {
+    // The shared rule the agent draft-apply path also uses (kernel/auth/document-edit).
+    const allowed = await hasDocumentEditGrant(authorization, authSubjectFromActor(actor), doc);
+    return allowed ? null : c.json({ error: "Forbidden" }, 403);
+  }
 
+  const subject = authSubjectFromActor(actor);
   if (doc.collectionSlug) {
     const allowed = await authorization.check({
       subject,

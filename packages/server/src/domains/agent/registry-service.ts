@@ -4,6 +4,7 @@ import {
   PERMISSIONS,
   type PermissionKey,
 } from "@noname/auth";
+import { agentCatalogueEntry } from "@noname/contracts";
 import type { AuthorizationPort } from "../../kernel/auth/ports";
 import {
   exchangeDelegatedToken,
@@ -131,7 +132,7 @@ export function createAgentRegistryService(deps: {
 
     async register(
       orgId: string,
-      input: { slug: string; label?: string; allowedTools?: string[] },
+      input: { slug: string; label?: string; allowedTools?: string[]; agentType?: string },
       creator: { userId: string; permissions: PermissionKey[] },
     ): Promise<RegisteredAgentRow> {
       const canRegister =
@@ -140,6 +141,12 @@ export function createAgentRegistryService(deps: {
         hasPermission(creator.permissions, PERMISSIONS.LAYOUT_DRAFT_WRITE);
       if (!canRegister) {
         throw new ValidationError("userId", "Insufficient permissions to register an agent");
+      }
+      if (input.agentType !== undefined) {
+        // The type is the tool ceiling the worker enforces; an unknown one would silently mean "unconstrained".
+        if (!agentCatalogueEntry(input.agentType)) {
+          throw new ValidationError("agentType", `unknown agent type: ${input.agentType}`);
+        }
       }
 
       const agent = await deps.storage.create({
@@ -151,6 +158,7 @@ export function createAgentRegistryService(deps: {
           input.allowedTools && input.allowedTools.length > 0
             ? input.allowedTools
             : [...ORCHESTRATE_TOOL_IDS],
+        agentType: input.agentType ?? null,
       });
 
       await deps.authorization.grant({

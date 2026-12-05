@@ -54,7 +54,7 @@ export function createGenerateMachineDraftTool(
 
       deps.artifacts.push({
         kind: "machine",
-        documentId: id,
+        draftId: id,
         label: definition.name,
       });
 

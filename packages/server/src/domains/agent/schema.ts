@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   index,
   integer,
   jsonb,
@@ -78,14 +79,19 @@ export const agentTasks = pgTable(
     created_at: timestamp("created_at").notNull().defaultNow(),
     updated_at: timestamp("updated_at").notNull().defaultNow(),
   },
-  (t) => ({
-    tenantStatus: index("agent_tasks_tenant_status").on(t.orgId, t.status),
+  (t) => [
+    index("agent_tasks_tenant_status").on(t.orgId, t.status),
     /** "which runs have gone quiet" is the reclaim query. */
-    staleRuns: index("agent_tasks_status_heartbeat").on(t.status, t.heartbeatAt),
-    tenantType: index("agent_tasks_tenant_type").on(t.orgId, t.type),
+    index("agent_tasks_status_heartbeat").on(t.status, t.heartbeatAt),
+    index("agent_tasks_tenant_type").on(t.orgId, t.type),
     /** The spend aggregate: sum(tokens) for one org since a period start (SRV-EX-09). */
-    orgCreated: index("agent_tasks_org_created").on(t.orgId, t.created_at),
-  }),
+    index("agent_tasks_org_created").on(t.orgId, t.created_at),
+    // The column is written by the worker; the CHECK keeps a typo from becoming an unreadable stop reason.
+    check(
+      "agent_tasks_kill_switch_check",
+      sql`${t.killSwitch} IS NULL OR ${t.killSwitch} IN ('tenant', 'agent')`,
+    ),
+  ],
 );
 
 export const registeredAgents = pgTable(
@@ -98,6 +104,11 @@ export const registeredAgents = pgTable(
     ownerUserId: text("owner_user_id").notNull(),
     /** ZITADEL machine-user id backing this agent (one service account per agent). */
     zitadelAgentUserId: text("zitadel_agent_user_id"),
+    /**
+     * The catalogue type this agent is built from (F1 review round). Null means a legacy agent registered before the
+     * column existed: its tool allowlist falls back to the registered list, and it may not propose drafts.
+     */
+    agentType: text("agent_type"),
     allowedTools: jsonb("allowed_tools").notNull().default([]),
     created_at: timestamp("created_at").notNull().defaultNow(),
   },
@@ -202,6 +213,15 @@ export const agentDrafts = pgTable(
     baseHash: text("base_hash"),
     /** What apply produced: a layout id, a machine name, a content id, `audienceKey@vN`. */
     appliedRef: text("applied_ref"),
+    /**
+     * The apply claim: who took it and when (F1 review round).
+     *
+     * Separate from `applied_at` because a crashed apply must be distinguishable from a completed one. The claim is
+     * taken by a conditional update that also checks the status, so two callers cannot both write; `force` may only
+     * reclaim a claim older than the stale window, never a live one.
+     */
+    applyClaimId: text("apply_claim_id"),
+    applyClaimedAt: timestamp("apply_claimed_at"),
     createdActorType: text("created_actor_type"),
     createdActorId: text("created_actor_id"),
     createdOnBehalfOf: text("created_on_behalf_of"),
@@ -224,8 +244,8 @@ export const agentDrafts = pgTable(
     // The operator's list: this tenant's drafts, newest first, optionally by status.
     index("agent_drafts_org_created").on(t.orgId, t.createdAt),
     index("agent_drafts_org_status").on(t.orgId, t.status),
-    // "Everything this run proposed", which is what the task detail surfaces.
-    index("agent_drafts_task").on(t.taskId),
+    // "Everything this run proposed" is always asked per tenant; org_id first keeps the index usable for it.
+    index("agent_drafts_task").on(t.orgId, t.taskId),
   ],
 );
 
@@ -256,5 +276,11 @@ export const agentKillSwitches = pgTable(
       .on(t.orgId, t.agentId)
       .where(sql`${t.scope} = 'agent'`),
     index("agent_kill_switches_org").on(t.orgId),
+    // A tenant row has no agent; an agent row must name one. Two partial indexes already encode this for
+    // uniqueness; the CHECK makes the shape a database rule rather than an application convention.
+    check(
+      "agent_kill_switches_scope_check",
+      sql`(${t.scope} = 'tenant' AND ${t.agentId} IS NULL) OR (${t.scope} = 'agent' AND ${t.agentId} IS NOT NULL)`,
+    ),
   ],
 );

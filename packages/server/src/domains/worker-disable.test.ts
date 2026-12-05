@@ -15,7 +15,11 @@ describe("background workers respect RUN_WORKERS=false", () => {
   });
 
   it("startAgentWorker returns null", () => {
-    expect(startAgentWorker({} as never, {} as never)).toBeNull();
+    // The deps are required by type (F2 review: a worker with no stop check must not compile); RUN_WORKERS=false
+    // still returns null before any of them is used.
+    expect(
+      startAgentWorker({} as never, {} as never, { killSwitch: {} as never, drafts: {} as never }),
+    ).toBeNull();
   });
 
   it("startWebhookOutboundWorker returns null", () => {

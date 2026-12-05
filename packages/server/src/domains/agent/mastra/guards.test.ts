@@ -3,12 +3,12 @@ import { ORCHESTRATE_TOOL_IDS, requiresHumanApproval, resolveActiveTools } from 
 
 describe("resolveActiveTools", () => {
   it("exposes only the tools that need no approval when allowedTools is empty", () => {
-    // SRV-EX-08: the five human_approval tools used to be exposed like any other — a gate that gated nothing.
+    // SRV-EX-08: the human_approval tools used to be exposed like any other — a gate that gated nothing.
+    // F2 review P1-4: `nango_trigger` is approval-guarded now (an OAuth action is a side effect, not a read).
     expect(resolveActiveTools(null)).toEqual([
       "readAnalytics",
       "readDocument",
       "listFolderDocuments",
-      "nango_trigger",
     ]);
   });
 
@@ -24,7 +24,7 @@ describe("resolveActiveTools", () => {
 
   it("keeps every approval-guarded tool behind its own approval, not one for all", () => {
     const guarded = ORCHESTRATE_TOOL_IDS.filter((name) => requiresHumanApproval(name));
-    expect(guarded).toHaveLength(5);
+    expect(guarded).toHaveLength(6);
     for (const tool of guarded) {
       expect(resolveActiveTools(null, { approved: [tool] })).toContain(tool);
       for (const other of guarded.filter((name) => name !== tool)) {

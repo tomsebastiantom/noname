@@ -8,7 +8,7 @@ import { createAgentService } from "./service";
  * On `13b0ca44` `createAgentService` had no kill-switch dependency at all, so these cases cannot pass there.
  */
 vi.mock("./queue", () => ({
-  getAgentQueue: () => ({ add: vi.fn(async () => {}) }),
+  enqueueAgentTask: vi.fn(async () => {}),
 }));
 
 function taskRow(overrides: Partial<AgentTaskDTO> = {}): AgentTaskDTO {

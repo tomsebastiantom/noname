@@ -13,6 +13,8 @@ const registerAgentSchema = z.object({
   slug: z.string().min(1),
   label: z.string().min(1).optional(),
   allowedTools: z.array(z.string()).optional(),
+  /** The catalogue type this agent is built from; validated against the same table the executor enforces. */
+  agentType: z.string().min(1).optional(),
 });
 
 const mintTokenSchema = z.object({

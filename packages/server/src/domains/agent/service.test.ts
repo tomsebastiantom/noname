@@ -3,7 +3,7 @@ import type { AgentTaskDTO, AgentTaskStorage } from "./ports";
 import { createAgentService } from "./service";
 
 vi.mock("./queue", () => ({
-  getAgentQueue: () => ({ add: async () => {} }),
+  enqueueAgentTask: vi.fn(async () => {}),
 }));
 
 function taskRow(overrides: Partial<AgentTaskDTO> = {}): AgentTaskDTO {

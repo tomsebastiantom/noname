@@ -25,6 +25,7 @@ function draft(overrides: Partial<AgentDraftDTO>): AgentDraftDTO {
     payload: {},
     baseHash: null,
     appliedRef: null,
+    applyClaimedAt: null,
     createdBy: null,
     approvedBy: null,
     appliedBy: null,
@@ -59,9 +60,10 @@ describe("layout applier", () => {
     expect(result.appliedRef).toBe("layout-1");
   });
 
-  it("updates an existing layout and takes its base from the live spec", async () => {
+  it("updates an existing layout with the human route's If-Match and takes its base from the live spec", async () => {
     const update = vi.fn(async () => ({ id: "layout-1" }));
-    const get = vi.fn(async () => ({ id: "layout-1", data: { spec: { root: "old" } } }));
+    const updatedAt = new Date("2026-12-05T00:00:00.000Z");
+    const get = vi.fn(async () => ({ id: "layout-1", data: { spec: { root: "old" } }, updatedAt }));
     const applier = createAgentDraftAppliers({
       layout: { create: vi.fn(), update, get } as never,
     }).layout!;
@@ -78,7 +80,8 @@ describe("layout applier", () => {
       "org-1",
       "layout-1",
       { spec: { root: "new" } },
-      { audit: AUDIT },
+      // The human route's optimistic concurrency: apply passes the timestamp of the row it just read.
+      { audit: AUDIT, ifMatchUpdatedAt: updatedAt.toISOString() },
     );
   });
 });
@@ -116,7 +119,7 @@ describe("machine applier", () => {
     states: { idle: { on: { start: { target: "done" } } }, done: { final: true } },
   };
 
-  it("defines the machine only when applied, with no audit lost", async () => {
+  it("defines the machine only when applied", async () => {
     const define = vi.fn(async () => definition);
     const load = vi.fn(async () => {
       throw new NotFoundError("MachineDefinition", "receipt-flow");
@@ -128,6 +131,8 @@ describe("machine applier", () => {
     expect(await applier.snapshot("org-1", subject)).toBeNull();
     expect(define).not.toHaveBeenCalled();
 
+    // `MachineEngine.define` takes no audit: for machines the trail is the draft row (who approved/applied) plus
+    // the `agent.draft.applied` evidence row, not a domain write-audit. That is a known limit, not an omission here.
     const result = await applier.apply({ orgId: "org-1", audit: AUDIT, draft: subject });
     expect(define).toHaveBeenCalledWith("org-1", definition);
     expect(result.appliedRef).toBe("receipt-flow");

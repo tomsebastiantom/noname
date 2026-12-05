@@ -16,6 +16,13 @@ import { registerAgentKillSwitchRoutes } from "./kill-switches";
 let permissions: PermissionKey[] = [];
 
 vi.mock("../../../auth/http/middleware", () => ({
+  requireAuthenticatedActor: vi.fn(async () => {
+    // Read is authenticated-then-any-draft-permission; the route checks the permission set itself.
+    if (permissions.length === 0) {
+      return new Response(JSON.stringify({ error: "Authentication required" }), { status: 401 });
+    }
+    return { type: "human", userId: "user-1", permissions };
+  }),
   requireHumanPermission: vi.fn(async (_c: unknown, permission: PermissionKey) => {
     if (permissions.includes(permission)) {
       return { userId: "user-1", userToken: "token", permissions };
@@ -100,6 +107,7 @@ function app(withDrafts = true, withSwitches = false) {
     apply: vi.fn(async () => draft({ status: "applied", appliedRef: "receipt-flow" })),
     approve: vi.fn(async () => draft({ status: "approved" })),
     reject: vi.fn(async () => draft({ status: "rejected" })),
+    rejectForTask: vi.fn(async () => 0),
     permissionFor: vi.fn((kind: string) =>
       kind === "machine" ? PERMISSIONS.MACHINES_DEFINE : null,
     ),
@@ -179,6 +187,68 @@ describe("draft routes", () => {
     expect(draftService.list).toHaveBeenCalledWith("org-1", { registeredAgentIds: [] });
   });
 
+  it("lets a machines-only reviewer read the review surface", async () => {
+    const { routes } = app();
+    permissions = [PERMISSIONS.MACHINES_READ];
+
+    const response = await routes.request("/drafts/draft-1");
+
+    expect(response.status).toBe(200);
+  });
+
+  it("approves a draft through its descriptor route", async () => {
+    const { routes, draftService } = app();
+
+    const response = await routes.request("/drafts/draft-1/approve", { method: "POST" });
+    const payload = await data(response);
+
+    expect(response.status).toBe(200);
+    expect((payload as { status: string }).status).toBe("approved");
+    expect(draftService.approve).toHaveBeenCalledWith(
+      "org-1",
+      "draft-1",
+      expect.objectContaining({ userId: "user-1" }),
+      expect.objectContaining({ actorType: "human" }),
+    );
+  });
+
+  it("rejects a draft with the reviewer's reason", async () => {
+    const { routes, draftService } = app();
+
+    const response = await routes.request("/drafts/draft-1/reject", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ reason: "wrong tone" }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(draftService.reject).toHaveBeenCalledWith(
+      "org-1",
+      "draft-1",
+      expect.objectContaining({ userId: "user-1" }),
+      expect.anything(),
+      "wrong tone",
+    );
+  });
+
+  it("forward a force reason so a forced apply is audited", async () => {
+    const { routes, draftService } = app();
+
+    await routes.request("/drafts/draft-1/apply", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ force: true, forceReason: "previous apply died" }),
+    });
+
+    expect(draftService.apply).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+      { force: true, forceReason: "previous apply died" },
+    );
+  });
+
   it("applies with the permission the human machine route requires", async () => {
     const { routes, draftService } = app();
     const response = await routes.request("/drafts/draft-1/apply", {
@@ -209,19 +279,19 @@ describe("draft routes", () => {
     expect(draftService.apply).not.toHaveBeenCalled();
   });
 
-  it("forwards force so an operator can apply past drift deliberately", async () => {
+  it("forwards a force reason so a forced apply is audited", async () => {
     const { routes, draftService } = app();
     await routes.request("/drafts/draft-1/apply", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ force: true }),
+      body: JSON.stringify({ force: true, forceReason: "previous apply died" }),
     });
     expect(draftService.apply).toHaveBeenCalledWith(
       expect.anything(),
       expect.anything(),
       expect.anything(),
       expect.anything(),
-      { force: true },
+      { force: true, forceReason: "previous apply died" },
     );
   });
 });

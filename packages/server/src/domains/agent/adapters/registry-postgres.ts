@@ -25,6 +25,7 @@ function rowToDto(row: typeof registeredAgents.$inferSelect): RegisteredAgentRow
     allowedTools: Array.isArray(tools)
       ? tools.filter((entry): entry is string => typeof entry === "string")
       : [],
+    agentType: row.agentType ?? null,
     createdAt: row.created_at,
   };
 }
@@ -45,6 +46,7 @@ export function createAgentRegistryStorage(db: Database) {
       label: string;
       ownerUserId: string;
       allowedTools?: string[];
+      agentType?: string | null;
     }): Promise<RegisteredAgentRow> {
       const slug = normalizeSlug(input.slug);
       const [row] = await db
@@ -55,6 +57,7 @@ export function createAgentRegistryStorage(db: Database) {
           label: input.label.trim() || slug,
           ownerUserId: input.ownerUserId,
           allowedTools: input.allowedTools ?? [],
+          agentType: input.agentType ?? null,
         })
         .returning();
       if (!row) throw new ValidationError("slug", "Failed to create agent");

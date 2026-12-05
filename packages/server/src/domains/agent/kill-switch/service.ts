@@ -101,20 +101,24 @@ export function createAgentKillSwitchService(
     async auditBlocked({ orgId, stop, taskId, phase }) {
       if (!deps.audit) return;
       const subjectType = stop.scope === "agent" ? "registered_agent" : "org";
+      const at = now();
       await deps.audit({
         orgId,
         action: "agent.run.blocked",
         subjectType,
         subjectId: stop.agentId ?? orgId,
         reason: stop.reason ?? `The ${stop.scope} kill switch is on`,
-        // One row per run/phase: a retried job must not fill the audit stream with the same stop.
-        idempotencyKey: taskId ? `agent-run-blocked:${taskId}:${phase}` : undefined,
+        // One row per run/phase; an enqueue refusal has no task id, so it is keyed per org+agent+minute — a
+        // retry loop cannot flood the audit stream, while a later refusal in the same minute is the same event.
+        idempotencyKey: taskId
+          ? `agent-run-blocked:${taskId}:${phase}`
+          : `agent-run-blocked:${orgId}:${stop.agentId ?? "tenant"}:${at.toISOString().slice(0, 16)}`,
         metadata: {
           scope: stop.scope,
           agentId: stop.agentId,
           taskId: taskId ?? null,
           phase,
-          at: now().toISOString(),
+          at: at.toISOString(),
         },
       });
     },

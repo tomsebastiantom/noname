@@ -51,7 +51,7 @@ export function createGenerateLayoutDraftTool(
 
       deps.artifacts.push({
         kind: "layout",
-        documentId: id,
+        draftId: id,
         label: templateName,
       });
 

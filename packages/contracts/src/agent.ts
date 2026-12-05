@@ -80,6 +80,8 @@ export const registeredAgentDtoSchema = z.object({
   ownerUserId: z.string(),
   zitadelAgentUserId: z.string().nullable(),
   allowedTools: z.array(z.string()),
+  /** The catalogue type the agent is built from (F1); absent on agents registered before the column existed. */
+  agentType: z.string().nullable().optional(),
   /**
    * Whether the tenant or this agent's kill switch is currently on (F2). Optional because the column is derived:
    * a caller that does not read the switch table must not be forced to invent `false`.
@@ -250,6 +252,8 @@ export const agentDraftDtoSchema = z.object({
   baseHash: z.string().nullable(),
   /** What apply produced (a layout id, a machine name, a content id, `key@vN`). */
   appliedRef: z.string().nullable(),
+  /** When an apply took its claim (F1 review round); non-null while an apply is in flight or after a crash. */
+  applyClaimedAt: z.string().nullable().optional(),
   createdBy: agentTaskAuditDtoSchema.nullable(),
   approvedBy: agentTaskAuditDtoSchema.nullable(),
   appliedBy: agentTaskAuditDtoSchema.nullable(),
@@ -377,6 +381,11 @@ export const agentRouteTable = {
   },
   drafts: { method: "GET", path: "/api/agents/drafts", response: agentDraftsDtoSchema },
   draft: { method: "GET", path: "/api/agents/drafts/:id", response: agentDraftDtoSchema },
+  approveDraft: {
+    method: "POST",
+    path: "/api/agents/drafts/:id/approve",
+    response: agentDraftDtoSchema,
+  },
   applyDraft: {
     method: "POST",
     path: "/api/agents/drafts/:id/apply",
@@ -415,7 +424,8 @@ export const AGENT_TOOL_GUARDS: Record<string, AgentToolGuard> = {
   readAnalytics: "auto",
   readDocument: "auto",
   listFolderDocuments: "auto",
-  nango_trigger: "auto",
+  // A catalogue tool with an external side effect: an OAuth action is not a read, so it needs a decision per run.
+  nango_trigger: "human_approval",
   generateLayoutDraft: "human_approval",
   generateContentDraft: "human_approval",
   generateMachineDraft: "human_approval",

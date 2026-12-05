@@ -1,4 +1,4 @@
-import { PERMISSIONS, type PermissionKey, writeAuditFromActor } from "@noname/auth";
+import { hasPermission, PERMISSIONS, type PermissionKey, writeAuditFromActor } from "@noname/auth";
 import {
   AGENT_CATALOGUE,
   AGENT_DRAFT_KINDS,
@@ -12,7 +12,7 @@ import { ServiceUnavailableError, ValidationError } from "../../../../kernel/err
 import { parseWire } from "../../../../kernel/http/parsed-response";
 import { ok } from "../../../../kernel/http/respond";
 import { getOrgId } from "../../../../platform/org";
-import { requireHumanPermission } from "../../../auth/http/middleware";
+import { requireAuthenticatedActor, requireHumanPermission } from "../../../auth/http/middleware";
 import type { AgentRegistryStorage } from "../../adapters/registry-postgres";
 import type { AgentDraftFilters } from "../../draft/ports";
 import type { AgentDraftService } from "../../draft/service";
@@ -20,12 +20,32 @@ import { canReviewAgentDraft, isStoreAgentAdmin } from "../../task-review-guard"
 
 type DraftRouteAuth = {
   userId: string;
-  userToken: string;
   permissions: PermissionKey[];
 };
 
+/**
+ * Reading a draft is a review act, not a write: any permission that lets a person act on some draft kind is enough
+ * to read the review surface. Apply then re-checks the kind's own permission (the human route's key), so a
+ * machines-only reviewer can review machines without holding a content key.
+ */
+const DRAFT_READ_PERMISSIONS: readonly PermissionKey[] = [
+  PERMISSIONS.CONTENT_DRAFT_WRITE,
+  PERMISSIONS.LAYOUT_DRAFT_WRITE,
+  PERMISSIONS.MACHINES_READ,
+  PERMISSIONS.MACHINES_DEFINE,
+  PERMISSIONS.TENANT_MANAGE,
+  PERMISSIONS.AGENT_MANAGE,
+];
+
 async function requireDraftAccess(c: Context): Promise<DraftRouteAuth | Response> {
-  return requireHumanPermission(c, PERMISSIONS.CONTENT_DRAFT_WRITE);
+  const actor = await requireAuthenticatedActor(c);
+  if (actor instanceof Response) return actor;
+  if (actor.type !== "human") return c.json({ error: "Forbidden" }, 403);
+  const allowed = DRAFT_READ_PERMISSIONS.some((permission) =>
+    hasPermission(actor.permissions, permission),
+  );
+  if (!allowed) return c.json({ error: "Forbidden" }, 403);
+  return { userId: actor.userId, permissions: actor.permissions };
 }
 
 function auditFor(auth: DraftRouteAuth) {
@@ -136,7 +156,7 @@ export function registerAgentDraftRoutes(
     );
     if (!allowed) return c.json({ error: "Forbidden" }, 403);
     const approved = await draftService.approve(orgId, draft.id, auth, auditFor(auth));
-    return ok(c, parseWire(agentDraftDtoSchema, approved, "draft"));
+    return ok(c, parseWire(agentRouteTable.approveDraft.response, approved, "draft"));
   });
 
   routes.post("/drafts/:id/apply", async (c) => {
@@ -165,12 +185,16 @@ export function registerAgentDraftRoutes(
     const permitted = await requireHumanPermission(c, permission);
     if (permitted instanceof Response) return permitted;
 
-    const body = await c.req.json().catch(() => ({}));
-    const force =
-      typeof (body as { force?: unknown }).force === "boolean"
-        ? (body as { force: boolean }).force
-        : false;
-    const applied = await draftService.apply(orgId, draft.id, auth, auditFor(auth), { force });
+    const body = (await c.req.json().catch(() => ({}))) as {
+      force?: unknown;
+      forceReason?: unknown;
+    };
+    const force = body.force === true;
+    const forceReason = typeof body.forceReason === "string" ? body.forceReason : undefined;
+    const applied = await draftService.apply(orgId, draft.id, auth, auditFor(auth), {
+      force,
+      ...(forceReason ? { forceReason } : {}),
+    });
     return ok(c, parseWire(agentDraftDtoSchema, applied, "draft"));
   });
 
@@ -188,11 +212,8 @@ export function registerAgentDraftRoutes(
       auth.permissions,
     );
     if (!allowed) return c.json({ error: "Forbidden" }, 403);
-    const body = await c.req.json().catch(() => ({}));
-    const reason =
-      typeof (body as { reason?: unknown }).reason === "string"
-        ? (body as { reason: string }).reason
-        : undefined;
+    const body = (await c.req.json().catch(() => ({}))) as { reason?: unknown };
+    const reason = typeof body.reason === "string" ? body.reason : undefined;
     const rejected = await draftService.reject(orgId, draft.id, auth, auditFor(auth), reason);
     return ok(c, parseWire(agentDraftDtoSchema, rejected, "draft"));
   });

@@ -13,6 +13,7 @@ import { requireHumanPermission } from "../../../auth/http/middleware";
 import type { AgentRegistryStorage } from "../../adapters/registry-postgres";
 import type { AgentTaskFilters, AgentTaskType } from "../../ports";
 import { boundPrompt } from "../../prompt-bounds";
+import { enqueueAgentTask } from "../../queue";
 import { revertAgentTaskLayoutPatches } from "../../revert-layout-patch";
 import { budgetStateFor, periodStart } from "../../spend";
 import {
@@ -65,7 +66,7 @@ async function listFiltersForActor(
 }
 
 export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): void {
-  const { service, registryStorage, layoutPatchRevert, taskStorage, budget } = deps;
+  const { service, registryStorage, layoutPatchRevert, taskStorage, budget, drafts } = deps;
   const now = deps.now ?? (() => new Date());
   if (!registryStorage) {
     throw new ServiceUnavailableError("Agent task routes require registryStorage");
@@ -250,7 +251,20 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
         .filter((row) => row.decision === "rejected")
         .map((row) => row.tool)
         .filter((tool) => APPROVAL_GUARDED_TOOLS.includes(tool) && !approvedNow.includes(tool));
-      if (stillBlocked.length === 0) await taskStorage.resumeFromApproval(orgId, task.id);
+      if (stillBlocked.length === 0) {
+        const resumed = await taskStorage.resumeFromApproval(orgId, task.id);
+        // F1 review P1-3: the row going back to `pending` is not the same as the job existing. Enqueue it through
+        // the one helper create uses, or park → approve → draft never runs (the only producer used to be create).
+        if (resumed) {
+          await enqueueAgentTask({
+            id: resumed.id,
+            orgId,
+            type: resumed.type,
+            prompt: resumed.prompt,
+            input: resumed.input,
+          });
+        }
+      }
     }
     return ok(c, parseWire(agentRouteTable.recordToolApproval.response, approval, "tool approval"));
   });
@@ -274,9 +288,18 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
       userId: auth.userId,
       permissions: auth.permissions,
     });
+    const body = (await c.req.json().catch(() => ({}))) as { reason?: unknown };
+    const reason = typeof body.reason === "string" ? body.reason : undefined;
+    // Rejecting the run rejects what it proposed: a draft left reviewable after its run was rejected is a
+    // change waiting for an apply nobody authorised (F1 review round).
+    const rejectDrafts = async () => {
+      if (!drafts) return;
+      await drafts.rejectForTask(orgId, task.id, auth, audit, reason);
+    };
     if (layoutPatchRevert) {
       const revertedLayouts = await revertAgentTaskLayoutPatches(orgId, task, layoutPatchRevert);
       const rejected = await service.reject(orgId, c.req.param("id"), audit);
+      await rejectDrafts();
       return ok(
         c,
         parseWire(
@@ -287,6 +310,7 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
       );
     }
     const rejected = await service.reject(orgId, c.req.param("id"), audit);
+    await rejectDrafts();
     return ok(c, parseWire(agentRouteTable.rejectTask.response, rejected, "agent task"));
   });
 }

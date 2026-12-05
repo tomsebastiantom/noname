@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, isNull, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import { StorageError } from "../../../kernel/errors/domain-error";
 import type { AgentDraftDTO, AgentDraftStorage } from "../draft/ports";
@@ -158,8 +158,9 @@ export function createPostgresAgentTaskStorage(db: Database): AgentDomainStorage
     },
 
     async resumeFromApproval(orgId, taskId) {
-      // Only a parked run resumes; a completed one is not revived by a late decision.
-      await db
+      // Only a parked run resumes; a completed one is not revived by a late decision. Returning the row (not void)
+      // lets the caller re-enqueue the job exactly when the transition happened.
+      const [row] = await db
         .update(agentTasks)
         .set({ status: "pending", error: null, updated_at: new Date() })
         .where(
@@ -168,7 +169,9 @@ export function createPostgresAgentTaskStorage(db: Database): AgentDomainStorage
             eq(agentTasks.id, taskId),
             eq(agentTasks.status, "awaiting_approval"),
           ),
-        );
+        )
+        .returning();
+      return row ? mapTask(row) : null;
     },
 
     async recordToolApproval(input) {
@@ -296,7 +299,7 @@ export function createPostgresAgentTaskStorage(db: Database): AgentDomainStorage
       return rows.map(mapDraft);
     },
 
-    async updateDraft(orgId, id, patch) {
+    async updateDraft(orgId, id, patch, expected) {
       const set: Partial<typeof agentDrafts.$inferInsert> = { updatedAt: new Date() };
       if (patch.status !== undefined) set.status = patch.status;
       if (patch.appliedRef !== undefined) set.appliedRef = patch.appliedRef;
@@ -319,44 +322,104 @@ export function createPostgresAgentTaskStorage(db: Database): AgentDomainStorage
         set.rejectedOnBehalfOf = patch.rejectedBy?.onBehalfOf ?? null;
         set.rejectedAt = patch.rejectedBy?.at ?? null;
       }
+      const conditions = [
+        eq(agentDrafts.orgId, orgId),
+        eq(agentDrafts.id, id),
+        inArray(agentDrafts.status, expected.statuses),
+      ];
+      if (expected.unclaimed) conditions.push(isNull(agentDrafts.applyClaimId));
       const [row] = await db
         .update(agentDrafts)
         .set(set)
-        .where(and(eq(agentDrafts.orgId, orgId), eq(agentDrafts.id, id)))
+        .where(and(...conditions))
         .returning();
-      if (!row) throw new StorageError("Failed to update agent draft");
-      return mapDraft(row);
+      // Null, not a throw: a lost compare-and-swap is a 409 for the caller, not a storage failure.
+      return row ? mapDraft(row) : null;
     },
 
-    async claimDraftApply(orgId, id) {
-      // The status predicate is the review gate; `applied_at IS NULL` is the lock. One statement, so a double click
-      // cannot produce two applies.
+    async claimDraftApply(orgId, id, claimId, staleBefore) {
+      // One statement carries the status gate and the claim rule. Without a stale window only an unclaimed draft
+      // matches; with one, only a claim older than the window may be replaced. A live claim can never be stolen.
+      const claimable =
+        staleBefore === null
+          ? isNull(agentDrafts.applyClaimId)
+          : or(isNull(agentDrafts.applyClaimId), lt(agentDrafts.applyClaimedAt, staleBefore));
       const [row] = await db
         .update(agentDrafts)
-        .set({ appliedAt: new Date(), updatedAt: new Date() })
+        .set({ applyClaimId: claimId, applyClaimedAt: new Date(), updatedAt: new Date() })
         .where(
           and(
             eq(agentDrafts.orgId, orgId),
             eq(agentDrafts.id, id),
-            isNull(agentDrafts.appliedAt),
-            inArray(agentDrafts.status, ["draft", "approved"]),
+            inArray(agentDrafts.status, ["approved"]),
+            claimable,
           ),
         )
         .returning();
       return row ? mapDraft(row) : null;
     },
 
-    async releaseDraftApply(orgId, id) {
-      await db
+    async completeDraftApply(orgId, id, claimId, patch) {
+      const [row] = await db
         .update(agentDrafts)
-        .set({ appliedAt: null, updatedAt: new Date() })
+        .set({
+          status: "applied",
+          appliedRef: patch.appliedRef,
+          appliedActorType: patch.appliedBy.actorType,
+          appliedActorId: patch.appliedBy.actorId,
+          appliedOnBehalfOf: patch.appliedBy.onBehalfOf ?? null,
+          appliedAt: patch.appliedBy.at,
+          applyClaimId: null,
+          applyClaimedAt: null,
+          updatedAt: new Date(),
+        })
         .where(
           and(
             eq(agentDrafts.orgId, orgId),
             eq(agentDrafts.id, id),
-            inArray(agentDrafts.status, ["draft", "approved"]),
+            eq(agentDrafts.applyClaimId, claimId),
+            eq(agentDrafts.status, "approved"),
+          ),
+        )
+        .returning();
+      return row ? mapDraft(row) : null;
+    },
+
+    async releaseDraftApply(orgId, id, claimId) {
+      // Only this caller's claim: a forced reclaim by another attempt must not be released by the loser.
+      await db
+        .update(agentDrafts)
+        .set({ applyClaimId: null, applyClaimedAt: null, updatedAt: new Date() })
+        .where(
+          and(
+            eq(agentDrafts.orgId, orgId),
+            eq(agentDrafts.id, id),
+            eq(agentDrafts.applyClaimId, claimId),
           ),
         );
+    },
+
+    async rejectOpenDraftsForTask(orgId, taskId, rejectedBy) {
+      const rows = await db
+        .update(agentDrafts)
+        .set({
+          status: "rejected",
+          rejectedActorType: rejectedBy.actorType,
+          rejectedActorId: rejectedBy.actorId,
+          rejectedOnBehalfOf: rejectedBy.onBehalfOf ?? null,
+          rejectedAt: rejectedBy.at,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(agentDrafts.orgId, orgId),
+            eq(agentDrafts.taskId, taskId),
+            inArray(agentDrafts.status, ["draft", "approved"]),
+            isNull(agentDrafts.applyClaimId),
+          ),
+        )
+        .returning();
+      return rows.length;
     },
 
     // ---- Kill switches (F2) ----
@@ -511,6 +574,7 @@ function mapDraft(row: AgentDraftRow): AgentDraftDTO {
     payload: row.payload as Record<string, unknown>,
     baseHash: row.baseHash,
     appliedRef: row.appliedRef,
+    applyClaimedAt: row.applyClaimedAt ?? null,
     createdBy: mapAuditRecord(
       row.createdActorType,
       row.createdActorId,

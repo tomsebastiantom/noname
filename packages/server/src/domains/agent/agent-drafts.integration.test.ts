@@ -3,7 +3,8 @@
  *
  * The unit tests prove the service logic against fakes; this proves the SQL the unit tests cannot: the partial
  * unique indexes behind the kill-switch upsert (Postgres treats NULLs as distinct, so the tenant row needs its own
- * arbiter), the apply claim, and the `agent_tasks.kill_switch` mapping.
+ * arbiter), the compare-and-swap transition, the owner-scoped apply lease and its stale reclaim, cross-org
+ * isolation, the scoped list, and the `agent_tasks.kill_switch` mapping.
  *
  * Skipped unless `DATABASE_URL` points at a migrated database.
  */
@@ -17,18 +18,49 @@ import { agentDrafts, agentKillSwitches, agentTasks } from "./schema";
 
 const databaseUrl = process.env.DATABASE_URL;
 const ORG = `e2e-agent-drafts-${randomUUID()}`;
+const OTHER_ORG = `e2e-agent-drafts-other-${randomUUID()}`;
+
+function draftInput(overrides: Partial<AgentDraftDTO> = {}): AgentDraftDTO {
+  return {
+    id: randomUUID(),
+    orgId: ORG,
+    taskId: TASK_ID,
+    registeredAgentId: AGENT_ID,
+    agentType: "automation",
+    kind: "machine",
+    status: "draft",
+    summary: "Define receipt-flow",
+    payload: { name: "receipt-flow", initial: "idle", states: {} },
+    baseHash: null,
+    appliedRef: null,
+    applyClaimedAt: null,
+    createdBy: {
+      actorType: "agent",
+      actorId: "agent-1",
+      onBehalfOf: "user-1",
+      at: new Date(),
+    },
+    approvedBy: null,
+    appliedBy: null,
+    rejectedBy: null,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+    ...overrides,
+  };
+}
+
+const TASK_ID = randomUUID();
+const AGENT_ID = randomUUID();
 
 describe.skipIf(!databaseUrl)("agent drafts and kill switches against a real database", () => {
   let db: Database;
   let storage: ReturnType<typeof createPostgresAgentTaskStorage>;
-  const draftId = randomUUID();
-  const taskId = randomUUID();
 
   beforeAll(async () => {
     db = createDatabase(databaseUrl as string);
     storage = createPostgresAgentTaskStorage(db);
     await db.insert(agentTasks).values({
-      id: taskId,
+      id: TASK_ID,
       orgId: ORG,
       type: "orchestrate",
       status: "pending",
@@ -39,50 +71,110 @@ describe.skipIf(!databaseUrl)("agent drafts and kill switches against a real dat
 
   afterAll(async () => {
     await db.delete(agentDrafts).where(eq(agentDrafts.orgId, ORG));
+    await db.delete(agentDrafts).where(eq(agentDrafts.orgId, OTHER_ORG));
     await db.delete(agentKillSwitches).where(eq(agentKillSwitches.orgId, ORG));
     await db.delete(agentTasks).where(eq(agentTasks.orgId, ORG));
     await db.$client.end({ timeout: 5 });
   });
 
-  it("round-trips a draft, claims it once, and releases the claim", async () => {
-    const input: AgentDraftDTO = {
-      id: draftId,
-      orgId: ORG,
-      taskId,
-      registeredAgentId: null,
-      agentType: "automation",
-      kind: "machine",
-      status: "draft",
-      summary: "Define receipt-flow",
-      payload: { name: "receipt-flow", initial: "idle", states: {} },
-      baseHash: null,
-      appliedRef: null,
-      createdBy: {
-        actorType: "agent",
-        actorId: "agent-1",
-        onBehalfOf: "user-1",
-        at: new Date(),
-      },
-      approvedBy: null,
-      appliedBy: null,
-      rejectedBy: null,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    };
-
+  it("round-trips a draft, scopes the list, and isolates another org", async () => {
+    const input = draftInput();
     const created = await storage.createDraft(ORG, input);
-    expect(created.id).toBe(draftId);
+    expect(created.id).toBe(input.id);
     expect(created.payload).toEqual(input.payload);
     expect(created.createdBy?.actorType).toBe("agent");
+    expect(created.applyClaimedAt).toBeNull();
 
-    const listed = await storage.listDrafts(ORG, { taskId });
-    expect(listed.map((row) => row.id)).toContain(draftId);
+    expect((await storage.listDrafts(ORG, { taskId: TASK_ID })).map((row) => row.id)).toContain(
+      input.id,
+    );
+    // The scoped list: an agent id filter that matches nothing returns nothing, not the org's drafts.
+    expect(await storage.listDrafts(ORG, { registeredAgentIds: [] })).toEqual([]);
+    expect(await storage.listDrafts(ORG, { registeredAgentIds: [randomUUID()] })).toEqual([]);
+    // Another tenant cannot see it, even with the id.
+    expect(await storage.findDraftById(OTHER_ORG, input.id)).toBeNull();
+    expect(await storage.listDrafts(OTHER_ORG)).toEqual([]);
+  });
 
-    // The apply claim is one-shot; a second caller gets nothing until it is released.
-    expect(await storage.claimDraftApply(ORG, draftId)).not.toBeNull();
-    expect(await storage.claimDraftApply(ORG, draftId)).toBeNull();
-    await storage.releaseDraftApply(ORG, draftId);
-    expect(await storage.claimDraftApply(ORG, draftId)).not.toBeNull();
+  it("compare-and-swaps a transition and returns null when it loses", async () => {
+    const input = draftInput();
+    await storage.createDraft(ORG, input);
+
+    const approved = await storage.updateDraft(
+      ORG,
+      input.id,
+      {
+        status: "approved",
+        approvedBy: { actorType: "human", actorId: "user-1", onBehalfOf: null, at: new Date() },
+      },
+      { statuses: ["draft"] },
+    );
+    expect(approved?.status).toBe("approved");
+
+    // A second approve from the same expected status loses; the row stays approved.
+    expect(
+      await storage.updateDraft(ORG, input.id, { status: "approved" }, { statuses: ["draft"] }),
+    ).toBeNull();
+    expect((await storage.findDraftById(ORG, input.id))?.status).toBe("approved");
+  });
+
+  it("leases the apply exactly once, and a live lease cannot be stolen", async () => {
+    const input = draftInput({ status: "approved" });
+    await storage.createDraft(ORG, input);
+
+    const first = await storage.claimDraftApply(ORG, input.id, "claim-1", null);
+    expect(first?.applyClaimedAt).toBeTruthy();
+    expect(await storage.claimDraftApply(ORG, input.id, "claim-2", null)).toBeNull();
+    // A forced reclaim only matches a claim older than the window; this one is live.
+    expect(
+      await storage.claimDraftApply(ORG, input.id, "claim-2", new Date(Date.now() - 60_000)),
+    ).toBeNull();
+
+    // The owner completes; another claim id cannot complete it.
+    expect(
+      await storage.completeDraftApply(ORG, input.id, "claim-2", {
+        appliedRef: "nope",
+        appliedBy: { actorType: "human", actorId: "user-1", onBehalfOf: null, at: new Date() },
+      }),
+    ).toBeNull();
+    const completed = await storage.completeDraftApply(ORG, input.id, "claim-1", {
+      appliedRef: "receipt-flow",
+      appliedBy: { actorType: "human", actorId: "user-1", onBehalfOf: null, at: new Date() },
+    });
+    expect(completed?.status).toBe("applied");
+    expect(completed?.appliedRef).toBe("receipt-flow");
+    expect(completed?.applyClaimedAt).toBeNull();
+
+    // An abandoned lease (older than the window) is reclaimable, which is the only path `force` uses.
+    const second = draftInput({ status: "approved" });
+    await storage.createDraft(ORG, second);
+    expect(await storage.claimDraftApply(ORG, second.id, "crashed", null)).toBeTruthy();
+    // Simulate the crash: the claim is minutes old, not just taken.
+    await db
+      .update(agentDrafts)
+      .set({ applyClaimedAt: new Date(Date.now() - 10 * 60_000) })
+      .where(eq(agentDrafts.id, second.id));
+    expect(await storage.claimDraftApply(ORG, second.id, "fresh", null)).toBeNull();
+    expect(
+      await storage.claimDraftApply(ORG, second.id, "fresh", new Date(Date.now() - 60_000)),
+    ).not.toBeNull();
+  });
+
+  it("rejects the run's open drafts in one statement, never the applied ones", async () => {
+    const open = draftInput({ status: "draft" });
+    const applied = draftInput({ status: "applied", appliedRef: "kept" });
+    await storage.createDraft(ORG, open);
+    await storage.createDraft(ORG, applied);
+
+    const count = await storage.rejectOpenDraftsForTask(ORG, TASK_ID, {
+      actorType: "human",
+      actorId: "user-1",
+      onBehalfOf: null,
+      at: new Date(),
+    });
+    expect(count).toBeGreaterThanOrEqual(1);
+    expect((await storage.findDraftById(ORG, open.id))?.status).toBe("rejected");
+    expect((await storage.findDraftById(ORG, applied.id))?.status).toBe("applied");
   });
 
   it("replaces the tenant switch instead of stacking rows", async () => {
@@ -125,17 +217,17 @@ describe.skipIf(!databaseUrl)("agent drafts and kill switches against a real dat
     });
     expect(updated.reason).toBe("still investigating");
     expect(await storage.getKillSwitch(ORG, "agent", agentId)).toMatchObject({ enabled: true });
-    // The tenant switch from the previous case is a different row, not overwritten by the agent one.
+    // The tenant switch is a different row, not overwritten by the agent one.
     expect((await storage.getKillSwitch(ORG, "tenant", null))?.scope).toBe("tenant");
   });
 
   it("records the kill switch on the run state", async () => {
-    await storage.update(ORG, taskId, {
+    await storage.update(ORG, TASK_ID, {
       status: "failed",
       error: "Stopped by the tenant kill switch",
       killSwitch: "tenant",
     });
-    const row = await storage.findById(ORG, taskId);
+    const row = await storage.findById(ORG, TASK_ID);
     expect(row?.killSwitch).toBe("tenant");
     expect(row?.status).toBe("failed");
   });
