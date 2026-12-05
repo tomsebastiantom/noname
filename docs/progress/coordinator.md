@@ -1,9 +1,9 @@
 # Coordinator — progress
 
-**State:** wave-2-gate-green (verify + build + regression; live walks partial)
+**State:** wave-3-building
 **Branch / SHA:** `main` @ `8e9eb1d2`; tags `l4-merged`, `l6-merged`, `l5-merged`
-**Coordinator:** generation 1, round 23
-**Updated:** 2026-12-05T07:20:00-05:00
+**Coordinator:** generation 1, round 24
+**Updated:** 2026-12-05T07:25:00-05:00
 
 ## Done
 
@@ -34,26 +34,12 @@
 
 ## In flight
 
-- **L4 merged** (`33790002` + wiring `756bf57b`, tag `l4-merged`): comms consumer (send via the gate, skip reason
-  in run facts, await from the delivery-callback enqueue), `wait` inside `foreach` with a fingerprinted cursor,
-  C2's three seams live. Integrator wiring: notify-port closure, expiry handler, subscribe. Full server suite
-  **416 files / 2077 passed** after fixing D-008; regression 6/6. **Live workflow-flow walk still owed**
-  (seed:demo hung; run via the API next).
-- **L6 merged** (`17f908bf`, tag `l6-merged`): preview view-context cookie, selectors, share/approval/revoke, stale
-  fingerprint, edge public route policies + cross-site guard; **anonymous share entry 404 and session 200 at the
-  edge** (P0 closed). Integrator wiring: `shareStore`. Regression 6/6. **D2 PARTIAL** — the create→approve→stale→
-  revoke walk with a real changeset is still owed; D5's S4 script has not run.
-- **L5 merged** (`6b9bf725` + wiring `ba448b44` + schema `d354e01c`, tag `l5-merged`): capture services wired into
-  `routes/forms` and `bootstrap` (upload tickets + R2 storage, integration checkout, notifications contact port,
-  capability registration, settlement subscriber) and the one place `checkout.session.completed` is announced
-  (`commerce.checkout.paid`). The admin write schema now accepts `file`/`payment` fields and the capture settings it
-  was stripping. **Live:** a file+partial form was created (201) and published (200); `/f/capture-walk` renders the
-  partial notice and the file input. Remaining live: a real bucket upload, a provider settlement and the confirmation
-  mail (external credentials), plus the builder catalogue blocks.
-- **Wave 2 gate green:** `pnpm verify` exit 0, `pnpm -r build` exit 0, regression **6/6**. Two ratchets were raised with
-  named causes and an owed extraction (bootstrap 765→861, **D-009** `composition/forms.ts`; publish sites 22→24, the
-  checkout announcement + the forms `emit` closure). A `Set-Content` encoding slip (mojibake in two files) was caught by
-  the encoding guard and repaired.
+- **L7 `workflow-builder`** (`lane/L7`): A2 — workflow list/detail, step-list builder over the server grammar,
+  audience picker, template preview, run history + "why skipped". Registry wiring is a handoff.
+- **L8 `agent-drafts`** (`lane/L8`): F1 drafts (table, diff/review/apply, 8-agent vocabulary) + F2 kill switches
+  (per tenant/agent, enforced before a run, audited). The wave's migration lane, range 0050–0053.
+- **L9 `tenant-domain`** (`lane/L9`): G1 domain/site admin + platform override + edge KV purge of `slug:<old>`/
+  `slug:<new>`. G2 (boot consolidation) is held for an integrator round because it touches hot files.
 
 ## Next
 
@@ -69,6 +55,15 @@
 - The `schema-permissions` union stays even though D-001(c) is needed — both are required, not alternatives.
 - No lane merges on the current red regression.
 - **Branch retention:** merge → verify → optional tag → remove worktree → delete the merged lane branch; the
+## Next
+
+1. Collect the three handoffs; verify each ledger; dispatch Standards + Spec (+ DDD for L8) pinned to the lane SHA.
+2. Re-review fixes; merge sequentially with per-merge gates, regression 6/6 and the lane's live walk.
+3. Still owed from wave 2: the workflow-flow live walk, preview approve walk, a real upload + provider
+   settlement, and the D5 S4 script.
+4. **D-007 / D-009** extractions (`composition/reports.ts`, `composition/forms.ts`) return bootstrap to ≤765.
+5. **G2** boot-call consolidation as an integrator round (hot files: `use-app-page-loader.ts`).
+
   ledger and commit message carry the SHA. Unmerged branches are never deleted.
 
 ## Gates
