@@ -50,7 +50,12 @@
   enqueues — pre-existing but on the walked path); the catalogue tool allowlist is inert (`nango_trigger` reachable
   unapproved); and four apply kinds are 503 until the wiring. **Standards adds:** the worker's `killSwitch`/`drafts`
   deps are optional by type (fail-open by construction), the draft read gate is kind-blind, the approve route has no
-  contract descriptor, and draft evidence hardcodes `actorType:"user"`. **Fix round in flight.**
+  contract descriptor, and draft evidence hardcodes `actorType:"user"`. **Fix round done `57225aab`** (181 scoped,
+  migration **0053**): owner-scoped claim lease (live claim cannot be stolen; force needs stale+reason), CAS
+  transitions with 409, park→approve→draft (worker returns on `awaiting_approval`, resume re-enqueues), catalogue
+  allowlist intersected + `nango_trigger` human-approval + untyped agents denied a sink, required worker deps,
+  kind-aware read/apply, `approveDraft` descriptor, `actorType` carried, artifacts `draftId`, If-Match. **Final
+  verification running.** Out-of-scope defect reported: `agent-reclaim-stale` flips to `pending` without enqueueing.
 - **L7 round 2** (`780aff16`, 205 scoped): run history now derives from the runner's real vocabulary (`parked` in four
   shapes, `timed_out`, `event_received`, `finished`, `failed`, `step_completed`), so waits/ends/failed steps are no
   longer mislabelled; conditions keep raw value+type (`{gte,lte}`, `"123"`, comma members); one implementation
