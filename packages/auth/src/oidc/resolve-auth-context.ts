@@ -11,6 +11,7 @@ import {
   primaryRoleFromKeys,
 } from "../permissions";
 import {
+  isVerticalRole,
   type VerticalPermissionKey,
   verticalPermissionsForRoleKeys,
 } from "../vertical-permissions";
@@ -52,6 +53,32 @@ export function verticalPermissionsFromJwt(
   return verticalPermissionsForRoleKeys(roleKeysFromTokenPayload(payload, options));
 }
 
+/**
+ * The **declared** vertical role keys a verified payload carries (D-001c).
+ *
+ * A ZITADEL vertical grant arrives as a project-role key (`commerce:operator`) that is not a
+ * `PlatformRole`, which is why `rolesFromJwt` drops it. Permission resolution never needs this list —
+ * `verticalPermissionsFromJwt` goes straight from keys to the manifest seed — but a *carrier* such as
+ * the edge identity assertion does: it must hand the origin the role keys the origin projects, not a
+ * permission set the edge is not allowed to compute.
+ *
+ * Filtered by registration, never by shape: a key is carried only when a registered vertical
+ * manifest declares that role. A typo, a stale grant or a key from a project whose vertical is not
+ * deployed here is ignored at the boundary, so the assertion cannot introduce vocabulary the
+ * deployment does not know. Registration is per process (`registerVerticalManifest`), so a consumer
+ * that asserts these keys must register the verticals it serves; until then this returns `[]`, the
+ * same "no declared role" answer as a payload that carries none.
+ *
+ * Trust rules are `roleKeysFromTokenPayload`'s: only project-scoped claim keys from the *verified*
+ * payload, never the cross-project aggregate and never a request header or body.
+ */
+export function verticalRoleKeysFromJwt(
+  payload: Record<string, unknown>,
+  options?: AuthContextOptions,
+): string[] {
+  return roleKeysFromTokenPayload(payload, options).filter(isVerticalRole);
+}
+
 /** @deprecated Use `staffUiRoleFromJwt` — legacy two-role admin|editor helper for old UI. */
 export function teamRoleFromJwt(
   payload: Record<string, unknown>,
@@ -84,7 +111,15 @@ export async function resolveRolesFromTokenPayload(
   return roles;
 }
 
-/** Org/user identity + roles from a verified JWT payload. */
+/**
+ * Org/user identity + roles from a verified JWT payload.
+ *
+ * `roles` stays `PlatformRole[]` for kernel consumers, which must keep describing staff roles only.
+ * `verticalRoles` is the separate field a *carrier* reads (D-001c): the declared vertical role keys
+ * the token was granted, so the edge assertion can hand the origin the same keys the token path
+ * would have projected a schema from. They are returned side by side rather than merged, for the
+ * same reason `resolveAuthContextFromVerifiedPayload` returns `verticalPermissions` separately.
+ */
 export async function resolveIdentityFromTokenPayload(
   accessToken: string,
   payload: Record<string, unknown>,
@@ -94,6 +129,7 @@ export async function resolveIdentityFromTokenPayload(
   userId: string;
   roles: PlatformRole[];
   role: PlatformRole;
+  verticalRoles: string[];
 }> {
   const roles = await resolveRolesFromTokenPayload(accessToken, payload, options);
   return {
@@ -101,6 +137,7 @@ export async function resolveIdentityFromTokenPayload(
     userId: typeof payload.sub === "string" ? payload.sub : "",
     roles,
     role: primaryRoleFromKeys(roles),
+    verticalRoles: verticalRoleKeysFromJwt(payload, options),
   };
 }
 

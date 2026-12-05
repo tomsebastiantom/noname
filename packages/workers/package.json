@@ -24,7 +24,8 @@
     "react": "19.2.7",
     "react-dom": "19.2.7",
     "@noname/http": "workspace:*",
-    "@noname/retry": "workspace:*"
+    "@noname/retry": "workspace:*",
+    "@noname/verticals": "workspace:*"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.0.0",

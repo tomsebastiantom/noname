@@ -3,6 +3,12 @@ export interface EdgeContext {
   userId: string;
   role: string;
   roles?: string[];
+  /**
+   * Declared vertical role keys from the verified token (`commerce:operator`), kept apart from `roles`
+   * because a vertical key is not a platform role (D-001c). The origin projects vertical surfaces from
+   * these keys, so the assertion must carry them; a kernel consumer must never read this field.
+   */
+  verticalRoles?: string[];
 }
 
 export interface Env {

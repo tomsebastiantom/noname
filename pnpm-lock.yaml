@@ -712,6 +712,9 @@ importers:
       '@noname/shared':
         specifier: workspace:*
         version: link:../shared
+      '@noname/verticals':
+        specifier: workspace:*
+        version: link:../verticals
       '@opentelemetry/api':
         specifier: ^1.9.1
         version: 1.9.1

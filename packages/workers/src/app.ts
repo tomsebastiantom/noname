@@ -7,6 +7,13 @@ import { createStaticRoutes } from "./routes/static";
 import { createStorefrontRoutes } from "./routes/storefront";
 import { endRequestSpan, startRequestSpan } from "./tracing";
 import type { Env } from "./types";
+import { registerEdgeVerticalManifests } from "./vertical-manifests";
+
+/**
+ * Register the vertical role declarations before any request is served: the edge may only assert a
+ * role key a registered manifest declares (D-001c), so the vocabulary has to exist in this process.
+ */
+registerEdgeVerticalManifests();
 
 type Variables = { requestContext: import("./request-context").RequestContext };
 

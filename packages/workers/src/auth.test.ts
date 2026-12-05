@@ -1,6 +1,11 @@
+import { zitadelProjectRolesClaimKey } from "@noname/auth";
 import { describe, expect, it, vi } from "vitest";
 import { parseToken, unauthenticatedResponse } from "./auth";
 import type { Env } from "./types";
+import { registerEdgeVerticalManifests } from "./vertical-manifests";
+
+// The edge carries only keys a registered manifest declares, so the vocabulary must exist here first.
+registerEdgeVerticalManifests();
 
 const env = {
   ZITADEL_ISSUER: "https://issuer.test",
@@ -58,5 +63,60 @@ describe("token outcome", () => {
     const response = unauthenticatedResponse(request({}, "/admin"), env, { kind: "none" });
 
     expect(response.status).toBe(302);
+  });
+});
+
+/**
+ * D-001c — what the verified token hands the assertion boundary.
+ *
+ * These run the real resolver (`resolveIdentityFromTokenPayload`) with an injected verifier, so the
+ * platform role list and the vertical role list are both evidence of the same parse the proxy mints
+ * from.
+ */
+describe("identity facts for the assertion", () => {
+  function verified(payload: Record<string, unknown>) {
+    return { verify: vi.fn(async () => ({ valid: true, payload })) };
+  }
+
+  it("carries a declared vertical role key with the platform roles, and drops an undeclared one", async () => {
+    const outcome = await parseToken(
+      request({ Authorization: "Bearer a.b.c" }),
+      env,
+      verified({
+        sub: "user-1",
+        [zitadelProjectRolesClaimKey("project-id")]: {
+          admin: { orgId: "org-1" },
+          "commerce:operator": { orgId: "org-1" },
+          "commerce:ghost": { orgId: "org-1" },
+        },
+      }),
+    );
+
+    expect(outcome.kind).toBe("ok");
+    if (outcome.kind !== "ok") return;
+    // Kernel consumers keep staff roles only; the vertical keys travel beside them.
+    expect(outcome.context.roles).toEqual(["admin"]);
+    expect(outcome.context.verticalRoles).toEqual(["commerce:operator"]);
+  });
+
+  it("leaves the context unchanged for a token without a vertical role", async () => {
+    const outcome = await parseToken(
+      request({ Authorization: "Bearer a.b.c" }),
+      env,
+      verified({
+        sub: "user-1",
+        [zitadelProjectRolesClaimKey("project-id")]: { editor: { orgId: "org-1" } },
+      }),
+    );
+
+    expect(outcome.kind).toBe("ok");
+    if (outcome.kind !== "ok") return;
+    expect(outcome.context).toEqual({
+      orgId: "",
+      userId: "user-1",
+      roles: ["editor"],
+      role: "editor",
+      verticalRoles: [],
+    });
   });
 });

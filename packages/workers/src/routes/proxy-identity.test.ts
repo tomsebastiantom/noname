@@ -154,4 +154,63 @@ describe("edge identity assertion forwarding", () => {
     // The forged value must not survive either: an unconfigured edge has no identity to assert.
     expect(sent.has(EDGE_ASSERTION_HEADER)).toBe(false);
   });
+
+  /**
+   * D-001c: the assertion is the origin's whole identity fact. A vertical role key used to be dropped
+   * here (only `EdgeContext.roles` was minted), so the origin projected `OrdersAdmin` away for an
+   * operator whose token carried `commerce:operator`.
+   */
+  it("asserts a declared vertical role key alongside the platform roles", async () => {
+    vi.mocked(parseToken).mockResolvedValue({
+      kind: "ok",
+      context: {
+        orgId: "org-1",
+        userId: "account-1",
+        role: "admin",
+        roles: ["admin"],
+        verticalRoles: ["commerce:operator"],
+      },
+    });
+    const mint = vi.mocked(mintEdgeAssertion);
+    mint.mockClear();
+    mint.mockResolvedValue("edge.minted.token");
+
+    await forwarded({ Authorization: "Bearer user-token" });
+
+    expect(mint.mock.calls[0]?.[1]?.roles).toEqual(["admin", "commerce:operator"]);
+  });
+
+  it("asserts exactly the platform roles for a token that carries no vertical role", async () => {
+    vi.mocked(parseToken).mockResolvedValue({
+      kind: "ok",
+      context: {
+        orgId: "org-1",
+        userId: "account-1",
+        role: "admin",
+        roles: ["admin"],
+      },
+    });
+    const mint = vi.mocked(mintEdgeAssertion);
+    mint.mockClear();
+    mint.mockResolvedValue("edge.minted.token");
+
+    await forwarded({ Authorization: "Bearer user-token" });
+
+    // Unchanged behaviour: no empty entry, no reordering, no widened vocabulary.
+    expect(mint.mock.calls[0]?.[1]?.roles).toEqual(["admin"]);
+  });
+
+  it("keeps the primary-role fallback for a context with no role list", async () => {
+    vi.mocked(parseToken).mockResolvedValue({
+      kind: "ok",
+      context: { orgId: "org-1", userId: "account-1", role: "shopper" },
+    });
+    const mint = vi.mocked(mintEdgeAssertion);
+    mint.mockClear();
+    mint.mockResolvedValue("edge.minted.token");
+
+    await forwarded({ Authorization: "Bearer user-token" });
+
+    expect(mint.mock.calls[0]?.[1]?.roles).toEqual(["shopper"]);
+  });
 });

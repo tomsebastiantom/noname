@@ -81,6 +81,7 @@ export {
   /** @deprecated use staffUiRoleFromJwt */
   teamRoleFromJwt,
   verticalPermissionsFromJwt,
+  verticalRoleKeysFromJwt,
 } from "./oidc/resolve-auth-context";
 export { fetchUserinfo, rolesFromUserinfo } from "./oidc/userinfo";
 export {

@@ -111,6 +111,26 @@ async function resolveJwt(req: Request, env: Env): Promise<EdgeContext | Respons
   return outcome.kind === "ok" ? outcome.context : unauthenticatedResponse(req, env, outcome);
 }
 
+/**
+ * The role keys the identity assertion carries: the platform roles the edge resolved, plus the
+ * **declared vertical** role keys the verified token granted (D-001c).
+ *
+ * Both are facts about the caller taken from the verified payload — never permissions. The origin
+ * unions the vertical keys through the vertical manifests it registered
+ * (`permissionsForAssertedRolesWithVerticals`), so a vertical surface survives the assertion boundary
+ * exactly as it survives the token path: `commerce:operator` in the token becomes
+ * `commerce:orders_view` at the origin instead of being dropped here.
+ *
+ * One `roles` claim on the wire, because "which role keys does this caller hold" is one fact. The
+ * platform list itself is untouched: `EdgeContext.roles` stays staff roles only, so `canDraft` and
+ * every kernel consumer keep their current behaviour.
+ */
+function assertedRoleKeys(jwt: EdgeContext | null): string[] {
+  const platformRoles = jwt?.roles ?? (jwt?.role ? [jwt.role] : []);
+  const verticalRoles = jwt?.verticalRoles ?? [];
+  return [...new Set([...platformRoles, ...verticalRoles])];
+}
+
 export function createApiProxyRoutes() {
   const routes = new Hono<{ Bindings: Env }>();
 
@@ -228,7 +248,7 @@ export function createApiProxyRoutes() {
       const assertion = await mintEdgeAssertion(c.env, {
         orgId,
         userId: jwt?.userId ?? "",
-        roles: jwt?.roles ?? (jwt?.role ? [jwt.role] : []),
+        roles: assertedRoleKeys(jwt),
         sessionId: c.req.header("x-session-id") ?? null,
       });
 
