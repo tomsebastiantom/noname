@@ -1,6 +1,6 @@
 import { generateKeyPairSync, verify } from "node:crypto";
 import { buildServiceAccountAssertion } from "@noname/auth/service-account";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   exchangeDelegatedToken,
   type FetchLike,
@@ -8,6 +8,9 @@ import {
   serviceAccountToken,
   ZitadelTokenError,
 } from "./zitadel-token";
+
+const { noteSwallowed } = vi.hoisted(() => ({ noteSwallowed: vi.fn() }));
+vi.mock("../../platform/swallowed", () => ({ noteSwallowed }));
 
 const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const key: ServiceAccountKey = {
@@ -52,6 +55,8 @@ describe("buildServiceAccountAssertion", () => {
 });
 
 describe("serviceAccountToken", () => {
+  beforeEach(() => noteSwallowed.mockClear());
+
   it("posts a jwt-bearer grant and returns the access token", async () => {
     const fetchImpl = vi.fn(async () =>
       response({ access_token: "actor-token", expires_in: 300, token_type: "Bearer" }),
@@ -76,6 +81,17 @@ describe("serviceAccountToken", () => {
     );
     expect(error).toBeInstanceOf(ZitadelTokenError);
     expect(error).toMatchObject({ status: 400, errorCode: "invalid_grant" });
+  });
+
+  it("records an undecodable IdP error body instead of swallowing it", async () => {
+    const fetchImpl = vi.fn(
+      async () => new Response("<html>bad gateway</html>", { status: 502 }),
+    ) as unknown as FetchLike;
+    const error = await serviceAccountToken({ issuer, key }, fetchImpl).catch(
+      (cause: unknown) => cause,
+    );
+    expect(error).toBeInstanceOf(ZitadelTokenError);
+    expect(noteSwallowed).toHaveBeenCalledWith("platform.zitadel-error-body", expect.any(Error));
   });
 });
 

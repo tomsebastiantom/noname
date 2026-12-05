@@ -6,11 +6,11 @@
  * Run: pnpm init:zitadel
  */
 import "dotenv/config";
-import { createSign } from "node:crypto";
 import { execSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { requestServiceAccountToken, type ServiceAccountKey } from "@noname/auth/service-account";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const PROJECT_NAME = "noname-dev";
@@ -43,12 +43,6 @@ const LOCAL_PAT_PATH = join(ROOT, "zitadel_keys/login-client.pat");
 const KEY_CANDIDATES = [process.env.ZITADEL_MACHINE_KEY_PATH, LOCAL_KEY_PATH].filter(
   (p): p is string => Boolean(p),
 );
-
-interface ServiceAccountKey {
-  keyId: string;
-  userId: string;
-  key: string;
-}
 
 interface ZitadelProject {
   projectId: string;
@@ -160,42 +154,17 @@ async function loadServiceAccountKey(): Promise<ServiceAccountKey> {
   );
 }
 
-function signAssertion(sa: ServiceAccountKey): string {
-  const now = Math.floor(Date.now() / 1000);
-  const header = Buffer.from(JSON.stringify({ alg: "RS256", kid: sa.keyId })).toString("base64url");
-  const payload = Buffer.from(
-    JSON.stringify({
-      iss: sa.userId,
-      sub: sa.userId,
-      aud: ZITADEL_ISSUER,
-      iat: now,
-      exp: now + 300,
-    }),
-  ).toString("base64url");
-  const input = `${header}.${payload}`;
-  const sign = createSign("RSA-SHA256");
-  sign.update(input);
-  sign.end();
-  const signature = sign.sign(sa.key).toString("base64url");
-  return `${input}.${signature}`;
-}
-
 async function getAccessToken(sa: ServiceAccountKey): Promise<string> {
-  const res = await fetch(`${ZITADEL_ISSUER}/oauth/v2/token`, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
-      scope: "openid urn:zitadel:iam:org:project:id:zitadel:aud",
-      assertion: signAssertion(sa),
-    }),
+  // One RFC 7523 implementation for the whole repo (D6): the script only names its scope and error prefix.
+  const result = await requestServiceAccountToken({
+    issuer: ZITADEL_ISSUER,
+    key: sa,
+    scopes: "openid urn:zitadel:iam:org:project:id:zitadel:aud",
   });
-
-  const body = (await res.json()) as { access_token?: string; error_description?: string };
-  if (!res.ok || !body.access_token) {
-    throw new Error(`ZITADEL token request failed: ${body.error_description ?? res.status}`);
+  if (!result.ok) {
+    throw new Error(`ZITADEL token request failed: ${result.description ?? result.status}`);
   }
-  return body.access_token;
+  return result.accessToken;
 }
 
 async function zitadelPost<T>(token: string, path: string, body: unknown): Promise<T> {

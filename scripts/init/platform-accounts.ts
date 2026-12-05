@@ -17,6 +17,10 @@ import { createHmac } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  createServiceAccountToken,
+  type ServiceAccountKey,
+} from "@noname/auth/service-account";
 import { createDatabase } from "../../packages/server/src/drizzle";
 import { tenantDirectory } from "../../packages/server/src/domains/tenant-registry/schema";
 import { documents } from "../../packages/server/src/domains/documents/schema";
@@ -448,37 +452,13 @@ async function emitCredentialEvents(input: {
   const bootstrap = !input.provisionerWasPresent;
 
   try {
-    const key = JSON.parse(readFileSync(join(ROOT, keyPath), "utf8")) as {
-      keyId: string;
-      userId: string;
-      key: string;
-    };
-    const { createSign } = await import("node:crypto");
-    const now = Math.floor(Date.now() / 1000);
-    const header = Buffer.from(JSON.stringify({ alg: "RS256", kid: key.keyId })).toString(
-      "base64url",
-    );
-    const payload = Buffer.from(
-      JSON.stringify({ iss: key.userId, sub: key.userId, aud: issuer, iat: now, exp: now + 600 }),
-    ).toString("base64url");
-    const signer = createSign("RSA-SHA256");
-    signer.update(`${header}.${payload}`);
-    const assertion = `${header}.${payload}.${signer.sign(key.key, "base64url")}`;
-
-    const tokenResponse = await fetch(`${issuer}/oauth/v2/token`, {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
-        assertion,
-        scope: `openid profile urn:zitadel:iam:org:project:id:${input.projectId}:aud`,
-      }),
+    const key = JSON.parse(readFileSync(join(ROOT, keyPath), "utf8")) as ServiceAccountKey;
+    // One RFC 7523 implementation for the whole repo (D6): project-scoped, cached per key+project.
+    const { accessToken } = await createServiceAccountToken({
+      key,
+      issuer,
+      projectId: input.projectId,
     });
-    const token = (await tokenResponse.json()) as { access_token?: string };
-    if (!token.access_token) {
-      throw new Error(`token exchange failed (${tokenResponse.status})`);
-    }
-    const accessToken = token.access_token;
 
     for (const account of ACCOUNTS) {
       const userId = await ensureServiceAccount(adminPat(), input.orgId, account);

@@ -38,17 +38,7 @@ export function automergeDocToSpec<T extends object = Record<string, unknown>>(
   return JSON.parse(JSON.stringify(doc)) as T;
 }
 
-export function applyAutomergeSyncMessage(
-  doc: AutomergeSpecDoc,
-  syncState: Automerge.SyncState,
-  message: Uint8Array,
-): { doc: AutomergeSpecDoc; syncState: Automerge.SyncState; reply: Uint8Array | null } {
-  const [nextDoc, nextSyncState] = Automerge.receiveSyncMessage(doc, syncState, message);
-  const [replyState, reply] = Automerge.generateSyncMessage(nextDoc, nextSyncState);
-  return { doc: nextDoc, syncState: replyState, reply };
-}
-
-export function pushLocalSpec(doc: AutomergeSpecDoc, next: object): AutomergeSpecDoc {
+function pushLocalSpec(doc: AutomergeSpecDoc, next: object): AutomergeSpecDoc {
   return Automerge.merge(doc, Automerge.clone(specToAutomergeDoc(next)));
 }
 
@@ -240,11 +230,7 @@ function applyElementDiffToDraft(
 }
 
 /** Scalar / structural spec diff via in-place draft mutation (for handle.change). */
-export function applySpecTreeDiffToDraft(
-  draft: AutomergeSpecDoc,
-  prev: object,
-  next: object,
-): void {
+function applySpecTreeDiffToDraft(draft: AutomergeSpecDoc, prev: object, next: object): void {
   const prevTree = treeOf(prev);
   const nextTree = treeOf(next);
   if (prevTree.root !== nextTree.root) {
@@ -327,31 +313,4 @@ export function pushLocalSpecChange(
     });
   }
   return pushLocalSpec(doc, next);
-}
-
-function isAutomergeAssertionError(err: unknown): boolean {
-  const message = err instanceof Error ? err.message : String(err);
-  return message === "Assertion failed" || message.includes("Assertion failed");
-}
-
-/** Incremental apply with merge fallback when list CRDT ops assert (live collab drift). */
-export function safePushLocalSpecChange(
-  doc: AutomergeSpecDoc,
-  prev: object,
-  next: object,
-): AutomergeSpecDoc {
-  try {
-    return pushLocalSpecChange(doc, prev, next);
-  } catch (err) {
-    if (!isAutomergeAssertionError(err)) throw err;
-    return pushLocalSpec(doc, next);
-  }
-}
-
-export function initialAutomergeSyncMessage(
-  doc: AutomergeSpecDoc,
-  syncState: Automerge.SyncState,
-): { syncState: Automerge.SyncState; message: Uint8Array | null } {
-  const [nextSyncState, message] = Automerge.generateSyncMessage(doc, syncState);
-  return { syncState: nextSyncState, message };
 }

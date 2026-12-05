@@ -5,7 +5,7 @@ import {
   createServiceAccountToken,
   type FetchLike,
   requestServiceAccountToken,
-  resetServiceAccountTokenCache,
+  resetServiceAccountTokenCacheForTests,
   type ServiceAccountKey,
 } from "./service-account";
 
@@ -30,7 +30,8 @@ function fetchStub(body: unknown, status = 200) {
 }
 
 afterEach(() => {
-  resetServiceAccountTokenCache();
+  resetServiceAccountTokenCacheForTests();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -116,6 +117,22 @@ describe("requestServiceAccountToken", () => {
 
     expect(result).toMatchObject({ ok: false, status: 200, description: "no access_token" });
   });
+
+  it("reports an undecodable error body instead of dropping it", async () => {
+    const fetchImpl = vi.fn(
+      async () => new Response("<html>bad gateway</html>", { status: 502 }),
+    ) as unknown as FetchLike;
+
+    const result = await requestServiceAccountToken({ issuer, key }, fetchImpl);
+
+    expect(result).toMatchObject({
+      ok: false,
+      status: 502,
+      bodyDecoded: false,
+      description: null,
+      message: "HTTP 502",
+    });
+  });
 });
 
 describe("createServiceAccountToken", () => {
@@ -150,6 +167,42 @@ describe("createServiceAccountToken", () => {
     await createServiceAccountToken({ key, issuer, projectId: "proj-2" });
 
     expect(fetchImpl as unknown as ReturnType<typeof vi.fn>).toHaveBeenCalledTimes(2);
+  });
+
+  it("caches until 30 s before the token's own expiry, not the requested TTL", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-05T00:00:00Z"));
+    // Requested TTL is 600 s, but ZITADEL says this token lives 60 s: the cache must follow the IdP.
+    const fetchImpl = fetchStub({ access_token: "short-token", expires_in: 60 });
+    vi.stubGlobal("fetch", fetchImpl);
+    const calls = fetchImpl as unknown as ReturnType<typeof vi.fn>;
+
+    await createServiceAccountToken({ key, issuer, projectId: "proj-1" });
+
+    vi.advanceTimersByTime(29_000);
+    await createServiceAccountToken({ key, issuer, projectId: "proj-1" });
+    expect(calls).toHaveBeenCalledTimes(1);
+
+    vi.advanceTimersByTime(2_000);
+    await createServiceAccountToken({ key, issuer, projectId: "proj-1" });
+    expect(calls).toHaveBeenCalledTimes(2);
+  });
+
+  it("falls back to the requested TTL when the IdP omits expires_in", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-05T00:00:00Z"));
+    const fetchImpl = fetchStub({ access_token: "no-expiry-token" });
+    vi.stubGlobal("fetch", fetchImpl);
+    const calls = fetchImpl as unknown as ReturnType<typeof vi.fn>;
+
+    await createServiceAccountToken({ key, issuer, projectId: "proj-1" });
+    vi.advanceTimersByTime(500_000);
+    await createServiceAccountToken({ key, issuer, projectId: "proj-1" });
+    expect(calls).toHaveBeenCalledTimes(1);
+
+    vi.advanceTimersByTime(100_000);
+    await createServiceAccountToken({ key, issuer, projectId: "proj-1" });
+    expect(calls).toHaveBeenCalledTimes(2);
   });
 
   it("throws the worker-facing message when the exchange is rejected", async () => {

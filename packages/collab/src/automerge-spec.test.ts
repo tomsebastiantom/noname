@@ -8,9 +8,13 @@ import {
   detectSingleParentChildrenReorder,
   pushLocalSpecChange,
   reorderChildrenListOps,
-  safePushLocalSpecChange,
   specToAutomergeDoc,
 } from "./automerge-spec";
+
+/**
+ * `@json-render/core` is a **test-only** dependency of this package (declared as a devDependency):
+ * the protocol takes `object` trees, and only these fixtures need the real `Spec` shape.
+ */
 
 const commerceSpec: Spec = {
   root: "main",
@@ -176,24 +180,5 @@ describe("applyLocalSpecToDraft", () => {
     });
     const props = automergeDocToSpec<Spec>(doc).elements!.promo!.props as { content: string };
     expect(props.content).toBe("Winter Sale — 20% off yoga mats v this week!");
-  });
-});
-
-describe("safePushLocalSpecChange", () => {
-  it("applies the same edit as the incremental path when no assertion fires", () => {
-    const doc = specToAutomergeDoc(commerceSpec);
-    const reordered: Spec = {
-      ...commerceSpec,
-      elements: {
-        ...commerceSpec.elements,
-        main: { ...commerceSpec.elements!.main!, children: ["intro", "hero", "products"] },
-      },
-    };
-    const merged = safePushLocalSpecChange(doc, commerceSpec, reordered);
-    expect(automergeDocToSpec<Spec>(merged).elements!.main!.children).toEqual([
-      "intro",
-      "hero",
-      "products",
-    ]);
   });
 });

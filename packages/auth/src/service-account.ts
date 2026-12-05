@@ -5,7 +5,11 @@ import { createSign } from "node:crypto";
  * implementation (D6).
  *
  * Node-only (`node:crypto`), so it is a **subpath** (`@noname/auth/service-account`), never part of
- * the browser-safe `@noname/auth` barrel: the client and the edge both import that barrel.
+ * the browser-safe `@noname/auth` barrel: the client and the edge both import that barrel. The
+ * browser tsconfig excludes this module, which keeps it out of the browser *program*; that exclusion
+ * does not stop an import. A browser import of this subpath is a build failure (no `node:crypto` in
+ * the bundler's target), and `duplicate-seams-guard.test.ts` fails if `packages/client` or
+ * `packages/workers` ever names it.
  *
  * The exchange has three callers with three different error contracts (the API's typed
  * `ZitadelTokenError`, the eval worker's plain `Error`, provisioning's `ServiceUnavailableError`).
@@ -42,6 +46,8 @@ export type ServiceAccountTokenResult =
       status: number;
       errorCode: string | null;
       description: string | null;
+      /** Whether the body parsed as JSON. `false` is a signal the caller should record, not ignore. */
+      bodyDecoded: boolean;
       /** `HTTP 400 invalid_grant: bad assertion` — callers add their own prefix/class. */
       message: string;
     };
@@ -137,10 +143,13 @@ export async function requestServiceAccountToken(
 
   const text = await response.text();
   let parsedBody: unknown = null;
+  let bodyDecoded = false;
   try {
     parsedBody = JSON.parse(text) as unknown;
+    bodyDecoded = true;
   } catch {
-    // A non-JSON body is a valid failure answer (a proxy or gateway page): keep the status only.
+    // A non-JSON body is a valid failure answer (a proxy or gateway page). The caller gets
+    // `bodyDecoded: false` so it can record the swallowed decode failure instead of losing it.
   }
 
   if (!response.ok) {
@@ -150,6 +159,7 @@ export async function requestServiceAccountToken(
       status: response.status,
       errorCode,
       description,
+      bodyDecoded,
       message: httpMessage(response.status, errorCode, description),
     };
   }
@@ -161,6 +171,7 @@ export async function requestServiceAccountToken(
       status: response.status,
       errorCode: null,
       description: "no access_token",
+      bodyDecoded,
       message: httpMessage(response.status, null, "no access_token"),
     };
   }
@@ -170,13 +181,14 @@ export async function requestServiceAccountToken(
 const cache = new Map<string, { accessToken: string; userId: string; expiresAt: number }>();
 
 /** Test hook — the cache is process-wide by design (one token per key+project per process). */
-export function resetServiceAccountTokenCache(): void {
+export function resetServiceAccountTokenCacheForTests(): void {
   cache.clear();
 }
 
 /**
  * The eval worker's and CLI's contract, preserved from `@noname/eval` (D6 moved the home, not the
- * shape): a project-scoped short-lived token, cached per `keyId:projectId` until 30 s before expiry,
+ * shape): a project-scoped short-lived token, cached per `keyId:projectId` until 30 s before the
+ * **token's own** expiry (`expires_in`), falling back to the requested TTL when the IdP omits it,
  * throwing a plain `Error` on failure. Both callers turn the message into their own exit path.
  */
 export async function createServiceAccountToken(options: {
@@ -205,10 +217,13 @@ export async function createServiceAccountToken(options: {
     );
   }
 
+  // Cache by the IdP's lifetime, not the requested one: a token that expires earlier than the
+  // assertion TTL must not be reused until the requested TTL passes.
+  const lifetimeSeconds = result.expiresIn > 0 ? result.expiresIn : ttl;
   cache.set(cacheKey, {
     accessToken: result.accessToken,
     userId: options.key.userId,
-    expiresAt: (now + ttl) * 1000,
+    expiresAt: (now + lifetimeSeconds) * 1000,
   });
   return { accessToken: result.accessToken, userId: options.key.userId };
 }

@@ -1,16 +1,9 @@
 {
+  "extends": "./tsconfig.json",
   "compilerOptions": {
-    "target": "ES2022",
-    "module": "ESNext",
-    "moduleResolution": "bundler",
     "lib": ["ES2022"],
-    "types": ["node"],
-    "strict": true,
-    "noUncheckedIndexedAccess": true,
-    "esModuleInterop": true,
-    "skipLibCheck": true,
-    "rootDir": "src",
-    "noEmit": true
+    "types": ["node"]
   },
-  "include": ["src/service-account.ts", "src/service-account.test.ts"]
+  "include": ["src/service-account.ts", "src/service-account.test.ts"],
+  "exclude": []
 }

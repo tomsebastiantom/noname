@@ -81,6 +81,14 @@ export async function serviceAccountToken(
   if (!result.ok) {
     // A 2xx without a token is a contract violation, not an IdP outage — keep the distinction.
     if (result.status >= 400) {
+      // The old in-kernel parser reported an undecodable error body; the shared request returns that
+      // signal instead of dropping it, so the metric keeps the same site label (SRV-C-05).
+      if (!result.bodyDecoded) {
+        noteSwallowed(
+          "platform.zitadel-error-body",
+          new Error(`non-JSON ZITADEL token error body (HTTP ${result.status})`),
+        );
+      }
       throw new ZitadelTokenError(
         `ZITADEL service-account token failed: ${result.message}`,
         result.status,

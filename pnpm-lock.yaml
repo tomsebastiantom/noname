@@ -24,6 +24,9 @@ importers:
       '@biomejs/biome':
         specifier: ^2.5.3
         version: 2.5.3
+      '@noname/auth':
+        specifier: workspace:*
+        version: link:packages/auth
       '@playwright/mcp':
         specifier: ^0.0.79
         version: 0.0.79
