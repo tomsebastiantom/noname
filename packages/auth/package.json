@@ -5,14 +5,16 @@
   "license": "Apache-2.0",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./service-account": "./src/service-account.ts"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json",
     "lint": "biome lint",
     "format": "biome format --write"
   },
   "devDependencies": {
+    "@types/node": "^26.0.0",
     "typescript": "^7.0.0"
   },
   "dependencies": {

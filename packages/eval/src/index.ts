@@ -36,9 +36,7 @@ export { CHECK_REGISTRY } from "./registry";
 export { computeRouteHashes, computeRouteHashesFromTree, loadRouteHashes } from "./route-hashes";
 export { deterministicSample } from "./sampling";
 export {
-  createServiceAccountToken,
   readTenantEvalKey,
-  type ServiceAccountKey,
   VaultSecretNotFoundError,
   vaultConfigFromEnv,
   writeTenantEvalKey,
@@ -197,7 +195,9 @@ export function computeChecksVersion(config?: AssertionConfig): string {
 }
 
 /**
- * Re-exported for the CLI: the CLI depends on this package (not on `@noname/auth`) and must sign the same
- * timestamped identity the API verifies.
+ * Re-exported for the CLI: the CLI must sign the same timestamped identity the API verifies. The
+ * signing rule is `@noname/auth`'s; this path stays because eval and the CLI already share the
+ * verification vocabulary. (The service-account token helper is no longer re-exported here — D6
+ * moved it to `@noname/auth/service-account`, which the job and the CLI import directly.)
  */
 export { signHmacIdentity } from "@noname/auth";

@@ -24,6 +24,7 @@
     "@noname/auth": "workspace:*",
     "@noname/browser-sdk": "workspace:*",
     "@noname/catalog": "workspace:*",
+    "@noname/collab": "workspace:*",
     "@noname/contracts": "workspace:*",
     "@noname/documents": "workspace:*",
     "@noname/extensions": "workspace:*",

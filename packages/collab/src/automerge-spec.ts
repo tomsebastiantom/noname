@@ -1,15 +1,41 @@
 import * as Automerge from "@automerge/automerge";
-import type { Spec } from "@json-render/core";
-import { specValueEqual } from "../lib/spec-equal";
+import { specValueEqual } from "./spec-equal";
+
+/**
+ * The one implementation of the layout-spec ⇄ Automerge protocol (D6).
+ *
+ * Both runtimes use it: the editor (`@noname/client`) receives and applies local edits inside
+ * `handle.change`, the collab room (`@noname/server`) re-imports Postgres specs into an Automerge
+ * handle. Two copies drifted — the server's used `JSON.stringify` equality and lacked the sync
+ * helpers, the client's lacked the assertion fallback — so the same edit could take a different
+ * merge path on each side of the wire. It lives in its own package because the dependency runs
+ * client → collab ← server; neither runtime may import the other.
+ *
+ * Parameters are `object` rather than `Record<string, unknown>` on purpose: a json-render `Spec` is
+ * an interface (no index signature), so a `Record` signature cannot accept it without a cast at
+ * every editor call site. `automergeDocToSpec<T>` returns the caller's own tree type.
+ */
 
 export type AutomergeSpecDoc = Record<string, unknown>;
 
-export function specToAutomergeDoc(spec: Spec): AutomergeSpecDoc {
+/** The only part of a spec tree this module reads or writes. */
+type SpecTreeLike = {
+  root?: unknown;
+  elements?: Record<string, { children?: string[] }>;
+};
+
+function treeOf(spec: object): SpecTreeLike {
+  return spec as SpecTreeLike;
+}
+
+export function specToAutomergeDoc(spec: object): AutomergeSpecDoc {
   return Automerge.from(JSON.parse(JSON.stringify(spec)) as AutomergeSpecDoc);
 }
 
-export function automergeDocToSpec(doc: AutomergeSpecDoc): Spec {
-  return JSON.parse(JSON.stringify(doc)) as Spec;
+export function automergeDocToSpec<T extends object = Record<string, unknown>>(
+  doc: AutomergeSpecDoc,
+): T {
+  return JSON.parse(JSON.stringify(doc)) as T;
 }
 
 export function applyAutomergeSyncMessage(
@@ -22,7 +48,7 @@ export function applyAutomergeSyncMessage(
   return { doc: nextDoc, syncState: replyState, reply };
 }
 
-export function pushLocalSpec(doc: AutomergeSpecDoc, next: Spec): AutomergeSpecDoc {
+export function pushLocalSpec(doc: AutomergeSpecDoc, next: object): AutomergeSpecDoc {
   return Automerge.merge(doc, Automerge.clone(specToAutomergeDoc(next)));
 }
 
@@ -77,11 +103,11 @@ export function reparentChildrenListOps(
 
 /** Pure cross-parent reparent — one child moved between parents, no add/remove. */
 export function detectCrossParentReparent(
-  prev: Spec,
-  next: Spec,
+  prev: object,
+  next: object,
 ): { elementId: string; fromParentId: string; toParentId: string; toIndex: number } | null {
-  const prevEls = prev.elements ?? {};
-  const nextEls = next.elements ?? {};
+  const prevEls = treeOf(prev).elements ?? {};
+  const nextEls = treeOf(next).elements ?? {};
   let fromParent: string | null = null;
   let toParent: string | null = null;
   let removedId: string | null = null;
@@ -125,11 +151,11 @@ export function detectCrossParentReparent(
 
 /** Pure reorder within one parent — same child ids, different order only. */
 export function detectSingleParentChildrenReorder(
-  prev: Spec,
-  next: Spec,
+  prev: object,
+  next: object,
 ): { parentId: string; nextOrder: string[] } | null {
-  const prevEls = prev.elements ?? {};
-  const nextEls = next.elements ?? {};
+  const prevEls = treeOf(prev).elements ?? {};
+  const nextEls = treeOf(next).elements ?? {};
   let changedParent: string | null = null;
 
   for (const id of new Set([...Object.keys(prevEls), ...Object.keys(nextEls)])) {
@@ -214,12 +240,18 @@ function applyElementDiffToDraft(
 }
 
 /** Scalar / structural spec diff via in-place draft mutation (for handle.change). */
-export function applySpecTreeDiffToDraft(draft: AutomergeSpecDoc, prev: Spec, next: Spec): void {
-  if (prev.root !== next.root) {
-    draft.root = next.root;
+export function applySpecTreeDiffToDraft(
+  draft: AutomergeSpecDoc,
+  prev: object,
+  next: object,
+): void {
+  const prevTree = treeOf(prev);
+  const nextTree = treeOf(next);
+  if (prevTree.root !== nextTree.root) {
+    draft.root = nextTree.root;
   }
-  const prevEls = (prev.elements ?? {}) as unknown as Record<string, Record<string, unknown>>;
-  const nextEls = (next.elements ?? {}) as unknown as Record<string, Record<string, unknown>>;
+  const prevEls = (prevTree.elements ?? {}) as unknown as Record<string, Record<string, unknown>>;
+  const nextEls = (nextTree.elements ?? {}) as unknown as Record<string, Record<string, unknown>>;
   if (!draft.elements) draft.elements = {};
   const draftEls = draft.elements as Record<string, Record<string, unknown>>;
 
@@ -239,8 +271,8 @@ export function applySpecTreeDiffToDraft(draft: AutomergeSpecDoc, prev: Spec, ne
 /** Apply a local editor spec edit inside handle.change (triggers automerge-repo peer sync). */
 export function applyLocalSpecToDraft(
   draft: AutomergeSpecDoc,
-  prev: Spec | null,
-  next: Spec,
+  prev: object | null,
+  next: object,
 ): void {
   if (prev === null) {
     const fresh = specToAutomergeDoc(next);
@@ -273,8 +305,8 @@ export function applyLocalSpecToDraft(
 
 export function pushLocalSpecChange(
   doc: AutomergeSpecDoc,
-  prev: Spec,
-  next: Spec,
+  prev: object,
+  next: object,
 ): AutomergeSpecDoc {
   const reorder = detectSingleParentChildrenReorder(prev, next);
   if (reorder) {
@@ -295,6 +327,25 @@ export function pushLocalSpecChange(
     });
   }
   return pushLocalSpec(doc, next);
+}
+
+function isAutomergeAssertionError(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err);
+  return message === "Assertion failed" || message.includes("Assertion failed");
+}
+
+/** Incremental apply with merge fallback when list CRDT ops assert (live collab drift). */
+export function safePushLocalSpecChange(
+  doc: AutomergeSpecDoc,
+  prev: object,
+  next: object,
+): AutomergeSpecDoc {
+  try {
+    return pushLocalSpecChange(doc, prev, next);
+  } catch (err) {
+    if (!isAutomergeAssertionError(err)) throw err;
+    return pushLocalSpec(doc, next);
+  }
 }
 
 export function initialAutomergeSyncMessage(

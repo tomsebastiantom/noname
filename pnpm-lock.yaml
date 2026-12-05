@@ -52,6 +52,9 @@ importers:
         specifier: workspace:*
         version: link:../signing
     devDependencies:
+      '@types/node':
+        specifier: ^26.0.0
+        version: 26.1.1
       typescript:
         specifier: ^7.0.0
         version: 7.0.2
@@ -96,6 +99,9 @@ importers:
 
   packages/cli:
     dependencies:
+      '@noname/auth':
+        specifier: workspace:*
+        version: link:../auth
       '@noname/eval':
         specifier: workspace:*
         version: link:../eval
@@ -157,6 +163,9 @@ importers:
       '@noname/catalog':
         specifier: workspace:*
         version: link:../catalog
+      '@noname/collab':
+        specifier: workspace:*
+        version: link:../collab
       '@noname/contracts':
         specifier: workspace:*
         version: link:../contracts
@@ -293,6 +302,19 @@ importers:
       tailwindcss:
         specifier: ^4.3.3
         version: 4.3.3
+      typescript:
+        specifier: ^7.0.0
+        version: 7.0.2
+
+  packages/collab:
+    dependencies:
+      '@automerge/automerge':
+        specifier: ^3.4.0
+        version: 3.4.0
+    devDependencies:
+      '@json-render/core':
+        specifier: ^0.20.0
+        version: 0.20.0(zod@4.4.3)
       typescript:
         specifier: ^7.0.0
         version: 7.0.2
@@ -503,6 +525,9 @@ importers:
       '@noname/catalog':
         specifier: workspace:*
         version: link:../catalog
+      '@noname/collab':
+        specifier: workspace:*
+        version: link:../collab
       '@noname/contracts':
         specifier: workspace:*
         version: link:../contracts

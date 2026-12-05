@@ -3,12 +3,12 @@ import { readFileSync } from "node:fs";
 // The repository root `.env` is the single source of truth for identity (written by `pnpm init:zitadel`).
 // Load it before anything reads process.env; dotenv never overrides values already in the environment.
 import "dotenv/config";
+import { createServiceAccountToken } from "@noname/auth/service-account";
 import type { AssertionConfig, CheckCache, CheckResult, EvalResult } from "@noname/eval";
 import {
   computeChecksVersion,
   createBrowserObserver,
   createHttpClient,
-  createServiceAccountToken,
   evaluate,
   isCacheableRun,
   loadRouteHashes,

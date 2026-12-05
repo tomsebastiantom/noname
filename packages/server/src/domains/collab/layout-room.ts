@@ -1,6 +1,12 @@
 import * as Automerge from "@automerge/automerge";
 import { type DocHandle, type PeerId, Repo } from "@automerge/automerge-repo/slim";
 import {
+  type AutomergeSpecDoc,
+  applyLocalSpecToDraft,
+  automergeDocToSpec,
+  specToAutomergeDoc,
+} from "@noname/collab";
+import {
   type CollabAgentTaskServerMessage,
   type CollabPeerPresence,
   type CollabPresenceClientMessage,
@@ -12,12 +18,6 @@ import type { LayoutDocumentService } from "../../kernel/documents/ports";
 import { NotFoundError, ValidationError } from "../../kernel/errors/domain-error";
 import { noteSwallowed } from "../../platform/swallowed";
 import { validateSpec } from "../documents";
-import {
-  type AutomergeSpecDoc,
-  applyLocalSpecToDraft,
-  automergeDocToSpec,
-  specToAutomergeDoc,
-} from "./automerge-spec";
 import { awaitCollabDocHandle } from "./await-collab-doc-handle";
 import type { CollabAutomergeChunkStore } from "./collab-automerge-chunk-store";
 import { onCollabRelayMessage, publishCollabRelay } from "./collab-redis-relay";

@@ -1,7 +1,7 @@
 import { generateKeyPairSync, verify } from "node:crypto";
+import { buildServiceAccountAssertion } from "@noname/auth/service-account";
 import { describe, expect, it, vi } from "vitest";
 import {
-  buildServiceAccountAssertion,
   exchangeDelegatedToken,
   type FetchLike,
   type ServiceAccountKey,

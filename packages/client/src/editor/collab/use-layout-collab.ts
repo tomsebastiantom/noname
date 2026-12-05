@@ -1,9 +1,9 @@
 import type { DocHandle } from "@automerge/automerge-repo/slim";
 import type { Spec } from "@json-render/core";
+import { type AutomergeSpecDoc, applyLocalSpecToDraft } from "@noname/collab";
+import { specValueEqual } from "@noname/collab/spec-equal";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { sessionUserId } from "../../auth/session";
-import { specValueEqual } from "../lib/spec-equal";
-import { type AutomergeSpecDoc, applyLocalSpecToDraft } from "./automerge-spec";
 import { awaitCollabDocHandle } from "./await-collab-doc-handle";
 import { layoutCollabWsUrl, mintLayoutCollabTicket } from "./collab-api";
 import { collabHumanDisplayName } from "./collab-display-name";
@@ -25,6 +25,8 @@ const POST_CONNECT_SYNC_MS = 400;
 
 function applySpecToHandle(handle: DocHandle<Spec>, prev: Spec | null, next: Spec): void {
   handle.change((draft) => {
+    // A json-render `Spec` is an interface, so it cannot be cast to the protocol's index-signature
+    // doc type directly; the protocol mutates the draft as JSON either way.
     applyLocalSpecToDraft(draft as unknown as AutomergeSpecDoc, prev, next);
   });
 }

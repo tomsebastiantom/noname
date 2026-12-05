@@ -33,12 +33,13 @@ export function createCollabDomain(deps: CollabDomainDeps) {
 }
 
 // Public surface of the collab domain (B3 step 1): agent sessions import these
-// from the domain barrel instead of reaching into collab internals.
+// from the domain barrel instead of reaching into collab internals. The protocol itself
+// is owned by `@noname/collab` (D6) and re-exported here so that surface stays stable.
 export {
   type AutomergeSpecDoc,
   applyLocalSpecToDraft,
   automergeDocToSpec,
-} from "./automerge-spec";
+} from "@noname/collab";
 export { awaitCollabDocHandle } from "./await-collab-doc-handle";
 export { mintCollabTicket } from "./collab-ticket";
 export { scheduleCollabTicketRefresh } from "./collab-ticket-refresh";

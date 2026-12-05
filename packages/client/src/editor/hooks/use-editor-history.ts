@@ -1,6 +1,6 @@
 import type { Spec } from "@json-render/core";
+import { specValueEqual } from "@noname/collab/spec-equal";
 import { useCallback, useRef, useState } from "react";
-import { specValueEqual } from "../lib/spec-equal";
 import { cloneSpec } from "../lib/spec-utils";
 import type { EditSelection, PendingBlockAdd } from "../lib/types";
 
