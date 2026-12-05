@@ -1,5 +1,6 @@
 import type { PermissionKey, PermissionName } from "@noname/auth";
 import { PERMISSIONS } from "@noname/auth";
+import { type McpToolDescriptor, mcpToolDescriptorSchema } from "@noname/contracts/mcp";
 import type { CapabilityContext } from "@noname/verticals";
 import { ConflictError, ValidationError } from "../../kernel/errors/domain-error";
 
@@ -26,6 +27,12 @@ export interface CapabilityPolicy {
 
 export interface CapabilityDefinition extends CapabilityPolicy {
   handler: CapabilityHandler;
+  /**
+   * The MCP presentation the capability declares (F3). Optional because most capabilities predate
+   * the MCP surface; the tool list still includes them with a generic object schema, so the
+   * catalogue is the registry, not this field.
+   */
+  tool?: McpToolDescriptor;
 }
 
 export type CapabilityRegistration = CapabilityHandler | CapabilityDefinition;
@@ -42,7 +49,13 @@ function normalizeRegistration(registration: CapabilityRegistration): Capability
     // Legacy handlers retain the old runtime policy until they opt into metadata.
     return { handler: registration, kind: "command", permission: PERMISSIONS.STOREFRONT_VIEW };
   }
-  return { ...registration };
+  // A malformed MCP descriptor is a boot error, not a request-time 500: the tool list is derived
+  // from this definition, so its shape is checked where every capability is registered.
+  const definition = { ...registration };
+  if (definition.tool !== undefined) {
+    definition.tool = mcpToolDescriptorSchema.parse(definition.tool);
+  }
+  return definition;
 }
 
 export interface CapabilityEntry {

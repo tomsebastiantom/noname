@@ -1,4 +1,5 @@
 import { PERMISSIONS, type PermissionKey, type PermissionName } from "@noname/auth";
+import type { McpToolDescriptor } from "@noname/contracts/mcp";
 
 /**
  * The canonical capability execution context (RFC-CLEANUP-001). `@noname/verticals` owns the
@@ -31,13 +32,23 @@ export interface CapabilityDescriptor {
   extension: string;
   publicAccess?: "publishable-key";
   authorize?: (input: unknown, context: CapabilityContext) => Promise<boolean>;
+  /**
+   * How the capability presents itself as an MCP tool (F3).
+   *
+   * The tool *name* is not here: it is the registry key, so the MCP surface can never offer a
+   * name that differs from the capability. `inputSchema` is generated from the same Zod object
+   * the handler parses (`toMcpInputSchema`), which is why the agent-facing schema and the runtime
+   * validation cannot drift. A capability that does not declare this is still exposed — with the
+   * generic object schema — but it loses the precise argument description.
+   */
+  tool?: McpToolDescriptor;
 }
 
 export function capabilityDescriptor(
   handler: CapabilityHandler,
   kind: CapabilityDescriptor["kind"],
   permission: PermissionName,
-  options: Pick<CapabilityDescriptor, "extension" | "publicAccess" | "authorize">,
+  options: Pick<CapabilityDescriptor, "extension" | "publicAccess" | "authorize" | "tool">,
 ): CapabilityDescriptor {
   return { handler, kind, permission, ...options };
 }

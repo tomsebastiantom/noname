@@ -33,4 +33,44 @@ describe("capability registry", () => {
 
     expect(registry.names()).toEqual(["commerce.checkout", "commerce.orders.search"]);
   });
+
+  /**
+   * F3: the MCP tool list is derived from the registry, so a capability's declared tool descriptor
+   * is validated where the capability is registered. A malformed schema is a boot failure instead
+   * of a 500 on the first `tools/list`.
+   */
+  it("rejects a malformed MCP tool descriptor at registration", () => {
+    expect(() =>
+      createCapabilityRegistry([
+        {
+          name: "commerce.orders.get",
+          registration: {
+            kind: "query",
+            handler,
+            tool: { inputSchema: { type: "array" } },
+          },
+        },
+      ]),
+    ).toThrow();
+  });
+
+  it("keeps a declared MCP tool descriptor on the definition", () => {
+    const registry = createCapabilityRegistry([
+      {
+        name: "commerce.orders.get",
+        registration: {
+          kind: "query",
+          handler,
+          tool: {
+            description: "Read one order.",
+            inputSchema: { type: "object", properties: { orderId: { type: "string" } } },
+          },
+        },
+      },
+    ]);
+    expect(registry.definition("commerce.orders.get")?.tool).toEqual({
+      description: "Read one order.",
+      inputSchema: { type: "object", properties: { orderId: { type: "string" } } },
+    });
+  });
 });

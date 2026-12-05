@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./edge": "./src/edge.ts",
+    "./mcp": "./src/mcp.ts",
     "./workflows": "./src/workflows.ts"
   },
   "scripts": {

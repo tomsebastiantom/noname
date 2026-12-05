@@ -2,6 +2,7 @@ type CallOperation = (orgId: string, operationId: string, input: unknown) => Pro
 
 import { describe, expect, it, vi } from "vitest";
 import {
+  COMMERCE_CAPABILITY_NAMES,
   createCommerceCapabilities,
   createCommerceContribution,
   createCommerceMachineGuards,
@@ -563,6 +564,45 @@ describe("commerce order capabilities", () => {
       permission: COMMERCE_PERMISSION_KEYS.ORDERS_MANAGE,
       extension: "commerce",
       authorize: expect.any(Function),
+    });
+  });
+
+  /**
+   * F3: the MCP tool surface reads the descriptor, not a separate catalogue. Each capability must
+   * publish an object-rooted input schema generated from the same Zod object its handler parses —
+   * so a renamed or re-bounded field reaches the agent-facing schema with no second edit.
+   */
+  it("publishes an MCP tool descriptor whose schema is the handler's own input schema", () => {
+    const contribution = createCommerceContribution({
+      machines: {
+        getInstance: async () => null,
+        transition: vi.fn(async () => null as never),
+        searchInstances: async () => ({ items: [], nextCursor: null }),
+      },
+      integrations: { call: async <T>() => ({}) as T },
+    });
+
+    for (const name of COMMERCE_CAPABILITY_NAMES) {
+      const tool = contribution.capabilities[name].tool;
+      expect(tool, `${name} has no MCP tool descriptor`).toBeDefined();
+      expect(tool?.inputSchema.type).toBe("object");
+      expect(tool?.description?.trim().length).toBeGreaterThan(0);
+    }
+
+    const orderSearch = contribution.capabilities["commerce.orders.search"].tool;
+    expect(orderSearch?.inputSchema).toMatchObject({
+      type: "object",
+      properties: {
+        limit: { type: "integer", minimum: 1, maximum: 50, default: 25 },
+        status: { type: "string" },
+      },
+    });
+    // The capability's own bound, not a hand-written copy: 50 is what `orderSearchInput` parses.
+    const cancel = contribution.capabilities["commerce.orders.cancel"].tool;
+    expect(cancel?.inputSchema).toMatchObject({
+      type: "object",
+      required: ["orderId", "expectedRevision", "reason"],
+      properties: { reason: { type: "string", minLength: 3, maxLength: 500 } },
     });
   });
 });
