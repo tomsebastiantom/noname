@@ -44,8 +44,11 @@
 
 ## In flight
 
-- **L10 `release-differential`** (`lane/L10`): E2 — four differential result shapes, the verdict (fails closed), the
-  run/read path, and promotion refusing on a failing differential.
+- **L10 returned** (`71fd0f74`, code `fb1fe0cc`, 212 tests): the four differential shapes + fail-closed verdict,
+  `POST/GET /api/releases/:id/differential` (E1 skip keys; executor only for unskipped gates; posted envelope suppresses
+  execution), evidence in the existing gate row (no second store; read-back re-derives), and a promotion gate wired
+  before the approval write on pointer/channel/server-selector (newer pass clears, newer block refuses, unverified never
+  launders). No wiring required. **Standards + Spec/DDD review running.**
 - **L11 returned** (`d26337ff`, 128 tests, migration 0054): per-section comments as a durable aggregate with derived
   carry-forward/orphaning, reviewer token writes (author derived, no resolve), resolve/reopen under `content:draft_write`;
   a derived decision trace (governing verdict, approve-vs-current fingerprint using the promote guard's own
