@@ -59,12 +59,15 @@ export async function saveRoutingPage(input: {
   layoutRef: string;
   contentRef?: string | null;
 }): Promise<void> {
-  await apiFetchVoid(pageRouteTable.upsertPage.path.replace(":pageKey", encodeURIComponent(input.pageKey)), {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      layoutRef: input.layoutRef,
-      contentRef: input.contentRef ?? "",
-    }),
-  });
+  await apiFetchVoid(
+    pageRouteTable.upsertPage.path.replace(":pageKey", encodeURIComponent(input.pageKey)),
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        layoutRef: input.layoutRef,
+        contentRef: input.contentRef ?? "",
+      }),
+    },
+  );
 }

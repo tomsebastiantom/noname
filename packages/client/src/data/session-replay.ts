@@ -1,5 +1,8 @@
-import { type ReplaySessionSummary, replaySessionsSchema } from "@noname/contracts";
-import { analyticsReplayRouteTable } from "@noname/contracts";
+import {
+  analyticsReplayRouteTable,
+  type ReplaySessionSummary,
+  replaySessionsSchema,
+} from "@noname/contracts";
 import { apiFetchDataParsed, apiFetchOptional } from "../lib/api";
 
 export type { ReplaySessionSummary };
