@@ -87,6 +87,9 @@ describe("qrMatrix", () => {
       `https://example.test/f/${"a".repeat(120)}`,
       // 213 bytes: version 9, still two blocks, near the top of the range the encoder carries.
       `https://example.test/f/${"b".repeat(192)}`,
+      // Exactly the cap: version 10 is the one version whose blocks are unequal (two short, two long), so this is
+      // the only payload that exercises the interleave's padding skip.
+      "c".repeat(MAX_QR_BYTES),
     ]) {
       expect(decodeQr(text)).toBe(text);
     }

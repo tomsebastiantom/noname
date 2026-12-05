@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { handleDomainError } from "../../../kernel/errors/error-handler";
 
 /**
  * Route wiring for the forms admin API.
@@ -7,6 +8,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * Authorization itself is covered by the guards' own tests; here `requireHumanPermission` is stubbed to an
  * authenticated operator so these tests stay about the surface the panel calls: shapes, status codes, and which
  * org/target each handler receives.
+ *
+ * The app is built with the **production error mapping** (`handleDomainError`): a bare `ZodError` escaping a handler
+ * used to become a 500 while the walk claimed 400, and a test harness that smooths every failure into 400 hides
+ * exactly that. Unknown errors fall through to 500 here, so "400" means a DomainError was raised.
  */
 vi.mock("../../../kernel/auth/http/guards", () => ({
   requireHumanPermission: async () => ({ userId: "user-1", orgId: "org-1" }),
@@ -68,7 +73,8 @@ function createApp(overrides: Record<string, unknown> = {}) {
     readExportPresets: vi.fn(async () => [
       { key: "contacts", name: "Contacts", columns: "contact" },
     ]),
-    saveExportPresets: vi.fn(async (_orgId: string, _formId: string, presets: unknown) => presets),
+    saveExportPreset: vi.fn(async (_orgId: string, _formId: string, preset: unknown) => [preset]),
+    deleteExportPreset: vi.fn(async () => []),
     ...overrides,
   };
   const submissions = {
@@ -97,7 +103,8 @@ function createApp(overrides: Record<string, unknown> = {}) {
     })),
   };
   const app = new Hono();
-  app.onError((_error, c) => c.json({ error: "failed" }, 400));
+  // The production mapping: a DomainError keeps its status; anything else (a raw ZodError, a bug) is a 500.
+  app.onError((error, c) => handleDomainError(error, c) ?? c.json({ error: "internal" }, 500));
   app.use("*", async (c, next) => {
     c.set("orgId", "org-1");
     await next();
@@ -338,47 +345,122 @@ describe("forms admin routes", () => {
     expect(res.headers.get("content-disposition")).toContain("-contacts.csv");
   });
 
+  it("refuses a present-but-empty status list instead of exporting every status", async () => {
+    // The bypass this pins: `?columns=contact&statuses=,` used to arrive as `[]`, which the adapter read as "no
+    // clause" = every status — so partial and spam rows entered a contacts CSV with HTTP 200.
+    for (const query of ["statuses=", "statuses=,", "statuses=,%20,"]) {
+      const res = await harness.app.request(`/${FORM_ID}/submissions.csv?columns=contact&${query}`);
+      expect(res.status).toBe(400);
+    }
+    expect(harness.submissions.exportCsv).not.toHaveBeenCalled();
+  });
+
+  it("refuses `deleted` as an export status, because it is a tombstone rather than an export", async () => {
+    const res = await harness.app.request(`/${FORM_ID}/submissions.csv?statuses=deleted`);
+    expect(res.status).toBe(400);
+    expect(harness.submissions.exportCsv).not.toHaveBeenCalled();
+  });
+
+  it("answers 400, not 500, for every malformed export query", async () => {
+    // These were raw `ZodError`s escaping the handler → 500 while the walk claimed 400.
+    for (const query of [
+      "columns=x",
+      "from=not-a-date",
+      "to=yesterday",
+      "lastDays=0",
+      "limit=0",
+      "preset=",
+    ]) {
+      const res = await harness.app.request(`/${FORM_ID}/submissions.csv?${query}`);
+      expect(res.status, query).toBe(400);
+    }
+    expect(harness.submissions.exportCsv).not.toHaveBeenCalled();
+  });
+
   it("refuses an unknown status in an export query instead of quietly exporting something else", async () => {
     const res = await harness.app.request(`/${FORM_ID}/submissions.csv?statuses=everything`);
     expect(res.status).toBe(400);
     expect(harness.submissions.exportCsv).not.toHaveBeenCalled();
   });
 
-  it("lists and saves export presets through the contract's own schema", async () => {
+  it("lists export presets through the contract's own schema", async () => {
     const listed = await harness.app.request(`/${FORM_ID}/export-presets`);
     expect(listed.status).toBe(200);
     expect(((await listed.json()) as { data: { presets: unknown[] } }).data.presets).toHaveLength(
       1,
     );
+  });
 
-    const saved = await harness.app.request(`/${FORM_ID}/export-presets`, {
+  it("upserts one preset by key, never replacing the list the client does not have", async () => {
+    const saved = await harness.app.request(`/${FORM_ID}/export-presets/leads`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        presets: [
-          { key: "leads", name: "Leads", columns: "contact" },
-          // `lastDays` with `from` is incoherent; the contract refuses it at the boundary as well as in the service.
-          { key: "broken", name: "Broken", columns: "all", range: { lastDays: 7 } },
-        ],
+        key: "leads",
+        name: "Leads",
+        columns: "contact",
+        statuses: ["submitted", "paid"],
+        range: { lastDays: 30 },
       }),
     });
     expect(saved.status).toBe(200);
-    expect(harness.forms.saveExportPresets).toHaveBeenCalledWith(
+    expect(harness.forms.saveExportPreset).toHaveBeenCalledWith(
       "org-1",
       FORM_ID,
-      expect.arrayContaining([expect.objectContaining({ key: "leads", columns: "contact" })]),
+      expect.objectContaining({ key: "leads", columns: "contact", range: { lastDays: 30 } }),
     );
-
-    const invalid = await harness.app.request(`/${FORM_ID}/export-presets`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ presets: [{ key: "Bad Key", name: "", columns: "all" }] }),
-    });
-    expect(invalid.status).toBe(400);
   });
 
-  it("returns distribution entry points for a published form, from the request's own origin", async () => {
-    const res = await harness.app.request(`/${FORM_ID}/distribution`);
+  it("refuses a preset body whose key does not match the path", async () => {
+    const res = await harness.app.request(`/${FORM_ID}/export-presets/leads`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ key: "other", name: "Other", columns: "all" }),
+    });
+    expect(res.status).toBe(400);
+    expect(harness.forms.saveExportPreset).not.toHaveBeenCalled();
+  });
+
+  it("refuses an invalid preset at the boundary, including an incoherent date window", async () => {
+    const badKey = await harness.app.request(`/${FORM_ID}/export-presets/x`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ key: "x", name: "", columns: "all" }),
+    });
+    expect(badKey.status).toBe(400);
+
+    // The contract's range rule is the same one the storage validator enforces: one question, one answer.
+    const both = await harness.app.request(`/${FORM_ID}/export-presets/both`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        key: "both",
+        name: "Both",
+        columns: "all",
+        range: { lastDays: 7, from: "2026-01-01T00:00:00.000Z" },
+      }),
+    });
+    expect(both.status).toBe(400);
+    expect(harness.forms.saveExportPreset).not.toHaveBeenCalled();
+  });
+
+  it("deletes one preset", async () => {
+    const res = await harness.app.request(`/${FORM_ID}/export-presets/month`, {
+      method: "DELETE",
+    });
+    expect(res.status).toBe(200);
+    expect(harness.forms.deleteExportPreset).toHaveBeenCalledWith("org-1", FORM_ID, "month");
+  });
+
+  it("composes share links from the public origin the edge forwarded, not the internal URL", async () => {
+    // P1: behind the edge `new URL(c.req.url).origin` is `http://api:3100`, so every link and QR pointed at a host no
+    // visitor can reach; a dev stack that bypasses the edge hid it.
+    const res = await harness.app.request(`/${FORM_ID}/distribution`, {
+      headers: {
+        "x-forwarded-host": "yogastore.example",
+        "x-forwarded-proto": "https",
+      },
+    });
     expect(res.status).toBe(200);
     const body = (await res.json()) as {
       data: {
@@ -387,14 +469,37 @@ describe("forms admin routes", () => {
         embed: { url: string };
         popup: { url: string };
         iframeSnippet: string;
+        popupSnippet: string;
+        qr: { canonical: string; embed: string; popup: string };
       };
     };
     expect(body.data.revision).toBe(2);
+    expect(body.data.canonical.url).toBe("https://yogastore.example/f/spring-intake");
     expect(body.data.canonical.path).toBe("/f/spring-intake");
-    expect(body.data.canonical.url).toMatch(/^https?:\/\/[^/]+\/f\/spring-intake$/);
-    expect(body.data.embed.url).toContain("mode=embed");
-    expect(body.data.popup.url).toContain("mode=popup");
-    expect(body.data.iframeSnippet).toContain("referrerpolicy");
+    expect(body.data.embed.url).toBe("https://yogastore.example/f/spring-intake?mode=embed");
+    expect(body.data.popup.url).toBe("https://yogastore.example/f/spring-intake?mode=popup");
+    // The QR and the snippets all point at the same public origin.
+    expect(body.data.qr.canonical).toMatch(/^https:\/\/yogastore\.example\/api\/forms\//);
+    expect(body.data.iframeSnippet).toContain(
+      'src="https://yogastore.example/f/spring-intake?mode=embed"',
+    );
+    expect(body.data.iframeSnippet).toContain('data-origin="https://yogastore.example"');
+    // The snippet ships the receiver, or the framed success redirect is a message nobody reads.
+    expect(body.data.iframeSnippet).toContain("noname.form.redirect");
+    expect(body.data.iframeSnippet).toContain("e.source!==f.contentWindow");
+    expect(body.data.popupSnippet).toContain("window.open('https://yogastore.example/f/");
+  });
+
+  it("takes the first value of a multi-hop forwarded header", async () => {
+    const res = await harness.app.request(`/${FORM_ID}/distribution`, {
+      headers: {
+        "x-forwarded-host": "yogastore.example, proxy.internal",
+        "x-forwarded-proto": "https, http",
+      },
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { data: { canonical: { url: string } } };
+    expect(body.data.canonical.url).toBe("https://yogastore.example/f/spring-intake");
   });
 
   it("refuses a share link for a form that was never published", async () => {
@@ -404,6 +509,17 @@ describe("forms admin routes", () => {
     const body = (await res.json()) as { code: string; error: string };
     expect(body.code).toBe("FORM_NOT_PUBLISHED");
     expect(body.error).toContain("never been published");
+  });
+
+  it("answers 410 for an archived form, not `never published`", async () => {
+    const archived = createApp({
+      get: vi.fn(async () => ({ ...form, status: "archived", revision: 2 })),
+    });
+    const res = await archived.app.request(`/${FORM_ID}/distribution`);
+    expect(res.status).toBe(410);
+    const body = (await res.json()) as { code: string; error: string };
+    expect(body.code).toBe("FORM_ARCHIVED");
+    expect(body.error).toContain("archived");
   });
 
   it("renders the QR as a locked-down SVG image", async () => {
@@ -417,7 +533,7 @@ describe("forms admin routes", () => {
     expect(svg).toContain("<path d=");
   });
 
-  it("refuses an unknown QR target", async () => {
+  it("refuses an unknown QR target with 400", async () => {
     const res = await harness.app.request(`/${FORM_ID}/distribution/qr.svg?target=poster`);
     expect(res.status).toBe(400);
   });

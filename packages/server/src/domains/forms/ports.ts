@@ -98,12 +98,19 @@ export interface FormsService {
    * it — so saving one is not a new form version and a respondent never sees it.
    */
   readExportPresets(orgId: string, formId: string): Promise<FormExportPreset[]>;
-  /** Validates and replaces the list. Returns what was stored, so the admin renders the server's copy. */
-  saveExportPresets(
+  /**
+   * **Upserts one preset by key** and returns the resulting list.
+   *
+   * Upsert, not "replace the list": the admin's copy of the list can be stale (a failed load, another tab), and a save
+   * that replaces the list silently deletes presets the operator never saw. Deleting is its own operation.
+   */
+  saveExportPreset(
     orgId: string,
     formId: string,
-    presets: FormExportPreset[],
+    preset: FormExportPreset,
   ): Promise<FormExportPreset[]>;
+  /** Removes one preset by key (idempotent) and returns the resulting list. */
+  deleteExportPreset(orgId: string, formId: string, key: string): Promise<FormExportPreset[]>;
 }
 
 // ---------------------------------------------------------------------------
@@ -232,11 +239,15 @@ export interface SubmissionCounts {
 /**
  * The server-side half of an export preset: which rows the CSV contains.
  *
- * Applied in the query, never by filtering the fetched page in the service — a filter that runs after the row cap
- * would report "not truncated" while dropping rows the operator asked for (the export rules' exact defect).
+ * The status list has three distinct meanings on purpose, because the difference is what leaked rows: **omitted** is
+ * the legacy "every row" read the reports export uses, **non-empty** is an explicit selection, and **`[]` matches
+ * nothing** — an empty list must never be read as "no clause", which is the same thing as "all". A caller that really
+ * wants every row says `allStatuses: true`.
  */
 export interface ExportRowFilters {
-  /** Empty means "every status" — used by the legacy no-preset export. */
+  /** Every status, explicitly. Only the legacy/reporting read uses this. */
+  allStatuses?: boolean;
+  /** The statuses to include; `[]` includes none. */
   statuses?: SubmissionStatus[];
   /** Inclusive lower bound on `created_at`. */
   from?: Date;

@@ -1,10 +1,15 @@
 import { PERMISSIONS } from "@noname/auth";
-import { formDistributionSchema, formExportPresetListSchema } from "@noname/contracts";
+import {
+  formDistributionSchema,
+  formExportPresetListSchema,
+  formExportPresetSchema,
+  formExportStatusSchema,
+  formSubmissionStatusSchema,
+} from "@noname/contracts";
 import type {
   FormComputedValue,
   FormConditionNode,
   FormEnding,
-  FormExportPreset,
   FormField,
   FormLogicTestCase,
   FormStep,
@@ -13,13 +18,15 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { ValidationError } from "../../../kernel/errors/domain-error";
 import { created, notFound, ok } from "../../../kernel/http/respond";
+import { publicOrigin } from "../../../platform/http/request-origin";
 import { getOrgId } from "../../../platform/org";
-import { parseBody } from "../../../platform/parse-body";
+import { parseBody, parseQuery } from "../../../platform/parse-body";
 import { requireHumanPermission } from "../../auth/http/middleware";
 import { formDistribution } from "../distribution";
 import type { CreateFormInput, FormsService, SubmissionStatus, UpdateFormInput } from "../ports";
 import { qrSvg } from "../qr";
 import type { FormSubmissionsService } from "../submissions.service";
+import { iframeSnippet, popupSnippet } from "./snippets";
 
 const formFieldSchema = z.object({
   key: z
@@ -146,17 +153,9 @@ const formWriteSchema = z.object({
     .optional(),
 });
 
-const submissionStatusSchema = z.enum([
-  "submitted",
-  "partial",
-  "spam",
-  "deleted",
-  "awaiting_payment",
-  "paid",
-]);
-
 const submissionQuerySchema = z.object({
-  status: submissionStatusSchema.optional(),
+  // The contract's own status enum: one vocabulary, so the list filter cannot accept a value the counts do not have.
+  status: formSubmissionStatusSchema.optional(),
   before: z.string().datetime().optional(),
   limit: z.coerce.number().int().min(1).max(200).optional(),
 });
@@ -168,7 +167,7 @@ const submissionQuerySchema = z.object({
 const exportQuerySchema = z.object({
   preset: z.string().min(1).max(48).optional(),
   columns: z.enum(["all", "contact"]).optional(),
-  /** Comma-separated lifecycle statuses; omitted means the completed set. */
+  /** Comma-separated lifecycle statuses; omitted means the default response set. */
   statuses: z.string().max(200).optional(),
   from: z.string().datetime().optional(),
   to: z.string().datetime().optional(),
@@ -312,11 +311,14 @@ export function createFormsRoutes(forms: FormsService, submissions: FormSubmissi
   routes.get("/:formId/submissions", async (c) => {
     const auth = await requireHumanPermission(c, PERMISSIONS.CONTENT_DRAFT_WRITE);
     if (auth instanceof Response) return auth;
-    const query = submissionQuerySchema.parse({
-      status: c.req.query("status") ?? undefined,
-      before: c.req.query("before") ?? undefined,
-      limit: c.req.query("limit") ?? undefined,
-    });
+    const query = parseQuery(
+      submissionQuerySchema.safeParse({
+        status: c.req.query("status") ?? undefined,
+        before: c.req.query("before") ?? undefined,
+        limit: c.req.query("limit") ?? undefined,
+      }),
+      "submissions query",
+    );
     const orgId = getOrgId(c);
     if (!orgId) return c.json({ error: "org required" }, 400);
     const page = await submissions.list(orgId, {
@@ -336,29 +338,46 @@ export function createFormsRoutes(forms: FormsService, submissions: FormSubmissi
     const formId = c.req.param("formId");
     // The query is parsed, not read: a typo in `columns` or an unknown status must be a named refusal, never a
     // silently different file (an operator downloads a CSV expecting one thing and reads another).
-    const query = exportQuerySchema.parse({
-      preset: c.req.query("preset") ?? undefined,
-      columns: c.req.query("columns") ?? undefined,
-      statuses: c.req.query("statuses") ?? undefined,
-      from: c.req.query("from") ?? undefined,
-      to: c.req.query("to") ?? undefined,
-      lastDays: c.req.query("lastDays") ?? undefined,
-      limit: c.req.query("limit") ?? undefined,
-    });
-    const statuses: SubmissionStatus[] | undefined = query.statuses
-      ?.split(",")
-      .map((value) => value.trim())
-      .filter(Boolean)
-      .map((value) => {
-        const parsed = submissionStatusSchema.safeParse(value);
-        if (!parsed.success) {
-          throw new ValidationError(
-            "statuses",
-            `unsupported status '${value}' — use submitted, partial, spam, awaiting_payment or paid`,
-          );
-        }
-        return parsed.data as SubmissionStatus;
-      });
+    const query = parseQuery(
+      exportQuerySchema.safeParse({
+        preset: c.req.query("preset") ?? undefined,
+        columns: c.req.query("columns") ?? undefined,
+        statuses: c.req.query("statuses") ?? undefined,
+        from: c.req.query("from") ?? undefined,
+        to: c.req.query("to") ?? undefined,
+        lastDays: c.req.query("lastDays") ?? undefined,
+        limit: c.req.query("limit") ?? undefined,
+      }),
+      "export query",
+    );
+    // A present-but-empty `statuses` (`?statuses=` or `?statuses=,`) is a malformed request, not "no filter": letting
+    // it through made an empty list mean *every* status downstream, which leaked partials and spam into a contacts
+    // export that says it excludes them.
+    const statuses: SubmissionStatus[] | undefined =
+      query.statuses === undefined
+        ? undefined
+        : (() => {
+            const parsed = query.statuses
+              .split(",")
+              .map((value) => value.trim())
+              .filter(Boolean);
+            if (parsed.length === 0) {
+              throw new ValidationError(
+                "statuses",
+                "statuses must name at least one status, or be omitted for the completed set",
+              );
+            }
+            return parsed.map((value) => {
+              const status = formExportStatusSchema.safeParse(value);
+              if (!status.success) {
+                throw new ValidationError(
+                  "statuses",
+                  `unsupported status '${value}' — use submitted, partial, spam, awaiting_payment or paid`,
+                );
+              }
+              return status.data as SubmissionStatus;
+            });
+          })();
     const result = await submissions.exportCsv(orgId, formId, {
       ...(query.preset ? { preset: query.preset } : {}),
       ...(query.columns ? { columns: query.columns } : {}),
@@ -380,7 +399,8 @@ export function createFormsRoutes(forms: FormsService, submissions: FormSubmissi
       );
     }
     // The preset name travels in the filename: two exports of the same form must be distinguishable on disk.
-    const suffix = result.preset ? `-${result.preset}` : "";
+    // The key is validated by the storage gate, but a filename is not the place to trust that: strip to the safe set.
+    const suffix = result.preset ? `-${result.preset.replace(/[^a-z0-9_-]/g, "")}` : "";
     return c.body(result.csv, 200, {
       "Content-Type": "text/csv; charset=utf-8",
       "Content-Disposition": `attachment; filename="form-${formId}${suffix}.csv"`,
@@ -398,21 +418,33 @@ export function createFormsRoutes(forms: FormsService, submissions: FormSubmissi
     return ok(c, formExportPresetListSchema.parse({ presets }));
   });
 
-  routes.put("/:formId/export-presets", async (c) => {
+  routes.put("/:formId/export-presets/:key", async (c) => {
     const auth = await requireHumanPermission(c, PERMISSIONS.CONTENT_DRAFT_WRITE);
     if (auth instanceof Response) return auth;
     const orgId = getOrgId(c);
     if (!orgId) return c.json({ error: "org required" }, 400);
     // The wire schema is the contract's own preset schema: a second validator here is how the shape the panel sends
     // and the shape the service stores drift apart.
-    const body = parseBody(
-      z.object({ presets: formExportPresetListSchema.shape.presets }).safeParse(await c.req.json()),
-      "export presets",
-    );
-    const presets = await forms.saveExportPresets(
+    const body = parseBody(formExportPresetSchema.safeParse(await c.req.json()), "export preset");
+    const key = c.req.param("key");
+    if (body.key !== key) {
+      // The URL names the resource; a body that renames it would upsert one key while the operator thought it was
+      // editing another.
+      throw new ValidationError("key", "the preset key in the body must match the key in the path");
+    }
+    const presets = await forms.saveExportPreset(orgId, c.req.param("formId"), body);
+    return ok(c, formExportPresetListSchema.parse({ presets }));
+  });
+
+  routes.delete("/:formId/export-presets/:key", async (c) => {
+    const auth = await requireHumanPermission(c, PERMISSIONS.CONTENT_DRAFT_WRITE);
+    if (auth instanceof Response) return auth;
+    const orgId = getOrgId(c);
+    if (!orgId) return c.json({ error: "org required" }, 400);
+    const presets = await forms.deleteExportPreset(
       orgId,
       c.req.param("formId"),
-      body.presets as FormExportPreset[],
+      c.req.param("key"),
     );
     return ok(c, formExportPresetListSchema.parse({ presets }));
   });
@@ -421,7 +453,9 @@ export function createFormsRoutes(forms: FormsService, submissions: FormSubmissi
 
   /**
    * A share link must point at something a stranger can open: a draft has no published revision, so its URL would
-   * render the "unavailable" state. Refused by name rather than shipped as a broken link.
+   * render the "unavailable" state, and an archived form has one but is closed on purpose (RFC-FORM-003 §5.3 —
+   * `archived` is the "manual pause", answered 410 rather than "never published"). Refused by name, never shipped as a
+   * broken link.
    */
   async function publishedForSharing(
     context: Parameters<typeof requireHumanPermission>[0],
@@ -441,6 +475,18 @@ export function createFormsRoutes(forms: FormsService, submissions: FormSubmissi
     if (!orgId) return { refusal: context.json({ error: "org required" }, 400) };
     const form = await forms.get(orgId, formId);
     if (!form) return { refusal: notFound(context) };
+    if (form.status === "archived") {
+      return {
+        refusal: context.json(
+          {
+            error:
+              "this form is archived — its published revision is closed, so a share link would 410",
+            code: "FORM_ARCHIVED",
+          },
+          410,
+        ),
+      };
+    }
     const published = await forms.resolvePublished(orgId, formId);
     if (!published) {
       return {
@@ -459,7 +505,9 @@ export function createFormsRoutes(forms: FormsService, submissions: FormSubmissi
       formId,
       slug: published.form.slug,
       revision: published.form.revision,
-      origin: new URL(context.req.url).origin,
+      // The **public** origin: behind the edge `new URL(c.req.url).origin` is the internal address, so every share
+      // link, embed URL and QR payload would point at a host no visitor can reach.
+      origin: publicOrigin(context),
     };
   }
 
@@ -468,16 +516,28 @@ export function createFormsRoutes(forms: FormsService, submissions: FormSubmissi
     if (auth instanceof Response) return auth;
     const resolved = await publishedForSharing(c, c.req.param("formId"));
     if (resolved.refusal) return resolved.refusal;
+    const links = formDistribution({
+      formId: resolved.formId,
+      slug: resolved.slug,
+      revision: resolved.revision,
+      origin: resolved.origin,
+    });
+    // The domain composes links; the HTTP layer composes the markup that carries them.
     return ok(
       c,
-      formDistributionSchema.parse(
-        formDistribution({
-          formId: resolved.formId,
-          slug: resolved.slug,
-          revision: resolved.revision,
-          origin: resolved.origin,
+      formDistributionSchema.parse({
+        ...links,
+        iframeSnippet: iframeSnippet({
+          url: links.embed.url,
+          origin: links.origin,
+          formId: links.formId,
         }),
-      ),
+        popupSnippet: popupSnippet({
+          url: links.popup.url,
+          origin: links.origin,
+          formId: links.formId,
+        }),
+      }),
     );
   });
 
@@ -486,8 +546,11 @@ export function createFormsRoutes(forms: FormsService, submissions: FormSubmissi
     if (auth instanceof Response) return auth;
     const resolved = await publishedForSharing(c, c.req.param("formId"));
     if (resolved.refusal) return resolved.refusal;
-    const target = qrTargetSchema.parse(c.req.query("target") ?? "canonical");
-    const distribution = formDistribution({
+    const target = parseQuery(
+      qrTargetSchema.safeParse(c.req.query("target") ?? "canonical"),
+      "qr target",
+    );
+    const links = formDistribution({
       formId: resolved.formId,
       slug: resolved.slug,
       revision: resolved.revision,
@@ -495,16 +558,16 @@ export function createFormsRoutes(forms: FormsService, submissions: FormSubmissi
     });
     const url =
       target === "embed"
-        ? distribution.embed.url
+        ? links.embed.url
         : target === "popup"
-          ? distribution.popup.url
-          : distribution.canonical.url;
+          ? links.popup.url
+          : links.canonical.url;
     return c.body(qrSvg(url), 200, {
       "Content-Type": "image/svg+xml; charset=utf-8",
       // A QR is a snapshot of one slug: caching it past a slug change would keep an old code alive. The SVG carries
       // no script, and `default-src 'none'` makes that a property of the response rather than of the generator.
       "Cache-Control": "no-store",
-      "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'",
+      "Content-Security-Policy": "default-src 'none'",
       "X-Content-Type-Options": "nosniff",
     });
   });

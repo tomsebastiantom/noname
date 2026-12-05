@@ -23,6 +23,8 @@ import { partialNoticeText } from "./forms/capture-model";
 import {
   canCloseWindow,
   formPresentationFromSearch,
+  hostOriginFromReferrer,
+  type NavigationContext,
   paymentNavigation,
   successNavigation,
 } from "./forms/distribution-model";
@@ -106,6 +108,23 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
     [],
   );
 
+  /**
+   * Whether this document is inside a frame, and the only origin it may post to.
+   *
+   * `framed` is the real question the redirect logic asks — a popup opened with `window.open` is top-level even though
+   * its mode says "popup". `document.referrer` gives the embedding page's origin because our iframe snippet sets
+   * `referrerpolicy="strict-origin-when-cross-origin"`; when it is absent, nothing is posted and the success screen is
+   * the fallback, because posting with `"*"` would hand the tenant's redirect URL to any framer.
+   */
+  const navigationContext = useMemo<NavigationContext>(
+    () => ({
+      framed: typeof window !== "undefined" && window.parent !== window,
+      hostOrigin:
+        typeof document === "undefined" ? null : hostOriginFromReferrer(document.referrer),
+    }),
+    [],
+  );
+
   useMountAction(
     "loadPublicForm",
     useMemo(() => ({ slug }), [slug]),
@@ -176,27 +195,34 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
 
   useEffect(() => {
     if (!redirectTo || typeof window === "undefined") return;
-    const navigation = successNavigation(presentation, redirectTo);
+    // The definition restricts a redirect to a same-origin path; a framed form's host is a different origin, so the
+    // message carries the absolute URL (the iframe's own origin is the tenant's).
+    const absolute = new URL(redirectTo, window.location.origin).href;
+    const navigation = successNavigation(absolute, navigationContext);
     if (navigation.kind === "assign") {
       window.location.assign(navigation.url);
       return;
     }
-    // Embedded: the iframe must not navigate itself to the tenant's thank-you page inside the host's page. The
-    // operator's snippet listens for this message; the visible success screen below is the fallback when it does not.
-    window.parent?.postMessage(navigation.message, "*");
-  }, [redirectTo, presentation]);
+    if (navigation.kind === "post-message") {
+      // Framed: the host page navigates itself (its snippet ships the listener). The target origin is the host's own,
+      // never `"*"`.
+      window.parent?.postMessage(navigation.message, navigation.targetOrigin);
+    }
+    // `none`: framed with no known host origin — the visible success screen is what the visitor gets, which is
+    // honest; posting into the dark or to `"*"` would not be.
+  }, [redirectTo, navigationContext]);
 
   // The provider's page, after the submit created (or found) the checkout. Same rule as the ending redirect: the URL
   // came from the server, so it is followed; a blocked navigation still shows the link above.
   useEffect(() => {
     if (!payAt || typeof window === "undefined") return;
-    if (paymentNavigation(presentation) === "open-tab") {
-      // Checkout pages refuse to be framed, so an embedded form opens the provider outside the iframe.
+    if (paymentNavigation(navigationContext) === "open-tab") {
+      // Checkout pages refuse to be framed, so a framed form opens the provider outside the frame.
       window.open(payAt, "_blank", "noopener,noreferrer");
       return;
     }
     window.location.assign(payAt);
-  }, [payAt, presentation]);
+  }, [payAt, navigationContext]);
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -363,6 +389,7 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
       onSubmit={(event) => void onSubmit(event)}
       noValidate
       data-form-slug={slug}
+      data-form-mode={presentation.mode}
     >
       {definition.title ? <h2 className="text-lg font-semibold">{definition.title}</h2> : null}
       {definition.description ? (

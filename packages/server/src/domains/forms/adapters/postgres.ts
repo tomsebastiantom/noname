@@ -279,9 +279,16 @@ export function createPostgresFormSubmissionsRepository(db: Database): FormSubmi
         isNull(formSubmissions.deletedAt),
       ];
       // The preset's filter is applied here, before the cap: the caller must never receive "not truncated" for a
-      // read that dropped the rows it was asked for.
-      if (filters.statuses && filters.statuses.length > 0) {
+      // read that dropped the rows it was asked for. An **empty** list matches nothing — "no clause" would silently
+      // mean "every status", which is how a contacts export leaked partials and spam.
+      if (filters.allStatuses === true) {
+        // every status: no clause
+      } else if (filters.statuses === undefined) {
+        // legacy callers that pass no filter at all keep the old "every row" read (the reports export)
+      } else if (filters.statuses.length > 0) {
         clauses.push(inArray(formSubmissions.status, filters.statuses));
+      } else {
+        clauses.push(sql`false`);
       }
       if (filters.from) clauses.push(gte(formSubmissions.createdAt, filters.from));
       if (filters.to) clauses.push(lt(formSubmissions.createdAt, filters.to));

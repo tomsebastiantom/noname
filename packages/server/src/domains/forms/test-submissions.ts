@@ -133,12 +133,11 @@ export function memorySubmissions(): FormSubmissionsRepository & { rows: Submiss
     async exportRows(orgId, formId, limit, filters = {}) {
       return rows
         .filter((row) => row.orgId === orgId && row.formId === formId && row.deletedAt === null)
-        .filter(
-          (row) =>
-            !filters.statuses ||
-            filters.statuses.length === 0 ||
-            filters.statuses.includes(row.status),
-        )
+        .filter((row) => {
+          // Mirrors the SQL: an empty list matches nothing; omitting it keeps the legacy "every row" read.
+          if (filters.allStatuses === true || filters.statuses === undefined) return true;
+          return filters.statuses.length > 0 && filters.statuses.includes(row.status);
+        })
         .filter((row) => !filters.from || row.createdAt >= filters.from)
         .filter((row) => !filters.to || row.createdAt < filters.to)
         .slice(0, limit);

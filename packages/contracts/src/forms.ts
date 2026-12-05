@@ -250,11 +250,29 @@ export const formExportStatusSchema = z.enum([
   "paid",
 ]);
 
-export const formExportRangeSchema = z.object({
-  from: z.string().datetime().optional(),
-  to: z.string().datetime().optional(),
-  lastDays: z.number().int().min(1).max(3650).optional(),
-});
+export const formExportRangeSchema = z
+  .object({
+    from: z.string().datetime().optional(),
+    to: z.string().datetime().optional(),
+    lastDays: z.number().int().min(1).max(3650).optional(),
+  })
+  .superRefine((range, context) => {
+    // The same rule `validateExportPresets` enforces on write: a rolling window and absolute bounds are two answers to
+    // one question, and both surfaces refuse the combination rather than picking one.
+    if (range.lastDays !== undefined && (range.from !== undefined || range.to !== undefined)) {
+      context.addIssue({
+        code: "custom",
+        message: "lastDays and from/to are mutually exclusive",
+      });
+    }
+    if (
+      range.from !== undefined &&
+      range.to !== undefined &&
+      Date.parse(range.from) >= Date.parse(range.to)
+    ) {
+      context.addIssue({ code: "custom", message: "from must be before to" });
+    }
+  });
 
 export const formExportPresetSchema = z.object({
   key: z.string().regex(/^[a-z][a-z0-9_-]{0,47}$/),
@@ -571,9 +589,18 @@ export const formsRouteTable = {
     path: "/api/forms/:formId/export-presets",
     response: formExportPresetListSchema,
   },
-  saveExportPresets: {
+  /**
+   * One preset at a time, by key: an upsert cannot delete the presets a failed list load never showed the operator
+   * (the bulk `PUT` that could is not a route).
+   */
+  saveExportPreset: {
     method: "PUT",
-    path: "/api/forms/:formId/export-presets",
+    path: "/api/forms/:formId/export-presets/:key",
+    response: formExportPresetListSchema,
+  },
+  deleteExportPreset: {
+    method: "DELETE",
+    path: "/api/forms/:formId/export-presets/:key",
     response: formExportPresetListSchema,
   },
   distribution: {

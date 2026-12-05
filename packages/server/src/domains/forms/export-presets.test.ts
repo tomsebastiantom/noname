@@ -8,9 +8,11 @@ import { memorySubmissions } from "./test-submissions";
 /**
  * Export presets (RFC-FORM-003 §6): a named columns+filter pair applied **server-side** to the submissions CSV.
  *
- * The tests are about the two places a preset can lie: the filter must run in the query (a filter after the row cap
- * reports "not truncated" while dropping rows), and the column selection must come from the preset rather than the
- * browser. The contact rule from §5.2 rule 5 is asserted at both ends — the validator and the export itself.
+ * The tests are about the three places a preset can lie: the filter must run in the query (a filter after the row cap
+ * reports "not truncated" while dropping rows), the column selection must come from the preset rather than the
+ * browser, and a status list that is present but empty must never be treated as "no filter" (that is how a contacts
+ * export leaked partials and spam). The contact rule from §5.2 rule 5 is asserted at both ends — the validator and the
+ * export itself.
  */
 
 const ORG = "org-1";
@@ -100,16 +102,22 @@ describe("form export presets", () => {
   }
 
   async function savePresets(): Promise<void> {
-    await forms.saveExportPresets(ORG, formId, [
-      { key: "everything", name: "Everything", columns: "all" },
-      { key: "contacts", name: "Contacts", columns: "contact" },
-      {
-        key: "month",
-        name: "Last 30 days",
-        columns: "all",
-        range: { lastDays: 30 },
-      },
-    ]);
+    await forms.saveExportPreset(ORG, formId, {
+      key: "everything",
+      name: "Everything",
+      columns: "all",
+    });
+    await forms.saveExportPreset(ORG, formId, {
+      key: "contacts",
+      name: "Contacts",
+      columns: "contact",
+    });
+    await forms.saveExportPreset(ORG, formId, {
+      key: "month",
+      name: "Last 30 days",
+      columns: "all",
+      range: { lastDays: 30 },
+    });
   }
 
   it("exports a saved preset's columns and filter without a republish", async () => {
@@ -121,7 +129,7 @@ describe("form export presets", () => {
     expect(result.preset).toBe("contacts");
     expect(result.columns).toBe("contact");
     expect(lines[0]).toBe('"id","created_at","status","Email","Phone","form_version"');
-    // Completed rows only: the partial half and the spam row are not contacts.
+    // Responses only: the partial half and the spam row are not contacts.
     expect(result.rowCount).toBe(2);
     expect(lines.map((line) => line.split(",")[2])).not.toContain('"partial"');
     expect(lines.map((line) => line.split(",")[2])).not.toContain('"spam"');
@@ -134,7 +142,7 @@ describe("form export presets", () => {
     const windowed = await service.exportCsv(ORG, formId, { preset: "month" });
     expect(windowed.rowCount).toBe(1);
 
-    // Two completed rows exist; with the window one is excluded *before* the cap, so a cap of 1 is not "truncated".
+    // Two responses exist; with the window one is excluded *before* the cap, so a cap of 1 is not "truncated".
     // Filtering after the read would have fetched 2 rows first and reported truncation.
     const capped = await service.exportCsv(ORG, formId, { preset: "month", limit: 1 });
     expect(capped.rowCount).toBe(1);
@@ -145,7 +153,7 @@ describe("form export presets", () => {
     expect(unfiltered.truncated).toBe(true);
   });
 
-  it("defaults to the completed responses, not every row in the table", async () => {
+  it("defaults to the responses, not every row in the table", async () => {
     await seed();
     const result = await service.exportCsv(ORG, formId);
     const statuses = result.csv
@@ -156,6 +164,62 @@ describe("form export presets", () => {
     expect(statuses).toEqual(['"submitted"', '"submitted"']);
     expect(result.preset).toBeNull();
     expect(result.columns).toBe("all");
+  });
+
+  it("treats an empty inline status list as the default, never as every row", async () => {
+    await seed();
+    // The P1 shape: `?columns=contact&statuses=,` used to arrive as `[]` and mean "no clause" = every status.
+    const result = await service.exportCsv(ORG, formId, { columns: "contact", statuses: [] });
+    expect(result.rowCount).toBe(2);
+    const rows = result.csv
+      .replace(/^\uFEFF/, "")
+      .split("\r\n")
+      .slice(1);
+    expect(rows.every((line) => line.includes('"submitted"'))).toBe(true);
+  });
+
+  it("refuses a status that is not exportable, such as `deleted`", async () => {
+    await seed();
+    await expect(
+      service.exportCsv(ORG, formId, { statuses: ["submitted", "deleted"] }),
+    ).rejects.toThrow(/not an exportable status/);
+  });
+
+  it("upserts one preset and leaves the operator's other presets alone", async () => {
+    await savePresets();
+    // The admin's copy may be stale; a save is one key, never a replacement list.
+    await forms.saveExportPreset(ORG, formId, {
+      key: "contacts",
+      name: "Contacts (renamed)",
+      columns: "contact",
+    });
+    const presets = await forms.readExportPresets(ORG, formId);
+    expect(presets.map((preset) => preset.key)).toEqual(["everything", "contacts", "month"]);
+    expect(presets.find((preset) => preset.key === "contacts")?.name).toBe("Contacts (renamed)");
+  });
+
+  it("deletes one preset and is idempotent", async () => {
+    await savePresets();
+    expect(
+      (await forms.deleteExportPreset(ORG, formId, "month")).map((preset) => preset.key),
+    ).toEqual(["everything", "contacts"]);
+    expect(
+      (await forms.deleteExportPreset(ORG, formId, "month")).map((preset) => preset.key),
+    ).toEqual(["everything", "contacts"]);
+  });
+
+  it("skips a drifted preset on read and keeps the valid ones", async () => {
+    await savePresets();
+    const row = docs.rows.find((entry) => entry.id === formId);
+    if (!row) throw new Error("form row missing");
+    // A row written by an older build (or a hand edit): the read path must not 500 the whole list, and must not hand
+    // the invalid entry to the export either.
+    row.data.exportPresets = [
+      { key: "Bad Key", name: "", columns: "all" },
+      { key: "contacts", name: "Contacts", columns: "contact" },
+    ];
+    const presets = await forms.readExportPresets(ORG, formId);
+    expect(presets.map((preset) => preset.key)).toEqual(["contacts"]);
   });
 
   it("refuses an unknown preset by name and lists the ones that exist", async () => {
@@ -173,9 +237,12 @@ describe("form export presets", () => {
     await seed();
     // The saved document cannot hold this preset...
     await expect(
-      forms.saveExportPresets(ORG, formId, [
-        { key: "leaky", name: "Leaky", columns: "contact", statuses: ["partial"] },
-      ]),
+      forms.saveExportPreset(ORG, formId, {
+        key: "leaky",
+        name: "Leaky",
+        columns: "contact",
+        statuses: ["partial"],
+      }),
     ).rejects.toBeInstanceOf(ValidationError);
     // ...and the inline query cannot bypass the rule either.
     await expect(
@@ -192,9 +259,12 @@ describe("form export presets", () => {
 
   it("validates a preset at the storage gate, not only in the panel", async () => {
     await expect(
-      forms.saveExportPresets(ORG, formId, [
-        { key: "broken", name: "Broken", columns: "contact", range: { lastDays: 0 } },
-      ]),
+      forms.saveExportPreset(ORG, formId, {
+        key: "broken",
+        name: "Broken",
+        columns: "contact",
+        range: { lastDays: 0 },
+      }),
     ).rejects.toBeInstanceOf(ValidationError);
     expect(await forms.readExportPresets(ORG, formId)).toEqual([]);
   });

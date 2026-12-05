@@ -1,5 +1,3 @@
-import type { FormDistributionDto } from "@noname/contracts";
-
 /**
  * Distribution entry points (RFC-FORM-003 §5.1) — three doors to **one** form contract.
  *
@@ -10,9 +8,8 @@ import type { FormDistributionDto } from "@noname/contracts";
  * redirect opens a tab) and never changes validation, fields or endings. That is the RFC's program rule 2: every
  * entry point posts to the same `forms.submit`.
  *
- * The URLs are absolute because they are pasted into sites, encoded into QR codes and printed; the snippets are
- * composed here rather than by the admin so an operator cannot hand-assemble an iframe that drops the attributes
- * that make it safe (`referrerpolicy`, `loading`, an explicit title).
+ * This module composes **links** (paths, absolute URLs, QR URLs) and nothing else: markup is the HTTP layer's job, so
+ * an SDK or a printed page can reuse the same addresses without inheriting an iframe template.
  */
 
 export type FormEntryMode = "page" | "embed" | "popup";
@@ -31,56 +28,52 @@ export function formQrPath(formId: string, target: "canonical" | "embed" | "popu
   return `/api/forms/${encodeURIComponent(formId)}/distribution/qr.svg?target=${target}`;
 }
 
+export interface FormDistributionEntry {
+  /** Absolute URL an operator can paste or encode. */
+  url: string;
+  /** Site-relative path, for same-origin links and debugging. */
+  path: string;
+}
+
+/** Everything about distribution except the markup: three entries and their QR images. */
+export interface FormDistributionLinks {
+  formId: string;
+  slug: string;
+  /** The published revision every entry point resolves to. Distribution of a draft is refused. */
+  revision: number;
+  /** The public origin the links were composed from (the tenant's domain, from the request). */
+  origin: string;
+  canonical: FormDistributionEntry;
+  embed: FormDistributionEntry;
+  popup: FormDistributionEntry;
+  /** Absolute `image/svg+xml` URLs that render the QR for each entry point. */
+  qr: { canonical: string; embed: string; popup: string };
+}
+
 export function formDistribution(input: {
   formId: string;
   slug: string;
   revision: number;
-  /** The request's own origin: the tenant's domain, or the platform origin in a dev stack. */
+  /** The request's public origin — `x-forwarded-host`/`x-forwarded-proto` behind the edge, never the internal URL. */
   origin: string;
-}): FormDistributionDto {
+}): FormDistributionLinks {
   const origin = input.origin.replace(/\/+$/, "");
-  const canonical = { path: formEntryPath(input.slug, "page"), url: "" };
-  const embed = { path: formEntryPath(input.slug, "embed"), url: "" };
-  const popup = { path: formEntryPath(input.slug, "popup"), url: "" };
-  canonical.url = `${origin}${canonical.path}`;
-  embed.url = `${origin}${embed.path}`;
-  popup.url = `${origin}${popup.path}`;
-
+  const entry = (mode: FormEntryMode): FormDistributionEntry => {
+    const path = formEntryPath(input.slug, mode);
+    return { path, url: `${origin}${path}` };
+  };
   return {
     formId: input.formId,
     slug: input.slug,
     revision: input.revision,
-    canonical,
-    embed,
-    popup,
-    iframeSnippet: `<iframe src="${escapeAttribute(embed.url)}" title="Form" loading="lazy" style="width:100%;height:640px;border:0" referrerpolicy="strict-origin-when-cross-origin"></iframe>`,
-    // A named window means a second click re-focuses the first popup instead of stacking them (Mailchimp/Sumo's
-    // "one popup per site" rule applied to the browser's own windows).
-    popupSnippet: `<button type="button" onclick="window.open('${escapeScriptString(popup.url)}', 'noname-form-${input.formId}', 'width=520,height=720,noopener')">Open form</button>`,
+    origin,
+    canonical: entry("page"),
+    embed: entry("embed"),
+    popup: entry("popup"),
     qr: {
       canonical: `${origin}${formQrPath(input.formId, "canonical")}`,
       embed: `${origin}${formQrPath(input.formId, "embed")}`,
       popup: `${origin}${formQrPath(input.formId, "popup")}`,
     },
   };
-}
-
-/** HTML-attribute escaping for the snippet the operator pastes. */
-function escapeAttribute(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/"/g, "&quot;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
-}
-
-/** Escaping for a URL that sits inside a single-quoted JavaScript string inside a double-quoted attribute. */
-function escapeScriptString(value: string): string {
-  return value
-    .replace(/\\/g, "\\\\")
-    .replace(/'/g, "\\'")
-    .replace(/&/g, "&amp;")
-    .replace(/"/g, "&quot;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
 }

@@ -18,6 +18,8 @@ export const ADMIN_STATE = {
     shareError: "/admin/forms/shareError",
     /** The form's saved export presets, for the submissions view's picker. */
     presets: "/admin/forms/presets",
+    /** Set when the preset list could not be loaded — a save is still an upsert, but the operator must see the gap. */
+    presetsError: "/admin/forms/presetsError",
   },
   schedules: {
     list: "/admin/schedules/list",

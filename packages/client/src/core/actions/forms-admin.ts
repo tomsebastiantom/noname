@@ -6,6 +6,7 @@ import {
   type FormEndingDto,
   type FormExportPresetDto,
   type FormExportPresetListDto,
+  type FormExportStatusDto,
   type FormLogicTestDto,
   type FormSettingsDto,
   type FormStepDto,
@@ -44,6 +45,8 @@ export type FormSubmissionPage = FormSubmissionPageDto;
 export type FormDistribution = FormDistributionDto;
 
 export type FormExportPreset = FormExportPresetDto;
+
+export type FormExportStatus = FormExportStatusDto;
 
 export type FormExportPresetList = FormExportPresetListDto;
 
@@ -268,54 +271,91 @@ export const formsAdminActions = {
   loadFormExportPresetsAdmin: (async (params, setState) => {
     const formId = String((params as { formId?: string }).formId ?? "");
     if (!formId) return;
+    setState(STATE.presetsError, null);
     try {
       const list = await apiFetchDataParsed(
         formsPath(formsRouteTable.exportPresets, { formId }),
         formExportPresetListSchema,
       );
       setState(STATE.presets, list.presets);
-    } catch {
-      // A preset list that failed to load must not break the submissions view; the operator can still export.
+    } catch (cause) {
+      // A failed load must be visible: an operator who cannot see the list must not believe they are editing it. The
+      // save below is an upsert by key, so it cannot delete what this request never returned.
+      setState(
+        STATE.presetsError,
+        cause instanceof Error
+          ? `${cause.message} — saved presets may be incomplete; reload before editing them`
+          : "Failed to load export presets",
+      );
       setState(STATE.presets, []);
     }
   }) satisfies CatalogActionHandler,
 
   saveFormExportPresetAdmin: (async (params, setState) => {
-    const { formId, presets, name, columns, lastDays } = params as {
+    const { formId, name, columns, statuses, from, to, lastDays } = params as {
       formId?: string;
-      presets?: FormExportPreset[];
       name?: string;
       columns?: "all" | "contact";
+      statuses?: string[];
+      from?: string;
+      to?: string;
       lastDays?: number;
     };
     const id = String(formId ?? "");
     const label = String(name ?? "").trim();
     if (!id || !label) return;
     const key = presetKeyFromName(label);
+    const range =
+      from || to
+        ? { ...(from ? { from } : {}), ...(to ? { to } : {}) }
+        : lastDays && Number.isFinite(lastDays)
+          ? { lastDays }
+          : undefined;
     const preset: FormExportPreset = {
       key,
       name: label,
       columns: columns === "contact" ? "contact" : "all",
-      ...(lastDays && Number.isFinite(lastDays) ? { range: { lastDays } } : {}),
+      ...(statuses && statuses.length > 0 ? { statuses: statuses as FormExportStatus[] } : {}),
+      ...(range ? { range } : {}),
     };
-    // Replace-by-key, not append: saving "Leads" twice must not fail on a duplicate key the operator cannot see.
-    const next = [...(presets ?? []).filter((entry) => entry.key !== key), preset];
     try {
+      // One preset per request, by key: an upsert cannot delete the presets a failed list load never showed.
       const saved = await apiFetchDataParsed(
-        formsPath(formsRouteTable.saveExportPresets, { formId: id }),
+        formsPath(formsRouteTable.saveExportPreset, { formId: id, key }),
         formExportPresetListSchema,
         {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ presets: next }),
+          body: JSON.stringify(preset),
         },
       );
       setState(STATE.presets, saved.presets);
+      setState(STATE.presetsError, null);
       setState(STATE.notice, "savedPreset");
     } catch (cause) {
       setState(
         STATE.submissionsError,
         cause instanceof Error ? cause.message : "Save preset failed",
+      );
+    }
+  }) satisfies CatalogActionHandler,
+
+  deleteFormExportPresetAdmin: (async (params, setState) => {
+    const { formId, key } = params as { formId?: string; key?: string };
+    const id = String(formId ?? "");
+    if (!id || !key) return;
+    try {
+      const saved = await apiFetchDataParsed(
+        formsPath(formsRouteTable.deleteExportPreset, { formId: id, key }),
+        formExportPresetListSchema,
+        { method: "DELETE" },
+      );
+      setState(STATE.presets, saved.presets);
+      setState(STATE.notice, "deletedPreset");
+    } catch (cause) {
+      setState(
+        STATE.submissionsError,
+        cause instanceof Error ? cause.message : "Delete preset failed",
       );
     }
   }) satisfies CatalogActionHandler,

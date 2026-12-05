@@ -5,6 +5,8 @@ import {
   DEFAULT_EXPORT_STATUSES,
   DEFAULT_PARTIAL_RETENTION_DAYS,
   evaluateForm,
+  exportStatusesOf,
+  FORM_EXPORT_STATUSES,
   type FormDefinition,
   type FormExportColumns,
   type FormExportPreset,
@@ -906,8 +908,20 @@ export function createFormSubmissionsService(deps: {
       }
 
       const columns: FormExportColumns = options.columns ?? preset?.columns ?? "all";
-      const statuses: SubmissionStatus[] = options.statuses ??
-        preset?.statuses ?? [...DEFAULT_EXPORT_STATUSES];
+      // One resolver for the status set: an empty list can never mean "every row" (that is how a contacts export
+      // leaked partials and spam). `exportStatusesOf` returns the completed set when the preset names none.
+      const requested = options.statuses ?? exportStatusesOf(preset ?? null);
+      const statuses: SubmissionStatus[] =
+        requested.length > 0 ? requested : [...DEFAULT_EXPORT_STATUSES];
+      const exportable = new Set<string>(FORM_EXPORT_STATUSES);
+      const unsupported = statuses.filter((status) => !exportable.has(status));
+      if (unsupported.length > 0) {
+        // `deleted` is a tombstone, not an export status: refusing it by name beats exporting nothing quietly.
+        throw new ValidationError(
+          "statuses",
+          `'${unsupported[0]}' is not an exportable status — use submitted, partial, spam, awaiting_payment or paid`,
+        );
+      }
       // A hand-built URL must not reach a contact list with half-finished or junk rows: the preset rule is a property
       // of the *selection*, not of the saved document (RFC-FORM-003 §5.2 rule 5).
       if (columns === "contact") {
