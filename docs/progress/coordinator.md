@@ -1,9 +1,9 @@
 # Coordinator — progress
 
-**State:** wave-5-building
-**Branch / SHA:** `main` @ `360625c2`; tags `d001c-merged`, `l3-merged`, `l2-merged`, `l1-merged`, `l4-merged`, `l6-merged`, `l5-merged`, `l7-merged`, `l8-merged`, `l9-merged`, `l12-merged`
-**Coordinator:** generation 1, round 33
-**Updated:** 2026-12-05T15:40:00-05:00
+**State:** wave-5-merging (L15 merged; L13/L14 round 2)
+**Branch / SHA:** `main` @ `a3d228df`; tags `d001c-merged`, `l3-merged`, `l2-merged`, `l1-merged`, `l4-merged`, `l6-merged`, `l5-merged`, `l7-merged`, `l8-merged`, `l9-merged`, `l12-merged`
+**Coordinator:** generation 1, round 34
+**Updated:** 2026-12-05T17:20:00-05:00
 
 ## Done
 
@@ -46,6 +46,7 @@
 
 ## In flight
 
+- **L15 merged** (`42694d8b` + containers `a3d228df`, tag `l15-merged`): one `@noname/collab` protocol (both copies deleted; acyclic edges), one `@noname/auth/service-account` token helper (scripts/eval/kernel/management copies gone; capability guard 12/12 with mutation proof), dead surface pruned, cache honours `expires_in`, `noteSwallowed` restored. **Full server suite 2535 passed**; `pnpm -r build` 0 (the package bundles and emits); regression 6/6; container manifests copy `packages/collab`. **Two-tab collab walk owed.**
 - **L13 returned** (`23a6201a`, 313 tests): `/f/<slug>` with `?mode=embed|popup` over the same published revision;
   distribution API with absolute URLs + escaped snippets + a locked-down QR SVG (local encoder, no dependency); export
   presets stored on the form document and applied in the query before the cap; `partial` with grouped counts, filters and
