@@ -349,6 +349,22 @@ describe("release gate", () => {
     expect(evidence.records).toHaveLength(0);
   });
 
+  it("refuses a control that belongs to a tenant", async () => {
+    const tenantControl = { ...control, orgId: "tenant-1" };
+    const evidence = fakeEvidence();
+    const { instance } = app({
+      releases: [tenantControl, candidate],
+      evidence: evidence.service,
+    });
+
+    const response = await instance.request("/releases/rel-1/gate", {
+      method: "POST",
+      body: JSON.stringify({ controlReleaseId: "rel-0" }),
+    });
+    expect(response.status).toBe(409);
+    expect(evidence.records).toHaveLength(0);
+  });
+
   it("compares against the active release when no control is named", async () => {
     const evidence = fakeEvidence();
     const { instance } = app({

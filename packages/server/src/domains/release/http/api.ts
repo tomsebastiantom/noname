@@ -465,6 +465,11 @@ export function createReleaseRoutes(
     const control = parsed.data.controlReleaseId
       ? await service.getAnyOrg(parsed.data.controlReleaseId)
       : await resolveControl(environments, service, platformOrg, release);
+    // A tenant's own release is never a platform release's predecessor, and comparing against one would answer a
+    // question about another org's artifacts (the per-gate change status). Refuse instead of guessing.
+    if (control && control.orgId !== platformOrg) {
+      return c.json({ error: "A gate control must be a platform release" }, 409);
+    }
 
     const input = { release, control };
     const evaluation = parsed.data.dryRun
