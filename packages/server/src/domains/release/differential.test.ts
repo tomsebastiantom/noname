@@ -12,6 +12,7 @@ import {
   executableGateKeys,
   normalizeDifferentialEvidence,
   parseStoredDifferential,
+  validateDifferentialEvidence,
 } from "./differential";
 
 /**
@@ -57,10 +58,25 @@ function diff(samples: DiffSample[], overrides: Partial<DiffSummary> = {}): Diff
     candidateReleaseId: "rel-2",
     checksVersion: "c1",
     allowlistVersion: "allow-2026-12-05",
+    allowlistExpiresAt: "2099-01-01T00:00:00.000Z",
     samples,
     counts: countDiffSamples(samples),
     ...overrides,
   };
+}
+
+/** `count` unique samples: one tenant x route x width each, so the minimum-coverage rule can be exercised. */
+function samples(
+  count: number,
+  classification: DiffSample["classification"] = "identical",
+): DiffSample[] {
+  return Array.from({ length: count }, (_, index) =>
+    sample(classification, {
+      tenantId: `tenant-${index + 1}`,
+      route: `/route-${index + 1}`,
+      width: 1440,
+    }),
+  );
 }
 
 function contract(checkId: string, status: "pass" | "fail" | "unverified") {
@@ -86,12 +102,68 @@ function outcomeOf(evidence: DifferentialEvidence, gateKey: ReleaseGateKey) {
 }
 
 describe("diff classification", () => {
-  it("passes identical and reviewed-expected samples", () => {
-    const evidence: DifferentialEvidence = {
-      diff: diff([sample("identical"), sample("expected", { tenantId: "tenant-2" })]),
-    };
-
+  it("passes identical samples when the minimum coverage is met", () => {
+    const evidence: DifferentialEvidence = { diff: diff(samples(24)) };
     expect(outcomeOf(evidence, "differential")).toMatchObject({ status: "pass" });
+  });
+
+  it("passes a reviewed-expected sample only with a live allowlist that says what changed", () => {
+    const expected = sample("expected", {
+      tenantId: "tenant-expected",
+      differences: [{ field: "title", control: "Old price", candidate: "New price" }],
+    });
+    const evidence: DifferentialEvidence = { diff: diff([...samples(23), expected]) };
+    expect(outcomeOf(evidence, "differential")).toMatchObject({ status: "pass" });
+  });
+
+  it("is unverified when an expected sample has no allowlist, no expiry, no differences, or an expired one", () => {
+    const expected = sample("expected", { tenantId: "tenant-expected" });
+    expect(
+      outcomeOf(
+        { diff: diff([...samples(23), expected], { allowlistVersion: null }) },
+        "differential",
+      ),
+    ).toMatchObject({ status: "unverified" });
+    expect(
+      outcomeOf(
+        { diff: diff([...samples(23), expected], { allowlistExpiresAt: null }) },
+        "differential",
+      ),
+    ).toMatchObject({ status: "unverified" });
+    expect(
+      outcomeOf(
+        {
+          diff: diff([
+            ...samples(23),
+            sample("expected", { tenantId: "tenant-expected", differences: [] }),
+          ]),
+        },
+        "differential",
+      ),
+    ).toMatchObject({ status: "unverified" });
+    expect(
+      outcomeOf(
+        {
+          diff: diff([...samples(23), expected], {
+            allowlistExpiresAt: "2020-01-01T00:00:00.000Z",
+          }),
+        },
+        "differential",
+      ),
+    ).toMatchObject({ status: "unverified" });
+  });
+
+  it("is unverified below the minimum sample, but a regression still blocks first", () => {
+    expect(outcomeOf({ diff: diff(samples(23)) }, "differential")).toMatchObject({
+      status: "unverified",
+    });
+    // Under-coverage must never mask a real failure.
+    expect(
+      outcomeOf(
+        { diff: diff([...samples(2), sample("regression", { tenantId: "tenant-3" })]) },
+        "differential",
+      ),
+    ).toMatchObject({ status: "fail" });
   });
 
   it("blocks on a regression", () => {
@@ -108,7 +180,7 @@ describe("diff classification", () => {
 
   it("is unverified when any sample could not be rendered, and never a pass", () => {
     const evidence: DifferentialEvidence = {
-      diff: diff([sample("identical"), sample("unverifiable", { tenantId: "tenant-2" })]),
+      diff: diff([...samples(23), sample("unverifiable", { tenantId: "tenant-2" })]),
     };
 
     expect(outcomeOf(evidence, "differential")).toMatchObject({ status: "unverified" });
@@ -324,6 +396,26 @@ describe("stored evidence", () => {
     expect(() =>
       parseStoredDifferential({
         contracts: [{ checkId: "contract.events", status: "fail", detail: "" }],
+      }),
+    ).toThrow(ContractError);
+  });
+
+  it("validates writer input, derives counts and allows an empty envelope", () => {
+    expect(validateDifferentialEvidence(undefined)).toEqual({});
+    expect(validateDifferentialEvidence({})).toEqual({});
+
+    const writer = {
+      diff: {
+        ...diff([sample("identical")]),
+        // A writer does not have to state counts: they are a view of the samples.
+        counts: undefined,
+      },
+    };
+    const validated = validateDifferentialEvidence(writer);
+    expect(validated.diff?.counts.identical).toBe(1);
+    expect(() =>
+      validateDifferentialEvidence({
+        diff: diff([sample("identical"), sample("identical")]),
       }),
     ).toThrow(ContractError);
   });

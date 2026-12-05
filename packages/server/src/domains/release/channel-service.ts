@@ -45,7 +45,9 @@ export function createChannelService(
       assertMigrationsPromotable(release);
 
       // A ring move is a promotion for every tenant in it, so it is gated by the same decision as a direct move.
-      if (promotionGate) await promotionGate({ orgId: release.orgId, releaseId: release.id });
+      const certified = promotionGate
+        ? await promotionGate({ releaseOrgId: release.orgId, releaseId: release.id })
+        : null;
 
       // A ring move is an approval for every tenant following that ring; it is recorded against the
       // release, so the question "who moved the early ring to 1.4.1?" has an answer independent of logs.
@@ -56,6 +58,7 @@ export function createChannelService(
           checksVersion: release.checksVersion,
           actorId: actor,
           target: { kind: "channel", name: channel },
+          ...(certified?.evidenceId ? { gateEvidenceId: certified.evidenceId } : {}),
         });
       }
 

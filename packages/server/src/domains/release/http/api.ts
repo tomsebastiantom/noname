@@ -2,6 +2,7 @@ import { PERMISSIONS } from "@noname/auth";
 import { releaseRouteTable } from "@noname/contracts";
 import { type Context, Hono } from "hono";
 import { z } from "zod";
+import { ConflictError } from "../../../kernel/errors/domain-error";
 import { parseWire } from "../../../kernel/http/parsed-response";
 import { created, ok } from "../../../kernel/http/respond";
 import { getOrgId, getUserId } from "../../../platform/org";
@@ -216,6 +217,8 @@ export function createReleaseRoutes(
       status: "eligible" | "skipped" | "promoted" | "failed";
       reason?: string;
       error?: string;
+      blockedBy?: string[];
+      failingCheckIds?: string[];
     }> = [];
     for (const orgId of orgIds) {
       if (orgId === platformOrg) {
@@ -269,6 +272,24 @@ export function createReleaseRoutes(
         if (last) {
           last.status = "failed";
           last.error = cause instanceof Error ? cause.message : String(cause);
+          if (cause instanceof ConflictError && cause.details) {
+            // A gate refusal carries the gates that blocked the move. The wave row must show that, not only the
+            // prose: an operator reading the result set needs to know which gate stopped the tenant.
+            const details = cause.details as {
+              blockedBy?: unknown;
+              failingCheckIds?: unknown;
+            };
+            if (Array.isArray(details.blockedBy)) {
+              last.blockedBy = details.blockedBy.filter(
+                (value): value is string => typeof value === "string",
+              );
+            }
+            if (Array.isArray(details.failingCheckIds)) {
+              last.failingCheckIds = details.failingCheckIds.filter(
+                (value): value is string => typeof value === "string",
+              );
+            }
+          }
         }
       }
     }
@@ -588,6 +609,34 @@ export function createReleaseRoutes(
     if (control && control.orgId !== platformOrg) {
       return c.json({ error: "A gate control must be a platform release" }, 409);
     }
+    if (control?.id === release.id) {
+      return c.json({ error: "A differential cannot compare a release with itself" }, 409);
+    }
+
+    // Validate the posted observation against the release/control it claims to be about **before** the service can
+    // fold and persist it. A mismatch is a caller error (400), not a stored decision: evidence is append-only, and
+    // a row the reader refuses would brick every later read and promotion of this release.
+    if (parsed.data.diff) {
+      const diff = parsed.data.diff;
+      if (
+        diff.candidateReleaseId !== release.id ||
+        diff.checksVersion !== release.checksVersion ||
+        control === null ||
+        diff.controlReleaseId !== control.id
+      ) {
+        return c.json(
+          {
+            error: "The diff does not compare this release against the stated control",
+            details: {
+              candidateReleaseId: release.id,
+              controlReleaseId: control?.id ?? null,
+              checksVersion: release.checksVersion,
+            },
+          },
+          400,
+        );
+      }
+    }
 
     // Only the families the caller reported travel on. An absent family is "not run", which the fold leaves
     // unverified; it is never an empty family, which the wire refuses.
@@ -636,6 +685,49 @@ export function createReleaseRoutes(
         releaseRouteTable.releaseDifferentialRead.response,
         evaluation,
         "release differential",
+      ),
+    );
+  });
+
+  /**
+   * Record an acknowledgement of an `unverified` decision (RFC §5: promotion may proceed only with one).
+   *
+   * A `block` is never acknowledgeable — it is fixed or rolled back — and a `pass` needs no acknowledgement. The
+   * record names the decision's evidence id, so it cannot be reused for a later decision. A human-only audited
+   * write, like recording a decision.
+   */
+  routes.post("/:id/gate/acknowledge", async (c) => {
+    const denied = await denyUnless(c, PERMISSIONS.RELEASES_PLATFORM_WRITE);
+    if (denied) return denied;
+
+    const parsed = releaseRouteTable.releaseGateAcknowledge.request.safeParse(
+      await readJsonBody(c),
+    );
+    if (!parsed.success) {
+      return c.json({ error: "Invalid acknowledgement", details: parsed.error.flatten() }, 400);
+    }
+
+    const platformOrg = process.env.PLATFORM_ORG_ID?.trim();
+    if (!platformOrg) return c.json({ error: "Platform operator is not configured" }, 503);
+
+    const release = await service.getAnyOrg(c.req.param("id"));
+    if (release.orgId !== platformOrg) {
+      return c.json({ error: "A platform release is required for a gate decision" }, 409);
+    }
+
+    const acknowledgement = await gate.acknowledge({
+      orgId: release.orgId,
+      releaseId: release.id,
+      reason: parsed.data.reason,
+      actor: getUserId(c)?.trim() || "system",
+    });
+
+    return ok(
+      c,
+      parseWire(
+        releaseRouteTable.releaseGateAcknowledge.response,
+        acknowledgement,
+        "release gate acknowledgement",
       ),
     );
   });

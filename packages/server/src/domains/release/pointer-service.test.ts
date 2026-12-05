@@ -51,7 +51,7 @@ function fixtures(releasesById: Map<string, ReleaseDTO>) {
   /**
    * Mirrors the Postgres adapter: `get` is org-scoped (`findById` filters by `orgId`), `getAnyOrg` is not.
    * The fake has to enforce that, otherwise "tenant-scoped promote refuses a foreign release" passes for the wrong
-   * reason — it would only prove that *some* lookup happened.
+   * reason Ã¢â‚¬â€� it would only prove that *some* lookup happened.
    */
   const releases = {
     async get(orgId, id) {
@@ -351,7 +351,7 @@ describe("pointer promotion gate", () => {
     const { store, releases, evidence, recorded } = fixtures(
       new Map([["r_1", release("r_1", "ready")]]),
     );
-    const checked: Array<{ orgId: string; releaseId: string }> = [];
+    const checked: Array<{ releaseOrgId: string; releaseId: string }> = [];
     let approvals = 0;
     const pointer = createReleasePointerService(
       store,
@@ -369,7 +369,7 @@ describe("pointer promotion gate", () => {
     );
 
     await expect(pointer.promote("org-1", "r_1", "tom")).rejects.toBeInstanceOf(ConflictError);
-    expect(checked).toEqual([{ orgId: "org-1", releaseId: "r_1" }]);
+    expect(checked).toEqual([{ releaseOrgId: "org-1", releaseId: "r_1" }]);
     expect(approvals).toBe(0);
     expect(recorded).toHaveLength(0);
     expect(await store.get("org-1")).toBeNull();
@@ -380,7 +380,7 @@ describe("pointer promotion gate", () => {
     // owner, so the refusal must look there or it would never find the block.
     const platformRelease = { ...release("r_platform", "ready"), orgId: "platform-org" };
     const { store, releases, evidence } = fixtures(new Map([["r_platform", platformRelease]]));
-    const checked: Array<{ orgId: string; releaseId: string }> = [];
+    const checked: Array<{ releaseOrgId: string; releaseId: string }> = [];
     const pointer = createReleasePointerService(
       store,
       emptyChannels,
@@ -398,7 +398,7 @@ describe("pointer promotion gate", () => {
         platformOrgId: "platform-org",
       }),
     ).rejects.toBeInstanceOf(ConflictError);
-    expect(checked).toEqual([{ orgId: "platform-org", releaseId: "r_platform" }]);
+    expect(checked).toEqual([{ releaseOrgId: "platform-org", releaseId: "r_platform" }]);
     expect(await store.get("tenant-a")).toBeNull();
   });
 
@@ -420,6 +420,7 @@ describe("pointer promotion gate", () => {
       async () => {
         called += 1;
         if (blocked) throw new ConflictError("blocking gate decision");
+        return null;
       },
     );
 

@@ -46,7 +46,7 @@ export function createEnvironmentService(
     // refuses a tenant move. A preview is not a promotion: it is how a blocked candidate is rehearsed, and the
     // rollback path must stay available to undo a bad switch.
     if (promotion && promotionGate) {
-      await promotionGate({ orgId: release.orgId, releaseId: release.id });
+      await promotionGate({ releaseOrgId: release.orgId, releaseId: release.id });
     }
 
     const updated = await store.setActive(

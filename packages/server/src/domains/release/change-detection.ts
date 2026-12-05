@@ -53,6 +53,12 @@ export type ReleaseGateSpec = {
    * a pod that was `Running` and could reach nothing, with no artifact diff to blame.
    */
   readonly alwaysRequired?: boolean;
+  /**
+   * RFC §5 rule 3: `unverified` is not allowed for a gate that crosses a boundary. When this gate is required and
+   * detection did not prove it unchanged, a missing/unverified result is a **block**, not an acknowledgement.
+   * Migration sets and event/API contracts are the two the RFC names.
+   */
+  readonly mustVerify?: boolean;
 };
 
 /**
@@ -93,12 +99,16 @@ export const RELEASE_GATES: readonly ReleaseGateSpec[] = [
     changeClasses: ["event_api", "server_domain"],
     checks: ["contract.events", "contract.routes", "R1.resolve"],
     inputs: ["server_image", "worker_image"],
+    // §5 rule 3: a release that changes a contract boundary must be verified, never acknowledged.
+    mustVerify: true,
   },
   {
     key: "migration",
     changeClasses: ["schema_migration"],
     checks: ["migration.rehearsal", "data.invariants"],
     inputs: ["migration_set"],
+    // §5 rule 3: destructive/forward migrations are not eligible for an acknowledgement.
+    mustVerify: true,
   },
   {
     key: "environment",

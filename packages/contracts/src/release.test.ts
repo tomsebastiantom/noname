@@ -16,7 +16,7 @@ import {
  * The release wire shapes (CON-01).
  *
  * These are shape pins: the routes parsed already, so the tests fail on the parent only by missing export. The behaviour these
- * shapes guard is exercised by the release route suite; what is pinned here is the wire form — ISO strings where the domain holds
+ * shapes guard is exercised by the release route suite; what is pinned here is the wire form Ã¢â‚¬â€� ISO strings where the domain holds
  * `Date`s, the closed state vocabulary, and the deploy summary's counted outcomes.
  */
 const RELEASE = {
@@ -128,6 +128,7 @@ describe("release wire shapes", () => {
       releaseId: "rel-2",
       checksVersion: "c1",
       controlReleaseId: "rel-1",
+      mode: "gate",
       differential: null,
       dryRun: false,
       decision: "unverified",
@@ -204,6 +205,7 @@ describe("release wire shapes", () => {
       releaseId: "rel-2",
       checksVersion: "c1",
       controlReleaseId: "rel-1",
+      mode: "gate",
       differential: null,
       dryRun: false,
       blockedBy: [],
@@ -297,7 +299,7 @@ describe("release wire shapes", () => {
       false,
     );
 
-    // §5 rule 4 / §11 P1: a `pass` that verified nothing is vacuous, not green.
+    // Ã‚Â§5 rule 4 / Ã‚Â§11 P1: a `pass` that verified nothing is vacuous, not green.
     expect(
       releaseGateDecisionDtoSchema.safeParse({
         ...base,
@@ -384,6 +386,7 @@ function diffSummary(overrides: Record<string, unknown> = {}) {
     candidateReleaseId: "rel-2",
     checksVersion: "c1",
     allowlistVersion: null,
+    allowlistExpiresAt: null,
     samples: [DIFF_SAMPLE],
     ...overrides,
   };
@@ -411,6 +414,7 @@ function decisionWithDifferential(
     releaseId: "rel-2",
     checksVersion: "c1",
     controlReleaseId: "rel-1",
+    mode: differential ? "differential" : "gate",
     differential,
     dryRun: false,
     decision: "block",
@@ -590,6 +594,57 @@ describe("release differential wire shapes", () => {
       },
     );
     expect(releaseGateDecisionDtoSchema.safeParse(pass).success).toBe(true);
+  });
+
+  it("requires an allowlist, an expiry and a recorded difference for every expected sample", () => {
+    const expected = {
+      ...DIFF_SAMPLE,
+      classification: "expected" as const,
+      differences: [{ field: "title", control: "Old", candidate: "New" }],
+    };
+    const base = { samples: [expected] };
+    expect(diffSummarySchema.safeParse(diffSummary(base)).success).toBe(false);
+    expect(
+      diffSummarySchema.safeParse(
+        diffSummary({ ...base, allowlistVersion: "allow-1", allowlistExpiresAt: null }),
+      ).success,
+    ).toBe(false);
+    expect(
+      diffSummarySchema.safeParse(
+        diffSummary({
+          samples: [{ ...expected, differences: [] }],
+          allowlistVersion: "allow-1",
+          allowlistExpiresAt: "2099-01-01T00:00:00.000Z",
+        }),
+      ).success,
+    ).toBe(false);
+    expect(
+      diffSummarySchema.safeParse(
+        diffSummary({
+          ...base,
+          allowlistVersion: "allow-1",
+          allowlistExpiresAt: "2099-01-01T00:00:00.000Z",
+        }),
+      ).success,
+    ).toBe(true);
+  });
+
+  it("refuses a self-comparison and a decision whose mode disagrees with its evidence", () => {
+    expect(
+      diffSummarySchema.safeParse(
+        diffSummary({ candidateReleaseId: "rel-1", controlReleaseId: "rel-1" }),
+      ).success,
+    ).toBe(false);
+    expect(
+      releaseGateDecisionDtoSchema.safeParse(
+        decisionWithDifferential(null, { mode: "differential" }),
+      ).success,
+    ).toBe(false);
+    expect(
+      releaseGateDecisionDtoSchema.safeParse(
+        decisionWithDifferential({ diff: diffSummary() }, { mode: "gate" }),
+      ).success,
+    ).toBe(false);
   });
 
   it("pins the sample shape itself", () => {

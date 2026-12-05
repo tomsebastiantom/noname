@@ -50,6 +50,8 @@ vi.mock("../migration-policy", () => ({
   assertMigrationsPromotable: vi.fn(),
 }));
 
+import { ConflictError } from "../../../kernel/errors/domain-error";
+import { handleDomainError } from "../../../kernel/errors/error-handler";
 import { ORG_ID_KEY, USER_ID_KEY } from "../../../platform/org";
 import { requirePlatformOperator } from "../../auth/http/middleware";
 import { createReleaseGateService } from "../gate-service";
@@ -180,6 +182,8 @@ function app(
     c.set(USER_ID_KEY, "operator-1");
     await next();
   });
+  // The real app installs the domain-error handler; without it a thrown ConflictError becomes a test-only 500.
+  instance.onError((err, c) => handleDomainError(err, c) ?? c.json({ error: "internal" }, 500));
   instance.route("/releases", routes);
   return { instance, promote, gate };
 }
@@ -260,6 +264,40 @@ describe("wave rollout", () => {
       error: "pointer write failed",
     });
     expect(body.data.results[1]).toMatchObject({ orgId: "org-b", status: "promoted" });
+  });
+
+  it("carries a gate refusal's blocked gates into the wave row", async () => {
+    const promote = vi.fn().mockRejectedValueOnce(
+      new ConflictError("Release rel-1 has a blocking gate decision", {
+        releaseId: "rel-1",
+        blockedBy: ["differential"],
+        failingCheckIds: ["diff.render"],
+      }),
+    );
+    const { instance } = app({ promote });
+
+    const response = await instance.request("/releases/rel-1/rollout", {
+      method: "POST",
+      body: JSON.stringify({ orgIds: ["org-a"], dryRun: false }),
+    });
+
+    const body = (await response.json()) as {
+      data: {
+        results: Array<{
+          orgId: string;
+          status: string;
+          error?: string;
+          blockedBy?: string[];
+          failingCheckIds?: string[];
+        }>;
+      };
+    };
+    expect(body.data.results[0]).toMatchObject({
+      orgId: "org-a",
+      status: "failed",
+      blockedBy: ["differential"],
+      failingCheckIds: ["diff.render"],
+    });
   });
 });
 
@@ -578,6 +616,7 @@ describe("release differential", () => {
       candidateReleaseId: "rel-1",
       checksVersion: "c1",
       allowlistVersion: null,
+      allowlistExpiresAt: null,
       samples: [
         {
           tenantId: "tenant-1",
@@ -606,6 +645,7 @@ describe("release differential", () => {
           candidateReleaseId: "rel-1",
           checksVersion: "c1",
           allowlistVersion: null,
+          allowlistExpiresAt: null,
           samples: [
             {
               tenantId: "tenant-1",
@@ -675,11 +715,19 @@ describe("release differential", () => {
 
     expect(response.status).toBe(200);
     const body = (await response.json()) as {
-      data: { decision: string; counts: { verified: number } };
+      data: {
+        decision: string;
+        counts: { verified: number };
+        gates: Array<{ gateKey: string; status: string }>;
+      };
     };
-    // The unchanged gates are skipped and the changed render/catalog gates have no evidence: not a pass.
+    // The unchanged gates are skipped, the changed render/catalog gates have no evidence, and a one-sample diff is
+    // below the minimum coverage - so nothing is verified and the decision is not a pass.
     expect(body.data.decision).toBe("unverified");
-    expect(body.data.counts.verified).toBe(1);
+    expect(body.data.counts.verified).toBe(0);
+    expect(body.data.gates.find((gate) => gate.gateKey === "differential")?.status).toBe(
+      "unverified",
+    );
   });
 
   it("refuses the recording branch for a read-only operator but lets it plan, and an agent may propose", async () => {
@@ -735,6 +783,7 @@ describe("release differential", () => {
           candidateReleaseId: "rel-1",
           checksVersion: "c1",
           allowlistVersion: null,
+          allowlistExpiresAt: null,
           samples: [],
         },
       }),
@@ -780,5 +829,86 @@ describe("release differential", () => {
     });
     expect(response.status).toBe(409);
     expect(evidence.records).toHaveLength(0);
+  });
+
+  it("rejects a diff that names another release before anything is written", async () => {
+    const evidence = fakeEvidence();
+    const { instance } = app({ releases: [control, candidate], evidence: evidence.service });
+
+    const mismatch = await instance.request("/releases/rel-1/differential", {
+      method: "POST",
+      body: JSON.stringify({
+        controlReleaseId: "rel-0",
+        diff: { ...diffSummary("identical"), candidateReleaseId: "rel-9" },
+      }),
+    });
+    expect(mismatch.status).toBe(400);
+    // Evidence is append-only: a row the reader would refuse must not be created by a 400 request.
+    expect(evidence.records).toHaveLength(0);
+
+    const selfDiff = await instance.request("/releases/rel-1/differential", {
+      method: "POST",
+      body: JSON.stringify({ controlReleaseId: "rel-1" }),
+    });
+    expect(selfDiff.status).toBe(409);
+    expect(evidence.records).toHaveLength(0);
+  });
+
+  it("records and reads an acknowledgement for an unverified decision", async () => {
+    const evidence = fakeEvidence();
+    const { instance } = app({ releases: [control, candidate], evidence: evidence.service });
+
+    // A bundle-only run with no evidence is unverified (skips and unrun gates).
+    const record = await instance.request("/releases/rel-1/differential", {
+      method: "POST",
+      body: JSON.stringify({ controlReleaseId: "rel-0" }),
+    });
+    expect(record.status).toBe(200);
+
+    const acknowledgement = await instance.request("/releases/rel-1/gate/acknowledge", {
+      method: "POST",
+      body: JSON.stringify({ reason: "reviewed the skipped gates" }),
+    });
+    expect(acknowledgement.status).toBe(200);
+    const body = (await acknowledgement.json()) as {
+      data: { releaseId: string; evidenceId: string; reason: string; actor: string };
+    };
+    expect(body.data).toMatchObject({
+      releaseId: "rel-1",
+      evidenceId: "ev-1",
+      reason: "reviewed the skipped gates",
+      actor: "operator-1",
+    });
+  });
+
+  it("refuses to acknowledge a block, a missing decision, or a read-only caller", async () => {
+    const evidence = fakeEvidence();
+    const { instance } = app({ releases: [control, candidate], evidence: evidence.service });
+
+    const missing = await instance.request("/releases/rel-1/gate/acknowledge", {
+      method: "POST",
+      body: JSON.stringify({ reason: "none" }),
+    });
+    expect(missing.status).toBe(409);
+
+    await instance.request("/releases/rel-1/differential", {
+      method: "POST",
+      body: JSON.stringify({
+        controlReleaseId: "rel-0",
+        diff: { ...diffSummary("regression") },
+      }),
+    });
+    const block = await instance.request("/releases/rel-1/gate/acknowledge", {
+      method: "POST",
+      body: JSON.stringify({ reason: "please" }),
+    });
+    expect(block.status).toBe(409);
+
+    authState.permissions = new Set([PERMISSIONS.RELEASES_PLATFORM_READ]);
+    const readOnly = await instance.request("/releases/rel-1/gate/acknowledge", {
+      method: "POST",
+      body: JSON.stringify({ reason: "please" }),
+    });
+    expect(readOnly.status).toBe(403);
   });
 });

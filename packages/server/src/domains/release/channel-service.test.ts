@@ -153,6 +153,7 @@ describe("channel promotion gate", () => {
       },
       async () => {
         if (blocked) throw new ConflictError("blocking gate decision");
+        return null;
       },
     );
 
@@ -181,6 +182,7 @@ describe("channel promotion gate", () => {
     const channels = createChannelService(store, releases, undefined, undefined, async () => {
       called += 1;
       if (blocked) throw new ConflictError("blocking gate decision");
+      return null;
     });
 
     await channels.activate("org-1", "canary", "r_1", "tom");

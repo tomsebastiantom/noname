@@ -44,10 +44,12 @@ export {
 export { createChannelService } from "./channel-service";
 export {
   DIFFERENTIAL_FAMILY_GATE,
+  DIFFERENTIAL_LIMITS,
   type DiffClassification,
   type DiffCounts,
   type DiffDifference,
   type DifferentialCheckStatus,
+  type DifferentialDerivationOptions,
   type DifferentialEvidence,
   type DifferentialOutcome,
   type DifferentialPlanView,
@@ -57,7 +59,9 @@ export {
   deriveDifferentialOutcomes,
   differentialFailureCheckIds,
   executableGateKeys,
+  MIN_DIFF_SAMPLES,
   parseStoredDifferential,
+  validateDifferentialEvidence,
 } from "./differential";
 export { createEnvironmentService } from "./environment-service";
 export {
@@ -65,11 +69,15 @@ export {
   createReleaseGateService,
   type DifferentialExecutor,
   type DifferentialExecutorInput,
+  type GateAcknowledgement,
+  type GateAcknowledgementInput,
   type GateEvaluation,
   type GateEvaluationInput,
   type GateEvaluationRow,
   type GateResultInput,
   type GateRunInput,
+  type PromotionGateOptions,
+  RELEASE_GATE_ACKNOWLEDGEMENT_TYPE,
   RELEASE_GATE_DECISION_TYPE,
   type ReleaseGateService,
   type ReleasePromotionGate,
@@ -156,7 +164,10 @@ export function createReleaseDomain(deps: {
    * the server selector. Built here from the same gate service so a blocked decision cannot be cited by one path
    * and ignored by another.
    */
-  const promotionGate: ReleasePromotionGate = createPromotionGate(gate);
+  const promotionGate: ReleasePromotionGate = createPromotionGate(gate, {
+    // A platform release with no decision is refused; a tenant release's missing decision is not a block.
+    platformOrgId: process.env.PLATFORM_ORG_ID?.trim() || null,
+  });
   const channels: ChannelService = createChannelService(
     channelStore,
     service,

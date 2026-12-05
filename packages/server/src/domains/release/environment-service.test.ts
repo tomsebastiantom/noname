@@ -189,11 +189,12 @@ describe("environment promotion gate", () => {
       ["r_2", release("r_2", "ready")],
     ]);
     const { store, service, evidence } = fixtures(releases);
-    const checked: Array<{ orgId: string; releaseId: string }> = [];
+    const checked: Array<{ releaseOrgId: string; releaseId: string }> = [];
     let blocked = false;
     const environments = createEnvironmentService(store, service, evidence, async (input) => {
       checked.push(input);
       if (blocked) throw new ConflictError("blocking gate decision");
+      return null;
     });
 
     await environments.activate("org-1", "r_1", "production", "tom");
@@ -203,8 +204,8 @@ describe("environment promotion gate", () => {
       ConflictError,
     );
     expect(checked).toEqual([
-      { orgId: "org-1", releaseId: "r_1" },
-      { orgId: "org-1", releaseId: "r_2" },
+      { releaseOrgId: "org-1", releaseId: "r_1" },
+      { releaseOrgId: "org-1", releaseId: "r_2" },
     ]);
     expect((await store.get("org-1", "production"))?.activeReleaseId).toBe("r_1");
   });

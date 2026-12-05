@@ -81,6 +81,9 @@ export const releaseDeployRowDtoSchema = z.object({
   status: z.enum(["eligible", "promoted", "skipped", "failed"]),
   reason: z.string().optional(),
   error: z.string().optional(),
+  /** The gate refusal behind a failed move, carried into the wave row instead of only the message. */
+  blockedBy: z.array(z.string()).optional(),
+  failingCheckIds: z.array(z.string()).optional(),
 });
 
 export const releaseDeployResultDtoSchema = z.object({
@@ -167,17 +170,19 @@ export const diffFieldSchema = z.enum([
 ]);
 
 export const diffSampleSchema = z.object({
-  tenantId: z.string().min(1),
-  route: z.string().min(1),
-  width: z.number().int().positive(),
+  tenantId: z.string().min(1).max(500),
+  route: z.string().min(1).max(500),
+  width: z.number().int().positive().max(10_000),
   classification: diffClassificationSchema,
-  differences: z.array(
-    z.object({
-      field: diffFieldSchema,
-      control: z.string(),
-      candidate: z.string(),
-    }),
-  ),
+  differences: z
+    .array(
+      z.object({
+        field: diffFieldSchema,
+        control: z.string().max(2_000),
+        candidate: z.string().max(2_000),
+      }),
+    )
+    .max(50),
 });
 
 export type DiffSampleDto = z.infer<typeof diffSampleSchema>;
@@ -195,18 +200,28 @@ export type DiffCountsDto = z.infer<typeof diffCountsSchema>;
  * The candidate-vs-control summary.
  *
  * `counts` is recomputed from `samples` on parse, so a caller may omit it and a caller that sends one cannot make
- * it disagree. The refinement refuses duplicate samples: one tenant x route x width is one observation, and
- * counting it twice would inflate `identical` into a pass that covers less than it claims.
+ * it disagree. The refinement refuses duplicate samples and a self-comparison, requires an allowlist whenever a
+ * sample is `expected` (and requires each expected sample to say what changed), and bounds the envelope: one
+ * tenant x route x width is one observation, and counting it twice would inflate `identical` into a pass that
+ * covers less than it claims.
  */
 export const diffSummarySchema = z
   .object({
     controlReleaseId: z.string().min(1),
     candidateReleaseId: z.string().min(1),
     checksVersion: z.string().min(1),
-    allowlistVersion: z.string().nullable(),
-    samples: z.array(diffSampleSchema).min(1),
+    allowlistVersion: z.string().max(200).nullable(),
+    allowlistExpiresAt: z.string().max(200).nullable(),
+    samples: z.array(diffSampleSchema).min(1).max(500),
   })
   .superRefine((diff, ctx) => {
+    if (diff.controlReleaseId === diff.candidateReleaseId) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["controlReleaseId"],
+        message: "a diff cannot compare a release with itself",
+      });
+    }
     const seen = new Set<string>();
     for (const sample of diff.samples) {
       const key = `${sample.tenantId}|${sample.route}|${sample.width}`;
@@ -218,6 +233,30 @@ export const diffSummarySchema = z
         });
       }
       seen.add(key);
+    }
+    const expected = diff.samples.filter((sample) => sample.classification === "expected");
+    if (expected.length > 0) {
+      if (!diff.allowlistVersion) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["allowlistVersion"],
+          message: "an expected sample requires a reviewed allowlist version",
+        });
+      }
+      if (!diff.allowlistExpiresAt) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["allowlistExpiresAt"],
+          message: "an expected sample requires an allowlist expiry",
+        });
+      }
+      if (expected.some((sample) => sample.differences.length === 0)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["samples"],
+          message: "an expected sample must record what changed",
+        });
+      }
     }
   })
   .transform((diff) => {
@@ -231,10 +270,10 @@ export type DiffSummaryDto = z.infer<typeof diffSummarySchema>;
 /** One check family result, with the check id the gate catalogue declares (e.g. `contract.events`). */
 export const contractResultSchema = z
   .object({
-    checkId: z.string().min(1),
+    checkId: z.string().min(1).max(200),
     status: differentialCheckStatusSchema,
-    detail: z.string(),
-    subjects: z.array(z.string().min(1)).default([]),
+    detail: z.string().max(2_000),
+    subjects: z.array(z.string().min(1).max(500)).max(100).default([]),
   })
   .superRefine((result, ctx) => {
     if (result.status !== "pass" && result.detail.trim() === "") {
@@ -250,9 +289,9 @@ export type ContractResultDto = z.infer<typeof contractResultSchema>;
 
 export const dataCheckResultSchema = z
   .object({
-    checkId: z.string().min(1),
+    checkId: z.string().min(1).max(200),
     status: differentialCheckStatusSchema,
-    detail: z.string(),
+    detail: z.string().max(2_000),
     rowsBefore: z.number().int().nonnegative().nullable().default(null),
     rowsAfter: z.number().int().nonnegative().nullable().default(null),
   })
@@ -270,9 +309,9 @@ export type DataCheckResultDto = z.infer<typeof dataCheckResultSchema>;
 
 export const conformanceResultSchema = z
   .object({
-    checkId: z.string().min(1),
+    checkId: z.string().min(1).max(200),
     status: differentialCheckStatusSchema,
-    detail: z.string(),
+    detail: z.string().max(2_000),
   })
   .superRefine((result, ctx) => {
     if (result.status !== "pass" && result.detail.trim() === "") {
@@ -385,6 +424,8 @@ export const releaseGateDecisionDtoSchema = z
     releaseId: z.string(),
     checksVersion: z.string(),
     controlReleaseId: z.string().nullable(),
+    /** `differential` exactly when evidence was composed; the two must agree with `differential` below. */
+    mode: z.enum(["gate", "differential"]),
     /**
      * The evidence this decision composed. `null` when the decision was made without a differential run; a
      * present envelope must support the gate rows (checked below), so a `pass` beside a regression is refused.
@@ -541,6 +582,13 @@ export const releaseGateDecisionDtoSchema = z
      * whose gate still says `pass`, and a `pass` that coexists with any failing or unverified observation.
      */
     const differential = decision.differential;
+    if ((decision.mode === "differential") !== (differential !== null)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["mode"],
+        message: "mode must be differential exactly when evidence is present",
+      });
+    }
     if (!differential) return;
 
     if (differential.diff) {
@@ -640,6 +688,29 @@ export const releaseGateDecisionDtoSchema = z
 
 export type ReleaseGateDecisionDto = z.infer<typeof releaseGateDecisionDtoSchema>;
 
+/**
+ * One recorded acknowledgement of an `unverified` gate decision (RFC §5: promotion may proceed only with one).
+ *
+ * It names the decision it accepts by evidence id, so an acknowledgement cannot drift onto a later decision, and
+ * it carries the actor and reason the audit needs. A `block` is never acknowledgeable.
+ */
+export const gateAcknowledgementSchema = z.object({
+  releaseId: z.string(),
+  evidenceId: z.string(),
+  checksVersion: z.string(),
+  reason: z.string(),
+  actor: z.string(),
+  acknowledgedAt: z.string(),
+});
+
+export type GateAcknowledgementDto = z.infer<typeof gateAcknowledgementSchema>;
+
+export const gateAcknowledgeRequestSchema = z.object({
+  reason: z.string().min(1).max(2_000),
+});
+
+export type GateAcknowledgeRequestDto = z.infer<typeof gateAcknowledgeRequestSchema>;
+
 /** The platform release API, as descriptors. */
 export const releaseRouteTable = {
   create: { method: "POST", path: "/api/releases", response: releaseDtoSchema },
@@ -678,6 +749,13 @@ export const releaseRouteTable = {
     method: "GET",
     path: "/api/releases/:id/differential",
     response: releaseGateDecisionDtoSchema,
+  },
+  /** Acknowledge an `unverified` decision so a promotion may proceed (a `block` can never be acknowledged). */
+  releaseGateAcknowledge: {
+    method: "POST",
+    path: "/api/releases/:id/gate/acknowledge",
+    request: gateAcknowledgeRequestSchema,
+    response: gateAcknowledgementSchema,
   },
   pointer: {
     method: "GET",
