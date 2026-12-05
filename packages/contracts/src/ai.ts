@@ -6,6 +6,7 @@ import {
   formFieldOptionSchema,
   formFieldSchema,
   formFieldTypeSchema,
+  formLogicTestSchema,
   formStepSchema,
 } from "./forms";
 
@@ -30,9 +31,29 @@ import {
  * other contracted route (CON-01).
  */
 
+/**
+ * What a generated definition may contain.
+ *
+ * A model may author the **submission contract** and nothing else: no `settings` (marketing, captcha,
+ * partial capture, close rules, notification addresses), no `presentation` (RFC-FORM-004 §6 option D
+ * keeps layout out of generation), and no `logicTests` (a fixture the model wrote would be the model
+ * certifying itself). Stripping them here — rather than trusting a prompt rule — is what makes
+ * "generation accepted ⇒ the draft carries no distribution decision" true by construction; zod drops
+ * the unknown keys when it parses.
+ */
+export const generatedFormDefinitionSchema = formDefinitionSchema.omit({
+  presentation: true,
+  settings: true,
+  logicTests: true,
+});
+
 /** The closed prompt context (RFC-FORM-004 §4). Never carries tenant data: no submissions, contacts or secrets. */
 export const formGenerationContextSchema = z.object({
-  /** The allowed field types for this tenant; the generator must not invent one outside it. */
+  /**
+   * The **requested** allowlist for this tenant, intersected with what the deployment can do (a
+   * `payment` field needs a checkout provider). Absent means the catalogue; an empty list is refused
+   * rather than widened, so "I asked for nothing" cannot silently become "anything".
+   */
   fieldTypes: z.array(formFieldTypeSchema).min(1).max(20).optional(),
   /** Tenant locales, so labels are generated in a locale that exists. */
   locales: z.array(z.string().min(2).max(35)).min(1).max(20).optional(),
@@ -86,10 +107,24 @@ export const formPatchOperationSchema = z.discriminatedUnion("op", [
     steps: z.array(formStepSchema).optional(),
     endings: z.array(formEndingSchema).optional(),
     computed: z.array(formComputedSchema).optional(),
+    /**
+     * The operator's fixtures, cleared when a regeneration renames or removes a field they reference:
+     * a fixture is executed by the validator, so a stale one would otherwise turn a valid response into
+     * `logic_test_failed`. The clear is an operation — visible in the diff — never a silent drop.
+     */
+    logicTests: z.array(formLogicTestSchema).optional(),
   }),
 ]);
 
-export const formPatchSchema = z.object({ operations: z.array(formPatchOperationSchema) });
+export const formPatchSchema = z.object({
+  /**
+   * The digest of the draft the patch was derived from (`formPatchBaseHash`). Applying is refused when
+   * the operator's current draft no longer matches: a regeneration must never overwrite edits made
+   * after it — the same rule the agent-draft and promote paths already enforce.
+   */
+  baseHash: z.string().regex(/^[a-f0-9]{64}$/),
+  operations: z.array(formPatchOperationSchema),
+});
 
 /** What validated, counted by the server, for the draft banner (RFC-FORM-004 §3). */
 export const generatedFormSummarySchema = z.object({
@@ -109,9 +144,15 @@ export const generatedFormSchema = z.object({
   tokens: z.number().int().nonnegative(),
   attempts: z.number().int().min(1).max(2),
   status: z.literal("draft"),
+  /**
+   * `mock` means no provider is configured for this tenant and the no-credential double answered: the
+   * proposal is a **sample**, not a generated form. A surface must say so (RFC-FORM-004 §6 falsifier 1
+   * says degrade to templates and say it); the field exists so it cannot be silent.
+   */
+  mode: z.enum(["live", "mock"]),
   summary: generatedFormSummarySchema,
   proposal: z.discriminatedUnion("kind", [
-    z.object({ kind: z.literal("definition"), definition: formDefinitionSchema }),
+    z.object({ kind: z.literal("definition"), definition: generatedFormDefinitionSchema }),
     z.object({ kind: z.literal("patch"), patch: formPatchSchema }),
   ]),
 });
@@ -129,6 +170,7 @@ export const aiGenerationRouteTable = {
 >;
 
 export type FormGenerationContextDto = z.infer<typeof formGenerationContextSchema>;
+export type GeneratedFormDefinitionDto = z.infer<typeof generatedFormDefinitionSchema>;
 export type GenerateFormRequestDto = z.infer<typeof generateFormRequestSchema>;
 export type FormPatchOperationDto = z.infer<typeof formPatchOperationSchema>;
 export type FormPatchDto = z.infer<typeof formPatchSchema>;

@@ -192,8 +192,9 @@ export const CONTRACTED_DOMAINS = [
   // this census by construction.
   "packages/server/src/domains/preview/http",
   // AI generation (L14, 2026-12-05): the one `generate-form` responder validates its payload against
-  // `aiGenerationRouteTable.generateForm.response`, so the newly mounted surface joins the ratchet
-  // rather than being a domain a later route can regress unnoticed.
+  // `aiGenerationRouteTable.generateForm.response`. The route exists in the domain and is mounted by
+  // the composition root at integration; listing it now means a later route in this directory cannot
+  // regress unnoticed, whether or not the mount has landed.
   "packages/server/src/domains/ai-generation/http",
 ] as const;
 

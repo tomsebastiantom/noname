@@ -24,6 +24,12 @@ export interface LLMResponse {
 
 export interface LLMProvider {
   generate(req: LLMRequest): Promise<LLMResponse>;
+  /**
+   * `mock` means the no-credential double answered — no provider is configured for this tenant, so the
+   * result is a sample rather than a generation. Absent is treated as `live` (a test double, a wired
+   * provider), because a real provider must never be able to claim the degraded mode.
+   */
+  kind?: "live" | "mock";
 }
 export interface AISpecDTO {
   id: string;
@@ -36,16 +42,28 @@ export interface AISpecDTO {
 }
 
 /**
+ * What the deployment can actually do, as opposed to what the caller claims.
+ *
+ * The one availability predicate the form publish path needs is "can this tenant take money"; the
+ * request context is the admin's claim, and a claim is not a fact. When the composition passes this,
+ * it **wins** over the request (a tenant that says `checkoutAvailable: true` without a provider still
+ * cannot generate a payment field).
+ */
+export interface AIGenerationCapabilities {
+  checkoutAvailable?: (orgId: string) => Promise<boolean>;
+}
+
+/**
  * The closed prompt context of RFC-FORM-004 §4 — the list is a privacy decision, not an
  * implementation detail: no submissions, contacts, messages or secrets, ever.
  */
 export interface FormGenerationContext {
-  /** Allowed field types for this tenant. Absent means the catalogue, minus `payment` (fails closed). */
+  /** The **requested** allowlist. Absent means the catalogue; an empty list is refused, never widened. */
   fieldTypes?: FormFieldType[];
   locales?: string[];
   defaultLocale?: string;
   vertical?: string;
-  /** A checkout provider is configured; `payment` becomes an allowed type only when this is true. */
+  /** The admin's claim that a checkout provider exists. A composition-supplied capability overrides it. */
   checkoutAvailable?: boolean;
 }
 
@@ -93,6 +111,8 @@ export interface FormGenerationResult {
   tokens: number;
   attempts: number;
   status: "draft";
+  /** `mock` = no provider configured, the double answered; a surface must say so. */
+  mode: "live" | "mock";
   summary: FormGenerationSummary;
   proposal: FormGenerationProposal;
 }

@@ -1,4 +1,6 @@
-import { type FormDefinitionDto, formDefinitionSchema } from "@noname/contracts";
+import type { FormDefinitionDto } from "@noname/contracts";
+import type { GeneratedFormDefinitionDto } from "@noname/contracts/ai";
+import { generatedFormDefinitionSchema } from "@noname/contracts/ai";
 import {
   evaluateForm,
   FORM_FIELD_TYPES,
@@ -6,7 +8,7 @@ import {
   validateFormDefinition,
   validatePublishableForm,
 } from "@noname/documents";
-import { DomainError } from "../../kernel/errors/domain-error";
+import { DomainError, ValidationError } from "../../kernel/errors/domain-error";
 import type { FormGenerationContext, FormGenerationSummary } from "./ports";
 import type { ResolvedFormGenerationContext } from "./prompts/form-system";
 
@@ -19,10 +21,16 @@ import type { ResolvedFormGenerationContext } from "./prompts/form-system";
  * for the generator would be the second source of truth the operating contract forbids.
  *
  * The order is the publish path's order too — the definition first, then publishability — so the
- * operator sees authoring errors before gate errors, exactly as they would when publishing. Two gates
- * follow that the publish path does not need: the tenant's field allowlist, and the contract schema
- * itself. The second is what stops a model response from becoming a `ContractError` (500) in the route:
- * the wire schema is the last validator, so anything this function accepts is something the client can
+ * operator sees authoring errors before gate errors, exactly as they would when publishing. Three gates
+ * follow that the publish path does not need:
+ *
+ * 1. the tenant's field allowlist (a `payment` field only where a checkout exists);
+ * 2. the **generated-definition** schema, which strips `settings`/`presentation`/`logicTests` so a model
+ *    cannot choose a distribution decision or a layout (see `generatedFormDefinitionSchema`);
+ * 3. the evaluator probe, so the conditional graph is proven evaluable before an operator opens it.
+ *
+ * The contract schema is also the last shape gate, which is what stops a model response from becoming
+ * a `ContractError` (500) in the route: anything this function accepts is something the client can
  * parse, by construction.
  */
 
@@ -41,7 +49,9 @@ export interface RejectedGeneration {
 export type GenerationVerdict = AcceptedGeneration | RejectedGeneration;
 
 /** Stage one's answer: the document itself, before the gates that need a tenant context. */
-export type GenerationShape = { ok: true; definition: FormDefinitionDto } | RejectedGeneration;
+export type GenerationShape =
+  | { ok: true; definition: GeneratedFormDefinitionDto }
+  | RejectedGeneration;
 
 /** A response large enough to be a different document than the one asked for is refused, not parsed. */
 const MAX_RESPONSE_CHARS = 200_000;
@@ -73,31 +83,30 @@ export class FormPromptRejectedError extends DomainError {
 }
 
 /**
- * `AI_PROVIDER_UNAVAILABLE` — the provider itself failed (no credentials, network, an HTTP error).
+ * Applies the tenant policy to the closed context.
  *
- * Distinct from `FORM_GENERATION_INVALID` on purpose: "the model cannot be reached" is an operational
- * condition, not the operator's description being wrong, and RFC §6's falsifier 1 says the surface
- * must degrade to templates and say so. A 500 would say "we broke"; this says which half broke.
- */
-export class AIProviderUnavailableError extends DomainError {
-  constructor(message: string) {
-    super(message, "AI_PROVIDER_UNAVAILABLE", 503);
-  }
-}
-
-/**
- * Applies the tenant policy to the closed context: the catalogue is the default, and `payment` is
- * allowed only when a checkout provider exists. Failing closed matters — a generated payment field on
- * a tenant without a provider produces a form that cannot publish (the forms gate refuses it), so
- * accepting it at generation time would show the operator a draft they can never ship.
+ * Two fail-closed rules: an **empty requested allowlist is refused** (it means "nothing", not "the whole
+ * catalogue" — widening it would be the opposite of what was asked), and `payment` is allowed only when
+ * a checkout provider exists. `capabilities.checkoutAvailable`, when the composition supplies it, is the
+ * server's truth and wins over the request's claim: an admin saying `checkoutAvailable: true` cannot
+ * conjure a provider, and a form with a payment field that the publish gate would refuse is not a draft
+ * the operator can ship.
  */
 export function resolveFormGenerationContext(
   context: FormGenerationContext = {},
+  capabilities: { checkoutAvailable?: boolean } = {},
 ): ResolvedFormGenerationContext {
-  const requested = context.fieldTypes?.length ? context.fieldTypes : [...FORM_FIELD_TYPES];
-  const checkoutAvailable = context.checkoutAvailable === true;
+  const requested = context.fieldTypes;
+  if (requested !== undefined && requested.length === 0) {
+    throw new ValidationError(
+      "context.fieldTypes",
+      "a requested field allowlist must name at least one field type",
+    );
+  }
+  const catalogue = requested ?? [...FORM_FIELD_TYPES];
+  const checkoutAvailable = capabilities.checkoutAvailable ?? context.checkoutAvailable === true;
   return {
-    fieldTypes: requested.filter((type) => type !== "payment" || checkoutAvailable),
+    fieldTypes: catalogue.filter((type) => type !== "payment" || checkoutAvailable),
     ...(context.locales ? { locales: context.locales } : {}),
     ...(context.defaultLocale ? { defaultLocale: context.defaultLocale } : {}),
     ...(context.vertical ? { vertical: context.vertical } : {}),
@@ -122,6 +131,21 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
+ * A response reduced to the sections a model may author — the exact list `generatedFormDefinitionSchema`
+ * keeps. Used for the grammar pass so a stripped section cannot influence it.
+ */
+function authorableSections(response: Record<string, unknown>): Record<string, unknown> {
+  return {
+    title: response.title,
+    description: response.description,
+    fields: response.fields,
+    steps: response.steps,
+    endings: response.endings,
+    computed: response.computed,
+  };
+}
+
+/**
  * Validates one model response. Returns the accepted definition (the only thing `generateForm` will
  * ever put in a result) or the full error list to feed the single retry.
  */
@@ -140,6 +164,12 @@ export function validateGeneratedForm(
  * Split from the gates below because a regeneration must diff a structurally valid proposal before it
  * can validate the thing the operator will actually hold (RFC-FORM-004 §3): diffing a malformed form
  * would produce a patch that cannot apply, so the shape check comes first.
+ *
+ * The parse uses `generatedFormDefinitionSchema`, not the full definition: the model may author the
+ * submission contract and nothing else. `settings` (marketing, captcha, partial capture, close rules,
+ * notification addresses), `presentation` (RFC §6 option D keeps layout out) and `logicTests` (a fixture
+ * the model wrote would be the model certifying itself) are dropped here, so "accepted" can never mean
+ * "accepted with a distribution decision the operator did not make".
  */
 export function shapeGeneratedForm(response: unknown): GenerationShape {
   if (!isRecord(response)) {
@@ -153,11 +183,15 @@ export function shapeGeneratedForm(response: unknown): GenerationShape {
   let serialized: string;
   try {
     serialized = JSON.stringify(response);
-  } catch {
+  } catch (error) {
     return {
       ok: false,
       errors: [
-        { field: "", code: "invalid_response", message: "the model response is not serializable" },
+        {
+          field: "",
+          code: "invalid_response",
+          message: `the model response is not serializable: ${(error as Error).message}`,
+        },
       ],
     };
   }
@@ -174,14 +208,19 @@ export function shapeGeneratedForm(response: unknown): GenerationShape {
     };
   }
 
-  const shape = validateFormDefinition(response);
+  // The sections a model may not author are removed **before** the grammar runs, not after: the grammar
+  // executes declared fixtures (`validateFormLogic`), so a fixture echoed from the operator's draft would
+  // be run against the proposal's fields and refuse a response that is otherwise valid. Only the
+  // authorable sections reach the validator; the contract parse below is what enforces the rest.
+  const authored = authorableSections(response);
+  const shape = validateFormDefinition(authored);
   if (!shape.valid) return { ok: false, errors: shape.errors };
 
-  // The contract schema is the last shape gate, not the first: the publish validator states the
-  // *grammar* (and gives the operator a readable error list), the contract states the *wire shape* the
-  // client will parse. A model response that satisfies one but not the other — an out-of-range
-  // `maxRating` is the current example — must be a retry, not a `ContractError` in the route.
-  const wire = formDefinitionSchema.safeParse(response);
+  // The contract schema, twice over: it states the *wire shape* the client will parse — so a response
+  // that satisfies the grammar but not the contract (an out-of-range `maxRating` is the current example)
+  // is a retry, not a `ContractError` — and it is the parse that strips the sections a model may not
+  // author.
+  const wire = generatedFormDefinitionSchema.safeParse(response);
   if (!wire.success) {
     return {
       ok: false,
@@ -200,15 +239,19 @@ export function shapeGeneratedForm(response: unknown): GenerationShape {
  * Stage two: would this definition publish? The same gates, in the same order, as
  * `domains/forms/service.ts` (`validateFormDefinition` → `validatePublishableForm`), plus the two
  * rules generation adds: the tenant's field allowlist and the "is the logic evaluable" probe.
+ *
+ * A regeneration's candidate is composed from the operator's draft, so it *does* carry the operator's
+ * settings — that is deliberate (a regeneration may not change them), and this gate checks the composed
+ * document as it stands.
  */
 export function gateGeneratedForm(
   definition: FormDefinitionDto,
   context: ResolvedFormGenerationContext,
 ): GenerationVerdict {
-  // The definition grammar first: a regeneration's candidate is composed from two valid definitions
-  // (the operator's draft and the model's proposal), and composing is exactly where a reference can
-  // stop resolving. Re-running the authority here means "accepted" always means "this document would
-  // save", not "each half was fine on its own".
+  // The definition grammar first: the candidate is composed from two valid definitions (the operator's
+  // draft and the model's proposal), and composing is exactly where a reference can stop resolving.
+  // Re-running the authority here means "accepted" always means "this document would save", not "each
+  // half was fine on its own".
   const grammar = validateFormDefinition(definition);
   if (!grammar.valid) return { ok: false, errors: grammar.errors };
 
@@ -228,21 +271,10 @@ export function gateGeneratedForm(
   if (!publishable.valid) return { ok: false, errors: publishable.errors };
 
   // RFC §2: the conditional graph must be evaluable with an empty answer set before an operator opens
-  // it — the same function the submit path runs. A fixture-less form is checked here for the first time.
-  try {
-    evaluateForm({ definition, data: {}, mode: "preview" });
-  } catch (error) {
-    return {
-      ok: false,
-      errors: [
-        {
-          field: "",
-          code: "logic_not_evaluable",
-          message: `the generated logic could not be evaluated: ${(error as Error).message}`,
-        },
-      ],
-    };
-  }
+  // it — the same function the submit path runs. Deliberately not wrapped in a catch: `validateFormLogic`
+  // above already states every rule the evaluator relies on, so an exception here is a defect in the
+  // grammar, and a 500 (with the fixed bug) is better than reporting model output as the culprit.
+  evaluateForm({ definition, data: {}, mode: "preview" });
 
   return { ok: true, definition, summary: summarize(definition) };
 }

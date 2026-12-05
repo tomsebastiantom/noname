@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   aiGenerationRouteTable,
   formPatchSchema,
+  generatedFormDefinitionSchema,
   generatedFormSchema,
   generateFormRequestSchema,
 } from "./ai";
@@ -85,6 +86,7 @@ describe("generateFormRequestSchema", () => {
 describe("formPatchSchema", () => {
   it("carries every field-level operation the diff emits", () => {
     const parsed = formPatchSchema.parse({
+      baseHash: "b".repeat(64),
       operations: [
         { op: "add", index: 1, field: FIELD },
         { op: "remove", key: "old" },
@@ -94,7 +96,11 @@ describe("formPatchSchema", () => {
         { op: "update", key: "email", field: { ...FIELD, label: "Email address" } },
         { op: "reorder", keys: ["email"] },
         { op: "meta", title: "Pottery", description: null },
-        { op: "logic", steps: [{ key: "one", title: "Step 1", fields: ["email"] }] },
+        {
+          op: "logic",
+          steps: [{ key: "one", title: "Step 1", fields: ["email"] }],
+          logicTests: [{ name: "all visible", data: {}, expect: { visible: ["email"] } }],
+        },
       ],
     });
 
@@ -113,6 +119,7 @@ describe("formPatchSchema", () => {
 
   it("has no operation that could change the operator's settings", () => {
     const result = formPatchSchema.safeParse({
+      baseHash: "b".repeat(64),
       operations: [{ op: "settings", settings: { marketing: true } }],
     });
     expect(result.success).toBe(false);
@@ -120,7 +127,10 @@ describe("formPatchSchema", () => {
 
   it("refuses a negative insertion index", () => {
     expect(
-      formPatchSchema.safeParse({ operations: [{ op: "add", index: -1, field: FIELD }] }).success,
+      formPatchSchema.safeParse({
+        baseHash: "b".repeat(64),
+        operations: [{ op: "add", index: -1, field: FIELD }],
+      }).success,
     ).toBe(false);
   });
 });
@@ -133,6 +143,7 @@ describe("generatedFormSchema", () => {
       tokens: 42,
       attempts: 1,
       status: "draft",
+      mode: "live",
       summary: SUMMARY,
       proposal: { kind: "definition", definition: DEFINITION },
     });
@@ -148,8 +159,12 @@ describe("generatedFormSchema", () => {
       tokens: 14,
       attempts: 2,
       status: "draft",
+      mode: "live",
       summary: SUMMARY,
-      proposal: { kind: "patch", patch: { operations: [{ op: "remove", key: "full_name" }] } },
+      proposal: {
+        kind: "patch",
+        patch: { baseHash: "a".repeat(64), operations: [{ op: "remove", key: "full_name" }] },
+      },
     });
 
     expect(parsed.proposal.kind).toBe("patch");
@@ -163,6 +178,7 @@ describe("generatedFormSchema", () => {
       tokens: 0,
       attempts: 1,
       status: "published",
+      mode: "live",
       summary: SUMMARY,
       proposal: { kind: "definition", definition: DEFINITION },
     });
@@ -174,6 +190,7 @@ describe("generatedFormSchema", () => {
       generationId: "gen-1",
       model: "gpt-test",
       tokens: 0,
+      mode: "live",
       summary: SUMMARY,
       proposal: { kind: "definition", definition: DEFINITION },
     };
@@ -198,9 +215,65 @@ describe("aiGenerationRouteTable", () => {
       tokens: 7,
       attempts: 1,
       status: "draft",
+      mode: "mock",
       summary: SUMMARY,
       proposal: { kind: "definition", definition: DEFINITION },
     };
     expect(aiGenerationRouteTable.generateForm.response.safeParse(payload).success).toBe(true);
+  });
+});
+
+describe("generatedFormDefinitionSchema — the model authors the contract, nothing else", () => {
+  it("keeps the definition sections a model may write", () => {
+    const parsed = generatedFormDefinitionSchema.parse({
+      ...DEFINITION,
+      steps: [{ key: "one", title: "One", fields: ["email"] }],
+    });
+    expect(parsed.fields).toHaveLength(3);
+    expect(parsed.steps).toHaveLength(1);
+  });
+
+  it("drops settings, presentation and logic fixtures from the accepted definition", () => {
+    const parsed = generatedFormDefinitionSchema.parse({
+      ...DEFINITION,
+      settings: { marketing: true, captcha: { provider: "turnstile" }, closeAfter: 10 },
+      presentation: { root: "form", elements: {} },
+      logicTests: [{ name: "fixture", data: {}, expect: { visible: ["email"] } }],
+    });
+
+    expect(parsed).not.toHaveProperty("settings");
+    expect(parsed).not.toHaveProperty("presentation");
+    expect(parsed).not.toHaveProperty("logicTests");
+    // And the keys a model *may* author survive the same parse.
+    expect(Object.keys(parsed).sort()).toEqual(["fields", "title"]);
+  });
+});
+
+describe("generatedFormSchema — the degraded mode is on the wire", () => {
+  const payload = {
+    generationId: "gen-1",
+    model: "mock",
+    tokens: 0,
+    attempts: 1,
+    status: "draft",
+    summary: SUMMARY,
+    proposal: { kind: "definition", definition: DEFINITION },
+  };
+
+  it("requires a mode, so a fabricated draft cannot be silent", () => {
+    expect(generatedFormSchema.safeParse({ ...payload, mode: "live" }).success).toBe(true);
+    expect(generatedFormSchema.safeParse({ ...payload, mode: "mock" }).success).toBe(true);
+    expect(generatedFormSchema.safeParse(payload).success).toBe(false);
+    expect(generatedFormSchema.safeParse({ ...payload, mode: "other" }).success).toBe(false);
+  });
+});
+
+describe("formPatchSchema — bound to the draft it was derived from", () => {
+  it("requires a sha256 baseHash and refuses a non-digest", () => {
+    expect(formPatchSchema.safeParse({ baseHash: "a".repeat(64), operations: [] }).success).toBe(
+      true,
+    );
+    expect(formPatchSchema.safeParse({ baseHash: "abc", operations: [] }).success).toBe(false);
+    expect(formPatchSchema.safeParse({ operations: [] }).success).toBe(false);
   });
 });

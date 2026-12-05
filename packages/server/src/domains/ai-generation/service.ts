@@ -1,10 +1,12 @@
+import { type FormDefinitionDto, formDefinitionSchema } from "@noname/contracts";
+import { type FormPatchDto, formPatchSchema } from "@noname/contracts/ai";
 import type { FormFieldError } from "@noname/documents";
 import { SpanStatusCode, trace } from "@opentelemetry/api";
 import { ValidationError } from "../../kernel/errors/domain-error";
 import type { SecretsService } from "../secrets/ports";
 import type { AIGenerationStorage } from "./adapters/postgres";
+import { AIProviderUnavailableError } from "./errors";
 import {
-  AIProviderUnavailableError,
   FormGenerationError,
   FormPromptRejectedError,
   gateGeneratedForm,
@@ -14,7 +16,13 @@ import {
   shapeGeneratedForm,
 } from "./form-generation";
 import { applyFormPatch, deriveFormPatch } from "./form-patch";
-import type { AIPipeline, AISpecDTO, FormGenerationInput, FormGenerationResult } from "./ports";
+import type {
+  AIGenerationCapabilities,
+  AIPipeline,
+  AISpecDTO,
+  FormGenerationInput,
+  FormGenerationResult,
+} from "./ports";
 import {
   detectPromptInjection,
   formGenerationPrompt,
@@ -30,10 +38,16 @@ const tracer = trace.getTracer("ai-generation");
 /** A retry, not a loop: RFC-FORM-004 §2 rule 2 says "one bounded retry" and §4 rule 4 says once. */
 const FORM_GENERATION_ATTEMPTS = 2;
 
+/** One provider call: the persisted row, and whether a configured provider answered it. */
+interface GenerationCall {
+  spec: AISpecDTO;
+  mode: "live" | "mock";
+}
+
 type ProposalVerdict =
   | {
       ok: true;
-      result: Omit<FormGenerationResult, "generationId" | "model" | "tokens" | "attempts">;
+      result: Omit<FormGenerationResult, "generationId" | "model" | "tokens" | "attempts" | "mode">;
     }
   | { ok: false; errors: FormFieldError[] };
 
@@ -68,24 +82,79 @@ function proposeForm(
     };
   }
 
-  const patch = deriveFormPatch(base, shape.definition);
-  const candidate = applyFormPatch(base, patch);
-  const verdict = gateGeneratedForm(candidate, context);
+  // A field the operator's fixtures reference may be renamed or removed by the proposal. A fixture is
+  // *executed* by the validator, so a stale one refuses a response that is otherwise fine — which is a
+  // 422 about the model when the problem is the fixture. Re-derive with the fixtures cleared, which puts
+  // the clear in the patch (`logic { logicTests: [] }`) so the operator sees it instead of losing them
+  // silently.
+  // The model may not author fixtures (they are stripped), so absent means "unchanged", not "delete":
+  // the operator's fixtures ride into the candidate and are cleared only when they actually break.
+  const proposal: FormDefinitionDto = {
+    ...shape.definition,
+    ...(base.logicTests ? { logicTests: base.logicTests } : {}),
+  };
+  const attempted = composePatch(base, proposal);
+  let verdict = gateGeneratedForm(attempted.candidate, context);
+  let composition = attempted;
+  if (!verdict.ok && onlyFixtureProblems(verdict.errors) && (base.logicTests?.length ?? 0) > 0) {
+    composition = composePatch(base, { ...proposal, logicTests: [] });
+    verdict = gateGeneratedForm(composition.candidate, context);
+  }
   if (!verdict.ok) return { ok: false, errors: verdict.errors };
+
+  // The last check before the wire: a derive/applier disagreement must be a named 422 the retry can
+  // act on, not a `ContractError` 500 when the route parses the response.
+  const patchWire = formPatchSchema.safeParse(composition.patch);
+  if (!patchWire.success) return { ok: false, errors: contractErrors(patchWire.error) };
+  const candidateWire = formDefinitionSchema.safeParse(composition.candidate);
+  if (!candidateWire.success) return { ok: false, errors: contractErrors(candidateWire.error) };
+
   return {
     ok: true,
     result: {
       status: "draft",
       summary: verdict.summary,
-      proposal: { kind: "patch", patch },
+      proposal: { kind: "patch", patch: composition.patch },
     },
   };
+}
+
+/** Derives the patch and the document applying it produces — the thing the gate judges. */
+function composePatch(
+  base: NonNullable<FormGenerationInput["base"]>,
+  next: FormDefinitionDto,
+): { patch: FormPatchDto; candidate: FormDefinitionDto } {
+  const patch = deriveFormPatch(base, next);
+  return { patch, candidate: applyFormPatch(base, patch) };
+}
+
+/** Fixture errors are about the operator's fixtures, not about the model's proposal. */
+function onlyFixtureProblems(errors: FormFieldError[]): boolean {
+  return (
+    errors.length > 0 &&
+    errors.every(
+      (error) =>
+        error.code === "logic_test_failed" ||
+        error.code === "invalid_logic_test" ||
+        error.field.startsWith("logicTests"),
+    )
+  );
+}
+
+function contractErrors(error: { issues: Array<{ path: PropertyKey[]; message: string }> }) {
+  return error.issues.map((issue) => ({
+    field: issue.path.join("."),
+    code: "contract_violation",
+    message: issue.message,
+  }));
 }
 
 export function createAIPipeline(
   deps: {
     secrets?: Pick<SecretsService, "resolveLLMProvider">;
     storage?: AIGenerationStorage;
+    /** The deployment's truth for availability predicates; see `AIGenerationCapabilities`. */
+    capabilities?: AIGenerationCapabilities;
   } = {},
 ): AIPipeline {
   const resolveProvider = deps.secrets?.resolveLLMProvider ?? (async () => createLLMProvider());
@@ -97,7 +166,7 @@ export function createAIPipeline(
     targetType: AIGenerationTarget,
     context: Record<string, unknown>,
     systemPrompt?: string,
-  ): Promise<AISpecDTO> {
+  ): Promise<GenerationCall> {
     return tracer.startActiveSpan(`ai.${targetType}`, async (span) => {
       try {
         span.setAttribute("ai.org_id", orgId);
@@ -106,6 +175,7 @@ export function createAIPipeline(
 
         const id = crypto.randomUUID();
         const provider = await resolveProvider(orgId);
+        const mode: "live" | "mock" = provider.kind === "mock" ? "mock" : "live";
         const result = await provider.generate({
           prompt,
           targetType,
@@ -138,7 +208,7 @@ export function createAIPipeline(
           });
         }
 
-        return row;
+        return { spec: row, mode };
       } catch (err) {
         span.recordException(err as Error);
         span.setStatus({ code: SpanStatusCode.ERROR });
@@ -158,7 +228,25 @@ export function createAIPipeline(
     const injection = detectPromptInjection(input.prompt);
     if (injection) throw new FormPromptRejectedError(injection);
 
-    const context = resolveFormGenerationContext(input.context);
+    // The deployment's truth beats the admin's claim: a request that says `checkoutAvailable: true`
+    // cannot conjure a provider, and a payment field the publish gate would refuse is not a draft the
+    // operator can ship. A probe that fails fails closed and is reported rather than swallowed.
+    let checkout: boolean | undefined;
+    if (deps.capabilities?.checkoutAvailable) {
+      try {
+        checkout = await deps.capabilities.checkoutAvailable(orgId);
+      } catch (error) {
+        console.error(
+          "[ai-generation] checkout capability probe failed; refusing payment fields",
+          error,
+        );
+        checkout = false;
+      }
+    }
+    const context = resolveFormGenerationContext(
+      input.context,
+      checkout === undefined ? {} : { checkoutAvailable: checkout },
+    );
     const base = input.base;
     if (base && JSON.stringify(base).length > MAX_BASE_CHARS) {
       throw new ValidationError(
@@ -184,9 +272,9 @@ export function createAIPipeline(
           ? prompt
           : `${prompt}\n${formGenerationRepairPrompt(generationProblems(lastErrors))}`;
 
-      let spec: AISpecDTO;
+      let call: GenerationCall;
       try {
-        spec = await callLLM(
+        call = await callLLM(
           orgId,
           attemptPrompt,
           "form",
@@ -194,20 +282,22 @@ export function createAIPipeline(
           systemPrompt,
         );
       } catch (error) {
-        // A provider that answered with unparseable JSON produced invalid output, which is the one
-        // thing the retry exists for; anything else (network, HTTP status, credentials) is the
-        // provider being unavailable, and retrying it would only double the operator's wait.
+        // Two typed outcomes, and everything else propagates untouched: a storage failure or a
+        // programmer error must not be reported as "the model is unavailable" (503) — that would send
+        // the operator to the wrong problem and hide a real defect. A provider failure is classified at
+        // adapters and never retried (a 401 answered twice is still a 401); the one thing the retry
+        // exists for is *model output* the schema refused, including a content string that is not JSON.
+        if (error instanceof AIProviderUnavailableError) throw error;
         if (error instanceof SyntaxError) {
           lastErrors = [
             { field: "", code: "invalid_response", message: "the response was not valid JSON" },
           ];
           continue;
         }
-        throw new AIProviderUnavailableError(
-          `the configured LLM provider could not generate a form: ${(error as Error).message}`,
-        );
+        throw error;
       }
 
+      const spec = call.spec;
       tokens += spec.tokens;
       const verdict = proposeForm(spec.response, base, context);
       if (verdict.ok) {
@@ -217,6 +307,7 @@ export function createAIPipeline(
           model: spec.model,
           tokens,
           attempts: attempt,
+          mode: call.mode,
         };
       }
       lastErrors = verdict.errors;
@@ -227,15 +318,15 @@ export function createAIPipeline(
 
   return {
     async generateLayout(orgId, prompt, context) {
-      return callLLM(orgId, prompt, "layout", context);
+      return (await callLLM(orgId, prompt, "layout", context)).spec;
     },
 
     async generateContent(orgId, _contentType, prompt) {
-      return callLLM(orgId, prompt, "content", {});
+      return (await callLLM(orgId, prompt, "content", {})).spec;
     },
 
     async generateMachine(orgId, _machineName, description) {
-      return callLLM(orgId, description, "machine", {});
+      return (await callLLM(orgId, description, "machine", {})).spec;
     },
 
     generateForm,

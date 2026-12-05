@@ -1,6 +1,7 @@
 import type { FormDefinitionDto } from "@noname/contracts";
 import { describe, expect, it } from "vitest";
-import { applyFormPatch, deriveFormPatch, FormPatchError } from "./form-patch";
+import { DomainError } from "../../kernel/errors/domain-error";
+import { applyFormPatch, deriveFormPatch, FormPatchError, formPatchBaseHash } from "./form-patch";
 
 /**
  * The field-level diff (RFC-FORM-004 §3): "a patch the caller can apply, not a second document".
@@ -213,24 +214,104 @@ describe("deriveFormPatch", () => {
 });
 
 describe("applyFormPatch", () => {
+  const baseHash = formPatchBaseHash(BASE);
+
   it("throws rather than half-applying a patch that cannot apply", () => {
-    expect(() => applyFormPatch(BASE, { operations: [{ op: "remove", key: "nope" }] })).toThrow(
-      FormPatchError,
-    );
+    expect(() =>
+      applyFormPatch(BASE, { baseHash, operations: [{ op: "remove", key: "nope" }] }),
+    ).toThrow(FormPatchError);
     expect(() =>
       applyFormPatch(BASE, {
+        baseHash,
         operations: [
           { op: "add", index: 0, field: { key: "email", type: "email", label: "Email" } },
         ],
       }),
     ).toThrow(FormPatchError);
     expect(() =>
-      applyFormPatch(BASE, { operations: [{ op: "reorder", keys: ["email"] }] }),
+      applyFormPatch(BASE, { baseHash, operations: [{ op: "reorder", keys: ["email"] }] }),
     ).toThrow(FormPatchError);
+  });
+
+  it("is a DomainError, so a disagreement is a named status rather than a 500", () => {
+    const failure = (() => {
+      try {
+        applyFormPatch(BASE, { baseHash, operations: [{ op: "remove", key: "nope" }] });
+        return null;
+      } catch (error) {
+        return error;
+      }
+    })();
+
+    expect(failure).toBeInstanceOf(DomainError);
+    expect(failure).toMatchObject({ code: "FORM_PATCH_INVALID", httpStatus: 422 });
+  });
+
+  it("refuses a patch derived from a different draft", () => {
+    const patch = deriveFormPatch(BASE, BASE);
+    expect(patch.baseHash).toBe(baseHash);
+
+    const edited: FormDefinitionDto = {
+      ...BASE,
+      fields: [...BASE.fields, { key: "phone", type: "phone", label: "Phone" }],
+    };
+
+    expect(() => applyFormPatch(edited, patch)).toThrow(FormPatchError);
+    const failure = (() => {
+      try {
+        applyFormPatch(edited, patch);
+        return null;
+      } catch (error) {
+        return error;
+      }
+    })();
+    expect(failure).toMatchObject({ code: "FORM_PATCH_STALE", httpStatus: 409 });
+  });
+
+  it("refuses an insertion past the end instead of clamping it", () => {
+    expect(() =>
+      applyFormPatch(BASE, {
+        baseHash,
+        operations: [
+          {
+            op: "add",
+            index: BASE.fields.length + 1,
+            field: { key: "x", type: "text", label: "X" },
+          },
+        ],
+      }),
+    ).toThrow(/past the end/);
+  });
+
+  it("refuses an operation it does not know, rather than treating it as a no-op", () => {
+    expect(() =>
+      applyFormPatch(BASE, {
+        baseHash,
+        operations: [{ op: "settings", settings: {} } as never],
+      }),
+    ).toThrow(/unknown patch operation/);
+  });
+
+  it("clears logic tests when the operation says so", () => {
+    const withFixture: FormDefinitionDto = {
+      ...BASE,
+      logicTests: [
+        {
+          name: "all visible",
+          data: {},
+          expect: { visible: ["full_name", "email", "experience", "consent"] },
+        },
+      ],
+    };
+    const patch = deriveFormPatch(withFixture, { ...withFixture, logicTests: [] });
+
+    expect(patch.operations).toEqual([{ op: "logic", logicTests: [] }]);
+    expect(applyFormPatch(withFixture, patch).logicTests).toEqual([]);
   });
 
   it("applies operations in array order", () => {
     const patch = {
+      baseHash,
       operations: [
         { op: "rename" as const, from: "experience", to: "level" },
         { op: "options" as const, key: "level", options: [{ value: "any", label: "Any" }] },

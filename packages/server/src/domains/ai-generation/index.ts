@@ -1,6 +1,6 @@
 import type { SecretsService } from "../secrets/ports";
 import type { AIGenerationStorage } from "./adapters/postgres";
-import type { AIPipeline } from "./ports";
+import type { AIGenerationCapabilities, AIPipeline } from "./ports";
 import { createAIPipeline } from "./service";
 
 export interface AIPipelineDomainDeps {
@@ -8,6 +8,12 @@ export interface AIPipelineDomainDeps {
   storage?: AIGenerationStorage;
   service?: AIPipeline;
   secrets?: Pick<SecretsService, "resolveLLMProvider">;
+  /**
+   * What this deployment can actually do. Optional: without it the form target trusts the request's
+   * `checkoutAvailable` claim (fails closed when absent), and with it the deployment's answer wins.
+   * The composition root already holds the checkout port, so wiring it is one line (L14 handoff).
+   */
+  capabilities?: AIGenerationCapabilities;
 }
 
 export function createAIPipelineDomain(deps: AIPipelineDomainDeps = {}) {
@@ -17,20 +23,21 @@ export function createAIPipelineDomain(deps: AIPipelineDomainDeps = {}) {
     createAIPipeline({
       secrets: deps.secrets,
       storage,
+      ...(deps.capabilities ? { capabilities: deps.capabilities } : {}),
     });
   return { service };
 }
 
+export { AIProviderUnavailableError } from "./errors";
 export {
-  AIProviderUnavailableError,
   FormGenerationError,
   FormPromptRejectedError,
   resolveFormGenerationContext,
   validateGeneratedForm,
 } from "./form-generation";
-export { applyFormPatch, deriveFormPatch, FormPatchError } from "./form-patch";
+export { applyFormPatch, deriveFormPatch, FormPatchError, formPatchBaseHash } from "./form-patch";
 export { createAIGenerationRoutes } from "./http/routes";
-export type { LLMProvider } from "./ports";
+export type { AIGenerationCapabilities, LLMProvider } from "./ports";
 export { detectPromptInjection } from "./prompts/form-system";
 export { createLLMProvider, createLLMProviderForApiKey } from "./providers";
 export type { AIGenerationTarget } from "./targets";

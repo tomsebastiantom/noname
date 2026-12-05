@@ -34,6 +34,7 @@ const RESULT: FormGenerationResult = {
   tokens: 7,
   attempts: 1,
   status: "draft",
+  mode: "live",
   summary: { fields: 2, required: 2, consent: 0, steps: 0, identifying: true },
   proposal: { kind: "definition", definition: DEFINITION },
 };
@@ -91,7 +92,10 @@ describe("POST /api/ai/generate-form", () => {
       ...RESULT,
       proposal: {
         kind: "patch",
-        patch: { operations: [{ op: "remove" as const, key: "full_name" }] },
+        patch: {
+          baseHash: "a".repeat(64),
+          operations: [{ op: "remove" as const, key: "full_name" }],
+        },
       },
     }));
 
@@ -125,6 +129,20 @@ describe("POST /api/ai/generate-form", () => {
     expect(malformed.status).toBe(400);
 
     expect(generateForm).not.toHaveBeenCalled();
+  });
+
+  it("answers 500 CONTRACT_VIOLATION when the pipeline returns a shape the contract refuses", async () => {
+    // A pipeline (or a future target) that returns a body the descriptor does not describe is a server
+    // bug: the route must fail loudly instead of shipping an unparseable payload to the client.
+    const generateForm = vi.fn<AIPipeline["generateForm"]>(
+      async () => ({ ...RESULT, mode: "other" }) as never,
+    );
+
+    const response = await post(generateForm, { prompt: "signup" });
+
+    expect(response.status).toBe(500);
+    const body = (await response.json()) as { code?: string };
+    expect(body.code).toBe("CONTRACT_VIOLATION");
   });
 
   it("maps an instruction-override description to a named 422", async () => {

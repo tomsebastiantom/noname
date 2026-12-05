@@ -1,5 +1,7 @@
+import { createHash } from "node:crypto";
 import type { FormAdminFieldDto, FormDefinitionDto } from "@noname/contracts";
 import type { FormPatchDto, FormPatchOperationDto } from "@noname/contracts/ai";
+import { DomainError } from "../../kernel/errors/domain-error";
 
 /**
  * Field-level regeneration (RFC-FORM-004 §3): the diff the operator applies, and the applier.
@@ -19,17 +21,38 @@ import type { FormPatchDto, FormPatchOperationDto } from "@noname/contracts/ai";
  *
  * The types are the wire types: the draft the operator holds is the one the client parsed, so the
  * patch is expressed in the same vocabulary on both sides.
+ *
+ * A patch carries `baseHash` and applying it refuses on a mismatch: the diff was computed against the
+ * draft the operator submitted, so a draft that changed in between (another tab, a collaborator) must
+ * not receive the operations silently. That is the same rule the agent-draft and promote paths apply,
+ * and the reason regeneration is safe to offer at all.
  */
-export class FormPatchError extends Error {
-  constructor(message: string) {
-    super(message);
+export class FormPatchError extends DomainError {
+  constructor(
+    message: string,
+    code: "FORM_PATCH_INVALID" | "FORM_PATCH_STALE" = "FORM_PATCH_INVALID",
+    httpStatus: 409 | 422 = 422,
+  ) {
+    super(message, code, httpStatus);
     this.name = "FormPatchError";
   }
 }
 
-/** A stable serialization: two locale maps with the same entries in a different order are equal. */ function stableKey(
-  value: unknown,
-): string {
+/**
+ * The digest a patch is bound to: sha256 over the canonical serialization of the draft.
+ *
+ * Exported because the client must compute the same digest before applying (the browser has WebCrypto,
+ * the server has node:crypto; the *serialization* is the shared part, and it is canonical so key order
+ * cannot change the answer). A patch whose `baseHash` no longer matches the operator's draft is refused:
+ * confidence that the regeneration describes the document the operator is looking at is the whole
+ * premise of a patch.
+ */
+export function formPatchBaseHash(definition: FormDefinitionDto): string {
+  return createHash("sha256").update(stableKey(definition)).digest("hex");
+}
+
+/** A stable serialization: two locale maps with the same entries in a different order are equal. */
+function stableKey(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stableKey).join(",")}]`;
   if (value !== null && typeof value === "object") {
     const entries = Object.entries(value as Record<string, unknown>)
@@ -59,6 +82,14 @@ function requireField(fields: FormAdminFieldDto[], key: string, op: string): For
  * `FormPatchError` instead of half-applying a definition nobody validated.
  */
 export function applyFormPatch(base: FormDefinitionDto, patch: FormPatchDto): FormDefinitionDto {
+  const actual = formPatchBaseHash(base);
+  if (patch.baseHash !== actual) {
+    throw new FormPatchError(
+      `this patch was derived from a different draft (expected ${patch.baseHash.slice(0, 12)}…, this draft is ${actual.slice(0, 12)}…) — regenerate it`,
+      "FORM_PATCH_STALE",
+      409,
+    );
+  }
   const definition: FormDefinitionDto = { ...base, fields: [...base.fields] };
 
   for (const op of patch.operations) {
@@ -67,8 +98,12 @@ export function applyFormPatch(base: FormDefinitionDto, patch: FormPatchDto): Fo
         if (definition.fields.some((field) => field.key === op.field.key)) {
           throw new FormPatchError(`'add' duplicates field '${op.field.key}'`);
         }
-        const at = Math.min(op.index, definition.fields.length);
-        definition.fields.splice(at, 0, op.field);
+        if (op.index > definition.fields.length) {
+          throw new FormPatchError(
+            `'add' index ${op.index} is past the end of the field list (${definition.fields.length})`,
+          );
+        }
+        definition.fields.splice(op.index, 0, op.field);
         break;
       }
       case "remove": {
@@ -124,11 +159,20 @@ export function applyFormPatch(base: FormDefinitionDto, patch: FormPatchDto): Fo
         if (op.description !== undefined) definition.description = op.description;
         break;
       }
+
       case "logic": {
         if (op.steps !== undefined) definition.steps = op.steps;
         if (op.endings !== undefined) definition.endings = op.endings;
         if (op.computed !== undefined) definition.computed = op.computed;
+        if (op.logicTests !== undefined) definition.logicTests = op.logicTests;
         break;
+      }
+      default: {
+        // Unreachable from the contract (`formPatchSchema` parses first), but a caller can hand this
+        // function anything: an unknown operation is a bug, not a no-op.
+        throw new FormPatchError(
+          `unknown patch operation '${String((op as { op?: unknown }).op)}'`,
+        );
       }
     }
   }
@@ -205,7 +249,10 @@ export function deriveFormPatch(base: FormDefinitionDto, next: FormDefinitionDto
   for (const { field, index } of additions) operations.push({ op: "add", index, field });
 
   // Positions decide which fields a condition may read, so a changed order is part of the change.
-  const orderAfterEdits = applyFormPatch(base, { operations }).fields.map((field) => field.key);
+  const baseHash = formPatchBaseHash(base);
+  const orderAfterEdits = applyFormPatch(base, { baseHash, operations }).fields.map(
+    (field) => field.key,
+  );
   const proposedOrder = next.fields.map((field) => field.key);
   if (orderAfterEdits.join("\u0000") !== proposedOrder.join("\u0000")) {
     operations.push({ op: "reorder", keys: proposedOrder });
@@ -237,7 +284,11 @@ export function deriveFormPatch(base: FormDefinitionDto, next: FormDefinitionDto
     logic.computed = next.computed ?? [];
     logicChanged = true;
   }
+  if (stableKey(next.logicTests) !== stableKey(base.logicTests)) {
+    logic.logicTests = next.logicTests ?? [];
+    logicChanged = true;
+  }
   if (logicChanged) operations.push(logic);
 
-  return { operations };
+  return { baseHash, operations };
 }
