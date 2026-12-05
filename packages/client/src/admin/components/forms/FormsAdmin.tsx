@@ -79,7 +79,9 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
   const page = useStateValue<FormSubmissionPage | null>(ADMIN_STATE.forms.submissions);
   const submissionsLoading = useStateValue<boolean>(ADMIN_STATE.forms.submissionsLoading) ?? false;
   const submissionsError = useStateValue<string | null>(ADMIN_STATE.forms.submissionsError);
-  const csv = useStateValue<{ formId: string; text: string } | null>(ADMIN_STATE.forms.csv);
+  const csv = useStateValue<{ formId: string; text: string; preset?: string } | null>(
+    ADMIN_STATE.forms.csv,
+  );
   const locales = useStateValue<string[]>(ADMIN_STATE.forms.locales) ?? [];
   const share = useStateValue<FormDistribution | null>(ADMIN_STATE.forms.share) ?? null;
   const qr = useStateValue<string | null>(ADMIN_STATE.forms.qr) ?? null;
@@ -105,7 +107,7 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;
-    anchor.download = `form-${csv.formId}.csv`;
+    anchor.download = `form-${csv.formId}${csv.preset ? `-${csv.preset}` : ""}.csv`;
     anchor.click();
     URL.revokeObjectURL(url);
     set(ADMIN_STATE.forms.csv, null);

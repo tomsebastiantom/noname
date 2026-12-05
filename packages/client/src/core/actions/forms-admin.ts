@@ -228,7 +228,9 @@ export const formsAdminActions = {
       // built here would be a second definition of what the preset means.
       const query = preset ? `?preset=${encodeURIComponent(preset)}` : "";
       const text = await apiFetchText(`${formsPath(formsRouteTable.csv, { formId: id })}${query}`);
-      setState(STATE.csv, { formId: id, text });
+      // The preset travels with the text so the saved file is named like the one the route would serve directly
+      // (`form-<id>-<preset>.csv`): two exports of the same form must be distinguishable on disk.
+      setState(STATE.csv, { formId: id, text, ...(preset ? { preset } : {}) });
     } catch (cause) {
       setState(STATE.submissionsError, cause instanceof Error ? cause.message : "Export failed");
     }
