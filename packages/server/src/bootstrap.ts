@@ -22,6 +22,7 @@ import {
 import { getAnalyticsQueue } from "./domains/analytics/queue";
 import { createReplayBlobStorage } from "./domains/analytics/replay-storage";
 import { vaultSigningConfigFromEnv } from "./domains/attestation";
+import { createPostgresAudienceMemberRowSource } from "./domains/audiences/read-audience-member-rows";
 import { createAuthDomain, createAuthorization } from "./domains/auth/composition";
 import {
   capabilityEntries,
@@ -31,6 +32,7 @@ import {
 } from "./domains/capabilities";
 import { createCollabDomain } from "./domains/collab";
 import { createCollabAutomergeChunkStore } from "./domains/collab/collab-automerge-chunk-store";
+import { createPostgresOrderRowSource } from "./domains/commerce/read-order-rows";
 import { createContentTeamScope, createStorefrontContentRoutes } from "./domains/documents";
 import { createPostgresDocumentStorage } from "./domains/documents/adapters/postgres";
 import { createAssetStorage } from "./domains/documents/assets/binary";
@@ -41,6 +43,7 @@ import { createMachineDomain } from "./domains/machines";
 import { createPostgresMachineStorage } from "./domains/machines/adapters/postgres";
 import { digestVariables } from "./domains/notifications";
 import { createNotificationsStore } from "./domains/notifications/adapters/postgres-store";
+import { createPostgresDeliveryRowSource } from "./domains/notifications/read-delivery-rows";
 import { createPreviewRoutes } from "./domains/preview";
 import { createReleaseDomain } from "./domains/release";
 import {
@@ -619,6 +622,16 @@ export async function createApp(): Promise<Hono> {
           : null;
       },
       rows: (orgId, formId, limit) => formSubmissionsRepository.exportRows(orgId, formId, limit),
+    },
+    // The three read ports RFC-REPORTS-001 §5 registers. Without these the datasets are registered but answer 503
+    // (a visible composition fault): C1 is only real once they are wired (L2 wiring point 1).
+    orders: createPostgresOrderRowSource(db),
+    audienceMembers: createPostgresAudienceMemberRowSource(db),
+    deliveries: createPostgresDeliveryRowSource(db),
+    // RFC §10: a withdrawal's when-and-why goes to the tenant audit stream. The port is `Promise<unknown>`, so the
+    // documented one-line sink compiles (L2 wiring point 4).
+    audit: async (input) => {
+      await evidence.service.audit(input);
     },
   });
   app.route("/api/reports", reports.routes);
