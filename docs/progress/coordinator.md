@@ -1,9 +1,9 @@
 # Coordinator — progress
 
-**State:** wave-1-l1-final (three merged; L1 round 5 verifying)
-**Branch / SHA:** `main` @ `7f6d90b0`; L1 `3a514225` (transition gate)
-**Coordinator:** generation 1, round 17
-**Updated:** 2026-12-05T02:55:00-05:00
+**State:** wave-1-closing (all four merged; full verify + build running)
+**Branch / SHA:** `main` @ `7f02211f`; all lane branches retired (tags `d001c-merged`, `l3-merged`, `l2-merged`, `l1-merged`)
+**Coordinator:** generation 1, round 18
+**Updated:** 2026-12-05T03:10:00-05:00
 
 ## Done
 
@@ -47,6 +47,11 @@
   `readJsonBody` added a bare catch, so the silent-catch ratchet went 0 → 1 (`release=1`); same helper swallows
   `c.req.text()` failures. Fix + run the whole suite (a scoped run cannot see a ratchet). Merge blocked until
   green.
+- **L1 merged** (`7f02211f`): one `evaluateForm` for submit + renderer; frozen published revision; hidden-answer
+  reject/drop closed over what the visitor saw; required-when-visible; computed AST; steps/endings/piping; builder
+  transitions run through the server's own validator (valid in ⇒ valid or explicit refusal); blank comparisons
+  refused. Live DSH walk: Logic editor opens, the blank-condition default is **refused with the exact message and
+  Save disabled**, typing a value clears it and enables Save. Regression 6/6.
 - **L2 merged** (`28299a1a`): four datasets, split authority (kernel ∪ vertical, fail-closed), UTC timestamps,
   `expired` lifecycle + audit fact, fail-closed stored bounds, per-export withdrawal, one cap ceiling. Integrator
   wiring: the three read ports and the §10 audit sink are now in composition, so **C1 is BUILT** — live
