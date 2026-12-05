@@ -7,7 +7,7 @@ import { getOrgId, getUserId } from "../../../platform/org";
 import { resolveSiteIdToOrgId } from "../../../platform/site-id";
 import { noteSwallowed } from "../../../platform/swallowed";
 import { isAudienceKey } from "../../audiences/audience-key";
-import { readPreviewSession } from "../../preview";
+import { previewSchemaOptions, readPreviewSession, resolvePreviewRequest } from "../../preview";
 import type { EdgeService } from "../ports";
 import { resolveSchemaPermissions } from "./schema-permissions";
 
@@ -27,34 +27,36 @@ export function createEdgeRoutes(
 
     // Admin preview (RFC-PREVIEW-001). Same permission as the audiences panel; a preview renders a
     // different visitor's variant, so an anonymous or non-admin caller must not be able to ask for it.
-    const previewAudience = c.req.query("previewAudience")?.trim() || null;
+    const requestedAudience = c.req.query("previewAudience")?.trim() || null;
+    const requestedLocale = c.req.query("locale")?.trim() || null;
     const permissions = await resolveSchemaPermissions(c, orgId, authorizations);
-    // Signed preview session (cookie, minted by an authenticated editor): switches the environment.
-    const previewSession = readPreviewSession(c);
-    if (previewAudience) {
-      if (!isAudienceKey(previewAudience)) return error(c, "Invalid preview audience", 400);
-      if (!permissions.has(PERMISSIONS.TENANT_MANAGE)) {
-        return error(c, "Preview requires tenant admin", 403);
-      }
+    if (requestedAudience && !isAudienceKey(requestedAudience)) {
+      return error(c, "Invalid preview audience", 400);
     }
+    if (requestedAudience && !permissions.has(PERMISSIONS.TENANT_MANAGE)) {
+      return error(c, "Preview requires tenant admin", 403);
+    }
+
+    // The signed view context (cookie, minted by an authenticated editor) carries the same three axes the
+    // query string used to: environment, audience and locale. One precedence rule, in the preview domain,
+    // so the toolbar, the reviewer's link and this route cannot disagree.
+    const previewSession = readPreviewSession(c);
+    const view = resolvePreviewRequest({
+      session: previewSession,
+      orgId,
+      requestedAudienceKey: requestedAudience,
+      requestedLocale,
+      canPreviewAudience: permissions.has(PERMISSIONS.TENANT_MANAGE),
+    });
 
     const schema = await service.getSchema(orgId, {
       template: c.req.query("template") || undefined,
       url: c.req.query("url") ?? undefined,
       contentRef: c.req.query("contentRef") ?? undefined,
-      locale: c.req.query("locale") ?? undefined,
       verifiedUserId: getUserId(c) || null,
       sessionId: c.req.header("x-session-id") ?? null,
       edit: c.req.query("edit") === "true",
-      preview: previewAudience ? { audienceKey: previewAudience } : null,
-      // A signed preview session switches the read path to the preview environment. The cookie is the
-      // only source: a query parameter cannot switch it (that would expose drafts to anyone).
-      ...(previewSession && previewSession.orgId === orgId
-        ? {
-            previewEnvironment: "preview" as const,
-            previewSnapshotId: previewSession.snapshotId,
-          }
-        : {}),
+      ...previewSchemaOptions(view),
       permissions,
     });
     return ok(c, schema);

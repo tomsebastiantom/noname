@@ -1,0 +1,152 @@
+import type { PreviewEnvironment } from "@noname/contracts/edge";
+import { isAudienceKey } from "../audiences/audience-key";
+import type { PreviewSessionPayload } from "./token";
+
+/**
+ * The preview **view context** — the one place a page request's preview axes are decided.
+ *
+ * What was wrong before: `?previewAudience=` was read from the URL on every schema request and `?locale=`
+ * likewise, while the snapshot id existed only in the mint body. Three consequences, all the same defect:
+ *
+ * - an internal link (no query string) silently dropped the audience and locale, so a reviewer clicking
+ *   through the preview stopped previewing;
+ * - `use-app-page-loader` never forwards `previewAudience` in edit mode, so the editor canvas could not
+ *   preview a variant at all;
+ * - nothing tied the axes together, so "live, in French, as VIP" could not be expressed.
+ *
+ * The fix is not another parameter: the cookie is the context (REVIEW-LINK-OPTIONS §11.1). This module is
+ * the pure translation between the signed session and the `GetSchemaOptions` the edge service consumes, so
+ * the precedence rule is testable without a route or a database.
+ */
+
+export type PreviewViewContext = {
+  environment: PreviewEnvironment;
+  snapshotId: string | null;
+  audienceKey: string | null;
+  locale: string | null;
+};
+
+const EMPTY_CONTEXT: PreviewViewContext = {
+  environment: "live",
+  snapshotId: null,
+  audienceKey: null,
+  locale: null,
+};
+
+/** Canonical BCP-47 form, or null when the tag is not one. `Intl` is the repo's existing authority. */
+export function canonicalLocale(value: unknown): string | null {
+  if (typeof value !== "string" || !value.trim()) return null;
+  try {
+    return Intl.getCanonicalLocales(value.trim())[0] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** An audience key is the shape the audiences domain and the wire schema both accept. */
+export function canonicalAudienceKey(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  return isAudienceKey(value) ? value : null;
+}
+
+/** A snapshot id is a uuid; anything else cannot name a changeset and must not reach the resolver. */
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+export function canonicalSnapshotId(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  return typeof value === "string" && UUID_RE.test(value.trim()) ? value.trim() : null;
+}
+
+/** The session's own view context, with a session issued by another org treated as no session. */
+export function viewContextFromSession(
+  session: PreviewSessionPayload | null,
+  orgId: string | null,
+): PreviewViewContext {
+  if (!session || !orgId || session.orgId !== orgId) return { ...EMPTY_CONTEXT };
+  return {
+    environment: session.environment,
+    snapshotId: session.snapshotId,
+    audienceKey: session.audienceKey,
+    locale: session.locale,
+  };
+}
+
+export type PreviewRequestInput = {
+  /** The verified session, or null for a visitor. */
+  session: PreviewSessionPayload | null;
+  orgId: string | null;
+  /** `?previewAudience=` — still supported for the audiences panel's "Preview storefront" link. */
+  requestedAudienceKey: string | null;
+  /** `?locale=` — an explicit request wins over the session's locale. */
+  requestedLocale: string | null;
+  /** Whether this caller may preview an audience right now (server-side permission, never a client flag). */
+  canPreviewAudience: boolean;
+};
+
+export type PreviewRequestView = PreviewViewContext & {
+  /**
+   * Why an axis was refused. `audience_forbidden` is only ever produced for an explicit query request;
+   * a session's audience is dropped silently when the caller lost the permission, because failing the
+   * whole page for a stale cookie of their own would hide content they can legitimately see.
+   */
+  audienceRefused: boolean;
+};
+
+/**
+ * Resolve every preview axis for one request.
+ *
+ * Precedence, per axis:
+ *   - audience: explicit `?previewAudience=` > session > none; an unauthorized explicit request is refused
+ *     (the route answers 403, exactly as before), an unauthorized session audience is dropped.
+ *   - locale: explicit `?locale=` > session > none.
+ *   - environment/snapshot: the session only. `live` means "resolve live rows"; the snapshot is meaningful
+ *     only in `preview`, and is dropped in `live` so a snapshot id cannot leak across environments.
+ */
+export function resolvePreviewRequest(input: PreviewRequestInput): PreviewRequestView {
+  const context = viewContextFromSession(input.session, input.orgId);
+  const requestedAudience = canonicalAudienceKey(input.requestedAudienceKey?.trim() || null);
+
+  let audienceKey = context.audienceKey;
+  if (input.requestedAudienceKey?.trim() && !requestedAudience) {
+    // The route rejects a malformed key with 400 before this runs; refusing here as well means no future
+    // caller can reach the resolver with a key the audiences domain would not recognize.
+    return { ...context, audienceKey: null, locale: context.locale, audienceRefused: true };
+  }
+  if (requestedAudience) {
+    if (!input.canPreviewAudience) {
+      return { ...context, audienceKey: null, locale: context.locale, audienceRefused: true };
+    }
+    audienceKey = requestedAudience;
+  } else if (audienceKey && !input.canPreviewAudience) {
+    audienceKey = null;
+  }
+
+  const requestedLocale = input.requestedLocale?.trim() || null;
+  const locale = canonicalLocale(requestedLocale) ?? canonicalLocale(context.locale);
+
+  return {
+    environment: context.environment,
+    snapshotId: context.environment === "preview" ? context.snapshotId : null,
+    audienceKey,
+    locale,
+    audienceRefused: false,
+  };
+}
+
+/**
+ * The `GetSchemaOptions` fragment for a resolved view. Kept separate from the resolver so the route reads
+ * as "authorize, resolve, pass" and the environment switch exists in exactly one place.
+ */
+export function previewSchemaOptions(view: PreviewRequestView): {
+  locale?: string;
+  preview: { audienceKey: string } | null;
+  previewEnvironment?: "preview";
+  previewSnapshotId?: string | null;
+} {
+  return {
+    ...(view.locale ? { locale: view.locale } : {}),
+    preview: view.audienceKey ? { audienceKey: view.audienceKey } : null,
+    ...(view.environment === "preview"
+      ? { previewEnvironment: "preview" as const, previewSnapshotId: view.snapshotId }
+      : {}),
+  };
+}

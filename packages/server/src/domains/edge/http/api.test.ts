@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import { ASSERTED_IDENTITY_KEY } from "../../../platform/edge-assertion";
+import { signPreviewSession } from "../../preview/token";
 import type { EdgeService } from "../ports";
 import { createEdgeRoutes } from "./api";
 
@@ -119,6 +120,107 @@ describe("Edge schema preview authorization (RFC-PREVIEW-001)", () => {
     expect(admin.service.getSchema).toHaveBeenLastCalledWith(
       "org-1",
       expect.objectContaining({ preview: null }),
+    );
+  });
+});
+
+describe("Edge schema reads the signed view context (D1)", () => {
+  const SNAPSHOT = "7f9ecf82-e3be-4fca-a3e7-4ccae491a530";
+
+  function adminWithSession(
+    payload: Parameters<typeof signPreviewSession>[0],
+    roles: string[] = ["admin"],
+  ) {
+    const app = createTestApp("admin-1", roles);
+    const { token } = signPreviewSession(payload);
+    const get = (query = "") =>
+      app.app.request(`/api/edge/schema/org-1?url=/${query}`, {
+        headers: { cookie: `nn_preview=${token}` },
+      });
+    return { ...app, get };
+  }
+
+  it("applies the session's audience, locale and environment with no query string", async () => {
+    // Fails on 675702f1: only `?previewAudience=`/`?locale=` reached the service, so an internal link (or a
+    // reviewer's share cookie) dropped the context between pages.
+    const app = adminWithSession({
+      orgId: "org-1",
+      environment: "preview",
+      snapshotId: SNAPSHOT,
+      audienceKey: "vip",
+      locale: "fr-FR",
+    });
+
+    const response = await app.get();
+    expect(response.status).toBe(200);
+    expect(app.service.getSchema).toHaveBeenCalledWith(
+      "org-1",
+      expect.objectContaining({
+        preview: { audienceKey: "vip" },
+        locale: "fr-FR",
+        previewEnvironment: "preview",
+        previewSnapshotId: SNAPSHOT,
+      }),
+    );
+  });
+
+  it("lets an explicit query override the session per axis", async () => {
+    const app = adminWithSession({
+      orgId: "org-1",
+      environment: "preview",
+      audienceKey: "vip",
+      locale: "fr-FR",
+    });
+
+    await app.get("&previewAudience=repeat-buyers&locale=de-DE");
+    expect(app.service.getSchema).toHaveBeenCalledWith(
+      "org-1",
+      expect.objectContaining({ preview: { audienceKey: "repeat-buyers" }, locale: "de-DE" }),
+    );
+  });
+
+  it("treats a live session as live: no preview environment and no snapshot", async () => {
+    const app = adminWithSession({
+      orgId: "org-1",
+      environment: "live",
+      snapshotId: SNAPSHOT,
+      locale: "en-GB",
+    });
+
+    await app.get();
+    const options = app.service.getSchema.mock.calls.at(-1)?.[1] as Record<string, unknown>;
+    expect(options).toMatchObject({ locale: "en-GB" });
+    expect(options.previewEnvironment).toBeUndefined();
+    expect(options.previewSnapshotId).toBeUndefined();
+  });
+
+  it("ignores a session issued for another org", async () => {
+    const app = adminWithSession({
+      orgId: "org-2",
+      environment: "preview",
+      snapshotId: SNAPSHOT,
+      audienceKey: "vip",
+    });
+
+    await app.get();
+    const options = app.service.getSchema.mock.calls.at(-1)?.[1] as Record<string, unknown>;
+    expect(options.previewEnvironment).toBeUndefined();
+    expect(options.preview).toBeNull();
+  });
+
+  it("drops a session audience the caller may no longer preview, without failing the page", async () => {
+    // `editor` holds content:draft_write but not tenant:manage; the session was minted before the role was
+    // removed. The page must still render — in preview, without the audience override.
+    const app = adminWithSession(
+      { orgId: "org-1", environment: "preview", snapshotId: SNAPSHOT, audienceKey: "vip" },
+      ["editor"],
+    );
+
+    const response = await app.get();
+    expect(response.status).toBe(200);
+    expect(app.service.getSchema).toHaveBeenCalledWith(
+      "org-1",
+      expect.objectContaining({ preview: null, previewEnvironment: "preview" }),
     );
   });
 });

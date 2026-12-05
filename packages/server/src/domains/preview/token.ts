@@ -1,22 +1,46 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import type { PreviewEnvironment } from "@noname/contracts/edge";
 import { ServiceUnavailableError } from "../../kernel/errors/domain-error";
 import { noteSwallowed } from "../../platform/swallowed";
 
 /**
- * Preview session token (RFC-REVIEW-LINK-OPTIONS / PREVIEW-IMPLEMENTATION-PLAN P1–P2).
+ * Preview credentials (RFC-REVIEW-LINK-OPTIONS / PREVIEW-IMPLEMENTATION-PLAN P1–P3).
  *
- * A signed, short-lived credential that switches one browser into the `preview` environment: it names
- * the org (and optionally the snapshot) but grants nothing on its own — the route that mints it already
- * required an editor permission, and every read still goes through the tenant boundary.
+ * Two signed envelopes share one key and one format:
+ *
+ * - **the view context** (cookie): `{org, environment, snapshotId, audienceKey, locale, exp}` — what a page
+ *   request in this browser resolves *as*. It names the org and the axes, and grants nothing on its own:
+ *   every read still goes through the tenant boundary and the permission projection.
+ * - **the review share** (URL): `{org, s, e}` — an opaque share id and its expiry. The row it names is the
+ *   source of truth (revocation, approval, last view); the signature only makes the id unforgeable and the
+ *   lookup cheap.
  */
 
 export interface PreviewSessionPayload {
   orgId: string;
+  /**
+   * `live` or `preview`. Legacy tokens (minted before the view context existed) carry no field and mean
+   * `preview`: that is what every preview cookie in the wild was minted to do.
+   */
+  environment: PreviewEnvironment;
   snapshotId: string | null;
+  /** The audience/segment the page resolves as (`?previewAudience=` moved into the session). */
+  audienceKey: string | null;
+  /** The locale the page resolves in (`?locale=` moved into the session). */
+  locale: string | null;
   exp: number;
 }
 
+/** The share envelope: an opaque id plus the expiry the row also holds. */
+export type ReviewShareToken = {
+  orgId: string;
+  shareId: string;
+  expiresAt: number;
+};
+
 export const PREVIEW_SESSION_TTL_MS = 60 * 60 * 1000;
+/** Review links are for a human to read and answer; a day would expire mid-review. */
+export const REVIEW_SHARE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 /** Dev/default name. Production uses the `__Host-` form (see `previewCookieName`). */
 export const PREVIEW_COOKIE = "nn_preview";
 export const PREVIEW_COOKIE_HOST_PREFIXED = "__Host-nn_preview";
@@ -75,41 +99,122 @@ function sign(encoded: string): string {
   return createHmac("sha256", secret()).update(encoded).digest("base64url");
 }
 
+function seal(payload: Record<string, unknown>): string {
+  const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
+  return `${body}.${sign(body)}`;
+}
+
+/** Verifies the signature and returns the decoded body, or null. Never throws on malformed input. */
+function open(token: string): Record<string, unknown> | null {
+  const [encoded, signature] = token.split(".");
+  if (!encoded || !signature) return null;
+  const expected = Buffer.from(sign(encoded));
+  const provided = Buffer.from(signature);
+  if (expected.length !== provided.length || !timingSafeEqual(expected, provided)) return null;
+  let payload: unknown;
+  try {
+    payload = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8"));
+  } catch (cause) {
+    noteSwallowed("preview.token", cause);
+    return null;
+  }
+  return typeof payload === "object" && payload !== null
+    ? (payload as Record<string, unknown>)
+    : null;
+}
+
+function environmentOf(value: unknown): PreviewEnvironment | null {
+  if (value === undefined) return "preview"; // legacy session: a preview cookie is what it was
+  if (value === "live" || value === "preview") return value;
+  return null;
+}
+
+function nullableString(value: unknown): { ok: true; value: string | null } | { ok: false } {
+  if (value === undefined || value === null) return { ok: true, value: null };
+  if (typeof value === "string") return { ok: true, value };
+  return { ok: false };
+}
+
 export function signPreviewSession(
-  payload: { orgId: string; snapshotId?: string | null },
+  payload: {
+    orgId: string;
+    environment?: PreviewEnvironment;
+    snapshotId?: string | null;
+    audienceKey?: string | null;
+    locale?: string | null;
+  },
   now = Date.now(),
   ttlMs = PREVIEW_SESSION_TTL_MS,
 ): { token: string; expiresAt: Date } {
-  const body = Buffer.from(
-    JSON.stringify({
-      orgId: payload.orgId,
-      snapshotId: payload.snapshotId ?? null,
-      exp: now + ttlMs,
-    }),
-  ).toString("base64url");
-  return { token: `${body}.${sign(body)}`, expiresAt: new Date(now + ttlMs) };
+  const exp = now + ttlMs;
+  const token = seal({
+    orgId: payload.orgId,
+    environment: payload.environment ?? "preview",
+    snapshotId: payload.snapshotId ?? null,
+    audienceKey: payload.audienceKey ?? null,
+    locale: payload.locale ?? null,
+    exp,
+  });
+  return { token, expiresAt: new Date(exp) };
 }
 
 export function verifyPreviewSession(
   token: string,
   now = Date.now(),
 ): PreviewSessionPayload | null {
-  const [encoded, signature] = token.split(".");
-  if (!encoded || !signature) return null;
-  const expected = Buffer.from(sign(encoded));
-  const provided = Buffer.from(signature);
-  if (expected.length !== provided.length || !timingSafeEqual(expected, provided)) return null;
-  let payload: PreviewSessionPayload;
-  try {
-    payload = JSON.parse(
-      Buffer.from(encoded, "base64url").toString("utf8"),
-    ) as PreviewSessionPayload;
-  } catch (cause) {
-    noteSwallowed("preview.token", cause);
-    return null;
-  }
+  const payload = open(token);
+  if (!payload) return null;
   if (typeof payload.orgId !== "string") return null;
-  if (payload.snapshotId !== null && typeof payload.snapshotId !== "string") return null;
+  const environment = environmentOf(payload.environment);
+  if (!environment) return null;
+  const snapshotId = nullableString(payload.snapshotId);
+  const audienceKey = nullableString(payload.audienceKey);
+  const locale = nullableString(payload.locale);
+  if (!snapshotId.ok || !audienceKey.ok || !locale.ok) return null;
   if (typeof payload.exp !== "number" || payload.exp < now) return null;
-  return payload;
+  return {
+    orgId: payload.orgId,
+    environment,
+    snapshotId: snapshotId.value,
+    audienceKey: audienceKey.value,
+    locale: locale.value,
+    exp: payload.exp,
+  };
+}
+
+/**
+ * The reviewer's credential. Its envelope carries the org because a share row is looked up by
+ * `(org, type, key)` — a global id lookup would be the one read in this domain that does not name its
+ * tenant.
+ */
+export function signReviewShare(payload: {
+  orgId: string;
+  shareId: string;
+  expiresAt: number;
+}): string {
+  return seal({ org: payload.orgId, s: payload.shareId, e: payload.expiresAt });
+}
+
+/**
+ * Decode a share envelope **without** enforcing expiry.
+ *
+ * The distinction is what the reviewer sees: a revoked link is 404 (it never existed, as far as the
+ * reviewer is concerned) while an expired one is 410 (it existed and is gone). Collapsing both into a
+ * signature check would answer 404 for a legitimate link that is simply old.
+ */
+export function openReviewShare(
+  token: string,
+  now = Date.now(),
+): (ReviewShareToken & { expired: boolean }) | null {
+  const payload = open(token);
+  if (!payload) return null;
+  if (typeof payload.org !== "string" || typeof payload.s !== "string") return null;
+  if (typeof payload.e !== "number") return null;
+  return { orgId: payload.org, shareId: payload.s, expiresAt: payload.e, expired: payload.e < now };
+}
+
+export function verifyReviewShare(token: string, now = Date.now()): ReviewShareToken | null {
+  const decoded = openReviewShare(token, now);
+  if (!decoded || decoded.expired) return null;
+  return { orgId: decoded.orgId, shareId: decoded.shareId, expiresAt: decoded.expiresAt };
 }
