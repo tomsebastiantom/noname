@@ -48,8 +48,11 @@
   run/read path, and promotion refusing on a failing differential.
 - **L11 `preview-comments`** (`lane/L11`): D3 per-section comments + D4 decision trace; the wave's migration range
   0054–0057; a client comment panel.
-- **L12 `mcp-endpoint`** (`lane/L12`): F3 — MCP `tools/list`/`tools/call` from the capability registry, same
-  authorization and audit; edge policy + origin mount are handoffs.
+- **L12 returned** (`38c50873`, 78 tests): `POST /api/mcp` (streamable HTTP, revision 2025-06-18) with
+  `initialize`/`ping`/`tools/list`/`tools/call`; tools derived from the capability registry (18 today), one
+  authorization path (`invokeCapability`), one audit path (`capability.call` with surface), org only from the edge,
+  denial as 401/403 + JSON-RPC error, replay-safe idempotency. Bootstrap + edge policy are handoffs. **Standards +
+  Spec/DDD review running.**
 
 ## Next
 
