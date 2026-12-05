@@ -50,7 +50,10 @@
   carry-forward/orphaning, reviewer token writes (author derived, no resolve), resolve/reopen under `content:draft_write`;
   a derived decision trace (governing verdict, approve-vs-current fingerprint using the promote guard's own
   `snapshotFingerprint`, blockers, revoked links, timeline) and a collapsed client review panel. Bootstrap 2-line
-  handoff; routes 503 until it lands. **Standards + Spec/DDD review running.**
+  handoff; routes 503 until it lands. **Spec found 3 P1s:** the promote guard is not connected and two lanes wrote
+  incompatible guards (D4 not delivered until one guard lands); the shipped trace is the promotion trace, not P5's
+  resolution trace (build it or record the re-scope); the fingerprint scan is unordered and silently capped, so a
+  stale approval can look fresh. **Fix round in flight.**
 - **L12 returned** (`38c50873`, 78 tests): `POST /api/mcp` (streamable HTTP, revision 2025-06-18) with
   `initialize`/`ping`/`tools/list`/`tools/call`; tools derived from the capability registry (18 today), one
   authorization path (`invokeCapability`), one audit path (`capability.call` with surface), org only from the edge,
