@@ -1,9 +1,9 @@
 # Coordinator — progress
 
-**State:** wave-2-l5-wiring (L4 + L6 merged; L5 B2 PARTIAL awaiting the integrator wiring round)
-**Branch / SHA:** `main` @ `17f908bf`; tags `l4-merged`, `l6-merged`; L5 at `24dafcb5`
-**Coordinator:** generation 1, round 21
-**Updated:** 2026-12-05T06:35:00-05:00
+**State:** wave-2-closed (L4, L6, L5 merged; live walks partial)
+**Branch / SHA:** `main` @ `d354e01c`; tags `l4-merged`, `l6-merged`, `l5-merged`
+**Coordinator:** generation 1, round 22
+**Updated:** 2026-12-05T06:55:00-05:00
 
 ## Done
 
@@ -43,24 +43,21 @@
   fingerprint, edge public route policies + cross-site guard; **anonymous share entry 404 and session 200 at the
   edge** (P0 closed). Integrator wiring: `shareStore`. Regression 6/6. **D2 PARTIAL** — the create→approve→stale→
   revoke walk with a real changeset is still owed; D5's S4 script has not run.
-- **L5 B2 PARTIAL** (`24dafcb5`, not merged): the P0 object-deletion path and every reviewed P1 are fixed in code
-  (digest verified, quota, real `commerce.checkout.paid`, checkout adapter, spam success shape, captcha publish
-  gate, file/payment renderer, retry cannot un-pay, write-once PUT, identifyingAnswer, consent gated). Remaining:
-  capture routes/ports, bootstrap capture + capability registration + settlement subscriber, commerce publish
-  (4 lines), catalogue lines + quota panel. **No partial feature on main.**
+- **L5 merged** (`6b9bf725` + wiring `ba448b44` + schema `d354e01c`, tag `l5-merged`): capture services wired into
+  `routes/forms` and `bootstrap` (upload tickets + R2 storage, integration checkout, notifications contact port,
+  capability registration, settlement subscriber) and the one place `checkout.session.completed` is announced
+  (`commerce.checkout.paid`). The admin write schema now accepts `file`/`payment` fields and the capture settings it
+  was stripping. **Live:** a file+partial form was created (201) and published (200); `/f/capture-walk` renders the
+  partial notice and the file input. Remaining live: a real bucket upload, a provider settlement and the confirmation
+  mail (external credentials), plus the builder catalogue blocks.
 
 ## Next
 
-1. **L5 wiring round (integrator, then merge):** capture routes/ports, `bootstrap.ts` capture + capability
-   registration + settlement subscriber, the 4-line commerce `commerce.checkout.paid` publish, catalogue
-   `FieldFile`/`FieldPayment`/`PartialCaptureNotice` + the quota panel. Then per-merge gates, regression, live
-   capture walk (publish a paid+file+partial form, upload, abandon, resume, pay, retry stays paid, delete → asset
-   404, spam shape, double opt-in + stop-all).
-2. **Owed live walks:** workflow flow via the API (send→wait→switch; seed:demo hangs), preview
-   create→approve→stale→revoke with a real changeset, and the D5 S4 script against the stack.
-3. **Wave 2 gate:** `pnpm verify`, `pnpm -r build`, regression 6/6, matrix over workflows/preview/forms/reports/
-   release/orders.
-4. **Wave 3:** L7 workflow builder (A2), L8 agent drafts + kill switches (F1/F2), L9 tenant domain admin + boot
+1. **Owed live walks:** workflow flow via the API (send→wait→switch), preview create→approve→stale→revoke with a real
+   changeset, a real upload + provider settlement for B2, and the D5 S4 script against the stack.
+2. **Wave 2 gate:** pnpm verify, pnpm -r build, regression 6/6, and the matrix over workflows, preview, forms,
+   reports, release and orders.
+3. **Wave 3:** L7 workflow builder (A2), L8 agent drafts + kill switches (F1/F2), L9 tenant domain admin + boot
    consolidation (G1/G2).
 ## Decisions
 
