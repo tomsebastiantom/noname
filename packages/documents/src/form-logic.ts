@@ -78,30 +78,32 @@ export interface FormMapLookup {
  * `{ "mul": [ { "field": "amount" }, 0.25 ] }`, and rejecting the literal form would push authors towards
  * `{"const": 0.25}` for no gain.
  */
-export type FormExpressionOperand = FormExpression | number;
-
 export type FormExpression =
+  | number
   | { const: number }
   | { field: string }
   /** `add`, `sub`, `mul`, `div` are binary arithmetic. */
-  | { add: [FormExpressionOperand, FormExpressionOperand] }
-  | { sub: [FormExpressionOperand, FormExpressionOperand] }
-  | { mul: [FormExpressionOperand, FormExpressionOperand] }
-  | { div: [FormExpressionOperand, FormExpressionOperand] }
+  | { add: [FormExpression, FormExpression] }
+  | { sub: [FormExpression, FormExpression] }
+  | { mul: [FormExpression, FormExpression] }
+  | { div: [FormExpression, FormExpression] }
   /** Aggregates over numbers. */
-  | { sum: FormExpressionOperand[] }
-  | { min: FormExpressionOperand[] }
-  | { max: FormExpressionOperand[] }
-  | { avg: FormExpressionOperand[] }
+  | { sum: FormExpression[] }
+  | { min: FormExpression[] }
+  | { max: FormExpression[] }
+  | { avg: FormExpression[] }
   /** `round(x, places)`, places 0–4. */
-  | { round: [FormExpressionOperand, number] }
+  | { round: [FormExpression, number] }
   /** Number of answered items in a visible multiselect/array field. */
   | { count: string }
   /** Trimmed string length. */
   | { length: string }
   | { map: FormMapLookup }
   /** `if(condition, then, else)`. */
-  | { if: [FormConditionNode, FormExpressionOperand, FormExpressionOperand] };
+  | { if: [FormConditionNode, FormExpression, FormExpression] };
+
+/** Alias kept for the call sites that read "an operand" rather than "an expression". */
+export type FormExpressionOperand = FormExpression;
 
 export const EXPRESSION_OPERATORS = [
   "const",
