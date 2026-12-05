@@ -45,6 +45,8 @@ export interface AgentTaskDTO {
   heartbeatAt: Date | null;
   /** How the spend policy judged this run (SRV-EX-09); null before it runs. */
   usageBudgetState?: "ok" | "warned" | "blocked" | "stopped" | null;
+  /** The kill switch that stopped the run before it started (F2); null when nothing stopped it. */
+  killSwitch?: "tenant" | "agent" | null;
 }
 
 export interface CreateAgentTaskInput {

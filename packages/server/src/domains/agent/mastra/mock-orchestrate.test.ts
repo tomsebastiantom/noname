@@ -75,7 +75,7 @@ function mockDeps(): MastraExecutorDeps {
     machines: {
       define: vi.fn(async (_orgId, def) => def),
     },
-  };
+  } as unknown as MastraExecutorDeps;
 }
 
 describe("runMockOrchestrate", () => {
@@ -83,33 +83,52 @@ describe("runMockOrchestrate", () => {
     delete process.env.MASTRA_ORCHESTRATE_MOCK;
   });
 
-  it("runs analytics, layout, and content tools without Mastra planner", async () => {
+  it("proposes drafts and writes no live state (F1)", async () => {
     const deps = mockDeps();
+    const onDraft = vi.fn(async (proposal: { kind: string }) => ({
+      id: `draft-${proposal.kind}`,
+    }));
     const result = await runMockOrchestrate(
       deps,
       "org-1",
-      "Summarize events and draft hero layout",
+      "Automate the receipt when an order is paid, named receipt-flow",
       {
         taskId: "task-1",
         registeredAgentId: "agent-1",
         onBehalfOf: "user-1",
       },
-      ["readAnalytics", "generateLayoutDraft", "generateContentDraft"],
+      ["readAnalytics", "generateLayoutDraft", "generateMachineDraft"],
+      undefined,
+      onDraft,
     );
 
     const output = parseOrchestrateOutput(result.output);
     expect(output).not.toBeNull();
     expect(output!.steps.length).toBeGreaterThanOrEqual(3);
-    expect(output!.artifacts.length).toBeGreaterThanOrEqual(1);
+    expect(output!.artifacts.length).toBeGreaterThanOrEqual(2);
     expect(result.model).toBe("mock-orchestrate");
-    expect(deps.layout.create).toHaveBeenCalledWith(
+    // The proposal is the product of the run: a layout and a machine, both as drafts.
+    expect(onDraft).toHaveBeenCalledWith(expect.objectContaining({ kind: "layout" }));
+    expect(onDraft).toHaveBeenCalledWith(expect.objectContaining({ kind: "machine" }));
+    // On the parent this mock called layout.create directly; that is the live write F1 removes.
+    expect(deps.layout.create).not.toHaveBeenCalled();
+    expect(deps.machines.define).not.toHaveBeenCalled();
+  });
+
+  it("reports a missing draft sink instead of falling back to a live write", async () => {
+    const deps = mockDeps();
+    const result = await runMockOrchestrate(
+      deps,
       "org-1",
-      expect.objectContaining({
-        audit: expect.objectContaining({
-          actorType: "agent",
-          taskId: "task-1",
-        }),
-      }),
+      "Draft a hero layout",
+      { taskId: "task-1", registeredAgentId: "agent-1", onBehalfOf: "user-1" },
+      ["generateLayoutDraft"],
+      undefined,
+      undefined,
     );
+
+    const output = parseOrchestrateOutput(result.output);
+    expect(output!.artifacts).toHaveLength(0);
+    expect(deps.layout.create).not.toHaveBeenCalled();
   });
 });

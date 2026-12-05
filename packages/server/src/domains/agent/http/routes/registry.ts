@@ -19,15 +19,35 @@ const mintTokenSchema = z.object({
   permissions: z.array(z.string()).optional(),
 });
 
-export function registerAgentRegistryRoutes(routes: Hono, registry: AgentRegistryService): void {
+export function registerAgentRegistryRoutes(
+  routes: Hono,
+  registry: AgentRegistryService,
+  killSwitches?: {
+    list(
+      orgId: string,
+    ): Promise<Array<{ scope: string; agentId: string | null; enabled: boolean }>>;
+  },
+): void {
   routes.get("/registry", async (c) => {
     const auth = await requireHumanPermission(c, PERMISSIONS.CONTENT_DRAFT_WRITE);
     if (auth instanceof Response) return auth;
+    const orgId = getOrgId(c);
+    const agents = await registry.list(orgId);
+    // F2 visibility: an agent's own row says it is stopped, not only the switch table. One read for the org.
+    let paused: (agent: { id: string }) => boolean = () => false;
+    if (killSwitches) {
+      const switches = await killSwitches.list(orgId);
+      const tenantStopped = switches.some((row) => row.scope === "tenant" && row.enabled);
+      const stoppedAgents = new Set(
+        switches.filter((row) => row.scope === "agent" && row.enabled).map((row) => row.agentId),
+      );
+      paused = (agent) => tenantStopped || stoppedAgents.has(agent.id);
+    }
     return ok(
       c,
       parseWire(
         agentRouteTable.registry.response,
-        await registry.list(getOrgId(c)),
+        agents.map((agent) => ({ ...agent, paused: paused(agent) })),
         "agent registry",
       ),
     );

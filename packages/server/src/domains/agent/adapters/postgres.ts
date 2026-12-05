@@ -1,12 +1,24 @@
-import { and, asc, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, lt, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import { StorageError } from "../../../kernel/errors/domain-error";
+import type { AgentDraftDTO, AgentDraftStorage } from "../draft/ports";
+import type { AgentKillSwitchDTO, AgentKillSwitchStorage } from "../kill-switch/ports";
 import type { AgentTaskDTO, AgentTaskStorage, TaskAuditRecord, ToolApprovalDTO } from "../ports";
-import { agentApprovals, agentTasks } from "../schema";
+import { agentApprovals, agentDrafts, agentKillSwitches, agentTasks } from "../schema";
 
 type AgentTaskRow = typeof agentTasks.$inferSelect;
+type AgentDraftRow = typeof agentDrafts.$inferSelect;
 
-export function createPostgresAgentTaskStorage(db: Database): AgentTaskStorage {
+/**
+ * The agent domain's Postgres storage: one adapter, three focused ports.
+ *
+ * The composition root already builds one instance for the agent domain, and the worker needs tasks, drafts and
+ * kill switches in the same job. Composing the ports here keeps each interface narrow while the adapter satisfies
+ * the union, so `bootstrap.ts` passes one object and no caller holds a database handle.
+ */
+export type AgentDomainStorage = AgentTaskStorage & AgentDraftStorage & AgentKillSwitchStorage;
+
+export function createPostgresAgentTaskStorage(db: Database): AgentDomainStorage {
   return {
     async create(_orgId, input) {
       const [row] = await db
@@ -94,6 +106,7 @@ export function createPostgresAgentTaskStorage(db: Database): AgentTaskStorage {
       if (patch.model !== undefined) set.model = patch.model;
       if (patch.tokens !== undefined) set.tokens = patch.tokens;
       if (patch.usageBudgetState !== undefined) set.usageBudgetState = patch.usageBudgetState;
+      if (patch.killSwitch !== undefined) set.killSwitch = patch.killSwitch;
       if (patch.approvedBy !== undefined) {
         set.approvedActorType = patch.approvedBy?.actorType ?? null;
         set.approvedActorId = patch.approvedBy?.actorId ?? null;
@@ -216,6 +229,202 @@ export function createPostgresAgentTaskStorage(db: Database): AgentTaskStorage {
         .returning();
       return rows.slice(0, limit).map(mapTask);
     },
+
+    // ---- Drafts (F1) ----
+
+    async createDraft(_orgId, input) {
+      const [row] = await db
+        .insert(agentDrafts)
+        .values({
+          id: input.id,
+          orgId: input.orgId,
+          taskId: input.taskId,
+          registeredAgentId: input.registeredAgentId,
+          agentType: input.agentType,
+          kind: input.kind,
+          status: input.status,
+          summary: input.summary,
+          payload: input.payload,
+          baseHash: input.baseHash,
+          appliedRef: input.appliedRef,
+          createdActorType: input.createdBy?.actorType ?? null,
+          createdActorId: input.createdBy?.actorId ?? null,
+          createdOnBehalfOf: input.createdBy?.onBehalfOf ?? null,
+          approvedActorType: input.approvedBy?.actorType ?? null,
+          approvedActorId: input.approvedBy?.actorId ?? null,
+          approvedOnBehalfOf: input.approvedBy?.onBehalfOf ?? null,
+          approvedAt: input.approvedBy?.at ?? null,
+          appliedActorType: input.appliedBy?.actorType ?? null,
+          appliedActorId: input.appliedBy?.actorId ?? null,
+          appliedOnBehalfOf: input.appliedBy?.onBehalfOf ?? null,
+          appliedAt: input.appliedBy?.at ?? null,
+          rejectedActorType: input.rejectedBy?.actorType ?? null,
+          rejectedActorId: input.rejectedBy?.actorId ?? null,
+          rejectedOnBehalfOf: input.rejectedBy?.onBehalfOf ?? null,
+          rejectedAt: input.rejectedBy?.at ?? null,
+          createdAt: input.createdAt,
+          updatedAt: input.updatedAt,
+        })
+        .returning();
+      if (!row) throw new StorageError("Failed to create agent draft");
+      return mapDraft(row);
+    },
+
+    async findDraftById(orgId, id) {
+      const [row] = await db
+        .select()
+        .from(agentDrafts)
+        .where(and(eq(agentDrafts.orgId, orgId), eq(agentDrafts.id, id)));
+      return row ? mapDraft(row) : null;
+    },
+
+    async listDrafts(orgId, filters = {}) {
+      const conditions = [eq(agentDrafts.orgId, orgId)];
+      if (filters.status) conditions.push(eq(agentDrafts.status, filters.status));
+      if (filters.kind) conditions.push(eq(agentDrafts.kind, filters.kind));
+      if (filters.taskId) conditions.push(eq(agentDrafts.taskId, filters.taskId));
+      const rows = await db
+        .select()
+        .from(agentDrafts)
+        .where(and(...conditions))
+        .orderBy(desc(agentDrafts.createdAt))
+        .limit(filters.limit ?? 100);
+      return rows.map(mapDraft);
+    },
+
+    async updateDraft(orgId, id, patch) {
+      const set: Partial<typeof agentDrafts.$inferInsert> = { updatedAt: new Date() };
+      if (patch.status !== undefined) set.status = patch.status;
+      if (patch.appliedRef !== undefined) set.appliedRef = patch.appliedRef;
+      if (patch.baseHash !== undefined) set.baseHash = patch.baseHash;
+      if (patch.approvedBy !== undefined) {
+        set.approvedActorType = patch.approvedBy?.actorType ?? null;
+        set.approvedActorId = patch.approvedBy?.actorId ?? null;
+        set.approvedOnBehalfOf = patch.approvedBy?.onBehalfOf ?? null;
+        set.approvedAt = patch.approvedBy?.at ?? null;
+      }
+      if (patch.appliedBy !== undefined) {
+        set.appliedActorType = patch.appliedBy?.actorType ?? null;
+        set.appliedActorId = patch.appliedBy?.actorId ?? null;
+        set.appliedOnBehalfOf = patch.appliedBy?.onBehalfOf ?? null;
+        set.appliedAt = patch.appliedBy?.at ?? null;
+      }
+      if (patch.rejectedBy !== undefined) {
+        set.rejectedActorType = patch.rejectedBy?.actorType ?? null;
+        set.rejectedActorId = patch.rejectedBy?.actorId ?? null;
+        set.rejectedOnBehalfOf = patch.rejectedBy?.onBehalfOf ?? null;
+        set.rejectedAt = patch.rejectedBy?.at ?? null;
+      }
+      const [row] = await db
+        .update(agentDrafts)
+        .set(set)
+        .where(and(eq(agentDrafts.orgId, orgId), eq(agentDrafts.id, id)))
+        .returning();
+      if (!row) throw new StorageError("Failed to update agent draft");
+      return mapDraft(row);
+    },
+
+    async claimDraftApply(orgId, id) {
+      // The status predicate is the review gate; `applied_at IS NULL` is the lock. One statement, so a double click
+      // cannot produce two applies.
+      const [row] = await db
+        .update(agentDrafts)
+        .set({ appliedAt: new Date(), updatedAt: new Date() })
+        .where(
+          and(
+            eq(agentDrafts.orgId, orgId),
+            eq(agentDrafts.id, id),
+            isNull(agentDrafts.appliedAt),
+            inArray(agentDrafts.status, ["draft", "approved"]),
+          ),
+        )
+        .returning();
+      return row ? mapDraft(row) : null;
+    },
+
+    async releaseDraftApply(orgId, id) {
+      await db
+        .update(agentDrafts)
+        .set({ appliedAt: null, updatedAt: new Date() })
+        .where(
+          and(
+            eq(agentDrafts.orgId, orgId),
+            eq(agentDrafts.id, id),
+            inArray(agentDrafts.status, ["draft", "approved"]),
+          ),
+        );
+    },
+
+    // ---- Kill switches (F2) ----
+
+    async getKillSwitch(orgId, scope, agentId) {
+      const conditions = [eq(agentKillSwitches.orgId, orgId), eq(agentKillSwitches.scope, scope)];
+      conditions.push(
+        agentId === null
+          ? isNull(agentKillSwitches.agentId)
+          : eq(agentKillSwitches.agentId, agentId),
+      );
+      const [row] = await db
+        .select()
+        .from(agentKillSwitches)
+        .where(and(...conditions));
+      return row ? mapKillSwitch(row) : null;
+    },
+
+    async listKillSwitches(orgId) {
+      const rows = await db
+        .select()
+        .from(agentKillSwitches)
+        .where(eq(agentKillSwitches.orgId, orgId))
+        .orderBy(asc(agentKillSwitches.scope), asc(agentKillSwitches.createdAt));
+      return rows.map(mapKillSwitch);
+    },
+
+    async upsertKillSwitch(orgId, input) {
+      const values = {
+        orgId,
+        scope: input.scope,
+        agentId: input.scope === "agent" ? (input.agentId ?? null) : null,
+        enabled: input.enabled,
+        reason: input.reason ?? null,
+        actorId: input.actorId,
+        updatedAt: new Date(),
+      };
+      // The unique indexes are partial (Postgres treats NULLs as distinct), so the arbiter carries the same
+      // predicate the index does; a plain target would not match a partial index.
+      const [row] =
+        input.scope === "agent"
+          ? await db
+              .insert(agentKillSwitches)
+              .values(values)
+              .onConflictDoUpdate({
+                target: [agentKillSwitches.orgId, agentKillSwitches.agentId],
+                targetWhere: sql`${agentKillSwitches.scope} = 'agent'`,
+                set: {
+                  enabled: values.enabled,
+                  reason: values.reason,
+                  actorId: values.actorId,
+                  updatedAt: values.updatedAt,
+                },
+              })
+              .returning()
+          : await db
+              .insert(agentKillSwitches)
+              .values(values)
+              .onConflictDoUpdate({
+                target: agentKillSwitches.orgId,
+                targetWhere: sql`${agentKillSwitches.scope} = 'tenant'`,
+                set: {
+                  enabled: values.enabled,
+                  reason: values.reason,
+                  actorId: values.actorId,
+                  updatedAt: values.updatedAt,
+                },
+              })
+              .returning();
+      if (!row) throw new StorageError("Failed to save agent kill switch");
+      return mapKillSwitch(row);
+    },
   };
 }
 
@@ -281,5 +490,60 @@ function mapTask(row: AgentTaskRow): AgentTaskDTO {
     updatedAt: row.updated_at,
     heartbeatAt: row.heartbeatAt ?? null,
     usageBudgetState: (row.usageBudgetState as AgentTaskDTO["usageBudgetState"]) ?? null,
+    killSwitch: (row.killSwitch as AgentTaskDTO["killSwitch"]) ?? null,
+  };
+}
+
+function mapDraft(row: AgentDraftRow): AgentDraftDTO {
+  return {
+    id: row.id,
+    orgId: row.orgId,
+    taskId: row.taskId,
+    registeredAgentId: row.registeredAgentId,
+    agentType: row.agentType,
+    kind: row.kind,
+    status: row.status,
+    summary: row.summary,
+    payload: row.payload as Record<string, unknown>,
+    baseHash: row.baseHash,
+    appliedRef: row.appliedRef,
+    createdBy: mapAuditRecord(
+      row.createdActorType,
+      row.createdActorId,
+      row.createdOnBehalfOf,
+      row.createdAt,
+    ),
+    approvedBy: mapAuditRecord(
+      row.approvedActorType,
+      row.approvedActorId,
+      row.approvedOnBehalfOf,
+      row.approvedAt,
+    ),
+    appliedBy: mapAuditRecord(
+      row.appliedActorType,
+      row.appliedActorId,
+      row.appliedOnBehalfOf,
+      row.appliedAt,
+    ),
+    rejectedBy: mapAuditRecord(
+      row.rejectedActorType,
+      row.rejectedActorId,
+      row.rejectedOnBehalfOf,
+      row.rejectedAt,
+    ),
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+function mapKillSwitch(row: typeof agentKillSwitches.$inferSelect): AgentKillSwitchDTO {
+  return {
+    orgId: row.orgId,
+    scope: row.scope as AgentKillSwitchDTO["scope"],
+    agentId: row.agentId,
+    enabled: row.enabled,
+    reason: row.reason,
+    updatedBy: row.actorId,
+    updatedAt: row.updatedAt,
   };
 }

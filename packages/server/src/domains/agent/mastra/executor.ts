@@ -115,6 +115,10 @@ export interface MastraExecutorDeps {
   aiPipeline: Pick<AIPipeline, "generateLayout" | "generateContent" | "generateMachine">;
   layout: Pick<LayoutDocumentService, "create" | "update" | "get">;
   content: Pick<ContentDocumentService, "create" | "updateById">;
+  /**
+   * Kept in the composition even though F1 moved the machine write to the draft applier: removing it would be a
+   * `bootstrap.ts` edit, and the engine is still what `apply` calls (through the agent domain, not this executor).
+   */
   machines: Pick<MachineEngine, "define">;
   layoutCollabRooms: Pick<
     LayoutCollabRoomManager,
@@ -156,6 +160,8 @@ export function createMastraExecutor(deps: MastraExecutorDeps): AgentExecutor {
         artifacts,
         tokens: pipelineTokens,
         runContext,
+        // F1: proposals go to the worker's sink; there is deliberately no live-write fallback.
+        ...(options?.onDraft ? { drafts: options.onDraft } : {}),
       };
 
       const tools = {
@@ -170,19 +176,19 @@ export function createMastraExecutor(deps: MastraExecutorDeps): AgentExecutor {
         ),
         nango_trigger: createNangoTriggerTool(deps.integrations, orgId),
         generateLayoutDraft: createGenerateLayoutDraftTool(
-          { aiPipeline: deps.aiPipeline, layout: deps.layout, ...sharedToolDeps },
+          { aiPipeline: deps.aiPipeline, ...sharedToolDeps },
           orgId,
         ),
         generateContentDraft: createGenerateContentDraftTool(
-          { aiPipeline: deps.aiPipeline, content: deps.content, ...sharedToolDeps },
+          { aiPipeline: deps.aiPipeline, ...sharedToolDeps },
           orgId,
         ),
         generateMachineDraft: createGenerateMachineDraftTool(
           {
             aiPipeline: deps.aiPipeline,
-            machines: deps.machines,
             artifacts,
             tokens: pipelineTokens,
+            ...(options?.onDraft ? { drafts: options.onDraft } : {}),
           },
           orgId,
         ),
@@ -246,6 +252,7 @@ export function createMastraExecutor(deps: MastraExecutorDeps): AgentExecutor {
           input,
           activeTools,
           options?.onProgress,
+          options?.onDraft,
         );
         const mockOutput = parseOrchestrateOutput(mockResult.output);
         if (mockOutput) recordStepSpans(taskId, mockOutput.steps);

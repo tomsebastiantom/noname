@@ -1,15 +1,29 @@
 import { allowProjectIdFallbackFromEnv, resolveAuthContextFromVerifiedPayload } from "@noname/auth";
 import type { AuthorizationPort } from "../../kernel/auth/ports";
 import { verifyTokenPayload } from "../../kernel/auth/verified-token";
-import type { LayoutDocumentService } from "../../kernel/documents/ports";
+import type {
+  ContentDocumentService,
+  DocumentStorage,
+  LayoutDocumentService,
+} from "../../kernel/documents/ports";
 import { zitadelIssuer } from "../../kernel/runtime/zitadel-issuer";
 import { zitadelProjectIdOrNull } from "../../kernel/runtime/zitadel-project-id";
+import type { AudienceRuleService } from "../audiences/activity-rules";
 import type { LayoutCollabRoomManager } from "../collab";
+import type { MachineEngine } from "../machines/ports";
+import type { AgentDomainStorage } from "./adapters/postgres";
 import type { AgentRegistryStorage } from "./adapters/registry-postgres";
+import { createAgentDraftAppliers } from "./draft/appliers";
+import { createAgentDraftService } from "./draft/service";
 import { createAgentRoutes } from "./http/api";
-import type { AgentProvisionerPort, AgentTaskStorage } from "./ports";
+import { createAgentKillSwitchService } from "./kill-switch/service";
+import type { AgentProvisionerPort } from "./ports";
 import { createAgentRegistryService } from "./registry-service";
+import { createAgentService } from "./service";
 import { type AgentBudgetPolicy, periodStart, resolveBudgetPolicy } from "./spend";
+import type { AgentExecutor } from "./tools";
+import type { AgentWorkerHooks } from "./worker";
+import { startAgentWorker } from "./worker";
 
 /** The stored policy shape; the domain only needs the four fields it resolves. */
 type AgentBudgetPolicyLike = Partial<AgentBudgetPolicy>;
@@ -21,31 +35,35 @@ type EvidenceAuditLike = {
   actorType: "user" | "service" | "provider" | "system";
   subjectType: string;
   subjectId: string;
+  actorId?: string;
   reason?: string;
   idempotencyKey?: string;
   metadata?: Record<string, unknown>;
 };
 
-import { createAgentService } from "./service";
-import type { AgentExecutor } from "./tools";
-import type { AgentWorkerHooks } from "./worker";
-import { startAgentWorker } from "./worker";
-
 export interface AgentDomainDeps {
   /** Both stores are built by the composition root (`bootstrap.ts`). */
   registryStorage: AgentRegistryStorage;
-  taskStorage: AgentTaskStorage;
+  /** One Postgres adapter implements the task, draft and kill-switch ports, so bootstrap wires it once. */
+  taskStorage: AgentDomainStorage;
   executor: AgentExecutor;
   authorization: AuthorizationPort;
   /** Built by bootstrap.ts; required so a missing wire fails to compile. */
   provisioner: AgentProvisionerPort;
   workerHooks?: AgentWorkerHooks;
-  layout?: Pick<LayoutDocumentService, "update" | "get">;
+  /** The layout service a layout draft applies through — the same one the human route uses. */
+  layout?: Pick<LayoutDocumentService, "create" | "update" | "get">;
+  /** The remaining apply targets; each is optional and an unwired kind is refused rather than guessed (F1). */
+  content?: Pick<ContentDocumentService, "create" | "updateById" | "findById">;
+  machines?: Pick<MachineEngine, "define" | "load">;
+  audiences?: Pick<AudienceRuleService, "createDefinition" | "getDefinition" | "createVersion">;
+  /** Folder/document lookup for the document-level half of the human edit check. */
+  documentAccess?: Pick<DocumentStorage, "findDocumentById" | "findCollectionSlug">;
   /** Tenant settings, for the org's own budget policy (SRV-EX-09). */
   tenantSettings?: {
     get(orgId: string): Promise<{ agentBudget?: AgentBudgetPolicyLike | null } | null>;
   };
-  /** Evidence audit, for the once-per-period warning. */
+  /** Evidence audit, for spend warnings, kill-switch decisions and draft transitions. */
   evidence?: { audit(input: EvidenceAuditLike): Promise<unknown> };
   layoutCollabRooms?: Pick<
     LayoutCollabRoomManager,
@@ -56,17 +74,97 @@ export interface AgentDomainDeps {
 export function createAgentDomain(deps: AgentDomainDeps) {
   const registryStorage = deps.registryStorage;
   const taskStorage = deps.taskStorage;
-  const taskService = createAgentService(
-    taskStorage,
-    deps.tenantSettings && deps.evidence
+
+  /**
+   * The kill-switch audit: a blocked run is `system`, a human flipping a switch is that person.
+   *
+   * One mapping so the audit stream answers "who stopped this" without the caller branching on the action string.
+   */
+  const evidence = deps.evidence;
+  const auditSwitch = evidence
+    ? async (input: {
+        orgId: string;
+        action: string;
+        subjectType: string;
+        subjectId: string;
+        actorId?: string;
+        reason?: string;
+        idempotencyKey?: string;
+        metadata?: Record<string, unknown>;
+      }) =>
+        evidence.audit({
+          orgId: input.orgId,
+          action: input.action,
+          actorType: input.action === "agent.run.blocked" ? "system" : "user",
+          subjectType: input.subjectType,
+          subjectId: input.subjectId,
+          ...(input.action === "agent.run.blocked"
+            ? {}
+            : input.actorId
+              ? { actorId: input.actorId }
+              : {}),
+          reason: input.reason,
+          idempotencyKey: input.idempotencyKey,
+          metadata: input.metadata,
+        })
+    : undefined;
+
+  const killSwitch = createAgentKillSwitchService({
+    storage: taskStorage,
+    audit: auditSwitch,
+  });
+
+  // F1: one applier per mutable kind, each calling the human domain service with the reviewer's audit.
+  const draftService = createAgentDraftService({
+    storage: taskStorage,
+    appliers: createAgentDraftAppliers({
+      ...(deps.layout ? { layout: deps.layout } : {}),
+      ...(deps.content ? { content: deps.content } : {}),
+      ...(deps.machines ? { machines: deps.machines } : {}),
+      ...(deps.audiences ? { audiences: deps.audiences } : {}),
+    }),
+    authorization: deps.authorization,
+    ...(deps.documentAccess ? { documentAccess: deps.documentAccess } : {}),
+    ...(evidence
       ? {
-          policy: async (orgId) => {
+          evidence: async (input: {
+            orgId: string;
+            action: string;
+            subjectType: string;
+            subjectId: string;
+            actorId?: string;
+            reason?: string;
+            idempotencyKey?: string;
+            metadata?: Record<string, unknown>;
+          }) =>
+            evidence.audit({
+              orgId: input.orgId,
+              action: input.action,
+              actorType: "user",
+              subjectType: input.subjectType,
+              subjectId: input.subjectId,
+              ...(input.actorId ? { actorId: input.actorId } : {}),
+              reason: input.reason,
+              idempotencyKey: input.idempotencyKey,
+              metadata: input.metadata,
+            }),
+        }
+      : {}),
+  });
+
+  const budgetCfg =
+    deps.tenantSettings && evidence
+      ? {
+          policy: async (orgId: string) => {
             const settings = await deps.tenantSettings?.get(orgId);
             return resolveBudgetPolicy(settings?.agentBudget ?? null);
           },
-          warn: async (orgId, { spend, policy }) => {
+          warn: async (
+            orgId: string,
+            { spend, policy }: { spend: number; policy: AgentBudgetPolicy },
+          ) => {
             const period = periodStart(new Date()).toISOString().slice(0, 7);
-            await deps.evidence?.audit({
+            await evidence.audit({
               orgId,
               action: "agent.budget.warned",
               actorType: "system",
@@ -83,8 +181,9 @@ export function createAgentDomain(deps: AgentDomainDeps) {
             });
           },
         }
-      : undefined,
-  );
+      : undefined;
+
+  const taskService = createAgentService(taskStorage, budgetCfg, () => new Date(), killSwitch);
   const registry = createAgentRegistryService({
     storage: registryStorage,
     authorization: deps.authorization,
@@ -118,6 +217,8 @@ export function createAgentDomain(deps: AgentDomainDeps) {
     budget: budgetDeps,
     registry,
     registryStorage: registryStorage,
+    drafts: draftService,
+    killSwitches: killSwitch,
     layoutPatchRevert:
       deps.layout && deps.layoutCollabRooms
         ? { layout: deps.layout, layoutCollabRooms: deps.layoutCollabRooms }
@@ -126,6 +227,8 @@ export function createAgentDomain(deps: AgentDomainDeps) {
   const worker = startAgentWorker(taskStorage, deps.executor, {
     budget: budgetDeps,
     registryStorage,
+    killSwitch,
+    drafts: draftService,
     ...deps.workerHooks,
   });
 
@@ -134,6 +237,8 @@ export function createAgentDomain(deps: AgentDomainDeps) {
     taskStorage,
     taskService,
     registry,
+    drafts: draftService,
+    killSwitches: killSwitch,
     routes,
     worker,
   };
