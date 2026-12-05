@@ -1,9 +1,9 @@
 # Coordinator — progress
 
-**State:** wave-4-merging (L12 merged; L10 round 3, L11 round 3)
-**Branch / SHA:** `main` @ `1fd28ce1` (then doc commits); tags `d001c-merged`, `l3-merged`, `l2-merged`, `l1-merged`, `l4-merged`, `l6-merged`, `l5-merged`, `l7-merged`, `l8-merged`, `l9-merged`, `l12-merged`
-**Coordinator:** generation 1, round 30
-**Updated:** 2026-12-05T13:55:00-05:00
+**State:** wave-4-merging (L10 + L12 merged; L11 round 4)
+**Branch / SHA:** `main` @ `5a51d940`; tags `d001c-merged`, `l3-merged`, `l2-merged`, `l1-merged`, `l4-merged`, `l6-merged`, `l5-merged`, `l7-merged`, `l8-merged`, `l9-merged`, `l12-merged`
+**Coordinator:** generation 1, round 31
+**Updated:** 2026-12-05T14:40:00-05:00
 
 ## Done
 
@@ -50,7 +50,8 @@
   families, ack route, allowlist/expiry/24-sample rules, validate-before-append, tiebreak, stored-checks read-back.
   Verification blocked on (a) 12 mojibake lines introduced in three test files and (b) a newer `unverified` still riding
   an older `pass` — the newest decision must govern. P2 tests/fixes also requested.
-- **L11 comments** (`lane/L11`, round 3): round 2 (`8ba2982a`, 340 tests) fixed the orphan payload shape, one promote
+- **L10 merged** (`ae43f822` + doc `5a51d940`, tag `l10-merged`): four differential shapes + fail-closed verdict, E1 skip keys, run/read routes, evidence in the gate row, newest-decision-governs promotion (ack of the exact decision, must-verify families, exhausted-window refusal, validate-before-append). No wiring required. **Full server suite 2434 passed**; regression 6/6; the platform two-release walk is owed.
+- **L11 comments** (`lane/L11`, round 4): round 2 (`8ba2982a`, 340 tests) fixed the orphan payload shape, one promote
   guard, P5 re-scope, ordered/capped fingerprint. Verification blocked on the runtime schema drift
   (`preview/schema.ts` in the drizzle config but not `drizzle.ts`) and a 500 on `{acknowledge:true}` for a closed
   changeset; docs/attribution follow-ups requested.

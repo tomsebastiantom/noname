@@ -111,7 +111,7 @@ Size is the RFC's own estimate, not a fresh one.
 | ID | Document | State | Evidence | What is actually left | Size |
 |---|---|---|---|---|---|
 | E1 | RFC-RELEASE-GATE change detection | **not started** | `grep -r "changeDetection\|skipKeys" packages/server` = 0 | detect changed gates, skip unchanged keys, record the skip | 2–3 d |
-| E2 | Release-gate differential protocol | **not started** | no `DiffSummary`, `ContractResult`, `DataCheckResult`, `ConformanceResult` | the four result shapes + verdict integration | ~1 wk |
+| E2 | Release-gate differential protocol | **BUILT (live walk owed)** | four result shapes + fail-closed verdict; changed-gate detection with E1 skip keys; `POST/GET /api/releases/:id/differential` (executor only for unskipped gates; posted envelope suppresses execution); evidence in the existing gate row; promotion refuses on block, requires an ack of the newest unverified, must-verify families, allowlist/expiry/24-sample rules, exhausted-window fail-closed; validate-before-append. Merged `ae43f822` | the platform two-release differential walk | 0.5 d walk |
 | E3 | RFC-PROGRESSIVE-DELIVERY V4 | **PARTIAL — V1/V2** | pinning, channels, pointer/rollback exist; no KEDA/warm pool | versioned bundles + pointer; warm pool | 1–2 wk |
 | E4 | RFC-DEPLOYMENT-TOPOLOGY | **PARTIAL** | Containerfiles now exist (`deploy/app`, `deploy/client`, `deploy/browser`); `grep` finds **no** NetworkPolicy/HPA in `deploy/` | NetworkPolicy, HPA, hardening notes | 2–4 d |
 | E5 | RFC-EVAL-SERVICE container layer | **PARTIAL** | browser pool Deployment + check catalogue + cache + gate wiring exist; no autoscaling; §5.2 model-judged reviews absent | scaling/KEDA layer, model-judged review path | 1–2 wk |
