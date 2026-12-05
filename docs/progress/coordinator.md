@@ -34,10 +34,11 @@
 
 ## In flight
 
-- **L4 `workflow-consumer`** (`lane/L4`): A1 first consumer — `send` through the notify gate, `await` a delivery
-  callback, `resolve`/`switch` on an audience, one seeded flow; A4 follow-ups. Also carries **C2's remainder**:
-  `workflowRunId` into the export handler, the expiry call site from `executeSend`'s skipped branch, and recording
-  the run's vertical permissions (widening the run actor set + store filter).
+- **L4 returned** (`d848f5bc`, 370 scoped tests): A1 send→wait→resolve→switch with the gate reason in run facts and
+  a delivery-callback bus seam; A4 `wait` inside `foreach` with a per-item cursor (parking sub-workflow recorded,
+  not built); C2's three seams live (run id, skip-driven withdrawal with the 2+-exports "withdraw nothing +
+  undetermined" choice, vertical permissions end to end). Bootstrap handoff: +5 lines and `MAX_LINES` 765→769
+  (D-007 absorbs the extraction). **Standards + Spec/DDD review running.**
 - **L5 `forms-capture`** (`lane/L5`): B2 — signed single-use upload → R2 reference, `FieldPayment` via
   commerce.checkout, partial capture behind a legal flag, spam stack, double opt-in. Migration lane, range
   0049–0052.
