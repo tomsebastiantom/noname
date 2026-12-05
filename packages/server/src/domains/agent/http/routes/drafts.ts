@@ -16,7 +16,7 @@ import { requireHumanPermission } from "../../../auth/http/middleware";
 import type { AgentRegistryStorage } from "../../adapters/registry-postgres";
 import type { AgentDraftFilters } from "../../draft/ports";
 import type { AgentDraftService } from "../../draft/service";
-import { canReviewAgentDraft } from "../../task-review-guard";
+import { canReviewAgentDraft, isStoreAgentAdmin } from "../../task-review-guard";
 
 type DraftRouteAuth = {
   userId: string;
@@ -79,6 +79,13 @@ export function registerAgentDraftRoutes(
       const limit = Number.parseInt(query.limit, 10);
       if (!Number.isFinite(limit) || limit < 1) throw new ValidationError("limit", "invalid limit");
       filters.limit = Math.min(limit, 100);
+    }
+    // Same scoping as the task list: a writer sees the drafts of the agents they own, not every agent's work.
+    if (!isStoreAgentAdmin(auth.permissions)) {
+      const owned = (await registryStorage.list(getOrgId(c)))
+        .filter((agent) => agent.ownerUserId === auth.userId)
+        .map((agent) => agent.id);
+      filters.registeredAgentIds = owned;
     }
     return ok(
       c,

@@ -279,10 +279,14 @@ export function createPostgresAgentTaskStorage(db: Database): AgentDomainStorage
     },
 
     async listDrafts(orgId, filters = {}) {
+      if (filters.registeredAgentIds?.length === 0) return [];
       const conditions = [eq(agentDrafts.orgId, orgId)];
       if (filters.status) conditions.push(eq(agentDrafts.status, filters.status));
       if (filters.kind) conditions.push(eq(agentDrafts.kind, filters.kind));
       if (filters.taskId) conditions.push(eq(agentDrafts.taskId, filters.taskId));
+      if (filters.registeredAgentIds?.length) {
+        conditions.push(inArray(agentDrafts.registeredAgentId, filters.registeredAgentIds));
+      }
       const rows = await db
         .select()
         .from(agentDrafts)

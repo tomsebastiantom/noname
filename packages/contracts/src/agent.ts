@@ -262,10 +262,6 @@ export const agentDraftDtoSchema = z.object({
 
 export const agentDraftsDtoSchema = z.array(agentDraftDtoSchema);
 
-export const agentDraftFilters = {
-  status: ["draft", "approved", "applied", "rejected"] as const,
-} as const;
-
 /**
  * A kill switch is on when `enabled` is true; a missing row is the current behaviour (nothing stopped).
  *

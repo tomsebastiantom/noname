@@ -48,6 +48,11 @@ export interface AgentDraftFilters {
   status?: AgentDraftStatus;
   kind?: AgentDraftKind;
   taskId?: string;
+  /**
+   * Restricts the list to these registered agents. Set by the route for a caller who is not a store agent admin,
+   * so a content writer cannot read another owner's drafts — the same scoping rule the task list applies.
+   */
+  registeredAgentIds?: string[];
   /** Newest-first cap; the review UI asks for one task's drafts. */
   limit?: number;
 }

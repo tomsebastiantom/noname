@@ -48,6 +48,18 @@ function draft(overrides: Record<string, unknown> = {}) {
 }
 
 const REGISTRY = {
+  list: vi.fn(async () => [
+    {
+      id: "agent-1",
+      orgId: "org-1",
+      slug: "automation",
+      label: "Automation",
+      ownerUserId: "someone-else",
+      zitadelAgentUserId: null,
+      allowedTools: [],
+      createdAt: new Date("2026-12-05T00:00:00Z"),
+    },
+  ]),
   findById: vi.fn(async () => ({
     id: "agent-1",
     orgId: "org-1",
@@ -154,6 +166,17 @@ describe("draft routes", () => {
     expect(response.status).toBe(200);
     expect(agentDraftDtoSchema.safeParse(payload).success).toBe(true);
     expect((payload as { diff: { entries: unknown[] } }).diff.entries).toHaveLength(1);
+  });
+
+  it("scopes the list to the caller's own agents when they are not an agent admin", async () => {
+    const { routes, draftService } = app();
+    permissions = [PERMISSIONS.CONTENT_DRAFT_WRITE];
+
+    const response = await routes.request("/drafts");
+
+    expect(response.status).toBe(200);
+    // The registry's only agent is owned by someone else, so a non-admin sees nothing rather than everything.
+    expect(draftService.list).toHaveBeenCalledWith("org-1", { registeredAgentIds: [] });
   });
 
   it("applies with the permission the human machine route requires", async () => {

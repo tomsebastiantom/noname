@@ -224,7 +224,8 @@ function audienceApplier(
     },
     async apply({ orgId, draft, audit }) {
       const key = keyOf(draft);
-      const { audienceKey: _key, ...versionInput } = draft.payload;
+      // Envelope fields are not part of the version input; passing `operation` through would be an unknown field.
+      const { audienceKey: _key, operation: _operation, ...versionInput } = draft.payload;
       const definition = await service.getDefinition(orgId, key);
       if (!definition) {
         // The human route creates the definition first too; a version needs a home.
