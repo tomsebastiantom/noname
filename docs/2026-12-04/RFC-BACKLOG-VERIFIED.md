@@ -122,8 +122,8 @@ Size is the RFC's own estimate, not a fresh one.
 
 | ID | Document | State | Evidence | What is actually left | Size |
 |---|---|---|---|---|---|
-| F1 | `agent_drafts` + review surface | **not started** | `grep -r agent_drafts` = 0 | drafts table, diff/review/apply, 8-agent catalogue groundwork | 1–2 wk |
-| F2 | Kill switches | **not started** | `grep -r killSwitch` = 0 | per-tenant/per-agent stop, recorded in audit | 2–3 d |
+| F1 | `agent_drafts` + review surface | **BUILT (live partial)** | migration 0051; generation tools propose via `onDraft` (no live write); structural diff + base hash + drift 409; apply through the human services with the reviewer gate, kind permission and Keto check; one-shot claim lease (0053); 8-agent catalogue with per-agent kinds. Wired via four deps. Live: catalogue 8 agents / 5 kinds | the draft apply walk (`MASTRA_ORCHESTRATE_MOCK` park→approve→apply) | 0.5 d walk |
+| F2 | Kill switches | **BUILT (live)** | migration 0052 + CHECKs; tenant/per-agent switches checked before enqueue and before worker claim, fail closed, audited; registry `paused`. Live: list 200, enable 200 (row created), clear 200 | — | done |
 | F3 | MCP endpoint | **not started** | `grep -r "/mcp"` = 0 | MCP surface over the same capability-checked tools | ~1 wk |
 | F4 | Remaining agents | **not scheduled** | 2 of 8 exist (machine-draft, layout collab peer) | site builder, audience, migration, localization, ops, analyst, inbox-reply | multi-week |
 
@@ -131,7 +131,7 @@ Size is the RFC's own estimate, not a fresh one.
 
 | ID | Document | State | Evidence | What is actually left | Size |
 |---|---|---|---|---|---|
-| G1 | Domain/site admin surface | **not started** | slug lives in tenant settings; no tenant admin page, no platform override; `grep` for a domain route = 0 | admin page + platform override + edge KV purge on change (`slug:<old>`/`slug:<new>`) | 3–5 d |
+| G1 | Domain/site admin surface | **BUILT (live partial)** | one slug writer (assertReady → fresh read → write → audit → purge → directory), tenant + platform routes, edge purge of both keys with a body-bound service identity, admin panel + platform override. Live: GET/PUT rename 200, revert 200 | the host-level stop after rename is bounded by the edge cache (≤330 s) and not yet observed uncached | 0.5 d walk |
 | G2 | Boot-call consolidation | **not started** | client still makes three boot requests (tenant resolve, bootstrap, edge schema); `use-app-page-loader.ts` consumes bootstrap separately | absorb resolve + edge schema into `GET /bootstrap` | 2–3 d |
 | G3 | Self-serve signup | **not started** | no signup route; provisioning is operator-driven | signup → provisioning flow → first tenant | 1–2 wk |
 | G4 | Marketplace | **not scheduled** | removed 2026-11-28 because nothing wrote it | install record + artifact pin in a release `config` artifact | ~1 wk |

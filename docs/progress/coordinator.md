@@ -1,9 +1,9 @@
 # Coordinator — progress
 
-**State:** wave-3-merging (L7 + L9 merged; L8 verifying)
+**State:** wave-3-closed (L7, L8, L9 merged; verify + build + regression green)
 **Branch / SHA:** `main` @ `8e9eb1d2`; tags `l4-merged`, `l6-merged`, `l5-merged`
-**Coordinator:** generation 1, round 27
-**Updated:** 2026-12-05T11:10:00-05:00
+**Coordinator:** generation 1, round 28
+**Updated:** 2026-12-05T11:40:00-05:00
 
 ## Done
 
@@ -42,7 +42,8 @@
 - **L7 (history)** (`lane/L7`): A2 — workflow list/detail, step-list builder over the server grammar,
   audience picker, template preview, run history + "why skipped". Registry wiring is a handoff.
 - **L9 live walk (partial):** `GET /api/tenants/domain` → 200 `yogastore`; `PUT` rename → **200** with the new slug; `PUT` revert → 200 `yogastore`. The edge's static shell is host-independent, so the old-host probe (200 HTML) does **not** prove tenant resolution either way; the host-level rejection/cache-purge is bounded by the documented ≤330 s cross-isolate/TTL window and remains the focused follow-up. Server-side rename/revert and the admin panel are verified.
-- **L8 returned** (`1f420f10`, 159 tests, 10 skipped DB): F1 `agent_drafts` (migration 0051) — generation tools now
+- **L8 merged** (`ff2b5eed` + wiring `653b054d` + wave-close `623536a5`, tag `l8-merged`): drafts (0051), kill switches (0052), claim lease + CAS (0053), park→approve→apply, catalogue tool intersection, required worker deps, evidence actorType; wiring adds the four apply deps and enqueues reclaimed runs. **Live:** catalogue 8 agents/5 kinds, kill-switch list/enable/clear 200 (migration 0051–0053 applied to dev). Draft apply walk pending the mock-orchestrate env. **Wave 3 gate:** `pnpm verify` 0, `pnpm -r build` 0, regression 6/6.
+- **L8 (history)** (`1f420f10`, 159 tests, 10 skipped DB): F1 `agent_drafts` (migration 0051) — generation tools now
   report proposals via `onDraft` and never write live state; structural diff + base hash + drift (409 unless force);
   apply calls the same human services with the reviewer gate, the human permission and a `WriteAudit`; 8-agent
   catalogue with per-agent draft-kind enforcement. F2 kill switches (migration 0052) — tenant and per-agent, checked
