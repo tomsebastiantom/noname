@@ -89,7 +89,7 @@
 
 ## Owed walks
 
-- F1: draft apply (mock orchestrate park → approve → apply → draft document).
+- F1: draft apply (mock orchestrate park → approve → apply → draft document). **Attempted:** API restarted with MASTRA_ORCHESTRATE_MOCK/AGENT_ORCHESTRATE_ENABLED/RUN_WORKERS=true; a typed agent registered and an orchestrate task created (201), but it stays pending because the Redis connection to Dragonfly keeps ECONNRESET-ing (queue worker cannot drain). Environment blocker, not code; retry when the queue is stable.
 - L9: host-level stop after a rename on an uncached slug (or KV inspection).
 - B2: real bucket upload + provider settlement + confirmation mail (external credentials).
 - D2: create → approve → stale → revoke with a real changeset.
