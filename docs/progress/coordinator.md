@@ -69,7 +69,9 @@
   unmounted, 409 on any blocker, ack flag, audit) and one `governingEntry`; P5 re-scope recorded with D4 PARTIAL;
   fingerprint ordered by id with a 20k refusal and a `fingerprint_truncated` blocker, one scan per trace; orphan
   resolve, counts, form gating, bar props, roles, tie-break, 503 coverage, bar render test. **Final verification
-  running.**
+  blocked round 3:** the full server suite is red on `schema-lists` (preview schema in the drizzle config but not the
+  runtime), and `{acknowledge:true}` on a closed changeset throws 500; trace attribution never wired; two docs still
+  contradict round 2. **Round 3 in flight.**
 - **L12 returned** (`38c50873`, 78 tests): `POST /api/mcp` (streamable HTTP, revision 2025-06-18) with
   `initialize`/`ping`/`tools/list`/`tools/call`; tools derived from the capability registry (18 today), one
   authorization path (`invokeCapability`), one audit path (`capability.call` with surface), org only from the edge,
