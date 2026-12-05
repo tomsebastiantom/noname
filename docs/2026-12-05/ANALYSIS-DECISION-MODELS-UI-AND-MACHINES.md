@@ -25,7 +25,7 @@ write-up uses exactly that at the transition branch. Everything beyond it is ext
 
 | Claim | Evidence | What it actually licenses |
 |---|---|---|
-| "A decision model can generate JSON UI" | json-render's Jev composer: the model selects candidates, **the composer builds and validates the Spec** | selecting/ordering prepared components, not authoring a page |
+| "A decision model can generate JSON UI" | json-render's Jev composer: the model selects candidates, **the composer builds and validates the Spec** | selecting/ordering prepared components; schema validity, **not semantic correctness** |
 | "A decision model can generate a state machine" | **no source found**, primary or blog, where the model emits a machine definition; every write-up authors the graph and lets the model pick an enabled branch | runtime judgment among legal transitions, not definition generation |
 | "Its confidence is calibrated" | vendor claim; independent measurements show distribution-dependent calibration (ECE 6.4–9.95% on a 77-way task) | a score to threshold per action, after validation on our data |
 | "A DMN/JDM model can drive UI and machines" | Open Forms evaluates DMN tables for form logic; DMN/JDM are stateless rule graphs | rules and branches; state, time and side effects must still be modelled elsewhere |
@@ -72,7 +72,8 @@ always a draft, validated before the operator sees it, no tenant data in the pro
 
 This matters for the question: **there is no candidate enumeration anywhere in the current path.** The model
 is asked to author the artifact; validation is a filter, not a constraint on what it can emit. A decision
-model would invert that: the options are enumerated first, so an invalid choice is impossible by construction.
+model would invert that: the options are enumerated first, so an **invalid artifact** is impossible by
+construction. That is a schema guarantee, not a semantic one — a valid tree can still be the wrong tree (§4.1).
 
 ### 2.2 The UI artifact
 
@@ -254,10 +255,24 @@ the catalogue is already the option space.
   authorize. The composer "never executes actions" is a safety property to preserve, not a limitation to work
   around.
 
+**What still fails after the schema guarantee.** Schema validity is not correctness. Four failure classes remain:
+
+1. **Wrong element** — it picks `Card` where the page needed `Stack`, and both are legal.
+2. **Wrong order or grouping** — every element is valid; the hierarchy is not what was asked for.
+3. **Valid-but-inert props** — a prop the component accepts but does nothing with in this context.
+4. **Free-text props** — `title`, `description`, `alt`, custom classes: the one genuine generation seam.
+
+The last is where "the UI the customer described" actually bites. The containing rule is: **customer-supplied
+text is content, not design.** Extract it literally (quoted text in the prompt, or a customer-side field) and
+inject it as a leaf value; never let the model paraphrase it. If model-authored copy is allowed at all, isolate
+it in a separate call with its own confidence threshold and mark the prop as generated so review surfaces it.
+Then the model's job is purely "which option", and no output becomes a string the customer did not supply.
+
 **Verdict.** Use it for bounded, catalogue-complete surfaces — admin settings, forms, dashboards assembled
 from known widgets — and only as a **second stage** after copy/candidates exist. Do not replace
 `generateLayout` for open-ended marketing pages with it. The realistic split is: LLM proposes copy and a
-candidate set; Jev selects/arranges; the composer validates; the draft gate stays.
+candidate set; Jev selects/arranges; the composer validates; the draft gate stays. In one line: the model
+answers a multiple-choice question whose answer key is the UI grammar — it does not write the page.
 
 ### 4.2 State machine: runtime judgment yes, generation no
 
@@ -348,7 +363,7 @@ RUNTIME (stateful surfaces)
                                                                     engine validates + commits + records evidence
 ```
 
-Five rules make it safe:
+Seven rules make it safe:
 
 1. **Code owns control flow.** The model never chooses its own next action, never executes an action, never
    writes state.
@@ -360,6 +375,19 @@ Five rules make it safe:
 5. **Record the judgment.** Model id/version, question ids, chosen option, probability, threshold, composer
    version. Reuse `ai-generation` persistence for drafts; add decision evidence to the transition/draft payload,
    not to a log line.
+6. **Compute the candidate set per tenant.** `catalog ∩ plan entitlement ∩ locale ∩ existing spec context`.
+   An option the plan or locale does not permit must never be in the set — then it is unrepresentable, not
+   rejected after the model picked it. The same prompt on two tenants may legitimately yield different options.
+7. **Own the assembled artifact, not the prompt.** Selection is probabilistic, so re-running a prompt can
+   produce a different tree. Store, version and diff the JSON; treat generation as a one-time compiler pass
+   after which the visual editor or the operator owns the result. json-render's follow-up protocol
+   (`add`/`replace`/`remove`/`move`, preserving unchanged elements and versions) is the shape to copy.
+
+**Failure policy.** Validate before streaming; on an invalid combined layout keep the last valid preview and
+report failure rather than emitting a broken tree. Threshold the *structural* choices; below the threshold,
+fall back to a nearest template or ask the customer to choose the root. Log the candidate set alongside the
+chosen ids — then a mis-selection is reproducible and fixable by editing the catalog description, not by
+re-prompting blindly.
 
 For the UI half specifically, this means: keep `generateLayout` for copy and novel structure; add a
 composer-shaped path for surfaces whose components and copy are already bounded. Do not present the composer
@@ -373,7 +401,7 @@ No implementation is justified by this note. Three cheap experiments would decid
 
 | # | Experiment | Measure | Pass condition |
 |---|---|---|---|
-| E1 | 20 admin/settings/form screens from a curated candidate library (two-stage: prepared copy + Jev selection) | schema-valid first pass; expression features required; human edit distance; p50 latency and cost per screen vs the current one-shot LLM | ≥90% valid first pass; no screen needs `$cond`/`$template`/`$computed`/`watch`; ≤1 human edit per screen; latency/cost not worse than the current path |
+| E1 | 20 admin/settings/form screens from a curated candidate library (two-stage: prepared copy + Jev selection) | schema-valid first pass; semantic mis-selection (wrong element/order); expression features required; human edit distance; p50 latency and cost per screen vs the current one-shot LLM | ≥90% valid first pass; mis-selection ≤10%; no screen needs `$cond`/`$template`/`$computed`/`watch`; ≤1 human edit per screen; latency/cost not worse than the current path |
 | E2 | Replay the cart/provider-event corpus; at each state, let Jev choose among the legal events, gate by probability | illegal choices (must be 0 by construction); agreement with the deterministic guard; escalation rate; replay determinism | 0 illegal; ≥95% agreement on the easy cases; escalation <10%; every decision reproducible from its evidence row |
 | E3 | Ask Jev to propose a machine definition from a template library (the generation hypothesis) | valid definitions; novelty beyond the templates; review time | Only useful if it produces a valid definition not in the library; expected fail — record it so the question is closed |
 
@@ -391,6 +419,7 @@ E2 must not run against production transitions; use the existing replay/seeded c
 | Experimental API churn | `experimental_*` renamed or removed in a minor | pin exact versions; wrap the adapter; keep the current path as fallback |
 | Calibration drift on tenant data | thresholds that were right in the harness fail on real traffic | recalibrate per use case; start conservative; record outcomes |
 | Composer output is a narrower Spec than the renderer supports | a generated page uses none of the platform's conditional/template features, or a post-pass adds them | decide the supported subset up front; do not silently post-process |
+| Schema-valid but semantically wrong tree | a page passes validation and still needs a full rework (wrong element, order or grouping) | measure mis-selection in E1; keep the last valid preview; fall back to a template on low confidence |
 | Two models, two costs, two failure modes | LLM for copy + Jev for selection per screen | batch questions; only for bounded surfaces; measure cost per screen |
 | Probabilistic guard breaks replay | two replays of one transition disagree | decision happens before the transition; evidence recorded; engine never calls the model inside commit |
 | Machine-engine work is stranded | the engine is deleted before the feature ships | target the workflow `switch`/decision step, not `domains/machines` |
