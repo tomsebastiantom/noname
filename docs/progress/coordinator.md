@@ -60,7 +60,10 @@
   import/barrel re-export. **Spec found 2 P1s:** the token seam still has three live ZITADEL exchanges in `scripts/init`
   (the guard cannot match their unexported/inline shape), and the guard is name-based, so it cannot prove one owner.
   **Round 2 in flight** (call auth from the scripts, capability-based allowlist guard, cache/doc corrections, prune the
-  dead package surface).
+  dead package surface). **Standards adds:** the guard needs optionally-exported names + a content anchor; `collab`
+  tsconfig must set `types: []`; the guard must forbid client/workers imports of the token subpath; restore the
+  `noteSwallowed` signal for the moved body-decode catch; anchor the guard on `import.meta.dirname`; rename the reset
+  helper `…ForTests`; and note the container-manifest `COPY packages/collab` handoff.
 
 ## Next
 
