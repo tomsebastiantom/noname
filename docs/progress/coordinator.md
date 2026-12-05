@@ -54,7 +54,11 @@
   Spec/DDD review running.** **Spec found 4 P1s:** share URLs/QR/snippets use the API origin instead of the public
   `x-forwarded-host` origin; `?columns=contact&statuses=,` leaks partial/spam rows into a contacts export; the embed
   redirect has no listener and popup loses it (`targetOrigin:"*"` leaks the URL); and B3 is over-claimed (ops residue,
-  `embed.js`, popup trigger missing). **Round 2 in flight; B3 → PARTIAL.**
+  `embed.js`, popup trigger missing). **Round 2 in flight; B3 → PARTIAL.** **Round 2 done `513bbeba`** (365 scoped):
+  shared `requestOrigin` for all links/QR, three-layer contacts-bypass fix, a shipped iframe listener with frame-based
+  success navigation (top-level → assign), one-key preset upserts/deletes with a visible load error, `parseQuery` 400s,
+  contract enums/range refine, 271-byte v10 QR test, archived 410, and a B3 PARTIAL register with the exact edge request.
+  **Final verification running.**
 - **L14 returned** (`7450869d`, 52 tests): `generateForm` as the fourth AI target through one registry/dispatcher,
   validated by the **same** publish validator pair + the contract schema as a gate; one bounded retry, semantic
   field-level patch for regeneration, injection/unvalidatable/provider errors as named 422/503, and the result is a
