@@ -1,8 +1,7 @@
-import {
-  createDatasetRegistry,
-  createFormsSubmissionsDataset,
-  type SubmissionRowSource,
-} from "./datasets";
+import type { AudienceMemberRowSource } from "../audiences/read-audience-member-rows";
+import type { OrderRowSource } from "../commerce/read-order-rows";
+import type { DeliveryRowSource } from "../notifications/read-delivery-rows";
+import { createDefaultDatasetRegistry, type SubmissionRowSource } from "./datasets";
 import { createReportsRoutes } from "./http/routes";
 import type { ObjectStorage, ReportExportRepository, ReportsService } from "./ports";
 import { createReportsService } from "./service";
@@ -12,6 +11,15 @@ export interface ReportsDomainDeps {
   repository: ReportExportRepository;
   storage: ObjectStorage;
   submissions: SubmissionRowSource;
+  /**
+   * The three read ports RFC §5 registers. Absent means "this deployment did not wire it": the dataset stays in the
+   * registry and refuses with 503, which is a composition fault someone can see — a dataset that silently disappears
+   * from the registry turns the same fault into "unknown dataset", blaming the operator for a deployment mistake.
+   */
+  orders?: OrderRowSource | null;
+  audienceMembers?: AudienceMemberRowSource | null;
+  deliveries?: DeliveryRowSource | null;
+  now?: () => Date;
 }
 
 /**
@@ -20,7 +28,13 @@ export interface ReportsDomainDeps {
  */
 export function createReportsDomain(deps: ReportsDomainDeps) {
   const repository = deps.repository;
-  const registry = createDatasetRegistry([createFormsSubmissionsDataset(deps.submissions)]);
+  const registry = createDefaultDatasetRegistry({
+    submissions: deps.submissions,
+    orders: deps.orders ?? null,
+    audienceMembers: deps.audienceMembers ?? null,
+    deliveries: deps.deliveries ?? null,
+    ...(deps.now ? { now: deps.now } : {}),
+  });
   const storage = deps.storage;
   const service: ReportsService = createReportsService({ repository, storage, registry });
   const routes = createReportsRoutes(service);

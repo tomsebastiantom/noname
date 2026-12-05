@@ -1,0 +1,83 @@
+import { describe, expect, it } from "vitest";
+import { readClosedFilters, resolveRange } from "./dataset-filters";
+
+/**
+ * RFC-REPORTS-001 §5: "A tenant chooses which dataset and which filters that dataset allows. It cannot write SQL, a
+ * filter expression it invented, or a column list that reaches outside the dataset's declared fields."
+ *
+ * The reader is the one place that enforces it, so these cases are the contract every dataset inherits. Validation
+ * happens when the filters are read in — a dataset cannot forget to close a key by forgetting to call a method.
+ */
+describe("closed dataset filters", () => {
+  const declared = ["audienceKey", "state", "from", "to"] as const;
+
+  it("refuses a filter name the dataset does not declare, and names the accepted set", () => {
+    expect(() => readClosedFilters("audiences.members", declared, { sql: "1=1" })).toThrow(
+      /not a filter of audiences\.members/,
+    );
+    expect(() => readClosedFilters("audiences.members", declared, { sql: "1=1" })).toThrow(
+      /allowed: audienceKey, state, from, to/,
+    );
+  });
+
+  it("refuses a non-string value — the wire carries strings, so anything else bypassed the route", () => {
+    expect(() =>
+      readClosedFilters("audiences.members", declared, { audienceKey: { $ne: null } }),
+    ).toThrow(/must be a string/);
+  });
+
+  it("treats an empty or whitespace value as 'no filter' and does not store it", () => {
+    const reader = readClosedFilters("audiences.members", declared, { audienceKey: "  " });
+    expect(reader.text("audienceKey")).toBeUndefined();
+    expect(reader.supplied()).toEqual({});
+  });
+
+  it("restricts an enumerated filter to its closed set", () => {
+    const reader = readClosedFilters("audiences.members", declared, { state: "active" });
+    expect(reader.oneOf("state", ["active", "all"] as const, "membership set")).toBe("active");
+
+    const invalid = readClosedFilters("audiences.members", declared, { state: "deleted" });
+    expect(() => invalid.oneOf("state", ["active", "all"] as const, "membership set")).toThrow(
+      /must be one of active, all/,
+    );
+  });
+
+  it("accepts a date or a date-time and refuses anything it cannot anchor", () => {
+    const day = readClosedFilters("commerce.orders", ["from"], { from: "2026-11-24" });
+    expect(day.instant("from")?.toISOString()).toBe("2026-11-24T00:00:00.000Z");
+
+    const at = readClosedFilters("commerce.orders", ["from"], {
+      from: "2026-11-24T02:00:00-05:00",
+    });
+    expect(at.instant("from")?.toISOString()).toBe("2026-11-24T07:00:00.000Z");
+
+    const vague = readClosedFilters("commerce.orders", ["from"], { from: "yesterday" });
+    expect(() => vague.instant("from")).toThrow(/ISO 8601 date/);
+  });
+
+  it("stores the range resolved, and refuses a window that cannot contain anything", () => {
+    const reader = readClosedFilters("commerce.orders", ["from", "to"], {
+      from: "2026-11-24",
+      to: "2026-11-25",
+    });
+    expect(resolveRange(reader.instant("from"), reader.instant("to"))).toEqual({
+      from: "2026-11-24T00:00:00.000Z",
+      to: "2026-11-25T00:00:00.000Z",
+    });
+
+    const inverted = readClosedFilters("commerce.orders", ["from", "to"], {
+      from: "2026-11-25",
+      to: "2026-11-24",
+    });
+    expect(() => resolveRange(inverted.instant("from"), inverted.instant("to"))).toThrow(
+      /must be later than filters\.from/,
+    );
+  });
+
+  it("returns only the filters that were supplied, so a stored spec says what was asked for", () => {
+    const reader = readClosedFilters("comms.deliveries", ["channel", "status"], {
+      channel: "email",
+    });
+    expect(reader.supplied()).toEqual({ channel: "email" });
+  });
+});

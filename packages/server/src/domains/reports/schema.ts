@@ -1,4 +1,4 @@
-﻿import { sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import {
   index,
   integer,
@@ -11,7 +11,7 @@ import {
 } from "drizzle-orm/pg-core";
 
 /**
- * A report export is an object with a row, a file and a lifetime (RFC-REPORTS-001 Â§4) — not a response.
+ * A report export is an object with a row, a file and a lifetime (RFC-REPORTS-001 §4) — not a response.
  * The row keeps the resolved spec ("what was in that email"), the checksum and a pointer at the file.
  */
 export const reportExports = pgTable(
@@ -23,7 +23,12 @@ export const reportExports = pgTable(
     dataset: text("dataset").notNull(),
     /** The resolved spec: dataset, filters, columns, and the absolute time range. */
     spec: jsonb("spec").notNull(),
-    /** ready | deleted */
+    /**
+     * ready | expired | deleted.
+     *
+     * A plain `text` column, so a lifecycle value costs no migration. `expired` is the withdrawal RFC §8 rule 3 needs:
+     * the row and the object stay for the audit trail, the download path refuses it. Only `ready` is downloadable.
+     */
     status: text("status").notNull().default("ready"),
     rowCount: integer("row_count").notNull().default(0),
     checksumSha256: text("checksum_sha256").notNull(),
@@ -44,7 +49,7 @@ export const reportExports = pgTable(
   ],
 );
 
-/** Every download is logged, because the link is ours and revocation needs evidence (RFC-REPORTS-001 Â§7.3). */
+/** Every download is logged, because the link is ours and revocation needs evidence (RFC-REPORTS-001 §7.3). */
 export const reportExportDownloads = pgTable(
   "report_export_downloads",
   {

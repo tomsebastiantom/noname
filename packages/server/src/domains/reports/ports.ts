@@ -1,5 +1,5 @@
 import type { Readable } from "node:stream";
-import type { PermissionKey } from "@noname/auth";
+import type { PermissionName } from "@noname/auth";
 import type { ReportExport as ContractReportExport, reportSpecSchema } from "@noname/contracts";
 import type { z } from "zod";
 
@@ -50,6 +50,12 @@ export interface ReportExportRepository {
   list(orgId: string, limit?: number): Promise<ReportExportDTO[]>;
   /** Soft-delete the row and (by the caller) remove the object. */
   markDeleted(orgId: string, id: string): Promise<ReportExportDTO | null>;
+  /**
+   * Withdraw every still-downloadable export a run produced **without** deleting it (RFC-REPORTS-001 §8 rule 3, §14.5):
+   * the row and the object stay for the audit trail, `status` becomes `expired` and the download path refuses it.
+   * Returns the rows it changed so a caller can report how many were affected.
+   */
+  expireForRun(orgId: string, workflowRunId: string): Promise<ReportExportDTO[]>;
   recordDownload(input: {
     orgId: string;
     exportId: string;
@@ -71,8 +77,20 @@ export interface ObjectStorage {
 export interface ReportDataset {
   key: string;
   title: string;
-  permission: PermissionKey;
-  pii: "none" | "low" | "high";
+  /**
+   * The name this dataset's rows require, checked on **every** creation (route or workflow run).
+   *
+   * `PermissionName` rather than `PermissionKey`: RFC §5 declares `commerce.orders` as `commerce:orders_view`, a key the
+   * commerce vertical owns (`@noname/verticals/commerce`). Typing the field as the kernel union would force a substitute
+   * kernel key, and the CSV would then be readable by someone the evidence API refuses the same rows. One name, one check.
+   */
+  permission: PermissionName;
+  /**
+   * The RFC's classification, which is what the download log and the operator's expectation are read against.
+   * `medium` is the RFC §5 table's own word for "personal data, not free-form content"; the report says it, so the type
+   * says it rather than silently promoting those datasets to `high`.
+   */
+  pii: "none" | "low" | "medium" | "high";
   maxRows: number;
   /** Validates and resolves the request into a stored spec, or throws ValidationError. */
   resolve(orgId: string, filters: Record<string, unknown> | undefined): Promise<ReportSpec>;
@@ -93,6 +111,14 @@ export interface ReportFiltersInput {
   dataset: string;
   filters?: Record<string, unknown>;
   idempotencyKey?: string;
+  /**
+   * The workflow run that asked for the file, when a run did.
+   *
+   * This is the only link from an export back to the run that produced it, and it is what makes the gate-skip rule
+   * findable: when the `send` carrying the link is skipped, the runner names the run, not the export row. Without it
+   * `report_exports.workflow_run_id` is null for every row and the rule could never match anything.
+   */
+  workflowRunId?: string;
 }
 
 export interface ReportsService {
@@ -100,15 +126,22 @@ export interface ReportsService {
     orgId: string,
     createdBy: string,
     input: ReportFiltersInput,
-    actorPermissions: readonly PermissionKey[],
+    actorPermissions: readonly PermissionName[],
   ): Promise<ReportExportDTO>;
   listExports(orgId: string, limit?: number): Promise<ReportExportDTO[]>;
   /** Mint the link for an export; the row is the authority on every download. */
   downloadLink(
     orgId: string,
     exportId: string,
-    actorPermissions: readonly PermissionKey[],
+    actorPermissions: readonly PermissionName[],
   ): Promise<{ url: string; expiresAt: Date }>;
+  /**
+   * Withdraw every export a workflow run created, without deleting it (REPORTS-001 §8 rule 3).
+   *
+   * Called when the gate skips the `send` that was going to carry the link: the file must not sit downloadable for the
+   * rest of its 30-day TTL. Idempotent — a second call finds nothing `ready` and returns `0`.
+   */
+  expireRunExports(orgId: string, workflowRunId: string): Promise<number>;
   /** Resolve a signed token and open the file. Throws 410 for a revoked or expired row. */
   openDownload(
     token: string,

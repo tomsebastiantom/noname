@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createExportExpiryHandler } from "./export-expiry";
 import type {
   NewReportExport,
   ReportDataset,
@@ -47,6 +48,18 @@ function memoryRepository(): ReportExportRepository & { rows: ReportExportDTO[] 
       row.status = "deleted";
       row.deletedAt = new Date();
       return row;
+    },
+    async expireForRun(orgId, workflowRunId) {
+      // The same predicate the Postgres adapter uses, so the in-memory case cannot be more permissive than the real one.
+      const expired = rows.filter(
+        (row) =>
+          row.orgId === orgId &&
+          row.workflowRunId === workflowRunId &&
+          row.status === "ready" &&
+          row.deletedAt === null,
+      );
+      for (const row of expired) row.status = "expired";
+      return expired;
     },
     async recordDownload(input) {
       downloads.push({ exportId: input.exportId, ipHash: input.ipHash });
@@ -274,5 +287,96 @@ describe("reports service (RFC-REPORTS-001)", () => {
       code: "REPORT_LINK_INVALID",
       httpStatus: 410,
     });
+  });
+});
+
+/**
+ * RFC-REPORTS-001 §8 rule 3 / §14.5 — the gate-skip expiry shortening.
+ *
+ * When the comms gate skips the `send` that was going to carry the link, the run records the skip and the export is
+ * *withdrawn*: the row and the object stay for the audit trail, and the download stops working. Deleting would conflate
+ * "we withdrew it" with "the tenant deleted it"; leaving it alone would keep an unsent PII file downloadable for the
+ * rest of its 30-day TTL.
+ */
+describe("gate-skip expiry shortening (REPORT-001 §8 rule 3)", () => {
+  async function createFor(
+    service: ReturnType<typeof serviceWith>["service"],
+    workflowRunId: string,
+    stepId = "step-1",
+  ) {
+    const row = await service.createExport(
+      ORG,
+      "workflow",
+      {
+        dataset: "test.rows",
+        filters: {},
+        idempotencyKey: `${workflowRunId}:${stepId}`,
+        workflowRunId,
+      },
+      PERMS,
+    );
+    const link = await service.downloadLink(ORG, row.id, PERMS);
+    return { row, token: link.url.split("/").pop() ?? "" };
+  }
+
+  async function runExport(workflowRunId: string) {
+    const harness = serviceWith(dataset({ maxRows: 10 }));
+    const created = await createFor(harness.service, workflowRunId);
+    return { ...harness, ...created };
+  }
+
+  it("withdraws the run's export: the link and the download stop, and the row and file stay", async () => {
+    const { service, repo, storage, row, token } = await runExport("run-1");
+
+    expect(await service.expireRunExports(ORG, "run-1")).toBe(1);
+
+    await expect(service.openDownload(token)).rejects.toMatchObject({
+      code: "REPORT_EXPORT_EXPIRED",
+      httpStatus: 410,
+    });
+    // A fresh link would only lead to that 410, so minting is refused too.
+    await expect(service.downloadLink(ORG, row.id, PERMS)).rejects.toMatchObject({
+      code: "REPORT_EXPORT_EXPIRED",
+      httpStatus: 410,
+    });
+    // The audit trail survives: the row is still listable and the object is still there for the sweep to collect.
+    expect((await service.listExports(ORG)).map((entry) => entry.status)).toEqual(["expired"]);
+    expect(storage.files.has(row.storageKey)).toBe(true);
+    expect(repo.rows[0]?.deletedAt).toBeNull();
+  });
+
+  it("is idempotent — a second skip (or a retried run event) finds nothing left to withdraw", async () => {
+    const { service } = await runExport("run-1");
+    expect(await service.expireRunExports(ORG, "run-1")).toBe(1);
+    expect(await service.expireRunExports(ORG, "run-1")).toBe(0);
+  });
+
+  it("leaves another run's export, and a deleted export, alone", async () => {
+    const { service } = serviceWith(dataset({ maxRows: 10 }));
+    const mine = await createFor(service, "run-1");
+    const other = await createFor(service, "run-2");
+    await service.deleteExport(ORG, other.row.id);
+
+    expect(await service.expireRunExports(ORG, "run-1")).toBe(1);
+    // The deleted row is not resurrected into `expired`: delete is the tenant's act and stays theirs.
+    expect(await service.expireRunExports(ORG, "run-2")).toBe(0);
+
+    const byId = new Map((await service.listExports(ORG)).map((row) => [row.id, row.status]));
+    expect(byId.get(mine.row.id)).toBe("expired");
+    expect(byId.get(other.row.id)).toBeUndefined();
+    expect(await service.expireRunExports(ORG, "")).toBe(0);
+  });
+
+  it("records the run on the export row, which is the only link back from a file to the run that made it", async () => {
+    const { repo } = await runExport("run-1");
+    expect(repo.rows[0]?.workflowRunId).toBe("run-1");
+  });
+
+  it("exposes the rule as a handler the runner can call from its skip branch", async () => {
+    const { service } = await runExport("run-1");
+    const handler = createExportExpiryHandler(service);
+    await expect(
+      handler({ orgId: ORG, workflowRunId: "run-1", reason: "send-skipped" }),
+    ).resolves.toEqual({ expired: 1 });
   });
 });

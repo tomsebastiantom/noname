@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import type { PermissionKey } from "@noname/auth";
+import type { PermissionName } from "@noname/auth";
 import { DomainError, NotFoundError } from "../../kernel/errors/domain-error";
 import { csvDocument } from "../../platform/utils/csv";
 import type {
@@ -22,7 +22,7 @@ export interface ReportsServiceDeps {
 
 function assertDatasetPermission(
   dataset: ReportDataset,
-  actorPermissions: readonly PermissionKey[],
+  actorPermissions: readonly PermissionName[],
 ): void {
   if (!actorPermissions.includes(dataset.permission)) {
     throw new DomainError(
@@ -77,7 +77,7 @@ export function createReportsService(deps: ReportsServiceDeps): ReportsService {
         storageKey,
         createdBy,
         idempotencyKey,
-        workflowRunId: null,
+        workflowRunId: input.workflowRunId?.trim() || null,
       });
     },
 
@@ -88,6 +88,16 @@ export function createReportsService(deps: ReportsServiceDeps): ReportsService {
     async downloadLink(orgId, exportId, actorPermissions) {
       const row = await deps.repository.findById(orgId, exportId);
       if (!row || row.status === "deleted") throw new NotFoundError("Report export", exportId);
+      // A withdrawn export keeps its row for the audit trail but is not downloadable (REPORTS-001 §8 rule 3), so it must
+      // not mint a fresh link either — that would hand out a URL whose only destination is a 410.
+      if (row.status === "expired") {
+        throw new DomainError(
+          "This export has expired and can no longer be downloaded",
+          "REPORT_EXPORT_EXPIRED",
+          410,
+          { exportId },
+        );
+      }
       // Minting a link is how a high-PII export leaves the system; the dataset's permission is the
       // gate, not the coarse REPORTS_READ the route checks.
       const dataset = deps.registry.get(row.dataset);
@@ -101,6 +111,12 @@ export function createReportsService(deps: ReportsServiceDeps): ReportsService {
       return { url: `/api/reports/download/${token}`, expiresAt };
     },
 
+    async expireRunExports(orgId, workflowRunId) {
+      if (!workflowRunId) return 0;
+      const expired = await deps.repository.expireForRun(orgId, workflowRunId);
+      return expired.length;
+    },
+
     async openDownload(token, ipHash) {
       const payload = verifyReportToken(token, now().getTime());
       if (!payload) {
@@ -110,10 +126,20 @@ export function createReportsService(deps: ReportsServiceDeps): ReportsService {
           410,
         );
       }
-      // The row is the authority: a deleted export fails even with a valid signature.
+      // The row is the authority: only a `ready` export is downloadable. That covers a deleted export (the tenant
+      // removed it), an expired one (the gate skipped the send that carried the link), and any future state that is not
+      // ready — the check is on the invariant rather than on the one state that existed first.
       const row = await deps.repository.findById(payload.orgId, payload.exportId);
       if (!row || row.status === "deleted") {
         throw new DomainError("This export was deleted", "REPORT_EXPORT_DELETED", 410);
+      }
+      if (row.status !== "ready") {
+        throw new DomainError(
+          "This export is no longer available for download",
+          "REPORT_EXPORT_EXPIRED",
+          410,
+          { exportId: row.id },
+        );
       }
       const stream = await deps.storage.getStream(row.storageKey);
       await deps.repository.recordDownload({

@@ -103,6 +103,23 @@ export function createPostgresReportExportRepository(db: Database): ReportExport
         .returning();
       return row ? map(row) : null;
     },
+    async expireForRun(orgId, workflowRunId) {
+      // `status = 'ready'` is in the predicate, not just in the caller: a second skip (or a retried run event) must not
+      // resurrect a deleted export, and the operation has to be idempotent without a guard row.
+      const rows = await db
+        .update(reportExports)
+        .set({ status: "expired" })
+        .where(
+          and(
+            eq(reportExports.orgId, orgId),
+            eq(reportExports.workflowRunId, workflowRunId),
+            eq(reportExports.status, "ready"),
+            isNull(reportExports.deletedAt),
+          ),
+        )
+        .returning();
+      return rows.map(map);
+    },
     async recordDownload(input) {
       await db.insert(reportExportDownloads).values({
         orgId: input.orgId,

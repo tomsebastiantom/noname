@@ -1,0 +1,302 @@
+import { describe, expect, it } from "vitest";
+import type { AudienceMemberRowSource } from "../audiences/read-audience-member-rows";
+import type { OrderRowSource } from "../commerce/read-order-rows";
+import type { DeliveryRowSource } from "../notifications/read-delivery-rows";
+import {
+  createDefaultDatasetRegistry,
+  FORMS_SUBMISSIONS_DATASET,
+  type SubmissionRowSource,
+} from "./datasets";
+import type {
+  DatasetRegistry,
+  NewReportExport,
+  ReportExportDTO,
+  ReportExportRepository,
+} from "./ports";
+import { createReportsService } from "./service";
+import { createMemoryObjectStorage } from "./storage";
+
+/**
+ * The registry, RFC-REPORTS-001 §5: "the entire attack surface, in one file, reviewable in one sitting".
+ *
+ * These cases pin the properties the RFC buys with the registry — one permission table with a PII class and a cap per
+ * dataset — and the cap itself, through the real service, because the cap is enforced by `service.createExport` asking
+ * for `maxRows + 1` and the dataset source honouring that bound.
+ */
+const ORG = "org-1";
+const ALL_PERMISSIONS = [
+  "content:draft_write",
+  "commerce:orders_view",
+  "tenant:manage",
+  "analytics:view",
+] as const;
+
+function memoryRepository(): ReportExportRepository & { rows: ReportExportDTO[] } {
+  const rows: ReportExportDTO[] = [];
+  return {
+    rows,
+    async create(input: NewReportExport) {
+      const row: ReportExportDTO = {
+        ...input,
+        status: "ready",
+        createdAt: new Date("2026-12-05T00:00:00.000Z"),
+        deletedAt: null,
+      };
+      rows.push(row);
+      return row;
+    },
+    async findById(orgId, id) {
+      return rows.find((row) => row.orgId === orgId && row.id === id) ?? null;
+    },
+    async findByIdempotency() {
+      return null;
+    },
+    async list(orgId) {
+      return rows.filter((row) => row.orgId === orgId && row.deletedAt === null);
+    },
+    async markDeleted(orgId, id) {
+      const row = rows.find((entry) => entry.orgId === orgId && entry.id === id);
+      if (!row) return null;
+      row.status = "deleted";
+      row.deletedAt = new Date();
+      return row;
+    },
+    async expireForRun(orgId, workflowRunId) {
+      const expired = rows.filter(
+        (row) =>
+          row.orgId === orgId &&
+          row.workflowRunId === workflowRunId &&
+          row.status === "ready" &&
+          row.deletedAt === null,
+      );
+      for (const row of expired) row.status = "expired";
+      return expired;
+    },
+    async recordDownload() {},
+    async downloads() {
+      return 0;
+    },
+  };
+}
+
+/** `count` rows of the shape each source promises, so a cap test is about the bound and not about the data. */
+function sources(count: number): Parameters<typeof createDefaultDatasetRegistry>[0] {
+  const submissions: SubmissionRowSource = {
+    async form() {
+      return { fields: [{ key: "name", label: "Name" }] };
+    },
+    async rows(_orgId, _formId, limit) {
+      return Array.from({ length: Math.min(count, limit) }, (_, index) => ({
+        id: `submission-${index}`,
+        createdAt: new Date("2026-11-24T12:00:00.000Z"),
+        status: "submitted",
+        data: { name: `Row ${index}` },
+      }));
+    },
+  };
+  const orders: OrderRowSource = {
+    async rows({ limit }) {
+      return Array.from({ length: Math.min(count, limit) }, (_, index) => ({
+        orderRef: `order-${index}`,
+        occurredAt: new Date("2026-11-24T12:00:00.000Z"),
+        paymentRef: `payment-${index}`,
+        paymentStatus: "paid",
+        fulfillmentStatus: "unfulfilled",
+        amountMinor: 100,
+        currency: "CAD",
+        minorUnitExponent: 2,
+        lineItemCount: 0,
+        detailCompleteness: "complete",
+        machineInstanceId: `cart-${index}`,
+        correlationId: `cart-${index}`,
+      }));
+    },
+  };
+  const audienceMembers: AudienceMemberRowSource = {
+    async audience() {
+      return { key: "vip", status: "active", activeVersion: 1 };
+    },
+    async rows({ limit }) {
+      return Array.from({ length: Math.min(count, limit) }, (_, index) => ({
+        userId: `user-${index}`,
+        audienceKey: "vip",
+        assignedAt: new Date("2026-11-20T09:00:00.000Z"),
+        expiresAt: null,
+        revokedAt: null,
+        definitionVersion: 1,
+        sourceActivityId: `activity-${index}`,
+      }));
+    },
+  };
+  const deliveries: DeliveryRowSource = {
+    async rows({ limit }) {
+      return Array.from({ length: Math.min(count, limit) }, (_, index) => ({
+        id: `delivery-${index}`,
+        createdAt: new Date("2026-11-24T12:00:00.000Z"),
+        channel: "email",
+        provider: "ses",
+        purpose: "transactional",
+        status: "delivered",
+        trigger: "order.shipped",
+        templateId: "shipping",
+        attemptCount: 1,
+        sentAt: null,
+        queuedAt: null,
+      }));
+    },
+  };
+  return {
+    submissions,
+    orders,
+    audienceMembers,
+    deliveries,
+    now: () => new Date("2026-12-05T00:00:00.000Z"),
+  };
+}
+
+/** The filter each dataset needs before it will resolve at all. */
+const REQUIRED_FILTERS: Record<string, Record<string, string>> = {
+  [FORMS_SUBMISSIONS_DATASET]: { formId: "form-1" },
+  "commerce.orders": {},
+  "audiences.members": { audienceKey: "vip" },
+  "comms.deliveries": {},
+};
+
+function serviceWith(registry: DatasetRegistry) {
+  const repository = memoryRepository();
+  const storage = createMemoryObjectStorage();
+  const service = createReportsService({ repository, storage, registry });
+  return { service, repository, storage };
+}
+
+describe("the dataset registry (RFC-REPORTS-001 §5)", () => {
+  it("registers exactly the four RFC datasets, each with a permission, a PII class and a cap", () => {
+    const registry = createDefaultDatasetRegistry(sources(0));
+
+    expect(
+      registry
+        .list()
+        .map((dataset) => dataset.key)
+        .sort(),
+    ).toEqual(["audiences.members", "commerce.orders", "comms.deliveries", "forms.submissions"]);
+    expect(
+      Object.fromEntries(registry.list().map((dataset) => [dataset.key, dataset.permission])),
+    ).toEqual({
+      "forms.submissions": "content:draft_write",
+      // The vertical's own key, not a kernel substitute — the same gate the evidence API uses for the same rows.
+      "commerce.orders": "commerce:orders_view",
+      "audiences.members": "tenant:manage",
+      "comms.deliveries": "analytics:view",
+    });
+    expect(
+      Object.fromEntries(registry.list().map((dataset) => [dataset.key, dataset.pii])),
+    ).toEqual({
+      // The file is the contact list / free-text answers.
+      "forms.submissions": "high",
+      "audiences.members": "high",
+      // Per-subject operational records with no address column.
+      "commerce.orders": "medium",
+      "comms.deliveries": "medium",
+    });
+    for (const dataset of registry.list()) {
+      expect(dataset.maxRows).toBeGreaterThan(0);
+      expect(Number.isSafeInteger(dataset.maxRows)).toBe(true);
+    }
+  });
+
+  for (const key of [
+    FORMS_SUBMISSIONS_DATASET,
+    "commerce.orders",
+    "audiences.members",
+    "comms.deliveries",
+  ]) {
+    it(`${key}: exports exactly its cap and refuses one row more, naming the cap`, async () => {
+      const dataset = createDefaultDatasetRegistry(sources(0)).get(key);
+      if (!dataset) throw new Error(`${key} is not registered`);
+
+      const atCap = serviceWith(createDefaultDatasetRegistry(sources(dataset.maxRows)));
+      const exact = await atCap.service.createExport(
+        ORG,
+        "user-1",
+        { dataset: key, filters: REQUIRED_FILTERS[key] },
+        [...ALL_PERMISSIONS],
+      );
+      expect(exact.rowCount).toBe(dataset.maxRows);
+
+      const over = serviceWith(createDefaultDatasetRegistry(sources(dataset.maxRows + 1)));
+      await expect(
+        over.service.createExport(ORG, "user-1", { dataset: key, filters: REQUIRED_FILTERS[key] }, [
+          ...ALL_PERMISSIONS,
+        ]),
+      ).rejects.toMatchObject({
+        code: "EXPORT_TOO_LARGE",
+        httpStatus: 413,
+        message: expect.stringContaining(String(dataset.maxRows)),
+      });
+      // No file is written for a refused export: a 413 with an object in storage is a leak with an error code.
+      expect(over.storage.files.size).toBe(0);
+    });
+  }
+
+  it("refuses a dataset permission the actor does not hold, at run time", async () => {
+    const { service, storage } = serviceWith(createDefaultDatasetRegistry(sources(0)));
+
+    // `commerce.orders` requires the vertical key; holding every *other* dataset's key is not enough.
+    await expect(
+      service.createExport(ORG, "user-1", { dataset: "commerce.orders", filters: {} }, [
+        "content:draft_write",
+        "tenant:manage",
+        "analytics:view",
+      ]),
+    ).rejects.toMatchObject({ code: "FORBIDDEN", httpStatus: 403 });
+    expect(storage.files.size).toBe(0);
+  });
+});
+
+describe("forms.submissions status filter", () => {
+  const dataset = (rows: SubmissionRowSource["rows"]) =>
+    createDefaultDatasetRegistry({
+      submissions: { form: async () => ({ fields: [{ key: "name", label: "Name" }] }), rows },
+    });
+
+  it("filters a complete page, because the source was exhausted", async () => {
+    const { service } = serviceWith(
+      dataset(async () => [
+        { id: "a", createdAt: new Date(), status: "spam", data: { name: "=" } },
+        { id: "b", createdAt: new Date(), status: "submitted", data: {} },
+      ]),
+    );
+    const row = await service.createExport(
+      ORG,
+      "user-1",
+      { dataset: FORMS_SUBMISSIONS_DATASET, filters: { formId: "form-1", status: "spam" } },
+      [...ALL_PERMISSIONS],
+    );
+    expect(row.rowCount).toBe(1);
+  });
+
+  it("refuses instead of shipping a short file when the filter cannot be applied inside the cap", async () => {
+    // A full page (cap + 1) where the filter drops rows: matching rows may exist past the bound, so the file would be
+    // silently incomplete — the exact §6 trap this dataset would otherwise reintroduce one layer above the query.
+    const { service, storage } = serviceWith(
+      dataset(async (_orgId, _formId, limit) =>
+        Array.from({ length: limit }, (_, index) => ({
+          id: `s-${index}`,
+          createdAt: new Date(),
+          status: index === 0 ? "spam" : "submitted",
+          data: { name: "x" },
+        })),
+      ),
+    );
+
+    await expect(
+      service.createExport(
+        ORG,
+        "user-1",
+        { dataset: FORMS_SUBMISSIONS_DATASET, filters: { formId: "form-1", status: "spam" } },
+        [...ALL_PERMISSIONS],
+      ),
+    ).rejects.toMatchObject({ code: "EXPORT_FILTER_INCOMPLETE", httpStatus: 409 });
+    expect(storage.files.size).toBe(0);
+  });
+});

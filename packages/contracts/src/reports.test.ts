@@ -50,6 +50,19 @@ describe("report export contract", () => {
     expect(reportExportSchema.safeParse({ ...EXPORT, rowCount: -1 }).success).toBe(false);
   });
 
+  it("accepts the withdrawal status, which is not a deletion (RFC-REPORTS-001 §8 rule 3)", () => {
+    // An export withdrawn because the gate skipped its send keeps its row and its file: `expired` says so, and it is a
+    // distinct state from the tenant's own `deleted` — the UI has to tell "we withdrew it" from "you deleted it".
+    const parsed = reportExportSchema.safeParse({
+      ...EXPORT,
+      status: "expired",
+      deletedAt: null,
+      workflowRunId: "run-1",
+    });
+    expect(parsed.success).toBe(true);
+    expect(parsed.success && parsed.data.status).toBe("expired");
+  });
+
   it("rejects a deleted export without its deletion time", () => {
     // `deletedAt` is nullable, so a deleted row with null is only caught by the domain; assert the shape allows it and note why.
     expect(

@@ -21,14 +21,21 @@ export const reportSpecSchema = z.object({
 
 export type ReportSpec = z.infer<typeof reportSpecSchema>;
 
-export const reportExportStatusSchema = z.enum(["ready", "deleted"]);
+/**
+ * An export's lifecycle, as the wire sees it.
+ *
+ * `expired` is a **withdrawal**, not a deletion (RFC-REPORTS-001 §8 rule 3, §14.5): the row and the object stay for the
+ * audit trail, the download path refuses it, and no new link is minted. Deleting is the tenant's act and shows as
+ * `deleted`; expiring is the platform's, when the send that carried the link was skipped by the comms gate.
+ */
+export const reportExportStatusSchema = z.enum(["ready", "expired", "deleted"]);
 
 export const reportExportSchema = z.object({
   id: z.string(),
   orgId: z.string(),
   dataset: z.string(),
   spec: reportSpecSchema,
-  status: z.enum(["ready", "deleted"]),
+  status: reportExportStatusSchema,
   rowCount: z.number().int().nonnegative(),
   checksumSha256: z.string(),
   createdBy: z.string(),

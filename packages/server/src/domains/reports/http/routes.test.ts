@@ -3,16 +3,18 @@ import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../auth/http/middleware", () => ({
-  requireHumanPermission: vi.fn(),
+  requireActorPermission: vi.fn(),
 }));
 
-import { requireHumanPermission } from "../../auth/http/middleware";
+import { requireActorPermission } from "../../auth/http/middleware";
 import { createReportsRoutes } from "./routes";
 
 const actor = {
+  type: "human" as const,
   userId: "user-1",
   userToken: "token",
   permissions: [PERMISSIONS.REPORTS_EXPORT, PERMISSIONS.CONTENT_DRAFT_WRITE],
+  verticalPermissions: ["commerce:orders_view"],
 };
 
 function app() {
@@ -52,25 +54,27 @@ function app() {
 }
 
 beforeEach(() => {
-  vi.mocked(requireHumanPermission).mockResolvedValue(actor as never);
+  vi.mocked(requireActorPermission).mockResolvedValue(actor as never);
 });
 
 describe("report exports permissions", () => {
-  it("passes the actor's permissions to the service, which owns the dataset check", async () => {
+  it("passes every permission the actor holds — kernel and vertical — to the service, which owns the dataset check", async () => {
     const { instance, service } = app();
 
     const res = await instance.request("/reports/exports", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ dataset: "forms.submissions" }),
+      body: JSON.stringify({ dataset: "commerce.orders" }),
     });
 
     expect(res.status).toBe(201);
+    // The registry names `commerce:orders_view` for `commerce.orders` (RFC §5), and `requireHumanPermission` would have
+    // dropped the vertical half of the actor — making a correctly-typed dataset impossible to satisfy from a browser.
     expect(service.createExport).toHaveBeenCalledWith(
       "org-1",
       "user-1",
-      expect.objectContaining({ dataset: "forms.submissions" }),
-      actor.permissions,
+      expect.objectContaining({ dataset: "commerce.orders" }),
+      [...actor.permissions, "commerce:orders_view"],
     );
   });
 
@@ -103,11 +107,38 @@ describe("report exports permissions", () => {
     expect(service.createExport).not.toHaveBeenCalled();
   });
 
+  it("stays human-only: an agent token holding the key is refused", async () => {
+    // `requireHumanPermission` used to carry this rule implicitly. Taking the broader guard to see vertical permissions
+    // must not quietly widen who may export.
+    vi.mocked(requireActorPermission).mockResolvedValue({
+      type: "agent",
+      agentId: "agent-1",
+      agentSlug: "reporter",
+      onBehalfOf: "user-1",
+      orgId: "org-1",
+      permissions: [PERMISSIONS.REPORTS_EXPORT],
+      userToken: "token",
+    } as never);
+    const { instance, service } = app();
+
+    const res = await instance.request("/reports/exports", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ dataset: "forms.submissions" }),
+    });
+
+    expect(res.status).toBe(403);
+    expect(service.createExport).not.toHaveBeenCalled();
+  });
+
   it("passes the actor's permissions when minting a download link", async () => {
     const { instance, service } = app();
 
     const res = await instance.request("/reports/exports/export-1/link");
     expect(res.status).toBe(200);
-    expect(service.downloadLink).toHaveBeenCalledWith("org-1", "export-1", actor.permissions);
+    expect(service.downloadLink).toHaveBeenCalledWith("org-1", "export-1", [
+      ...actor.permissions,
+      "commerce:orders_view",
+    ]);
   });
 });

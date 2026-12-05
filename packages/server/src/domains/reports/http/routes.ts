@@ -1,12 +1,13 @@
 import { createHash } from "node:crypto";
 import { Readable } from "node:stream";
+import type { AuthActor, PermissionName } from "@noname/auth";
 import { PERMISSIONS } from "@noname/auth";
 import { reportExportSchema, reportRouteTable } from "@noname/contracts";
 import { Hono } from "hono";
 import { parseWire } from "../../../kernel/http/parsed-response";
 import { created, notFound, ok } from "../../../kernel/http/respond";
 import { getOrgId } from "../../../platform/org";
-import { requireHumanPermission } from "../../auth/http/middleware";
+import { requireActorPermission } from "../../auth/http/middleware";
 import type { ReportExportDTO, ReportsService } from "../ports";
 
 /**
@@ -20,11 +21,33 @@ function parsePublicExport(exp: ReportExportDTO) {
   return parseWire(reportExportSchema, exp, "report export");
 }
 
+/**
+ * Every name the actor holds, kernel and vertical alike.
+ *
+ * The dataset registry names permissions from both vocabularies (`commerce.orders` needs the commerce vertical's
+ * `commerce:orders_view`, RFC §5), and `requireHumanPermission` returns only the kernel list — so a dataset typed
+ * correctly could never be satisfied from a browser request. `requireActorPermission` checks both sets, which is why it
+ * is the guard here; the human-only rule that `requireHumanPermission` added is kept explicitly below.
+ */
+async function requireHumanActor(
+  c: Parameters<typeof requireActorPermission>[0],
+  permission: PermissionName,
+): Promise<(AuthActor & { userToken: string }) | Response> {
+  const actor = await requireActorPermission(c, permission);
+  if (actor instanceof Response) return actor;
+  if (actor.type !== "human") return c.json({ error: "Forbidden" }, 403);
+  return actor;
+}
+
+function permissionsOf(actor: AuthActor): PermissionName[] {
+  return [...actor.permissions, ...(actor.verticalPermissions ?? [])];
+}
+
 export function createReportsRoutes(service: ReportsService): Hono {
   const routes = new Hono();
 
   routes.post("/exports", async (c) => {
-    const actor = await requireHumanPermission(c, PERMISSIONS.REPORTS_EXPORT);
+    const actor = await requireHumanActor(c, PERMISSIONS.REPORTS_EXPORT);
     if (actor instanceof Response) return actor;
     const orgId = getOrgId(c);
     if (!orgId) return c.json({ error: "org required" }, 400);
@@ -46,13 +69,13 @@ export function createReportsRoutes(service: ReportsService): Hono {
             : undefined,
         idempotencyKey: typeof body.idempotencyKey === "string" ? body.idempotencyKey : undefined,
       },
-      actor.permissions,
+      permissionsOf(actor),
     );
     return created(c, parsePublicExport(result));
   });
 
   routes.get("/exports", async (c) => {
-    const actor = await requireHumanPermission(c, PERMISSIONS.REPORTS_READ);
+    const actor = await requireHumanActor(c, PERMISSIONS.REPORTS_READ);
     if (actor instanceof Response) return actor;
     const orgId = getOrgId(c);
     if (!orgId) return c.json({ error: "org required" }, 400);
@@ -68,14 +91,14 @@ export function createReportsRoutes(service: ReportsService): Hono {
   });
 
   routes.get("/exports/:id/link", async (c) => {
-    const actor = await requireHumanPermission(c, PERMISSIONS.REPORTS_READ);
+    const actor = await requireHumanActor(c, PERMISSIONS.REPORTS_READ);
     if (actor instanceof Response) return actor;
     const orgId = getOrgId(c);
     if (!orgId) return c.json({ error: "org required" }, 400);
     const { url, expiresAt } = await service.downloadLink(
       orgId,
       c.req.param("id"),
-      actor.permissions,
+      permissionsOf(actor),
     );
     return ok(
       c,
@@ -88,7 +111,7 @@ export function createReportsRoutes(service: ReportsService): Hono {
   });
 
   routes.delete("/exports/:id", async (c) => {
-    const actor = await requireHumanPermission(c, PERMISSIONS.REPORTS_EXPORT);
+    const actor = await requireHumanActor(c, PERMISSIONS.REPORTS_EXPORT);
     if (actor instanceof Response) return actor;
     const orgId = getOrgId(c);
     if (!orgId) return c.json({ error: "org required" }, 400);
