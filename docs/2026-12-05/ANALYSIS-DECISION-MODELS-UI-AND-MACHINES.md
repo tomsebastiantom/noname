@@ -1,14 +1,15 @@
 # ANALYSIS — decision models as a generator for JSON UI and machine definitions
 
-**Status:** analysis only — **no code written, no architecture change approved.** One recommendation in §6,
+**Status:** analysis only — **no code written, no architecture change approved.** Recommendations in §5–6,
 one proof plan in §7; both need an owner decision before anything is built.
 **Date:** 2026-12-05
 **Question:** can a "decision model" — the 2026 Jev/TypeSafe sense — generate (a) our json-render UI specs and
 (b) the JSON state machine?
 **Scope note:** the brief calls the second artifact "JOSM". That token does not exist anywhere in this tree
 (ripgrep, 2026-12-05), so this note reads it as the JSONB machine definition executed by `domains/machines`
-(states, transitions, guards; XState v5). If "JOSM" means a different format, the state-machine half of this
-note does not apply.
+(states, transitions, guards; XState v5). If "JOSM" was a typo for **JDM** (GoRules' JSON Decision Model), §3.5
+covers that family and the conclusion is the same: a JDM graph is a stateless value graph, not a state machine.
+If it means a different format, the state-machine half of this note does not apply.
 
 ---
 
@@ -43,7 +44,7 @@ decision in any design here.
 | Input | free-form state (text/JSON) + typed questions | named input variables |
 | What it is good at | interpreting unstructured state: "is this an unauthorized charge?", "which of these 12 layouts fits?" | auditable business rules: eligibility, pricing, routing tables |
 | What it cannot do | invent structure, copy, or a value outside the options | represent state, events, time, retries, concurrency, side effects |
-| Evidence | vendor docs + independent harness write-ups; calibration is contested | OMG standard since 2011; production engines in several languages |
+| Evidence | vendor docs + independent harness write-ups; calibration is contested | an OMG standard for over a decade; production engines in several languages |
 | Failure mode | confidently picking the wrong option; distribution shift | a rule that is wrong, and reproducibly wrong |
 
 An LLM is the third thing: it *can* author a whole Spec or machine definition, which is why the current
@@ -133,6 +134,11 @@ streams snapshots. The docs are explicit about the boundary:
 - "confidence … is not a calibrated quality threshold";
 - "a complete event can contain a partial spec … **completion is not a correctness guarantee**."
 
+The source is blunter than the docs: *"Jev does not author the serialized JSON; code assembles it from the
+choices"* (`apps/web/lib/jev/README.md`), and the playground's grammar caps composition at 14 elements. The
+model's contribution is a handful of finite choices; every structural guarantee comes from the catalog and the
+validator.
+
 This is the strongest existence proof for the user's premise, and it is simultaneously the strongest limit:
 the model chooses, the composer composes. The same write-up (Frainer, 2026-09-19) warns to pin the
 `experimental_*` versions, validate every Spec, cap `maxElements`/`maxSteps`/`maxDepth`, and keep a fixed
@@ -179,16 +185,36 @@ one; a risk-specific gate decides whether to act; the engine commits.** It is no
 
 ### 3.5 Deterministic decision models: rules, not state
 
-DMN is an OMG standard for decision tables/DRDs evaluated over input variables (XML; FEEL for expressions).
-JDM is GoRules' JSON format for a decision graph — `nodes`, `edges`, decision tables — portable,
-version-controllable and executed deterministically by Zen across many SDKs. Both are good at the thing the
-platform currently hand-codes: eligibility, routing, pricing rules.
+DMN 1.5 is an OMG standard for decision tables and decision-requirement graphs, evaluated over input variables
+with FEEL expressions. A table's hit policy matters: the default `UNIQUE` treats two matching rules as a
+*model violation*, not a first-wins race. The metamodel has no state, event, timer, sequence, persistence or
+side-effect construct — OMG positions DMN as usable *alongside* BPMN, which is where process and state live.
+Camunda evaluates DMN inside Zeebe; Drools evaluates it on the JVM and keeps events/time in its CEP half; both
+are production-grade and both are stateless evaluators.
 
-Neither models state. A DMN/JDM model is a pure evaluation from inputs to outputs; it has no notion of "this cart is in
-`awaiting_payment`", no event, no timer, no retry, no side effect. Open Forms' DMN module is a useful
-precedent for the *UI* half: it evaluates a decision table with configured input values and returns output
-values used by form logic — **it does not generate the form**. That is the correct scale for a deterministic
-model: a rule call inside a flow, not the flow's definition.
+JDM is GoRules' JSON decision graph — `nodes`, `edges`, decision tables, ZEN expressions — with an MIT-licensed
+Rust core and SDKs for a dozen languages. It is the closest OSS match to "a JSON decision model", and it is
+still a value-flow graph, not a UI tree and not a state machine.
+
+The OSS field is broad but unanimous on the one question that matters:
+
+| Project | Format / execution | State? | Fit here |
+|---|---|---|---|
+| DMN 1.5 (Camunda 8, Drools) | XML decision tables/DRD; FEEL; Camunda evaluates in Zeebe, Drools on the JVM | no | rules, guards, eligibility; Camunda's BPMN process is the state machine |
+| GoRules Zen / JDM | JSON `nodes`+`edges`, decision tables, ZEN; Rust core, MIT | no | closest JSON decision graph; still a value DAG |
+| json-rules-engine | JSON conditions → event payload; ISC; no `eval()` | no — the event is a payload, not a transition | guard conditions |
+| JsonLogic | JSON AST predicates; MIT; no loops, setters or side effects by design | no | safest embeddable predicate DSL |
+| Open Forms DMN | DMN as a form-logic **action**: input mapping → evaluate → output mapping writes form variables | partial — outputs mutate variables, including step applicability | direct precedent for decision→form wiring; the form schema still owns fields/steps |
+| Jev / Laya / Clef / pplx-decider / Winnow | typed choice/score/noul; Jev hosted, Laya Apache-2.0 and self-hostable | no | routing, triage, branch selection; never the graph |
+
+Open Forms is the useful UI precedent, and it is precise about the boundary: the DMN action maps form variables
+into DMN inputs, evaluates a Camunda 7 decision, maps outputs back into form variables, and those variables can
+feed further logic. The same logic menu contains "block next step", "change field attributes
+(required/hidden/disabled)" and "mark step not applicable" — the UI mutations a real flow needs, none of which
+come from DMN. **It proves a decision model can drive values and branch predicates in a form flow; it does not
+generate the form.**
+
+That is the correct scale for a deterministic model: a rule call inside a flow, not the flow's definition.
 
 ### 3.6 Demonstrated vs extrapolated
 
@@ -378,6 +404,11 @@ It does not choose a vendor, approve an upgrade, add a step type, or change the 
 not claim a measured quality number for Jev — no such measurement was run here. It does not cover image/box
 questions or a hosted UI; the UI analysis is about the json-render Spec pipeline in this repo.
 
+**What would change this verdict:** a decision model that emits a *constrained structured artifact* against a
+supplied schema — not a label from a list — with the same type-safety guarantees. None of the systems read here
+does; Jev's own documentation says "no text generation, no parsing", and json-render had to write a composer to
+turn its labels into a Spec. If that changes, re-run §7 with the new artifact type.
+
 **If the owner wants to proceed**, the order is: (1) D1/D2/D3 decision; (2) E1 and E2 as throwaway spikes
 behind flags; (3) only then an RFC with the measured numbers. If the answer is no, the useful residue is the
 negative finding: **a decision model is a selector/judge, and the graph, the schema and the control flow stay
@@ -457,3 +488,23 @@ in code.**
     (^0.19.0); npm view on 2026-12-05 returns 0.23.2. The composer needs ≥0.21.0.
 27. `docs/2026-11-23/RFC-FORM-002-LOGIC-AND-COMPUTE.md:42` — `$cond`, `$template`, `$bindState`, `$computed`,
     `watch` are part of the platform's documented layout vocabulary.
+
+**Additional OSS sources**
+
+28. OMG, *DMN 1.5* (formal/24-01-01) — scope, DRD, decision tables, FEEL; no state/event/time constructs.
+    https://www.omg.org/spec/DMN/1.5/PDF
+29. Camunda 8, *Decision table hit policy* and *Business rule tasks* — hit policies, `UNIQUE` violation, the
+    DMN engine inside Zeebe, decision versioning.
+    https://docs.camunda.io/docs/components/modeler/dmn/decision-table-hit-policy/ ·
+    https://docs.camunda.io/docs/components/modeler/bpmn/business-rule-tasks/
+30. Apache KIE / Drools README — "rule engine, DMN engine, and CEP engine", Apache-2.0.
+    https://github.com/apache/incubator-kie-drools
+31. `CacheControl/json-rules-engine` — JSON conditions/events, ISC; `event` is a payload, not a transition.
+    https://github.com/CacheControl/json-rules-engine
+32. JsonLogic — JSON predicate AST, no loops/setters/functions, deterministic, no side effects.
+    https://jsonlogic.com/ · https://github.com/jwadhams/json-logic-js
+33. Laya (Apache-2.0, Jev-compatible) and ollaya (self-hosted Jev-compatible server, 29 model families).
+    https://github.com/NandhaKishorM/laya · https://github.com/ollaya-dev/ollaya
+34. `vercel-labs/json-render`, `apps/web/lib/jev/README.md` and `grammar.ts` — "does not produce free-form JSON
+    or prose"; "Jev does not author the serialized JSON; code assembles it from the choices".
+    https://github.com/vercel-labs/json-render/tree/main/apps/web/lib/jev
