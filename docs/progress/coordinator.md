@@ -54,8 +54,10 @@
 - **L12 returned** (`38c50873`, 78 tests): `POST /api/mcp` (streamable HTTP, revision 2025-06-18) with
   `initialize`/`ping`/`tools/list`/`tools/call`; tools derived from the capability registry (18 today), one
   authorization path (`invokeCapability`), one audit path (`capability.call` with surface), org only from the edge,
-  denial as 401/403 + JSON-RPC error, replay-safe idempotency. Bootstrap + edge policy are handoffs. **Standards +
-  Spec/DDD review running.**
+  denial as 401/403 + JSON-RPC error, replay-safe idempotency. Bootstrap + edge policy are handoffs. **Spec found a P0:**
+  the actor's token is never bound to the edge-resolved org (a bearer for tenant A on tenant B's host runs with org B);
+  P1s: HTTP lost the command `Idempotency-Key` requirement, actor resolution differs by transport (audit parity false;
+  commerce owner/guest branches differ), version negotiation over-claims 2025-11-25/2025-03-26. **Fix round in flight.**
 
 ## Next
 
