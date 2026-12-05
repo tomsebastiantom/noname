@@ -1,9 +1,9 @@
 # Coordinator — progress
 
-**State:** wave-5-closed (L13, L14, L15 merged; verify/build/regression green)
-**Branch / SHA:** `main` @ `38174c02`; tags `d001c-merged`, `l3-merged`, `l2-merged`, `l1-merged`, `l4-merged`, `l6-merged`, `l5-merged`, `l7-merged`, `l8-merged`, `l9-merged`, `l12-merged`
-**Coordinator:** generation 1, round 37
-**Updated:** 2026-12-05T17:52:00-05:00
+**State:** wave-6-building (B3/B4 residual lanes)
+**Branch / SHA:** `main` @ `b943fae9`; tags `d001c-merged`, `l3-merged`, `l2-merged`, `l1-merged`, `l4-merged`, `l6-merged`, `l5-merged`, `l7-merged`, `l8-merged`, `l9-merged`, `l12-merged`
+**Coordinator:** generation 1, round 38
+**Updated:** 2026-12-05T18:05:00-05:00
 
 ## Done
 
@@ -46,6 +46,10 @@
 
 ## In flight
 
+- **L16 `ai-authoring-ui`** (`lane/L16`): B4 A3 — the Forms-admin AI surface (prompt → proposal diff → apply with
+  `baseHash`), a visible `mode: mock` label, named refusals, and the A4 templates degrade path.
+- **L17 `forms-ops-residual`** (`lane/L17`): the B3 residual — submissions search/date filter, bounded bulk actions,
+  retention/quota panel, §5.3 closed page (archived vs draft), and the `embed.js` global trigger.
 - **L13 merged** (`bfc04791` + edge `50b871dc`, tag `l13-merged`): `/f?mode=embed|popup` over one published revision, public-origin share/QR URLs, a shipped iframe listener with frame-based success navigation, one-key preset upserts/deletes, `partial` counts/filters, `parseQuery` 400s, a 271-byte v10 QR test. Edge: `serveIndexHtml(env, pathname)` + `frame-ancestors 'self'` for `/f`, `'none'` elsewhere — **live: `/f/contact` allows `'self'`, `/admin` denies**. **B3 PARTIAL** (bulk/retention/search/§5.3/embed.js open). Full server suite 2569 passed; regression 6/6.
 - **L14 merged** (`b00617bd` + mount `1e9663b3`, tag `l14-merged`): `generateForm` as the fourth target, publish-validator parity, settings/fixtures stripped and preserved on regeneration, one retry scoped by `ContentParseError`, `baseHash`/409, provider 503, injection, `mode`, semantic patches; `/api/ai` mounted with a server-side checkout probe. **Full server suite 2590 passed**; build 0; regression 6/6. **B4 PARTIAL** (A3/A4 open); generate-form walk owed.
 - **L15 merged** (`42694d8b` + containers `a3d228df`, tag `l15-merged`): one `@noname/collab` protocol (both copies deleted; acyclic edges), one `@noname/auth/service-account` token helper (scripts/eval/kernel/management copies gone; capability guard 12/12 with mutation proof), dead surface pruned, cache honours `expires_in`, `noteSwallowed` restored. **Full server suite 2535 passed**; `pnpm -r build` 0 (the package bundles and emits); regression 6/6; container manifests copy `packages/collab`. **Two-tab collab walk owed.**
