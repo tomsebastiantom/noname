@@ -130,15 +130,15 @@ import { createTenantPurge } from "./routes/tenant-purge";
 import { mountWebhookRoutes } from "./routes/webhooks";
 
 /**
- * Builds the full domain graph (services, routes, and â€” unless `RUN_WORKERS=false` â€” background
+ * Builds the full domain graph (services, routes, and — unless `RUN_WORKERS=false` — background
  * BullMQ workers) and the Hono app that exposes it.
  *
  * This is shared between `index.ts` (binds HTTP, is the API replica) and `worker.ts` (never
  * binds HTTP, is the worker replica) because HTTP routes and background workers both come out of
- * the same domain factories â€” e.g. `createAgentDomain` returns both `routes` and `worker` in one
+ * the same domain factories — e.g. `createAgentDomain` returns both `routes` and `worker` in one
  * call. Splitting that apart per-domain would be a much larger refactor; gating worker startup
- * via `RUN_WORKERS` (see `shared/worker-runtime.ts`) gets the actual goal â€” HTTP and job-processing
- * scaling independently, on separate DB connection pools â€” without it.
+ * via `RUN_WORKERS` (see `shared/worker-runtime.ts`) gets the actual goal — HTTP and job-processing
+ * scaling independently, on separate DB connection pools — without it.
  */
 /**
  * Deletes a tenant's ZITADEL org. Only purge calls this: revoking access (deactivate) is enough everywhere else, and
@@ -164,13 +164,13 @@ export async function createApp(): Promise<Hono> {
   // One read of the bucket configuration; adapters receive it, they never read the env themselves.
   const r2 = r2ConfigFromEnv();
   // First statement on purpose: a production process that cannot sign a preview session, an unsubscribe
-  // link or an edge assertion must exit non-zero here â€” before the database pool is created, before a port
-  // is bound â€” rather than serve traffic with a secret that is committed to this repository.
+  // link or an edge assertion must exit non-zero here — before the database pool is created, before a port
+  // is bound — rather than serve traffic with a secret that is committed to this repository.
   assertProductionSecrets();
 
   const app = new Hono();
 
-  // Must come before any `app.route(...)` below â€” Hono matches middleware/handlers in
+  // Must come before any `app.route(...)` below — Hono matches middleware/handlers in
   // registration order, so middleware registered after a route won't apply to it.
   app.use("*", requestIdMiddleware);
   app.use("*", orgMiddleware);
@@ -406,7 +406,7 @@ export async function createApp(): Promise<Hono> {
   });
 
   // The checkout port: the integration layer's `checkout.create` operation (the same Stripe binding commerce uses), so
-  // there is one provider path. `available` is the publish gate's probe â€” the tenant's connected Stripe binding.
+  // there is one provider path. `available` is the publish gate's probe — the tenant's connected Stripe binding.
   const formCheckout = createIntegrationFormCheckout({
     call: integrations.service.call,
     hasCheckoutIntegration: async (orgId) => {
@@ -440,7 +440,7 @@ export async function createApp(): Promise<Hono> {
 
   /**
    * Persist open collab rooms on shutdown. Edits live in this process's CRDT document and are written on a
-   * 5 s debounce, so without this every deploy drops up to five seconds of live typing or layout editing â€”
+   * 5 s debounce, so without this every deploy drops up to five seconds of live typing or layout editing —
    * work that exists nowhere else once the process exits.
    *
    * Registered for both room managers rather than gated on `workersEnabled()`: rooms exist only on
@@ -528,7 +528,7 @@ export async function createApp(): Promise<Hono> {
     analytics: analytics.service,
   });
 
-  // Preview sessions (PREVIEW-IMPLEMENTATION-PLAN P1â€“P2). Mounted under `/api` so the development proxy
+  // Preview sessions (PREVIEW-IMPLEMENTATION-PLAN P1–P2). Mounted under `/api` so the development proxy
   // forwards them exactly as it forwards every other API call; production serves both from one origin.
   app.route("/api/preview", createPreviewRoutes({ shareStore: storage }));
 
@@ -536,7 +536,7 @@ export async function createApp(): Promise<Hono> {
   /**
    * Purge one tenant: rows, IdP org, and one platform audit row.
    *
-   * Extracted because two callers need identical behaviour â€” the operator route and the retention schedule. A copy
+   * Extracted because two callers need identical behaviour — the operator route and the retention schedule. A copy
    * per caller is how "the button deleted the org but the timer did not" happens.
    */
   /**
@@ -574,7 +574,7 @@ export async function createApp(): Promise<Hono> {
   void warmEdgeAssertionKeys().then((ok) => {
     if (!ok) {
       console.warn(
-        "[edge-assertion] JWKS unreachable at boot â€” assertion verification fails closed until it is",
+        "[edge-assertion] JWKS unreachable at boot — assertion verification fails closed until it is",
       );
     }
   });
@@ -737,7 +737,7 @@ export async function createApp(): Promise<Hono> {
   app.route("/api/releases", releaseDomain.routes);
 
   // The seam requires `WORKFLOW_EXPORT` from the permissions recorded on the run, and the reports service still requires the
-  // dataset's own permission â€” a workflow cannot export data its actor could not read (SRV-DO-05).
+  // dataset's own permission — a workflow cannot export data its actor could not read (SRV-DO-05).
   const reportsExportHandler: ExportHandler = createWorkflowExportHandler({
     createExport: (orgId, createdBy, input, actorPermissions) =>
       reports.service.createExport(orgId, createdBy, input, actorPermissions),
@@ -752,7 +752,7 @@ export async function createApp(): Promise<Hono> {
   const reportsExportExpiry = createExportExpiryHandler(reports.service);
 
   // WORKFLOW P0+P1: the published contract (capabilities + validate) and the run record. The two
-  // effects a step may have are injected here â€” the runner never imports comms or audiences.
+  // effects a step may have are injected here — the runner never imports comms or audiences.
   const workflows = createWorkflowsDomain({
     store: createWorkflowPostgresStore(db),
     ports: {
@@ -773,7 +773,7 @@ export async function createApp(): Promise<Hono> {
   /**
    * Retention sweep: everything soft-deleted longer than RETENTION_DAYS.
    *
-   * State-based on purpose â€” it asks "what is overdue?" rather than scheduling one timer per tenant, so a missed tick
+   * State-based on purpose — it asks "what is overdue?" rather than scheduling one timer per tenant, so a missed tick
    * or a week of downtime changes nothing. Dry-run reports and touches nothing.
    */
   const retentionHandler: ScheduleHandler = async ({ dryRun }) => {

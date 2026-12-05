@@ -1,4 +1,4 @@
-﻿import { PERMISSIONS } from "@noname/auth";
+import { PERMISSIONS } from "@noname/auth";
 import type {
   FormComputedValue,
   FormConditionNode,
@@ -85,7 +85,7 @@ const formFieldSchema = z.object({
   /**
    * Logic (Â§3.1 of RFC-FORM-002). Carried as `z.unknown()` on purpose: the grammar (node shapes, operator set,
    * limits, forward references) is owned by `validateFormLogic` in `@noname/documents`, which the service runs on
-   * create, update and publish. Spelling it again here would be a second grammar to drift from â€” and a `z.object`
+   * create, update and publish. Spelling it again here would be a second grammar to drift from — and a `z.object`
    * would *strip* the keys silently, which is the one outcome that loses an operator's logic without an error.
    * `z.custom<T>()` was worse than this: it typed the value while validating nothing, which reads as a parse.
    */
@@ -98,7 +98,7 @@ const formWriteSchema = z.object({
   description: z.string().max(2000).nullable().optional(),
   fields: z.array(formFieldSchema).min(1).max(100),
   presentation: z.unknown().optional(),
-  /** Steps, endings, computed values and the logic fixtures â€” bounded here, validated by `validateFormLogic`. */
+  /** Steps, endings, computed values and the logic fixtures — bounded here, validated by `validateFormLogic`. */
   steps: z.array(z.unknown()).max(20).optional(),
   endings: z.array(z.unknown()).max(20).optional(),
   computed: z.array(z.unknown()).max(20).optional(),
@@ -154,7 +154,7 @@ type FormWriteBody = z.infer<typeof formWriteSchema>;
  *
  * The wire schema bounds their *count* (`z.unknown()`); their *grammar* is validated by `validateFormDefinition` â†’
  * `validateFormLogic` inside the service, which is the only place that can decide forward references, limits and
- * arithmetic. This function is therefore a declaration, not a second parser â€” and it is one named place rather than
+ * arithmetic. This function is therefore a declaration, not a second parser — and it is one named place rather than
  * a cast per call site.
  */
 function toFormInput(body: FormWriteBody): CreateFormInput {
@@ -204,7 +204,7 @@ function fieldConditions(fields: FormWriteBody["fields"]): FormField[] {
  * Admin routes for forms and their submissions.
  *
  * Form CRUD goes through the forms service (not the generic content API) because publishing has a gate and freezes a
- * revision â€” the operator's "Publish" must mean the same thing in the admin, in the API and at submit time.
+ * revision — the operator's "Publish" must mean the same thing in the admin, in the API and at submit time.
  */
 export function createFormsRoutes(forms: FormsService, submissions: FormSubmissionsService): Hono {
   const routes = new Hono();

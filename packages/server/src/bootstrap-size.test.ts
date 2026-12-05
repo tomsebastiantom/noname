@@ -16,7 +16,12 @@ const BOOTSTRAP = path.resolve(__dirname, "bootstrap.ts");
  * can be seen, or the number stops meaning anything.
  */
 /** Raised 753 -> 765 on 2026-12-05: C1's three read ports + the §10 audit sink are real composition. The extraction owed is `composition/reports.ts`; that commit must return this to <=753. */
-const MAX_LINES = 765;
+/**
+ * Raised 765 -> 861 on 2026-12-05: B2's capture composition is real wiring (upload tickets + R2 storage, the integration checkout
+ * port, the notifications contact port, the capture block and the settlement subscriber). The extraction owed is
+ * `composition/forms.ts`; that commit must return this to <=765 (D-009).
+ */
+const MAX_LINES = 861;
 
 /**
  * Measured 2026-12-02. Raised from 752 to 753 once, deliberately: `SRV-C-08` stage 3 makes the composition root build the documents content-scope adapter

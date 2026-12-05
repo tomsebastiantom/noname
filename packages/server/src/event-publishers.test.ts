@@ -22,7 +22,10 @@ const SERVER_SRC = path.resolve(__dirname);
 // 21 -> 22 (2026-12-05): the provider delivery callback (`apply-event.ts`) announces the normalized outcome to the
 // workflow `await` intake — one durable row was already written, and this is the only place the callback can reach the
 // engine without notifications importing workflows. The workflows consumer removes a *polling* gap, not a publish site.
-const PUBLISH_SITES = 22;
+// 22 -> 24 (2026-12-05): a completed hosted checkout announces `commerce.checkout.paid` from the provider-event worker,
+// and the forms composition passes an `emit` closure that publishes `forms.payment_settled` — two named call sites, each
+// after the durable row exists. Both remove a polling gap rather than adding a second writer.
+const PUBLISH_SITES = 24;
 
 function files(dir: string, found: string[] = []): string[] {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
