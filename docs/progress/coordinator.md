@@ -43,10 +43,10 @@
   computed/ending from the visible answers; multi-step submit navigates to the first error page; the builder's
   default-ending promotion cannot create an invalid draft; labels move to props and the deviation is recorded.
   Plus P2s (meta.logic validation, prototype keys, currency, localization, grammar parity, redirect target).
-- **L3 round 2 done** `be6c8b22` (155 tests): fail-on-skipped now blocks with its failing checks, vacuous `pass`
-  refused, read-back re-derives reason/counts/blockedBy and enforces skips↔gates, plan reasons kept, bodyless
-  activate/prune restored, agent preview allowed / record human-only, failing-check union, digest includes checks.
-  **Final merge-readiness review running.** §5 rule 3 (`mustVerify`) is a recorded gap owned by L15.
+- **L3 round 3** (final review): all six round-2 fixes hold, but the **full suite** is red — the new
+  `readJsonBody` added a bare catch, so the silent-catch ratchet went 0 → 1 (`release=1`); same helper swallows
+  `c.req.text()` failures. Fix + run the whole suite (a scoped run cannot see a ratchet). Merge blocked until
+  green.
 - **D-001c round 2 done** `9c361272`: one `ALL_VERTICAL_MANIFESTS` used by edge/origin/eval, `app.ts` wiring
   tested through `./app` (mutation-verified), production fallback removed, acceptance command corrected with
   preconditions + negative control, parent evidence split by failure mode. **Final merge-readiness review
