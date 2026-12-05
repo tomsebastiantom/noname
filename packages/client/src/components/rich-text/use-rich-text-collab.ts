@@ -14,24 +14,6 @@ export type RichTextCollabBinding = {
   connected: boolean;
 };
 
-/**
- * Whether a rich-text field should open a collaboration room.
- *
- * Scope, deliberately narrow (2026-12-04). It used to be `Boolean(contentDocumentId && fieldKey)`, i.e. "the field knows its address" — so every
- * surface that rendered an editable rich-text field opened a WebSocket and minted a collab ticket, including the admin content forms where nobody
- * collaborates and the field is a single-editor form. Collab is now **opt-in by the surface**: the visual editor asks for it; admin does not.
- */
-export function shouldEnableCollab(input: {
-  /** The surface opted in. Absent or false means a solo editor, no ticket, no socket. */
-  collab?: boolean;
-  contentDocumentId?: string | null;
-  fieldKey?: string;
-}): boolean {
-  return (
-    input.collab === true && Boolean(input.contentDocumentId?.trim() && input.fieldKey?.trim())
-  );
-}
-
 export function useRichTextCollab(input: {
   enabled: boolean;
   contentDocumentId: string | null | undefined;

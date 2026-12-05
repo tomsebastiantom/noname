@@ -28,6 +28,7 @@ import {
 } from "../../documents/content-entries";
 import { Button } from "../ui/button";
 import { Label } from "../ui/label";
+import { shouldEnableCollab } from "./collab-scope";
 import "./rich-text-editor.css";
 import type { MediaFieldLabels } from "../content/MediaFieldInput";
 import { richTextToTipTapJson, tipTapJsonToRichText } from "./tiptap-bridge";
@@ -42,7 +43,6 @@ import { PasteSanitize } from "./tiptap-paste-sanitize";
 import {
   type RichTextCollabBinding,
   richTextCollabExtensions,
-  shouldEnableCollab,
   useRichTextCollab,
 } from "./use-rich-text-collab";
 

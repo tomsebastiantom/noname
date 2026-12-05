@@ -1,0 +1,186 @@
+# RFC backlog — what is actually left, verified against the tree
+
+**Date:** 2026-12-04 · **Tree:** `main` @ `e1dc1d11` · **Kind:** inventory + evidence, no source changed.
+**Companions:** [LANE-PLAN](LANE-PLAN.md) (sequencing and ownership) · [rfc-lanes.json](rfc-lanes.json) (machine-readable).
+**Reads:** [BUILD-STATUS](../2026-11-26/BUILD-STATUS.md) (2026-11-26) · [AUDIT-STATUS](../2026-11-28/AUDIT-STATUS.json) (live) ·
+[eval/03-rfc-audit](../2026-11-25/eval/03-rfc-audit.md) (2026-11-25) · the RFCs themselves.
+
+---
+
+## 0. Method, and what this document is not
+
+Every row below was checked against the tree at `e1dc1d11`, not against a document header. An anchor is named
+for each state: a file, a route, a table, or a `grep` that returns zero. No row relies on a document header alone.
+
+**Not verified this round:** no full suite, no build, no live walk. So this is a static audit of *what exists*,
+which is the same bar `eval/03-rfc-audit` used. It is enough to plan lanes; it is not a release gate.
+
+**Concurrency observed while writing this.** Another writer was active on `main` and on the collab paths:
+`HEAD` moved from `e1dc1d11` to `74443891` at ~22:10, with edits in `packages/client/src/components/rich-text/`
+and a new `collab-scope.ts`, plus a stray zero-byte `$null` at the repo root. Those paths are **not** part of this
+plan's base and must not be swept into a lane commit. Re-read `HEAD` and `git status` before dispatching Wave 1;
+the plan's ownership rules assume one integrator, and today the repository has two.
+
+**Two backlogs exist and they are often confused:**
+
+| backlog | state on 2026-12-04 | what it means |
+|---|---|---|
+| **Code-quality audit pack** (`2026-11-26`, 190 findings) | **187 FIXED · 1 PARTIAL · 2 SKIPPED · 0 OPEN** | remediation is done. The one PARTIAL is a production bucket policy, not code. The 2 SKIPPED need a human (external IdP, credential rotation). |
+| **Product RFC backlog** (this document) | **28 code workstreams in 8 clubs** | the feature surface the RFCs promised and the tree does not yet have. |
+
+So "what is left to build" is no longer the audit. It is the product programme: workflow engine → operator,
+forms 002–004, reports datasets, preview/review, release engineering, agentic layer, tenant surface. The lane plan
+sequences it.
+
+---
+
+## 1. What is already built (so it is not planned twice)
+
+The 2026-11-25 RFC audit was accurate when written and is now **stale in the optimistic direction** — a week of
+work landed the central promises. Verified at `e1dc1d11`:
+
+| Area | What exists now | Anchor |
+|---|---|---|
+| Workflow **contract** (P0) | ten step types incl. `transform`/`foreach`/`workflow`/`export`, `retry`/`catch`, derived manifest, publish gate, drift test | `domains/workflows/{document,capabilities}.ts` |
+| Workflow **runner** (P1) | `advance()`, inline + durable drivers, event intake with correlation key, claim/lease, parallel sweep, retention, backlog endpoint | `domains/workflows/{runner,service,store}.ts`, migrations `0023`–`0025` |
+| Workflow **vocabulary v1.1** (P2) | all four deferred features; two recorded gaps (wait-in-foreach, parking sub-workflow) | `RFC-WORKFLOW-004` §7 |
+| Preview **seam + host** | `environment`, `content_snapshots`, preview sessions (HttpOnly), `preview.<slug>`, admin preview bar, audience picker + SDK tag | `domains/preview/**`, `documents` migrations `0026`–`0027` |
+| Reports **core** | export object + HMAC download link (row authority), audit of downloads, `ObjectStorage` port with R2/filesystem/memory, workflow `export` step, **one** dataset | `domains/reports/**`, migration `0028` |
+| Comms 001–004 | gate, two lanes, contacts/consents/suppressions, push, quiet hours, digest, broadcast, inbox, preferences | `domains/notifications/**` |
+| Forms 001 | 12 field types, publish gate + immutable version, `form_submissions`, `forms.render`/`forms.submit`, `/f/<slug>`, admin panel, 8/8 browser pass | `documents/src/forms.ts`, `domains/forms/**` |
+| Auth / storage splits | identity vs authorization services; `DocumentStorage` partitioned into nine aggregate stores | `domains/auth/**`, `documents/adapters/**` |
+| Kernel extraction | `kernel/{utils,http,errors,auth,documents,run,runtime,outbox,relay}`; outbox table `0041` | `server/src/kernel/**` |
+| Contracts boundary | every client read parsed through `@noname/contracts` (CON-01 / CLI-09) | `packages/contracts` |
+| Agent supervision (partial) | scoped tokens, draft-only machine tool, human-approval guards that gate real tools, token budgets + console policy | `domains/agent/**`, `SRV-EX-08/09` |
+| Deployment artefacts | `deploy/{app,client,browser}/Containerfile`, kustomize base + local overlay, browser pool deployment | `deploy/**` |
+| Collab surface scope | richtext collaboration is opt-in per surface | `docs/2026-12-04/COLLAB-SURFACE-SCOPE.md` |
+
+`RFC-CLEANUP-001`, `RFC-PREVIEW-001/002` (S1–S3), `RFC-PACK`'s signing half, `SCHEDULES`, `LAYOUT-CATALOGUE`,
+`EDGE-IDENTITY`, `PERMISSION-PROJECTION`, `TENANT-PROVISIONING`, `AUTH-05`, `SEED-01` are built and should not be
+re-planned. `RFC-COMMS-005` is the next unbuilt child of COMMS-000, and the runner it was waiting for is green.
+`COMMS-006` (agent comms) is **unwritten** — a writing task that follows F1, not a build task.
+
+---
+
+## 2. Backlog by club
+
+Legend: **BUILT** / **PARTIAL** / **SPEC-ONLY** / **GATED** / **OPS** (deployment or human action, no code).
+Size is the RFC's own estimate, not a fresh one.
+
+### A — Automation (workflow engine → product)
+
+| ID | Document | State | Evidence at `e1dc1d11` | What is actually left | Size |
+|---|---|---|---|---|---|
+| A1 | RFC-COMMS-005 (P3) | **SPEC-ONLY**, unblocked | runner + grammar exist; `grep -r workflow packages/seeding` = 0; no comms step consumer in `domains/workflows` | phases 1–3: `send` through the comms gate, `await` a delivery callback, `resolve`/`switch` on an audience; one real tenant flow live with skip reason visible | ~1 wk |
+| A2 | WORKFLOW-BUILD-SEQUENCE P4 | **not started** | `grep -r "api/workflows" packages/client` = 0; no workflow admin surface | step-list builder (spec-driven), inline validation, audience picker, template preview, run history + "why skipped" | ~2 wk |
+| A3 | P5 API + SDK | **not started** | no generated client, no scoped workflow token | typed client generated from the manifest, scoped token, projections | 1–2 wk |
+| A4 | RFC-WORKFLOW-004 §7 follow-ups | recorded | two gaps named in the RFC | wait inside `foreach`; sub-workflow that parks | 2–3 d |
+| A5 | EPIC DoD 4 · RFC-WORKFLOW-005/006 | **not written** | `domains/machines` still live; commerce still runs on it | governance (draft→publish, version pinning) written, then `machine → workflow` translator, inline driver for commerce, delete `machines`, load harness | ~1 wk + harness |
+| A6 | Ops | **OPS** | sweep is dry-run by default; backlog endpoint exists | enable the sweep per tenant; alert on `waiting/due/oldest` | config |
+
+### B — Forms (one base, three feature RFCs)
+
+| ID | Document | State | Evidence | What is actually left | Size |
+|---|---|---|---|---|---|
+| B1 | RFC-FORM-002 logic & compute | **SPEC-ONLY** | `documents/src/forms.ts:344` explicitly defers visibility to 002; no `evaluateForm` | closed AST, server re-derivation, required-when-visible, forward-reference rule, steps/endings/piping, condition builder + logic test table | 9–13 d |
+| B2 | RFC-FORM-003a fields & trust | **PARTIAL** | honeypot/timing/tenant rate limits exist in `forms/submissions.service.ts`; `closeAfter` is type-only (`forms.ts:130`) and `render` always returns `closed:false` (`submissions.service.ts:61,173`); no upload ticket, no `FieldPayment` | signed single-use upload → R2 reference, payment via `commerce.checkout`, partial capture (needs legal review), spam stack, double opt-in | 7–10 d |
+| B3 | RFC-FORM-003b distribution & ops | **not started** | no iframe/QR/popup path; no export presets; `partial` is a filterable status with no writer (`ports.ts:79`) | distribution entry points, close rules enforced, ops panel (filter/search, version-resolved detail, bulk, retention/quota) | 7–10 d |
+| B4 | RFC-FORM-004 AI authoring | **SPEC-ONLY** | three AI targets only (`domains/ai-generation/ports.ts`); no `generateForm` | fourth target, validate-before-show + one retry, field-level diff, templates fallback | 3–5 d |
+
+### C — Reports and data out
+
+| ID | Document | State | Evidence | What is actually left | Size |
+|---|---|---|---|---|---|
+| C1 | RFC-REPORTS-001 datasets | **PARTIAL — 1 of 4** | `reports/datasets.ts` registers only `forms.submissions` | `commerce.orders`, `audiences.members`, `comms.deliveries` | 3–5 d |
+| C2 | REPORTS §8 rules | **open** | no run-time permission check; no gate-skip expiry shortening | both rules + tests | 1–2 d |
+| C3 | R2 live proof | **OPS** | adapter + "production without R2 fails at boot" guard are tested; no bucket credentials here | one export against a real bucket at deploy | deploy |
+
+### D — Preview, review and collab
+
+| ID | Document | State | Evidence | What is actually left | Size |
+|---|---|---|---|---|---|
+| D1 | PREVIEW toolbar selectors | **not started** | preview bar exists (`client/src/editor/components/canvas/EditorCanvasPreviewBar.tsx`); locale/segment/revision stay URL-driven | three selectors wired to the session | 2–3 d |
+| D2 | PREVIEW P3 share + approval | **not started** | signed sessions and preview host built | share link, reviewer approval | ~1 wk |
+| D3 | PREVIEW P4 comments | **not started** | — | per-section comments | ~1 wk |
+| D4 | PREVIEW P5 trace | **not started** | — | decision trace (replaces impersonation) | 2–3 d |
+| D5 | RFC-PREVIEW-002 S4/S5 | **S1–S3 BUILT** | SDK tag + client field + picker with 6 tests | S4 manual staging script (5 checks); S5 report filtering on its trigger | 0.5 d + trigger |
+| D6 | B5 duplicate seams | **open** | `automerge-spec.ts` exists twice — `client/src/editor/collab/` and `server/src/domains/collab/`; `createServiceAccountToken` is exported by `@noname/eval`, absent from `@noname/auth` | one owner for the collab protocol; move the token helper to `auth` so the API graph stops reaching the eval barrel | 2–4 d |
+
+### E — Release, delivery and trust
+
+| ID | Document | State | Evidence | What is actually left | Size |
+|---|---|---|---|---|---|
+| E1 | RFC-RELEASE-GATE change detection | **not started** | `grep -r "changeDetection\|skipKeys" packages/server` = 0 | detect changed gates, skip unchanged keys, record the skip | 2–3 d |
+| E2 | Release-gate differential protocol | **not started** | no `DiffSummary`, `ContractResult`, `DataCheckResult`, `ConformanceResult` | the four result shapes + verdict integration | ~1 wk |
+| E3 | RFC-PROGRESSIVE-DELIVERY V4 | **PARTIAL — V1/V2** | pinning, channels, pointer/rollback exist; no KEDA/warm pool | versioned bundles + pointer; warm pool | 1–2 wk |
+| E4 | RFC-DEPLOYMENT-TOPOLOGY | **PARTIAL** | Containerfiles now exist (`deploy/app`, `deploy/client`, `deploy/browser`); `grep` finds **no** NetworkPolicy/HPA in `deploy/` | NetworkPolicy, HPA, hardening notes | 2–4 d |
+| E5 | RFC-EVAL-SERVICE container layer | **PARTIAL** | browser pool Deployment + check catalogue + cache + gate wiring exist; no autoscaling; §5.2 model-judged reviews absent | scaling/KEDA layer, model-judged review path | 1–2 wk |
+| E6 | RFC-RELEASE-RECORD-VERIFIER + integrity P5 | **SPEC-ONLY**, deferred | — | independent verifier | ~1 wk |
+| E7 | RFC-PACK-001 trust model | **GATED** | decision recorded; G1 not started | G1 spec/runtime SDK (~6–8 wk for G2 packs; G3 public code) | gated |
+
+### F — Agentic operating layer
+
+| ID | Document | State | Evidence | What is actually left | Size |
+|---|---|---|---|---|---|
+| F1 | `agent_drafts` + review surface | **not started** | `grep -r agent_drafts` = 0 | drafts table, diff/review/apply, 8-agent catalogue groundwork | 1–2 wk |
+| F2 | Kill switches | **not started** | `grep -r killSwitch` = 0 | per-tenant/per-agent stop, recorded in audit | 2–3 d |
+| F3 | MCP endpoint | **not started** | `grep -r "/mcp"` = 0 | MCP surface over the same capability-checked tools | ~1 wk |
+| F4 | Remaining agents | **not scheduled** | 2 of 8 exist (machine-draft, layout collab peer) | site builder, audience, migration, localization, ops, analyst, inbox-reply | multi-week |
+
+### G — Tenant and platform surface
+
+| ID | Document | State | Evidence | What is actually left | Size |
+|---|---|---|---|---|---|
+| G1 | Domain/site admin surface | **not started** | slug lives in tenant settings; no tenant admin page, no platform override; `grep` for a domain route = 0 | admin page + platform override + edge KV purge on change (`slug:<old>`/`slug:<new>`) | 3–5 d |
+| G2 | Boot-call consolidation | **not started** | client still makes three boot requests (tenant resolve, bootstrap, edge schema); `use-app-page-loader.ts` consumes bootstrap separately | absorb resolve + edge schema into `GET /bootstrap` | 2–3 d |
+| G3 | Self-serve signup | **not started** | no signup route; provisioning is operator-driven | signup → provisioning flow → first tenant | 1–2 wk |
+| G4 | Marketplace | **not scheduled** | removed 2026-11-28 because nothing wrote it | install record + artifact pin in a release `config` artifact | ~1 wk |
+
+### H — Ops / human-only (not lane work)
+
+| ID | What | Why an agent cannot close it |
+|---|---|---|
+| H1 | `EXT-02` production bucket policy + `pnpm --filter @noname/server check:private-bucket` | the dev stack (s3rver) cannot validate signatures or policy |
+| H2 | R2 live export verification (C3) | needs bucket credentials |
+| H3 | `SRV-ID-04` external OAuth click | needs a real external IdP app |
+| H4 | `WRK-01` credential rotation | owner must rotate before literals are rewritten |
+
+**Counts:** 34 numbered rows — **28 code workstreams** (A1–A5, B1–B4, C1–C2, D1–D6, E1–E5, F1–F3,
+G1–G3), **4 gated or not scheduled** (E6, E7, F4, G4), **2 operator-config rows** (A6, C3). Separately, four
+owner-only actions (H1–H4) cannot be closed by a lane at all.
+
+---
+
+## 3. What the documents still get wrong (status drift, both directions)
+
+These do not change the plan, but they are why the plan is code-anchored:
+
+| Document says | Tree says | Same class as |
+|---|---|---|
+| `RFC-DEPLOYMENT-TOPOLOGY`: "no repo `Dockerfile`" | three `Containerfile`s exist under `deploy/` | stale-down |
+| `eval/03-rfc-audit`: workflow engine "0% built" | P0–P2 built, 86+ tests | stale-down |
+| `RFC-COMMS-005`: "SPEC-ONLY" | true, but its stated blocker (runner) is green — it is **unblocked**, not blocked | stale-reason |
+| `RFC-FORM-003` is called SPEC-ONLY in `BUILD-STATUS` | honeypot/timing/rate limits already exist; `closeAfter` is stored and silently ignored | partial mislabeled |
+| `RFC-EVAL-SERVICE`: "no container/scaling artefact" | browser pool Deployment + Containerfiles exist; autoscaling still absent | stale-down |
+| `BUILD-STATUS` (2026-11-26) predates contracts/kernel/outbox work | all closed in the audit pack | stale-date |
+
+**Rule carried forward:** a row changes in the same commit as the code, and `BUILD-STATUS` is amended in place.
+
+---
+
+## 4. Deliberately not scheduled
+
+- **RFC-WORKFLOW-007 tenant code sandbox** — decision recorded; trigger is three flows in a quarter that no
+  composition gap explains. It is not a dependency of A1–A3.
+- **E7 pack G2/G3, P7 compute** — bought or gated on a paying requirement.
+- **F4 remaining agents, G4 marketplace** — product decisions, not engineering debt.
+- **Mobile app** (`docs/2026-07-11/MOBILE_APP.md`) — design only, no RFC commitment in the current programme.
+
+---
+
+## 5. Limits
+
+Static read at one commit; no suite, build or browser. A row marked BUILT can still fail live (the repo has
+paid for that lesson). Sizes are the RFCs' estimates. The one uncommitted file at the time of writing
+(`domains/analytics/http/routes/traces.ts`, a `c.json` → `error()` tidy-up) is **not part of this plan** and must
+not be swept into a lane commit.

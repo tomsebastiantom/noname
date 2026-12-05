@@ -1,55 +1,59 @@
 # Collab is opt-in by surface (2026-12-04)
 
-**Status:** decided and implemented. Supersedes the implicit rule in
-[COLLAB-FEATURE-INVENTORY.md:137](../2026-08-06/COLLAB-FEATURE-INVENTORY.md), which recorded `contentDocumentId`
-being passed "for collab room name" without saying which surfaces should do it.
+**Status:** decided and implemented. **Clarifies** a status row rather than superseding a rule:
+[COLLAB-FEATURE-INVENTORY.md:137](../2026-08-06/COLLAB-FEATURE-INVENTORY.md) records *"Props panel wiring — `contentDocumentId` passed for collab room name —
+Live"*, which names the intended surface but states no rule about the others.
 
 ## The rule
 
-A rich-text field opens a collaboration room **only when the surface rendering it asks for one**:
+A rich-text field opens a collaboration room only when the surface rendering it **asks** for one:
 
 ```
 shouldEnableCollab({ collab, contentDocumentId, fieldKey })
-  = collab === true
-    && contentDocumentId.trim() !== ""
-    && fieldKey.trim() !== ""
+  = collab === true && contentDocumentId.trim() !== "" && fieldKey.trim() !== ""
 ```
 
-`collab` is an explicit prop. The **visual editor** passes it (`editor/components/panel/PropsPanel.tsx`). The **admin
-content forms** do not — they are single-editor surfaces, and they now render the solo editor with no ticket mint and no
-WebSocket.
+`collab` is an explicit prop. Only `editor/components/panel/PropsPanel.tsx` passes it. The admin content **edit** form
+(`admin/components/content/content-entry-editor.tsx`) passes `contentDocumentId` and no `collab`, so it renders the solo editor: no ticket mint, no socket.
 
-## Why
+## What was wrong
 
-The previous gate was `Boolean(contentDocumentId && fieldKey)`: *"the field knows its address"*. That is a property of the
-field, not an intention of the surface, so every place that rendered an editable rich-text field opened a room and minted
-a ticket — including admin content entry forms where nobody collaborates.
+The gate was `Boolean(contentDocumentId && fieldKey)` — *"the field knows its address"*. That is a property of the field, not an intention of the surface, so every
+surface that passed a document id opened a room.
 
-Observed symptoms, in the order they were found:
+It arrived with the feature, in `570a52f2` ("fix: live collab and agent collab", 2026-08-06), which created the hook, wired the props panel **and** passed
+`contentDocumentId={selectedId}` into the admin entry editor — the shared field component needs the id for the props panel, so the admin path received it too, and
+its presence became the switch.
 
-1. **A storm of WebSocket upgrades in the edge log.** Dozens of `GET /api/collab/richtext/ws/… 101 Switching Protocols`
-   within milliseconds, repeating while an admin page was open — one room per collab-enabled field, re-opened on every
-   mount and every tab switch.
-2. **Load on the edge that had nothing to do with collaboration.** Each of those was an upgrade the edge had to proxy to
-   the API, plus a ticket mint per mount.
-3. **The user-visible symptom:** in the admin panel, switching tabs appeared to "open" things — work happening that the
-   surface never asked for.
+Observed, with the caveat that each claim below is what the logs actually show:
+
+- The edge log recorded repeated `GET /api/collab/richtext/ws/… 101 Switching Protocols` upgrades with no user collaborating — **one room per collab-enabled
+  field**, re-opened when the editor remounts (the hook's deps are stable, so a remount, not every render, was what re-opened them).
+- The admin **create** form never passed `contentDocumentId`, so it never opened a room. Only the edit form did.
+- User-visible symptom: in the admin panel, switching tabs appeared to "open" things — work the surface never asked for.
 
 ## What this is not
 
-It is **not** a claim that collab caused the `wrangler`/`workerd` crash seen on 2026-12-04 (`Exit status 1` after a
-`workers-sdk` error banner, earlier in the same session a `kj::Exception … SQLITE_BUSY`). That class of failure is in
-Miniflare's local Durable-Object SQLite state, and it is reproduced by two `wrangler dev` instances sharing
-`.wrangler/state`. The scope defect above is **ours**; the crash is the tool's. Reducing connection churn is still the
-right thing to do, but the crash's cause is not being relabelled as ours.
+It is **not** established that collab caused the local `wrangler`/`workerd` crash of 2026-12-04. What is recorded:
 
-A first attempt at this fix added a guard that destroyed a provider created after effect cancellation. Review showed the
-guard was **unreachable** — the only `await` in that effect is the ticket mint, and everything after it runs
-synchronously, so `cancelled` cannot flip between the existing check and the provider's construction. It was deleted
-rather than kept as defensive-looking dead code.
+- the dev edge exited 1 behind a Workers-SDK error banner ("If you think this is a bug…"), and the same session earlier logged
+  `kj::Exception … SQLITE_BUSY` from workerd;
+- [FINDINGS-STATUS.md:291](../2026-11-28/FINDINGS-STATUS.md) records the crash happening *"after a WS upgrade, roughly every 10 minutes"*;
+- `packages/workers/wrangler.toml` binds KV and R2 — there is **no** `durable_objects` block, so "Miniflare's Durable-Object SQLite state" is not where this crash
+  comes from, and an earlier draft of this note said so wrongly.
 
-## How to keep it right
+Conclusion: **cause not established.** Collab's upgrade churn sits on the path that precedes the crash, which makes it a plausible contributor and not a proven
+one; a second `wrangler dev` sharing `.wrangler/state` is likewise a hypothesis with no artifact in this repo. The scope defect above is ours; the crash is neither
+claimed as ours nor dismissed.
 
-`should-enable-collab.test.ts` pins both directions: no `collab` means no room even for a fully addressable field, and a
-blank `contentDocumentId`/`fieldKey` keeps it off. A new collaborative surface should pass `collab` deliberately; every
-other surface gets the solo editor by default.
+## What guards it
+
+- `collab-scope.ts` — the predicate, in its own module. It used to live in `use-rich-text-collab.ts`, which imports yjs, y-websocket, y-indexeddb and the TipTap
+  extensions, so a pure predicate dragged the whole collaborative stack into its test.
+- `collab-scope-guard.test.ts` — a rule about **files**, deliberately strict: a file either may mention `collab` (it implements or relays the opt-in) or it must
+  not mention it at all. The first version matched specific shapes and review found four ways past it (one-line tag, object literal, spread, renamed local); a
+  deny-all-mentions rule has no shapes to enumerate. Mutation-checked: injecting `collab` into the admin entry editor fails it.
+
+What it still cannot see, stated rather than implied: a value that arrives already-named from elsewhere (a prop called `collaborating` mapped onto `collab` inside an
+allowed file), and generated code. Closing that needs a render-level test with `y-websocket` mocked; the cost is mounting TipTap in jsdom for a shape nobody writes
+today, so it is a recorded gap, not a claimed guarantee.
