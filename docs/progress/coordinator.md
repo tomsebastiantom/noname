@@ -1,9 +1,9 @@
 # Coordinator — progress
 
-**State:** wave-2-closed (L4, L6, L5 merged; live walks partial)
-**Branch / SHA:** `main` @ `d354e01c`; tags `l4-merged`, `l6-merged`, `l5-merged`
-**Coordinator:** generation 1, round 22
-**Updated:** 2026-12-05T06:55:00-05:00
+**State:** wave-2-gate-green (verify + build + regression; live walks partial)
+**Branch / SHA:** `main` @ `8e9eb1d2`; tags `l4-merged`, `l6-merged`, `l5-merged`
+**Coordinator:** generation 1, round 23
+**Updated:** 2026-12-05T07:20:00-05:00
 
 ## Done
 
@@ -50,6 +50,10 @@
   was stripping. **Live:** a file+partial form was created (201) and published (200); `/f/capture-walk` renders the
   partial notice and the file input. Remaining live: a real bucket upload, a provider settlement and the confirmation
   mail (external credentials), plus the builder catalogue blocks.
+- **Wave 2 gate green:** `pnpm verify` exit 0, `pnpm -r build` exit 0, regression **6/6**. Two ratchets were raised with
+  named causes and an owed extraction (bootstrap 765→861, **D-009** `composition/forms.ts`; publish sites 22→24, the
+  checkout announcement + the forms `emit` closure). A `Set-Content` encoding slip (mojibake in two files) was caught by
+  the encoding guard and repaired.
 
 ## Next
 
