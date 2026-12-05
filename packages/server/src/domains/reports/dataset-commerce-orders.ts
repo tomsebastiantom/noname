@@ -77,8 +77,8 @@ export function createCommerceOrdersDataset(source: OrderRowSource | null): Repo
     async rows(orgId, spec: ReportSpec, limit) {
       const rows = await requireSource().rows({
         orgId,
-        from: boundInstant(spec.range.from),
-        to: boundInstant(spec.range.to),
+        from: boundInstant(spec.range.from, COMMERCE_ORDERS_DATASET),
+        to: boundInstant(spec.range.to, COMMERCE_ORDERS_DATASET),
         limit,
       });
       return {

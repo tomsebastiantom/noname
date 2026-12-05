@@ -21,10 +21,18 @@ export interface ExpireRunExportsInput {
   /** The run whose exports are withdrawn. Recorded on `report_exports.workflow_run_id` at creation. */
   workflowRunId: string;
   /**
-   * Why the run is retiring them. Optional at this seam because a caller that does not know must not be forced to
-   * invent a reason; it is forwarded to the audit event, which is the only place the "why" is recorded.
+   * Why the run is retiring them. **Required**: an optional field with a default would let a `run-cancelled` caller file
+   * a `send-skipped` audit fact by omission, and a wrong reason in the audit stream is worse than a missing one. A caller
+   * that genuinely does not know says so with a value that says so.
    */
-  reason?: ReportExpiryReason;
+  reason: ReportExpiryReason;
+  /**
+   * The export the skipped `send` carried — `$.steps.<exportStepId>.exportId` from the run's facts.
+   *
+   * Omitting it withdraws every ready export of the run, which is right when the *run* is cancelled and wrong when one
+   * send is skipped: a second export whose link was already delivered would stop working.
+   */
+  exportId?: string;
 }
 
 export interface ExpireRunExportsOutcome {
@@ -48,8 +56,8 @@ export function createExportExpiryHandler(
     expired: await service.expireRunExports(
       input.orgId,
       input.workflowRunId,
-      // Unspecified is reported as a skip rather than silently dropped: every caller today is the send-skip branch.
-      input.reason ?? "send-skipped",
+      input.reason,
+      ...(input.exportId ? [input.exportId] : []),
     ),
   });
 }

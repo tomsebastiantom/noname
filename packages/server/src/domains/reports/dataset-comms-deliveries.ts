@@ -92,8 +92,8 @@ export function createCommsDeliveriesDataset(source: DeliveryRowSource | null): 
     async rows(orgId, spec, limit) {
       const rows = await requireSource().rows({
         orgId,
-        from: boundInstant(spec.range.from),
-        to: boundInstant(spec.range.to),
+        from: boundInstant(spec.range.from, COMMS_DELIVERIES_DATASET),
+        to: boundInstant(spec.range.to, COMMS_DELIVERIES_DATASET),
         channel: spec.filters.channel ?? null,
         status: spec.filters.status ?? null,
         limit,

@@ -12,6 +12,23 @@ import { reportExportDownloads, reportExports } from "../schema";
 
 type Row = typeof reportExports.$inferSelect;
 
+/**
+ * The predicate that decides which rows a withdrawal may touch.
+ *
+ * Shared by the write and the retry read so the two cannot drift: "this run's live, ready export — or only the one the
+ * skipped send carried". `exportId` narrows it; without it a run with two exports would lose a file whose link was
+ * already delivered.
+ */
+function runExpiryClauses(orgId: string, workflowRunId: string, exportId?: string) {
+  return [
+    eq(reportExports.orgId, orgId),
+    eq(reportExports.workflowRunId, workflowRunId),
+    eq(reportExports.status, "ready"),
+    isNull(reportExports.deletedAt),
+    ...(exportId ? [eq(reportExports.id, exportId)] : []),
+  ];
+}
+
 function map(row: Row): ReportExportDTO {
   return {
     id: row.id,
@@ -103,21 +120,32 @@ export function createPostgresReportExportRepository(db: Database): ReportExport
         .returning();
       return row ? map(row) : null;
     },
-    async expireForRun(orgId, workflowRunId) {
+    async expireForRun(orgId, workflowRunId, exportId) {
       // `status = 'ready'` is in the predicate, not just in the caller: a second skip (or a retried run event) must not
       // resurrect a deleted export, and the operation has to be idempotent without a guard row.
       const rows = await db
         .update(reportExports)
         .set({ status: "expired" })
+        .where(and(...runExpiryClauses(orgId, workflowRunId, exportId)))
+        .returning();
+      return rows.map(map);
+    },
+    async findExpiredForRun(orgId, workflowRunId, exportId) {
+      // The read half of the same predicate, minus `status = 'ready'` and with `expired` instead: this is what a retry
+      // re-emits its audit facts from.
+      const rows = await db
+        .select()
+        .from(reportExports)
         .where(
           and(
             eq(reportExports.orgId, orgId),
             eq(reportExports.workflowRunId, workflowRunId),
-            eq(reportExports.status, "ready"),
+            eq(reportExports.status, "expired"),
             isNull(reportExports.deletedAt),
+            ...(exportId ? [eq(reportExports.id, exportId)] : []),
           ),
         )
-        .returning();
+        .orderBy(desc(reportExports.createdAt));
       return rows.map(map);
     },
     async recordDownload(input) {

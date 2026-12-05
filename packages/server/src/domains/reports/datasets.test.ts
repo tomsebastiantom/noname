@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AudienceMemberRowSource } from "../audiences/read-audience-member-rows";
 import type { OrderRowSource } from "../commerce/read-order-rows";
 import type { DeliveryRowSource } from "../notifications/read-delivery-rows";
+import { MAX_REPORT_ROWS } from "./dataset-sources";
 import {
   createDefaultDatasetRegistry,
   FORMS_SUBMISSIONS_DATASET,
@@ -75,6 +76,15 @@ function memoryRepository(): ReportExportRepository & { rows: ReportExportDTO[] 
       );
       for (const row of expired) row.status = "expired";
       return expired;
+    },
+    async findExpiredForRun(orgId, workflowRunId) {
+      return rows.filter(
+        (row) =>
+          row.orgId === orgId &&
+          row.workflowRunId === workflowRunId &&
+          row.status === "expired" &&
+          row.deletedAt === null,
+      );
     },
     async recordDownload() {},
     async downloads() {
@@ -208,6 +218,25 @@ describe("the dataset registry (RFC-REPORTS-001 §5)", () => {
     }
   });
 
+  it("keeps every cap inside the ceiling the read ports honour", () => {
+    // The read ports take the caller's `limit` as given (the service asks for `cap + 1`), so nothing below them bounds
+    // the page any more. That is deliberate — a hard-coded clamp duplicated the caps and would silently truncate the day
+    // one was raised past it — which makes this assertion the guard: a cap above MAX_REPORT_ROWS means a single export
+    // could materialise a file nobody size-checked.
+    const registry = createDefaultDatasetRegistry(sources(0));
+    for (const dataset of registry.list()) {
+      expect(dataset.maxRows).toBeLessThanOrEqual(MAX_REPORT_ROWS);
+    }
+    expect(
+      Object.fromEntries(registry.list().map((dataset) => [dataset.key, dataset.maxRows])),
+    ).toEqual({
+      "forms.submissions": 10_000,
+      "commerce.orders": 10_000,
+      "audiences.members": MAX_REPORT_ROWS,
+      "comms.deliveries": 10_000,
+    });
+  });
+
   for (const key of [
     FORMS_SUBMISSIONS_DATASET,
     "commerce.orders",
@@ -293,16 +322,20 @@ describe("forms.submissions status filter", () => {
   });
 
   it("refuses instead of shipping a short file when the filter cannot be applied inside the cap", async () => {
-    // A full page (cap + 1) where the filter drops rows: matching rows may exist past the bound, so the file would be
-    // silently incomplete — the exact §6 trap this dataset would otherwise reintroduce one layer above the query.
+    // The 12 000-submission scenario, in the tree so it is reproducible: two `spam` rows exist, one inside the newest
+    // `cap + 1` window and one older. On `5a656f9f` the export contained **1 of 2** matching rows and said nothing
+    // (measured: `1 of 2 matching rows exported (12000 submissions, cap 10001)`); here the filter cannot be completed
+    // inside the bound, so the export refuses rather than shipping a file that looks complete and is not.
+    const TOTAL = 12_000;
     const { service, storage } = serviceWith(
+      // Newest-first, like `formSubmissionsRepository.exportRows` (order by created_at desc, limited).
       dataset(async (_orgId, _formId, limit) =>
-        Array.from({ length: limit }, (_, index) => ({
+        Array.from({ length: TOTAL }, (_, index) => ({
           id: `s-${index}`,
-          createdAt: new Date(),
-          status: index === 0 ? "spam" : "submitted",
-          data: { name: "x" },
-        })),
+          createdAt: new Date(Date.UTC(2026, 10, 24, 0, 0, index % 60, index)),
+          status: index === 5_000 || index === 11_500 ? "spam" : "submitted",
+          data: { name: `row ${index}` },
+        })).slice(0, limit),
       ),
     );
 
@@ -315,5 +348,31 @@ describe("forms.submissions status filter", () => {
       ),
     ).rejects.toMatchObject({ code: "EXPORT_FILTER_INCOMPLETE", httpStatus: 409 });
     expect(storage.files.size).toBe(0);
+  });
+
+  it("tells the operator there is no narrowing axis, instead of advising a range that does not exist", async () => {
+    const { service } = serviceWith(
+      dataset(async (_orgId, _formId, limit) =>
+        Array.from({ length: limit }, (_, index) => ({
+          id: `s-${index}`,
+          createdAt: new Date(),
+          status: "submitted",
+          data: { name: "x" },
+        })),
+      ),
+    );
+
+    // Over the cap with no filter: the 413 must not say "narrow the range" — this dataset has no range.
+    await expect(
+      service.createExport(
+        ORG,
+        "user-1",
+        { dataset: FORMS_SUBMISSIONS_DATASET, filters: { formId: "form-1" } },
+        ANALYST_GRANT,
+      ),
+    ).rejects.toMatchObject({
+      code: "EXPORT_TOO_LARGE",
+      message: expect.stringContaining("no filter that narrows the set"),
+    });
   });
 });

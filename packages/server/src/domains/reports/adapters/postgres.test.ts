@@ -1,3 +1,4 @@
+import { getTableName } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { describe, expect, it } from "vitest";
 import { ConflictError } from "../../../kernel/errors/domain-error";
@@ -104,28 +105,34 @@ describe("stored specs are validated on read", () => {
  */
 describe("createPostgresReportExportRepository.expireForRun", () => {
   function capturedUpdate(rows: unknown[] = []) {
-    const captured: { set?: Record<string, unknown>; where?: unknown } = {};
+    const captured: { set?: Record<string, unknown>; where?: unknown; table?: unknown } = {};
     const db = {
-      update: () => ({
-        set: (values: Record<string, unknown>) => {
-          captured.set = values;
-          return {
-            where: (condition: unknown) => {
-              captured.where = condition;
-              return { returning: () => Promise.resolve(rows) };
-            },
-          };
-        },
-      }),
+      // The table argument is captured, not discarded: an update aimed at the wrong table is exactly the kind of change a
+      // later refactor makes silently, and the fake used to drop it.
+      update: (table: unknown) => {
+        captured.table = table;
+        return {
+          set: (values: Record<string, unknown>) => {
+            captured.set = values;
+            return {
+              where: (condition: unknown) => {
+                captured.where = condition;
+                return { returning: () => Promise.resolve(rows) };
+              },
+            };
+          },
+        };
+      },
     };
     return { captured, repo: createPostgresReportExportRepository(db as never) };
   }
 
-  it("sets only the status, and only for a ready, live export of that run", async () => {
+  it("updates report_exports, sets only the status, and only for a ready, live export of that run", async () => {
     const { captured, repo } = capturedUpdate([existingRow]);
 
     const expired = await repo.expireForRun("org-1", "run-1");
 
+    expect(getTableName(captured.table as never)).toBe("report_exports");
     expect(captured.set).toEqual({ status: "expired" });
     const statement = new PgDialect().sqlToQuery(captured.where as never);
     expect(statement.sql).toBe(
@@ -142,5 +149,61 @@ describe("createPostgresReportExportRepository.expireForRun", () => {
     const { repo } = capturedUpdate([existingRow, { ...existingRow, id: "rep-2" }]);
 
     await expect(repo.expireForRun("org-1", "run-1")).resolves.toHaveLength(2);
+  });
+
+  it("narrows to one export when the skipped send names it", async () => {
+    // A run with two exports: withdrawing both would break the link of the one whose email was actually delivered.
+    const { captured, repo } = capturedUpdate([existingRow]);
+
+    await repo.expireForRun("org-1", "run-1", "rep-1");
+
+    const statement = new PgDialect().sqlToQuery(captured.where as never);
+    expect(statement.sql).toContain('"report_exports"."id" = $4');
+    expect(statement.params).toEqual(["org-1", "run-1", "ready", "rep-1"]);
+  });
+});
+
+describe("createPostgresReportExportRepository.findExpiredForRun", () => {
+  function capturedSelect(rows: unknown[] = []) {
+    const captured: { where?: unknown; table?: unknown } = {};
+    const db = {
+      select: () => ({
+        from: (table: unknown) => {
+          captured.table = table;
+          return {
+            where: (condition: unknown) => {
+              captured.where = condition;
+              return { orderBy: () => Promise.resolve(rows) };
+            },
+          };
+        },
+      }),
+    };
+    return { captured, repo: createPostgresReportExportRepository(db as never) };
+  }
+
+  it("reads this run's withdrawn, live exports — the retry's source of facts", async () => {
+    const { captured, repo } = capturedSelect([existingRow]);
+
+    await repo.findExpiredForRun("org-1", "run-1");
+
+    expect(getTableName(captured.table as never)).toBe("report_exports");
+    const statement = new PgDialect().sqlToQuery(captured.where as never);
+    expect(statement.sql).toBe(
+      '("report_exports"."org_id" = $1 and "report_exports"."workflow_run_id" = $2 and ' +
+        '"report_exports"."status" = $3 and "report_exports"."deleted_at" is null)',
+    );
+    // `expired`, not `ready`: this is the read half of the same predicate.
+    expect(statement.params).toEqual(["org-1", "run-1", "expired"]);
+  });
+
+  it("narrows to one export when the retry is about a single one", async () => {
+    const { captured, repo } = capturedSelect([existingRow]);
+
+    await repo.findExpiredForRun("org-1", "run-1", "rep-1");
+
+    const statement = new PgDialect().sqlToQuery(captured.where as never);
+    expect(statement.sql).toContain('"report_exports"."id" = $4');
+    expect(statement.params).toEqual(["org-1", "run-1", "expired", "rep-1"]);
   });
 });

@@ -1,4 +1,9 @@
-import { describe, expect, it } from "vitest";
+import type { PermissionKey } from "@noname/auth";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("../../platform/swallowed", () => ({ noteSwallowed: vi.fn() }));
+
+import { noteSwallowed } from "../../platform/swallowed";
 import { createExportExpiryHandler } from "./export-expiry";
 import type {
   NewReportExport,
@@ -8,7 +13,8 @@ import type {
 } from "./ports";
 import { createReportsService } from "./service";
 
-const PERMS = ["content:draft_write"] as ReportDataset["permission"][];
+/** Typed, not cast: the excluded-from-typecheck suite had been hiding a bad annotation behind `as`. */
+const PERMS: readonly PermissionKey[] = ["content:draft_write"];
 
 import { createMemoryObjectStorage } from "./storage";
 
@@ -49,17 +55,28 @@ function memoryRepository(): ReportExportRepository & { rows: ReportExportDTO[] 
       row.deletedAt = new Date();
       return row;
     },
-    async expireForRun(orgId, workflowRunId) {
+    async expireForRun(orgId, workflowRunId, exportId) {
       // The same predicate the Postgres adapter uses, so the in-memory case cannot be more permissive than the real one.
       const expired = rows.filter(
         (row) =>
           row.orgId === orgId &&
           row.workflowRunId === workflowRunId &&
           row.status === "ready" &&
-          row.deletedAt === null,
+          row.deletedAt === null &&
+          (!exportId || row.id === exportId),
       );
       for (const row of expired) row.status = "expired";
       return expired;
+    },
+    async findExpiredForRun(orgId, workflowRunId, exportId) {
+      return rows.filter(
+        (row) =>
+          row.orgId === orgId &&
+          row.workflowRunId === workflowRunId &&
+          row.status === "expired" &&
+          row.deletedAt === null &&
+          (!exportId || row.id === exportId),
+      );
     },
     async recordDownload(input) {
       downloads.push({ exportId: input.exportId, ipHash: input.ipHash });
@@ -75,7 +92,7 @@ function dataset(overrides: Partial<ReportDataset> = {}): ReportDataset {
   return {
     key: "test.rows",
     title: "Test rows",
-    permission: "content:draft_write" as ReportDataset["permission"],
+    permission: "content:draft_write",
     pii: "none",
     maxRows: 2,
     async resolve() {
@@ -180,6 +197,29 @@ describe("reports service (RFC-REPORTS-001)", () => {
         "content:draft_write",
       ]),
     ).resolves.toMatchObject({ createdBy: "workflow" });
+  });
+
+  it("PINNED LIMITATION: a workflow run's kernel-only list can never satisfy a vertical-keyed dataset", async () => {
+    // `commerce.orders` requires `commerce:orders_view` (RFC §5) and a run records only kernel permissions
+    // (`workflow_runs.actor_permissions` is `PermissionKey[]`, `WorkflowExportDeps.actorPermissions` is kernel-only). So a
+    // workflow export of that dataset fails closed at run time — correct, and recorded as wiring point 5 (L4 must widen
+    // the seam to `ExportGrant` and record the run's vertical keys). This case exists so the limitation is pinned by a
+    // test rather than implied by a comment: if someone widens the seam, this test fails and the ledger note gets fixed.
+    const { service } = serviceWith(dataset({ maxRows: 10, permission: "commerce:orders_view" }));
+
+    await expect(
+      service.createExport(
+        ORG,
+        "workflow",
+        { dataset: "test.rows", filters: {} },
+        // Every kernel permission the run could plausibly hold.
+        ["content:draft_write", "analytics:view", "tenant:manage"],
+      ),
+    ).rejects.toMatchObject({
+      code: "FORBIDDEN",
+      httpStatus: 403,
+      message: expect.stringContaining("commerce:orders_view"),
+    });
   });
 
   it("refuses to mint a link without the dataset permission", async () => {
@@ -448,14 +488,18 @@ describe("gate-skip expiry shortening (REPORT-001 §8 rule 3)", () => {
     expect(events).toEqual([
       {
         orgId: ORG,
-        action: "reports.export.expired",
+        // RFC §10's own name for this act: a gate-skip withdrawal *is* a revocation. `reports.export.expired` would have
+        // put a name in the audit stream that the RFC does not list.
+        action: "reports.export.revoked",
         actorType: "service",
-        subjectType: "report_export",
+        subjectType: "report.export",
         subjectId: created.row.id,
         // The `reason` argument is what makes the record usable: "withdrawn at 23:10 because the send was skipped" is
         // answerable from the audit stream, and was not answerable from the row.
         reason: "run-cancelled",
         occurredAt: expect.any(Date),
+        // One fact per export, no matter how often it is re-emitted (see the retry case below).
+        idempotencyKey: `reports.export.revoked:${created.row.id}`,
       },
     ]);
   });
@@ -467,6 +511,74 @@ describe("gate-skip expiry shortening (REPORT-001 §8 rule 3)", () => {
     });
     expect(await harness.service.expireRunExports(ORG, "run-none", "send-skipped")).toBe(0);
     expect(events).toEqual([]);
+  });
+
+  it("does not report a failure when the audit sink throws — the withdrawal already committed", async () => {
+    // The status write is not transactional with the audit stream, so a throwing sink must not turn a successful
+    // withdrawal into a failed step: the retry would then find no `ready` rows and the record would be lost for good.
+    // The failure is counted (`noteSwallowed`), and the fact is re-emitted on the next call.
+    const audit = vi.fn(async () => {
+      throw new Error("evidence store down");
+    });
+    const harness = serviceWith(dataset({ maxRows: 10 }), memoryRepository(), audit);
+    const created = await createFor(harness.service, "run-1");
+
+    await expect(harness.service.expireRunExports(ORG, "run-1", "send-skipped")).resolves.toBe(1);
+    expect(audit).toHaveBeenCalledTimes(1);
+    expect(noteSwallowed).toHaveBeenCalledWith(
+      "reports.expiry.audit-write",
+      expect.objectContaining({ fact: expect.objectContaining({ subjectId: created.row.id }) }),
+    );
+    // The withdrawal stands.
+    expect((await harness.service.listExports(ORG)).map((row) => row.status)).toEqual(["expired"]);
+  });
+
+  it("re-emits the facts on a retry, so a partial audit loop cannot lose a revocation", async () => {
+    let failures = 1;
+    const seen: string[] = [];
+    const audit = vi.fn(async (event: { idempotencyKey: string }) => {
+      if (failures > 0) {
+        failures -= 1;
+        throw new Error("first write failed");
+      }
+      seen.push(event.idempotencyKey);
+    });
+    const harness = serviceWith(dataset({ maxRows: 10 }), memoryRepository(), audit);
+    const created = await createFor(harness.service, "run-1");
+
+    // First call: swallowed, nothing recorded at the sink.
+    await expect(harness.service.expireRunExports(ORG, "run-1", "send-skipped")).resolves.toBe(1);
+    expect(seen).toEqual([]);
+
+    // Retry: no `ready` rows are left, but the fact is re-emitted from the already-withdrawn set — same idempotency key,
+    // so the sink records it exactly once.
+    await expect(harness.service.expireRunExports(ORG, "run-1", "send-skipped")).resolves.toBe(0);
+    expect(seen).toEqual([`reports.export.revoked:${created.row.id}`]);
+  });
+
+  it("notes the absence of an audit sink instead of discarding the fact silently", async () => {
+    const harness = serviceWith(dataset({ maxRows: 10 }), memoryRepository(), undefined);
+    const created = await createFor(harness.service, "run-1");
+
+    await expect(harness.service.expireRunExports(ORG, "run-1", "send-skipped")).resolves.toBe(1);
+
+    expect(noteSwallowed).toHaveBeenCalledWith(
+      "reports.expiry.audit",
+      expect.objectContaining({ subjectId: created.row.id, reason: "send-skipped" }),
+    );
+  });
+
+  it("narrows the withdrawal to one export when the skipped send names it", async () => {
+    // A run with two export steps: withdrawing both would break the link of the one whose email was actually delivered.
+    const { service } = serviceWith(dataset({ maxRows: 10 }), memoryRepository());
+    const first = await createFor(service, "run-1", "export-1");
+    const second = await createFor(service, "run-1", "export-2");
+
+    expect(await service.expireRunExports(ORG, "run-1", "send-skipped", first.row.id)).toBe(1);
+
+    const byId = new Map((await service.listExports(ORG)).map((row) => [row.id, row.status]));
+    expect(byId.get(first.row.id)).toBe("expired");
+    expect(byId.get(second.row.id)).toBe("ready");
   });
 
   it("exposes the rule as a handler the runner can call from its skip branch", async () => {

@@ -41,6 +41,12 @@ export function createFormsSubmissionsDataset(source: SubmissionRowSource): Repo
     permission: PERMISSIONS.CONTENT_DRAFT_WRITE,
     pii: "high",
     maxRows: FORMS_MAX_ROWS,
+    // Unlike the other datasets, there is no narrowing axis here yet: no range, and the status filter cannot be pushed
+    // into the source query until forms' repository takes one. Saying "narrow the range or add a filter" to this operator
+    // would be advice the dataset cannot follow.
+    capHint:
+      "this dataset has no filter that narrows the set yet, so the only routes are the form's own submissions export " +
+      "or a raised cap (a composition change)",
     async resolve(orgId, filters) {
       const reader = readClosedFilters(FORMS_SUBMISSIONS_DATASET, ["formId", "status"], filters);
       const formId = reader.text("formId");
@@ -70,7 +76,8 @@ export function createFormsSubmissionsDataset(source: SubmissionRowSource): Repo
       if (status && all.length >= limit && rows.length < all.length) {
         throw new DomainError(
           `The ${status} filter cannot be applied within the ${FORMS_MAX_ROWS} row cap: this form has more submissions ` +
-            "than the cap, so rows beyond it cannot be filtered. Export the form without the status filter.",
+            "than the cap, so rows beyond it cannot be filtered. This dataset has no filter that narrows the set yet — " +
+            "export the form from its own submissions page, or have the cap raised (a composition change).",
           "EXPORT_FILTER_INCOMPLETE",
           409,
           { dataset: FORMS_SUBMISSIONS_DATASET, status, maxRows: FORMS_MAX_ROWS },

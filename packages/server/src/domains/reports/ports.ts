@@ -37,21 +37,29 @@ export const REPORT_EXPIRY_REASONS = ["send-skipped", "run-cancelled"] as const;
 export type ReportExpiryReason = (typeof REPORT_EXPIRY_REASONS)[number];
 
 /**
- * One fact this domain can put in the tenant audit stream (RFC §10): an export was withdrawn, when, and why.
+ * One fact this domain can put in the tenant audit stream: an export was withdrawn, when, and why.
  *
- * The shape mirrors `EvidenceAuditInput` so composition wires `(input) => evidence.service.audit(input)` in one line.
- * The rest of §10's events (created/completed/downloaded/revoked/deleted) are still unbuilt — recorded in the ledger.
- * Optional on the service: with no audit port the withdrawal still happens, it is only the "when and why" that has
- * nowhere to land, which is why C2 is PARTIAL until composition wires this.
+ * The shape mirrors `EvidenceAuditInput` so composition wires `(input) => evidence.service.audit(input)` in one line. The
+ * action reuses **RFC §10's own name** for this act (`reports.export.revoked` — the RFC's list is
+ * created/completed/downloaded/revoked/deleted, and a gate-skip withdrawal *is* a revocation); inventing
+ * `reports.export.expired` would have left the audit stream speaking a vocabulary the RFC does not. `subjectType` is
+ * dotted, like the stream's other subjects (`commerce.order`, `platform.release.…`).
+ *
+ * `idempotencyKey` is not optional: the sink de-duplicates on it, which is what makes a retry after a partial audit loop
+ * safe (see `ReportsService.expireRunExports`).
+ *
+ * §10's other events remain unbuilt — recorded in the ledger.
  */
 export interface ReportExpiryAuditInput {
   orgId: string;
-  action: "reports.export.expired";
+  action: "reports.export.revoked";
   actorType: "service";
-  subjectType: "report_export";
+  subjectType: "report.export";
   subjectId: string;
   reason: ReportExpiryReason;
   occurredAt: Date;
+  /** `reports.export.revoked:{exportId}` — one revocation fact per export, no matter how often it is re-emitted. */
+  idempotencyKey: string;
 }
 
 export type ReportExpiryAudit = (input: ReportExpiryAuditInput) => Promise<void>;
@@ -98,11 +106,26 @@ export interface ReportExportRepository {
   /** Soft-delete the row and (by the caller) remove the object. */
   markDeleted(orgId: string, id: string): Promise<ReportExportDTO | null>;
   /**
-   * Withdraw every still-downloadable export a run produced **without** deleting it (RFC-REPORTS-001 §8 rule 3, §14.5):
-   * the row and the object stay for the audit trail, `status` becomes `expired` and the download path refuses it.
-   * Returns the rows it changed so a caller can report how many were affected.
+   * Withdraw a run's still-downloadable export(s) **without** deleting them (RFC-REPORTS-001 §8 rule 3, §14.5):
+   * the row and the object stay, `status` becomes `expired` and the download path refuses it.
+   *
+   * `exportId` narrows the withdrawal to the one file a skipped send was going to carry. Without it every ready export
+   * of the run is withdrawn — right for "the run was cancelled", wrong for "this one send was skipped", which would break
+   * a link that was already delivered. The seam therefore passes the id the send referenced (see `export-expiry.ts`).
    */
-  expireForRun(orgId: string, workflowRunId: string): Promise<ReportExportDTO[]>;
+  expireForRun(orgId: string, workflowRunId: string, exportId?: string): Promise<ReportExportDTO[]>;
+  /**
+   * The exports of a run that are already withdrawn.
+   *
+   * Exists for the retry case: if the audit emission failed half-way, the next call finds nothing left to withdraw and
+   * would otherwise never record the facts it missed. Re-emitting them is safe because the audit sink de-duplicates on
+   * the fact's `idempotencyKey`.
+   */
+  findExpiredForRun(
+    orgId: string,
+    workflowRunId: string,
+    exportId?: string,
+  ): Promise<ReportExportDTO[]>;
   recordDownload(input: {
     orgId: string;
     exportId: string;
@@ -143,6 +166,14 @@ export interface ReportDataset {
    */
   pii: "none" | "low" | "medium" | "high";
   maxRows: number;
+  /**
+   * What an operator can do about the cap, when the dataset has no narrowing axis of its own.
+   *
+   * The service's 413 says "narrow the window or the filters", and for most datasets that is true. `forms.submissions`
+   * has neither a range nor a working filter (its `status` filter cannot be pushed into the query yet), so a generic
+   * message would advise something the dataset cannot do. When set, this sentence is appended to the 413 and 409 text.
+   */
+  capHint?: string;
   /** Validates and resolves the request into a stored spec, or throws ValidationError. */
   resolve(orgId: string, filters: Record<string, unknown> | undefined): Promise<ReportSpec>;
   /** Header row plus body rows, already stringified; `limit + 1` is used to detect overflow. */
@@ -187,17 +218,19 @@ export interface ReportsService {
     authority: ExportAuthority,
   ): Promise<{ url: string; expiresAt: Date }>;
   /**
-   * Withdraw every export a workflow run created, without deleting it (REPORTS-001 §8 rule 3).
+   * Withdraw a run's export(s), without deleting them (REPORTS-001 §8 rule 3).
    *
    * Called when the gate skips the `send` that was going to carry the link: the file must not sit downloadable for the
-   * rest of its 30-day TTL. Idempotent — a second call finds nothing `ready` and returns `0`. The `reason` is not
-   * decoration: it is the only record of *why* the life was shortened, so it goes to the audit stream (the row's status
-   * says "withdrawn", not who withdrew it or because of what).
+   * rest of its 30-day TTL. Idempotent — a second call finds nothing `ready` and returns `0`. `exportId` narrows the
+   * withdrawal to the file that send referenced; omitting it withdraws every ready export of the run (the run-cancelled
+   * case). The `reason` is not decoration: it is the only record of *why* the life was shortened, so it goes to the
+   * audit stream (the row's status says "withdrawn", not who withdrew it or because of what).
    */
   expireRunExports(
     orgId: string,
     workflowRunId: string,
     reason: ReportExpiryReason,
+    exportId?: string,
   ): Promise<number>;
   /** Resolve a signed token and open the file. Throws 410 for a revoked or expired row. */
   openDownload(

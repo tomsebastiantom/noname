@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { hasPermission, isPermissionKey, type PermissionName } from "@noname/auth";
 import { DomainError, NotFoundError } from "../../kernel/errors/domain-error";
+import { noteSwallowed } from "../../platform/swallowed";
 import { csvDocument } from "../../platform/utils/csv";
 import type {
   DatasetRegistry,
@@ -9,6 +10,7 @@ import type {
   ObjectStorage,
   ReportDataset,
   ReportExpiryAudit,
+  ReportExpiryAuditInput,
   ReportExportDTO,
   ReportExportRepository,
   ReportsService,
@@ -76,11 +78,15 @@ export function createReportsService(deps: ReportsServiceDeps): ReportsService {
       // One extra row tells "exactly the cap" apart from "over it" (REPORTS-001 §6).
       const { headers, rows } = await dataset.rows(orgId, spec, dataset.maxRows + 1);
       if (rows.length > dataset.maxRows) {
+        // The advice has to be true for *this* dataset: most have a range or a filter that narrows the set, and
+        // `forms.submissions` has neither yet, so it supplies its own sentence instead of being told to do the
+        // impossible (`capHint`).
+        const advice = dataset.capHint ?? "narrow the range or add a filter, then export again";
         throw new DomainError(
-          `Export exceeds the ${dataset.maxRows} row cap; narrow the range or add a filter.`,
+          `Export exceeds the ${dataset.maxRows} row cap for ${dataset.key}: ${advice}.`,
           "EXPORT_TOO_LARGE",
           413,
-          { maxRows: dataset.maxRows },
+          { maxRows: dataset.maxRows, dataset: dataset.key },
         );
       }
 
@@ -133,26 +139,48 @@ export function createReportsService(deps: ReportsServiceDeps): ReportsService {
       return { url: `/api/reports/download/${token}`, expiresAt };
     },
 
-    async expireRunExports(orgId, workflowRunId, reason) {
+    async expireRunExports(orgId, workflowRunId, reason, exportId) {
       if (!workflowRunId) return 0;
-      const expired = await deps.repository.expireForRun(orgId, workflowRunId);
-      if (expired.length === 0) return 0;
+      const changed = await deps.repository.expireForRun(orgId, workflowRunId, exportId);
+      // The facts are emitted for the run's withdrawn exports, not only for the rows this call changed: if the audit
+      // loop failed half-way, the retry finds nothing left to withdraw and would otherwise drop the remaining facts for
+      // good. Re-emitting is safe — every fact carries `reports.export.revoked:{id}`, which the sink de-duplicates.
+      const facts =
+        changed.length > 0
+          ? changed
+          : await deps.repository.findExpiredForRun(orgId, workflowRunId, exportId);
+      if (facts.length === 0) return 0;
       // The row says "withdrawn"; it cannot say when or why without a column this slice may not add (wave 1 has one
       // migration lane and it is not this one), so the fact goes to the tenant audit stream instead — the record §10 asks
-      // for, per affected export. With no audit port the withdrawal still stands and the gap is stated, not hidden.
+      // for, per affected export.
       const occurredAt = now();
-      for (const row of expired) {
-        await deps.audit?.({
+      for (const row of facts) {
+        const fact: ReportExpiryAuditInput = {
           orgId,
-          action: "reports.export.expired",
+          action: "reports.export.revoked",
           actorType: "service",
-          subjectType: "report_export",
+          subjectType: "report.export",
           subjectId: row.id,
           reason,
           occurredAt,
-        });
+          idempotencyKey: `reports.export.revoked:${row.id}`,
+        };
+        // Best-effort on purpose, and it is the one place in this domain where that is right: the withdrawal is already
+        // committed, so throwing here would report a failure that did not happen — and a retry would find no `ready`
+        // rows, losing the record for good. The fact is re-emitted on the next call (idempotent key) and the failure is
+        // counted, not discarded. The alternative the ledger records: make the port mandatory in production and fail
+        // boot without it (RFC §7.1's R2 precedent).
+        try {
+          if (!deps.audit) {
+            noteSwallowed("reports.expiry.audit", fact);
+            continue;
+          }
+          await deps.audit(fact);
+        } catch (cause) {
+          noteSwallowed("reports.expiry.audit-write", { fact, cause });
+        }
       }
-      return expired.length;
+      return changed.length;
     },
 
     async openDownload(token, ipHash) {

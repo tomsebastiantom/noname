@@ -101,12 +101,15 @@ export function readClosedFilters(
 /**
  * Parse an ISO 8601 date or date-time **without** handing the string to `Date`.
  *
+ * Exported because it is the domain's one instant parser: a stored range re-read at export time must mean exactly what
+ * the request meant, and a second implementation (even `new Date(value)`) is where the two readings drift.
+ *
  * Three reasons it is parsed by hand: an offset-less date-time would otherwise be read in the process's zone; a
  * space-separated date-time (`2026-11-24 02:00`) is accepted by V8 but is not ISO 8601 and is not accepted here; and a
  * component overflow (`2026-02-31`, `25:00`) is normalised by `Date` instead of rejected, which would silently move an
  * export window.
  */
-function parseInstant(value: string): Date | null {
+export function parseInstant(value: string): Date | null {
   const dateOnly = DATE_ONLY.exec(value);
   if (dateOnly) {
     return buildInstant(
@@ -137,7 +140,12 @@ function parseInstant(value: string): Date | null {
   );
 }
 
-/** `+05:30` → 330, `-05:00` → -300. A malformed offset is a rejected filter, not a silent UTC. */
+/**
+ * `+05:30` → 330, `-05:00` → -300. A malformed or impossible offset is a rejected filter, not a silent UTC.
+ *
+ * The bound is ISO 8601's own: no real zone is further than ±14:00 from UTC, so `+15:00` (or `+99:00`, which the hour
+ * field would happily accept) is a typo that would move an export window by a day, not a zone anyone lives in.
+ */
 function parseOffset(offset: string): number | null {
   const match = /^([+-])(\d{2}):(\d{2})$/.exec(offset);
   if (!match) return null;
@@ -145,6 +153,7 @@ function parseOffset(offset: string): number | null {
   const minutes = Number(match[3]);
   if (minutes > 59) return null;
   const total = hours * 60 + minutes;
+  if (total > 14 * 60) return null;
   return match[1] === "-" ? -total : total;
 }
 

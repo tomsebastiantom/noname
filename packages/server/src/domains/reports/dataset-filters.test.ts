@@ -63,6 +63,22 @@ describe("closed dataset filters", () => {
     expect(() => impossible.instant("from")).toThrow(/ISO 8601 date/);
   });
 
+  it("refuses an offset no zone could have", () => {
+    // ISO 8601 offsets stop at ±14:00. `+15:00` (and `+99:00`, which the hour field would accept) is a typo that would
+    // silently move an export window — by an hour in the first case, by days in the second.
+    for (const offset of ["+15:00", "-15:00", "+23:00", "+99:00"]) {
+      const reader = readClosedFilters("commerce.orders", ["from"], {
+        from: `2026-11-24T02:00:00${offset}`,
+      });
+      expect(() => reader.instant("from"), offset).toThrow(/ISO 8601 date/);
+    }
+    // The real extremes still parse.
+    const kiritimati = readClosedFilters("commerce.orders", ["from"], {
+      from: "2026-11-24T02:00:00+14:00",
+    });
+    expect(kiritimati.instant("from")?.toISOString()).toBe("2026-11-23T12:00:00.000Z");
+  });
+
   it("reads an offset-less date-time as UTC, whatever the process's zone is", () => {
     // The bug this pins: `new Date("2026-11-24T02:00:00")` parses in the *process's* zone, so one request names a
     // different window on a UTC container and on a developer's laptop — and the stored spec records that answer.

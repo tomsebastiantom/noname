@@ -134,9 +134,10 @@ function integer(value: unknown): number | null {
 export function createPostgresOrderRowSource(db: Database): OrderRowSource {
   return {
     async rows({ orgId, from, to, limit }) {
-      // The bound is the dataset cap (the caller asks for cap + 1), never a page size: the same correction the CSV slice
-      // needed when the repository's 200-row page cap was silently exported as the whole file.
-      const bounded = Math.min(Math.max(limit, 1), 25_001);
+      // The bound is the caller's: the export service asks for the dataset cap + 1, which is what distinguishes "exactly
+      // the cap" from "over it". A clamp here would duplicate that number and, on the day a cap is raised above it,
+      // silently return fewer rows than the caller asked for — the truncation the cap is meant to make impossible.
+      const bounded = Math.max(Math.floor(limit), 0);
       const window = [
         eq(evidenceRecords.orgId, orgId),
         eq(evidenceRecords.type, ORDER_CREATED_TYPE),

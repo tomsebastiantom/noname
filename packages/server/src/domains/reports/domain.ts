@@ -3,7 +3,12 @@ import type { OrderRowSource } from "../commerce/read-order-rows";
 import type { DeliveryRowSource } from "../notifications/read-delivery-rows";
 import { createDefaultDatasetRegistry, type SubmissionRowSource } from "./datasets";
 import { createReportsRoutes } from "./http/routes";
-import type { ObjectStorage, ReportExportRepository, ReportsService } from "./ports";
+import type {
+  ObjectStorage,
+  ReportExpiryAudit,
+  ReportExportRepository,
+  ReportsService,
+} from "./ports";
 import { createReportsService } from "./service";
 
 export interface ReportsDomainDeps {
@@ -19,6 +24,16 @@ export interface ReportsDomainDeps {
   orders?: OrderRowSource | null;
   audienceMembers?: AudienceMemberRowSource | null;
   deliveries?: DeliveryRowSource | null;
+  /**
+   * The tenant audit stream (RFC §10). Forwarded to the service, where a withdrawal's when-and-why is written.
+   *
+   * Optional because composition wires it (the port is shaped like `EvidenceAuditInput`, so the change is one line), and
+   * an absent sink does not stop the withdrawal — it is *noted* per unrecorded fact rather than swallowed
+   * (`service.ts`). The intended end state, once the gate-skip seam is actually enabled, is a boot failure when this is
+   * missing: that is the same fail-closed shape `createReportsObjectStorage` uses for R2 in production, and it belongs at
+   * the moment the dependency becomes real rather than before.
+   */
+  audit?: ReportExpiryAudit;
   now?: () => Date;
 }
 
@@ -42,6 +57,10 @@ export function createReportsDomain(deps: ReportsDomainDeps) {
     repository,
     storage,
     registry,
+    // Conditional spread, so the key is absent rather than `undefined` and the service's own absence policy is the only
+    // thing that decides what happens (a type-level `undefined` would not change behaviour, but it would hide which
+    // branch composition actually took from anyone reading the object).
+    ...(deps.audit ? { audit: deps.audit } : {}),
     ...(deps.now ? { now: deps.now } : {}),
   });
   const routes = createReportsRoutes(service);

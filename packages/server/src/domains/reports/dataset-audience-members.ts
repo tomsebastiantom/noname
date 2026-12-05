@@ -6,7 +6,7 @@ import type {
   AudienceMemberState,
 } from "../audiences/read-audience-member-rows";
 import { readClosedFilters, resolveRange } from "./dataset-filters";
-import { boundInstant, requiredSource } from "./dataset-sources";
+import { boundInstant, MAX_REPORT_ROWS, requiredSource } from "./dataset-sources";
 import { EXPORT_TIMEZONE, formatInstant, formatOptionalInstant } from "./instant";
 import type { ReportDataset } from "./ports";
 
@@ -33,7 +33,7 @@ export const AUDIENCE_MEMBERS_DATASET = "audiences.members";
  * deliveries) the bound is lower, because narrowing there really does work. This bound still keeps the in-memory file
  * (`service.ts` materialises the CSV) at a few MB until §12's queued path exists.
  */
-const MAX_ROWS = 25_000;
+const MAX_ROWS = MAX_REPORT_ROWS;
 
 const COLUMNS = [
   "user_id",
@@ -104,8 +104,8 @@ export function createAudienceMembersDataset(
         // Activity is evaluated against one instant for the whole page, so a row cannot be "active" in the query and
         // expired by the time the next row is read.
         asOf: now(),
-        from: boundInstant(spec.range.from),
-        to: boundInstant(spec.range.to),
+        from: boundInstant(spec.range.from, AUDIENCE_MEMBERS_DATASET),
+        to: boundInstant(spec.range.to, AUDIENCE_MEMBERS_DATASET),
         limit,
       });
       return {

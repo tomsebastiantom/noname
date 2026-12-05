@@ -75,8 +75,9 @@ export function createPostgresAudienceMemberRowSource(db: Database): AudienceMem
     },
 
     async rows({ orgId, audienceKey, state, asOf, from, to, limit }) {
-      // Bounded by the dataset cap (the caller asks for cap + 1), never by a page size.
-      const bounded = Math.min(Math.max(limit, 1), 25_001);
+      // The bound is the caller's (the export service asks for the dataset cap + 1). A clamp here would duplicate the
+      // cap and silently truncate once the cap were raised past it.
+      const bounded = Math.max(Math.floor(limit), 0);
       const where = [
         eq(audienceAssignments.orgId, orgId),
         eq(audienceAssignments.audienceKey, audienceKey),
