@@ -1,13 +1,14 @@
 import { randomUUID } from "node:crypto";
 import type { Hono } from "hono";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
 import type { TenantSettingsService } from "../../../kernel/documents/ports";
 import { error, ok } from "../../../kernel/http/respond";
+import { logLine } from "../../../platform/logger";
 import { parseBody } from "../../../platform/parse-body";
-import { noteSwallowed } from "../../../platform/swallowed";
 import type { CapabilityCallAudit } from "../audit";
 import type { CapabilityIdempotencyStore } from "../idempotency";
-import { invokeCapability } from "../invoke";
+import { invokeCapability, type OrgMembership } from "../invoke";
 import type { CapabilityRegistry } from "../registry";
 
 const capabilityRequestSchema = z.object({ input: z.unknown().optional() });
@@ -20,6 +21,8 @@ export interface CapabilityRouteOptions {
    * audited at this layer (the domains' own audit writes are unchanged).
    */
   audit?: CapabilityCallAudit;
+  /** Overrides the org-membership check; tests inject a stub so no IdP is needed. */
+  membership?: OrgMembership;
 }
 
 /**
@@ -36,23 +39,23 @@ export function registerCapabilityRoutes(
   idempotency?: CapabilityIdempotencyStore,
   options: CapabilityRouteOptions = {},
 ): void {
+  // A production deployment that forgot the sink should be visible at boot, not silently unaudited.
+  if (!options.audit && process.env.NODE_ENV === "production") {
+    logLine("warn", "capabilities.audit.missing", {
+      detail:
+        "no capability audit sink is wired; capability calls are not recorded in the evidence chain",
+      surface: "http",
+    });
+  }
   routes.post("/:capability", async (c) => {
     const capabilityName = c.req.param("capability").trim().toLowerCase();
-    // Resolve before parsing: an unknown capability is a 404 even when its body is malformed.
-    let known = false;
-    try {
-      known = registry.definition(capabilityName) !== undefined;
-    } catch (cause) {
-      noteSwallowed("capabilities.routes#3", cause);
-      return error(c, "Invalid capability", 400);
-    }
-    if (!known) return error(c, "Capability not found", 404);
-
     const body = parseBody(
       capabilityRequestSchema.safeParse(await c.req.json()),
       "capability request",
     );
     const requestId = c.req.header("x-request-id")?.trim() || randomUUID();
+    // A command must carry the header: passing the request id as a fallback made `invoke`'s
+    // "required" branch unreachable and let a client without a key double-execute a command.
     const providedKey = c.req.header("Idempotency-Key")?.trim();
 
     const result = await invokeCapability(
@@ -62,8 +65,7 @@ export function registerCapabilityRoutes(
         name: capabilityName,
         input: body.input,
         requestId,
-        // Queries do not replay from the command store; the request id keeps tracing uniform.
-        idempotencyKey: providedKey || requestId,
+        ...(providedKey ? { idempotencyKey: providedKey } : {}),
         surface: "http",
       },
       {
@@ -71,9 +73,13 @@ export function registerCapabilityRoutes(
         idempotency,
         isExtensionInstalled: options.isExtensionInstalled,
         audit: options.audit,
+        membership: options.membership,
       },
     );
-    if (!result.ok) return result.denial;
+    if (!result.ok) {
+      const { status, message, code } = result.denial;
+      return error(c, message, status as ContentfulStatusCode, code);
+    }
     return ok(c, result.result);
   });
 }

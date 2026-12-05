@@ -128,16 +128,18 @@ type AppOptions = {
   audit?: (event: CapabilityCallAuditEvent) => void;
   idempotency?: CapabilityIdempotencyStore;
   registry?: CapabilityRegistry;
+  membership?: (orgId: string, actorId: string) => Promise<boolean>;
 };
 
 /**
  * The app under test mirrors the composition root: the request-id middleware, the edge identity
- * context (`orgId` from the host-resolved header, `userId` from the signed header), and both
- * transports mounted on the same registry.
+ * context (`orgId` from the host-resolved header, `userId` from the signed header — which the edge
+ * signs empty on a public route), and both transports mounted on the same registry.
  */
 function createApp(options: AppOptions = {}) {
   const seen = options.seen ?? [];
   const registry = options.registry ?? createRegistry(seen);
+  const membership = options.membership ?? (async () => true);
   const app = new Hono();
   app.onError((_error, c) => c.json({ error: "failed" }, 500));
   app.use("*", requestIdMiddleware);
@@ -153,6 +155,7 @@ function createApp(options: AppOptions = {}) {
       tenantSettings: { get: async () => ({ publishableKey: "public-key" }) } as never,
       idempotency: options.idempotency ?? createFakeIdempotency(),
       isExtensionInstalled: async () => true,
+      membership,
       ...(options.audit ? { audit: options.audit } : {}),
     }),
   );
@@ -167,6 +170,7 @@ function createApp(options: AppOptions = {}) {
         options.idempotency ?? createFakeIdempotency(),
         {
           isExtensionInstalled: async () => true,
+          membership,
           ...(options.audit ? { audit: options.audit } : {}),
         },
       );
@@ -220,15 +224,17 @@ describe("MCP transport", () => {
     });
   });
 
-  it("answers an unknown requested revision with the pinned one", async () => {
+  it("answers an unknown requested revision with the one it implements", async () => {
     const app = createApp();
-    const response = await rpc(app, {
-      jsonrpc: "2.0",
-      id: 1,
-      method: "initialize",
-      params: { protocolVersion: "2024-11-05" },
-    });
-    expect((await json(response)).result).toMatchObject({ protocolVersion: "2025-06-18" });
+    for (const requested of ["2024-11-05", "2025-03-26", "2025-11-25"]) {
+      const response = await rpc(app, {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: { protocolVersion: requested },
+      });
+      expect((await json(response)).result).toMatchObject({ protocolVersion: "2025-06-18" });
+    }
   });
 
   it("lists the registry's capabilities, schemas included, and nothing else", async () => {
@@ -272,6 +278,21 @@ describe("MCP transport", () => {
     expect(foreign.status).toBe(403);
     expect(await json(foreign)).toMatchObject({ error: { code: -32002 } });
 
+    // The origin is compared in full: the same host on a different scheme is a different origin.
+    const scheme = await rpc(
+      app,
+      { jsonrpc: "2.0", id: 1, method: "ping" },
+      { origin: "https://store.test", host: "store.test", "x-forwarded-proto": "http" },
+    );
+    expect(scheme.status).toBe(403);
+
+    const same = await rpc(
+      app,
+      { jsonrpc: "2.0", id: 1, method: "ping" },
+      { origin: "https://store.test", host: "store.test", "x-forwarded-proto": "https" },
+    );
+    expect(same.status).toBe(200);
+
     const wrongType = await app.request("/api/mcp", {
       method: "POST",
       headers: { "content-type": "text/plain" },
@@ -282,6 +303,42 @@ describe("MCP transport", () => {
     const get = await app.request("/api/mcp", { method: "GET" });
     expect(get.status).toBe(405);
     expect(get.headers.get("allow")).toBe("POST");
+  });
+
+  it("warns at registration when production has no audit sink wired", () => {
+    process.env.NODE_ENV = "production";
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      createMcpRoutes({
+        registry: createCapabilityRegistry(),
+        idempotency: createFakeIdempotency(),
+        isExtensionInstalled: async () => true,
+      });
+      expect(warn).toHaveBeenCalled();
+      expect(String(warn.mock.calls[0]?.[0])).toContain("capabilities.audit.missing");
+    } finally {
+      warn.mockRestore();
+      delete process.env.NODE_ENV;
+    }
+  });
+
+  it("accepts the trailing-slash mount the edge will match", async () => {
+    const app = createApp();
+    const response = await app.request("/api/mcp/", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
+    });
+    expect(response.status).toBe(200);
+    expect(await json(response)).toMatchObject({ result: {} });
+
+    // The wildcard that serves the trailing slash must not open the whole prefix.
+    const deeper = await app.request("/api/mcp/extra", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
+    });
+    expect(deeper.status).toBe(404);
   });
 
   it("rejects a malformed body, a batch and an unsupported protocol-version header", async () => {
@@ -302,7 +359,8 @@ describe("MCP transport", () => {
       app,
       { jsonrpc: "2.0", id: 1, method: "ping" },
       {
-        "mcp-protocol-version": "1999-01-01",
+        // 2025-11-25 is a real MCP revision this server does not implement; stating it is a 400.
+        "mcp-protocol-version": "2025-11-25",
       },
     );
     expect(version.status).toBe(400);
@@ -344,15 +402,66 @@ describe("MCP tools/call authorization", () => {
     expect(await json(response)).toMatchObject({ error: { code: -32001 } });
   });
 
-  it("admits a publishable-key caller to a public capability only with the key", async () => {
+  it("refuses a token whose actor is not a member of the resolved organization", async () => {
+    const seen: SeenCall[] = [];
+    const app = createApp({
+      seen,
+      membership: async (orgId, actorId) => orgId === "org-a" && actorId === "user-a",
+    });
+    const response = await rpc(app, toolCall("commerce.orders.cancel", { orderId: "order-1" }), {
+      authorization: `Bearer ${jwt("user-a", "commerce:operator")}`,
+      "x-test-org": "org-b",
+    });
+    expect(response.status).toBe(403);
+    expect(await json(response)).toMatchObject({ error: { code: -32002 } });
+    expect(seen).toEqual([]);
+  });
+
+  it("refuses a request whose token subject and signed edge actor disagree", async () => {
+    const seen: SeenCall[] = [];
+    const app = createApp({ seen });
+    const response = await rpc(app, toolCall("commerce.orders.get", {}), {
+      authorization: `Bearer ${jwt("user-1", "commerce:viewer")}`,
+      "x-test-user": "someone-else",
+    });
+    expect(response.status).toBe(401);
+    expect(await json(response)).toMatchObject({ error: { code: -32001 } });
+    expect(seen).toEqual([]);
+  });
+
+  it("admits a publishable-key caller to a public capability only with the key and an explicit key", async () => {
     const seen: SeenCall[] = [];
     const app = createApp({ seen });
     const without = await rpc(app, toolCall("commerce.checkout", { instanceId: "cart-1" }));
     expect(without.status).toBe(401);
 
-    const withKey = await rpc(app, toolCall("commerce.checkout", { instanceId: "cart-1" }), {
+    // A command from an anonymous caller must name its own idempotency key: the server cannot tell
+    // two anonymous callers with identical content apart. It is a protocol error (invalid params).
+    const anonymousNoKey = await rpc(app, toolCall("commerce.checkout", { instanceId: "cart-1" }), {
       "x-publishable-key": "public-key",
     });
+    expect(anonymousNoKey.status).toBe(200);
+    expect(await json(anonymousNoKey)).toMatchObject({
+      error: {
+        code: -32602,
+        message: "Anonymous command calls require an explicit idempotency key",
+      },
+    });
+
+    const withKey = await rpc(
+      app,
+      {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "commerce.checkout",
+          arguments: { instanceId: "cart-1" },
+          _meta: { "noname/idempotency-key": "walk-checkout-1" },
+        },
+      },
+      { "x-publishable-key": "public-key" },
+    );
     expect(withKey.status).toBe(200);
     expect(seen).toHaveLength(1);
     expect(seen[0]?.actorId).toBeUndefined();
@@ -411,7 +520,8 @@ describe("MCP tools/call authorization", () => {
     });
     await rpc(app, call(1, "first reason"), headers);
     const conflicted = await rpc(app, call(2, "second reason"), headers);
-    expect(await json(conflicted)).toMatchObject({ error: { code: -32602 } });
+    expect(conflicted.status).toBe(409);
+    expect(await json(conflicted)).toMatchObject({ error: { code: -32009 } });
     expect(seen).toHaveLength(1);
   });
 
@@ -439,9 +549,10 @@ describe("capability audit parity between transports", () => {
   it("records the same event for an HTTP call and an MCP call of one capability", async () => {
     const events: CapabilityCallAuditEvent[] = [];
     const app = createApp({ audit: (event) => events.push(event) });
+    // The edge signs `x-user-id: ""` on a public route and forwards the bearer; the actor must be
+    // the same on both transports, which is what this test now models.
     const headers = {
       authorization: `Bearer ${jwt("user-1", "commerce:viewer")}`,
-      "x-test-user": "user-1",
       "x-test-org": "org-1",
     };
 
@@ -489,5 +600,15 @@ describe("capability audit parity between transports", () => {
       outcome: "denied",
       status: 403,
     });
+  });
+
+  it("does not write the tamper-evident chain for a denial before identity", async () => {
+    const events: CapabilityCallAuditEvent[] = [];
+    const app = createApp({ audit: (event) => events.push(event) });
+    const response = await rpc(app, toolCall("commerce.orders.get", {}));
+    expect(response.status).toBe(401);
+    // A public endpoint must not let anyone append to a tenant's chain: the denial is counted
+    // (`noname_capability_denials_total`) instead of audited.
+    expect(events).toEqual([]);
   });
 });

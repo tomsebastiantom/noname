@@ -15,10 +15,13 @@ export {
   type IdempotencyClaim,
 } from "./idempotency";
 export {
+  type CapabilityDenial,
   type CapabilityInvocationDeps,
   type CapabilityInvocationRequest,
   type CapabilityInvocationResult,
   invokeCapability,
+  type OrgMembership,
+  projectAuthorizationMembership,
 } from "./invoke";
 export {
   type CapabilityDefinition,

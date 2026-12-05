@@ -1,7 +1,7 @@
 import type { PermissionKey, PermissionName } from "@noname/auth";
 import { PERMISSIONS } from "@noname/auth";
-import { type McpToolDescriptor, mcpToolDescriptorSchema } from "@noname/contracts/mcp";
-import type { CapabilityContext } from "@noname/verticals";
+import { mcpToolDescriptorSchema } from "@noname/contracts/mcp";
+import type { CapabilityContext, CapabilityToolDescriptor } from "@noname/verticals";
 import { ConflictError, ValidationError } from "../../kernel/errors/domain-error";
 
 /**
@@ -28,11 +28,11 @@ export interface CapabilityPolicy {
 export interface CapabilityDefinition extends CapabilityPolicy {
   handler: CapabilityHandler;
   /**
-   * The MCP presentation the capability declares (F3). Optional because most capabilities predate
-   * the MCP surface; the tool list still includes them with a generic object schema, so the
-   * catalogue is the registry, not this field.
+   * The capability's agent-facing presentation (F3). The type is the capability contract's, not the
+   * MCP module's; the registry validates the declared value against the MCP wire schema at boot, so
+   * a malformed schema fails registration instead of the first `tools/list`.
    */
-  tool?: McpToolDescriptor;
+  tool?: CapabilityToolDescriptor;
 }
 
 export type CapabilityRegistration = CapabilityHandler | CapabilityDefinition;
@@ -44,16 +44,44 @@ export interface CapabilityRegistry {
   names(): string[];
 }
 
-function normalizeRegistration(registration: CapabilityRegistration): CapabilityDefinition {
+function normalizeRegistration(
+  name: string,
+  registration: CapabilityRegistration,
+): CapabilityDefinition {
   if (typeof registration === "function") {
     // Legacy handlers retain the old runtime policy until they opt into metadata.
     return { handler: registration, kind: "command", permission: PERMISSIONS.STOREFRONT_VIEW };
   }
-  // A malformed MCP descriptor is a boot error, not a request-time 500: the tool list is derived
-  // from this definition, so its shape is checked where every capability is registered.
+  // A malformed tool descriptor is a boot error, not a request-time 500: the tool list is derived
+  // from this definition, so its shape (and the two JSON Schema fields a client relies on) is
+  // checked where every capability is registered, and the error names the capability.
   const definition = { ...registration };
   if (definition.tool !== undefined) {
-    definition.tool = mcpToolDescriptorSchema.parse(definition.tool);
+    const parsed = mcpToolDescriptorSchema.safeParse(definition.tool);
+    if (!parsed.success) {
+      throw new ValidationError("tool", `capability ${name}: invalid tool descriptor`);
+    }
+    const properties = parsed.data.inputSchema.properties;
+    if (
+      properties !== undefined &&
+      (typeof properties !== "object" || properties === null || Array.isArray(properties))
+    ) {
+      throw new ValidationError(
+        "tool",
+        `capability ${name}: inputSchema.properties must be an object`,
+      );
+    }
+    const required = parsed.data.inputSchema.required;
+    if (
+      required !== undefined &&
+      (!Array.isArray(required) || required.some((field) => typeof field !== "string"))
+    ) {
+      throw new ValidationError(
+        "tool",
+        `capability ${name}: inputSchema.required must be an array of property names`,
+      );
+    }
+    definition.tool = parsed.data;
   }
   return definition;
 }
@@ -76,7 +104,7 @@ export function createCapabilityRegistry(
   for (const entry of entries) {
     const name = normalizeCapabilityName(entry.name);
     if (registered.has(name)) throw new ConflictError(`Capability already registered: ${name}`);
-    registered.set(name, normalizeRegistration(entry.registration));
+    registered.set(name, normalizeRegistration(name, entry.registration));
   }
   const entriesByName = registered;
   return {
@@ -84,7 +112,7 @@ export function createCapabilityRegistry(
       const normalized = normalizeCapabilityName(name);
       if (entriesByName.has(normalized))
         throw new ConflictError(`Capability already registered: ${normalized}`);
-      entriesByName.set(normalized, normalizeRegistration(registration));
+      entriesByName.set(normalized, normalizeRegistration(normalized, registration));
     },
     resolve(name) {
       return entriesByName.get(normalizeCapabilityName(name))?.handler;

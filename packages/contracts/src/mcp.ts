@@ -17,11 +17,18 @@ import { z } from "zod";
  * the same bytes.
  */
 
-/** The revision this server implements and negotiates to when the client asks for an unknown one. */
+/**
+ * The revision this server implements and negotiates to when the client asks for an unknown one.
+ *
+ * Exactly one revision is advertised. The endpoint implements 2025-06-18 (streamable HTTP, no
+ * batching); claiming 2025-11-25 would promise task/UI extensions it does not implement, and
+ * claiming 2025-03-26 would promise batching it rejects. A client asking for either is answered
+ * with 2025-06-18, which is the spec's "another version it supports" branch.
+ */
 export const MCP_PROTOCOL_VERSION = "2025-06-18" as const;
 
-/** Revisions this server can speak. `initialize` echoes the client's version when it is one of these. */
-export const MCP_SUPPORTED_PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"] as const;
+/** Revisions this server can speak — one, so `initialize` cannot over-claim a delta it omits. */
+export const MCP_SUPPORTED_PROTOCOL_VERSIONS = ["2025-06-18"] as const;
 
 export type McpProtocolVersion = (typeof MCP_SUPPORTED_PROTOCOL_VERSIONS)[number];
 
@@ -89,11 +96,11 @@ export type McpJsonRpcResponse = z.infer<typeof mcpJsonRpcResponseSchema>;
 /**
  * JSON-RPC error codes this endpoint can answer with.
  *
- * The first five are the JSON-RPC 2.0 set. The last two are in the implementation-defined
- * server-error range (-32000…-32099) because MCP does not standardise an authorization failure:
- * an unauthenticated caller is `-32001` and an authenticated-but-forbidden one is `-32002`. Both
- * are also answered with the matching HTTP status (401/403), which is what makes a denied call
- * "not a 200" at the transport layer as well as at the protocol layer.
+ * The first five are the JSON-RPC 2.0 set. The rest are in the implementation-defined server-error
+ * range (-32000…-32099) because MCP does not standardise authorization or conflict failures:
+ * unauthenticated is `-32001`, authenticated-but-forbidden is `-32002`, an idempotency conflict is
+ * `-32009` and an unavailable capability is `-32003`. Each denial also answers with the matching
+ * HTTP status (401/403/409/503), which is what makes a denied call "not a 200" at both layers.
  */
 export const MCP_ERROR_CODES = {
   parseError: -32700,
@@ -103,6 +110,8 @@ export const MCP_ERROR_CODES = {
   internalError: -32603,
   unauthorized: -32001,
   forbidden: -32002,
+  unavailable: -32003,
+  conflict: -32009,
 } as const;
 
 export const mcpInitializeParamsSchema = z.object({
@@ -177,20 +186,14 @@ export const mcpToolCallResultSchema = z.object({
 export type McpToolCallResult = z.infer<typeof mcpToolCallResultSchema>;
 
 /**
- * Turn a Zod schema into the MCP `inputSchema` shape.
+ * Echo the client's revision when this server speaks it; otherwise answer with the pinned one.
  *
- * This is the one mapping the endpoint and the capability descriptors share, so the JSON Schema
- * a client reads is generated from the same Zod object the handler parses (the pattern
- * `domains/workflows/capabilities.ts` already uses for step parameters). `$schema` is dropped:
- * MCP's field is a schema *fragment*, and repeating the dialect URI in every tool is noise.
+ * The schema-generation rule for a tool descriptor lives with the capability contract
+ * (`capabilityToolDescriptor` in `@noname/verticals`), not here: a capability is not an MCP
+ * construct, and this module must not become the place a vertical reaches into a transport to
+ * build one. What this contract owns is the structural check on the wire shape
+ * (`mcpToolDescriptorSchema`), applied at the registry edge and again when a tool is listed.
  */
-export function toMcpInputSchema(schema: z.ZodType): McpToolInputSchema {
-  const json = z.toJSONSchema(schema, { io: "input" }) as Record<string, unknown>;
-  const { $schema: _dialect, ...rest } = json;
-  return mcpToolInputSchemaSchema.parse(rest);
-}
-
-/** Echo the client's revision when this server speaks it; otherwise answer with the pinned one. */
 export function negotiateProtocolVersion(requested: string): McpProtocolVersion {
   return (MCP_SUPPORTED_PROTOCOL_VERSIONS as readonly string[]).includes(requested)
     ? (requested as McpProtocolVersion)

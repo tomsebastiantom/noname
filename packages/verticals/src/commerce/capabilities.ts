@@ -3,7 +3,6 @@ import type {
   MachineDefinition,
   ProviderEventMapping,
 } from "@noname/contracts";
-import { toMcpInputSchema } from "@noname/contracts/mcp";
 import { z } from "zod";
 import {
   COMMERCE_ORDER_PAID_ACTIVITY_V1,
@@ -32,6 +31,7 @@ import {
   type CapabilityDescriptor,
   type CapabilityHandler,
   capabilityDescriptor,
+  capabilityToolDescriptor,
   PERMISSIONS,
 } from "./types";
 
@@ -306,11 +306,10 @@ export function createCommerceContribution(deps: CommerceContributionDeps): Vert
         extension,
         publicAccess: "publishable-key",
         authorize: authorizeCheckout,
-        tool: {
-          description:
-            "Reserve the caller's cart and create a provider checkout session; returns the redirect URL.",
-          inputSchema: toMcpInputSchema(checkoutInput),
-        },
+        tool: capabilityToolDescriptor(
+          "Reserve the caller's cart and create a provider checkout session; returns the redirect URL.",
+          checkoutInput,
+        ),
       },
     ),
     "commerce.orders.search": capabilityDescriptor(
@@ -319,10 +318,10 @@ export function createCommerceContribution(deps: CommerceContributionDeps): Vert
       COMMERCE_PERMISSION_KEYS.ORDERS_VIEW,
       {
         extension,
-        tool: {
-          description: "Search placed orders for the current organization.",
-          inputSchema: toMcpInputSchema(orderSearchInput),
-        },
+        tool: capabilityToolDescriptor(
+          "Search placed orders for the current organization.",
+          orderSearchInput,
+        ),
       },
     ),
     "commerce.orders.get": capabilityDescriptor(
@@ -332,10 +331,7 @@ export function createCommerceContribution(deps: CommerceContributionDeps): Vert
       {
         extension,
         authorize: authorizeOrder,
-        tool: {
-          description: "Read one order with its evidence trail.",
-          inputSchema: toMcpInputSchema(orderDetailInput),
-        },
+        tool: capabilityToolDescriptor("Read one order with its evidence trail.", orderDetailInput),
       },
     ),
     "commerce.orders.cancel": capabilityDescriptor(
@@ -345,10 +341,10 @@ export function createCommerceContribution(deps: CommerceContributionDeps): Vert
       {
         extension,
         authorize: authorizeOrder,
-        tool: {
-          description: "Cancel a paid order at its current revision.",
-          inputSchema: toMcpInputSchema(cancelOrderInput),
-        },
+        tool: capabilityToolDescriptor(
+          "Cancel a paid order at its current revision.",
+          cancelOrderInput,
+        ),
       },
     ),
     "commerce.orders.fulfill": capabilityDescriptor(
@@ -358,11 +354,10 @@ export function createCommerceContribution(deps: CommerceContributionDeps): Vert
       {
         extension,
         authorize: authorizeOrder,
-        tool: {
-          description:
-            "Mark a paid order fulfilled, optionally with a carrier and tracking number.",
-          inputSchema: toMcpInputSchema(fulfillOrderInput),
-        },
+        tool: capabilityToolDescriptor(
+          "Mark a paid order fulfilled, optionally with a carrier and tracking number.",
+          fulfillOrderInput,
+        ),
       },
     ),
     "commerce.orders.refund": capabilityDescriptor(
@@ -372,11 +367,10 @@ export function createCommerceContribution(deps: CommerceContributionDeps): Vert
       {
         extension,
         authorize: authorizeOrder,
-        tool: {
-          description:
-            "Refund a paid order; the provider confirms asynchronously, so the order can stay refund_pending.",
-          inputSchema: toMcpInputSchema(refundOrderInput),
-        },
+        tool: capabilityToolDescriptor(
+          "Refund a paid order; the provider confirms asynchronously, so the order can stay refund_pending.",
+          refundOrderInput,
+        ),
       },
     ),
     "commerce.inventory.reserve": capabilityDescriptor(
@@ -386,15 +380,18 @@ export function createCommerceContribution(deps: CommerceContributionDeps): Vert
       {
         extension,
         authorize: async (rawInput: unknown, context: CapabilityContext) => {
-          const parsed = inventoryReserveInput.safeParse(rawInput);
+          // The gate only needs the identifier it looks up: parsing the full input here made a
+          // `{itemId}`-only reserve fail as 404 before the handler could answer the missing
+          // `quantity` as the 400 it is.
+          const parsed = inventoryReserveInput.pick({ itemId: true }).safeParse(rawInput);
           if (!parsed.success) return false;
           const instance = await deps.machines.getInstance(context.orgId, parsed.data.itemId);
           return !!instance && instance.machineName === "inventory_reservation";
         },
-        tool: {
-          description: "Reserve stock for an inventory item.",
-          inputSchema: toMcpInputSchema(inventoryReserveInput),
-        },
+        tool: capabilityToolDescriptor(
+          "Reserve stock for an inventory item.",
+          inventoryReserveInput,
+        ),
       },
     ),
     "commerce.inventory.release": capabilityDescriptor(
@@ -404,7 +401,7 @@ export function createCommerceContribution(deps: CommerceContributionDeps): Vert
       {
         extension,
         authorize: async (rawInput: unknown, context: CapabilityContext) => {
-          const parsed = inventoryReleaseInput.safeParse(rawInput);
+          const parsed = inventoryReleaseInput.pick({ reservationId: true }).safeParse(rawInput);
           if (!parsed.success) return false;
           const instance = await deps.machines.getInstance(
             context.orgId,
@@ -412,10 +409,10 @@ export function createCommerceContribution(deps: CommerceContributionDeps): Vert
           );
           return !!instance && instance.machineName === "inventory_reservation";
         },
-        tool: {
-          description: "Release a stock reservation back to the item.",
-          inputSchema: toMcpInputSchema(inventoryReleaseInput),
-        },
+        tool: capabilityToolDescriptor(
+          "Release a stock reservation back to the item.",
+          inventoryReleaseInput,
+        ),
       },
     ),
   };

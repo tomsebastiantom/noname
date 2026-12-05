@@ -39,7 +39,7 @@ describe("capability registry", () => {
    * is validated where the capability is registered. A malformed schema is a boot failure instead
    * of a 500 on the first `tools/list`.
    */
-  it("rejects a malformed MCP tool descriptor at registration", () => {
+  it("rejects a malformed MCP tool descriptor at registration, naming the capability", () => {
     expect(() =>
       createCapabilityRegistry([
         {
@@ -51,7 +51,23 @@ describe("capability registry", () => {
           },
         },
       ]),
-    ).toThrow();
+    ).toThrow(/commerce\.orders\.get/);
+  });
+
+  it("rejects a descriptor whose properties or required fields are not the JSON Schema types", () => {
+    const build = (inputSchema: Record<string, unknown>) => () =>
+      createCapabilityRegistry([
+        {
+          name: "commerce.orders.get",
+          registration: { kind: "query", handler, tool: { inputSchema } },
+        },
+      ]);
+    expect(build({ type: "object", properties: [] })).toThrow(
+      /capability commerce\.orders\.get: inputSchema\.properties/,
+    );
+    expect(build({ type: "object", required: [1] })).toThrow(
+      /capability commerce\.orders\.get: inputSchema\.required/,
+    );
   });
 
   it("keeps a declared MCP tool descriptor on the definition", () => {

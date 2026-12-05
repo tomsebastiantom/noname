@@ -8,11 +8,12 @@ import { noteSwallowed } from "../../platform/swallowed";
  * parity by construction: an authorization decision cannot be recorded by one surface and not the
  * other, because neither surface decides what is recorded — the shared invocation does.
  *
- * The sink is optional and defaults to no sink, because the composition root owns whether an
- * organization's capability calls produce evidence rows (seven call sites already audit through
- * `auditFromContext`; this adds the capability lane to the same tamper-evident chain). A failing
- * audit write is counted, never allowed to fail the call it describes: a checkout that completed
- * must not be reported as failed because its audit row could not be written.
+ * Rows exist for **identified** actors; a denial before identity is counted in
+ * `recordUnauditedCapabilityDenial` instead. The chain takes a per-org advisory lock and links every
+ * row, and `/api/mcp` is public — writing pre-identity failures into it would let anyone append to a
+ * tenant's chain and add inline latency to the response. A failing audit write is counted, never
+ * allowed to fail the call it describes: a checkout that completed must not be reported as failed
+ * because its audit row could not be written.
  */
 export type CapabilityCallSurface = "http" | "mcp";
 
@@ -33,7 +34,14 @@ export type CapabilityCallAuditEvent = {
 
 export type CapabilityCallAudit = (event: CapabilityCallAuditEvent) => Promise<void> | void;
 
-/** Record one capability outcome, isolating the sink's failure from the call's result. */
+/**
+ * Record one capability outcome, isolating the sink's failure from the call's result.
+ *
+ * The caller does not await this on the response path (see `invokeCapability`): an evidence write
+ * takes a per-org chain lock, and a UI call must not pay it before it can answer. A sink that is
+ * absent is reported by the transport's registration (in production), not here — this seam is
+ * called per request and a log line per call would be noise.
+ */
 export async function recordCapabilityCall(
   audit: CapabilityCallAudit | undefined,
   event: CapabilityCallAuditEvent,

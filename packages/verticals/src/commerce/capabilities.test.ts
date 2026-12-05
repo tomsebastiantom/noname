@@ -605,6 +605,33 @@ describe("commerce order capabilities", () => {
       properties: { reason: { type: "string", minLength: 3, maxLength: 500 } },
     });
   });
+
+  /**
+   * The reserve gate looks up an item, so it must parse only the identifier: requiring the full
+   * input there turned a missing `quantity` (the handler's 400) into a 404 before the handler ran.
+   */
+  it("gates inventory reserve on the item identity only", async () => {
+    const contribution = createCommerceContribution({
+      machines: {
+        getInstance: async () =>
+          ({
+            id: "item-1",
+            machineName: "inventory_reservation",
+            currentState: "available",
+            context: {},
+            revision: 1,
+          }) as never,
+        transition: vi.fn(async () => null as never),
+        searchInstances: async () => ({ items: [], nextCursor: null }),
+      },
+      integrations: { call: async <T>() => ({}) as T },
+    });
+    const authorize = contribution.capabilities["commerce.inventory.reserve"].authorize;
+    expect(authorize).toBeDefined();
+    await expect(
+      authorize?.({ itemId: "item-1" }, { orgId: "org-1", requestId: "r", idempotencyKey: "k" }),
+    ).resolves.toBe(true);
+  });
 });
 
 describe("commerce payment transition guard", () => {

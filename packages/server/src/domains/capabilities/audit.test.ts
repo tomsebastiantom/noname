@@ -1,9 +1,15 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { noteSwallowed } from "../../platform/swallowed";
 import {
   type CapabilityCallAuditEvent,
   createEvidenceCapabilityAudit,
   recordCapabilityCall,
 } from "./audit";
+
+vi.mock("../../platform/swallowed", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../platform/swallowed")>();
+  return { ...actual, noteSwallowed: vi.fn(actual.noteSwallowed) };
+});
 
 const denied: CapabilityCallAuditEvent = {
   orgId: "org-1",
@@ -16,6 +22,10 @@ const denied: CapabilityCallAuditEvent = {
 };
 
 describe("capability call audit", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("maps an authenticated call to one evidence audit event", async () => {
     const writes: Array<Record<string, unknown>> = [];
     const audit = createEvidenceCapabilityAudit(async (input) => {
@@ -59,12 +69,16 @@ describe("capability call audit", () => {
     expect(writes[0]).not.toHaveProperty("actorId");
   });
 
-  it("never fails the call it describes when the sink fails or is absent", async () => {
+  it("counts a failing sink instead of failing the call it describes", async () => {
     await expect(
       recordCapabilityCall(async () => {
         throw new Error("audit store is down");
       }, denied),
     ).resolves.toBeUndefined();
+    expect(noteSwallowed).toHaveBeenCalledWith("capabilities.audit", expect.any(Error));
+  });
+
+  it("treats a missing sink as a no-op (the transports report it at registration)", async () => {
     await expect(recordCapabilityCall(undefined, denied)).resolves.toBeUndefined();
   });
 });

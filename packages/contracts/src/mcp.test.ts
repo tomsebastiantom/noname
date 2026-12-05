@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
 import {
   MCP_ENDPOINT_PATH,
   MCP_ERROR_CODES,
@@ -15,7 +14,6 @@ import {
   mcpToolSchema,
   mcpToolsListResultSchema,
   negotiateProtocolVersion,
-  toMcpInputSchema,
 } from "./mcp";
 
 describe("MCP wire contract", () => {
@@ -119,27 +117,12 @@ describe("MCP wire contract", () => {
     ).toBe("key-1");
   });
 
-  it("generates the input schema from the same Zod object the handler parses", () => {
-    const input = z.object({
-      orderId: z.string().uuid(),
-      reason: z.string().trim().min(3).max(500),
-      note: z.string().optional(),
-    });
-    const schema = toMcpInputSchema(input);
-    expect(schema).toMatchObject({
-      type: "object",
-      required: ["orderId", "reason"],
-      properties: {
-        orderId: { type: "string", format: "uuid" },
-        reason: { type: "string", minLength: 3, maxLength: 500 },
-      },
-    });
-    // The dialect URI is not repeated inside the fragment MCP calls `inputSchema`.
-    expect("$schema" in schema).toBe(false);
-  });
-
-  it("negotiates a supported revision and falls back to the pinned one", () => {
-    expect(negotiateProtocolVersion("2025-03-26")).toBe("2025-03-26");
+  it("negotiates to the one revision it implements and never echoes an unimplemented one", () => {
+    expect(negotiateProtocolVersion("2025-06-18")).toBe("2025-06-18");
+    // It implements neither the 2025-11-25 extensions nor 2025-03-26 batching, so it answers
+    // with the version it does implement (the spec's "another version it supports" branch).
+    expect(negotiateProtocolVersion("2025-11-25")).toBe("2025-06-18");
+    expect(negotiateProtocolVersion("2025-03-26")).toBe("2025-06-18");
     expect(negotiateProtocolVersion("2024-11-05")).toBe("2025-06-18");
     expect(MCP_ENDPOINT_PATH).toBe("/api/mcp");
   });
