@@ -9,8 +9,23 @@
  * Field types reuse the content vocabulary where it fits (`text`, `longText`, `number`, `date`, `select`) and add only
  * what an input needs and content does not: `email`, `phone`, `url`, `consent`, `rating`.
  *
+ * The *logic* half (conditions, computed values, steps, endings, fixtures) lives in `form-logic.ts` and is extended
+ * here: `FormField extends LogicField`, `FormDefinition extends FormLogicDefinition`. One grammar, one validator,
+ * one evaluator — no parallel schema language.
+ *
  * @see docs/2026-11-23/RFC-FORM-001-BASE.md
+ * @see docs/2026-11-23/RFC-FORM-002-LOGIC-AND-COMPUTE.md
  */
+
+import {
+  type FormLogicDefinition,
+  type FormLogicSettings,
+  type LogicField,
+  validateFormLogic,
+} from "./form-logic";
+import { type LocalizedText, labelOf } from "./form-text";
+
+export { type LocalizedText, labelOf, resolveFieldLabel } from "./form-text";
 
 /** Field types a form input may use. A subset of content fields, plus input-only types. */
 export type FormFieldType =
@@ -63,38 +78,13 @@ export interface FormFieldConstraints {
 }
 
 /**
- * Copy that may be localized: a plain string is the same in every locale, a map is keyed by locale
- * (`{ "en": "Email", "fr": "Courriel" }`). Answers are never localized — this is about the questions.
+ * The label for a locale, falling back to the base language, then any locale that has text.
+ *
+ * Re-exported from `form-text.ts` so the barrel and every existing caller keep working; the extraction exists so
+ * `form-logic.ts` can render a condition as a sentence without importing this module (a runtime cycle).
  */
-export type LocalizedText = string | Record<string, string>;
 
-/** The label for a locale, falling back to the base language, then any locale that has text. */
-export function resolveFieldLabel(
-  label: LocalizedText | undefined,
-  locale: string | undefined,
-  fallbackLocale = "en",
-): string {
-  if (!label) return "";
-  if (typeof label === "string") return label;
-  const wanted = locale?.trim();
-  if (wanted && label[wanted]) return label[wanted] as string;
-  const base = wanted?.split("-")[0];
-  if (base && label[base]) return label[base] as string;
-  if (label[fallbackLocale]) return label[fallbackLocale] as string;
-  // Deterministic, not insertion order: JSONB does not preserve it.
-  for (const key of Object.keys(label).sort()) {
-    const value = label[key];
-    if (typeof value === "string" && value.trim().length > 0) return value;
-  }
-  return "";
-}
-
-/** The default-locale label, for messages, exports and generated specs. */
-export function labelOf(field: { label: LocalizedText }): string {
-  return resolveFieldLabel(field.label, undefined);
-}
-
-export interface FormField {
+export interface FormField extends LogicField {
   /** Stable answer key. Unique within the form; referenced by submissions, audiences and exports. */
   key: string;
   type: FormFieldType;
@@ -119,7 +109,7 @@ export interface FormConsentAnswer {
   at: string;
 }
 
-export interface FormSettings {
+export interface FormSettings extends FormLogicSettings {
   /** Addresses that get the "you have a lead" notification. */
   notifyEmails?: string[];
   /** Notification template trigger for the respondent confirmation. Null disables it. */
@@ -133,7 +123,7 @@ export interface FormSettings {
   marketing?: boolean;
 }
 
-export interface FormDefinition {
+export interface FormDefinition extends FormLogicDefinition {
   title: string;
   description?: string | null;
   fields: FormField[];
@@ -280,6 +270,14 @@ export function validateFormDefinition(input: unknown): FormValidation {
     }
   });
 
+  /**
+   * The logic half of the same grammar: conditions (shape, limits, forward references), computed values, steps,
+   * endings and the declared fixtures. Validated here — the storage gate — and again at publish, so a stored draft
+   * cannot hold logic that publish will refuse. One grammar, one validator, no drift.
+   */
+  const logic = validateFormLogic(input as unknown as FormLogicDefinition);
+  if (!logic.valid) errors.push(...logic.errors);
+
   return errors.length === 0 ? { valid: true } : { valid: false, errors };
 }
 
@@ -340,9 +338,13 @@ export function validatePublishableForm(definition: FormDefinition): FormValidat
 /**
  * Validates submitted data against a pinned form definition.
  *
- * Rules (RFC-FORM-001 §5.2): unknown keys are rejected, required is enforced only for present-visible fields (the
- * caller strips hidden fields — visibility itself is RFC-FORM-002), options must be one of the declared values,
- * consent must be granted with the declared text version, and empty strings are treated as "not answered".
+ * This is the *field-value* half of validation. Which fields exist for this submission is decided first by
+ * `evaluateForm` (form-logic.ts), which re-derives visibility from the submitted data and enforces
+ * required-when-visible; the caller then passes the definition restricted to the visible fields, so this function
+ * never has to know about conditions.
+ *
+ * Rules: unknown keys are rejected, options must be one of the declared values, consent must be granted with the
+ * declared text version, and empty strings are treated as "not answered".
  */
 export function validateFormSubmission(
   definition: FormDefinition,

@@ -10,6 +10,7 @@ import type {
   NewSubmissionInput,
   SubmissionDTO,
   SubmissionListFilters,
+  SubmissionLogic,
   SubmissionStatus,
 } from "../ports";
 import { formSubmissions } from "../schema";
@@ -30,6 +31,7 @@ function toDTO(row: Row): SubmissionDTO {
     status: row.status as SubmissionStatus,
     data: row.data,
     meta: row.meta,
+    logic: readLogic(row.meta),
     consentAt: row.consentAt,
     consentVersion: row.consentVersion,
     clientKey: row.clientKey,
@@ -37,6 +39,27 @@ function toDTO(row: Row): SubmissionDTO {
     createdAt: row.createdAt,
     deletedAt: row.deletedAt,
   };
+}
+
+/**
+ * The derived record lives under `meta.logic` (see `ports.ts` for why it is not three columns). Reading it here —
+ * one accessor, not a convention every caller re-implements — is what keeps the bag an implementation detail.
+ */
+function readLogic(meta: Record<string, unknown> | null | undefined): SubmissionLogic | null {
+  const raw = meta?.logic;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const record = raw as Record<string, unknown>;
+  const visible = Array.isArray(record.visible)
+    ? record.visible.filter((key): key is string => typeof key === "string")
+    : [];
+  const computed: Record<string, number> = {};
+  if (record.computed && typeof record.computed === "object" && !Array.isArray(record.computed)) {
+    for (const [key, value] of Object.entries(record.computed as Record<string, unknown>)) {
+      if (typeof value === "number" && Number.isFinite(value)) computed[key] = value;
+    }
+  }
+  const ending = typeof record.ending === "string" ? record.ending : null;
+  return { visible, computed, ending };
 }
 
 /**
@@ -77,7 +100,7 @@ export function createPostgresFormSubmissionsRepository(db: Database): FormSubmi
             formVersion: input.formVersion,
             status: input.status,
             data: input.data,
-            meta: input.meta ?? {},
+            meta: input.logic ? { ...(input.meta ?? {}), logic: input.logic } : (input.meta ?? {}),
             consentAt: input.consentAt ?? null,
             consentVersion: input.consentVersion ?? null,
             clientKey: input.clientKey ?? null,

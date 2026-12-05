@@ -1,0 +1,337 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { ValidationError } from "../../kernel/errors/domain-error";
+import { FormLogicError } from "./errors";
+import { createFormsService } from "./service";
+import { createFormSubmissionsService, MIN_FILL_MS } from "./submissions.service";
+import { memoryStorage } from "./test-storage";
+import { memorySubmissions } from "./test-submissions";
+
+/**
+ * RFC-FORM-002 at the seam that matters: the submit handler.
+ *
+ * The client knows what it rendered; the server must not care. Every case here submits a payload the *server* then
+ * judges on its own derivation — the accepted branch, the forged hidden answer, the missing required visible
+ * answer, the stored ending and the frozen arithmetic of an older version.
+ */
+
+const ORG = "org-1";
+
+const branched = {
+  title: "Spring intake",
+  fields: [
+    { key: "name", type: "text" as const, label: "Name", required: true },
+    { key: "email", type: "email" as const, label: "Email", required: true },
+    {
+      key: "topic",
+      type: "select" as const,
+      label: "Topic",
+      options: [
+        { value: "studio", label: "Studio" },
+        { value: "tuition", label: "Tuition" },
+      ],
+    },
+    {
+      key: "amount",
+      type: "number" as const,
+      label: "Amount",
+      visibleIf: { all: [{ field: "topic", operator: "equals" as const, value: "tuition" }] },
+    },
+    {
+      key: "startDate",
+      type: "date" as const,
+      label: "Start date",
+      required: true,
+      visibleIf: { all: [{ field: "topic", operator: "equals" as const, value: "tuition" }] },
+    },
+    {
+      key: "notes",
+      type: "longText" as const,
+      label: "Notes",
+      requiredIf: { all: [{ field: "topic", operator: "equals" as const, value: "studio" }] },
+    },
+  ],
+  computed: [
+    {
+      key: "deposit",
+      label: "Deposit due",
+      expression: { mul: [{ field: "amount" }, 0.25] },
+      showToRespondent: true,
+    },
+  ],
+  endings: [
+    {
+      key: "tuition-track",
+      title: "Your tuition estimate",
+      visibleIf: { all: [{ field: "topic", operator: "equals" as const, value: "tuition" }] },
+      redirectPath: "/tuition",
+    },
+    { key: "thanks", title: "Thank you", default: true },
+  ],
+};
+
+describe("form logic at submit", () => {
+  let docs: ReturnType<typeof memoryStorage>;
+  let forms: ReturnType<typeof createFormsService>;
+  let repo: ReturnType<typeof memorySubmissions>;
+  let service: ReturnType<typeof createFormSubmissionsService>;
+  let formId: string;
+  let version: number;
+
+  beforeEach(async () => {
+    docs = memoryStorage();
+    forms = createFormsService({ storage: docs });
+    repo = memorySubmissions();
+    service = createFormSubmissionsService({ forms, submissions: repo });
+    const created = await forms.create(ORG, { ...branched, slug: "spring-intake" });
+    formId = created.id;
+    version = (await forms.publish(ORG, created.id)).revision;
+  });
+
+  function control(clientKey = "client-1") {
+    return { honeypot: "", elapsedMs: MIN_FILL_MS + 1000, clientKey };
+  }
+
+  const studioAnswers = { name: "Ada", email: "ada@example.com", topic: "studio", notes: "hello" };
+
+  it("accepts the visible branch and records only what was visible", async () => {
+    const result = await service.submit(
+      ORG,
+      { formId, formVersion: version, answers: studioAnswers, control: control() },
+      { idempotencyKey: "k1" },
+    );
+    expect(result.status).toBe("submitted");
+    const row = repo.rows[0];
+    expect(row?.data).toEqual(studioAnswers);
+    expect(row?.logic?.visible).toEqual(["name", "email", "topic", "notes"]);
+    expect(row?.logic?.ending).toBe("thanks");
+  });
+
+  it("rejects an answer to a hidden field with a code the client can act on", async () => {
+    const attempt = service.submit(
+      ORG,
+      {
+        formId,
+        formVersion: version,
+        answers: { ...studioAnswers, amount: 2400, startDate: "2026-12-01" },
+        control: control("k2"),
+      },
+      { idempotencyKey: "k2" },
+    );
+    await expect(attempt).rejects.toBeInstanceOf(FormLogicError);
+    await expect(attempt).rejects.toMatchObject({
+      code: "HIDDEN_FIELD_ANSWERED",
+      details: { fields: ["amount", "startDate"] },
+    });
+    expect(repo.rows).toHaveLength(0);
+  });
+
+  it("drops the hidden answer instead when the form's policy says so, and stores only visible answers", async () => {
+    await forms.update(ORG, formId, { settings: { hiddenFieldPolicy: "drop" } });
+    version = (await forms.publish(ORG, formId)).revision;
+
+    const result = await service.submit(
+      ORG,
+      {
+        formId,
+        formVersion: version,
+        answers: { ...studioAnswers, amount: 2400 },
+        control: control("k3"),
+      },
+      { idempotencyKey: "k3" },
+    );
+    expect(result.status).toBe("submitted");
+    expect(repo.rows[0]?.data).toEqual(studioAnswers);
+    expect(repo.rows[0]?.logic?.computed).toEqual({});
+  });
+
+  it("requires a field only while it is visible", async () => {
+    // `startDate` is required, but hidden on the studio branch: omitting it is correct.
+    await expect(
+      service.submit(
+        ORG,
+        { formId, formVersion: version, answers: studioAnswers, control: control("k4") },
+        { idempotencyKey: "k4" },
+      ),
+    ).resolves.toMatchObject({ status: "submitted" });
+
+    // On the tuition branch it is visible and missing: rejected.
+    await expect(
+      service.submit(
+        ORG,
+        {
+          formId,
+          formVersion: version,
+          answers: { name: "Ada", email: "ada@example.com", topic: "tuition" },
+          control: control("k5"),
+        },
+        { idempotencyKey: "k5" },
+      ),
+    ).rejects.toBeInstanceOf(ValidationError);
+  });
+
+  it("returns the authoritative computed value and ending, and matches what it stored to the cent", async () => {
+    const tuition = {
+      name: "Ada",
+      email: "ada@example.com",
+      topic: "tuition",
+      amount: 2400,
+      startDate: "2026-12-01",
+    };
+    const result = await service.submit(
+      ORG,
+      { formId, formVersion: version, answers: tuition, control: control("k6") },
+      { idempotencyKey: "k6" },
+    );
+    expect(result.ending).toBe("tuition-track");
+    expect(result.computed).toEqual({ deposit: 600 });
+    expect(repo.rows[0]?.logic).toEqual({
+      visible: ["name", "email", "topic", "amount", "startDate", "notes"],
+      computed: { deposit: 600 },
+      ending: "tuition-track",
+    });
+  });
+
+  it("does not store a total it could not compute", async () => {
+    const results = await service.submit(
+      ORG,
+      {
+        formId,
+        formVersion: version,
+        answers: {
+          name: "Ada",
+          email: "ada@example.com",
+          topic: "tuition",
+          startDate: "2026-12-01",
+        },
+        control: control("k7"),
+      },
+      { idempotencyKey: "k7" },
+    );
+    expect(results.computed).toEqual({});
+  });
+
+  it("refuses a forward reference at publish, so the graph stays acyclic", async () => {
+    const forward = {
+      title: "Forward",
+      fields: [
+        { key: "email", type: "email", label: "Email" },
+        {
+          key: "detail",
+          type: "text",
+          label: "Detail",
+          visibleIf: { all: [{ field: "later", operator: "exists" as const }] },
+        },
+        { key: "later", type: "text", label: "Later" },
+      ],
+    };
+    // The draft gate refuses it too, so a stored draft cannot hold a condition publish will reject.
+    await expect(forms.create(ORG, forward)).rejects.toBeInstanceOf(ValidationError);
+
+    // And a row that predates the rule (written straight to storage) still cannot be published.
+    const legacy = await forms.create(ORG, {
+      title: "Legacy",
+      fields: [
+        { key: "email", type: "email", label: "Email" },
+        { key: "later", type: "text", label: "Later" },
+      ],
+    });
+    await docs.updateDocument(ORG, legacy.id, {
+      title: "Legacy",
+      fields: forward.fields,
+      slug: "legacy",
+      revision: 0,
+    });
+    await expect(forms.publish(ORG, legacy.id)).rejects.toBeInstanceOf(ValidationError);
+  });
+
+  it("refuses to publish a form whose own fixture fails", async () => {
+    const failing = {
+      name: "studio branch",
+      data: { topic: "studio" },
+      expect: { visible: ["name"], ending: "thanks" },
+    };
+    await expect(
+      forms.create(ORG, { ...branched, title: "With fixtures", logicTests: [failing] }),
+    ).rejects.toBeInstanceOf(ValidationError);
+
+    // The same fixture written to storage without passing the gate: publish still refuses it.
+    const legacy = await forms.create(ORG, { ...branched, title: "Later edit" });
+    await docs.updateDocument(ORG, legacy.id, {
+      title: "Later edit",
+      fields: branched.fields,
+      slug: "later-edit",
+      computed: branched.computed,
+      endings: branched.endings,
+      logicTests: [failing],
+      revision: 0,
+    });
+    await expect(forms.publish(ORG, legacy.id)).rejects.toBeInstanceOf(ValidationError);
+  });
+
+  it("validates an old submission against the logic of its own version", async () => {
+    // v2 drops `notes` entirely and keeps a single default ending.
+    await forms.update(ORG, formId, {
+      fields: [
+        { key: "name", type: "text", label: "Name", required: true },
+        { key: "email", type: "email", label: "Email", required: true },
+        {
+          key: "topic",
+          type: "select",
+          label: "Topic",
+          options: [
+            { value: "studio", label: "Studio" },
+            { value: "tuition", label: "Tuition" },
+          ],
+        },
+      ],
+      computed: [],
+      endings: [{ key: "thanks", title: "Thank you", default: true }],
+    });
+    const v2 = (await forms.publish(ORG, formId)).revision;
+    expect(v2).toBe(version + 1);
+
+    // A tab still on v1 posts v1 answers: accepted, and recorded with v1's ending.
+    const atV1 = await service.submit(
+      ORG,
+      { formId, formVersion: version, answers: studioAnswers, control: control("v1") },
+      { idempotencyKey: "v1" },
+    );
+    expect(atV1.ending).toBe("thanks");
+    expect(repo.rows[0]?.formVersion).toBe(version);
+
+    // A v2 client that sends `notes` is answering a question that no longer exists.
+    await expect(
+      service.submit(
+        ORG,
+        { formId, formVersion: v2, answers: studioAnswers, control: control("v2") },
+        { idempotencyKey: "v2" },
+      ),
+    ).rejects.toBeInstanceOf(ValidationError);
+  });
+
+  it("exports the ending and the computed values with each row's own version", async () => {
+    await service.submit(
+      ORG,
+      {
+        formId,
+        formVersion: version,
+        answers: {
+          name: "Ada",
+          email: "ada@example.com",
+          topic: "tuition",
+          amount: 2400,
+          startDate: "2026-12-01",
+        },
+        control: control("csv-1"),
+      },
+      { idempotencyKey: "csv-1" },
+    );
+    const { csv } = await service.exportCsv(ORG, formId);
+    const [header, row] = csv.replace(/^\uFEFF/, "").split("\r\n");
+    expect(header).toContain('"form_version"');
+    expect(header).toContain('"Ending"');
+    expect(header).toContain('"Computed: Deposit due"');
+    expect(row).toContain('"tuition-track"');
+    expect(row).toContain('"600"');
+  });
+});

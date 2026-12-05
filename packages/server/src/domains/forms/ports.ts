@@ -1,4 +1,10 @@
-import type { FormDefinition } from "@noname/documents";
+import type {
+  FormComputedValue,
+  FormDefinition,
+  FormEnding,
+  FormLogicTestCase,
+  FormStep,
+} from "@noname/documents";
 import type { DocumentStatus } from "../../kernel/documents/ports";
 
 /**
@@ -42,6 +48,14 @@ export interface CreateFormInput {
   fields: FormDefinition["fields"];
   presentation?: unknown;
   settings?: FormDefinition["settings"];
+  /** Presentation only: the step list the renderer visits (RFC-FORM-002 §5.1). */
+  steps?: FormStep[];
+  /** Outcome pages; the chosen key is stored on the submission (§5.2). */
+  endings?: FormEnding[];
+  /** Server-evaluated values, never inputs (§4). */
+  computed?: FormComputedValue[];
+  /** Add-only fixtures `{data → expected visible/ending}`, checked when the form is published (§6 acceptance 7). */
+  logicTests?: FormLogicTestCase[];
   /** URL slug for the public form. Derived from the title when omitted. */
   slug?: string;
 }
@@ -78,6 +92,20 @@ export interface FormsService {
 
 export type SubmissionStatus = "submitted" | "partial" | "spam" | "deleted";
 
+/**
+ * What the server believed it rendered, stored beside the answers and **never read back for validation**
+ * (RFC-FORM-002 §3.2). It answers "why is this blank" years later without re-running old logic, and it records the
+ * ending so an operator can report "which outcome did respondents reach" without a second pass.
+ *
+ * It lives under the row's `meta.logic` (a jsonb bag) rather than in three new columns: the migration journal is
+ * integrator-owned this wave, and `meta->'logic'->>'ending'` is queryable, which is the only reporting need named.
+ */
+export interface SubmissionLogic {
+  visible: string[];
+  computed: Record<string, number>;
+  ending: string | null;
+}
+
 export interface SubmissionDTO {
   id: string;
   orgId: string;
@@ -86,6 +114,8 @@ export interface SubmissionDTO {
   status: SubmissionStatus;
   data: Record<string, unknown>;
   meta: Record<string, unknown>;
+  /** Derived, non-authoritative record of what the server rendered. Null for a row written before logic existed. */
+  logic: SubmissionLogic | null;
   consentAt: Date | null;
   consentVersion: string | null;
   clientKey: string | null;
@@ -101,6 +131,7 @@ export interface NewSubmissionInput {
   status: SubmissionStatus;
   data: Record<string, unknown>;
   meta?: Record<string, unknown>;
+  logic?: SubmissionLogic | null;
   consentAt?: Date | null;
   consentVersion?: string | null;
   clientKey?: string | null;

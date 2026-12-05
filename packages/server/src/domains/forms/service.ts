@@ -1,7 +1,11 @@
 import { randomUUID } from "node:crypto";
 import {
+  type FormComputedValue,
   type FormDefinition,
+  type FormEnding,
   type FormFieldError,
+  type FormLogicTestCase,
+  type FormStep,
   validateFormDefinition,
   validatePublishableForm,
 } from "@noname/documents";
@@ -21,6 +25,16 @@ import {
 
 const EMPTY_DEFINITION: FormDefinition = { title: "", fields: [] };
 
+function listOf<T>(value: unknown): T[] | undefined {
+  return Array.isArray(value) ? (value as T[]) : undefined;
+}
+
+/**
+ * Reads a form's definition out of a document row.
+ *
+ * The logic sections are read here too, not only in the submit path: the renderer needs `steps`/`endings`/`computed`
+ * from the *current* document, and a submission must resolve them from its frozen version — one reader for both.
+ */
 function definitionOf(row: DocumentDTO): FormDefinition {
   const data = row.data;
   const fields = Array.isArray(data.fields) ? (data.fields as FormDefinition["fields"]) : [];
@@ -30,6 +44,10 @@ function definitionOf(row: DocumentDTO): FormDefinition {
     fields,
     presentation: data.presentation,
     settings: isRecord(data.settings) ? (data.settings as FormDefinition["settings"]) : undefined,
+    steps: listOf<FormStep>(data.steps),
+    endings: listOf<FormEnding>(data.endings),
+    computed: listOf<FormComputedValue>(data.computed),
+    logicTests: listOf<FormLogicTestCase>(data.logicTests),
   };
 }
 
@@ -104,6 +122,12 @@ export function createFormsService(deps: { storage: DocumentRowStore }): FormsSe
       fields: input.fields,
       presentation: input.presentation ?? null,
       settings: input.settings ?? {},
+      // The logic half travels with the contract: a step, an ending or a computed value is part of what a respondent
+      // was shown, so a stored draft must carry it and a frozen version must keep it.
+      ...(input.steps !== undefined ? { steps: input.steps } : {}),
+      ...(input.endings !== undefined ? { endings: input.endings } : {}),
+      ...(input.computed !== undefined ? { computed: input.computed } : {}),
+      ...(input.logicTests !== undefined ? { logicTests: input.logicTests } : {}),
       revision,
     };
   }
@@ -129,6 +153,10 @@ export function createFormsService(deps: { storage: DocumentRowStore }): FormsSe
         fields: input.fields,
         presentation: input.presentation,
         settings: input.settings,
+        steps: input.steps,
+        endings: input.endings,
+        computed: input.computed,
+        logicTests: input.logicTests,
       };
       const validation = validateFormDefinition(definition);
       if (!validation.valid) throwValidation(validation.errors);
@@ -158,14 +186,24 @@ export function createFormsService(deps: { storage: DocumentRowStore }): FormsSe
         fields: patch.fields ?? current.fields,
         presentation: patch.presentation !== undefined ? patch.presentation : current.presentation,
         settings: patch.settings !== undefined ? patch.settings : current.settings,
+        steps: patch.steps !== undefined ? patch.steps : current.steps,
+        endings: patch.endings !== undefined ? patch.endings : current.endings,
+        computed: patch.computed !== undefined ? patch.computed : current.computed,
+        logicTests: patch.logicTests !== undefined ? patch.logicTests : current.logicTests,
         slug: patch.slug ?? (typeof row.data.slug === "string" ? row.data.slug : undefined),
       };
 
+      // Validate the definition as it will be stored — including the logic half, so a draft cannot hold a condition
+      // that publish will refuse (forward reference, unknown field, failing fixture).
       const validation = validateFormDefinition({
         title: next.title,
         description: next.description,
         fields: next.fields,
         settings: next.settings,
+        steps: next.steps,
+        endings: next.endings,
+        computed: next.computed,
+        logicTests: next.logicTests,
       });
       if (!validation.valid) throwValidation(validation.errors);
 
@@ -198,6 +236,12 @@ export function createFormsService(deps: { storage: DocumentRowStore }): FormsSe
         description: definition.description ?? null,
         fields: definition.fields,
         settings: definition.settings ?? {},
+        // Frozen with the contract: a submission is validated against this version's steps, endings and arithmetic,
+        // so a later edit cannot reinterpret an answer (RFC-FORM-001 §5.2, RFC-FORM-002 §5).
+        ...(definition.steps !== undefined ? { steps: definition.steps } : {}),
+        ...(definition.endings !== undefined ? { endings: definition.endings } : {}),
+        ...(definition.computed !== undefined ? { computed: definition.computed } : {}),
+        ...(definition.logicTests !== undefined ? { logicTests: definition.logicTests } : {}),
         frozenAt: new Date().toISOString(),
       };
       // Snapshot first: a submission pinned to this revision must never resolve to nothing.
@@ -261,6 +305,10 @@ export function createFormsService(deps: { storage: DocumentRowStore }): FormsSe
           settings: isRecord(data.settings)
             ? (data.settings as FormDefinition["settings"])
             : undefined,
+          steps: listOf<FormStep>(data.steps),
+          endings: listOf<FormEnding>(data.endings),
+          computed: listOf<FormComputedValue>(data.computed),
+          logicTests: listOf<FormLogicTestCase>(data.logicTests),
         },
         frozenAt: typeof data.frozenAt === "string" ? new Date(data.frozenAt) : row.createdAt,
       };

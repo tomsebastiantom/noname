@@ -5,6 +5,7 @@ export {
   registerFormActivityTypes,
 } from "./activity";
 export { hashClientAddress, registerFormCapabilities } from "./capabilities";
+export { FormLogicError } from "./errors";
 export { FormEvents } from "./events";
 export { createFormsRoutes } from "./http/routes";
 export { registerFormOutboundRouter } from "./outbound";
@@ -21,6 +22,7 @@ export {
   type PublishFormResult,
   type SubmissionDTO,
   type SubmissionListFilters,
+  type SubmissionLogic,
   type SubmissionStatus,
   type UpdateFormInput,
 } from "./ports";

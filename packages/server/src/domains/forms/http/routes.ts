@@ -1,4 +1,11 @@
 import { PERMISSIONS } from "@noname/auth";
+import type {
+  FormComputedValue,
+  FormConditionNode,
+  FormEnding,
+  FormLogicTestCase,
+  FormStep,
+} from "@noname/documents";
 import { Hono } from "hono";
 import { z } from "zod";
 import { created, notFound, ok } from "../../../kernel/http/respond";
@@ -57,6 +64,14 @@ const formFieldSchema = z.object({
       policyHref: z.string().max(500).optional(),
     })
     .optional(),
+  /**
+   * Logic (§3.1 of RFC-FORM-002). Carried as `z.custom` on purpose: the grammar (node shapes, operator set, limits,
+   * forward references) is owned by `validateFormLogic` in `@noname/documents`, which the service runs on create,
+   * update and publish. Spelling it again here would be a second grammar to drift from — and a `z.object` would
+   * *strip* the keys silently, which is the one outcome that loses an operator's logic without an error.
+   */
+  visibleIf: z.custom<FormConditionNode>().optional(),
+  requiredIf: z.custom<FormConditionNode>().optional(),
 });
 
 const formWriteSchema = z.object({
@@ -64,6 +79,11 @@ const formWriteSchema = z.object({
   description: z.string().max(2000).nullable().optional(),
   fields: z.array(formFieldSchema).min(1).max(100),
   presentation: z.unknown().optional(),
+  /** Steps, endings, computed values and the logic fixtures — validated by `validateFormLogic`, carried verbatim. */
+  steps: z.array(z.custom<FormStep>()).max(20).optional(),
+  endings: z.array(z.custom<FormEnding>()).max(20).optional(),
+  computed: z.array(z.custom<FormComputedValue>()).max(20).optional(),
+  logicTests: z.array(z.custom<FormLogicTestCase>()).max(25).optional(),
   settings: z
     .object({
       notifyEmails: z.array(z.string().email()).max(10).optional(),
@@ -73,6 +93,8 @@ const formWriteSchema = z.object({
       closeAfter: z.number().int().min(1).nullable().optional(),
       closedMessage: z.string().max(1000).nullable().optional(),
       marketing: z.boolean().optional(),
+      /** What a submit does with an answer to a field the server derived as hidden (RFC-FORM-002 §3). */
+      hiddenFieldPolicy: z.enum(["reject", "drop"]).optional(),
     })
     .optional(),
   slug: z

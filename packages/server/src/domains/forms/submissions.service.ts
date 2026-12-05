@@ -1,20 +1,24 @@
 import {
   consentAnswers,
+  evaluateForm,
   type FormDefinition,
   type FormFieldError,
   labelOf,
   resolveFieldLabel,
   validateFormSubmission,
+  visibleAnswers,
 } from "@noname/documents";
 import { NotFoundError, ValidationError } from "../../kernel/errors/domain-error";
 import { noteSwallowed } from "../../platform/swallowed";
 import { csvDocument, csvValue } from "../../platform/utils/csv";
+import { FormLogicError } from "./errors";
 import type {
   FormDTO,
   FormSubmissionsRepository,
   FormsService,
   SubmissionDTO,
   SubmissionListFilters,
+  SubmissionLogic,
   SubmissionStatus,
 } from "./ports";
 
@@ -61,7 +65,6 @@ export interface RenderFormResult {
   closed: false;
   form: { formId: string; version: number; definition: FormDefinition; presentation: unknown };
 }
-
 export interface SubmitFormPayload {
   formId: string;
   formVersion: number;
@@ -73,6 +76,13 @@ export interface SubmitFormPayload {
 export interface SubmitFormResult {
   submissionId: string;
   status: Extract<SubmissionStatus, "submitted" | "spam">;
+  /**
+   * The authoritative ending and computed values for this submission. The client shows the ending it derived while
+   * the visitor typed; the server wins, and returning them is how "if they disagree, the server wins" becomes
+   * observable (RFC-FORM-002 §4.1). Present even on the spam path so a bot learns nothing from a shape change.
+   */
+  ending: string | null;
+  computed: Record<string, number>;
 }
 
 export interface SubmissionPage {
@@ -168,6 +178,8 @@ export function createFormSubmissionsService(deps: {
           ...field,
           label: resolveFieldLabel(field.label, locale),
         })),
+        // The fixtures are authoring material (sample answers), never part of what a stranger's browser receives.
+        logicTests: undefined,
       };
       return {
         closed: false,
@@ -226,15 +238,56 @@ export function createFormSubmissionsService(deps: {
           clientKey: control.clientKey,
           retentionUntil: addDays(now(), 30),
         });
-        return { submissionId: row.id, status: "spam" };
+        return {
+          submissionId: row.id,
+          status: "spam",
+          ending: null,
+          computed: {},
+        };
       }
 
-      const validation = validateFormSubmission(definition, payload.answers);
+      // Visibility is re-derived from the submitted data — never echoed by the client. This is the authority:
+      // an answer to a field the server's own derivation says was not on screen is rejected (or dropped by the
+      // form's recorded policy), and `required` is enforced only for fields that were on screen.
+      const evaluation = evaluateForm({ definition, data: payload.answers, mode: "validate" });
+      const hiddenAnswers = evaluation.errors
+        .filter((error) => error.code === "hidden_field_answered")
+        .map((error) => error.field);
+      if (hiddenAnswers.length > 0) {
+        throw FormLogicError.hiddenFieldAnswered(hiddenAnswers);
+      }
+      // Everything else the derivation refuses — a missing answer to a visible required field, or an answer to a
+      // question that is not part of this version — is an ordinary validation failure with the field named.
+      const blocking = evaluation.errors.filter(
+        (error) => error.code === "required" || error.code === "unknown_field",
+      );
+      if (blocking.length > 0) {
+        throw new ValidationError("answers", errorsToMessage(blocking));
+      }
+      if (evaluation.errors.length > 0) {
+        throw new ValidationError("answers", errorsToMessage(evaluation.errors));
+      }
+
+      // The field-value half runs against the *visible* definition and the *visible* answers, so it can never
+      // resurrect a hidden field's required rule or accept a value for one.
+      const visibleSet = new Set(evaluation.visible);
+      const visibleDefinition: FormDefinition = {
+        ...definition,
+        fields: definition.fields.filter((field) => visibleSet.has(field.key)),
+      };
+      const answers = visibleAnswers(payload.answers, evaluation.visible);
+      const validation = validateFormSubmission(visibleDefinition, answers);
       if (!validation.valid) {
         throw new ValidationError("answers", errorsToMessage(validation.errors));
       }
 
-      const consents = consentAnswers(definition, validation.data);
+      const logic: SubmissionLogic = {
+        visible: evaluation.visible,
+        computed: evaluation.computed,
+        ending: evaluation.ending,
+      };
+
+      const consents = consentAnswers(visibleDefinition, validation.data);
       const firstConsent = consents[0];
       const row = await submissions.insert({
         orgId,
@@ -243,13 +296,19 @@ export function createFormSubmissionsService(deps: {
         status: "submitted",
         data: validation.data,
         meta: { ...payload.meta, ipHash: context.ipHash },
+        logic,
         consentAt: firstConsent?.at ? new Date(firstConsent.at) : null,
         consentVersion: firstConsent?.version ?? null,
         clientKey: control.clientKey,
         retentionUntil: addDays(now(), retentionDays),
       });
 
-      return { submissionId: row.id, status: row.status === "spam" ? "spam" : "submitted" };
+      return {
+        submissionId: row.id,
+        status: row.status === "spam" ? "spam" : "submitted",
+        ending: logic.ending,
+        computed: logic.computed,
+      };
     },
 
     async list(orgId, filters) {
@@ -299,13 +358,35 @@ export function createFormSubmissionsService(deps: {
       const fetched = await submissions.exportRows(orgId, formId, cap + 1);
       const truncated = fetched.length > cap;
       const rows = truncated ? fetched.slice(0, cap) : fetched;
-      const fields = form.definition.fields;
-      const header = ["id", "created_at", "status", ...fields.map((field) => labelOf(field))];
+
+      // Every row is exported against the contract it was validated against, not the form's current one: a field
+      // added after a response must not relabel the earlier answers, and a removed one must not vanish from the
+      // export (RFC-FORM-001 acceptance 8, RFC-FORM-002 acceptance 6).
+      const definitions = new Map<number, FormDefinition>();
+      for (const row of rows) {
+        if (definitions.has(row.formVersion)) continue;
+        const snapshot = await forms.resolveVersion(orgId, formId, row.formVersion);
+        definitions.set(row.formVersion, snapshot?.definition ?? form.definition);
+      }
+      const columnSet = exportColumns(form.definition, [...definitions.values()]);
+
+      const header = [
+        "id",
+        "created_at",
+        "form_version",
+        "status",
+        ...columnSet.fields.map((column) => column.label),
+        "Ending",
+        ...columnSet.computed.map((column) => `Computed: ${column.label}`),
+      ];
       const body = rows.map((row) => [
         row.id,
         row.createdAt.toISOString(),
+        String(row.formVersion),
         row.status,
-        ...fields.map((field) => csvValue(row.data[field.key])),
+        ...columnSet.fields.map((column) => csvValue(row.data[column.key])),
+        csvValue(row.logic?.ending ?? ""),
+        ...columnSet.computed.map((column) => csvValue(row.logic?.computed[column.key])),
       ]);
       return {
         csv: csvDocument([header, ...body]),
@@ -319,6 +400,37 @@ export function createFormSubmissionsService(deps: {
       return submissions.purgeExpired(now(), limit);
     },
   };
+}
+
+/**
+ * The columns an export needs: the union of the field sets of every version present (in first-appearance order,
+ * labelled by the version that introduced the field), plus the union of computed keys. A form with no rows exports
+ * its current shape, so an empty export is still a header an operator recognises.
+ */
+function exportColumns(
+  current: FormDefinition,
+  versions: FormDefinition[],
+): {
+  fields: { key: string; label: string }[];
+  computed: { key: string; label: string }[];
+} {
+  const fields: { key: string; label: string }[] = [];
+  const computed: { key: string; label: string }[] = [];
+  const seenFields = new Set<string>();
+  const seenComputed = new Set<string>();
+  for (const definition of versions.length > 0 ? versions : [current]) {
+    for (const field of definition.fields) {
+      if (seenFields.has(field.key)) continue;
+      seenFields.add(field.key);
+      fields.push({ key: field.key, label: labelOf(field) });
+    }
+    for (const entry of definition.computed ?? []) {
+      if (seenComputed.has(entry.key)) continue;
+      seenComputed.add(entry.key);
+      computed.push({ key: entry.key, label: labelOf(entry) });
+    }
+  }
+  return { fields, computed };
 }
 
 function spamSignal(control: { honeypot: string; elapsedMs: number }): string | null {

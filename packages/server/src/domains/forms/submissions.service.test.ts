@@ -1,89 +1,11 @@
-import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it } from "vitest";
 import { NotFoundError, ValidationError } from "../../kernel/errors/domain-error";
-import type {
-  FormSubmissionsRepository,
-  NewSubmissionInput,
-  SubmissionDTO,
-  SubmissionListFilters,
-} from "./ports";
 import { createFormsService } from "./service";
 import { createFormSubmissionsService, MIN_FILL_MS } from "./submissions.service";
 import { memoryStorage } from "./test-storage";
+import { memorySubmissions } from "./test-submissions";
 
 const ORG = "org-1";
-
-function memorySubmissions(): FormSubmissionsRepository & { rows: SubmissionDTO[] } {
-  const rows: SubmissionDTO[] = [];
-  return {
-    rows,
-    async insert(input: NewSubmissionInput) {
-      if (input.clientKey) {
-        const existing = rows.find(
-          (row) =>
-            row.orgId === input.orgId &&
-            row.formId === input.formId &&
-            row.clientKey === input.clientKey,
-        );
-        if (existing) return existing;
-      }
-      const row: SubmissionDTO = {
-        id: randomUUID(),
-        orgId: input.orgId,
-        formId: input.formId,
-        formVersion: input.formVersion,
-        status: input.status,
-        data: input.data,
-        meta: input.meta ?? {},
-        consentAt: input.consentAt ?? null,
-        consentVersion: input.consentVersion ?? null,
-        clientKey: input.clientKey ?? null,
-        retentionUntil: input.retentionUntil ?? null,
-        createdAt: new Date(),
-        deletedAt: null,
-      };
-      rows.push(row);
-      return row;
-    },
-    async findByClientKey(orgId, formId, clientKey) {
-      return (
-        rows.find(
-          (row) => row.orgId === orgId && row.formId === formId && row.clientKey === clientKey,
-        ) ?? null
-      );
-    },
-    async findById(orgId, id) {
-      return rows.find((row) => row.orgId === orgId && row.id === id) ?? null;
-    },
-    async list(orgId, filters: SubmissionListFilters = {}) {
-      return rows
-        .filter((row) => row.orgId === orgId && row.deletedAt === null)
-        .filter((row) => !filters.formId || row.formId === filters.formId)
-        .filter((row) => !filters.status || row.status === filters.status)
-        .slice(0, filters.limit ?? 50);
-    },
-    async exportRows(orgId, formId, limit) {
-      return rows
-        .filter((row) => row.orgId === orgId && row.formId === formId && row.deletedAt === null)
-        .slice(0, limit);
-    },
-    async softDelete(orgId, id) {
-      const row = rows.find((entry) => entry.orgId === orgId && entry.id === id);
-      if (!row) return null;
-      row.status = "deleted";
-      row.deletedAt = new Date();
-      return row;
-    },
-    async countSubmitted(orgId, formId) {
-      return rows.filter(
-        (row) => row.orgId === orgId && row.formId === formId && row.status === "submitted",
-      ).length;
-    },
-    async purgeExpired() {
-      return 0;
-    },
-  };
-}
 
 const baseFields = [
   { key: "name", type: "text" as const, label: "Name", required: true },
@@ -357,7 +279,11 @@ describe("form submissions service", () => {
     // A UTF-8 BOM so Excel decodes accents, and every cell quoted (RFC-REPORTS-001 §6).
     expect(csv.startsWith("\uFEFF")).toBe(true);
     const [header, first] = csv.replace(/^\uFEFF/, "").split("\r\n");
-    expect(header).toBe('"id","created_at","status","Name","Email","Email me"');
+    // The header now names the version each row was validated against and the outcome it reached, so an export is
+    // still readable after a form edit (RFC-FORM-002 acceptance 6).
+    expect(header).toBe(
+      '"id","created_at","form_version","status","Name","Email","Email me","Ending"',
+    );
     expect(first).toContain('"Ada, ""the first"""');
     expect(first).toContain("granted");
   });
