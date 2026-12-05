@@ -20,8 +20,10 @@ Your first job is not to edit code. Build a map of the system, identify the owni
 3. [System overview](../concepts/system-overview)
 4. [Package boundaries](../architecture/package-boundaries)
 5. [Building an application](../architecture/building-an-application)
-6. [Current status](https://github.com/tomsebastiantom/noname/blob/main/docs/2026-10-23/CODE-VERIFIED-STATUS.md)
-   and the [implementation roadmap](https://github.com/tomsebastiantom/noname/blob/main/docs/2026-11-07/IMPLEMENTATION-ROADMAP.md)
+6. [Current backlog](https://github.com/tomsebastiantom/noname/blob/main/docs/2026-12-04/RFC-BACKLOG-VERIFIED.md)
+   and the [lane plan](https://github.com/tomsebastiantom/noname/blob/main/docs/2026-12-04/LANE-PLAN.md).
+   Code-quality audits are **closed** — research them only as history via
+   [AUDITS-CLOSED](https://github.com/tomsebastiantom/noname/blob/main/docs/AUDITS-CLOSED.md).
 
 ## Repository map
 

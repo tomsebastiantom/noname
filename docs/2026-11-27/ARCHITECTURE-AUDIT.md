@@ -1,3 +1,9 @@
+> **CLOSED AUDIT — deprecated 2026-12-04.** This document belongs to the code-quality audit programme, now closed.
+> Do not pick work from it, do not reopen findings, and do not treat its status as current.
+> Final state and rules: `docs/AUDITS-CLOSED.md` · current backlog: `docs/2026-12-04/RFC-BACKLOG-VERIFIED.md`.
+
+---
+
 # Architecture audit — 2026-11-27
 
 > **Status 2026-11-28 — snapshot, not a live register.** This document records the measured state of 2026-11-27

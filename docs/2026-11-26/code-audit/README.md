@@ -1,9 +1,15 @@
+> **CLOSED AUDIT — deprecated 2026-12-04.** This document belongs to the code-quality audit programme, now closed.
+> Do not pick work from it, do not reopen findings, and do not treat its status as current.
+> Final state and rules: `docs/AUDITS-CLOSED.md` · current backlog: `docs/2026-12-04/RFC-BACKLOG-VERIFIED.md`.
+
+---
+
 # Repository-wide architecture, code-smell and DDD audit — 2026-11-26
 
-> **Status 2026-11-28 — separate register, not re-scoped.** The 190 findings here were **not** worked through;
-> only two S1s overlapped the later security bundle (preview-cookie and unsubscribe secrets) and are closed.
-> Treat the rest as open, and do not infer status from this document. The live status layer is
-> [FINDINGS-STATUS.md](../../2026-11-28/FINDINGS-STATUS.md).
+> **Status 2026-12-04 — CLOSED.** The 190 findings were worked through in a separate live register and closed at
+> **187 FIXED / 1 PARTIAL / 2 SKIPPED / 0 OPEN**. This pack stays frozen at 190 rows for provenance; the register
+> is `docs/2026-11-28/AUDIT-STATUS.json`. Do not infer status from this document and do not reopen a finding here.
+> Closure record: [docs/AUDITS-CLOSED.md](../../AUDITS-CLOSED.md).
 
 **Goal:** every package in the workspace analysed for bad architecture patterns, code smells, DDD
 conformance (server) and long-term scalability; each finding traced to a **root cause**, each root cause

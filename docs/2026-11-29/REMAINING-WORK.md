@@ -1,7 +1,13 @@
+> **CLOSED AUDIT — deprecated 2026-12-04.** This document belongs to the code-quality audit programme, now closed.
+> Do not pick work from it, do not reopen findings, and do not treat its status as current.
+> Final state and rules: `docs/AUDITS-CLOSED.md` · current backlog: `docs/2026-12-04/RFC-BACKLOG-VERIFIED.md`.
+
+---
+
 # Remaining work — my side — 2026-11-29
 
-> **Purpose:** what is still open from the session that produced the bootstrap and release-pointer changes,
-> so it can be picked up without re-deriving context. Everything below is unstarted unless stated.
+> **Historical - superseded 2026-12-04.** This was the open list at hand-off on 2026-11-29; the audit programme
+> closed at 187 FIXED / 1 PARTIAL / 2 SKIPPED / 0 OPEN. Do not pick work from it. See `docs/AUDITS-CLOSED.md`.
 > **Not here:** the other session's in-flight work (B3 boundary refactor, eval/secrets/ai-generation
 > edits) and the `dev.mjs` supervision change, which was explicitly skipped.
 

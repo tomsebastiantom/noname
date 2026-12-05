@@ -8,6 +8,10 @@ last_verified: 2026-10-03
 
 # Documentation audit reports
 
+> **Code-quality audits are CLOSED (2026-12-04).** The 2026-11-26 repository audit and its 2026-11-27 remediation
+> review finished at **187 FIXED / 1 PARTIAL / 2 SKIPPED / 0 OPEN**. They are historical evidence, not a work
+> queue. See `docs/AUDITS-CLOSED.md`; current work is `docs/2026-12-04/RFC-BACKLOG-VERIFIED.md`.
+
 The repository-wide documentation audit is preserved as dated evidence:
 
 ```text

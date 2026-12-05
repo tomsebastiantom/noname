@@ -1,3 +1,9 @@
+> **CLOSED AUDIT — deprecated 2026-12-04.** This document belongs to the code-quality audit programme, now closed.
+> Do not pick work from it, do not reopen findings, and do not treat its status as current.
+> Final state and rules: `docs/AUDITS-CLOSED.md` · current backlog: `docs/2026-12-04/RFC-BACKLOG-VERIFIED.md`.
+
+---
+
 # `@noname/layout-defaults` — audit
 
 > **Scope:** 3 source files, 2,065 lines (`src/index.ts` 290, `src/specs.ts` 895, `src/labels.ts` 880; `git ls-files` also shows `package.json` and `tsconfig.json`, excluded from the count), working tree clean for this package at HEAD `5e7e950`. **Date:** 2026-11-26. **Status:** analysis only; no code changed.

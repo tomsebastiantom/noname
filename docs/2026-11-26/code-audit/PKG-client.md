@@ -1,3 +1,9 @@
+> **CLOSED AUDIT — deprecated 2026-12-04.** This document belongs to the code-quality audit programme, now closed.
+> Do not pick work from it, do not reopen findings, and do not treat its status as current.
+> Final state and rules: `docs/AUDITS-CLOSED.md` · current backlog: `docs/2026-12-04/RFC-BACKLOG-VERIFIED.md`.
+
+---
+
 # `@noname/client` — audit
 
 > **Scope:** 291 non-test files, 34,511 lines under `packages/client/src`, plus `rspack.config.mjs`,

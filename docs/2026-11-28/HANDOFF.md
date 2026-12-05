@@ -1,6 +1,12 @@
+> **CLOSED AUDIT — deprecated 2026-12-04.** This document belongs to the code-quality audit programme, now closed.
+> Do not pick work from it, do not reopen findings, and do not treat its status as current.
+> Final state and rules: `docs/AUDITS-CLOSED.md` · current backlog: `docs/2026-12-04/RFC-BACKLOG-VERIFIED.md`.
+
+---
+
 # HANDOFF — continuing the 2026-11-26 audit pack
 
-**Written 2026-12-04 at `8385a1e8`. Read this first, then work from the register, not from this file.**
+**Written 2026-12-04 at `8385a1e8`; superseded the same day when the pack closed. Do not work from this file.**
 
 This exists because the working session gets compacted, and the durable state is the repository, not anyone's memory. Everything below was read from the tree at the commit above; if it disagrees with the tree, **the tree wins**.
 

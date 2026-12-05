@@ -1,3 +1,9 @@
+> **CLOSED AUDIT — deprecated 2026-12-04.** This document belongs to the code-quality audit programme, now closed.
+> Do not pick work from it, do not reopen findings, and do not treat its status as current.
+> Final state and rules: `docs/AUDITS-CLOSED.md` · current backlog: `docs/2026-12-04/RFC-BACKLOG-VERIFIED.md`.
+
+---
+
 # `@noname/cli` — audit
 
 > **Scope:** 2 non-test modules, 417 lines, 0 tests. **Date:** 2026-11-26. **Status:** analysis only; no code changed.

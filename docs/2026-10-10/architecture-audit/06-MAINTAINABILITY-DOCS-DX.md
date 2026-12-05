@@ -1,3 +1,9 @@
+> **CLOSED AUDIT — deprecated 2026-12-04.** This document belongs to the code-quality audit programme, now closed.
+> Do not pick work from it, do not reopen findings, and do not treat its status as current.
+> Final state and rules: `docs/AUDITS-CLOSED.md` · current backlog: `docs/2026-12-04/RFC-BACKLOG-VERIFIED.md`.
+
+---
+
 # 06 — Maintainability, Documentation & Developer Experience
 
 **Question answered:** what does a new contributor hit, what is objectively rotted, and what is missing that would have prevented the drift the other reports describe?

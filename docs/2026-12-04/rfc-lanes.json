@@ -16,6 +16,27 @@
     "reviewsBeforeVerification": true,
     "liveGatePerWave": "node scripts/verify-ui.mjs -> 6/6"
   },
+  "controlPlane": {
+    "doc": "docs/2026-12-04/AGENT-CONTROL-PLANE.md",
+    "stateFile": ".dsh/run-state.json",
+    "decision": "one coordinator, the lead/integrator; no separate central agent",
+    "queueOrder": "wave -> merge order -> FIFO",
+    "leaseMinutes": 30,
+    "resources": [
+      { "key": "stack", "owner": "coordinator", "laneSafe": "fake the port in a test; never start a dev server" },
+      { "key": "full-suite", "owner": "coordinator", "laneSafe": "the lane's own test files only" },
+      { "key": "browser", "owner": "coordinator", "laneSafe": "none: describe the walk, the coordinator performs it" },
+      { "key": "contracts-writer", "owner": "lane then coordinator", "laneSafe": "none" },
+      { "key": "migration", "owner": "the wave's migration lane", "laneSafe": "none" },
+      { "key": "register", "owner": "coordinator", "laneSafe": "none" },
+      { "key": "main", "owner": "coordinator", "laneSafe": "none" },
+      { "key": "cluster", "owner": "coordinator", "laneSafe": "kubectl kustomize without apply" }
+    ],
+    "requestFields": ["lane", "branch", "sha", "wanted", "why", "alreadyRan", "walkNeeded"],
+    "resultFields": ["request", "sha", "stackGeneration", "verdict", "counts", "failures", "evidence"],
+    "laneMust": "never start a server, edge, client, browser, full suite or live walk; return a gate request",
+    "coordinatorInvalidatesStackOn": ["boot", "composition", "edge", "worker", "env"]
+  },
   "hotFiles": [
     { "path": "packages/server/src/bootstrap.ts", "why": "composition root, 753-line ratchet", "owner": "integrator" },
     { "path": "docs/2026-11-28/AUDIT-STATUS.json", "why": "single register", "owner": "integrator" },

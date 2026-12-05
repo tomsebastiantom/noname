@@ -1,3 +1,9 @@
+> **CLOSED AUDIT — deprecated 2026-12-04.** This document belongs to the code-quality audit programme, now closed.
+> Do not pick work from it, do not reopen findings, and do not treat its status as current.
+> Final state and rules: `docs/AUDITS-CLOSED.md` · current backlog: `docs/2026-12-04/RFC-BACKLOG-VERIFIED.md`.
+
+---
+
 # `@noname/server` — content, experience, edge rendering, collaboration — audit (part 2)
 
 > **Scope:** continuation of [part 1](PKG-server-03-content-experience.md) — findings `SRV-CX-07` … `SRV-CX-12`.

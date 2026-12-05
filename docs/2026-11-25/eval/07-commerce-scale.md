@@ -1,3 +1,9 @@
+> **CLOSED AUDIT — deprecated 2026-12-04.** This document belongs to the code-quality audit programme, now closed.
+> Do not pick work from it, do not reopen findings, and do not treat its status as current.
+> Final state and rules: `docs/AUDITS-CLOSED.md` · current backlog: `docs/2026-12-04/RFC-BACKLOG-VERIFIED.md`.
+
+---
+
 # 07 — Commerce: the code that exists, and the distance to "large-scale"
 
 > Static read-only review, 2026-11-25. Scope: `packages/verticals/src/commerce`, `packages/extensions/src/commerce`, `packages/catalog`, `packages/server/src/domains/{documents,machines,capabilities,integrations,edge}`, `packages/workers`, `packages/shared`, plus the eleven named docs. No server started, no migration run, no provider called. Code beats docs; where a doc claims verification I checked whether the artefact exists.

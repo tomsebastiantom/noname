@@ -1,7 +1,8 @@
 # Lane plan — parallel delivery without conflicting writes
 
-**Date:** 2026-12-04 · **Base:** `main` @ `e1dc1d11` when planned; `HEAD` moved to `74443891` during writing
-(concurrent collab work) — re-read `HEAD` and `git status` before dispatching · **Backlog:** [RFC-BACKLOG-VERIFIED](RFC-BACKLOG-VERIFIED.md)
+**Date:** 2026-12-04 · **Planning base:** `e1dc1d11` (HEAD moved during/after writing; `.dsh/run-state.json` records the
+dispatch base) · **Backlog:** [RFC-BACKLOG-VERIFIED](RFC-BACKLOG-VERIFIED.md)
+**Control plane:** [AGENT-CONTROL-PLANE](AGENT-CONTROL-PLANE.md) · `.dsh/run-state.json` ·
 **Machine-readable:** [rfc-lanes.json](rfc-lanes.json) · **Loop:** `noname-issue-loop` skill · **Stack:** `noname-dev`, `noname-test`
 
 This is the execution plan for the 28 product workstreams that remain (34 rows including gated and operator-config
@@ -11,6 +12,11 @@ items). It exists to answer one question:
 ---
 
 ## 1. The rules that decide everything
+
+**Rule zero — one coordinator owns the environment.** The lead/integrator starts and restarts the stack, runs the
+full suite, holds the one browser and runs live verification. Lanes return `GATE REQUEST`s; they never start a
+server, the browser, the suite or a walk. Environment ownership, locks and the request/result format are in
+[AGENT-CONTROL-PLANE](AGENT-CONTROL-PLANE.md); the live view is `.dsh/run-state.json`.
 
 1. **One integrator.** Only the lead agent writes `main`, the register, generated docs and the shared files in §6.
    Lanes never `git push`, never merge, never edit `main`'s tip.
@@ -154,6 +160,7 @@ changed: <paths>
 wiring request: <function to mount, file to edit, exact lines — or "none">
 migrations: <range/file, or "none">
 gates: <command → exit code, per gate>
+gate request: <full-suite | live-6/6 | merge — and the walk you expect>
 tests that fail on the parent: <names>
 review: <standards verdict / spec verdict / ddd verdict>
 live: <walk result or "not possible: <reason>">
@@ -167,17 +174,22 @@ A lane that finds a defect outside its paths **reports it**; it does not fix it.
 ## 5. Per-round loop (the same loop for every lane)
 
 ```
-0. integrator creates worktree + branch lane/L<n> at base, records the SHA
+0. coordinator creates worktree + branch lane/L<n> at base, records the SHA in `.dsh/run-state.json`
 1. lane reads the RFC + backlog row, writes the root-cause paragraph
 2. lane implements; scoped typecheck + its own test file (~40 s loops)
-3. lane commits on lane/L<n> (private, never pushed) and writes the handoff
-4. integrator dispatches reviews in parallel, pinned to the lane commit:
+3. lane commits on lane/L<n> (private, never pushed), writes the handoff, returns a GATE REQUEST
+4. coordinator dispatches reviews in parallel, pinned to the lane commit:
       standards · spec · (ddd-code-reviewer for server/domain/layering)
+   and queues the request (wave -> merge order -> FIFO)
 5. lane fixes findings at root cause; reruns the affected scoped gates
-6. integrator rebases the lane onto current main, resolves the hot-file handoff,
+6. coordinator rebases the lane onto current main, resolves the hot-file handoff,
    merges (fast-forward), runs per-merge gates
-7. after the last lane of the wave: full gates + live 6/6 + wave record
+7. after the last lane of the wave: coordinator restarts the stack from the merged SHA,
+   runs full gates + live 6/6, records generation + evidence in `.dsh/run-state.json`
 ```
+
+A lane that starts a shared resource has voided its round: its branch is not reviewed until the coordinator
+confirms the stack generation and the lock table are clean.
 
 **Per-merge gates (cheap, must run after every merge because a merge is a write):**
 
@@ -237,7 +249,9 @@ barrel, migration journal). Everything else in the repo is directory-scoped and 
 
 ## 8. Live verification protocol
 
-Per merged wave, with the stack from current source (`noname-dev`), never a stale instance:
+Per merged wave, with the stack from current source (`noname-dev`), never a stale instance. **Only the
+coordinator runs this**; lanes read the result from `.dsh/run-state.json` and never perform the walk
+([AGENT-CONTROL-PLANE](AGENT-CONTROL-PLANE.md) §6).
 
 | Step | Check |
 |---|---|
@@ -273,6 +287,11 @@ rule against dressing a shape pin up as behavioural proof.
 ---
 
 ## 10. Wave 1 dispatch sheet (copy-paste)
+
+**Every brief carries these two lines.** They are not optional and not "unless it is quick":
+
+> Never start a server, the edge, the client, the browser, the full suite or live verification. Return a
+> `GATE REQUEST`; the coordinator runs it. A lane that starts a shared resource has voided its round.
 
 **L1 — forms-logic**
 

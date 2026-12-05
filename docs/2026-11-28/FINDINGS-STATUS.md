@@ -1,8 +1,14 @@
+> **CLOSED AUDIT — deprecated 2026-12-04.** This document belongs to the code-quality audit programme, now closed.
+> Do not pick work from it, do not reopen findings, and do not treat its status as current.
+> Final state and rules: `docs/AUDITS-CLOSED.md` · current backlog: `docs/2026-12-04/RFC-BACKLOG-VERIFIED.md`.
+
+---
+
 # Findings status — what is fixed, and where
 
-> **Date:** 2026-11-28 · **Purpose:** a single, current answer to "which finding is closed?"
-> **Update this file, not the snapshots.** The register documents dated 2026-11-27 are the measured state of
-> that day; editing them would destroy the evidence. Each one carries a banner pointing here.
+> **Date:** 2026-11-28 (closed 2026-12-04) - **Purpose:** the final answer to "which finding is closed?"
+> **Do not update this file.** The programme closed at 187 FIXED / 1 PARTIAL / 2 SKIPPED / 0 OPEN; see
+> `docs/AUDITS-CLOSED.md`. The 2026-11-27 registers are frozen evidence.
 
 **Status vocabulary**
 

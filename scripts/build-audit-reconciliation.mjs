@@ -52,6 +52,16 @@ const summaryRow = (sev, list) => {
   return `| ${sev} | ${list.length} | ${c.FIXED} | ${c.PARTIAL} | ${c.OPEN} | ${c.UNVERIFIED} |`;
 };
 
+const closedBanner = [
+  "> **CLOSED AUDIT - deprecated 2026-12-04.** This generated reconciliation belongs to the code-quality audit",
+  "> programme, now closed. Do not work from it. Final state: `docs/AUDITS-CLOSED.md` - current backlog:",
+  "> `docs/2026-12-04/RFC-BACKLOG-VERIFIED.md`.",
+  "",
+  "---",
+  "",
+  "",
+].join("\n");
+
 const header = `# 190-finding audit — live reconciliation
 
 > Source pack: [docs/2026-11-26/code-audit/FINDINGS-INDEX.md](../2026-11-26/code-audit/FINDINGS-INDEX.md)
@@ -93,5 +103,5 @@ for (const sev of order) {
   body += "\n";
 }
 
-fs.writeFileSync(OUT, header + body);
+fs.writeFileSync(OUT, closedBanner + header + body);
 console.log("rows:", rows.length, "counts:", total);

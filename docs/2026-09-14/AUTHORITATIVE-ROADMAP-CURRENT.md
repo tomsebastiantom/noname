@@ -1,3 +1,9 @@
+> **HISTORICAL - superseded 2026-12-04.** This status document is not current. The current backlog is
+> `docs/2026-12-04/RFC-BACKLOG-VERIFIED.md`; current built state is the tree. Closure context:
+> `docs/AUDITS-CLOSED.md`.
+
+---
+
 # Noname Authoritative Roadmap — Current Code Truth
 
 Initial reconciliation: 2026-09-14

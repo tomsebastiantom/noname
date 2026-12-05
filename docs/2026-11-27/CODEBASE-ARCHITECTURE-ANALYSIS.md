@@ -1,3 +1,9 @@
+> **CLOSED AUDIT — deprecated 2026-12-04.** This document belongs to the code-quality audit programme, now closed.
+> Do not pick work from it, do not reopen findings, and do not treat its status as current.
+> Final state and rules: `docs/AUDITS-CLOSED.md` · current backlog: `docs/2026-12-04/RFC-BACKLOG-VERIFIED.md`.
+
+---
+
 ﻿# Repository package analysis — 2026-11-27
 
 > **Date:** 2026-11-27 · **Scope:** all 17 workspace packages under `packages/` (1,309 tracked `*.ts`/`*.tsx` files) · **Status:** analysis only; no source code changed.

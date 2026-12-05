@@ -1,3 +1,9 @@
+> **CLOSED AUDIT — deprecated 2026-12-04.** This document belongs to the code-quality audit programme, now closed.
+> Do not pick work from it, do not reopen findings, and do not treat its status as current.
+> Final state and rules: `docs/AUDITS-CLOSED.md` · current backlog: `docs/2026-12-04/RFC-BACKLOG-VERIFIED.md`.
+
+---
+
 # Remediation action plan — consolidated from every 2026-11-27 review — 2026-11-27
 
 > **Date:** 2026-11-27 · **Purpose:** read all the analyses produced today, remove the duplication between them, and turn them into **one ordered plan** where each action names the findings it closes.

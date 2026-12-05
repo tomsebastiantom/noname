@@ -1,3 +1,9 @@
+> **CLOSED AUDIT — deprecated 2026-12-04.** This document belongs to the code-quality audit programme, now closed.
+> Do not pick work from it, do not reopen findings, and do not treat its status as current.
+> Final state and rules: `docs/AUDITS-CLOSED.md` · current backlog: `docs/2026-12-04/RFC-BACKLOG-VERIFIED.md`.
+
+---
+
 # `@noname/server` — audit (composition, shared kernel, cross-domain architecture)
 
 > **Scope:** 542 non-test files, 53,028 lines under `packages/server/src` (491 files / 49,545 lines in

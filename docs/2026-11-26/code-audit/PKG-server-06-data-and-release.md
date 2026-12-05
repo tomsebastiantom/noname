@@ -1,3 +1,9 @@
+> **CLOSED AUDIT — deprecated 2026-12-04.** This document belongs to the code-quality audit programme, now closed.
+> Do not pick work from it, do not reopen findings, and do not treat its status as current.
+> Final state and rules: `docs/AUDITS-CLOSED.md` · current backlog: `docs/2026-12-04/RFC-BACKLOG-VERIFIED.md`.
+
+---
+
 # `@noname/server` — audit, area 6: persistence, analytics, release/evidence, eval, reports, schedules (part 1)
 
 > **Scope:** **102 non-test files, 10,301 lines** across `drizzle.ts` + `drizzle/**` (29 SQL files) + `domains/{analytics,release,evidence,attestation,reports,schedules,eval}/**` + all 21 `schema` modules + `shared/{retention,csv,pagination,bullmq-queue,bullmq-queues,bullmq-trace,bullmq-workers}.ts`. **Date:** 2026-11-26. **Status:** analysis only; no code changed.

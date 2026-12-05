@@ -190,7 +190,15 @@ for (const [group, items] of [...groups.entries()].sort(([a], [b]) => a.localeCo
   lines.push("");
 }
 
-fs.writeFileSync(OUT, `${lines.join("\n").trimEnd()}\n`);
+const closedBanner = [
+  "> **CLOSED AUDIT — deprecated 2026-12-04.** This generated queue belongs to the code-quality audit programme, now closed.",
+  "> Do not pick work from it. Final state and rules: `docs/AUDITS-CLOSED.md` · current backlog: `docs/2026-12-04/RFC-BACKLOG-VERIFIED.md`.",
+  "",
+  "---",
+  "",
+  "",
+].join("\n");
+fs.writeFileSync(OUT, `${closedBanner}${lines.join("\n").trimEnd()}\n`);
 console.log(
   `wrote ${OUT}: ${fixed}/${total} closed, ${work.length} work items in attack order, ${decisions.length} decisions open`,
 );

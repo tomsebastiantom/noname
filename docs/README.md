@@ -22,7 +22,7 @@ only changes when a month starts or the orientation below changes.
 
 | Month | Entries | Index |
 |---|---|---|
-| 2026-12 | 4 | [README-2026-12.md](README-2026-12.md) |
+| 2026-12 | 5 | [README-2026-12.md](README-2026-12.md) |
 | 2026-11 | 80 | [README-2026-11.md](README-2026-11.md) |
 | 2026-10 | 15 | [README-2026-10.md](README-2026-10.md) |
 | 2026-09 | 8 | [README-2026-09.md](README-2026-09.md) |

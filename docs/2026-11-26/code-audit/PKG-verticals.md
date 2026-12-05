@@ -1,3 +1,9 @@
+> **CLOSED AUDIT — deprecated 2026-12-04.** This document belongs to the code-quality audit programme, now closed.
+> Do not pick work from it, do not reopen findings, and do not treat its status as current.
+> Final state and rules: `docs/AUDITS-CLOSED.md` · current backlog: `docs/2026-12-04/RFC-BACKLOG-VERIFIED.md`.
+
+---
+
 # `@noname/verticals` — audit
 
 > **Scope:** 16 tracked files, 3,076 lines of TypeScript under `src` (8 non-test source files, 1,716 lines; 7 test files, 1,360 lines; plus 2 configs). Working tree clean for this package at HEAD `5e7e950`. **Date:** 2026-11-26. **Status:** analysis only; no code changed.
