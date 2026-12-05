@@ -1,9 +1,9 @@
 # Coordinator — progress
 
-**State:** wave-3-merging (L9 merged + wired; L7/L8 pending)
+**State:** wave-3-merging (L7 + L9 merged; L8 pending)
 **Branch / SHA:** `main` @ `8e9eb1d2`; tags `l4-merged`, `l6-merged`, `l5-merged`
-**Coordinator:** generation 1, round 25
-**Updated:** 2026-12-05T10:25:00-05:00
+**Coordinator:** generation 1, round 26
+**Updated:** 2026-12-05T10:55:00-05:00
 
 ## Done
 
@@ -38,7 +38,8 @@
   `{to, userId}` → **parked at `member`** (`next_step_at` +2 days) with the `hello` delivery id; resume → **done**,
   `repeatBuyer.member=false` → the `newcomer` branch, exactly one branch send. A run without `to`/`userId` fails with
   a message naming the missing input (guard, not a defect).
-- **L7 `workflow-builder`** (`lane/L7`): A2 — workflow list/detail, step-list builder over the server grammar,
+- **L7 merged** (`3141ea1b` + wiring `2e473406`, tag `l7-merged`): the `/admin/workflows` panel, H1 `GET /api/workflows/runs` (summary projection, paging, typed columns), and the catalogue/registry/layout/auth/nav wiring. **Live:** sidebar Workflows + list shows `welcome-series v1` (7 steps), no console errors; anonymous run-list is 401 (route exists). Regression 6/6.
+- **L7 (history)** (`lane/L7`): A2 — workflow list/detail, step-list builder over the server grammar,
   audience picker, template preview, run history + "why skipped". Registry wiring is a handoff.
 - **L8 returned** (`1f420f10`, 159 tests, 10 skipped DB): F1 `agent_drafts` (migration 0051) — generation tools now
   report proposals via `onDraft` and never write live state; structural diff + base hash + drift (409 unless force);
