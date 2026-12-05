@@ -37,11 +37,11 @@
 - **L2 round 3** (final review): the documented audit wiring is TS2322 (`Promise<void>` port vs
   `Promise<EvidenceAuditEvent>` sink); widen the port to `Promise<unknown>` or fix every snippet. Plus C1 lead
   with PARTIAL, wiring-point-5 owner undefined, parent-failure tally corrections, retry-re-emit scope wording.
-- **L1 second fix round** (spec/DDD + standards): `sum` of no computable operand must be `null`; render must serve
-  the frozen revision (publish→edit→render drift); `nextStep` honours `requiredIf`; `drop` policy re-derives
-  computed/ending from the visible answers; multi-step submit navigates to the first error page; the builder's
-  default-ending promotion cannot create an invalid draft; labels move to props and the deviation is recorded.
-  Plus P2s (meta.logic validation, prototype keys, currency, localization, grammar parity, redirect target).
+- **L1 round 2 done** `c5b4ec33` (195 tests, all seven P1s): aggregates return `null` when uncomputable; render serves
+  the frozen revision and refuses a missing one; one `requiredWhenVisible` predicate; the derivation is closed over
+  what the visitor saw (drop cannot influence visibility/computed/ending); multi-step submit navigates to the
+  first error page; builder promotions/blank rows cannot produce an unsavable draft; labels via `props.labels`;
+  L7 bands (endings may read computed, field conditions may not). **Final merge-readiness review running.**
 - **L3 round 3** (final review): all six round-2 fixes hold, but the **full suite** is red — the new
   `readJsonBody` added a bare catch, so the silent-catch ratchet went 0 → 1 (`release=1`); same helper swallows
   `c.req.text()` failures. Fix + run the whole suite (a scoped run cannot see a ratchet). Merge blocked until
