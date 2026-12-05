@@ -42,8 +42,13 @@
 - **L5 `forms-capture`** (`lane/L5`): B2 — signed single-use upload → R2 reference, `FieldPayment` via
   commerce.checkout, partial capture behind a legal flag, spam stack, double opt-in. Migration lane, range
   0049–0052.
-- **L6 `preview-toolbar`** (`lane/L6`): D1 + D2 + D5 — locale/segment/revision selectors, share link + approval,
-  the five-check staging script.
+- **L6 returned** (`42c177c1`, 173 scoped tests): preview is now a **view context** in the signed cookie (locale /
+  audience / revision + snapshot) with one precedence rule, per-request `tenant:manage`, live dropping the
+  snapshot, legacy cookies honoured; share + approval is a durable `review_share` document row, a signed
+  `{org,shareId,exp}` link, a server-rendered reviewer page (no login redirect), revoked 404 / expired 410, and a
+  stale-approval fingerprint. D5 script + recorded S5 trigger. Wiring: `shareStore` into `createPreviewRoutes`,
+  optional contracts/catalogue exports, and the promote guard (stale → 409) in the documents lane.
+  **Standards + Spec review running.**
 
 ## Next
 
