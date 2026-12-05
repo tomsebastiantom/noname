@@ -57,7 +57,10 @@
   `@noname/collab` package (both copies deleted; client → collab ← server; dependency-free `spec-equal` subpath),
   one ZITADEL service-account token implementation in `@noname/auth/service-account` (three copies deleted; node-only
   subpath excluded from the browser build), and a mutation-checked guard that fails on a second definition/module/copy
-  import/barrel re-export. **Standards + Spec/DDD review running.**
+  import/barrel re-export. **Spec found 2 P1s:** the token seam still has three live ZITADEL exchanges in `scripts/init`
+  (the guard cannot match their unexported/inline shape), and the guard is name-based, so it cannot prove one owner.
+  **Round 2 in flight** (call auth from the scripts, capability-based allowlist guard, cache/doc corrections, prune the
+  dead package surface).
 
 ## Next
 
