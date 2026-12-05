@@ -57,7 +57,12 @@
   (double-click duplicates the write); `applicable` ignores the base for patch proposals; the request-normalization
   digest round-trip is unpinned; the ledger says +5 contract tests (it is +4); a tautological seed assertion; missing
   `update`/rename-exists/reorder-unknown applier cases; a catalogue completeness guard; and the lost-update window should
-  be a forms-domain discovery row.
+  be a forms-domain discovery row. **Round 2 done `a4811c17`** (86 AI tests): templates create-only, the apply path
+  re-reads the stored row and refuses a concurrent save (baseline at generation), 9 seeds (RFC band 8–12), the false
+  not-found fixed, apply guarded, digest round-trip pinned, a server-produced applier fixture, labels bag, and the
+  catalogue completeness ratchet — **D-011 CLOSED**. New **D-014** (the ordinary `PUT` has no revision guard, P1,
+  pre-existing) is Handoff A's wider form; I will land `baseHash` on update in the merge round rather than postpone it.
+  **Final verification running.**
 - **L17 `forms-ops-residual`** (`lane/L17`): the B3 residual — submissions search/date filter, bounded bulk actions,
   retention/quota panel, §5.3 closed page (archived vs draft), and the `embed.js` global trigger.
 - **L13 merged** (`bfc04791` + edge `50b871dc`, tag `l13-merged`): `/f?mode=embed|popup` over one published revision, public-origin share/QR URLs, a shipped iframe listener with frame-based success navigation, one-key preset upserts/deletes, `partial` counts/filters, `parseQuery` 400s, a 271-byte v10 QR test. Edge: `serveIndexHtml(env, pathname)` + `frame-ancestors 'self'` for `/f`, `'none'` elsewhere — **live: `/f/contact` allows `'self'`, `/admin` denies**. **B3 PARTIAL** (bulk/retention/search/§5.3/embed.js open). Full server suite 2569 passed; regression 6/6.
