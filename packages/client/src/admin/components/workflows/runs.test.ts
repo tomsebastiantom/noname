@@ -332,6 +332,126 @@ describe("why nothing was sent", () => {
   });
 });
 
+describe("every park shape, and failures that are not results", () => {
+  it("renders a retry-park as parked here, not as its retry counter fact", () => {
+    const retrying = view({
+      currentStep: "newcomer",
+      status: "waiting",
+      facts: { hello: { deliveryId: "d1" }, newcomer: { retries: 1 } },
+    });
+    retrying.events = [
+      event(1, "hello", "step_completed", { next: "pause" }),
+      event(2, "pause", "parked", {
+        nextStepAt: "2026-12-06T10:00:00.000Z",
+        nextStepId: "newcomer",
+      }),
+      event(3, "newcomer", "parked", {
+        nextStepAt: "2026-12-05T10:00:05.000Z",
+        nextStepId: "newcomer",
+        retryAttempt: 1,
+        delayMs: 250,
+      }),
+    ];
+    const row = stepFactRows(definition, retrying.run, retrying.events).find(
+      (candidate) => candidate.stepId === "newcomer",
+    );
+    expect(row?.state).toBe("parked-here");
+    expect(row?.fact).toBeNull();
+    expect(row?.detail).toBe("retry attempt 1 (250 ms)");
+  });
+
+  it("renders a foreach park with its item cursor", () => {
+    const looping: WorkflowDefinitionDto = {
+      ...definition,
+      document: {
+        ...definition.document,
+        steps: [{ id: "each", kind: "foreach", params: { over: "facts.people", steps: [] } }],
+      },
+    };
+    const parked = view({ currentStep: "each", facts: {} });
+    parked.events = [
+      event(1, "each", "parked", {
+        nextStepAt: "2026-12-05T10:00:05.000Z",
+        nextStepId: "each",
+        foreach: { item: 1, itemCount: 3, nextNestedStep: 0 },
+      }),
+    ];
+    const row = stepFactRows(looping, parked.run, parked.events).find(
+      (candidate) => candidate.stepId === "each",
+    );
+    expect(row?.state).toBe("parked-here");
+    expect(row?.detail).toBe("loop at item 2 of 3, next nested step 1");
+  });
+
+  it("completes an await on timeout and on the event it waited for", () => {
+    const awaited: WorkflowDefinitionDto = {
+      ...definition,
+      document: {
+        ...definition.document,
+        steps: [
+          { id: "wait-open", kind: "await", params: { event: "comms.delivery.outcome" } },
+          { id: "nudge", kind: "send", params: { trigger: "welcome" } },
+        ],
+      },
+    };
+    const timedOut = view({ currentStep: "nudge", facts: {} });
+    timedOut.events = [
+      event(1, "wait-open", "timed_out", { event: "comms.delivery.outcome", next: "nudge" }),
+    ];
+    const timedRow = stepFactRows(awaited, timedOut.run, timedOut.events).find(
+      (candidate) => candidate.stepId === "wait-open",
+    );
+    expect(timedRow?.state).toBe("completed-no-fact");
+    expect(timedRow?.detail).toBe('timed out waiting for "comms.delivery.outcome"');
+
+    const received = view({ currentStep: "nudge", facts: {} });
+    received.events = [
+      event(1, "wait-open", "event_received", { event: "comms.delivery.outcome" }),
+    ];
+    const eventRow = stepFactRows(awaited, received.run, received.events).find(
+      (candidate) => candidate.stepId === "wait-open",
+    );
+    expect(eventRow?.state).toBe("completed-no-fact");
+    expect(eventRow?.detail).toBe('event "comms.delivery.outcome" arrived');
+  });
+
+  it("shows a caught failure as failed, not as a recorded retry counter", () => {
+    const caught = view({
+      currentStep: "done",
+      status: "waiting",
+      facts: { newcomer: { retries: 1 } },
+    });
+    caught.events = [
+      event(1, "newcomer", "step_failed", { error: "send: provider down", catch: "end" }),
+      event(2, "newcomer", "finished", { reason: "caught" }),
+    ];
+    const row = stepFactRows(definition, caught.run, caught.events).find(
+      (candidate) => candidate.stepId === "newcomer",
+    );
+    expect(row?.state).toBe("failed");
+    expect(row?.fact).toBeNull();
+    expect(row?.detail).toBe("caught to end — send: provider down");
+  });
+
+  it("does not let a run-level failure override the step that just completed", () => {
+    const budget = view({
+      currentStep: "route",
+      status: "failed",
+      facts: {},
+      error: "step budget of 5 exceeded",
+    });
+    budget.events = [
+      event(1, "route", "step_completed", { next: "newcomer" }),
+      event(2, "route", "failed", { error: "step budget of 5 exceeded" }),
+    ];
+    const row = stepFactRows(definition, budget.run, budget.events).find(
+      (candidate) => candidate.stepId === "route",
+    );
+    expect(row?.state).toBe("completed-no-fact");
+    expect(row?.detail).toBeNull();
+  });
+});
+
 describe("parking", () => {
   it("shows next_step_at and how far away it is", () => {
     expect(parkDescription(view().run, NOW)).toBe(

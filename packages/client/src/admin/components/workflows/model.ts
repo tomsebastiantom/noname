@@ -154,7 +154,7 @@ function withDefaultSwitchTargets(value: unknown): unknown {
     isJsonObject(entry)
       ? {
           ...entry,
-          goto: typeof entry.goto === "string" && entry.goto ? entry.goto : "end",
+          goto: typeof entry.goto === "string" && entry.goto ? entry.goto : END_TARGET,
         }
       : entry,
   );
@@ -281,14 +281,20 @@ export function setDraftEvent(draft: DraftDocument, event: string): DraftDocumen
  * for a user on every flow.
  */
 export function documentNeedsUserId(document: Record<string, unknown>): boolean {
-  const steps = Array.isArray(document.steps) ? document.steps : [];
-  return steps.some(
-    (step) =>
-      isJsonObject(step) &&
-      step.kind === "resolve" &&
-      isJsonObject(step.params) &&
-      step.params.from === "audience",
-  );
+  return someStepNeedsUserId(Array.isArray(document.steps) ? document.steps : []);
+}
+
+function someStepNeedsUserId(steps: unknown[]): boolean {
+  return steps.some((step) => {
+    if (!isJsonObject(step)) return false;
+    if (step.kind === "resolve" && isJsonObject(step.params) && step.params.from === "audience") {
+      return true;
+    }
+    // A `resolve` nested in a foreach reads the same `input.userId` when the loop runs.
+    const nested =
+      isJsonObject(step.params) && Array.isArray(step.params.steps) ? step.params.steps : [];
+    return someStepNeedsUserId(nested);
+  });
 }
 
 /* -------------------------------------------------------------------------------------------------

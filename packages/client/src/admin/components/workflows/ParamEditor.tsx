@@ -587,6 +587,7 @@ function SwitchCasesEditor({
   issues: WorkflowValidationIssueDto[];
 }>) {
   const targets = targetOptionsFor(stepIds);
+  const hasDefault = cases.some((entry) => entry.when === null);
 
   const update = (index: number, next: DraftSwitchCase) =>
     onChange(cases.map((entry, at) => (at === index ? next : entry)));
@@ -828,8 +829,9 @@ function SwitchCasesEditor({
         </button>
         <button
           type="button"
-          className="text-xs underline"
-          onClick={() => onChange([...cases, { when: null, goto: END_TARGET }])}
+          className="text-xs underline disabled:opacity-40"
+          disabled={hasDefault}
+          onClick={() => onChange(addSwitchCase(cases, { when: null, goto: END_TARGET }))}
         >
           Add default case
         </button>

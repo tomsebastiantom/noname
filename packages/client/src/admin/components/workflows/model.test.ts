@@ -312,6 +312,19 @@ describe("audiences", () => {
   it("knows when a document needs a userId (an audience resolve reads input.userId)", () => {
     expect(documentNeedsUserId(WELCOME_SERIES)).toBe(true);
     expect(documentNeedsUserId({ steps: [{ kind: "send", params: {} }] })).toBe(false);
+    expect(
+      documentNeedsUserId({
+        steps: [
+          {
+            kind: "foreach",
+            params: {
+              over: "facts.people",
+              steps: [{ id: "who", kind: "resolve", params: { fact: "member", from: "audience" } }],
+            },
+          },
+        ],
+      }),
+    ).toBe(true);
     expect(documentNeedsUserId({ steps: [] })).toBe(false);
   });
 });

@@ -119,6 +119,7 @@ interface StepActivity {
  */
 function activityFromEvents(events: WorkflowRunEventDto[]): Map<string, StepActivity> {
   const activities = new Map<string, StepActivity>();
+  const lastCompletedSeq = new Map<string, number>();
   const ordered = [...events].sort((left, right) => left.seq - right.seq);
   for (const event of ordered) {
     const stepId = event.stepId;
@@ -129,6 +130,7 @@ function activityFromEvents(events: WorkflowRunEventDto[]): Map<string, StepActi
           outcome: "completed",
           detail: describeCompletion(event.payload),
         });
+        lastCompletedSeq.set(stepId, event.seq);
         break;
       case "step_failed": {
         const error = text(event.payload.error) ?? "error not recorded";
@@ -154,18 +156,26 @@ function activityFromEvents(events: WorkflowRunEventDto[]): Map<string, StepActi
           detail: `event "${text(event.payload.event) ?? "received"}" arrived`,
         });
         break;
-      case "finished":
+      case "finished": {
+        // `catch: "end"` emits `step_failed` and then `finished` for the same step. The failure is the answer.
+        const existing = activities.get(stepId);
+        if (existing?.outcome === "failed") break;
         activities.set(stepId, {
           outcome: "completed",
           detail: text(event.payload.reason) ?? "finished",
         });
         break;
-      case "failed":
+      }
+      case "failed": {
+        // A run-level failure names the step the run stopped on. When it is the step that *just* completed (the
+        // step-budget path in `advance()`), the step succeeded; only the run failed.
+        if (lastCompletedSeq.get(stepId) === event.seq - 1) break;
         activities.set(stepId, {
           outcome: "failed",
           detail: text(event.payload.error) ?? "run failed",
         });
         break;
+      }
       default:
         break;
     }
@@ -227,7 +237,7 @@ export function stepFactRows(
   }
 
   for (const [stepId, fact] of Object.entries(run.facts)) {
-    if (seen.has(stepId)) continue;
+    if (seen.has(stepId) || isRetryBookkeeping(fact)) continue;
     rows.push({
       stepId,
       kind:
@@ -244,6 +254,20 @@ export function stepFactRows(
   return rows;
 }
 
+/**
+ * `facts[stepId] = { retries: n }` while a failed step waits for its next attempt (`clearRetryCount` removes it on
+ * success). It is engine bookkeeping, not what the step produced — printing it as the step's result is the round-3 P1.
+ */
+function isRetryBookkeeping(fact: unknown): boolean {
+  if (typeof fact !== "object" || fact === null || Array.isArray(fact)) return false;
+  const keys = Object.keys(fact);
+  return (
+    keys.length === 1 &&
+    keys[0] === "retries" &&
+    typeof (fact as { retries?: unknown }).retries === "number"
+  );
+}
+
 function rowFor(
   stepId: string,
   kind: string,
@@ -251,21 +275,26 @@ function rowFor(
   activity: StepActivity | null,
 ): StepFactRow {
   const detail = activity?.detail ?? null;
-  if (Object.hasOwn(run.facts, stepId)) {
+  const retryOnly = Object.hasOwn(run.facts, stepId) && isRetryBookkeeping(run.facts[stepId]);
+  const hasResultFact = Object.hasOwn(run.facts, stepId) && !retryOnly;
+  const stillParked = run.status === "waiting" && run.currentStep === stepId;
+  // A park wins over the retry counter it left in facts: the step is waiting, it has no result yet.
+  if (activity?.outcome === "parked" && stillParked) {
+    return { stepId, kind, state: "parked-here", fact: null, detail };
+  }
+  // A failed step (caught or not) is not a "fact recorded", even when a retry counter is present.
+  if (activity?.outcome === "failed" && !hasResultFact) {
+    return { stepId, kind, state: "failed", fact: null, detail };
+  }
+  if (hasResultFact) {
     return { stepId, kind, state: "recorded", fact: run.facts[stepId], detail };
   }
   if (activity?.outcome === "completed") {
     return { stepId, kind, state: "completed-no-fact", fact: null, detail };
   }
-  if (activity?.outcome === "failed") {
-    return { stepId, kind, state: "failed", fact: null, detail };
-  }
   if (activity?.outcome === "parked") {
     // A parked event whose step is no longer the current one has since elapsed/resumed: the step is done, not parked.
-    const stillParked = run.status === "waiting" && run.currentStep === stepId;
-    return stillParked
-      ? { stepId, kind, state: "parked-here", fact: null, detail }
-      : { stepId, kind, state: "completed-no-fact", fact: null, detail };
+    return { stepId, kind, state: "completed-no-fact", fact: null, detail };
   }
   if (run.currentStep === stepId) {
     const state =
@@ -276,7 +305,11 @@ function rowFor(
           : run.status === "failed"
             ? "failed"
             : "running-here";
-    return { stepId, kind, state, fact: null, detail: null };
+    const retryDetail =
+      retryOnly && detail === null
+        ? `retry attempt ${String((run.facts[stepId] as { retries: number }).retries)}`
+        : detail;
+    return { stepId, kind, state, fact: null, detail: retryDetail };
   }
   return { stepId, kind, state: "not-reached", fact: null, detail: null };
 }
