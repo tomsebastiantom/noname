@@ -51,6 +51,12 @@
   unapproved); and four apply kinds are 503 until the wiring. **Standards adds:** the worker's `killSwitch`/`drafts`
   deps are optional by type (fail-open by construction), the draft read gate is kind-blind, the approve route has no
   contract descriptor, and draft evidence hardcodes `actorType:"user"`. **Fix round in flight.**
+- **L7 round 2** (`780aff16`, 205 scoped): run history now derives from the runner's real vocabulary (`parked` in four
+  shapes, `timed_out`, `event_received`, `finished`, `failed`, `step_completed`), so waits/ends/failed steps are no
+  longer mislabelled; conditions keep raw value+type (`{gte,lte}`, `"123"`, comma members); one implementation
+  (`switchCases`, `audienceCondition`, `targetOptionsFor`), dead helpers deleted; P2 folds include schema-derived
+  operators, manifest retry bounds, statuses from the contract, paging, the `userId` requirement and nested previews.
+  **Review-widened:** `document.ts`/`capabilities.ts` now publish `allowsNext`. **Final verification running.**
 - **L9 round 2** (`aec558eb`, 517 scoped): order is now assertReady → fresh read → write → audit → purge →
   directory; a directory/purge failure records `tenant.slug.change_incomplete` and 503s after the purge/audit; the
   retry re-purges both slugs from the incomplete row; the settings contract's `slug` is optional and only
