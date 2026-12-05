@@ -47,7 +47,10 @@
   audience picker with the runner's switch scope, template preview of the `notify()` input, and run history with
   `send_skipped` reason/kind, parked-until and the export-withdrawal outcomes. Missing server read **H1**
   (`GET /workflows/runs`) is written out exactly; until it lands the panel names it and still opens a run by id.
-  **Standards + Spec review running; H1–H6 are the integrator wiring.**
+  **Spec found 1 P1:** "why it took a branch" is recorded by the runner but not rendered (no `step_completed` case),
+  and the run list needs H1. P2s: `next` offered on kinds that reject it, add-case after the default, the userId hint
+  is wrong for audience flows, nested foreach sends un-previewed, retry bounds hard-coded. **Fix round in flight;
+  H1–H6 are the integrator wiring.**
 - **L9 returned** (`e8d6bb87`, 58 new tests / 486 scoped): one slug writer (validate → uniqueness → settings →
   directory projection → audit → purge), tenant `/api/tenants/domain`, platform `/api/platform/tenants/:orgId/domain`,
   and an edge purge that deletes `slug:<old>` **and** `slug:<new>` in KV + memory, failing loud (503 naming both keys).
