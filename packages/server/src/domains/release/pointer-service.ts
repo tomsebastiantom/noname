@@ -3,6 +3,7 @@ import { currentRequestId } from "../../kernel/http/request-context";
 import { noteSwallowed } from "../../platform/swallowed";
 import type { EvidenceService } from "../evidence/ports";
 import { auditActorType } from "./audit-actor";
+import type { ReleasePromotionGate } from "./gate-service";
 import { assertMigrationsPromotable } from "./migration-policy";
 import type {
   ChannelStore,
@@ -33,6 +34,11 @@ export type ApprovalHook = (input: {
   tenantOrgId?: string;
   actorId: string;
   target: { kind: "channel" | "tenant" | "environment"; name: string };
+  /**
+   * The gate decision that certified this move, when the promotion gate read one. Passed so the approval row can
+   * cite the evidence; the hook's current implementation is bootstrap-owned and may ignore it until wired.
+   */
+  gateEvidenceId?: string;
 }) => Promise<unknown>;
 
 export function createReleasePointerService(
@@ -41,6 +47,7 @@ export function createReleasePointerService(
   releases: ReleaseService,
   evidence?: EvidenceService,
   approve?: ApprovalHook,
+  promotionGate?: ReleasePromotionGate,
 ): ReleasePointerService {
   const promote = async (
     orgId: string,
@@ -70,6 +77,13 @@ export function createReleasePointerService(
 
     assertMigrationsPromotable(release);
 
+    // A release with a blocking gate decision does not move. The refusal is checked before the approval row is
+    // written, so a blocked promotion leaves no "approved" evidence behind it. The gate is the only certifier of a
+    // move: if it cannot read decisions it throws, and the promotion does not happen.
+    const certified = promotionGate
+      ? await promotionGate({ releaseOrgId: release.orgId, releaseId: release.id })
+      : null;
+
     // Approval before the move: the record states the decision and the verdict that was seen. The pointer
     // row states the outcome. If the approval cannot be written, the promotion does not happen — fail
     // closed, because a live release with no attributable approval is the gap this work exists to close.
@@ -81,6 +95,7 @@ export function createReleasePointerService(
         ...(release.orgId !== orgId ? { tenantOrgId: orgId } : {}),
         actorId: actor,
         target: { kind: "tenant", name: orgId },
+        ...(certified?.evidenceId ? { gateEvidenceId: certified.evidenceId } : {}),
       });
     }
 
@@ -189,10 +204,22 @@ export function createReleasePointerService(
       // Channel releases are tenant-owned today (`activate` is org-scoped). Resolve through the tenant
       // and record the owner it reports, so the pointer stays one unambiguous read.
       let channelReleaseOrgId = orgId;
+      let channelRelease: ReleaseDTO;
       try {
-        channelReleaseOrgId = (await releases.get(orgId, channel.releaseId)).orgId;
+        channelRelease = await releases.get(orgId, channel.releaseId);
+        channelReleaseOrgId = channelRelease.orgId;
       } catch {
         throw new NotFoundError("Release", channel.releaseId);
+      }
+      if (channelRelease.state !== "ready") {
+        throw new ConflictError(
+          `Release ${channelRelease.id} is ${channelRelease.state}; only a ready release can move a pointer`,
+          { id: channelRelease.id, state: channelRelease.state },
+        );
+      }
+      // Assigning a tenant to a ring is a promotion for that tenant; it is gated like any other move.
+      if (promotionGate) {
+        await promotionGate({ releaseOrgId: channelRelease.orgId, releaseId: channelRelease.id });
       }
       const updated = await store.set({
         orgId,

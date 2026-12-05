@@ -345,3 +345,154 @@ describe("pointer ownership consistency", () => {
     expect(cleared).toMatchObject({ releaseId: "r_1", releaseOrgId: "org-1", channel: null });
   });
 });
+
+describe("pointer promotion gate", () => {
+  it("refuses a blocked release before the approval row or the pointer write", async () => {
+    const { store, releases, evidence, recorded } = fixtures(
+      new Map([["r_1", release("r_1", "ready")]]),
+    );
+    const checked: Array<{ releaseOrgId: string; releaseId: string }> = [];
+    let approvals = 0;
+    const pointer = createReleasePointerService(
+      store,
+      emptyChannels,
+      releases,
+      evidence,
+      async () => {
+        approvals += 1;
+        return {};
+      },
+      async (input) => {
+        checked.push(input);
+        throw new ConflictError("blocking gate decision");
+      },
+    );
+
+    await expect(pointer.promote("org-1", "r_1", "tom")).rejects.toBeInstanceOf(ConflictError);
+    expect(checked).toEqual([{ releaseOrgId: "org-1", releaseId: "r_1" }]);
+    expect(approvals).toBe(0);
+    expect(recorded).toHaveLength(0);
+    expect(await store.get("org-1")).toBeNull();
+  });
+
+  it("checks the release owner's evidence, not the tenant's", async () => {
+    // A platform wave promotes a platform-owned release into a tenant. The decision was recorded under the release
+    // owner, so the refusal must look there or it would never find the block.
+    const platformRelease = { ...release("r_platform", "ready"), orgId: "platform-org" };
+    const { store, releases, evidence } = fixtures(new Map([["r_platform", platformRelease]]));
+    const checked: Array<{ releaseOrgId: string; releaseId: string }> = [];
+    const pointer = createReleasePointerService(
+      store,
+      emptyChannels,
+      releases,
+      evidence,
+      undefined,
+      async (input) => {
+        checked.push(input);
+        throw new ConflictError("blocking gate decision");
+      },
+    );
+
+    await expect(
+      pointer.promote("tenant-a", "r_platform", "operator", {
+        platformOrgId: "platform-org",
+      }),
+    ).rejects.toBeInstanceOf(ConflictError);
+    expect(checked).toEqual([{ releaseOrgId: "platform-org", releaseId: "r_platform" }]);
+    expect(await store.get("tenant-a")).toBeNull();
+  });
+
+  it("does not gate a rollback: an undo must stay available", async () => {
+    const { store, releases, evidence } = fixtures(
+      new Map([
+        ["r_1", release("r_1", "ready")],
+        ["r_2", release("r_2", "ready")],
+      ]),
+    );
+    let called = 0;
+    let blocked = false;
+    const pointer = createReleasePointerService(
+      store,
+      emptyChannels,
+      releases,
+      evidence,
+      undefined,
+      async () => {
+        called += 1;
+        if (blocked) throw new ConflictError("blocking gate decision");
+        return null;
+      },
+    );
+
+    await pointer.promote("org-1", "r_1", "tom");
+    await pointer.promote("org-1", "r_2", "tom");
+    blocked = true;
+    called = 0;
+    const back = await pointer.rollback("org-1", "tom");
+
+    expect(called).toBe(0);
+    expect(back).toMatchObject({ releaseId: "r_1" });
+  });
+
+  it("passes the certifying decision's evidence id to the approval hook", async () => {
+    const { store, releases, evidence } = fixtures(new Map([["r_1", release("r_1", "ready")]]));
+    const approvals: Array<{ gateEvidenceId?: string }> = [];
+    const pointer = createReleasePointerService(
+      store,
+      emptyChannels,
+      releases,
+      evidence,
+      async (input) => {
+        approvals.push(input);
+        return {};
+      },
+      async () => ({ evidenceId: "ev-gate" }),
+    );
+
+    await pointer.promote("org-1", "r_1", "tom");
+    expect(approvals[0]).toMatchObject({ gateEvidenceId: "ev-gate" });
+  });
+
+  it("gates assigning a tenant to a channel ring", async () => {
+    const channelStore = {
+      async get(_orgId: string, name: string) {
+        return name === "canary"
+          ? {
+              id: "c1",
+              orgId: "org-1",
+              channel: "canary",
+              releaseId: "r_1",
+              previousReleaseId: null,
+              updatedBy: "tom",
+              updatedAt: new Date(),
+            }
+          : null;
+      },
+      async list() {
+        return [];
+      },
+      async set() {
+        throw new Error("not used");
+      },
+    } as unknown as ChannelStore;
+    const { store, releases, evidence } = fixtures(new Map([["r_1", release("r_1", "ready")]]));
+    const checked: Array<{ releaseOrgId: string; releaseId: string }> = [];
+    const pointer = createReleasePointerService(
+      store,
+      channelStore,
+      releases,
+      evidence,
+      undefined,
+      async (input) => {
+        checked.push(input);
+        throw new ConflictError("blocking gate decision");
+      },
+    );
+
+    await expect(pointer.assignChannel("org-1", "canary", "tom")).rejects.toBeInstanceOf(
+      ConflictError,
+    );
+    expect(checked).toEqual([{ releaseOrgId: "org-1", releaseId: "r_1" }]);
+    expect(await store.get("org-1")).toBeNull();
+  });
+});

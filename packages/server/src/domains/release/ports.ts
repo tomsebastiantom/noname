@@ -1,3 +1,6 @@
+import type { GateSkip, ReleaseGateKey } from "./change-detection";
+import type { DifferentialEvidence } from "./differential";
+
 export type ReleaseState = "building" | "ready" | "retired";
 
 export type ReleaseArtifactKind =
@@ -191,3 +194,34 @@ export interface ReleaseRetention {
   /** Keep the newest `keep` releases plus anything currently pointed at or active/previous. */
   prune(orgId: string, keep?: number): Promise<{ deleted: string[] }>;
 }
+
+/**
+ * A differential executor: the seam that actually runs the checks the plan requires.
+ *
+ * The gate does not run browsers, migrations or a cluster probe itself (RFC §5 rule 5: "the gate is not the
+ * checks"). It hands the runner exactly the gates that must run - required, and with no skip key - and folds what
+ * comes back. A runner is wired by the composition root; without one, a run is a plan, not an execution.
+ */
+export type DifferentialExecutorInput = {
+  readonly candidate: ReleaseDTO;
+  readonly control: ReleaseDTO | null;
+  /** Only gates that must run: required and with no skip key. A skipped gate is never sent here. */
+  readonly gates: readonly ReleaseGateKey[];
+  /** The skips the plan decided, so a runner can record reuse instead of re-running them. */
+  readonly skips: readonly GateSkip[];
+};
+
+export type DifferentialExecutor = (
+  input: DifferentialExecutorInput,
+) => Promise<DifferentialEvidence>;
+
+/**
+ * The promotion gate: consults a release's recorded gate decisions before a move.
+ *
+ * Returns the decision that certified the move (or null when the release has no decisions and is not a platform
+ * release), so the caller can cite its evidence id in the approval row.
+ */
+export type ReleasePromotionGate = (input: {
+  readonly releaseOrgId: string;
+  readonly releaseId: string;
+}) => Promise<{ readonly evidenceId: string | null } | null>;

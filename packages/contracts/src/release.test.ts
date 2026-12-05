@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  differentialEvidenceSchema,
+  differentialRunRequestSchema,
+  diffSampleSchema,
+  diffSummarySchema,
   releaseDeployResultDtoSchema,
   releaseDtoSchema,
   releaseGateChangeDtoSchema,
@@ -124,6 +128,8 @@ describe("release wire shapes", () => {
       releaseId: "rel-2",
       checksVersion: "c1",
       controlReleaseId: "rel-1",
+      mode: "gate",
+      differential: null,
       dryRun: false,
       decision: "unverified",
       reason: "skipped_gates",
@@ -199,6 +205,8 @@ describe("release wire shapes", () => {
       releaseId: "rel-2",
       checksVersion: "c1",
       controlReleaseId: "rel-1",
+      mode: "gate",
+      differential: null,
       dryRun: false,
       blockedBy: [],
       gates: [passGate],
@@ -361,5 +369,286 @@ describe("release wire shapes", () => {
         blockedBy: ["render", "migration"],
       }).success,
     ).toBe(false);
+  });
+});
+
+const DIFF_SAMPLE = {
+  tenantId: "tenant-1",
+  route: "/",
+  width: 1440,
+  classification: "identical" as const,
+  differences: [],
+};
+
+function diffSummary(overrides: Record<string, unknown> = {}) {
+  return {
+    controlReleaseId: "rel-1",
+    candidateReleaseId: "rel-2",
+    checksVersion: "c1",
+    allowlistVersion: null,
+    allowlistExpiresAt: null,
+    samples: [DIFF_SAMPLE],
+    ...overrides,
+  };
+}
+
+function differentialGate(status: "pass" | "fail" | "unverified" = "fail") {
+  return {
+    gateKey: "differential",
+    required: true,
+    status,
+    change: "changed",
+    reason: "ran",
+    checks: ["diff.render"],
+    skipKey: null,
+    basisReleaseId: "rel-1",
+    failingCheckIds: status === "fail" ? ["diff.render"] : [],
+  };
+}
+
+function decisionWithDifferential(
+  differential: Record<string, unknown> | null,
+  overrides: Record<string, unknown> = {},
+) {
+  return {
+    releaseId: "rel-2",
+    checksVersion: "c1",
+    controlReleaseId: "rel-1",
+    mode: differential ? "differential" : "gate",
+    differential,
+    dryRun: false,
+    decision: "block",
+    reason: "failing_gates",
+    counts: { verified: 0, unverified: 0, failed: 1, skipped: 0, notRequired: 0 },
+    blockedBy: ["differential"],
+    gates: [differentialGate("fail")],
+    skips: [],
+    evidenceId: "ev-1",
+    ...overrides,
+  };
+}
+
+describe("release differential wire shapes", () => {
+  it("describes the differential run and read routes", () => {
+    expect(releaseRouteTable.releaseDifferential).toMatchObject({
+      method: "POST",
+      path: "/api/releases/:id/differential",
+    });
+    expect(releaseRouteTable.releaseDifferentialRead).toMatchObject({
+      method: "GET",
+      path: "/api/releases/:id/differential",
+    });
+    // The request rides on the descriptor, so the route parses its body from the contract rather than a second copy.
+    expect(
+      differentialRunRequestSchema.safeParse({ dryRun: true, diff: diffSummary() }).success,
+    ).toBe(true);
+  });
+
+  it("derives counts from the samples instead of trusting a stated total", () => {
+    const regression = {
+      ...DIFF_SAMPLE,
+      tenantId: "tenant-2",
+      classification: "regression" as const,
+    };
+    const parsed = diffSummarySchema.safeParse(
+      diffSummary({
+        samples: [
+          DIFF_SAMPLE,
+          regression,
+          { ...DIFF_SAMPLE, tenantId: "tenant-3", classification: "unverifiable" },
+        ],
+        counts: { identical: 99, expected: 0, regression: 0, unverifiable: 0 },
+      }),
+    );
+
+    expect(parsed.success).toBe(true);
+    if (!parsed.success) return;
+    expect(parsed.data.counts).toEqual({
+      identical: 1,
+      expected: 0,
+      regression: 1,
+      unverifiable: 1,
+    });
+  });
+
+  it("refuses an empty diff, a duplicate sample, an unknown classification and an unknown field", () => {
+    expect(diffSummarySchema.safeParse(diffSummary({ samples: [] })).success).toBe(false);
+    expect(
+      diffSummarySchema.safeParse(diffSummary({ samples: [DIFF_SAMPLE, DIFF_SAMPLE] })).success,
+    ).toBe(false);
+    expect(
+      diffSummarySchema.safeParse(
+        diffSummary({ samples: [{ ...DIFF_SAMPLE, classification: "probably" }] }),
+      ).success,
+    ).toBe(false);
+    expect(
+      diffSummarySchema.safeParse(
+        diffSummary({
+          samples: [
+            { ...DIFF_SAMPLE, differences: [{ field: "price", control: "1", candidate: "2" }] },
+          ],
+        }),
+      ).success,
+    ).toBe(false);
+    expect(
+      diffSummarySchema.safeParse(diffSummary({ samples: [{ ...DIFF_SAMPLE, width: 0 }] })).success,
+    ).toBe(false);
+  });
+
+  it("refuses a family that is empty, duplicated or silent about a failure", () => {
+    expect(
+      differentialEvidenceSchema.safeParse({
+        contracts: [{ checkId: "contract.events", status: "fail", detail: "" }],
+      }).success,
+    ).toBe(false);
+    expect(
+      differentialEvidenceSchema.safeParse({
+        contracts: [
+          { checkId: "contract.events", status: "pass", detail: "" },
+          { checkId: "contract.events", status: "pass", detail: "" },
+        ],
+      }).success,
+    ).toBe(false);
+    expect(differentialEvidenceSchema.safeParse({ contracts: [] }).success).toBe(false);
+    expect(differentialEvidenceSchema.safeParse({}).success).toBe(false);
+    expect(
+      differentialEvidenceSchema.safeParse({
+        environment: [{ checkId: "env.readiness", status: "pass", detail: "" }],
+      }).success,
+    ).toBe(true);
+  });
+
+  it("accepts a block whose diff records a regression, and refuses the same claim under a pass", () => {
+    const regression = { ...DIFF_SAMPLE, classification: "regression" as const };
+    const differential = { diff: diffSummary({ samples: [regression] }) };
+
+    expect(
+      releaseGateDecisionDtoSchema.safeParse(decisionWithDifferential(differential)).success,
+    ).toBe(true);
+
+    // The upgrade the contract exists to forbid: the evidence fails the gate while the gate still says pass.
+    expect(
+      releaseGateDecisionDtoSchema.safeParse(
+        decisionWithDifferential(differential, {
+          decision: "unverified",
+          reason: "unverified_gates",
+          counts: { verified: 1, unverified: 0, failed: 0, skipped: 0, notRequired: 0 },
+          blockedBy: [],
+          gates: [differentialGate("pass")],
+        }),
+      ).success,
+    ).toBe(false);
+
+    // A pass can never carry a regression, whatever its gates say.
+    expect(
+      releaseGateDecisionDtoSchema.safeParse(
+        decisionWithDifferential(differential, {
+          decision: "pass",
+          reason: "verified",
+          counts: { verified: 1, unverified: 0, failed: 0, skipped: 0, notRequired: 0 },
+          blockedBy: [],
+          gates: [differentialGate("pass")],
+        }),
+      ).success,
+    ).toBe(false);
+  });
+
+  it("refuses a diff that compares another release, control or checks version", () => {
+    const differential = { diff: diffSummary() };
+    expect(
+      releaseGateDecisionDtoSchema.safeParse(
+        decisionWithDifferential({ diff: diffSummary({ candidateReleaseId: "rel-9" }) }),
+      ).success,
+    ).toBe(false);
+    expect(
+      releaseGateDecisionDtoSchema.safeParse(
+        decisionWithDifferential({ diff: diffSummary({ controlReleaseId: "rel-9" }) }),
+      ).success,
+    ).toBe(false);
+    expect(
+      releaseGateDecisionDtoSchema.safeParse(
+        decisionWithDifferential({ diff: diffSummary({ checksVersion: "c9" }) }),
+      ).success,
+    ).toBe(false);
+    // The control the decision names is the one the diff must have compared.
+    expect(
+      releaseGateDecisionDtoSchema.safeParse(
+        decisionWithDifferential(differential, { controlReleaseId: null }),
+      ).success,
+    ).toBe(false);
+  });
+
+  it("accepts a decision with no differential, and one whose evidence supports its gates", () => {
+    expect(releaseGateDecisionDtoSchema.safeParse(decisionWithDifferential(null)).success).toBe(
+      true,
+    );
+
+    const pass = decisionWithDifferential(
+      { diff: diffSummary() },
+      {
+        decision: "pass",
+        reason: "verified",
+        counts: { verified: 1, unverified: 0, failed: 0, skipped: 0, notRequired: 0 },
+        blockedBy: [],
+        gates: [differentialGate("pass")],
+      },
+    );
+    expect(releaseGateDecisionDtoSchema.safeParse(pass).success).toBe(true);
+  });
+
+  it("requires an allowlist, an expiry and a recorded difference for every expected sample", () => {
+    const expected = {
+      ...DIFF_SAMPLE,
+      classification: "expected" as const,
+      differences: [{ field: "title", control: "Old", candidate: "New" }],
+    };
+    const base = { samples: [expected] };
+    expect(diffSummarySchema.safeParse(diffSummary(base)).success).toBe(false);
+    expect(
+      diffSummarySchema.safeParse(
+        diffSummary({ ...base, allowlistVersion: "allow-1", allowlistExpiresAt: null }),
+      ).success,
+    ).toBe(false);
+    expect(
+      diffSummarySchema.safeParse(
+        diffSummary({
+          samples: [{ ...expected, differences: [] }],
+          allowlistVersion: "allow-1",
+          allowlistExpiresAt: "2099-01-01T00:00:00.000Z",
+        }),
+      ).success,
+    ).toBe(false);
+    expect(
+      diffSummarySchema.safeParse(
+        diffSummary({
+          ...base,
+          allowlistVersion: "allow-1",
+          allowlistExpiresAt: "2099-01-01T00:00:00.000Z",
+        }),
+      ).success,
+    ).toBe(true);
+  });
+
+  it("refuses a self-comparison and a decision whose mode disagrees with its evidence", () => {
+    expect(
+      diffSummarySchema.safeParse(
+        diffSummary({ candidateReleaseId: "rel-1", controlReleaseId: "rel-1" }),
+      ).success,
+    ).toBe(false);
+    expect(
+      releaseGateDecisionDtoSchema.safeParse(
+        decisionWithDifferential(null, { mode: "differential" }),
+      ).success,
+    ).toBe(false);
+    expect(
+      releaseGateDecisionDtoSchema.safeParse(
+        decisionWithDifferential({ diff: diffSummary() }, { mode: "gate" }),
+      ).success,
+    ).toBe(false);
+  });
+
+  it("pins the sample shape itself", () => {
+    expect(diffSampleSchema.safeParse(DIFF_SAMPLE).success).toBe(true);
+    expect(diffSampleSchema.safeParse({ ...DIFF_SAMPLE, width: -1 }).success).toBe(false);
   });
 });

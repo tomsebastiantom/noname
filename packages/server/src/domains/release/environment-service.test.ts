@@ -181,3 +181,47 @@ describe("environment selector", () => {
     expect(await environments.list("org-2")).toHaveLength(0);
   });
 });
+
+describe("environment promotion gate", () => {
+  it("refuses to switch the server selector to a blocked release, and leaves the selector alone", async () => {
+    const releases = new Map([
+      ["r_1", release("r_1", "ready")],
+      ["r_2", release("r_2", "ready")],
+    ]);
+    const { store, service, evidence } = fixtures(releases);
+    const checked: Array<{ releaseOrgId: string; releaseId: string }> = [];
+    let blocked = false;
+    const environments = createEnvironmentService(store, service, evidence, async (input) => {
+      checked.push(input);
+      if (blocked) throw new ConflictError("blocking gate decision");
+      return null;
+    });
+
+    await environments.activate("org-1", "r_1", "production", "tom");
+    blocked = true;
+
+    await expect(environments.activate("org-1", "r_2", "production", "tom")).rejects.toBeInstanceOf(
+      ConflictError,
+    );
+    expect(checked).toEqual([
+      { releaseOrgId: "org-1", releaseId: "r_1" },
+      { releaseOrgId: "org-1", releaseId: "r_2" },
+    ]);
+    expect((await store.get("org-1", "production"))?.activeReleaseId).toBe("r_1");
+  });
+
+  it("does not gate a preview: it is how a blocked candidate is rehearsed", async () => {
+    const releases = new Map([["r_2", release("r_2", "ready")]]);
+    const { store, service, evidence } = fixtures(releases);
+    let called = 0;
+    const environments = createEnvironmentService(store, service, evidence, async () => {
+      called += 1;
+      throw new ConflictError("blocking gate decision");
+    });
+
+    await environments.preview("org-1", "r_2", "tom");
+
+    expect(called).toBe(0);
+    expect((await store.get("org-1", "preview"))?.activeReleaseId).toBe("r_2");
+  });
+});
