@@ -36,7 +36,14 @@ export function createReportsDomain(deps: ReportsDomainDeps) {
     ...(deps.now ? { now: deps.now } : {}),
   });
   const storage = deps.storage;
-  const service: ReportsService = createReportsService({ repository, storage, registry });
+  // One clock for the domain: the membership `asOf` and the link TTL must agree on "now", or a test that freezes time
+  // sees a dataset evaluated at one instant and a token minted at another.
+  const service: ReportsService = createReportsService({
+    repository,
+    storage,
+    registry,
+    ...(deps.now ? { now: deps.now } : {}),
+  });
   const routes = createReportsRoutes(service);
   return { repository, storage, registry, service, routes };
 }
