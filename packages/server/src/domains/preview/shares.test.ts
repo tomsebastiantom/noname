@@ -192,5 +192,9 @@ describe("review share service", () => {
     expect(normalizeSharePath("/collections/all?sort=new#top")).toBe(
       "/collections/all?sort=new#top",
     );
+    // Preview overrides do not: the share's signed context is authoritative, and an anonymous reviewer
+    // asking for `?previewAudience=` would get a 403.
+    expect(normalizeSharePath("/?edit=true&previewAudience=vip&locale=fr&page=2")).toBe("/?page=2");
+    expect(normalizeSharePath("/products?previewAudience=vip")).toBe("/products");
   });
 });

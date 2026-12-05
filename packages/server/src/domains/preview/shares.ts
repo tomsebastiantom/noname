@@ -132,6 +132,12 @@ export function normalizeSharePath(value: unknown): string {
   }
   if (parsed.origin !== SHARE_ORIGIN) return "/";
   if (!parsed.pathname.startsWith("/")) return "/";
+  // The review context is the share's own (snapshot, audience, locale), signed in the session the link
+  // hands out. A preview override left in the path would be an explicit request that outranks it — and, for
+  // an anonymous reviewer, a 403. Strip them; keep every other query parameter and the hash.
+  for (const parameter of ["edit", "previewAudience", "locale"]) {
+    parsed.searchParams.delete(parameter);
+  }
   return `${parsed.pathname}${parsed.search}${parsed.hash}`;
 }
 
