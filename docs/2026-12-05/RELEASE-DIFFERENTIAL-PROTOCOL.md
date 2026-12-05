@@ -115,19 +115,24 @@ used, so a later catalogue edit or an allowlist that has since expired does not 
 
 Promotion paths — tenant pointer (including channel assignment), channel ring, and the server selector — consult
 the recorded decisions through `createPromotionGate` before writing anything (and before the approval row, so a
-blocked move leaves no "approved" evidence behind it):
+blocked move leaves no "approved" evidence behind it). **The newest decision governs:**
 
-- a newer `pass` supersedes older decisions;
-- any newer `block` refuses the promotion, with `details.blockedBy` / `details.failingCheckIds`;
-- a newer `unverified` does **not** clear an older block: only a pass is evidence of a better state;
-- only `unverified` decisions newer than the last pass need a **recorded acknowledgement** of that exact decision
-  (`POST /:id/gate/acknowledge`; a block is never acknowledgeable, a pass needs none);
-- a **platform release with no decision** is refused (`missing` is not `pass`); a tenant release with no decision is
-  not (E1's platform route never records one for it);
-- the scan is bounded, and **exhaustion without a pass fails closed**: a flood of unverified decisions cannot push
-  a block out of the window and launder it. Same-instant decisions are ordered by id, so the rule is deterministic.
+- newest `pass` → certify; newest `block` → refuse, with `details.blockedBy` / `details.failingCheckIds`;
+- newest `unverified` → certify only with a recorded acknowledgement of **that exact decision**; an older pass or
+  an acknowledgement of an older decision cannot certify it. Must-verify gates have already been rewritten to
+  `fail`, so a migration/contract boundary is never acknowledgeable;
+- a **platform release with no decision** is refused (`missing` is not `pass`); a tenant release with no decision
+  is not (E1's platform route never records one for it);
+- a bounded window whose newest decision is unverified **fails closed**: a full window can hide an older decision,
+  so a flood of unverified decisions cannot launder a block. Same-instant decisions are ordered by id.
 - preview and rollback are never gated: a blocked candidate must remain rehearsable and a bad switch must remain
   reversible.
+
+The acknowledgement request carries the `evidenceId` it signs (`POST /:id/gate/acknowledge {"evidenceId",
+"reason"}`): the service looks the decision up by id, so a decision recorded between read and acknowledge cannot be
+signed by accident. A `block` is never acknowledgeable and a `pass` needs none. Acknowledgements are read from the
+newest 50 rows; a release with more than 50 acknowledgements and no matching one is treated as unacknowledged
+(fail closed, documented below).
 
 ## 6. Decisions and precedent
 
@@ -137,10 +142,11 @@ blocked move leaves no "approved" evidence behind it):
 | Evidence embedded in the decision row | separate differential table | §8's cardinality is one record per decision; a second store needs its own retention, correlation and read path, and lets the two disagree. Precedent: GitHub stores check runs with the commit status it derives; Argo Rollouts keeps analysis measurements with the rollout. | drop `data.differential`; `parseStoredDifferential` returns null |
 | Declared catalogue checks are the denominator; unknown check ids are unverified when passing and fail when failing | trust whatever the runner reports; ignore unknown ids | "report fewer checks" must not be a way to pass. Ignoring an unknown failure would launder a real observation into green. Precedent: **OPA default-deny**, **Kubernetes admission** (unrecognised input cannot widen the result). | accept unknown ids as extra signal only |
 | Counts derived on parse and on write | require counts; trust counts; drop counts | A summary whose totals disagree with its samples is a lie regardless of intent; deriving makes it unrepresentable on both boundaries. | require the producer to compute them |
-| Promotion reads decision history: newer pass clears, newer block blocks, unverified does not clear | latest decision only; any historical block blocks forever | latest-only lets an empty gate re-run clear a regression (fail-open). Any-historical-block would make a fixed release unpromotable without deleting evidence. Precedent: **GitHub required status checks** are evaluated on the latest commit, while a failed required check keeps blocking until a newer run passes. | use `latest` only |
-| A bounded promotion window **fails closed on exhaustion**, and same-instant decisions are ordered by id | trust "no pass/block in the window" as clear; page indefinitely | a flood of unverified decisions could otherwise evict a block (the P1 review's fail-open). An unbounded scan is a denial-of-service surface; `recordedAt`-only ordering is not deterministic. Precedent: GitHub evaluates the latest commit's check suite, and a missing required status blocks rather than passing. | revert to `latest` only |
+| **The newest decision governs** promotion: pass certifies, block refuses, unverified needs an acknowledgement of that exact decision | scan for the first pass (an older pass could certify a newer unverified); latest-only without ack | newest-governs with evidence-id keyed acknowledgements | §5 permits unverified only with a recorded acknowledgement; the newest decision is the current state, and an older pass certifying a newer no-evidence run is the fail-open the review found. Precedent: GitHub required status checks evaluate the latest commit. | scan for the first pass |
+| A bounded promotion window whose newest decision is unverified **fails closed**, ordered by `recordedAt desc, id desc` | trust a full window; page indefinitely | refuse `history_exhausted`; deterministic tiebreak | a full window can hide an older block, and an unbounded scan is a DoS surface. | trust the window |
 | Must-verify gates (`migration`, `contracts`) rewrite unverified/skipped to `fail` (RFC §5 rule 3) | treat them like any gate and require an acknowledgement; leave the rule to the caller | the RFC says those boundaries "must be verified"; an acknowledgement would make a contract/migration gap signable. Precedent: OPA default-deny; required-status checks that cannot be skipped. | drop `mustVerify` and require acks |
 | `unverified` promotion requires a recorded acknowledgement of that exact decision | treat unverified as passable; acknowledgement keyed to the release | §5 permits `unverified` only with an explicit recorded acknowledgement. Keying by evidence id stops an old ack from certifying a newer gap. Precedent: GitHub "bypass" / SonarQube quality-gate override records actor + reason. | treat unverified as blocked |
+| The acknowledgement carries the `evidenceId` it signs; the service resolves the decision by id | acknowledge whatever is latest at call time | require `evidenceId` | a decision recorded between read and acknowledge must not be signed by accident. | acknowledge latest |
 | `expected` requires a live allowlist (version + expiry + differences); diffs below 24 samples are unverified | accept `expected` as identical; no minimum sample | a mislabelled `expected` sample silently upgrades a regression; an under-covered diff has not looked at the surface the RFC says to compare. Precedent: Scientist's allowlist; RFC §13 Q1's 3×4×2. | drop `expected` from the wire |
 | The writer validates the composed row through the reader **before** `appendRecord` | validate only in the route after serialization; trust the writer | Evidence is append-only: a row the reader refuses would brick every later read/promotion of the release. Validating before the write makes that unrepresentable; the route also rejects a mismatched diff with 400. | validate after the append (unsafe) |
 | Request schema rides on the route descriptor | edit the contracts barrel (hot file, not this lane); duplicate the schema in the route | one declaration, no hot-file edit, and the route's call site typechecks the body against the domain type. | move the schema to the barrel in the integration round |
@@ -160,9 +166,10 @@ blocked move leaves no "approved" evidence behind it):
   gate returns it), but the bootstrap-owned `approve` implementation records the tenant eval verdict and would need
   a one-line change (hot file) to persist it. Until then the refusal cites the id and the hook has it.
 - **Promotion history is bounded to the newest 100 decisions** (configurable), ordered by `recordedAt` descending
-  with `id` as the tiebreak applied in the domain (the evidence adapter orders by time only). Exhaustion without a
-  pass is refused. The bound is a reading limit, not the trust boundary — posting observations already requires
-  platform write.
+  with `id` as the tiebreak applied in the domain (the evidence adapter orders by time only). Acknowledgements are
+  read from the newest **50** rows: a release with more than 50 acks and no matching one is treated as
+  unacknowledged and the promotion is refused (fail closed). Both bounds are reading limits, not the trust
+  boundary - posting observations already requires platform write.
 - **Destructive migration sets** are hard-blocked at every promotion path by `assertMigrationsPromotable`; the
   must-verify rule covers the gate-level evidence. `DataCheckResult` has no separate `destructive` flag because the
   classifier on the artifact is the authority.
