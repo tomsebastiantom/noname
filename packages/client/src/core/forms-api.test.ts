@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { submitPublicForm } from "./forms-api";
+import { FormSubmissionError, submitPublicForm } from "./forms-api";
 import { clearPublishableKey, setPublishableKey } from "./publishable-key";
 
 /**
@@ -59,16 +59,64 @@ describe("anonymous capability calls", () => {
       seen.push(new Headers(init?.headers).get("x-publishable-key"));
       return seen.length === 1
         ? json({ error: "Authentication required" }, 401)
-        : json({ data: { submissionId: "s1", status: "submitted" } });
+        : json({
+            data: { submissionId: "s1", status: "submitted", ending: null, computed: {} },
+          });
     });
 
     await expect(submitPublicForm(input)).resolves.toEqual({
       submissionId: "s1",
       status: "submitted",
+      ending: null,
+      computed: {},
     });
     expect(seen).toEqual(["pk_old", "pk_new"]);
     // A 401 on a public call is a rotated key, not a session problem.
     expect(assign).not.toHaveBeenCalled();
+  });
+
+  it("surfaces the server's refusal code so the renderer can offer a reload", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      json(
+        {
+          error:
+            "this form changed since it was opened (hidden answers: startDate) — reload and try again",
+          code: "HIDDEN_FIELD_ANSWERED",
+          details: { fields: ["startDate"] },
+        },
+        400,
+      ),
+    );
+
+    const error = await submitPublicForm(input).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(FormSubmissionError);
+    expect((error as FormSubmissionError).code).toBe("HIDDEN_FIELD_ANSWERED");
+  });
+
+  it("rejects a submit result that does not match the contract", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      json({ data: { submissionId: "s1", status: "submitted" } }),
+    );
+
+    await expect(submitPublicForm(input)).rejects.toBeInstanceOf(FormSubmissionError);
+  });
+
+  it("returns the server's authoritative ending and computed values", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      json({
+        data: {
+          submissionId: "s2",
+          status: "submitted",
+          ending: "tuition-track",
+          computed: { deposit: 600 },
+        },
+      }),
+    );
+
+    await expect(submitPublicForm(input)).resolves.toMatchObject({
+      ending: "tuition-track",
+      computed: { deposit: 600 },
+    });
   });
 
   it("does not loop: a second 401 is surfaced", async () => {

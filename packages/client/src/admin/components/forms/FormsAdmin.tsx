@@ -11,15 +11,17 @@ import type {
   FormSubmissionRow,
 } from "../../../core/actions/forms-admin";
 import { ADMIN_STATE } from "../../../core/admin-state";
+import { type LogicDraft, LogicEditor } from "../../../core/components/forms/logic-editor";
 import { useMountAction } from "../../../core/components/MountAction";
 import type { ComponentCtx } from "../../../core/components/types";
 
 /**
- * Form builder panel — one surface, three views.
+ * Form builder panel — one surface, four views.
  *
  * 1. **list** — every form with its slug, status and published revision, plus the create box.
  * 2. **edit** — the field contract (the thing that validates every submission) and the publish gate.
- * 3. **submissions** — what came back, with export and delete.
+ * 3. **logic** — conditions, calculated values, steps, endings and the test-case table (RFC-FORM-002 L8).
+ * 4. **submissions** — what came back, with export and delete.
  *
  * It renders `$state` written by the action handlers and never calls `fetch` itself (spec-driven-ui checklist).
  * The one exception — a CSV download — is also an action: the handler puts the text in state, this component turns
@@ -27,15 +29,9 @@ import type { ComponentCtx } from "../../../core/components/types";
  */
 export type FormsAdminProps = import("@noname/catalog").AdminComponentProps<"FormsAdmin">;
 
-type View = "list" | "edit" | "submissions";
+type View = "list" | "edit" | "logic" | "submissions";
 
-type Draft = {
-  id: string;
-  title: string;
-  description: string;
-  fields: FormAdminField[];
-  settings: Record<string, unknown>;
-};
+type Draft = LogicDraft;
 
 const FIELD_TYPES = [
   "text",
@@ -113,6 +109,10 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
       description: form.definition.description ?? "",
       fields: form.definition.fields.map((field) => ({ ...field })),
       settings: { ...(form.definition.settings ?? {}) },
+      steps: (form.definition.steps ?? []).map((step) => ({ ...step })),
+      endings: (form.definition.endings ?? []).map((ending) => ({ ...ending })),
+      computed: (form.definition.computed ?? []).map((entry) => ({ ...entry })),
+      logicTests: (form.definition.logicTests ?? []).map((entry) => ({ ...entry })),
     });
     setView("edit");
   }
@@ -168,25 +168,13 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
 
   function save() {
     if (!draft) return;
-    run("saveFormAdmin", {
-      id: draft.id,
-      title: draft.title,
-      description: draft.description.trim() ? draft.description : null,
-      fields: draft.fields,
-      settings: draft.settings,
-    });
+    run("saveFormAdmin", draftBody(draft));
   }
 
   function saveAndPublish() {
     if (!draft) return;
     // Publish saves the supplied draft first (the handler does both), so this never ships a stale revision.
-    run("publishFormAdmin", {
-      id: draft.id,
-      title: draft.title,
-      description: draft.description.trim() ? draft.description : null,
-      fields: draft.fields,
-      settings: draft.settings,
-    });
+    run("publishFormAdmin", draftBody(draft));
   }
 
   return (
@@ -251,7 +239,32 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
           onAdd={addField}
           onSave={save}
           onPublish={saveAndPublish}
+          onLogic={() => setView("logic")}
         />
+      ) : null}
+
+      {view === "logic" && draft ? (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold">{draft.title || draft.id}</h2>
+              <p className="text-xs text-muted-foreground">
+                Conditions, calculated values, steps and endings — saved with the contract, frozen
+                at publish.
+              </p>
+            </div>
+            <Button variant="outline" onClick={() => setView("edit")}>
+              Back to fields
+            </Button>
+          </div>
+          <LogicEditor draft={draft} locales={locales} onDraft={setDraft} />
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={save}>{props.saveLabel}</Button>
+            <Button variant="outline" onClick={saveAndPublish}>
+              {props.publishLabel}
+            </Button>
+          </div>
+        </div>
       ) : null}
 
       {view === "submissions" && activeForm ? (
@@ -395,6 +408,7 @@ function EditorView({
   onAdd,
   onSave,
   onPublish,
+  onLogic,
 }: {
   props: FormsAdminProps;
   /** Tenant locales; the first is the default the primary label input edits. */
@@ -407,6 +421,7 @@ function EditorView({
   onAdd: () => void;
   onSave: () => void;
   onPublish: () => void;
+  onLogic: () => void;
 }) {
   const defaultLocale = locales[0] ?? "en";
   const notifyEmails = Array.isArray(draft.settings.notifyEmails)
@@ -642,6 +657,9 @@ function EditorView({
         <Button variant="outline" onClick={onPublish}>
           {props.publishLabel}
         </Button>
+        <Button variant="outline" onClick={onLogic}>
+          Logic
+        </Button>
       </div>
     </div>
   );
@@ -784,8 +802,27 @@ function SubmissionsView({
   );
 }
 
-/** Set one locale's label, promoting a plain string to a locale map when a translation is added. */
-function withLocaleLabel(
+/**
+ * The save/publish body: the whole definition, logic included.
+ *
+ * A page-spec editor could imagine saving the fields alone, but the logic is part of the contract — a step or a
+ * condition left out of this body would be silently deleted by the PUT that stores the definition.
+ */
+function draftBody(draft: Draft): Record<string, unknown> {
+  return {
+    id: draft.id,
+    title: draft.title,
+    description: draft.description.trim() ? draft.description : null,
+    fields: draft.fields,
+    settings: draft.settings,
+    steps: draft.steps,
+    endings: draft.endings,
+    computed: draft.computed,
+    logicTests: draft.logicTests,
+  };
+}
+
+/** Set one locale's label, promoting a plain string to a locale map when a translation is added. */ function withLocaleLabel(
   label: string | Record<string, string> | undefined,
   defaultLocale: string,
   locale: string,

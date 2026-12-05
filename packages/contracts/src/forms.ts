@@ -1,10 +1,14 @@
 import { z } from "zod";
 
 /**
- * The forms surface (CON-01): a form's definition, the admin list row, submissions and their pages.
+ * The forms surface (CON-01): a form's definition (with its logic), the admin list row, submissions and their pages.
  *
  * Shapes transcribed from `@noname/documents`' form contract — the module the builder, the renderer and the submit handler already share. The contracts package cannot import
  * that one (the dependency runs documents → contracts), so the vocabulary is spelled here and `contract-type-homes` is what keeps the two from drifting.
+ *
+ * The condition and expression schemas are recursive mirrors of `form-logic.ts`. They cannot be the authority: the
+ * grammar's *rules* (forward references, limits, publish gates) live in the evaluator, and the server validates the
+ * definition it stores. What this file guarantees is that a client never reads a definition it cannot type.
  */
 
 export const formFieldTypeSchema = z.enum([
@@ -43,6 +47,128 @@ export const formFieldConsentSchema = z.object({
   policyHref: z.string().optional(),
 });
 
+/** The audience engine's operator set, form-scoped (RFC-FORM-002 §3.1). */
+export const formConditionOperatorSchema = z.enum([
+  "equals",
+  "notEquals",
+  "in",
+  "gt",
+  "gte",
+  "lt",
+  "lte",
+  "exists",
+]);
+
+export type FormConditionScalarDto = string | number | boolean;
+
+export interface FormConditionClauseDto {
+  field: string;
+  operator: z.infer<typeof formConditionOperatorSchema>;
+  value?: FormConditionScalarDto | FormConditionScalarDto[];
+}
+
+export type FormConditionDto =
+  | FormConditionClauseDto
+  | { all: FormConditionDto[] }
+  | { any: FormConditionDto[] };
+
+export const formConditionSchema: z.ZodType<FormConditionDto> = z.lazy(() => {
+  const scalar = z.union([z.string(), z.number(), z.boolean()]);
+  const clause = z.object({
+    field: z.string(),
+    operator: formConditionOperatorSchema,
+    value: z.union([scalar, z.array(scalar)]).optional(),
+  });
+  const group = z.union([
+    z.object({ all: z.array(formConditionSchema) }),
+    z.object({ any: z.array(formConditionSchema) }),
+  ]);
+  return z.union([group, clause]);
+});
+
+/** The closed computed AST. Adding an operator is an RFC change, not a config value (RFC-FORM-002 §4). */
+export type FormExpressionDto =
+  | number
+  | { const: number }
+  | { field: string }
+  | { add: [FormExpressionDto, FormExpressionDto] }
+  | { sub: [FormExpressionDto, FormExpressionDto] }
+  | { mul: [FormExpressionDto, FormExpressionDto] }
+  | { div: [FormExpressionDto, FormExpressionDto] }
+  | { sum: FormExpressionDto[] }
+  | { min: FormExpressionDto[] }
+  | { max: FormExpressionDto[] }
+  | { avg: FormExpressionDto[] }
+  | { round: [FormExpressionDto, number] }
+  | { count: string }
+  | { length: string }
+  | { map: { field: string; table: Record<string, number> } }
+  | { if: [FormConditionDto, FormExpressionDto, FormExpressionDto] };
+
+export const formExpressionSchema: z.ZodType<FormExpressionDto> = z.lazy(() => {
+  const operand = formExpressionSchema;
+  const unaryTable = z.record(z.string(), z.number());
+  return z.union([
+    z.number(),
+    z.object({ const: z.number() }),
+    z.object({ field: z.string() }),
+    z.object({ add: z.tuple([operand, operand]) }),
+    z.object({ sub: z.tuple([operand, operand]) }),
+    z.object({ mul: z.tuple([operand, operand]) }),
+    z.object({ div: z.tuple([operand, operand]) }),
+    z.object({ sum: z.array(operand) }),
+    z.object({ min: z.array(operand) }),
+    z.object({ max: z.array(operand) }),
+    z.object({ avg: z.array(operand) }),
+    z.object({ round: z.tuple([operand, z.number()]) }),
+    z.object({ count: z.string() }),
+    z.object({ length: z.string() }),
+    z.object({ map: z.object({ field: z.string(), table: unaryTable }) }),
+    z.object({ if: z.tuple([formConditionSchema, operand, operand]) }),
+  ]);
+});
+
+export const formComputedFormatSchema = z.object({
+  type: z.enum(["number", "money", "percent"]),
+  currencyField: z.string().optional(),
+  places: z.number().int().optional(),
+});
+
+export const formComputedSchema = z.object({
+  key: z.string(),
+  label: localizedTextSchema,
+  expression: formExpressionSchema,
+  format: formComputedFormatSchema.optional(),
+  showToRespondent: z.boolean().optional(),
+});
+
+export const formStepSchema = z.object({
+  key: z.string(),
+  title: localizedTextSchema,
+  fields: z.array(z.string()),
+  visibleIf: formConditionSchema.optional(),
+});
+
+export const formEndingSchema = z.object({
+  key: z.string(),
+  title: localizedTextSchema,
+  body: localizedTextSchema.optional(),
+  visibleIf: formConditionSchema.optional(),
+  default: z.boolean().optional(),
+  redirectPath: z.string().optional(),
+});
+
+/** A fixture `{data → expected visible/ending}`; add-only, run at publish and in the admin panel. */
+export const formLogicTestSchema = z.object({
+  name: z.string(),
+  data: z.record(z.string(), z.unknown()),
+  expect: z.object({
+    visible: z.array(z.string()).optional(),
+    ending: z.string().nullable().optional(),
+    computed: z.record(z.string(), z.number()).optional(),
+  }),
+});
+
 export const formFieldSchema = z.object({
   key: z.string(),
   type: formFieldTypeSchema,
@@ -53,6 +179,8 @@ export const formFieldSchema = z.object({
   options: z.array(formFieldOptionSchema).optional(),
   constraints: formFieldConstraintsSchema.optional(),
   consent: formFieldConsentSchema.optional(),
+  visibleIf: formConditionSchema.optional(),
+  requiredIf: formConditionSchema.optional(),
 });
 
 export const formSettingsSchema = z.object({
@@ -63,6 +191,7 @@ export const formSettingsSchema = z.object({
   closeAfter: z.number().int().nonnegative().nullable().optional(),
   closedMessage: z.string().nullable().optional(),
   marketing: z.boolean().optional(),
+  hiddenFieldPolicy: z.enum(["reject", "drop"]).optional(),
 });
 
 /** The authoring contract. `presentation` is a json-render tree, deliberately untyped here. */
@@ -72,6 +201,10 @@ export const formDefinitionSchema = z.object({
   fields: z.array(formFieldSchema),
   presentation: z.unknown().optional(),
   settings: formSettingsSchema.optional(),
+  steps: z.array(formStepSchema).optional(),
+  endings: z.array(formEndingSchema).optional(),
+  computed: z.array(formComputedSchema).optional(),
+  logicTests: z.array(formLogicTestSchema).optional(),
 });
 
 export const formAdminRowSchema = z.object({
@@ -85,6 +218,39 @@ export const formAdminRowSchema = z.object({
 
 export const formAdminRowsSchema = z.array(formAdminRowSchema);
 
+/**
+ * The anonymous capability responses.
+ *
+ * They are parsed on the client (`forms-api.ts`) like every other wire read (CON-01): a render that lost `fields`, or a
+ * submit that lost the authoritative `ending`, must fail loudly in the browser rather than render a half-form.
+ */
+export const renderedFormSchema = z.object({
+  formId: z.string(),
+  version: z.number().int().nonnegative(),
+  definition: formDefinitionSchema,
+  presentation: z.unknown().optional(),
+});
+
+export const renderFormResultSchema = z.union([
+  z.object({ closed: z.literal(false), form: renderedFormSchema }),
+  z.object({ closed: z.literal(true), message: z.string().nullable() }),
+]);
+
+export const submitFormResultSchema = z.object({
+  submissionId: z.string(),
+  status: z.enum(["submitted", "spam"]),
+  /** The server's own derivation: the client shows what it derived while typing, the server wins. */
+  ending: z.string().nullable(),
+  computed: z.record(z.string(), z.number()),
+});
+
+/** What the server believed it rendered — stored with the row, never read back for validation. */
+export const submissionLogicSchema = z.object({
+  visible: z.array(z.string()),
+  computed: z.record(z.string(), z.number()),
+  ending: z.string().nullable(),
+});
+
 export const formSubmissionRowSchema = z.object({
   id: z.string(),
   formId: z.string(),
@@ -94,6 +260,7 @@ export const formSubmissionRowSchema = z.object({
   data: z.record(z.string(), z.unknown()),
   consentVersion: z.string().nullable(),
   clientKey: z.string().nullable(),
+  logic: submissionLogicSchema.nullable().optional(),
 });
 
 /** Field labels per form revision, keyed `${formId}:${formVersion}` — the contract each row was checked against. */
@@ -149,6 +316,16 @@ export function formsPath(route: { path: string }, params: Record<string, string
 }
 
 export type FormAdminRowDto = z.infer<typeof formAdminRowSchema>;
+export type FormDefinitionDto = z.infer<typeof formDefinitionSchema>;
 export type FormAdminFieldDto = z.infer<typeof formFieldSchema>;
+export type FormStepDto = z.infer<typeof formStepSchema>;
+export type FormEndingDto = z.infer<typeof formEndingSchema>;
+export type FormComputedDto = z.infer<typeof formComputedSchema>;
+export type FormLogicTestDto = z.infer<typeof formLogicTestSchema>;
+export type FormSettingsDto = z.infer<typeof formSettingsSchema>;
+export type RenderedFormDto = z.infer<typeof renderedFormSchema>;
+export type RenderFormResultDto = z.infer<typeof renderFormResultSchema>;
+export type SubmitFormResultDto = z.infer<typeof submitFormResultSchema>;
+export type SubmissionLogicDto = z.infer<typeof submissionLogicSchema>;
 export type FormSubmissionRowDto = z.infer<typeof formSubmissionRowSchema>;
 export type FormSubmissionPageDto = z.infer<typeof formSubmissionPageSchema>;

@@ -31,4 +31,10 @@ export interface FormSubmitState {
   submissionId?: string;
   message?: string;
   fieldErrors?: FormFieldError[];
+  /** The server's authoritative ending for this submission (RFC-FORM-002 §5.2) — shown instead of a guess. */
+  ending?: string | null;
+  /** The server's computed values; the renderer's live figures are a preview of these. */
+  computed?: Record<string, number>;
+  /** Set when the refusal is recoverable by reloading (a stale branch), so the block can say so plainly. */
+  reloadRequired?: boolean;
 }

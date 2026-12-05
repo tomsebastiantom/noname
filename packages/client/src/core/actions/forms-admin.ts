@@ -1,6 +1,11 @@
 import {
   type FormAdminFieldDto,
   type FormAdminRowDto,
+  type FormComputedDto,
+  type FormEndingDto,
+  type FormLogicTestDto,
+  type FormSettingsDto,
+  type FormStepDto,
   type FormSubmissionPageDto,
   type FormSubmissionRowDto,
   formAdminRowSchema,
@@ -104,13 +109,7 @@ export const formsAdminActions = {
   }) satisfies CatalogActionHandler,
 
   saveFormAdmin: (async (params, setState) => {
-    const body = params as {
-      id: string;
-      title: string;
-      description: string | null;
-      fields: FormAdminField[];
-      settings: Record<string, unknown>;
-    };
+    const body = params as FormDefinitionSaveBody;
     setState(STATE.notice, null);
     try {
       await apiFetchDataParsed(
@@ -119,12 +118,7 @@ export const formsAdminActions = {
         {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            title: body.title,
-            description: body.description,
-            fields: body.fields,
-            settings: body.settings,
-          }),
+          body: JSON.stringify(definitionBody(body)),
         },
       );
       setState(STATE.notice, "saved");
@@ -135,13 +129,7 @@ export const formsAdminActions = {
   }) satisfies CatalogActionHandler,
 
   publishFormAdmin: (async (params, setState) => {
-    const body = (params ?? {}) as {
-      id?: string;
-      title?: string;
-      description?: string | null;
-      fields?: FormAdminField[];
-      settings?: Record<string, unknown>;
-    };
+    const body = (params ?? {}) as Partial<FormDefinitionSaveBody>;
     const id = String(body.id ?? "");
     if (!id) return;
     setState(STATE.notice, null);
@@ -154,12 +142,7 @@ export const formsAdminActions = {
           {
             method: "PUT",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              title: body.title,
-              description: body.description ?? null,
-              fields: body.fields,
-              settings: body.settings ?? {},
-            }),
+            body: JSON.stringify(definitionBody({ ...body, id })),
           },
         );
       }
@@ -173,7 +156,7 @@ export const formsAdminActions = {
       setState(STATE.notice, "published");
       await loadForms(setState);
     } catch (cause) {
-      // The publish gate is a server rule: report its message verbatim (identifying field, consent, …).
+      // The publish gate is a server rule: report its message verbatim (identifying field, consent, logic, fixtures).
       setState(STATE.error, cause instanceof Error ? cause.message : "Publish failed");
     }
   }) satisfies CatalogActionHandler,
@@ -249,4 +232,31 @@ function defaultFieldsFor(title: string): FormAdminField[] {
       consent: { purpose, version: "v1" },
     },
   ];
+}
+
+/** What the editor sends when it saves a draft. Every section travels: an omitted one is a deleted one. */
+interface FormDefinitionSaveBody {
+  id: string;
+  title?: string;
+  description?: string | null;
+  fields?: FormAdminField[];
+  settings?: FormSettingsDto;
+  steps?: FormStepDto[];
+  endings?: FormEndingDto[];
+  computed?: FormComputedDto[];
+  logicTests?: FormLogicTestDto[];
+}
+
+/** The PUT body for one definition. */
+function definitionBody(body: FormDefinitionSaveBody): Record<string, unknown> {
+  return {
+    title: body.title,
+    description: body.description ?? null,
+    fields: body.fields,
+    settings: body.settings ?? {},
+    steps: body.steps ?? [],
+    endings: body.endings ?? [],
+    computed: body.computed ?? [],
+    logicTests: body.logicTests ?? [],
+  };
 }

@@ -1,5 +1,5 @@
 import { formatApiError } from "../../lib/api";
-import { renderPublicForm, submitPublicForm } from "../forms-api";
+import { FormSubmissionError, renderPublicForm, submitPublicForm } from "../forms-api";
 import { FORM_STATE, type FormRenderState, type FormSubmitState } from "../forms-state";
 import type { CatalogActionHandler } from "./types";
 
@@ -78,14 +78,21 @@ const submitForm: CatalogActionHandler = async (params, setState, state) => {
       control: { ...control, clientKey },
       meta: submissionMeta(),
     });
+    // The server's ending and computed values are authoritative: the renderer shows these, not its own preview
+    // (RFC-FORM-002 §4.1 — if they disagree, the server wins and the visitor sees the server's figure).
     setState(FORM_STATE.status, {
       status: "success",
       submissionId: result.submissionId,
+      ending: result.ending,
+      computed: result.computed,
     } satisfies FormSubmitState);
   } catch (err) {
+    // A stale branch is recoverable by reloading, and the visitor cannot fix it field by field.
+    const staleBranch = err instanceof FormSubmissionError && err.code === "HIDDEN_FIELD_ANSWERED";
     setState(FORM_STATE.status, {
       status: "error",
       message: formatApiError(err),
+      reloadRequired: staleBranch,
     } satisfies FormSubmitState);
   }
 };

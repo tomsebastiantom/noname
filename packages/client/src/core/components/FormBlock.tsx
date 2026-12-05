@@ -1,11 +1,16 @@
 import { useActions, useStateStore, useStateValue } from "@json-render/react";
 import {
+  evaluateForm,
+  type FormDefinition,
   type FormField,
   type FormFieldError,
+  formatComputedValue,
   labelOf,
+  pipeAnswers,
+  resolveFieldLabel,
   validateFormSubmission,
 } from "@noname/documents";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "../../components/ui/button";
 import {
   FORM_CONTROL_KEYS,
@@ -27,6 +32,7 @@ import {
   TextControl,
   UrlControl,
 } from "./forms/field-controls";
+import { buildPages, fieldAnswers, pruneHiddenAnswers } from "./forms/render-model";
 import { useMountAction } from "./MountAction";
 import type { ComponentCtx } from "./types";
 
@@ -43,14 +49,19 @@ export interface FormBlockProps {
   unavailableMessage: string;
   closedMessage: string;
   honeypotName?: string | null;
+  /** Step navigation copy. Optional so an older page spec keeps working; the catalogue props are a handoff. */
+  backLabel?: string | null;
+  nextLabel?: string | null;
 }
 
 /**
- * The form session: loads a published form by slug, renders its fields, validates with the *same* validator the
- * server runs, and submits through the `submitForm` catalog action.
+ * The form session: loads a published form by slug, renders its fields, and evaluates them with the *same*
+ * `evaluateForm` the submit handler runs.
  *
- * The definition is the source of truth for what is rendered — the block does not ask the page editor to compose
- * thirteen field blocks. Field labels/options/required all come from the pinned form definition.
+ * The renderer derives visibility, required-when-visible, computed values, step navigation and the ending from
+ * `(pinned definition, answers)` — exactly as the server does — so what the visitor sees and what the server records
+ * are the same derivation, not two implementations that agree today. The server remains the authority: the submit
+ * response carries its own ending and computed values, and the success screen shows those.
  */
 export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
   const render = useStateValue<FormRenderState>(FORM_STATE.render);
@@ -60,6 +71,7 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
   const { set } = useStateStore();
   const [pending, setPending] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [pageIndex, setPageIndex] = useState(0);
   const mountedAt = useRef(Date.now());
   const clientKey = useRef<string>(createClientKey());
 
@@ -78,26 +90,72 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
   const definition = render?.definition;
   const honeypotName = props.honeypotName ?? "__hp";
 
+  // One evaluator: the renderer never re-implements a condition. `preview` mode reports no completeness errors while
+  // the visitor is typing; the submit path runs the same function in `validate` mode.
+  const evaluation = useMemo(
+    () => (definition ? evaluateForm({ definition, data: answers, mode: "preview" }) : null),
+    [definition, answers],
+  );
+  const pages = useMemo(
+    () => (definition && evaluation ? buildPages(definition, evaluation) : []),
+    [definition, evaluation],
+  );
+
+  const visibleKey = evaluation?.visible.join("|") ?? "";
+  // The branch, not every keystroke: `answers` is read to prune it, and re-running on each answer would loop with
+  // the very state this writes. `visibleKey` changes exactly when a condition's verdict changes.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the derived visible set
+  useEffect(() => {
+    if (!definition || !evaluation) return;
+    // An answer that hides another field must not be submitted for it; pruning here keeps the visitor's state and
+    // the payload the same thing.
+    const pruned = pruneHiddenAnswers(
+      answers,
+      evaluation.visible,
+      definition.fields.map((field) => field.key),
+    );
+    if (pruned.changed) set(FORM_STATE.answers, pruned.answers);
+  }, [visibleKey, definition]);
+
+  useEffect(() => {
+    if (pages.length === 0) return;
+    if (pageIndex > pages.length - 1) setPageIndex(pages.length - 1);
+  }, [pages.length, pageIndex]);
+
+  const redirectTo = useMemo(() => {
+    if (submit?.status !== "success" || !definition) return null;
+    const ending = definition.endings?.find((candidate) => candidate.key === submit.ending);
+    return ending?.redirectPath ?? definition.settings?.successRedirect ?? null;
+  }, [submit?.status, submit?.ending, definition]);
+
+  useEffect(() => {
+    if (!redirectTo || typeof window === "undefined") return;
+    window.location.assign(redirectTo);
+  }, [redirectTo]);
+
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!definition || !render?.formId || !render.version) return;
 
-    const data: Record<string, unknown> = {};
-    for (const field of definition.fields) {
-      const value = answers[field.key];
-      if (value !== undefined && value !== null && value !== "") data[field.key] = value;
-    }
+    const data = fieldAnswers(
+      answers,
+      definition.fields.map((field) => field.key),
+    );
 
-    // The same validator the server runs: identical rules, identical messages, no drift.
-    const check = validateFormSubmission(definition, data);
-    if (!check.valid) {
-      setErrors(toErrorMap(check.errors));
-      set(FORM_STATE.status, {
-        status: "error",
-        message: props.errorMessage,
-        fieldErrors: check.errors,
-      } satisfies FormSubmitState);
-      focusFirstError(check.errors);
+    // The same evaluator the server runs, in its validating mode: visibility, required-when-visible and an answer to
+    // a field that is not on screen. Client-side completeness is UX; the server decides again.
+    const check = evaluateForm({ definition, data, mode: "validate" });
+    if (check.errors.length > 0) {
+      fail(check.errors);
+      return;
+    }
+    const visibleDefinition: FormDefinition = {
+      ...definition,
+      fields: definition.fields.filter((field) => check.visible.includes(field.key)),
+    };
+    const shape = validateFormSubmission(visibleDefinition, data);
+    if (!shape.valid) {
+      fail(shape.errors);
       return;
     }
 
@@ -130,6 +188,16 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
     }
   }
 
+  function fail(fieldErrors: FormFieldError[]) {
+    setErrors(toErrorMap(fieldErrors));
+    set(FORM_STATE.status, {
+      status: "error",
+      message: props.errorMessage,
+      fieldErrors,
+    } satisfies FormSubmitState);
+    focusFirstError(fieldErrors);
+  }
+
   if (render?.status === "error") {
     return (
       <p className="text-sm text-muted-foreground">{render.message ?? props.unavailableMessage}</p>
@@ -143,13 +211,47 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
   }
 
   if (submit?.status === "success") {
-    const message = definition.settings?.successMessage ?? props.successMessage;
+    const ending = definition.endings?.find((candidate) => candidate.key === submit.ending);
+    const title = ending ? resolveFieldLabel(ending.title, undefined) : null;
+    const body = ending?.body
+      ? pipeAnswers(resolveFieldLabel(ending.body, undefined), answers)
+      : (definition.settings?.successMessage ?? props.successMessage);
+    const totals = submittedTotals(definition, submit);
     return (
-      <div className="rounded-md border border-border p-6" role="status">
-        <p className="text-sm">{message}</p>
+      <div className="space-y-2 rounded-md border border-border p-6" role="status">
+        {title ? <h3 className="text-base font-semibold">{title}</h3> : null}
+        <p className="text-sm">{body}</p>
+        {totals.length > 0 ? (
+          <dl className="space-y-1 pt-2 text-sm">
+            {totals.map((row) => (
+              <div key={row.key} className="flex justify-between gap-4">
+                <dt className="text-muted-foreground">{row.label}</dt>
+                <dd className="font-medium">{row.value}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : null}
       </div>
     );
   }
+
+  const currentPage = pages[Math.min(pageIndex, Math.max(pages.length - 1, 0))] ?? null;
+  const currentKeys = new Set(currentPage?.fieldKeys ?? evaluation?.visible ?? []);
+  const shownFields = definition.fields.filter((field) => currentKeys.has(field.key));
+  const liveTotals = (definition.computed ?? [])
+    .filter((entry) => entry.showToRespondent === true)
+    .filter((entry) => evaluation && entry.key in evaluation.computed)
+    .map((entry) => ({
+      key: entry.key,
+      label: labelOf(entry),
+      value: formatComputedValue(
+        evaluation?.computed[entry.key] ?? 0,
+        entry.format,
+        answers,
+        undefined,
+      ),
+    }));
+  const isLastPage = pages.length <= 1 || pageIndex >= pages.length - 1;
 
   return (
     <form
@@ -163,9 +265,29 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
         <p className="text-sm text-muted-foreground">{definition.description}</p>
       ) : null}
 
-      {definition.fields.map((field) => (
+      {pages.length > 1 ? (
+        <p className="text-xs text-muted-foreground">
+          {currentPage?.title ?? ""} · step {Math.min(pageIndex + 1, pages.length)} of{" "}
+          {pages.length}
+        </p>
+      ) : null}
+
+      {shownFields.map((field) => (
         <BoundField key={field.key} field={field} error={errors[field.key]} />
       ))}
+
+      {liveTotals.length > 0 ? (
+        <dl className="space-y-1 rounded-md border border-border bg-muted/30 p-3 text-sm">
+          {liveTotals.map((row) => (
+            <div key={row.key} className="flex justify-between gap-4">
+              <dt className="text-muted-foreground">{row.label}</dt>
+              <dd className="font-medium" data-computed={row.key}>
+                {row.value}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
 
       <BoundControl path={`${FORM_STATE.answers}/${FORM_CONTROL_KEYS.honeypot}`}>
         {(value, onChange) => (
@@ -177,17 +299,51 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
         )}
       </BoundControl>
 
-      <Button type="submit" disabled={pending}>
-        {pending ? props.submittingLabel : props.submitLabel}
-      </Button>
+      <div className="flex flex-wrap items-center gap-2">
+        {pageIndex > 0 ? (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setPageIndex((current) => Math.max(current - 1, 0))}
+          >
+            {props.backLabel ?? "Back"}
+          </Button>
+        ) : null}
+        {isLastPage ? (
+          <Button type="submit" disabled={pending}>
+            {pending ? props.submittingLabel : props.submitLabel}
+          </Button>
+        ) : (
+          <Button type="button" onClick={() => setPageIndex((current) => current + 1)}>
+            {props.nextLabel ?? "Continue"}
+          </Button>
+        )}
+      </div>
 
       {submit?.status === "error" ? (
         <p className="text-sm text-destructive" role="alert">
-          {submit.message ?? props.errorMessage}
+          {submit.reloadRequired
+            ? `${submit.message ?? props.errorMessage} — reload the page to continue.`
+            : (submit.message ?? props.errorMessage)}
         </p>
       ) : null}
     </form>
   );
+}
+
+/** The server's computed values for a submitted response, labelled and formatted like the live preview. */
+function submittedTotals(
+  definition: FormDefinition,
+  submit: FormSubmitState,
+): { key: string; label: string; value: string }[] {
+  const computed = submit.computed ?? {};
+  return (definition.computed ?? [])
+    .filter((entry) => entry.showToRespondent === true && entry.key in computed)
+    .map((entry) => ({
+      key: entry.key,
+      label: labelOf(entry),
+      value: formatComputedValue(computed[entry.key] ?? 0, entry.format, {}, undefined),
+    }));
 }
 
 function createClientKey(): string {

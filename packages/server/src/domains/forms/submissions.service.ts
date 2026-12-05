@@ -222,13 +222,19 @@ export function createFormSubmissionsService(deps: {
         current,
       );
 
+      // Transport control keys (`__hp`, `__clientKey`, …) are not answers: they ride along in the browser's form state
+      // because that is where the submit action reads it from. Dropping them here is the choke point every writer
+      // passes through, so an empty honeypot can never be mistaken for an unknown field and a typed one still lands
+      // on the spam path below.
+      const answers = stripControlKeys(payload.answers);
+
       if (spamReason) {
         const row = await submissions.insert({
           orgId,
           formId: payload.formId,
           formVersion: payload.formVersion,
           status: "spam",
-          data: sanitizeAnswers(payload.answers, definition),
+          data: sanitizeAnswers(answers, definition),
           meta: {
             ...payload.meta,
             spamReason,
@@ -249,7 +255,7 @@ export function createFormSubmissionsService(deps: {
       // Visibility is re-derived from the submitted data — never echoed by the client. This is the authority:
       // an answer to a field the server's own derivation says was not on screen is rejected (or dropped by the
       // form's recorded policy), and `required` is enforced only for fields that were on screen.
-      const evaluation = evaluateForm({ definition, data: payload.answers, mode: "validate" });
+      const evaluation = evaluateForm({ definition, data: answers, mode: "validate" });
       const hiddenAnswers = evaluation.errors
         .filter((error) => error.code === "hidden_field_answered")
         .map((error) => error.field);
@@ -275,8 +281,8 @@ export function createFormSubmissionsService(deps: {
         ...definition,
         fields: definition.fields.filter((field) => visibleSet.has(field.key)),
       };
-      const answers = visibleAnswers(payload.answers, evaluation.visible);
-      const validation = validateFormSubmission(visibleDefinition, answers);
+      const visibleOnly = visibleAnswers(answers, evaluation.visible);
+      const validation = validateFormSubmission(visibleDefinition, visibleOnly);
       if (!validation.valid) {
         throw new ValidationError("answers", errorsToMessage(validation.errors));
       }
@@ -400,6 +406,16 @@ export function createFormSubmissionsService(deps: {
       return submissions.purgeExpired(now(), limit);
     },
   };
+}
+
+/** Control keys the form state carries next to the answers. They are never answers and never stored. */
+function stripControlKeys(answers: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(answers)) {
+    if (key.startsWith("__")) continue;
+    out[key] = value;
+  }
+  return out;
 }
 
 /**

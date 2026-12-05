@@ -144,6 +144,21 @@ describe("form logic at submit", () => {
     expect(repo.rows[0]?.logic?.computed).toEqual({});
   });
 
+  it("treats the browser's control keys as transport, not as answers", async () => {
+    const result = await service.submit(
+      ORG,
+      {
+        formId,
+        formVersion: version,
+        answers: { ...studioAnswers, __hp: "", __clientKey: "c" },
+        control: control("control-keys"),
+      },
+      { idempotencyKey: "control-keys" },
+    );
+    expect(result.status).toBe("submitted");
+    expect(repo.rows[0]?.data).toEqual(studioAnswers);
+  });
+
   it("requires a field only while it is visible", async () => {
     // `startDate` is required, but hidden on the studio branch: omitting it is correct.
     await expect(
