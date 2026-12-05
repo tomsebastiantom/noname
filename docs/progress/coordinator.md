@@ -1,8 +1,9 @@
 # Coordinator — progress
 
 **State:** ready-to-dispatch (no lane in flight)
-**Branch / SHA:** `main` @ `1248b6a2` (1 commit ahead of `origin/main`, unpushed)
-**Updated:** 2026-12-04T22:35:00-05:00
+**Branch / SHA:** `main` @ `890937fe` (`origin/main` matched at last check; the continuity doc is the next commit)
+**Coordinator:** generation 1, lease held by `lead` (`.dsh/run-state.json`)
+**Updated:** 2026-12-04T22:40:00-05:00
 
 ## Done
 
@@ -21,6 +22,8 @@
 
 ## Next
 
+0. **Rotation check:** after every 20 rounds (or earlier on context pressure), follow
+   [COORDINATOR-CONTINUITY §7](../2026-12-04/COORDINATOR-CONTINUITY.md). Do not stop on context alone — hand off.
 1. Confirm no other writer is staging: `git diff --cached --name-only` must be empty and `git status` must show
    only known non-lane files.
 2. Restart the stack **from the dispatch SHA** (the running API :3100 / edge :8787 / client :5173 were started
@@ -35,6 +38,7 @@
 | 2026-12-04 | Coordinator is the lead/integrator, not a separate agent | separate coordinator (Novu-style control plane); no coordinator; lead-as-coordinator | lead-as-coordinator | one queue, one lock table, one authority; no sync hop | promote a separate agent later; the state file and locks are unchanged |
 | 2026-12-04 | Audit corpus closed by banner, not deletion | delete; archive; banner + closure index | banner + `AUDITS-CLOSED` | keeps provenance and links; one authoritative "closed" answer | remove banners if the pack is ever reopened (it is frozen at 190 rows) |
 | 2026-12-04 | Progress is per-agent files under `docs/progress/` | one shared ledger; `.dsh` only (gitignored); per-agent committed files | per-agent committed files | no write conflicts, survives clones and context loss | move to `.dsh` if the files become noise |
+| 2026-12-04 | Coordinator continuity: portable role, fenced lease, successor-verified fork | separate central agent; no rotation; autonomous self-fork | lead-as-coordinator + worker rotation + planned fork | one source of truth; a fork disarms the goal, so re-arm is the one deliberate manual step | promote to a separate coordinator on the triggers in COORDINATOR-CONTINUITY §4 |
 
 ## Gates
 
@@ -59,6 +63,8 @@
 
 ## Resume here
 
-> Read [AGENT-OPERATING-CONTRACT](../AGENT-OPERATING-CONTRACT.md) and [LANE-PLAN](../2026-12-04/LANE-PLAN.md).
-> Confirm `git status` has no other writer's staged files, restart the stack from `1248b6a2` (or newer), then
-> dispatch L1/L2/L3 from LANE-PLAN §10 and write their files from `docs/progress/TEMPLATE.md`.
+> Read [AGENT-OPERATING-CONTRACT](../AGENT-OPERATING-CONTRACT.md), [LANE-PLAN](../2026-12-04/LANE-PLAN.md) and
+> [COORDINATOR-CONTINUITY](../2026-12-04/COORDINATOR-CONTINUITY.md). If this file says `successor-pending`, take
+> lease generation n+1 before writing any shared state. Otherwise: confirm `git status` has no other writer's
+> staged files, restart the stack from the current SHA, then dispatch L1/L2/L3 from LANE-PLAN §10 and write their
+> files from `docs/progress/TEMPLATE.md`.

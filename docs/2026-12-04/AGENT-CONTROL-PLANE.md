@@ -2,7 +2,8 @@
 
 **Status:** decided 2026-12-04. **Scope:** how parallel Noname agents share one machine, one stack and one
 browser. **Companions:** [LANE-PLAN](LANE-PLAN.md) · [rfc-lanes.json](rfc-lanes.json) · `.dsh/run-state.json` ·
-[AGENT-OPERATING-CONTRACT](../AGENT-OPERATING-CONTRACT.md) · [progress ledger](../progress/README.md)
+[AGENT-OPERATING-CONTRACT](../AGENT-OPERATING-CONTRACT.md) · [progress ledger](../progress/README.md) ·
+[COORDINATOR-CONTINUITY](COORDINATOR-CONTINUITY.md)
 **Skill:** `noname-issue-loop` §3 (gate parallelism).
 
 ---
@@ -174,8 +175,8 @@ gate claim in a chat message that is not in this file does not exist.
 
 | Option | Verdict |
 |---|---|
-| **Coordinator = integrator** (chosen) | one queue, one lock table, one authority; no sync hop |
-| Separate coordinator agent | rejected: second source of truth for queue/stack/merge order; idle; every request adds a hop |
+| **Coordinator = integrator** (chosen) | one queue, one lock table, one authority; no sync hop. The role is portable — a fenced lease + handoff — so a clean successor can take over: [COORDINATOR-CONTINUITY](COORDINATOR-CONTINUITY.md) |
+| Separate coordinator agent | deferred, not rejected: it needs its own queue/state copy and adds a hop. It becomes the better shape on a named trigger (multi-machine coordination, gate volume beyond one agent, or autonomous session re-arm); the lease/state protocol is already portable |
 | No coordinator, rely on written rules | rejected: this is exactly the "everyone runs in parallel and does manual things" failure |
 | Dedicated test agent + browser agent | deferred: useful only if gate volume blocks the coordinator; the gate-runner subagent pattern covers output volume without giving up the lock |
 | A lock CLI/daemon | deferred: role separation + state file first. Tool it only after a real collision, and then as a coordinator-only command |

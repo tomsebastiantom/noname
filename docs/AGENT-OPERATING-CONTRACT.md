@@ -3,6 +3,8 @@
 **Status:** binding for every agent, lane and reviewer in this repository from 2026-12-04 until superseded.
 **Owner instruction:** full autonomy, no human supervision, no partial work, no postponing, root cause always,
 decisions documented, code review and live e2e never skipped.
+**Continuity:** [COORDINATOR-CONTINUITY](2026-12-04/COORDINATOR-CONTINUITY.md) — one active coordinator, a
+fenced lease, and a successor-verified handoff when context must be reset.
 
 This contract exists because context is lost, sessions are compacted, and parallel agents otherwise repeat
 analysis or contradict each other. The disk is the memory; a claim not written down does not exist.
@@ -20,6 +22,10 @@ analysis or contradict each other. The disk is the memory; a claim not written d
   not storage.
 - **Resume instructions are mandatory:** the last section of the file says exactly what the next agent should do,
   with the command to run and the SHA to start from.
+- **Rotate, do not stop.** Workers are fresh subagents by default. When the coordinator's own context degrades,
+  follow [COORDINATOR-CONTINUITY](2026-12-04/COORDINATOR-CONTINUITY.md): fence, fork a clean successor, and stop
+  only after the successor is **verified running** (higher lease generation, first progress entry, one real
+  command, heartbeat). No successor means keep working — context pressure is not a stop condition.
 
 ## 2. The progress ledger
 
@@ -101,6 +107,9 @@ The coordinator owns the stack, the full suite, the browser and the live gate
 
 - One coordinator (the lead/integrator) owns `main`, the shared stack, the full suite, the browser, the register,
   hot files and merge order.
+- The coordinator role is **portable**: it is a lease in `.dsh/run-state.json` plus a handoff in
+  `docs/progress/coordinator.md`, so a successor can take over without a second source of truth. A lower lease
+  generation must not write shared state.
 - Lanes own disjoint paths; they never start a shared resource, never push, never merge.
 - If another writer is active on `main`, reconcile before dispatching: no two integrators, no commit that sweeps
   another agent's worktree. Detect, record, wait or isolate.
