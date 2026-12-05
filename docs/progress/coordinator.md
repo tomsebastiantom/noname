@@ -53,7 +53,9 @@
   handoff; routes 503 until it lands. **Spec found 3 P1s:** the promote guard is not connected and two lanes wrote
   incompatible guards (D4 not delivered until one guard lands); the shipped trace is the promotion trace, not P5's
   resolution trace (build it or record the re-scope); the fingerprint scan is unordered and silently capped, so a
-  stale approval can look fresh. **Fix round in flight.**
+  stale approval can look fresh. **Standards adds a P0:** orphan detection reads `data.elements` but the stored layout
+  payload is `{spec:{root,elements}}`, so every element comment is orphaned in production (and the fixture encodes the
+  same wrong shape); plus a P1 duplicate fingerprint/governing rule. **Fix round in flight.**
 - **L12 returned** (`38c50873`, 78 tests): `POST /api/mcp` (streamable HTTP, revision 2025-06-18) with
   `initialize`/`ping`/`tools/list`/`tools/call`; tools derived from the capability registry (18 today), one
   authorization path (`invokeCapability`), one audit path (`capability.call` with surface), org only from the edge,
