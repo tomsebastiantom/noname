@@ -64,8 +64,10 @@
   directory; a directory/purge failure records `tenant.slug.change_incomplete` and 503s after the purge/audit; the
   retry re-purges both slugs from the incomplete row; the settings contract's `slug` is optional and only
   `siteDomain` passes it (one upsert, not two); platform override 404s unknown/deleted tenants; the purge response
-  must cover every requested slug; purge identity is `internal`/`api` bound to the body digest. **Final verification
-  running.**
+  must cover every requested slug; purge identity is `internal`/`api` bound to the body digest. **Verification: items
+  1–6 closed, but round 2 introduced an encoding ratchet** (mojibake in 4 files: assets/snapshots/tenant-settings) —
+  full server suite red on `encoding-guard`. **Round 3 in flight** (restore UTF-8 + wrap the purge-failure message and
+  repair-path failure).
 - **L7 returned** (`4931769c`, 156 tests): workflow admin surface — list/detail, step-list builder derived from the
   server's `GET /capabilities` JSON Schema, inline verdict from `POST /validate` (tagged to the draft revision),
   audience picker with the runner's switch scope, template preview of the `notify()` input, and run history with
