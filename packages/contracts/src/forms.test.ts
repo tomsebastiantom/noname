@@ -148,6 +148,10 @@ describe("the anonymous capability responses", () => {
       renderFormResultSchema.safeParse({
         closed: false,
         form: { formId: "f1", version: 3, definition },
+        capture: {
+          partial: { enabled: false, notice: null, retentionDays: 30 },
+          captcha: null,
+        },
       }).success,
     ).toBe(true);
     expect(

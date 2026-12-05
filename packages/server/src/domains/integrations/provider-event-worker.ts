@@ -1,4 +1,5 @@
 import { Worker } from "bullmq";
+import type { DomainEventName } from "../../domain-events";
 import { BULLMQ_QUEUES } from "../../kernel/runtime/bullmq-queues";
 import { registerBullmqWorker } from "../../kernel/runtime/bullmq-workers";
 import { eventBus } from "../../kernel/runtime/event-bus";
@@ -47,6 +48,40 @@ export function startProviderEventWorker(
   return worker;
 }
 
+/**
+ * The provider's own words for "this checkout was paid", extracted where the raw payload still exists. Returns null for
+ * any other event or a payload that does not carry the session facts, so a consumer only ever sees a complete announcement.
+ */
+function checkoutPaidAnnouncement(event: ProviderForwardedEvent): {
+  orgId: string;
+  checkoutId: string;
+  provider: string;
+  amountMinor: number;
+  currency: string;
+  paidAt: string;
+} | null {
+  if (event.eventType !== "checkout.session.completed") return null;
+  const data = event.payload.data;
+  const object =
+    data && typeof data === "object" && "object" in data
+      ? (data as { object?: unknown }).object
+      : event.payload;
+  if (!object || typeof object !== "object") return null;
+  const record = object as Record<string, unknown>;
+  const checkoutId = typeof record.id === "string" ? record.id : null;
+  const amountMinor = typeof record.amount_total === "number" ? record.amount_total : null;
+  const currency = typeof record.currency === "string" ? record.currency : null;
+  if (!checkoutId || amountMinor === null || !currency) return null;
+  return {
+    orgId: event.orgId,
+    checkoutId,
+    provider: "stripe",
+    amountMinor,
+    currency,
+    paidAt: event.occurredAt ?? new Date().toISOString(),
+  };
+}
+
 export async function processProviderEventJob(
   event: ProviderForwardedEvent,
   deps: ProviderEventWorkerDeps,
@@ -57,6 +92,13 @@ export async function processProviderEventJob(
     if (deps.receipts && (await deps.receipts.status(event)) === "completed") return;
 
     await eventBus.publish("provider.event.received", event);
+    // A hosted checkout that completes announces the one fact every consumer of money needs, independent of whether the
+    // event also drives a cart machine. Forms binds `commerce.checkout.paid` (its settlement subscriber); the name is the
+    // contract, so it is spelled here rather than importing the forms domain into integrations.
+    const checkoutPaid = checkoutPaidAnnouncement(event);
+    if (checkoutPaid) {
+      await eventBus.publish("commerce.checkout.paid" as DomainEventName, checkoutPaid);
+    }
     const normalized = registry.normalize(event);
     if (normalized) {
       await eventBus.publish(PROVIDER_EVENT_NORMALIZED, normalized);
