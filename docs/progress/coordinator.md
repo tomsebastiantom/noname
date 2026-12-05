@@ -53,8 +53,10 @@
   (`GET /workflows/runs`) is written out exactly; until it lands the panel names it and still opens a run by id.
   **Spec found 1 P1:** "why it took a branch" is recorded by the runner but not rendered (no `step_completed` case),
   and the run list needs H1. P2s: `next` offered on kinds that reject it, add-case after the default, the userId hint
-  is wrong for audience flows, nested foreach sends un-previewed, retry bounds hard-coded. **Fix round in flight;
-  H1–H6 are the integrator wiring.**
+  is wrong for audience flows, nested foreach sends un-previewed, retry bounds hard-coded. **Standards adds 3 P1s:**
+  run history fabricates a `step_completed` for `wait` (the runner parks instead) and mislabels end/failed steps; the
+  condition editor drops a second operator and re-coerces values; the headline tests pin helpers the UI never calls.
+  **Fix round in flight; H1–H6 are the integrator wiring.**
 - **L9 returned** (`e8d6bb87`, 58 new tests / 486 scoped): one slug writer (validate → uniqueness → settings →
   directory projection → audit → purge), tenant `/api/tenants/domain`, platform `/api/platform/tenants/:orgId/domain`,
   and an edge purge that deletes `slug:<old>` **and** `slug:<new>` in KV + memory, failing loud (503 naming both keys).
