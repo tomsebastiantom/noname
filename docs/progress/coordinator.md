@@ -1,9 +1,9 @@
 # Coordinator — progress
 
-**State:** wave-2-building
-**Branch / SHA:** `main` @ `675702f1`; worktrees `lane/L4|L5|L6` at the same SHA
-**Coordinator:** generation 1, round 20
-**Updated:** 2026-12-05T03:30:00-05:00
+**State:** wave-2-l5-wiring (L4 + L6 merged; L5 B2 PARTIAL awaiting the integrator wiring round)
+**Branch / SHA:** `main` @ `17f908bf`; tags `l4-merged`, `l6-merged`; L5 at `24dafcb5`
+**Coordinator:** generation 1, round 21
+**Updated:** 2026-12-05T06:35:00-05:00
 
 ## Done
 
@@ -34,61 +34,34 @@
 
 ## In flight
 
-- **L4 returned** (`d848f5bc`, 370 scoped tests): A1 send→wait→resolve→switch with the gate reason in run facts and
-  a delivery-callback bus seam; A4 `wait` inside `foreach` with a per-item cursor (parking sub-workflow recorded,
-  not built); C2's three seams live (run id, skip-driven withdrawal with the 2+-exports "withdraw nothing +
-  undetermined" choice, vertical permissions end to end). Bootstrap handoff: +5 lines and `MAX_LINES` 765→769
-  (D-007 absorbs the extraction). **Spec/DDD found 4 P1s:** `send.channel` dropped in the composition closure (run
-  records the requested channel), seed idempotency broken by jsonb key order, C2 expiry/callback not composed
-  (must be worded "live on merge"), quiet hours never applied to a workflow send. **Standards adds:** handoff step 2
-  passes the wrong argument (`createExportExpiryHandler(reports.service)`, not `{service}`), `MAX_LINES` is +4 not
-  `no_recipient`, and the evidence/live-walk wording needs correcting. **Round 2 done `98ba9d73`** (389 scoped
-  tests): `notify-port` forwards the channel (one-line handoff), canonical-JSON seed idempotency, quiet hours on an
-  immediate send (defer to `comms_scheduled` or refuse `quiet_hours`), one `CommsSkipReason` union (a skip cannot
-  exist without a reason), the callback enqueues instead of advancing inline, cursor `total` + fingerprint, reserved
-  facts stripped from the API, and the handoff is 4 edits net −3 (no `MAX_LINES` change). **Verification blocked round 3:**
-  the full server suite is red on the publisher ratchet (new `DELIVERY_OUTCOME` publisher unclassified; 22 vs 21), and
-  the deferred-send result returns a `deliveryId` its own rule says it cannot have. **Round 3 done `fbc3d72e`:**
-  publisher classified + `PUBLISH_SITES` 22 with justification; `scheduled: true` arm has **no** `deliveryId` and the
-  runner refuses an `await` keyed on a deferred send instead of parking; cursor bounds + typed push reason. Full
-  server suite red only on `tracing-start` (D-008, pre-existing on base, passes alone). **Scope correction sent:**
-  both L4 and L6 edited the coordinator-owned `discoveries.md`; they revert it and keep the row in their ledger.
-- **L5 returned** (`6ae3e701`, 194 scoped tests): signed single-use upload (ticket row as the authorization;
-  presign binds size/type/digest; finalize re-reads head+magic and spends once); `FieldPayment` from the frozen
-  revision, `awaiting_payment` before money, mismatch refused; partial capture same-row with retention/resume and a
-  visible notice; spam stack + double opt-in writing both withdrawal and suppression; `closeAfter` enforced.
-  Migration `0049_forms_capture` (tickets + nine nullable submission columns), `0050–0052` reserved. Handoff A–E:
-  mountFormRoutes capture, registerFormCapabilities, settlement subscriber, two ports, catalogue lines.
-  **Spec/DDD found a P0 and several P1s — B2 is NOT deliverable:** uploaded bytes have no deletion path (the
-  retention promise is false); the digest is signed but never verified; no 2 GB quota; the settlement subscriber
-  names a non-event; no checkout adapter; the partial notice is never rendered; the spam response leaks its status;
-  captcha publishes a form that rejects every submit; and the renderer has no file/payment field. **Standards adds:**
-  a retried submit can un-pay a paid row, the presigned PUT can rewrite bytes after finalize, confirm/opt-out
-  hard-code the `email` key, `consent_granted` is emitted before confirmation, and the documents-test evidence claim
-  is false. **Big fix round in flight; ledger must say B2 PARTIAL.**
-- **L6 returned** (`42c177c1`, 173 scoped tests): preview is now a **view context** in the signed cookie (locale /
-  audience / revision + snapshot) with one precedence rule, per-request `tenant:manage`, live dropping the
-  snapshot, legacy cookies honoured; share + approval is a durable `review_share` document row, a signed
-  `{org,shareId,exp}` link, a server-rendered reviewer page (no login redirect), revoked 404 / expired 410, and a
-  stale-approval fingerprint. D5 script + recorded S5 trigger. Wiring: `shareStore` into `createPreviewRoutes`,
-  optional contracts/catalogue exports, and the promote guard (stale → 409) in the documents lane.
-  **Spec found: P0 — the reviewer link/approval are 401 through the edge** (route manifest declares only
-  `/api/preview/exit`); plus P1s: no revoke route, a session survives revocation for up to an hour, the share binds
-  an unvalidated snapshot id, and the approval query can miss the governing share (no ordering/paging). **Standards
-  adds:** the reviewer's bound **audience is silently dropped** (anonymous caller lacks `tenant:manage`), an **open
-  redirect** via `/\evil.example`, and **three repo ratchets** the scoped gate missed (silent catch, raw throw in
-  the test store, mojibake). **Round 2 in flight, with a declared workers-manifest exception.**
+- **L4 merged** (`33790002` + wiring `756bf57b`, tag `l4-merged`): comms consumer (send via the gate, skip reason
+  in run facts, await from the delivery-callback enqueue), `wait` inside `foreach` with a fingerprinted cursor,
+  C2's three seams live. Integrator wiring: notify-port closure, expiry handler, subscribe. Full server suite
+  **416 files / 2077 passed** after fixing D-008; regression 6/6. **Live workflow-flow walk still owed**
+  (seed:demo hung; run via the API next).
+- **L6 merged** (`17f908bf`, tag `l6-merged`): preview view-context cookie, selectors, share/approval/revoke, stale
+  fingerprint, edge public route policies + cross-site guard; **anonymous share entry 404 and session 200 at the
+  edge** (P0 closed). Integrator wiring: `shareStore`. Regression 6/6. **D2 PARTIAL** — the create→approve→stale→
+  revoke walk with a real changeset is still owed; D5's S4 script has not run.
+- **L5 B2 PARTIAL** (`24dafcb5`, not merged): the P0 object-deletion path and every reviewed P1 are fixed in code
+  (digest verified, quota, real `commerce.checkout.paid`, checkout adapter, spam success shape, captcha publish
+  gate, file/payment renderer, retry cannot un-pay, write-once PUT, identifyingAnswer, consent gated). Remaining:
+  capture routes/ports, bootstrap capture + capability registration + settlement subscriber, commerce publish
+  (4 lines), catalogue lines + quota panel. **No partial feature on main.**
 
 ## Next
 
-1. **Wave 2 dispatch** (fresh worktrees from the wave-1 tip): **L4** workflow first consumer (A1 + A4), **L5**
-   forms capture (B2), **L6** preview toolbar/share (D1 + D2 + D5). One migration lane per wave (L5), one client
-   lane (L6), no catalogue lane.
-2. **C2 remainder** rides L4: `workflowRunId` into the export handler, the expiry call site from `executeSend`'s
-   skipped branch, and recording the run's vertical permissions (the fifth wiring point).
-3. **D-007** owed: extract `composition/reports.ts` and return bootstrap to ≤753 in that commit.
-4. L1's catalogue label-props handoff (B1) is a small integrator follow-up, not a blocker.
-
+1. **L5 wiring round (integrator, then merge):** capture routes/ports, `bootstrap.ts` capture + capability
+   registration + settlement subscriber, the 4-line commerce `commerce.checkout.paid` publish, catalogue
+   `FieldFile`/`FieldPayment`/`PartialCaptureNotice` + the quota panel. Then per-merge gates, regression, live
+   capture walk (publish a paid+file+partial form, upload, abandon, resume, pay, retry stays paid, delete → asset
+   404, spam shape, double opt-in + stop-all).
+2. **Owed live walks:** workflow flow via the API (send→wait→switch; seed:demo hangs), preview
+   create→approve→stale→revoke with a real changeset, and the D5 S4 script against the stack.
+3. **Wave 2 gate:** `pnpm verify`, `pnpm -r build`, regression 6/6, matrix over workflows/preview/forms/reports/
+   release/orders.
+4. **Wave 3:** L7 workflow builder (A2), L8 agent drafts + kill switches (F1/F2), L9 tenant domain admin + boot
+   consolidation (G1/G2).
 ## Decisions
 
 - D-001 is an architecture gap, not a projection bug: the guard is correct; the asserted facts are incomplete.

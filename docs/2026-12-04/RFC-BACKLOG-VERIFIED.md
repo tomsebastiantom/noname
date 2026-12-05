@@ -71,10 +71,10 @@ Size is the RFC's own estimate, not a fresh one.
 
 | ID | Document | State | Evidence at `e1dc1d11` | What is actually left | Size |
 |---|---|---|---|---|---|
-| A1 | RFC-COMMS-005 (P3) | **SPEC-ONLY**, unblocked | runner + grammar exist; `grep -r workflow packages/seeding` = 0; no comms step consumer in `domains/workflows` | phases 1–3: `send` through the comms gate, `await` a delivery callback, `resolve`/`switch` on an audience; one real tenant flow live with skip reason visible | ~1 wk |
+| A1 | RFC-COMMS-005 (P3) | **BUILT** | `send` through the real gate with the skip reason in run facts, `await` from a delivery callback (enqueue path), `resolve`/`switch`, seeded `welcome-series`; merged `33790002`/`756bf57b` | the coordinator's live flow walk (seed command) | done |
 | A2 | WORKFLOW-BUILD-SEQUENCE P4 | **not started** | `grep -r "api/workflows" packages/client` = 0; no workflow admin surface | step-list builder (spec-driven), inline validation, audience picker, template preview, run history + "why skipped" | ~2 wk |
 | A3 | P5 API + SDK | **not started** | no generated client, no scoped workflow token | typed client generated from the manifest, scoped token, projections | 1–2 wk |
-| A4 | RFC-WORKFLOW-004 §7 follow-ups | recorded | two gaps named in the RFC | wait inside `foreach`; sub-workflow that parks | 2–3 d |
+| A4 | RFC-WORKFLOW-004 §7 follow-ups | **PARTIAL** | `wait` inside `foreach` complete (per-item cursor, resume after the wait, fingerprint, bounds); the parking sub-workflow is recorded with design + precedent, not built | `subworkflow-park` as its own workstream | 2–3 d (remaining) |
 | A5 | EPIC DoD 4 · RFC-WORKFLOW-005/006 | **not written** | `domains/machines` still live; commerce still runs on it | governance (draft→publish, version pinning) written, then `machine → workflow` translator, inline driver for commerce, delete `machines`, load harness | ~1 wk + harness |
 | A6 | Ops | **OPS** | sweep is dry-run by default; backlog endpoint exists | enable the sweep per tenant; alert on `waiting/due/oldest` | config |
 
@@ -92,18 +92,18 @@ Size is the RFC's own estimate, not a fresh one.
 | ID | Document | State | Evidence | What is actually left | Size |
 |---|---|---|---|---|---|
 | C1 | RFC-REPORTS-001 datasets | **BUILT** | four datasets registered; the three read ports + the §10 audit sink wired in composition (`28299a1a`); live `POST /api/reports/exports` for `commerce.orders` → 201 and a download link | — | done |
-| C2 | REPORTS §8 rules | **PARTIAL** | run-time permission check live (kernel ∪ vertical, fail-closed); gate-skip expiry seam implemented and unit-tested but inert until workflows pass `workflowRunId` and call it | the workflow `workflowRunId`, the expiry call site, and L4 recording the run's vertical permissions | 1–2 d |
+| C2 | REPORTS §8 rules | **BUILT** | run-time permission check (kernel ∪ vertical, fail-closed); skipped sends withdraw the export they carried (≥2 exports → withdraw nothing + `undetermined`); runs record vertical permissions; `workflow_run_id` written | the live skipped-send export walk | done |
 | C3 | R2 live proof | **OPS** | adapter + "production without R2 fails at boot" guard are tested; no bucket credentials here | one export against a real bucket at deploy | deploy |
 
 ### D — Preview, review and collab
 
 | ID | Document | State | Evidence | What is actually left | Size |
 |---|---|---|---|---|---|
-| D1 | PREVIEW toolbar selectors | **not started** | preview bar exists (`client/src/editor/components/canvas/EditorCanvasPreviewBar.tsx`); locale/segment/revision stay URL-driven | three selectors wired to the session | 2–3 d |
-| D2 | PREVIEW P3 share + approval | **not started** | signed sessions and preview host built | share link, reviewer approval | ~1 wk |
+| D1 | PREVIEW toolbar selectors | **BUILT** | signed view-context cookie (locale/audience/changeset/live), one precedence rule, per-request audience authority, live drops the snapshot; merged `17f908bf` | live selector walk (editor) | done |
+| D2 | PREVIEW P3 share + approval | **PARTIAL** | durable `review_share` row, signed link, server-rendered reviewer page, approval by token+row, revoke route/UI, 10-min session, stale fingerprint; **anonymous routes reachable at the edge** (unknown share 404, session 200) | full create→open→approve→stale→revoke walk with a real changeset | ~0.5 d |
 | D3 | PREVIEW P4 comments | **not started** | — | per-section comments | ~1 wk |
 | D4 | PREVIEW P5 trace | **not started** | — | decision trace (replaces impersonation) | 2–3 d |
-| D5 | RFC-PREVIEW-002 S4/S5 | **S1–S3 BUILT** | SDK tag + client field + picker with 6 tests | S4 manual staging script (5 checks); S5 report filtering on its trigger | 0.5 d + trigger |
+| D5 | RFC-PREVIEW-002 S4/S5 | **PARTIAL** | `scripts/preview-staging-checks.mjs` prints the five S4 checks and runs the unauthenticated probes; S5's trigger recorded as unobserved | S4 executed against a live stack (coordinator) | 0.5 d |
 | D6 | B5 duplicate seams | **open** | `automerge-spec.ts` exists twice — `client/src/editor/collab/` and `server/src/domains/collab/`; `createServiceAccountToken` is exported by `@noname/eval`, absent from `@noname/auth` | one owner for the collab protocol; move the token helper to `auth` so the API graph stops reaching the eval barrel | 2–4 d |
 
 ### E — Release, delivery and trust
