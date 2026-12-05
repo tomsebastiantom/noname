@@ -120,6 +120,50 @@ describe("forms admin routes", () => {
     expect(invalid.status).toBe(400);
   });
 
+  it("accepts file and payment fields and the capture settings the schema used to strip", async () => {
+    const res = await harness.app.request(
+      "/",
+      json({
+        title: "Capture",
+        fields: [
+          { key: "email", type: "email", label: "Email" },
+          {
+            key: "attachment",
+            type: "file",
+            label: "Attachment",
+            file: { maxBytes: 1_048_576, allowedMimes: ["image/png"] },
+          },
+          {
+            key: "deposit",
+            type: "payment",
+            label: "Deposit",
+            price: { amountMinor: 2500, currency: "USD" },
+          },
+        ],
+        settings: {
+          partialCapture: { enabled: true, retentionDays: 30 },
+          captcha: { provider: "turnstile", siteKey: "site-key" },
+          spamHeuristics: "log",
+          doubleOptIn: true,
+        },
+      }),
+    );
+    expect(res.status).toBe(201);
+    expect(harness.forms.create).toHaveBeenCalledWith(
+      "org-1",
+      expect.objectContaining({
+        fields: expect.arrayContaining([
+          expect.objectContaining({ key: "attachment", type: "file" }),
+          expect.objectContaining({ key: "deposit", type: "payment" }),
+        ]),
+        settings: expect.objectContaining({
+          partialCapture: expect.objectContaining({ enabled: true }),
+          doubleOptIn: true,
+        }),
+      }),
+    );
+  });
+
   it("returns 404 for a missing form", async () => {
     harness = createApp({ get: vi.fn(async () => null) });
     const res = await harness.app.request(`/${FORM_ID}`);

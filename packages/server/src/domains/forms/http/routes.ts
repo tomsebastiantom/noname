@@ -1,4 +1,4 @@
-import { PERMISSIONS } from "@noname/auth";
+﻿import { PERMISSIONS } from "@noname/auth";
 import type {
   FormComputedValue,
   FormConditionNode,
@@ -35,6 +35,8 @@ const formFieldSchema = z.object({
     "checkbox",
     "consent",
     "rating",
+    "file",
+    "payment",
   ]),
   // A plain string, or a locale map (`{ "en": "Email", "fr": "Courriel" }`). The form validator rejects empty maps.
   label: z.union([
@@ -65,10 +67,25 @@ const formFieldSchema = z.object({
       policyHref: z.string().max(500).optional(),
     })
     .optional(),
+  /** `file` policy: the ticket is minted from this, so it is part of the frozen contract (RFC-FORM-003 Â§3.2). */
+  file: z
+    .object({
+      maxBytes: z.number().int().positive().optional(),
+      allowedMimes: z.array(z.string().min(1).max(120)).optional(),
+    })
+    .optional(),
+  /** `payment` price in minor units, pinned in the version (RFC-FORM-003 Â§3.3). */
+  price: z
+    .object({
+      amountMinor: z.number().int().nonnegative(),
+      currency: z.string().length(3),
+      label: z.string().max(100).optional(),
+    })
+    .optional(),
   /**
-   * Logic (§3.1 of RFC-FORM-002). Carried as `z.unknown()` on purpose: the grammar (node shapes, operator set,
+   * Logic (Â§3.1 of RFC-FORM-002). Carried as `z.unknown()` on purpose: the grammar (node shapes, operator set,
    * limits, forward references) is owned by `validateFormLogic` in `@noname/documents`, which the service runs on
-   * create, update and publish. Spelling it again here would be a second grammar to drift from — and a `z.object`
+   * create, update and publish. Spelling it again here would be a second grammar to drift from â€” and a `z.object`
    * would *strip* the keys silently, which is the one outcome that loses an operator's logic without an error.
    * `z.custom<T>()` was worse than this: it typed the value while validating nothing, which reads as a parse.
    */
@@ -81,7 +98,7 @@ const formWriteSchema = z.object({
   description: z.string().max(2000).nullable().optional(),
   fields: z.array(formFieldSchema).min(1).max(100),
   presentation: z.unknown().optional(),
-  /** Steps, endings, computed values and the logic fixtures — bounded here, validated by `validateFormLogic`. */
+  /** Steps, endings, computed values and the logic fixtures â€” bounded here, validated by `validateFormLogic`. */
   steps: z.array(z.unknown()).max(20).optional(),
   endings: z.array(z.unknown()).max(20).optional(),
   computed: z.array(z.unknown()).max(20).optional(),
@@ -95,8 +112,25 @@ const formWriteSchema = z.object({
       closeAfter: z.number().int().min(1).nullable().optional(),
       closedMessage: z.string().max(1000).nullable().optional(),
       marketing: z.boolean().optional(),
-      /** What a submit does with an answer to a field the server derived as hidden (RFC-FORM-002 §3). */
+      /** What a submit does with an answer to a field the server derived as hidden (RFC-FORM-002 Â§3). */
       hiddenFieldPolicy: z.enum(["reject", "drop"]).optional(),
+      /** Partial capture (RFC-FORM-003 Â§5.2): absent or `enabled:false` means off. */
+      partialCapture: z
+        .object({
+          enabled: z.boolean(),
+          notice: z.string().max(500).optional(),
+          retentionDays: z.number().int().positive().optional(),
+        })
+        .optional(),
+      captcha: z
+        .object({
+          provider: z.enum(["turnstile", "recaptcha"]),
+          siteKey: z.string().optional(),
+        })
+        .optional(),
+      spamHeuristics: z.enum(["log", "enforce"]).optional(),
+      doubleOptIn: z.boolean().optional(),
+      resumeTtlDays: z.number().int().positive().optional(),
     })
     .optional(),
   slug: z
@@ -118,9 +152,9 @@ type FormWriteBody = z.infer<typeof formWriteSchema>;
 /**
  * Types the logic sections at the boundary.
  *
- * The wire schema bounds their *count* (`z.unknown()`); their *grammar* is validated by `validateFormDefinition` →
+ * The wire schema bounds their *count* (`z.unknown()`); their *grammar* is validated by `validateFormDefinition` â†’
  * `validateFormLogic` inside the service, which is the only place that can decide forward references, limits and
- * arithmetic. This function is therefore a declaration, not a second parser — and it is one named place rather than
+ * arithmetic. This function is therefore a declaration, not a second parser â€” and it is one named place rather than
  * a cast per call site.
  */
 function toFormInput(body: FormWriteBody): CreateFormInput {
@@ -170,7 +204,7 @@ function fieldConditions(fields: FormWriteBody["fields"]): FormField[] {
  * Admin routes for forms and their submissions.
  *
  * Form CRUD goes through the forms service (not the generic content API) because publishing has a gate and freezes a
- * revision — the operator's "Publish" must mean the same thing in the admin, in the API and at submit time.
+ * revision â€” the operator's "Publish" must mean the same thing in the admin, in the API and at submit time.
  */
 export function createFormsRoutes(forms: FormsService, submissions: FormSubmissionsService): Hono {
   const routes = new Hono();
@@ -269,7 +303,7 @@ export function createFormsRoutes(forms: FormsService, submissions: FormSubmissi
     const orgId = getOrgId(c);
     if (!orgId) return c.json({ error: "org required" }, 400);
     const { csv, truncated, cap } = await submissions.exportCsv(orgId, c.req.param("formId"));
-    // A file with a hidden missing tail is worse than an error (RFC-REPORTS-001 §6).
+    // A file with a hidden missing tail is worse than an error (RFC-REPORTS-001 Â§6).
     if (truncated) {
       return c.json(
         {
