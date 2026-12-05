@@ -32,8 +32,11 @@ const BOOTSTRAP = path.resolve(__dirname, "bootstrap.ts");
  * L12 MCP mount + shared capability audit. Both are real composition; the extraction owed stays D-012
  * (`composition/tenant.ts` plus the preview/MCP blocks), target <=861.
  * Measured 950 after the formatter; the same D-012 extraction returns it to <=861.
+ *
+ * Raised 950 -> 961 on 2026-12-05: B4's AI authoring mount plus its checkout-availability capability probe. Folded
+ * into the same extraction debt (D-012); target remains <=861.
  */
-const MAX_LINES = 950;
+const MAX_LINES = 961;
 
 /**
  * Measured 2026-12-02. Raised from 752 to 753 once, deliberately: `SRV-C-08` stage 3 makes the composition root build the documents content-scope adapter
@@ -48,8 +51,9 @@ const MAX_LINES = 950;
  * a missing mount, not new surface; the handler set already existed and is platform-permission gated.
  * Raised 14 → 15 on 2026-12-05: the MCP endpoint (`/api/mcp`, F3) is a genuinely new transport over the existing
  * capability handlers — one mount, no second tool catalogue.
+ * Raised 15 → 16 on 2026-12-05: the AI authoring surface (`/api/ai`, B4) — one mount over the pipeline.
  */
-const MAX_ROUTE_MOUNTS = 15;
+const MAX_ROUTE_MOUNTS = 16;
 
 describe("bootstrap is shrinking, not growing", () => {
   const text = fs.readFileSync(BOOTSTRAP, "utf8");

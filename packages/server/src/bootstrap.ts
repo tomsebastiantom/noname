@@ -1,4 +1,4 @@
-﻿import { labelOf } from "@noname/documents";
+import { labelOf } from "@noname/documents";
 import { sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { composeCommerceContribution, createCommerceStaticManifest } from "./composition/commerce";
@@ -12,7 +12,7 @@ import { createLegacyAgentExecutor } from "./domains/agent/legacy-executor";
 import { createMastraExecutor } from "./domains/agent/mastra/executor";
 import { parseTaskNotify, taskNotifyVariables } from "./domains/agent/task-notify";
 import { createZitadelAgentProvisioner } from "./domains/agent/zitadel-provisioning";
-import { createAIPipelineDomain } from "./domains/ai-generation";
+import { createAIGenerationRoutes, createAIPipelineDomain } from "./domains/ai-generation";
 import { createAIGenerationStorage } from "./domains/ai-generation/adapters/postgres";
 import { createAnalyticsDomain } from "./domains/analytics";
 import {
@@ -510,7 +510,17 @@ export async function createApp(): Promise<Hono> {
   const aiPipeline = createAIPipelineDomain({
     storage: createAIGenerationStorage(db),
     secrets: secrets.service,
+    // The generator may propose a payment field only when this tenant can take money (the request's claim is not trusted).
+    capabilities: {
+      checkoutAvailable: async (orgId: string) => {
+        const connections = await integrations.service.getOAuthConnections(orgId);
+        return connections.connections.some(
+          (entry) => entry.integrationId === "stripe" && entry.connected,
+        );
+      },
+    },
   });
+  app.route("/api/ai", createAIGenerationRoutes(aiPipeline.service));
 
   // One storage instance serves the agent domain and the executor's approval gate (SRV-EX-08).
   const agentTaskStorage = createPostgresAgentTaskStorage(db);
