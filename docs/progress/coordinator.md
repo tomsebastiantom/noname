@@ -67,7 +67,10 @@
   (210 scoped): retries are engine bookkeeping (never a result), all four park shapes and both failure shapes tested,
   caught failure and budget paths fixed, second-default disabled, nested resolve `userId`, `END_TARGET`. **Verification:
   one blocker** — the caught-failure fixture uses `{retries}`, but the runner writes `{error}`, so the row still renders
-  `recorded`; test must use the real fact and the failure must win over it. **Round 4 in flight.**
+  `recorded`; test must use the real fact and the failure must win over it. **Round 4 done `c77173fe`** (213 scoped):
+  `{error}` is attempt bookkeeping too, the failure event is authoritative over facts, the fixture is the real shape
+  (proven to fail on the old ordering), plus the retry-counter-only fallback and a rendered disabled-button test.
+  **Final verification running.**
 - **L9 round 2** (`aec558eb`, 517 scoped): order is now assertReady → fresh read → write → audit → purge →
   directory; a directory/purge failure records `tenant.slug.change_incomplete` and 503s after the purge/audit; the
   retry re-purges both slugs from the incomplete row; the settings contract's `slug` is optional and only
