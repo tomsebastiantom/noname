@@ -91,8 +91,10 @@ now pins the capability.**
     no-op;
   - **import forms**: every quoted specifier (`from`, `import()`, `vi.mock()`, `require()`, `.ts`
     suffix, `../collab/automerge-spec`), not just `from "./automerge-spec"`;
-  - **the arrows**: only `client`, `server` and `collab` import the Automerge runtime (with `collab` and
-    `server` required to exist, so a rename cannot empty the rule), and the eval/auth barrels stay clean.
+  - **the arrows**: only `collab` and `server` import the Automerge runtime **directly** — the client
+    reaches it through `@noname/collab`, so the protocol cannot be re-implemented against the raw
+    library. Each declared arrow must still exist, so a rename cannot empty the rule; the eval/auth
+    barrels stay clean.
 - On the base it fails on the protocol definitions, the same-named modules, the relative imports, the
   spec-equal location, the token name, the assertion/JWT capability and the eval barrel (the first
   version measured 6/7 on `a0a82fce`); after the change it is 12/12, and adding a private copy or a

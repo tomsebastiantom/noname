@@ -28,8 +28,8 @@ const SELF = "packages/server/src/duplicate-seams-guard.test.ts";
 
 /** Every root an agent or an operator can name a package/module from. */
 const ROOTS = ["packages", "scripts", "apps", "config", "deploy"];
-const SOURCE_FILE = /\.(?:ts|tsx|mts|mjs|js)$/;
-const TEST_FILE = /\.test\.(?:ts|tsx|mts|mjs|js)$/;
+const SOURCE_FILE = /\.(?:ts|tsx|mts|cts|mjs|cjs|js)$/;
+const TEST_FILE = /\.test\.(?:ts|tsx|mts|cts|mjs|cjs|js)$/;
 const SKIP_DIRS = new Set(["node_modules", "dist", "build", "coverage", ".wrangler"]);
 
 const COLLAB_HOME = "packages/collab/src/";
@@ -55,11 +55,12 @@ const JWT_BEARER_ALLOWLIST = [
 /** Files allowed to post a ZITADEL `oauth/v2/token` jwt-bearer exchange — the one implementation. */
 const ZITADEL_EXCHANGE_ALLOWLIST = [TOKEN_HOME];
 
-/** Packages allowed to import the Automerge runtime: the two runtimes and their protocol package. */
-const AUTOMERGE_IMPORTERS = ["packages/client/", "packages/server/", "packages/collab/"];
-
-/** The arrows that must exist: the protocol package and the room that applies it. */
-const REQUIRED_AUTOMERGE_IMPORTERS = ["packages/collab/", "packages/server/"];
+/**
+ * Packages allowed to import the Automerge runtime **directly**. The client is deliberately absent:
+ * it reaches Automerge through `@noname/collab`, so the protocol stays a package boundary rather than
+ * a direct dependency the editor can re-implement against.
+ */
+const AUTOMERGE_IMPORTERS = ["packages/collab/", "packages/server/"];
 
 /** Packages that may name the node-only token subpath; anything else would drag it into a browser graph. */
 const TOKEN_SUBPATH_CONSUMERS = [
@@ -161,8 +162,9 @@ describe("one automerge layout protocol", () => {
   });
 
   it("is imported by package name, not by any relative copy path", () => {
-    // Catches `from "../collab/automerge-spec"`, `from "./automerge-spec.ts"`, `import(...)`,
-    // `vi.mock(...)` and `require(...)` — every quoted specifier, in every scanned root.
+    // Catches `../collab/automerge-spec`, `./automerge-spec.ts`, `import(...)`, `vi.mock(...)` and
+    // `require(...)` — every quoted specifier, in every scanned root. (No `from ` + path in this
+    // comment: `test-imports-resolve.test.ts` reads raw text and would take it for a real import.)
     const offenders = FILES.filter(
       (file) =>
         !isUnder(file, COLLAB_HOME) &&
@@ -234,12 +236,15 @@ describe("one service-account token helper", () => {
     );
 
     expect(offenders).toEqual([]);
-    expect(named.length).toBeGreaterThan(0);
+    // Per-entry: a consumer that stopped naming the subpath is a stale allowlist row, not a pass.
+    for (const prefix of TOKEN_SUBPATH_CONSUMERS) {
+      expect(named.some((file) => isUnder(file, prefix))).toBe(true);
+    }
   });
 });
 
 describe("the declared dependency arrows", () => {
-  it("lets only client, server and collab import the Automerge runtime", () => {
+  it("lets only the protocol package and the server import the Automerge runtime directly", () => {
     const importers = FILES.filter((file) =>
       specifiers(file).some((specifier) => /^@automerge\/automerge(?:\/|$)/.test(specifier)),
     );
@@ -248,8 +253,8 @@ describe("the declared dependency arrows", () => {
     );
 
     expect(offenders).toEqual([]);
-    // Non-vacuous: each required arrow actually exists, so a rename cannot silently empty the rule.
-    for (const prefix of REQUIRED_AUTOMERGE_IMPORTERS) {
+    // Per-entry: each declared arrow must still exist, so a rename cannot silently empty the rule.
+    for (const prefix of AUTOMERGE_IMPORTERS) {
       expect(importers.some((file) => isUnder(file, prefix))).toBe(true);
     }
   });
