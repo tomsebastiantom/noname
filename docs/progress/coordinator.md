@@ -36,8 +36,10 @@
 
 - **L2 re-review** of the fix (`34144395..261e05f0`): split authority (`ExportGrant`), UTC date-times, expiry
   audit fact, adapter SQL test, `ContractError`; 82 scoped tests; C2 PARTIAL with four wiring points.
-- **L3 re-review** of the fix (`307c62a0..d8ee5bd0`): duplicates worst-wins, read/write split, DTO `superRefine` +
-  reader re-derive, always-required environment gate; 145 tests.
+- **L3 second fix round** (spec re-review): a supplied `fail` is still dropped when the gate is
+  `skipped`/`not_required` → `unverified` (violates §5 rule 1), and a vacuous `pass` (zero verified gates) is
+  wire-legal (violates §5 rule 4). Plus reader re-derivation of `reason` + skips↔gates, `always_required` on the
+  row, unique gate keys, digest includes `failingCheckIds`, and §5 rule 3 `mustVerify` if clean.
 - **L1 reviews** (Standards + Spec/DDD) at `ee8a0b3e`.
 - **D-001c fix** on `fix/d001c` @ `2f7dc54e`: carry declared vertical role keys in the edge assertion.
 
