@@ -172,7 +172,9 @@ describe("evaluateForm — visibility is re-derived from the submitted data", ()
     expect(first.computed.total).toBeUndefined();
     expect(first.ending).toBe("thanks");
 
-    // The stored row holds only what was visible; re-deriving from it must return the same derivation.
+    // The stored row holds only what was visible; re-deriving from it must return the same derivation. The answer
+    // here is a scalar so no normalisation (e.g. multiselect dedupe in `validateFormSubmission`) sits between the
+    // submitted and stored shapes — the server-level test re-derives from the row the service actually wrote.
     const stored = visibleAnswers(submitted, first.visible);
     const again = evaluateForm({ definition: form, data: stored, mode: "validate" });
     expect(again.visible).toEqual(first.visible);
@@ -472,11 +474,19 @@ describe("computed values — a closed AST, never code", () => {
   });
 
   it("still scores a partial aggregate: unanswered bonus does not discard a map hit", () => {
+    // Policy guard, not the proof of the sum fix (that is the empty case above, which returned `0` before): one
+    // computable operand means the aggregate is computable, and a genuine `0` from a literal is a real figure.
     const result = evaluateForm({
       definition: money,
       data: { answer: "yes", picks: [] },
     });
     expect(result.computed.score).toBe(2);
+
+    const withZero = evaluateForm({
+      definition: money,
+      data: { answer: "no", picks: [], bonus: 0 },
+    });
+    expect(withZero.computed.score).toBe(0);
   });
 
   it("reads a hidden field as an input for nothing, including count", () => {
@@ -838,6 +848,59 @@ describe("endings — first match wins, the default is last", () => {
       expect(result.valid).toBe(false);
       if (result.valid) continue;
       expect(result.errors).toContainEqual(expect.objectContaining({ code: "invalid_redirect" }));
+    }
+  });
+
+  it("treats an empty endings list as 'no endings', like an absent one (P0)", () => {
+    // The admin normalises an untouched draft to `endings: []`, and a form authored before endings existed has the
+    // same shape. Refusing it made every such form unsavable the moment the editor opened.
+    const legacy = validateFormDefinition({
+      title: "Legacy",
+      fields: [{ key: "email", type: "email", label: "Email" }],
+      steps: [],
+      endings: [],
+      computed: [],
+      logicTests: [],
+      settings: {},
+    });
+    expect(legacy).toEqual({ valid: true });
+    const legacyDefinition: FormDefinition = {
+      title: "Legacy",
+      fields: [{ key: "email", type: "email", label: "Email" }],
+      endings: [],
+    };
+    expect(
+      evaluateForm({
+        definition: legacyDefinition,
+        data: { email: "a@b.co" },
+      }).ending,
+    ).toBeNull();
+  });
+
+  it("rejects a blank comparison, which can never match", () => {
+    // A blank string is "not answered", so `equals ""` never matches and `notEquals ""` is always true — two rules
+    // that read as conditions and do nothing. "Not answered" is `exists`, and the message says so.
+    const withComparison = (operator: "equals" | "notEquals" | "in") =>
+      validateFormLogic({
+        fields: [
+          { key: "a", type: "text", label: "A" },
+          { key: "b", type: "text", label: "B" },
+        ],
+        endings: [
+          {
+            key: "go",
+            title: "Go",
+            visibleIf: {
+              all: [{ field: "a", operator, value: operator === "in" ? [""] : "" }],
+            },
+          },
+          { key: "thanks", title: "Thanks", default: true },
+        ],
+      });
+    for (const operator of ["equals", "notEquals", "in"] as const) {
+      const result = withComparison(operator);
+      expect(result.valid).toBe(false);
+      expect(result.errors).toContainEqual(expect.objectContaining({ code: "invalid_condition" }));
     }
   });
 

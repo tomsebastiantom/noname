@@ -67,13 +67,14 @@ describe("contracts grammar ↔ form-logic grammar", () => {
         },
         "probe",
       );
-      // If the evaluator accepts it, the wire must too — otherwise a saved definition cannot be read back.
-      if (validation.length === 0) {
-        expect({ expression, ok: formExpressionSchema.safeParse(expression).success }).toEqual({
-          expression,
-          ok: true,
-        });
-      }
+      // Both halves are asserted unconditionally: the validator must accept the corpus (otherwise the schema
+      // assertion would be vacuous — the previous version wrapped it in the very condition under test), and the wire
+      // must accept it too.
+      expect({ expression, validation }).toEqual({ expression, validation: [] });
+      expect({ expression, ok: formExpressionSchema.safeParse(expression).success }).toEqual({
+        expression,
+        ok: true,
+      });
     }
   });
 

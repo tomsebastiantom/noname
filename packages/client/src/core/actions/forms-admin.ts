@@ -109,16 +109,18 @@ export const formsAdminActions = {
   }) satisfies CatalogActionHandler,
 
   saveFormAdmin: (async (params, setState) => {
-    const body = params as FormDefinitionSaveBody;
+    const { id, ...definition } = (params ?? {}) as FormDefinitionSaveBody;
     setState(STATE.notice, null);
     try {
       await apiFetchDataParsed(
-        formsPath(formsRouteTable.update, { formId: body.id }),
+        formsPath(formsRouteTable.update, { formId: String(id ?? "") }),
         formAdminRowSchema,
         {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(definitionBody(body)),
+          // The panel builds this body from the draft (`saveBody`); the action forwards it untouched. There is no
+          // second normaliser between the editor and the wire, so a section cannot be added or dropped in transit.
+          body: JSON.stringify(definition),
         },
       );
       setState(STATE.notice, "saved");
@@ -129,20 +131,20 @@ export const formsAdminActions = {
   }) satisfies CatalogActionHandler,
 
   publishFormAdmin: (async (params, setState) => {
-    const body = (params ?? {}) as Partial<FormDefinitionSaveBody>;
-    const id = String(body.id ?? "");
+    const { id: rawId, ...definition } = (params ?? {}) as Partial<FormDefinitionSaveBody>;
+    const id = String(rawId ?? "");
     if (!id) return;
     setState(STATE.notice, null);
     try {
       // Save first when the editor supplied a draft: "Publish" must never ship the previous revision silently.
-      if (body.fields) {
+      if (definition.fields) {
         await apiFetchDataParsed(
           formsPath(formsRouteTable.update, { formId: id }),
           formAdminRowSchema,
           {
             method: "PUT",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(definitionBody({ ...body, id })),
+            body: JSON.stringify(definition),
           },
         );
       }
@@ -234,7 +236,7 @@ function defaultFieldsFor(title: string): FormAdminField[] {
   ];
 }
 
-/** What the editor sends when it saves a draft. Every section travels: an omitted one is a deleted one. */
+/** What the panel sends when it saves a draft: the whole definition. */
 interface FormDefinitionSaveBody {
   id: string;
   title?: string;
@@ -245,18 +247,4 @@ interface FormDefinitionSaveBody {
   endings?: FormEndingDto[];
   computed?: FormComputedDto[];
   logicTests?: FormLogicTestDto[];
-}
-
-/** The PUT body for one definition. */
-function definitionBody(body: FormDefinitionSaveBody): Record<string, unknown> {
-  return {
-    title: body.title,
-    description: body.description ?? null,
-    fields: body.fields,
-    settings: body.settings ?? {},
-    steps: body.steps ?? [],
-    endings: body.endings ?? [],
-    computed: body.computed ?? [],
-    logicTests: body.logicTests ?? [],
-  };
 }

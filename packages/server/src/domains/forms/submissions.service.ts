@@ -13,7 +13,6 @@ import { noteSwallowed } from "../../platform/swallowed";
 import { csvDocument, csvValue } from "../../platform/utils/csv";
 import { FormLogicError } from "./errors";
 import type {
-  FormDTO,
   FormSubmissionsRepository,
   FormsService,
   SubmissionDTO,
@@ -148,13 +147,12 @@ export function createFormSubmissionsService(deps: {
     orgId: string,
     formId: string,
     formVersion: number,
-    current: FormDTO,
   ): Promise<FormDefinition> {
     const snapshot = await forms.resolveVersion(orgId, formId, formVersion);
+    // No live-row fallback, even for the current revision: the row may have been edited since it was published, so
+    // validating against it would judge the answers by a contract the respondent never saw. The frozen revision is
+    // the only honest source, and when it is missing the client is told to reload.
     if (snapshot) return snapshot.definition;
-    // No snapshot for that revision. Only the current revision is salvageable; anything else means the client is
-    // posting against a contract we can no longer verify.
-    if (current.revision === formVersion) return current.definition;
     throw new ValidationError(
       "formVersion",
       "this form changed since it was opened — reload the page and try again",
@@ -175,6 +173,11 @@ export function createFormSubmissionsService(deps: {
       // and the same one `submit` validates against, so a draft edit cannot be shown to a respondent and then
       // rejected by the pinned validation. Labels (fields, steps, endings, computed values) are resolved here, once:
       // the renderer never has to know which locale it is serving.
+      //
+      // `presentation` is the **only** part that may change without a new version (RFC-FORM-001 §13.3). Everything
+      // else a visitor sees — including `settings.successMessage`, `successRedirect` and `closeAfter`, which reach
+      // them after the submit — comes from the snapshot, so editing those settings on a published form also needs a
+      // republish before respondents see them.
       const definition: FormDefinition = {
         ...published.definition,
         // `presentation` is the one part that may change without a version bump (RFC-FORM-001 §13.3), so it comes
@@ -234,12 +237,7 @@ export function createFormSubmissionsService(deps: {
       // (a bot should not learn which field it got wrong). A tripped signal stores the row as spam and returns
       // the same success shape — the operator filters it out; the bot learns nothing.
       const spamReason = spamSignal(control);
-      const definition = await definitionForVersion(
-        orgId,
-        payload.formId,
-        payload.formVersion,
-        current,
-      );
+      const definition = await definitionForVersion(orgId, payload.formId, payload.formVersion);
 
       // Transport control keys (`__hp`, `__clientKey`, …) are not answers: they ride along in the browser's form state
       // because that is where the submit action reads it from. Dropping them here is the choke point every writer

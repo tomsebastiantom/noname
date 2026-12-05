@@ -426,6 +426,47 @@ describe("form logic at submit", () => {
     });
   });
 
+  it("saves and re-reads a form that declares no endings, as the panel sends it (P0)", async () => {
+    // The admin normalises an untouched draft to `endings: []`; a legacy form has the same shape. This is the exact
+    // body `saveBody` produces for such a draft, sent through the panel's action shape.
+    const created = await forms.create(ORG, {
+      title: "No endings",
+      fields: [{ key: "email", type: "email", label: "Email", required: true }],
+    });
+    await expect(
+      forms.update(ORG, created.id, {
+        title: "No endings",
+        description: null,
+        fields: [{ key: "email", type: "email", label: "Email", required: true }],
+        settings: {},
+        steps: [],
+        endings: [],
+        computed: [],
+        logicTests: [],
+      }),
+    ).resolves.toMatchObject({ revision: 0 });
+    await expect(forms.publish(ORG, created.id)).resolves.toMatchObject({ revision: 1 });
+
+    const rendered = await service.render(ORG, "no-endings");
+    expect(rendered.closed).toBe(false);
+    if (rendered.closed) return;
+    expect(rendered.form.definition.endings ?? []).toEqual([]);
+  });
+
+  it("refuses a submission whose frozen revision is gone instead of falling back to the live row", async () => {
+    // The live row can have been edited since it was published, so validating against it would judge the answers by
+    // a contract the respondent never saw. No fallback: reload.
+    const snapshot = docs.rows.find((row) => row.type === "form_version" && row.key === formId);
+    if (snapshot) docs.rows.splice(docs.rows.indexOf(snapshot), 1);
+    await expect(
+      service.submit(
+        ORG,
+        { formId, formVersion: version, answers: studioAnswers, control: control("no-snapshot") },
+        { idempotencyKey: "no-snapshot" },
+      ),
+    ).rejects.toBeInstanceOf(ValidationError);
+  });
+
   it("stores an outcome band and re-derives it from the stored row", async () => {
     // L7: an ending may read a computed value. The band is stored, and the stored answers reproduce it.
     await forms.update(ORG, formId, {

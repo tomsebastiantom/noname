@@ -3,10 +3,8 @@ import type {
   FormComputedDto,
   FormConditionClauseDto,
   FormConditionDto,
-  FormDefinitionDto,
   FormEndingDto,
   FormExpressionDto,
-  FormLogicTestDto,
   FormStepDto,
 } from "@noname/contracts";
 import { labelOf, resolveFieldLabel } from "@noname/documents";
@@ -15,9 +13,9 @@ import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
 import { Label } from "../../../components/ui/label";
 import {
+  addEndingToDraft,
+  addStepToDraft,
   blankComputed,
-  blankEnding,
-  blankStep,
   computedChoices,
   conditionClauses,
   conditionMode,
@@ -25,10 +23,12 @@ import {
   describeCaseData,
   describeComputed,
   describeFieldCondition,
+  draftDefinition,
   draftProblems,
   earlierFields,
   expressionFields,
   formatClauseValue,
+  type LogicDraft,
   type LogicLabels,
   operatorsForField,
   parseClauseValue,
@@ -44,24 +44,12 @@ import {
  *
  * Everything here edits the same `FormDefinitionDto` the server validates and the renderer evaluates; the rules live
  * in `logic-model.ts` (pure, tested) so the builder cannot produce a definition publish would refuse: a condition
- * only offers earlier fields, an empty condition is removed rather than sent, a new ending arrives valid, and the
- * ending default is only moved when moving it leaves a savable draft. `draftProblems` is the server's own validator,
- * so "Save" is disabled exactly when the request would be refused.
+ * only offers earlier fields, an empty condition is removed rather than sent, a new ending is inserted before the
+ * default, a new step is placed by its field's position, and moving a field re-normalises the steps. `draftProblems`
+ * is the server's own validator, so "Save" is disabled exactly when the request would be refused.
  *
  * Copy is props (`labels`), never literals: the catalogue owns the visible strings (see the ledger's handoff).
  */
-
-export interface LogicDraft {
-  id: string;
-  title: string;
-  description: string;
-  fields: FormAdminFieldDto[];
-  settings: FormDefinitionDto["settings"] & Record<string, unknown>;
-  steps: FormStepDto[];
-  endings: FormEndingDto[];
-  computed: FormComputedDto[];
-  logicTests: FormLogicTestDto[];
-}
 
 export function LogicEditor({
   draft,
@@ -77,8 +65,8 @@ export function LogicEditor({
   const defaultLocale = locales[0] ?? "en";
   // The table is re-run when the definition changes, not on every parent re-render: `runCases` evaluates every
   // fixture, and the panel re-renders on unrelated state (loading flags, notices).
-  const cases = useMemo(() => runCases({ ...draft, settings: draft.settings }), [draft]);
-  const problems = useMemo(() => draftProblems({ ...draft, settings: draft.settings }), [draft]);
+  const cases = useMemo(() => runCases(draftDefinition(draft)), [draft]);
+  const problems = useMemo(() => draftProblems(draftDefinition(draft)), [draft]);
 
   return (
     <div className="space-y-6">
@@ -790,7 +778,7 @@ function MapEditor({
         value={(lookup?.table ? Object.entries(lookup.table) : [])
           .map(([key, value]) => `${key}=${value}`)
           .join(", ")}
-        placeholder="yes=2, no=0"
+        placeholder={labels.mapExample}
         onChange={(event) => {
           const table: Record<string, number> = {};
           for (const piece of event.target.value.split(",")) {
@@ -819,6 +807,8 @@ function StepsSection({
   onDraft: (draft: LogicDraft) => void;
   defaultLocale: string;
 }) {
+  const [problem, setProblem] = useState<string | null>(null);
+
   function patch(position: number, next: Partial<FormStepDto>) {
     onDraft({
       ...draft,
@@ -841,13 +831,24 @@ function StepsSection({
         <Button
           size="sm"
           variant="outline"
-          onClick={() =>
-            onDraft({ ...draft, steps: [...draft.steps, blankStep(draft.steps, draft.fields)] })
-          }
+          onClick={() => {
+            const added = addStepToDraft(draft);
+            setProblem(added.problem);
+            if (!added.problem) onDraft(added.draft);
+          }}
         >
           {labels.addStep}
         </Button>
       </div>
+
+      {problem ? (
+        <p
+          className="rounded border border-destructive/40 px-2 py-1 text-xs text-destructive"
+          role="alert"
+        >
+          {problem}
+        </p>
+      ) : null}
 
       {draft.steps.map((step, position) => {
         const firstIndex = draft.fields.findIndex((field) => step.fields.includes(field.key));
@@ -967,10 +968,7 @@ function EndingsSection({
           variant="outline"
           onClick={() => {
             setProblem(null);
-            onDraft({
-              ...draft,
-              endings: [...draft.endings, blankEnding(draft.endings, draft.fields)],
-            });
+            onDraft(addEndingToDraft(draft));
           }}
         >
           {labels.addEnding}
@@ -1009,7 +1007,7 @@ function EndingsSection({
               <Label>{labels.redirect}</Label>
               <Input
                 value={ending.redirectPath ?? ""}
-                placeholder="/tuition"
+                placeholder={labels.redirectExample}
                 onChange={(event) =>
                   patch(position, { redirectPath: event.target.value || undefined })
                 }

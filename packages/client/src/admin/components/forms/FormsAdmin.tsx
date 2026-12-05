@@ -11,11 +11,15 @@ import type {
   FormSubmissionRow,
 } from "../../../core/actions/forms-admin";
 import { ADMIN_STATE } from "../../../core/admin-state";
-import { type LogicDraft, LogicEditor } from "../../../core/components/forms/logic-editor";
+import { LogicEditor } from "../../../core/components/forms/logic-editor";
 import {
+  draftDefinition,
   draftProblems,
+  type LogicDraft,
   type LogicLabels,
+  moveFieldInDraft,
   resolveLabels,
+  saveBody,
 } from "../../../core/components/forms/logic-model";
 import { useMountAction } from "../../../core/components/MountAction";
 import type { ComponentCtx } from "../../../core/components/types";
@@ -112,10 +116,7 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
   const labels = useMemo(() => resolveLabels(props.labels), [props.labels]);
   // The server's own validator decides whether Save is offered: a definition it would refuse must not be sent, and
   // the operator sees the message before the round trip, not after it.
-  const problems = useMemo(
-    () => (draft ? draftProblems({ ...draft, settings: draft.settings }) : []),
-    [draft],
-  );
+  const problems = useMemo(() => (draft ? draftProblems(draftDefinition(draft)) : []), [draft]);
   const canSave = draft !== null && problems.length === 0;
 
   const run = (action: string, params?: Record<string, unknown>) =>
@@ -156,16 +157,9 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
   }
 
   function moveField(index: number, direction: -1 | 1) {
-    setDraft((current) => {
-      if (!current) return current;
-      const target = index + direction;
-      if (target < 0 || target >= current.fields.length) return current;
-      const fields = [...current.fields];
-      const [moved] = fields.splice(index, 1);
-      if (!moved) return current;
-      fields.splice(target, 0, moved);
-      return { ...current, fields };
-    });
+    // Reordering questions reorders what each step's field list has to be, and can invert two steps: the model
+    // normalises both in the same transition, so a moved question cannot make the definition unsavable.
+    setDraft((current) => (current ? moveFieldInDraft(current, index, direction) : current));
   }
 
   function addField() {
@@ -188,13 +182,13 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
 
   function save() {
     if (!draft) return;
-    run("saveFormAdmin", draftBody(draft));
+    run("saveFormAdmin", saveBody(draft));
   }
 
   function saveAndPublish() {
     if (!draft) return;
     // Publish saves the supplied draft first (the handler does both), so this never ships a stale revision.
-    run("publishFormAdmin", draftBody(draft));
+    run("publishFormAdmin", saveBody(draft));
   }
 
   return (
@@ -828,26 +822,6 @@ function SubmissionsView({
       ) : null}
     </div>
   );
-}
-
-/**
- * The save/publish body: the whole definition, logic included.
- *
- * A page-spec editor could imagine saving the fields alone, but the logic is part of the contract — a step or a
- * condition left out of this body would be silently deleted by the PUT that stores the definition.
- */
-function draftBody(draft: Draft): Record<string, unknown> {
-  return {
-    id: draft.id,
-    title: draft.title,
-    description: draft.description.trim() ? draft.description : null,
-    fields: draft.fields,
-    settings: draft.settings,
-    steps: draft.steps,
-    endings: draft.endings,
-    computed: draft.computed,
-    logicTests: draft.logicTests,
-  };
 }
 
 /** Set one locale's label, promoting a plain string to a locale map when a translation is added. */ function withLocaleLabel(

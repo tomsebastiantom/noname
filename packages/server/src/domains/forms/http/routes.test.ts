@@ -203,6 +203,32 @@ describe("forms admin routes", () => {
     );
   });
 
+  it("accepts the body an untouched draft produces, including empty logic sections (P0)", async () => {
+    // `saveBody` for a form with no steps/endings/computed/tests sends `[]` for each. That is how "delete every
+    // ending" is expressed, so the wire and the service must accept it — refusing `endings: []` made every legacy
+    // form unsavable.
+    const res = await harness.app.request(`/${FORM_ID}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: "Legacy",
+        description: null,
+        fields: [{ key: "email", type: "email", label: "Email" }],
+        settings: {},
+        steps: [],
+        endings: [],
+        computed: [],
+        logicTests: [],
+      }),
+    });
+    expect(res.status).toBe(200);
+    expect(harness.forms.update).toHaveBeenCalledWith(
+      "org-1",
+      FORM_ID,
+      expect.objectContaining({ steps: [], endings: [], computed: [], logicTests: [] }),
+    );
+  });
+
   it("refuses a truncated export instead of shipping a partial file", async () => {
     harness.submissions.exportCsv.mockResolvedValueOnce({
       csv: "",

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import type {
   FormAdminFieldDto,
   FormConditionDto,
@@ -6,6 +8,8 @@ import type {
 } from "@noname/contracts";
 import { describe, expect, it } from "vitest";
 import {
+  addEndingToDraft,
+  addStepToDraft,
   blankComputed,
   blankEnding,
   blankStep,
@@ -14,14 +18,19 @@ import {
   conditionMode,
   defaultClause,
   describeFieldCondition,
+  draftDefinition,
   draftProblems,
   earlierFields,
+  LOGIC_LABELS,
+  type LogicDraft,
+  moveFieldInDraft,
   operatorsForField,
   parseClauseValue,
   promoteDefault,
   recordExpectation,
   resolveLabels,
   runCases,
+  saveBody,
   sortStepFields,
   withClauses,
 } from "./logic-model";
@@ -136,6 +145,119 @@ describe("clauses", () => {
   });
 });
 
+/**
+ * The composition the operator actually performs — clicks in sequence, not single helpers.
+ *
+ * These are the tests the previous round was missing: `blankStep`/`blankEnding` were correct in isolation while
+ * *appending* them produced `default_ending_not_last` and `step_order`. Each case below runs the real UI sequence and
+ * asserts the resulting draft is savable.
+ */
+describe("the panel's click sequences produce savable drafts", () => {
+  function draftOf(partial: Partial<LogicDraft> = {}): LogicDraft {
+    return {
+      id: "form-1",
+      title: "Intake",
+      description: "",
+      fields: fieldList,
+      settings: {},
+      steps: [],
+      endings: [],
+      computed: [],
+      logicTests: [],
+      ...partial,
+    };
+  }
+
+  it("adds a second ending before the default", () => {
+    const withDefault = addEndingToDraft(draftOf());
+    expect(withDefault.endings.map((ending) => ending.default)).toEqual([true]);
+
+    const second = addEndingToDraft(withDefault);
+    expect(second.endings).toHaveLength(2);
+    expect(second.endings[1]?.default).toBe(true);
+    expect(draftProblems(draftDefinition(second))).toEqual([]);
+  });
+
+  it("adds a step after fields are assigned, in field order", () => {
+    const assigned = draftOf({
+      steps: [{ key: "one", title: "One", fields: ["name", "topic"] }],
+    });
+    const added = addStepToDraft(assigned);
+    expect(added.problem).toBeNull();
+    expect(added.draft.steps.map((step) => step.key)).toEqual(["one", "step_2"]);
+    expect(added.draft.steps[1]?.fields).toEqual(["amount"]);
+    expect(draftProblems(draftDefinition(added.draft))).toEqual([]);
+  });
+
+  it("inserts a new step where its field belongs, not at the end", () => {
+    // Step `two` owns the last field; the free field sits before it, so appending would break `step_order`.
+    const laterFirst = draftOf({
+      steps: [{ key: "two", title: "Two", fields: ["amount"] }],
+    });
+    const added = addStepToDraft(laterFirst);
+    expect(added.problem).toBeNull();
+    expect(added.draft.steps.map((step) => step.key)).toEqual(["step_2", "two"]);
+    expect(draftProblems(draftDefinition(added.draft))).toEqual([]);
+  });
+
+  it("refuses to create a step when no field is free", () => {
+    const allAssigned = draftOf({
+      steps: [{ key: "one", title: "One", fields: fieldList.map((field) => field.key) }],
+    });
+    const added = addStepToDraft(allAssigned);
+    expect(added.problem).toContain("already belongs");
+    expect(added.draft.steps).toHaveLength(1);
+  });
+
+  it("keeps the steps valid when a question is moved past another step's question", () => {
+    const draft = draftOf({
+      steps: [
+        { key: "about", title: "About", fields: ["name"] },
+        { key: "money", title: "Money", fields: ["topic"] },
+      ],
+    });
+    // Move `name` below `topic`: the two steps swap order, and each step's own list stays sorted.
+    const moved = moveFieldInDraft(draft, 0, 1);
+    expect(moved.fields.map((field) => field.key)).toEqual(["topic", "name", "amount", "agree"]);
+    expect(moved.steps.map((step) => step.key)).toEqual(["money", "about"]);
+    expect(draftProblems(draftDefinition(moved))).toEqual([]);
+  });
+});
+
+describe("a form with no endings is savable (P0)", () => {
+  it("accepts an empty endings list — the container is optional, like an absent one", () => {
+    // The admin normalises an untouched draft to `endings: []` (and that is also how "delete every ending" is
+    // expressed). Refusing it made every legacy form unsavable the moment the editor opened.
+    const draft: FormDefinitionDto = {
+      title: "Legacy",
+      fields: [{ key: "email", type: "email", label: "Email" }],
+      steps: [],
+      endings: [],
+      computed: [],
+      logicTests: [],
+      settings: {},
+    };
+    expect(draftProblems(draft)).toEqual([]);
+    expect(
+      saveBody({
+        ...draft,
+        id: "form-1",
+        description: "",
+        settings: draft.settings ?? {},
+        steps: draft.steps ?? [],
+        endings: draft.endings ?? [],
+        computed: draft.computed ?? [],
+        logicTests: draft.logicTests ?? [],
+      }),
+    ).toMatchObject({
+      endings: [],
+      steps: [],
+      computed: [],
+      logicTests: [],
+    });
+  });
+});
+
 describe("new rows arrive valid", () => {
   it("gives a new step a field, not an empty list the server would refuse", () => {
     const step = blankStep([{ key: "one", title: "One", fields: ["name"] }], fieldList);
@@ -238,6 +360,26 @@ describe("labels are props, never literals", () => {
     expect(labels.operators.equals).toBe("=");
     // An untouched operator keeps its default.
     expect(labels.operators.gte).toBe("is at least");
+  });
+
+  it("the editor renders no default label literal of its own", () => {
+    // The merge test above cannot see a copy that was hardcoded in the TSX instead of read from `labels`, so the
+    // source is scanned: every default string must appear only in the defaults table, never in the component.
+    const editor = readFileSync(
+      fileURLToPath(new URL("./logic-editor.tsx", import.meta.url)),
+      "utf8",
+    );
+    const literals = [
+      ...Object.values(LOGIC_LABELS).filter((value): value is string => typeof value === "string"),
+      ...Object.values(LOGIC_LABELS.operators),
+      ...Object.values(LOGIC_LABELS.expressions),
+      // A single lowercase word is an AST/operator key and appears in the component as logic, not as copy
+      // (`"round"`, `"sum"`, `"true"`); everything else is user-visible text.
+    ].filter((value) => !/^[a-z]+$/.test(value));
+    const leaked = literals.filter(
+      (value) => editor.includes(`"${value}"`) || editor.includes(`>${value}<`),
+    );
+    expect(leaked).toEqual([]);
   });
 });
 

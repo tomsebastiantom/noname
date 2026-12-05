@@ -6,7 +6,7 @@ import {
   isPostgresUniqueViolation,
   translatePostgresError,
 } from "../../../kernel/errors/postgres-errors";
-import { parseContract } from "../../../kernel/http/parsed-response";
+import { noteSwallowed } from "../../../platform/swallowed";
 import type {
   FormSubmissionsRepository,
   NewSubmissionInput,
@@ -33,7 +33,7 @@ function toDTO(row: Row): SubmissionDTO {
     status: row.status as SubmissionStatus,
     data: row.data,
     meta: row.meta,
-    logic: readLogic(row.meta),
+    logic: readLogic(row),
     consentAt: row.consentAt,
     consentVersion: row.consentVersion,
     clientKey: row.clientKey,
@@ -44,15 +44,22 @@ function toDTO(row: Row): SubmissionDTO {
 }
 
 /**
- * The derived record lives under `meta.logic` (see `ports.ts` for why it is not three columns). Reading it through
- * the contract — rather than coercing whatever is in the bag — is what keeps the column honest: a row whose record
- * does not match `submissionLogicSchema` is a server bug, and answering with a half-coerced object would hide it.
- * One accessor, so no caller re-implements the convention.
+ * The derived record lives under `meta.logic` (see `ports.ts` for why it is not three columns).
+ *
+ * It is read through the contract, never coerced — but a record that does not match it does **not** fail the read.
+ * `meta.logic` is a reconstruction aid written beside the answers; the answers themselves are intact and are what an
+ * operator opens the row for. A `ContractError` here would 500 the whole submissions list because one row has a bad
+ * bag, so the record is dropped and the violation is counted through `noteSwallowed` — visible, not fatal.
  */
-function readLogic(meta: Record<string, unknown> | null | undefined): SubmissionLogic | null {
-  const raw = meta?.logic;
+function readLogic(row: Row): SubmissionLogic | null {
+  const raw = row.meta?.logic;
   if (raw === undefined) return null;
-  return parseContract(submissionLogicSchema, raw, "form submission logic");
+  const parsed = submissionLogicSchema.safeParse(raw);
+  if (!parsed.success) {
+    noteSwallowed("forms.submissions.logic", parsed.error);
+    return null;
+  }
+  return parsed.data;
 }
 
 /**

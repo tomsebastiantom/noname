@@ -374,16 +374,38 @@ export function validateConditionNode(
             `the in operator needs 1-${MAX_IN_VALUES} scalar values`,
           ),
         );
+        return;
+      }
+      if (list.some(isBlankComparison)) {
+        errors.push(logicError(options.owner, "invalid_condition", BLANK_COMPARISON_MESSAGE));
       }
       return;
     }
     if (Array.isArray(clause.value) || !isScalar(clause.value)) {
       errors.push(logicError(options.owner, "invalid_condition", "invalid condition value"));
+      return;
+    }
+    if (isBlankComparison(clause.value)) {
+      errors.push(logicError(options.owner, "invalid_condition", BLANK_COMPARISON_MESSAGE));
     }
   };
 
   visit(node, 0);
   return errors;
+}
+
+/**
+ * A blank comparison is refused rather than silently dead.
+ *
+ * Answers are trimmed and a blank string is *not answered*, so `equals ""` can never match anything and
+ * `notEquals ""` is always true — two rules that read as conditions and do nothing. "Not answered" is the `exists`
+ * operator, and the message says so rather than leaving an operator to discover it at runtime.
+ */
+const BLANK_COMPARISON_MESSAGE =
+  'a blank value never matches an answer — use the "exists" operator for "not answered"';
+
+function isBlankComparison(value: FormConditionScalar): boolean {
+  return typeof value === "string" && value.trim().length === 0;
 }
 
 function isScalar(value: unknown): value is FormConditionScalar {
@@ -894,6 +916,13 @@ export function isSafeRedirect(target: string): boolean {
   return true;
 }
 
+/**
+ * Endings: an optional feature, so **an empty list means "none"**, exactly like an absent one.
+ *
+ * The admin normalises an untouched draft to `endings: []` (it is how "delete every ending" is expressed), and a
+ * form authored before endings existed has the same shape. Refusing `[]` made every such form unsavable the moment
+ * the editor opened — the list is a container, not a requirement.
+ */
 function validateEndings(
   definition: FormLogicDefinition,
   fieldKeys: ReadonlySet<string>,
@@ -905,9 +934,7 @@ function validateEndings(
   if (!Array.isArray(endings)) {
     return [logicError("endings", "invalid_ending", "endings must be a list")];
   }
-  if (endings.length === 0) {
-    return [logicError("endings", "invalid_ending", "an endings list cannot be empty")];
-  }
+  if (endings.length === 0) return errors;
   if (endings.length > MAX_ENDINGS) {
     errors.push(
       logicError("endings", "too_many_endings", `a form may have at most ${MAX_ENDINGS} endings`),

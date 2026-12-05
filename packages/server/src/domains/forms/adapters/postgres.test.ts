@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ConflictError, ContractError } from "../../../kernel/errors/domain-error";
+import { ConflictError } from "../../../kernel/errors/domain-error";
 import { createPostgresFormSubmissionsRepository } from "./postgres";
 
 /** A row read chain: `select().from().where().limit()`. */
@@ -48,16 +48,19 @@ describe("createPostgresFormSubmissionsRepository", () => {
     expect((await repo.findById("org-1", "s1"))?.logic).toBeNull();
   });
 
-  it("refuses a stored record that does not match the contract instead of coercing it", async () => {
-    // The old reader filtered `visible` to strings and dropped non-finite numbers, answering with a half-object
-    // that hides a server bug. A violation is a ContractError.
+  it("drops a stored record that does not match the contract, without failing the read", async () => {
+    // `meta.logic` is a reconstruction aid beside the answers; a bad bag must not 500 the submissions list. The
+    // record is dropped and the violation is counted through `noteSwallowed` (visible, not fatal).
     const repo = createPostgresFormSubmissionsRepository(
       dbReturning({
         ...storedRow,
         meta: { logic: { visible: "name", computed: {}, ending: null } },
       }) as never,
     );
-    await expect(repo.findById("org-1", "s1")).rejects.toBeInstanceOf(ContractError);
+    const found = await repo.findById("org-1", "s1");
+    expect(found).not.toBeNull();
+    expect(found?.logic).toBeNull();
+    expect(found?.data).toEqual({ name: "Ada" });
   });
 
   it("translates a unique violation without a clientKey into ConflictError", async () => {

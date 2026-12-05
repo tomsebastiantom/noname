@@ -101,6 +101,10 @@ export interface LogicLabels {
   addTerm: string;
   unsupportedHere: string;
   problemsHeading: string;
+  /** Example in the lookup-table input (a score/price table). */
+  mapExample: string;
+  /** Example in the redirect input. */
+  redirectExample: string;
   operators: Record<string, string>;
   expressions: Record<string, string>;
 }
@@ -169,6 +173,8 @@ export const LOGIC_LABELS: LogicLabels = {
   addTerm: "Add term",
   unsupportedHere: "Author this branch in the visibility builder.",
   problemsHeading: "This draft cannot be saved yet",
+  mapExample: "yes=2, no=0",
+  redirectExample: "/tuition",
   operators: {
     equals: "is",
     notEquals: "is not",
@@ -442,7 +448,6 @@ export function promoteDefault(
       ...endings
         .filter((ending) => ending.key !== key)
         .map((ending) => {
-          if (ending.key === key) return ending;
           const withoutDefault = { ...ending, default: undefined };
           if (ending.default !== true || ending.visibleIf !== undefined || !starter) {
             return withoutDefault;
@@ -551,3 +556,129 @@ function nextKey(prefix: string, taken: string[]): string {
 }
 
 export type { FormExpressionDto };
+
+/**
+ * The draft the panel edits — the whole definition plus the form's id.
+ *
+ * It lives in the model, not the component, so every transition below is testable as a sequence of operator clicks
+ * rather than as JSX.
+ */
+export interface LogicDraft {
+  id: string;
+  title: string;
+  description: string;
+  fields: FormAdminFieldDto[];
+  settings: FormDefinitionDto["settings"] & Record<string, unknown>;
+  steps: FormStepDto[];
+  endings: FormEndingDto[];
+  computed: FormComputedDto[];
+  logicTests: FormLogicTestDto[];
+}
+
+/** The draft as a definition the validators can judge. */
+export function draftDefinition(draft: LogicDraft): FormDefinitionDto {
+  return {
+    title: draft.title,
+    description: draft.description.trim() ? draft.description : null,
+    fields: draft.fields,
+    settings: draft.settings,
+    steps: draft.steps,
+    endings: draft.endings,
+    computed: draft.computed,
+    logicTests: draft.logicTests,
+  };
+}
+
+/** The exact PUT body the panel sends. One builder, so the body cannot drift from the draft it came from. */
+export function saveBody(draft: LogicDraft): Record<string, unknown> {
+  const { title, description, ...rest } = draftDefinition(draft);
+  return { title, description, ...rest };
+}
+
+/**
+ * Adds an ending **before the default**, never after it.
+ *
+ * Appending would place a conditional ending after the fallback and break `default_ending_not_last` on the next
+ * save — a click that produces a refused definition. The default stays last by construction.
+ */
+export function addEndingToDraft(draft: LogicDraft): LogicDraft {
+  const ending = blankEnding(draft.endings, draft.fields);
+  const defaultIndex = draft.endings.findIndex((candidate) => candidate.default === true);
+  const endings =
+    defaultIndex < 0
+      ? [...draft.endings, ending]
+      : [...draft.endings.slice(0, defaultIndex), ending, ...draft.endings.slice(defaultIndex)];
+  return { ...draft, endings };
+}
+
+export interface AddStepResult {
+  draft: LogicDraft;
+  /** Set when no free field can form a valid step — the button explains rather than creating an invalid row. */
+  problem: string | null;
+}
+
+/**
+ * Adds a step containing the next **free** field, inserted where that field belongs in the declaration order.
+ *
+ * Two rules of the definition make the naive version wrong: a step needs a field (`invalid_step`), and steps must
+ * follow `fields[]` order (`step_order`). A new step is therefore placed by its field's position rather than
+ * appended, and when every field already belongs to a step nothing is created.
+ */
+export function addStepToDraft(draft: LogicDraft): AddStepResult {
+  const assigned = new Set(draft.steps.flatMap((step) => step.fields));
+  const free = draft.fields.find((field) => !assigned.has(field.key));
+  if (!free) {
+    return {
+      draft,
+      problem: "Every field already belongs to a step — add a field first.",
+    };
+  }
+  const order = new Map(draft.fields.map((field, index) => [field.key, index]));
+  const step: FormStepDto = {
+    key: nextKey(
+      "step",
+      draft.steps.map((candidate) => candidate.key),
+    ),
+    title: "Step",
+    fields: [free.key],
+  };
+  const insertedAt = draft.steps.findIndex(
+    (candidate) =>
+      Math.min(...candidate.fields.map((key) => order.get(key) ?? Number.MAX_SAFE_INTEGER)) >
+      (order.get(free.key) ?? Number.MAX_SAFE_INTEGER),
+  );
+  const steps =
+    insertedAt < 0
+      ? [...draft.steps, step]
+      : [...draft.steps.slice(0, insertedAt), step, ...draft.steps.slice(insertedAt)];
+  return { draft: { ...draft, steps }, problem: null };
+}
+
+/**
+ * Moves a field, keeping the step structure valid.
+ *
+ * Reordering `fields[]` reorders what a step's field list has to be and can invert the order of two steps, so the
+ * steps are normalised in the same transition — the operator sorts questions, not step keys.
+ */
+export function moveFieldInDraft(draft: LogicDraft, index: number, direction: -1 | 1): LogicDraft {
+  const target = index + direction;
+  if (target < 0 || target >= draft.fields.length) return draft;
+  const fields = [...draft.fields];
+  const [moved] = fields.splice(index, 1);
+  if (!moved) return draft;
+  fields.splice(target, 0, moved);
+  return { ...draft, fields, steps: normalizeSteps(draft.steps, fields) };
+}
+
+/** Sorts each step's fields and the steps themselves into declaration order. */
+export function normalizeSteps(steps: FormStepDto[], fields: FormAdminFieldDto[]): FormStepDto[] {
+  const order = new Map(fields.map((field, index) => [field.key, index]));
+  const firstIndexOf = (step: FormStepDto): number =>
+    step.fields.reduce(
+      (first, key) => Math.min(first, order.get(key) ?? Number.MAX_SAFE_INTEGER),
+      Number.MAX_SAFE_INTEGER,
+    );
+  return steps
+    .map((step) => ({ ...step, fields: sortStepFields(step.fields, fields) }))
+    .sort((left, right) => firstIndexOf(left) - firstIndexOf(right));
+}
