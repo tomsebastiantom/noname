@@ -1,9 +1,9 @@
 # Coordinator — progress
 
-**State:** wave-1-fixing (D-001c + L2 fixed; re-reviews running)
-**Branch / SHA:** `main` @ `ef340696`; L1 `ee8a0b3e`, L2 `261e05f0` (fixed), L3 `d8ee5bd0` (fixed)
-**Coordinator:** generation 1, round 6
-**Updated:** 2026-12-05T00:30:00-05:00
+**State:** wave-1-fix-rounds (L1 second round, L3 second round; D-001c built + reviewing)
+**Branch / SHA:** `main` @ `61015816`; L1 `ee8a0b3e` (fixing), L2 `261e05f0` (re-reviewing), L3 `d8ee5bd0` (fixing), fix `317617f9`
+**Coordinator:** generation 1, round 7
+**Updated:** 2026-12-05T00:40:00-05:00
 
 ## Done
 
@@ -34,14 +34,15 @@
 
 ## In flight
 
-- **L2 re-review** of the fix (`34144395..261e05f0`): split authority (`ExportGrant`), UTC date-times, expiry
-  audit fact, adapter SQL test, `ContractError`; 82 scoped tests; C2 PARTIAL with four wiring points.
-- **L3 second fix round** (spec re-review): a supplied `fail` is still dropped when the gate is
-  `skipped`/`not_required` → `unverified` (violates §5 rule 1), and a vacuous `pass` (zero verified gates) is
-  wire-legal (violates §5 rule 4). Plus reader re-derivation of `reason` + skips↔gates, `always_required` on the
-  row, unique gate keys, digest includes `failingCheckIds`, and §5 rule 3 `mustVerify` if clean.
-- **L1 reviews** (Standards + Spec/DDD) at `ee8a0b3e`.
-- **D-001c fix** on `fix/d001c` @ `2f7dc54e`: carry declared vertical role keys in the edge assertion.
+- **L1 second fix round** (spec/DDD): `sum` of no computable operand must be `null`, not 0; render must serve
+  the frozen revision (publish→edit→render drift); `nextStep` must honour `requiredIf`; builder stays in
+  `FormsAdmin` but labels move to props and the deviation is recorded. Plus P2s (meta.logic validation, aggregate
+  null policy, grammar parity, export snapshot fallback, L7 bands).
+- **L3 second fix round**: fail-on-skipped must block, vacuous `pass` rejected, read-back re-derives reason +
+  skips, precondition reason kept, plus the standards addendum (bodyless activate/prune, digest, tests).
+- **L2 re-review**: split authority, UTC date-times, expiry audit, adapter SQL; C2 PARTIAL.
+- **D-001c built** `317617f9`: `verticalRoleKeysFromJwt`, `EdgeContext.verticalRoles`, assertion union, workers
+  registers the declaration at module load; 14 files. **Standards + architecture review running.**
 
 ## Next
 
