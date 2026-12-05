@@ -46,8 +46,11 @@
 
 ## In flight
 
-- **L13 `forms-distribution`** (`lane/L13`): B3 — iframe/QR/popup entry points over the published form contract,
-  named export presets, and `partial` as a real lifecycle status.
+- **L13 returned** (`23a6201a`, 313 tests): `/f/<slug>` with `?mode=embed|popup` over the same published revision;
+  distribution API with absolute URLs + escaped snippets + a locked-down QR SVG (local encoder, no dependency); export
+  presets stored on the form document and applied in the query before the cap; `partial` with grouped counts, filters and
+  admin badges. No wiring; the only blocker is the path-scoped `frame-ancestors` edge diff (handoff). **Standards +
+  Spec/DDD review running.**
 - **L14 returned** (`7450869d`, 52 tests): `generateForm` as the fourth AI target through one registry/dispatcher,
   validated by the **same** publish validator pair + the contract schema as a gate; one bounded retry, semantic
   field-level patch for regeneration, injection/unvalidatable/provider errors as named 422/503, and the result is a
