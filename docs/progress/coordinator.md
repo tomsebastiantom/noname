@@ -63,8 +63,10 @@
   optional contracts/catalogue exports, and the promote guard (stale → 409) in the documents lane.
   **Spec found: P0 — the reviewer link/approval are 401 through the edge** (route manifest declares only
   `/api/preview/exit`); plus P1s: no revoke route, a session survives revocation for up to an hour, the share binds
-  an unvalidated snapshot id, and the approval query can miss the governing share (no ordering/paging). **Round 2
-  in flight, with a declared workers-manifest exception.**
+  an unvalidated snapshot id, and the approval query can miss the governing share (no ordering/paging). **Standards
+  adds:** the reviewer's bound **audience is silently dropped** (anonymous caller lacks `tenant:manage`), an **open
+  redirect** via `/\evil.example`, and **three repo ratchets** the scoped gate missed (silent catch, raw throw in
+  the test store, mojibake). **Round 2 in flight, with a declared workers-manifest exception.**
 
 ## Next
 
