@@ -28,6 +28,7 @@ import {
   capabilityEntries,
   createCapabilityIdempotencyStore,
   createCapabilityRegistry,
+  createEvidenceCapabilityAudit,
   registerCapabilityRoutes,
 } from "./domains/capabilities";
 import { createCollabDomain } from "./domains/collab";
@@ -54,6 +55,7 @@ import {
 } from "./domains/forms/adapters/r2-uploads";
 import { createMachineDomain } from "./domains/machines";
 import { createPostgresMachineStorage } from "./domains/machines/adapters/postgres";
+import { createMcpRoutes, MCP_ENDPOINT_PATH } from "./domains/mcp";
 import { digestVariables } from "./domains/notifications";
 import { createNotificationsStore } from "./domains/notifications/adapters/postgres-store";
 import { createPostgresDeliveryRowSource } from "./domains/notifications/read-delivery-rows";
@@ -849,16 +851,31 @@ export async function createApp(): Promise<Hono> {
   });
 
   const capabilities = createCapabilityRegistry(capabilityEntries(commerce.capabilities));
+  // One store and one audit sink for both transports: the MCP call and the HTTP call must use the
+  // same idempotency table and write the same evidence action (F3).
+  const capabilityIdempotency = createCapabilityIdempotencyStore(db);
+  const capabilityAudit = createEvidenceCapabilityAudit((input) => evidence.service.audit(input));
   const capabilityRoutes = new Hono();
   registerCapabilityRoutes(
     capabilityRoutes,
     capabilities,
     docs.service.tenantSettings,
-    createCapabilityIdempotencyStore(db),
-    { isExtensionInstalled },
+    capabilityIdempotency,
+    { isExtensionInstalled, audit: capabilityAudit },
   );
 
   app.route("/api/capabilities", capabilityRoutes);
+  // The path constant is the one source: the mount and the edge pattern derive from it.
+  app.route(
+    MCP_ENDPOINT_PATH,
+    createMcpRoutes({
+      registry: capabilities,
+      tenantSettings: docs.service.tenantSettings,
+      idempotency: capabilityIdempotency,
+      isExtensionInstalled,
+      audit: capabilityAudit,
+    }),
+  );
 
   // ---- Forms (RFC-FORM-001) -------------------------------------------------
   // The services are built earlier (next to the retention sweep); this registers the public capabilities, the admin

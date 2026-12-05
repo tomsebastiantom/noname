@@ -8,6 +8,8 @@
  *
  * Every entry declares the whole policy. The concerns derive from this table; none of them re-derives the path.
  */
+import { MCP_ENDPOINT_PATH } from "@noname/contracts/mcp";
+
 export interface RoutePolicy {
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "*";
   pattern: RegExp;
@@ -303,6 +305,18 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
   {
     method: POST,
     pattern: /^\/api\/capabilities\/[^/]+$/,
+    public: true,
+    optionalAuth: false,
+    orgFrom: "host",
+    stripOrg: "none",
+    resolveSlug: false,
+    forwardSessionId: false,
+  },
+  // --- MCP endpoint: anonymous-capable (publishable-key tools); the caller's bearer token is forwarded so the
+  //     origin can enforce actor permissions and org membership. The path constant is the one source. ---
+  {
+    method: POST,
+    pattern: new RegExp(`^${MCP_ENDPOINT_PATH}/?$`),
     public: true,
     optionalAuth: false,
     orgFrom: "host",

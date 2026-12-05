@@ -306,6 +306,13 @@ export function createApiProxyRoutes() {
       if (nangoSignature) headers.set("x-nango-hmac-sha256", nangoSignature);
       const idempotencyKey = c.req.header("idempotency-key");
       if (idempotencyKey) headers.set("idempotency-key", idempotencyKey);
+      // MCP: the origin checks the full public origin and needs the transport's protocol version; the proxy
+      // rebuilds headers, so all three would otherwise be dropped.
+      const protocolVersion = c.req.header("mcp-protocol-version");
+      if (protocolVersion) headers.set("mcp-protocol-version", protocolVersion);
+      const forwardedHost = c.req.header("x-forwarded-host") ?? c.req.header("host");
+      if (forwardedHost) headers.set("x-forwarded-host", forwardedHost);
+      headers.set("x-forwarded-proto", new URL(c.req.url).protocol.replace(":", ""));
       /**
        * Client address for anonymous rate limiting (forms submit, etc.).
        *

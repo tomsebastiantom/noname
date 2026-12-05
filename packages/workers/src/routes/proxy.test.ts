@@ -234,6 +234,8 @@ describe("edge public routes never trust an unverifiable credential (audit 0.3)"
       .replace(/^\^/, "")
       .replace(/\$$/, "")
       .replace(/\\\//g, "/")
+      // An optional trailing slash (`/?`) is path syntax, not a wildcard: sample without it.
+      .replace(/\/\?/g, "")
       .replace(/\[\^\/\]\+/g, "sample")
       .replace(/\\\./g, ".")
       // Named captures (`(?<siteId>…)`) are part of the route manifest now; sample their body.
