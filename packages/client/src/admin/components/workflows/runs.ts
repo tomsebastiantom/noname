@@ -237,7 +237,7 @@ export function stepFactRows(
   }
 
   for (const [stepId, fact] of Object.entries(run.facts)) {
-    if (seen.has(stepId) || isRetryBookkeeping(fact)) continue;
+    if (seen.has(stepId) || isAttemptBookkeeping(fact)) continue;
     rows.push({
       stepId,
       kind:
@@ -255,17 +255,25 @@ export function stepFactRows(
 }
 
 /**
- * `facts[stepId] = { retries: n }` while a failed step waits for its next attempt (`clearRetryCount` removes it on
- * success). It is engine bookkeeping, not what the step produced — printing it as the step's result is the round-3 P1.
+ * Facts the runner writes about an *attempt*, not about what the step produced.
+ *
+ * `{ retries: n }` is the counter a failed step parks with (`clearRetryCount` removes it on success); `{ error: "…" }`
+ * is what a caught failure leaves (`runner.ts` catch path). Printing either as the step's result is the round-3/4 P1:
+ * a retry park must read "parked here", and a caught failure must read "failed".
  */
-function isRetryBookkeeping(fact: unknown): boolean {
+function isAttemptBookkeeping(fact: unknown): boolean {
   if (typeof fact !== "object" || fact === null || Array.isArray(fact)) return false;
   const keys = Object.keys(fact);
-  return (
-    keys.length === 1 &&
-    keys[0] === "retries" &&
-    typeof (fact as { retries?: unknown }).retries === "number"
-  );
+  if (keys.length !== 1) return false;
+  if (keys[0] === "retries") return typeof (fact as { retries?: unknown }).retries === "number";
+  if (keys[0] === "error") return typeof (fact as { error?: unknown }).error === "string";
+  return false;
+}
+
+function retryCount(fact: unknown): number | null {
+  if (typeof fact !== "object" || fact === null || Array.isArray(fact)) return null;
+  const value = (fact as { retries?: unknown }).retries;
+  return typeof value === "number" ? value : null;
 }
 
 function rowFor(
@@ -275,16 +283,16 @@ function rowFor(
   activity: StepActivity | null,
 ): StepFactRow {
   const detail = activity?.detail ?? null;
-  const retryOnly = Object.hasOwn(run.facts, stepId) && isRetryBookkeeping(run.facts[stepId]);
-  const hasResultFact = Object.hasOwn(run.facts, stepId) && !retryOnly;
+  const bookkeeping = Object.hasOwn(run.facts, stepId) && isAttemptBookkeeping(run.facts[stepId]);
+  const hasResultFact = Object.hasOwn(run.facts, stepId) && !bookkeeping;
   const stillParked = run.status === "waiting" && run.currentStep === stepId;
+  // A failure event is authoritative: a caught failure leaves `{error}` in facts, which is not a result.
+  if (activity?.outcome === "failed") {
+    return { stepId, kind, state: "failed", fact: null, detail };
+  }
   // A park wins over the retry counter it left in facts: the step is waiting, it has no result yet.
   if (activity?.outcome === "parked" && stillParked) {
     return { stepId, kind, state: "parked-here", fact: null, detail };
-  }
-  // A failed step (caught or not) is not a "fact recorded", even when a retry counter is present.
-  if (activity?.outcome === "failed" && !hasResultFact) {
-    return { stepId, kind, state: "failed", fact: null, detail };
   }
   if (hasResultFact) {
     return { stepId, kind, state: "recorded", fact: run.facts[stepId], detail };
@@ -305,10 +313,9 @@ function rowFor(
           : run.status === "failed"
             ? "failed"
             : "running-here";
+    const count = bookkeeping ? retryCount(run.facts[stepId]) : null;
     const retryDetail =
-      retryOnly && detail === null
-        ? `retry attempt ${String((run.facts[stepId] as { retries: number }).retries)}`
-        : detail;
+      count !== null && detail === null ? `retry attempt ${String(count)}` : detail;
     return { stepId, kind, state, fact: null, detail: retryDetail };
   }
   return { stepId, kind, state: "not-reached", fact: null, detail: null };

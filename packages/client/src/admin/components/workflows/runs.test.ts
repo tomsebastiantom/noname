@@ -415,11 +415,13 @@ describe("every park shape, and failures that are not results", () => {
     expect(eventRow?.detail).toBe('event "comms.delivery.outcome" arrived');
   });
 
-  it("shows a caught failure as failed, not as a recorded retry counter", () => {
+  it("shows a caught failure as failed, not as its recorded error fact", () => {
+    // The runner's catch path writes `facts[step] = { error }` (its own test asserts that shape), so an error-only
+    // fact must not shadow the failure event.
     const caught = view({
       currentStep: "done",
       status: "waiting",
-      facts: { newcomer: { retries: 1 } },
+      facts: { newcomer: { error: "send: provider down" } },
     });
     caught.events = [
       event(1, "newcomer", "step_failed", { error: "send: provider down", catch: "end" }),
@@ -431,6 +433,21 @@ describe("every park shape, and failures that are not results", () => {
     expect(row?.state).toBe("failed");
     expect(row?.fact).toBeNull();
     expect(row?.detail).toBe("caught to end — send: provider down");
+  });
+
+  it("treats a retry-counter-only fact with no parked event as parked here, not a result", () => {
+    const retrying = view({
+      currentStep: "newcomer",
+      status: "waiting",
+      facts: { newcomer: { retries: 2 } },
+    });
+    retrying.events = [event(1, "hello", "step_completed", { next: "pause" })];
+    const row = stepFactRows(definition, retrying.run, retrying.events).find(
+      (candidate) => candidate.stepId === "newcomer",
+    );
+    expect(row?.state).toBe("parked-here");
+    expect(row?.fact).toBeNull();
+    expect(row?.detail).toBe("retry attempt 2");
   });
 
   it("does not let a run-level failure override the step that just completed", () => {
