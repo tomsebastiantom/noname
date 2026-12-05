@@ -57,7 +57,10 @@
   `{org,shareId,exp}` link, a server-rendered reviewer page (no login redirect), revoked 404 / expired 410, and a
   stale-approval fingerprint. D5 script + recorded S5 trigger. Wiring: `shareStore` into `createPreviewRoutes`,
   optional contracts/catalogue exports, and the promote guard (stale → 409) in the documents lane.
-  **Standards + Spec review running.**
+  **Spec found: P0 — the reviewer link/approval are 401 through the edge** (route manifest declares only
+  `/api/preview/exit`); plus P1s: no revoke route, a session survives revocation for up to an hour, the share binds
+  an unvalidated snapshot id, and the approval query can miss the governing share (no ordering/paging). **Round 2
+  in flight, with a declared workers-manifest exception.**
 
 ## Next
 
