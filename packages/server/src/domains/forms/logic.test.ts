@@ -1,4 +1,4 @@
-import { runFormLogicTests } from "@noname/documents";
+import { evaluateForm, runFormLogicTests } from "@noname/documents";
 import { beforeEach, describe, expect, it } from "vitest";
 import { ValidationError } from "../../kernel/errors/domain-error";
 import { FormLogicError } from "./errors";
@@ -349,6 +349,36 @@ describe("form logic at submit", () => {
     expect(header).toContain('"Computed: Deposit due"');
     expect(row).toContain('"tuition-track"');
     expect(row).toContain('"600"');
+  });
+
+  it("the renderer and the submit handler derive the same thing (one evaluator, no drift)", async () => {
+    // The claim RFC-FORM-002 §4.1 makes, asserted at the seam: the browser's `preview` result and the row the
+    // server stores are the same derivation over the same data and the same pinned version.
+    const answers = {
+      name: "Ada",
+      email: "ada@example.com",
+      topic: "tuition",
+      amount: 2400,
+      startDate: "2026-12-01",
+    };
+    const snapshot = await forms.resolveVersion(ORG, formId, version);
+    expect(snapshot).not.toBeNull();
+    if (!snapshot) return;
+    const rendered = evaluateForm({ definition: snapshot.definition, data: answers, mode: "preview" });
+    const submitted = await service.submit(
+      ORG,
+      { formId, formVersion: version, answers, control: control("agree") },
+      { idempotencyKey: "agree" },
+    );
+
+    const row = repo.rows[0];
+    expect(row?.logic).toEqual({
+      visible: rendered.visible,
+      computed: rendered.computed,
+      ending: rendered.ending,
+    });
+    expect(submitted.ending).toBe(rendered.ending);
+    expect(submitted.computed).toEqual(rendered.computed);
   });
 
   it("keeps each version's own question set, labels and ending in the export", async () => {
