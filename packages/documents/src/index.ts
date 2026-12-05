@@ -65,6 +65,7 @@ export {
   FORM_CONDITION_OPERATORS,
   formatComputedValue,
   isAnswered,
+  isSafeRedirect,
   MAX_CLAUSES_PER_GROUP,
   MAX_COMPUTED_VALUES,
   MAX_CONDITION_DEPTH,
@@ -82,6 +83,7 @@ export {
   validateFormLogic,
   visibleAnswers,
 } from "./form-logic";
+export { type LocalizedText, labelOf, resolveFieldLabel } from "./form-text";
 export type {
   FormConsentAnswer,
   FormDefinition,
@@ -101,8 +103,6 @@ export {
   FORM_FIELD_TYPES,
   fieldChecks,
   identifyingAnswer,
-  labelOf,
-  resolveFieldLabel,
   validateFormDefinition,
   validateFormSubmission,
   validatePublishableForm,

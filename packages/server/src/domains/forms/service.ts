@@ -10,7 +10,12 @@ import {
   validatePublishableForm,
 } from "@noname/documents";
 import type { DocumentDTO, DocumentRowStore } from "../../kernel/documents/ports";
-import { ConflictError, NotFoundError, ValidationError } from "../../kernel/errors/domain-error";
+import {
+  ConflictError,
+  DomainError,
+  NotFoundError,
+  ValidationError,
+} from "../../kernel/errors/domain-error";
 import { slugify } from "../../platform/utils/slugify";
 import {
   type CreateFormInput,
@@ -276,6 +281,15 @@ export function createFormsService(deps: { storage: DocumentRowStore }): FormsSe
       return toDTO(archived);
     },
 
+    /**
+     * The published form by id or slug, **with the contract that is actually live**: the frozen snapshot of its
+     * published revision.
+     *
+     * This deliberately does not return the current document row's `fields`. Editing a published form leaves the row
+     * `published` with newer fields than the frozen revision; serving those would show a respondent one contract and
+     * validate the submission against another (the drift RFC-FORM-001 §5.2 exists to prevent). `form.definition`
+     * still carries the live draft for the admin; `definition` here is what a visitor gets.
+     */
     async resolvePublished(orgId, idOrSlug): Promise<PublishedForm | null> {
       const rows = await listFormRows(orgId);
       const published = rows.filter((row) => row.status === "published");
@@ -283,37 +297,46 @@ export function createFormsService(deps: { storage: DocumentRowStore }): FormsSe
         published.find((row) => row.id === idOrSlug) ??
         published.find((row) => row.data.slug === idOrSlug);
       if (!match) return null;
-      return { form: toDTO(match), definition: definitionOf(match) };
+      const revision = revisionOf(match);
+      const snapshot = revision >= 1 ? await loadVersion(orgId, match.id, revision) : null;
+      if (!snapshot) {
+        // A published row with no frozen revision cannot be served honestly: the visitor's answers could not be
+        // validated against the same contract they saw. Refuse rather than serve the draft.
+        throw new DomainError(
+          `form ${match.id} is published at revision ${revision} but that revision has no frozen contract — publish it again`,
+          "FORM_VERSION_UNRESOLVED",
+          409,
+          { formId: match.id, revision },
+        );
+      }
+      return { form: toDTO(match), definition: snapshot.definition };
     },
 
     async resolveVersion(orgId, formId, revision): Promise<FormSnapshot | null> {
-      const row = await storage.findDocument(
-        orgId,
-        FORM_VERSION_DOCUMENT_TYPE,
-        formId,
-        `r${revision}`,
-      );
-      if (!row) return null;
-      const data = row.data;
-      return {
-        formId,
-        revision,
-        definition: {
-          title: typeof data.title === "string" ? data.title : "",
-          description: typeof data.description === "string" ? data.description : null,
-          fields: Array.isArray(data.fields) ? (data.fields as FormDefinition["fields"]) : [],
-          settings: isRecord(data.settings)
-            ? (data.settings as FormDefinition["settings"])
-            : undefined,
-          steps: listOf<FormStep>(data.steps),
-          endings: listOf<FormEnding>(data.endings),
-          computed: listOf<FormComputedValue>(data.computed),
-          logicTests: listOf<FormLogicTestCase>(data.logicTests),
-        },
-        frozenAt: typeof data.frozenAt === "string" ? new Date(data.frozenAt) : row.createdAt,
-      };
+      return loadVersion(orgId, formId, revision);
     },
   };
+
+  /** Reads a frozen revision row and turns it into a definition (the snapshot has no `presentation` by design). */
+  async function loadVersion(
+    orgId: string,
+    formId: string,
+    revision: number,
+  ): Promise<FormSnapshot | null> {
+    const row = await storage.findDocument(
+      orgId,
+      FORM_VERSION_DOCUMENT_TYPE,
+      formId,
+      `r${revision}`,
+    );
+    if (!row) return null;
+    return {
+      formId,
+      revision,
+      definition: definitionOf(row),
+      frozenAt: typeof row.data.frozenAt === "string" ? new Date(row.data.frozenAt) : row.createdAt,
+    };
+  }
 }
 
 export { EMPTY_DEFINITION };

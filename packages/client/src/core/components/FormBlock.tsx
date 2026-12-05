@@ -5,6 +5,7 @@ import {
   type FormField,
   type FormFieldError,
   formatComputedValue,
+  isSafeRedirect,
   labelOf,
   pipeAnswers,
   resolveFieldLabel,
@@ -32,7 +33,7 @@ import {
   TextControl,
   UrlControl,
 } from "./forms/field-controls";
-import { buildPages, fieldAnswers, pruneHiddenAnswers } from "./forms/render-model";
+import { buildPages, fieldAnswers, pageIndexOf, pruneHiddenAnswers } from "./forms/render-model";
 import { useMountAction } from "./MountAction";
 import type { ComponentCtx } from "./types";
 
@@ -72,6 +73,7 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
   const [pending, setPending] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [pageIndex, setPageIndex] = useState(0);
+  const pendingFocus = useRef<string | null>(null);
   const mountedAt = useRef(Date.now());
   const clientKey = useRef<string>(createClientKey());
 
@@ -100,6 +102,8 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
     () => (definition && evaluation ? buildPages(definition, evaluation) : []),
     [definition, evaluation],
   );
+  const clampedPageIndex = pages.length === 0 ? 0 : Math.min(pageIndex, pages.length - 1);
+  const requiredKeys = useMemo(() => new Set(evaluation?.required ?? []), [evaluation?.required]);
 
   const visibleKey = evaluation?.visible.join("|") ?? "";
   // The branch, not every keystroke: `answers` is read to prune it, and re-running on each answer would loop with
@@ -125,8 +129,20 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
   const redirectTo = useMemo(() => {
     if (submit?.status !== "success" || !definition) return null;
     const ending = definition.endings?.find((candidate) => candidate.key === submit.ending);
-    return ending?.redirectPath ?? definition.settings?.successRedirect ?? null;
+    const target = ending?.redirectPath ?? definition.settings?.successRedirect ?? null;
+    // Re-checked at the point of navigation as well as at publish: a `javascript:` or open-redirect payload must not
+    // be followed even if a definition got past the gate.
+    return target && isSafeRedirect(target) ? target : null;
   }, [submit?.status, submit?.ending, definition]);
+
+  // Focus after the page change has rendered: the target field does not exist in the DOM before that.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs once per page change, reading the latest ref
+  useEffect(() => {
+    const target = pendingFocus.current;
+    if (!target) return;
+    pendingFocus.current = null;
+    focusField(target);
+  }, [clampedPageIndex]);
 
   useEffect(() => {
     if (!redirectTo || typeof window === "undefined") return;
@@ -195,7 +211,19 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
       message: props.errorMessage,
       fieldErrors,
     } satisfies FormSubmitState);
-    focusFirstError(fieldErrors);
+
+    // The error may be on a page the visitor is not looking at (submit validates the whole form, one page is
+    // rendered). Navigate to it first, then focus — a focus call against a field that is not in the DOM does
+    // nothing, which is how a multi-step form "fails silently".
+    const first = fieldErrors.find((error) => error.field);
+    if (!first?.field) return;
+    const targetPage = pageIndexOf(pages, first.field);
+    if (targetPage >= 0 && targetPage !== clampedPageIndex) {
+      pendingFocus.current = first.field;
+      setPageIndex(targetPage);
+      return;
+    }
+    focusField(first.field);
   }
 
   if (render?.status === "error") {
@@ -216,7 +244,7 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
     const body = ending?.body
       ? pipeAnswers(resolveFieldLabel(ending.body, undefined), answers)
       : (definition.settings?.successMessage ?? props.successMessage);
-    const totals = submittedTotals(definition, submit);
+    const totals = submittedTotals(definition, submit, answers);
     return (
       <div className="space-y-2 rounded-md border border-border p-6" role="status">
         {title ? <h3 className="text-base font-semibold">{title}</h3> : null}
@@ -235,12 +263,12 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
     );
   }
 
-  const currentPage = pages[Math.min(pageIndex, Math.max(pages.length - 1, 0))] ?? null;
+  const currentPage = pages[clampedPageIndex] ?? null;
   const currentKeys = new Set(currentPage?.fieldKeys ?? evaluation?.visible ?? []);
   const shownFields = definition.fields.filter((field) => currentKeys.has(field.key));
   const liveTotals = (definition.computed ?? [])
     .filter((entry) => entry.showToRespondent === true)
-    .filter((entry) => evaluation && entry.key in evaluation.computed)
+    .filter((entry) => evaluation && Object.hasOwn(evaluation.computed, entry.key))
     .map((entry) => ({
       key: entry.key,
       label: labelOf(entry),
@@ -251,7 +279,16 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
         undefined,
       ),
     }));
-  const isLastPage = pages.length <= 1 || pageIndex >= pages.length - 1;
+  const isLastPage = pages.length <= 1 || clampedPageIndex >= pages.length - 1;
+  // Errors that live on a page the visitor is not looking at: without this line a multi-step submit looks like it
+  // did nothing (the inline message is rendered next to a field that is not on screen).
+  const offPageErrors = (submit?.status === "error" ? (submit.fieldErrors ?? []) : []).filter(
+    (error) => error.field !== "" && !currentKeys.has(error.field),
+  );
+  const pageTitleOf = (key: string): string | null => {
+    const page = pages.find((candidate) => candidate.fieldKeys.includes(key));
+    return page?.title ?? null;
+  };
 
   return (
     <form
@@ -267,13 +304,17 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
 
       {pages.length > 1 ? (
         <p className="text-xs text-muted-foreground">
-          {currentPage?.title ?? ""} · step {Math.min(pageIndex + 1, pages.length)} of{" "}
-          {pages.length}
+          {currentPage?.title ?? ""} · step {clampedPageIndex + 1} of {pages.length}
         </p>
       ) : null}
 
       {shownFields.map((field) => (
-        <BoundField key={field.key} field={field} error={errors[field.key]} />
+        <BoundField
+          key={field.key}
+          field={field}
+          error={errors[field.key]}
+          required={requiredKeys.has(field.key)}
+        />
       ))}
 
       {liveTotals.length > 0 ? (
@@ -300,11 +341,11 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
       </BoundControl>
 
       <div className="flex flex-wrap items-center gap-2">
-        {pageIndex > 0 ? (
+        {clampedPageIndex > 0 ? (
           <Button
             type="button"
             variant="outline"
-            onClick={() => setPageIndex((current) => Math.max(current - 1, 0))}
+            onClick={() => setPageIndex(Math.max(clampedPageIndex - 1, 0))}
           >
             {props.backLabel ?? "Back"}
           </Button>
@@ -314,18 +355,30 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
             {pending ? props.submittingLabel : props.submitLabel}
           </Button>
         ) : (
-          <Button type="button" onClick={() => setPageIndex((current) => current + 1)}>
+          <Button type="button" onClick={() => setPageIndex(clampedPageIndex + 1)}>
             {props.nextLabel ?? "Continue"}
           </Button>
         )}
       </div>
 
       {submit?.status === "error" ? (
-        <p className="text-sm text-destructive" role="alert">
-          {submit.reloadRequired
-            ? `${submit.message ?? props.errorMessage} — reload the page to continue.`
-            : (submit.message ?? props.errorMessage)}
-        </p>
+        <div className="space-y-1 text-sm text-destructive" role="alert">
+          <p>
+            {submit.reloadRequired
+              ? `${submit.message ?? props.errorMessage} — reload the page to continue.`
+              : (submit.message ?? props.errorMessage)}
+          </p>
+          {offPageErrors.length > 0 ? (
+            <ul className="list-inside list-disc text-xs">
+              {offPageErrors.map((error) => (
+                <li key={`${error.field}-${error.code}`}>
+                  {pageTitleOf(error.field) ? `${pageTitleOf(error.field)} · ` : ""}
+                  {error.message}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
       ) : null}
     </form>
   );
@@ -335,14 +388,17 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
 function submittedTotals(
   definition: FormDefinition,
   submit: FormSubmitState,
+  answers: Record<string, unknown>,
 ): { key: string; label: string; value: string }[] {
   const computed = submit.computed ?? {};
   return (definition.computed ?? [])
-    .filter((entry) => entry.showToRespondent === true && entry.key in computed)
+    .filter((entry) => entry.showToRespondent === true && Object.hasOwn(computed, entry.key))
     .map((entry) => ({
       key: entry.key,
       label: labelOf(entry),
-      value: formatComputedValue(computed[entry.key] ?? 0, entry.format, {}, undefined),
+      // The answers travel with the value: a money format resolves its currency from another answer, and passing
+      // `{}` here silently dropped it on the success screen.
+      value: formatComputedValue(computed[entry.key] ?? 0, entry.format, answers, undefined),
     }));
 }
 
@@ -359,17 +415,26 @@ function toErrorMap(errors: FormFieldError[]): Record<string, string> {
   return map;
 }
 
-function focusFirstError(errors: FormFieldError[]): void {
-  const first = errors.find((error) => error.field);
-  if (!first || typeof document === "undefined") return;
+/** Moves focus to a field's control, if it is on screen. A field on another step is not — see `fail`. */
+function focusField(field: string): void {
+  if (typeof document === "undefined") return;
   const node = document.querySelector<HTMLElement>(
-    `[data-field-id="${CSS.escape(first.field)}"] input, [data-field-id="${CSS.escape(first.field)}"] select, [data-field-id="${CSS.escape(first.field)}"] textarea`,
+    `[data-field-id="${CSS.escape(field)}"] input, [data-field-id="${CSS.escape(field)}"] select, [data-field-id="${CSS.escape(field)}"] textarea`,
   );
   node?.focus();
 }
 
 /** Binds one answer path and renders the right control for the field type. */
-function BoundField({ field, error }: { field: FormField; error?: string }) {
+function BoundField({
+  field,
+  error,
+  required,
+}: {
+  field: FormField;
+  error?: string;
+  /** Required *under the current answers* — `requiredIf` included — computed by the evaluator, not guessed here. */
+  required: boolean;
+}) {
   const value = useStateValue<unknown>(`${FORM_STATE.answers}/${field.key}`);
   const { set } = useStateStore();
   const onChange = (next: unknown) => set(`${FORM_STATE.answers}/${field.key}`, next);
@@ -377,7 +442,7 @@ function BoundField({ field, error }: { field: FormField; error?: string }) {
     id: field.key,
     label: labelOf(field),
     helper: field.helper,
-    required: field.required ?? field.type === "consent",
+    required,
     error,
   };
   const constraints = field.constraints ?? {};

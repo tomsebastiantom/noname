@@ -326,7 +326,9 @@ export function validateConditionNode(
         logicError(
           options.owner,
           "forward_reference",
-          `condition may only reference fields declared before it; '${clause.field}' is declared later`,
+          clause.field === options.owner
+            ? `a condition on '${clause.field}' cannot reference itself`
+            : `condition may only reference fields declared before it; '${clause.field}' is declared later`,
         ),
       );
       return;
@@ -591,9 +593,12 @@ export function validateExpression(
           );
           return;
         }
+        // An `if` inside a computed value may read answers and **earlier** computed values — the same reference
+        // rule as the `field` node — which is what makes a banded value ("score over 80") expressible.
+        const readable = new Set<string>([...scope.fieldKeys, ...scope.earlierComputed]);
         for (const error of validateConditionNode(argument[0], {
-          allowed: scope.fieldKeys,
-          known: scope.fieldKeys,
+          allowed: readable,
+          known: readable,
           owner,
         })) {
           errors.push(error);
@@ -675,8 +680,15 @@ export function validateFormLogic(definition: FormLogicDefinition): LogicValidat
     if (typeof field?.key === "string") preceding.add(field.key);
   }
 
+  // Endings are evaluated after every computed value, so an outcome band may name one (`score >= 80`). The set is
+  // derived from the declaration, not from validation order, so it is available here.
+  const computedKeys = new Set<string>(
+    (definition.computed ?? [])
+      .map((entry) => entry?.key)
+      .filter((key): key is string => typeof key === "string"),
+  );
   errors.push(...validateSteps(definition, fieldKeys));
-  errors.push(...validateEndings(definition, fieldKeys));
+  errors.push(...validateEndings(definition, fieldKeys, computedKeys));
   errors.push(...validateComputed(definition, fieldKeys));
 
   const policy = definition.settings?.hiddenFieldPolicy;
@@ -861,9 +873,31 @@ function validateSteps(
   return errors;
 }
 
+/**
+ * A redirect a form may take a visitor to: a **same-origin path**.
+ *
+ * An ending's `redirectPath` is authored by an operator and followed by an anonymous visitor's browser, so an
+ * absolute URL, a protocol-relative `//host`, a backslash normalised to `/`, or an embedded control character is
+ * refused at publish *and* re-checked before navigating — `javascript:` and open-redirect payloads both start with
+ * a value that would otherwise look like a path.
+ */
+export function isSafeRedirect(target: string): boolean {
+  if (typeof target !== "string" || target.length === 0) return false;
+  if (!target.startsWith("/")) return false;
+  if (target.startsWith("//")) return false;
+  if (target.includes("\\")) return false;
+  // Browsers strip tabs/newlines out of a URL, so `/<\t>/host` can become `//host`.
+  for (const char of target) {
+    const code = char.codePointAt(0) ?? 0;
+    if (code < 0x20 || code === 0x7f) return false;
+  }
+  return true;
+}
+
 function validateEndings(
   definition: FormLogicDefinition,
   fieldKeys: ReadonlySet<string>,
+  computedKeys: ReadonlySet<string>,
 ): LogicError[] {
   const errors: LogicError[] = [];
   const endings = definition.endings;
@@ -915,15 +949,25 @@ function validateEndings(
         ),
       );
     }
-    if (ending.redirectPath !== undefined && typeof ending.redirectPath !== "string") {
-      errors.push(logicError(ending.key, "invalid_ending", "redirectPath must be a string"));
+    if (ending.redirectPath !== undefined) {
+      if (typeof ending.redirectPath !== "string" || !isSafeRedirect(ending.redirectPath)) {
+        errors.push(
+          logicError(
+            ending.key,
+            "invalid_redirect",
+            "redirectPath must be a same-origin path (/tuition), not an absolute or protocol-relative URL",
+          ),
+        );
+      }
     }
     if (ending.visibleIf !== undefined) {
-      // Endings are evaluated after the whole field pass, so any field is referenceable.
+      // Endings are evaluated after the whole field pass *and* after every computed value, so any field and any
+      // computed value is referenceable — that is what "score → outcome bands" needs (`score at least 80`).
+      const readable = new Set<string>([...fieldKeys, ...computedKeys]);
       errors.push(
         ...validateConditionNode(ending.visibleIf, {
-          allowed: fieldKeys,
-          known: fieldKeys,
+          allowed: readable,
+          known: readable,
           owner: ending.key,
         }),
       );
@@ -1014,6 +1058,11 @@ export interface EvaluateFormInput {
 export interface EvaluateFormResult {
   /** Field keys the respondent saw, in declaration order. Derived, never trusted from the client. */
   visible: string[];
+  /**
+   * The fields that are required *under these answers* — `required`, a consent block on screen, or a `requiredIf`
+   * whose condition holds. The renderer marks these; the submit path is the authority for the same predicate.
+   */
+  required: string[];
   errors: LogicError[];
   /** Server-evaluated numbers. A value that cannot be computed is absent, never zero. */
   computed: Record<string, number>;
@@ -1036,10 +1085,15 @@ export function isAnswered(value: unknown): boolean {
 /**
  * The one evaluation: visibility, required-when-visible, computed values, step progress and the ending.
  *
- * Because a condition may only reference earlier fields (enforced at publish) the field pass is a single linear
- * scan: by the time a field is reached, every answer it can read is already known. Computed values are evaluated
- * afterwards in declaration order, and each may read any field (visibility is settled) plus any earlier computed
- * value.
+ * **The pass is closed over what the visitor could see**, not over the raw payload. A condition may only reference
+ * earlier fields (enforced at publish), so by the time a field is reached every answer it can read has already
+ * been classified: the pass keeps a `seen` map of the answers on *visible* fields and evaluates each condition
+ * against that map. This is what makes the derivation reproducible from the stored row — a hidden answer cannot
+ * reveal another field (`drop` policy, RFC-FORM-002 §10.1) and cannot enter a total, so re-running the evaluator
+ * over `(definition, stored data)` returns the same numbers the response returned.
+ *
+ * A step's condition is evaluated when the pass reaches the step's first field, which is the first moment all the
+ * fields it may read have been classified.
  */
 export function evaluateForm(input: EvaluateFormInput): EvaluateFormResult {
   const definition = input.definition;
@@ -1047,42 +1101,71 @@ export function evaluateForm(input: EvaluateFormInput): EvaluateFormResult {
   const mode = input.mode ?? "validate";
   const fields = Array.isArray(definition.fields) ? definition.fields : [];
   const fieldTypes = new Map<string, string>();
-  for (const field of fields) if (field?.key) fieldTypes.set(field.key, field.type);
-
-  // A step whose condition is false is removed from the visit, and its fields are not shown — the same rule as a
-  // field condition, applied one level up (RFC-FORM-002 §5.1). Step conditions may only read fields declared before
-  // the step's first field (enforced at publish), so evaluating them up front is sound.
-  const steps = definition.steps ?? [];
-  const skippedFields = new Set<string>();
-  for (const step of steps) {
-    if (step.visibleIf === undefined) continue;
-    if (evaluateConditionNode(step.visibleIf, { data, fieldTypes })) continue;
-    for (const key of step.fields) skippedFields.add(key);
+  const byKey = new Map<string, LogicField>();
+  const fieldIndex = new Map<string, number>();
+  for (const [index, field] of fields.entries()) {
+    if (!field?.key) continue;
+    fieldTypes.set(field.key, field.type);
+    byKey.set(field.key, field);
+    fieldIndex.set(field.key, index);
   }
+
+  const steps = definition.steps ?? [];
+  // A step's first field is where its condition becomes decidable.
+  const stepAtField = new Map<number, number>();
+  steps.forEach((step, stepIndex) => {
+    let first = Number.POSITIVE_INFINITY;
+    for (const key of step.fields)
+      first = Math.min(first, fieldIndex.get(key) ?? Number.POSITIVE_INFINITY);
+    if (Number.isFinite(first) && !stepAtField.has(first)) stepAtField.set(first, stepIndex);
+  });
+  const skippedFields = new Set<string>();
+
+  /** Answers on fields the visitor has been shown, in declaration order — the evaluator's whole input. */
+  const seen: Record<string, unknown> = {};
+
+  // One definition of "required under these answers", used by the field pass, by step progress and by the renderer's
+  // markers. Two predicates that disagree is exactly how a step says "not complete" while validation says "fine".
+  const requiredWhenVisible = (field: LogicField): boolean =>
+    field.required === true ||
+    field.type === "consent" ||
+    (field.requiredIf !== undefined &&
+      evaluateConditionNode(field.requiredIf, { data: seen, fieldTypes }));
 
   const isVisible = new Map<string, boolean>();
   const visible: string[] = [];
+  const required: string[] = [];
   const errors: LogicError[] = [];
 
-  for (const field of fields) {
+  for (const [index, field] of fields.entries()) {
     if (!field || typeof field.key !== "string") continue;
+
+    const stepIndex = stepAtField.get(index);
+    if (stepIndex !== undefined) {
+      const step = steps[stepIndex];
+      if (
+        step?.visibleIf !== undefined &&
+        !evaluateConditionNode(step.visibleIf, { data: seen, fieldTypes })
+      ) {
+        for (const key of step.fields) skippedFields.add(key);
+      }
+    }
+
     const condition = field.visibleIf;
     const shown =
       !skippedFields.has(field.key) &&
-      (condition === undefined || evaluateConditionNode(condition, { data, fieldTypes }));
+      (condition === undefined || evaluateConditionNode(condition, { data: seen, fieldTypes }));
     isVisible.set(field.key, shown);
     if (!shown) continue;
     visible.push(field.key);
-    if (mode !== "validate") continue;
-    const answered = isAnswered(data[field.key]);
-    const requiredByCondition =
-      field.requiredIf !== undefined
-        ? evaluateConditionNode(field.requiredIf, { data, fieldTypes })
-        : false;
+    if (isAnswered(data[field.key])) seen[field.key] = data[field.key];
+
     // `required` means required *when visible*: a hidden field is never required, and a consent field keeps the
     // base rule (always decisive) only while it is on screen.
-    const required = field.required === true || field.type === "consent" || requiredByCondition;
-    if (required && !answered) {
+    if (!requiredWhenVisible(field)) continue;
+    required.push(field.key);
+    if (mode !== "validate") continue;
+    if (!isAnswered(seen[field.key])) {
       errors.push({
         field: field.key,
         code: "required",
@@ -1121,7 +1204,7 @@ export function evaluateForm(input: EvaluateFormInput): EvaluateFormResult {
   const computedSoFar = new Map<string, number | null>();
   for (const entry of definition.computed ?? []) {
     const value = evaluateExpression(entry.expression, {
-      data,
+      data: seen,
       fieldTypes,
       visible: new Set(visible),
       computed: computedSoFar,
@@ -1144,9 +1227,9 @@ export function evaluateForm(input: EvaluateFormInput): EvaluateFormResult {
       const step = steps[index];
       if (!step) continue;
       const incomplete = step.fields.some((key) => {
-        const field = fields.find((candidate) => candidate?.key === key);
+        const field = byKey.get(key);
         if (!field || !visibleSet.has(key)) return false;
-        if (field.required !== true && field.type !== "consent") return false;
+        if (!requiredWhenVisible(field)) return false;
         return !isAnswered(data[key]);
       });
       if (incomplete) {
@@ -1159,7 +1242,16 @@ export function evaluateForm(input: EvaluateFormInput): EvaluateFormResult {
   let ending: string | null = null;
   for (const candidate of definition.endings ?? []) {
     if (candidate.visibleIf !== undefined) {
-      if (!evaluateConditionNode(candidate.visibleIf, { data, fieldTypes })) continue;
+      // Endings are evaluated after every computed value, so an outcome band may read one (`score >= 80`).
+      if (
+        !evaluateConditionNode(candidate.visibleIf, {
+          data: seen,
+          fieldTypes,
+          computed: computedSoFar,
+        })
+      ) {
+        continue;
+      }
       ending = candidate.key;
       break;
     }
@@ -1169,12 +1261,18 @@ export function evaluateForm(input: EvaluateFormInput): EvaluateFormResult {
     }
   }
 
-  return { visible, errors, computed, ending, nextStep, visibleSteps };
+  return { visible, required, errors, computed, ending, nextStep, visibleSteps };
 }
 
 export interface ConditionContext {
   data: Record<string, unknown>;
   fieldTypes?: Map<string, string>;
+  /**
+   * Computed values a condition may read — only endings and the `if` node of a computed value pass this, because
+   * those are evaluated after the computation. A field condition never sees it: fields are evaluated first, which
+   * is what keeps a score from deciding the visibility of the question that produced it.
+   */
+  computed?: ReadonlyMap<string, number | null>;
 }
 
 /**
@@ -1192,8 +1290,13 @@ export function evaluateConditionNode(node: FormConditionNode, context: Conditio
     return false;
   }
   const clause = node as FormConditionClause;
-  const actual = context.data[clause.field];
-  const fieldType = context.fieldTypes?.get(clause.field);
+  // A computed value is readable where the context offers it (endings, `if` branches): outcome bands are just
+  // conditions over a score — "score at least 80" — rather than a new operator.
+  const fromComputed = context.computed?.has(clause.field) === true;
+  const actual = fromComputed
+    ? (context.computed?.get(clause.field) ?? null)
+    : context.data[clause.field];
+  const fieldType = fromComputed ? "number" : context.fieldTypes?.get(clause.field);
   if (clause.operator === "exists") return isAnswered(actual);
   if (Array.isArray(actual)) {
     const expected = Array.isArray(clause.value) ? clause.value : [clause.value];
@@ -1270,6 +1373,15 @@ export interface ExpressionContext extends ConditionContext {
  * Evaluates one expression. Anything that cannot be computed — a hidden field, a non-numeric answer, a division by
  * zero at runtime, an unknown map key — yields `null`, which propagates. The caller stores only finite numbers, so
  * a total that could not be computed is absent from `computed`, never zero.
+ *
+ * **Aggregate policy, stated once.** An aggregate folds its non-null operands — a score of one map hit plus an
+ * unanswered bonus still scores — and returns `null` when **no** operand is computable. `sum` is not special: an
+ * uncomputable total is *unknown*, and a stored `0` is a figure the visitor would be quoted and the operator would
+ * export as a real answer (RFC-FORM-002 §1 problem 4).
+ *
+ * **Any operator that reads a field the visitor was not shown returns `null`** — `field`, `length`, `count` and
+ * `map` alike. `count` of a *visible* unanswered multiselect is `0` (that is the RFC's "number of visible answered
+ * items"), but a hidden field contributes no input at all rather than a silent zero.
  */
 export function evaluateExpression(
   expression: FormExpressionOperand,
@@ -1313,7 +1425,7 @@ export function evaluateExpression(
         evaluateExpression(child, context),
       );
       const numbers = operands.filter((value): value is number => value !== null);
-      if (numbers.length === 0) return operator === "sum" ? 0 : null;
+      if (numbers.length === 0) return null;
       if (operator === "sum") return numbers.reduce((total, value) => total + value, 0);
       if (operator === "min") return Math.min(...numbers);
       if (operator === "max") return Math.max(...numbers);
@@ -1327,7 +1439,7 @@ export function evaluateExpression(
       return Math.round(value * factor) / factor;
     }
     case "count": {
-      if (typeof argument !== "string" || !context.visible.has(argument)) return 0;
+      if (typeof argument !== "string" || !context.visible.has(argument)) return null;
       const value = context.data[argument];
       if (Array.isArray(value)) return value.filter((item) => isAnswered(item)).length;
       return isAnswered(value) ? 1 : 0;
@@ -1352,6 +1464,7 @@ export function evaluateExpression(
       if (!condition) return null;
       const branch = evaluateConditionNode(condition, {
         data: context.data,
+        computed: context.computed,
         ...(context.fieldTypes ? { fieldTypes: context.fieldTypes } : {}),
       })
         ? thenExpression

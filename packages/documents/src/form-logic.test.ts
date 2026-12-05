@@ -109,6 +109,77 @@ describe("evaluateForm — visibility is re-derived from the submitted data", ()
     ).toEqual({ name: "Ada", topic: "studio", notes: "hello" });
   });
 
+  it("makes a dropped answer invisible to the derivation, so the stored row re-derives the same numbers", () => {
+    // P1-A: with `drop`, a hidden answer must not reveal a later field or enter a total — otherwise `meta.logic`
+    // cannot be reproduced from `(definition, stored data)`.
+    const form: FormDefinition = {
+      title: "Drop",
+      settings: { hiddenFieldPolicy: "drop" },
+      fields: [
+        {
+          key: "kind",
+          type: "select",
+          label: "Kind",
+          options: [
+            { value: "a", label: "A" },
+            { value: "b", label: "B" },
+          ],
+        },
+        {
+          key: "amount",
+          type: "number",
+          label: "Amount",
+          visibleIf: { all: [{ field: "kind", operator: "equals", value: "a" }] },
+        },
+        {
+          key: "revealed",
+          type: "text",
+          label: "Revealed",
+          // Reads a field that is hidden under `kind=b`: a dropped answer must not make it appear.
+          visibleIf: { all: [{ field: "amount", operator: "exists" }] },
+        },
+      ],
+      computed: [
+        {
+          key: "band",
+          label: "Band",
+          expression: {
+            if: [
+              { all: [{ field: "amount", operator: "equals", value: 500 }] },
+              { const: 1000 },
+              { const: 0 },
+            ],
+          },
+        },
+        { key: "total", label: "Total", expression: { sum: [{ field: "amount" }] } },
+      ],
+      endings: [
+        {
+          key: "big",
+          title: "Big",
+          visibleIf: { all: [{ field: "amount", operator: "gte", value: 500 }] },
+        },
+        { key: "thanks", title: "Thanks", default: true },
+      ],
+    };
+    const submitted = { kind: "b", amount: 500 };
+    const first = evaluateForm({ definition: form, data: submitted, mode: "validate" });
+    expect(first.errors).toEqual([]);
+    expect(first.visible).toEqual(["kind"]);
+    // The dropped `amount` reaches neither the `if` band nor the sum: the band falls to its else branch and the
+    // total is unknown.
+    expect(first.computed).toEqual({ band: 0 });
+    expect(first.computed.total).toBeUndefined();
+    expect(first.ending).toBe("thanks");
+
+    // The stored row holds only what was visible; re-deriving from it must return the same derivation.
+    const stored = visibleAnswers(submitted, first.visible);
+    const again = evaluateForm({ definition: form, data: stored, mode: "validate" });
+    expect(again.visible).toEqual(first.visible);
+    expect(again.computed).toEqual(first.computed);
+    expect(again.ending).toBe(first.ending);
+  });
+
   it("treats a blank string as not answered, exactly like the field validator", () => {
     const result = evaluateForm({ definition: intake, data: { name: "   ", topic: "studio" } });
     expect(result.errors).toContainEqual(
@@ -140,6 +211,64 @@ describe("evaluateForm — required means required when visible", () => {
       data: { name: "Ada", email: "ada@example.com", topic: "studio", notes: "hello" },
     });
     expect(satisfied.errors).toEqual([]);
+  });
+
+  it("reports which fields are required under these answers, including requiredIf", () => {
+    // The renderer marks these; the same predicate decides validation and step progress.
+    const studio = evaluateForm({ definition: intake, data: { topic: "studio" }, mode: "preview" });
+    expect(studio.required).toEqual(["name", "email", "notes"]);
+    const tuition = evaluateForm({
+      definition: intake,
+      data: { topic: "tuition" },
+      mode: "preview",
+    });
+    expect(tuition.required).toEqual(["name", "email", "startDate"]);
+    // A hidden field is never in the list, even when its definition says `required`.
+    expect(tuition.required).not.toContain("notes");
+  });
+
+  it("counts a requiredIf field towards step completion, in both directions", () => {
+    const steppedRequired: FormDefinition = {
+      title: "Required in a step",
+      fields: [
+        {
+          key: "kind",
+          type: "select",
+          label: "Kind",
+          options: [
+            { value: "a", label: "A" },
+            { value: "b", label: "B" },
+          ],
+        },
+        { key: "first", type: "text", label: "First" },
+        {
+          key: "detail",
+          type: "text",
+          label: "Detail",
+          requiredIf: { all: [{ field: "kind", operator: "equals", value: "a" }] },
+        },
+      ],
+      steps: [
+        { key: "one", title: "One", fields: ["kind", "first"] },
+        { key: "two", title: "Two", fields: ["detail"] },
+      ],
+    };
+    // Condition true and the answer missing: the step is incomplete, so `nextStep` points at it...
+    const missing = evaluateForm({
+      definition: steppedRequired,
+      data: { kind: "a", first: "x" },
+    });
+    expect(missing.nextStep).toBe(1);
+    expect(missing.errors).toContainEqual(
+      expect.objectContaining({ field: "detail", code: "required" }),
+    );
+    // ...and with the condition false the same step is complete, so nothing is required.
+    const notRequired = evaluateForm({
+      definition: steppedRequired,
+      data: { kind: "b", first: "x" },
+    });
+    expect(notRequired.nextStep).toBeNull();
+    expect(notRequired.errors).toEqual([]);
   });
 
   it("keeps the consent rule: a consent block on screen must be granted", () => {
@@ -203,7 +332,14 @@ describe("validateFormLogic — the forward-reference rule makes the graph acycl
     const self = validateFormDefinition(selfReference);
     expect(self.valid).toBe(false);
     if (self.valid) return;
-    expect(self.errors).toContainEqual(expect.objectContaining({ code: "forward_reference" }));
+    // The message says which rule fired: a self-reference is not the same mistake as a forward reference, and a
+    // test that only checked the code would pass for either.
+    expect(self.errors).toContainEqual(
+      expect.objectContaining({
+        code: "forward_reference",
+        message: "a condition on 'a' cannot reference itself",
+      }),
+    );
 
     const unknown = validateFormDefinition({
       title: "x",
@@ -326,10 +462,61 @@ describe("computed values — a closed AST, never code", () => {
     expect(result.computed.picked).toBe(2);
   });
 
-  it("omits a value it cannot compute instead of storing a zero", () => {
-    const result = evaluateForm({ definition: money, data: { currency: "EUR" } });
-    // deposit is absent (amount unanswered); a total that cannot be computed is not a total of zero.
-    expect(result.computed.deposit).toBeUndefined();
+  it("omits every value it cannot compute instead of storing a zero", () => {
+    const noAmount = evaluateForm({ definition: money, data: { currency: "EUR" } });
+    // `deposit` is absent (amount unanswered); `withTax` follows it; `score` has no computable operand either.
+    expect(noAmount.computed.deposit).toBeUndefined();
+    expect(noAmount.computed.withTax).toBeUndefined();
+    // The aggregate rule: `sum` folds its computable operands and is **unknown**, not zero, when none is computable.
+    expect(noAmount.computed.score).toBeUndefined();
+  });
+
+  it("still scores a partial aggregate: unanswered bonus does not discard a map hit", () => {
+    const result = evaluateForm({
+      definition: money,
+      data: { answer: "yes", picks: [] },
+    });
+    expect(result.computed.score).toBe(2);
+  });
+
+  it("reads a hidden field as an input for nothing, including count", () => {
+    const result = evaluateForm({
+      definition: money,
+      data: { picks: ["a", "b"], answer: "yes" },
+    });
+    expect(result.computed.picked).toBe(2);
+    const hidden: FormDefinition = {
+      title: "Branch",
+      fields: [
+        {
+          key: "kind",
+          type: "select",
+          label: "Kind",
+          options: [
+            { value: "a", label: "A" },
+            { value: "b", label: "B" },
+          ],
+        },
+        {
+          key: "picks",
+          type: "multiselect",
+          label: "Picks",
+          options: [
+            { value: "x", label: "X" },
+            { value: "y", label: "Y" },
+          ],
+          visibleIf: { all: [{ field: "kind", operator: "equals", value: "a" }] },
+        },
+      ],
+      computed: [{ key: "picked", label: "Picked", expression: { count: "picks" } }],
+    };
+    // A hidden field contributes no input at all — `count` of it is null, not a silent zero.
+    expect(
+      evaluateForm({ definition: hidden, data: { kind: "b", picks: ["x"] } }).computed.picked,
+    ).toBeUndefined();
+    expect(
+      evaluateForm({ definition: hidden, data: { kind: "a", picks: [] } }).computed.picked,
+    ).toBe(0);
   });
 
   it("returns a null ending path when a runtime divisor is zero", () => {
@@ -400,20 +587,33 @@ describe("computed values — a closed AST, never code", () => {
   });
 
   it("never evaluates a string as code", () => {
-    // The evaluator has no path from a definition to `eval`/`Function`: an unknown operator is a value, not a call.
-    const result = evaluateForm({
-      definition: money,
-      data: { amount: 100, picks: [], bonus: 0, notes: "" },
+    // The claim is falsifiable: an operator node outside the closed vocabulary is rejected at publish, and an answer
+    // whose value *looks* like code is data. Both are asserted against the validator, not against a string scan.
+    const codeShaped = validateFormLogic({
+      fields: [{ key: "a", type: "text", label: "A" }],
+      computed: [
+        {
+          key: "x",
+          label: "X",
+          expression: { eval: "process.exit(1)" } as unknown as FormExpression,
+        },
+      ],
+    });
+    expect(codeShaped.valid).toBe(false);
+    expect(codeShaped.errors.map((error) => error.code)).toContain("invalid_expression");
+
+    const lengthOnly: FormDefinition = {
+      title: "x",
+      fields: [{ key: "a", type: "text", label: "A" }],
+      computed: [{ key: "len", label: "Len", expression: { length: "a" } }],
+    };
+    const dataNotCode = evaluateForm({
+      definition: lengthOnly,
+      data: { a: "process.exit(1)" },
       mode: "preview",
     });
-    expect(Object.keys(result.computed).sort()).toEqual([
-      "deposit",
-      "noteLength",
-      "picked",
-      "score",
-      "withTax",
-    ]);
-    expect(JSON.stringify(result.computed)).not.toContain("function");
+    // The value is measured as a string; nothing executes it.
+    expect(dataNotCode.computed.len).toBe(15);
   });
 });
 
@@ -552,6 +752,93 @@ describe("endings — first match wins, the default is last", () => {
     );
     expect(evaluateForm({ definition: branched, data: { topic: "studio" } }).ending).toBe("thanks");
     expect(evaluateForm({ definition: branched, data: {} }).ending).toBe("thanks");
+  });
+
+  it("bands a score into an outcome: an ending may read a computed value (L7)", () => {
+    const scored: FormDefinition = {
+      title: "Quiz",
+      fields: [
+        {
+          key: "answer",
+          type: "select",
+          label: "Answer",
+          options: [
+            { value: "yes", label: "Yes" },
+            { value: "no", label: "No" },
+          ],
+        },
+      ],
+      computed: [
+        {
+          key: "score",
+          label: "Score",
+          expression: { map: { field: "answer", table: { yes: 80 } } },
+        },
+      ],
+      endings: [
+        {
+          key: "pass",
+          title: "Pass",
+          visibleIf: { all: [{ field: "score", operator: "gte", value: 80 }] },
+        },
+        {
+          key: "fail",
+          title: "Fail",
+          visibleIf: { all: [{ field: "answer", operator: "exists" }] },
+        },
+        { key: "thanks", title: "Thanks", default: true },
+      ],
+    };
+    expect(validateFormLogic(scored)).toEqual({ valid: true, errors: [] });
+    expect(evaluateForm({ definition: scored, data: { answer: "yes" } }).ending).toBe("pass");
+    expect(evaluateForm({ definition: scored, data: { answer: "no" } }).ending).toBe("fail");
+    // No answer: no score, so the band is false and the default is reached.
+    expect(evaluateForm({ definition: scored, data: {} }).ending).toBe("thanks");
+  });
+
+  it("does not let a field condition read a computed value (that would be a cycle)", () => {
+    const cyclic = validateFormLogic({
+      fields: [
+        { key: "answer", type: "text", label: "Answer" },
+        {
+          key: "extra",
+          type: "text",
+          label: "Extra",
+          visibleIf: { all: [{ field: "score", operator: "gte", value: 1 }] },
+        },
+      ],
+      computed: [{ key: "score", label: "Score", expression: { length: "answer" } }],
+    });
+    expect(cyclic.valid).toBe(false);
+    expect(cyclic.errors.map((error) => error.code)).toContain("unknown_field");
+  });
+
+  it("refuses a redirect that leaves the origin", () => {
+    const hostile = (redirectPath: string): FormDefinition => ({
+      title: "x",
+      fields: [{ key: "a", type: "text", label: "A" }],
+      endings: [
+        {
+          key: "go",
+          title: "Go",
+          visibleIf: { all: [{ field: "a", operator: "exists" }] },
+          redirectPath,
+        },
+        { key: "thanks", title: "Thanks", default: true },
+      ],
+    });
+    expect(validateFormDefinition(hostile("/tuition"))).toEqual({ valid: true });
+    for (const target of [
+      "https://evil.example",
+      "//evil.example",
+      "javascript:alert(1)",
+      "/\\evil",
+    ]) {
+      const result = validateFormDefinition(hostile(target));
+      expect(result.valid).toBe(false);
+      if (result.valid) continue;
+      expect(result.errors).toContainEqual(expect.objectContaining({ code: "invalid_redirect" }));
+    }
   });
 
   it("rejects endings without exactly one default, or with the default not last", () => {

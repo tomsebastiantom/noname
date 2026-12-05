@@ -12,6 +12,11 @@ import type {
 } from "../../../core/actions/forms-admin";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import { type LogicDraft, LogicEditor } from "../../../core/components/forms/logic-editor";
+import {
+  draftProblems,
+  type LogicLabels,
+  resolveLabels,
+} from "../../../core/components/forms/logic-model";
 import { useMountAction } from "../../../core/components/MountAction";
 import type { ComponentCtx } from "../../../core/components/types";
 
@@ -26,8 +31,14 @@ import type { ComponentCtx } from "../../../core/components/types";
  * It renders `$state` written by the action handlers and never calls `fetch` itself (spec-driven-ui checklist).
  * The one exception — a CSV download — is also an action: the handler puts the text in state, this component turns
  * it into a file.
+ *
+ * Every string the logic builder shows comes from `labels` (defaults live in `logic-model.ts`). The catalogue does
+ * not declare that prop yet, so this type widens it locally — the handoff that makes it authorable is recorded in
+ * `docs/progress/L1.md`.
  */
-export type FormsAdminProps = import("@noname/catalog").AdminComponentProps<"FormsAdmin">;
+export type FormsAdminProps = import("@noname/catalog").AdminComponentProps<"FormsAdmin"> & {
+  labels?: Partial<LogicLabels>;
+};
 
 type View = "list" | "edit" | "logic" | "submissions";
 
@@ -97,6 +108,15 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
         return null;
     }
   }, [notice, props]);
+
+  const labels = useMemo(() => resolveLabels(props.labels), [props.labels]);
+  // The server's own validator decides whether Save is offered: a definition it would refuse must not be sent, and
+  // the operator sees the message before the round trip, not after it.
+  const problems = useMemo(
+    () => (draft ? draftProblems({ ...draft, settings: draft.settings }) : []),
+    [draft],
+  );
+  const canSave = draft !== null && problems.length === 0;
 
   const run = (action: string, params?: Record<string, unknown>) =>
     void execute({ action, ...(params ? { params } : {}) });
@@ -240,6 +260,7 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
           onSave={save}
           onPublish={saveAndPublish}
           onLogic={() => setView("logic")}
+          canSave={canSave}
         />
       ) : null}
 
@@ -257,10 +278,12 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
               Back to fields
             </Button>
           </div>
-          <LogicEditor draft={draft} locales={locales} onDraft={setDraft} />
+          <LogicEditor draft={draft} labels={labels} locales={locales} onDraft={setDraft} />
           <div className="flex flex-wrap gap-2">
-            <Button onClick={save}>{props.saveLabel}</Button>
-            <Button variant="outline" onClick={saveAndPublish}>
+            <Button onClick={save} disabled={!canSave}>
+              {props.saveLabel}
+            </Button>
+            <Button variant="outline" onClick={saveAndPublish} disabled={!canSave}>
               {props.publishLabel}
             </Button>
           </div>
@@ -409,6 +432,7 @@ function EditorView({
   onSave,
   onPublish,
   onLogic,
+  canSave,
 }: {
   props: FormsAdminProps;
   /** Tenant locales; the first is the default the primary label input edits. */
@@ -422,6 +446,8 @@ function EditorView({
   onSave: () => void;
   onPublish: () => void;
   onLogic: () => void;
+  /** False while the draft is one the server's validator would refuse. */
+  canSave: boolean;
 }) {
   const defaultLocale = locales[0] ?? "en";
   const notifyEmails = Array.isArray(draft.settings.notifyEmails)
@@ -653,8 +679,10 @@ function EditorView({
       </div>
 
       <div className="flex flex-wrap gap-2">
-        <Button onClick={onSave}>{props.saveLabel}</Button>
-        <Button variant="outline" onClick={onPublish}>
+        <Button onClick={onSave} disabled={!canSave}>
+          {props.saveLabel}
+        </Button>
+        <Button variant="outline" onClick={onPublish} disabled={!canSave}>
           {props.publishLabel}
         </Button>
         <Button variant="outline" onClick={onLogic}>

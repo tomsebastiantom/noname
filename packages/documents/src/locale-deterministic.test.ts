@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveFieldLabel } from "./forms";
+import { resolveFieldLabel } from "./form-text";
 import { pickLocalizedValue } from "./locale";
 
 describe("pickLocalizedValue fallback", () => {

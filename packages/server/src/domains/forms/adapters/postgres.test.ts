@@ -1,8 +1,65 @@
 import { describe, expect, it } from "vitest";
-import { ConflictError } from "../../../kernel/errors/domain-error";
+import { ConflictError, ContractError } from "../../../kernel/errors/domain-error";
 import { createPostgresFormSubmissionsRepository } from "./postgres";
 
+/** A row read chain: `select().from().where().limit()`. */
+function dbReturning(row: Record<string, unknown>) {
+  return {
+    select: () => ({
+      from: () => ({ where: () => ({ limit: () => Promise.resolve([row]) }) }),
+    }),
+  };
+}
+
+const storedRow = {
+  id: "s1",
+  orgId: "org-1",
+  formId: "f1",
+  formVersion: 2,
+  status: "submitted",
+  data: { name: "Ada" },
+  meta: {},
+  consentAt: null,
+  consentVersion: null,
+  clientKey: null,
+  retentionUntil: null,
+  createdAt: new Date(),
+  deletedAt: null,
+};
+
 describe("createPostgresFormSubmissionsRepository", () => {
+  it("reads the derived record through its contract, without coercing a corrupt one", async () => {
+    const repo = createPostgresFormSubmissionsRepository(
+      dbReturning({
+        ...storedRow,
+        meta: { logic: { visible: ["name"], computed: { deposit: 600 }, ending: "thanks" } },
+      }) as never,
+    );
+    const found = await repo.findById("org-1", "s1");
+    expect(found?.logic).toEqual({
+      visible: ["name"],
+      computed: { deposit: 600 },
+      ending: "thanks",
+    });
+  });
+
+  it("treats a row written before logic existed as having no record", async () => {
+    const repo = createPostgresFormSubmissionsRepository(dbReturning(storedRow) as never);
+    expect((await repo.findById("org-1", "s1"))?.logic).toBeNull();
+  });
+
+  it("refuses a stored record that does not match the contract instead of coercing it", async () => {
+    // The old reader filtered `visible` to strings and dropped non-finite numbers, answering with a half-object
+    // that hides a server bug. A violation is a ContractError.
+    const repo = createPostgresFormSubmissionsRepository(
+      dbReturning({
+        ...storedRow,
+        meta: { logic: { visible: "name", computed: {}, ending: null } },
+      }) as never,
+    );
+    await expect(repo.findById("org-1", "s1")).rejects.toBeInstanceOf(ContractError);
+  });
+
   it("translates a unique violation without a clientKey into ConflictError", async () => {
     const db = {
       insert: () => ({

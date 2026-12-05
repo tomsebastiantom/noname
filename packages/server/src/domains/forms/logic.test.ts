@@ -351,6 +351,149 @@ describe("form logic at submit", () => {
     expect(row).toContain('"600"');
   });
 
+  it("serves the frozen revision a submission is validated against, not the edited draft (P1-2)", async () => {
+    // A published form is edited without republishing: the row is still `published`, its fields now differ from
+    // the frozen contract of the revision it stamps. Serving the row would show a respondent one contract and
+    // validate the answer against another.
+    await forms.update(ORG, formId, {
+      fields: [
+        { key: "name", type: "text", label: "Name", required: true },
+        { key: "email", type: "email", label: "Email", required: true },
+        {
+          key: "topic",
+          type: "select",
+          label: "Topic",
+          options: [
+            { value: "studio", label: "Studio" },
+            { value: "tuition", label: "Tuition" },
+          ],
+        },
+        {
+          key: "amount",
+          type: "number",
+          label: "Amount",
+          visibleIf: { all: [{ field: "topic", operator: "equals" as const, value: "tuition" }] },
+        },
+        { key: "unpublished", type: "text", label: "Never published" },
+      ],
+    });
+
+    const rendered = await service.render(ORG, "spring-intake");
+    expect(rendered.closed).toBe(false);
+    if (rendered.closed) return;
+    expect(rendered.form.version).toBe(version);
+    const frozen = await forms.resolveVersion(ORG, formId, version);
+    expect(frozen).not.toBeNull();
+    if (!frozen) return;
+    // The served fields are the frozen snapshot's, and the draft edit is not visible to a visitor.
+    expect(rendered.form.definition.fields.map((field) => field.key)).toEqual(
+      frozen.definition.fields.map((field) => field.key),
+    );
+    expect(rendered.form.definition.fields.map((field) => field.key)).not.toContain("unpublished");
+
+    // And the submission the visitor makes against what they were shown is accepted.
+    await expect(
+      service.submit(
+        ORG,
+        { formId, formVersion: version, answers: studioAnswers, control: control("frozen") },
+        { idempotencyKey: "frozen" },
+      ),
+    ).resolves.toMatchObject({ status: "submitted" });
+  });
+
+  it("refuses to render a published form whose frozen revision is missing", async () => {
+    const created = await forms.create(ORG, { ...branched, title: "No snapshot" });
+    await forms.publish(ORG, created.id);
+    // Remove the frozen revision, leaving a `published` row: serving the draft would be a lie.
+    const snapshot = docs.rows.find((row) => row.type === "form_version" && row.key === created.id);
+    if (snapshot) docs.rows.splice(docs.rows.indexOf(snapshot), 1);
+    await expect(service.render(ORG, "no-snapshot")).rejects.toMatchObject({
+      code: "FORM_VERSION_UNRESOLVED",
+    });
+  });
+
+  it("refuses an export whose row was validated against a revision it cannot resolve", async () => {
+    await service.submit(
+      ORG,
+      { formId, formVersion: version, answers: studioAnswers, control: control("lost") },
+      { idempotencyKey: "lost" },
+    );
+    const snapshot = docs.rows.find((row) => row.type === "form_version" && row.key === formId);
+    if (snapshot) docs.rows.splice(docs.rows.indexOf(snapshot), 1);
+    // A file whose older rows were silently labelled with the current contract is worse than an error.
+    await expect(service.exportCsv(ORG, formId)).rejects.toMatchObject({
+      code: "FORM_VERSION_UNRESOLVED",
+    });
+  });
+
+  it("stores an outcome band and re-derives it from the stored row", async () => {
+    // L7: an ending may read a computed value. The band is stored, and the stored answers reproduce it.
+    await forms.update(ORG, formId, {
+      endings: [
+        {
+          key: "deposit-band",
+          title: "Large deposit",
+          visibleIf: { all: [{ field: "deposit", operator: "gte", value: 500 }] },
+        },
+        {
+          key: "tuition-track",
+          title: "Your tuition estimate",
+          visibleIf: { all: [{ field: "topic", operator: "equals", value: "tuition" }] },
+        },
+        { key: "thanks", title: "Thank you", default: true },
+      ],
+    });
+    const banded = (await forms.publish(ORG, formId)).revision;
+    const submitted = await service.submit(
+      ORG,
+      {
+        formId,
+        formVersion: banded,
+        answers: {
+          name: "Ada",
+          email: "ada@example.com",
+          topic: "tuition",
+          amount: 2400,
+          startDate: "2026-12-01",
+        },
+        control: control("band"),
+      },
+      { idempotencyKey: "band" },
+    );
+    expect(submitted.ending).toBe("deposit-band");
+    const row = repo.rows[0];
+    expect(row?.logic?.ending).toBe("deposit-band");
+  });
+
+  it("keeps a dropped hidden answer out of the stored derivation (P1-A)", async () => {
+    await forms.update(ORG, formId, { settings: { hiddenFieldPolicy: "drop" } });
+    const dropped = (await forms.publish(ORG, formId)).revision;
+    const submitted = await service.submit(
+      ORG,
+      {
+        formId,
+        formVersion: dropped,
+        answers: { ...studioAnswers, amount: 2400 },
+        control: control("dropped"),
+      },
+      { idempotencyKey: "dropped" },
+    );
+    const row = repo.rows[0];
+    expect(row?.data).toEqual(studioAnswers);
+    expect(submitted.computed).toEqual({});
+    // Re-deriving from what was stored returns exactly what the response returned.
+    const frozen = await forms.resolveVersion(ORG, formId, dropped);
+    expect(frozen).not.toBeNull();
+    if (!frozen) return;
+    const again = evaluateForm({
+      definition: frozen.definition,
+      data: row?.data ?? {},
+      mode: "validate",
+    });
+    expect(again.computed).toEqual(submitted.computed);
+    expect(again.ending).toBe(submitted.ending);
+  });
+
   it("the renderer and the submit handler derive the same thing (one evaluator, no drift)", async () => {
     // The claim RFC-FORM-002 §4.1 makes, asserted at the seam: the browser's `preview` result and the row the
     // server stores are the same derivation over the same data and the same pinned version.
@@ -383,6 +526,57 @@ describe("form logic at submit", () => {
     });
     expect(submitted.ending).toBe(rendered.ending);
     expect(submitted.computed).toEqual(rendered.computed);
+  });
+
+  it("localizes every label a visitor can see, not only field labels", async () => {
+    const localized = {
+      // The form title is a plain string (it is admin copy); everything a visitor sees inside the form is localizable.
+      title: "Spring intake",
+      fields: [
+        {
+          key: "email",
+          type: "email" as const,
+          label: { en: "Email", fr: "Courriel" },
+          required: true,
+        },
+        {
+          key: "amount",
+          type: "number" as const,
+          label: { en: "Amount", fr: "Montant" },
+        },
+      ],
+      steps: [
+        { key: "one", title: { en: "About you", fr: "À propos" }, fields: ["email", "amount"] },
+      ],
+      computed: [
+        {
+          key: "deposit",
+          label: { en: "Deposit", fr: "Acompte" },
+          expression: { mul: [{ field: "amount" }, 0.25] },
+          showToRespondent: true,
+        },
+      ],
+      endings: [
+        {
+          key: "thanks",
+          title: { en: "Thank you", fr: "Merci" },
+          body: { en: "Thanks ${/form/email}", fr: "Merci ${/form/email}" },
+          default: true,
+        },
+      ],
+    };
+    const created = await forms.create(ORG, { ...localized, slug: "localized" });
+    await forms.publish(ORG, created.id);
+
+    const rendered = await service.render(ORG, "localized", "fr");
+    expect(rendered.closed).toBe(false);
+    if (rendered.closed) return;
+    const definition = rendered.form.definition;
+    expect(definition.fields.map((field) => field.label)).toEqual(["Courriel", "Montant"]);
+    expect(definition.steps?.[0]?.title).toBe("À propos");
+    expect(definition.computed?.[0]?.label).toBe("Acompte");
+    expect(definition.endings?.[0]?.title).toBe("Merci");
+    expect(definition.endings?.[0]?.body).toBe("Merci ${/form/email}");
   });
 
   it("keeps each version's own question set, labels and ending in the export", async () => {

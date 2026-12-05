@@ -14,7 +14,9 @@ import {
   describeExpression,
   evaluateForm,
   labelOf,
+  resolveFieldLabel,
   runFormLogicTests,
+  validateFormDefinition,
 } from "@noname/documents";
 
 /**
@@ -28,39 +30,184 @@ import {
  * - an empty group is `undefined`, never `{all: []}` — the entrance to the condition builder must not create an
  *   invalid draft;
  * - a fixture records what the definition does *now*, so editing the logic and leaving the fixture makes publish
- *   fail, which is the whole point of the test table.
+ *   fail, which is the whole point of the test table;
+ * - "what would the server refuse" is answered by **the server's own validator** (`draftProblems`), so Save is
+ *   disabled exactly when the same definition would be rejected — one grammar, not a second set of rules.
  */
 
 export type ConditionMode = "all" | "any";
 
-export const CONDITION_OPERATOR_LABELS: Record<FormConditionClauseDto["operator"], string> = {
-  equals: "is",
-  notEquals: "is not",
-  in: "is one of",
-  gt: "is greater than",
-  gte: "is at least",
-  lt: "is less than",
-  lte: "is at most",
-  exists: "is answered",
+/**
+ * Every user-visible string the builder renders.
+ *
+ * They live here, not in the JSX, because the catalogue owns copy: `FormsAdmin` accepts a `labels` bag (a catalogue
+ * handoff while `packages/catalog` is out of this lane's scope) and these are its defaults.
+ */
+export interface LogicLabels {
+  policyHeading: string;
+  policyHint: string;
+  policyReject: string;
+  policyDrop: string;
+  visibilityHeading: string;
+  visibilityHint: string;
+  showOnlyWhen: string;
+  requiredOnlyWhen: string;
+  firstFieldHint: string;
+  addCondition: string;
+  clearCondition: string;
+  alwaysShown: string;
+  allOf: string;
+  anyOf: string;
+  remove: string;
+  value: string;
+  valueList: string;
+  chooseAnswer: string;
+  computedHeading: string;
+  computedHint: string;
+  addValue: string;
+  key: string;
+  label: string;
+  showToVisitor: string;
+  stepsHeading: string;
+  stepsHint: string;
+  addStep: string;
+  stepTitle: string;
+  stepShowOnlyWhen: string;
+  removeStep: string;
+  endingsHeading: string;
+  endingsHint: string;
+  addEnding: string;
+  redirect: string;
+  message: string;
+  messagePlaceholder: string;
+  pipingHint: string;
+  makeDefault: string;
+  defaultLastHint: string;
+  reachWhen: string;
+  removeEnding: string;
+  casesHeading: string;
+  casesHint: string;
+  caseName: string;
+  caseAnswers: string;
+  caseExpected: string;
+  caseResult: string;
+  casePass: string;
+  caseFail: string;
+  recordCase: string;
+  noCases: string;
+  noAnswers: string;
+  booleanTrue: string;
+  booleanFalse: string;
+  addTerm: string;
+  unsupportedHere: string;
+  problemsHeading: string;
+  operators: Record<string, string>;
+  expressions: Record<string, string>;
+}
+
+export const LOGIC_LABELS: LogicLabels = {
+  policyHeading: "An answer to a hidden question",
+  policyHint:
+    "Visibility is re-derived from the submitted answers. The default is to reject the submission: an answer to a question the visitor was not shown means a stale tab or a hand-rolled request.",
+  policyReject: "Reject the submission",
+  policyDrop: "Discard the answer and accept",
+  visibilityHeading: "Visibility and required",
+  visibilityHint:
+    "A condition may only read fields declared above the field it controls — that is what keeps the form acyclic.",
+  showOnlyWhen: "Show only when",
+  requiredOnlyWhen: "Required only when",
+  firstFieldHint: "The first field cannot be conditional — there is nothing above it to read.",
+  addCondition: "Add condition",
+  clearCondition: "Clear",
+  alwaysShown: "Always shown.",
+  allOf: "all of",
+  anyOf: "any of",
+  remove: "Remove",
+  value: "value",
+  valueList: "a, b, c",
+  chooseAnswer: "choose an answer…",
+  computedHeading: "Calculated values",
+  computedHint:
+    "The server computes these on submit and stores them beside the answers. The visitor sees a live preview of the same expression; the stored value is the server's.",
+  addValue: "Add value",
+  key: "Key",
+  label: "Label",
+  showToVisitor: "show to visitor",
+  stepsHeading: "Steps",
+  stepsHint:
+    "Steps are presentation: a field belongs to at most one step, and a skipped step's fields are not required. Fields in no step render before step 1.",
+  addStep: "Add step",
+  stepTitle: "Title",
+  stepShowOnlyWhen: "Show this step only when",
+  removeStep: "Remove step",
+  endingsHeading: "Endings",
+  endingsHint:
+    'The first matching ending wins and exactly one default is last. The chosen ending is stored with the submission, so "which outcome did they reach" is reportable after any later edit.',
+  addEnding: "Add ending",
+  redirect: "Redirect (optional)",
+  message: "Message",
+  messagePlaceholder: "Thanks ${/form/name}, we'll call you at ${/form/phone}.",
+  pipingHint: "Piping: ${/form/name}",
+  makeDefault: "default (last)",
+  defaultLastHint: "The default ending always matches last.",
+  reachWhen: "Reach this ending when",
+  removeEnding: "Remove ending",
+  casesHeading: "Logic test cases",
+  casesHint:
+    "A row records what this form does for one set of answers. Publishing re-runs every row, so a later edit that changes a branch cannot ship unnoticed.",
+  caseName: "Case name",
+  caseAnswers: "Answers",
+  caseExpected: "Expected",
+  caseResult: "Result",
+  casePass: "pass",
+  caseFail: "does not match",
+  recordCase: "Record case",
+  noCases: "No cases yet.",
+  noAnswers: "(no answers)",
+  booleanTrue: "true",
+  booleanFalse: "false",
+  addTerm: "Add term",
+  unsupportedHere: "Author this branch in the visibility builder.",
+  problemsHeading: "This draft cannot be saved yet",
+  operators: {
+    equals: "is",
+    notEquals: "is not",
+    in: "is one of",
+    gt: "is greater than",
+    gte: "is at least",
+    lt: "is less than",
+    lte: "is at most",
+    exists: "is answered",
+  },
+  expressions: {
+    const: "number",
+    field: "answer",
+    add: "add",
+    sub: "subtract",
+    mul: "multiply",
+    div: "divide",
+    sum: "sum",
+    min: "minimum",
+    max: "maximum",
+    avg: "average",
+    round: "round",
+    count: "count answered",
+    length: "text length",
+    map: "lookup table",
+    if: "if / then / else",
+  },
 };
 
-export const EXPRESSION_OPERATOR_LABELS: Record<string, string> = {
-  const: "number",
-  field: "answer",
-  add: "add",
-  sub: "subtract",
-  mul: "multiply",
-  div: "divide",
-  sum: "sum",
-  min: "minimum",
-  max: "maximum",
-  avg: "average",
-  round: "round",
-  count: "count answered",
-  length: "text length",
-  map: "lookup table",
-  if: "if / then / else",
-};
+/** The catalogue's `labels` prop merged over the defaults. */
+export function resolveLabels(overrides?: Partial<LogicLabels> | null): LogicLabels {
+  if (!overrides) return LOGIC_LABELS;
+  return {
+    ...LOGIC_LABELS,
+    ...overrides,
+    operators: { ...LOGIC_LABELS.operators, ...(overrides.operators ?? {}) },
+    expressions: { ...LOGIC_LABELS.expressions, ...(overrides.expressions ?? {}) },
+  };
+}
 
 const NUMERIC_TYPES = new Set(["number", "rating"]);
 
@@ -84,6 +231,18 @@ export function operatorsForField(
 /** The fields a condition on `fields[index]` may reference: strictly earlier ones. */
 export function earlierFields(fields: FormAdminFieldDto[], index: number): FormAdminFieldDto[] {
   return fields.slice(0, Math.max(index, 0));
+}
+
+/**
+ * Computed values as answer-shaped choices, so an ending's condition can express an outcome band (`score >= 80`).
+ * Endings are evaluated after the computation, which is why they — and only they — may read one.
+ */
+export function computedChoices(computed: FormComputedDto[]): FormAdminFieldDto[] {
+  return computed.map((entry) => ({
+    key: entry.key,
+    type: "number",
+    label: entry.label,
+  }));
 }
 
 export function conditionMode(condition: FormConditionDto): ConditionMode {
@@ -121,7 +280,12 @@ export function defaultClause(field: FormAdminFieldDto): FormConditionClauseDto 
   return { field: field.key, operator: "equals", value: "" };
 }
 
-/** Parse what the operator typed into the value the field's type needs. */
+/**
+ * Parse what the operator typed into the value the field's type needs.
+ *
+ * A non-numeric entry stays the string the operator typed; it is never coerced to `0`. A silent zero becomes a rule
+ * ("amount is greater than 0") nobody wrote.
+ */
 export function parseClauseValue(
   field: FormAdminFieldDto | undefined,
   operator: FormConditionClauseDto["operator"],
@@ -133,13 +297,18 @@ export function parseClauseValue(
     .map((piece) => piece.trim())
     .filter(Boolean);
   if (operator === "in") {
-    if (field && NUMERIC_TYPES.has(field.type)) return pieces.map((piece) => Number(piece));
+    if (field && NUMERIC_TYPES.has(field.type)) {
+      return pieces.map((piece) => {
+        const value = Number(piece);
+        return Number.isFinite(value) ? value : piece;
+      });
+    }
     return pieces;
   }
   if (field?.type === "checkbox") return raw.trim().toLowerCase() === "true";
   if (field && NUMERIC_TYPES.has(field.type)) {
     const value = Number(raw);
-    return Number.isFinite(value) ? value : 0;
+    return Number.isFinite(value) ? value : raw;
   }
   return raw;
 }
@@ -190,36 +359,124 @@ export function blankComputed(
   };
 }
 
-export function blankStep(existing: FormStepDto[]): FormStepDto {
+/**
+ * A new step starts with a field, not empty.
+ *
+ * A step with no field is already an invalid definition, so starting there would greet the operator with a Save that
+ * is disabled for a field they never removed. It takes the first field that is not in another step.
+ */
+export function blankStep(existing: FormStepDto[], fields: FormAdminFieldDto[]): FormStepDto {
+  const assigned = new Set(existing.flatMap((step) => step.fields));
+  const free = fields.find((field) => !assigned.has(field.key));
   return {
     key: nextKey(
       "step",
       existing.map((step) => step.key),
     ),
     title: "Step",
-    fields: [],
+    fields: free ? [free.key] : [],
   };
 }
 
-export function blankEnding(existing: FormEndingDto[]): FormEndingDto {
+/**
+ * A new ending is **valid on arrival**.
+ *
+ * The first one is the default; every later one needs a condition (an unconditioned ending would swallow every
+ * ending after it), so it starts with a starter clause on the first field — a real condition the operator edits,
+ * not an invalid row they have to repair before Save works.
+ */
+export function blankEnding(existing: FormEndingDto[], fields: FormAdminFieldDto[]): FormEndingDto {
+  const key = nextKey(
+    "ending",
+    existing.map((ending) => ending.key),
+  );
+  const decided = existing.some((ending) => ending.default === true);
+  if (!decided) return { key, title: "Thank you", default: true };
+  const starter = fields[0];
   return {
-    key: nextKey(
-      "ending",
-      existing.map((ending) => ending.key),
-    ),
-    title: "Thank you",
-    default: existing.length === 0,
+    key,
+    title: "Next step",
+    ...(starter
+      ? {
+          visibleIf: {
+            all: [{ field: starter.key, operator: "exists" }],
+          } as FormConditionDto,
+        }
+      : {}),
   };
 }
 
-/** Exactly one default, and it is last (RFC-FORM-002 §5.2) — enforced as a click, not as an error. */
-export function withDefaultLast(endings: FormEndingDto[], key: string): FormEndingDto[] {
+export interface PromoteDefaultResult {
+  endings: FormEndingDto[];
+  /** Set when the promotion cannot produce a savable draft — no field to write a starter condition on. */
+  problem: string | null;
+}
+
+/**
+ * Promotes an ending to the fallback.
+ *
+ * A default never carries a condition, so demoting the current one would leave an **unconditional non-default
+ * ending**: it always matches, which is the exact draft the validator refuses. The demoted ending is therefore
+ * given a starter condition (on the first field) that the operator then edits — a visible, savable rule, not a
+ * silently invalid row and not a Save button that stops working for something they did not touch.
+ */
+export function promoteDefault(
+  endings: FormEndingDto[],
+  key: string,
+  fields: FormAdminFieldDto[],
+): PromoteDefaultResult {
   const chosen = endings.find((ending) => ending.key === key);
-  if (!chosen) return endings;
-  const others = endings
-    .filter((ending) => ending.key !== key)
-    .map((ending) => ({ ...ending, default: undefined }));
-  return [...others, { ...chosen, default: true, visibleIf: undefined }];
+  if (!chosen) return { endings, problem: null };
+  const starter = fields[0];
+  const demotedNeedsCondition = endings.some(
+    (ending) => ending.default === true && ending.key !== key && ending.visibleIf === undefined,
+  );
+  if (demotedNeedsCondition && !starter) {
+    return {
+      endings,
+      problem: `"${resolveFieldLabel(chosen.title, undefined)}" cannot become the fallback: the ending it replaces needs a condition, and this form has no field to build one on.`,
+    };
+  }
+  return {
+    endings: [
+      ...endings
+        .filter((ending) => ending.key !== key)
+        .map((ending) => {
+          if (ending.key === key) return ending;
+          const withoutDefault = { ...ending, default: undefined };
+          if (ending.default !== true || ending.visibleIf !== undefined || !starter) {
+            return withoutDefault;
+          }
+          return {
+            ...withoutDefault,
+            visibleIf: { all: [{ field: starter.key, operator: "exists" }] } as FormConditionDto,
+          };
+        }),
+      { ...chosen, default: true, visibleIf: undefined },
+    ],
+    problem: null,
+  };
+}
+
+/**
+ * Steps are presented in field order: the checkbox list is clickable in any order, but the definition's rules are
+ * positional (`step_order`), so a remove-then-re-add must not produce an out-of-order step.
+ */
+export function sortStepFields(stepFields: string[], fields: FormAdminFieldDto[]): string[] {
+  const order = new Map(fields.map((field, index) => [field.key, index]));
+  return [...stepFields].sort((left, right) => (order.get(left) ?? 0) - (order.get(right) ?? 0));
+}
+
+/**
+ * Why the draft cannot be saved — answered by the same validator the server runs, so Save is disabled exactly when
+ * the request would be refused and the operator sees the server's own message.
+ */
+export function draftProblems(draft: FormDefinitionDto): string[] {
+  const result = validateFormDefinition(draft);
+  if (result.valid) return [];
+  return result.errors.map((error) =>
+    error.field ? `${error.field}: ${error.message}` : error.message,
+  );
 }
 
 /**
@@ -259,9 +516,12 @@ export function runCases(definition: FormDefinitionDto): LogicCaseResult[] {
 }
 
 /** The fixture's data as `field=value` lines, which is how an operator reads it. */
-export function describeCaseData(data: Record<string, unknown>): string {
+export function describeCaseData(
+  data: Record<string, unknown>,
+  emptyLabel = "(no answers)",
+): string {
   const entries = Object.entries(data);
-  if (entries.length === 0) return "(no answers)";
+  if (entries.length === 0) return emptyLabel;
   return entries
     .map(([key, value]) => `${key}=${Array.isArray(value) ? value.join("/") : String(value)}`)
     .join(", ");

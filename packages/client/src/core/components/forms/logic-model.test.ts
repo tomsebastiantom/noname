@@ -7,24 +7,31 @@ import type {
 import { describe, expect, it } from "vitest";
 import {
   blankComputed,
+  blankEnding,
+  blankStep,
+  computedChoices,
   conditionClauses,
   conditionMode,
   defaultClause,
   describeFieldCondition,
+  draftProblems,
   earlierFields,
   operatorsForField,
   parseClauseValue,
+  promoteDefault,
   recordExpectation,
+  resolveLabels,
   runCases,
+  sortStepFields,
   withClauses,
-  withDefaultLast,
 } from "./logic-model";
 
 /**
  * The logic builder's rules — the decisions behind its clicks.
  *
  * Each assertion is a constraint the builder must make true *before* the operator sees an error: only earlier
- * fields are offered, an empty condition is never sent, and the ending default is moved by the click that selects it.
+ * fields are offered, an empty condition is never sent, a new row arrives valid, and the ending default is only
+ * moved when moving it leaves a savable draft.
  */
 
 const fieldList: FormAdminFieldDto[] = [
@@ -113,6 +120,12 @@ describe("clauses", () => {
     expect(parseClauseValue(fields.text, "exists", "ignored")).toBeUndefined();
   });
 
+  it("never coerces a non-numeric entry to zero", () => {
+    // A silent zero turns a typo into a rule nobody wrote ("amount is greater than 0").
+    expect(parseClauseValue(fields.number, "gt", "ten")).toBe("ten");
+    expect(parseClauseValue(fields.number, "in", "1, two")).toEqual([1, "two"]);
+  });
+
   it("describes a condition as a sentence an operator can read", () => {
     expect(
       describeFieldCondition(
@@ -123,23 +136,108 @@ describe("clauses", () => {
   });
 });
 
-describe("endings", () => {
+describe("new rows arrive valid", () => {
+  it("gives a new step a field, not an empty list the server would refuse", () => {
+    const step = blankStep([{ key: "one", title: "One", fields: ["name"] }], fieldList);
+    expect(step.fields).toEqual(["topic"]);
+  });
+
+  it("gives a second ending a starter condition — only the fallback may be unconditional", () => {
+    const first = blankEnding([], fieldList);
+    expect(first.default).toBe(true);
+
+    const second = blankEnding([{ key: "thanks", title: "Thanks", default: true }], fieldList);
+    expect(second.default).toBeUndefined();
+    expect(second.visibleIf).toBeDefined();
+  });
+
+  it("keeps step fields in declaration order when a field is removed and re-added", () => {
+    expect(sortStepFields(["amount", "name", "topic"], fieldList)).toEqual([
+      "name",
+      "topic",
+      "amount",
+    ]);
+  });
+});
+
+describe("promoting the default", () => {
   const endings: FormEndingDto[] = [
     {
       key: "tuition",
       title: "Tuition",
       visibleIf: { all: [{ field: "topic", operator: "equals", value: "tuition" }] },
     },
+    {
+      key: "enrol",
+      title: "Enrol",
+      visibleIf: { all: [{ field: "topic", operator: "equals", value: "studio" }] },
+    },
     { key: "thanks", title: "Thanks", default: true },
   ];
 
-  it("moves the chosen default to the end and clears the other defaults", () => {
-    const next = withDefaultLast(endings, "tuition");
-    expect(next.map((ending) => ending.key)).toEqual(["thanks", "tuition"]);
-    expect(next[1]?.default).toBe(true);
-    expect(next[0]?.default).toBeUndefined();
-    // The default never takes a condition.
-    expect(next[1]?.visibleIf).toBeUndefined();
+  it("moves a conditional ending to the end and makes it the default", () => {
+    const promoted = promoteDefault(endings, "tuition", fieldList);
+    expect(promoted.problem).toBeNull();
+    expect(promoted.endings.map((ending) => ending.key)).toEqual(["enrol", "thanks", "tuition"]);
+    expect(promoted.endings[2]?.default).toBe(true);
+    // The default never takes a condition...
+    expect(promoted.endings[2]?.visibleIf).toBeUndefined();
+    // ...and the demoted fallback is given a starter condition rather than left unconditional, which would make it
+    // an ending that always matches — the draft the server refuses.
+    expect(promoted.endings[1]?.visibleIf).toBeDefined();
+    expect(
+      draftProblems({
+        title: "Intake",
+        fields: fieldList,
+        endings: promoted.endings,
+      } as never),
+    ).toEqual([]);
+  });
+
+  it("explains the promotion it cannot make", () => {
+    const promoted = promoteDefault(endings, "tuition", []);
+    expect(promoted.problem).toContain("cannot become the fallback");
+    expect(promoted.endings).toHaveLength(3);
+  });
+});
+
+describe("draftProblems is the server's own validator", () => {
+  it("lists nothing for a savable draft", () => {
+    const draft: FormDefinitionDto = {
+      title: "Intake",
+      fields: [{ key: "email", type: "email", label: "Email" }],
+      endings: [{ key: "thanks", title: "Thanks", default: true }],
+    };
+    expect(draftProblems(draft)).toEqual([]);
+  });
+
+  it("lists the reason Save is disabled, in the server's words", () => {
+    const draft: FormDefinitionDto = {
+      title: "Intake",
+      fields: [{ key: "email", type: "email", label: "Email" }],
+      steps: [{ key: "empty", title: "Empty", fields: [] }],
+    };
+    expect(draftProblems(draft)).toContainEqual(expect.stringContaining("empty"));
+  });
+});
+
+describe("outcome bands", () => {
+  it("offers computed values as condition choices for endings", () => {
+    expect(
+      computedChoices([{ key: "score", label: "Score", expression: { const: 1 } }]).map(
+        (choice) => [choice.key, choice.type],
+      ),
+    ).toEqual([["score", "number"]]);
+  });
+});
+
+describe("labels are props, never literals", () => {
+  it("merges overrides over the defaults, including the operator maps", () => {
+    const labels = resolveLabels({ addCondition: "Add a rule", operators: { equals: "=" } });
+    expect(labels.addCondition).toBe("Add a rule");
+    expect(labels.operators.equals).toBe("=");
+    // An untouched operator keeps its default.
+    expect(labels.operators.gte).toBe("is at least");
   });
 });
 
@@ -194,7 +292,7 @@ describe("test cases record what the form does", () => {
     };
     expect(runCases(withCase).map((entry) => entry.passed)).toEqual([true]);
 
-    // Change the branch (the deposit now needs a number) and the recorded case no longer describes the form.
+    // Change the branch and the recorded case no longer describes the form.
     const edited: FormDefinitionDto = {
       ...withCase,
       endings: [

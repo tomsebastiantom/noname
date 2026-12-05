@@ -20,12 +20,11 @@
 import {
   type FormLogicDefinition,
   type FormLogicSettings,
+  isSafeRedirect,
   type LogicField,
   validateFormLogic,
 } from "./form-logic";
 import { type LocalizedText, labelOf } from "./form-text";
-
-export { type LocalizedText, labelOf, resolveFieldLabel } from "./form-text";
 
 /** Field types a form input may use. A subset of content fields, plus input-only types. */
 export type FormFieldType =
@@ -78,10 +77,9 @@ export interface FormFieldConstraints {
 }
 
 /**
- * The label for a locale, falling back to the base language, then any locale that has text.
- *
- * Re-exported from `form-text.ts` so the barrel and every existing caller keep working; the extraction exists so
- * `form-logic.ts` can render a condition as a sentence without importing this module (a runtime cycle).
+ * Label resolution lives in `form-text.ts` (exported from the barrel) so `form-logic.ts` can describe a condition as
+ * a sentence without importing this module — that import would be a runtime cycle, since this module imports the
+ * evaluator.
  */
 
 export interface FormField extends LogicField {
@@ -277,6 +275,23 @@ export function validateFormDefinition(input: unknown): FormValidation {
    */
   const logic = validateFormLogic(input as unknown as FormLogicDefinition);
   if (!logic.valid) errors.push(...logic.errors);
+
+  // The success redirect is followed by an anonymous visitor's browser, so it is held to the same rule as an
+  // ending's `redirectPath`: a same-origin path only.
+  const successRedirect = isRecord(input.settings) ? input.settings.successRedirect : undefined;
+  if (
+    successRedirect !== undefined &&
+    successRedirect !== null &&
+    (typeof successRedirect !== "string" || !isSafeRedirect(successRedirect))
+  ) {
+    errors.push(
+      err(
+        "settings.successRedirect",
+        "invalid_redirect",
+        "successRedirect must be a same-origin path (/thanks), not an absolute or protocol-relative URL",
+      ),
+    );
+  }
 
   return errors.length === 0 ? { valid: true } : { valid: false, errors };
 }

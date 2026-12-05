@@ -10,7 +10,7 @@ import type {
   FormStepDto,
 } from "@noname/contracts";
 import { labelOf, resolveFieldLabel } from "@noname/documents";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
 import { Label } from "../../../components/ui/label";
@@ -18,23 +18,25 @@ import {
   blankComputed,
   blankEnding,
   blankStep,
-  CONDITION_OPERATOR_LABELS,
+  computedChoices,
   conditionClauses,
   conditionMode,
   defaultClause,
   describeCaseData,
   describeComputed,
   describeFieldCondition,
-  EXPRESSION_OPERATOR_LABELS,
+  draftProblems,
   earlierFields,
   expressionFields,
   formatClauseValue,
+  type LogicLabels,
   operatorsForField,
   parseClauseValue,
+  promoteDefault,
   recordExpectation,
   runCases,
+  sortStepFields,
   withClauses,
-  withDefaultLast,
 } from "./logic-model";
 
 /**
@@ -42,8 +44,11 @@ import {
  *
  * Everything here edits the same `FormDefinitionDto` the server validates and the renderer evaluates; the rules live
  * in `logic-model.ts` (pure, tested) so the builder cannot produce a definition publish would refuse: a condition
- * only offers earlier fields, an empty condition is removed rather than sent, and the ending default is moved to the
- * end by the click that selects it.
+ * only offers earlier fields, an empty condition is removed rather than sent, a new ending arrives valid, and the
+ * ending default is only moved when moving it leaves a savable draft. `draftProblems` is the server's own validator,
+ * so "Save" is disabled exactly when the request would be refused.
+ *
+ * Copy is props (`labels`), never literals: the catalogue owns the visible strings (see the ledger's handoff).
  */
 
 export interface LogicDraft {
@@ -60,32 +65,64 @@ export interface LogicDraft {
 
 export function LogicEditor({
   draft,
+  labels,
   locales,
   onDraft,
 }: {
   draft: LogicDraft;
+  labels: LogicLabels;
   locales: string[];
   onDraft: (draft: LogicDraft) => void;
 }) {
   const defaultLocale = locales[0] ?? "en";
-  const cases = runCases({ ...draft, settings: draft.settings });
+  // The table is re-run when the definition changes, not on every parent re-render: `runCases` evaluates every
+  // fixture, and the panel re-renders on unrelated state (loading flags, notices).
+  const cases = useMemo(() => runCases({ ...draft, settings: draft.settings }), [draft]);
+  const problems = useMemo(() => draftProblems({ ...draft, settings: draft.settings }), [draft]);
+
   return (
     <div className="space-y-6">
-      <HiddenAnswerPolicy draft={draft} onDraft={onDraft} />
+      {problems.length > 0 ? (
+        <div
+          className="rounded-md border border-destructive/40 px-3 py-2 text-sm text-destructive"
+          role="alert"
+          data-logic-problems
+        >
+          <p className="font-medium">{labels.problemsHeading}</p>
+          <ul className="mt-1 list-inside list-disc text-xs">
+            {problems.map((problem) => (
+              <li key={problem}>{problem}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
 
-      <VisibilitySection draft={draft} onDraft={onDraft} />
+      <HiddenAnswerPolicy draft={draft} labels={labels} onDraft={onDraft} />
 
-      <ComputedSection draft={draft} onDraft={onDraft} defaultLocale={defaultLocale} />
+      <VisibilitySection draft={draft} labels={labels} onDraft={onDraft} />
 
-      <StepsSection draft={draft} onDraft={onDraft} defaultLocale={defaultLocale} />
+      <ComputedSection
+        draft={draft}
+        labels={labels}
+        onDraft={onDraft}
+        defaultLocale={defaultLocale}
+      />
 
-      <EndingsSection draft={draft} onDraft={onDraft} defaultLocale={defaultLocale} />
+      <StepsSection draft={draft} labels={labels} onDraft={onDraft} defaultLocale={defaultLocale} />
+
+      <EndingsSection
+        draft={draft}
+        labels={labels}
+        onDraft={onDraft}
+        defaultLocale={defaultLocale}
+      />
 
       <TestCasesSection
         draft={draft}
-        onDraft={onDraft}
+        labels={labels}
         locales={locales}
         cases={cases}
+        onDraft={onDraft}
         defaultLocale={defaultLocale}
       />
     </div>
@@ -94,19 +131,17 @@ export function LogicEditor({
 
 function HiddenAnswerPolicy({
   draft,
+  labels,
   onDraft,
 }: {
   draft: LogicDraft;
+  labels: LogicLabels;
   onDraft: (draft: LogicDraft) => void;
 }) {
   return (
     <section className="space-y-2 rounded-md border border-border p-3">
-      <h2 className="text-sm font-semibold">An answer to a hidden question</h2>
-      <p className="text-xs text-muted-foreground">
-        Visibility is re-derived from the submitted answers. The default is to reject the
-        submission: an answer to a question the visitor was not shown means a stale tab or a
-        hand-rolled request.
-      </p>
+      <h2 className="text-sm font-semibold">{labels.policyHeading}</h2>
+      <p className="text-xs text-muted-foreground">{labels.policyHint}</p>
       <select
         className="h-10 w-full max-w-sm rounded-md border border-input bg-background px-3 py-2 text-sm"
         value={draft.settings?.hiddenFieldPolicy ?? "reject"}
@@ -120,8 +155,8 @@ function HiddenAnswerPolicy({
           })
         }
       >
-        <option value="reject">Reject the submission</option>
-        <option value="drop">Discard the answer and accept</option>
+        <option value="reject">{labels.policyReject}</option>
+        <option value="drop">{labels.policyDrop}</option>
       </select>
     </section>
   );
@@ -129,25 +164,25 @@ function HiddenAnswerPolicy({
 
 function VisibilitySection({
   draft,
+  labels,
   onDraft,
 }: {
   draft: LogicDraft;
+  labels: LogicLabels;
   onDraft: (draft: LogicDraft) => void;
 }) {
   return (
     <section className="space-y-3">
       <div>
-        <h2 className="text-sm font-semibold">Visibility and required</h2>
-        <p className="text-xs text-muted-foreground">
-          A condition may only read fields declared above the field it controls — that is what keeps
-          the form acyclic.
-        </p>
+        <h2 className="text-sm font-semibold">{labels.visibilityHeading}</h2>
+        <p className="text-xs text-muted-foreground">{labels.visibilityHint}</p>
       </div>
       {draft.fields.map((field, index) => (
         <FieldConditionCard
           // biome-ignore lint/suspicious/noArrayIndexKey: editor rows are addressed by position
           key={`${field.key}-${index}`}
           draft={draft}
+          labels={labels}
           index={index}
           onDraft={onDraft}
         />
@@ -158,10 +193,12 @@ function VisibilitySection({
 
 function FieldConditionCard({
   draft,
+  labels,
   index,
   onDraft,
 }: {
   draft: LogicDraft;
+  labels: LogicLabels;
   index: number;
   onDraft: (draft: LogicDraft) => void;
 }) {
@@ -191,22 +228,20 @@ function FieldConditionCard({
       </div>
 
       {earlier.length === 0 ? (
-        <p className="mt-2 text-xs text-muted-foreground">
-          The first field cannot be conditional — there is nothing above it to read.
-        </p>
+        <p className="mt-2 text-xs text-muted-foreground">{labels.firstFieldHint}</p>
       ) : (
         <div className="mt-2 space-y-3">
           <ConditionEditor
-            title="Show only when"
-            fields={draft.fields}
-            earlier={earlier}
+            title={labels.showOnlyWhen}
+            labels={labels}
+            options={earlier}
             condition={field.visibleIf}
             onChange={(next) => patchField({ visibleIf: next })}
           />
           <ConditionEditor
-            title="Required only when"
-            fields={draft.fields}
-            earlier={earlier}
+            title={labels.requiredOnlyWhen}
+            labels={labels}
+            options={earlier}
             condition={field.requiredIf}
             onChange={(next) => patchField({ requiredIf: next })}
           />
@@ -218,20 +253,21 @@ function FieldConditionCard({
 
 function ConditionEditor({
   title,
-  fields,
-  earlier,
+  labels,
+  options,
   condition,
   onChange,
 }: {
   title: string;
-  fields: FormAdminFieldDto[];
-  earlier: FormAdminFieldDto[];
+  labels: LogicLabels;
+  /** What a clause may name — earlier fields, or (for an ending) fields plus computed values. */
+  options: FormAdminFieldDto[];
   condition: FormConditionDto | undefined;
   onChange: (next: FormConditionDto | undefined) => void;
 }) {
   const mode = condition ? conditionMode(condition) : "all";
   const clauses = condition ? conditionClauses(condition) : [];
-  const firstEarlier = earlier[earlier.length - 1];
+  const starter = options[options.length - 1];
 
   function setClauses(next: FormConditionDto[], nextMode = mode) {
     onChange(withClauses(nextMode, next));
@@ -256,42 +292,42 @@ function ConditionEditor({
                 setClauses(clauses, event.target.value === "any" ? "any" : "all")
               }
             >
-              <option value="all">all of</option>
-              <option value="any">any of</option>
+              <option value="all">{labels.allOf}</option>
+              <option value="any">{labels.anyOf}</option>
             </select>
           ) : null}
           <Button
             size="sm"
             variant="outline"
-            disabled={!firstEarlier}
+            disabled={!starter}
             onClick={() => {
-              if (!firstEarlier) return;
-              setClauses([...clauses, defaultClause(firstEarlier)]);
+              if (!starter) return;
+              setClauses([...clauses, defaultClause(starter)]);
             }}
           >
-            Add condition
+            {labels.addCondition}
           </Button>
           {condition ? (
             <Button size="sm" variant="ghost" onClick={() => onChange(undefined)}>
-              Clear
+              {labels.clearCondition}
             </Button>
           ) : null}
         </div>
       </div>
 
       {clauses.length === 0 ? (
-        <p className="mt-1 text-xs text-muted-foreground">Always shown.</p>
+        <p className="mt-1 text-xs text-muted-foreground">{labels.alwaysShown}</p>
       ) : (
         <div className="mt-2 space-y-1.5">
           {clauses.map((clause, position) => {
             if (!("field" in clause)) return null;
-            const selected = fields.find((candidate) => candidate.key === clause.field);
+            const selected = options.find((candidate) => candidate.key === clause.field);
             return (
               <ClauseRow
                 // biome-ignore lint/suspicious/noArrayIndexKey: clauses are addressed by position
                 key={`${clause.field}-${position}`}
-                fields={fields}
-                earlier={earlier}
+                labels={labels}
+                options={options}
                 clause={clause}
                 field={selected}
                 onChange={(next) => setClause(position, next)}
@@ -306,33 +342,33 @@ function ConditionEditor({
 }
 
 function ClauseRow({
-  fields,
-  earlier,
+  labels,
+  options,
   clause,
   field,
   onChange,
   onRemove,
 }: {
-  fields: FormAdminFieldDto[];
-  earlier: FormAdminFieldDto[];
+  labels: LogicLabels;
+  options: FormAdminFieldDto[];
   clause: FormConditionClauseDto;
   field: FormAdminFieldDto | undefined;
   onChange: (clause: FormConditionClauseDto) => void;
   onRemove: () => void;
 }) {
   const operators = operatorsForField(field);
-  const options = field?.options ?? [];
+  const choices = field?.options ?? [];
   return (
     <div className="flex flex-wrap items-end gap-1.5">
       <select
         className="h-9 rounded border border-input bg-background px-2 text-xs"
         value={clause.field}
         onChange={(event) => {
-          const next = fields.find((candidate) => candidate.key === event.target.value);
+          const next = options.find((candidate) => candidate.key === event.target.value);
           if (next) onChange(defaultClause(next));
         }}
       >
-        {earlier.map((candidate) => (
+        {options.map((candidate) => (
           <option key={candidate.key} value={candidate.key}>
             {labelOf(candidate)}
           </option>
@@ -352,17 +388,17 @@ function ClauseRow({
       >
         {operators.map((operator) => (
           <option key={operator} value={operator}>
-            {CONDITION_OPERATOR_LABELS[operator]}
+            {labels.operators[operator] ?? operator}
           </option>
         ))}
       </select>
-      {clause.operator === "exists" ? null : options.length > 0 && clause.operator === "equals" ? (
+      {clause.operator === "exists" ? null : choices.length > 0 && clause.operator === "equals" ? (
         <select
           className="h-9 rounded border border-input bg-background px-2 text-xs"
           value={String(clause.value ?? "")}
           onChange={(event) => onChange({ ...clause, value: event.target.value })}
         >
-          {options.map((option) => (
+          {choices.map((option) => (
             <option key={option.value} value={option.value}>
               {option.label}
             </option>
@@ -374,14 +410,14 @@ function ClauseRow({
           value={String(clause.value ?? "false")}
           onChange={(event) => onChange({ ...clause, value: event.target.value === "true" })}
         >
-          <option value="true">true</option>
-          <option value="false">false</option>
+          <option value="true">{labels.booleanTrue}</option>
+          <option value="false">{labels.booleanFalse}</option>
         </select>
       ) : (
         <Input
           className="h-9 w-40 text-xs"
           value={formatClauseValue(clause.value)}
-          placeholder={clause.operator === "in" ? "a, b, c" : "value"}
+          placeholder={clause.operator === "in" ? labels.valueList : labels.value}
           onChange={(event) =>
             onChange({
               ...clause,
@@ -391,7 +427,7 @@ function ClauseRow({
         />
       )}
       <Button size="sm" variant="ghost" onClick={onRemove}>
-        Remove
+        {labels.remove}
       </Button>
     </div>
   );
@@ -399,10 +435,12 @@ function ClauseRow({
 
 function ComputedSection({
   draft,
+  labels,
   onDraft,
   defaultLocale,
 }: {
   draft: LogicDraft;
+  labels: LogicLabels;
   onDraft: (draft: LogicDraft) => void;
   defaultLocale: string;
 }) {
@@ -419,11 +457,8 @@ function ComputedSection({
     <section className="space-y-3">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <h2 className="text-sm font-semibold">Calculated values</h2>
-          <p className="text-xs text-muted-foreground">
-            The server computes these on submit and stores them beside the answers. The visitor sees
-            a live preview of the same expression; the stored value is the server's.
-          </p>
+          <h2 className="text-sm font-semibold">{labels.computedHeading}</h2>
+          <p className="text-xs text-muted-foreground">{labels.computedHint}</p>
         </div>
         <Button
           size="sm"
@@ -435,7 +470,7 @@ function ComputedSection({
             })
           }
         >
-          Add value
+          {labels.addValue}
         </Button>
       </div>
 
@@ -444,7 +479,7 @@ function ComputedSection({
         <div key={`${entry.key}-${position}`} className="space-y-2 rounded-md border p-3">
           <div className="grid gap-2 md:grid-cols-4">
             <div className="space-y-1">
-              <Label>Key</Label>
+              <Label>{labels.key}</Label>
               <Input
                 className="font-mono text-xs"
                 value={entry.key}
@@ -452,7 +487,7 @@ function ComputedSection({
               />
             </div>
             <div className="space-y-1 md:col-span-2">
-              <Label>Label</Label>
+              <Label>{labels.label}</Label>
               <Input
                 value={resolveFieldLabel(entry.label, defaultLocale)}
                 onChange={(event) => patch(position, { label: event.target.value })}
@@ -465,7 +500,7 @@ function ComputedSection({
                   checked={entry.showToRespondent === true}
                   onChange={(event) => patch(position, { showToRespondent: event.target.checked })}
                 />
-                show to visitor
+                {labels.showToVisitor}
               </label>
             </div>
           </div>
@@ -476,6 +511,7 @@ function ComputedSection({
 
           <ExpressionEditor
             expression={entry.expression}
+            labels={labels}
             fields={expressionFields(draft.fields, draft.computed, entry.key).field}
             computed={expressionFields(draft.fields, draft.computed, entry.key).computed}
             onChange={(expression) => patch(position, { expression })}
@@ -492,7 +528,7 @@ function ComputedSection({
                 })
               }
             >
-              Remove
+              {labels.remove}
             </Button>
           </div>
         </div>
@@ -501,16 +537,34 @@ function ComputedSection({
   );
 }
 
-const SUPPORTED_OPERATORS = Object.keys(EXPRESSION_OPERATOR_LABELS);
+const SUPPORTED_OPERATORS = [
+  "const",
+  "field",
+  "add",
+  "sub",
+  "mul",
+  "div",
+  "sum",
+  "min",
+  "max",
+  "avg",
+  "round",
+  "count",
+  "length",
+  "map",
+  "if",
+] as const;
 
 function ExpressionEditor({
   expression,
+  labels,
   fields,
   computed,
   onChange,
   depth = 0,
 }: {
   expression: FormExpressionDto;
+  labels: LogicLabels;
   fields: FormAdminFieldDto[];
   computed: FormComputedDto[];
   onChange: (expression: FormExpressionDto) => void;
@@ -520,6 +574,8 @@ function ExpressionEditor({
   const numericFields = fields.filter(
     (field) => field.type === "number" || field.type === "rating",
   );
+  const answerChoices = [...numericFields, ...computed];
+
   return (
     <div className="space-y-1.5 rounded border border-border/60 p-2" data-depth={depth}>
       <div className="flex flex-wrap items-center gap-1.5">
@@ -530,7 +586,7 @@ function ExpressionEditor({
         >
           {SUPPORTED_OPERATORS.map((candidate) => (
             <option key={candidate} value={candidate}>
-              {EXPRESSION_OPERATOR_LABELS[candidate] ?? candidate}
+              {labels.expressions[candidate] ?? candidate}
             </option>
           ))}
         </select>
@@ -547,16 +603,14 @@ function ExpressionEditor({
         {operator === "field" ? (
           <select
             className="h-9 rounded border border-input bg-background px-2 text-xs"
-            value={String(asField(expression))}
+            value={asField(expression)}
             onChange={(event) => onChange({ field: event.target.value })}
           >
-            {[...numericFields, ...computed.map((entry) => ({ ...entry, label: entry.label }))].map(
-              (candidate) => (
-                <option key={candidate.key} value={candidate.key}>
-                  {typeof candidate.label === "string" ? candidate.label : candidate.key}
-                </option>
-              ),
-            )}
+            {answerChoices.map((candidate) => (
+              <option key={candidate.key} value={candidate.key}>
+                {labelOf(candidate)}
+              </option>
+            ))}
           </select>
         ) : null}
 
@@ -566,7 +620,7 @@ function ExpressionEditor({
             value={String((expression as Record<string, unknown>)[operator] ?? "")}
             onChange={(event) => onChange({ [operator]: event.target.value } as FormExpressionDto)}
           >
-            <option value="">choose an answer…</option>
+            <option value="">{labels.chooseAnswer}</option>
             {fields.map((field) => (
               <option key={field.key} value={field.key}>
                 {labelOf(field)}
@@ -576,13 +630,14 @@ function ExpressionEditor({
         ) : null}
 
         {operator === "map" ? (
-          <MapEditor expression={expression} fields={fields} onChange={onChange} />
+          <MapEditor expression={expression} labels={labels} fields={fields} onChange={onChange} />
         ) : null}
 
         {["add", "sub", "mul", "div"].includes(operator) ? (
           <div className="flex flex-wrap items-center gap-1.5">
             <ExpressionEditor
               expression={binaryLeft(expression)}
+              labels={labels}
               fields={fields}
               computed={computed}
               onChange={(next) => onChange(withBinary(operator, next, binaryRight(expression)))}
@@ -590,6 +645,7 @@ function ExpressionEditor({
             />
             <ExpressionEditor
               expression={binaryRight(expression)}
+              labels={labels}
               fields={fields}
               computed={computed}
               onChange={(next) => onChange(withBinary(operator, binaryLeft(expression), next))}
@@ -605,6 +661,7 @@ function ExpressionEditor({
                 // biome-ignore lint/suspicious/noArrayIndexKey: positional operands of one expression
                 key={`${operator}-${index}`}
                 expression={operand}
+                labels={labels}
                 fields={fields}
                 computed={computed}
                 onChange={(next) =>
@@ -626,7 +683,7 @@ function ExpressionEditor({
                 } as FormExpressionDto)
               }
             >
-              Add term
+              {labels.addTerm}
             </Button>
           </div>
         ) : null}
@@ -635,6 +692,7 @@ function ExpressionEditor({
           <div className="flex flex-wrap items-center gap-1.5">
             <ExpressionEditor
               expression={roundOperand(expression)}
+              labels={labels}
               fields={fields}
               computed={computed}
               onChange={(next) => onChange({ round: [next, roundPlaces(expression)] })}
@@ -656,9 +714,9 @@ function ExpressionEditor({
         {operator === "if" ? (
           <div className="space-y-1.5">
             <ConditionEditor
-              title="When"
-              fields={fields}
-              earlier={fields}
+              title={labels.showOnlyWhen}
+              labels={labels}
+              options={[...fields, ...computedChoices(computed)]}
               condition={ifCondition(expression)}
               onChange={(next) => {
                 if (!next) return;
@@ -667,6 +725,7 @@ function ExpressionEditor({
             />
             <ExpressionEditor
               expression={ifThen(expression)}
+              labels={labels}
               fields={fields}
               computed={computed}
               onChange={(next) =>
@@ -678,6 +737,7 @@ function ExpressionEditor({
             />
             <ExpressionEditor
               expression={ifElse(expression)}
+              labels={labels}
               fields={fields}
               computed={computed}
               onChange={(next) =>
@@ -696,10 +756,12 @@ function ExpressionEditor({
 
 function MapEditor({
   expression,
+  labels,
   fields,
   onChange,
 }: {
   expression: FormExpressionDto;
+  labels: LogicLabels;
   fields: FormAdminFieldDto[];
   onChange: (expression: FormExpressionDto) => void;
 }) {
@@ -716,7 +778,7 @@ function MapEditor({
           })
         }
       >
-        <option value="">choose an answer…</option>
+        <option value="">{labels.chooseAnswer}</option>
         {fields.map((candidate) => (
           <option key={candidate.key} value={candidate.key}>
             {labelOf(candidate)}
@@ -732,10 +794,12 @@ function MapEditor({
         onChange={(event) => {
           const table: Record<string, number> = {};
           for (const piece of event.target.value.split(",")) {
-            const [key, value] = piece.split("=").map((part) => part.trim());
-            if (!key) continue;
-            const parsed = Number(value);
-            table[key] = Number.isFinite(parsed) ? parsed : 0;
+            const [key, raw] = piece.split("=").map((part) => part.trim());
+            if (!key || raw === undefined) continue;
+            const parsed = Number(raw);
+            // A non-numeric score is not silently a zero: it is not committed at all, so the table never lies.
+            if (!Number.isFinite(parsed)) continue;
+            table[key] = parsed;
           }
           onChange({ map: { field, table } });
         }}
@@ -746,10 +810,12 @@ function MapEditor({
 
 function StepsSection({
   draft,
+  labels,
   onDraft,
   defaultLocale,
 }: {
   draft: LogicDraft;
+  labels: LogicLabels;
   onDraft: (draft: LogicDraft) => void;
   defaultLocale: string;
 }) {
@@ -769,18 +835,17 @@ function StepsSection({
     <section className="space-y-3">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <h2 className="text-sm font-semibold">Steps</h2>
-          <p className="text-xs text-muted-foreground">
-            Steps are presentation: a field belongs to at most one step, and a skipped step's fields
-            are not required. Fields in no step render before step 1.
-          </p>
+          <h2 className="text-sm font-semibold">{labels.stepsHeading}</h2>
+          <p className="text-xs text-muted-foreground">{labels.stepsHint}</p>
         </div>
         <Button
           size="sm"
           variant="outline"
-          onClick={() => onDraft({ ...draft, steps: [...draft.steps, blankStep(draft.steps)] })}
+          onClick={() =>
+            onDraft({ ...draft, steps: [...draft.steps, blankStep(draft.steps, draft.fields)] })
+          }
         >
-          Add step
+          {labels.addStep}
         </Button>
       </div>
 
@@ -792,7 +857,7 @@ function StepsSection({
           <div key={`${step.key}-${position}`} className="space-y-2 rounded-md border p-3">
             <div className="grid gap-2 md:grid-cols-3">
               <div className="space-y-1">
-                <Label>Key</Label>
+                <Label>{labels.key}</Label>
                 <Input
                   className="font-mono text-xs"
                   value={step.key}
@@ -800,7 +865,7 @@ function StepsSection({
                 />
               </div>
               <div className="space-y-1 md:col-span-2">
-                <Label>Title</Label>
+                <Label>{labels.stepTitle}</Label>
                 <Input
                   value={resolveFieldLabel(step.title, defaultLocale)}
                   onChange={(event) => patch(position, { title: event.target.value })}
@@ -823,9 +888,14 @@ function StepsSection({
                       disabled={owner !== undefined && owner !== position}
                       onChange={(event) =>
                         patch(position, {
-                          fields: event.target.checked
-                            ? [...step.fields, field.key]
-                            : step.fields.filter((key) => key !== field.key),
+                          // Definition rules are positional (`step_order`), so the list is re-sorted on every
+                          // toggle: removing and re-adding a field must not reorder the step.
+                          fields: sortStepFields(
+                            event.target.checked
+                              ? [...step.fields, field.key]
+                              : step.fields.filter((key) => key !== field.key),
+                            draft.fields,
+                          ),
                         })
                       }
                     />
@@ -836,9 +906,9 @@ function StepsSection({
             </div>
 
             <ConditionEditor
-              title="Show this step only when"
-              fields={draft.fields}
-              earlier={earlier}
+              title={labels.stepShowOnlyWhen}
+              labels={labels}
+              options={earlier}
               condition={step.visibleIf}
               onChange={(next) => patch(position, { visibleIf: next })}
             />
@@ -851,7 +921,7 @@ function StepsSection({
                   onDraft({ ...draft, steps: draft.steps.filter((_, index) => index !== position) })
                 }
               >
-                Remove step
+                {labels.removeStep}
               </Button>
             </div>
           </div>
@@ -863,13 +933,19 @@ function StepsSection({
 
 function EndingsSection({
   draft,
+  labels,
   onDraft,
   defaultLocale,
 }: {
   draft: LogicDraft;
+  labels: LogicLabels;
   onDraft: (draft: LogicDraft) => void;
   defaultLocale: string;
 }) {
+  const [problem, setProblem] = useState<string | null>(null);
+  // An ending may read a computed value — that is what "score → outcome bands" is (`score at least 80`).
+  const choices = [...draft.fields, ...computedChoices(draft.computed)];
+
   function patch(position: number, next: Partial<FormEndingDto>) {
     onDraft({
       ...draft,
@@ -883,30 +959,39 @@ function EndingsSection({
     <section className="space-y-3">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <h2 className="text-sm font-semibold">Endings</h2>
-          <p className="text-xs text-muted-foreground">
-            The first matching ending wins and exactly one default is last. The chosen ending is
-            stored with the submission, so "which outcome did they reach" is reportable after any
-            later edit.
-          </p>
+          <h2 className="text-sm font-semibold">{labels.endingsHeading}</h2>
+          <p className="text-xs text-muted-foreground">{labels.endingsHint}</p>
         </div>
         <Button
           size="sm"
           variant="outline"
-          onClick={() =>
-            onDraft({ ...draft, endings: [...draft.endings, blankEnding(draft.endings)] })
-          }
+          onClick={() => {
+            setProblem(null);
+            onDraft({
+              ...draft,
+              endings: [...draft.endings, blankEnding(draft.endings, draft.fields)],
+            });
+          }}
         >
-          Add ending
+          {labels.addEnding}
         </Button>
       </div>
+
+      {problem ? (
+        <p
+          className="rounded border border-destructive/40 px-2 py-1 text-xs text-destructive"
+          role="alert"
+        >
+          {problem}
+        </p>
+      ) : null}
 
       {draft.endings.map((ending, position) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: editor rows are addressed by position
         <div key={`${ending.key}-${position}`} className="space-y-2 rounded-md border p-3">
           <div className="grid gap-2 md:grid-cols-4">
             <div className="space-y-1">
-              <Label>Key</Label>
+              <Label>{labels.key}</Label>
               <Input
                 className="font-mono text-xs"
                 value={ending.key}
@@ -914,14 +999,14 @@ function EndingsSection({
               />
             </div>
             <div className="space-y-1 md:col-span-2">
-              <Label>Title</Label>
+              <Label>{labels.stepTitle}</Label>
               <Input
                 value={resolveFieldLabel(ending.title, defaultLocale)}
                 onChange={(event) => patch(position, { title: event.target.value })}
               />
             </div>
             <div className="space-y-1">
-              <Label>Redirect (optional)</Label>
+              <Label>{labels.redirect}</Label>
               <Input
                 value={ending.redirectPath ?? ""}
                 placeholder="/tuition"
@@ -933,12 +1018,12 @@ function EndingsSection({
           </div>
 
           <div className="space-y-1">
-            <Label>Message (piping: {"${/form/name}"})</Label>
+            <Label>{`${labels.message} · ${labels.pipingHint}`}</Label>
             <textarea
               rows={2}
               className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
               value={typeof ending.body === "string" ? ending.body : ""}
-              placeholder="Thanks ${/form/name}, we'll call you at ${/form/phone}."
+              placeholder={labels.messagePlaceholder}
               onChange={(event) => patch(position, { body: event.target.value || undefined })}
             />
           </div>
@@ -948,20 +1033,22 @@ function EndingsSection({
               type="radio"
               name="form-default-ending"
               checked={ending.default === true}
-              onChange={() =>
-                onDraft({ ...draft, endings: withDefaultLast(draft.endings, ending.key) })
-              }
+              onChange={() => {
+                const promoted = promoteDefault(draft.endings, ending.key, draft.fields);
+                setProblem(promoted.problem);
+                if (!promoted.problem) onDraft({ ...draft, endings: promoted.endings });
+              }}
             />
-            default (last)
+            {labels.makeDefault}
           </label>
 
           {ending.default === true ? (
-            <p className="text-xs text-muted-foreground">The default ending always matches last.</p>
+            <p className="text-xs text-muted-foreground">{labels.defaultLastHint}</p>
           ) : (
             <ConditionEditor
-              title="Reach this ending when"
-              fields={draft.fields}
-              earlier={draft.fields}
+              title={labels.reachWhen}
+              labels={labels}
+              options={choices}
               condition={ending.visibleIf}
               onChange={(next) => patch(position, { visibleIf: next })}
             />
@@ -978,7 +1065,7 @@ function EndingsSection({
                 })
               }
             >
-              Remove ending
+              {labels.removeEnding}
             </Button>
           </div>
         </div>
@@ -989,15 +1076,17 @@ function EndingsSection({
 
 function TestCasesSection({
   draft,
-  onDraft,
+  labels,
   locales,
   cases,
+  onDraft,
   defaultLocale,
 }: {
   draft: LogicDraft;
-  onDraft: (draft: LogicDraft) => void;
+  labels: LogicLabels;
   locales: string[];
   cases: ReturnType<typeof runCases>;
+  onDraft: (draft: LogicDraft) => void;
   defaultLocale: string;
 }) {
   const [name, setName] = useState("");
@@ -1006,11 +1095,8 @@ function TestCasesSection({
   return (
     <section className="space-y-3">
       <div>
-        <h2 className="text-sm font-semibold">Logic test cases</h2>
-        <p className="text-xs text-muted-foreground">
-          A row records what this form does for one set of answers. Publishing re-runs every row, so
-          a later edit that changes a branch cannot ship unnoticed.
-        </p>
+        <h2 className="text-sm font-semibold">{labels.casesHeading}</h2>
+        <p className="text-xs text-muted-foreground">{labels.casesHint}</p>
       </div>
 
       {cases.length > 0 ? (
@@ -1018,35 +1104,33 @@ function TestCasesSection({
           <table className="w-full text-sm">
             <thead className="bg-muted/50 text-left">
               <tr>
-                <th className="px-3 py-2 font-medium">Case</th>
-                <th className="px-3 py-2 font-medium">Answers</th>
-                <th className="px-3 py-2 font-medium">Expected</th>
-                <th className="px-3 py-2 font-medium">Result</th>
+                <th className="px-3 py-2 font-medium">{labels.caseName}</th>
+                <th className="px-3 py-2 font-medium">{labels.caseAnswers}</th>
+                <th className="px-3 py-2 font-medium">{labels.caseExpected}</th>
+                <th className="px-3 py-2 font-medium">{labels.caseResult}</th>
                 <th className="px-3 py-2" />
               </tr>
             </thead>
             <tbody>
               {cases.map((entry, position) => (
                 // biome-ignore lint/suspicious/noArrayIndexKey: cases are addressed by position
-                <tr key={`${entry.name}-${position}`} className="border-t border-border align-top">
+                <tr key={`${entry.name}-${position}`} className="border-t align-top">
                   <td className="px-3 py-2">{entry.name}</td>
                   <td className="px-3 py-2 text-xs text-muted-foreground">
-                    {describeCaseData(draft.logicTests[position]?.data ?? {})}
+                    {describeCaseData(draft.logicTests[position]?.data ?? {}, labels.noAnswers)}
                   </td>
                   <td className="px-3 py-2 text-xs">
-                    visible: {entry.expected.visible.join(", ") || "none"}
+                    {entry.expected.visible.join(", ") || labels.noAnswers}
                     <br />
-                    ending: {entry.expected.ending ?? "none"}
+                    {entry.expected.ending ?? labels.noAnswers}
                   </td>
                   <td className="px-3 py-2 text-xs">
                     {entry.passed ? (
-                      <span className="text-emerald-600">pass</span>
+                      <span className="text-emerald-600">{labels.casePass}</span>
                     ) : (
                       <span className="text-destructive">
-                        expected {entry.expected.visible.join(", ") || "none"} /{" "}
-                        {entry.expected.ending ?? "none"}, got{" "}
-                        {entry.actual.visible.join(", ") || "none"} /{" "}
-                        {entry.actual.ending ?? "none"}
+                        {labels.caseFail}: {entry.actual.visible.join(", ") || labels.noAnswers} /{" "}
+                        {entry.actual.ending ?? labels.noAnswers}
                       </span>
                     )}
                   </td>
@@ -1061,7 +1145,7 @@ function TestCasesSection({
                         })
                       }
                     >
-                      Remove
+                      {labels.remove}
                     </Button>
                   </td>
                 </tr>
@@ -1070,17 +1154,13 @@ function TestCasesSection({
           </table>
         </div>
       ) : (
-        <p className="text-sm text-muted-foreground">No cases yet.</p>
+        <p className="text-sm text-muted-foreground">{labels.noCases}</p>
       )}
 
       <div className="space-y-2 rounded-md border border-border p-3">
         <div className="space-y-1">
-          <Label>Case name</Label>
-          <Input
-            value={name}
-            placeholder="tuition branch"
-            onChange={(event) => setName(event.target.value)}
-          />
+          <Label>{labels.caseName}</Label>
+          <Input value={name} onChange={(event) => setName(event.target.value)} />
         </div>
         <div className="grid gap-2 md:grid-cols-3">
           {draft.fields.map((field) => (
@@ -1096,10 +1176,7 @@ function TestCasesSection({
             </div>
           ))}
         </div>
-        <p className="text-xs text-muted-foreground">
-          Locales: {locales.join(", ") || defaultLocale}. The expectation is recorded from what the
-          form does now.
-        </p>
+        <p className="text-xs text-muted-foreground">{locales.join(", ") || defaultLocale}</p>
         <Button
           size="sm"
           disabled={!name.trim()}
@@ -1117,7 +1194,7 @@ function TestCasesSection({
             setAnswers({});
           }}
         >
-          Record case
+          {labels.recordCase}
         </Button>
       </div>
     </section>

@@ -3,8 +3,11 @@ import { z } from "zod";
 /**
  * The forms surface (CON-01): a form's definition (with its logic), the admin list row, submissions and their pages.
  *
- * Shapes transcribed from `@noname/documents`' form contract — the module the builder, the renderer and the submit handler already share. The contracts package cannot import
- * that one (the dependency runs documents → contracts), so the vocabulary is spelled here and `contract-type-homes` is what keeps the two from drifting.
+ * Shapes transcribed from `@noname/documents`' form contract — the module the builder, the renderer and the submit
+ * handler already share. This package cannot import that one: the dependency runs **documents → contracts**, so the
+ * vocabulary is spelled twice. Nothing mechanical compares the two (`contract-type-homes` derives its names from
+ * `index.ts` text and cannot see this star-exported barrel), which is why `packages/server/src/domains/forms/
+ * grammar-parity.test.ts` pins the property that matters: everything `form-logic.ts` accepts, this file accepts.
  *
  * The condition and expression schemas are recursive mirrors of `form-logic.ts`. They cannot be the authority: the
  * grammar's *rules* (forward references, limits, publish gates) live in the evaluator, and the server validates the

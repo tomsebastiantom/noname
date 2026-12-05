@@ -85,6 +85,16 @@ export function pruneHiddenAnswers(
   return { answers: changed ? next : answers, changed };
 }
 
+/**
+ * The page a field is rendered on, or -1 when it is on no page (hidden under the current answers).
+ *
+ * Used by the submit path: an error on a page the visitor is not looking at must move them to it — a focus call
+ * against a field that is not in the DOM does nothing, which is how a multi-step form appears to fail silently.
+ */
+export function pageIndexOf(pages: readonly FormPage[], fieldKey: string): number {
+  return pages.findIndex((page) => page.fieldKeys.includes(fieldKey));
+}
+
 /** The field answers only (control keys such as the honeypot are transport, not answers). */
 export function fieldAnswers(
   answers: Record<string, unknown>,

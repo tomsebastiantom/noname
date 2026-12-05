@@ -3,6 +3,7 @@ import type {
   FormComputedValue,
   FormConditionNode,
   FormEnding,
+  FormField,
   FormLogicTestCase,
   FormStep,
 } from "@noname/documents";
@@ -12,7 +13,7 @@ import { created, notFound, ok } from "../../../kernel/http/respond";
 import { getOrgId } from "../../../platform/org";
 import { parseBody } from "../../../platform/parse-body";
 import { requireHumanPermission } from "../../auth/http/middleware";
-import type { FormsService, SubmissionStatus } from "../ports";
+import type { CreateFormInput, FormsService, SubmissionStatus, UpdateFormInput } from "../ports";
 import type { FormSubmissionsService } from "../submissions.service";
 
 const formFieldSchema = z.object({
@@ -65,13 +66,14 @@ const formFieldSchema = z.object({
     })
     .optional(),
   /**
-   * Logic (§3.1 of RFC-FORM-002). Carried as `z.custom` on purpose: the grammar (node shapes, operator set, limits,
-   * forward references) is owned by `validateFormLogic` in `@noname/documents`, which the service runs on create,
-   * update and publish. Spelling it again here would be a second grammar to drift from — and a `z.object` would
-   * *strip* the keys silently, which is the one outcome that loses an operator's logic without an error.
+   * Logic (§3.1 of RFC-FORM-002). Carried as `z.unknown()` on purpose: the grammar (node shapes, operator set,
+   * limits, forward references) is owned by `validateFormLogic` in `@noname/documents`, which the service runs on
+   * create, update and publish. Spelling it again here would be a second grammar to drift from — and a `z.object`
+   * would *strip* the keys silently, which is the one outcome that loses an operator's logic without an error.
+   * `z.custom<T>()` was worse than this: it typed the value while validating nothing, which reads as a parse.
    */
-  visibleIf: z.custom<FormConditionNode>().optional(),
-  requiredIf: z.custom<FormConditionNode>().optional(),
+  visibleIf: z.unknown().optional(),
+  requiredIf: z.unknown().optional(),
 });
 
 const formWriteSchema = z.object({
@@ -79,11 +81,11 @@ const formWriteSchema = z.object({
   description: z.string().max(2000).nullable().optional(),
   fields: z.array(formFieldSchema).min(1).max(100),
   presentation: z.unknown().optional(),
-  /** Steps, endings, computed values and the logic fixtures — validated by `validateFormLogic`, carried verbatim. */
-  steps: z.array(z.custom<FormStep>()).max(20).optional(),
-  endings: z.array(z.custom<FormEnding>()).max(20).optional(),
-  computed: z.array(z.custom<FormComputedValue>()).max(20).optional(),
-  logicTests: z.array(z.custom<FormLogicTestCase>()).max(25).optional(),
+  /** Steps, endings, computed values and the logic fixtures — bounded here, validated by `validateFormLogic`. */
+  steps: z.array(z.unknown()).max(20).optional(),
+  endings: z.array(z.unknown()).max(20).optional(),
+  computed: z.array(z.unknown()).max(20).optional(),
+  logicTests: z.array(z.unknown()).max(25).optional(),
   settings: z
     .object({
       notifyEmails: z.array(z.string().email()).max(10).optional(),
@@ -111,6 +113,59 @@ const submissionQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(200).optional(),
 });
 
+type FormWriteBody = z.infer<typeof formWriteSchema>;
+
+/**
+ * Types the logic sections at the boundary.
+ *
+ * The wire schema bounds their *count* (`z.unknown()`); their *grammar* is validated by `validateFormDefinition` →
+ * `validateFormLogic` inside the service, which is the only place that can decide forward references, limits and
+ * arithmetic. This function is therefore a declaration, not a second parser — and it is one named place rather than
+ * a cast per call site.
+ */
+function toFormInput(body: FormWriteBody): CreateFormInput {
+  const { steps, endings, computed, logicTests, fields, ...rest } = body;
+  return {
+    ...rest,
+    fields: fieldConditions(fields),
+    ...(steps === undefined ? {} : { steps: steps as FormStep[] }),
+    ...(endings === undefined ? {} : { endings: endings as FormEnding[] }),
+    ...(computed === undefined ? {} : { computed: computed as FormComputedValue[] }),
+    ...(logicTests === undefined ? {} : { logicTests: logicTests as FormLogicTestCase[] }),
+  };
+}
+
+function toFormPatch(body: Partial<FormWriteBody>): UpdateFormInput {
+  const { steps, endings, computed, logicTests, fields, ...rest } = body;
+  return {
+    ...rest,
+    ...(fields === undefined ? {} : { fields: fieldConditions(fields) }),
+    ...(steps === undefined ? {} : { steps: steps as FormStep[] }),
+    ...(endings === undefined ? {} : { endings: endings as FormEnding[] }),
+    ...(computed === undefined ? {} : { computed: computed as FormComputedValue[] }),
+    ...(logicTests === undefined ? {} : { logicTests: logicTests as FormLogicTestCase[] }),
+  };
+}
+
+/** Copies the wire field, typing the two condition members the grammar owns. */
+function fieldConditions(fields: FormWriteBody["fields"]): FormField[] {
+  return fields.map((field) => ({
+    key: field.key,
+    type: field.type,
+    label: field.label,
+    ...(field.required === undefined ? {} : { required: field.required }),
+    ...(field.helper === undefined ? {} : { helper: field.helper }),
+    ...(field.placeholder === undefined ? {} : { placeholder: field.placeholder }),
+    ...(field.options === undefined ? {} : { options: field.options }),
+    ...(field.constraints === undefined ? {} : { constraints: field.constraints }),
+    ...(field.consent === undefined ? {} : { consent: field.consent }),
+    ...(field.visibleIf === undefined ? {} : { visibleIf: field.visibleIf as FormConditionNode }),
+    ...(field.requiredIf === undefined
+      ? {}
+      : { requiredIf: field.requiredIf as FormConditionNode }),
+  }));
+}
+
 /**
  * Admin routes for forms and their submissions.
  *
@@ -134,7 +189,7 @@ export function createFormsRoutes(forms: FormsService, submissions: FormSubmissi
     const body = parseBody(formWriteSchema.safeParse(await c.req.json()), "form");
     const orgId = getOrgId(c);
     if (!orgId) return c.json({ error: "org required" }, 400);
-    return created(c, await forms.create(orgId, body));
+    return created(c, await forms.create(orgId, toFormInput(body)));
   });
 
   routes.get("/submissions/:submissionId", async (c) => {
@@ -170,7 +225,7 @@ export function createFormsRoutes(forms: FormsService, submissions: FormSubmissi
     const body = parseBody(formWriteSchema.partial().safeParse(await c.req.json()), "form");
     const orgId = getOrgId(c);
     if (!orgId) return c.json({ error: "org required" }, 400);
-    return ok(c, await forms.update(orgId, c.req.param("formId"), body));
+    return ok(c, await forms.update(orgId, c.req.param("formId"), toFormPatch(body)));
   });
 
   routes.post("/:formId/publish", async (c) => {

@@ -1,3 +1,4 @@
+import { submissionLogicSchema } from "@noname/contracts";
 import { and, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import { StorageError } from "../../../kernel/errors/domain-error";
@@ -5,6 +6,7 @@ import {
   isPostgresUniqueViolation,
   translatePostgresError,
 } from "../../../kernel/errors/postgres-errors";
+import { parseContract } from "../../../kernel/http/parsed-response";
 import type {
   FormSubmissionsRepository,
   NewSubmissionInput,
@@ -42,24 +44,15 @@ function toDTO(row: Row): SubmissionDTO {
 }
 
 /**
- * The derived record lives under `meta.logic` (see `ports.ts` for why it is not three columns). Reading it here —
- * one accessor, not a convention every caller re-implements — is what keeps the bag an implementation detail.
+ * The derived record lives under `meta.logic` (see `ports.ts` for why it is not three columns). Reading it through
+ * the contract — rather than coercing whatever is in the bag — is what keeps the column honest: a row whose record
+ * does not match `submissionLogicSchema` is a server bug, and answering with a half-coerced object would hide it.
+ * One accessor, so no caller re-implements the convention.
  */
 function readLogic(meta: Record<string, unknown> | null | undefined): SubmissionLogic | null {
   const raw = meta?.logic;
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
-  const record = raw as Record<string, unknown>;
-  const visible = Array.isArray(record.visible)
-    ? record.visible.filter((key): key is string => typeof key === "string")
-    : [];
-  const computed: Record<string, number> = {};
-  if (record.computed && typeof record.computed === "object" && !Array.isArray(record.computed)) {
-    for (const [key, value] of Object.entries(record.computed as Record<string, unknown>)) {
-      if (typeof value === "number" && Number.isFinite(value)) computed[key] = value;
-    }
-  }
-  const ending = typeof record.ending === "string" ? record.ending : null;
-  return { visible, computed, ending };
+  if (raw === undefined) return null;
+  return parseContract(submissionLogicSchema, raw, "form submission logic");
 }
 
 /**

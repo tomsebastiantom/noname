@@ -8,7 +8,7 @@ import {
   validateFormSubmission,
   visibleAnswers,
 } from "@noname/documents";
-import { NotFoundError, ValidationError } from "../../kernel/errors/domain-error";
+import { DomainError, NotFoundError, ValidationError } from "../../kernel/errors/domain-error";
 import { noteSwallowed } from "../../platform/swallowed";
 import { csvDocument, csvValue } from "../../platform/utils/csv";
 import { FormLogicError } from "./errors";
@@ -171,12 +171,31 @@ export function createFormSubmissionsService(deps: {
     async render(orgId, slug, locale) {
       const published = await forms.resolvePublished(orgId, slug);
       if (!published) throw new NotFoundError("Form", slug);
-      // Labels are resolved here, once: the renderer never has to know which locale it is serving.
+      // `published.definition` is the frozen contract of the published revision — the same revision `version` stamps
+      // and the same one `submit` validates against, so a draft edit cannot be shown to a respondent and then
+      // rejected by the pinned validation. Labels (fields, steps, endings, computed values) are resolved here, once:
+      // the renderer never has to know which locale it is serving.
       const definition: FormDefinition = {
         ...published.definition,
+        // `presentation` is the one part that may change without a version bump (RFC-FORM-001 §13.3), so it comes
+        // from the live row; everything a submission is validated against comes from the snapshot.
+        presentation: published.form.definition.presentation,
         fields: published.definition.fields.map((field) => ({
           ...field,
           label: resolveFieldLabel(field.label, locale),
+        })),
+        steps: published.definition.steps?.map((step) => ({
+          ...step,
+          title: resolveFieldLabel(step.title, locale),
+        })),
+        endings: published.definition.endings?.map((ending) => ({
+          ...ending,
+          title: resolveFieldLabel(ending.title, locale),
+          ...(ending.body === undefined ? {} : { body: resolveFieldLabel(ending.body, locale) }),
+        })),
+        computed: published.definition.computed?.map((entry) => ({
+          ...entry,
+          label: resolveFieldLabel(entry.label, locale),
         })),
         // The fixtures are authoring material (sample answers), never part of what a stranger's browser receives.
         logicTests: undefined,
@@ -370,31 +389,45 @@ export function createFormSubmissionsService(deps: {
       // Every row is exported against the contract it was validated against, not the form's current one: a field
       // added after a response must not relabel the earlier answers, and a removed one must not vanish from the
       // export (RFC-FORM-001 acceptance 8, RFC-FORM-002 acceptance 6).
+      //
+      // A missing snapshot is **refused**, not papered over with the current definition: a file whose older rows
+      // were silently labelled with a contract they were never validated against is worse than an error (the same
+      // rule the export cap follows).
       const definitions = new Map<number, FormDefinition>();
       for (const row of rows) {
         if (definitions.has(row.formVersion)) continue;
         const snapshot = await forms.resolveVersion(orgId, formId, row.formVersion);
-        definitions.set(row.formVersion, snapshot?.definition ?? form.definition);
+        if (!snapshot) {
+          throw new DomainError(
+            `submission ${row.id} was validated against form revision ${row.formVersion}, which has no frozen contract — the export would mislabel it`,
+            "FORM_VERSION_UNRESOLVED",
+            409,
+            { formId, revision: row.formVersion, submissionId: row.id },
+          );
+        }
+        definitions.set(row.formVersion, snapshot.definition);
       }
       const columnSet = exportColumns(form.definition, [...definitions.values()]);
 
+      // `form_version` is appended, not inserted: an export is a file other tools key on by position, so a new
+      // column may never shift the ones that already existed.
       const header = [
         "id",
         "created_at",
-        "form_version",
         "status",
         ...columnSet.fields.map((column) => column.label),
         "Ending",
         ...columnSet.computed.map((column) => `Computed: ${column.label}`),
+        "form_version",
       ];
       const body = rows.map((row) => [
         row.id,
         row.createdAt.toISOString(),
-        String(row.formVersion),
         row.status,
         ...columnSet.fields.map((column) => csvValue(row.data[column.key])),
         csvValue(row.logic?.ending ?? ""),
         ...columnSet.computed.map((column) => csvValue(row.logic?.computed[column.key])),
+        String(row.formVersion),
       ]);
       return {
         csv: csvDocument([header, ...body]),

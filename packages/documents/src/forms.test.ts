@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { resolveFieldLabel } from "./form-text";
 import {
   consentAnswers,
   defaultFormPresentation,
   type FormDefinition,
   fieldChecks,
   identifyingAnswer,
-  resolveFieldLabel,
   validateFormDefinition,
   validateFormSubmission,
   validatePublishableForm,

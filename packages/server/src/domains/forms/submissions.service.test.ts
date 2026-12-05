@@ -279,10 +279,10 @@ describe("form submissions service", () => {
     // A UTF-8 BOM so Excel decodes accents, and every cell quoted (RFC-REPORTS-001 §6).
     expect(csv.startsWith("\uFEFF")).toBe(true);
     const [header, first] = csv.replace(/^\uFEFF/, "").split("\r\n");
-    // The header now names the version each row was validated against and the outcome it reached, so an export is
-    // still readable after a form edit (RFC-FORM-002 acceptance 6).
+    // The header names the outcome a row reached, and `form_version` is **appended** — an export is a file other
+    // tools key on by position, so a new column may never shift the ones that already existed.
     expect(header).toBe(
-      '"id","created_at","form_version","status","Name","Email","Email me","Ending"',
+      '"id","created_at","status","Name","Email","Email me","Ending","form_version"',
     );
     expect(first).toContain('"Ada, ""the first"""');
     expect(first).toContain("granted");

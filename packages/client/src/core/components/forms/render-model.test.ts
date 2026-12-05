@@ -1,6 +1,6 @@
 import type { FormDefinition } from "@noname/documents";
 import { describe, expect, it } from "vitest";
-import { buildPages, fieldAnswers, pruneHiddenAnswers } from "./render-model";
+import { buildPages, fieldAnswers, pageIndexOf, pruneHiddenAnswers } from "./render-model";
 
 /**
  * The renderer's model (RFC-FORM-002 §5): pages follow the *evaluation*, not a second reading of the conditions, and
@@ -85,18 +85,36 @@ describe("pruneHiddenAnswers", () => {
     );
     expect(result.changed).toBe(true);
     expect(result.answers).toEqual({ name: "Ada", __hp: "" });
-  });
-
-  it("reports no change when every answer is still visible", () => {
-    const answers = { name: "Ada" };
-    const result = pruneHiddenAnswers(answers, ["name"], ["name", "startDate"]);
-    expect(result.changed).toBe(false);
-    expect(result.answers).toBe(answers);
+    // The second half is the invariant that a naive "always rewrite" would break: when nothing is hidden the state
+    // object is handed back untouched, so pruning cannot churn the store on every keystroke.
+    const untouched = { name: "Ada" };
+    const again = pruneHiddenAnswers(untouched, ["name"], ["name", "startDate"]);
+    expect(again.changed).toBe(false);
+    expect(again.answers).toBe(untouched);
   });
 });
 
 describe("fieldAnswers", () => {
   it("keeps only the field answers, never the transport keys", () => {
     expect(fieldAnswers({ name: "Ada", __hp: "x" }, ["name"])).toEqual({ name: "Ada" });
+  });
+});
+
+describe("pageIndexOf", () => {
+  const pages = buildPages(stepped, {
+    visible: ["interest", "name", "topic", "notes"],
+    visibleSteps: [0, 1, 2],
+  });
+
+  it("finds the page an error must be shown on", () => {
+    // Submit validates every page; the renderer shows one. This is what moves the visitor to the failing step
+    // instead of leaving them looking at a form that did nothing.
+    expect(pageIndexOf(pages, "name")).toBe(0);
+    expect(pageIndexOf(pages, "topic")).toBe(1);
+    expect(pageIndexOf(pages, "notes")).toBe(2);
+  });
+
+  it("returns -1 for a field on no page, so the caller does not navigate to nowhere", () => {
+    expect(pageIndexOf(pages, "not-a-field")).toBe(-1);
   });
 });

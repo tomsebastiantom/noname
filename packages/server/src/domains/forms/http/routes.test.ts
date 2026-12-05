@@ -157,6 +157,52 @@ describe("forms admin routes", () => {
     expect(await res.text()).toContain("id,created_at");
   });
 
+  it("carries the logic sections through without stripping or asserting them at the wire", async () => {
+    // The wire schema bounds their count (`z.unknown()`); the grammar is validated by the service. The failure this
+    // pins is a `z.object` field quietly dropping `visibleIf`/`steps`, which loses an operator's logic on save.
+    const body = {
+      title: "Branching",
+      fields: [
+        { key: "email", type: "email", label: "Email" },
+        {
+          key: "amount",
+          type: "number",
+          label: "Amount",
+          visibleIf: { all: [{ field: "email", operator: "exists" }] },
+        },
+      ],
+      steps: [{ key: "one", title: "One", fields: ["email", "amount"] }],
+      endings: [{ key: "thanks", title: "Thanks", default: true }],
+      computed: [
+        { key: "deposit", label: "Deposit", expression: { mul: [{ field: "amount" }, 0.25] } },
+      ],
+      logicTests: [],
+      settings: { hiddenFieldPolicy: "drop" },
+    };
+    const res = await harness.app.request(`/${FORM_ID}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    expect(res.status).toBe(200);
+    expect(harness.forms.update).toHaveBeenCalledWith(
+      "org-1",
+      FORM_ID,
+      expect.objectContaining({
+        steps: [expect.objectContaining({ key: "one" })],
+        endings: [expect.objectContaining({ key: "thanks" })],
+        computed: [expect.objectContaining({ key: "deposit" })],
+        settings: expect.objectContaining({ hiddenFieldPolicy: "drop" }),
+        fields: expect.arrayContaining([
+          expect.objectContaining({
+            key: "amount",
+            visibleIf: { all: [{ field: "email", operator: "exists" }] },
+          }),
+        ]),
+      }),
+    );
+  });
+
   it("refuses a truncated export instead of shipping a partial file", async () => {
     harness.submissions.exportCsv.mockResolvedValueOnce({
       csv: "",
