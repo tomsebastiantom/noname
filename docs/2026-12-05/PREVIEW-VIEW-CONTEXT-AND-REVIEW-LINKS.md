@@ -118,10 +118,14 @@ probed by the staging script).
 On approve, the server hashes the snapshot's preview rows (identity, version and payload; keys sorted, ids
 and timestamps excluded). A republish of the same changeset replaces rows, so the hash changes and the next
 read reports `stale: true` instead of an approval that no longer describes what is published. This is
-PREVIEW-LINK-OPTIONS §7's "the detail that decides whether this is real". The **promote guard** (refusing
-promotion of a stale approval without an acknowledgement) belongs to the documents promote route, which is
-outside this lane's paths; it is a wiring request with the exact call in the handoff, and the preview
-domain already exposes the verdict (`GET /api/preview/share/:token/status` → `stale`).
+REVIEW-LINK-OPTIONS §7's "the detail that decides whether this is real".
+
+The verdict is exposed twice: `GET /api/preview/share/:token/status` for the link, and
+`reviewShareService.approvalForSnapshot(orgId, snapshotId)` for the **promote guard** — the newest
+non-revoked decision that governs a changeset, with `stale` already computed. The guard itself (refusing
+promotion of a stale approval without an acknowledgement) lives in
+`domains/documents/http/routes/snapshots.ts`, which is outside this lane's paths: it is a three-line wiring
+request in the handoff, not a missing decision.
 
 ## 4. Wiring requests (the integrator applies)
 
@@ -137,10 +141,23 @@ domain already exposes the verdict (`GET /api/preview/share/:token/status` → `
    props (`@noname/catalog/editor-components`). Proposed keys if the integrator wants them i18n-able:
    `previewLocaleLabel`, `previewAudienceLabel`, `previewRevisionLabel`, `previewOpenLabel`,
    `previewShareLabel`, `previewExitLabel`, `previewShareCopiedLabel`, `previewAudienceLockedHint`.
+4. `packages/server/src/domains/documents/http/routes/snapshots.ts` (promote, ~line 84) — ask the preview
+   domain for the verdict and refuse a stale approval without an acknowledgement:
+
+   ```ts
+   // injection: the composition root passes `preview: { approvalForSnapshot }` into the documents routes
+   const approval = await preview.approvalForSnapshot(actor.orgId, snapshot.id);
+   if (approval?.stale && body?.acknowledgeStaleApproval !== true) {
+     return c.json({ error: "The approval for this changeset is stale", code: "CONFLICT" }, 409);
+   }
+   ```
+
+   The verdict and its tests exist in this lane; only the refusal is the documents route's decision.
 
 ## 5. What this does not do (named, not smuggled)
 
-- Promote refuses a stale approval — needs the documents promote route (D-5 above).
+- The promote route does **not** refuse a stale approval yet — the verdict it needs is
+  `approvalForSnapshot` (§4 item 4); the refusal is the documents lane's change.
 - The reviewer's decision does not notify the agency — notifications composition is not in this lane.
 - No share list UI; a share is shown when created and its status can be refreshed. A durable list is
   `GET /api/documents` by type, a small follow-up once the row type is wired.

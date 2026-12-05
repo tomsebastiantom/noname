@@ -7,21 +7,20 @@ import type { PreviewShareStore } from "./shares";
  *
  * The preview share is a document row (see `shares.ts` for why), so the whole feature — creation, lookup,
  * approval, revocation — is exercised against the port it actually uses instead of a mock with expectations.
+ * One `rows` array, like the real table: a test seeds the preview rows a snapshot fingerprint reads and the
+ * share rows the service writes into the same collection, which is what catches a query that forgets its
+ * `type` or `environment` filter.
+ *
  * It is a test helper, not a fake production path: nothing here is exported from the domain's index.
  */
-export type MemoryDocumentStore = PreviewShareStore & {
-  rows: DocumentDTO[];
-  previewRows: DocumentDTO[];
-};
+export type MemoryDocumentStore = PreviewShareStore & { rows: DocumentDTO[] };
 
 export function createMemoryDocumentStore(seed: DocumentDTO[] = []): MemoryDocumentStore {
   const rows: DocumentDTO[] = [...seed];
-  const previewRows: DocumentDTO[] = [];
   let sequence = 0;
 
   return {
     rows,
-    previewRows,
     async createDocument(input: CreateDocumentInput): Promise<DocumentDTO> {
       sequence += 1;
       const row: DocumentDTO = {
@@ -73,11 +72,18 @@ export function createMemoryDocumentStore(seed: DocumentDTO[] = []): MemoryDocum
     },
     async listDocuments(
       orgId: string,
-      filters: { environment?: string; status?: string; limit?: number; offset?: number } = {},
+      filters: {
+        type?: string;
+        environment?: string;
+        status?: string;
+        limit?: number;
+        offset?: number;
+      } = {},
     ): Promise<DocumentDTO[]> {
-      const matching = previewRows.filter(
+      const matching = rows.filter(
         (row) =>
           row.orgId === orgId &&
+          (!filters.type || row.type === filters.type) &&
           (!filters.environment || row.environment === filters.environment) &&
           (!filters.status || row.status === filters.status),
       );

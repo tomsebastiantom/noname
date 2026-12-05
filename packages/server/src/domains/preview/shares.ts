@@ -208,17 +208,20 @@ export function createReviewShareService(
     return { kind: "ok", row, record };
   }
 
+  async function statusForRow(
+    row: DocumentDTO,
+    record: ReviewShareRecord,
+  ): Promise<ReviewShareStatus> {
+    const base = toStatus(record, row.key, now());
+    if (record.decision !== "approved" || !record.approvalFingerprint) return base;
+    const fingerprint = await snapshotFingerprint(store, row.orgId, record.snapshotId);
+    return { ...base, stale: fingerprint !== record.approvalFingerprint };
+  }
+
   async function status(token: string): Promise<ReviewShareStatus | null> {
     const loaded = await load(token);
     if (loaded.kind !== "ok") return null;
-    const base = toStatus(loaded.record, loaded.row.key, now());
-    if (loaded.record.decision !== "approved" || !loaded.record.approvalFingerprint) return base;
-    const fingerprint = await snapshotFingerprint(
-      store,
-      loaded.row.orgId,
-      loaded.record.snapshotId,
-    );
-    return { ...base, stale: fingerprint !== loaded.record.approvalFingerprint };
+    return statusForRow(loaded.row, loaded.record);
   }
 
   return {
@@ -308,21 +311,44 @@ export function createReviewShareService(
         next as unknown as Record<string, unknown>,
       );
       const record = isRecord(updated.data) ? updated.data : next;
-      const base = toStatus(record, loaded.row.key, now());
-      return {
-        kind: "ok",
-        status: {
-          ...base,
-          stale:
-            decision === "approved" &&
-            approvalFingerprint !== null &&
-            (await snapshotFingerprint(store, loaded.row.orgId, loaded.record.snapshotId)) !==
-              approvalFingerprint,
-        },
-      };
+      return { kind: "ok", status: await statusForRow(loaded.row, record) };
     },
 
     status,
+
+    /**
+     * The approval that governs one changeset, for the promote guard.
+     *
+     * PREVIEW-IMPLEMENTATION-PLAN P3: promoting a snapshot whose approval went stale needs an explicit
+     * acknowledgement. That decision belongs to the promote route (`domains/documents/http/routes/snapshots.ts`),
+     * which is outside this lane, but the *verdict* is this domain's: a caller asks "is the approval for this
+     * changeset still true" and gets an answer, instead of re-deriving the fingerprint.
+     *
+     * Returns the newest non-revoked share that recorded a decision for the snapshot, or null.
+     */
+    async approvalForSnapshot(
+      orgId: string,
+      snapshotId: string,
+    ): Promise<ReviewShareStatus | null> {
+      const rows = await store.listDocuments(orgId, {
+        type: REVIEW_SHARE_DOCUMENT_TYPE,
+        limit: FINGERPRINT_PAGE_SIZE,
+      });
+      const candidates = rows
+        .filter((row) => isRecord(row.data))
+        .map((row) => ({ row, record: row.data as unknown as ReviewShareRecord }))
+        .filter(
+          (candidate) =>
+            candidate.record.snapshotId === snapshotId &&
+            candidate.record.revokedAt === null &&
+            candidate.record.decision !== null,
+        )
+        .sort(
+          (a, b) => Date.parse(b.record.decidedAt ?? "") - Date.parse(a.record.decidedAt ?? ""),
+        );
+      const newest = candidates[0];
+      return newest ? statusForRow(newest.row, newest.record) : null;
+    },
 
     /** Revocation is one update; the next read of the link 404s. The link itself cannot be un-revoked. */
     async revoke(token: string): Promise<boolean> {

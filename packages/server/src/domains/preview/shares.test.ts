@@ -10,7 +10,7 @@ import { createMemoryDocumentStore, previewDocumentRow } from "./test-store";
 /**
  * D2: the review share is a row, not a signed URL.
  *
- * Fails on `675702f1`: the commit has no share type, no approval state and no fingerprint — `shares.ts`
+ * Fails on `675702f1`: the commit has no share type, no approval state and no fingerprint â€” `shares.ts`
  * did not exist. These cases are the P3 acceptance list: revocation is immediate, expiry is distinguishable
  * from a bad signature, and a republish makes an approval stale instead of silently keeping it.
  */
@@ -19,6 +19,11 @@ const SNAPSHOT = "7f9ecf82-e3be-4fca-a3e7-4ccae491a530";
 const ORG = "org-1";
 const NOW = Date.parse("2026-12-05T12:00:00.000Z");
 
+/** The share rows among the seeded preview rows — the table holds both, so a test must say which it means. */
+function shareRows(store: ReturnType<typeof createMemoryDocumentStore>) {
+  return store.rows.filter((row) => row.type === REVIEW_SHARE_DOCUMENT_TYPE);
+}
+
 describe("review share service", () => {
   afterEach(() => {
     delete process.env.PREVIEW_SESSION_SECRET;
@@ -26,7 +31,7 @@ describe("review share service", () => {
 
   function setup() {
     const store = createMemoryDocumentStore();
-    store.previewRows.push(previewDocumentRow());
+    store.rows.push(previewDocumentRow());
     const service = createReviewShareService(store, { now: () => NOW });
     const create = (overrides: { expiresInDays?: number; path?: string } = {}) =>
       service.create({
@@ -46,14 +51,14 @@ describe("review share service", () => {
     const created = await create();
     expect(created.shareId).toMatch(/^[A-Za-z0-9_-]{20,}$/);
     expect(created.path).toBe("/");
-    expect(store.rows).toHaveLength(1);
-    expect(store.rows[0]).toMatchObject({
+    expect(shareRows(store)).toHaveLength(1);
+    expect(shareRows(store)[0]).toMatchObject({
       orgId: ORG,
       type: REVIEW_SHARE_DOCUMENT_TYPE,
       key: created.shareId,
       status: "draft",
     });
-    expect(store.rows[0]?.data).toMatchObject({
+    expect(shareRows(store)[0]?.data).toMatchObject({
       snapshotId: SNAPSHOT,
       audienceKey: "vip",
       locale: "fr",
@@ -81,7 +86,7 @@ describe("review share service", () => {
     expect(result.kind).toBe("ok");
     if (result.kind !== "ok") throw new Error("unreachable");
     expect(result.status).toMatchObject({ state: "approved", stale: false, decision: "approved" });
-    expect(store.rows[0]?.data.approvalFingerprint).toBe(
+    expect(shareRows(store)[0]?.data.approvalFingerprint).toBe(
       await snapshotFingerprint(store, ORG, SNAPSHOT),
     );
   });
@@ -92,7 +97,7 @@ describe("review share service", () => {
     await service.decide(created.token, "approved");
     expect((await service.status(created.token))?.stale).toBe(false);
     // A republish replaces the changeset's preview rows; the hash of the set changes with them.
-    store.previewRows.push(
+    store.rows.push(
       previewDocumentRow({
         id: "preview-2",
         type: "content",
@@ -101,6 +106,30 @@ describe("review share service", () => {
       }),
     );
     expect(await service.status(created.token)).toMatchObject({ state: "approved", stale: true });
+  });
+
+  it("exposes the snapshot's approval verdict for the promote guard", async () => {
+    const { service, create } = setup();
+    expect(await service.approvalForSnapshot(ORG, SNAPSHOT)).toBeNull();
+
+    const created = await create();
+    await service.decide(created.token, "changes_requested");
+    expect(await service.approvalForSnapshot(ORG, SNAPSHOT)).toMatchObject({
+      state: "changes_requested",
+    });
+
+    await service.decide(created.token, "approved");
+    expect(await service.approvalForSnapshot(ORG, SNAPSHOT)).toMatchObject({
+      state: "approved",
+      stale: false,
+    });
+
+    // A different changeset has no approval; a revoked link's decision no longer governs anything.
+    expect(
+      await service.approvalForSnapshot(ORG, "11111111-1111-4111-8111-111111111111"),
+    ).toBeNull();
+    await service.revoke(created.token);
+    expect(await service.approvalForSnapshot(ORG, SNAPSHOT)).toBeNull();
   });
 
   it("answers 410 for an expired link and 404 for a revoked one", async () => {

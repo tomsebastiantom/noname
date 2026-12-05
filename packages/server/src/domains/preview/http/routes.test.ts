@@ -5,6 +5,7 @@ const { requireActorMock } = vi.hoisted(() => ({ requireActorMock: vi.fn() }));
 
 vi.mock("../../../kernel/auth/http/guards", () => ({ requireHumanPermission: requireActorMock }));
 
+import { REVIEW_SHARE_DOCUMENT_TYPE } from "../shares";
 import { createMemoryDocumentStore, previewDocumentRow } from "../test-store";
 import { signPreviewSession, verifyPreviewSession } from "../token";
 import { createPreviewRoutes, type PreviewRouteDeps, readPreviewSession } from "./routes";
@@ -32,7 +33,7 @@ function denyActor() {
 
 function shareStore() {
   const store = createMemoryDocumentStore();
-  store.previewRows.push(previewDocumentRow());
+  store.rows.push(previewDocumentRow());
   return store;
 }
 
@@ -271,7 +272,9 @@ describe("review share routes (D2)", () => {
     });
     expect(response.status).toBe(303);
     expect(response.headers.get("location")).toBe(body.data.path);
-    expect(store.rows[0]?.data).toMatchObject({ decision: "approved" });
+    expect(store.rows.find((row) => row.type === REVIEW_SHARE_DOCUMENT_TYPE)?.data).toMatchObject({
+      decision: "approved",
+    });
 
     const page = await app.request(body.data.path);
     expect(await page.text()).toContain("Approved");
@@ -295,7 +298,7 @@ describe("review share routes (D2)", () => {
     const app = api({ shareStore: store, now: () => Date.parse("2026-12-05T12:00:00Z") });
     const body = (await (await createShare(app)).json()) as { data: { path: string } };
     // Revoke through the row (the service is the only writer; there is no public revoke route).
-    const row = store.rows[0];
+    const row = store.rows.find((candidate) => candidate.type === REVIEW_SHARE_DOCUMENT_TYPE);
     if (!row) throw new Error("share row missing");
     row.data = { ...row.data, revokedAt: "2026-12-05T12:05:00.000Z" };
     const revoked = await app.request(body.data.path);
