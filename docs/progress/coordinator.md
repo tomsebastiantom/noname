@@ -48,8 +48,11 @@
 
 - **L13 `forms-distribution`** (`lane/L13`): B3 — iframe/QR/popup entry points over the published form contract,
   named export presets, and `partial` as a real lifecycle status.
-- **L14 `ai-form-authoring`** (`lane/L14`): B4 — a `generateForm` target validated by the publish gate, one bounded
-  retry, field-level patch output, never live state.
+- **L14 returned** (`7450869d`, 52 tests): `generateForm` as the fourth AI target through one registry/dispatcher,
+  validated by the **same** publish validator pair + the contract schema as a gate; one bounded retry, semantic
+  field-level patch for regeneration, injection/unvalidatable/provider errors as named 422/503, and the result is a
+  `draft` proposal with no id/slug/write. Mount handoff: +2 lines, +1 mount (ratchet 951/16). **Standards + Spec/DDD
+  review running.**
 - **L15 returned** (`78579ff1`, code `ab543cf5`, 248 tests): one automerge layout protocol in a new
   `@noname/collab` package (both copies deleted; client → collab ← server; dependency-free `spec-equal` subpath),
   one ZITADEL service-account token implementation in `@noname/auth/service-account` (three copies deleted; node-only
