@@ -53,8 +53,10 @@
   **Spec/DDD found a P0 and several P1s — B2 is NOT deliverable:** uploaded bytes have no deletion path (the
   retention promise is false); the digest is signed but never verified; no 2 GB quota; the settlement subscriber
   names a non-event; no checkout adapter; the partial notice is never rendered; the spam response leaks its status;
-  captcha publishes a form that rejects every submit; and the renderer has no file/payment field. **Big fix round in
-  flight; ledger must say B2 PARTIAL.**
+  captcha publishes a form that rejects every submit; and the renderer has no file/payment field. **Standards adds:**
+  a retried submit can un-pay a paid row, the presigned PUT can rewrite bytes after finalize, confirm/opt-out
+  hard-code the `email` key, `consent_granted` is emitted before confirmation, and the documents-test evidence claim
+  is false. **Big fix round in flight; ledger must say B2 PARTIAL.**
 - **L6 returned** (`42c177c1`, 173 scoped tests): preview is now a **view context** in the signed cookie (locale /
   audience / revision + snapshot) with one precedence rule, per-request `tenant:manage`, live dropping the
   snapshot, legacy cookies honoured; share + approval is a durable `review_share` document row, a signed
