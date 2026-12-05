@@ -148,16 +148,33 @@ export function createAgentRegistryService(deps: {
           throw new ValidationError("agentType", `unknown agent type: ${input.agentType}`);
         }
       }
+      const catalogue = input.agentType ? agentCatalogueEntry(input.agentType) : null;
+      const requestedTools = input.allowedTools;
+      if (catalogue && requestedTools && requestedTools.length > 0) {
+        // Round-2 review P1-2: a registration outside the catalogue used to be stored and then intersect to an
+        // empty list (which the executor read as "all tools"). Reject it instead of storing a contradictory agent.
+        const outside = requestedTools.filter((tool) => !catalogue.tools.includes(tool));
+        if (outside.length > 0) {
+          throw new ValidationError(
+            "allowedTools",
+            `${outside.join(", ")} ${outside.length === 1 ? "is" : "are"} outside the ${catalogue.type} catalogue`,
+          );
+        }
+      }
+      // A typed agent with no explicit list gets its catalogue's tools — never the global orchestrate default.
+      const allowedTools =
+        catalogue && (!requestedTools || requestedTools.length === 0)
+          ? [...catalogue.tools]
+          : requestedTools && requestedTools.length > 0
+            ? requestedTools
+            : [...ORCHESTRATE_TOOL_IDS];
 
       const agent = await deps.storage.create({
         orgId,
         slug: input.slug,
         label: input.label ?? input.slug,
         ownerUserId: creator.userId,
-        allowedTools:
-          input.allowedTools && input.allowedTools.length > 0
-            ? input.allowedTools
-            : [...ORCHESTRATE_TOOL_IDS],
+        allowedTools,
         agentType: input.agentType ?? null,
       });
 

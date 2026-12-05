@@ -48,6 +48,10 @@ describe("generateMachineDraft", () => {
       }),
     );
     expect(result).toMatchObject({ draftId: "draft-1", kind: "machine", status: "draft" });
+    // The artifact names the draft, never a document: apply is what produces the machine.
+    const artifact = artifacts.push.mock.calls.at(-1)?.[0] as Record<string, unknown>;
+    expect(artifact).toMatchObject({ kind: "machine", draftId: "draft-1" });
+    expect(artifact).not.toHaveProperty("documentId");
   });
 
   it("refuses instead of writing live when no sink is wired", async () => {

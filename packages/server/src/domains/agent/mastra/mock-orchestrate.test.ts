@@ -110,6 +110,11 @@ describe("runMockOrchestrate", () => {
     // The proposal is the product of the run: a layout and a machine, both as drafts.
     expect(onDraft).toHaveBeenCalledWith(expect.objectContaining({ kind: "layout" }));
     expect(onDraft).toHaveBeenCalledWith(expect.objectContaining({ kind: "machine" }));
+    // Round-2 review: an artifact carries `draftId` and no `documentId` until apply produces one.
+    for (const artifact of output!.artifacts) {
+      expect(artifact.draftId).toMatch(/^draft-/);
+      expect(artifact).not.toHaveProperty("documentId");
+    }
     // On the parent this mock called layout.create directly; that is the live write F1 removes.
     expect(deps.layout.create).not.toHaveBeenCalled();
     expect(deps.machines.define).not.toHaveBeenCalled();

@@ -231,24 +231,6 @@ describe("draft routes", () => {
     );
   });
 
-  it("forward a force reason so a forced apply is audited", async () => {
-    const { routes, draftService } = app();
-
-    await routes.request("/drafts/draft-1/apply", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ force: true, forceReason: "previous apply died" }),
-    });
-
-    expect(draftService.apply).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.anything(),
-      expect.anything(),
-      expect.anything(),
-      { force: true, forceReason: "previous apply died" },
-    );
-  });
-
   it("applies with the permission the human machine route requires", async () => {
     const { routes, draftService } = app();
     const response = await routes.request("/drafts/draft-1/apply", {

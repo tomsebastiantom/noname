@@ -15,6 +15,8 @@ const agentStepRecordSchema = z.object({
 const agentArtifactSchema = z.object({
   kind: z.enum(["layout", "content", "insight", "machine"]),
   documentId: z.string().optional(),
+  /** The proposal an artifact came from; set until apply produces a document (F1 review round). */
+  draftId: z.string().optional(),
   label: z.string().min(1),
   revertSpec: z.record(z.string(), z.unknown()).optional(),
   liveEditorPatch: z.boolean().optional(),

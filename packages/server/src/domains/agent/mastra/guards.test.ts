@@ -44,6 +44,14 @@ describe("resolveActiveTools", () => {
     ]);
   });
 
+  it("treats an empty allowlist as no tools, not as 'use the default set'", () => {
+    // Round-2 review P1-2: `allowedTools?.length ? … : all` collapsed a catalogue ceiling of "nothing" into every
+    // default tool. `null` still means "not constrained".
+    expect(resolveActiveTools([])).toEqual([]);
+    expect(resolveActiveTools([])).not.toContain("readAnalytics");
+    expect(resolveActiveTools(null)).toHaveLength(3);
+  });
+
   it("ignores unknown tool names", () => {
     expect(resolveActiveTools(["readAnalytics", "unknownTool"])).toEqual(["readAnalytics"]);
   });

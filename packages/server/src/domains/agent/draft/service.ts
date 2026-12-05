@@ -488,8 +488,11 @@ export function createAgentDraftService(deps: AgentDraftServiceDeps): AgentDraft
         );
         return saved;
       } catch (err) {
-        // Only this caller's claim goes back; a forced reclaim by another attempt is untouched.
-        await deps.storage.releaseDraftApply(orgId, id, claimId).catch(() => undefined);
+        // Only this caller's claim goes back; a forced reclaim by another attempt is untouched. A failed release
+        // is recorded, never silently discarded (SRV-C-05 / error-taxonomy).
+        await deps.storage
+          .releaseDraftApply(orgId, id, claimId)
+          .catch((cause) => noteSwallowed("agent.draft#release-claim", cause));
         throw err;
       }
     },
