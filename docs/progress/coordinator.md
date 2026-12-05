@@ -48,7 +48,9 @@
   `createAgentDomain`. **Spec/DDD found 5 P1s:** force can steal an in-flight apply claim (two live writes); draft
   transitions are read-check-write, not CAS; the F1 walk cannot pass (a parked run is marked `failed` and resume never
   enqueues — pre-existing but on the walked path); the catalogue tool allowlist is inert (`nango_trigger` reachable
-  unapproved); and four apply kinds are 503 until the wiring. **Fix round in flight.**
+  unapproved); and four apply kinds are 503 until the wiring. **Standards adds:** the worker's `killSwitch`/`drafts`
+  deps are optional by type (fail-open by construction), the draft read gate is kind-blind, the approve route has no
+  contract descriptor, and draft evidence hardcodes `actorType:"user"`. **Fix round in flight.**
 - **L7 returned** (`4931769c`, 156 tests): workflow admin surface — list/detail, step-list builder derived from the
   server's `GET /capabilities` JSON Schema, inline verdict from `POST /validate` (tagged to the draft revision),
   audience picker with the runner's switch scope, template preview of the `notify()` input, and run history with
