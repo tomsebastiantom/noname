@@ -40,12 +40,16 @@ expects the domain type, so a drift is a type error, not a silent coercion.
 
 **Counts are derived, never supplied.** `DiffSummary.counts` is computed from `samples` by a zod transform on parse
 and recomputed again by `normalizeDiffSummary` before storage. A producer cannot state a total that its
-evidence does not imply — the same rule the verdict follows.
+evidence does not imply — the same rule the verdict follows. Every array/string/detail field is bounded; an
+envelope that could only be hand-edited or produced by a runaway runner is refused, not stored.
+
+**`expected` is not `identical`.** An expected sample passes only with a non-empty allowlist version, a future
+`allowlistExpiresAt`, and at least one recorded difference. A missing or expired allowlist folds `unverified`.
 
 ## 3. Deriving the verdict (fail closed)
 
-One row per reported family, folded through the existing worst-wins gate verdict (E1). Three rules make "absent"
-and "unknown" safe:
+One row per reported family, folded through the existing worst-wins gate verdict (E1). Four rules make "absent" and
+"unknown" safe:
 
 1. **A family that was not reported produces no outcome.** The plan's own `unverified`/`skipped` stands. Supplying
    nothing is never evidence of health.
@@ -53,11 +57,17 @@ and "unknown" safe:
    (`RELEASE_GATES[*].checks`) is `unverified`. A runner cannot pass a gate by reporting a convenient subset.
 3. **Unknown evidence may never help, and may always hurt.** A check id the gate does not declare is `unverified`
    when it passes, and a `fail` when it fails. A duplicate check id is ambiguous and therefore `unverified`, unless
-   one of the duplicates failed — then it blocks. A diff that names another candidate/control/checks version is
-   `unverified`, because it answers a question about a different release.
+   one of the duplicates failed — then it blocks. A diff that names another candidate/control/checks version, or
+   compares a release with itself, is `unverified`, because it answers a question about a different release.
+4. **A must-verify boundary is never acknowledgeable (RFC §5 rule 3).** The `migration` and `contracts` gates are
+   `mustVerify`. When required and detection did not prove them unchanged, an `unverified`/`skipped` result is
+   rewritten to `fail` with the checks that should have run. A destructive migration set is additionally hard-blocked
+   at every promotion path by `assertMigrationsPromotable`.
 
-`regression` → `fail`; `unverifiable` or an empty sample set → `unverified`; `identical`/`expected` → `pass`.
-Contract/data/conformance: any `fail` → `fail`, any `unverified` → `unverified`, all declared pass → `pass`.
+`regression` → `fail`; `unverifiable` or an empty sample set → `unverified`; `identical`/allowlisted `expected` →
+`pass` only when at least **24** samples were taken (RFC §13 Q1: 3 tenants × top 4 routes × 2 widths). A
+regression decides before coverage, so an incomplete sample can never mask a real failure. Contract/data/
+conformance: any `fail` → `fail`, any `unverified` → `unverified`, all declared pass → `pass`.
 
 The resulting gate outcomes enter the **same fold as any other result**, so a regression blocks, a skip can never be
 upgraded by a posted pass, and a failure reported for a gate the plan skipped still blocks (§5 rule 1).
@@ -72,41 +82,50 @@ upgraded by a posted pass, and a failure reported for a gate the plan skipped st
   "controlReleaseId": "<baseline release>",
   "dryRun": false,
   "diff": { "controlReleaseId": "...", "candidateReleaseId": "...", "checksVersion": "...",
-            "allowlistVersion": null, "samples": [ ... ] },
+            "allowlistVersion": null, "allowlistExpiresAt": null, "samples": [ ... ] },
   "contracts": [ ... ], "data": [ ... ], "environment": [ ... ]
 }
 ```
 
 The body carries **observations, never a verdict** (§5 rule 4). The server detects changes (E1), skips the gates
 with a skip key, folds only the reported families against the gates that must run, derives the decision, and records
-one `platform.release.gate` Evidence row unless `dryRun`. A family left out stays unverified.
+one `platform.release.gate` Evidence row unless `dryRun`. A family left out stays unverified. A diff whose identity
+disagrees with the release/control is a **400 before anything is written**; a self-comparison is a 409.
 
 The domain also exposes a runner seam (`DifferentialExecutor`). When the composition root supplies one and the
 request brings no evidence, the runner is invoked with **exactly the gates that have no skip key** — changed,
 unknown, or a never-skippable precondition — plus the plan's skips so it can record reuse. A skipped gate is never
 sent to a runner. The gate itself runs no browser, migration or cluster probe (RFC §5 rule 5: "the gate is not the
-checks").
+checks"). A runner's output is validated through the same structural reader **before** folding or storing, so a
+buggy runner cannot append a row the reader would refuse.
 
 `GET /api/releases/:id/differential` reads the latest decision with its evidence. It is the same record
 `GET /api/releases/:id/gate` reads: **one store, one record per decision** (§8), not a differential table.
 
 ## 5. Persistence and the promotion refusal
 
-The evidence travels in the decision's own `platform.release.gate` row (`data.differential`), so retention,
-correlation and the evidence kernel do not need a second stream. The read path re-derives the decision from the
-stored gates and then checks that the stored evidence supports it: a stored `pass` whose own diff counts a
-regression, or evidence naming another release, is refused with `ContractError` rather than echoed.
+The evidence travels in the decision's own `platform.release.gate` row (`data.differential`, plus §8's
+`diffSummary` and `sample`), so retention, correlation and the evidence kernel do not need a second stream. The
+writer validates the composed row through the reader **before** `appendRecord`: Evidence is append-only, so a row
+the reader refuses would poison every later read and promotion of that release. The read path re-derives the
+decision from the stored gates and then checks that the stored evidence supports it, symmetrically: a stored
+`pass` whose own diff counts a regression, or a row that says `pass` for a family whose evidence is not passing,
+is refused with `ContractError`. Stored gate checks (not the live catalogue) and the record's own timestamp are
+used, so a later catalogue edit or an allowlist that has since expired does not reinterpret history.
 
-Promotion paths — tenant pointer, channel ring, and the server selector — consult the recorded decisions through
-`createPromotionGate` before writing anything (and before the approval row, so a blocked move leaves no "approved"
-evidence behind it):
+Promotion paths — tenant pointer (including channel assignment), channel ring, and the server selector — consult
+the recorded decisions through `createPromotionGate` before writing anything (and before the approval row, so a
+blocked move leaves no "approved" evidence behind it):
 
 - a newer `pass` supersedes older decisions;
-- any newer `block` refuses the promotion, with `details.failingCheckIds` naming what failed;
-- a newer `unverified` does **not** clear an older block: only a pass is evidence of a better state, which is what
-  stops a re-run with nothing verified from laundering a known regression;
-- a release with **no** decision is not refused (`missing` is a separate policy; the RFC allows `unverified`
-  promotion only with a recorded acknowledgement, which is not implemented here).
+- any newer `block` refuses the promotion, with `details.blockedBy` / `details.failingCheckIds`;
+- a newer `unverified` does **not** clear an older block: only a pass is evidence of a better state;
+- only `unverified` decisions newer than the last pass need a **recorded acknowledgement** of that exact decision
+  (`POST /:id/gate/acknowledge`; a block is never acknowledgeable, a pass needs none);
+- a **platform release with no decision** is refused (`missing` is not `pass`); a tenant release with no decision is
+  not (E1's platform route never records one for it);
+- the scan is bounded, and **exhaustion without a pass fails closed**: a flood of unverified decisions cannot push
+  a block out of the window and launder it. Same-instant decisions are ordered by id, so the rule is deterministic.
 - preview and rollback are never gated: a blocked candidate must remain rehearsable and a bad switch must remain
   reversible.
 
@@ -119,20 +138,33 @@ evidence behind it):
 | Declared catalogue checks are the denominator; unknown check ids are unverified when passing and fail when failing | trust whatever the runner reports; ignore unknown ids | "report fewer checks" must not be a way to pass. Ignoring an unknown failure would launder a real observation into green. Precedent: **OPA default-deny**, **Kubernetes admission** (unrecognised input cannot widen the result). | accept unknown ids as extra signal only |
 | Counts derived on parse and on write | require counts; trust counts; drop counts | A summary whose totals disagree with its samples is a lie regardless of intent; deriving makes it unrepresentable on both boundaries. | require the producer to compute them |
 | Promotion reads decision history: newer pass clears, newer block blocks, unverified does not clear | latest decision only; any historical block blocks forever | latest-only lets an empty gate re-run clear a regression (fail-open). Any-historical-block would make a fixed release unpromotable without deleting evidence. Precedent: **GitHub required status checks** are evaluated on the latest commit, while a failed required check keeps blocking until a newer run passes. | use `latest` only |
+| A bounded promotion window **fails closed on exhaustion**, and same-instant decisions are ordered by id | trust "no pass/block in the window" as clear; page indefinitely | a flood of unverified decisions could otherwise evict a block (the P1 review's fail-open). An unbounded scan is a denial-of-service surface; `recordedAt`-only ordering is not deterministic. Precedent: GitHub evaluates the latest commit's check suite, and a missing required status blocks rather than passing. | revert to `latest` only |
+| Must-verify gates (`migration`, `contracts`) rewrite unverified/skipped to `fail` (RFC §5 rule 3) | treat them like any gate and require an acknowledgement; leave the rule to the caller | the RFC says those boundaries "must be verified"; an acknowledgement would make a contract/migration gap signable. Precedent: OPA default-deny; required-status checks that cannot be skipped. | drop `mustVerify` and require acks |
+| `unverified` promotion requires a recorded acknowledgement of that exact decision | treat unverified as passable; acknowledgement keyed to the release | §5 permits `unverified` only with an explicit recorded acknowledgement. Keying by evidence id stops an old ack from certifying a newer gap. Precedent: GitHub "bypass" / SonarQube quality-gate override records actor + reason. | treat unverified as blocked |
+| `expected` requires a live allowlist (version + expiry + differences); diffs below 24 samples are unverified | accept `expected` as identical; no minimum sample | a mislabelled `expected` sample silently upgrades a regression; an under-covered diff has not looked at the surface the RFC says to compare. Precedent: Scientist's allowlist; RFC §13 Q1's 3×4×2. | drop `expected` from the wire |
+| The writer validates the composed row through the reader **before** `appendRecord` | validate only in the route after serialization; trust the writer | Evidence is append-only: a row the reader refuses would brick every later read/promotion of the release. Validating before the write makes that unrepresentable; the route also rejects a mismatched diff with 400. | validate after the append (unsafe) |
 | Request schema rides on the route descriptor | edit the contracts barrel (hot file, not this lane); duplicate the schema in the route | one declaration, no hot-file edit, and the route's call site typechecks the body against the domain type. | move the schema to the barrel in the integration round |
 
 ## 7. Limits (stated, not hidden)
 
 - **A differential-only decision cannot reach `pass`**: the changed `render`/`catalog` gates have no results on this
-  route, so the decision is `unverified` at best. A clean pass needs the eval check results as well (E5/L15). The
-  route is sufficient for the P2 acceptance ("a dropped price appears as a regression and blocks").
-- **The acknowledgement path for `unverified`** is not implemented, so promotion is refused only on `block`.
-- **The approval row still records the tenant eval verdict**, not the gate decision id (that is the bootstrap-owned
-  `approve` hook, a hot file). The promotion refusal cites the gate evidence id; wiring it into the approval row is
-  a named handoff.
-- **Promotion history is bounded to the newest 20 decisions** and ordered by the evidence store's `recordedAt`
-  descending. Two decisions written in the same instant could tie (pre-existing store behaviour); the bound is a
-  reading limit, not the trust boundary — the trust boundary for a posted observation is the platform write
-  permission.
-- **Retention**: decisions live in the evidence stream and follow its retention; no differential-specific retention
-  policy was added.
+  route, so the decision is `unverified` at best. A clean pass needs the eval check results as well (E5/L15). What
+  this route proves is the protocol and the refusal: a posted regression, contract, data or conformance failure
+  blocks; it does **not** itself detect a dropped price. The browser check that produces the samples is E5/L15.
+- **The check-then-write race is documented, not eliminated.** The promotion gate reads the latest decisions and
+  then the pointer/selector is written; a decision recorded between the two would not be seen by that move. Closing
+  it needs a compare-and-set on the pointer/selector keyed by the certifying decision id, which is a storage change
+  outside this lane. The window is a single request round-trip and the gate refuses on read; recorded as a known
+  limit rather than implied to be atomic.
+- **The approval row does not yet carry the gate evidence id.** The hook receives `gateEvidenceId` (the promotion
+  gate returns it), but the bootstrap-owned `approve` implementation records the tenant eval verdict and would need
+  a one-line change (hot file) to persist it. Until then the refusal cites the id and the hook has it.
+- **Promotion history is bounded to the newest 100 decisions** (configurable), ordered by `recordedAt` descending
+  with `id` as the tiebreak applied in the domain (the evidence adapter orders by time only). Exhaustion without a
+  pass is refused. The bound is a reading limit, not the trust boundary — posting observations already requires
+  platform write.
+- **Destructive migration sets** are hard-blocked at every promotion path by `assertMigrationsPromotable`; the
+  must-verify rule covers the gate-level evidence. `DataCheckResult` has no separate `destructive` flag because the
+  classifier on the artifact is the authority.
+- **Retention**: decisions and acknowledgements live in the evidence stream and follow its retention; no
+  differential-specific retention policy was added.
