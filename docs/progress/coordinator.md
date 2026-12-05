@@ -52,7 +52,10 @@
   directory projection → audit → purge), tenant `/api/tenants/domain`, platform `/api/platform/tenants/:orgId/domain`,
   and an edge purge that deletes `slug:<old>` **and** `slug:<new>` in KV + memory, failing loud (503 naming both keys).
   Legacy settings PUT delegates, so there is no un-invalidated rename path. Bootstrap + registry/catalogue/layout
-  wiring is the handoff. **Standards + Spec/DDD review running.**
+  wiring is the handoff. **Spec/DDD found 2 P0s:** G1 is not delivered until A–G lands (a fresh `seed:demo` 503s at the
+  slug write), and a committed rename can skip purge+audit when the directory sync throws — the no-op retry never
+  repairs. P1s: audit after purge, fail-closed only at purge time, per-isolate/TTL over-claim, no repair path, platform
+  override never checks the tenant exists. **Fix round in flight; wiring lands at merge.**
 
 ## Next
 
