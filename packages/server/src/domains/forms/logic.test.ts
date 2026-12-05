@@ -1,3 +1,4 @@
+import { runFormLogicTests } from "@noname/documents";
 import { beforeEach, describe, expect, it } from "vitest";
 import { ValidationError } from "../../kernel/errors/domain-error";
 import { FormLogicError } from "./errors";
@@ -348,5 +349,113 @@ describe("form logic at submit", () => {
     expect(header).toContain('"Computed: Deposit due"');
     expect(row).toContain('"tuition-track"');
     expect(row).toContain('"600"');
+  });
+
+  it("keeps each version's own question set, labels and ending in the export", async () => {
+    // One response against v1.
+    await service.submit(
+      ORG,
+      { formId, formVersion: version, answers: studioAnswers, control: control("v1-row") },
+      { idempotencyKey: "v1-row" },
+    );
+    // The operator edits the contract: `notes` becomes `referral`, and the ending changes.
+    await forms.update(ORG, formId, {
+      fields: [
+        { key: "name", type: "text", label: "Name", required: true },
+        { key: "email", type: "email", label: "Email", required: true },
+        {
+          key: "topic",
+          type: "select",
+          label: "Topic",
+          options: [
+            { value: "studio", label: "Studio" },
+            { value: "tuition", label: "Tuition" },
+          ],
+        },
+        { key: "referral", type: "text", label: "How did you hear about us?" },
+      ],
+      computed: [],
+      endings: [{ key: "thanks", title: "Thank you", default: true }],
+    });
+    const v2 = (await forms.publish(ORG, formId)).revision;
+    await service.submit(
+      ORG,
+      {
+        formId,
+        formVersion: v2,
+        answers: { name: "Grace", email: "grace@example.com", topic: "studio", referral: "friend" },
+        control: control("v2-row"),
+      },
+      { idempotencyKey: "v2-row" },
+    );
+
+    const page = await service.list(ORG, { formId });
+    // The admin labels each row with the definition it was validated against, not the current one.
+    expect(page.definitions[`${formId}:${version}`]?.fields.map((field) => field.key)).toContain(
+      "notes",
+    );
+    expect(page.definitions[`${formId}:${v2}`]?.fields.map((field) => field.key)).toContain(
+      "referral",
+    );
+
+    const { csv } = await service.exportCsv(ORG, formId);
+    const lines = csv.replace(/^\uFEFF/, "").split("\r\n");
+    const header = lines[0] ?? "";
+    // Both versions' fields are columns: nothing an earlier respondent answered can vanish from the export.
+    expect(header).toContain('"Notes"');
+    expect(header).toContain('"How did you hear about us?"');
+    expect(header).toContain('"Ending"');
+    const oldRow = lines.find((line) => line.includes('"Ada"')) ?? "";
+    const newRow = lines.find((line) => line.includes('"Grace"')) ?? "";
+    expect(oldRow).toContain(`"${version}"`);
+    expect(oldRow).toContain('"hello"');
+    expect(newRow).toContain(`"${v2}"`);
+    expect(newRow).toContain('"friend"');
+  });
+
+  it("still passes the frozen version's own test table after the form changed", async () => {
+    const created = await forms.create(ORG, {
+      ...branched,
+      title: "With fixtures",
+      logicTests: [
+        {
+          name: "studio branch",
+          data: { topic: "studio" },
+          expect: {
+            visible: ["name", "email", "topic", "notes"],
+            ending: "thanks",
+            computed: {},
+          },
+        },
+        {
+          name: "tuition branch",
+          data: { topic: "tuition", amount: 2400 },
+          expect: {
+            visible: ["name", "email", "topic", "amount", "startDate", "notes"],
+            ending: "tuition-track",
+            computed: { deposit: 600 },
+          },
+        },
+      ],
+    });
+    const first = (await forms.publish(ORG, created.id)).revision;
+
+    // Edit the logic: the tuition ending no longer exists, and `deposit` is no longer computed.
+    await forms.update(ORG, created.id, {
+      computed: [],
+      endings: [{ key: "thanks", title: "Thank you", default: true }],
+      logicTests: [],
+    });
+    await forms.publish(ORG, created.id);
+
+    const frozen = await forms.resolveVersion(ORG, created.id, first);
+    expect(frozen).not.toBeNull();
+    if (!frozen) return;
+    // Every fixture the operator recorded for v1 still describes v1 — that is what "the table passes for both
+    // versions" means, and it is why the fixtures are frozen with the contract.
+    expect(runFormLogicTests(frozen.definition).map((result) => result.passed)).toEqual([
+      true,
+      true,
+    ]);
   });
 });

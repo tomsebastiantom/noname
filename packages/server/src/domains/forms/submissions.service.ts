@@ -312,8 +312,10 @@ export function createFormSubmissionsService(deps: {
       return {
         submissionId: row.id,
         status: row.status === "spam" ? "spam" : "submitted",
-        ending: logic.ending,
-        computed: logic.computed,
+        // The row is the record: on an idempotent replay (same client key) the stored derivation is returned, not a
+        // fresh calculation over a payload that may have drifted.
+        ending: row.logic?.ending ?? logic.ending,
+        computed: row.logic?.computed ?? logic.computed,
       };
     },
 
