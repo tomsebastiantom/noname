@@ -133,6 +133,17 @@ export const releaseGateChangeDtoSchema = z
 
 export type ReleaseGateChangeDto = z.infer<typeof releaseGateChangeDtoSchema>;
 
+/** The fold's five reasons. Typed, so a reader can switch on it and a writer cannot invent one. */
+export const releaseGateVerdictReasonSchema = z.enum([
+  "verified",
+  "failing_gates",
+  "skipped_gates",
+  "unverified_gates",
+  "no_required_gates",
+]);
+
+export type ReleaseGateVerdictReasonDto = z.infer<typeof releaseGateVerdictReasonSchema>;
+
 /**
  * The release gate decision: one verdict, the counts side by side, and every skip with its key and reason.
  *
@@ -140,8 +151,9 @@ export type ReleaseGateChangeDto = z.infer<typeof releaseGateChangeDtoSchema>;
  * caller that only reads `decision` must still be able to see how much of the release was actually checked.
  *
  * The refinement is the point of the contract, not decoration: it makes a `pass` that coexists with a skipped,
- * unverified or failed gate unrepresentable on the wire, and keeps `counts`/`blockedBy` derived from `gates`
- * instead of independently assertable. A caller cannot send a shape the fold could never produce.
+ * unverified or failed gate unrepresentable on the wire, requires a `pass` to have actually verified something (§5
+ * rule 4 / §11 P1: no vacuous pass), refuses duplicate gate keys, and keeps `counts`/`blockedBy` derived from
+ * `gates` instead of independently assertable. A caller cannot send a shape the fold could never produce.
  */
 export const releaseGateDecisionDtoSchema = z
   .object({
@@ -151,7 +163,7 @@ export const releaseGateDecisionDtoSchema = z
     /** True when this response is a plan: nothing was written to Evidence. */
     dryRun: z.boolean(),
     decision: z.enum(["pass", "block", "unverified"]),
-    reason: z.string(),
+    reason: releaseGateVerdictReasonSchema,
     counts: z.object({
       verified: z.number().int().nonnegative(),
       unverified: z.number().int().nonnegative(),
@@ -175,11 +187,12 @@ export const releaseGateDecisionDtoSchema = z
     const byStatus = (status: ReleaseGateChangeDto["status"]) =>
       decision.gates.filter((gate) => gate.status === status).length;
     const skipped = decision.gates.filter((gate) => gate.status === "skipped");
+    const failed = decision.gates.filter((gate) => gate.status === "fail");
 
     const expected = {
       verified: byStatus("pass"),
       unverified: byStatus("skipped") + byStatus("unverified"),
-      failed: byStatus("fail"),
+      failed: failed.length,
       skipped: skipped.length,
       notRequired: byStatus("not_required"),
     };
@@ -191,6 +204,19 @@ export const releaseGateDecisionDtoSchema = z
           message: `counts.${key} must be derived from gates (expected ${expected[key]})`,
         });
       }
+    }
+
+    // One row per gate: two rows for one key make `counts` and the fold ambiguous.
+    const keys = new Set<string>();
+    for (const gate of decision.gates) {
+      if (keys.has(gate.gateKey)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["gates"],
+          message: `duplicate gate ${gate.gateKey}`,
+        });
+      }
+      keys.add(gate.gateKey);
     }
 
     if (decision.skips.length !== skipped.length) {
@@ -210,9 +236,23 @@ export const releaseGateDecisionDtoSchema = z
       }
     }
 
-    // `blockedBy` is the failure list: non-empty exactly when the decision is a block.
-    const hasBlockers = decision.blockedBy.length > 0;
-    if (hasBlockers !== (decision.decision === "block")) {
+    // `blockedBy` is the failure list exactly: it names the failed gates and nothing else, and it is non-empty
+    // exactly when the decision is a block.
+    const expectedBlockers = failed.map((gate) => gate.gateKey).sort();
+    const actualBlockers = [...decision.blockedBy].sort();
+    if (
+      expectedBlockers.length !== actualBlockers.length ||
+      expectedBlockers.some((gateKey, index) => gateKey !== actualBlockers[index])
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["blockedBy"],
+        message: "blockedBy must equal the failed gate keys",
+      });
+    }
+    const isBlock = decision.decision === "block";
+    const hasBlockers = actualBlockers.length > 0;
+    if (hasBlockers !== isBlock) {
       ctx.addIssue({
         code: "custom",
         path: ["blockedBy"],
@@ -236,6 +276,14 @@ export const releaseGateDecisionDtoSchema = z
           code: "custom",
           path: ["decision"],
           message: "a pass cannot carry skips or unverified counts",
+        });
+      }
+      // §5 rule 4 / §11 P1: nothing required was verified, so nothing was earned.
+      if (decision.counts.verified === 0 || byStatus("pass") === 0) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["decision"],
+          message: "a pass must have verified at least one gate",
         });
       }
     }

@@ -82,14 +82,24 @@ function collapse(outcomes: readonly GateOutcome[]): GateOutcome[] {
 }
 
 /**
- * The worse of several outcomes for one gate.
+ * The worse of several outcomes for **one gate**.
  *
- * Exported so a caller that must show *one* row per gate displays the same outcome the fold used, instead of
- * accidentally reporting the last result it happened to receive (`[fail, pass]` is a block, not a pass).
+ * Exported so a caller that must show one row per gate displays the same outcome the fold used, instead of
+ * accidentally reporting the last result it received (`[fail, pass]` is a block, not a pass). It takes the gate key
+ * rather than an arbitrary array: "worst of a mixed-gate list" would silently answer with whichever gate happened to
+ * collapse first, which is exactly the class of bug this helper exists to remove.
  */
-export function worstOutcome(outcomes: readonly GateOutcome[]): GateOutcome | null {
-  const collapsed = collapse(outcomes);
-  return collapsed[0] ?? null;
+export function worstOutcomeForGate(
+  gateKey: ReleaseGateKey,
+  outcomes: readonly GateOutcome[],
+): GateOutcome | null {
+  let worst: GateOutcome | null = null;
+  for (const outcome of outcomes) {
+    if (outcome.gateKey !== gateKey) continue;
+    if (!worst || OUTCOME_SEVERITY[outcome.status] > OUTCOME_SEVERITY[worst.status])
+      worst = outcome;
+  }
+  return worst;
 }
 
 export function deriveReleaseDecision(outcomes: readonly GateOutcome[]): ReleaseGateVerdict {

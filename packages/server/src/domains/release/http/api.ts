@@ -1,11 +1,15 @@
 import { PERMISSIONS } from "@noname/auth";
 import { releaseRouteTable } from "@noname/contracts";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { z } from "zod";
 import { parseWire } from "../../../kernel/http/parsed-response";
 import { created, ok } from "../../../kernel/http/respond";
 import { getOrgId, getUserId } from "../../../platform/org";
-import { denyUnless, requirePlatformOperator } from "../../auth/http/middleware";
+import {
+  denyUnless,
+  requireActorPermission,
+  requirePlatformOperator,
+} from "../../auth/http/middleware";
 import type { ReleaseGateService } from "../gate-service";
 import { assertMigrationsPromotable } from "../migration-policy";
 import type {
@@ -17,6 +21,24 @@ import type {
   ReleaseRetention,
   ReleaseService,
 } from "../ports";
+
+/**
+ * The request body as JSON, with an **absent** body reading as `{}` so the schema's defaults still apply.
+ *
+ * `c.req.json()` rejects for both "no body" and "not JSON", and collapsing the two into one answer regressed two
+ * routes that legitimately run on defaults (`activate` → `production`, `prune` → `keep: 3`). They are different
+ * events: no body is a caller using the defaults, a broken body is a bug worth a 400.
+ */
+async function readJsonBody(c: Context): Promise<unknown> {
+  const text = (await c.req.text().catch(() => "")).trim();
+  if (!text) return {};
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    // Not JSON: hand the schema something it must reject, so the route answers 400 rather than defaulting.
+    return null;
+  }
+}
 
 const ARTIFACT_KINDS = [
   "client_bundle",
@@ -108,7 +130,7 @@ export function createReleaseRoutes(
     const denied = await denyUnless(c, PERMISSIONS.RELEASES_WRITE);
     if (denied) return denied;
 
-    const parsed = createReleaseSchema.safeParse(await c.req.json().catch(() => null));
+    const parsed = createReleaseSchema.safeParse(await readJsonBody(c));
     if (!parsed.success) {
       return c.json({ error: "Invalid release", details: parsed.error.flatten() }, 400);
     }
@@ -135,7 +157,7 @@ export function createReleaseRoutes(
     if (denied) return denied;
     // `null`, not `{}`: a malformed body must fail the schema. Defaulting here would prune with `keep: 3` because
     // the client sent something unreadable.
-    const parsed = pruneSchema.safeParse(await c.req.json().catch(() => null));
+    const parsed = pruneSchema.safeParse(await readJsonBody(c));
     if (!parsed.success) {
       return c.json({ error: "Invalid prune request", details: parsed.error.flatten() }, 400);
     }
@@ -164,7 +186,7 @@ export function createReleaseRoutes(
       return c.json({ error: "Forbidden" }, 403);
     }
 
-    const parsed = rolloutSchema.safeParse(await c.req.json().catch(() => null));
+    const parsed = rolloutSchema.safeParse(await readJsonBody(c));
     if (!parsed.success) {
       return c.json({ error: "Invalid rollout", details: parsed.error.flatten() }, 400);
     }
@@ -291,7 +313,7 @@ export function createReleaseRoutes(
   routes.post("/pointer/channel", async (c) => {
     const denied = await denyUnless(c, PERMISSIONS.RELEASES_WRITE);
     if (denied) return denied;
-    const parsed = channelAssignSchema.safeParse(await c.req.json().catch(() => null));
+    const parsed = channelAssignSchema.safeParse(await readJsonBody(c));
     if (!parsed.success) return c.json({ error: "Invalid channel assignment" }, 400);
     return ok(
       c,
@@ -336,7 +358,7 @@ export function createReleaseRoutes(
   routes.post("/channels/:channel/activate", async (c) => {
     const denied = await denyUnless(c, PERMISSIONS.RELEASES_WRITE);
     if (denied) return denied;
-    const parsed = channelActivateSchema.safeParse(await c.req.json().catch(() => null));
+    const parsed = channelActivateSchema.safeParse(await readJsonBody(c));
     if (!parsed.success) return c.json({ error: "Invalid channel activation" }, 400);
     return ok(
       c,
@@ -421,7 +443,7 @@ export function createReleaseRoutes(
     const denied = await denyUnless(c, PERMISSIONS.RELEASES_WRITE);
     if (denied) return denied;
     // `null`, not `{}`: an unreadable body must not default to switching the `production` selector.
-    const parsed = activateSchema.safeParse(await c.req.json().catch(() => null));
+    const parsed = activateSchema.safeParse(await readJsonBody(c));
     if (!parsed.success) {
       return c.json({ error: "Invalid activation", details: parsed.error.flatten() }, 400);
     }
@@ -446,13 +468,17 @@ export function createReleaseRoutes(
    * `dryRun: true` returns the same plan without writing Evidence. A recorded skip is never silent — it appears in
    * the response and in `platform.release.gate` Evidence with its key, its reason and the release it was compared
    * against — and a skipped gate can never make the decision `pass`.
+   *
+   * Policy (§6.4: "an agent may propose; it may not promote"): reading and previewing use the agent-capable guard,
+   * so an agent with the platform read permission may propose. Recording a decision is an audited write and stays
+   * on the human-only helper.
    */
   routes.post("/:id/gate", async (c) => {
-    const denied = await denyUnless(c, PERMISSIONS.RELEASES_PLATFORM_READ);
-    if (denied) return denied;
+    const reader = await requireActorPermission(c, PERMISSIONS.RELEASES_PLATFORM_READ);
+    if (reader instanceof Response) return reader;
 
-    // `null` (not `{}`) so malformed JSON fails the schema and answers 400 instead of defaulting into a decision.
-    const parsed = gateSchema.safeParse(await c.req.json().catch(() => null));
+    // An absent body uses the defaults; only unparseable JSON is a 400.
+    const parsed = gateSchema.safeParse(await readJsonBody(c));
     if (!parsed.success) {
       return c.json({ error: "Invalid gate request", details: parsed.error.flatten() }, 400);
     }
@@ -490,10 +516,10 @@ export function createReleaseRoutes(
     return ok(c, parseWire(releaseRouteTable.releaseGate.response, evaluation, "release gate"));
   });
 
-  /** The recorded gate decision for a release, as it was recorded. */
+  /** The recorded gate decision for a release, as it was recorded. Read-only, so an agent may propose from it. */
   routes.get("/:id/gate", async (c) => {
-    const denied = await denyUnless(c, PERMISSIONS.RELEASES_PLATFORM_READ);
-    if (denied) return denied;
+    const reader = await requireActorPermission(c, PERMISSIONS.RELEASES_PLATFORM_READ);
+    if (reader instanceof Response) return reader;
 
     const platformOrg = process.env.PLATFORM_ORG_ID?.trim();
     if (!platformOrg) return c.json({ error: "Platform operator is not configured" }, 503);

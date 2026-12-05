@@ -290,5 +290,58 @@ describe("release wire shapes", () => {
     expect(releaseGateDecisionDtoSchema.safeParse({ ...base, decision: "maybe" }).success).toBe(
       false,
     );
+
+    // §5 rule 4 / §11 P1: a `pass` that verified nothing is vacuous, not green.
+    expect(
+      releaseGateDecisionDtoSchema.safeParse({
+        ...base,
+        decision: "pass",
+        reason: "verified",
+        counts: { verified: 0, unverified: 0, failed: 0, skipped: 0, notRequired: 0 },
+        gates: [],
+      }).success,
+    ).toBe(false);
+    expect(
+      releaseGateDecisionDtoSchema.safeParse({
+        ...base,
+        decision: "pass",
+        reason: "verified",
+        counts: { verified: 0, unverified: 0, failed: 0, skipped: 0, notRequired: 1 },
+        gates: [{ ...passGate, status: "not_required" }],
+      }).success,
+    ).toBe(false);
+
+    // One row per gate: a duplicate key makes counts and the fold ambiguous.
+    expect(
+      releaseGateDecisionDtoSchema.safeParse({
+        ...base,
+        decision: "pass",
+        reason: "verified",
+        counts: { verified: 2, unverified: 0, failed: 0, skipped: 0, notRequired: 0 },
+        gates: [passGate, { ...passGate, gateKey: "render" }],
+      }).success,
+    ).toBe(false);
+
+    // `reason` is the fold's vocabulary, not free text.
+    expect(
+      releaseGateDecisionDtoSchema.safeParse({
+        ...base,
+        decision: "pass",
+        reason: "looks-fine",
+        counts: { verified: 1, unverified: 0, failed: 0, skipped: 0, notRequired: 0 },
+      }).success,
+    ).toBe(false);
+
+    // `blockedBy` is the failed-gate list exactly: a block naming a gate that did not fail is refused.
+    expect(
+      releaseGateDecisionDtoSchema.safeParse({
+        ...base,
+        decision: "block",
+        reason: "failing_gates",
+        counts: { verified: 0, unverified: 0, failed: 1, skipped: 0, notRequired: 0 },
+        gates: [{ ...passGate, status: "fail", failingCheckIds: ["B2.overflow"] }],
+        blockedBy: ["render", "migration"],
+      }).success,
+    ).toBe(false);
   });
 });

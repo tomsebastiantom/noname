@@ -55,6 +55,7 @@ export {
   type ReleaseGateDecision,
   type ReleaseGateVerdict,
   type ReleaseGateVerdictReason,
+  worstOutcomeForGate,
 } from "./gate-verdict";
 export type { ApprovalHook } from "./pointer-service";
 export { createReleasePointerService } from "./pointer-service";

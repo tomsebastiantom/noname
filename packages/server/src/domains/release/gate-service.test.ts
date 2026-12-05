@@ -130,7 +130,8 @@ describe("release gate service", () => {
     expect(evaluation.skips).toEqual([]);
     expect(evaluation.gates.every((row) => row.change === "unknown")).toBe(true);
     expect(evaluation.gates.every((row) => row.status === "unverified")).toBe(true);
-    expect(evaluation.gates.every((row) => row.reason === "not_run")).toBe(true);
+    // A gate that has not run reports the *plan's* reason, so "no basis to compare" is not lost as "not run yet".
+    expect(evaluation.gates.every((row) => row.reason === "no_control_release")).toBe(true);
     expect(evaluation.counts.verified).toBe(0);
   });
 
@@ -150,7 +151,7 @@ describe("release gate service", () => {
     expect(evaluation.gates.find((row) => row.gateKey === "environment")).toMatchObject({
       status: "unverified",
       change: "unchanged",
-      reason: "not_run",
+      reason: "always_required",
       skipKey: null,
     });
     expect(evaluation.counts).toMatchObject({ verified: 0, skipped: 6, unverified: 7 });
@@ -249,7 +250,7 @@ describe("release gate service", () => {
     expect(evaluation.gates.find((row) => row.gateKey === "environment")).toMatchObject({
       status: "unverified",
       change: "unchanged",
-      reason: "not_run",
+      reason: "always_required",
     });
   });
 
@@ -265,7 +266,8 @@ describe("release gate service", () => {
     expect(evaluation.gates.find((row) => row.gateKey === "machine")).toMatchObject({
       status: "unverified",
       change: "changed",
-      reason: "not_run",
+      // The row says *why* it is unverified — it has not run because its input changed.
+      reason: "input_changed",
     });
     expect(evaluation.gates.find((row) => row.gateKey === "migration")).toMatchObject({
       status: "skipped",
@@ -321,11 +323,12 @@ describe("release gate service", () => {
         actor: "operator-1",
       },
     });
-    // RFC §8: the correlation is the decision, not the release.
+    // RFC §8: the correlation is the decision, not the release. Identity behaviour is asserted in the
+    // "identifies identical decisions…" case; here only the shape is pinned.
     const row = written[0];
     if (!row) throw new Error("no evidence was written");
     expect(row.correlationId).toMatch(/^[0-9a-f]{64}$/);
-    expect(row.idempotencyKey).toBe(`release.gate:rel-2:${row.correlationId}`);
+    expect(row.idempotencyKey).toContain(row.correlationId);
     const skips = written[0]?.data.skips as Array<{
       gateKey: string;
       skipKey: string;
@@ -355,8 +358,64 @@ describe("release gate service", () => {
     });
 
     expect(written).toHaveLength(3);
-    expect(written[0]?.idempotencyKey).toBe(written[1]?.idempotencyKey);
+    // Behaviour, not the write formula: two different decisions about one release are two identities, and a repeat
+    // of the same decision is the same one.
+    expect(written[0]?.correlationId).not.toBe(written[2]?.correlationId);
+    expect(written[1]?.correlationId).toBe(written[0]?.correlationId);
+    expect(written[1]?.idempotencyKey).toBe(written[0]?.idempotencyKey);
     expect(written[2]?.idempotencyKey).not.toBe(written[0]?.idempotencyKey);
+  });
+
+  it("blocks when a gate the plan skipped reports a failure, and keeps the failing checks", async () => {
+    const { service } = fakeEvidence();
+    const gate = createReleaseGateService(service);
+
+    // Nothing changed, so the plan skips six gates and leaves the always-required one unverified. A checker that
+    // nonetheless reports a failure for a skipped gate is reporting a real failure, and §5 rule 1 says it blocks.
+    const evaluation = await gate.record({
+      release: release("rel-2"),
+      control: release("rel-1"),
+      outcomes: [{ gateKey: "migration", status: "fail", failingCheckIds: ["data.invariants"] }],
+      actor: "operator-1",
+    });
+
+    expect(evaluation.decision).toBe("block");
+    expect(evaluation.blockedBy).toEqual(["migration"]);
+    expect(evaluation.counts.failed).toBe(1);
+    const migration = evaluation.gates.find((row) => row.gateKey === "migration");
+    expect(migration).toMatchObject({
+      status: "fail",
+      change: "unchanged",
+      // The skip is no longer the gate's fate, so it keeps no key and leaves the skip list.
+      skipKey: null,
+      failingCheckIds: ["data.invariants"],
+    });
+    expect(evaluation.skips.map((skip) => skip.gateKey)).not.toContain("migration");
+    expect(evaluation.skips).toHaveLength(5);
+  });
+
+  it("keeps every failing check when two reports fail the same gate", async () => {
+    const { service } = fakeEvidence();
+    const gate = createReleaseGateService(service);
+
+    const evaluation = await gate.record({
+      release: release("rel-2", { client_bundle: "sha256:2222222222222222" }),
+      control: release("rel-1"),
+      outcomes: [
+        { gateKey: "render", status: "fail", failingCheckIds: ["B1.render"] },
+        { gateKey: "render", status: "fail", failingCheckIds: ["B2.overflow"] },
+        { gateKey: "differential", status: "pass" },
+        { gateKey: "catalog", status: "pass" },
+      ],
+      actor: "operator-1",
+    });
+
+    expect(evaluation.decision).toBe("block");
+    // The row is the worst outcome, but Evidence must still say *what* failed — not just that something did.
+    expect(evaluation.gates.find((row) => row.gateKey === "render")).toMatchObject({
+      status: "fail",
+      failingCheckIds: ["B1.render", "B2.overflow"],
+    });
   });
 
   it("refuses to record without an evidence service rather than skipping silently", async () => {
@@ -434,5 +493,120 @@ describe("release gate service", () => {
     const gate = createReleaseGateService(fakeEvidence([storedRecord(data)]).service);
 
     await expect(gate.latest("platform-org", "rel-2")).rejects.toBeInstanceOf(ContractError);
+  });
+
+  it("rejects a stored row whose counts disagree with its gates", async () => {
+    // Decision and gates agree; only the count is wrong. Without this branch a reader would report a total it never
+    // computed — and the count is what an operator reads to decide how much was verified.
+    const data = {
+      mode: "gate",
+      decision: "unverified",
+      reason: "skipped_gates",
+      releaseId: "rel-2",
+      checksVersion: "c1",
+      controlReleaseId: "rel-1",
+      counts: { verified: 2, unverified: 1, failed: 0, skipped: 1, notRequired: 0 },
+      blockedBy: [],
+      gates: [
+        gateRow("render", "pass", { change: "changed" }),
+        gateRow("migration", "skipped", {
+          skipKey: `${"a".repeat(64)}@rel-2@c1`,
+        }),
+      ],
+      skips: [
+        {
+          gateKey: "migration",
+          skipKey: `${"a".repeat(64)}@rel-2@c1`,
+          reason: "unchanged_since_control",
+          basisReleaseId: "rel-1",
+        },
+      ],
+      actor: "operator-1",
+    };
+    const gate = createReleaseGateService(fakeEvidence([storedRecord(data)]).service);
+
+    await expect(gate.latest("platform-org", "rel-2")).rejects.toBeInstanceOf(ContractError);
+  });
+
+  it("rejects a stored block that does not name its failed gates", async () => {
+    const data = {
+      mode: "gate",
+      decision: "block",
+      reason: "failing_gates",
+      releaseId: "rel-2",
+      checksVersion: "c1",
+      controlReleaseId: "rel-1",
+      counts: { verified: 0, unverified: 0, failed: 1, skipped: 0, notRequired: 0 },
+      blockedBy: [],
+      gates: [gateRow("render", "fail", { change: "changed", reason: "ran" })],
+      skips: [],
+      actor: "operator-1",
+    };
+    const gate = createReleaseGateService(fakeEvidence([storedRecord(data)]).service);
+
+    await expect(gate.latest("platform-org", "rel-2")).rejects.toBeInstanceOf(ContractError);
+  });
+
+  it("round-trips a pass", async () => {
+    const evidence = fakeEvidence();
+    const gate = createReleaseGateService(evidence.service);
+
+    const recorded = await gate.record({
+      release: release("rel-2", {
+        client_bundle: "sha256:2222222222222222",
+        server_image: "sha256:4444444444444444",
+        worker_image: "sha256:6666666666666666",
+        migration_set: "sha256:aaaaaaaabbbbbbbb",
+        config: "sha256:8888888888888888",
+      }),
+      control: release("rel-1"),
+      outcomes: ALL_PASS.map((result) => ({ ...result })),
+      actor: "operator-1",
+    });
+    const latest = await gate.latest("platform-org", "rel-2");
+
+    expect(recorded.decision).toBe("pass");
+    expect(latest).toMatchObject({
+      decision: "pass",
+      reason: "verified",
+      blockedBy: [],
+      skips: [],
+    });
+    expect(latest?.counts).toEqual({
+      verified: 7,
+      unverified: 0,
+      failed: 0,
+      skipped: 0,
+      notRequired: 0,
+    });
+  });
+
+  it("round-trips a block produced from contradictory reports", async () => {
+    const evidence = fakeEvidence();
+    const gate = createReleaseGateService(evidence.service);
+
+    await gate.record({
+      release: release("rel-2", { client_bundle: "sha256:2222222222222222" }),
+      control: release("rel-1"),
+      outcomes: [
+        { gateKey: "render", status: "fail", failingCheckIds: ["B2.overflow"] },
+        { gateKey: "render", status: "pass" },
+        { gateKey: "differential", status: "pass" },
+        { gateKey: "catalog", status: "pass" },
+      ],
+      actor: "operator-1",
+    });
+    const latest = await gate.latest("platform-org", "rel-2");
+
+    expect(latest).toMatchObject({
+      decision: "block",
+      reason: "failing_gates",
+      blockedBy: ["render"],
+    });
+    expect(latest?.counts.failed).toBe(1);
+    expect(latest?.gates.find((row) => row.gateKey === "render")).toMatchObject({
+      status: "fail",
+      failingCheckIds: ["B2.overflow"],
+    });
   });
 });

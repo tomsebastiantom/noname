@@ -1,4 +1,4 @@
-import { ContractError, ServiceUnavailableError } from "../../kernel/errors/domain-error";
+﻿import { ContractError, ServiceUnavailableError } from "../../kernel/errors/domain-error";
 import { digestOf } from "../../platform/utils/canonical-json";
 import type { EvidenceRecord, EvidenceService } from "../evidence/ports";
 import {
@@ -18,7 +18,7 @@ import {
   type GateOutcome,
   type GateOutcomeStatus,
   type ReleaseGateVerdict,
-  worstOutcome,
+  worstOutcomeForGate,
 } from "./gate-verdict";
 import type { ReleaseDTO } from "./ports";
 
@@ -89,42 +89,59 @@ export interface ReleaseGateService {
   latest(orgId: string, releaseId: string): Promise<GateEvaluation | null>;
 }
 
-const OUTCOME_STATUSES: Readonly<Record<string, GateOutcomeStatus>> = {
+/**
+ * Vocabulary maps for reading a stored row.
+ *
+ * Each is `satisfies Record<Union, Union>`, so adding a member to a union without adding it here is a **type
+ * error** — the class of bug that let `always_required` exist in the fold but not be readable. They stay
+ * `Record<string, …>` at the lookup site because the input is untrusted text.
+ */
+const OUTCOME_STATUSES = {
   pass: "pass",
   fail: "fail",
   unverified: "unverified",
   skipped: "skipped",
   not_required: "not_required",
-};
+} as const satisfies Record<GateOutcomeStatus, GateOutcomeStatus>;
 
-const CHANGE_STATUSES: Readonly<Record<string, GateChangeStatus>> = {
+const CHANGE_STATUSES = {
   changed: "changed",
   unchanged: "unchanged",
   unknown: "unknown",
-};
+} as const satisfies Record<GateChangeStatus, GateChangeStatus>;
 
-const CHANGE_REASONS: Readonly<Record<string, GateChangeReason>> = {
+const CHANGE_REASONS = {
   input_changed: "input_changed",
   checks_version_changed: "checks_version_changed",
   unchanged_since_control: "unchanged_since_control",
+  always_required: "always_required",
   no_control_release: "no_control_release",
   control_is_candidate: "control_is_candidate",
   not_required: "not_required",
-};
+} as const satisfies Record<GateChangeReason, GateChangeReason>;
 
-const DECISIONS: Readonly<Record<string, ReleaseGateVerdict["decision"]>> = {
+const DECISIONS = {
   pass: "pass",
   block: "block",
   unverified: "unverified",
-};
+} as const satisfies Record<ReleaseGateVerdict["decision"], ReleaseGateVerdict["decision"]>;
 
-const VERDICT_REASONS: Readonly<Record<string, ReleaseGateVerdict["reason"]>> = {
+const VERDICT_REASONS = {
   verified: "verified",
   failing_gates: "failing_gates",
   skipped_gates: "skipped_gates",
   unverified_gates: "unverified_gates",
   no_required_gates: "no_required_gates",
-};
+} as const satisfies Record<ReleaseGateVerdict["reason"], ReleaseGateVerdict["reason"]>;
+
+/** A stored enum member, or null. One guard for all five maps: the value must be a key of the map. */
+function memberOf<T extends string>(map: Readonly<Record<string, T>>, value: string): T | null {
+  for (const key of Object.keys(map)) {
+    if (key !== value) continue;
+    return map[key] ?? null;
+  }
+  return null;
+}
 
 /** A stored gate key, or null. Derived from the catalogue so a renamed gate cannot be read as another. */
 function asGateKey(value: string): ReleaseGateKey | null {
@@ -134,14 +151,17 @@ function asGateKey(value: string): ReleaseGateKey | null {
 /**
  * Fold detection with whatever ran.
  *
- * Two rules, both about not letting evidence be laundered into a pass:
+ * Three rules, all about not letting evidence be laundered into a promotable state:
  *
- *  - a gate that change detection skipped keeps its `skipped` outcome even if a result was supplied for it: the
- *    plan decided that this gate cannot be affected by this release, so a result claimed for it is not
- *    attributable to this decision — and honouring it would let a caller turn §3's "unchanged means unverified"
- *    rule into a pass.
- *  - every supplied result is *kept*, never collapsed by arrival: `[fail, pass]` for one gate must reach the fold
- *    as both, so the worst-wins rule sees the failure. The displayed row is the worst of them, for the same reason.
+ *  - **a supplied failure is never dropped.** A result reported for a gate the plan skipped, or did not require,
+ *    still reaches the fold when it is a `fail` (or an `unverified`): the report can only make the decision weaker,
+ *    and dropping it would turn a known failure into an acknowledgeable `unverified` (§5 rule 1). Its
+ *    `failingCheckIds` travel with it.
+ *  - **a supplied pass cannot upgrade a skip.** The plan decided the gate cannot be affected by this release, so a
+ *    pass claimed for it is not attributable to this decision; honouring it would restore the "skip reported as
+ *    pass" defect.
+ *  - **every result for a live gate is kept**, never collapsed by arrival: `[fail, pass]` must reach the fold as
+ *    both so the worst-wins rule sees the failure. The displayed row is the worst of them, for the same reason.
  *
  * A result whose gate key is not in the catalogue is ignored rather than counted: it names nothing this gate
  * verifies, so it can neither verify nor block the decision.
@@ -172,25 +192,47 @@ function applyOutcomes(
       reason: "not_run",
     };
     const supplied = suppliedByGate.get(change.gateKey) ?? [];
-    if (supplied.length === 0 || base.status === "skipped" || base.status === "not_required") {
+    if (supplied.length === 0) {
       outcomes.push(base);
       rows.push(row(change, base));
       continue;
     }
 
-    const ran: GateOutcome[] = supplied.map((result) => ({
-      gateKey: change.gateKey,
-      status: result.status,
-      reason: "ran",
-      ...(result.failingCheckIds ? { failingCheckIds: result.failingCheckIds } : {}),
-    }));
+    // Only a result that makes the gate weaker may act on a gate the plan skipped or did not require.
+    const blocking = base.status === "skipped" || base.status === "not_required";
+    const ran: GateOutcome[] = supplied
+      .filter((result) => !blocking || result.status !== "pass")
+      .map((result) => ({
+        gateKey: change.gateKey,
+        status: result.status,
+        reason: "ran",
+        ...(result.failingCheckIds ? { failingCheckIds: result.failingCheckIds } : {}),
+      }));
+    if (ran.length === 0) {
+      outcomes.push(base);
+      rows.push(row(change, base));
+      continue;
+    }
+
+    if (blocking) {
+      // The plan's own outcome and the reported ones both count; the worse wins, so a `fail` blocks.
+      const effective = worstOutcomeForGate(change.gateKey, [base, ...ran]) ?? base;
+      outcomes.push(effective);
+      rows.push(row(change, withFailures(effective, ran)));
+      continue;
+    }
+
     // Every result reaches the fold; the row shows the worst, which is what the fold will conclude.
     outcomes.push(...ran);
-    const worst = worstOutcome(ran) ?? base;
-    rows.push(row(change, worst));
+    rows.push(row(change, withFailures(worstOutcomeForGate(change.gateKey, ran) ?? base, ran)));
   }
 
   const verdict = deriveReleaseDecision(outcomes);
+  // The effective skips, not the plan's: a gate that was skipped and then reported as failed is not a skip, and
+  // its row no longer carries a key.
+  const skipped = new Set(
+    rows.filter((entry) => entry.status === "skipped").map((entry) => entry.gateKey),
+  );
   return {
     releaseId: plan.releaseId,
     checksVersion: plan.checksVersion,
@@ -201,20 +243,44 @@ function applyOutcomes(
     counts: verdict.counts,
     blockedBy: verdict.blockedBy,
     gates: rows,
-    skips: plan.skips,
+    skips: plan.skips.filter((skip) => skipped.has(skip.gateKey)),
     evidenceId,
   };
 }
 
+/**
+ * The displayed outcome for a gate carries **every** failing check id reported for it.
+ *
+ * Collapsing to the worst outcome is right for the verdict, but two failures of equal severity would otherwise keep
+ * only the first one's checks — and Evidence is the record of *what* failed, not just how many gates did.
+ */
+function withFailures(outcome: GateOutcome, reported: readonly GateOutcome[]): GateOutcome {
+  const ids = [
+    ...new Set(
+      [outcome, ...reported].flatMap((entry) => entry.failingCheckIds ?? []).filter(Boolean),
+    ),
+  ].sort();
+  return ids.length === 0 ? outcome : { ...outcome, failingCheckIds: ids };
+}
+
+/**
+ * One row per gate, as the decision saw it.
+ *
+ * `skipKey` is present only on a skipped row: a skip means "we did not run this, by key", so a gate that ended up
+ * failing is not skipped even if the plan had skipped it.
+ *
+ * A gate that has not produced a result reports the **plan's** reason (`always_required`, `input_changed`,
+ * `no_control_release`, …), so Evidence distinguishes a precondition from a gate that merely has not run yet.
+ */
 function row(change: GateChange, outcome: GateOutcome): GateEvaluationRow {
   return {
     gateKey: change.gateKey,
     required: change.required,
     status: outcome.status,
     change: change.status,
-    reason: outcome.reason ?? change.reason,
+    reason: outcome.reason === "not_run" ? change.reason : (outcome.reason ?? change.reason),
     checks: change.checks,
-    skipKey: change.skipKey,
+    skipKey: outcome.status === "skipped" ? change.skipKey : null,
     basisReleaseId: change.basisReleaseId,
     failingCheckIds: outcome.failingCheckIds ?? [],
   };
@@ -237,8 +303,9 @@ export function createReleaseGateService(evidence?: EvidenceService): ReleaseGat
         null,
         false,
       );
-      // A decision is identified by the release, what verified means, and what the gates concluded. Re-running
-      // the same evaluation therefore dedupes instead of flooding the audit kernel with identical rows.
+      // A decision is identified by the release, what verified means, what the gates concluded, and *which checks
+      // failed* — deduplicating two decisions that differ only in their failing checks would lose the answer to
+      // "what broke". Re-running the same evaluation still dedupes instead of flooding the audit kernel.
       const decisionId = digestOf(
         {
           releaseId: evaluation.releaseId,
@@ -251,6 +318,7 @@ export function createReleaseGateService(evidence?: EvidenceService): ReleaseGat
             change: gate.change,
             reason: gate.reason,
             skipKey: gate.skipKey,
+            failingCheckIds: [...gate.failingCheckIds].sort(),
           })),
         },
         "release.gate.decision",
@@ -358,29 +426,41 @@ function gateKeyOf(data: Record<string, unknown>, key: string): ReleaseGateKey {
 /**
  * Read a recorded decision back.
  *
- * Deliberately strict, and **derived**: the stored `decision`, `counts` and `blockedBy` are not trusted, they are
- * recomputed from the stored gates and compared. A row this module wrote always agrees with itself, so a
- * disagreement means the row was written by something else or edited — and a reader that echoed the stored
- * `decision` would let a stored `pass` sit next to skipped or failed gates, which is exactly the upgrade this lane
- * exists to make unrepresentable.
+ * Deliberately strict, and **derived**: `decision`, `reason`, `counts` and `blockedBy` are recomputed from the
+ * stored gates, and the structural invariants the wire contract enforces are re-checked here — unique gate keys,
+ * `skips` equal to the skipped gate set, a skipped gate carrying its key. A row this module wrote always agrees
+ * with itself, so a disagreement means the row was written by something else or edited; echoing the stored labels
+ * would let a stored `pass` sit next to skipped or failed gates, which is the upgrade this lane exists to make
+ * unrepresentable.
+ *
+ * The wire refinement (`releaseGateDecisionDtoSchema`) states the same invariants for a payload. It is not reused
+ * here because the contracts barrel does not export these schemas yet (see the lane's wiring request) and the
+ * storage boundary must not depend on an export it cannot import; the rules are asserted by this function's tests
+ * on both boundaries.
  */
 function readRecord(record: EvidenceRecord): GateEvaluation {
   const data = recordOf(record.data, "data");
-  const storedDecision = DECISIONS[stringOf(data, "decision")];
+  const storedDecision = memberOf(DECISIONS, stringOf(data, "decision"));
   if (!storedDecision) throw unreadable(`unknown decision ${stringOf(data, "decision")}`);
-  const reason = VERDICT_REASONS[stringOf(data, "reason")];
-  if (!reason) throw unreadable(`unknown verdict reason ${stringOf(data, "reason")}`);
+  // The stored reason is checked for vocabulary only; the answer comes from the gates.
+  if (!memberOf(VERDICT_REASONS, stringOf(data, "reason")))
+    throw unreadable(`unknown verdict reason ${stringOf(data, "reason")}`);
   const counts = recordOf(data.counts, "counts");
 
   const gates = arrayOf(data, "gates").map((entry, index): GateEvaluationRow => {
     const gate = recordOf(entry, `gates[${index}]`);
     const gateKey = gateKeyOf(gate, "gateKey");
-    const status = OUTCOME_STATUSES[stringOf(gate, "status")];
+    const status = memberOf(OUTCOME_STATUSES, stringOf(gate, "status"));
     if (!status) throw unreadable(`unknown gate status for ${gateKey}`);
-    const change = CHANGE_STATUSES[stringOf(gate, "change")];
+    const change = memberOf(CHANGE_STATUSES, stringOf(gate, "change"));
     if (!change) throw unreadable(`unknown change status for ${gateKey}`);
     if (typeof gate.required !== "boolean")
       throw unreadable(`required is not a boolean for ${gateKey}`);
+    const skipKey = nullableStringOf(gate, "skipKey");
+    if (status === "skipped" && !skipKey)
+      throw unreadable(`gates[${gateKey}].skipKey is missing on a skipped gate`);
+    if (status !== "skipped" && skipKey)
+      throw unreadable(`gates[${gateKey}].skipKey is set on a gate that is not skipped`);
     return {
       gateKey,
       required: gate.required,
@@ -388,16 +468,23 @@ function readRecord(record: EvidenceRecord): GateEvaluation {
       change,
       reason: stringOf(gate, "reason"),
       checks: stringsOf(gate, "checks"),
-      skipKey: nullableStringOf(gate, "skipKey"),
+      skipKey,
       basisReleaseId: nullableStringOf(gate, "basisReleaseId"),
       failingCheckIds: stringsOf(gate, "failingCheckIds"),
     };
   });
 
+  const seen = new Set<ReleaseGateKey>();
+  for (const gate of gates) {
+    if (seen.has(gate.gateKey)) throw unreadable(`duplicate gate ${gate.gateKey} in the decision`);
+    seen.add(gate.gateKey);
+  }
+
+  const skipped = gates.filter((gate) => gate.status === "skipped");
   const skips = arrayOf(data, "skips").map((entry, index): GateSkip => {
     const skip = recordOf(entry, `skips[${index}]`);
     const gateKey = gateKeyOf(skip, "gateKey");
-    const skipReason = CHANGE_REASONS[stringOf(skip, "reason")];
+    const skipReason = memberOf(CHANGE_REASONS, stringOf(skip, "reason"));
     if (!skipReason) throw unreadable(`unknown skip reason for ${gateKey}`);
     return {
       gateKey,
@@ -406,6 +493,11 @@ function readRecord(record: EvidenceRecord): GateEvaluation {
       basisReleaseId: nullableStringOf(skip, "basisReleaseId"),
     };
   });
+  if (
+    skips.length !== skipped.length ||
+    skipped.some((gate) => !skips.some((skip) => skip.gateKey === gate.gateKey))
+  )
+    throw unreadable("skips must list exactly the gates whose status is skipped");
 
   const derived = deriveReleaseDecision(
     gates.map(
@@ -453,7 +545,9 @@ function readRecord(record: EvidenceRecord): GateEvaluation {
     controlReleaseId: nullableStringOf(data, "controlReleaseId"),
     dryRun: false,
     decision: derived.decision,
-    reason,
+    // Derived, not echoed: a stored `pass` with a `skipped_gates` reason reading back as pass is the bug, and a
+    // stored reason that disagrees with the gates would otherwise survive the decision check.
+    reason: derived.reason,
     counts: derived.counts,
     blockedBy: derived.blockedBy,
     gates,

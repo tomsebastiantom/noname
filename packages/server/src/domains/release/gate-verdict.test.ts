@@ -129,6 +129,10 @@ describe("release gate verdict", () => {
 });
 
 describe("change outcomes", () => {
+  // The shapes the catalogue can actually produce: `migration` is skippable when its artifact did not move, the
+  // always-required `environment` gate never is (it reports its plan reason instead of a skip key), and a gate
+  // neither release feeds is `not_required`.
+  const skipKey = `${"c".repeat(64)}@rel-2@c1`;
   const plan: GatePlan = {
     releaseId: "rel-2",
     checksVersion: "c1",
@@ -146,32 +150,46 @@ describe("change outcomes", () => {
         inputs: [{ label: "client_bundle", digest: "sha256:b" }],
       },
       {
-        gateKey: "environment",
+        gateKey: "migration",
         required: true,
         status: "unchanged",
         reason: "unchanged_since_control",
         specHash: "c".repeat(64),
-        skipKey: `${"c".repeat(64)}@rel-2@c1`,
+        skipKey,
         basisReleaseId: "rel-1",
-        checks: ["env.readiness"],
-        inputs: [{ label: "config", digest: "sha256:d" }],
+        checks: ["migration.rehearsal"],
+        inputs: [{ label: "migration_set", digest: "sha256:d" }],
       },
       {
-        gateKey: "migration",
+        gateKey: "environment",
+        required: true,
+        status: "unchanged",
+        reason: "always_required",
+        specHash: "e".repeat(64),
+        skipKey: null,
+        basisReleaseId: "rel-1",
+        checks: ["env.readiness"],
+        inputs: [{ label: "config", digest: "sha256:f" }],
+      },
+      {
+        gateKey: "contracts",
         required: false,
         status: "unchanged",
         reason: "not_required",
         specHash: null,
         skipKey: null,
         basisReleaseId: "rel-1",
-        checks: ["migration.rehearsal"],
-        inputs: [{ label: "migration_set", digest: null }],
+        checks: ["contract.events"],
+        inputs: [
+          { label: "server_image", digest: null },
+          { label: "worker_image", digest: null },
+        ],
       },
     ],
     skips: [
       {
-        gateKey: "environment",
-        skipKey: `${"c".repeat(64)}@rel-2@c1`,
+        gateKey: "migration",
+        skipKey,
         reason: "unchanged_since_control",
         basisReleaseId: "rel-1",
       },
@@ -183,10 +201,11 @@ describe("change outcomes", () => {
 
     expect(outcomes).toMatchObject([
       { gateKey: "render", status: "unverified", reason: "not_run" },
-      { gateKey: "environment", status: "skipped", skipKey: plan.skips[0]?.skipKey },
-      { gateKey: "migration", status: "not_required" },
+      { gateKey: "migration", status: "skipped", skipKey },
+      { gateKey: "environment", status: "unverified", reason: "not_run" },
+      { gateKey: "contracts", status: "not_required" },
     ]);
-    // The detection-only reading is never a pass: the changed gate has not run and the unchanged one was skipped.
+    // The detection-only reading is never a pass: results are missing and one gate was skipped.
     expect(deriveReleaseDecision(outcomes).decision).toBe("unverified");
   });
 });

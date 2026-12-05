@@ -3,22 +3,39 @@ import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { EvidenceRecord, EvidenceRecordInput, EvidenceService } from "../../evidence/ports";
 
+/**
+ * Permission- and actor-aware auth doubles.
+ *
+ * `denyUnless` mirrors the real helper: permission first, then an agent is refused (it is the human-only path).
+ * `requireActorPermission` is the agent-capable path the gate's read/preview branch uses. Mocking the *behaviour*
+ * rather than always allowing is what lets the write/read split and §6.4's "an agent may propose" be tested.
+ */
+const authState = vi.hoisted(() => ({
+  permissions: new Set<string>(),
+  actorType: "user" as "user" | "agent",
+}));
+
+function forbidden(): Response {
+  return new Response("Forbidden", { status: 403 });
+}
+
 vi.mock("../../../kernel/auth/http/guards", () => ({
   requireAuthenticatedUser: vi.fn(),
-  requireActorPermission: vi.fn(),
+  requireActorPermission: vi.fn(async (_c: unknown, permission: string) =>
+    authState.permissions.has(permission)
+      ? { type: authState.actorType, permissions: [...authState.permissions] }
+      : forbidden(),
+  ),
   requirePermission: vi.fn(),
   requireHumanPermission: vi.fn(),
 }));
 
-// Permission-aware so the write/read split on the gate route is exercised, not mocked away.
-const heldPermissions = vi.hoisted(() => ({ current: new Set<string>() }));
-
 vi.mock("../../../kernel/auth/http/deny-unless", () => ({
-  denyUnless: vi.fn(async (_c: unknown, permission: string) =>
-    heldPermissions.current.has(permission)
-      ? undefined
-      : new Response("Forbidden", { status: 403 }),
-  ),
+  denyUnless: vi.fn(async (_c: unknown, permission: string) => {
+    if (!authState.permissions.has(permission)) return forbidden();
+    // The real helper refuses an agent whatever the permission is.
+    return authState.actorType === "agent" ? forbidden() : null;
+  }),
 }));
 
 vi.mock("../../../kernel/auth/zitadel/authorizations", () => ({
@@ -33,6 +50,7 @@ vi.mock("../migration-policy", () => ({
   assertMigrationsPromotable: vi.fn(),
 }));
 
+import { ORG_ID_KEY, USER_ID_KEY } from "../../../platform/org";
 import { requirePlatformOperator } from "../../auth/http/middleware";
 import { createReleaseGateService } from "../gate-service";
 import type { ReleaseDTO } from "../ports";
@@ -132,13 +150,22 @@ function app(
           updatedAt: new Date("2026-11-30T09:00:00.000Z"),
         },
       ],
+      activate: async (orgId: string, releaseId: string, environment: string) => ({
+        id: "env-1",
+        orgId,
+        name: environment,
+        activeReleaseId: releaseId,
+        previousReleaseId: null,
+        updatedBy: "operator-1",
+        updatedAt: new Date("2026-11-30T10:00:00.000Z"),
+      }),
     } as never,
     {} as never,
     {
       get: async () => null,
       promote,
     } as never,
-    {} as never,
+    { prune: async () => ({ deleted: [] }) } as never,
     gate,
     {
       selectability: async () => ({ selectable: true }),
@@ -146,6 +173,13 @@ function app(
     },
   );
   const instance = new Hono();
+  // The identity the real `orgMiddleware` would put on the context; without it `getOrgId` is undefined and the
+  // payload fails its own contract (500 instead of the route's answer).
+  instance.use("*", async (c, next) => {
+    c.set(ORG_ID_KEY, PLATFORM_ORG);
+    c.set(USER_ID_KEY, "operator-1");
+    await next();
+  });
   instance.route("/releases", routes);
   return { instance, promote, gate };
 }
@@ -159,12 +193,13 @@ const approval = {
 beforeEach(() => {
   process.env.PLATFORM_ORG_ID = PLATFORM_ORG;
   vi.mocked(requirePlatformOperator).mockResolvedValue(approval);
-  heldPermissions.current = new Set([
+  authState.permissions = new Set([
     PERMISSIONS.RELEASES_READ,
     PERMISSIONS.RELEASES_WRITE,
     PERMISSIONS.RELEASES_PLATFORM_READ,
     PERMISSIONS.RELEASES_PLATFORM_WRITE,
   ]);
+  authState.actorType = "user";
 });
 
 describe("wave rollout", () => {
@@ -278,7 +313,11 @@ describe("release gate", () => {
     expect(migration?.skipKey).toMatch(/^[0-9a-f]{64}@rel-1@c1$/);
     // Conformance is a precondition, not a diff: it never gets a skip key and is never counted as verified.
     const environment = body.data.gates.find((gate) => gate.gateKey === "environment");
-    expect(environment).toMatchObject({ status: "unverified", skipKey: null });
+    expect(environment).toMatchObject({
+      status: "unverified",
+      reason: "always_required",
+      skipKey: null,
+    });
 
     // A skip is counted as unverified, never as verified, and the decision is not a pass.
     expect(body.data.decision).toBe("unverified");
@@ -306,7 +345,7 @@ describe("release gate", () => {
   it("refuses the recording branch for a read-only operator but allows the dry run", async () => {
     const evidence = fakeEvidence();
     const { instance } = app({ releases: [control, candidate], evidence: evidence.service });
-    heldPermissions.current = new Set([PERMISSIONS.RELEASES_PLATFORM_READ]);
+    authState.permissions = new Set([PERMISSIONS.RELEASES_PLATFORM_READ]);
 
     const write = await instance.request("/releases/rel-1/gate", {
       method: "POST",
@@ -321,6 +360,38 @@ describe("release gate", () => {
     });
     expect(dryRun.status).toBe(200);
     expect(evidence.records).toHaveLength(0);
+  });
+
+  it("lets an agent propose — preview and read — but not record", async () => {
+    // §6.4: "an agent may propose; it may not promote". A preview is a proposal; recording a decision is an audited
+    // write and stays on the human-only path.
+    const evidence = fakeEvidence();
+    const { instance } = app({ releases: [control, candidate], evidence: evidence.service });
+    authState.actorType = "agent";
+
+    const preview = await instance.request("/releases/rel-1/gate", {
+      method: "POST",
+      body: JSON.stringify({ controlReleaseId: "rel-0", dryRun: true }),
+    });
+    expect(preview.status).toBe(200);
+    expect(evidence.records).toHaveLength(0);
+
+    const record = await instance.request("/releases/rel-1/gate", {
+      method: "POST",
+      body: JSON.stringify({ controlReleaseId: "rel-0" }),
+    });
+    expect(record.status).toBe(403);
+    expect(evidence.records).toHaveLength(0);
+
+    // An agent with the read permission may read a recorded decision.
+    authState.actorType = "user";
+    await instance.request("/releases/rel-1/gate", {
+      method: "POST",
+      body: JSON.stringify({ controlReleaseId: "rel-0" }),
+    });
+    authState.actorType = "agent";
+    const read = await instance.request("/releases/rel-1/gate", { method: "GET" });
+    expect(read.status).toBe(200);
   });
 
   it("rejects a malformed body instead of defaulting into a decision", async () => {
@@ -436,8 +507,8 @@ describe("release gate", () => {
 });
 
 describe("request bodies", () => {
-  // Regression: an unreadable body used to fall back to `{}`, so the schema defaults ran — pruning with `keep: 3`
-  // and activating `production` — on input the caller never sent.
+  // Two different events used to collapse into one answer: unparseable JSON (a bug → 400) and an absent body (a
+  // caller using the schema defaults → must still work).
   it("rejects malformed JSON on prune instead of defaulting keep", async () => {
     const { instance } = app();
     const response = await instance.request("/releases/prune", {
@@ -454,5 +525,31 @@ describe("request bodies", () => {
       body: "{not json",
     });
     expect(response.status).toBe(400);
+  });
+
+  it("accepts a bodyless prune and applies the default keep", async () => {
+    const { instance } = app();
+    const response = await instance.request("/releases/prune", { method: "POST" });
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { data: { deleted: string[] } };
+    expect(body.data.deleted).toEqual([]);
+  });
+
+  it("accepts a bodyless activate and applies the production default", async () => {
+    const { instance } = app();
+    const response = await instance.request("/releases/rel-1/activate", { method: "POST" });
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { data: { name: string; activeReleaseId: string } };
+    expect(body.data.name).toBe("production");
+    expect(body.data.activeReleaseId).toBe("rel-1");
+  });
+
+  it("accepts a whitespace-only body as absent", async () => {
+    const { instance } = app();
+    const response = await instance.request("/releases/rel-1/activate", {
+      method: "POST",
+      body: "   ",
+    });
+    expect(response.status).toBe(200);
   });
 });
