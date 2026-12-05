@@ -23,8 +23,13 @@ const MAX_LINES = 753;
  * ≤752 in the commit that extracts the auth wiring into its own route module**, the same way the previous raise is tied to its removal commit.
  */
 
-/** Measured 2026-12-02: two mounts moved to `routes/platform-audit.ts` from 33. */
-const MAX_ROUTE_MOUNTS = 13;
+/**
+ * Measured 2026-12-02: two mounts moved to `routes/platform-audit.ts` from 33.
+ * Raised 13 → 14 on 2026-12-05, deliberately: the release control plane's HTTP surface (`/api/releases`) was **never
+ * mounted**, so every route in `releaseRouteTable` — including the E1 gate decision — answered 404 (D-006). This is
+ * a missing mount, not new surface; the handler set already existed and is platform-permission gated.
+ */
+const MAX_ROUTE_MOUNTS = 14;
 
 describe("bootstrap is shrinking, not growing", () => {
   const text = fs.readFileSync(BOOTSTRAP, "utf8");

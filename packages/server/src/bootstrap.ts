@@ -622,6 +622,10 @@ export async function createApp(): Promise<Hono> {
     },
   });
   app.route("/api/reports", reports.routes);
+  // The release control plane's HTTP surface: create/list/prune/rollout, the pointer and channel reads, and the
+  // gate decision. It was never mounted, so every route in `releaseRouteTable` answered 404 and the gate added by
+  // E1 was unreachable over HTTP (D-006). Platform permissions gate every handler; tenant-owned targets are 409.
+  app.route("/api/releases", releaseDomain.routes);
 
   // The seam requires `WORKFLOW_EXPORT` from the permissions recorded on the run, and the reports service still requires the
   // dataset's own permission — a workflow cannot export data its actor could not read (SRV-DO-05).
