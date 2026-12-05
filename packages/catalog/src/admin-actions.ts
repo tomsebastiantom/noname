@@ -1,4 +1,9 @@
-import { commsProviderSchema } from "@noname/contracts";
+import { commsProviderSchema, formDefinitionSchema } from "@noname/contracts";
+import {
+  formGenerationContextSchema,
+  formPatchSchema,
+  generatedFormDefinitionSchema,
+} from "@noname/contracts/ai";
 import { z } from "zod";
 
 export const adminActionSchemas = {
@@ -523,5 +528,59 @@ export const adminActionSchemas = {
   exportFormSubmissionsAdmin: {
     params: z.object({ formId: z.string().uuid() }),
     description: "Fetch a form's submissions as CSV",
+  },
+  loadFormShareAdmin: {
+    params: z.object({ formId: z.string().uuid() }),
+    description: "Load a published form's share entries, snippets and QR target",
+  },
+  loadFormExportPresetsAdmin: {
+    params: z.object({ formId: z.string().uuid() }),
+    description: "Load the export presets saved for one form",
+  },
+  saveFormExportPresetAdmin: {
+    params: z.object({
+      formId: z.string().uuid(),
+      name: z.string().trim().min(1).max(80),
+      columns: z.enum(["all", "contact"]).optional(),
+      statuses: z.array(z.string().min(1).max(40)).max(10).optional(),
+      from: z.string().datetime().optional(),
+      to: z.string().datetime().optional(),
+      lastDays: z.number().int().positive().max(3650).optional(),
+    }),
+    description: "Save one export preset for a form (upsert by key)",
+  },
+  deleteFormExportPresetAdmin: {
+    params: z.object({ formId: z.string().uuid(), key: z.string().min(1).max(48) }),
+    description: "Delete one export preset from a form",
+  },
+  /**
+   * RFC-FORM-004 A3. The `base` draft is carried as `z.unknown()` on purpose, like the logic sections in the
+   * forms write route: its grammar is `generateFormRequestSchema` in `@noname/contracts/ai`, which the
+   * generate action sends and the server parses — spelling it again here would be a second grammar.
+   */
+  generateFormDraftAdmin: {
+    params: z.object({
+      prompt: z.string().trim().min(1).max(4000),
+      context: formGenerationContextSchema.optional(),
+      base: z.unknown().optional(),
+      /** Regeneration only: it is what the generation records the stored row's digest against. */
+      formId: z.string().uuid().optional(),
+    }),
+    description:
+      "Ask the model for a form proposal (a definition, or a patch when `base` is given)",
+  },
+  applyGeneratedFormAdmin: {
+    params: z.object({ definition: generatedFormDefinitionSchema }),
+    description: "Apply a definition proposal or a starter template as a new draft",
+  },
+  applyGeneratedPatchAdmin: {
+    params: z.object({
+      formId: z.string().uuid(),
+      base: formDefinitionSchema,
+      patch: formPatchSchema,
+      /** The stored draft's digest at generation time; the apply re-reads the row and compares. */
+      baseline: z.string().nullable().optional(),
+    }),
+    description: "Apply a regeneration to the draft it was derived from and save it",
   },
 };

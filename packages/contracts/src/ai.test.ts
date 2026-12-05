@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   aiGenerationRouteTable,
   formPatchSchema,
+  formStarterTemplateSchema,
   generatedFormDefinitionSchema,
   generatedFormSchema,
   generateFormRequestSchema,
@@ -275,5 +276,48 @@ describe("formPatchSchema — bound to the draft it was derived from", () => {
     );
     expect(formPatchSchema.safeParse({ baseHash: "abc", operations: [] }).success).toBe(false);
     expect(formPatchSchema.safeParse({ operations: [] }).success).toBe(false);
+  });
+});
+
+describe("formStarterTemplateSchema — the A4 fallback is the authoring contract", () => {
+  const template = {
+    id: "workshop-signup",
+    label: "Workshop signup",
+    description: "Name, email, a session picker and a consent block.",
+    definition: DEFINITION,
+  };
+
+  it("accepts a seed whose definition is a generated definition", () => {
+    const parsed = formStarterTemplateSchema.parse(template);
+    expect(parsed.definition.fields).toHaveLength(3);
+    // A template is a *proposal* shape, so it carries exactly what a model may author.
+    expect(parsed.definition).not.toHaveProperty("settings");
+  });
+
+  it("refuses a template that invented a field type the catalogue does not have", () => {
+    const result = formStarterTemplateSchema.safeParse({
+      ...template,
+      definition: {
+        title: "Video ask",
+        fields: [{ key: "intro", type: "video", label: "Video introduction" }],
+      },
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it("refuses an id or label a surface could not render, and a missing definition", () => {
+    expect(formStarterTemplateSchema.safeParse({ ...template, id: "Workshop" }).success).toBe(
+      false,
+    );
+    expect(formStarterTemplateSchema.safeParse({ ...template, label: "" }).success).toBe(false);
+    expect(
+      formStarterTemplateSchema.safeParse({ ...template, definition: undefined }).success,
+    ).toBe(false);
+  });
+
+  it("carries no generation identity: a seed was not generated, and must not claim to be", () => {
+    const parsed = formStarterTemplateSchema.parse(template);
+    expect(parsed).not.toHaveProperty("generationId");
+    expect(parsed).not.toHaveProperty("mode");
   });
 });

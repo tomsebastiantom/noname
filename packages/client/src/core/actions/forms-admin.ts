@@ -2,6 +2,7 @@ import {
   type FormAdminFieldDto,
   type FormAdminRowDto,
   type FormComputedDto,
+  type FormDefinitionDto,
   type FormDistributionDto,
   type FormEndingDto,
   type FormExportPresetDto,
@@ -21,9 +22,26 @@ import {
   formsRouteTable,
   tenantSettingsRouteTable,
 } from "@noname/contracts";
-import { apiFetchDataParsed, apiFetchText, apiFetchVoid } from "../../lib/api";
+import {
+  aiGenerationRouteTable,
+  type FormGenerationContextDto,
+  type FormPatchDto,
+  type GeneratedFormDefinitionDto,
+} from "@noname/contracts/ai";
+import {
+  ApiFailureError,
+  apiFetchDataParsed,
+  apiFetchText,
+  apiFetchVoid,
+  formatApiError,
+} from "../../lib/api";
 import { ADMIN_STATE } from "../admin-state";
 import { presetKeyFromName } from "../components/forms/export-preset-model";
+import {
+  applyFormPatchOperations,
+  FormPatchApplicationError,
+  formPatchDigest,
+} from "./forms-ai-model";
 import type { CatalogActionHandler } from "./types";
 
 /**
@@ -33,6 +51,57 @@ import type { CatalogActionHandler } from "./types";
  * whether the published contract matches the draft.
  */
 const STATE = ADMIN_STATE.forms;
+
+/** The AI authoring view's state, part of the panel's registry (`ADMIN_STATE.forms.ai`). */
+const AI = STATE.ai;
+
+/**
+ * A failure with its server code intact.
+ *
+ * The AI routes answer `FORM_PROMPT_REJECTED`, `FORM_GENERATION_INVALID` (422) and
+ * `AI_PROVIDER_UNAVAILABLE` (503); the patch path answers `FORM_PATCH_STALE` (409) and
+ * `FORM_PATCH_INVALID` (422). The operator needs the code, not a paraphrase: "unavailable" has a
+ * designed fallback (templates) and "rejected" does not.
+ */
+export interface FormAiError {
+  code: string;
+  message: string;
+  status: number;
+}
+
+function aiErrorFrom(cause: unknown): FormAiError {
+  if (cause instanceof ApiFailureError) {
+    return { code: cause.code, message: formatApiError(cause), status: cause.status };
+  }
+  return {
+    code: "CLIENT_ERROR",
+    message: formatApiError(cause),
+    status: 0,
+  };
+}
+
+/**
+ * The digest of a **stored** draft, read through the ordinary get route.
+ *
+ * Used twice, for the same reason: a regeneration is applied to a document that a collaborator, another
+ * tab or the same operator can save between the generation and the apply. The generation records the
+ * digest of the stored row (`baseline`); the apply re-reads it and refuses on a mismatch, because saving
+ * our applied document over that row would **revert** the other change — field edits and the operator's
+ * distribution `settings` (L14 D10) alike.
+ *
+ * `null` when the row cannot be read: the caller must not treat that as "unchanged" (fail closed).
+ */
+async function storedDraftDigest(formId: string): Promise<string | null> {
+  try {
+    const row = await apiFetchDataParsed(
+      formsPath(formsRouteTable.get, { formId }),
+      formAdminRowSchema,
+    );
+    return await formPatchDigest(row.definition);
+  } catch {
+    return null;
+  }
+}
 
 export type FormAdminRow = FormAdminRowDto;
 
@@ -110,6 +179,205 @@ async function loadLocales(setState: (path: string, value: unknown) => void): Pr
 export const formsAdminActions = {
   loadFormsAdmin: (async (_params, setState) => {
     await Promise.all([loadForms(setState), loadLocales(setState)]);
+  }) satisfies CatalogActionHandler,
+
+  /**
+   * `POST /api/ai/generate-form` — the prompt, and the current draft when regenerating (RFC-FORM-004 A1).
+   *
+   * The response is parsed by the contract (`generatedFormSchema`) before it reaches state, so the panel
+   * can never render a proposal that was not the wire's shape (CON-01). The request carries only the
+   * closed context (RFC §4): the description, the tenant's locales, the enabled vertical and an optional
+   * field-type allowlist — never tenant data, and never a checkout claim (the server owns that, L14 D12).
+   *
+   * A regeneration also records the digest of the **stored** draft (`baseline`) before the model is
+   * called. That snapshot is what the apply-time re-read compares against: it is the only value that can
+   * distinguish "the operator edited their own draft" (legitimate, and already covered by `baseHash`)
+   * from "someone else saved this form" (which applying would revert). A failed baseline read is not
+   * fatal here — the operator still gets a proposal — and the apply path then falls back to a stricter
+   * comparison (see `applyGeneratedPatchAdmin`).
+   */
+  generateFormDraftAdmin: (async (params, setState) => {
+    const { prompt, context, base, formId } = (params ?? {}) as {
+      prompt?: string;
+      context?: FormGenerationContextDto;
+      base?: FormDefinitionDto;
+      formId?: string;
+    };
+    const text = String(prompt ?? "").trim();
+    if (!text) return;
+    setState(STATE.notice, null);
+    setState(AI.error, null);
+    setState(AI.proposal, null);
+    setState(AI.baseline, null);
+    setState(AI.loading, true);
+    try {
+      const baseline = base && formId ? await storedDraftDigest(formId) : null;
+      setState(AI.baseline, baseline);
+      const proposal = await apiFetchDataParsed(
+        aiGenerationRouteTable.generateForm.path,
+        aiGenerationRouteTable.generateForm.response,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            prompt: text,
+            ...(base ? { base } : {}),
+            ...(context ? { context } : {}),
+          }),
+        },
+      );
+      setState(AI.proposal, proposal);
+    } catch (cause) {
+      setState(AI.error, aiErrorFrom(cause));
+    } finally {
+      setState(AI.loading, false);
+    }
+  }) satisfies CatalogActionHandler,
+
+  /**
+   * Applies a definition proposal (or a starter template) as a **draft** through the ordinary
+   * `POST /api/forms` (L14 D2: the proposal never has a write path of its own, and this route runs the
+   * normal validation and publish gate).
+   *
+   * The body is forwarded as the parsed definition: it is already `GeneratedFormDefinitionDto` (no
+   * `settings`, `presentation` or `logicTests` — what a model may not author), so the created draft keeps
+   * the operator's distribution defaults rather than inheriting a model's opinion of them.
+   */
+  applyGeneratedFormAdmin: (async (params, setState) => {
+    const definition = (params as { definition?: GeneratedFormDefinitionDto }).definition;
+    if (!definition) return;
+    setState(STATE.notice, null);
+    setState(AI.error, null);
+    // A double click here is two drafts, not an idempotent retry: the write is guarded and the panel's
+    // button is disabled on the same flag.
+    setState(AI.loading, true);
+    try {
+      const created = await apiFetchDataParsed(formsRouteTable.create.path, formAdminRowSchema, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(definition),
+      });
+      setState(AI.applied, created);
+      setState(AI.proposal, null);
+      setState(AI.baseline, null);
+      setState(STATE.notice, "generatedDraft");
+      await loadForms(setState);
+    } catch (cause) {
+      setState(AI.error, aiErrorFrom(cause));
+    } finally {
+      setState(AI.loading, false);
+    }
+  }) satisfies CatalogActionHandler,
+
+  /**
+   * Applies a **regeneration** to the draft it was derived from, then saves that draft.
+   *
+   * Two independent guards, because there are two different ways an apply can destroy work:
+   *
+   * 1. **The operator's own draft moved** since the regeneration was proposed — compared against
+   *    `patch.baseHash` (the digest the server diffed against). Refused with `FORM_PATCH_STALE` (409).
+   *    This is also the UI's `stale` state; the write boundary must not depend on a disabled button.
+   * 2. **The stored form moved** since the generation started (another tab, a collaborator) — the
+   *    generation recorded the stored row's digest as `baseline`, and this handler re-reads
+   *    `GET /api/forms/:id` and refuses on a mismatch. Without this, the `PUT` would write our whole
+   *    draft over that row and **revert** the other change — field edits and the operator's distribution
+   *    `settings` (L14 D10) alike. The re-read narrows the window to (re-read → PUT); closing it fully
+   *    needs the server-side binding in Handoff A.
+   *
+   * If the baseline is missing (the generation-time read failed), the stored row is compared with the
+   * draft the patch was derived from: equal means nothing changed, different means it cannot be proven
+   * that nothing changed — and that fails closed. When the re-read itself fails, nothing is written.
+   */
+  applyGeneratedPatchAdmin: (async (params, setState) => {
+    const { formId, base, patch, baseline } = (params ?? {}) as {
+      formId?: string;
+      base?: FormDefinitionDto;
+      patch?: FormPatchDto;
+      baseline?: string | null;
+    };
+    if (!patch) return;
+    setState(STATE.notice, null);
+    setState(AI.error, null);
+    // The apply is a write: two clicks must not become two requests (two drafts on a definition, two
+    // identical saves on a patch). The panel disables its button on the same flag; this is the guard.
+    setState(AI.loading, true);
+    try {
+      if (!formId || !base) {
+        // A patch without the draft it applies to is stale by definition: there is nothing it could be
+        // applied to, so the same refusal the digest check raises is the honest answer.
+        setState(AI.error, {
+          code: "FORM_PATCH_STALE",
+          status: 409,
+          message:
+            "This proposal was generated against a draft that is no longer open — regenerate it from the form you are editing.",
+        } satisfies FormAiError);
+        return;
+      }
+      let applied: FormDefinitionDto;
+      try {
+        if ((await formPatchDigest(base)) !== patch.baseHash) {
+          setState(AI.error, {
+            code: "FORM_PATCH_STALE",
+            status: 409,
+            message:
+              "This draft changed after the proposal was generated, so applying it would overwrite your edits — regenerate it.",
+          } satisfies FormAiError);
+          return;
+        }
+        applied = applyFormPatchOperations(base, patch);
+      } catch (cause) {
+        setState(
+          AI.error,
+          cause instanceof FormPatchApplicationError
+            ? { code: cause.code, message: cause.message, status: 422 }
+            : aiErrorFrom(cause),
+        );
+        return;
+      }
+
+      // Guard 2: the stored row, re-read after the guards above and immediately before the write.
+      const storedNow = await storedDraftDigest(formId);
+      if (storedNow === null) {
+        setState(AI.error, {
+          code: "CLIENT_ERROR",
+          status: 0,
+          message:
+            "The saved form could not be re-read, so it is not safe to write this proposal over it — try again.",
+        } satisfies FormAiError);
+        return;
+      }
+      const expected = typeof baseline === "string" ? baseline : await formPatchDigest(base);
+      if (storedNow !== expected) {
+        setState(AI.error, {
+          code: "FORM_PATCH_STALE",
+          status: 409,
+          message:
+            "This form was saved elsewhere after the proposal was generated, so applying it would revert those changes — regenerate it.",
+        } satisfies FormAiError);
+        return;
+      }
+
+      const updated = await apiFetchDataParsed(
+        formsPath(formsRouteTable.update, { formId }),
+        formAdminRowSchema,
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(applied),
+        },
+      );
+      setState(AI.applied, updated);
+      setState(AI.proposal, null);
+      setState(AI.baseline, null);
+      setState(STATE.notice, "appliedProposal");
+      await loadForms(setState);
+    } catch (cause) {
+      // A 409 here is the future server-side stale refusal (the forms route does not accept `baseHash`
+      // yet — see Handoff A); it is surfaced with its code like any other named failure.
+      setState(AI.error, aiErrorFrom(cause));
+    } finally {
+      setState(AI.loading, false);
+    }
   }) satisfies CatalogActionHandler,
 
   createFormAdmin: (async (params, setState) => {

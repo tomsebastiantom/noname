@@ -1,4 +1,5 @@
 import { useActions, useStateStore, useStateValue } from "@json-render/react";
+import type { GeneratedFormDto } from "@noname/contracts/ai";
 import { labelOf, resolveFieldLabel } from "@noname/documents";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "../../../components/ui/button";
@@ -7,11 +8,13 @@ import { Label } from "../../../components/ui/label";
 import type {
   FormAdminField,
   FormAdminRow,
+  FormAiError,
   FormDistribution,
   FormExportPreset,
   FormSubmissionPage,
   FormSubmissionRow,
 } from "../../../core/actions/forms-admin";
+import { formPatchDigest } from "../../../core/actions/forms-ai-model";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import { presetSummary } from "../../../core/components/forms/export-preset-model";
 import { FormSharePanel } from "../../../core/components/forms/FormSharePanel";
@@ -30,14 +33,18 @@ import {
 } from "../../../core/components/forms/logic-model";
 import { useMountAction } from "../../../core/components/MountAction";
 import type { ComponentCtx } from "../../../core/components/types";
+import { FormAiAuthoring, type FormAiLabels } from "./FormAiAuthoring";
 
 /**
- * Form builder panel — one surface, four views.
+ * Form builder panel — one surface, five views.
  *
  * 1. **list** — every form with its slug, status and published revision, plus the create box.
  * 2. **edit** — the field contract (the thing that validates every submission) and the publish gate.
  * 3. **logic** — conditions, calculated values, steps, endings and the test-case table (RFC-FORM-002 L8).
  * 4. **submissions** — what came back, with export and delete.
+ * 5. **ai** — B4 A3: describe a form (or a change), review the proposal diff, apply it as a draft. A
+ *    creation mode on the list and a scoped regeneration in the editor, not a separate screen
+ *    (RFC-FORM-004 §3, §9 Q2).
  *
  * It renders `$state` written by the action handlers and never calls `fetch` itself (spec-driven-ui checklist).
  * The one exception — a CSV download — is also an action: the handler puts the text in state, this component turns
@@ -45,13 +52,26 @@ import type { ComponentCtx } from "../../../core/components/types";
  *
  * Every string the logic builder shows comes from `labels` (defaults live in `logic-model.ts`). The catalogue does
  * not declare that prop yet, so this type widens it locally — the handoff that makes it authorable is recorded in
- * `docs/progress/L1.md`.
+ * `docs/progress/L1.md`. The AI authoring view follows the same rule with `aiLabels` (defaults in
+ * `FormAiAuthoring.tsx`), and the same handoff covers both.
  */
 export type FormsAdminProps = import("@noname/catalog").AdminComponentProps<"FormsAdmin"> & {
   labels?: Partial<LogicLabels>;
+  aiLabels?: Partial<FormAiLabels>;
 };
 
-type View = "list" | "edit" | "logic" | "submissions" | "share";
+type View = "list" | "edit" | "logic" | "submissions" | "share" | "ai";
+
+/**
+ * Which views require a loaded form.
+ *
+ * `ai` is the exception: it is also the **creation** mode, entered from the list with no form open, so
+ * requiring `activeForm` there rendered "That form is no longer available." under the prompt box on the
+ * primary entry point. Exported so the rule has a test of its own.
+ */
+export function missingViewTarget(view: View, hasActiveForm: boolean): boolean {
+  return view !== "list" && view !== "ai" && !hasActiveForm;
+}
 
 /** The statuses the panel offers for a new preset, and the ones a preset starts with (the export default). */
 const EXPORT_STATUS_OPTIONS = ["submitted", "partial", "awaiting_payment", "paid", "spam"] as const;
@@ -94,6 +114,12 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
   const shareError = useStateValue<string | null>(ADMIN_STATE.forms.shareError);
   const presets = useStateValue<FormExportPreset[]>(ADMIN_STATE.forms.presets) ?? [];
   const presetsError = useStateValue<string | null>(ADMIN_STATE.forms.presetsError);
+  const aiProposal = useStateValue<GeneratedFormDto | null>(ADMIN_STATE.forms.ai.proposal) ?? null;
+  const aiError = useStateValue<FormAiError | null>(ADMIN_STATE.forms.ai.error) ?? null;
+  const aiLoading = useStateValue<boolean>(ADMIN_STATE.forms.ai.loading) ?? false;
+  const aiApplied = useStateValue<FormAdminRow | null>(ADMIN_STATE.forms.ai.applied) ?? null;
+  /** The stored draft's digest at generation time: the apply-time concurrency re-read compares to it. */
+  const aiBaseline = useStateValue<string | null>(ADMIN_STATE.forms.ai.baseline) ?? null;
 
   const [view, setView] = useState<View>("list");
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -103,8 +129,21 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
   const [newTitle, setNewTitle] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [expanded, setExpanded] = useState<string | null>(null);
+  /** The draft no longer matches the proposal's `baseHash`; Apply is not offered (see the effect below). */
+  const [aiStale, setAiStale] = useState(false);
+  /**
+   * Create mode has no base — a draft left over from a previous edit must not turn "describe a form" into
+   * "regenerate that form". The mode is chosen at the entry point, not inferred from `draft`.
+   */
+  const [aiRegenerate, setAiRegenerate] = useState(false);
 
   useMountAction("loadFormsAdmin");
+
+  /** The definition a regeneration is generated against, and re-digested at Apply time. */
+  const aiBase = useMemo(
+    () => (aiRegenerate && draft ? draftDefinition(draft) : null),
+    [aiRegenerate, draft],
+  );
 
   // The CSV arrives as state (an action fetched it); turn it into a file and clear it.
   useEffect(() => {
@@ -131,6 +170,10 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
         return props.deletedMessage;
       case "savedPreset":
         return "Export preset saved — it applies to this form's next download.";
+      case "generatedDraft":
+        return "Draft created — review it before publishing. Nothing is live yet.";
+      case "appliedProposal":
+        return "Proposal applied to the draft — review it before publishing. Nothing is live yet.";
       default:
         return null;
     }
@@ -147,17 +190,7 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
 
   function openEditor(form: FormAdminRow) {
     setActiveForm(form);
-    setDraft({
-      id: form.id,
-      title: form.definition.title,
-      description: form.definition.description ?? "",
-      fields: form.definition.fields.map((field) => ({ ...field })),
-      settings: { ...(form.definition.settings ?? {}) },
-      steps: (form.definition.steps ?? []).map((step) => ({ ...step })),
-      endings: (form.definition.endings ?? []).map((ending) => ({ ...ending })),
-      computed: (form.definition.computed ?? []).map((entry) => ({ ...entry })),
-      logicTests: (form.definition.logicTests ?? []).map((entry) => ({ ...entry })),
-    });
+    setDraft(draftFromRow(form));
     setView("edit");
   }
 
@@ -176,6 +209,40 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
     setView("share");
     run("loadFormShareAdmin", { formId: form.id });
   }
+
+  /**
+   * A regeneration is bound to the draft it was derived from: when the digest of the *current* draft no
+   * longer matches the proposal's `baseHash`, the Apply offer disappears before the click. The action
+   * re-checks at the write boundary, so a disabled button is never the only guard.
+   */
+  useEffect(() => {
+    const patch = aiProposal?.proposal.kind === "patch" ? aiProposal.proposal.patch : null;
+    if (!patch || !aiBase) {
+      setAiStale(false);
+      return;
+    }
+    let cancelled = false;
+    void formPatchDigest(aiBase).then((digest) => {
+      if (!cancelled) setAiStale(digest !== patch.baseHash);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [aiProposal, aiBase]);
+
+  /**
+   * Applying opens the result in the ordinary editor — RFC-FORM-004 §3: it is the same editor.
+   *
+   * The draft is built here rather than through `openEditor` so the effect's dependencies are only the
+   * store setter and the row: a function dependency would re-run the effect on every render.
+   */
+  useEffect(() => {
+    if (!aiApplied) return;
+    setActiveForm(aiApplied);
+    setDraft(draftFromRow(aiApplied));
+    setView("edit");
+    set(ADMIN_STATE.forms.ai.applied, null);
+  }, [aiApplied, set]);
 
   /** Runs one gated transition and reports a refusal where it happened. */
   function transition(run: (draft: LogicDraft) => TransitionResult): void {
@@ -301,6 +368,14 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
           onArchive={(form) => run("archiveFormAdmin", { id: form.id })}
           onSubmissions={openSubmissions}
           onShare={openShare}
+          onDescribe={() => {
+            // A fresh entry into create mode starts from a definition proposal; a patch left over from
+            // an earlier regeneration would have no draft to apply to here.
+            setAiRegenerate(false);
+            set(ADMIN_STATE.forms.ai.proposal, null);
+            set(ADMIN_STATE.forms.ai.error, null);
+            setView("ai");
+          }}
         />
       ) : null}
 
@@ -318,6 +393,16 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
           onSave={save}
           onPublish={saveAndPublish}
           onLogic={() => setView("logic")}
+          onRegenerate={() => {
+            setAiRegenerate(true);
+            // A definition proposal has no base to patch, and this mode edits the draft: keeping it
+            // would offer an Apply that creates a different form.
+            if (aiProposal?.proposal.kind === "definition") {
+              set(ADMIN_STATE.forms.ai.proposal, null);
+            }
+            set(ADMIN_STATE.forms.ai.error, null);
+            setView("ai");
+          }}
           canSave={canSave}
         />
       ) : null}
@@ -400,9 +485,70 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
         />
       ) : null}
 
-      {view !== "list" && !activeForm ? <p className="text-sm">{props.notFoundLabel}</p> : null}
+      {view === "ai" ? (
+        <FormAiAuthoring
+          base={aiBase}
+          proposal={aiProposal}
+          error={aiError}
+          loading={aiLoading}
+          locales={locales}
+          stale={aiStale}
+          labels={props.aiLabels}
+          onGenerate={({ prompt, context }) =>
+            run("generateFormDraftAdmin", {
+              prompt,
+              context,
+              // The form id is what makes the generation record the stored row's digest (`baseline`),
+              // the value the apply-time concurrency re-read compares against.
+              ...(aiBase ? { base: aiBase } : {}),
+              ...(aiBase && draft ? { formId: draft.id } : {}),
+            })
+          }
+          onApplyDefinition={(definition) => run("applyGeneratedFormAdmin", { definition })}
+          onApplyPatch={(patch) => {
+            const formId = draft?.id;
+            if (!formId || !aiBase) {
+              // Never a silent no-op: the panel hides Apply in this state, so reaching it means the
+              // draft closed underneath the proposal — say so instead of dropping the click.
+              set(ADMIN_STATE.forms.ai.error, {
+                code: "FORM_PATCH_STALE",
+                status: 409,
+                message:
+                  "This proposal edits a draft that is no longer open — open the form and regenerate it from the editor.",
+              } satisfies FormAiError);
+              return;
+            }
+            run("applyGeneratedPatchAdmin", {
+              formId,
+              base: aiBase,
+              patch,
+              baseline: aiBaseline,
+            });
+          }}
+          onCancel={() => setView(aiRegenerate ? "edit" : "list")}
+        />
+      ) : null}
+
+      {missingViewTarget(view, activeForm !== null) ? (
+        <p className="text-sm">{props.notFoundLabel}</p>
+      ) : null}
     </section>
   );
+}
+
+/** The editor's draft for a row — one builder, used by the Edit button and by an applied proposal. */
+function draftFromRow(form: FormAdminRow): Draft {
+  return {
+    id: form.id,
+    title: form.definition.title,
+    description: form.definition.description ?? "",
+    fields: form.definition.fields.map((field) => ({ ...field })),
+    settings: { ...(form.definition.settings ?? {}) },
+    steps: (form.definition.steps ?? []).map((step) => ({ ...step })),
+    endings: (form.definition.endings ?? []).map((ending) => ({ ...ending })),
+    computed: (form.definition.computed ?? []).map((entry) => ({ ...entry })),
+    logicTests: (form.definition.logicTests ?? []).map((entry) => ({ ...entry })),
+  };
 }
 
 function Listview({
@@ -417,6 +563,7 @@ function Listview({
   onArchive,
   onSubmissions,
   onShare,
+  onDescribe,
 }: {
   props: FormsAdminProps;
   forms: FormAdminRow[];
@@ -429,6 +576,8 @@ function Listview({
   onArchive: (form: FormAdminRow) => void;
   onSubmissions: (form: FormAdminRow) => void;
   onShare: (form: FormAdminRow) => void;
+  /** The AI authoring entry point: a description instead of a title (RFC-FORM-004 §9 Q2 — on the list). */
+  onDescribe: () => void;
 }) {
   return (
     <div className="space-y-4">
@@ -452,6 +601,17 @@ function Listview({
           {props.createLabel}
         </Button>
       </form>
+
+      <div className="rounded-md border border-border p-3">
+        <h2 className="text-sm font-semibold">Or describe it</h2>
+        <p className="text-xs text-muted-foreground">
+          Draft a form from a sentence, then review it in the normal editor — or start from one of
+          three starter templates when there is no model to ask.
+        </p>
+        <Button className="mt-2" size="sm" variant="outline" onClick={onDescribe}>
+          Describe it
+        </Button>
+      </div>
 
       {loading ? <p className="text-sm text-muted-foreground">…</p> : null}
       {!loading && forms.length === 0 ? (
@@ -524,6 +684,7 @@ function EditorView({
   onSave,
   onPublish,
   onLogic,
+  onRegenerate,
   canSave,
   problems,
 }: {
@@ -539,6 +700,8 @@ function EditorView({
   onSave: () => void;
   onPublish: () => void;
   onLogic: () => void;
+  /** Regenerate this draft from a description (RFC-FORM-004 §3: scoped, never destructive). */
+  onRegenerate: () => void;
   /** False while the draft is one the server's validator would refuse. */
   canSave: boolean;
   /** The validator's messages, shown next to Save so a refused draft is never silent. */
@@ -796,6 +959,9 @@ function EditorView({
         </Button>
         <Button variant="outline" onClick={onLogic}>
           Logic
+        </Button>
+        <Button variant="outline" onClick={onRegenerate}>
+          Regenerate
         </Button>
       </div>
     </div>

@@ -157,6 +157,26 @@ export const generatedFormSchema = z.object({
   ]),
 });
 
+/**
+ * A seeded starter template — the A4 degrade path (RFC-FORM-004 §3, §6 falsifier 1).
+ *
+ * A template is **not** a second authoring path: `definition` is the same `generatedFormDefinitionSchema`
+ * a live generation returns, so applying a template and applying a definition proposal take the ordinary
+ * `POST /api/forms` route with the ordinary publish gate behind it. The shape lives here, parsed by the
+ * client at import: a seed that drifts from the authoring contract fails before an operator sees it,
+ * and the seeds themselves are data (see the client's `forms-ai-model.ts`).
+ *
+ * Deliberately no `mode` and no `generationId`: a template was not generated, and a surface that showed
+ * one as a model result would be the same lie `mode: "mock"` exists to prevent.
+ */
+export const formStarterTemplateSchema = z.object({
+  id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/),
+  label: z.string().min(1).max(80),
+  /** What the template asks for, in the operator's terms — one sentence, never the field list (that is `definition`). */
+  description: z.string().min(1).max(240),
+  definition: generatedFormDefinitionSchema,
+});
+
 /** The AI generation API, as descriptors. Mounted at `/api/ai`. */
 export const aiGenerationRouteTable = {
   generateForm: {
@@ -176,3 +196,4 @@ export type FormPatchOperationDto = z.infer<typeof formPatchOperationSchema>;
 export type FormPatchDto = z.infer<typeof formPatchSchema>;
 export type GeneratedFormSummaryDto = z.infer<typeof generatedFormSummarySchema>;
 export type GeneratedFormDto = z.infer<typeof generatedFormSchema>;
+export type FormStarterTemplateDto = z.infer<typeof formStarterTemplateSchema>;

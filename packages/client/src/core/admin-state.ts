@@ -20,6 +20,22 @@ export const ADMIN_STATE = {
     presets: "/admin/forms/presets",
     /** Set when the preset list could not be loaded — a save is still an upsert, but the operator must see the gap. */
     presetsError: "/admin/forms/presetsError",
+    /**
+     * The AI authoring view (RFC-FORM-004 A3), in this registry rather than a second one beside it: a path
+     * string that lives away from its readers is a path string that drifts.
+     *
+     * `proposal` is the parsed `generatedFormSchema`; `error` an `{ code, message, status }` (never a bare
+     * string — the surface prints the code); `applied` the row an apply wrote, which the panel consumes to
+     * open the editor and then clears; `baseline` is the digest of the stored draft **at generation time**
+     * (regeneration only), the value the apply-time concurrency re-read is compared against.
+     */
+    ai: {
+      proposal: "/admin/forms/ai/proposal",
+      error: "/admin/forms/ai/error",
+      loading: "/admin/forms/ai/loading",
+      applied: "/admin/forms/ai/applied",
+      baseline: "/admin/forms/ai/baseline",
+    },
   },
   schedules: {
     list: "/admin/schedules/list",
