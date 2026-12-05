@@ -47,7 +47,7 @@ describe("ensureLayoutDefaults", () => {
     if (!home) throw new Error("expected home to be created");
     expect(home.status).toBe("published");
     const seed = home.meta.seed as { catalogueVersion: number; hash: string };
-    expect(seed.catalogueVersion).toBe(1);
+    expect(seed.catalogueVersion).toBe(2);
     expect(seed.hash).toBe(canonicalHash(home.data.spec));
   });
 

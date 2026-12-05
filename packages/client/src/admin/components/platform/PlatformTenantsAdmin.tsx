@@ -241,9 +241,9 @@ export function PlatformTenantsAdmin({ props }: Readonly<ComponentCtx<PlatformTe
                       <tr className="border-t border-border">
                         <td colSpan={6} className="py-2">
                           <SiteDomainForm
-                          props={{ ...siteDomainLabels, orgId: tenant.orgId }}
-                          emit={() => undefined}
-                        />
+                            props={{ ...siteDomainLabels, orgId: tenant.orgId }}
+                            emit={() => undefined}
+                          />
                         </td>
                       </tr>
                     ) : null}

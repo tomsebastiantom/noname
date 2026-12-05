@@ -51,7 +51,7 @@ import {
   visualEditorShellSpec,
 } from "./specs";
 
-export { siteDomainLabels } from "./specs";
+export { siteDomainLabels } from "./labels";
 export { type LayoutSpecValidation, validateLayoutSpec } from "./validate-spec";
 
 export type LayoutOwner = "product" | "tenant";

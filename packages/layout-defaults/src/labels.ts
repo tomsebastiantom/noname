@@ -2,6 +2,22 @@ import { DEFAULT_LOGIN_FORM_VIEWS } from "@noname/catalog/login-form-labels";
 
 export const loginViewLabels = DEFAULT_LOGIN_FORM_VIEWS;
 
+/** Copy for the site-domain panel, shared by the tenant page and the platform override. */
+export const siteDomainLabels = {
+  title: "Site domain",
+  description:
+    "The public address of your site. Changing it moves the old address to the new one and invalidates the edge cache.",
+  slugLabel: "Site address",
+  slugPlaceholder: "your-store",
+  hint: "Lowercase letters, numbers and hyphens; a reserved name cannot be claimed.",
+  saveLabel: "Save domain",
+  savingLabel: "Saving…",
+  loadingLabel: "Loading…",
+  successMessage: "Site address saved.",
+  renameMayHaveLanded:
+    "The rename may have been saved, but the edge cache could not be refreshed. Check the address and try saving again.",
+};
+
 export const adminShellNavConfig = {
   navItems: [
     { id: "home", href: "/admin" },

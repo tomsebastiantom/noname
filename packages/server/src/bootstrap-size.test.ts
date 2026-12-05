@@ -24,8 +24,11 @@ const BOOTSTRAP = path.resolve(__dirname, "bootstrap.ts");
  * Raised 861 -> 886 on 2026-12-05: G1's site-domain composition (the late-bound siteDomain holder, the tenant-directory store,
  * the site-domain service and its four deps). The extraction owed is `composition/tenant.ts`; that commit must return this
  * to <=861 (D-012).
+ *
+ * Raised 886 -> 891 on 2026-12-05: F1's four apply dependencies (content, machines, audiences, documentAccess) inside
+ * createAgentDomain. Folded into the same composition-extraction debt (D-012); the target remains <=861.
  */
-const MAX_LINES = 886;
+const MAX_LINES = 891;
 
 /**
  * Measured 2026-12-02. Raised from 752 to 753 once, deliberately: `SRV-C-08` stage 3 makes the composition root build the documents content-scope adapter

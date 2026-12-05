@@ -55,6 +55,8 @@ describe("route table and layout catalogue agree", () => {
     const aliases: Record<string, string> = {
       // The account-security panel is named for the surface it shows, not for the URL segment.
       security: "admin_account_security",
+      // The site-domain panel is named for the object it edits, not the URL segment.
+      domain: "admin_site_domain",
     };
     const settings = allPaths
       .map((route) => ({ ...route, match: /^\/admin\/settings\/([^/]+)$/.exec(route.path) }))
