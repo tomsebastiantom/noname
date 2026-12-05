@@ -42,8 +42,11 @@
   audience picker, template preview, run history + "why skipped". Registry wiring is a handoff.
 - **L8 `agent-drafts`** (`lane/L8`): F1 drafts (table, diff/review/apply, 8-agent vocabulary) + F2 kill switches
   (per tenant/agent, enforced before a run, audited). The wave's migration lane, range 0050–0053.
-- **L9 `tenant-domain`** (`lane/L9`): G1 domain/site admin + platform override + edge KV purge of `slug:<old>`/
-  `slug:<new>`. G2 (boot consolidation) is held for an integrator round because it touches hot files.
+- **L9 returned** (`e8d6bb87`, 58 new tests / 486 scoped): one slug writer (validate → uniqueness → settings →
+  directory projection → audit → purge), tenant `/api/tenants/domain`, platform `/api/platform/tenants/:orgId/domain`,
+  and an edge purge that deletes `slug:<old>` **and** `slug:<new>` in KV + memory, failing loud (503 naming both keys).
+  Legacy settings PUT delegates, so there is no un-invalidated rename path. Bootstrap + registry/catalogue/layout
+  wiring is the handoff. **Standards + Spec/DDD review running.**
 
 ## Next
 
