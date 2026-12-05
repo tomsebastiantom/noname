@@ -2,6 +2,7 @@ import { ConflictError } from "../../kernel/errors/domain-error";
 import { currentRequestId } from "../../kernel/http/request-context";
 import type { EvidenceService } from "../evidence/ports";
 import { auditActorType } from "./audit-actor";
+import type { ReleasePromotionGate } from "./gate-service";
 import { assertMigrationsPromotable } from "./migration-policy";
 import type {
   EnvironmentService,
@@ -18,12 +19,15 @@ export function createEnvironmentService(
   store: EnvironmentStore,
   releases: ReleaseService,
   evidence?: EvidenceService,
+  promotionGate?: ReleasePromotionGate,
 ): EnvironmentService {
   const switchTo = async (
     orgId: string,
     environment: string,
     releaseId: string,
     actor: string,
+    /** A preview switches a throwaway stack; every other environment switch is a promotion. */
+    promotion: boolean,
   ): Promise<ReleaseEnvironmentDTO> => {
     const release = await releases.get(orgId, releaseId);
     if (release.state !== "ready") {
@@ -37,6 +41,13 @@ export function createEnvironmentService(
     if (current?.activeReleaseId === releaseId) return current;
 
     assertMigrationsPromotable(release);
+
+    // The server selector is the platform's promotion switch (RFC §6.1), so a blocking decision refuses it like it
+    // refuses a tenant move. A preview is not a promotion: it is how a blocked candidate is rehearsed, and the
+    // rollback path must stay available to undo a bad switch.
+    if (promotion && promotionGate) {
+      await promotionGate({ orgId: release.orgId, releaseId: release.id });
+    }
 
     const updated = await store.setActive(
       orgId,
@@ -59,9 +70,9 @@ export function createEnvironmentService(
   };
 
   return {
-    preview: (orgId, releaseId, actor) => switchTo(orgId, "preview", releaseId, actor),
+    preview: (orgId, releaseId, actor) => switchTo(orgId, "preview", releaseId, actor, false),
     activate: (orgId, releaseId, environment, actor) =>
-      switchTo(orgId, environment, releaseId, actor),
+      switchTo(orgId, environment, releaseId, actor, true),
 
     async rollback(orgId, environment, actor) {
       const current = await store.get(orgId, environment);

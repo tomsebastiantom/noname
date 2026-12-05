@@ -553,3 +553,232 @@ describe("request bodies", () => {
     expect(response.status).toBe(200);
   });
 });
+
+describe("release differential", () => {
+  const control = releaseFixture({
+    id: "rel-0",
+    artifacts: [
+      { kind: "client_bundle", digest: "sha256:aaaaaaaa1111" },
+      { kind: "config", digest: "sha256:cccccccc2222" },
+      { kind: "migration_set", digest: "sha256:dddddddd4444" },
+    ],
+  });
+  const candidate = releaseFixture({
+    id: "rel-1",
+    artifacts: [
+      { kind: "client_bundle", digest: "sha256:bbbbbbbb3333" },
+      { kind: "config", digest: "sha256:cccccccc2222" },
+      { kind: "migration_set", digest: "sha256:dddddddd4444" },
+    ],
+  });
+
+  function diffSummary(classification: "identical" | "regression") {
+    return {
+      controlReleaseId: "rel-0",
+      candidateReleaseId: "rel-1",
+      checksVersion: "c1",
+      allowlistVersion: null,
+      samples: [
+        {
+          tenantId: "tenant-1",
+          route: "/",
+          width: 1440,
+          classification,
+          differences:
+            classification === "identical"
+              ? []
+              : [{ field: "title", control: "Old", candidate: "New" }],
+        },
+      ],
+    };
+  }
+
+  it("records a differential run, returns the DiffSummary, and reads it back from the same record", async () => {
+    const evidence = fakeEvidence();
+    const { instance } = app({ releases: [control, candidate], evidence: evidence.service });
+
+    const response = await instance.request("/releases/rel-1/differential", {
+      method: "POST",
+      body: JSON.stringify({
+        controlReleaseId: "rel-0",
+        diff: {
+          controlReleaseId: "rel-0",
+          candidateReleaseId: "rel-1",
+          checksVersion: "c1",
+          allowlistVersion: null,
+          samples: [
+            {
+              tenantId: "tenant-1",
+              route: "/",
+              width: 1440,
+              classification: "regression",
+              differences: [{ field: "title", control: "Old", candidate: "New" }],
+            },
+          ],
+        },
+      }),
+    });
+
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      data: {
+        decision: string;
+        blockedBy: string[];
+        differential: { diff: { counts: { regression: number } } } | null;
+        gates: Array<{ gateKey: string; status: string; skipKey: string | null }>;
+        evidenceId: string | null;
+      };
+    };
+
+    expect(body.data.decision).toBe("block");
+    expect(body.data.blockedBy).toEqual(["differential"]);
+    expect(body.data.differential?.diff.counts.regression).toBe(1);
+    expect(body.data.gates.find((gate) => gate.gateKey === "differential")).toMatchObject({
+      status: "fail",
+    });
+    // The unchanged gates are still skips, and the differential run did not turn one into a pass.
+    expect(body.data.gates.find((gate) => gate.gateKey === "migration")).toMatchObject({
+      status: "skipped",
+      skipKey: expect.stringMatching(/@rel-1@c1$/),
+    });
+    expect(body.data.evidenceId).toBe("ev-1");
+
+    // One record, mode `differential`, carrying the evidence beside the decision.
+    expect(evidence.records).toHaveLength(1);
+    expect(evidence.records[0]).toMatchObject({
+      type: "platform.release.gate",
+      subjectId: "rel-1",
+      data: {
+        mode: "differential",
+        decision: "block",
+        differential: { diff: { counts: { regression: 1 } } },
+      },
+    });
+
+    const read = await instance.request("/releases/rel-1/differential", { method: "GET" });
+    expect(read.status).toBe(200);
+    const readBody = (await read.json()) as {
+      data: { decision: string; differential: { diff: { counts: { regression: number } } } | null };
+    };
+    expect(readBody.data.decision).toBe("block");
+    expect(readBody.data.differential?.diff.counts.regression).toBe(1);
+  });
+
+  it("cannot be handed a verdict: an identical diff alone leaves the decision unverified", async () => {
+    const evidence = fakeEvidence();
+    const { instance } = app({ releases: [control, candidate], evidence: evidence.service });
+
+    const response = await instance.request("/releases/rel-1/differential", {
+      method: "POST",
+      body: JSON.stringify({ controlReleaseId: "rel-0", diff: diffSummary("identical") }),
+    });
+
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      data: { decision: string; counts: { verified: number } };
+    };
+    // The unchanged gates are skipped and the changed render/catalog gates have no evidence: not a pass.
+    expect(body.data.decision).toBe("unverified");
+    expect(body.data.counts.verified).toBe(1);
+  });
+
+  it("refuses the recording branch for a read-only operator but lets it plan, and an agent may propose", async () => {
+    const evidence = fakeEvidence();
+    const { instance } = app({ releases: [control, candidate], evidence: evidence.service });
+    authState.permissions = new Set([PERMISSIONS.RELEASES_PLATFORM_READ]);
+
+    const write = await instance.request("/releases/rel-1/differential", {
+      method: "POST",
+      body: JSON.stringify({ controlReleaseId: "rel-0", diff: diffSummary("identical") }),
+    });
+    expect(write.status).toBe(403);
+    expect(evidence.records).toHaveLength(0);
+
+    const dryRun = await instance.request("/releases/rel-1/differential", {
+      method: "POST",
+      body: JSON.stringify({
+        controlReleaseId: "rel-0",
+        dryRun: true,
+        diff: diffSummary("identical"),
+      }),
+    });
+    expect(dryRun.status).toBe(200);
+    expect(evidence.records).toHaveLength(0);
+
+    authState.actorType = "agent";
+    const agentRead = await instance.request("/releases/rel-1/differential", { method: "GET" });
+    expect(agentRead.status).toBe(404);
+    const agentRecord = await instance.request("/releases/rel-1/differential", {
+      method: "POST",
+      body: JSON.stringify({ controlReleaseId: "rel-0", diff: diffSummary("identical") }),
+    });
+    expect(agentRecord.status).toBe(403);
+    expect(evidence.records).toHaveLength(0);
+  });
+
+  it("rejects an empty diff instead of treating it as a comparison", async () => {
+    const evidence = fakeEvidence();
+    const { instance } = app({ releases: [control, candidate], evidence: evidence.service });
+
+    const empty = await instance.request("/releases/rel-1/differential", {
+      method: "POST",
+      body: JSON.stringify({ controlReleaseId: "rel-0", diff: diffSummary("identical") }),
+    });
+    expect(empty.status).toBe(200);
+
+    const bad = await instance.request("/releases/rel-1/differential", {
+      method: "POST",
+      body: JSON.stringify({
+        controlReleaseId: "rel-0",
+        diff: {
+          controlReleaseId: "rel-0",
+          candidateReleaseId: "rel-1",
+          checksVersion: "c1",
+          allowlistVersion: null,
+          samples: [],
+        },
+      }),
+    });
+    expect(bad.status).toBe(400);
+    expect(evidence.records).toHaveLength(1);
+  });
+
+  it("refuses a tenant-owned release or control, and is 404 before a decision exists", async () => {
+    const evidence = fakeEvidence();
+    const { instance } = app({
+      releases: [{ ...candidate, orgId: "tenant-1" }],
+      evidence: evidence.service,
+    });
+
+    const owned = await instance.request("/releases/rel-1/differential", {
+      method: "POST",
+      body: JSON.stringify({ controlReleaseId: "rel-0" }),
+    });
+    expect(owned.status).toBe(409);
+
+    const read = await instance.request("/releases/rel-1/differential", { method: "GET" });
+    expect(read.status).toBe(409);
+
+    const platform = app({ releases: [control, candidate], evidence: evidence.service });
+    const none = await platform.instance.request("/releases/rel-1/differential", {
+      method: "GET",
+    });
+    expect(none.status).toBe(404);
+    expect(evidence.records).toHaveLength(0);
+  });
+
+  it("refuses a control that belongs to a tenant", async () => {
+    const evidence = fakeEvidence();
+    const { instance } = app({
+      releases: [{ ...control, orgId: "tenant-1" }, candidate],
+      evidence: evidence.service,
+    });
+
+    const response = await instance.request("/releases/rel-1/differential", {
+      method: "POST",
+      body: JSON.stringify({ controlReleaseId: "rel-0" }),
+    });
+    expect(response.status).toBe(409);
+    expect(evidence.records).toHaveLength(0);
+  });
+});

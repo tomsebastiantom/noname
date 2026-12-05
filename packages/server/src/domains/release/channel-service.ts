@@ -2,6 +2,7 @@ import { ConflictError, NotFoundError } from "../../kernel/errors/domain-error";
 import { currentRequestId } from "../../kernel/http/request-context";
 import type { EvidenceService } from "../evidence/ports";
 import { auditActorType } from "./audit-actor";
+import type { ReleasePromotionGate } from "./gate-service";
 import { assertMigrationsPromotable } from "./migration-policy";
 import type { ApprovalHook } from "./pointer-service";
 import type { ChannelService, ChannelStore, ReleaseChannelDTO, ReleaseService } from "./ports";
@@ -17,6 +18,7 @@ export function createChannelService(
   releases: ReleaseService,
   evidence?: EvidenceService,
   approve?: ApprovalHook,
+  promotionGate?: ReleasePromotionGate,
 ): ChannelService {
   const get = async (orgId: string, channel: string): Promise<ReleaseChannelDTO> => {
     const existing = await store.get(orgId, channel);
@@ -41,6 +43,9 @@ export function createChannelService(
       if (current?.releaseId === releaseId) return current;
 
       assertMigrationsPromotable(release);
+
+      // A ring move is a promotion for every tenant in it, so it is gated by the same decision as a direct move.
+      if (promotionGate) await promotionGate({ orgId: release.orgId, releaseId: release.id });
 
       // A ring move is an approval for every tenant following that ring; it is recorded against the
       // release, so the question "who moved the early ring to 1.4.1?" has an answer independent of logs.

@@ -132,3 +132,64 @@ describe("release channels", () => {
     await expect(channels.rollback("org-1", "canary", "tom")).rejects.toBeInstanceOf(ConflictError);
   });
 });
+
+describe("channel promotion gate", () => {
+  it("refuses to move a ring to a blocked release, before approval or the row write", async () => {
+    const { store, releases, evidence, recorded } = fixtures(
+      new Map([
+        ["r_1", release("r_1", "ready")],
+        ["r_2", release("r_2", "ready")],
+      ]),
+    );
+    let approvals = 0;
+    let blocked = false;
+    const channels = createChannelService(
+      store,
+      releases,
+      evidence,
+      async () => {
+        approvals += 1;
+        return {};
+      },
+      async () => {
+        if (blocked) throw new ConflictError("blocking gate decision");
+      },
+    );
+
+    await channels.activate("org-1", "canary", "r_1", "tom");
+    blocked = true;
+    approvals = 0;
+    recorded.length = 0;
+
+    await expect(channels.activate("org-1", "canary", "r_2", "tom")).rejects.toBeInstanceOf(
+      ConflictError,
+    );
+    expect(approvals).toBe(0);
+    expect(recorded).toHaveLength(0);
+    expect((await store.get("org-1", "canary"))?.releaseId).toBe("r_1");
+  });
+
+  it("does not gate a ring rollback: an undo must stay available", async () => {
+    const { store, releases } = fixtures(
+      new Map([
+        ["r_1", release("r_1", "ready")],
+        ["r_2", release("r_2", "ready")],
+      ]),
+    );
+    let called = 0;
+    let blocked = false;
+    const channels = createChannelService(store, releases, undefined, undefined, async () => {
+      called += 1;
+      if (blocked) throw new ConflictError("blocking gate decision");
+    });
+
+    await channels.activate("org-1", "canary", "r_1", "tom");
+    await channels.activate("org-1", "canary", "r_2", "tom");
+    blocked = true;
+    called = 0;
+    const row = await channels.rollback("org-1", "canary", "tom");
+
+    expect(called).toBe(0);
+    expect(row).toMatchObject({ releaseId: "r_1" });
+  });
+});

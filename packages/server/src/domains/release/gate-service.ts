@@ -1,4 +1,8 @@
-import { ContractError, ServiceUnavailableError } from "../../kernel/errors/domain-error";
+import {
+  ConflictError,
+  ContractError,
+  ServiceUnavailableError,
+} from "../../kernel/errors/domain-error";
 import { digestOf } from "../../platform/utils/canonical-json";
 import type { EvidenceRecord, EvidenceService } from "../evidence/ports";
 import {
@@ -13,10 +17,22 @@ import {
   releaseUnitOf,
 } from "./change-detection";
 import {
+  type DifferentialEvidence,
+  type DifferentialPlanView,
+  deriveDifferentialOutcomes,
+  differentialFailureCheckIds,
+  differentialPlanView,
+  executableGateKeys,
+  isDifferentialEvidenceEmpty,
+  normalizeDifferentialEvidence,
+  parseStoredDifferential,
+} from "./differential";
+import {
   changeOutcomes,
   deriveReleaseDecision,
   type GateOutcome,
   type GateOutcomeStatus,
+  type ReleaseGateDecision,
   type ReleaseGateVerdict,
   worstOutcomeForGate,
 } from "./gate-verdict";
@@ -47,8 +63,39 @@ export type GateEvaluationInput = {
   readonly release: ReleaseDTO;
   /** The release this one would replace, or null when there is none (first release, or no selector row). */
   readonly control: ReleaseDTO | null;
-  /** Results for gates that ran. Results for a skipped gate are ignored — see `applyOutcomes`. */
+  /** Results for gates that ran. Results for a skipped gate are ignored - see `applyOutcomes`. */
   readonly outcomes?: readonly GateResultInput[];
+  /**
+   * What the differential checks observed (RFC §4/§9/§10). Absence of a family means "not reported", which leaves
+   * that gate unverified; a reported family is folded against the checks its gate declares.
+   */
+  readonly differential?: DifferentialEvidence;
+};
+
+/**
+ * A differential executor: the seam that actually runs the checks the plan requires.
+ *
+ * The gate does not run browsers, migrations or a cluster probe itself (RFC §5 rule 5: "the gate is not the
+ * checks"). It hands the runner exactly the gates that must run - required, and with no skip key - and folds what
+ * comes back. A runner is wired by the composition root; without one, a run is a plan, not an execution.
+ */
+export type DifferentialExecutorInput = {
+  readonly candidate: ReleaseDTO;
+  readonly control: ReleaseDTO | null;
+  /** Only gates that must run: required and with no skip key. A skipped gate is never sent here. */
+  readonly gates: readonly ReleaseGateKey[];
+  /** The skips the plan decided, so a runner can record reuse instead of re-running them. */
+  readonly skips: readonly GateSkip[];
+};
+
+export type DifferentialExecutor = (
+  input: DifferentialExecutorInput,
+) => Promise<DifferentialEvidence>;
+
+/** A run: execute what the plan requires (or take the caller's observations), fold, and record unless dry. */
+export type GateRunInput = GateEvaluationInput & {
+  readonly actor: string;
+  readonly dryRun?: boolean;
 };
 
 export type GateEvaluationRow = {
@@ -75,6 +122,8 @@ export type GateEvaluation = {
   readonly blockedBy: readonly ReleaseGateKey[];
   readonly gates: readonly GateEvaluationRow[];
   readonly skips: readonly GateSkip[];
+  /** The evidence this decision composed; null when the decision was made without a differential run. */
+  readonly differential: DifferentialEvidence | null;
   readonly evidenceId: string | null;
 };
 
@@ -85,8 +134,18 @@ export interface ReleaseGateService {
   preview(input: GateEvaluationInput): GateEvaluation;
   /** The same evaluation, recorded as one `platform.release.gate` Evidence row. */
   record(input: GateEvaluationInput & { actor: string }): Promise<GateEvaluation>;
+  /**
+   * Run the differential protocol: detect, skip what did not change, execute the gates that must run (or take the
+   * caller's observations), derive the verdict, and record it unless `dryRun`.
+   */
+  run(input: GateRunInput): Promise<GateEvaluation>;
   /** The latest recorded decision for a release, as it was recorded. */
   latest(orgId: string, releaseId: string): Promise<GateEvaluation | null>;
+  /**
+   * Recorded decisions newest first, bounded. The promotion gate reads history because a **later unverified
+   * decision must not clear an earlier block**: only a newer `pass` supersedes one.
+   */
+  history(orgId: string, releaseId: string, limit?: number): Promise<GateEvaluation[]>;
 }
 
 /**
@@ -169,9 +228,15 @@ function asGateKey(value: string): ReleaseGateKey | null {
 function applyOutcomes(
   plan: GatePlan,
   results: readonly GateResultInput[],
+  differential: DifferentialEvidence | undefined,
   evidenceId: string | null,
   dryRun: boolean,
 ): GateEvaluation {
+  const evidence =
+    differential && !isDifferentialEvidenceEmpty(differential)
+      ? normalizeDifferentialEvidence(differential)
+      : null;
+
   const known = new Set<ReleaseGateKey>(RELEASE_GATES.map((gate) => gate.key));
   const suppliedByGate = new Map<ReleaseGateKey, GateResultInput[]>();
   for (const result of results) {
@@ -179,6 +244,19 @@ function applyOutcomes(
     const list = suppliedByGate.get(result.gateKey) ?? [];
     list.push(result);
     suppliedByGate.set(result.gateKey, list);
+  }
+  // The differential evidence becomes results of the same shape, so it goes through the same worst-wins fold: a
+  // regression is a failure, an unverifiable comparison is not a pass, and a pass cannot upgrade a skipped gate.
+  if (evidence) {
+    for (const derived of deriveDifferentialOutcomes(differentialPlanView(plan), evidence)) {
+      const list = suppliedByGate.get(derived.gateKey) ?? [];
+      list.push({
+        gateKey: derived.gateKey,
+        status: derived.status,
+        ...(derived.failingCheckIds.length > 0 ? { failingCheckIds: derived.failingCheckIds } : {}),
+      });
+      suppliedByGate.set(derived.gateKey, list);
+    }
   }
 
   const detected = new Map(changeOutcomes(plan).map((outcome) => [outcome.gateKey, outcome]));
@@ -244,6 +322,7 @@ function applyOutcomes(
     blockedBy: verdict.blockedBy,
     gates: rows,
     skips: plan.skips.filter((skip) => skipped.has(skip.gateKey)),
+    differential: evidence,
     evidenceId,
   };
 }
@@ -286,13 +365,22 @@ function row(change: GateChange, outcome: GateOutcome): GateEvaluationRow {
   };
 }
 
-export function createReleaseGateService(evidence?: EvidenceService): ReleaseGateService {
+export function createReleaseGateService(
+  evidence?: EvidenceService,
+  executor?: DifferentialExecutor,
+): ReleaseGateService {
   const service: ReleaseGateService = {
     plan: (release, control) =>
       detectGateChanges(releaseUnitOf(release), control ? releaseUnitOf(control) : null),
 
     preview: (input) =>
-      applyOutcomes(service.plan(input.release, input.control), input.outcomes ?? [], null, true),
+      applyOutcomes(
+        service.plan(input.release, input.control),
+        input.outcomes ?? [],
+        input.differential,
+        null,
+        true,
+      ),
 
     async record(input) {
       if (!evidence)
@@ -300,18 +388,24 @@ export function createReleaseGateService(evidence?: EvidenceService): ReleaseGat
       const evaluation = applyOutcomes(
         service.plan(input.release, input.control),
         input.outcomes ?? [],
+        input.differential,
         null,
         false,
       );
       // A decision is identified by the release, what verified means, what the gates concluded, and *which checks
-      // failed* — deduplicating two decisions that differ only in their failing checks would lose the answer to
-      // "what broke". Re-running the same evaluation still dedupes instead of flooding the audit kernel.
+      // failed* - deduplicating two decisions that differ only in their failing checks would lose the answer to
+      // "what broke". Re-running the same evaluation still dedupes instead of flooding the audit kernel. The
+      // evidence digest is part of the identity for the same reason: two runs whose gates agree but whose diff
+      // observations differ are two different records of what was seen.
       const decisionId = digestOf(
         {
           releaseId: evaluation.releaseId,
           checksVersion: evaluation.checksVersion,
           controlReleaseId: evaluation.controlReleaseId,
           decision: evaluation.decision,
+          differential: evaluation.differential
+            ? digestOf(evaluation.differential, "release.gate.differential")
+            : null,
           gates: evaluation.gates.map((gate) => ({
             gateKey: gate.gateKey,
             status: gate.status,
@@ -329,18 +423,21 @@ export function createReleaseGateService(evidence?: EvidenceService): ReleaseGat
         subjectType: "platform.release",
         subjectId: evaluation.releaseId,
         source: "release.gate",
-        // RFC §8: one record per decision, correlated by the decision id — not by the release, which would merge
+        // RFC §8: one record per decision, correlated by the decision id - not by the release, which would merge
         // every decision ever made about it into one stream.
         correlationId: decisionId,
         idempotencyKey: `release.gate:${evaluation.releaseId}:${decisionId}`,
         occurredAt: new Date(),
         data: {
-          mode: "gate",
+          // The evidence is carried on the same row as the decision it produced: one record per decision (§8),
+          // and no second store for a differential that would need its own retention and correlation.
+          mode: evaluation.differential ? "differential" : "gate",
           decision: evaluation.decision,
           reason: evaluation.reason,
           releaseId: evaluation.releaseId,
           checksVersion: evaluation.checksVersion,
           controlReleaseId: evaluation.controlReleaseId,
+          differential: evaluation.differential ? { ...evaluation.differential } : null,
           counts: { ...evaluation.counts },
           blockedBy: [...evaluation.blockedBy],
           gates: evaluation.gates.map((gate) => ({ ...gate })),
@@ -354,6 +451,38 @@ export function createReleaseGateService(evidence?: EvidenceService): ReleaseGat
       return { ...evaluation, evidenceId: record.id };
     },
 
+    /**
+     * The run.
+     *
+     * Detection happens once, here; the execution set is exactly the gates with no skip key (changed, unknown, or
+     * a never-skippable precondition such as environment conformance). The runner is never asked to run a gate the
+     * plan skipped. A caller that already has the observations (a check service posting its results) supplies them
+     * and no runner is invoked: two executions of one run would be two truths about the same release.
+     */
+    async run(input) {
+      const plan = service.plan(input.release, input.control);
+      const differential =
+        input.differential ??
+        (executor
+          ? await executor({
+              candidate: input.release,
+              control: input.control,
+              gates: executableGateKeys(plan),
+              skips: plan.skips,
+            })
+          : undefined);
+
+      const withEvidence: GateEvaluationInput = {
+        release: input.release,
+        control: input.control,
+        ...(input.outcomes ? { outcomes: input.outcomes } : {}),
+        ...(differential ? { differential } : {}),
+      };
+      return input.dryRun
+        ? service.preview(withEvidence)
+        : service.record({ ...withEvidence, actor: input.actor });
+    },
+
     async latest(orgId, releaseId) {
       if (!evidence) return null;
       const rows = await evidence.listRecords({
@@ -364,6 +493,17 @@ export function createReleaseGateService(evidence?: EvidenceService): ReleaseGat
       });
       const latest = rows[0];
       return latest ? readRecord(latest) : null;
+    },
+
+    async history(orgId, releaseId, limit = 20) {
+      if (!evidence) return [];
+      const rows = await evidence.listRecords({
+        orgId,
+        type: RELEASE_GATE_DECISION_TYPE,
+        subjectId: releaseId,
+        limit,
+      });
+      return rows.map(readRecord);
     },
   };
 
@@ -434,9 +574,8 @@ function gateKeyOf(data: Record<string, unknown>, key: string): ReleaseGateKey {
  * unrepresentable.
  *
  * The wire refinement (`releaseGateDecisionDtoSchema`) states the same invariants for a payload. It is not reused
- * here because the contracts barrel does not export these schemas yet (see the lane's wiring request) and the
- * storage boundary must not depend on an export it cannot import; the rules are asserted by this function's tests
- * on both boundaries.
+ * here because the storage boundary validates the row it read (including the differential evidence), not the DTO a
+ * route will serialize; the rules are asserted by this function's tests on both boundaries.
  */
 function readRecord(record: EvidenceRecord): GateEvaluation {
   const data = recordOf(record.data, "data");
@@ -446,6 +585,9 @@ function readRecord(record: EvidenceRecord): GateEvaluation {
   if (!memberOf(VERDICT_REASONS, stringOf(data, "reason")))
     throw unreadable(`unknown verdict reason ${stringOf(data, "reason")}`);
   const counts = recordOf(data.counts, "counts");
+  const releaseId = stringOf(data, "releaseId");
+  const checksVersion = stringOf(data, "checksVersion");
+  const controlReleaseId = nullableStringOf(data, "controlReleaseId");
 
   const gates = arrayOf(data, "gates").map((entry, index): GateEvaluationRow => {
     const gate = recordOf(entry, `gates[${index}]`);
@@ -548,10 +690,20 @@ function readRecord(record: EvidenceRecord): GateEvaluation {
   )
     throw unreadable("blockedBy disagrees with the stored gates");
 
+  // The evidence and the gates it produced are one claim: a stored pass whose own diff counts a regression is the
+  // exact upgrade this lane exists to make unrepresentable, so it is refused rather than echoed.
+  const differential = parseStoredDifferential(data.differential);
+  assertDifferentialAgrees(
+    differential,
+    { releaseId, checksVersion, controlReleaseId, gateKeys: gates.map((gate) => gate.gateKey) },
+    gates,
+    derived.decision,
+  );
+
   return {
-    releaseId: stringOf(data, "releaseId"),
-    checksVersion: stringOf(data, "checksVersion"),
-    controlReleaseId: nullableStringOf(data, "controlReleaseId"),
+    releaseId,
+    checksVersion,
+    controlReleaseId,
     dryRun: false,
     decision: derived.decision,
     // Derived, not echoed: a stored `pass` with a `skipped_gates` reason reading back as pass is the bug, and a
@@ -561,6 +713,91 @@ function readRecord(record: EvidenceRecord): GateEvaluation {
     blockedBy: derived.blockedBy,
     gates,
     skips,
+    differential,
     evidenceId: record.id,
+  };
+}
+
+/**
+ * The differential evidence must support the gate rows it was stored with.
+ *
+ * This is not a second derivation of the verdict - `deriveReleaseDecision` owns that. It is the storage
+ * invariant: evidence that names another release, or fails a gate whose row says `pass`, cannot be the evidence
+ * for this decision. Without it a row could be edited so its diff shows a regression while its verdict still says
+ * `pass`, and the promotion path would cite a decision that does not exist.
+ */
+function assertDifferentialAgrees(
+  evidence: DifferentialEvidence | null,
+  view: DifferentialPlanView,
+  gates: readonly GateEvaluationRow[],
+  decision: ReleaseGateDecision,
+): void {
+  if (!evidence) return;
+
+  if (evidence.diff) {
+    if (evidence.diff.candidateReleaseId !== view.releaseId) {
+      throw unreadable("the stored diff compares a different candidate release");
+    }
+    if (
+      view.controlReleaseId === null ||
+      evidence.diff.controlReleaseId !== view.controlReleaseId
+    ) {
+      throw unreadable("the stored diff compares a different control release");
+    }
+    if (evidence.diff.checksVersion !== view.checksVersion) {
+      throw unreadable("the stored diff was produced against a different checks version");
+    }
+  }
+
+  for (const outcome of deriveDifferentialOutcomes(view, evidence)) {
+    const gate = gates.find((entry) => entry.gateKey === outcome.gateKey);
+    if (!gate) {
+      throw unreadable(
+        `differential evidence names ${outcome.gateKey}, which the decision does not carry`,
+      );
+    }
+    if (outcome.status === "fail" && gate.status !== "fail") {
+      throw unreadable(
+        `differential evidence fails ${outcome.gateKey} but the stored gate is ${gate.status}`,
+      );
+    }
+    if (decision === "pass" && outcome.status !== "pass") {
+      throw unreadable(`a stored pass carries a non-passing ${outcome.gateKey} result`);
+    }
+  }
+}
+
+/**
+ * The promotion gate: a release with a blocking decision may not move.
+ *
+ * The refusal reads recorded `platform.release.gate` decisions for the release, newest first, and stops at the
+ * first `pass`: that is the only newer decision which supersedes an older block. A later `unverified` decision
+ * does **not** clear one, which is what keeps a re-run with nothing verified from laundering a known regression
+ * into a promotable state - the exact fail-open this lane exists to close. A release with no recorded decision is
+ * not refused here: that is the state E1's route produces for tenant-owned releases, and "no differential was
+ * run" is a separate policy (the RFC lets it proceed only with an acknowledgement) from "the differential failed".
+ */
+export type ReleasePromotionGate = (input: {
+  readonly orgId: string;
+  readonly releaseId: string;
+}) => Promise<void>;
+
+export function createPromotionGate(gate: ReleaseGateService): ReleasePromotionGate {
+  return async ({ orgId, releaseId }) => {
+    for (const decision of await gate.history(orgId, releaseId)) {
+      if (decision.decision === "pass") return;
+      if (decision.decision !== "block") continue;
+      const failingCheckIds = decision.differential
+        ? differentialFailureCheckIds(decision.differential)
+        : [];
+      throw new ConflictError(`Release ${releaseId} has a blocking gate decision`, {
+        releaseId,
+        decision: decision.decision,
+        reason: decision.reason,
+        blockedBy: [...decision.blockedBy],
+        ...(failingCheckIds.length > 0 ? { failingCheckIds } : {}),
+        evidenceId: decision.evidenceId,
+      });
+    }
   };
 }

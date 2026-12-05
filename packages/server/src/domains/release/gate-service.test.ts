@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { ContractError, ServiceUnavailableError } from "../../kernel/errors/domain-error";
+import {
+  ConflictError,
+  ContractError,
+  ServiceUnavailableError,
+} from "../../kernel/errors/domain-error";
 import type { EvidenceRecord, EvidenceRecordInput, EvidenceService } from "../evidence/ports";
 import type { ReleaseGateKey } from "./change-detection";
-import { createReleaseGateService } from "./gate-service";
+import { createPromotionGate, createReleaseGateService } from "./gate-service";
 import type { ReleaseArtifactKind, ReleaseDTO } from "./ports";
 
 /**
@@ -648,5 +652,386 @@ describe("release gate service", () => {
       status: "fail",
       failingCheckIds: ["B2.overflow"],
     });
+  });
+});
+
+/**
+ * The differential run (E2): detection decides what runs, the fold decides the verdict, and one Evidence row
+ * carries the evidence with the decision it produced.
+ */
+function diffSample(
+  classification: "identical" | "expected" | "regression" | "unverifiable",
+  tenantId = "tenant-1",
+) {
+  return {
+    tenantId,
+    route: "/",
+    width: 1440,
+    classification,
+    differences:
+      classification === "identical"
+        ? []
+        : [{ field: "title" as const, control: "Old", candidate: "New" }],
+  };
+}
+
+function diffEvidence(samples: ReturnType<typeof diffSample>[] = [diffSample("identical")]) {
+  return {
+    controlReleaseId: "rel-1",
+    candidateReleaseId: "rel-2",
+    checksVersion: "c1",
+    allowlistVersion: null,
+    samples,
+    counts: { identical: 1, expected: 0, regression: 0, unverifiable: 0 },
+  };
+}
+
+function checks(checkId: string, status: "pass" | "fail" | "unverified") {
+  return { checkId, status, detail: status === "pass" ? "" : `${checkId} ${status}`, subjects: [] };
+}
+
+function dataChecks(checkId: string, status: "pass" | "fail" | "unverified") {
+  return {
+    checkId,
+    status,
+    detail: status === "pass" ? "" : `${checkId} ${status}`,
+    rowsBefore: null,
+    rowsAfter: null,
+  };
+}
+
+function conformance(checkId: string, status: "pass" | "fail" | "unverified") {
+  return { checkId, status, detail: status === "pass" ? "" : `${checkId} ${status}` };
+}
+
+describe("release differential run", () => {
+  it("executes exactly the gates with no skip key, and never asks the runner for a skipped one", async () => {
+    const { service } = fakeEvidence();
+    const seen: Array<{ gates: readonly string[]; skips: readonly string[] }> = [];
+    const gate = createReleaseGateService(service, async (input) => {
+      seen.push({ gates: input.gates, skips: input.skips.map((skip) => skip.gateKey) });
+      return {};
+    });
+
+    const evaluation = await gate.run({
+      release: release("rel-2", { client_bundle: "sha256:2222222222222222" }),
+      control: release("rel-1"),
+      actor: "operator-1",
+      dryRun: true,
+    });
+
+    // A client-bundle change makes render/differential/catalog live; environment is always required; machine,
+    // contracts and migration proved unchanged and are skipped, so they are not executed.
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.gates).toEqual(["render", "differential", "catalog", "environment"]);
+    expect([...(seen[0]?.skips ?? [])].sort()).toEqual(["contracts", "machine", "migration"]);
+    expect(evaluation.dryRun).toBe(true);
+    expect(evaluation.skips).toHaveLength(3);
+  });
+
+  it("does not execute when the caller posts the observations", async () => {
+    const { service } = fakeEvidence();
+    let called = 0;
+    const gate = createReleaseGateService(service, async () => {
+      called += 1;
+      return {};
+    });
+
+    await gate.run({
+      release: release("rel-2", { client_bundle: "sha256:2222222222222222" }),
+      control: release("rel-1"),
+      differential: { diff: diffEvidence() },
+      actor: "operator-1",
+      dryRun: true,
+    });
+
+    expect(called).toBe(0);
+  });
+
+  it("blocks on a diff regression and persists the evidence with the decision", async () => {
+    const { written, service } = fakeEvidence();
+    const gate = createReleaseGateService(service);
+
+    const evaluation = await gate.record({
+      release: release("rel-2", { client_bundle: "sha256:2222222222222222" }),
+      control: release("rel-1"),
+      differential: {
+        diff: diffEvidence([diffSample("regression")]),
+        contracts: [checks("contract.events", "pass")],
+        data: [dataChecks("migration.rehearsal", "pass")],
+        environment: [conformance("env.readiness", "pass")],
+      },
+      actor: "operator-1",
+    });
+
+    expect(evaluation.decision).toBe("block");
+    expect(evaluation.blockedBy).toEqual(["differential"]);
+    expect(evaluation.gates.find((row) => row.gateKey === "differential")).toMatchObject({
+      status: "fail",
+      failingCheckIds: ["diff.render"],
+    });
+    expect(evaluation.differential?.diff?.counts.regression).toBe(1);
+
+    expect(written).toHaveLength(1);
+    expect(written[0]?.data).toMatchObject({
+      mode: "differential",
+      decision: "block",
+      differential: { diff: { counts: { regression: 1 } } },
+    });
+
+    // The read path returns the same evidence, not only the verdict.
+    const latest = await gate.latest("platform-org", "rel-2");
+    expect(latest).toMatchObject({
+      decision: "block",
+      blockedBy: ["differential"],
+      differential: {
+        diff: { counts: { regression: 1 } },
+        contracts: [{ checkId: "contract.events" }],
+      },
+    });
+  });
+
+  it("never lets a posted pass upgrade a skipped gate, while a posted failure still blocks", async () => {
+    const { service } = fakeEvidence();
+    const gate = createReleaseGateService(service);
+
+    // Only the bundle moved: the contracts gate is skipped, so a pass for it is not attributable...
+    const upgraded = await gate.preview({
+      release: release("rel-2", { client_bundle: "sha256:2222222222222222" }),
+      control: release("rel-1"),
+      outcomes: [{ gateKey: "contracts", status: "pass" }],
+    });
+    expect(upgraded.gates.find((row) => row.gateKey === "contracts")?.status).toBe("skipped");
+
+    // ...but a differential failure reported for it is a real observation and blocks (section 5 rule 1).
+    const blocked = await gate.preview({
+      release: release("rel-2", { client_bundle: "sha256:2222222222222222" }),
+      control: release("rel-1"),
+      differential: { contracts: [checks("contract.events", "fail")] },
+    });
+    expect(blocked.decision).toBe("block");
+    expect(blocked.blockedBy).toEqual(["contracts"]);
+    expect(blocked.gates.find((row) => row.gateKey === "contracts")).toMatchObject({
+      status: "fail",
+      skipKey: null,
+      failingCheckIds: ["contract.events"],
+    });
+  });
+
+  it("is unverified, not a vacuous pass, when a run has no evidence and no runner", async () => {
+    const gate = createReleaseGateService(fakeEvidence().service);
+
+    const evaluation = await gate.run({
+      release: release("rel-2"),
+      control: release("rel-1"),
+      actor: "operator-1",
+      dryRun: true,
+    });
+
+    expect(evaluation.decision).toBe("unverified");
+    expect(evaluation.differential).toBeNull();
+  });
+
+  it("keeps a required unchanged gate unverified when its evidence is absent", async () => {
+    const gate = createReleaseGateService(fakeEvidence().service);
+
+    // Only the bundle moved, so only the differential family is reported. Environment has no skip key and no
+    // evidence, so it stays unverified: the release cannot be a pass on an unverified precondition.
+    const evaluation = await gate.preview({
+      release: release("rel-2", { client_bundle: "sha256:2222222222222222" }),
+      control: release("rel-1"),
+      differential: { diff: diffEvidence() },
+    });
+
+    expect(evaluation.decision).toBe("unverified");
+    expect(evaluation.gates.find((row) => row.gateKey === "environment")).toMatchObject({
+      status: "unverified",
+      reason: "always_required",
+    });
+  });
+
+  it("identifies two runs by their evidence, so a different observation is a different decision", async () => {
+    const { written, service } = fakeEvidence();
+    const gate = createReleaseGateService(service);
+    const candidate = release("rel-2", { client_bundle: "sha256:2222222222222222" });
+
+    await gate.record({
+      release: candidate,
+      control: release("rel-1"),
+      differential: { diff: diffEvidence([diffSample("identical")]) },
+      actor: "operator-1",
+    });
+    await gate.record({
+      release: candidate,
+      control: release("rel-1"),
+      differential: { diff: diffEvidence([diffSample("identical", "tenant-2")]) },
+      actor: "operator-1",
+    });
+    await gate.record({
+      release: candidate,
+      control: release("rel-1"),
+      differential: { diff: diffEvidence([diffSample("identical")]) },
+      actor: "operator-1",
+    });
+
+    expect(written[0]?.correlationId).not.toBe(written[1]?.correlationId);
+    expect(written[2]?.correlationId).toBe(written[0]?.correlationId);
+  });
+
+  it("refuses a stored pass whose own diff records a regression", async () => {
+    const data = {
+      mode: "differential",
+      decision: "pass",
+      reason: "verified",
+      releaseId: "rel-2",
+      checksVersion: "c1",
+      controlReleaseId: "rel-1",
+      differential: {
+        diff: {
+          controlReleaseId: "rel-1",
+          candidateReleaseId: "rel-2",
+          checksVersion: "c1",
+          allowlistVersion: null,
+          samples: [diffSample("regression")],
+          counts: { identical: 0, expected: 0, regression: 1, unverifiable: 0 },
+        },
+      },
+      counts: { verified: 1, unverified: 0, failed: 0, skipped: 0, notRequired: 0 },
+      blockedBy: [],
+      gates: [gateRow("differential", "pass", { change: "changed" })],
+      skips: [],
+      actor: "operator-1",
+    };
+    const gate = createReleaseGateService(fakeEvidence([storedRecord(data)]).service);
+
+    await expect(gate.latest("platform-org", "rel-2")).rejects.toBeInstanceOf(ContractError);
+  });
+
+  it("refuses stored evidence that compares another release", async () => {
+    const data = {
+      mode: "differential",
+      decision: "unverified",
+      reason: "unverified_gates",
+      releaseId: "rel-2",
+      checksVersion: "c1",
+      controlReleaseId: "rel-1",
+      differential: {
+        diff: {
+          controlReleaseId: "rel-1",
+          candidateReleaseId: "rel-9",
+          checksVersion: "c1",
+          allowlistVersion: null,
+          samples: [diffSample("identical")],
+          counts: { identical: 1, expected: 0, regression: 0, unverifiable: 0 },
+        },
+      },
+      counts: { verified: 1, unverified: 0, failed: 0, skipped: 0, notRequired: 0 },
+      blockedBy: [],
+      gates: [gateRow("differential", "pass", { change: "changed" })],
+      skips: [],
+      actor: "operator-1",
+    };
+    const gate = createReleaseGateService(fakeEvidence([storedRecord(data)]).service);
+
+    await expect(gate.latest("platform-org", "rel-2")).rejects.toBeInstanceOf(ContractError);
+  });
+});
+
+describe("release promotion gate", () => {
+  it("refuses a release whose latest decision is a block, naming the differential failures", async () => {
+    const evidence = fakeEvidence();
+    const gate = createReleaseGateService(evidence.service);
+    await gate.record({
+      release: release("rel-2", { client_bundle: "sha256:2222222222222222" }),
+      control: release("rel-1"),
+      differential: { diff: diffEvidence([diffSample("regression")]) },
+      actor: "operator-1",
+    });
+    const promotionGate = createPromotionGate(gate);
+
+    await expect(
+      promotionGate({ orgId: "platform-org", releaseId: "rel-2" }),
+    ).rejects.toMatchObject({
+      details: {
+        releaseId: "rel-2",
+        blockedBy: ["differential"],
+        failingCheckIds: ["diff.render"],
+      },
+    });
+  });
+
+  it("does not let a later unverified decision clear an earlier differential block", async () => {
+    const evidence = fakeEvidence();
+    const gate = createReleaseGateService(evidence.service);
+    const candidate = release("rel-2", { client_bundle: "sha256:2222222222222222" });
+    const control = release("rel-1");
+
+    await gate.record({
+      release: candidate,
+      control,
+      differential: { diff: diffEvidence([diffSample("regression")]) },
+      actor: "operator-1",
+    });
+    // A newer gate-only run with no evidence is `unverified`, not `pass`. It must not launder the block.
+    await gate.record({ release: candidate, control, actor: "operator-1" });
+
+    expect((await gate.latest("platform-org", "rel-2"))?.decision).toBe("unverified");
+    await expect(
+      createPromotionGate(gate)({ orgId: "platform-org", releaseId: "rel-2" }),
+    ).rejects.toBeInstanceOf(ConflictError);
+  });
+
+  it("allows a release with no decision and a release whose decision is not a block", async () => {
+    const evidence = fakeEvidence();
+    const gate = createReleaseGateService(evidence.service);
+    const promotionGate = createPromotionGate(gate);
+
+    // No decision: E1 routes produce this for tenant-owned releases, and "not run" is not "failed".
+    await expect(
+      promotionGate({ orgId: "platform-org", releaseId: "rel-9" }),
+    ).resolves.toBeUndefined();
+
+    // A block first, then a newer pass: the pass is the only decision that supersedes an older block.
+    await gate.record({
+      release: release("rel-2", { client_bundle: "sha256:2222222222222222" }),
+      control: release("rel-1"),
+      differential: { diff: diffEvidence([diffSample("regression")]) },
+      actor: "operator-1",
+    });
+
+    // A pass with evidence that supports every gate.
+    await gate.record({
+      release: release("rel-2", {
+        client_bundle: "sha256:2222222222222222",
+        server_image: "sha256:4444444444444444",
+        worker_image: "sha256:6666666666666666",
+        migration_set: "sha256:aaaaaaaabbbbbbbb",
+        config: "sha256:8888888888888888",
+      }),
+      control: release("rel-1"),
+      differential: {
+        diff: diffEvidence(),
+        contracts: [
+          checks("contract.events", "pass"),
+          checks("contract.routes", "pass"),
+          checks("R1.resolve", "pass"),
+        ],
+        data: [dataChecks("migration.rehearsal", "pass"), dataChecks("data.invariants", "pass")],
+        environment: [
+          conformance("env.readiness", "pass"),
+          conformance("env.keys", "pass"),
+          conformance("env.migrations", "pass"),
+        ],
+      },
+      outcomes: [
+        { gateKey: "render", status: "pass" },
+        { gateKey: "catalog", status: "pass" },
+        { gateKey: "machine", status: "pass" },
+      ],
+      actor: "operator-1",
+    });
+    await expect(
+      promotionGate({ orgId: "platform-org", releaseId: "rel-2" }),
+    ).resolves.toBeUndefined();
   });
 });

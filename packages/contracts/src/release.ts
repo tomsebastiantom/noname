@@ -133,6 +133,231 @@ export const releaseGateChangeDtoSchema = z
 
 export type ReleaseGateChangeDto = z.infer<typeof releaseGateChangeDtoSchema>;
 
+/**
+ * The differential protocol's four result shapes (RFC-RELEASE-GATE §4/§9/§10).
+ *
+ * These are **evidence**, not a verdict: the gate derives `pass`/`block`/`unverified` from them. The wire carries
+ * them because a check runner is a separate process from the gate (RFC §5 rule 5: "the gate is not the checks"),
+ * so the run endpoint accepts what the checks observed and the read endpoint returns what was recorded.
+ *
+ * Two rules are encoded here rather than left to prose:
+ *
+ *  - a `DiffSummary`'s `counts` are **derived from its samples**, so a producer cannot state totals that disagree
+ *    with the evidence it sent (the transform ignores any counts supplied and recomputes them);
+ *  - a check family that is present is non-empty and has one result per `checkId`; absence is the only way to say
+ *    "this family was not run", which keeps "not run" distinct from "ran and found nothing".
+ */
+export const differentialCheckStatusSchema = z.enum(["pass", "fail", "unverified"]);
+
+export const diffClassificationSchema = z.enum([
+  "identical",
+  "expected",
+  "regression",
+  "unverifiable",
+]);
+
+export const diffFieldSchema = z.enum([
+  "status",
+  "title",
+  "body",
+  "nodes",
+  "overflow",
+  "console",
+  "a11y",
+]);
+
+export const diffSampleSchema = z.object({
+  tenantId: z.string().min(1),
+  route: z.string().min(1),
+  width: z.number().int().positive(),
+  classification: diffClassificationSchema,
+  differences: z.array(
+    z.object({
+      field: diffFieldSchema,
+      control: z.string(),
+      candidate: z.string(),
+    }),
+  ),
+});
+
+export type DiffSampleDto = z.infer<typeof diffSampleSchema>;
+
+export const diffCountsSchema = z.object({
+  identical: z.number().int().nonnegative(),
+  expected: z.number().int().nonnegative(),
+  regression: z.number().int().nonnegative(),
+  unverifiable: z.number().int().nonnegative(),
+});
+
+export type DiffCountsDto = z.infer<typeof diffCountsSchema>;
+
+/**
+ * The candidate-vs-control summary.
+ *
+ * `counts` is recomputed from `samples` on parse, so a caller may omit it and a caller that sends one cannot make
+ * it disagree. The refinement refuses duplicate samples: one tenant x route x width is one observation, and
+ * counting it twice would inflate `identical` into a pass that covers less than it claims.
+ */
+export const diffSummarySchema = z
+  .object({
+    controlReleaseId: z.string().min(1),
+    candidateReleaseId: z.string().min(1),
+    checksVersion: z.string().min(1),
+    allowlistVersion: z.string().nullable(),
+    samples: z.array(diffSampleSchema).min(1),
+  })
+  .superRefine((diff, ctx) => {
+    const seen = new Set<string>();
+    for (const sample of diff.samples) {
+      const key = `${sample.tenantId}|${sample.route}|${sample.width}`;
+      if (seen.has(key)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["samples"],
+          message: `duplicate sample ${key}`,
+        });
+      }
+      seen.add(key);
+    }
+  })
+  .transform((diff) => {
+    const counts = { identical: 0, expected: 0, regression: 0, unverifiable: 0 };
+    for (const sample of diff.samples) counts[sample.classification] += 1;
+    return { ...diff, counts };
+  });
+
+export type DiffSummaryDto = z.infer<typeof diffSummarySchema>;
+
+/** One check family result, with the check id the gate catalogue declares (e.g. `contract.events`). */
+export const contractResultSchema = z
+  .object({
+    checkId: z.string().min(1),
+    status: differentialCheckStatusSchema,
+    detail: z.string(),
+    subjects: z.array(z.string().min(1)).default([]),
+  })
+  .superRefine((result, ctx) => {
+    if (result.status !== "pass" && result.detail.trim() === "") {
+      ctx.addIssue({
+        code: "custom",
+        path: ["detail"],
+        message: "a non-passing check must say what happened",
+      });
+    }
+  });
+
+export type ContractResultDto = z.infer<typeof contractResultSchema>;
+
+export const dataCheckResultSchema = z
+  .object({
+    checkId: z.string().min(1),
+    status: differentialCheckStatusSchema,
+    detail: z.string(),
+    rowsBefore: z.number().int().nonnegative().nullable().default(null),
+    rowsAfter: z.number().int().nonnegative().nullable().default(null),
+  })
+  .superRefine((result, ctx) => {
+    if (result.status !== "pass" && result.detail.trim() === "") {
+      ctx.addIssue({
+        code: "custom",
+        path: ["detail"],
+        message: "a non-passing check must say what happened",
+      });
+    }
+  });
+
+export type DataCheckResultDto = z.infer<typeof dataCheckResultSchema>;
+
+export const conformanceResultSchema = z
+  .object({
+    checkId: z.string().min(1),
+    status: differentialCheckStatusSchema,
+    detail: z.string(),
+  })
+  .superRefine((result, ctx) => {
+    if (result.status !== "pass" && result.detail.trim() === "") {
+      ctx.addIssue({
+        code: "custom",
+        path: ["detail"],
+        message: "a non-passing check must say what happened",
+      });
+    }
+  });
+
+export type ConformanceResultDto = z.infer<typeof conformanceResultSchema>;
+
+function uniqueCheckIds(
+  results: readonly { checkId: string }[],
+  family: string,
+  ctx: z.RefinementCtx,
+): void {
+  const seen = new Set<string>();
+  for (const result of results) {
+    if (seen.has(result.checkId)) {
+      ctx.addIssue({
+        code: "custom",
+        path: [family],
+        message: `${family} repeats check ${result.checkId}`,
+      });
+    }
+    seen.add(result.checkId);
+  }
+}
+
+/**
+ * The four families as the gate receives them.
+ *
+ * Every family is optional because absence is meaningful ("the run did not report it" -> the gate stays
+ * unverified). A family that is present must carry at least one result: an empty array is not "nothing to report",
+ * it is a malformed envelope, and treating it as run-and-clean would be the vacuous pass §5 forbids.
+ */
+export const differentialEvidenceSchema = z
+  .object({
+    diff: diffSummarySchema.optional(),
+    contracts: z.array(contractResultSchema).min(1).optional(),
+    data: z.array(dataCheckResultSchema).min(1).optional(),
+    environment: z.array(conformanceResultSchema).min(1).optional(),
+  })
+  .superRefine((evidence, ctx) => {
+    if (!evidence.diff && !evidence.contracts && !evidence.data && !evidence.environment) {
+      ctx.addIssue({
+        code: "custom",
+        path: [],
+        message: "differential evidence must carry at least one family",
+      });
+    }
+    if (evidence.contracts) uniqueCheckIds(evidence.contracts, "contracts", ctx);
+    if (evidence.data) uniqueCheckIds(evidence.data, "data", ctx);
+    if (evidence.environment) uniqueCheckIds(evidence.environment, "environment", ctx);
+  });
+
+export type DifferentialEvidenceDto = z.infer<typeof differentialEvidenceSchema>;
+
+/**
+ * The differential run request: which basis to compare against, whether to record, and what the checks observed.
+ *
+ * It deliberately cannot carry a `decision`: `pass` is derived (§5 rule 4). When no family is supplied the request
+ * is a plan-only rehearsal - detection still reports what would run and what is skipped by key.
+ */
+export const differentialRunRequestSchema = z.object({
+  controlReleaseId: z.string().min(1).optional(),
+  dryRun: z.boolean().optional().default(false),
+  diff: diffSummarySchema.optional(),
+  contracts: z.array(contractResultSchema).min(1).optional(),
+  data: z.array(dataCheckResultSchema).min(1).optional(),
+  environment: z.array(conformanceResultSchema).min(1).optional(),
+});
+
+export type DifferentialRunRequestDto = z.infer<typeof differentialRunRequestSchema>;
+
+/** Which gate each family speaks for, mirroring `DIFFERENTIAL_FAMILY_GATE` in the release domain. */
+const DIFFERENTIAL_FAMILY_GATES = {
+  diff: "differential",
+  contracts: "contracts",
+  data: "migration",
+  environment: "environment",
+} as const;
+
 /** The fold's five reasons. Typed, so a reader can switch on it and a writer cannot invent one. */
 export const releaseGateVerdictReasonSchema = z.enum([
   "verified",
@@ -160,6 +385,11 @@ export const releaseGateDecisionDtoSchema = z
     releaseId: z.string(),
     checksVersion: z.string(),
     controlReleaseId: z.string().nullable(),
+    /**
+     * The evidence this decision composed. `null` when the decision was made without a differential run; a
+     * present envelope must support the gate rows (checked below), so a `pass` beside a regression is refused.
+     */
+    differential: differentialEvidenceSchema.nullable(),
     /** True when this response is a plan: nothing was written to Evidence. */
     dryRun: z.boolean(),
     decision: z.enum(["pass", "block", "unverified"]),
@@ -302,6 +532,110 @@ export const releaseGateDecisionDtoSchema = z
         });
       }
     }
+
+    /**
+     * Differential evidence must actually support the gate rows it was composed into.
+     *
+     * The verdict is derived on the server, so these checks are not the derivation - they are what makes a payload
+     * that disagrees with its own evidence unrepresentable: a diff that compares a different release, a regression
+     * whose gate still says `pass`, and a `pass` that coexists with any failing or unverified observation.
+     */
+    const differential = decision.differential;
+    if (!differential) return;
+
+    if (differential.diff) {
+      const diff = differential.diff;
+      if (diff.candidateReleaseId !== decision.releaseId) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["differential", "diff", "candidateReleaseId"],
+          message: "the diff must compare the decision's release",
+        });
+      }
+      if (
+        decision.controlReleaseId === null ||
+        diff.controlReleaseId !== decision.controlReleaseId
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["differential", "diff", "controlReleaseId"],
+          message: "the diff must compare the decision's control release",
+        });
+      }
+      if (diff.checksVersion !== decision.checksVersion) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["differential", "diff", "checksVersion"],
+          message: "the diff must use the decision's checks version",
+        });
+      }
+    }
+
+    const families: Array<{ gateKey: string; outcome: "pass" | "fail" | "unverified" }> = [];
+    if (differential.diff) {
+      families.push({
+        gateKey: DIFFERENTIAL_FAMILY_GATES.diff,
+        outcome:
+          differential.diff.counts.regression > 0
+            ? "fail"
+            : differential.diff.counts.unverifiable > 0
+              ? "unverified"
+              : "pass",
+      });
+    }
+    const familyOutcome = (
+      results: readonly { status: "pass" | "fail" | "unverified" }[],
+    ): "pass" | "fail" | "unverified" =>
+      results.some((result) => result.status === "fail")
+        ? "fail"
+        : results.some((result) => result.status === "unverified")
+          ? "unverified"
+          : "pass";
+    if (differential.contracts) {
+      families.push({
+        gateKey: DIFFERENTIAL_FAMILY_GATES.contracts,
+        outcome: familyOutcome(differential.contracts),
+      });
+    }
+    if (differential.data) {
+      families.push({
+        gateKey: DIFFERENTIAL_FAMILY_GATES.data,
+        outcome: familyOutcome(differential.data),
+      });
+    }
+    if (differential.environment) {
+      families.push({
+        gateKey: DIFFERENTIAL_FAMILY_GATES.environment,
+        outcome: familyOutcome(differential.environment),
+      });
+    }
+
+    for (const family of families) {
+      const gate = decision.gates.find((entry) => entry.gateKey === family.gateKey);
+      if (!gate) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["differential"],
+          message: `differential evidence names ${family.gateKey}, which the decision does not carry`,
+        });
+        continue;
+      }
+      if (family.outcome === "fail" && gate.status !== "fail") {
+        ctx.addIssue({
+          code: "custom",
+          path: ["differential"],
+          message: `differential evidence fails ${family.gateKey} but its gate is ${gate.status}`,
+        });
+      }
+    }
+
+    if (decision.decision === "pass" && families.some((family) => family.outcome !== "pass")) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["decision"],
+        message: "a pass cannot carry a failing or unverified differential result",
+      });
+    }
   });
 
 export type ReleaseGateDecisionDto = z.infer<typeof releaseGateDecisionDtoSchema>;
@@ -328,6 +662,21 @@ export const releaseRouteTable = {
   releaseGateDecision: {
     method: "GET",
     path: "/api/releases/:id/gate",
+    response: releaseGateDecisionDtoSchema,
+  },
+  /**
+   * The differential run. `request` travels on the descriptor because the contracts barrel is a hot file: the
+   * route parses its body from the same object that describes the route, so the shape has one declaration.
+   */
+  releaseDifferential: {
+    method: "POST",
+    path: "/api/releases/:id/differential",
+    request: differentialRunRequestSchema,
+    response: releaseGateDecisionDtoSchema,
+  },
+  releaseDifferentialRead: {
+    method: "GET",
+    path: "/api/releases/:id/differential",
     response: releaseGateDecisionDtoSchema,
   },
   pointer: {
@@ -402,5 +751,14 @@ export const releaseRouteTable = {
   },
 } as const satisfies Record<
   string,
-  { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; response: z.ZodTypeAny }
+  {
+    method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+    path: string;
+    response: z.ZodTypeAny;
+    /**
+     * Optional body descriptor. The differential run is the first release route whose request is part of the
+     * contract rather than a local route schema, because its body *is* the four result shapes.
+     */
+    request?: z.ZodTypeAny;
+  }
 >;

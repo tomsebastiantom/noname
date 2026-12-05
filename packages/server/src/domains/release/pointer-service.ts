@@ -3,6 +3,7 @@ import { currentRequestId } from "../../kernel/http/request-context";
 import { noteSwallowed } from "../../platform/swallowed";
 import type { EvidenceService } from "../evidence/ports";
 import { auditActorType } from "./audit-actor";
+import type { ReleasePromotionGate } from "./gate-service";
 import { assertMigrationsPromotable } from "./migration-policy";
 import type {
   ChannelStore,
@@ -41,6 +42,7 @@ export function createReleasePointerService(
   releases: ReleaseService,
   evidence?: EvidenceService,
   approve?: ApprovalHook,
+  promotionGate?: ReleasePromotionGate,
 ): ReleasePointerService {
   const promote = async (
     orgId: string,
@@ -69,6 +71,10 @@ export function createReleasePointerService(
     if (current?.releaseId === releaseId) return current;
 
     assertMigrationsPromotable(release);
+
+    // A release with a blocking gate decision does not move. The refusal is checked before the approval row is
+    // written, so a blocked promotion leaves no "approved" evidence behind it.
+    if (promotionGate) await promotionGate({ orgId: release.orgId, releaseId: release.id });
 
     // Approval before the move: the record states the decision and the verdict that was seen. The pointer
     // row states the outcome. If the approval cannot be written, the promotion does not happen — fail

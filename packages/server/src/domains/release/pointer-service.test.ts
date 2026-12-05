@@ -345,3 +345,91 @@ describe("pointer ownership consistency", () => {
     expect(cleared).toMatchObject({ releaseId: "r_1", releaseOrgId: "org-1", channel: null });
   });
 });
+
+describe("pointer promotion gate", () => {
+  it("refuses a blocked release before the approval row or the pointer write", async () => {
+    const { store, releases, evidence, recorded } = fixtures(
+      new Map([["r_1", release("r_1", "ready")]]),
+    );
+    const checked: Array<{ orgId: string; releaseId: string }> = [];
+    let approvals = 0;
+    const pointer = createReleasePointerService(
+      store,
+      emptyChannels,
+      releases,
+      evidence,
+      async () => {
+        approvals += 1;
+        return {};
+      },
+      async (input) => {
+        checked.push(input);
+        throw new ConflictError("blocking gate decision");
+      },
+    );
+
+    await expect(pointer.promote("org-1", "r_1", "tom")).rejects.toBeInstanceOf(ConflictError);
+    expect(checked).toEqual([{ orgId: "org-1", releaseId: "r_1" }]);
+    expect(approvals).toBe(0);
+    expect(recorded).toHaveLength(0);
+    expect(await store.get("org-1")).toBeNull();
+  });
+
+  it("checks the release owner's evidence, not the tenant's", async () => {
+    // A platform wave promotes a platform-owned release into a tenant. The decision was recorded under the release
+    // owner, so the refusal must look there or it would never find the block.
+    const platformRelease = { ...release("r_platform", "ready"), orgId: "platform-org" };
+    const { store, releases, evidence } = fixtures(new Map([["r_platform", platformRelease]]));
+    const checked: Array<{ orgId: string; releaseId: string }> = [];
+    const pointer = createReleasePointerService(
+      store,
+      emptyChannels,
+      releases,
+      evidence,
+      undefined,
+      async (input) => {
+        checked.push(input);
+        throw new ConflictError("blocking gate decision");
+      },
+    );
+
+    await expect(
+      pointer.promote("tenant-a", "r_platform", "operator", {
+        platformOrgId: "platform-org",
+      }),
+    ).rejects.toBeInstanceOf(ConflictError);
+    expect(checked).toEqual([{ orgId: "platform-org", releaseId: "r_platform" }]);
+    expect(await store.get("tenant-a")).toBeNull();
+  });
+
+  it("does not gate a rollback: an undo must stay available", async () => {
+    const { store, releases, evidence } = fixtures(
+      new Map([
+        ["r_1", release("r_1", "ready")],
+        ["r_2", release("r_2", "ready")],
+      ]),
+    );
+    let called = 0;
+    let blocked = false;
+    const pointer = createReleasePointerService(
+      store,
+      emptyChannels,
+      releases,
+      evidence,
+      undefined,
+      async () => {
+        called += 1;
+        if (blocked) throw new ConflictError("blocking gate decision");
+      },
+    );
+
+    await pointer.promote("org-1", "r_1", "tom");
+    await pointer.promote("org-1", "r_2", "tom");
+    blocked = true;
+    called = 0;
+    const back = await pointer.rollback("org-1", "tom");
+
+    expect(called).toBe(0);
+    expect(back).toMatchObject({ releaseId: "r_1" });
+  });
+});

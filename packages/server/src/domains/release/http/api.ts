@@ -11,6 +11,7 @@ import {
   requireActorPermission,
   requirePlatformOperator,
 } from "../../auth/http/middleware";
+import type { DifferentialEvidence } from "../differential";
 import type { ReleaseGateService } from "../gate-service";
 import { assertMigrationsPromotable } from "../migration-policy";
 import type {
@@ -541,6 +542,101 @@ export function createReleaseRoutes(
     return ok(
       c,
       parseWire(releaseRouteTable.releaseGateDecision.response, evaluation, "release gate"),
+    );
+  });
+
+  /**
+   * The differential run (RFC §4/§9/§10).
+   *
+   * The body carries what the checks observed, never a verdict (§5 rule 4). Detection happens here, the unchanged
+   * gates stay skipped, and only the gates with no skip key are folded from the evidence; a family the caller omits
+   * stays unverified. When a runner is wired by the composition root and no evidence is posted, the gate asks that
+   * runner to execute exactly the gates that must run.
+   *
+   * Policy matches `/:id/gate`: reading/previewing uses the agent-capable guard, recording is a human-only audited
+   * write (§6.4). `dryRun` returns the same decision without writing Evidence.
+   */
+  routes.post("/:id/differential", async (c) => {
+    const reader = await requireActorPermission(c, PERMISSIONS.RELEASES_PLATFORM_READ);
+    if (reader instanceof Response) return reader;
+
+    const parsed = releaseRouteTable.releaseDifferential.request.safeParse(await readJsonBody(c));
+    if (!parsed.success) {
+      return c.json(
+        { error: "Invalid differential request", details: parsed.error.flatten() },
+        400,
+      );
+    }
+
+    // A recorded decision is a write; a dry run is not, which is what lets an agent propose a differential.
+    if (!parsed.data.dryRun) {
+      const deniedWrite = await denyUnless(c, PERMISSIONS.RELEASES_PLATFORM_WRITE);
+      if (deniedWrite) return deniedWrite;
+    }
+
+    const platformOrg = process.env.PLATFORM_ORG_ID?.trim();
+    if (!platformOrg) return c.json({ error: "Platform operator is not configured" }, 503);
+
+    const release = await service.getAnyOrg(c.req.param("id"));
+    if (release.orgId !== platformOrg) {
+      return c.json({ error: "A platform release is required for a gate decision" }, 409);
+    }
+
+    const control = parsed.data.controlReleaseId
+      ? await service.getAnyOrg(parsed.data.controlReleaseId)
+      : await resolveControl(environments, service, platformOrg, release);
+    if (control && control.orgId !== platformOrg) {
+      return c.json({ error: "A gate control must be a platform release" }, 409);
+    }
+
+    // Only the families the caller reported travel on. An absent family is "not run", which the fold leaves
+    // unverified; it is never an empty family, which the wire refuses.
+    const differential: DifferentialEvidence = {
+      ...(parsed.data.diff ? { diff: parsed.data.diff } : {}),
+      ...(parsed.data.contracts ? { contracts: parsed.data.contracts } : {}),
+      ...(parsed.data.data ? { data: parsed.data.data } : {}),
+      ...(parsed.data.environment ? { environment: parsed.data.environment } : {}),
+    };
+    const hasEvidence = Object.keys(differential).length > 0;
+
+    const evaluation = await gate.run({
+      release,
+      control,
+      ...(hasEvidence ? { differential } : {}),
+      actor: getUserId(c)?.trim() || "system",
+      dryRun: parsed.data.dryRun,
+    });
+
+    return ok(
+      c,
+      parseWire(releaseRouteTable.releaseDifferential.response, evaluation, "release differential"),
+    );
+  });
+
+  /** The latest decision's differential. The same record `GET /:id/gate` reads; there is no second store. */
+  routes.get("/:id/differential", async (c) => {
+    const reader = await requireActorPermission(c, PERMISSIONS.RELEASES_PLATFORM_READ);
+    if (reader instanceof Response) return reader;
+
+    const platformOrg = process.env.PLATFORM_ORG_ID?.trim();
+    if (!platformOrg) return c.json({ error: "Platform operator is not configured" }, 503);
+
+    const release = await service.getAnyOrg(c.req.param("id"));
+    if (release.orgId !== platformOrg) {
+      return c.json({ error: "A platform release is required for a gate decision" }, 409);
+    }
+
+    const evaluation = await gate.latest(release.orgId, release.id);
+    if (!evaluation) {
+      return c.json({ error: "No gate decision recorded for this release" }, 404);
+    }
+    return ok(
+      c,
+      parseWire(
+        releaseRouteTable.releaseDifferentialRead.response,
+        evaluation,
+        "release differential",
+      ),
     );
   });
 
