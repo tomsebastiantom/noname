@@ -133,7 +133,9 @@ export function createReleaseRoutes(
   routes.post("/prune", async (c) => {
     const denied = await denyUnless(c, PERMISSIONS.RELEASES_WRITE);
     if (denied) return denied;
-    const parsed = pruneSchema.safeParse(await c.req.json().catch(() => ({})));
+    // `null`, not `{}`: a malformed body must fail the schema. Defaulting here would prune with `keep: 3` because
+    // the client sent something unreadable.
+    const parsed = pruneSchema.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) {
       return c.json({ error: "Invalid prune request", details: parsed.error.flatten() }, 400);
     }
@@ -418,7 +420,8 @@ export function createReleaseRoutes(
   routes.post("/:id/activate", async (c) => {
     const denied = await denyUnless(c, PERMISSIONS.RELEASES_WRITE);
     if (denied) return denied;
-    const parsed = activateSchema.safeParse(await c.req.json().catch(() => ({})));
+    // `null`, not `{}`: an unreadable body must not default to switching the `production` selector.
+    const parsed = activateSchema.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) {
       return c.json({ error: "Invalid activation", details: parsed.error.flatten() }, 400);
     }
@@ -448,9 +451,17 @@ export function createReleaseRoutes(
     const denied = await denyUnless(c, PERMISSIONS.RELEASES_PLATFORM_READ);
     if (denied) return denied;
 
-    const parsed = gateSchema.safeParse(await c.req.json().catch(() => ({})));
+    // `null` (not `{}`) so malformed JSON fails the schema and answers 400 instead of defaulting into a decision.
+    const parsed = gateSchema.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) {
       return c.json({ error: "Invalid gate request", details: parsed.error.flatten() }, 400);
+    }
+
+    // A recorded decision is a write. Reading is enough to preview one, and only the recording branch may append
+    // Evidence — mirroring `/:id/rollout`, where the dry run is the read-only shape of a write route.
+    if (!parsed.data.dryRun) {
+      const deniedWrite = await denyUnless(c, PERMISSIONS.RELEASES_PLATFORM_WRITE);
+      if (deniedWrite) return deniedWrite;
     }
 
     const platformOrg = process.env.PLATFORM_ORG_ID?.trim();

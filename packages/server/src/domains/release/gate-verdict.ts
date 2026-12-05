@@ -81,6 +81,17 @@ function collapse(outcomes: readonly GateOutcome[]): GateOutcome[] {
   return [...byGate.values()];
 }
 
+/**
+ * The worse of several outcomes for one gate.
+ *
+ * Exported so a caller that must show *one* row per gate displays the same outcome the fold used, instead of
+ * accidentally reporting the last result it happened to receive (`[fail, pass]` is a block, not a pass).
+ */
+export function worstOutcome(outcomes: readonly GateOutcome[]): GateOutcome | null {
+  const collapsed = collapse(outcomes);
+  return collapsed[0] ?? null;
+}
+
 export function deriveReleaseDecision(outcomes: readonly GateOutcome[]): ReleaseGateVerdict {
   const collapsed = collapse(outcomes);
   const required = collapsed.filter((outcome) => outcome.status !== "not_required");

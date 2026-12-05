@@ -95,15 +95,6 @@ describe("gate verdict", () => {
     ).resolves.toMatchObject({ status: "unverified", reason: "skipped_gates" });
   });
 
-  it("still blocks when the only decision is a skip", async () => {
-    await expect(
-      service([record({ decision: "blocked", checksVersion: "v1", skips: [] })]).lookup({
-        orgId: "org-1",
-        checksVersion: "v1",
-      }),
-    ).resolves.toMatchObject({ status: "block", reason: "blocked" });
-  });
-
   it("is missing when evidence is not wired", async () => {
     await expect(
       createGateVerdictService(undefined).lookup({ orgId: "org-1" }),

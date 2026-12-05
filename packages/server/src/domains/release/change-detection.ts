@@ -47,6 +47,12 @@ export type ReleaseGateSpec = {
   readonly checks: readonly string[];
   /** Every artifact kind whose content the gate reads. A gate is unaffected only when all of them match. */
   readonly inputs: readonly ReleaseArtifactKind[];
+  /**
+   * The gate is a precondition, not a consequence of the change (RFC §6.8, §10): it must run for every release, so
+   * "nothing changed" can never make it skippable. Environment conformance is one — the Secret-pruning incident ran
+   * a pod that was `Running` and could reach nothing, with no artifact diff to blame.
+   */
+  readonly alwaysRequired?: boolean;
 };
 
 /**
@@ -54,7 +60,8 @@ export type ReleaseGateSpec = {
  *
  * `machine` reads the server image because machine definitions ship inside it; a definition cannot change without
  * the artifact that carries it changing. `contracts` reads both the server and the worker image because either can
- * emit an event or serve a route. `environment` reads `config` — a config-only release still needs conformance.
+ * emit an event or serve a route. `environment` reads `config` and is **always required** — a config-only release
+ * still needs conformance, and an unchanged one needs it too (§6.8 lists it as a promotion precondition).
  */
 export const RELEASE_GATES: readonly ReleaseGateSpec[] = [
   {
@@ -98,6 +105,7 @@ export const RELEASE_GATES: readonly ReleaseGateSpec[] = [
     changeClasses: ["config_infra"],
     checks: ["env.readiness", "env.keys", "env.migrations"],
     inputs: ["config", "server_image"],
+    alwaysRequired: true,
   },
 ] as const;
 
@@ -129,6 +137,7 @@ export type GateChangeReason =
   | "input_changed"
   | "checks_version_changed"
   | "unchanged_since_control"
+  | "always_required"
   | "no_control_release"
   | "control_is_candidate"
   | "not_required";
@@ -222,12 +231,13 @@ function compareInput(
  * Which gates this release changed, per gate.
  *
  * Precedence, and why:
- *  1. a gate neither release feeds is `not_required` — no skip decision is needed because nothing claims to verify it;
+ *  1. a gate neither release feeds is `not_required` — unless it is `alwaysRequired`, which no release can waive;
  *  2. without a control every required gate is `unknown`: there is nothing to compare against, and "first release"
  *     is not evidence that the gate is unaffected;
  *  3. a gate compared against *its own release* is `unknown` too: the comparison is circular, so it proves nothing;
  *  4. a `checksVersion` change makes every required gate `changed`, because the expectations themselves moved;
- *  5. otherwise the gate is `unchanged` only when every input it reads matches.
+ *  5. otherwise the gate is `unchanged` only when every input it reads matches — and an `alwaysRequired` gate is
+ *     still never given a skip key: "unchanged" is a fact about the inputs, not permission to skip a precondition.
  */
 export function detectGateChanges(candidate: ReleaseUnit, control: ReleaseUnit | null): GatePlan {
   const gates: GateChange[] = [];
@@ -235,12 +245,14 @@ export function detectGateChanges(candidate: ReleaseUnit, control: ReleaseUnit |
   const comparable = control !== null && control.releaseId !== candidate.releaseId;
 
   for (const gate of RELEASE_GATES) {
+    const alwaysRequired = gate.alwaysRequired === true;
     const inputs: ResolvedGateInput[] = gate.inputs.map((input) => ({
       label: input,
       digest: digestOfInput(input, candidate),
     }));
 
     const required =
+      alwaysRequired ||
       gate.inputs.some((input) => digestOfInput(input, candidate) !== null) ||
       (control !== null && gate.inputs.some((input) => digestOfInput(input, control) !== null));
 
@@ -261,21 +273,25 @@ export function detectGateChanges(candidate: ReleaseUnit, control: ReleaseUnit |
 
     const specHash = gateSpecHash(gate, candidate);
     const status = classify(gate, candidate, control, comparable);
+    const skippable = status === "unchanged" && !alwaysRequired;
     const change: GateChange = {
       gateKey: gate.key,
       required: true,
       status,
       reason:
-        status === "unchanged" ? "unchanged_since_control" : reasonFor(status, candidate, control),
+        status !== "unchanged"
+          ? reasonFor(status, candidate, control)
+          : alwaysRequired
+            ? "always_required"
+            : "unchanged_since_control",
       specHash,
-      skipKey:
-        status === "unchanged"
-          ? gateSkipKey({
-              specHash,
-              releaseId: candidate.releaseId,
-              checksVersion: candidate.checksVersion,
-            })
-          : null,
+      skipKey: skippable
+        ? gateSkipKey({
+            specHash,
+            releaseId: candidate.releaseId,
+            checksVersion: candidate.checksVersion,
+          })
+        : null,
       basisReleaseId: control?.releaseId ?? null,
       checks: gate.checks,
       inputs,

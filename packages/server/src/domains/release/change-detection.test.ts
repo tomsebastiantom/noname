@@ -62,12 +62,12 @@ describe("release gate change detection", () => {
     expect(gate(plan, "render")).toMatchObject({ status: "changed", reason: "input_changed" });
     expect(gate(plan, "differential")).toMatchObject({ status: "changed" });
     expect(gate(plan, "catalog")).toMatchObject({ status: "changed" });
-    // The config artifact did not move, so the gate that reads it may be skipped.
-    expect(gate(plan, "environment")).toMatchObject({
+    // The migration set did not move, so the gate that reads it may be skipped.
+    expect(gate(plan, "migration")).toMatchObject({
       status: "unchanged",
       reason: "unchanged_since_control",
     });
-    expect(plan.skips.map((skip) => skip.gateKey)).toContain("environment");
+    expect(plan.skips.map((skip) => skip.gateKey)).toContain("migration");
     expect(plan.skips.map((skip) => skip.gateKey)).not.toContain("render");
   });
 
@@ -130,17 +130,43 @@ describe("release gate change detection", () => {
     expect(gate(plan, "environment")).toMatchObject({ status: "unchanged" });
   });
 
-  it("marks every required gate unchanged for an identical release and gives each a skip key", () => {
+  it("marks every required gate unchanged for an identical release, but never skips the precondition", () => {
     const plan = detectGateChanges(unit("rel-2", ALL_KINDS), unit("rel-1", ALL_KINDS));
 
     const required = plan.gates.filter((change) => change.required);
     expect(required.length).toBe(RELEASE_GATES.length);
     expect(required.every((change) => change.status === "unchanged")).toBe(true);
-    expect(plan.skips).toHaveLength(required.length);
-    for (const change of required) {
+    // Every gate but the always-required one can be skipped by key.
+    expect(plan.skips).toHaveLength(required.length - 1);
+    expect(gate(plan, "environment")).toMatchObject({
+      required: true,
+      status: "unchanged",
+      reason: "always_required",
+      skipKey: null,
+    });
+    expect(plan.skips.map((skip) => skip.gateKey)).not.toContain("environment");
+    for (const change of required.filter((row) => row.gateKey !== "environment")) {
       expect(change.skipKey).toBe(`${change.specHash}@rel-2@c1`);
       expect(change.specHash).toMatch(/^[0-9a-f]{64}$/);
     }
+  });
+
+  it("treats environment conformance as a precondition: always required, never skippable", () => {
+    // Neither release ships a config or server artifact, so nothing about them "changed" — and conformance still
+    // has to run, because it is a property of the environment, not a consequence of the diff (§6.8, §10).
+    const plan = detectGateChanges(
+      unit("rel-2", { client_bundle: BUNDLE_B }),
+      unit("rel-1", { client_bundle: BUNDLE_A }),
+    );
+
+    expect(gate(plan, "environment")).toMatchObject({
+      required: true,
+      status: "unchanged",
+      reason: "always_required",
+      specHash: expect.any(String),
+      skipKey: null,
+    });
+    expect(plan.skips).toEqual([]);
   });
 
   it("keeps the key tied to the release: the same content on a new release gets a new key", () => {
@@ -219,20 +245,21 @@ describe("release gate change detection", () => {
     expect(plan.skips).toEqual([]);
   });
 
-  it("is not required when neither release feeds the gate", () => {
+  it("is not required when neither release feeds the gate, except for the always-required one", () => {
     const plan = detectGateChanges(
       unit("rel-2", { client_bundle: BUNDLE_B }),
       unit("rel-1", { client_bundle: BUNDLE_A }),
     );
 
     expect(gate(plan, "render")).toMatchObject({ required: true, status: "changed" });
-    for (const gateKey of ["machine", "contracts", "migration", "environment"] as const) {
+    for (const gateKey of ["machine", "contracts", "migration"] as const) {
       expect(gate(plan, gateKey)).toMatchObject({
         required: false,
         reason: "not_required",
         skipKey: null,
       });
     }
+    expect(gate(plan, "environment")).toMatchObject({ required: true, skipKey: null });
     expect(plan.skips).toEqual([]);
   });
 

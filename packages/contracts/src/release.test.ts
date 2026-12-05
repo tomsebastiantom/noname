@@ -119,6 +119,7 @@ describe("release wire shapes", () => {
       path: "/api/releases/:id/gate",
     });
 
+    const skipKey = `${"a".repeat(64)}@rel-2@c1`;
     const decision = {
       releaseId: "rel-2",
       checksVersion: "c1",
@@ -126,9 +127,20 @@ describe("release wire shapes", () => {
       dryRun: false,
       decision: "unverified",
       reason: "skipped_gates",
-      counts: { verified: 3, unverified: 4, failed: 0, skipped: 4, notRequired: 0 },
+      counts: { verified: 1, unverified: 1, failed: 0, skipped: 1, notRequired: 0 },
       blockedBy: [],
       gates: [
+        {
+          gateKey: "render",
+          required: true,
+          status: "pass",
+          change: "changed",
+          reason: "ran",
+          checks: ["B1.render"],
+          skipKey: null,
+          basisReleaseId: "rel-1",
+          failingCheckIds: [],
+        },
         {
           gateKey: "environment",
           required: true,
@@ -136,7 +148,7 @@ describe("release wire shapes", () => {
           change: "unchanged",
           reason: "unchanged_since_control",
           checks: ["env.readiness"],
-          skipKey: `${"a".repeat(64)}@rel-2@c1`,
+          skipKey,
           basisReleaseId: "rel-1",
           failingCheckIds: [],
         },
@@ -144,7 +156,7 @@ describe("release wire shapes", () => {
       skips: [
         {
           gateKey: "environment",
-          skipKey: `${"a".repeat(64)}@rel-2@c1`,
+          skipKey,
           reason: "unchanged_since_control",
           basisReleaseId: "rel-1",
         },
@@ -155,23 +167,128 @@ describe("release wire shapes", () => {
     expect(releaseGateDecisionDtoSchema.safeParse(decision).success).toBe(true);
     // A skip without a key is an unattributable claim, so the wire refuses it.
     expect(
-      releaseGateChangeDtoSchema.safeParse({ ...decision.gates[0], skipKey: null }).success,
+      releaseGateChangeDtoSchema.safeParse({ ...decision.gates[1], skipKey: null }).success,
     ).toBe(false);
     expect(
-      releaseGateChangeDtoSchema.safeParse({ ...decision.gates[0], status: "probably" }).success,
+      releaseGateChangeDtoSchema.safeParse({ ...decision.gates[1], status: "probably" }).success,
     ).toBe(false);
-    expect(
-      releaseGateDecisionDtoSchema.safeParse({ ...decision, decision: "pass", blockedBy: [] })
-        .success,
-    ).toBe(true);
-    expect(releaseGateDecisionDtoSchema.safeParse({ ...decision, decision: "maybe" }).success).toBe(
-      false,
-    );
+  });
+
+  it("makes a pass that carries a skip or a failure unrepresentable", () => {
+    const skipKey = `${"a".repeat(64)}@rel-2@c1`;
+    const passGate = {
+      gateKey: "render",
+      required: true,
+      status: "pass" as const,
+      change: "changed" as const,
+      reason: "ran",
+      checks: ["B1.render"],
+      skipKey: null,
+      basisReleaseId: "rel-1",
+      failingCheckIds: [],
+    };
+    const skippedGate = {
+      ...passGate,
+      gateKey: "environment",
+      status: "skipped" as const,
+      change: "unchanged" as const,
+      reason: "unchanged_since_control",
+      skipKey,
+    };
+    const base = {
+      releaseId: "rel-2",
+      checksVersion: "c1",
+      controlReleaseId: "rel-1",
+      dryRun: false,
+      blockedBy: [],
+      gates: [passGate],
+      skips: [],
+      evidenceId: "ev-1",
+    };
+
+    // The shape the fold can produce: everything required ran and passed.
     expect(
       releaseGateDecisionDtoSchema.safeParse({
-        ...decision,
-        counts: { ...decision.counts, skipped: -1 },
+        ...base,
+        decision: "pass",
+        reason: "verified",
+        counts: { verified: 1, unverified: 0, failed: 0, skipped: 0, notRequired: 0 },
+      }).success,
+    ).toBe(true);
+
+    // The upgrade the contract exists to forbid: `pass` next to a skipped gate.
+    expect(
+      releaseGateDecisionDtoSchema.safeParse({
+        ...base,
+        decision: "pass",
+        reason: "verified",
+        counts: { verified: 1, unverified: 1, failed: 0, skipped: 1, notRequired: 0 },
+        gates: [passGate, skippedGate],
+        skips: [
+          {
+            gateKey: "environment",
+            skipKey,
+            reason: "unchanged_since_control",
+            basisReleaseId: "rel-1",
+          },
+        ],
       }).success,
     ).toBe(false);
+
+    // `pass` beside a failure.
+    expect(
+      releaseGateDecisionDtoSchema.safeParse({
+        ...base,
+        decision: "pass",
+        reason: "verified",
+        counts: { verified: 0, unverified: 0, failed: 1, skipped: 0, notRequired: 0 },
+        gates: [{ ...passGate, status: "fail" }],
+      }).success,
+    ).toBe(false);
+
+    // Counts are derived, not assertable: a `pass` with an unverified count is refused.
+    expect(
+      releaseGateDecisionDtoSchema.safeParse({
+        ...base,
+        decision: "pass",
+        reason: "verified",
+        counts: { verified: 1, unverified: 1, failed: 0, skipped: 0, notRequired: 0 },
+      }).success,
+    ).toBe(false);
+
+    // `blockedBy` is the failure list, so it is non-empty exactly when the decision is a block.
+    expect(
+      releaseGateDecisionDtoSchema.safeParse({
+        ...base,
+        decision: "unverified",
+        reason: "skipped_gates",
+        counts: { verified: 0, unverified: 0, failed: 1, skipped: 0, notRequired: 0 },
+        gates: [{ ...passGate, status: "fail" }],
+        blockedBy: ["render"],
+      }).success,
+    ).toBe(false);
+    expect(
+      releaseGateDecisionDtoSchema.safeParse({
+        ...base,
+        decision: "block",
+        reason: "failing_gates",
+        counts: { verified: 0, unverified: 0, failed: 1, skipped: 0, notRequired: 0 },
+        gates: [{ ...passGate, status: "fail", failingCheckIds: ["B2.overflow"] }],
+        blockedBy: [],
+      }).success,
+    ).toBe(false);
+
+    // A negative count and an unknown decision vocabulary stay refused.
+    expect(
+      releaseGateDecisionDtoSchema.safeParse({
+        ...base,
+        decision: "pass",
+        reason: "verified",
+        counts: { verified: 1, unverified: 0, failed: 0, skipped: -1, notRequired: 0 },
+      }).success,
+    ).toBe(false);
+    expect(releaseGateDecisionDtoSchema.safeParse({ ...base, decision: "maybe" }).success).toBe(
+      false,
+    );
   });
 });

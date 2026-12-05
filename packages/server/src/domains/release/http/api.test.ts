@@ -10,8 +10,15 @@ vi.mock("../../../kernel/auth/http/guards", () => ({
   requireHumanPermission: vi.fn(),
 }));
 
+// Permission-aware so the write/read split on the gate route is exercised, not mocked away.
+const heldPermissions = vi.hoisted(() => ({ current: new Set<string>() }));
+
 vi.mock("../../../kernel/auth/http/deny-unless", () => ({
-  denyUnless: vi.fn(async () => undefined),
+  denyUnless: vi.fn(async (_c: unknown, permission: string) =>
+    heldPermissions.current.has(permission)
+      ? undefined
+      : new Response("Forbidden", { status: 403 }),
+  ),
 }));
 
 vi.mock("../../../kernel/auth/zitadel/authorizations", () => ({
@@ -152,6 +159,12 @@ const approval = {
 beforeEach(() => {
   process.env.PLATFORM_ORG_ID = PLATFORM_ORG;
   vi.mocked(requirePlatformOperator).mockResolvedValue(approval);
+  heldPermissions.current = new Set([
+    PERMISSIONS.RELEASES_READ,
+    PERMISSIONS.RELEASES_WRITE,
+    PERMISSIONS.RELEASES_PLATFORM_READ,
+    PERMISSIONS.RELEASES_PLATFORM_WRITE,
+  ]);
 });
 
 describe("wave rollout", () => {
@@ -221,6 +234,7 @@ describe("release gate", () => {
     artifacts: [
       { kind: "client_bundle", digest: "sha256:aaaaaaaa1111" },
       { kind: "config", digest: "sha256:cccccccc2222" },
+      { kind: "migration_set", digest: "sha256:dddddddd4444" },
     ],
   });
   const candidate = releaseFixture({
@@ -228,6 +242,7 @@ describe("release gate", () => {
     artifacts: [
       { kind: "client_bundle", digest: "sha256:bbbbbbbb3333" },
       { kind: "config", digest: "sha256:cccccccc2222" },
+      { kind: "migration_set", digest: "sha256:dddddddd4444" },
     ],
   });
 
@@ -255,17 +270,20 @@ describe("release gate", () => {
       };
     };
 
-    // One gate changed (the client bundle), one did not (config) — the walk's own scenario.
+    // One gate changed (the client bundle), one did not (the migration set) — the walk's own scenario.
     const render = body.data.gates.find((gate) => gate.gateKey === "render");
-    const environment = body.data.gates.find((gate) => gate.gateKey === "environment");
+    const migration = body.data.gates.find((gate) => gate.gateKey === "migration");
     expect(render).toMatchObject({ status: "unverified", change: "changed" });
-    expect(environment).toMatchObject({ status: "skipped", change: "unchanged" });
-    expect(environment?.skipKey).toMatch(/^[0-9a-f]{64}@rel-1@c1$/);
+    expect(migration).toMatchObject({ status: "skipped", change: "unchanged" });
+    expect(migration?.skipKey).toMatch(/^[0-9a-f]{64}@rel-1@c1$/);
+    // Conformance is a precondition, not a diff: it never gets a skip key and is never counted as verified.
+    const environment = body.data.gates.find((gate) => gate.gateKey === "environment");
+    expect(environment).toMatchObject({ status: "unverified", skipKey: null });
 
     // A skip is counted as unverified, never as verified, and the decision is not a pass.
     expect(body.data.decision).toBe("unverified");
     expect(body.data.counts.verified).toBe(0);
-    expect(body.data.counts.skipped).toBeGreaterThan(0);
+    expect(body.data.counts.skipped).toBe(1);
     expect(body.data.skips.every((skip) => skip.skipKey && skip.reason)).toBe(true);
     expect(body.data.controlReleaseId).toBe("rel-0");
 
@@ -280,9 +298,42 @@ describe("release gate", () => {
       data: { decision: "unverified", mode: "gate", controlReleaseId: "rel-0" },
     });
     const skips = evidence.records[0]?.data.skips as Array<{ gateKey: string; skipKey: string }>;
-    expect(skips.some((skip) => skip.gateKey === "environment" && skip.skipKey.length > 0)).toBe(
+    expect(skips.some((skip) => skip.gateKey === "migration" && skip.skipKey.length > 0)).toBe(
       true,
     );
+  });
+
+  it("refuses the recording branch for a read-only operator but allows the dry run", async () => {
+    const evidence = fakeEvidence();
+    const { instance } = app({ releases: [control, candidate], evidence: evidence.service });
+    heldPermissions.current = new Set([PERMISSIONS.RELEASES_PLATFORM_READ]);
+
+    const write = await instance.request("/releases/rel-1/gate", {
+      method: "POST",
+      body: JSON.stringify({ controlReleaseId: "rel-0" }),
+    });
+    expect(write.status).toBe(403);
+    expect(evidence.records).toHaveLength(0);
+
+    const dryRun = await instance.request("/releases/rel-1/gate", {
+      method: "POST",
+      body: JSON.stringify({ controlReleaseId: "rel-0", dryRun: true }),
+    });
+    expect(dryRun.status).toBe(200);
+    expect(evidence.records).toHaveLength(0);
+  });
+
+  it("rejects a malformed body instead of defaulting into a decision", async () => {
+    const evidence = fakeEvidence();
+    const { instance } = app({ releases: [control, candidate], evidence: evidence.service });
+
+    const response = await instance.request("/releases/rel-1/gate", {
+      method: "POST",
+      body: "{not json",
+    });
+
+    expect(response.status).toBe(400);
+    expect(evidence.records).toHaveLength(0);
   });
 
   it("writes nothing on a dry run", async () => {
@@ -381,5 +432,27 @@ describe("release gate", () => {
     const body = (await response.json()) as { data: { controlReleaseId: string | null } };
     expect(body.data.controlReleaseId).toBe("rel-0");
     expect(evidence.records[0]?.data.controlReleaseId).toBe("rel-0");
+  });
+});
+
+describe("request bodies", () => {
+  // Regression: an unreadable body used to fall back to `{}`, so the schema defaults ran — pruning with `keep: 3`
+  // and activating `production` — on input the caller never sent.
+  it("rejects malformed JSON on prune instead of defaulting keep", async () => {
+    const { instance } = app();
+    const response = await instance.request("/releases/prune", {
+      method: "POST",
+      body: "{not json",
+    });
+    expect(response.status).toBe(400);
+  });
+
+  it("rejects malformed JSON on activate instead of defaulting the environment", async () => {
+    const { instance } = app();
+    const response = await instance.request("/releases/rel-1/activate", {
+      method: "POST",
+      body: "{not json",
+    });
+    expect(response.status).toBe(400);
   });
 });

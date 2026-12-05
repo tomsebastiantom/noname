@@ -138,34 +138,108 @@ export type ReleaseGateChangeDto = z.infer<typeof releaseGateChangeDtoSchema>;
  *
  * `verified` and `unverified` are reported together on purpose (§3): a skipped gate is unverified, never pass, so a
  * caller that only reads `decision` must still be able to see how much of the release was actually checked.
+ *
+ * The refinement is the point of the contract, not decoration: it makes a `pass` that coexists with a skipped,
+ * unverified or failed gate unrepresentable on the wire, and keeps `counts`/`blockedBy` derived from `gates`
+ * instead of independently assertable. A caller cannot send a shape the fold could never produce.
  */
-export const releaseGateDecisionDtoSchema = z.object({
-  releaseId: z.string(),
-  checksVersion: z.string(),
-  controlReleaseId: z.string().nullable(),
-  /** True when this response is a plan: nothing was written to Evidence. */
-  dryRun: z.boolean(),
-  decision: z.enum(["pass", "block", "unverified"]),
-  reason: z.string(),
-  counts: z.object({
-    verified: z.number().int().nonnegative(),
-    unverified: z.number().int().nonnegative(),
-    failed: z.number().int().nonnegative(),
-    skipped: z.number().int().nonnegative(),
-    notRequired: z.number().int().nonnegative(),
-  }),
-  blockedBy: z.array(z.string()),
-  gates: z.array(releaseGateChangeDtoSchema),
-  skips: z.array(
-    z.object({
-      gateKey: z.string(),
-      skipKey: z.string(),
-      reason: z.string(),
-      basisReleaseId: z.string().nullable(),
+export const releaseGateDecisionDtoSchema = z
+  .object({
+    releaseId: z.string(),
+    checksVersion: z.string(),
+    controlReleaseId: z.string().nullable(),
+    /** True when this response is a plan: nothing was written to Evidence. */
+    dryRun: z.boolean(),
+    decision: z.enum(["pass", "block", "unverified"]),
+    reason: z.string(),
+    counts: z.object({
+      verified: z.number().int().nonnegative(),
+      unverified: z.number().int().nonnegative(),
+      failed: z.number().int().nonnegative(),
+      skipped: z.number().int().nonnegative(),
+      notRequired: z.number().int().nonnegative(),
     }),
-  ),
-  evidenceId: z.string().nullable(),
-});
+    blockedBy: z.array(z.string()),
+    gates: z.array(releaseGateChangeDtoSchema),
+    skips: z.array(
+      z.object({
+        gateKey: z.string(),
+        skipKey: z.string(),
+        reason: z.string(),
+        basisReleaseId: z.string().nullable(),
+      }),
+    ),
+    evidenceId: z.string().nullable(),
+  })
+  .superRefine((decision, ctx) => {
+    const byStatus = (status: ReleaseGateChangeDto["status"]) =>
+      decision.gates.filter((gate) => gate.status === status).length;
+    const skipped = decision.gates.filter((gate) => gate.status === "skipped");
+
+    const expected = {
+      verified: byStatus("pass"),
+      unverified: byStatus("skipped") + byStatus("unverified"),
+      failed: byStatus("fail"),
+      skipped: skipped.length,
+      notRequired: byStatus("not_required"),
+    };
+    for (const key of Object.keys(expected) as Array<keyof typeof expected>) {
+      if (decision.counts[key] !== expected[key]) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["counts", key],
+          message: `counts.${key} must be derived from gates (expected ${expected[key]})`,
+        });
+      }
+    }
+
+    if (decision.skips.length !== skipped.length) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["skips"],
+        message: "skips must list exactly the gates whose status is skipped",
+      });
+    }
+    for (const skip of decision.skips) {
+      if (!skipped.some((gate) => gate.gateKey === skip.gateKey)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["skips"],
+          message: `skips names ${skip.gateKey}, which is not a skipped gate`,
+        });
+      }
+    }
+
+    // `blockedBy` is the failure list: non-empty exactly when the decision is a block.
+    const hasBlockers = decision.blockedBy.length > 0;
+    if (hasBlockers !== (decision.decision === "block")) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["blockedBy"],
+        message: "blockedBy must be non-empty exactly when the decision is block",
+      });
+    }
+
+    if (decision.decision === "pass") {
+      const notVerified = decision.gates.filter(
+        (gate) => gate.status !== "pass" && gate.status !== "not_required",
+      );
+      if (notVerified.length > 0) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["decision"],
+          message: "a pass may only carry gates that ran and passed (or were not required)",
+        });
+      }
+      if (decision.skips.length > 0 || decision.counts.unverified > 0) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["decision"],
+          message: "a pass cannot carry skips or unverified counts",
+        });
+      }
+    }
+  });
 
 export type ReleaseGateDecisionDto = z.infer<typeof releaseGateDecisionDtoSchema>;
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { ServiceUnavailableError } from "../../kernel/errors/domain-error";
+import { ContractError, ServiceUnavailableError } from "../../kernel/errors/domain-error";
 import type { EvidenceRecord, EvidenceRecordInput, EvidenceService } from "../evidence/ports";
+import type { ReleaseGateKey } from "./change-detection";
 import { createReleaseGateService } from "./gate-service";
 import type { ReleaseArtifactKind, ReleaseDTO } from "./ports";
 
@@ -85,6 +86,39 @@ function fakeEvidence(seed: EvidenceRecord[] = []) {
   return { written, records, service: service as unknown as EvidenceService };
 }
 
+/** A row shaped like the ones `record` writes, for the read-back tests. */
+function storedRecord(data: Record<string, unknown>): EvidenceRecord {
+  return {
+    id: "ev-stored",
+    orgId: "platform-org",
+    type: "platform.release.gate",
+    subjectType: "platform.release",
+    subjectId: "rel-2",
+    source: "release.gate",
+    recordedAt: new Date("2026-11-30T10:05:00.000Z"),
+    data,
+  } as unknown as EvidenceRecord;
+}
+
+function gateRow(
+  gateKey: string,
+  status: string,
+  extra: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return {
+    gateKey,
+    required: true,
+    status,
+    change: "unchanged",
+    reason: status === "skipped" ? "unchanged_since_control" : "ran",
+    checks: ["B1.render"],
+    skipKey: null,
+    basisReleaseId: "rel-1",
+    failingCheckIds: [],
+    ...extra,
+  };
+}
+
 describe("release gate service", () => {
   it("cannot skip anything on a first release: no control means unknown, so every gate must run", () => {
     const { service } = fakeEvidence();
@@ -111,8 +145,15 @@ describe("release gate service", () => {
 
     expect(evaluation.decision).toBe("unverified");
     expect(evaluation.reason).toBe("skipped_gates");
-    expect(evaluation.gates.filter((row) => row.status === "skipped")).toHaveLength(7);
-    expect(evaluation.counts).toMatchObject({ verified: 0, skipped: 7, unverified: 7 });
+    // Six of seven gates may be skipped; environment conformance is a precondition and stays unverified.
+    expect(evaluation.gates.filter((row) => row.status === "skipped")).toHaveLength(6);
+    expect(evaluation.gates.find((row) => row.gateKey === "environment")).toMatchObject({
+      status: "unverified",
+      change: "unchanged",
+      reason: "not_run",
+      skipKey: null,
+    });
+    expect(evaluation.counts).toMatchObject({ verified: 0, skipped: 6, unverified: 7 });
     expect(evaluation.skips.every((skip) => skip.skipKey.endsWith("@rel-2@c1"))).toBe(true);
     // A preview is a plan: nothing is written.
     expect(written).toEqual([]);
@@ -131,9 +172,59 @@ describe("release gate service", () => {
     });
 
     expect(evaluation.decision).toBe("unverified");
-    expect(evaluation.counts).toMatchObject({ verified: 0, skipped: 7, unverified: 7 });
-    expect(evaluation.gates.every((row) => row.status === "skipped")).toBe(true);
+    // The six skippable gates stay skipped despite the supplied passes; only the always-required gate verifies.
+    expect(evaluation.gates.filter((row) => row.status === "skipped")).toHaveLength(6);
+    expect(evaluation.counts).toMatchObject({ verified: 1, skipped: 6, unverified: 6 });
     expect(written).toEqual([]);
+  });
+
+  it("blocks when one gate is reported both failed and passed", async () => {
+    const { service } = fakeEvidence();
+    const gate = createReleaseGateService(service);
+
+    // Arrival order must not decide: the fold sees both results and the worst one wins.
+    const evaluation = await gate.record({
+      release: release("rel-2", { client_bundle: "sha256:2222222222222222" }),
+      control: release("rel-1"),
+      outcomes: [
+        { gateKey: "render", status: "fail", failingCheckIds: ["B2.overflow"] },
+        { gateKey: "render", status: "pass" },
+        { gateKey: "differential", status: "pass" },
+        { gateKey: "catalog", status: "pass" },
+      ],
+      actor: "operator-1",
+    });
+
+    expect(evaluation.decision).toBe("block");
+    expect(evaluation.blockedBy).toEqual(["render"]);
+    expect(evaluation.counts.failed).toBe(1);
+    expect(evaluation.gates.find((row) => row.gateKey === "render")).toMatchObject({
+      status: "fail",
+      failingCheckIds: ["B2.overflow"],
+    });
+  });
+
+  it("ignores a result that names a gate the catalogue does not have", async () => {
+    const { service } = fakeEvidence();
+    const gate = createReleaseGateService(service);
+
+    const evaluation = await gate.record({
+      release: release("rel-2", { client_bundle: "sha256:2222222222222222" }),
+      control: release("rel-1"),
+      outcomes: [
+        { gateKey: "render", status: "pass" },
+        { gateKey: "not-a-gate" as ReleaseGateKey, status: "pass" },
+        { gateKey: "another" as ReleaseGateKey, status: "unverified" },
+      ],
+      actor: "operator-1",
+    });
+
+    // Nothing to attribute it to, so it can neither verify nor block — and it is never counted.
+    expect(evaluation.gates.some((row) => (row.gateKey as string) === "not-a-gate")).toBe(false);
+    expect(evaluation.counts.verified).toBe(1);
+    // differential, catalog and environment are unverified; machine, contracts and migration are skipped.
+    expect(evaluation.counts.unverified).toBe(6);
+    expect(evaluation.decision).toBe("unverified");
   });
 
   it("keeps a real failure a block even when everything else was skipped", async () => {
@@ -154,8 +245,12 @@ describe("release gate service", () => {
 
     expect(evaluation.decision).toBe("block");
     expect(evaluation.blockedBy).toEqual(["render"]);
-    expect(evaluation.counts).toMatchObject({ verified: 2, failed: 1, skipped: 4 });
-    expect(evaluation.gates.find((row) => row.gateKey === "environment")?.status).toBe("skipped");
+    expect(evaluation.counts).toMatchObject({ verified: 2, failed: 1, skipped: 3 });
+    expect(evaluation.gates.find((row) => row.gateKey === "environment")).toMatchObject({
+      status: "unverified",
+      change: "unchanged",
+      reason: "not_run",
+    });
   });
 
   it("is unverified while a changed gate has not run", () => {
@@ -226,18 +321,18 @@ describe("release gate service", () => {
         actor: "operator-1",
       },
     });
+    // RFC §8: the correlation is the decision, not the release.
+    const row = written[0];
+    if (!row) throw new Error("no evidence was written");
+    expect(row.correlationId).toMatch(/^[0-9a-f]{64}$/);
+    expect(row.idempotencyKey).toBe(`release.gate:rel-2:${row.correlationId}`);
     const skips = written[0]?.data.skips as Array<{
       gateKey: string;
       skipKey: string;
       reason: string;
       basisReleaseId: string | null;
     }>;
-    expect(skips.map((skip) => skip.gateKey).sort()).toEqual([
-      "contracts",
-      "environment",
-      "machine",
-      "migration",
-    ]);
+    expect(skips.map((skip) => skip.gateKey).sort()).toEqual(["contracts", "machine", "migration"]);
     for (const skip of skips) {
       expect(skip.skipKey).toMatch(/^[0-9a-f]{64}@rel-2@c1$/);
       expect(skip.reason).toBe("unchanged_since_control");
@@ -303,20 +398,41 @@ describe("release gate service", () => {
   });
 
   it("refuses to read a corrupt decision as 'no decision'", async () => {
-    const corrupt = {
-      id: "ev-bad",
-      orgId: "platform-org",
-      type: "platform.release.gate",
-      subjectType: "platform.release",
-      subjectId: "rel-2",
-      source: "release.gate",
-      recordedAt: new Date("2026-11-30T10:05:00.000Z"),
-      data: { decision: "probably" },
-    } as unknown as EvidenceRecord;
-    const gate = createReleaseGateService(fakeEvidence([corrupt]).service);
-
-    await expect(gate.latest("platform-org", "rel-2")).rejects.toBeInstanceOf(
-      ServiceUnavailableError,
+    const gate = createReleaseGateService(
+      fakeEvidence([storedRecord({ decision: "probably" })]).service,
     );
+
+    await expect(gate.latest("platform-org", "rel-2")).rejects.toBeInstanceOf(ContractError);
+  });
+
+  it("refuses a stored pass that its own gates do not support", async () => {
+    // The stored label says pass; the stored gates say one was skipped. Re-derivation wins and the row is rejected,
+    // so a written-then-edited row cannot be read back as a pass.
+    const data = {
+      mode: "gate",
+      decision: "pass",
+      reason: "verified",
+      releaseId: "rel-2",
+      checksVersion: "c1",
+      controlReleaseId: "rel-1",
+      counts: { verified: 1, unverified: 0, failed: 0, skipped: 1, notRequired: 0 },
+      blockedBy: [],
+      gates: [
+        gateRow("render", "pass"),
+        gateRow("environment", "skipped", { skipKey: `${"a".repeat(64)}@rel-2@c1` }),
+      ],
+      skips: [
+        {
+          gateKey: "environment",
+          skipKey: `${"a".repeat(64)}@rel-2@c1`,
+          reason: "unchanged_since_control",
+          basisReleaseId: "rel-1",
+        },
+      ],
+      actor: "operator-1",
+    };
+    const gate = createReleaseGateService(fakeEvidence([storedRecord(data)]).service);
+
+    await expect(gate.latest("platform-org", "rel-2")).rejects.toBeInstanceOf(ContractError);
   });
 });
