@@ -124,7 +124,7 @@ Size is the RFC's own estimate, not a fresh one.
 |---|---|---|---|---|---|
 | F1 | `agent_drafts` + review surface | **BUILT (live partial)** | migration 0051; generation tools propose via `onDraft` (no live write); structural diff + base hash + drift 409; apply through the human services with the reviewer gate, kind permission and Keto check; one-shot claim lease (0053); 8-agent catalogue with per-agent kinds. Wired via four deps. Live: catalogue 8 agents / 5 kinds | the draft apply walk (`MASTRA_ORCHESTRATE_MOCK` park→approve→apply) | 0.5 d walk |
 | F2 | Kill switches | **BUILT (live)** | migration 0052 + CHECKs; tenant/per-agent switches checked before enqueue and before worker claim, fail closed, audited; registry `paused`. Live: list 200, enable 200 (row created), clear 200 | — | done |
-| F3 | MCP endpoint | **not started** | `grep -r "/mcp"` = 0 | MCP surface over the same capability-checked tools | ~1 wk |
+| F3 | MCP endpoint | **BUILT (live partial)** | `POST /api/mcp` (2025-06-18) with initialize/ping/tools list/call derived from the capability registry, one authorization path (identity resolved once + org membership), one audit sink, denial as 401/403 + JSON-RPC error, replay-safe idempotency; edge policy + proxy headers wired. Live: initialize 200, tools/list 200, anonymous tools/call 401 `-32001` | an allowed tools/call with a bearer (walk needs a token) | 0.25 d walk |
 | F4 | Remaining agents | **not scheduled** | 2 of 8 exist (machine-draft, layout collab peer) | site builder, audience, migration, localization, ops, analyst, inbox-reply | multi-week |
 
 ### G — Tenant and platform surface
