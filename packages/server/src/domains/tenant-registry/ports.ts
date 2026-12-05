@@ -58,3 +58,22 @@ export interface TenantDirectoryStore {
 export interface TenantDirectoryService extends TenantDirectoryStore {
   selectability(orgId: string): Promise<TenantSelectability>;
 }
+
+/**
+ * The site's public identity, as the platform override route needs it.
+ *
+ * Structural on purpose: the service lives in `domains/tenant` (the tenant surface), and the platform
+ * directory route only needs these two methods. Declaring the narrow shape here keeps the dependency
+ * at the route seam instead of making the directory import the tenant domain.
+ */
+export type TenantSiteDomainPort = {
+  read(orgId: string): Promise<{ orgId: string; slug: string | null }>;
+  change(input: {
+    orgId: string;
+    actorOrgId: string;
+    slug: string;
+    actorId: string;
+    actorType: "user";
+    via: "platform";
+  }): Promise<{ orgId: string; slug: string | null }>;
+};

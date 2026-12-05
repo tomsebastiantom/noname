@@ -68,6 +68,17 @@ export function slugCacheKey(slug: string): string {
   return `slug:${normalizeSlug(slug)}`;
 }
 
+/**
+ * Drop one entry from the isolate's memory cache.
+ *
+ * Deleting the KV entry alone is not an invalidation: `getCached` answers from this Map first, so an
+ * isolate that resolved the old slug would keep serving it for the rest of the memory TTL. Every
+ * invalidation path has to forget the same key it deletes.
+ */
+export function forgetCached(key: string): void {
+  memCache.delete(key);
+}
+
 /** Test seam for the memory bound. */
 export function memCacheSize(): number {
   return memCache.size;

@@ -5,6 +5,7 @@ import type { ExtensionInstallService } from "./extension-install-service";
 import { createTenantRoutes } from "./http/api";
 import type { ClientBundleResolver } from "./ports";
 import { createTenantCatalogService } from "./service";
+import type { SiteDomainService } from "./site-domain";
 import { startCatalogBuildWorker } from "./worker";
 
 export interface TenantDomainDeps {
@@ -14,6 +15,11 @@ export interface TenantDomainDeps {
   tenantSettings?: TenantSettingsService;
   clientBundle?: ClientBundleResolver;
   extensionInstalls: ExtensionInstallService;
+  /**
+   * The site's public identity. Built by the composition root because it needs the audit stream and
+   * the edge cache port; absent means the domain routes answer 503 rather than renaming without a purge.
+   */
+  siteDomain?: SiteDomainService;
   /** Signs a built catalog pack; absent means unsigned entries (EXT-02). */
   signPack?: (pack: {
     name: string;
@@ -32,7 +38,13 @@ export function createTenantDomain(deps: TenantDomainDeps) {
     tenantSettings: deps.tenantSettings,
     clientBundle: deps.clientBundle,
   });
-  const routes = createTenantRoutes(service, deps.tenantSettings, deps.clientBundle, storage);
+  const routes = createTenantRoutes(
+    service,
+    deps.tenantSettings,
+    deps.clientBundle,
+    storage,
+    deps.siteDomain,
+  );
   const worker = startCatalogBuildWorker(storage, buildStore, deps.tenantSettings, deps.signPack);
 
   return { service, routes, worker };

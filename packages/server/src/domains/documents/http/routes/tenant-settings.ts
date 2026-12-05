@@ -3,8 +3,8 @@ import { tenantSettingsRouteTable } from "@noname/contracts";
 import type { Hono } from "hono";
 import type { TenantAuthConfig } from "../../../../kernel/documents/ports";
 import { parseWire } from "../../../../kernel/http/parsed-response";
-import { ok } from "../../../../kernel/http/respond";
-import { getOrgId } from "../../../../platform/org";
+import { error, ok } from "../../../../kernel/http/respond";
+import { getOrgId, getUserId } from "../../../../platform/org";
 import { denyUnless } from "../../../auth/http/middleware";
 import { mergeAuthConfig, normalizeAuthConfig } from "../../tenant/auth-config";
 import type { DocumentsRouteDeps } from "./deps";
@@ -71,8 +71,37 @@ export function registerTenantSettingsRoutes(routes: Hono, deps: DocumentsRouteD
       );
     }
 
+    /**
+     * `slug` is the site's public identity, not an ordinary setting: changing it frees one hostname and
+     * claims another, so it must be validated, audited and purged from the edge's KV cache. That logic
+     * is one service (`domains/tenant/site-domain.ts`); this route delegates instead of writing it, so
+     * the settings document cannot become a second, un-invalidated rename path.
+     *
+     * A null slug is refused rather than treated as "clear": releasing a hostname with no replacement
+     * is the same stale-cache problem without a cache key to purge, and no caller performs it.
+     */
+    let slug = current.slug;
+    if ("slug" in body) {
+      if (typeof body.slug !== "string" || body.slug.trim() === "") {
+        return error(c, "Site slug must be a non-empty string", 400);
+      }
+      const domain = deps.siteDomain;
+      if (!domain) return error(c, "Site domain is not configured", 503);
+      const slugDenied = await denyUnless(c, PERMISSIONS.TENANT_MANAGE);
+      if (slugDenied) return slugDenied;
+      const changed = await domain.change({
+        orgId,
+        actorOrgId: orgId,
+        slug: body.slug,
+        actorId: getUserId(c),
+        actorType: "user",
+        via: "tenant",
+      });
+      slug = changed.slug;
+    }
+
     const upserted = await tenantSettings.upsert(orgId, {
-      slug: "slug" in body ? body.slug! : current.slug,
+      slug,
       locales: body.locales ?? current.locales,
       defaultLocale: body.defaultLocale ?? current.defaultLocale,
       seo: (body.seo ?? current.seo) as never,
