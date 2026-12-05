@@ -5,7 +5,7 @@ import { SpanStatusCode, trace } from "@opentelemetry/api";
 import { ValidationError } from "../../kernel/errors/domain-error";
 import type { SecretsService } from "../secrets/ports";
 import type { AIGenerationStorage } from "./adapters/postgres";
-import { AIProviderUnavailableError } from "./errors";
+import { AIProviderUnavailableError, ContentParseError } from "./errors";
 import {
   FormGenerationError,
   FormPromptRejectedError,
@@ -288,7 +288,10 @@ export function createAIPipeline(
         // adapters and never retried (a 401 answered twice is still a 401); the one thing the retry
         // exists for is *model output* the schema refused, including a content string that is not JSON.
         if (error instanceof AIProviderUnavailableError) throw error;
-        if (error instanceof SyntaxError) {
+        // `ContentParseError` is the *only* retryable failure, and it can only come from the provider's
+        // content parse: a `SyntaxError` from `resolveProvider` or `storage.insert` also passes through
+        // this function, and retrying it would buy a second paid generation for a storage bug.
+        if (error instanceof ContentParseError) {
           lastErrors = [
             { field: "", code: "invalid_response", message: "the response was not valid JSON" },
           ];

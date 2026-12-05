@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AIProviderUnavailableError } from "./errors";
+import { AIProviderUnavailableError, ContentParseError } from "./errors";
 import { createLLMProvider, createLLMProviderForApiKey } from "./providers";
 
 /**
@@ -85,10 +85,10 @@ describe("OpenAI-compatible adapter", () => {
     });
   });
 
-  it("lets a SyntaxError through only for unparseable *content*, which is model output", async () => {
+  it("raises ContentParseError — and only that — for unparseable *content*", async () => {
     stubFetch(openAiBody("not json at all"));
 
-    await expect(provider().generate(request)).rejects.toBeInstanceOf(SyntaxError);
+    await expect(provider().generate(request)).rejects.toBeInstanceOf(ContentParseError);
   });
 
   it("classifies a transport failure as the provider being unreachable", async () => {

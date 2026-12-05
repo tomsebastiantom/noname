@@ -21,3 +21,19 @@ export class AIProviderUnavailableError extends DomainError {
     super(message, "AI_PROVIDER_UNAVAILABLE", 503);
   }
 }
+
+/**
+ * The provider answered, but the model's own content is not JSON.
+ *
+ * A dedicated type rather than a bare `SyntaxError`, because the pipeline retries **this** and only
+ * this: `callLLM` also wraps provider resolution and the audit-row insert, and a `SyntaxError` from
+ * either of those used to be caught by the same `instanceof SyntaxError` arm — so a storage bug bought
+ * a second paid generation and surfaced as a 422 about the operator's description. The source is now
+ * part of the type: only the two content `JSON.parse` sites raise it.
+ */
+export class ContentParseError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ContentParseError";
+  }
+}

@@ -3,7 +3,7 @@ import { formFieldSchema } from "@noname/contracts";
 import { generatedFormDefinitionSchema } from "@noname/contracts/ai";
 import { describe, expect, it, vi } from "vitest";
 import type { AIGenerationStorage } from "./adapters/postgres";
-import { AIProviderUnavailableError } from "./errors";
+import { AIProviderUnavailableError, ContentParseError } from "./errors";
 import {
   FormGenerationError,
   FormPromptRejectedError,
@@ -426,14 +426,46 @@ describe("generateForm — provider failures are classified before validation", 
 
   it("retries unparseable *content*, which is model output rather than a provider failure", async () => {
     const { pipeline, calls } = pipelineWith([
-      new SyntaxError("Unexpected token < in JSON"),
+      new ContentParseError("the OpenAI model content is not JSON"),
       VALID,
     ]);
 
     const result = await pipeline.generateForm("org-1", { prompt: "signup" });
 
     expect(result.attempts).toBe(2);
+    expect(calls).toHaveLength(2);
     expect(calls[1]?.prompt).toContain("(invalid_response)");
+  });
+
+  it("does not retry a SyntaxError raised outside the content parse", async () => {
+    // The defect this pins: `callLLM` also wraps provider resolution and the audit-row insert, and a
+    // storage `SyntaxError` used to be retried like malformed model content — a second paid generation
+    // and a 422 about the operator's description, for a bug in our own write path.
+    const { pipeline, calls } = pipelineWith([new SyntaxError("Unexpected token in stored json")]);
+
+    await expect(pipeline.generateForm("org-1", { prompt: "signup" })).rejects.toBeInstanceOf(
+      SyntaxError,
+    );
+    expect(calls).toHaveLength(1);
+  });
+
+  it("does not retry when the audit-row insert throws a SyntaxError, and reports it as itself", async () => {
+    const { calls, provider } = scripted([VALID]);
+    const insert = vi.fn<AIGenerationStorage["insert"]>(async () => {
+      throw new SyntaxError("Unexpected token < in the audit row");
+    });
+    const pipeline = createAIPipeline({
+      secrets: { resolveLLMProvider: async () => provider },
+      storage: { insert },
+    });
+
+    await expect(pipeline.generateForm("org-1", { prompt: "signup" })).rejects.toBeInstanceOf(
+      SyntaxError,
+    );
+
+    // One paid call, not two; the failure is a storage fault, not `FORM_GENERATION_INVALID`.
+    expect(calls).toHaveLength(1);
+    expect(insert).toHaveBeenCalledTimes(1);
   });
 });
 

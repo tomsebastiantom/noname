@@ -1,4 +1,4 @@
-import { AIProviderUnavailableError } from "./errors";
+import { AIProviderUnavailableError, ContentParseError } from "./errors";
 import { envOpenAiApiKey, openAiCompatibleBaseUrl, openAiCompatibleModelId } from "./llm-env";
 
 import type { LLMProvider } from "./ports";
@@ -104,9 +104,8 @@ function createOpenAIProvider(apiKey: string): LLMProvider {
       const content = data.choices?.[0]?.message?.content ?? "{}";
 
       return {
-        // A malformed content string is model output: the caller retries this, the envelope above is
-        // not retried.
-        response: JSON.parse(content),
+        // The only retryable failure: malformed *content* is model output; the envelope above is not.
+        response: parseContent(content, "OpenAI"),
         model: data.model ?? model,
         tokens: data.usage?.total_tokens ?? 0,
       };
@@ -141,7 +140,7 @@ function createAnthropicProvider(apiKey: string): LLMProvider {
       const content = data.content?.[0]?.text ?? "{}";
 
       return {
-        response: JSON.parse(extractJson(content)),
+        response: parseContent(extractJson(content), "Anthropic"),
         model: data.model ?? "claude-sonnet-4-20250514",
         tokens: (data.usage?.input_tokens ?? 0) + (data.usage?.output_tokens ?? 0),
       };
@@ -162,6 +161,23 @@ function createMockProvider(): LLMProvider {
       };
     },
   };
+}
+
+/**
+ * The one place model content becomes a value.
+ *
+ * Every other JSON parse in this module reads the HTTP envelope (after `response.ok`), and every other
+ * throw is a typed provider failure — so a captured `ContentParseError` in the pipeline can only mean
+ * "the model answered with something that is not JSON", which is the one thing worth retrying.
+ */
+function parseContent<T>(text: string, provider: string): T {
+  try {
+    return JSON.parse(text) as T;
+  } catch (error) {
+    throw new ContentParseError(
+      `the ${provider} model content is not JSON: ${(error as Error).message}`,
+    );
+  }
 }
 
 function extractJson(text: string): string {
