@@ -13,15 +13,15 @@ If it means a different format, the state-machine half of this note does not app
 
 ---
 
-## 0. The answer in one paragraph
+## 0. The answer
 
-**Partly — and the part that works is not "generation".** A probabilistic decision model can *choose among
-prepared options* and *answer atomic judgments*; it cannot author a valid Spec or a machine definition. A
-deterministic decision model (DMN/JDM) can *evaluate rules* and be compiled into branches, but it has no state,
-events or time, so it cannot produce a state machine either. The only shape with evidence behind it is:
-**code owns composition and control flow; the model answers narrow questions inside it.** json-render has
-already built exactly that for UI (`experimental_composeSpec` with Jev), and the best public state-machine
-write-up uses exactly that at the transition branch. Everything beyond it is extrapolation.
+**No to "generate"; yes to "select and assemble".** The model never creates the JSON. It chooses among typed
+options; a deterministic assembler turns those choices into a Spec, and a validator proves the types before
+anything renders. A probabilistic model can also answer atomic judgments; a deterministic DMN/JDM model
+evaluates rules. Neither authors the artifact. The only shape with evidence behind it is: **code owns
+composition and control flow; the model answers narrow questions inside it.** json-render has already built
+exactly that for UI (`experimental_composeSpec` with Jev), and the best public state-machine write-up uses
+exactly that at the transition branch. Everything beyond it is extrapolation.
 
 | Claim | Evidence | What it actually licenses |
 |---|---|---|
@@ -29,6 +29,28 @@ write-up uses exactly that at the transition branch. Everything beyond it is ext
 | "A decision model can generate a state machine" | **no source found**, primary or blog, where the model emits a machine definition; every write-up authors the graph and lets the model pick an enabled branch | runtime judgment among legal transitions, not definition generation |
 | "Its confidence is calibrated" | vendor claim; independent measurements show distribution-dependent calibration (ECE 6.4–9.95% on a 77-way task) | a score to threshold per action, after validation on our data |
 | "A DMN/JDM model can drive UI and machines" | Open Forms evaluates DMN tables for form logic; DMN/JDM are stateless rule graphs | rules and branches; state, time and side effects must still be modelled elsewhere |
+
+### 0.1 The mechanism: the model chooses, the assembler writes the JSON
+
+The sentence "the model generates the UI" is false in two places, and the distinction is the whole finding:
+
+| Layer | Owner | What it guarantees | What it does not |
+|---|---|---|---|
+| JSON types / schema | static catalog (Zod) | every node, prop and action has a known shape; an unknown type cannot be constructed | that the chosen shape fits the request |
+| Candidate set | per request and tenant: `catalog ∩ entitlement ∩ locale ∩ context` | only available, entitled options reach the model | that the options cover what the customer asked for |
+| Judgment model | probabilistic | one choice per question, with a probability; never JSON, prose, or a component outside the list | that the choice is the right one |
+| Assembler | deterministic code | builds the typed Spec: parent/slot, order, bindings | semantic correctness |
+| Validator + renderer | deterministic | rejects an invalid Spec, renders the accepted one | intent |
+
+So the JSON is the **assembler's output**, not the model's. The model's output is a set of choice ids; the
+assembler turns them into typed JSON; the validator proves the types before anything renders. "The model
+cannot hallucinate" is true only at that layer: it cannot emit malformed JSON, an unknown component, or an
+off-schema prop. It can still pick a legal-but-wrong option.
+
+This is also the expressiveness boundary. The UI the customer describes is assembled **from the options that
+exist**; if the description needs a component, layout or feature that is not in the candidate set, the system
+must fall back to the nearest template, ask the customer, or refuse. It cannot invent the missing option. The
+candidate set is the product's design boundary, not a prompt detail.
 
 ---
 
@@ -235,19 +257,23 @@ The absence of a state-machine-generation example is itself evidence: the people
 
 ### 4.1 JSON UI: composition yes, authoring no
 
-**What maps cleanly.** Selecting a component from the catalogue, choosing a variant, ordering sections,
-choosing a slot, deciding whether a field is shown, and binding an already-declared action are all closed
-choices. They fit a `Choice` question and a deterministic composer. This is exactly what json-render
-implements, and it fits the platform's catalogue + flat-props model better than free-form generation does:
-the catalogue is already the option space.
+**What maps cleanly.** The customer's description is the *state*; the catalogue is the *option space*; the
+model's only job is to map one to the other. Selecting a component from the catalogue, choosing a variant,
+ordering sections, choosing a slot, deciding whether a field is shown, and binding an already-declared action
+are all closed choices. They fit a `Choice` question and a deterministic composer. This is exactly what
+json-render implements, and it fits the platform's catalogue + flat-props model better than free-form
+generation does: the catalogue is already the option space.
 
 **What does not map.**
 
 - **Copy and data.** Jev cannot invent a headline, a product description or a tenant's localized label.
   Something must prepare those values (an LLM, the CMS, a locale file, or the operator). A UI made only of
   Jev choices is a layout of empty slots.
-- **New structure.** A component not offered as a candidate cannot appear. A page that needs a new component
-  type is a code change, not a model choice — which is correct, but it means "generate any page" is false.
+- **New structure / out-of-set requests.** A component not offered as a candidate cannot appear. If the
+  description needs a component, layout or feature that is not in the option set, the system must fall back to
+  the nearest template, ask the customer, or refuse — not invent it. A page that needs a new component type is
+  a code change, which is correct, but it means "generate any page" is false and the candidate set is the
+  product's design boundary.
 - **The platform's expression set.** `$cond`, `$template`, `$computed` and `watch` are outside the composer's
   v1 subset. A composed Spec would either avoid them (a narrower product) or need a post-processing pass that
   reintroduces the free-form generator.
