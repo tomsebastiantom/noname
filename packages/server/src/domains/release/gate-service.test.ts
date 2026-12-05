@@ -10,7 +10,7 @@ import { createPromotionGate, createReleaseGateService } from "./gate-service";
 import type { ReleaseArtifactKind, ReleaseDTO } from "./ports";
 
 /**
- * Gate decisions end to end: detect, skip, record, derive (RFC-RELEASE-GATE Ã‚Â§3/Ã‚Â§5/Ã‚Â§8).
+ * Gate decisions end to end: detect, skip, record, derive (RFC-RELEASE-GATE §3/§5/§8).
  *
  * The two verdict-level properties are asserted here against the *service*, not only the fold: a skipped gate
  * cannot become a pass even when a caller supplies a pass for it, and a real failure stays a block when the rest
@@ -186,7 +186,7 @@ describe("release gate service", () => {
     const evaluation = gate.preview({ release: release("rel-1"), control: null });
 
     // No control means every gate is `unknown`, so every gate must run. The migration and contract boundaries are
-    // must-verify (Ã‚Â§5 rule 3): "we have nothing to compare against" is a block, not an acknowledgement.
+    // must-verify (§5 rule 3): "we have nothing to compare against" is a block, not an acknowledgement.
     expect(evaluation.decision).toBe("block");
     expect(evaluation.blockedBy).toEqual(["contracts", "migration"]);
     expect(evaluation.skips).toEqual([]);
@@ -241,7 +241,7 @@ describe("release gate service", () => {
       release: release("rel-2"),
       control: release("rel-1"),
       // A caller claims every gate ran and passed. Change detection says nothing changed, so there was nothing
-      // attributable to run Ã¢â‚¬â€� and Ã‚Â§3 says a skipped check is unverified, never pass.
+      // attributable to run — and §3 says a skipped check is unverified, never pass.
       outcomes: ALL_PASS.map((result) => ({ ...result })),
     });
 
@@ -293,7 +293,7 @@ describe("release gate service", () => {
       actor: "operator-1",
     });
 
-    // Nothing to attribute it to, so it can neither verify nor block Ã¢â‚¬â€� and it is never counted.
+    // Nothing to attribute it to, so it can neither verify nor block — and it is never counted.
     expect(evaluation.gates.some((row) => (row.gateKey as string) === "not-a-gate")).toBe(false);
     expect(evaluation.counts.verified).toBe(1);
     // differential, catalog and environment are unverified; machine, contracts and migration are skipped.
@@ -404,8 +404,8 @@ describe("release gate service", () => {
         actor: "operator-1",
       },
     });
-    // RFC Ã‚Â§8: the correlation is the decision, not the release. Identity behaviour is asserted in the
-    // "identifies identical decisionsÃ¢â‚¬Â¦" case; here only the shape is pinned.
+    // RFC §8: the correlation is the decision, not the release. Identity behaviour is asserted in the
+    // "identifies identical decisions…" case; here only the shape is pinned.
     const row = written[0];
     if (!row) throw new Error("no evidence was written");
     expect(row.correlationId).toMatch(/^[0-9a-f]{64}$/);
@@ -452,7 +452,7 @@ describe("release gate service", () => {
     const gate = createReleaseGateService(service);
 
     // Nothing changed, so the plan skips six gates and leaves the always-required one unverified. A checker that
-    // nonetheless reports a failure for a skipped gate is reporting a real failure, and Ã‚Â§5 rule 1 says it blocks.
+    // nonetheless reports a failure for a skipped gate is reporting a real failure, and §5 rule 1 says it blocks.
     const evaluation = await gate.record({
       release: release("rel-2"),
       control: release("rel-1"),
@@ -492,7 +492,7 @@ describe("release gate service", () => {
     });
 
     expect(evaluation.decision).toBe("block");
-    // The row is the worst outcome, but Evidence must still say *what* failed Ã¢â‚¬â€� not just that something did.
+    // The row is the worst outcome, but Evidence must still say *what* failed — not just that something did.
     expect(evaluation.gates.find((row) => row.gateKey === "render")).toMatchObject({
       status: "fail",
       failingCheckIds: ["B1.render", "B2.overflow"],
@@ -732,7 +732,7 @@ function diffSample(
   };
 }
 
-/** `count` unique samples, so a diff can meet the RFC Ã‚Â§13 Q1 minimum coverage. */
+/** `count` unique samples, so a diff can meet the RFC §13 Q1 minimum coverage. */
 function diffSamples(count: number, classification: "identical" | "expected" = "identical") {
   return Array.from({ length: count }, (_, index) => ({
     ...diffSample(classification, `tenant-${index + 1}`),
@@ -887,6 +887,15 @@ describe("release differential run", () => {
       decision: "block",
       differential: { diff: { counts: { regression: 1 } } },
     });
+    // RFC §8 names `diffSummary` and `sample` explicitly; they are stored beside the decision.
+    expect(written[0]?.data.diffSummary).toMatchObject({
+      candidateReleaseId: "rel-2",
+      counts: { regression: 1 },
+    });
+    expect(written[0]?.data.sample).toMatchObject({
+      controlReleaseId: "rel-1",
+      skippedGates: expect.arrayContaining(["migration"]),
+    });
 
     // The read path returns the same evidence, not only the verdict.
     const latest = await gate.latest("platform-org", "rel-2");
@@ -1012,6 +1021,60 @@ describe("release differential run", () => {
     const gate = createReleaseGateService(fake.service);
 
     await expect(gate.latest("platform-org", "rel-2")).rejects.toBeInstanceOf(ContractError);
+  });
+
+  it("refuses a stored pass row whose evidence for a family is not passing", async () => {
+    // Symmetric read-back: the gate row says pass, the evidence says the contract check was unverified.
+    const fake = await recordedDifferentialPassRow((data) => {
+      const differential = data.differential as {
+        contracts: Array<{ status: string; detail: string }>;
+      };
+      const contract = differential.contracts[0];
+      if (!contract) throw new Error("contract fixture missing");
+      contract.status = "unverified";
+      contract.detail = "could not reach the subscriber";
+    });
+    const gate = createReleaseGateService(fake.service);
+
+    await expect(gate.latest("platform-org", "rel-2")).rejects.toBeInstanceOf(ContractError);
+  });
+
+  it("re-derives against the stored gate checks, not the live catalogue", async () => {
+    // A stored row whose differential gate declares a different check id, with evidence that fails exactly that
+    // id. Read-back must use the stored checks (a live-catalogue re-derivation would name `diff.render` and
+    // mismatch the stored failing check, refusing a row this module wrote).
+    const fake = await recordedDifferentialPassRow((data) => {
+      const differential = data.differential as {
+        diff: { samples: Array<{ classification: string }>; counts: Record<string, number> };
+      };
+      differential.diff.samples[0] = {
+        ...differential.diff.samples[0],
+        classification: "regression",
+      };
+      differential.diff.counts.identical = 23;
+      differential.diff.counts.regression = 1;
+
+      const gates = data.gates as Array<Record<string, unknown>>;
+      const diffGate = gates.find((gate) => gate.gateKey === "differential");
+      if (!diffGate) throw new Error("differential gate missing");
+      diffGate.status = "fail";
+      diffGate.change = "changed";
+      diffGate.checks = ["custom.diff"];
+      diffGate.failingCheckIds = ["custom.diff"];
+      data.decision = "block";
+      data.reason = "failing_gates";
+      data.blockedBy = ["differential"];
+      data.counts = { verified: 6, unverified: 0, failed: 1, skipped: 0, notRequired: 0 };
+    });
+    const gate = createReleaseGateService(fake.service);
+
+    const latest = await gate.latest("platform-org", "rel-2");
+    expect(latest).toMatchObject({ decision: "block", blockedBy: ["differential"] });
+    expect(latest?.gates.find((row) => row.gateKey === "differential")).toMatchObject({
+      status: "fail",
+      checks: ["custom.diff"],
+      failingCheckIds: ["custom.diff"],
+    });
   });
 });
 
@@ -1184,6 +1247,8 @@ describe("release promotion gate", () => {
       control: release("rel-1"),
       actor: "operator-1",
     });
+    const decision = await gate.latest("platform-org", "rel-2");
+    if (!decision?.evidenceId) throw new Error("no decision");
 
     await expect(
       promotionGate({ releaseOrgId: "platform-org", releaseId: "rel-2" }),
@@ -1192,6 +1257,7 @@ describe("release promotion gate", () => {
     const acknowledgement = await gate.acknowledge({
       orgId: "platform-org",
       releaseId: "rel-2",
+      evidenceId: decision.evidenceId,
       reason: "reviewed the skipped gates",
       actor: "operator-1",
     });
@@ -1211,9 +1277,12 @@ describe("release promotion gate", () => {
       differential: { diff: diffEvidence([diffSample("identical", "tenant-1")]) },
       actor: "operator-1",
     });
+    const first = await gate.latest("platform-org", "rel-2");
+    if (!first?.evidenceId) throw new Error("no first decision");
     await gate.acknowledge({
       orgId: "platform-org",
       releaseId: "rel-2",
+      evidenceId: first.evidenceId,
       reason: "first decision",
       actor: "operator-1",
     });
@@ -1230,6 +1299,101 @@ describe("release promotion gate", () => {
     ).rejects.toMatchObject({ details: { reason: "unverified_without_acknowledgement" } });
   });
 
+  it("does not let a newer unverified decision ride an older pass", async () => {
+    const evidence = fakeEvidence();
+    const gate = createReleaseGateService(evidence.service);
+    const promotionGate = createPromotionGate(gate, { platformOrgId: "platform-org" });
+    const allChanged = release("rel-2", {
+      client_bundle: "sha256:2222222222222222",
+      server_image: "sha256:4444444444444444",
+      worker_image: "sha256:6666666666666666",
+      migration_set: "sha256:aaaaaaaabbbbbbbb",
+      config: "sha256:8888888888888888",
+    });
+    const control = release("rel-1");
+
+    // A clean pass first...
+    await gate.record({
+      release: allChanged,
+      control,
+      differential: {
+        diff: diffEvidence(diffSamples(24)),
+        contracts: [
+          checks("contract.events", "pass"),
+          checks("contract.routes", "pass"),
+          checks("R1.resolve", "pass"),
+        ],
+        data: [dataChecks("migration.rehearsal", "pass"), dataChecks("data.invariants", "pass")],
+        environment: [
+          conformance("env.readiness", "pass"),
+          conformance("env.keys", "pass"),
+          conformance("env.migrations", "pass"),
+        ],
+      },
+      outcomes: [
+        { gateKey: "render", status: "pass" },
+        { gateKey: "catalog", status: "pass" },
+        { gateKey: "machine", status: "pass" },
+      ],
+      actor: "operator-1",
+    });
+    // ...then a newer run with nothing verified. The newest decision governs: the pass cannot certify it.
+    await gate.record({
+      release: release("rel-2", { client_bundle: "sha256:2222222222222222" }),
+      control,
+      actor: "operator-1",
+    });
+    const newest = await gate.latest("platform-org", "rel-2");
+    if (!newest?.evidenceId) throw new Error("no newest decision");
+    expect(newest.decision).toBe("unverified");
+
+    await expect(
+      promotionGate({ releaseOrgId: "platform-org", releaseId: "rel-2" }),
+    ).rejects.toMatchObject({ details: { reason: "unverified_without_acknowledgement" } });
+
+    await gate.acknowledge({
+      orgId: "platform-org",
+      releaseId: "rel-2",
+      evidenceId: newest.evidenceId,
+      reason: "accepted the unverified run",
+      actor: "operator-1",
+    });
+    await expect(
+      promotionGate({ releaseOrgId: "platform-org", releaseId: "rel-2" }),
+    ).resolves.toEqual({ evidenceId: newest.evidenceId });
+  });
+
+  it("refuses when the newest decision is a block, and never signs it", async () => {
+    const evidence = fakeEvidence();
+    const gate = createReleaseGateService(evidence.service);
+    await gate.record({
+      release: release("rel-2", { client_bundle: "sha256:2222222222222222" }),
+      control: release("rel-1"),
+      differential: { diff: diffEvidence([diffSample("regression")]) },
+      actor: "operator-1",
+    });
+    const block = await gate.latest("platform-org", "rel-2");
+    if (!block?.evidenceId) throw new Error("no block decision");
+
+    await expect(
+      createPromotionGate(gate, { platformOrgId: "platform-org" })({
+        releaseOrgId: "platform-org",
+        releaseId: "rel-2",
+      }),
+    ).rejects.toMatchObject({
+      details: { decision: "block", blockedBy: ["differential"] },
+    });
+    await expect(
+      gate.acknowledge({
+        orgId: "platform-org",
+        releaseId: "rel-2",
+        evidenceId: block.evidenceId,
+        reason: "please",
+        actor: "operator-1",
+      }),
+    ).rejects.toBeInstanceOf(ConflictError);
+  });
+
   it("refuses to acknowledge a block, and refuses a promotion from a missing evidence service", async () => {
     const evidence = fakeEvidence();
     const gate = createReleaseGateService(evidence.service);
@@ -1239,10 +1403,13 @@ describe("release promotion gate", () => {
       differential: { diff: diffEvidence([diffSample("regression")]) },
       actor: "operator-1",
     });
+    const block = await gate.latest("platform-org", "rel-2");
+    if (!block?.evidenceId) throw new Error("no block decision");
     await expect(
       gate.acknowledge({
         orgId: "platform-org",
         releaseId: "rel-2",
+        evidenceId: block.evidenceId,
         reason: "please",
         actor: "operator-1",
       }),

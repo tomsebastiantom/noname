@@ -718,6 +718,7 @@ export function createReleaseRoutes(
     const acknowledgement = await gate.acknowledge({
       orgId: release.orgId,
       releaseId: release.id,
+      evidenceId: parsed.data.evidenceId,
       reason: parsed.data.reason,
       actor: getUserId(c)?.trim() || "system",
     });

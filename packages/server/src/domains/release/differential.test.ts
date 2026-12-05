@@ -400,6 +400,42 @@ describe("stored evidence", () => {
     ).toThrow(ContractError);
   });
 
+  it("refuses envelopes that exceed the declared bounds", () => {
+    expect(() => parseStoredDifferential({ diff: diff(samples(501)) })).toThrow(ContractError);
+    expect(() =>
+      parseStoredDifferential({
+        diff: diff([
+          sample("identical", {
+            differences: Array.from({ length: 51 }, (_, index) => ({
+              field: "title" as const,
+              control: `old-${index}`,
+              candidate: `new-${index}`,
+            })),
+          }),
+        ]),
+      }),
+    ).toThrow(ContractError);
+    expect(() =>
+      parseStoredDifferential({
+        contracts: [
+          { checkId: "contract.events", status: "pass", detail: "x".repeat(2_001), subjects: [] },
+        ],
+      }),
+    ).toThrow(ContractError);
+    expect(() =>
+      parseStoredDifferential({
+        contracts: [
+          {
+            checkId: "contract.events",
+            status: "pass",
+            detail: "",
+            subjects: Array.from({ length: 101 }, (_, index) => `subject-${index}`),
+          },
+        ],
+      }),
+    ).toThrow(ContractError);
+  });
+
   it("validates writer input, derives counts and allows an empty envelope", () => {
     expect(validateDifferentialEvidence(undefined)).toEqual({});
     expect(validateDifferentialEvidence({})).toEqual({});

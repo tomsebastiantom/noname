@@ -864,10 +864,14 @@ describe("release differential", () => {
       body: JSON.stringify({ controlReleaseId: "rel-0" }),
     });
     expect(record.status).toBe(200);
+    const recorded = (await record.json()) as { data: { evidenceId: string } };
 
     const acknowledgement = await instance.request("/releases/rel-1/gate/acknowledge", {
       method: "POST",
-      body: JSON.stringify({ reason: "reviewed the skipped gates" }),
+      body: JSON.stringify({
+        evidenceId: recorded.data.evidenceId,
+        reason: "reviewed the skipped gates",
+      }),
     });
     expect(acknowledgement.status).toBe(200);
     const body = (await acknowledgement.json()) as {
@@ -875,7 +879,7 @@ describe("release differential", () => {
     };
     expect(body.data).toMatchObject({
       releaseId: "rel-1",
-      evidenceId: "ev-1",
+      evidenceId: recorded.data.evidenceId,
       reason: "reviewed the skipped gates",
       actor: "operator-1",
     });
@@ -887,27 +891,28 @@ describe("release differential", () => {
 
     const missing = await instance.request("/releases/rel-1/gate/acknowledge", {
       method: "POST",
-      body: JSON.stringify({ reason: "none" }),
+      body: JSON.stringify({ evidenceId: "ev-1", reason: "none" }),
     });
     expect(missing.status).toBe(409);
 
-    await instance.request("/releases/rel-1/differential", {
+    const record = await instance.request("/releases/rel-1/differential", {
       method: "POST",
       body: JSON.stringify({
         controlReleaseId: "rel-0",
         diff: { ...diffSummary("regression") },
       }),
     });
+    const recorded = (await record.json()) as { data: { evidenceId: string } };
     const block = await instance.request("/releases/rel-1/gate/acknowledge", {
       method: "POST",
-      body: JSON.stringify({ reason: "please" }),
+      body: JSON.stringify({ evidenceId: recorded.data.evidenceId, reason: "please" }),
     });
     expect(block.status).toBe(409);
 
     authState.permissions = new Set([PERMISSIONS.RELEASES_PLATFORM_READ]);
     const readOnly = await instance.request("/releases/rel-1/gate/acknowledge", {
       method: "POST",
-      body: JSON.stringify({ reason: "please" }),
+      body: JSON.stringify({ evidenceId: recorded.data.evidenceId, reason: "please" }),
     });
     expect(readOnly.status).toBe(403);
   });

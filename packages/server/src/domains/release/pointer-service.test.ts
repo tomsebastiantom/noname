@@ -51,7 +51,7 @@ function fixtures(releasesById: Map<string, ReleaseDTO>) {
   /**
    * Mirrors the Postgres adapter: `get` is org-scoped (`findById` filters by `orgId`), `getAnyOrg` is not.
    * The fake has to enforce that, otherwise "tenant-scoped promote refuses a foreign release" passes for the wrong
-   * reason Ã¢â‚¬â€� it would only prove that *some* lookup happened.
+   * reason — it would only prove that *some* lookup happened.
    */
   const releases = {
     async get(orgId, id) {
@@ -432,5 +432,67 @@ describe("pointer promotion gate", () => {
 
     expect(called).toBe(0);
     expect(back).toMatchObject({ releaseId: "r_1" });
+  });
+
+  it("passes the certifying decision's evidence id to the approval hook", async () => {
+    const { store, releases, evidence } = fixtures(new Map([["r_1", release("r_1", "ready")]]));
+    const approvals: Array<{ gateEvidenceId?: string }> = [];
+    const pointer = createReleasePointerService(
+      store,
+      emptyChannels,
+      releases,
+      evidence,
+      async (input) => {
+        approvals.push(input);
+        return {};
+      },
+      async () => ({ evidenceId: "ev-gate" }),
+    );
+
+    await pointer.promote("org-1", "r_1", "tom");
+    expect(approvals[0]).toMatchObject({ gateEvidenceId: "ev-gate" });
+  });
+
+  it("gates assigning a tenant to a channel ring", async () => {
+    const channelStore = {
+      async get(_orgId: string, name: string) {
+        return name === "canary"
+          ? {
+              id: "c1",
+              orgId: "org-1",
+              channel: "canary",
+              releaseId: "r_1",
+              previousReleaseId: null,
+              updatedBy: "tom",
+              updatedAt: new Date(),
+            }
+          : null;
+      },
+      async list() {
+        return [];
+      },
+      async set() {
+        throw new Error("not used");
+      },
+    } as unknown as ChannelStore;
+    const { store, releases, evidence } = fixtures(new Map([["r_1", release("r_1", "ready")]]));
+    const checked: Array<{ releaseOrgId: string; releaseId: string }> = [];
+    const pointer = createReleasePointerService(
+      store,
+      channelStore,
+      releases,
+      evidence,
+      undefined,
+      async (input) => {
+        checked.push(input);
+        throw new ConflictError("blocking gate decision");
+      },
+    );
+
+    await expect(pointer.assignChannel("org-1", "canary", "tom")).rejects.toBeInstanceOf(
+      ConflictError,
+    );
+    expect(checked).toEqual([{ releaseOrgId: "org-1", releaseId: "r_1" }]);
+    expect(await store.get("org-1")).toBeNull();
   });
 });

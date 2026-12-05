@@ -137,6 +137,8 @@ export type GateAcknowledgement = {
 export type GateAcknowledgementInput = {
   readonly orgId: string;
   readonly releaseId: string;
+  /** The decision being acknowledged. Required so a decision recorded in between cannot be signed by accident. */
+  readonly evidenceId: string;
   readonly reason: string;
   readonly actor: string;
 };
@@ -604,24 +606,33 @@ export function createReleaseGateService(
         throw new ServiceUnavailableError(
           "evidence service is required to acknowledge a gate decision",
         );
-      const latest = await service.latest(input.orgId, input.releaseId);
-      if (!latest?.evidenceId) {
-        throw new ConflictError("No recorded gate decision to acknowledge", {
+      // Find the decision by the evidence id the caller named, not "whatever is latest": a decision recorded
+      // between the caller reading it and acknowledging it must not be signed by accident.
+      const history = await service.history(input.orgId, input.releaseId, 100);
+      const decision = history.find((entry) => entry.evidenceId === input.evidenceId);
+      if (!decision) {
+        throw new ConflictError("No recorded gate decision with that evidence id", {
+          releaseId: input.releaseId,
+          evidenceId: input.evidenceId,
+        });
+      }
+      if (!decision.evidenceId) {
+        throw new ConflictError("The recorded decision has no evidence id", {
           releaseId: input.releaseId,
         });
       }
       // §5: only inability to check is acknowledgeable. A real failure is fixed or rolled back, never signed off.
-      if (latest.decision === "block") {
+      if (decision.decision === "block") {
         throw new ConflictError("A blocking gate decision cannot be acknowledged", {
           releaseId: input.releaseId,
-          evidenceId: latest.evidenceId,
-          blockedBy: [...latest.blockedBy],
+          evidenceId: decision.evidenceId,
+          blockedBy: [...decision.blockedBy],
         });
       }
-      if (latest.decision === "pass") {
+      if (decision.decision === "pass") {
         throw new ConflictError("A passing gate decision needs no acknowledgement", {
           releaseId: input.releaseId,
-          evidenceId: latest.evidenceId,
+          evidenceId: decision.evidenceId,
         });
       }
       const acknowledgedAt = new Date();
@@ -631,14 +642,14 @@ export function createReleaseGateService(
         subjectType: "platform.release",
         subjectId: input.releaseId,
         source: "release.gate",
-        correlationId: latest.evidenceId,
-        idempotencyKey: `release.gate.ack:${input.releaseId}:${latest.evidenceId}`,
+        correlationId: decision.evidenceId,
+        idempotencyKey: `release.gate.ack:${input.releaseId}:${decision.evidenceId}`,
         occurredAt: acknowledgedAt,
         data: {
           mode: "acknowledgement",
           releaseId: input.releaseId,
-          evidenceId: latest.evidenceId,
-          checksVersion: latest.checksVersion,
+          evidenceId: decision.evidenceId,
+          checksVersion: decision.checksVersion,
           reason: input.reason,
           actor: input.actor,
           acknowledgedAt: acknowledgedAt.toISOString(),
@@ -646,8 +657,8 @@ export function createReleaseGateService(
       });
       return {
         releaseId: input.releaseId,
-        evidenceId: latest.evidenceId,
-        checksVersion: latest.checksVersion,
+        evidenceId: decision.evidenceId,
+        checksVersion: decision.checksVersion,
         reason: input.reason,
         actor: input.actor,
         acknowledgedAt,
@@ -657,6 +668,8 @@ export function createReleaseGateService(
 
     async hasAcknowledgement(orgId, releaseId, evidenceId) {
       if (!evidence) return false;
+      // Bounded: a release with more than 50 acknowledgements and no matching one in the newest 50 is treated as
+      // unacknowledged, which refuses the promotion (fail closed). The bound is documented, not implied.
       const rows = await evidence.listRecords({
         orgId,
         type: RELEASE_GATE_ACKNOWLEDGEMENT_TYPE,
@@ -962,6 +975,17 @@ function assertDifferentialAgrees(
         `differential evidence does not pass ${outcome.gateKey} but the stored gate says pass`,
       );
     }
+    // The failing checks the evidence derives must be named by the stored row. This also proves the derivation
+    // used the **stored** checks: a live-catalogue id the row does not carry is a mismatch.
+    if (outcome.failingCheckIds.length > 0) {
+      const storedIds = new Set(gate.failingCheckIds);
+      const missing = outcome.failingCheckIds.filter((checkId) => !storedIds.has(checkId));
+      if (missing.length > 0) {
+        throw unreadable(
+          `differential evidence fails checks the stored ${outcome.gateKey} gate does not name: ${missing.join(", ")}`,
+        );
+      }
+    }
     if (decision === "pass" && outcome.status !== "pass") {
       throw unreadable(`a stored pass carries a non-passing ${outcome.gateKey} result`);
     }
@@ -999,20 +1023,22 @@ function assertPersistable(evaluation: GateEvaluation): void {
 }
 
 /**
- * The promotion gate: a release moves only on recorded evidence that can certify the move.
+ * The promotion gate: the release's **newest** decision governs whether it may move.
  *
- * The rules, in order, and why each exists:
+ * Newest-first, and the first decision is the one that counts:
  *
- *  - **No decision, and a platform release** → refuse. A platform release with no gate decision has not been
- *    through the ladder; `missing` is not `pass`.
- *  - **Newest `pass`** → certify. A `pass` is the only decision that supersedes an older block.
- *  - **Any `block` newer than that pass** → refuse, citing the blocked gates and failing checks.
- *  - **Only `unverified` decisions** → allow only with a recorded acknowledgement of the **newest** one. `unverified`
- *    is not a pass; it is a gap a human signed off.
- *  - **Window exhausted without a pass or block** → refuse. A bounded history must fail closed: otherwise a flood
- *    of unverified decisions can push a block out of the window and launder it (the fail-open this closes).
+ *  - **`pass`** → certify. A clean verification of this release is the only thing that needs no acknowledgement.
+ *  - **`block`** → refuse, citing the blocked gates and failing checks.
+ *  - **`unverified`** → refuse unless there is a recorded acknowledgement of **that exact decision**. A later
+ *    no-evidence run cannot ride an older pass, and a stale acknowledgement cannot certify a newer gap.
+ *    Must-verify gates are already `fail` by then, so a migration/contract boundary can never be acknowledged.
+ *  - **no decision** → a platform release is refused (`no_decision`); a tenant release is not (E1's platform route
+ *    never records one for a tenant release).
+ *  - **window exhausted** with an unverified newest → refuse. The bound is a reading limit, but a full window can
+ *    hide an older decision; failing closed is the only safe reading.
  *
- * A tenant release with no decision is not refused: E1's platform route never records one for a tenant release.
+ * A tenant release with no decision is not refused for the same reason as before: "no differential was run" is not
+ * "the differential failed".
  */
 export type PromotionGateOptions = {
   /** The org that owns platform releases; a missing decision for one is refused. */
@@ -1031,8 +1057,9 @@ export function createPromotionGate(
   return async ({ releaseOrgId, releaseId }) => {
     const isPlatform = platformOrgId !== null && releaseOrgId === platformOrgId;
     const history = await gate.history(releaseOrgId, releaseId, limit);
+    const newest = history[0];
 
-    if (history.length === 0) {
+    if (!newest) {
       if (isPlatform) {
         throw new ConflictError(`Platform release ${releaseId} has no recorded gate decision`, {
           releaseId,
@@ -1042,27 +1069,24 @@ export function createPromotionGate(
       return null;
     }
 
-    let newestUnverified: GateEvaluation | null = null;
-    for (const decision of history) {
-      if (decision.decision === "pass") return { evidenceId: decision.evidenceId };
-      if (decision.decision === "block") {
-        const failingCheckIds = decision.differential
-          ? differentialFailureCheckIds(decision.differential)
-          : [];
-        throw new ConflictError(`Release ${releaseId} has a blocking gate decision`, {
-          releaseId,
-          decision: decision.decision,
-          reason: decision.reason,
-          blockedBy: [...decision.blockedBy],
-          ...(failingCheckIds.length > 0 ? { failingCheckIds } : {}),
-          evidenceId: decision.evidenceId,
-        });
-      }
-      newestUnverified ??= decision;
+    if (newest.decision === "pass") return { evidenceId: newest.evidenceId };
+
+    if (newest.decision === "block") {
+      const failingCheckIds = newest.differential
+        ? differentialFailureCheckIds(newest.differential)
+        : [];
+      throw new ConflictError(`Release ${releaseId} has a blocking gate decision`, {
+        releaseId,
+        decision: newest.decision,
+        reason: newest.reason,
+        blockedBy: [...newest.blockedBy],
+        ...(failingCheckIds.length > 0 ? { failingCheckIds } : {}),
+        evidenceId: newest.evidenceId,
+      });
     }
 
-    // No pass and no block in the bounded window. If the window was full, history may hold an older decision we
-    // could not read: absence of a pass is not a pass, so the move fails closed instead of being certified.
+    // The newest decision is `unverified`. A bounded window that is already full may hide an older decision, so
+    // even a valid acknowledgement cannot certify it: the scan must have seen the whole history to trust it.
     if (history.length >= limit) {
       throw new ConflictError(
         `Release ${releaseId} has no decision that can certify a promotion within the ${limit}-decision window`,
@@ -1071,10 +1095,10 @@ export function createPromotionGate(
     }
 
     if (
-      newestUnverified?.evidenceId &&
-      (await gate.hasAcknowledgement(releaseOrgId, releaseId, newestUnverified.evidenceId))
+      newest.evidenceId &&
+      (await gate.hasAcknowledgement(releaseOrgId, releaseId, newest.evidenceId))
     ) {
-      return { evidenceId: newestUnverified.evidenceId };
+      return { evidenceId: newest.evidenceId };
     }
 
     throw new ConflictError(
@@ -1082,7 +1106,7 @@ export function createPromotionGate(
       {
         releaseId,
         decision: "unverified",
-        evidenceId: newestUnverified?.evidenceId ?? null,
+        evidenceId: newest.evidenceId,
         reason: "unverified_without_acknowledgement",
       },
     );

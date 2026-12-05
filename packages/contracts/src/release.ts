@@ -706,6 +706,8 @@ export const gateAcknowledgementSchema = z.object({
 export type GateAcknowledgementDto = z.infer<typeof gateAcknowledgementSchema>;
 
 export const gateAcknowledgeRequestSchema = z.object({
+  /** The decision being acknowledged; a decision recorded in between must not be signed by accident. */
+  evidenceId: z.string().min(1),
   reason: z.string().min(1).max(2_000),
 });
 

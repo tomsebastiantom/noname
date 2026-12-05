@@ -16,7 +16,7 @@ import {
  * The release wire shapes (CON-01).
  *
  * These are shape pins: the routes parsed already, so the tests fail on the parent only by missing export. The behaviour these
- * shapes guard is exercised by the release route suite; what is pinned here is the wire form Ã¢â‚¬â€� ISO strings where the domain holds
+ * shapes guard is exercised by the release route suite; what is pinned here is the wire form — ISO strings where the domain holds
  * `Date`s, the closed state vocabulary, and the deploy summary's counted outcomes.
  */
 const RELEASE = {
@@ -299,7 +299,7 @@ describe("release wire shapes", () => {
       false,
     );
 
-    // Ã‚Â§5 rule 4 / Ã‚Â§11 P1: a `pass` that verified nothing is vacuous, not green.
+    // §5 rule 4 / §11 P1: a `pass` that verified nothing is vacuous, not green.
     expect(
       releaseGateDecisionDtoSchema.safeParse({
         ...base,
