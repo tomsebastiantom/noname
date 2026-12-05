@@ -95,7 +95,11 @@ function dataset(overrides: Partial<ReportDataset> = {}): ReportDataset {
   };
 }
 
-function serviceWith(rowsDataset = dataset(), repo = memoryRepository()) {
+function serviceWith(
+  rowsDataset = dataset(),
+  repo = memoryRepository(),
+  audit?: Parameters<typeof createReportsService>[0]["audit"],
+) {
   const storage = createMemoryObjectStorage();
   const service = createReportsService({
     repository: repo,
@@ -104,6 +108,7 @@ function serviceWith(rowsDataset = dataset(), repo = memoryRepository()) {
       get: (key) => (key === "test.rows" ? rowsDataset : undefined),
       list: () => [rowsDataset],
     },
+    ...(audit ? { audit } : {}),
   });
   return { service, repo, storage };
 }
@@ -116,6 +121,65 @@ describe("reports service (RFC-REPORTS-001)", () => {
       service.createExport(ORG, "user-1", { dataset: "test.rows", filters: {} }, []),
     ).rejects.toMatchObject({ code: "FORBIDDEN", httpStatus: 403 });
     expect(storage.files.size).toBe(0);
+  });
+
+  it("reads a vertical key only from the vertical set, and a kernel key only from the kernel set", async () => {
+    // `commerce.orders` requires `commerce:orders_view`, which is a vertical key.
+    const vertical = dataset({
+      maxRows: 10,
+      permission: "commerce:orders_view",
+    });
+
+    // A grant that carries the vertical key where vertical keys live: allowed.
+    const allowed = serviceWith(vertical);
+    await expect(
+      allowed.service.createExport(
+        ORG,
+        "user-1",
+        { dataset: "test.rows", filters: {} },
+        {
+          permissions: [],
+          verticalPermissions: ["commerce:orders_view"],
+        },
+      ),
+    ).resolves.toMatchObject({ dataset: "test.rows" });
+
+    // The same name in the **kernel** list grants nothing: the vocabulary decides which set is read, not the string.
+    // (This is the bypass a flat `includes` over a caller-merged array would have allowed.)
+    const kernelOnly = serviceWith(vertical);
+    await expect(
+      kernelOnly.service.createExport(
+        ORG,
+        "user-1",
+        { dataset: "test.rows", filters: {} },
+        // A forged kernel claim, which is what the shape check has to refuse.
+        { permissions: ["commerce:orders_view" as never] },
+      ),
+    ).rejects.toMatchObject({ code: "FORBIDDEN", httpStatus: 403 });
+
+    // And a kernel-keyed dataset refuses a grant that only carries vertical keys.
+    const kernelDataset = serviceWith(dataset({ maxRows: 10 }), memoryRepository());
+    await expect(
+      kernelDataset.service.createExport(
+        ORG,
+        "user-1",
+        { dataset: "test.rows", filters: {} },
+        {
+          permissions: [],
+          verticalPermissions: ["content:draft_write" as never],
+        },
+      ),
+    ).rejects.toMatchObject({ code: "FORBIDDEN", httpStatus: 403 });
+  });
+
+  it("accepts the workflow seam's kernel-only list as the kernel vocabulary", async () => {
+    const { service } = serviceWith(dataset({ maxRows: 10 }));
+    // `readonly PermissionKey[]` is what a run records (SRV-DO-05); it must keep working unchanged.
+    await expect(
+      service.createExport(ORG, "workflow", { dataset: "test.rows", filters: {} }, [
+        "content:draft_write",
+      ]),
+    ).resolves.toMatchObject({ createdBy: "workflow" });
   });
 
   it("refuses to mint a link without the dataset permission", async () => {
@@ -328,7 +392,7 @@ describe("gate-skip expiry shortening (REPORT-001 §8 rule 3)", () => {
   it("withdraws the run's export: the link and the download stop, and the row and file stay", async () => {
     const { service, repo, storage, row, token } = await runExport("run-1");
 
-    expect(await service.expireRunExports(ORG, "run-1")).toBe(1);
+    expect(await service.expireRunExports(ORG, "run-1", "send-skipped")).toBe(1);
 
     await expect(service.openDownload(token)).rejects.toMatchObject({
       code: "REPORT_EXPORT_EXPIRED",
@@ -347,8 +411,8 @@ describe("gate-skip expiry shortening (REPORT-001 §8 rule 3)", () => {
 
   it("is idempotent — a second skip (or a retried run event) finds nothing left to withdraw", async () => {
     const { service } = await runExport("run-1");
-    expect(await service.expireRunExports(ORG, "run-1")).toBe(1);
-    expect(await service.expireRunExports(ORG, "run-1")).toBe(0);
+    expect(await service.expireRunExports(ORG, "run-1", "send-skipped")).toBe(1);
+    expect(await service.expireRunExports(ORG, "run-1", "send-skipped")).toBe(0);
   });
 
   it("leaves another run's export, and a deleted export, alone", async () => {
@@ -357,19 +421,52 @@ describe("gate-skip expiry shortening (REPORT-001 §8 rule 3)", () => {
     const other = await createFor(service, "run-2");
     await service.deleteExport(ORG, other.row.id);
 
-    expect(await service.expireRunExports(ORG, "run-1")).toBe(1);
+    expect(await service.expireRunExports(ORG, "run-1", "send-skipped")).toBe(1);
     // The deleted row is not resurrected into `expired`: delete is the tenant's act and stays theirs.
-    expect(await service.expireRunExports(ORG, "run-2")).toBe(0);
+    expect(await service.expireRunExports(ORG, "run-2", "send-skipped")).toBe(0);
 
     const byId = new Map((await service.listExports(ORG)).map((row) => [row.id, row.status]));
     expect(byId.get(mine.row.id)).toBe("expired");
     expect(byId.get(other.row.id)).toBeUndefined();
-    expect(await service.expireRunExports(ORG, "")).toBe(0);
+    expect(await service.expireRunExports(ORG, "", "send-skipped")).toBe(0);
   });
 
   it("records the run on the export row, which is the only link back from a file to the run that made it", async () => {
     const { repo } = await runExport("run-1");
     expect(repo.rows[0]?.workflowRunId).toBe("run-1");
+  });
+
+  it("puts when and why in the audit stream, because the row can only say 'withdrawn'", async () => {
+    const events: Array<Record<string, unknown>> = [];
+    const harness = serviceWith(dataset({ maxRows: 10 }), memoryRepository(), async (event) => {
+      events.push(event as unknown as Record<string, unknown>);
+    });
+    const created = await createFor(harness.service, "run-1");
+
+    await harness.service.expireRunExports(ORG, "run-1", "run-cancelled");
+
+    expect(events).toEqual([
+      {
+        orgId: ORG,
+        action: "reports.export.expired",
+        actorType: "service",
+        subjectType: "report_export",
+        subjectId: created.row.id,
+        // The `reason` argument is what makes the record usable: "withdrawn at 23:10 because the send was skipped" is
+        // answerable from the audit stream, and was not answerable from the row.
+        reason: "run-cancelled",
+        occurredAt: expect.any(Date),
+      },
+    ]);
+  });
+
+  it("writes no audit event when there was nothing to withdraw", async () => {
+    const events: unknown[] = [];
+    const harness = serviceWith(dataset({ maxRows: 10 }), memoryRepository(), async (event) => {
+      events.push(event);
+    });
+    expect(await harness.service.expireRunExports(ORG, "run-none", "send-skipped")).toBe(0);
+    expect(events).toEqual([]);
   });
 
   it("exposes the rule as a handler the runner can call from its skip branch", async () => {

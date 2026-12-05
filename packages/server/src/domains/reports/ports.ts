@@ -1,5 +1,5 @@
 import type { Readable } from "node:stream";
-import type { PermissionName } from "@noname/auth";
+import type { PermissionKey, PermissionName, VerticalPermissionKey } from "@noname/auth";
 import type { ReportExport as ContractReportExport, reportSpecSchema } from "@noname/contracts";
 import type { z } from "zod";
 
@@ -8,6 +8,53 @@ export interface ReportColumn {
   key: string;
   label: string;
 }
+
+/**
+ * Who is asking, with the two vocabularies **kept apart**.
+ *
+ * `@noname/auth` splits a caller's grant into kernel permissions and vertical keys and reads them with one helper
+ * (`actorHasPermission`), because a flat list cannot say which vocabulary a name belongs to — a kernel claim carrying
+ * `commerce:orders_view` would otherwise be indistinguishable from a real vertical grant. The export check has two
+ * callers: the HTTP route (which holds a full actor) and the workflow seam (which records the actor's kernel permissions
+ * and nothing else), so the domain takes the narrower shape both can produce.
+ */
+export interface ExportGrant {
+  permissions: readonly PermissionKey[];
+  verticalPermissions?: readonly VerticalPermissionKey[];
+}
+
+/**
+ * A grant, or a plain **kernel** permission list.
+ *
+ * The bare list is the workflow seam's real form (SRV-DO-05 records kernel permissions on the run), so the domain
+ * accepts it directly; it is always read as the kernel vocabulary, never as a vertical grant. That is the security
+ * property a merged array cannot give: the reader decides by shape, not by the string the caller supplied.
+ */
+export type ExportAuthority = readonly PermissionKey[] | ExportGrant;
+
+/** Why an export was withdrawn (RFC-REPORTS-001 §8 rule 3, §14.5). Recorded in the audit stream, not in the row. */
+export const REPORT_EXPIRY_REASONS = ["send-skipped", "run-cancelled"] as const;
+export type ReportExpiryReason = (typeof REPORT_EXPIRY_REASONS)[number];
+
+/**
+ * One fact this domain can put in the tenant audit stream (RFC §10): an export was withdrawn, when, and why.
+ *
+ * The shape mirrors `EvidenceAuditInput` so composition wires `(input) => evidence.service.audit(input)` in one line.
+ * The rest of §10's events (created/completed/downloaded/revoked/deleted) are still unbuilt — recorded in the ledger.
+ * Optional on the service: with no audit port the withdrawal still happens, it is only the "when and why" that has
+ * nowhere to land, which is why C2 is PARTIAL until composition wires this.
+ */
+export interface ReportExpiryAuditInput {
+  orgId: string;
+  action: "reports.export.expired";
+  actorType: "service";
+  subjectType: "report_export";
+  subjectId: string;
+  reason: ReportExpiryReason;
+  occurredAt: Date;
+}
+
+export type ReportExpiryAudit = (input: ReportExpiryAuditInput) => Promise<void>;
 
 /**
  * The stored spec is the wire spec's **input** shape — what a producer writes.
@@ -86,9 +133,13 @@ export interface ReportDataset {
    */
   permission: PermissionName;
   /**
-   * The RFC's classification, which is what the download log and the operator's expectation are read against.
-   * `medium` is the RFC §5 table's own word for "personal data, not free-form content"; the report says it, so the type
-   * says it rather than silently promoting those datasets to `high`.
+   * The RFC's declared classification of what the file contains.
+   *
+   * Descriptive, **not** an enforced control: nothing in this domain reads it to change behaviour. §14.1 already decided
+   * one 30-day link TTL for every export, so `pii` does not shorten it, and the two clauses §10 hangs off the class (the
+   * download log, and a `high` file appearing in the audit stream) apply to every export here rather than to `high` only.
+   * It is stated so the registry reads like §5's table; making it drive a TTL or a gate is a product decision, not a
+   * quiet one.
    */
   pii: "none" | "low" | "medium" | "high";
   maxRows: number;
@@ -126,22 +177,28 @@ export interface ReportsService {
     orgId: string,
     createdBy: string,
     input: ReportFiltersInput,
-    actorPermissions: readonly PermissionName[],
+    authority: ExportAuthority,
   ): Promise<ReportExportDTO>;
   listExports(orgId: string, limit?: number): Promise<ReportExportDTO[]>;
   /** Mint the link for an export; the row is the authority on every download. */
   downloadLink(
     orgId: string,
     exportId: string,
-    actorPermissions: readonly PermissionName[],
+    authority: ExportAuthority,
   ): Promise<{ url: string; expiresAt: Date }>;
   /**
    * Withdraw every export a workflow run created, without deleting it (REPORTS-001 §8 rule 3).
    *
    * Called when the gate skips the `send` that was going to carry the link: the file must not sit downloadable for the
-   * rest of its 30-day TTL. Idempotent — a second call finds nothing `ready` and returns `0`.
+   * rest of its 30-day TTL. Idempotent — a second call finds nothing `ready` and returns `0`. The `reason` is not
+   * decoration: it is the only record of *why* the life was shortened, so it goes to the audit stream (the row's status
+   * says "withdrawn", not who withdrew it or because of what).
    */
-  expireRunExports(orgId: string, workflowRunId: string): Promise<number>;
+  expireRunExports(
+    orgId: string,
+    workflowRunId: string,
+    reason: ReportExpiryReason,
+  ): Promise<number>;
   /** Resolve a signed token and open the file. Throws 410 for a revoked or expired row. */
   openDownload(
     token: string,

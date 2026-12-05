@@ -24,12 +24,16 @@ import { createMemoryObjectStorage } from "./storage";
  * for `maxRows + 1` and the dataset source honouring that bound.
  */
 const ORG = "org-1";
-const ALL_PERMISSIONS = [
-  "content:draft_write",
-  "commerce:orders_view",
-  "tenant:manage",
-  "analytics:view",
-] as const;
+/**
+ * Every permission the four datasets need, split the way `@noname/auth` splits them.
+ *
+ * `commerce:orders_view` lives in the **vertical** set on purpose: putting it in the kernel list would be the exact
+ * bypass the grant shape exists to prevent, and every cap case below would then be proving the hole rather than the rule.
+ */
+const ANALYST_GRANT = {
+  permissions: ["content:draft_write", "tenant:manage", "analytics:view"],
+  verticalPermissions: ["commerce:orders_view"],
+} as const;
 
 function memoryRepository(): ReportExportRepository & { rows: ReportExportDTO[] } {
   const rows: ReportExportDTO[] = [];
@@ -219,15 +223,18 @@ describe("the dataset registry (RFC-REPORTS-001 §5)", () => {
         ORG,
         "user-1",
         { dataset: key, filters: REQUIRED_FILTERS[key] },
-        [...ALL_PERMISSIONS],
+        ANALYST_GRANT,
       );
       expect(exact.rowCount).toBe(dataset.maxRows);
 
       const over = serviceWith(createDefaultDatasetRegistry(sources(dataset.maxRows + 1)));
       await expect(
-        over.service.createExport(ORG, "user-1", { dataset: key, filters: REQUIRED_FILTERS[key] }, [
-          ...ALL_PERMISSIONS,
-        ]),
+        over.service.createExport(
+          ORG,
+          "user-1",
+          { dataset: key, filters: REQUIRED_FILTERS[key] },
+          ANALYST_GRANT,
+        ),
       ).rejects.toMatchObject({
         code: "EXPORT_TOO_LARGE",
         httpStatus: 413,
@@ -241,15 +248,25 @@ describe("the dataset registry (RFC-REPORTS-001 §5)", () => {
   it("refuses a dataset permission the actor does not hold, at run time", async () => {
     const { service, storage } = serviceWith(createDefaultDatasetRegistry(sources(0)));
 
-    // `commerce.orders` requires the vertical key; holding every *other* dataset's key is not enough.
+    // `commerce.orders` requires the vertical key; holding every kernel key on the list is not enough, and neither is a
+    // kernel list that happens to *spell* the vertical name (the vocabulary decides which set is read).
+    const kernelOnly = {
+      permissions: ["content:draft_write", "tenant:manage", "analytics:view"],
+    } as const;
     await expect(
-      service.createExport(ORG, "user-1", { dataset: "commerce.orders", filters: {} }, [
-        "content:draft_write",
-        "tenant:manage",
-        "analytics:view",
-      ]),
+      service.createExport(ORG, "user-1", { dataset: "commerce.orders", filters: {} }, kernelOnly),
     ).rejects.toMatchObject({ code: "FORBIDDEN", httpStatus: 403 });
     expect(storage.files.size).toBe(0);
+
+    // The vertical key is what unlocks it, and it unlocks it through the vertical field.
+    await expect(
+      service.createExport(
+        ORG,
+        "user-1",
+        { dataset: "commerce.orders", filters: {} },
+        ANALYST_GRANT,
+      ),
+    ).resolves.toMatchObject({ dataset: "commerce.orders" });
   });
 });
 
@@ -270,7 +287,7 @@ describe("forms.submissions status filter", () => {
       ORG,
       "user-1",
       { dataset: FORMS_SUBMISSIONS_DATASET, filters: { formId: "form-1", status: "spam" } },
-      [...ALL_PERMISSIONS],
+      ANALYST_GRANT,
     );
     expect(row.rowCount).toBe(1);
   });
@@ -294,7 +311,7 @@ describe("forms.submissions status filter", () => {
         ORG,
         "user-1",
         { dataset: FORMS_SUBMISSIONS_DATASET, filters: { formId: "form-1", status: "spam" } },
-        [...ALL_PERMISSIONS],
+        ANALYST_GRANT,
       ),
     ).rejects.toMatchObject({ code: "EXPORT_FILTER_INCOMPLETE", httpStatus: 409 });
     expect(storage.files.size).toBe(0);

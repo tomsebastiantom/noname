@@ -51,9 +51,18 @@ describe("export timestamps (RFC-REPORTS-001 §6)", () => {
     );
   });
 
-  it("fails loudly on a zone the runtime does not know rather than rendering the wrong one", () => {
+  it("fails with the domain's coded error on a zone the runtime does not know, rather than rendering the wrong one", () => {
+    // An unknown zone is a stored-format violation, not a 500 with a raw `RangeError` the HTTP envelope cannot describe:
+    // falling back to UTC would silently render every row in the wrong zone, which is worse than failing the export.
     expect(() => formatInstant(new Date("2026-11-25T07:00:00.000Z"), "Mars/Olympus")).toThrow(
-      RangeError,
+      expect.objectContaining({ code: "CONTRACT_VIOLATION", httpStatus: 500 }),
+    );
+    expect(() => formatInstant(new Date("2026-11-25T07:00:00.000Z"), "Mars/Olympus")).toThrow(
+      /report timezone "Mars\/Olympus"/,
+    );
+    // A zone this runtime does know keeps working after the failure: the cache must not have been poisoned.
+    expect(formatInstant(new Date("2026-11-25T07:00:00.000Z"), "UTC")).toBe(
+      "2026-11-25T07:00:00+00:00",
     );
   });
 });

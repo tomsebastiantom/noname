@@ -1,3 +1,4 @@
+import { PgDialect } from "drizzle-orm/pg-core";
 import { describe, expect, it } from "vitest";
 import { ConflictError } from "../../../kernel/errors/domain-error";
 import { createPostgresReportExportRepository } from "./postgres";
@@ -89,5 +90,57 @@ describe("stored specs are validated on read", () => {
     const repository = createPostgresReportExportRepository(db as never);
 
     await expect(repository.findById("org-1", "rep-1")).rejects.toThrow(/report export spec/);
+  });
+});
+
+/**
+ * `expireForRun` is the write that makes the gate-skip rule real (§8 rule 3), so its predicate is the thing worth
+ * pinning: only a **ready**, non-deleted export of **this** run may be withdrawn. A looser predicate would either
+ * resurrect a deleted row or withdraw another run's file, and neither is visible from the service tests, which drive a
+ * hand-written fake.
+ *
+ * The statement is rendered with drizzle's own dialect (`PgDialect.sqlToQuery`), so the assertion is about the SQL that
+ * would be sent, not about which helper was called.
+ */
+describe("createPostgresReportExportRepository.expireForRun", () => {
+  function capturedUpdate(rows: unknown[] = []) {
+    const captured: { set?: Record<string, unknown>; where?: unknown } = {};
+    const db = {
+      update: () => ({
+        set: (values: Record<string, unknown>) => {
+          captured.set = values;
+          return {
+            where: (condition: unknown) => {
+              captured.where = condition;
+              return { returning: () => Promise.resolve(rows) };
+            },
+          };
+        },
+      }),
+    };
+    return { captured, repo: createPostgresReportExportRepository(db as never) };
+  }
+
+  it("sets only the status, and only for a ready, live export of that run", async () => {
+    const { captured, repo } = capturedUpdate([existingRow]);
+
+    const expired = await repo.expireForRun("org-1", "run-1");
+
+    expect(captured.set).toEqual({ status: "expired" });
+    const statement = new PgDialect().sqlToQuery(captured.where as never);
+    expect(statement.sql).toBe(
+      '("report_exports"."org_id" = $1 and "report_exports"."workflow_run_id" = $2 and ' +
+        '"report_exports"."status" = $3 and "report_exports"."deleted_at" is null)',
+    );
+    expect(statement.params).toEqual(["org-1", "run-1", "ready"]);
+    // The deleted_at clause is a separate condition, not a parameter: a soft-deleted row must not be resurrected into
+    // `expired`, because "deleted" is the tenant's act and outranks the platform's withdrawal.
+    expect(expired).toHaveLength(1);
+  });
+
+  it("returns what it changed, so the caller can report the count", async () => {
+    const { repo } = capturedUpdate([existingRow, { ...existingRow, id: "rep-2" }]);
+
+    await expect(repo.expireForRun("org-1", "run-1")).resolves.toHaveLength(2);
   });
 });

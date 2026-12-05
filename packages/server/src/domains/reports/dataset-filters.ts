@@ -18,18 +18,24 @@ export interface ClosedFilters {
   /** A value from a closed set — the typed filter. `undefined` when absent or empty. */
   oneOf<T extends string>(key: string, allowed: readonly T[], label: string): T | undefined;
   /**
-   * An instant: `YYYY-MM-DD` (midnight UTC) or a full ISO 8601 date-time with an optional offset. `null` when absent.
+   * An instant: `YYYY-MM-DD` (midnight UTC) or an ISO 8601 date-time. `null` when absent.
    *
    * A date-only value is the operator's own words ("yesterday"), so it is anchored at UTC midnight and the direction is
    * the caller's: `from` is inclusive and `to` is exclusive.
+   *
+   * An **offset-less** date-time is read as UTC, not as the server's local zone. `new Date("2026-11-24T02:00:00")` parses
+   * in the process's zone, so the same export request would name a different window on a container in UTC and on a
+   * developer's laptop in New York — and the stored spec would record the developer's answer. UTC is the only reading
+   * that is the same everywhere; a caller that means another zone says so with an explicit offset.
    */
   instant(key: string): Date | null;
   /** The filters that were actually supplied, for the stored spec. Empty strings are not stored. */
   supplied(): Record<string, string>;
 }
 
-const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
-const DATE_TIME = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})?$/;
+const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
+const DATE_TIME =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?(Z|[+-]\d{2}:\d{2})?$/;
 
 export function readClosedFilters(
   dataset: string,
@@ -92,14 +98,78 @@ export function readClosedFilters(
   };
 }
 
+/**
+ * Parse an ISO 8601 date or date-time **without** handing the string to `Date`.
+ *
+ * Three reasons it is parsed by hand: an offset-less date-time would otherwise be read in the process's zone; a
+ * space-separated date-time (`2026-11-24 02:00`) is accepted by V8 but is not ISO 8601 and is not accepted here; and a
+ * component overflow (`2026-02-31`, `25:00`) is normalised by `Date` instead of rejected, which would silently move an
+ * export window.
+ */
 function parseInstant(value: string): Date | null {
-  if (DATE_ONLY.test(value)) {
-    const parsed = new Date(`${value}T00:00:00.000Z`);
-    return Number.isFinite(parsed.getTime()) ? parsed : null;
+  const dateOnly = DATE_ONLY.exec(value);
+  if (dateOnly) {
+    return buildInstant(
+      Number(dateOnly[1]),
+      Number(dateOnly[2]),
+      Number(dateOnly[3]),
+      0,
+      0,
+      0,
+      0,
+      0,
+    );
   }
-  if (!DATE_TIME.test(value)) return null;
-  const parsed = new Date(value);
-  return Number.isFinite(parsed.getTime()) ? parsed : null;
+  const match = DATE_TIME.exec(value);
+  if (!match) return null;
+  const [, year, month, day, hour, minute, second, fraction, offset] = match;
+  const offsetMinutes = offset && offset !== "Z" ? parseOffset(offset) : 0;
+  if (offsetMinutes === null) return null;
+  return buildInstant(
+    Number(year),
+    Number(month),
+    Number(day),
+    Number(hour),
+    Number(minute),
+    Number(second ?? "0"),
+    fraction ? Number(fraction.padEnd(3, "0")) : 0,
+    offsetMinutes,
+  );
+}
+
+/** `+05:30` → 330, `-05:00` → -300. A malformed offset is a rejected filter, not a silent UTC. */
+function parseOffset(offset: string): number | null {
+  const match = /^([+-])(\d{2}):(\d{2})$/.exec(offset);
+  if (!match) return null;
+  const hours = Number(match[2]);
+  const minutes = Number(match[3]);
+  if (minutes > 59) return null;
+  const total = hours * 60 + minutes;
+  return match[1] === "-" ? -total : total;
+}
+
+function buildInstant(
+  year: number,
+  month: number,
+  day: number,
+  hour: number,
+  minute: number,
+  second: number,
+  millisecond: number,
+  offsetMinutes: number,
+): Date | null {
+  const asUtc = new Date(Date.UTC(year, month - 1, day, hour, minute, second, millisecond));
+  // `Date.UTC` normalises an overflow (Feb 31 becomes Mar 3), so the components have to be read back: this is what
+  // turns "a value nobody can mean" into a refused filter instead of a different, plausible window.
+  const roundTrips =
+    asUtc.getUTCFullYear() === year &&
+    asUtc.getUTCMonth() === month - 1 &&
+    asUtc.getUTCDate() === day &&
+    asUtc.getUTCHours() === hour &&
+    asUtc.getUTCMinutes() === minute &&
+    asUtc.getUTCSeconds() === second;
+  if (!roundTrips) return null;
+  return new Date(asUtc.getTime() - offsetMinutes * 60_000);
 }
 
 /**

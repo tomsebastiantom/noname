@@ -12,6 +12,8 @@
  * what change — not four datasets. That is the whole reason this is a function and not four `toISOString()` calls.
  */
 
+import { ContractError } from "../../kernel/errors/domain-error";
+
 /**
  * The zone every dataset writes into its stored spec, in one place.
  *
@@ -27,17 +29,27 @@ const formatters = new Map<string, Intl.DateTimeFormat>();
 function formatterFor(timeZone: string): Intl.DateTimeFormat {
   const cached = formatters.get(timeZone);
   if (cached) return cached;
-  const created = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    // `en-US` defaults to h12 with a day-period; h23 keeps midnight as 00 and never renders 24:00.
-    hourCycle: "h23",
-  });
+  let created: Intl.DateTimeFormat;
+  try {
+    created = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      // `en-US` defaults to h12 with a day-period; h23 keeps midnight as 00 and never renders 24:00.
+      hourCycle: "h23",
+    });
+  } catch (cause) {
+    // An unknown zone is a **stored-format** violation (a spec naming a zone this runtime does not know), so it surfaces
+    // as the domain's coded 500 rather than a bare `RangeError` that the HTTP envelope cannot describe. Swallowing it and
+    // falling back to UTC would render every row in the wrong zone, which is worse than failing the export.
+    throw new ContractError(`report timezone "${timeZone}"`, [
+      cause instanceof Error ? cause.message : String(cause),
+    ]);
+  }
   formatters.set(timeZone, created);
   return created;
 }

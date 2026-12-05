@@ -1,8 +1,8 @@
 import { COMMERCE_PERMISSION_KEYS } from "@noname/verticals/commerce";
-import { ServiceUnavailableError } from "../../kernel/errors/domain-error";
 import { csvValue } from "../../platform/utils/csv";
 import type { OrderRowSource } from "../commerce/read-order-rows";
 import { readClosedFilters, resolveRange } from "./dataset-filters";
+import { boundInstant, requiredSource } from "./dataset-sources";
 import { EXPORT_TIMEZONE, formatInstant } from "./instant";
 import type { ReportDataset, ReportSpec } from "./ports";
 
@@ -50,19 +50,7 @@ const HEADERS: readonly string[] = [
 ];
 
 export function createCommerceOrdersDataset(source: OrderRowSource | null): ReportDataset {
-  const requireSource = (): OrderRowSource => {
-    if (!source) {
-      // Fail loud and blame the deployment, not the caller: an unwired dataset is a composition mistake, and answering
-      // "unknown dataset" would send the operator looking for a typo in a name that is correct.
-      throw new ServiceUnavailableError(
-        `${COMMERCE_ORDERS_DATASET} is not configured on this deployment`,
-        {
-          dataset: COMMERCE_ORDERS_DATASET,
-        },
-      );
-    }
-    return source;
-  };
+  const requireSource = (): OrderRowSource => requiredSource(source, COMMERCE_ORDERS_DATASET);
 
   return {
     key: COMMERCE_ORDERS_DATASET,
@@ -89,8 +77,8 @@ export function createCommerceOrdersDataset(source: OrderRowSource | null): Repo
     async rows(orgId, spec: ReportSpec, limit) {
       const rows = await requireSource().rows({
         orgId,
-        from: bound(spec.range.from),
-        to: bound(spec.range.to),
+        from: boundInstant(spec.range.from),
+        to: boundInstant(spec.range.to),
         limit,
       });
       return {
@@ -111,11 +99,4 @@ export function createCommerceOrdersDataset(source: OrderRowSource | null): Repo
       };
     },
   };
-}
-
-/** The stored range is ISO-8601 text; the query needs the instant back. */
-function bound(value: string | undefined): Date | null {
-  if (!value) return null;
-  const parsed = new Date(value);
-  return Number.isFinite(parsed.getTime()) ? parsed : null;
 }

@@ -1,11 +1,12 @@
 import { PERMISSIONS } from "@noname/auth";
-import { ServiceUnavailableError, ValidationError } from "../../kernel/errors/domain-error";
+import { ValidationError } from "../../kernel/errors/domain-error";
 import { csvValue } from "../../platform/utils/csv";
 import type {
   AudienceMemberRowSource,
   AudienceMemberState,
 } from "../audiences/read-audience-member-rows";
 import { readClosedFilters, resolveRange } from "./dataset-filters";
+import { boundInstant, requiredSource } from "./dataset-sources";
 import { EXPORT_TIMEZONE, formatInstant, formatOptionalInstant } from "./instant";
 import type { ReportDataset } from "./ports";
 
@@ -24,10 +25,13 @@ import type { ReportDataset } from "./ports";
 export const AUDIENCE_MEMBERS_DATASET = "audiences.members";
 
 /**
- * The cap is higher than the other datasets on purpose: orders and deliveries are narrowed by a date range, while an
- * audience has no range to narrow — a 413 that says "narrow the range" when there is no range is a dead end, so the
- * bound is set where a contact list stops being a spreadsheet. It still bounds the in-memory file that
- * `service.ts` materialises (RFC §12's queued path is what lifts that).
+ * The cap is higher than the other datasets on purpose, and *not* because this dataset lacks a range — it has one.
+ *
+ * `from`/`to` bound the **assignment** time, which is the wrong axis for "who is in this audience": narrowing by it
+ * silently drops every long-standing member, so a range is not a safe way to get under a 10 000-row bound, and a 413
+ * recommending it would be advising the operator to ship a wrong file. Where the range *is* the right axis (orders,
+ * deliveries) the bound is lower, because narrowing there really does work. This bound still keeps the in-memory file
+ * (`service.ts` materialises the CSV) at a few MB until §12's queued path exists.
  */
 const MAX_ROWS = 25_000;
 
@@ -59,17 +63,8 @@ export function createAudienceMembersDataset(
 ): ReportDataset {
   const now = () => options.now?.() ?? new Date();
 
-  const requireSource = (): AudienceMemberRowSource => {
-    if (!source) {
-      throw new ServiceUnavailableError(
-        `${AUDIENCE_MEMBERS_DATASET} is not configured on this deployment`,
-        {
-          dataset: AUDIENCE_MEMBERS_DATASET,
-        },
-      );
-    }
-    return source;
-  };
+  const requireSource = (): AudienceMemberRowSource =>
+    requiredSource(source, AUDIENCE_MEMBERS_DATASET);
 
   return {
     key: AUDIENCE_MEMBERS_DATASET,
@@ -109,8 +104,8 @@ export function createAudienceMembersDataset(
         // Activity is evaluated against one instant for the whole page, so a row cannot be "active" in the query and
         // expired by the time the next row is read.
         asOf: now(),
-        from: bound(spec.range.from),
-        to: bound(spec.range.to),
+        from: boundInstant(spec.range.from),
+        to: boundInstant(spec.range.to),
         limit,
       });
       return {
@@ -127,10 +122,4 @@ export function createAudienceMembersDataset(
       };
     },
   };
-}
-
-function bound(value: string | undefined): Date | null {
-  if (!value) return null;
-  const parsed = new Date(value);
-  return Number.isFinite(parsed.getTime()) ? parsed : null;
 }

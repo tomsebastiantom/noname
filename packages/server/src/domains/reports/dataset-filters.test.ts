@@ -53,6 +53,38 @@ describe("closed dataset filters", () => {
 
     const vague = readClosedFilters("commerce.orders", ["from"], { from: "yesterday" });
     expect(() => vague.instant("from")).toThrow(/ISO 8601 date/);
+
+    // A space-separated date-time is accepted by V8 but is not ISO 8601; it is refused rather than guessed at.
+    const spaced = readClosedFilters("commerce.orders", ["from"], { from: "2026-11-24 02:00" });
+    expect(() => spaced.instant("from")).toThrow(/ISO 8601 date/);
+
+    // `Date.UTC` would normalise Feb 31 into March; a window nobody can mean is refused.
+    const impossible = readClosedFilters("commerce.orders", ["from"], { from: "2026-02-31" });
+    expect(() => impossible.instant("from")).toThrow(/ISO 8601 date/);
+  });
+
+  it("reads an offset-less date-time as UTC, whatever the process's zone is", () => {
+    // The bug this pins: `new Date("2026-11-24T02:00:00")` parses in the *process's* zone, so one request names a
+    // different window on a UTC container and on a developer's laptop — and the stored spec records that answer.
+    const previous = process.env.TZ;
+    process.env.TZ = "Pacific/Kiritimati"; // UTC+14, far enough that a local reading is even a different day
+    try {
+      // The premise, so the case cannot pass vacuously on a host that is already UTC:
+      expect(new Date("2026-11-24T02:00:00").toISOString()).not.toBe("2026-11-24T02:00:00.000Z");
+
+      const reader = readClosedFilters("commerce.orders", ["from"], {
+        from: "2026-11-24T02:00:00",
+      });
+      expect(reader.instant("from")?.toISOString()).toBe("2026-11-24T02:00:00.000Z");
+
+      const withSeconds = readClosedFilters("commerce.orders", ["from"], {
+        from: "2026-11-24T02:00:30",
+      });
+      expect(withSeconds.instant("from")?.toISOString()).toBe("2026-11-24T02:00:30.000Z");
+    } finally {
+      if (previous === undefined) delete process.env.TZ;
+      else process.env.TZ = previous;
+    }
   });
 
   it("stores the range resolved, and refuses a window that cannot contain anything", () => {

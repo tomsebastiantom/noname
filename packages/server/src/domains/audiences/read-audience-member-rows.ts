@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, isNull, lt, or } from "drizzle-orm";
+import { and, desc, eq, gte, lt, sql } from "drizzle-orm";
 import type { Database } from "../../drizzle";
 import { audienceAssignments, audienceDefinitions } from "./schema";
 
@@ -82,13 +82,15 @@ export function createPostgresAudienceMemberRowSource(db: Database): AudienceMem
         eq(audienceAssignments.audienceKey, audienceKey),
       ];
       if (state === "active") {
-        // "Active" is both conditions: a revoked assignment is gone, and an expired one is gone from `asOf` onward.
-        const notRevoked = isNull(audienceAssignments.revokedAt);
-        const notExpired = or(
-          isNull(audienceAssignments.expiresAt),
-          gte(audienceAssignments.expiresAt, asOf),
+        // One expression, deliberately: `or(...)` and `and(...)` return `SQL | undefined`, and a branch that drops an
+        // undefined predicate would silently include revoked and expired members in a file that claims to be the active
+        // set. Written out, there is no branch to get wrong.
+        //
+        // The expiry bound is **exclusive**: a membership that expires exactly at `asOf` is no longer active at `asOf`,
+        // so `>` and not `>=`.
+        where.push(
+          sql`${audienceAssignments.revokedAt} is null and (${audienceAssignments.expiresAt} is null or ${audienceAssignments.expiresAt} > ${asOf})`,
         );
-        if (notExpired) where.push(notRevoked, notExpired);
       }
       if (from) where.push(gte(audienceAssignments.assignedAt, from));
       if (to) where.push(lt(audienceAssignments.assignedAt, to));

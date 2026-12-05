@@ -1,11 +1,14 @@
 import { createHash, randomUUID } from "node:crypto";
-import type { PermissionName } from "@noname/auth";
+import { hasPermission, isPermissionKey, type PermissionName } from "@noname/auth";
 import { DomainError, NotFoundError } from "../../kernel/errors/domain-error";
 import { csvDocument } from "../../platform/utils/csv";
 import type {
   DatasetRegistry,
+  ExportAuthority,
+  ExportGrant,
   ObjectStorage,
   ReportDataset,
+  ReportExpiryAudit,
   ReportExportDTO,
   ReportExportRepository,
   ReportsService,
@@ -16,15 +19,34 @@ export interface ReportsServiceDeps {
   repository: ReportExportRepository;
   storage: ObjectStorage;
   registry: DatasetRegistry;
+  /** Absent means "the withdrawal happens, its when-and-why has nowhere to be written" — wired by composition. */
+  audit?: ReportExpiryAudit;
   now?: () => Date;
   linkTtlMs?: number;
 }
 
-function assertDatasetPermission(
-  dataset: ReportDataset,
-  actorPermissions: readonly PermissionName[],
-): void {
-  if (!actorPermissions.includes(dataset.permission)) {
+/** A bare list is the workflow seam's kernel-only record; anything else is the split grant. */
+function grantOf(authority: ExportAuthority): ExportGrant {
+  return "permissions" in authority ? authority : { permissions: authority };
+}
+
+/**
+ * Does this grant hold `name`?
+ *
+ * The same split `@noname/auth`'s `actorHasPermission` performs — kernel names against the kernel set, vertical names
+ * against the vertical set — repeated here rather than imported because that helper's parameter is a full `AuthActor`
+ * and the workflow seam has permissions without an actor identity to hang them on. The property that matters is kept:
+ * the **vocabulary decides which set is read**, so a vertical-shaped string arriving in a kernel list grants nothing.
+ */
+function authorityHolds(authority: ExportAuthority, name: PermissionName): boolean {
+  const grant = grantOf(authority);
+  return isPermissionKey(name)
+    ? hasPermission(grant.permissions, name)
+    : hasPermission(grant.verticalPermissions ?? [], name);
+}
+
+function assertDatasetPermission(dataset: ReportDataset, authority: ExportAuthority): void {
+  if (!authorityHolds(authority, dataset.permission)) {
     throw new DomainError(
       `Exporting ${dataset.key} requires ${dataset.permission}`,
       "FORBIDDEN",
@@ -38,12 +60,12 @@ export function createReportsService(deps: ReportsServiceDeps): ReportsService {
   const now = () => deps.now?.() ?? new Date();
 
   return {
-    async createExport(orgId, createdBy, input, actorPermissions) {
+    async createExport(orgId, createdBy, input, authority) {
       const dataset = deps.registry.get(input.dataset);
       if (!dataset) {
         throw new DomainError(`Unknown dataset: ${input.dataset}`, "UNKNOWN_DATASET", 400);
       }
-      assertDatasetPermission(dataset, actorPermissions);
+      assertDatasetPermission(dataset, authority);
       const idempotencyKey = input.idempotencyKey?.trim() || null;
       if (idempotencyKey) {
         const existing = await deps.repository.findByIdempotency(orgId, idempotencyKey);
@@ -85,7 +107,7 @@ export function createReportsService(deps: ReportsServiceDeps): ReportsService {
       return deps.repository.list(orgId, limit);
     },
 
-    async downloadLink(orgId, exportId, actorPermissions) {
+    async downloadLink(orgId, exportId, authority) {
       const row = await deps.repository.findById(orgId, exportId);
       if (!row || row.status === "deleted") throw new NotFoundError("Report export", exportId);
       // A withdrawn export keeps its row for the audit trail but is not downloadable (REPORTS-001 §8 rule 3), so it must
@@ -102,7 +124,7 @@ export function createReportsService(deps: ReportsServiceDeps): ReportsService {
       // gate, not the coarse REPORTS_READ the route checks.
       const dataset = deps.registry.get(row.dataset);
       if (!dataset) throw new NotFoundError("Report dataset", row.dataset);
-      assertDatasetPermission(dataset, actorPermissions);
+      assertDatasetPermission(dataset, authority);
       const { token, expiresAt } = signReportToken(
         { orgId, exportId },
         now().getTime(),
@@ -111,9 +133,25 @@ export function createReportsService(deps: ReportsServiceDeps): ReportsService {
       return { url: `/api/reports/download/${token}`, expiresAt };
     },
 
-    async expireRunExports(orgId, workflowRunId) {
+    async expireRunExports(orgId, workflowRunId, reason) {
       if (!workflowRunId) return 0;
       const expired = await deps.repository.expireForRun(orgId, workflowRunId);
+      if (expired.length === 0) return 0;
+      // The row says "withdrawn"; it cannot say when or why without a column this slice may not add (wave 1 has one
+      // migration lane and it is not this one), so the fact goes to the tenant audit stream instead — the record §10 asks
+      // for, per affected export. With no audit port the withdrawal still stands and the gap is stated, not hidden.
+      const occurredAt = now();
+      for (const row of expired) {
+        await deps.audit?.({
+          orgId,
+          action: "reports.export.expired",
+          actorType: "service",
+          subjectType: "report_export",
+          subjectId: row.id,
+          reason,
+          occurredAt,
+        });
+      }
       return expired.length;
     },
 

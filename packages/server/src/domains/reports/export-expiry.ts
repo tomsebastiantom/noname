@@ -1,12 +1,12 @@
-import type { ReportsService } from "./ports";
+import type { ReportExpiryReason, ReportsService } from "./ports";
 
 /**
  * The gate-skip expiry shortening (RFC-REPORTS-001 §8 rule 3), reports' half of the seam.
  *
  * **The rule.** When the comms gate skips the `send` that was going to carry the download link, the run records the skip
- * and *the file still exists*. §14.5 decided what happens to it: shorten its life to now — the row and the object stay
- * for the audit trail, and the link stops working — rather than deleting it (which conflates "we withdrew it" with "the
- * tenant deleted it") and rather than leaving an unsent PII file downloadable for the rest of its 30-day TTL.
+ * and *the file still exists*. §14.5 decided what happens to it: shorten its life to now — the row and the object stay,
+ * and the link stops working — rather than deleting it (which conflates "we withdrew it" with "the tenant deleted it")
+ * and rather than leaving an unsent PII file downloadable for the rest of its 30-day TTL.
  *
  * **Why this is a factory and not a method call in the runner.** §4's arrow test: `workflows → reports`, never the
  * reverse, and `reports` must not read `workflow_runs`. So the runner owns *when* (it is the thing that sees
@@ -16,19 +16,15 @@ import type { ReportsService } from "./ports";
  * **This half is complete and tested without the runner.** The call site in `domains/workflows` is a wiring request in
  * this lane's handoff: that domain belongs to another lane this wave, and a lane does not edit another lane's paths.
  */
-/**
- * What the runner tells reports when it retires a run's files.
- *
- * Named `…Input`/`…Outcome` rather than `…Request`/`…Response` on purpose: this never crosses the wire, and the repo's
- * `check:contracts` ratchet counts hand-spelled wire-shaped interfaces outside `@noname/contracts` precisely so they are
- * not invented. An in-process handler argument bag must not look like a payload.
- */
 export interface ExpireRunExportsInput {
   orgId: string;
   /** The run whose exports are withdrawn. Recorded on `report_exports.workflow_run_id` at creation. */
   workflowRunId: string;
-  /** Why the run is retiring them, copied into the run's event record by the caller. */
-  reason: "send-skipped" | "run-cancelled";
+  /**
+   * Why the run is retiring them. Optional at this seam because a caller that does not know must not be forced to
+   * invent a reason; it is forwarded to the audit event, which is the only place the "why" is recorded.
+   */
+  reason?: ReportExpiryReason;
 }
 
 export interface ExpireRunExportsOutcome {
@@ -36,6 +32,11 @@ export interface ExpireRunExportsOutcome {
   expired: number;
 }
 
+/**
+ * Named `…Input`/`…Outcome` rather than `…Request`/`…Response` on purpose: this never crosses the wire, and the repo's
+ * `check:contracts` ratchet counts hand-spelled wire-shaped interfaces outside `@noname/contracts` precisely so they are
+ * not invented. An in-process handler argument bag must not look like a payload.
+ */
 export type ExportExpiryHandler = (
   input: ExpireRunExportsInput,
 ) => Promise<ExpireRunExportsOutcome>;
@@ -44,6 +45,11 @@ export function createExportExpiryHandler(
   service: Pick<ReportsService, "expireRunExports">,
 ): ExportExpiryHandler {
   return async (input) => ({
-    expired: await service.expireRunExports(input.orgId, input.workflowRunId),
+    expired: await service.expireRunExports(
+      input.orgId,
+      input.workflowRunId,
+      // Unspecified is reported as a skip rather than silently dropped: every caller today is the send-skip branch.
+      input.reason ?? "send-skipped",
+    ),
   });
 }

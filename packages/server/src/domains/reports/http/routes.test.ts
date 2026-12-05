@@ -58,7 +58,7 @@ beforeEach(() => {
 });
 
 describe("report exports permissions", () => {
-  it("passes every permission the actor holds — kernel and vertical — to the service, which owns the dataset check", async () => {
+  it("passes the actor's grant split by vocabulary, so a vertical-keyed dataset can be created", async () => {
     const { instance, service } = app();
 
     const res = await instance.request("/reports/exports", {
@@ -68,13 +68,16 @@ describe("report exports permissions", () => {
     });
 
     expect(res.status).toBe(201);
-    // The registry names `commerce:orders_view` for `commerce.orders` (RFC §5), and `requireHumanPermission` would have
-    // dropped the vertical half of the actor — making a correctly-typed dataset impossible to satisfy from a browser.
+    // The registry names `commerce:orders_view` for `commerce.orders` (RFC §5). A merged list would lose the fact that
+    // the name is a vertical key — the service reads each vocabulary from its own field, so the route must keep them apart.
     expect(service.createExport).toHaveBeenCalledWith(
       "org-1",
       "user-1",
       expect.objectContaining({ dataset: "commerce.orders" }),
-      [...actor.permissions, "commerce:orders_view"],
+      {
+        permissions: actor.permissions,
+        verticalPermissions: actor.verticalPermissions,
+      },
     );
   });
 
@@ -136,9 +139,9 @@ describe("report exports permissions", () => {
 
     const res = await instance.request("/reports/exports/export-1/link");
     expect(res.status).toBe(200);
-    expect(service.downloadLink).toHaveBeenCalledWith("org-1", "export-1", [
-      ...actor.permissions,
-      "commerce:orders_view",
-    ]);
+    expect(service.downloadLink).toHaveBeenCalledWith("org-1", "export-1", {
+      permissions: actor.permissions,
+      verticalPermissions: actor.verticalPermissions,
+    });
   });
 });

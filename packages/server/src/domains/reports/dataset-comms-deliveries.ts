@@ -1,10 +1,10 @@
 import { PERMISSIONS } from "@noname/auth";
-import { ServiceUnavailableError } from "../../kernel/errors/domain-error";
 import { csvValue } from "../../platform/utils/csv";
 import type { CommsChannel } from "../notifications/contacts";
 import { DELIVERY_STATUSES, type DeliveryStatus } from "../notifications/delivery-state";
 import type { DeliveryRowSource } from "../notifications/read-delivery-rows";
 import { readClosedFilters, resolveRange } from "./dataset-filters";
+import { boundInstant, requiredSource } from "./dataset-sources";
 import { EXPORT_TIMEZONE, formatInstant, formatOptionalInstant } from "./instant";
 import type { ReportDataset } from "./ports";
 
@@ -55,17 +55,7 @@ const HEADERS: readonly string[] = [
 const CHANNELS: readonly CommsChannel[] = ["email", "sms", "push", "in_app"];
 
 export function createCommsDeliveriesDataset(source: DeliveryRowSource | null): ReportDataset {
-  const requireSource = (): DeliveryRowSource => {
-    if (!source) {
-      throw new ServiceUnavailableError(
-        `${COMMS_DELIVERIES_DATASET} is not configured on this deployment`,
-        {
-          dataset: COMMS_DELIVERIES_DATASET,
-        },
-      );
-    }
-    return source;
-  };
+  const requireSource = (): DeliveryRowSource => requiredSource(source, COMMS_DELIVERIES_DATASET);
 
   return {
     key: COMMS_DELIVERIES_DATASET,
@@ -102,8 +92,8 @@ export function createCommsDeliveriesDataset(source: DeliveryRowSource | null): 
     async rows(orgId, spec, limit) {
       const rows = await requireSource().rows({
         orgId,
-        from: bound(spec.range.from),
-        to: bound(spec.range.to),
+        from: boundInstant(spec.range.from),
+        to: boundInstant(spec.range.to),
         channel: spec.filters.channel ?? null,
         status: spec.filters.status ?? null,
         limit,
@@ -126,10 +116,4 @@ export function createCommsDeliveriesDataset(source: DeliveryRowSource | null): 
       };
     },
   };
-}
-
-function bound(value: string | undefined): Date | null {
-  if (!value) return null;
-  const parsed = new Date(value);
-  return Number.isFinite(parsed.getTime()) ? parsed : null;
 }

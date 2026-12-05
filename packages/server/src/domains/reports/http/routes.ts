@@ -8,7 +8,7 @@ import { parseWire } from "../../../kernel/http/parsed-response";
 import { created, notFound, ok } from "../../../kernel/http/respond";
 import { getOrgId } from "../../../platform/org";
 import { requireActorPermission } from "../../auth/http/middleware";
-import type { ReportExportDTO, ReportsService } from "../ports";
+import type { ExportGrant, ReportExportDTO, ReportsService } from "../ports";
 
 /**
  * The wire projection of an export: everything a caller may see, and nothing about where the file is stored.
@@ -39,8 +39,19 @@ async function requireHumanActor(
   return actor;
 }
 
-function permissionsOf(actor: AuthActor): PermissionName[] {
-  return [...actor.permissions, ...(actor.verticalPermissions ?? [])];
+/**
+ * The actor's grant, with the two vocabularies kept apart.
+ *
+ * Kernel permissions and vertical keys travel as separate fields because that is how `@noname/auth` models them
+ * (`AuthActor.verticalPermissions`) and how the shared reader decides which set a name belongs to. Merging them here —
+ * which an earlier version did — throws that decision away: a kernel claim carrying a vertical-shaped string would then
+ * be indistinguishable from a real vertical grant.
+ */
+function grantOf(actor: AuthActor): ExportGrant {
+  return {
+    permissions: actor.permissions,
+    verticalPermissions: actor.verticalPermissions ?? [],
+  };
 }
 
 export function createReportsRoutes(service: ReportsService): Hono {
@@ -69,7 +80,7 @@ export function createReportsRoutes(service: ReportsService): Hono {
             : undefined,
         idempotencyKey: typeof body.idempotencyKey === "string" ? body.idempotencyKey : undefined,
       },
-      permissionsOf(actor),
+      grantOf(actor),
     );
     return created(c, parsePublicExport(result));
   });
@@ -95,11 +106,7 @@ export function createReportsRoutes(service: ReportsService): Hono {
     if (actor instanceof Response) return actor;
     const orgId = getOrgId(c);
     if (!orgId) return c.json({ error: "org required" }, 400);
-    const { url, expiresAt } = await service.downloadLink(
-      orgId,
-      c.req.param("id"),
-      permissionsOf(actor),
-    );
+    const { url, expiresAt } = await service.downloadLink(orgId, c.req.param("id"), grantOf(actor));
     return ok(
       c,
       parseWire(
