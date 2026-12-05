@@ -92,16 +92,41 @@ Every round, in this order:
 
 1. **Dual code review** — Standards + Spec in parallel, pinned to the commit; plus `ddd-code-reviewer` for
    server/domain/aggregate/layering changes. Fix every finding at root cause and rerun the affected gates.
-2. **Scoped gates** while working; **full gates** before the commit:
-   `pnpm -r typecheck`, `pnpm check`, `pnpm check:contracts`, `npx vitest run`.
-3. **Live e2e** — `node scripts/verify-ui.mjs` must be **6/6**, plus the change's own walk, on the stack started
-   from the merged SHA. A skipped browser check is not a pass.
+2. **Scoped gates while building; per-merge gates on main** — after every merge: `pnpm -r typecheck`,
+   `pnpm check:contracts`, the merged area's tests, `pnpm check`, and a **live `6/6` smoke**
+   (`node scripts/verify-ui.mjs`). Restart the stack from the merged SHA when the merge touched boot, auth,
+   storage, permissions, contracts or the edge; otherwise the watching dev stack is enough and the generation is
+   recorded.
+3. **Batch gates at the wave boundary** — full `pnpm verify`, a production build (`pnpm -r build`) and the
+   [live matrix](2026-12-04/LIVE-VERIFICATION-MATRIX.md) over every touched surface plus its neighbours. A
+   skipped check is not a pass; a live walk never replaces a test and a test never replaces a live walk.
 4. **Evidence recorded** — commands, exit codes, counts, URLs, what was seen; in the progress file and the commit
    message. A claim absent from the evidence is not claimed.
 
 The coordinator owns the stack, the full suite, the browser and the live gate
 ([AGENT-CONTROL-PLANE](2026-12-04/AGENT-CONTROL-PLANE.md)). Lanes run scoped checks only and return a
 `GATE REQUEST`.
+
+### 6a. Build big, verify big
+
+- **Work in coherent slices, not micro-patches.** A lane is one product-capable slice (a domain feature end to
+  end), sized in [LANE-PLAN](2026-12-04/LANE-PLAN.md). Do not split a feature into five "safe" commits that each
+  leave the system inconsistent; build the slice, then verify it.
+- **Verify in batches, thoroughly.** Scoped gates per lane; **full gates plus the live matrix** per wave and
+  before any merge that touches boot, auth, storage, permissions, contracts or the edge. The core `6/6` is the
+  floor, not the ceiling: walk every surface the wave touched, plus the adjacent surfaces it could break
+  ([LIVE-VERIFICATION-MATRIX](2026-12-04/LIVE-VERIFICATION-MATRIX.md)).
+- **Size is not an exemption.** A one-line change to a shared surface gets the full gate if it can break shared
+  behaviour; a large isolated change still gets the matrix for its own surface.
+- **A gap found while documenting or verifying is in scope.** If it is aligned with the existing architecture and
+  improves the product, fix it in the same round at root cause and record the decision. If it would change the
+  architecture or the product scope, do not smuggle it in: write the options with OSS precedent and either take
+  the recommended in-line fix or record it as a named item.
+- **Verification economy — reduce cost, never coverage.** One stack, one browser session reused across walks,
+  parallel read-only gates, deterministic seed/reset, evidence templates, risk tiers for what must run now versus
+  at the wave boundary. Do not duplicate a suite "to be sure", and do not trade a gate for time.
+- **Flakes are defects.** A flaky test or walk is root-caused or quarantined with a named issue and a deadline;
+  it is never ignored and never retried until green.
 
 ## 7. Coordination
 

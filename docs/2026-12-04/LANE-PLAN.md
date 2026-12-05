@@ -45,7 +45,8 @@ review axes plus a domain reviewer per lane, four lanes deep, produces a review 
 
 ## 2. Clubs → lanes → waves
 
-Workstream IDs are from the backlog document. `≈` size is the RFC's estimate.
+Workstream IDs are from the backlog document. `≈` size is the RFC's estimate. A lane is one coherent
+product-capable slice, not a micro-patch: build the slice, then verify it (contract §6a).
 
 | Wave | Lane | Club | Workstreams | Owns (write scope) | Why it is parallel-safe | ≈ |
 |---|---|---|---|---|---|---|
@@ -194,20 +195,26 @@ A lane that finds a defect outside its paths **reports it**; it does not fix it.
 A lane that starts a shared resource has voided its round: its branch is not reviewed until the coordinator
 confirms the stack generation and the lock table are clean.
 
-**Per-merge gates (cheap, must run after every merge because a merge is a write):**
+**Per-merge gates (must run after every merge because a merge is a write):**
 
 ```powershell
 pnpm -r typecheck
 pnpm check:contracts
 npx vitest run <the merged lane's test paths>
 pnpm check
+node scripts/verify-ui.mjs        # live smoke: must print 6/6
 ```
+
+Restart the stack from the merged SHA before the smoke when the merge touched boot, auth, storage, permissions,
+contracts or the edge; otherwise record the generation and run against the watching dev stack.
 
 **Per-wave gates (once, after the last merge, before the next wave starts):**
 
 ```powershell
 pnpm verify                       # contracts + biome + typecheck + full vitest
-node scripts/verify-ui.mjs        # must print 6/6; restart the edge on 504
+pnpm -r build                     # production build, client + edge
+node scripts/verify-ui.mjs        # 6/6 again on the wave-tip SHA
+# plus the live matrix rows for every touched surface and its neighbours
 ```
 
 Do not start the next wave on a red wave gate. If a gate fails for an external reason (vendor, credentials),
@@ -255,6 +262,10 @@ barrel, migration journal). Everything else in the repo is directory-scoped and 
 Per merged wave, with the stack from current source (`noname-dev`), never a stale instance. **Only the
 coordinator runs this**; lanes read the result from `.dsh/run-state.json` and never perform the walk
 ([AGENT-CONTROL-PLANE](AGENT-CONTROL-PLANE.md) §6).
+
+**Thorough by wave.** The core `6/6` is the floor, not the ceiling: walk every surface the wave touched plus the
+adjacent surfaces it could break, using [LIVE-VERIFICATION-MATRIX](LIVE-VERIFICATION-MATRIX.md). A wave that
+changed boot, auth, storage, permissions, contracts or the edge walks the whole catalogue once.
 
 | Step | Check |
 |---|---|

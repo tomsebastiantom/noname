@@ -1,70 +1,74 @@
 # Coordinator — progress
 
-**State:** ready-to-dispatch (no lane in flight)
-**Branch / SHA:** `main` @ `890937fe` (`origin/main` matched at last check; the continuity doc is the next commit)
-**Coordinator:** generation 1, lease held by `lead` (`.dsh/run-state.json`)
+**State:** wave-1-building
+**Branch / SHA:** `main` @ `be398139` (pushed); lane worktrees based on `be398139`
+**Coordinator:** generation 1, round 1
 **Updated:** 2026-12-04T22:40:00-05:00
 
 ## Done
 
-- Code-quality audit programme **CLOSED** (187 FIXED / 1 PARTIAL / 2 SKIPPED / 0 OPEN) and every corpus document
-  bannered — commit `1248b6a2`, 111 files, docs/scripts only.
-- [Agent control plane](../2026-12-04/AGENT-CONTROL-PLANE.md): one coordinator owns the stack, full suite, browser
-  and live gate; lanes return `GATE REQUEST`s.
-- [Operating contract](../AGENT-OPERATING-CONTRACT.md) and this ledger: disk is the memory; root cause; decisions
-  with architecture + OSS precedent; no partial work, no postponing; review + live e2e never skipped.
-- [RFC backlog](../2026-12-04/RFC-BACKLOG-VERIFIED.md) (28 code workstreams) and
-  [lane plan](../2026-12-04/LANE-PLAN.md) (18 lanes, 6 waves).
+- **Round 0 (setup):** audit programme closed and bannered, agent control plane, operating contract, progress
+  ledger, coordinator continuity — commits `1248b6a2`, `890937fe`, `be398139`, all pushed.
+- **Round 1 (this round):** worktrees `C:\Workspace\noname-lane-L1|L2|L3` on branches `lane/L1|L2|L3` at
+  `be398139`; `pnpm install --offline` green in all three; lane progress files created from the template.
+- Wave 1 dispatched: L1 forms-logic, L2 reports-datasets, L3 release-detection.
+- Added the **build-big / verify-big** rule (contract §6a) and the
+  [live verification matrix](../2026-12-04/LIVE-VERIFICATION-MATRIX.md).
+- **Gate policy refined:** live `6/6` **smoke after every merge**; full suite + production build + the matrix at
+  the **wave boundary**; restart the stack from the merged SHA when boot/auth/storage/permissions/contracts/edge
+  changed.
 
 ## In flight
 
-- Nothing. No lane has been dispatched yet.
+- **L1 `forms-logic`** (`lane/L1`, worktree `noname-lane-L1`) — RFC-FORM-002: one `evaluateForm` shared by submit
+  and renderer; hidden-field rejection; required-when-visible; forward refs; steps/endings/piping.
+- **L2 `reports-datasets`** (`lane/L2`) — `commerce.orders`, `audiences.members`, `comms.deliveries`; run-time
+  permission check; gate-skip expiry.
+- **L3 `release-detection`** (`lane/L3`) — change detection, skip keys, recorded skips; verdict never upgrades a
+  skip to a pass.
 
 ## Next
 
-0. **Rotation check:** after every 20 rounds (or earlier on context pressure), follow
-   [COORDINATOR-CONTINUITY §7](../2026-12-04/COORDINATOR-CONTINUITY.md). Do not stop on context alone — hand off.
-1. Confirm no other writer is staging: `git diff --cached --name-only` must be empty and `git status` must show
-   only known non-lane files.
-2. Restart the stack **from the dispatch SHA** (the running API :3100 / edge :8787 / client :5173 were started
-   before `1248b6a2` and their source SHA is unknown); record the generation in `.dsh/run-state.json`.
-3. Create `docs/progress/L1.md`, `L2.md`, `L3.md` from `TEMPLATE.md`, then dispatch Wave 1 with the briefs in
-   [LANE-PLAN §10](../2026-12-04/LANE-PLAN.md).
+1. Read each `noname-lane-L<n>/docs/progress/L<n>.md` and the returned handoff; reject a stale ledger.
+2. Dispatch dual review + DDD (L1, L2) pinned to each lane SHA; fix findings in-lane.
+3. **Restart the stack from the merged SHA** before the first live gate (the running `:3100/:8787/:5173` predates
+   `be398139`); record the generation.
+4. Merge sequentially with per-merge gates; at the wave boundary run `pnpm verify` + core `6/6` + the matrix rows
+   for forms, reports and release.
 
 ## Decisions
 
 | Date | Decision | Options (incl. OSS precedent) | Chosen | Why | Rollback |
 |---|---|---|---|---|---|
-| 2026-12-04 | Coordinator is the lead/integrator, not a separate agent | separate coordinator (Novu-style control plane); no coordinator; lead-as-coordinator | lead-as-coordinator | one queue, one lock table, one authority; no sync hop | promote a separate agent later; the state file and locks are unchanged |
-| 2026-12-04 | Audit corpus closed by banner, not deletion | delete; archive; banner + closure index | banner + `AUDITS-CLOSED` | keeps provenance and links; one authoritative "closed" answer | remove banners if the pack is ever reopened (it is frozen at 190 rows) |
-| 2026-12-04 | Progress is per-agent files under `docs/progress/` | one shared ledger; `.dsh` only (gitignored); per-agent committed files | per-agent committed files | no write conflicts, survives clones and context loss | move to `.dsh` if the files become noise |
-| 2026-12-04 | Coordinator continuity: portable role, fenced lease, successor-verified fork | separate central agent; no rotation; autonomous self-fork | lead-as-coordinator + worker rotation + planned fork | one source of truth; a fork disarms the goal, so re-arm is the one deliberate manual step | promote to a separate coordinator on the triggers in COORDINATOR-CONTINUITY §4 |
+| 2026-12-04 | Coordinator is the lead/integrator | separate coordinator; none; lead | lead | one queue, one lock table, one authority | promote a separate agent later; state/locks unchanged |
+| 2026-12-04 | Coordinator continuity by fenced lease + successor-verified fork | no rotation; autonomous self-fork | planned fork, human re-arm | a fork disarms the goal; successor must be verified before the old stops | rotate workers only if the fork is not needed |
+| 2026-12-04 | Build in coherent slices; verify in batches, thoroughly | micro-patches; verify at the end only | build-big / verify-big + matrix | structure added this month breaks adjacent surfaces; the 6/6 floor misses that | tighten or widen the matrix by wave |
+| 2026-12-04 | Gap-fixing during verification is in scope when aligned | record only; always fix | fix at root cause + record | the contract's overall-adventure rule; avoids a second pass | record as a named item if it changes architecture |
+| 2026-12-04 | Live `6/6` smoke after every merge; full matrix per wave | matrix per merge; live per wave only; unit tests only | smoke per merge + matrix per wave | the smoke catches "app stopped booting" in seconds; the matrix is too expensive three times a wave | promote a touched-surface walk into the merge if a merge keeps breaking neighbours |
 
 ## Gates
 
 | Gate | Command | Exit | Counts |
 |---|---|---|---|
-| register guard | `npx vitest run packages/server/src/audit-register.test.ts` | 0 | 5/5 |
-| lane map | node lane checker | 0 | 18 lanes / 6 waves / no overlap |
-| links | local link checker | 0 | 10 entry docs |
-| scripts lint | `npx biome check scripts/build-*.m*` | 0 | 2 files |
-| docs site | `node scripts/check-docs-site.mjs` | 1 | 13 pre-existing cited-path errors, none from this work |
+| preflight tree | `git status --porcelain` | 0 | only `traces.ts` (not ours) + `$null` |
+| sync | `git rev-list --left-right --count origin/main...HEAD` | 0 | 0 / 0 |
+| L1 deps | `pnpm install --offline --frozen-lockfile` | 0 | 57 s |
+| L2 deps | same | 0 | 80 s |
+| L3 deps | same | 0 | 80 s |
 
 ## Evidence
 
-- Commit `1248b6a2`: 111 files changed, 1084 insertions, 110 deletions; no `packages/` file staged.
-- `.dsh/run-state.json`: 18 lanes `planned`, stack generation 1 (source SHA unknown — restart required).
-- `docs/progress/` created with `README.md`, `TEMPLATE.md`, this file.
+- Worktrees: `C:\Workspace\noname-lane-L{1,2,3}` on `lane/L{1,2,3}` @ `be398139`.
+- Progress files: `noname-lane-L<n>/docs/progress/L<n>.md` (state `planned`, ownership recorded).
+- `.dsh/run-state.json`: coordinator generation 1, round 1, lanes marked `building`.
 
 ## Blockers
 
-- None for code. Three owner-only ops remain (production bucket policy, external OAuth IdP, credential rotation);
-  they are recorded in the backlog as H1–H4 and do not block any lane.
+- None for code. The stack is stale relative to `be398139`; restart before the first live gate. Owner-only ops
+  (H1–H4) remain recorded, not blocking.
 
 ## Resume here
 
-> Read [AGENT-OPERATING-CONTRACT](../AGENT-OPERATING-CONTRACT.md), [LANE-PLAN](../2026-12-04/LANE-PLAN.md) and
-> [COORDINATOR-CONTINUITY](../2026-12-04/COORDINATOR-CONTINUITY.md). If this file says `successor-pending`, take
-> lease generation n+1 before writing any shared state. Otherwise: confirm `git status` has no other writer's
-> staged files, restart the stack from the current SHA, then dispatch L1/L2/L3 from LANE-PLAN §10 and write their
-> files from `docs/progress/TEMPLATE.md`.
+> Round 1 dispatched Wave 1. Read `noname-lane-L<n>/docs/progress/L<n>.md` and the handoffs from each lane; if a
+> lane returned partial work, its last commit must be green and the ledger must say exactly what is next. Then run
+> the review pass, restart the stack from the merge SHA, and merge in order L1 → L2 → L3.

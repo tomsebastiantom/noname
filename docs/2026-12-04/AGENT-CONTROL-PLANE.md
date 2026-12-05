@@ -128,11 +128,18 @@ coordinator and waits for the lock.
 
 ## 6. Live verification is a coordinator act
 
-After a merge, the coordinator runs, in this order:
+**Every merge** gets a live **smoke**: `node scripts/verify-ui.mjs` must print **6/6** on the merged SHA, or the
+merge is reverted/fixed before anything else merges. Restart the stack first when the merge touched boot, auth,
+storage, permissions, contracts or the edge; otherwise record the generation and run against the watching dev
+stack.
 
-1. `node scripts/verify-ui.mjs` → must be **6/6**, else the wave is not verified.
-2. the merged lane's walk (from its handoff), with URL, action and what was seen.
-3. evidence recorded in `.dsh/run-state.json` and the lane handoff; screenshots under the usual gitignored path.
+**Every wave** gets the **matrix** ([LIVE-VERIFICATION-MATRIX](LIVE-VERIFICATION-MATRIX.md)): the core paths plus
+every surface the wave touched and its neighbours, with evidence.
+
+1. smoke `6/6` after each merge;
+2. the matrix at the wave boundary, and for any merge that changes a shared/reserved surface;
+3. evidence recorded in `.dsh/run-state.json` and the lane handoff, with URL, action, what was seen and a
+   screenshot path.
 
 A lane may write the *expected* walk in its handoff. It may not perform it. "I verified it in the browser" from a
 lane is treated as not run — the same rule the repo already applies to a skipped browser check.
