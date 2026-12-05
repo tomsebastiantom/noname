@@ -66,7 +66,11 @@
   dead package surface). **Standards adds:** the guard needs optionally-exported names + a content anchor; `collab`
   tsconfig must set `types: []`; the guard must forbid client/workers imports of the token subpath; restore the
   `noteSwallowed` signal for the moved body-decode catch; anchor the guard on `import.meta.dirname`; rename the reset
-  helper `…ForTests`; and note the container-manifest `COPY packages/collab` handoff.
+  helper `…ForTests`; and note the container-manifest `COPY packages/collab` handoff. **Round 2 done `a7b8b1b3`**
+  (256 tests): both scripts now call auth (ZITADEL copies gone; only auth + the FCM adapter remain), the guard is
+  capability-based with a stale-allowlist failure and a browser-subpath ban (mutation: 7 fail), cache honours
+  `expires_in` with a 30 s margin, the dead package surface is pruned, `typecheck:test` disclosed, `noteSwallowed`
+  restored. **Final verification running.**
 
 ## Next
 
