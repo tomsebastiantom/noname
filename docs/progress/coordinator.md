@@ -66,6 +66,9 @@
   the actor's token is never bound to the edge-resolved org (a bearer for tenant A on tenant B's host runs with org B);
   P1s: HTTP lost the command `Idempotency-Key` requirement, actor resolution differs by transport (audit parity false;
   commerce owner/guest branches differ), version negotiation over-claims 2025-11-25/2025-03-26. **Fix round in flight.**
+  **Standards adds:** the silent-catch ratchet is red (3 bare catches), audit parity is false through the real edge
+  (public routes sign an empty `x-user-id`), and pre-identity denials are an unthrottled write into the tamper-evident
+  chain.
 
 ## Next
 
