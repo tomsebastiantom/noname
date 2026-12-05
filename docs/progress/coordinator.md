@@ -1,9 +1,9 @@
 # Coordinator — progress
 
 **State:** wave-1-building
-**Branch / SHA:** `main` @ `be398139` (pushed); lane worktrees based on `be398139`
-**Coordinator:** generation 1, round 1
-**Updated:** 2026-12-04T22:40:00-05:00
+**Branch / SHA:** `main` @ `5a656f9f` (pushed); lane worktrees rebased to `5a656f9f`
+**Coordinator:** generation 1, round 2
+**Updated:** 2026-12-04T22:55:00-05:00
 
 ## Done
 
@@ -18,6 +18,7 @@
   walk in the DSH sidebar browser** of the RFC's acceptance for the merged surface; full suite + production build +
   the matrix at the **wave boundary**; restart the stack from the merged SHA when boot/auth/storage/permissions/
   contracts/edge changed. The headless script is regression, not live proof.
+- **Round 2:** worktrees moved to `5a656f9f`; Wave 1 dispatched with the refined briefs (L1, L2, L3 building).
 
 ## In flight
 
