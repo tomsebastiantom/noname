@@ -1,9 +1,9 @@
 # Coordinator — progress
 
-**State:** wave-1-fix-rounds (L1 second round, L3 second round; D-001c built + reviewing)
-**Branch / SHA:** `main` @ `61015816`; L1 `ee8a0b3e` (fixing), L2 `261e05f0` (re-reviewing), L3 `d8ee5bd0` (fixing), fix `317617f9`
-**Coordinator:** generation 1, round 7
-**Updated:** 2026-12-05T00:40:00-05:00
+**State:** wave-1-fix-rounds (L1/L2/L3 second rounds; D-001c in review)
+**Branch / SHA:** `main` @ `eccbee06`; L1 `ee8a0b3e`, L2 `261e05f0`, L3 `d8ee5bd0`, fix `317617f9`
+**Coordinator:** generation 1, round 8
+**Updated:** 2026-12-05T00:50:00-05:00
 
 ## Done
 
@@ -34,13 +34,17 @@
 
 ## In flight
 
+- **L2 second fix round** (standards): `ReportsDomainDeps` has no `audit` field, so the documented composition
+  change cannot compile and `deps.audit?.()` hides the missing sink; add it, choose a boot/`noteSwallowed`
+  policy, make the fact idempotent. Record the workflow seam as a fifth wiring point and pin the bare-list 403
+  with a test. Plus the cheap P2s (one instant parser, ±14:00 bound, adapter table assertion, audience predicate
+  test, ledger corrections).
 - **L1 second fix round** (spec/DDD): `sum` of no computable operand must be `null`, not 0; render must serve
   the frozen revision (publish→edit→render drift); `nextStep` must honour `requiredIf`; builder stays in
   `FormsAdmin` but labels move to props and the deviation is recorded. Plus P2s (meta.logic validation, aggregate
   null policy, grammar parity, export snapshot fallback, L7 bands).
 - **L3 second fix round**: fail-on-skipped must block, vacuous `pass` rejected, read-back re-derives reason +
   skips, precondition reason kept, plus the standards addendum (bodyless activate/prune, digest, tests).
-- **L2 re-review**: split authority, UTC date-times, expiry audit, adapter SQL; C2 PARTIAL.
 - **D-001c built** `317617f9`: `verticalRoleKeysFromJwt`, `EdgeContext.verticalRoles`, assertion union, workers
   registers the declaration at module load; 14 files. **Standards + architecture review running.**
 
