@@ -40,6 +40,7 @@ import {
   adminReplaySpec,
   adminScopeSpec,
   adminShellSpec,
+  adminSiteDomainSpec,
   adminTracesSpec,
   adminUsersSpec,
   formPageSpec,
@@ -49,6 +50,7 @@ import {
   visualEditorShellSpec,
 } from "./specs";
 
+export { siteDomainLabels } from "./specs";
 export { type LayoutSpecValidation, validateLayoutSpec } from "./validate-spec";
 
 export type LayoutOwner = "product" | "tenant";
@@ -85,7 +87,7 @@ export interface LayoutDefault {
 }
 
 /** Bumped when the shared product UI changes in a way that matters to a running process. */
-export const LAYOUT_CATALOGUE_VERSION = 1;
+export const LAYOUT_CATALOGUE_VERSION = 2;
 
 const shellRef = "admin_shell";
 
@@ -185,6 +187,15 @@ export const LAYOUT_CATALOGUE: readonly LayoutDefault[] = [
     shellRef,
     surfaces: ["tenant"],
     paths: [{ path: "/admin/forms", requiresAuth: true, adminRouteId: "forms" }],
+  },
+  {
+    key: "admin_site_domain",
+    owner: "product",
+    spec: adminSiteDomainSpec,
+    renderAs: "panel",
+    shellRef,
+    surfaces: ["tenant"],
+    paths: [{ path: "/admin/settings/domain", requiresAuth: true, adminRouteId: "domain" }],
   },
   {
     key: "admin_audiences",

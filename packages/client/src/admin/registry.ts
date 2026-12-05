@@ -19,6 +19,7 @@ import { PageTreeAdmin } from "./components/pages/PageTreeAdmin";
 import { PlatformTenantsAdmin } from "./components/platform/PlatformTenantsAdmin";
 import { SessionReplayAdmin } from "./components/replay/SessionReplayAdmin";
 import { SchedulesAdmin } from "./components/schedules/SchedulesAdmin";
+import { SiteDomainForm } from "./components/settings/SiteDomainForm";
 import { AdminCollapsibleSection } from "./components/shared/AdminCollapsibleSection";
 import { NoAccessPanel } from "./components/shared/NoAccessPanel";
 import { AdminHome } from "./components/shell/AdminHome";
@@ -47,6 +48,7 @@ export { LoginBrandingForm } from "./components/layout/LoginBrandingForm";
 export { PageEntryAdmin } from "./components/pages/PageEntryAdmin";
 export { PageTreeAdmin } from "./components/pages/PageTreeAdmin";
 export { SessionReplayAdmin } from "./components/replay/SessionReplayAdmin";
+export { SiteDomainForm } from "./components/settings/SiteDomainForm";
 export { AdminCollapsibleSection } from "./components/shared/AdminCollapsibleSection";
 export { AdminHome } from "./components/shell/AdminHome";
 export { AdminNav } from "./components/shell/AdminNav";
@@ -88,4 +90,5 @@ export const adminComponents = {
   PlatformTenantsAdmin,
   SchedulesAdmin,
   FormsAdmin,
+  SiteDomainForm,
 };

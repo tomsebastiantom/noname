@@ -20,8 +20,12 @@ const BOOTSTRAP = path.resolve(__dirname, "bootstrap.ts");
  * Raised 765 -> 861 on 2026-12-05: B2's capture composition is real wiring (upload tickets + R2 storage, the integration checkout
  * port, the notifications contact port, the capture block and the settlement subscriber). The extraction owed is
  * `composition/forms.ts`; that commit must return this to <=765 (D-009).
+ *
+ * Raised 861 -> 886 on 2026-12-05: G1's site-domain composition (the late-bound siteDomain holder, the tenant-directory store,
+ * the site-domain service and its four deps). The extraction owed is `composition/tenant.ts`; that commit must return this
+ * to <=861 (D-012).
  */
-const MAX_LINES = 861;
+const MAX_LINES = 886;
 
 /**
  * Measured 2026-12-02. Raised from 752 to 753 once, deliberately: `SRV-C-08` stage 3 makes the composition root build the documents content-scope adapter

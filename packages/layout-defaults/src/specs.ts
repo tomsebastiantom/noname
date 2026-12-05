@@ -690,6 +690,29 @@ export const adminFormsSpec = adminPanelSpec(["loadForms", "formsAdmin"], {
   },
 });
 
+/** Copy for the site-domain panel, shared by the tenant page and the platform override. */
+export const siteDomainLabels = {
+  title: "Site domain",
+  description:
+    "The public address of your site. Changing it moves the old address to the new one and invalidates the edge cache.",
+  slugLabel: "Site address",
+  slugPlaceholder: "your-store",
+  hint: "Lowercase letters, numbers and hyphens; a reserved name cannot be claimed.",
+  saveLabel: "Save domain",
+  savingLabel: "Saving…",
+  loadingLabel: "Loading…",
+  successMessage: "Site address saved.",
+  renameMayHaveLanded:
+    "The rename may have been saved, but the edge cache could not be refreshed. Check the address and try saving again.",
+};
+
+export const adminSiteDomainSpec = adminPanelSpec(["siteDomain"], {
+  siteDomain: {
+    type: "SiteDomainForm",
+    props: panelProps({}, siteDomainLabels.title, siteDomainLabels.description, siteDomainLabels),
+  },
+});
+
 /**
  * Public form page — the canonical `/f/<slug>` URL. A standalone surface (no admin shell): the operator shares this
  * link, embeds it, or points a QR at it, and `FormBlock` resolves the form from the last path segment.

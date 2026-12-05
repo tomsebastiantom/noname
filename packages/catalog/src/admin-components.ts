@@ -745,6 +745,22 @@ export const adminComponentSchemas = {
     description:
       "Platform operator console: tenant inventory, provisioning, invite and verdict acknowledgement",
   },
+  SiteDomainForm: {
+    props: z.object({
+      title: z.string().optional(),
+      description: z.string().nullable().optional(),
+      slugLabel: z.string(),
+      slugPlaceholder: z.string(),
+      hint: z.string(),
+      saveLabel: z.string(),
+      savingLabel: z.string(),
+      loadingLabel: z.string(),
+      successMessage: z.string(),
+      renameMayHaveLanded: z.string(),
+      orgId: z.string().nullable().optional(),
+    }),
+    description: "The site's public domain/slug editor; the platform override binds orgId.",
+  },
   FormsAdmin: {
     // Flat props: the panel takes its copy from the layout document, per `spec-driven-ui`.
     // One panel, three views (list / editor / submissions) — a form builder is one surface, not three screens.

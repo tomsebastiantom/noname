@@ -13,6 +13,7 @@ export const adminShellNavConfig = {
   ],
   settingsItems: [
     { id: "auth", href: "/admin/settings/auth" },
+    { id: "domain", href: "/admin/settings/domain" },
     { id: "integrations", href: "/admin/settings/integrations" },
     { id: "users", href: "/admin/settings/users" },
     { id: "scope", href: "/admin/settings/scope" },
@@ -45,6 +46,7 @@ export const adminShellNavLabels = {
   },
   settings: {
     auth: "Auth settings",
+    domain: "Site domain",
     integrations: "Integrations",
     users: "Team members",
     scope: "Content access",

@@ -1,7 +1,9 @@
 import { useActions, useStateValue } from "@json-render/react";
-import { useEffect, useRef, useState } from "react";
+import { siteDomainLabels } from "@noname/layout-defaults";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import type { ComponentCtx } from "../../../core/components/types";
+import { SiteDomainForm } from "../settings/SiteDomainForm";
 
 /**
  * Platform operator console — tenant inventory, provisioning and release actions.
@@ -35,6 +37,7 @@ export function PlatformTenantsAdmin({ props }: Readonly<ComponentCtx<PlatformTe
   const [slug, setSlug] = useState("");
   const [releaseId, setReleaseId] = useState("");
   const [emails, setEmails] = useState<Record<string, string>>({});
+  const [domainOrgId, setDomainOrgId] = useState<string | null>(null);
 
   // Mount load: `execute` changes identity on loading-state updates, so keep it on a ref and run once.
   const executeRef = useRef(execute);
@@ -128,99 +131,123 @@ export function PlatformTenantsAdmin({ props }: Readonly<ComponentCtx<PlatformTe
               .map((tenant) => {
                 const state = rows[tenant.orgId];
                 return (
-                  <tr key={tenant.orgId} className="border-t border-border align-top">
-                    <td className="py-1">{tenant.slug}</td>
-                    <td className="py-1">{tenant.status}</td>
-                    <td className="py-1">{state?.provisioning ?? "…"}</td>
-                    <td className="py-1">
-                      {/* Where a purge stopped, or none/done (SRV-ID-07) — the operator-facing half of the saga. */}
-                      {state?.purge ?? "…"}
-                    </td>
-                    <td className="py-1">
-                      {state?.verdict ?? "…"}
-                      {state?.verdict === "unverified" ? (
-                        <button
-                          type="button"
-                          className="ml-2 text-xs underline"
-                          onClick={() => {
-                            const reason = window.prompt(
-                              "Why is this unverified verdict acceptable?",
-                            );
-                            if (reason) run("ackPlatformTenant", { orgId: tenant.orgId, reason });
-                          }}
-                        >
-                          Acknowledge
-                        </button>
-                      ) : null}
-                    </td>
-                    <td className="py-1">
-                      <button
-                        type="button"
-                        className="text-xs underline"
-                        onClick={() =>
-                          run("promotePlatformTenant", { orgId: tenant.orgId, releaseId })
-                        }
-                      >
-                        Promote
-                      </button>
-                      <button
-                        type="button"
-                        className="ml-2 text-xs underline"
-                        onClick={() => run("rollbackPlatformTenant", { orgId: tenant.orgId })}
-                      >
-                        Rollback
-                      </button>
-                      <button
-                        type="button"
-                        className="ml-2 text-xs underline"
-                        onClick={() => run("loadPlatformTenantHistory", { orgId: tenant.orgId })}
-                      >
-                        History
-                      </button>
-                      {tenant.status === "deleted" ? (
-                        <button
-                          type="button"
-                          className="ml-2 text-xs underline"
-                          onClick={() => run("purgePlatformTenant", { orgId: tenant.orgId })}
-                        >
-                          Purge
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          className="ml-2 text-xs underline"
-                          onClick={() => run("deletePlatformTenant", { orgId: tenant.orgId })}
-                        >
-                          Delete
-                        </button>
-                      )}
-                      {promoteResult ? (
-                        <span className="ml-2 text-xs text-muted-foreground">{promoteResult}</span>
-                      ) : null}
-                    </td>
-                    <td className="py-1">
-                      <span className="flex gap-1">
-                        <input
-                          className="w-44 rounded border border-border px-1 py-0.5 text-xs"
-                          placeholder="owner@example.com"
-                          value={emails[tenant.orgId] ?? ""}
-                          onChange={(event) =>
-                            setEmails((prev) => ({ ...prev, [tenant.orgId]: event.target.value }))
-                          }
-                        />
+                  <Fragment key={tenant.orgId}>
+                    <tr className="border-t border-border align-top">
+                      <td className="py-1">{tenant.slug}</td>
+                      <td className="py-1">{tenant.status}</td>
+                      <td className="py-1">{state?.provisioning ?? "…"}</td>
+                      <td className="py-1">
+                        {/* Where a purge stopped, or none/done (SRV-ID-07) — the operator-facing half of the saga. */}
+                        {state?.purge ?? "…"}
+                      </td>
+                      <td className="py-1">
+                        {state?.verdict ?? "…"}
+                        {state?.verdict === "unverified" ? (
+                          <button
+                            type="button"
+                            className="ml-2 text-xs underline"
+                            onClick={() => {
+                              const reason = window.prompt(
+                                "Why is this unverified verdict acceptable?",
+                              );
+                              if (reason) run("ackPlatformTenant", { orgId: tenant.orgId, reason });
+                            }}
+                          >
+                            Acknowledge
+                          </button>
+                        ) : null}
+                      </td>
+                      <td className="py-1">
                         <button
                           type="button"
                           className="text-xs underline"
-                          onClick={() => {
-                            const email = (emails[tenant.orgId] ?? "").trim();
-                            if (email) run("invitePlatformTenant", { orgId: tenant.orgId, email });
-                          }}
+                          onClick={() =>
+                            run("promotePlatformTenant", { orgId: tenant.orgId, releaseId })
+                          }
                         >
-                          Invite
+                          Promote
                         </button>
-                      </span>
-                    </td>
-                  </tr>
+                        <button
+                          type="button"
+                          className="ml-2 text-xs underline"
+                          onClick={() => run("rollbackPlatformTenant", { orgId: tenant.orgId })}
+                        >
+                          Rollback
+                        </button>
+                        <button
+                          type="button"
+                          className="ml-2 text-xs underline"
+                          onClick={() => run("loadPlatformTenantHistory", { orgId: tenant.orgId })}
+                        >
+                          History
+                        </button>
+                        <button
+                          type="button"
+                          className="ml-2 text-xs underline"
+                          onClick={() =>
+                            setDomainOrgId(domainOrgId === tenant.orgId ? null : tenant.orgId)
+                          }
+                        >
+                          Domain
+                        </button>
+                        {tenant.status === "deleted" ? (
+                          <button
+                            type="button"
+                            className="ml-2 text-xs underline"
+                            onClick={() => run("purgePlatformTenant", { orgId: tenant.orgId })}
+                          >
+                            Purge
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="ml-2 text-xs underline"
+                            onClick={() => run("deletePlatformTenant", { orgId: tenant.orgId })}
+                          >
+                            Delete
+                          </button>
+                        )}
+                        {promoteResult ? (
+                          <span className="ml-2 text-xs text-muted-foreground">
+                            {promoteResult}
+                          </span>
+                        ) : null}
+                      </td>
+                      <td className="py-1">
+                        <span className="flex gap-1">
+                          <input
+                            className="w-44 rounded border border-border px-1 py-0.5 text-xs"
+                            placeholder="owner@example.com"
+                            value={emails[tenant.orgId] ?? ""}
+                            onChange={(event) =>
+                              setEmails((prev) => ({ ...prev, [tenant.orgId]: event.target.value }))
+                            }
+                          />
+                          <button
+                            type="button"
+                            className="text-xs underline"
+                            onClick={() => {
+                              const email = (emails[tenant.orgId] ?? "").trim();
+                              if (email)
+                                run("invitePlatformTenant", { orgId: tenant.orgId, email });
+                            }}
+                          >
+                            Invite
+                          </button>
+                        </span>
+                      </td>
+                    </tr>
+                    {domainOrgId === tenant.orgId ? (
+                      <tr className="border-t border-border">
+                        <td colSpan={6} className="py-2">
+                          <SiteDomainForm
+                          props={{ ...siteDomainLabels, orgId: tenant.orgId }}
+                          emit={() => undefined}
+                        />
+                        </td>
+                      </tr>
+                    ) : null}
+                  </Fragment>
                 );
               })}
           </tbody>

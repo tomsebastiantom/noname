@@ -34,9 +34,11 @@ import { createCollabDomain } from "./domains/collab";
 import { createCollabAutomergeChunkStore } from "./domains/collab/collab-automerge-chunk-store";
 import { createPostgresOrderRowSource } from "./domains/commerce/read-order-rows";
 import { createContentTeamScope, createStorefrontContentRoutes } from "./domains/documents";
+import { listTenantSettingsSlugs } from "./domains/documents/adapters/content-scope";
 import { createPostgresDocumentStorage } from "./domains/documents/adapters/postgres";
 import { createAssetStorage } from "./domains/documents/assets/binary";
 import { ensureLayoutDefaults } from "./domains/documents/services/layout-defaults";
+import { createEdgeSlugCacheFromEnv } from "./domains/edge/slug-cache";
 import { verifyAuditChains } from "./domains/evidence/chain-verify";
 import {
   createIntegrationFormCheckout,
@@ -76,6 +78,8 @@ import { createCatalogBundleStorage } from "./domains/tenant/adapters/r2";
 import { createExtensionInstallService } from "./domains/tenant/extension-install-service";
 import { registerExtensionInstallRoutes } from "./domains/tenant/http/routes/extension-installs";
 import { createPackSigner, packSigningConfigFromEnv } from "./domains/tenant/pack-signing";
+import { createSiteDomainService, type SiteDomainService } from "./domains/tenant/site-domain";
+import { createTenantDirectoryPostgresStore } from "./domains/tenant-registry/adapters/postgres";
 import { enqueueProvisioning } from "./domains/tenant-registry/provisioning/queue";
 import {
   createWorkflowPostgresStore,
@@ -240,12 +244,22 @@ export async function createApp(): Promise<Hono> {
   // The raw store, before the documents domain: its write hook moves an auth-provider secret out of the content row (SRV-ID-04), and the store depends only on the vault config.
   const { store: secretStore, writable: secretStoreWritable } = createSecretStore();
 
+  let siteDomains: SiteDomainService | undefined;
   const docs = mountDocumentRoutes(app, {
     storage,
     assetBinary: createAssetStorage(r2),
     authorization,
     // Only a store that can take a secret is wired as a writer; the env fallback cannot, and wiring it would fail every auth-provider write.
     secretStore: secretStoreWritable ? secretStore : undefined,
+    // Late-bound: the site-domain service needs the settings service this mount creates (G1).
+    siteDomain: {
+      async change(input) {
+        if (!siteDomains) {
+          throw new ServiceUnavailableError("site domain was used before composition wired it");
+        }
+        return siteDomains.change(input);
+      },
+    },
     onContentPublished: async (orgId, type, id) => {
       await authProviderPublished.run(orgId, type, id);
     },
@@ -555,9 +569,19 @@ export async function createApp(): Promise<Hono> {
 
   /** Read the recorded purge progress, or null when none started. */
 
-  const { directory: tenantDirectory, store: tenantDirectoryStore } = createTenantDirectory({
+  const tenantDirectoryStore = createTenantDirectoryPostgresStore(db, {
+    listTenantSlugs: () => listTenantSettingsSlugs(db),
+  });
+  siteDomains = createSiteDomainService({
+    settings: docs.service.tenantSettings,
+    audit: evidence.service,
+    cache: createEdgeSlugCacheFromEnv(),
+    directory: tenantDirectoryStore,
+  });
+  const { directory: tenantDirectory } = createTenantDirectory({
     db,
-
+    store: tenantDirectoryStore,
+    domain: siteDomains,
     evidence: evidence.service,
     verdict: (input) => verdictService.lookup(input),
     acknowledge: (input) => verdictService.acknowledge(input),
@@ -640,6 +664,7 @@ export async function createApp(): Promise<Hono> {
     extensionInstalls,
     signPack: packSigning ? createPackSigner(packSigning) : undefined,
     tenantSettings: docs.service.tenantSettings,
+    siteDomain: siteDomains,
     clientBundle: (orgId) => releaseDomain.pointer.clientBundle(orgId),
   });
   app.route("/api/tenants", tenant.routes);

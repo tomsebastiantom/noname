@@ -26,6 +26,7 @@ export type AdminRouteId =
   | "replay"
   | "traces"
   | "agents"
+  | "domain"
   | "platform";
 
 /** Storefront account page ids — personal user settings, not org admin. */
