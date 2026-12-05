@@ -1,9 +1,9 @@
 # Coordinator — progress
 
-**State:** wave-1-closing (all four merged; full verify + build running)
-**Branch / SHA:** `main` @ `7f02211f`; all lane branches retired (tags `d001c-merged`, `l3-merged`, `l2-merged`, `l1-merged`)
-**Coordinator:** generation 1, round 18
-**Updated:** 2026-12-05T03:10:00-05:00
+**State:** wave-1-closed (all four merged; verify + build + regression green)
+**Branch / SHA:** `main` @ `7f02211f` + style; tags `d001c-merged`, `l3-merged`, `l2-merged`, `l1-merged`
+**Coordinator:** generation 1, round 19
+**Updated:** 2026-12-05T03:20:00-05:00
 
 ## Done
 
@@ -63,6 +63,12 @@
   **release HTTP surface mounted** (D-006 — it had never been mounted, so every release route was 404). Regression
   **6/6** after the mount; `/api/releases` 200, gate 403 for a tenant admin (fail-closed). Full decision walk needs
   a platform operator (named limit).
+- **Wave 1 gate (green):** `pnpm verify` exit 0 — **636 files / 3257 tests passed, 19 skipped**; `pnpm -r build`
+  exit 0 (client + server); regression **6/6** after an edge restart (the dev edge had exited during the build; it
+  was restarted, not excused). Live matrix: forms Logic editor (blank comparison **refused with the exact message
+  and Save disabled**, typing a value enables it), Orders panel, reports export **201 + link 200**, release mount
+  **403 fail-closed** (a full gate-decision walk needs a platform operator — named limit). Two pre-existing
+  client files were formatter-red at the gate and are fixed in `b99fd443`.
 - **D-001c merged** (`e270ae43`, tag `d001c-merged`): edge assertion carries declared vertical role keys; one
   manifest list; `app.ts` wiring tested; production fallback fenced. Edge restarted; `admin_orders` `dropped: []`;
   **regression 6/6**; live DSH walk renders the Orders nav + panel; full suite **617 files / 2984 passed**. D-001
@@ -70,10 +76,13 @@
 
 ## Next
 
-1. Collect the re-reviews and L1 reviews; route findings back to the authors.
-2. Verify D-001c: restart the edge once the fix is merged, then regression `6/6` and the live `/admin/orders` walk.
-3. Merge queue (arrival ≠ order): **L3 → L2 → L1**, each with per-merge gates, regression, live walk.
-4. L2 keeps **C2 PARTIAL** until L4 wires `workflowRunId` + the expiry seam.
+1. **Wave 2 dispatch** (fresh worktrees from the wave-1 tip): **L4** workflow first consumer (A1 + A4), **L5**
+   forms capture (B2), **L6** preview toolbar/share (D1 + D2 + D5). One migration lane per wave (L5), one client
+   lane (L6), no catalogue lane.
+2. **C2 remainder** rides L4: `workflowRunId` into the export handler, the expiry call site from `executeSend`'s
+   skipped branch, and recording the run's vertical permissions (the fifth wiring point).
+3. **D-007** owed: extract `composition/reports.ts` and return bootstrap to ≤753 in that commit.
+4. L1's catalogue label-props handoff (B1) is a small integrator follow-up, not a blocker.
 
 ## Decisions
 
