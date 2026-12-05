@@ -55,7 +55,12 @@
   model-chosen `settings`/`presentation` pass the gate (payment/captcha availability unchecked, so "accepted ⇒
   publishable" is false), and provider HTTP failures become 422 after two calls instead of 503. P2s: patch base hash,
   ratchet is 952, injection false positives, mock fallback with no degradation signal, bare `FormPatchError` 500.
-  **Round 2 in flight; B4 will be recorded PARTIAL (A1/A2 built; A3/A4 open).**
+  **Round 2 in flight; B4 will be recorded PARTIAL (A1/A2 built; A3/A4 open).** **Standards adds:** the injection
+  detector misses "Ignore instructions…" (needs an optional-qualifier pattern while keeping the benign email case);
+  `checkoutAvailable` is trusted from the request; the regeneration candidate is not schema-parsed; `FormPatchError` is a
+  bare `Error` with unclamped indexes/silent unknown ops; broad catches misclassify storage/evaluator failures; mock mode
+  needs an explicit signal; one route test is tautological; evidence count is "15 failed / 1 passed" and the ratchet is
+  952 unless the import merges.
 - **L15 returned** (`78579ff1`, code `ab543cf5`, 248 tests): one automerge layout protocol in a new
   `@noname/collab` package (both copies deleted; client → collab ← server; dependency-free `spec-equal` subpath),
   one ZITADEL service-account token implementation in `@noname/auth/service-account` (three copies deleted; node-only
