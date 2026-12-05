@@ -19,10 +19,11 @@ export function createDocumentsRoutes(
   binary: AssetBinaryStorage,
   authorization: AuthorizationPort,
   siteDomain?: DocumentsRouteDeps["siteDomain"],
+  preview?: DocumentsRouteDeps["preview"],
 ) {
   const routes = new Hono();
   const assetBinary = binary;
-  const deps: DocumentsRouteDeps = { service, storage, authorization, siteDomain };
+  const deps: DocumentsRouteDeps = { service, storage, authorization, siteDomain, preview };
 
   registerContentTypeRoutes(routes, deps);
   registerTenantSettingsRoutes(routes, deps);

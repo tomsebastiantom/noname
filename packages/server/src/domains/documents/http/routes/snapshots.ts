@@ -1,9 +1,14 @@
 import { PERMISSIONS, type PermissionKey } from "@noname/auth";
 import { documentSnapshotRouteTable } from "@noname/contracts";
+import {
+  type PreviewTraceBlocker,
+  previewPromoteSnapshotInputSchema,
+} from "@noname/contracts/edge";
 import type { Context, Hono } from "hono";
 import { parseWire } from "../../../../kernel/http/parsed-response";
-import { created, notFound, ok } from "../../../../kernel/http/respond";
+import { created, error, notFound, ok } from "../../../../kernel/http/respond";
 import { getOrgId } from "../../../../platform/org";
+import { noteSwallowed } from "../../../../platform/swallowed";
 import { requireActorPermission } from "../../../auth/http/middleware";
 import type { DocumentsRouteDeps } from "../../deps";
 
@@ -17,6 +22,20 @@ import type { DocumentsRouteDeps } from "../../deps";
  */
 export function registerSnapshotRoutes(routes: Hono, deps: DocumentsRouteDeps): void {
   const { storage } = deps;
+
+  /**
+   * The blockers an explicit acknowledgement may accept.
+   *
+   * A **closed** changeset cannot be promoted at all (`promoteSnapshot` requires `open`), and an
+   * **unverifiable** revision would promote a version whose approval nobody could check. Both are refusals,
+   * not decisions, so `acknowledge: true` must not bypass them — acknowledging a blocked promotion only
+   * makes sense for a judgement call (`no_approval`, `changes_requested`, `stale_approval`).
+   */
+  const acknowledgeableBlockers: ReadonlySet<PreviewTraceBlocker["code"]> = new Set([
+    "no_approval",
+    "changes_requested",
+    "stale_approval",
+  ]);
 
   const authorize = async (c: Context, permission: PermissionKey) => {
     const actor = await requireActorPermission(c, permission);
@@ -81,18 +100,74 @@ export function registerSnapshotRoutes(routes: Hono, deps: DocumentsRouteDeps): 
     );
   });
 
+  /**
+   * Promote a changeset to live — **the one promotion entry point**.
+   *
+   * The refusal is not re-implemented here: `trace.promotion.blockers` is the single guard, computed by the
+   * preview domain from the changeset, its shares and one revision scan (the same one the editor's trace
+   * reads). A stale approval, a change request, a closed changeset and an unverifiable (truncated) revision
+   * are all blockers; an acknowledgement is the only way past them, and it is recorded. With no guard
+   * mounted the route refuses with 503 instead of promoting a changeset nobody approved.
+   */
   routes.post("/snapshots/:id/promote", async (c) => {
     const actor = await authorize(c, PERMISSIONS.CONTENT_PUBLISH);
     if (actor instanceof Response) return actor;
+    const preview = deps.preview;
+    if (!preview) {
+      return error(
+        c,
+        "Promotion needs the preview decision guard, which the composition root has not mounted yet",
+        503,
+      );
+    }
     const snapshot = await storage.getSnapshot(actor.orgId, c.req.param("id"));
     if (!snapshot) return notFound(c, "Snapshot not found");
+
+    // An absent body is a valid request: "promote, and do not acknowledge anything".
+    const parsed = previewPromoteSnapshotInputSchema.safeParse(
+      (await c.req.json().catch(() => null)) ?? {},
+    );
+    if (!parsed.success) return error(c, "Invalid promotion request", 400);
+
+    const trace = await preview.trace(actor.orgId, snapshot.id);
+    if (!trace) return notFound(c, "Snapshot not found");
+    const blockers = trace.promotion.blockers;
+    // One refusal rule: a judgement call needs the acknowledgement, a structural impossibility never
+    // passes — `acknowledge: true` over a closed changeset used to reach `promoteSnapshot` and answer 500.
+    const unacknowledgeable = blockers.find(
+      (blocker) => !acknowledgeableBlockers.has(blocker.code),
+    );
+    const refused =
+      unacknowledgeable ??
+      (blockers.length > 0 && parsed.data.acknowledge !== true ? blockers[0] : undefined);
+    if (refused) {
+      // The message names the refusal, not the code: the caller is a person, and the codes are for the trace.
+      return error(c, refused.message, 409);
+    }
+
+    const result = await storage.promoteSnapshot(actor.orgId, snapshot.id);
+    try {
+      await preview.audit({
+        orgId: actor.orgId,
+        action: "preview.changeset.promoted",
+        actorType: "user",
+        actorId: actor.createdBy,
+        subjectType: "content_snapshot",
+        subjectId: snapshot.id,
+        metadata: {
+          promoted: result.promoted,
+          blockersAcknowledged: blockers.map((blocker) => blocker.code),
+        },
+      });
+    } catch (cause) {
+      // The promotion already committed. Losing the attribution row must not turn a successful promote into
+      // a 500 the caller retries (the retry would then answer "changeset closed"); the trace then reports the
+      // promotion as unattributed, which is the honest state.
+      noteSwallowed("documents.promote#audit", cause);
+    }
     return ok(
       c,
-      parseWire(
-        documentSnapshotRouteTable.promoteSnapshot.response,
-        await storage.promoteSnapshot(actor.orgId, snapshot.id),
-        "snapshot promotion",
-      ),
+      parseWire(documentSnapshotRouteTable.promoteSnapshot.response, result, "snapshot promotion"),
     );
   });
 }

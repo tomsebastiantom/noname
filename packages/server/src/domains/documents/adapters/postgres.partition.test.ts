@@ -93,6 +93,7 @@ const PARTITION = {
     "promoteSnapshot",
     "findSnapshotDocument",
     "findSnapshotDocuments",
+    "listSnapshotDocuments",
   ],
   DocumentVersionHistory: ["listVersions", "versionAt"],
   DocumentOpLog: ["recordDocumentOp", "listDocumentOps"],
@@ -151,7 +152,7 @@ describe("DocumentStorage partition", () => {
       ContentDocumentStore: 2,
       ContentCollectionStore: 2,
       AssetDocumentStore: 1,
-      ContentSnapshotStore: 7,
+      ContentSnapshotStore: 8,
       DocumentVersionHistory: 2,
       DocumentOpLog: 2,
     });

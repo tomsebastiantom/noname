@@ -523,6 +523,27 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorage {
         );
       return rows.map(mapDocument);
     },
+    /**
+     * Every preview row of one snapshot, ordered by `id`.
+     *
+     * `ORDER BY id` is the guarantee the preview fingerprint depends on: with an unordered read, a page
+     * boundary can move between two calls while a republish updates rows in place, and a changed changeset
+     * can hash the same. `id` is the primary key, so the order is total and stable.
+     */
+    async listSnapshotDocuments(orgId, snapshotId) {
+      const rows = await db
+        .select()
+        .from(documents)
+        .where(
+          and(
+            eq(documents.orgId, orgId),
+            eq(documents.snapshotId, snapshotId),
+            eq(documents.environment, "preview"),
+          ),
+        )
+        .orderBy(asc(documents.id));
+      return rows.map(mapDocument);
+    },
     async findSnapshotDocument(orgId, snapshotId, type, key, segment) {
       const [row] = await db
         .select()

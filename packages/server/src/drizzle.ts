@@ -13,6 +13,7 @@ import * as formsSchema from "./domains/forms/schema";
 import * as providerEventSchema from "./domains/integrations/provider-event-schema";
 import * as machineSchema from "./domains/machines/schema";
 import * as notificationsSchema from "./domains/notifications/schema";
+import * as previewSchema from "./domains/preview/schema";
 import * as releaseSchema from "./domains/release/schema";
 import * as reportsSchema from "./domains/reports/schema";
 import * as schedulesSchema from "./domains/schedules/schema";
@@ -40,6 +41,7 @@ export function createDatabase(connectionString: string) {
       ...aiPipelineSchema,
       ...audienceSchema,
       ...notificationsSchema,
+      ...previewSchema,
       ...providerEventSchema,
       ...webhooksSchema,
       ...releaseSchema,

@@ -18,6 +18,7 @@ export default defineConfig({
     "./src/domains/audiences/schema.ts",
     "./src/domains/notifications/schema.ts",
     "./src/domains/capabilities/schema.ts",
+    "./src/domains/preview/schema.ts",
     "./src/domains/integrations/provider-event-schema.ts",
     "./src/domains/webhooks/schema.ts",
     "./src/domains/forms/schema.ts",

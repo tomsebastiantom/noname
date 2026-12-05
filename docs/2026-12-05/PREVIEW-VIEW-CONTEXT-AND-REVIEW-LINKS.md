@@ -150,14 +150,17 @@ next read reports `stale: true` instead of an approval that no longer describes 
 REVIEW-LINK-OPTIONS §7's "the detail that decides whether this is real".
 
 The verdict is exposed twice: `GET /api/preview/share/:token/status` for the link, and
-`reviewShareService.approvalForSnapshot(orgId, snapshotId)` for the **promote guard**, returning an explicit
-`{decision, stale, decidedAt} | null` — the caller must branch on both facts (`approved && !stale` is the
-only promotable state; `changes_requested` is not an approval, and an approval that is stale is no longer
-true). Expired links' decisions still govern: expiry ends the reviewer's access, not the review. Revoked
-links' do not. The guard itself (refusing promotion without an acknowledgement) lives in
-`domains/documents/http/routes/snapshots.ts`, outside this lane's paths: a three-line wiring request, not a
-missing decision. The fingerprint pages at most 5 000 preview rows (the port has no snapshot-scoped read);
-that cap is stated in `shares.ts` beside the guard.
+`reviewShareService.approvalForSnapshot(orgId, snapshotId)`, returning an explicit
+`{decision, stale, decidedAt} | null` — `approved && !stale` is the only promotable state;
+`changes_requested` is not an approval, and an approval that is stale is no longer true. Expired links'
+decisions still govern: expiry ends the reviewer's access, not the review. Revoked links' do not.
+
+**Updated 2026-12-05 (L11 round 3):** the refusal is no longer a wiring request. The promote handler
+consumes `trace.promotion.blockers` (the same list the editor reads) as the single guard, with one
+`acknowledge` flag and an audit row; `approvalForSnapshot` is now the **cross-check** the trace is tested
+against, not a second rule. The fingerprint no longer pages the org's rows: `listSnapshotDocuments` is
+snapshot-scoped and ordered by id, the cap is 20 000 rows, and a changeset above it is refused with
+`fingerprint_truncated` instead of being hashed over a truncated row set.
 
 ## 4. Wiring requests (the integrator applies)
 
@@ -174,18 +177,15 @@ that cap is stated in `shares.ts` beside the guard.
    `previewLocaleLabel`, `previewAudienceLabel`, `previewRevisionLabel`, `previewChangesetLabel`,
    `previewOpenLabel`, `previewShareLabel`, `previewRevokeLabel`, `previewExitLabel`,
    `previewAudienceLockedHint`.
-4. `packages/server/src/domains/documents/http/routes/snapshots.ts` (promote, ~line 84) — ask the preview
-   domain for the verdict and refuse a stale approval without an acknowledgement:
-
-   ```ts
-   // injection: the composition root passes `preview: { approvalForSnapshot }` into the documents routes
-   const approval = await preview.approvalForSnapshot(actor.orgId, snapshot.id);
-   if (approval?.decision === "approved" && approval.stale && body?.acknowledgeStaleApproval !== true) {
-     return c.json({ error: "The approval for this changeset is stale", code: "CONFLICT" }, 409);
-   }
-   ```
-
-   The verdict and its tests exist in this lane; only the refusal is the documents route's decision.
+4. **Superseded 2026-12-05 — one guard, not this snippet.** The refusal now lives in the promote handler
+   itself (`domains/documents/http/routes/snapshots.ts`) and consumes `trace.promotion.blockers` from the
+   preview decision trace — the same list the editor reads, covering `no_approval`, `changes_requested`,
+   `stale_approval`, `changeset_closed` and `fingerprint_truncated`, with one `acknowledge` flag and an audit
+   row. This item's original snippet refused only `approved && stale`, which would have let a
+   `changes_requested` changeset be promoted; it is deleted rather than kept as a second rule. The
+   composition root passes `preview: { trace, audit }` into the documents mount
+   ([L11 doc §5](L11-COMMENTS-AND-DECISION-TRACE.md)). `approvalForSnapshot` remains the cross-check the
+   trace is tested against, not a second guard.
 5. `packages/client/src/main.tsx` (storefront shell) — the reviewer's decision form lives on the review
    page they open, not on every page of the storefront. To put a review bar on the browsed page as well:
    `GET /api/preview/session` now reports `shareId` when the cookie came from a share, so the bar can render
@@ -195,8 +195,9 @@ that cap is stated in `shares.ts` beside the guard.
 
 ## 5. What this does not do (named, not smuggled)
 
-- The promote route does **not** refuse a stale approval yet — the verdict it needs is
-  `approvalForSnapshot` (§4 item 4); the refusal is the documents lane's change.
+- ~~The promote route does not refuse a stale approval yet~~ — **superseded 2026-12-05**: it refuses every
+  `trace.promotion.blockers` entry (stale, changes-requested, no approval, closed, truncated) and audits the
+  actor; see [L11 doc §3 D4](L11-COMMENTS-AND-DECISION-TRACE.md).
 - The reviewer's decision does not notify the agency — notifications composition is not in this lane.
 - The storefront does not render a review bar on the browsed page; the review page is the reviewer's home
   (§4 item 5).

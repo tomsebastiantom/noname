@@ -8,10 +8,12 @@ vi.mock("../../../../kernel/auth/http/guards", () => ({
   requireActorPermission: requireActorMock,
 }));
 
+const SNAPSHOT = "7f9ecf82-e3be-4fca-a3e7-4ccae491a530";
+
 function storage() {
   return {
     createSnapshot: vi.fn(async () => ({
-      id: "snap-1",
+      id: SNAPSHOT,
       orgId: "org-1",
       label: "Launch",
       state: "open",
@@ -20,7 +22,7 @@ function storage() {
       promotedAt: null,
     })),
     getSnapshot: vi.fn(async () => ({
-      id: "snap-1",
+      id: SNAPSHOT,
       orgId: "org-1",
       label: "Launch",
       state: "open",
@@ -34,7 +36,15 @@ function storage() {
   };
 }
 
-function app(store: ReturnType<typeof storage>) {
+/** The decision trace as the promote route consumes it: only the blockers and `allowed` matter. */
+function trace(blockers: Array<{ code: string; message: string }> = []) {
+  return {
+    trace: vi.fn(async () => ({ promotion: { allowed: blockers.length === 0, blockers } })),
+    audit: vi.fn(async () => undefined),
+  };
+}
+
+function app(store: ReturnType<typeof storage>, preview = trace()) {
   const routes = new Hono();
   routes.use("*", async (c, next) => {
     c.set("orgId", "org-1");
@@ -44,8 +54,9 @@ function app(store: ReturnType<typeof storage>) {
     storage: store as never,
     service: {} as never,
     authorization: {} as never,
+    preview: preview as never,
   });
-  return routes;
+  return { routes, preview };
 }
 
 describe("preview snapshot routes", () => {
@@ -56,7 +67,7 @@ describe("preview snapshot routes", () => {
 
   it("creates a labelled snapshot with the authenticated actor", async () => {
     const store = storage();
-    const response = await app(store).request("/snapshots", {
+    const response = await app(store).routes.request("/snapshots", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ label: "Launch" }),
@@ -68,7 +79,7 @@ describe("preview snapshot routes", () => {
 
   it("rejects an empty label", async () => {
     const store = storage();
-    const response = await app(store).request("/snapshots", {
+    const response = await app(store).routes.request("/snapshots", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ label: "   " }),
@@ -78,24 +89,144 @@ describe("preview snapshot routes", () => {
     expect(store.createSnapshot).not.toHaveBeenCalled();
   });
 
-  it("publishes a document set into preview and promotes it", async () => {
+  it("publishes a document set into preview", async () => {
     const store = storage();
-    const published = await app(store).request("/snapshots/snap-1/publish", {
+    const published = await app(store).routes.request(`/snapshots/${SNAPSHOT}/publish`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ documentIds: ["doc-1", "doc-2"] }),
     });
     expect(published.status).toBe(200);
-    expect(store.publishToPreview).toHaveBeenCalledWith("org-1", "snap-1", ["doc-1", "doc-2"]);
+    expect(store.publishToPreview).toHaveBeenCalledWith("org-1", SNAPSHOT, ["doc-1", "doc-2"]);
+  });
 
-    const promoted = await app(store).request("/snapshots/snap-1/promote", { method: "POST" });
+  it("promotes a changeset whose trace has no blocker, and audits the actor", async () => {
+    const store = storage();
+    const { routes, preview } = app(store);
+    const promoted = await routes.request(`/snapshots/${SNAPSHOT}/promote`, { method: "POST" });
+
     expect(promoted.status).toBe(200);
-    expect(store.promoteSnapshot).toHaveBeenCalledWith("org-1", "snap-1");
+    expect(store.promoteSnapshot).toHaveBeenCalledWith("org-1", SNAPSHOT);
+    expect(preview.audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "preview.changeset.promoted",
+        actorId: "admin-1",
+        subjectType: "content_snapshot",
+        subjectId: SNAPSHOT,
+        metadata: { promoted: 2, blockersAcknowledged: [] },
+      }),
+    );
+  });
+
+  it("refuses a stale approval, and a change request, with one guard (409)", async () => {
+    for (const blocker of [
+      { code: "stale_approval", message: "The changeset was republished after it was approved." },
+      {
+        code: "changes_requested",
+        message: "The reviewer asked for changes; promoting now would ignore that decision.",
+      },
+    ]) {
+      const store = storage();
+      const { routes, preview } = app(store, trace([blocker]));
+      const response = await routes.request(`/snapshots/${SNAPSHOT}/promote`, { method: "POST" });
+      expect(response.status).toBe(409);
+      const body = (await response.json()) as { error: string; code: string };
+      expect(body.error).toBe(blocker.message);
+      expect(store.promoteSnapshot).not.toHaveBeenCalled();
+      expect(preview.audit).not.toHaveBeenCalled();
+    }
+  });
+
+  it("promotes past a blocker only with the single acknowledgement flag, and records it", async () => {
+    const store = storage();
+    const { routes, preview } = app(store, trace([{ code: "stale_approval", message: "Stale." }]));
+    const denied = await routes.request(`/snapshots/${SNAPSHOT}/promote`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ acknowledge: false }),
+    });
+    expect(denied.status).toBe(409);
+
+    const accepted = await routes.request(`/snapshots/${SNAPSHOT}/promote`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ acknowledge: true }),
+    });
+    expect(accepted.status).toBe(200);
+    expect(preview.audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        metadata: { promoted: 2, blockersAcknowledged: ["stale_approval"] },
+      }),
+    );
+  });
+
+  it("refuses to promote with no guard mounted, and 404s a changeset the trace does not know", async () => {
+    const store = storage();
+    const routes = new Hono();
+    routes.use("*", async (c, next) => {
+      c.set("orgId", "org-1");
+      await next();
+    });
+    registerSnapshotRoutes(routes, {
+      storage: store as never,
+      service: {} as never,
+      authorization: {} as never,
+    });
+    const unmounted = await routes.request(`/snapshots/${SNAPSHOT}/promote`, { method: "POST" });
+    expect(unmounted.status).toBe(503);
+    expect(store.promoteSnapshot).not.toHaveBeenCalled();
+
+    const unknown = trace();
+    unknown.trace.mockResolvedValue(null);
+    const withUnknown = app(storage(), unknown);
+    const missing = await withUnknown.routes.request(`/snapshots/${SNAPSHOT}/promote`, {
+      method: "POST",
+    });
+    expect(missing.status).toBe(404);
+  });
+
+  it("never lets the acknowledgement bypass a closed changeset or an unverifiable revision", async () => {
+    // `acknowledge: true` over a closed changeset used to reach `promoteSnapshot`, which throws
+    // "Snapshot is not open" — a 500 for a state the trace had already reported as a refusal.
+    for (const blocker of [
+      {
+        code: "changeset_closed",
+        message: "This changeset is promoted; it cannot be promoted again.",
+      },
+      {
+        code: "fingerprint_truncated",
+        message:
+          "This changeset is larger than the revision cap, so its approval cannot be verified.",
+      },
+    ]) {
+      const store = storage();
+      const { routes, preview } = app(store, trace([blocker]));
+      const response = await routes.request(`/snapshots/${SNAPSHOT}/promote`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ acknowledge: true }),
+      });
+      expect(response.status).toBe(409);
+      expect(((await response.json()) as { error: string }).error).toBe(blocker.message);
+      expect(store.promoteSnapshot).not.toHaveBeenCalled();
+      expect(preview.audit).not.toHaveBeenCalled();
+    }
+  });
+
+  it("rejects a malformed acknowledgement body", async () => {
+    const store = storage();
+    const response = await app(store).routes.request(`/snapshots/${SNAPSHOT}/promote`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ acknowledge: "yes" }),
+    });
+    expect(response.status).toBe(400);
+    expect(store.promoteSnapshot).not.toHaveBeenCalled();
   });
 
   it("rejects a publish with no documents and a promote of a missing snapshot", async () => {
     const store = storage();
-    const empty = await app(store).request("/snapshots/snap-1/publish", {
+    const empty = await app(store).routes.request(`/snapshots/${SNAPSHOT}/publish`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ documentIds: [] }),
@@ -103,7 +234,9 @@ describe("preview snapshot routes", () => {
     expect(empty.status).toBe(400);
 
     store.getSnapshot.mockResolvedValueOnce(null);
-    const missing = await app(store).request("/snapshots/snap-1/promote", { method: "POST" });
+    const missing = await app(store).routes.request(`/snapshots/${SNAPSHOT}/promote`, {
+      method: "POST",
+    });
     expect(missing.status).toBe(404);
     expect(store.promoteSnapshot).not.toHaveBeenCalled();
   });
@@ -113,7 +246,7 @@ describe("preview snapshot routes", () => {
       new Response(JSON.stringify({ error: "Forbidden" }), { status: 403 }),
     );
     const store = storage();
-    const response = await app(store).request("/snapshots", {
+    const response = await app(store).routes.request("/snapshots", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ label: "Launch" }),

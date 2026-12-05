@@ -190,6 +190,196 @@ export type ReviewShareStatus = z.infer<typeof reviewShareStatusSchema>;
 export const reviewShareApprovalInputSchema = z.object({ decision: reviewShareDecisionSchema });
 
 /**
+ * Per-section comments on a changeset (PREVIEW-IMPLEMENTATION-PLAN P4).
+ *
+ * A comment is anchored to the **changeset** it was written about and to the json-render element under
+ * review, not to a document id: a preview publish upserts rows and a new changeset creates new row ids, so
+ * a document id would dangle on the first republish. The element is the stable thing a reviewer points at.
+ *
+ * `orphaned` and `carriedFromSnapshotId` are derived by the server when the thread is read for a changeset:
+ * a comment follows the page into a newer changeset while its element still exists, and is reported as
+ * orphaned (keeping `elementPath` as the last known location) when it does not. Neither field is ever
+ * written by a client.
+ */
+export const previewCommentAuthorKindSchema = z.enum(["member", "reviewer"]);
+export type PreviewCommentAuthorKind = z.infer<typeof previewCommentAuthorKindSchema>;
+
+export const previewCommentDtoSchema = z.object({
+  id: z.string(),
+  /** The changeset the comment was written against (not necessarily the one it is read for). */
+  snapshotId: z.string(),
+  /**
+   * `layout` template name the section belongs to; the **empty string** is a changeset-level note (the
+   * reviewer's general remark on the version, not on one element).
+   */
+  pageKey: z.string(),
+  /** json-render element key, or null for a changeset-level note. */
+  elementId: z.string().nullable(),
+  /** Human-readable anchor captured at write time; the "last known path" an orphan keeps. */
+  elementPath: z.string().nullable(),
+  locale: z.string().nullable(),
+  body: z.string(),
+  authorKind: previewCommentAuthorKindSchema,
+  /** A user id for a member; `share:<shareId>` for a reviewer. Server-derived, never client-supplied. */
+  authorId: z.string(),
+  createdAt: z.string(),
+  resolvedAt: z.string().nullable(),
+  resolvedBy: z.string().nullable(),
+  /** The element is not in the changeset this list was requested for: rendered as an orphan. */
+  orphaned: z.boolean(),
+  /** Set when the comment was written against an earlier changeset and still anchors in this one. */
+  carriedFromSnapshotId: z.string().nullable(),
+});
+export type PreviewCommentDto = z.infer<typeof previewCommentDtoSchema>;
+
+export const previewCommentListSchema = z.object({
+  snapshotId: z.string(),
+  comments: z.array(previewCommentDtoSchema),
+  counts: z.object({
+    open: z.number(),
+    resolved: z.number(),
+    orphaned: z.number(),
+  }),
+});
+export type PreviewCommentList = z.infer<typeof previewCommentListSchema>;
+
+export const previewCommentInputSchema = z.object({
+  snapshotId: z.string().min(1),
+  pageKey: z.string().trim().min(1).max(200),
+  elementId: z.string().trim().max(200).nullable().optional(),
+  locale: z.string().trim().max(35).nullable().optional(),
+  body: z.string().trim().min(1).max(4000),
+});
+export type PreviewCommentInput = z.infer<typeof previewCommentInputSchema>;
+
+/**
+ * The promote decision's body.
+ *
+ * `acknowledge` is the **one** acknowledgement flag: a promotion whose trace reports blockers is refused
+ * unless the caller acknowledges them, and acknowledging does not make the blockers disappear — the trace
+ * keeps showing them, and the audit row records that they were accepted.
+ */
+export const previewPromoteSnapshotInputSchema = z.object({
+  acknowledge: z.boolean().optional(),
+});
+export type PreviewPromoteSnapshotInput = z.infer<typeof previewPromoteSnapshotInputSchema>;
+
+/** Resolving is an agency action; the reviewer's token never reaches this route. */
+export const previewCommentResolveInputSchema = z.object({ resolved: z.boolean() });
+
+/**
+ * What a reviewer may send through their share token.
+ *
+ * Deliberately narrower than the editor's body: no `snapshotId` (the signed token names it), no `pageKey`
+ * (a reviewer writes a note on the version, not on a layout element), and no author fields — the row's
+ * identity is the share, and accepting an author from the request would let a link claim any name.
+ */
+export const previewCommentReviewerInputSchema = z.object({
+  body: z.string().trim().min(1).max(4000),
+});
+export type PreviewCommentReviewerInput = z.infer<typeof previewCommentReviewerInputSchema>;
+
+/**
+ * The decision trace (PREVIEW-IMPLEMENTATION-PLAN P5, replacing impersonation).
+ *
+ * It answers "why is this changeset reviewable / promotable" from durable facts — the changeset, every
+ * share issued against it, the canonical fingerprint it was approved at, and the open comments — instead
+ * of re-running the promotion as somebody. `blockers` is the refusal reason a promotion would hit; an empty
+ * list is the only state in which a promote guard may proceed without an acknowledgement.
+ */
+export const previewTraceStepSchema = z.object({
+  at: z.string(),
+  kind: z.enum([
+    "changeset_created",
+    "share_issued",
+    "share_viewed",
+    "approved",
+    "changes_requested",
+    "share_revoked",
+    "comment_added",
+    "comment_resolved",
+    "changeset_promoted",
+  ]),
+  /** Who the step belongs to, in readable form. Server-derived; "unattributed" where nothing records it. */
+  actor: z.string(),
+  detail: z.string().nullable(),
+});
+export type PreviewTraceStep = z.infer<typeof previewTraceStepSchema>;
+
+export const previewTraceReviewSchema = z.object({
+  shareId: z.string(),
+  state: reviewShareStateSchema,
+  decision: reviewShareDecisionSchema.nullable(),
+  decidedAt: z.string().nullable(),
+  stale: z.boolean(),
+  /** The member who issued the link (`review_share.createdBy`), not the anonymous reviewer. */
+  issuedBy: z.string(),
+  audienceKey: z.string().nullable(),
+  locale: z.string().nullable(),
+  expiresAt: z.string(),
+  revokedAt: z.string().nullable(),
+  lastViewedAt: z.string().nullable(),
+});
+export type PreviewTraceReview = z.infer<typeof previewTraceReviewSchema>;
+
+export const previewTraceBlockerSchema = z.object({
+  code: z.enum([
+    "no_approval",
+    "changes_requested",
+    "stale_approval",
+    "changeset_closed",
+    "fingerprint_truncated",
+  ]),
+  message: z.string(),
+});
+export type PreviewTraceBlocker = z.infer<typeof previewTraceBlockerSchema>;
+
+export const previewDecisionTraceSchema = z.object({
+  changeset: z.object({
+    id: z.string(),
+    label: z.string(),
+    state: z.enum(["open", "promoted", "discarded"]),
+    createdBy: z.string(),
+    createdAt: z.string(),
+    promotedAt: z.string().nullable(),
+  }),
+  revision: z.object({
+    /** Whatever fingerprint the governing approval was taken at, if any. */
+    approvedFingerprint: z.string().nullable(),
+    /** The fingerprint of the changeset as it stands now. */
+    currentFingerprint: z.string(),
+    matches: z.boolean(),
+  }),
+  /** The newest non-revoked decision for this changeset, or null when nobody has decided yet. */
+  verdict: z
+    .object({
+      shareId: z.string(),
+      state: reviewShareStateSchema,
+      decision: reviewShareDecisionSchema.nullable(),
+      decidedAt: z.string().nullable(),
+      stale: z.boolean(),
+      issuedBy: z.string(),
+    })
+    .nullable(),
+  reviews: z.array(previewTraceReviewSchema),
+  promotion: z.object({
+    allowed: z.boolean(),
+    blockers: z.array(previewTraceBlockerSchema),
+    promotedAt: z.string().nullable(),
+  }),
+  /**
+   * Thread totals for the **whole changeset**, not one page: `open`/`resolved` count every thread the
+   * changeset's pages carry (including threads carried forward from earlier changesets), and `carried` says
+   * how many of them were written on an earlier changeset. The editor's per-page panel counts its own page
+   * and says so; the two numbers answer different questions and are labelled as such.
+   */
+  comments: z.object({ open: z.number(), resolved: z.number(), carried: z.number() }),
+  /** Chronological, readable: what happened, when, and who it can be attributed to. */
+  timeline: z.array(previewTraceStepSchema),
+});
+export type PreviewDecisionTrace = z.infer<typeof previewDecisionTraceSchema>;
+
+/**
  * The preview routes as descriptors (CON-03), and the concrete paths the client is allowed to spell.
  *
  * `entry` is deliberately not in the table: it answers HTML (a browser navigation), not JSON, and the
@@ -219,6 +409,32 @@ export const previewRouteTable = {
     path: "/api/preview/share/:token/revoke",
     response: reviewShareStatusSchema,
   },
+  /** Reviewer-scoped comment write: authorized by the share token and its live row, like the approval. */
+  shareComment: {
+    method: "POST",
+    path: "/api/preview/share/:token/comments",
+    response: previewCommentDtoSchema,
+  },
+  comments: {
+    method: "GET",
+    path: "/api/preview/comments",
+    response: previewCommentListSchema,
+  },
+  commentCreate: {
+    method: "POST",
+    path: "/api/preview/comments",
+    response: previewCommentDtoSchema,
+  },
+  commentResolve: {
+    method: "POST",
+    path: "/api/preview/comments/:id/resolve",
+    response: previewCommentDtoSchema,
+  },
+  trace: {
+    method: "GET",
+    path: "/api/preview/changesets/:id/trace",
+    response: previewDecisionTraceSchema,
+  },
 } as const satisfies Record<
   string,
   { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; response: z.ZodTypeAny }
@@ -234,6 +450,14 @@ export const previewRoutes = {
   shareRevoke: (token: string) => `/api/preview/share/${encodeURIComponent(token)}/revoke`,
   /** The reviewer's browser link. Same-origin path; the editor prefixes its own origin. */
   shareEntry: (token: string) => `/api/preview/share/${encodeURIComponent(token)}`,
+  /** The reviewer's comment write, posted by the review page's plain form. */
+  shareComment: (token: string) => `/api/preview/share/${encodeURIComponent(token)}/comments`,
+  /** The thread for one changeset's page, already annotated with `orphaned`/carry-forward state. */
+  comments: (snapshotId: string, pageKey: string) =>
+    `${previewRouteTable.comments.path}?snapshotId=${encodeURIComponent(snapshotId)}&pageKey=${encodeURIComponent(pageKey)}`,
+  commentCreate: previewRouteTable.commentCreate.path,
+  commentResolve: (id: string) => `/api/preview/comments/${encodeURIComponent(id)}/resolve`,
+  trace: (snapshotId: string) => `/api/preview/changesets/${encodeURIComponent(snapshotId)}/trace`,
 } as const;
 
 /**

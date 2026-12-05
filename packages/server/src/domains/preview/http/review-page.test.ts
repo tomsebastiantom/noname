@@ -24,6 +24,9 @@ describe("review page", () => {
       record: { snapshotId: status.snapshotId, audienceKey: "vip", locale: "fr", path: "/" },
       status,
       approvalPath: "/api/preview/share/token/approval",
+      commentsPath: "/api/preview/share/token/comments",
+      commentsEnabled: true,
+      comments: [],
       ...overrides,
     });
   }
@@ -57,6 +60,82 @@ describe("review page", () => {
       status: { ...status, state: "approved", decision: "approved", stale: true },
     });
     expect(html).toContain("republished after it was approved");
+  });
+
+  it("shows the version's notes with a comment form, escaping the bodies", () => {
+    const html = page({
+      comments: [
+        {
+          id: "c1",
+          body: '<img src=x onerror="alert(1)">',
+          authorKind: "reviewer",
+          createdAt: "2026-12-01T10:00:00.000Z",
+          resolvedAt: null,
+          elementPath: null,
+          orphaned: false,
+        },
+      ],
+    });
+    expect(html).toContain("Comments on this version");
+    expect(html).toContain("Post comment");
+    expect(html).toContain('action="/api/preview/share/token/comments"');
+    expect(html).toContain("&lt;img");
+    expect(html).not.toContain("<img src=x");
+  });
+
+  it("shows section threads read-only with their anchor, and marks orphans", () => {
+    const html = page({
+      comments: [
+        {
+          id: "c1",
+          body: "Headline is too long",
+          authorKind: "member",
+          createdAt: "2026-12-01T10:00:00.000Z",
+          resolvedAt: null,
+          elementPath: "Header › Heading",
+          orphaned: false,
+        },
+        {
+          id: "c2",
+          body: "Old section",
+          authorKind: "reviewer",
+          createdAt: "2026-12-01T11:00:00.000Z",
+          resolvedAt: null,
+          elementPath: null,
+          orphaned: true,
+        },
+      ],
+    });
+    // The reviewer sees what they are approving against, and cannot resolve it.
+    expect(html).toContain("Header › Heading");
+    expect(html).toContain("Section no longer in this version");
+    expect(html).toContain("orphaned");
+    expect(html).not.toContain("Resolve");
+  });
+
+  it("hides the form when the deployment has no comment store", () => {
+    const html = page({ commentsEnabled: false });
+    expect(html).toContain("Commenting is not available on this deployment.");
+    expect(html).not.toContain("Post comment");
+  });
+
+  it("marks a resolved note so the reader knows the thread is closed", () => {
+    const html = page({
+      comments: [
+        {
+          id: "c1",
+          body: "Done",
+          authorKind: "member",
+          createdAt: "2026-12-01T10:00:00.000Z",
+          resolvedAt: "2026-12-02T10:00:00.000Z",
+          elementPath: null,
+          orphaned: false,
+        },
+      ],
+    });
+    expect(html).toContain('class="resolved"');
+    expect(html).toContain("resolved");
+    expect(html).toContain("Agency");
   });
 
   it("renders an error page with the status in it", () => {

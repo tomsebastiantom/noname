@@ -8,7 +8,9 @@ import {
   shareStatusSummary,
 } from "../../preview/preview-context";
 import { usePreviewContext } from "../../preview/use-preview-context";
+import { usePreviewReview } from "../../preview/use-preview-review";
 import type { EditorShellLabels } from "../../schemas/components";
+import { PreviewReviewPanel } from "../comments/PreviewReviewPanel";
 
 /**
  * The canvas toolbar: device widths **and** the preview view context.
@@ -66,16 +68,34 @@ function Select({
   );
 }
 
-export function EditorCanvasPreviewBar({ labels }: Readonly<{ labels: EditorShellLabels }>) {
+export function EditorCanvasPreviewBar({
+  labels,
+  pageKey,
+  selectedElementId,
+}: Readonly<{
+  labels: EditorShellLabels;
+  /** The layout template being edited: the thread is per page. Passed in, so the bar does not subscribe to
+   * the whole editor session just to read two fields. */
+  pageKey: string;
+  selectedElementId: string | null;
+}>) {
   const { layout, setLayout } = useEditorPrefs();
   const preview = usePreviewContext();
+  const review = usePreviewReview({
+    snapshotId: preview.axes.snapshotId,
+    pageKey,
+    locale: preview.axes.locale,
+  });
 
   const localeChoices = localeOptions(preview.locales, preview.defaultLocale);
   const audienceChoices = audienceOptions(preview.audienceKeys);
   const changesetChoices = changesetOptions(preview.snapshots);
 
-  return (
+  // A sibling array, not a wrapper element: wrapping the toolbar would reindent every line of a component
+  // this lane only needed to extend by one line.
+  return [
     <div
+      key="preview-bar"
       className="shrink-0 border-b border-border bg-muted/30 px-3 py-1.5"
       role="toolbar"
       aria-label={labels.previewBarAriaLabel}
@@ -219,6 +239,22 @@ export function EditorCanvasPreviewBar({ labels }: Readonly<{ labels: EditorShel
           {preview.notice}
         </p>
       ) : null}
-    </div>
-  );
+    </div>,
+    <PreviewReviewPanel
+      key="review-panel"
+      snapshotId={preview.axes.snapshotId}
+      pageKey={pageKey}
+      locale={preview.axes.locale}
+      selectedElementId={selectedElementId}
+      comments={review.comments}
+      trace={review.trace}
+      loading={review.loading}
+      busy={review.busy}
+      error={review.error}
+      notice={review.notice}
+      onAdd={(body, anchor) => void review.addComment(body, anchor)}
+      onResolve={(comment, resolved) => void review.resolve(comment, resolved)}
+      onRefresh={() => void review.refresh()}
+    />,
+  ];
 }
