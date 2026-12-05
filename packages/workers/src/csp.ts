@@ -14,6 +14,11 @@
 export interface CspOptions {
   /** The identity provider's origin, from `ZITADEL_ISSUER`. */
   issuer?: string | null;
+  /**
+   * Origins allowed to frame this document. Absent means `'none'`; the form page passes its own site origin so a
+   * tenant can embed its published form, while the admin shell stays unframeable.
+   */
+  frameAncestors?: readonly string[];
 }
 
 function originOf(url: string | null | undefined): string | null {
@@ -42,7 +47,7 @@ export function storefrontCsp(options: CspOptions = {}): string {
     `connect-src ${connect}`,
     // Checkout is a redirect, not a frame; anything embedded must be none of ours.
     "frame-src 'none'",
-    "frame-ancestors 'none'",
+    `frame-ancestors ${options.frameAncestors?.length ? options.frameAncestors.join(" ") : "'none'"}`,
     "object-src 'none'",
     "base-uri 'self'",
     // Sign-in posts the form to the identity provider.

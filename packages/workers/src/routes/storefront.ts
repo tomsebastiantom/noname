@@ -99,7 +99,7 @@ async function fetchStorefrontSchema(
   }
 }
 
-async function serveIndexHtml(env: Env): Promise<Response | null> {
+async function serveIndexHtml(env: Env, pathname: string): Promise<Response | null> {
   const object = await env.R2.get(INDEX_HTML_KEY);
   if (!object) return null;
 
@@ -107,8 +107,15 @@ async function serveIndexHtml(env: Env): Promise<Response | null> {
   object.writeHttpMetadata(headers);
   headers.set("Content-Type", "text/html; charset=utf-8");
   headers.set("Cache-Control", "public, max-age=60");
-  // CLI-03: the shell carries a policy, so a stored script has to get past it rather than relying on the template's care.
-  headers.set("Content-Security-Policy", storefrontCsp({ issuer: env.ZITADEL_ISSUER }));
+  // A published form page may be embedded on the tenant's own site; everything else (admin, login) stays unframeable.
+  const isFormPage = pathname === "/f" || pathname.startsWith("/f/");
+  headers.set(
+    "Content-Security-Policy",
+    storefrontCsp({
+      issuer: env.ZITADEL_ISSUER,
+      ...(isFormPage ? { frameAncestors: ["'self'"] } : {}),
+    }),
+  );
 
   return new Response(object.body, { headers });
 }
@@ -174,7 +181,7 @@ export function createStorefrontRoutes() {
       }
     }
 
-    const shell = await serveIndexHtml(c.env);
+    const shell = await serveIndexHtml(c.env, pathname);
     if (!shell) {
       return c.text(
         "Storefront bundle not deployed. Run: pnpm deploy:client-r2 (see docs/2026-08-06/STOREFRONT-PROD-I1-I2-RUNBOOK.md)",

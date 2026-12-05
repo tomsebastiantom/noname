@@ -16,6 +16,11 @@ describe("storefront CSP", () => {
     expect(csp).toContain("base-uri 'self'");
   });
 
+  it("allows only the form page's own origin to frame it, and nothing by default", () => {
+    expect(storefrontCsp()).toContain("frame-ancestors 'none'");
+    expect(storefrontCsp({ frameAncestors: ["'self'"] })).toContain("frame-ancestors 'self'");
+  });
+
   it("allows the identity issuer to be contacted, or sign-in breaks", () => {
     const csp = storefrontCsp({ issuer: "http://localhost:8080" });
 
