@@ -39,10 +39,11 @@
   policy, make the fact idempotent. Record the workflow seam as a fifth wiring point and pin the bare-list 403
   with a test. Plus the cheap P2s (one instant parser, ±14:00 bound, adapter table assertion, audience predicate
   test, ledger corrections).
-- **L1 second fix round** (spec/DDD): `sum` of no computable operand must be `null`, not 0; render must serve
-  the frozen revision (publish→edit→render drift); `nextStep` must honour `requiredIf`; builder stays in
-  `FormsAdmin` but labels move to props and the deviation is recorded. Plus P2s (meta.logic validation, aggregate
-  null policy, grammar parity, export snapshot fallback, L7 bands).
+- **L1 second fix round** (spec/DDD + standards): `sum` of no computable operand must be `null`; render must serve
+  the frozen revision (publish→edit→render drift); `nextStep` honours `requiredIf`; `drop` policy re-derives
+  computed/ending from the visible answers; multi-step submit navigates to the first error page; the builder's
+  default-ending promotion cannot create an invalid draft; labels move to props and the deviation is recorded.
+  Plus P2s (meta.logic validation, prototype keys, currency, localization, grammar parity, redirect target).
 - **L3 second fix round**: fail-on-skipped must block, vacuous `pass` rejected, read-back re-derives reason +
   skips, precondition reason kept, plus the standards addendum (bodyless activate/prune, digest, tests).
 - **D-001c built** `317617f9`: `verticalRoleKeysFromJwt`, `EdgeContext.verticalRoles`, assertion union, workers
