@@ -71,7 +71,7 @@ Size is the RFC's own estimate, not a fresh one.
 
 | ID | Document | State | Evidence at `e1dc1d11` | What is actually left | Size |
 |---|---|---|---|---|---|
-| A1 | RFC-COMMS-005 (P3) | **BUILT** | `send` through the real gate with the skip reason in run facts, `await` from a delivery callback (enqueue path), `resolve`/`switch`, seeded `welcome-series`; merged `33790002`/`756bf57b` | the coordinator's live flow walk (seed command) | done |
+| A1 | RFC-COMMS-005 (P3) | **BUILT (live)** | send through the real gate with the skip reason in run facts, await from the delivery-callback enqueue, resolve/switch, seeded welcome-series; live: run parked at the 2-day wait (next_step_at +2d), resume took the default branch, exactly one branch send (deliveryId), no-recipient and no-userId refusals name the missing input | — | done |
 | A2 | WORKFLOW-BUILD-SEQUENCE P4 | **not started** | `grep -r "api/workflows" packages/client` = 0; no workflow admin surface | step-list builder (spec-driven), inline validation, audience picker, template preview, run history + "why skipped" | ~2 wk |
 | A3 | P5 API + SDK | **not started** | no generated client, no scoped workflow token | typed client generated from the manifest, scoped token, projections | 1–2 wk |
 | A4 | RFC-WORKFLOW-004 §7 follow-ups | **PARTIAL** | `wait` inside `foreach` complete (per-item cursor, resume after the wait, fingerprint, bounds); the parking sub-workflow is recorded with design + precedent, not built | `subworkflow-park` as its own workstream | 2–3 d (remaining) |

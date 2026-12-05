@@ -34,6 +34,10 @@
 
 ## In flight
 
+- **Live workflow walk (A1) — done:** created and published `welcome-series` via the API; started a run with
+  `{to, userId}` → **parked at `member`** (`next_step_at` +2 days) with the `hello` delivery id; resume → **done**,
+  `repeatBuyer.member=false` → the `newcomer` branch, exactly one branch send. A run without `to`/`userId` fails with
+  a message naming the missing input (guard, not a defect).
 - **L7 `workflow-builder`** (`lane/L7`): A2 — workflow list/detail, step-list builder over the server grammar,
   audience picker, template preview, run history + "why skipped". Registry wiring is a handoff.
 - **L8 `agent-drafts`** (`lane/L8`): F1 drafts (table, diff/review/apply, 8-agent vocabulary) + F2 kill switches
