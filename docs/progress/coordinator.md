@@ -47,10 +47,11 @@
   refused, read-back re-derives reason/counts/blockedBy and enforces skips↔gates, plan reasons kept, bodyless
   activate/prune restored, agent preview allowed / record human-only, failing-check union, digest includes checks.
   **Final merge-readiness review running.** §5 rule 3 (`mustVerify`) is a recorded gap owned by L15.
-- **D-001c built** `317617f9`: `verticalRoleKeysFromJwt`, `EdgeContext.verticalRoles`, assertion union, workers
-  registers the declaration at module load; 14 files. Review: **no code P0/P1**; second round for the acceptance
-  command, the triplicated declaration list, the untested `app.ts` wiring, the production fallback fence, and the
-  evidence corrections. New triage rows D-004 (service roles) and D-005 (per-grant org).
+- **D-001c round 2 done** `9c361272`: one `ALL_VERTICAL_MANIFESTS` used by edge/origin/eval, `app.ts` wiring
+  tested through `./app` (mutation-verified), production fallback removed, acceptance command corrected with
+  preconditions + negative control, parent evidence split by failure mode. **Final merge-readiness review
+  running.** New triage: D-004 service roles (P2); **D-005 per-grant org is P1** (pre-existing, not widened) —
+  target before a production deploy that enables a vertical, not this merge.
 
 ## Next
 
