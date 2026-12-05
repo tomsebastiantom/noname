@@ -91,8 +91,8 @@ Size is the RFC's own estimate, not a fresh one.
 
 | ID | Document | State | Evidence | What is actually left | Size |
 |---|---|---|---|---|---|
-| C1 | RFC-REPORTS-001 datasets | **PARTIAL — 1 of 4** | `reports/datasets.ts` registers only `forms.submissions` | `commerce.orders`, `audiences.members`, `comms.deliveries` | 3–5 d |
-| C2 | REPORTS §8 rules | **open** | no run-time permission check; no gate-skip expiry shortening | both rules + tests | 1–2 d |
+| C1 | RFC-REPORTS-001 datasets | **BUILT** | four datasets registered; the three read ports + the §10 audit sink wired in composition (`28299a1a`); live `POST /api/reports/exports` for `commerce.orders` → 201 and a download link | — | done |
+| C2 | REPORTS §8 rules | **PARTIAL** | run-time permission check live (kernel ∪ vertical, fail-closed); gate-skip expiry seam implemented and unit-tested but inert until workflows pass `workflowRunId` and call it | the workflow `workflowRunId`, the expiry call site, and L4 recording the run's vertical permissions | 1–2 d |
 | C3 | R2 live proof | **OPS** | adapter + "production without R2 fails at boot" guard are tested; no bucket credentials here | one export against a real bucket at deploy | deploy |
 
 ### D — Preview, review and collab

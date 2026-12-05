@@ -1,9 +1,9 @@
 # Coordinator — progress
 
-**State:** wave-1-merging (D-001c + L3 merged; L2 next, L1 fixing P0)
-**Branch / SHA:** `main` @ `e29183b0`; L1 `c5b4ec33`, L2 `dcc57638`, L3 merged
-**Coordinator:** generation 1, round 12
-**Updated:** 2026-12-05T01:52:00-05:00
+**State:** wave-1-merging (D-001c + L3 + L2 merged; L1 final review)
+**Branch / SHA:** `main` @ `28299a1a`; L1 `0c786d88` (rebase, final review)
+**Coordinator:** generation 1, round 13
+**Updated:** 2026-12-05T02:10:00-05:00
 
 ## Done
 
@@ -47,6 +47,12 @@
   `readJsonBody` added a bare catch, so the silent-catch ratchet went 0 → 1 (`release=1`); same helper swallows
   `c.req.text()` failures. Fix + run the whole suite (a scoped run cannot see a ratchet). Merge blocked until
   green.
+- **L2 merged** (`28299a1a`): four datasets, split authority (kernel ∪ vertical, fail-closed), UTC timestamps,
+  `expired` lifecycle + audit fact, fail-closed stored bounds, per-export withdrawal, one cap ceiling. Integrator
+  wiring: the three read ports and the §10 audit sink are now in composition, so **C1 is BUILT** — live
+  `POST /api/reports/exports` for `commerce.orders` → **201**, link → 200. Regression **6/6**. C2 stays PARTIAL
+  (workflow `workflowRunId`, expiry call site, L4's run vertical permissions). D-007: bootstrap ratchet 753→765,
+  extraction owed (`composition/reports.ts`).
 - **L3 merged** (`e29183b0`): change detection, skip keys, fail-fidelity, vacuous-pass rejection, read-back
   invariants, agent preview policy; 161 scoped tests. Integrator wiring: gate DTOs exported from contracts, and the
   **release HTTP surface mounted** (D-006 — it had never been mounted, so every release route was 404). Regression
