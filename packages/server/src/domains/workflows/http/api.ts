@@ -1,4 +1,5 @@
 import { PERMISSIONS, type PermissionName } from "@noname/auth";
+import { WORKFLOW_RUN_STATUSES } from "@noname/contracts/workflows";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
@@ -141,6 +142,26 @@ export function createWorkflowsRoutes(service?: WorkflowService) {
       c,
       await service.startRun(actor.orgId, actor.userId, parsed.data, actor.permissions),
     );
+  });
+
+  routes.get("/runs", async (c) => {
+    if (!service) return unavailable(c);
+    const denied = await requireReader(c);
+    if (denied) return denied;
+    const orgId = getOrgId(c);
+    if (!orgId) return c.json({ error: "org id required" }, 400);
+    const parsed = z
+      .strictObject({
+        name: z.string().min(1).max(64).optional(),
+        status: z.enum(WORKFLOW_RUN_STATUSES).optional(),
+        limit: z.coerce.number().int().min(1).max(200).default(50),
+        offset: z.coerce.number().int().min(0).default(0),
+      })
+      .safeParse(c.req.query());
+    if (!parsed.success) {
+      return c.json({ error: "Invalid run query", details: parsed.error.flatten() }, 400);
+    }
+    return ok(c, await service.listRuns(orgId, parsed.data));
   });
 
   routes.get("/runs/:id", async (c) => {

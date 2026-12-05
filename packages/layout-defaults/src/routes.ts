@@ -27,6 +27,7 @@ export type AdminRouteId =
   | "traces"
   | "agents"
   | "domain"
+  | "workflows"
   | "platform";
 
 /** Storefront account page ids — personal user settings, not org admin. */

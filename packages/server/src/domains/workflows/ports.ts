@@ -116,6 +116,23 @@ export interface CreateRunInput {
   actorPermissions?: readonly PermissionName[];
 }
 
+export interface WorkflowRunSummary {
+  id: string;
+  orgId: string;
+  definitionId: string;
+  name: string;
+  version: number;
+  driver: WorkflowDriver;
+  status: WorkflowRunStatus;
+  currentStep: string | null;
+  nextStepAt: Date | null;
+  attempt: number;
+  stepCount: number;
+  startedAt: Date;
+  finishedAt: Date | null;
+  error: string | null;
+}
+
 export interface WorkflowRunStore {
   nextVersion(orgId: string, name: string): Promise<number>;
   createDefinition(input: CreateDefinitionInput): Promise<WorkflowDefinitionRow>;
@@ -132,6 +149,11 @@ export interface WorkflowRunStore {
     parentStepId: string,
   ): Promise<WorkflowRunRow | null>;
   getRun(orgId: string, id: string): Promise<WorkflowRunRow | null>;
+  /** Operator run list: a summary projection, newest first; `total` is the unpaged count. */
+  listRuns(
+    orgId: string,
+    filter: { name?: string; status?: WorkflowRunStatus; limit: number; offset: number },
+  ): Promise<{ runs: WorkflowRunSummary[]; total: number }>;
   saveRun(run: WorkflowRunRow): Promise<void>;
   listDueRuns(now: Date, limit: number): Promise<WorkflowRunRow[]>;
   /**

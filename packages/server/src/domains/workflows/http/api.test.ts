@@ -147,6 +147,7 @@ describe("workflow definitions and runs (P1)", () => {
     createDraft: vi.fn(async () => ({ ok: true, value: { id: "def-1", status: "draft" } })),
     publish: vi.fn(async () => ({ ok: true, value: { id: "def-1", status: "published" } })),
     listDefinitions: vi.fn(async () => []),
+    listRuns: vi.fn(async () => ({ runs: [], total: 0 })),
     startRun: vi.fn(async () => ({
       ok: true,
       value: { run: { id: "run-1", status: "done" }, events: [] },
@@ -184,6 +185,19 @@ describe("workflow definitions and runs (P1)", () => {
 
     expect(response.status).toBe(200);
     expect(service.createDraft).toHaveBeenCalledWith("org-1", "admin-1", validDocument);
+  });
+
+  it("lists runs with filters and rejects an out-of-range limit", async () => {
+    const list = await app(service).request("/api/workflows/runs?name=order-thanks&limit=10");
+    expect(list.status).toBe(200);
+    expect(service.listRuns).toHaveBeenCalledWith("org-1", {
+      name: "order-thanks",
+      limit: 10,
+      offset: 0,
+    });
+
+    const bad = await app(service).request("/api/workflows/runs?limit=500");
+    expect(bad.status).toBe(400);
   });
 
   it("starts a run and reads it back", async () => {

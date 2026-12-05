@@ -8,6 +8,8 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import type { WorkflowDriver } from "./document";
+import type { WorkflowRunStatus } from "./ports";
 
 /**
  * WORKFLOW P1 — the run record (RFC-WORKFLOW-002 §2).
@@ -49,9 +51,9 @@ export const workflowRuns = pgTable(
     name: text("name").notNull(),
     version: integer("version").notNull(),
     /** inline | durable */
-    driver: text("driver").notNull(),
+    driver: text("driver").$type<WorkflowDriver>().notNull(),
     /** pending | running | waiting | done | failed | cancelled */
-    status: text("status").notNull().default("pending"),
+    status: text("status").$type<WorkflowRunStatus>().notNull().default("pending"),
     currentStep: text("current_step"),
     facts: jsonb("facts").notNull().default({}),
     input: jsonb("input").notNull().default({}),

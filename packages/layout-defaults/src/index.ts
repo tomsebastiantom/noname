@@ -43,6 +43,7 @@ import {
   adminSiteDomainSpec,
   adminTracesSpec,
   adminUsersSpec,
+  adminWorkflowsSpec,
   formPageSpec,
   homeDefaultSpec,
   loginSpec,
@@ -196,6 +197,15 @@ export const LAYOUT_CATALOGUE: readonly LayoutDefault[] = [
     shellRef,
     surfaces: ["tenant"],
     paths: [{ path: "/admin/settings/domain", requiresAuth: true, adminRouteId: "domain" }],
+  },
+  {
+    key: "admin_workflows",
+    owner: "product",
+    spec: adminWorkflowsSpec,
+    renderAs: "panel",
+    shellRef,
+    surfaces: ["tenant"],
+    paths: [{ path: "/admin/workflows", requiresAuth: true, adminRouteId: "workflows" }],
   },
   {
     key: "admin_audiences",

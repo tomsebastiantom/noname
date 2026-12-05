@@ -10,7 +10,9 @@ import type {
   WorkflowRunEventRow,
   WorkflowRunnerPorts,
   WorkflowRunRow,
+  WorkflowRunStatus,
   WorkflowRunStore,
+  WorkflowRunSummary,
 } from "./ports";
 import { advance, publicRunFacts } from "./runner";
 
@@ -53,6 +55,11 @@ export interface WorkflowService {
     definitionId: string,
   ): Promise<WorkflowOperation<WorkflowDefinitionRow>>;
   listDefinitions(orgId: string): Promise<WorkflowDefinitionRow[]>;
+  /** Operator run list (the A2 history half): a summary projection, newest first. */
+  listRuns(
+    orgId: string,
+    filter: { name?: string; status?: WorkflowRunStatus; limit: number; offset: number },
+  ): Promise<{ runs: WorkflowRunSummary[]; total: number }>;
   startRun(
     orgId: string,
     actorId: string,
@@ -341,6 +348,10 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
 
     listDefinitions(orgId) {
       return deps.store.listDefinitions(orgId);
+    },
+
+    listRuns(orgId, filter) {
+      return deps.store.listRuns(orgId, filter);
     },
 
     async startRun(orgId, _actorId, input, actorPermissions) {

@@ -138,6 +138,40 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
       return toRun(row);
     },
 
+    async listRuns(orgId, filter) {
+      const where = and(
+        eq(workflowRuns.orgId, orgId),
+        filter.name ? eq(workflowRuns.name, filter.name) : undefined,
+        filter.status ? eq(workflowRuns.status, filter.status) : undefined,
+      );
+      const [rows, [counted]] = await Promise.all([
+        db
+          .select({
+            id: workflowRuns.id,
+            orgId: workflowRuns.orgId,
+            definitionId: workflowRuns.definitionId,
+            name: workflowRuns.name,
+            version: workflowRuns.version,
+            driver: workflowRuns.driver,
+            status: workflowRuns.status,
+            currentStep: workflowRuns.currentStep,
+            nextStepAt: workflowRuns.nextStepAt,
+            attempt: workflowRuns.attempt,
+            stepCount: workflowRuns.stepCount,
+            startedAt: workflowRuns.startedAt,
+            finishedAt: workflowRuns.finishedAt,
+            error: workflowRuns.error,
+          })
+          .from(workflowRuns)
+          .where(where)
+          .orderBy(desc(workflowRuns.startedAt), desc(workflowRuns.id))
+          .limit(filter.limit)
+          .offset(filter.offset),
+        db.select({ count: sql<number>`count(*)::int` }).from(workflowRuns).where(where),
+      ]);
+      return { runs: rows, total: counted?.count ?? 0 };
+    },
+
     async getRun(orgId, id) {
       const [row] = await db
         .select()

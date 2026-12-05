@@ -745,6 +745,13 @@ export const adminComponentSchemas = {
     description:
       "Platform operator console: tenant inventory, provisioning, invite and verdict acknowledgement",
   },
+  WorkflowsAdmin: {
+    props: z.object({
+      title: z.string().optional(),
+      description: z.string().nullable().optional(),
+    }),
+    description: "Workflow definitions, a step-list builder, and run history with why-skipped",
+  },
   SiteDomainForm: {
     props: z.object({
       title: z.string().optional(),

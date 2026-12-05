@@ -98,6 +98,36 @@ export function createMemoryWorkflowStore(): WorkflowRunStore {
       return row;
     },
 
+    async listRuns(orgId, filter) {
+      const matching = runs
+        .filter(
+          (entry) =>
+            entry.orgId === orgId &&
+            (!filter.name || entry.name === filter.name) &&
+            (!filter.status || entry.status === filter.status),
+        )
+        .sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime() || b.id.localeCompare(a.id));
+      return {
+        runs: matching.slice(filter.offset, filter.offset + filter.limit).map((entry) => ({
+          id: entry.id,
+          orgId: entry.orgId,
+          definitionId: entry.definitionId,
+          name: entry.name,
+          version: entry.version,
+          driver: entry.driver,
+          status: entry.status,
+          currentStep: entry.currentStep,
+          nextStepAt: entry.nextStepAt,
+          attempt: entry.attempt,
+          stepCount: entry.stepCount,
+          startedAt: entry.startedAt,
+          finishedAt: entry.finishedAt,
+          error: entry.error,
+        })),
+        total: matching.length,
+      };
+    },
+
     async getRun(orgId, id) {
       return runs.find((entry) => entry.orgId === orgId && entry.id === id) ?? null;
     },

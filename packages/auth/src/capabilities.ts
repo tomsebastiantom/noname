@@ -117,6 +117,7 @@ export const COMPONENT_PERMISSIONS: Record<string, PermissionRule> = {
   // the route (the panel is visible to drafters so they can prepare, and the publish call is rejected without it).
   FormsAdmin: { all: [PERMISSIONS.CONTENT_DRAFT_WRITE] },
   SiteDomainForm: { all: [PERMISSIONS.TENANT_MANAGE] },
+  WorkflowsAdmin: { any: [PERMISSIONS.MACHINES_DEFINE, PERMISSIONS.MACHINES_READ] },
 
   // platform console
   PlatformTenantsAdmin: READ_PLATFORM,
@@ -142,6 +143,7 @@ export const ADMIN_ROUTE_PERMISSIONS: Record<string, PermissionRule> = {
   agents: { any: [PERMISSIONS.CONTENT_DRAFT_WRITE, PERMISSIONS.AGENT_MANAGE] },
   audiences: { all: [PERMISSIONS.TENANT_MANAGE] },
   domain: { all: [PERMISSIONS.TENANT_MANAGE] },
+  workflows: { all: [PERMISSIONS.MACHINES_READ, PERMISSIONS.TENANT_MANAGE] },
   analytics: { all: [PERMISSIONS.ANALYTICS_VIEW] },
   flags: { all: [PERMISSIONS.FLAGS_WRITE] },
   replay: { all: [PERMISSIONS.SESSION_REPLAY] },

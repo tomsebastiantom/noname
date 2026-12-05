@@ -713,6 +713,18 @@ export const adminSiteDomainSpec = adminPanelSpec(["siteDomain"], {
   },
 });
 
+export const adminWorkflowsSpec = adminPanelSpec(["workflowsAdmin"], {
+  workflowsAdmin: {
+    type: "WorkflowsAdmin",
+    props: panelProps(
+      {},
+      "Workflows",
+      "Author automation as steps, publish it, and read what each run recorded — including why a send was skipped.",
+      {},
+    ),
+  },
+});
+
 /**
  * Public form page — the canonical `/f/<slug>` URL. A standalone surface (no admin shell): the operator shares this
  * link, embeds it, or points a QR at it, and `FormBlock` resolves the form from the last path segment.
