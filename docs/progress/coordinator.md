@@ -48,7 +48,10 @@
   `POST/GET /api/releases/:id/differential` (E1 skip keys; executor only for unskipped gates; posted envelope suppresses
   execution), evidence in the existing gate row (no second store; read-back re-derives), and a promotion gate wired
   before the approval write on pointer/channel/server-selector (newer pass clears, newer block refuses, unverified never
-  launders). No wiring required. **Standards + Spec/DDD review running.**
+  launders). No wiring required. **Spec/DDD found 4 P1s:** the 20-row promotion window can evict a block (laundering),
+  `unverified`/`missing` promotions are allowed with no acknowledgement and must-verify gates are not enforced, `expected`
+  samples pass without allowlist evidence, and executor output is never validated (writer can persist evidence the reader
+  refuses). **Fix round in flight.** (Lane-name collision with LANE-PLAN is mine to reconcile.)
 - **L11 returned** (`d26337ff`, 128 tests, migration 0054): per-section comments as a durable aggregate with derived
   carry-forward/orphaning, reviewer token writes (author derived, no resolve), resolve/reopen under `content:draft_write`;
   a derived decision trace (governing verdict, approve-vs-current fingerprint using the promote guard's own
