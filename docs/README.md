@@ -9,8 +9,9 @@ only changes when a month starts or the orientation below changes.
 > **Evidence index:** [RESEARCH-INDEX.md](RESEARCH-INDEX.md) — all 24 research tracks grouped by question (buyers, competitors, funding, platforms, synthesis), with the seven things that are still unverified.
 
 - [WHAT-ARE-WE](2026-11-23/WHAT-ARE-WE.md) — what the product is, on one page, so it stops moving.
-- [BUILD-STATUS](2026-11-26/BUILD-STATUS.md) — **what is built vs only written**, with a code anchor per RFC; the register to check before planning or building.
-- [Repository audit](2026-11-26/code-audit/README.md) — **every package reviewed for architecture, code smells, DDD and scale** (190 findings → 12 root causes, 37 S1, no code changed); start with its [executive summary](2026-11-26/code-audit/00-EXECUTIVE-SUMMARY.md), then the [plan](2026-11-26/code-audit/06-REMEDIATION-PLAN.md).
+- [RFC backlog - current](2026-12-04/RFC-BACKLOG-VERIFIED.md) - **what is actually left**, code-anchored: 28 code workstreams in 8 clubs, plus gated and owner-only items.
+- [Lane plan](2026-12-04/LANE-PLAN.md) - the sequencing: 18 lanes, 6 waves, hot-file ownership, review/live/merge protocol.
+- [Audits are CLOSED](AUDITS-CLOSED.md) - the code-quality audit programme finished (187 FIXED / 1 PARTIAL / 2 SKIPPED / 0 OPEN). Do not work from it.
 - [DECISIONS-AND-SCOPE](2026-11-21/DECISIONS-AND-SCOPE.md) — the standing decisions and their triggers.
 - [PLATFORM-PLAY](2026-11-21/PLATFORM-PLAY.md) — what we sell, to whom, at what price.
 - [RFC-WORKFLOW-001](2026-11-25/RFC-WORKFLOW-001-EXECUTION-MODEL.md) — the execution model for long-running processes.
@@ -21,7 +22,7 @@ only changes when a month starts or the orientation below changes.
 
 | Month | Entries | Index |
 |---|---|---|
-| 2026-12 | 1 | [README-2026-12.md](README-2026-12.md) |
+| 2026-12 | 4 | [README-2026-12.md](README-2026-12.md) |
 | 2026-11 | 80 | [README-2026-11.md](README-2026-11.md) |
 | 2026-10 | 15 | [README-2026-10.md](README-2026-10.md) |
 | 2026-09 | 8 | [README-2026-09.md](README-2026-09.md) |
@@ -74,19 +75,21 @@ Selections kept together because they read as a set. They are not duplicated in 
 
 ---
 
-> **Important**: Older roadmap and status documents are historical. The 2026-09-14 code-audited roadmap is now authoritative for current implementation status and next work.
+> **Important**: Older roadmap and status documents are historical. Code-quality audits are CLOSED as of
+> 2026-12-04 - see [AUDITS-CLOSED.md](AUDITS-CLOSED.md). Current work:
+> [RFC-BACKLOG-VERIFIED](2026-12-04/RFC-BACKLOG-VERIFIED.md); current built state: the tree.
 >
 > Dated 2026-05 through 2026-08 design notes are historical snapshots, not active API contracts. For current audience, experience, flag, and analytics behavior, use the 2026-09-26 implementation plan and the current code.
 
 ## Convention
 
-- **Before building from a document, read its status header — not its title.** A header is a claim; the register
-  is the check. [`2026-11-26/BUILD-STATUS.md`](2026-11-26/BUILD-STATUS.md) says which RFCs are built, partial or
-  spec-only, with a code anchor per row. If a document has no row there, verify its claims yourself and add one.
+- **Before building from a document, read its status header - not its title.** A header is a claim; the check
+  is [RFC-BACKLOG-VERIFIED](2026-12-04/RFC-BACKLOG-VERIFIED.md) and, for "is it built?", the tree. Closed
+  audits carry a `CLOSED AUDIT` banner and are historical only.
 - A **superseded** document gets a two-line banner at its top naming the replacement, and stays in place. Example:
   [`2026-07-30/ADMIN-PREVIEW-AND-FLAGS-SCOPE.md`](2026-07-30/ADMIN-PREVIEW-AND-FLAGS-SCOPE.md), whose `segments`
   primitive no longer exists.
-- When code ships, change the RFC's status header **and** its `BUILD-STATUS` row in the same commit.
+- When code ships, change the RFC's status header **and** its current-backlog row in the same commit.
 - A new document gets **one bullet** in the current month's index, at the top.
 - A new month starts a new README-YYYY-MM.md and one row in the table above.
 - The root file changes only when a month starts or the orientation list changes.
