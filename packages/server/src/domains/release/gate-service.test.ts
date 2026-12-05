@@ -908,10 +908,11 @@ describe("release differential run", () => {
   });
 
   it("refuses stored evidence that compares another release", async () => {
+    const skipKey = `${"a".repeat(64)}@rel-2@c1`;
     const data = {
       mode: "differential",
       decision: "unverified",
-      reason: "unverified_gates",
+      reason: "skipped_gates",
       releaseId: "rel-2",
       checksVersion: "c1",
       controlReleaseId: "rel-1",
@@ -925,10 +926,20 @@ describe("release differential run", () => {
           counts: { identical: 1, expected: 0, regression: 0, unverifiable: 0 },
         },
       },
-      counts: { verified: 1, unverified: 0, failed: 0, skipped: 0, notRequired: 0 },
+      counts: { verified: 1, unverified: 1, failed: 0, skipped: 1, notRequired: 0 },
       blockedBy: [],
-      gates: [gateRow("differential", "pass", { change: "changed" })],
-      skips: [],
+      gates: [
+        gateRow("differential", "pass", { change: "changed" }),
+        gateRow("environment", "skipped", { skipKey }),
+      ],
+      skips: [
+        {
+          gateKey: "environment",
+          skipKey,
+          reason: "unchanged_since_control",
+          basisReleaseId: "rel-1",
+        },
+      ],
       actor: "operator-1",
     };
     const gate = createReleaseGateService(fakeEvidence([storedRecord(data)]).service);
