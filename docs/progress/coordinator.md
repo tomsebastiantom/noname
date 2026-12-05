@@ -50,7 +50,10 @@
   diff, Apply (definition via `POST /api/forms`, patch via `PUT`), canonical digest parity with the server's
   `formPatchBaseHash`, stale hidden/re-checked, mock banner with no Apply, 503 degrades to 3 templates, named codes
   printed. Handoffs: server-side `baseHash` on update (client-only stale binding today), action names in the catalogue,
-  tenant templates. **Standards + Spec/DDD review running.**
+  tenant templates. **Standards + Spec/DDD review running.** **Spec found 4 P1s:** regenerate-mode templates create a
+  second form; the stale binding is client-only and the PUT reverts a concurrent save (settings included); A4 ships 3
+  seeds vs the RFC's 8–12; entering the AI view from the list shows a false "form no longer available". **Round 2 in
+  flight; B4 stays PARTIAL until server-side `baseHash` (Handoff A).**
 - **L17 `forms-ops-residual`** (`lane/L17`): the B3 residual — submissions search/date filter, bounded bulk actions,
   retention/quota panel, §5.3 closed page (archived vs draft), and the `embed.js` global trigger.
 - **L13 merged** (`bfc04791` + edge `50b871dc`, tag `l13-merged`): `/f?mode=embed|popup` over one published revision, public-origin share/QR URLs, a shipped iframe listener with frame-based success navigation, one-key preset upserts/deletes, `partial` counts/filters, `parseQuery` 400s, a 271-byte v10 QR test. Edge: `serveIndexHtml(env, pathname)` + `frame-ancestors 'self'` for `/f`, `'none'` elsewhere — **live: `/f/contact` allows `'self'`, `/admin` denies**. **B3 PARTIAL** (bulk/retention/search/§5.3/embed.js open). Full server suite 2569 passed; regression 6/6.
