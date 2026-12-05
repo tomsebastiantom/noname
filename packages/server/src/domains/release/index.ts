@@ -1,6 +1,7 @@
 import type { EvidenceService } from "../evidence/ports";
 import { createChannelService } from "./channel-service";
 import { createEnvironmentService } from "./environment-service";
+import { createReleaseGateService, type ReleaseGateService } from "./gate-service";
 import { createReleaseRoutes } from "./http/api";
 import type { ApprovalHook } from "./pointer-service";
 import { createReleasePointerService } from "./pointer-service";
@@ -19,8 +20,42 @@ import type {
 import { createReleaseRetention } from "./retention";
 import { createReleaseService } from "./service";
 
+export {
+  detectGateChanges,
+  type GateChange,
+  type GateChangeReason,
+  type GateChangeStatus,
+  type GatePlan,
+  type GateSkip,
+  gateSkipKey,
+  gateSpecHash,
+  RELEASE_GATES,
+  type ReleaseChangeClass,
+  type ReleaseGateKey,
+  type ReleaseGateSpec,
+  releaseUnitOf,
+} from "./change-detection";
 export { createChannelService } from "./channel-service";
 export { createEnvironmentService } from "./environment-service";
+export {
+  createReleaseGateService,
+  type GateEvaluation,
+  type GateEvaluationInput,
+  type GateEvaluationRow,
+  type GateResultInput,
+  RELEASE_GATE_DECISION_TYPE,
+  type ReleaseGateService,
+} from "./gate-service";
+export {
+  changeOutcomes,
+  deriveReleaseDecision,
+  type GateOutcome,
+  type GateOutcomeStatus,
+  type ReleaseGateCounts,
+  type ReleaseGateDecision,
+  type ReleaseGateVerdict,
+  type ReleaseGateVerdictReason,
+} from "./gate-verdict";
 export type { ApprovalHook } from "./pointer-service";
 export { createReleasePointerService } from "./pointer-service";
 export type {
@@ -100,6 +135,11 @@ export function createReleaseDomain(deps: {
     deps.pointerStore,
     channelStore,
   );
+  /**
+   * Gate decisions need Evidence and nothing else, so the domain builds the service from the dependency it already
+   * receives: no composition-root edit, and no second source of truth for what a skip means.
+   */
+  const gate: ReleaseGateService = createReleaseGateService(deps.evidence);
   return {
     storage,
     service,
@@ -107,7 +147,8 @@ export function createReleaseDomain(deps: {
     environments,
     pointer,
     retention,
-    routes: createReleaseRoutes(service, environments, channels, pointer, retention, {
+    gate,
+    routes: createReleaseRoutes(service, environments, channels, pointer, retention, gate, {
       ...(deps.selectability ? { selectability: deps.selectability } : {}),
       ...(deps.verdict ? { verdict: deps.verdict } : {}),
     }),

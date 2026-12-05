@@ -97,6 +97,78 @@ export const releaseDeployResultDtoSchema = z.object({
 
 export type ReleaseDeployResultDto = z.infer<typeof releaseDeployResultDtoSchema>;
 
+/**
+ * One gate in a release-gate decision (RFC-RELEASE-GATE §3/§5).
+ *
+ * `change` is what change detection found about the release unit; `status` is what happened to the gate. They are
+ * separate because `skipped` is only legal for a gate that is `required` and `unchanged` — the pair is what makes
+ * a skip auditable instead of an absence.
+ */
+export const releaseGateChangeDtoSchema = z
+  .object({
+    gateKey: z.string(),
+    required: z.boolean(),
+    status: z.enum(["pass", "fail", "unverified", "skipped", "not_required"]),
+    change: z.enum(["changed", "unchanged", "unknown"]),
+    /** Why the gate is in this state, e.g. `unchanged_since_control`, `input_changed`, `not_run`. */
+    reason: z.string(),
+    checks: z.array(z.string()),
+    /** `specHash@releaseId@checksVersion` for a skipped gate; null otherwise. */
+    skipKey: z.string().nullable(),
+    /** The release the comparison was made against. */
+    basisReleaseId: z.string().nullable(),
+    failingCheckIds: z.array(z.string()),
+  })
+  .superRefine((gate, ctx) => {
+    // The one shape a skip may not take: a skip without its key is an unattributable claim, which is the silent
+    // skip this contract exists to make unrepresentable.
+    if (gate.status === "skipped" && !gate.skipKey) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["skipKey"],
+        message: "a skipped gate must carry its skip key",
+      });
+    }
+  });
+
+export type ReleaseGateChangeDto = z.infer<typeof releaseGateChangeDtoSchema>;
+
+/**
+ * The release gate decision: one verdict, the counts side by side, and every skip with its key and reason.
+ *
+ * `verified` and `unverified` are reported together on purpose (§3): a skipped gate is unverified, never pass, so a
+ * caller that only reads `decision` must still be able to see how much of the release was actually checked.
+ */
+export const releaseGateDecisionDtoSchema = z.object({
+  releaseId: z.string(),
+  checksVersion: z.string(),
+  controlReleaseId: z.string().nullable(),
+  /** True when this response is a plan: nothing was written to Evidence. */
+  dryRun: z.boolean(),
+  decision: z.enum(["pass", "block", "unverified"]),
+  reason: z.string(),
+  counts: z.object({
+    verified: z.number().int().nonnegative(),
+    unverified: z.number().int().nonnegative(),
+    failed: z.number().int().nonnegative(),
+    skipped: z.number().int().nonnegative(),
+    notRequired: z.number().int().nonnegative(),
+  }),
+  blockedBy: z.array(z.string()),
+  gates: z.array(releaseGateChangeDtoSchema),
+  skips: z.array(
+    z.object({
+      gateKey: z.string(),
+      skipKey: z.string(),
+      reason: z.string(),
+      basisReleaseId: z.string().nullable(),
+    }),
+  ),
+  evidenceId: z.string().nullable(),
+});
+
+export type ReleaseGateDecisionDto = z.infer<typeof releaseGateDecisionDtoSchema>;
+
 /** The platform release API, as descriptors. */
 export const releaseRouteTable = {
   create: { method: "POST", path: "/api/releases", response: releaseDtoSchema },
@@ -110,6 +182,16 @@ export const releaseRouteTable = {
     method: "POST",
     path: "/api/releases/:id/rollout",
     response: releaseDeployResultDtoSchema,
+  },
+  releaseGate: {
+    method: "POST",
+    path: "/api/releases/:id/gate",
+    response: releaseGateDecisionDtoSchema,
+  },
+  releaseGateDecision: {
+    method: "GET",
+    path: "/api/releases/:id/gate",
+    response: releaseGateDecisionDtoSchema,
   },
   pointer: {
     method: "GET",

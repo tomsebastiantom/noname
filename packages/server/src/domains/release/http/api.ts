@@ -6,11 +6,13 @@ import { parseWire } from "../../../kernel/http/parsed-response";
 import { created, ok } from "../../../kernel/http/respond";
 import { getOrgId, getUserId } from "../../../platform/org";
 import { denyUnless, requirePlatformOperator } from "../../auth/http/middleware";
+import type { ReleaseGateService } from "../gate-service";
 import { assertMigrationsPromotable } from "../migration-policy";
 import type {
   ChannelService,
   EnvironmentService,
   ReleaseArtifactKind,
+  ReleaseDTO,
   ReleasePointerService,
   ReleaseRetention,
   ReleaseService,
@@ -49,6 +51,17 @@ const rolloutSchema = z.object({
   dryRun: z.boolean().optional().default(true),
 });
 
+/**
+ * A gate evaluation request. It names a control release; it does **not** carry results or a verdict.
+ *
+ * `pass` is derived from results the server already has (RFC §5 rule 4: "No caller may supply a verdict"), so the
+ * only caller-supplied inputs here are which release to compare against and whether to record the decision.
+ */
+const gateSchema = z.object({
+  controlReleaseId: z.string().min(1).optional(),
+  dryRun: z.boolean().optional().default(false),
+});
+
 const channelActivateSchema = z.object({
   releaseId: z.string().min(1),
 });
@@ -67,6 +80,7 @@ export function createReleaseRoutes(
   channels: ChannelService,
   pointer: ReleasePointerService,
   retention: ReleaseRetention,
+  gate: ReleaseGateService,
   options: {
     selectability?: (orgId: string) => Promise<
       | { selectable: true }
@@ -423,6 +437,66 @@ export function createReleaseRoutes(
     );
   });
 
+  /**
+   * Evaluate the release gate: detect what changed, skip what did not, record why, derive the verdict.
+   *
+   * `dryRun: true` returns the same plan without writing Evidence. A recorded skip is never silent — it appears in
+   * the response and in `platform.release.gate` Evidence with its key, its reason and the release it was compared
+   * against — and a skipped gate can never make the decision `pass`.
+   */
+  routes.post("/:id/gate", async (c) => {
+    const denied = await denyUnless(c, PERMISSIONS.RELEASES_PLATFORM_READ);
+    if (denied) return denied;
+
+    const parsed = gateSchema.safeParse(await c.req.json().catch(() => ({})));
+    if (!parsed.success) {
+      return c.json({ error: "Invalid gate request", details: parsed.error.flatten() }, 400);
+    }
+
+    const platformOrg = process.env.PLATFORM_ORG_ID?.trim();
+    if (!platformOrg) return c.json({ error: "Platform operator is not configured" }, 503);
+
+    const release = await service.getAnyOrg(c.req.param("id"));
+    if (release.orgId !== platformOrg) {
+      return c.json({ error: "A platform release is required for a gate decision" }, 409);
+    }
+
+    // The control is the release this one would replace; an explicit id wins, for a rehearsal against another.
+    const control = parsed.data.controlReleaseId
+      ? await service.getAnyOrg(parsed.data.controlReleaseId)
+      : await resolveControl(environments, service, platformOrg, release);
+
+    const input = { release, control };
+    const evaluation = parsed.data.dryRun
+      ? gate.preview(input)
+      : await gate.record({ ...input, actor: getUserId(c)?.trim() || "system" });
+
+    return ok(c, parseWire(releaseRouteTable.releaseGate.response, evaluation, "release gate"));
+  });
+
+  /** The recorded gate decision for a release, as it was recorded. */
+  routes.get("/:id/gate", async (c) => {
+    const denied = await denyUnless(c, PERMISSIONS.RELEASES_PLATFORM_READ);
+    if (denied) return denied;
+
+    const platformOrg = process.env.PLATFORM_ORG_ID?.trim();
+    if (!platformOrg) return c.json({ error: "Platform operator is not configured" }, 503);
+
+    const release = await service.getAnyOrg(c.req.param("id"));
+    if (release.orgId !== platformOrg) {
+      return c.json({ error: "A platform release is required for a gate decision" }, 409);
+    }
+
+    const evaluation = await gate.latest(release.orgId, release.id);
+    if (!evaluation) {
+      return c.json({ error: "No gate decision recorded for this release" }, 404);
+    }
+    return ok(
+      c,
+      parseWire(releaseRouteTable.releaseGateDecision.response, evaluation, "release gate"),
+    );
+  });
+
   routes.post("/:id/promote", async (c) => {
     const denied = await denyUnless(c, PERMISSIONS.RELEASES_WRITE);
     if (denied) return denied;
@@ -463,4 +537,27 @@ export function createReleaseRoutes(
   });
 
   return routes;
+}
+
+/**
+ * The release a candidate would replace: the environment selector's active release, or the one before it when the
+ * candidate is already active (comparing a release with itself proves nothing, and `detectGateChanges` reports that
+ * as `unknown` rather than `unchanged`).
+ */
+async function resolveControl(
+  environments: EnvironmentService,
+  releases: ReleaseService,
+  platformOrg: string,
+  release: ReleaseDTO,
+): Promise<ReleaseDTO | null> {
+  const environment = (await environments.list(platformOrg)).find(
+    (row) => row.name === "production",
+  );
+  if (!environment) return null;
+  const controlId =
+    environment.activeReleaseId === release.id
+      ? environment.previousReleaseId
+      : environment.activeReleaseId;
+  if (!controlId || controlId === release.id) return null;
+  return releases.getAnyOrg(controlId);
 }

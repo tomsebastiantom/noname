@@ -1,0 +1,322 @@
+import { describe, expect, it } from "vitest";
+import { ServiceUnavailableError } from "../../kernel/errors/domain-error";
+import type { EvidenceRecord, EvidenceRecordInput, EvidenceService } from "../evidence/ports";
+import { createReleaseGateService } from "./gate-service";
+import type { ReleaseArtifactKind, ReleaseDTO } from "./ports";
+
+/**
+ * Gate decisions end to end: detect, skip, record, derive (RFC-RELEASE-GATE §3/§5/§8).
+ *
+ * The two verdict-level properties are asserted here against the *service*, not only the fold: a skipped gate
+ * cannot become a pass even when a caller supplies a pass for it, and a real failure stays a block when the rest
+ * of the release was skipped.
+ */
+
+const DIGESTS: Record<ReleaseArtifactKind, string> = {
+  client_bundle: "sha256:1111111111111111",
+  server_image: "sha256:3333333333333333",
+  worker_image: "sha256:5555555555555555",
+  migration_set: "sha256:9999999999999999",
+  config: "sha256:7777777777777777",
+};
+
+function release(
+  id: string,
+  overrides: Partial<Record<ReleaseArtifactKind, string>> = {},
+  checksVersion = "c1",
+): ReleaseDTO {
+  const now = new Date("2026-11-30T10:00:00.000Z");
+  const artifacts = new Map<ReleaseArtifactKind, string>();
+  for (const kind of Object.keys(DIGESTS) as ReleaseArtifactKind[]) {
+    artifacts.set(kind, overrides[kind] ?? DIGESTS[kind]);
+  }
+  return {
+    id,
+    orgId: "platform-org",
+    platformVersion: "1.0.0",
+    checksVersion,
+    state: "ready",
+    createdBy: "operator-1",
+    createdAt: now,
+    updatedAt: now,
+    artifacts: [...artifacts.entries()].map(([kind, digest], index) => ({
+      id: `${id}-${index}`,
+      releaseId: id,
+      kind,
+      ref: `r2://bucket/${kind}`,
+      digest,
+      createdAt: now,
+    })),
+  };
+}
+
+const ALL_PASS = [
+  { gateKey: "render", status: "pass" },
+  { gateKey: "differential", status: "pass" },
+  { gateKey: "catalog", status: "pass" },
+  { gateKey: "machine", status: "pass" },
+  { gateKey: "contracts", status: "pass" },
+  { gateKey: "migration", status: "pass" },
+  { gateKey: "environment", status: "pass" },
+] as const;
+
+function fakeEvidence(seed: EvidenceRecord[] = []) {
+  const written: EvidenceRecordInput[] = [];
+  const records: EvidenceRecord[] = [...seed];
+  const service = {
+    async appendRecord(input: EvidenceRecordInput): Promise<EvidenceRecord> {
+      written.push(input);
+      const record: EvidenceRecord = {
+        ...input,
+        id: `ev-${records.length + 1}`,
+        recordedAt: new Date("2026-11-30T10:05:00.000Z"),
+      };
+      records.push(record);
+      return record;
+    },
+    async listRecords(query: { type?: string; subjectId?: string; limit?: number }) {
+      return records
+        .filter((record) => !query.type || record.type === query.type)
+        .filter((record) => !query.subjectId || record.subjectId === query.subjectId)
+        .slice(-(query.limit ?? records.length))
+        .reverse();
+    },
+  };
+  return { written, records, service: service as unknown as EvidenceService };
+}
+
+describe("release gate service", () => {
+  it("cannot skip anything on a first release: no control means unknown, so every gate must run", () => {
+    const { service } = fakeEvidence();
+    const gate = createReleaseGateService(service);
+
+    const evaluation = gate.preview({ release: release("rel-1"), control: null });
+
+    expect(evaluation.decision).toBe("unverified");
+    expect(evaluation.skips).toEqual([]);
+    expect(evaluation.gates.every((row) => row.change === "unknown")).toBe(true);
+    expect(evaluation.gates.every((row) => row.status === "unverified")).toBe(true);
+    expect(evaluation.gates.every((row) => row.reason === "not_run")).toBe(true);
+    expect(evaluation.counts.verified).toBe(0);
+  });
+
+  it("skips an unchanged release's gates and reports every one of them", () => {
+    const { written, service } = fakeEvidence();
+    const gate = createReleaseGateService(service);
+
+    const evaluation = gate.preview({
+      release: release("rel-2"),
+      control: release("rel-1"),
+    });
+
+    expect(evaluation.decision).toBe("unverified");
+    expect(evaluation.reason).toBe("skipped_gates");
+    expect(evaluation.gates.filter((row) => row.status === "skipped")).toHaveLength(7);
+    expect(evaluation.counts).toMatchObject({ verified: 0, skipped: 7, unverified: 7 });
+    expect(evaluation.skips.every((skip) => skip.skipKey.endsWith("@rel-2@c1"))).toBe(true);
+    // A preview is a plan: nothing is written.
+    expect(written).toEqual([]);
+  });
+
+  it("does not let a supplied pass turn a skipped gate into a pass", () => {
+    const { written, service } = fakeEvidence();
+    const gate = createReleaseGateService(service);
+
+    const evaluation = gate.preview({
+      release: release("rel-2"),
+      control: release("rel-1"),
+      // A caller claims every gate ran and passed. Change detection says nothing changed, so there was nothing
+      // attributable to run — and §3 says a skipped check is unverified, never pass.
+      outcomes: ALL_PASS.map((result) => ({ ...result })),
+    });
+
+    expect(evaluation.decision).toBe("unverified");
+    expect(evaluation.counts).toMatchObject({ verified: 0, skipped: 7, unverified: 7 });
+    expect(evaluation.gates.every((row) => row.status === "skipped")).toBe(true);
+    expect(written).toEqual([]);
+  });
+
+  it("keeps a real failure a block even when everything else was skipped", async () => {
+    const { service } = fakeEvidence();
+    const gate = createReleaseGateService(service);
+
+    // Only the bundle moved, so only the render/differential/catalog gates are live; one of them fails.
+    const evaluation = await gate.record({
+      release: release("rel-2", { client_bundle: "sha256:2222222222222222" }),
+      control: release("rel-1"),
+      outcomes: [
+        { gateKey: "render", status: "fail", failingCheckIds: ["B2.overflow"] },
+        { gateKey: "differential", status: "pass" },
+        { gateKey: "catalog", status: "pass" },
+      ],
+      actor: "operator-1",
+    });
+
+    expect(evaluation.decision).toBe("block");
+    expect(evaluation.blockedBy).toEqual(["render"]);
+    expect(evaluation.counts).toMatchObject({ verified: 2, failed: 1, skipped: 4 });
+    expect(evaluation.gates.find((row) => row.gateKey === "environment")?.status).toBe("skipped");
+  });
+
+  it("is unverified while a changed gate has not run", () => {
+    const gate = createReleaseGateService();
+
+    const evaluation = gate.preview({
+      release: release("rel-2", { server_image: "sha256:4444444444444444" }),
+      control: release("rel-1"),
+    });
+
+    expect(evaluation.decision).toBe("unverified");
+    expect(evaluation.gates.find((row) => row.gateKey === "machine")).toMatchObject({
+      status: "unverified",
+      change: "changed",
+      reason: "not_run",
+    });
+    expect(evaluation.gates.find((row) => row.gateKey === "migration")).toMatchObject({
+      status: "skipped",
+      change: "unchanged",
+    });
+  });
+
+  it("reaches a pass only when every required gate actually ran and passed", async () => {
+    const { service } = fakeEvidence();
+    const gate = createReleaseGateService(service);
+
+    const evaluation = await gate.record({
+      release: release("rel-2", {
+        client_bundle: "sha256:2222222222222222",
+        server_image: "sha256:4444444444444444",
+        worker_image: "sha256:6666666666666666",
+        migration_set: "sha256:aaaaaaaabbbbbbbb",
+        config: "sha256:8888888888888888",
+      }),
+      control: release("rel-1"),
+      outcomes: ALL_PASS.map((result) => ({ ...result })),
+      actor: "operator-1",
+    });
+
+    expect(evaluation.skips).toEqual([]);
+    expect(evaluation.decision).toBe("pass");
+    expect(evaluation.counts).toMatchObject({ verified: 7, unverified: 0, failed: 0, skipped: 0 });
+  });
+
+  it("records one platform.release.gate row carrying every skip with its key and reason", async () => {
+    const { written, service } = fakeEvidence();
+    const gate = createReleaseGateService(service);
+
+    const evaluation = await gate.record({
+      release: release("rel-2", { client_bundle: "sha256:2222222222222222" }),
+      control: release("rel-1"),
+      actor: "operator-1",
+    });
+
+    expect(evaluation.evidenceId).toBe("ev-1");
+    expect(written).toHaveLength(1);
+    expect(written[0]).toMatchObject({
+      type: "platform.release.gate",
+      subjectType: "platform.release",
+      subjectId: "rel-2",
+      source: "release.gate",
+      data: {
+        mode: "gate",
+        decision: "unverified",
+        releaseId: "rel-2",
+        checksVersion: "c1",
+        controlReleaseId: "rel-1",
+        actor: "operator-1",
+      },
+    });
+    const skips = written[0]?.data.skips as Array<{
+      gateKey: string;
+      skipKey: string;
+      reason: string;
+      basisReleaseId: string | null;
+    }>;
+    expect(skips.map((skip) => skip.gateKey).sort()).toEqual([
+      "contracts",
+      "environment",
+      "machine",
+      "migration",
+    ]);
+    for (const skip of skips) {
+      expect(skip.skipKey).toMatch(/^[0-9a-f]{64}@rel-2@c1$/);
+      expect(skip.reason).toBe("unchanged_since_control");
+      expect(skip.basisReleaseId).toBe("rel-1");
+    }
+  });
+
+  it("identifies identical decisions by the same idempotency key, and a new one by a new key", async () => {
+    const { written, service } = fakeEvidence();
+    const gate = createReleaseGateService(service);
+
+    const candidate = release("rel-2", { client_bundle: "sha256:2222222222222222" });
+    await gate.record({ release: candidate, control: release("rel-1"), actor: "operator-1" });
+    await gate.record({ release: candidate, control: release("rel-1"), actor: "operator-1" });
+    await gate.record({
+      release: candidate,
+      control: release("rel-1"),
+      outcomes: [{ gateKey: "render", status: "pass" }],
+      actor: "operator-1",
+    });
+
+    expect(written).toHaveLength(3);
+    expect(written[0]?.idempotencyKey).toBe(written[1]?.idempotencyKey);
+    expect(written[2]?.idempotencyKey).not.toBe(written[0]?.idempotencyKey);
+  });
+
+  it("refuses to record without an evidence service rather than skipping silently", async () => {
+    const gate = createReleaseGateService();
+
+    await expect(
+      gate.record({ release: release("rel-1"), control: null, actor: "operator-1" }),
+    ).rejects.toBeInstanceOf(ServiceUnavailableError);
+  });
+
+  it("reads the recorded decision back, skips included", async () => {
+    const evidence = fakeEvidence();
+    const gate = createReleaseGateService(evidence.service);
+
+    const recorded = await gate.record({
+      release: release("rel-2", { client_bundle: "sha256:2222222222222222" }),
+      control: release("rel-1"),
+      actor: "operator-1",
+    });
+    const latest = await gate.latest("platform-org", "rel-2");
+
+    expect(latest).toMatchObject({
+      releaseId: "rel-2",
+      checksVersion: "c1",
+      controlReleaseId: "rel-1",
+      decision: recorded.decision,
+      reason: recorded.reason,
+      evidenceId: recorded.evidenceId,
+      dryRun: false,
+    });
+    expect(latest?.counts).toEqual(recorded.counts);
+    expect(latest?.skips).toEqual(recorded.skips);
+    expect(latest?.gates).toHaveLength(recorded.gates.length);
+  });
+
+  it("is null when the release has no recorded decision", async () => {
+    const gate = createReleaseGateService(fakeEvidence().service);
+    await expect(gate.latest("platform-org", "rel-9")).resolves.toBeNull();
+  });
+
+  it("refuses to read a corrupt decision as 'no decision'", async () => {
+    const corrupt = {
+      id: "ev-bad",
+      orgId: "platform-org",
+      type: "platform.release.gate",
+      subjectType: "platform.release",
+      subjectId: "rel-2",
+      source: "release.gate",
+      recordedAt: new Date("2026-11-30T10:05:00.000Z"),
+      data: { decision: "probably" },
+    } as unknown as EvidenceRecord;
+    const gate = createReleaseGateService(fakeEvidence([corrupt]).service);
+
+    await expect(gate.latest("platform-org", "rel-2")).rejects.toBeInstanceOf(
+      ServiceUnavailableError,
+    );
+  });
+});

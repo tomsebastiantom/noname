@@ -3,9 +3,10 @@ import type { EvidenceRecord } from "../evidence/ports";
 import { createGateVerdictService } from "./verdict";
 
 function record(overrides: {
-  decision?: "pass" | "blocked";
+  decision?: "pass" | "blocked" | "unverified";
   checksVersion?: string;
   unverified?: number;
+  skips?: unknown[];
 }): EvidenceRecord {
   return {
     id: "ev-1",
@@ -19,6 +20,7 @@ function record(overrides: {
       decision: overrides.decision ?? "pass",
       checksVersion: overrides.checksVersion ?? "v1",
       counts: { pass: 10, fail: 0, skip: 0, unverified: overrides.unverified ?? 0 },
+      ...(overrides.skips ? { skips: overrides.skips } : {}),
     },
   } as unknown as EvidenceRecord;
 }
@@ -68,6 +70,38 @@ describe("gate verdict", () => {
         checksVersion: "v1",
       }),
     ).resolves.toMatchObject({ status: "unverified", reason: "unverified_checks" });
+  });
+
+  it("does not upgrade an unverified decision to a pass", async () => {
+    await expect(
+      service([record({ decision: "unverified", checksVersion: "v1" })]).lookup({
+        orgId: "org-1",
+        checksVersion: "v1",
+      }),
+    ).resolves.toMatchObject({ status: "unverified", reason: "unverified_decision" });
+  });
+
+  it("does not upgrade a decision that carries skipped gates to a pass", async () => {
+    // The record's own decision says `pass`, but it names gates it did not verify. §3: a skipped check is
+    // `unverified`, never `pass` — the label must not be able to overwrite the evidence.
+    await expect(
+      service([
+        record({
+          decision: "pass",
+          checksVersion: "v1",
+          skips: [{ gateKey: "environment", skipKey: "abc@rel-1@v1", reason: "unchanged" }],
+        }),
+      ]).lookup({ orgId: "org-1", checksVersion: "v1" }),
+    ).resolves.toMatchObject({ status: "unverified", reason: "skipped_gates" });
+  });
+
+  it("still blocks when the only decision is a skip", async () => {
+    await expect(
+      service([record({ decision: "blocked", checksVersion: "v1", skips: [] })]).lookup({
+        orgId: "org-1",
+        checksVersion: "v1",
+      }),
+    ).resolves.toMatchObject({ status: "block", reason: "blocked" });
   });
 
   it("is missing when evidence is not wired", async () => {

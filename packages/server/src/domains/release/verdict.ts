@@ -22,7 +22,13 @@ export type GateVerdict = {
   checksVersion?: string;
   recordedAt?: string;
   /** Why the verdict is not a clean pass; absent for `pass`. */
-  reason?: "no_decision" | "checks_version_mismatch" | "unverified_checks" | "blocked";
+  reason?:
+    | "no_decision"
+    | "checks_version_mismatch"
+    | "unverified_checks"
+    | "unverified_decision"
+    | "skipped_gates"
+    | "blocked";
 };
 
 export type VerdictInput = {
@@ -53,9 +59,14 @@ export interface GateVerdictService {
 }
 
 type EvalRunData = {
-  decision?: "pass" | "blocked";
+  decision?: "pass" | "blocked" | "unverified";
   checksVersion?: string;
   counts?: { unverified?: number };
+  /**
+   * Gate keys (or checks) this decision skipped. RFC-RELEASE-GATE §3: "A skipped check is `unverified`, never
+   * `pass`" — so a record that names skips can never be read as a clean pass, whatever its `decision` field says.
+   */
+  skips?: unknown;
 };
 
 const EVAL_RUN_TYPE = "platform.eval.run";
@@ -106,6 +117,30 @@ export function createGateVerdictService(evidence?: EvidenceService): GateVerdic
           reason: "checks_version_mismatch",
           runId: latest.correlationId ?? latest.id,
           checksVersion: verdictRun,
+          recordedAt: latest.recordedAt?.toISOString?.() ?? undefined,
+        };
+      }
+
+      // A decision that already says `unverified` is not upgraded by this lookup: the release gate's three-valued
+      // vocabulary reaches the wave through the same door as the eval sink's two-valued one.
+      if (data.decision === "unverified") {
+        return {
+          status: "unverified",
+          reason: "unverified_decision",
+          runId: latest.correlationId ?? latest.id,
+          ...(verdictRun ? { checksVersion: verdictRun } : {}),
+          recordedAt: latest.recordedAt?.toISOString?.() ?? undefined,
+        };
+      }
+
+      // Skipped gates are the fail-open this RFC names: a skip is "we did not verify this", so it can only make the
+      // verdict weaker. Read before the pass branch, so no shape of record turns a skip into a green tenant.
+      if (Array.isArray(data.skips) && data.skips.length > 0) {
+        return {
+          status: "unverified",
+          reason: "skipped_gates",
+          runId: latest.correlationId ?? latest.id,
+          ...(verdictRun ? { checksVersion: verdictRun } : {}),
           recordedAt: latest.recordedAt?.toISOString?.() ?? undefined,
         };
       }

@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   releaseDeployResultDtoSchema,
   releaseDtoSchema,
+  releaseGateChangeDtoSchema,
+  releaseGateDecisionDtoSchema,
   releaseRouteTable,
   tenantReleasePointerDtoSchema,
 } from "./release";
@@ -103,6 +105,72 @@ describe("release wire shapes", () => {
       releaseDeployResultDtoSchema.safeParse({
         ...result,
         summary: { ...result.summary, failed: -1 },
+      }).success,
+    ).toBe(false);
+  });
+
+  it("describes the gate routes and keeps the skip key on the wire", () => {
+    expect(releaseRouteTable.releaseGate).toMatchObject({
+      method: "POST",
+      path: "/api/releases/:id/gate",
+    });
+    expect(releaseRouteTable.releaseGateDecision).toMatchObject({
+      method: "GET",
+      path: "/api/releases/:id/gate",
+    });
+
+    const decision = {
+      releaseId: "rel-2",
+      checksVersion: "c1",
+      controlReleaseId: "rel-1",
+      dryRun: false,
+      decision: "unverified",
+      reason: "skipped_gates",
+      counts: { verified: 3, unverified: 4, failed: 0, skipped: 4, notRequired: 0 },
+      blockedBy: [],
+      gates: [
+        {
+          gateKey: "environment",
+          required: true,
+          status: "skipped",
+          change: "unchanged",
+          reason: "unchanged_since_control",
+          checks: ["env.readiness"],
+          skipKey: `${"a".repeat(64)}@rel-2@c1`,
+          basisReleaseId: "rel-1",
+          failingCheckIds: [],
+        },
+      ],
+      skips: [
+        {
+          gateKey: "environment",
+          skipKey: `${"a".repeat(64)}@rel-2@c1`,
+          reason: "unchanged_since_control",
+          basisReleaseId: "rel-1",
+        },
+      ],
+      evidenceId: "ev-1",
+    };
+
+    expect(releaseGateDecisionDtoSchema.safeParse(decision).success).toBe(true);
+    // A skip without a key is an unattributable claim, so the wire refuses it.
+    expect(
+      releaseGateChangeDtoSchema.safeParse({ ...decision.gates[0], skipKey: null }).success,
+    ).toBe(false);
+    expect(
+      releaseGateChangeDtoSchema.safeParse({ ...decision.gates[0], status: "probably" }).success,
+    ).toBe(false);
+    expect(
+      releaseGateDecisionDtoSchema.safeParse({ ...decision, decision: "pass", blockedBy: [] })
+        .success,
+    ).toBe(true);
+    expect(releaseGateDecisionDtoSchema.safeParse({ ...decision, decision: "maybe" }).success).toBe(
+      false,
+    );
+    expect(
+      releaseGateDecisionDtoSchema.safeParse({
+        ...decision,
+        counts: { ...decision.counts, skipped: -1 },
       }).success,
     ).toBe(false);
   });
