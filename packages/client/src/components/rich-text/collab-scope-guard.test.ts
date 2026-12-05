@@ -37,15 +37,22 @@ function sourceFiles(dir: string): string[] {
 }
 
 /**
- * An **opt-in**, not a relay.
+ * An **opt-in**, not a relay and not a declaration.
  *
- * `<Field collab />` and `<Field collab={true} />` decide the value; `<Field collab={collab} />` merely forwards one it was given, and the field inputs do
- * exactly that. Counting relays would make every pass-through a "surface that opted in" and the allowlist meaningless.
+ * Opt-in: `collab`, `collab={true}`, and `collab={someExpression}` — the last one matters because the first version of this guard only matched a literal
+ * `{true}` and therefore let `collab={canCollaborate}` (a dynamic decision) through in an admin file. A decision is a decision whatever shape it takes.
+ * Relay: `collab={collab}` forwards a value it was given — the field inputs do exactly that.
+ * Declaration: `collab?: boolean;` inside a props type is not a use.
  */
 function optsInToCollab(source: string): boolean {
-  return (
-    /^\s+collab(?:=\{true\})?(?:\s|\/?>|$)/m.test(source) && !/^\s+collab=\{collab\}/m.test(source)
-  );
+  for (const match of source.matchAll(/^\s+collab\b(.*)$/gm)) {
+    const rest = (match[1] ?? "").trim();
+    if (rest.startsWith("?:")) continue; // a declaration in a props type
+    if (/^[,:]/.test(rest)) continue; // destructuring: `collab,` or `collab: collabRequested,`
+    if (rest.startsWith("={collab}")) continue; // an explicit relay
+    return true;
+  }
+  return false;
 }
 
 describe("collab is opt-in by surface", () => {
