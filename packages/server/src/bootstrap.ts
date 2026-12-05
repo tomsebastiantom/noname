@@ -461,7 +461,7 @@ export async function createApp(): Promise<Hono> {
 
   // Preview sessions (PREVIEW-IMPLEMENTATION-PLAN P1–P2). Mounted under `/api` so the development proxy
   // forwards them exactly as it forwards every other API call; production serves both from one origin.
-  app.route("/api/preview", createPreviewRoutes());
+  app.route("/api/preview", createPreviewRoutes({ shareStore: storage }));
 
   const verdictService = createGateVerdictService(evidence.service);
   /**
