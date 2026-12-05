@@ -1,9 +1,9 @@
 # Coordinator — progress
 
-**State:** wave-1-built / merge-blocked on D-001
-**Branch / SHA:** `main` @ `51c57b8d` (pushed); lane heads: L1 `ee8a0b3e`, L2 `34144395`, L3 `307c62a0`
-**Coordinator:** generation 1, round 4
-**Updated:** 2026-12-05T00:05:00-05:00
+**State:** wave-1-fixing (D-001c fix in flight; L3 fixed, re-reviewing; L2 fixing; L1 reviewing)
+**Branch / SHA:** `main` @ `2f7dc54e`; L1 `ee8a0b3e`, L2 `34144395` (fixing), L3 `d8ee5bd0` (fixed)
+**Coordinator:** generation 1, round 5
+**Updated:** 2026-12-05T00:20:00-05:00
 
 ## Done
 
@@ -34,24 +34,26 @@
 
 ## In flight
 
-- None. Lanes idle awaiting review fixes; the coordinator is the only writer.
+- **L3 re-review** of the fix (`307c62a0..d8ee5bd0`): duplicates worst-wins, read/write split, DTO
+  `superRefine` + reader re-derive, always-required environment gate; 145 tests.
+- **L2 fix** of the in-lane P2s (`lane/L2`); the workflows P1 stays cross-lane.
+- **L1 reviews** (Standards + Spec/DDD) at `ee8a0b3e`.
+- **D-001c fix** on `fix/d001c` @ `2f7dc54e`: carry declared vertical role keys in the edge assertion.
 
 ## Next
 
-1. **D-001 (c):** carry declared vertical role keys in the edge assertion
-   (`resolveIdentityFromTokenPayload` → workers `proxy.ts:231`), test it, restart the edge, rerun regression.
-2. **Regression:** `node scripts/verify-ui.mjs` must be 6/6. Current: 4/6 — both failures are `/admin` orders.
-3. **Send review findings to L2 and L3** (their context is warm), have them fix P1s at root cause, re-run scoped
-   gates; re-review the changed commits.
-4. **Dispatch L1 reviews** (Standards + Spec + DDD; the hand-written-builder deviation is a spec question).
-5. **Merge order:** L3 (cleanest, only a contracts-barrel export) → gates + live; L2 (bootstrap wiring + C2 stays
-   PARTIAL until L4) → gates + live; L1 (catalogue props) → gates + live.
+1. Collect the re-reviews and L1 reviews; route findings back to the authors.
+2. Verify D-001c: restart the edge once the fix is merged, then regression `6/6` and the live `/admin/orders` walk.
+3. Merge queue (arrival ≠ order): **L3 → L2 → L1**, each with per-merge gates, regression, live walk.
+4. L2 keeps **C2 PARTIAL** until L4 wires `workflowRunId` + the expiry seam.
 
 ## Decisions
 
 - D-001 is an architecture gap, not a projection bug: the guard is correct; the asserted facts are incomplete.
 - The `schema-permissions` union stays even though D-001(c) is needed — both are required, not alternatives.
 - No lane merges on the current red regression.
+- **Branch retention:** merge → verify → optional tag → remove worktree → delete the merged lane branch; the
+  ledger and commit message carry the SHA. Unmerged branches are never deleted.
 
 ## Gates
 
