@@ -28,7 +28,9 @@ const SPEC = {
   },
 };
 
-function fixture() {
+function fixture(
+  options: { audit?: Parameters<typeof createPreviewTraceService>[0]["audit"] } = {},
+) {
   const documents = createMemoryDocumentStore();
   documents.snapshots.push(snapshotRow({ id: TARGET }));
   documents.rows.push(previewDocumentRow({ snapshotId: TARGET, data: { spec: SPEC } }));
@@ -36,7 +38,7 @@ function fixture() {
   const shareService = createReviewShareService(documents, { now: () => NOW });
   const commentService = createPreviewCommentService({ comments, documents }, { now: () => NOW });
   const trace = createPreviewTraceService(
-    { documents, shares: shareService, comments: commentService },
+    { documents, shares: shareService, comments: commentService, audit: options.audit },
     { now: () => NOW },
   );
   return { documents, comments, shareService, commentService, trace };
@@ -177,7 +179,56 @@ describe("preview decision trace (D4/P5, re-scoped)", () => {
     expect(result?.promotion.blockers.map((blocker) => blocker.code)).toEqual(["changeset_closed"]);
     const promoted = result?.timeline.find((step) => step.kind === "changeset_promoted");
     expect(promoted).toMatchObject({ actor: "unattributed" });
-    expect(promoted?.detail).toContain("audit row");
+    expect(promoted?.detail).toContain("No audit reader is mounted");
+  });
+
+  it("attributes a promotion from its audit row, including the blockers it accepted", async () => {
+    const auditRows = [
+      {
+        action: "preview.changeset.promoted",
+        actorType: "user",
+        actorId: "admin-1",
+        metadata: { blockersAcknowledged: ["stale_approval"] },
+        occurredAt: new Date("2026-11-30T12:00:00.000Z"),
+        recordedAt: new Date("2026-11-30T12:00:01.000Z"),
+      },
+    ];
+    const { trace, documents, shareService } = fixture({
+      audit: { listAudit: async () => auditRows },
+    });
+    await approvedShare(shareService);
+    documents.snapshots[0] = snapshotRow({
+      id: TARGET,
+      state: "promoted",
+      promotedAt: new Date("2026-11-30T12:00:00.000Z"),
+    });
+
+    const result = await trace.trace("org-1", TARGET);
+    const promoted = result?.timeline.find((step) => step.kind === "changeset_promoted");
+    // The role is the readable actor; the id and what was accepted are in the detail.
+    expect(promoted).toMatchObject({ actor: "Agency member" });
+    expect(promoted?.detail).toContain("admin-1");
+    expect(promoted?.detail).toContain("accepting: stale_approval");
+  });
+
+  it("does not fail the trace when the audit read fails", async () => {
+    const { trace, documents, shareService } = fixture({
+      audit: {
+        listAudit: async () => {
+          throw new Error("audit store unavailable");
+        },
+      },
+    });
+    await approvedShare(shareService);
+    documents.snapshots[0] = snapshotRow({
+      id: TARGET,
+      state: "promoted",
+      promotedAt: new Date("2026-11-30T12:00:00.000Z"),
+    });
+    const result = await trace.trace("org-1", TARGET);
+    const promoted = result?.timeline.find((step) => step.kind === "changeset_promoted");
+    expect(promoted).toMatchObject({ actor: "unattributed" });
+    expect(promoted?.detail).toContain("audit read failed");
   });
 
   it("counts the whole changeset's threads and folds them into the timeline", async () => {
@@ -270,7 +321,18 @@ describe("preview decision trace (D4/P5, re-scoped)", () => {
       { documents: store, shares, comments },
       { now: () => NOW },
     );
-    await decidedShare(shares, "approved");
+    // The approval itself must refuse: a hash that cannot cover every row must not be stored as an approval.
+    const created = await shares.create({
+      orgId: "org-1",
+      createdBy: "editor-1",
+      snapshotId: TARGET,
+      audienceKey: null,
+      locale: null,
+      path: "/",
+    });
+    expect(await shares.decide(created.token, "approved")).toEqual({ kind: "too_large" });
+    expect(await shares.approvalForSnapshot("org-1", TARGET)).toBeNull();
+
     const result = await trace.trace("org-1", TARGET);
     expect(result?.promotion.allowed).toBe(false);
     expect(result?.promotion.blockers.map((blocker) => blocker.code)).toEqual([

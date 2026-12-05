@@ -37,7 +37,11 @@ import {
   signPreviewSession,
   verifyPreviewSession,
 } from "../token";
-import { createPreviewTraceService, type PreviewTraceService } from "../trace";
+import {
+  createPreviewTraceService,
+  type PreviewAuditReader,
+  type PreviewTraceService,
+} from "../trace";
 import { canonicalAudienceKey, canonicalLocale, canonicalSnapshotId } from "../view-context";
 import { renderReviewError, renderReviewPage } from "./review-page";
 
@@ -57,6 +61,8 @@ export function readPreviewSession(c: Context, now = Date.now()): PreviewSession
  */
 export interface PreviewRouteDeps {
   shareStore?: PreviewShareStore;
+  /** The audit reader used to attribute a promotion in the trace. Without it the step says `unattributed`. */
+  audit?: PreviewAuditReader;
   /** `preview_comments` storage. Without it the comment and trace routes answer 503. */
   commentStore?: PreviewCommentStore;
   now?: () => number;
@@ -139,7 +145,10 @@ export function createPreviewRoutes(deps: PreviewRouteDeps = {}): Hono {
       : null;
   const traces: PreviewTraceService | null =
     deps.shareStore && shares && comments
-      ? createPreviewTraceService({ documents: deps.shareStore, shares, comments }, { now })
+      ? createPreviewTraceService(
+          { documents: deps.shareStore, shares, comments, audit: deps.audit },
+          { now },
+        )
       : null;
 
   /**

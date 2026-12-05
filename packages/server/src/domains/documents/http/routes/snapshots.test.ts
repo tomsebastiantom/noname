@@ -185,6 +185,34 @@ describe("preview snapshot routes", () => {
     expect(missing.status).toBe(404);
   });
 
+  it("never lets the acknowledgement bypass a closed changeset or an unverifiable revision", async () => {
+    // `acknowledge: true` over a closed changeset used to reach `promoteSnapshot`, which throws
+    // "Snapshot is not open" — a 500 for a state the trace had already reported as a refusal.
+    for (const blocker of [
+      {
+        code: "changeset_closed",
+        message: "This changeset is promoted; it cannot be promoted again.",
+      },
+      {
+        code: "fingerprint_truncated",
+        message:
+          "This changeset is larger than the revision cap, so its approval cannot be verified.",
+      },
+    ]) {
+      const store = storage();
+      const { routes, preview } = app(store, trace([blocker]));
+      const response = await routes.request(`/snapshots/${SNAPSHOT}/promote`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ acknowledge: true }),
+      });
+      expect(response.status).toBe(409);
+      expect(((await response.json()) as { error: string }).error).toBe(blocker.message);
+      expect(store.promoteSnapshot).not.toHaveBeenCalled();
+      expect(preview.audit).not.toHaveBeenCalled();
+    }
+  });
+
   it("rejects a malformed acknowledgement body", async () => {
     const store = storage();
     const response = await app(store).routes.request(`/snapshots/${SNAPSHOT}/promote`, {

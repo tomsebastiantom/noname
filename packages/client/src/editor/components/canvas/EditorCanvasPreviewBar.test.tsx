@@ -113,8 +113,18 @@ describe("the preview bar's review mount", () => {
     expect(html).toContain('aria-label="Comments and decision trace"');
     expect(html).toContain("on this page");
     expect(html).not.toContain("Add comment");
-    const toolbarEnd = html.indexOf("</div>");
-    const panelStart = html.indexOf('aria-label="Comments and decision trace"');
-    expect(panelStart).toBeGreaterThan(toolbarEnd);
+    // The rendered markup is the two roots concatenated: the toolbar first (no wrapper element was
+    // introduced to hold the panel — that would reindent the whole component) and the panel's section last.
+    // If the panel had been nested inside the toolbar, the markup would end with the toolbar's `</div>`
+    // instead of `</section>`.
+    expect(html.startsWith('<div class="shrink-0 border-b')).toBe(true);
+    expect(html.endsWith("</section>")).toBe(true);
+    const panelStart = html.lastIndexOf(
+      "<section",
+      html.indexOf('aria-label="Comments and decision trace"'),
+    );
+    expect(panelStart).toBeGreaterThan(0);
+    // The toolbar region closes immediately before the panel begins.
+    expect(html.slice(panelStart - "</div>".length, panelStart)).toBe("</div>");
   });
 });

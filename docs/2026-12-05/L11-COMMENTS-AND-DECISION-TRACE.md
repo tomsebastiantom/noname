@@ -42,13 +42,13 @@ guessed, and is a wiring request (§5.2) instead of a silent invention.
 | Piece | Where | Proof |
 |---|---|---|
 | `preview_comments` table + 3 indexes | `domains/preview/schema.ts`, `drizzle/0054_preview_comments.sql` | `migration-journal.test.ts` 4/4, `drizzle-kit check` |
-| Comment service: add / list with carry-forward + orphaning / resolve+reopen / counts / timeline | `domains/preview/comments.ts` | `comments.test.ts` (11) |
+| Comment service: add / list with carry-forward + orphaning / resolve+reopen / counts / timeline | `domains/preview/comments.ts` | `comments.test.ts` (17) |
 | Postgres adapter (composition-root injected) | `domains/preview/adapters/postgres.ts` | compiled by `tsc`; routes exercised on the memory port |
-| Decision trace: verdict, revision match, blockers, review history, comments, readable timeline | `domains/preview/trace.ts` | `trace.test.ts` (8) |
+| Decision trace: verdict, revision match, blockers, review history, comments, readable timeline | `domains/preview/trace.ts` | `trace.test.ts` (13) |
 | Editor routes: `GET/POST /api/preview/comments`, `POST /api/preview/comments/:id/resolve`, `GET /api/preview/changesets/:id/trace` | `domains/preview/http/routes.ts` | `routes.test.ts` (+8 cases) |
 | Reviewer write: `POST /api/preview/share/:token/comments` (token + live row) and the review page's thread + form | `http/routes.ts`, `http/review-page.ts` | `routes.test.ts`, `review-page.test.ts` (+2) |
 | DTOs + route descriptors | `packages/contracts/src/edge.ts` | `check:contracts` 0 |
-| Editor panel: comments by section, orphan group, resolve/reopen, one-line verdict, blockers, timeline | `client/src/editor/components/comments/PreviewReviewPanel.tsx`, `preview/review-model.ts`, `preview/review-api.ts`, `preview/use-preview-review.ts` | `review-model.test.ts` (8), `PreviewReviewPanel.test.tsx` (5) |
+| Editor panel: comments by section, orphan group, resolve/reopen, one-line verdict, blockers, timeline | `client/src/editor/components/comments/PreviewReviewPanel.tsx`, `preview/review-model.ts`, `preview/review-api.ts`, `preview/use-preview-review.ts` | `review-model.test.ts` (10), `PreviewReviewPanel.test.tsx` (6) |
 | Mount point (own path, no registry edit) | `client/src/editor/components/canvas/EditorCanvasPreviewBar.tsx` | rendered-markup test |
 
 ---
@@ -138,10 +138,11 @@ revocation, last view), the comments. `stale` is recomputed with the *same* `sna
 guard uses, so the trace cannot call a stale approval fresh. **Why not (c):** nothing preview-related is
 audited today, and the audit stream is platform/tenant-scoped rather than changeset-scoped.
 
-**The one unrecorded fact — reported, not guessed.** The promote handler now writes an audit row naming the
-actor and the blockers it accepted (round 2); a promotion that happened before that wiring — or on a
-deployment that has not mounted the guard — is shown as `actor: "unattributed"` with the gap in the detail.
-The trace never invents a name: an unattributed promotion is a fact about the record, not about the reader.
+**Attribution is read, not asserted.** The promote handler writes an audit row naming the actor and the
+blockers it accepted (round 2), and the trace **reads** it through an optional audit reader (round 3): the
+promotion step shows the role, and its detail carries the actor id and what was accepted. Without an audit
+reader mounted, or when the read fails, the step says `actor: "unattributed"` and why. The trace never
+invents a name: an unattributed promotion is a fact about the record, not about the reader.
 
 **Cost, stated.** Each trace takes one snapshot-scoped, id-ordered scan of the changeset's preview rows
 (round 2: `listSnapshotDocuments`), which also serves every share's `stale` comparison. At most
@@ -210,7 +211,18 @@ acknowledgement snippet remains in the D2 doc. What lands at merge is the compos
 
    ```ts
    const previewStore = createPostgresPreviewStore(db);
-   const previewTrace = createPreviewTrace({ documents: storage, commentStore: previewStore });
+   // The evidence domain is mounted after the documents routes (line 372), so both audit directions are
+   // late-bound, exactly like `siteDomain` below.
+   let evidenceAudit: EvidenceService | undefined;
+   const previewAudit = {
+     listAudit: async (orgId, subjectType, subjectId) =>
+       evidenceAudit ? evidenceAudit.listAudit(orgId, subjectType, subjectId) : [],
+   };
+   const previewTrace = createPreviewTrace({
+     documents: storage,
+     commentStore: previewStore,
+     audit: previewAudit,
+   });
    ```
 
 3. Pass the guard into the documents mount (line 248). The evidence domain is mounted later (line 372), so
@@ -250,7 +262,7 @@ acknowledgement snippet remains in the D2 doc. What lands at merge is the compos
    ```ts
    app.route(
      "/api/preview",
-     createPreviewRoutes({ shareStore: storage, commentStore: previewStore }),
+     createPreviewRoutes({ shareStore: storage, commentStore: previewStore, audit: previewAudit }),
    );
    ```
 
@@ -368,3 +380,23 @@ revision over the cap; another asserts one scan per trace.
 - The later-changeset gate breaks a same-millisecond tie by id.
 - All four comment/trace routes are covered by the 503 test.
 - The bar now has a **render** test of the mount (hooks mocked), replacing the source-grep claim.
+### Round 3 — verification fixes (2026-12-05)
+
+- **Blocker: the runtime schema omitted `preview_comments`.** `drizzle.config.ts` listed
+  `domains/preview/schema.ts` for migrations, but `src/drizzle.ts` never spread it, so the table was
+  migrated and invisible at runtime — exactly what `schema-lists.test.ts` exists to catch. `previewSchema` is
+  now imported and spread; the **full** server suite is the gate that catches it, not the scoped run.
+- **Bug: `{acknowledge:true}` bypassed `changeset_closed` and then answered 500.** The guard now
+  distinguishes *judgement* blockers (`no_approval`, `changes_requested`, `stale_approval`) from *structural*
+  ones (`changeset_closed`, `fingerprint_truncated`): the acknowledgement can accept the first group only,
+  the second always refuses with 409, and a test drives `closed + acknowledge:true` (no promote, no audit).
+- **Attribution is now read, not asserted.** `PreviewTraceDeps.audit?: PreviewAuditReader` reads the
+  `preview.changeset.promoted` audit row (newest wins, best-effort with `noteSwallowed`), so the promotion
+  step shows the role, the actor id and the accepted blocker codes; without a reader it says
+  `unattributed` and why. The editor's trace route takes the same reader (`PreviewRouteDeps.audit`), so the
+  guard and the panel attribute the same promotion identically.
+- **Docs corrected:** the D2 doc no longer claims a 5 000-row paged fingerprint or that the promote route
+  ignores stale approvals; the test counts here match the files (17 / 13 / 10 / 6).
+- **Assertions strengthened:** the 20 001-row test now asserts `decide` returns `{kind:"too_large"}` and that
+  no approval was stored, and the bar test asserts the markup is the toolbar root followed by the panel
+  section (no wrapper introduced), instead of comparing against the first `</div>`.

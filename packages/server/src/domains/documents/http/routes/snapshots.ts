@@ -17,6 +17,16 @@ import type { DocumentsRouteDeps } from "../../deps";
  * selected drafts into `preview`; promote copies the set back to `live` in one transaction. Neither
  * operation mutates the drafts.
  */
+/**
+ * The blockers an explicit acknowledgement may accept.
+ *
+ * A **closed** changeset cannot be promoted at all (`promoteSnapshot` requires `open`), and an
+ * **unverifiable** revision would promote a version whose approval nobody could check. Both are refusals,
+ * not decisions, so `acknowledge: true` must not bypass them — acknowledging a blocked promotion only makes
+ * sense for a judgement call (`no_approval`, `changes_requested`, `stale_approval`).
+ */
+const ACKNOWLEDGEABLE_BLOCKERS = new Set(["no_approval", "changes_requested", "stale_approval"]);
+
 export function registerSnapshotRoutes(routes: Hono, deps: DocumentsRouteDeps): void {
   const { storage } = deps;
 
@@ -115,10 +125,17 @@ export function registerSnapshotRoutes(routes: Hono, deps: DocumentsRouteDeps): 
     const trace = await preview.trace(actor.orgId, snapshot.id);
     if (!trace) return notFound(c, "Snapshot not found");
     const blockers = trace.promotion.blockers;
-    if (blockers.length > 0 && parsed.data.acknowledge !== true) {
-      const first = blockers[0];
+    // One refusal rule: a judgement call needs the acknowledgement, a structural impossibility never
+    // passes — `acknowledge: true` over a closed changeset used to reach `promoteSnapshot` and answer 500.
+    const unacknowledgeable = blockers.find(
+      (blocker) => !ACKNOWLEDGEABLE_BLOCKERS.has(blocker.code),
+    );
+    const refused =
+      unacknowledgeable ??
+      (blockers.length > 0 && parsed.data.acknowledge !== true ? blockers[0] : undefined);
+    if (refused) {
       // The message names the refusal, not the code: the caller is a person, and the codes are for the trace.
-      return error(c, first ? first.message : "This changeset cannot be promoted", 409);
+      return error(c, refused.message, 409);
     }
 
     const result = await storage.promoteSnapshot(actor.orgId, snapshot.id);

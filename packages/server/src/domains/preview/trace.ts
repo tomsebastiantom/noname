@@ -4,6 +4,7 @@ import type {
   PreviewTraceReview,
   PreviewTraceStep,
 } from "@noname/contracts/edge";
+import { noteSwallowed } from "../../platform/swallowed";
 import type { PreviewCommentService } from "./comments";
 import {
   governingEntry,
@@ -18,19 +19,37 @@ import {
  *
  * **Why derived, and not a new log.** Every fact this answers with already exists durably: the changeset
  * row (who published it, when, its state), the `review_share` rows (who issued the link, what the reviewer
- * decided, at which revision, whether it was revoked), and the comments. A separate decision log would be a
- * second source of truth that can disagree with those rows — and the disagreement would be discovered
- * exactly when it matters, at promotion.
+ * decided, at which revision, whether it was revoked), the comments, and — since the promotion guard landed —
+ * the `preview.changeset.promoted` audit row. A separate decision log would be a second source of truth that
+ * can disagree with those rows — and the disagreement would be discovered exactly when it matters, at
+ * promotion.
  *
  * **One scan, one revision.** `listForSnapshot` returns the shares *and* the revision they were judged
  * against, so the verdict, `stale`, the fingerprints and the promotion blockers cannot come from two reads
  * that a publish could separate. `governingEntry` is shared with `approvalForSnapshot`: a second copy of
  * "newest non-revoked decided share" is how the guard and the trace start disagreeing.
  *
- * **The one fact nothing records.** The promote handler now writes an audit row (the guard's wiring), but a
- * deployment that has not mounted it still promotes with no actor. That case is reported as
- * `actor: "unattributed"` rather than guessed: a trace that invents a name is not evidence.
+ * **Attribution is read, not assumed.** A promotion is attributed from its audit row when an audit reader is
+ * mounted; without one the step says `unattributed`. A trace that invents a name is not evidence.
  */
+
+/** The audit read the trace needs: the org's rows for one subject, newest-first or not (the trace sorts). */
+export type PreviewAuditReader = {
+  listAudit(
+    orgId: string,
+    subjectType?: string,
+    subjectId?: string,
+  ): Promise<
+    ReadonlyArray<{
+      action: string;
+      actorType: string;
+      actorId?: string | null;
+      metadata?: Record<string, unknown>;
+      occurredAt: Date;
+      recordedAt: Date;
+    }>
+  >;
+};
 
 export type PreviewTraceDeps = {
   documents: Pick<PreviewShareStore, "getSnapshot" | "listSnapshotDocuments">;
@@ -38,14 +57,18 @@ export type PreviewTraceDeps = {
     listForSnapshot(orgId: string, snapshotId: string): Promise<ReviewShareSnapshot>;
   };
   comments: Pick<PreviewCommentService, "counts" | "steps">;
+  /** Optional: without it a promotion is reported `unattributed` (see the module docblock). */
+  audit?: PreviewAuditReader;
 };
 
 /** The reviewer is the person behind a share link; the row records the issuer, not the viewer. */
 const REVIEWER_LABEL = "Client reviewer";
 /** A member's name is not in this domain's data; the role is the honest label (see `comments.ts`). */
 const MEMBER_LABEL = "Agency member";
-/** No row records who revoked a link or promoted a changeset yet; say so instead of inventing one. */
+/** No row records who revoked a link or promoted a changeset without the audit reader; say so. */
 const UNATTRIBUTED_LABEL = "unattributed";
+/** The action the promotion guard writes. */
+const PROMOTED_ACTION = "preview.changeset.promoted";
 
 export function createPreviewTraceService(
   deps: PreviewTraceDeps,
@@ -149,6 +172,63 @@ export function createPreviewTraceService(
     return blockers;
   }
 
+  /**
+   * The promotion step, attributed from the audit row the promote guard writes.
+   *
+   * `snapshot.promotedAt` is the state fact (when the changeset became live); the audit row is the actor
+   * fact. Reading it is best-effort: a failed read must not fail the whole trace, and the step then says the
+   * actor is not reported rather than guessing one.
+   */
+  async function promotionStep(
+    orgId: string,
+    snapshot: { id: string; promotedAt: Date | null },
+  ): Promise<PreviewTraceStep | null> {
+    if (!snapshot.promotedAt) return null;
+    const at = snapshot.promotedAt.toISOString();
+    const step = (actor: string, detail: string): PreviewTraceStep => ({
+      at,
+      kind: "changeset_promoted",
+      actor,
+      detail,
+    });
+    if (!deps.audit) {
+      return step(
+        UNATTRIBUTED_LABEL,
+        "Promoted to live. No audit reader is mounted, so the actor is not reported.",
+      );
+    }
+    let rows: Awaited<ReturnType<PreviewAuditReader["listAudit"]>>;
+    try {
+      rows = await deps.audit.listAudit(orgId, "content_snapshot", snapshot.id);
+    } catch (cause) {
+      noteSwallowed("preview.trace#audit", cause);
+      return step(
+        UNATTRIBUTED_LABEL,
+        "Promoted to live. The audit read failed, so the actor is not reported.",
+      );
+    }
+    const promoted = rows
+      .filter((row) => row.action === PROMOTED_ACTION)
+      .sort((a, b) => b.occurredAt.getTime() - a.occurredAt.getTime())[0];
+    if (!promoted) {
+      return step(
+        UNATTRIBUTED_LABEL,
+        "Promoted to live. No promotion audit row was found, so the actor is not recorded.",
+      );
+    }
+    const accepted = Array.isArray(promoted.metadata?.blockersAcknowledged)
+      ? promoted.metadata.blockersAcknowledged.filter(
+          (code): code is string => typeof code === "string",
+        )
+      : [];
+    const by = promoted.actorType === "user" ? MEMBER_LABEL : promoted.actorType;
+    const detail =
+      accepted.length > 0
+        ? `Promoted to live by ${promoted.actorId ?? "an unreported actor"}, accepting: ${accepted.join(", ")}.`
+        : `Promoted to live by ${promoted.actorId ?? "an unreported actor"}.`;
+    return step(by, detail);
+  }
+
   return {
     /**
      * Why this changeset is in the state it is, for the promotion that is about to happen — or the reason
@@ -165,17 +245,8 @@ export function createPreviewTraceService(
       const commentCounts = await deps.comments.counts(orgId, snapshotId, revision.pageKeys);
 
       const commentSteps = await deps.comments.steps(orgId, snapshotId);
-      const promotionSteps: PreviewTraceStep[] = snapshot.promotedAt
-        ? [
-            {
-              at: snapshot.promotedAt.toISOString(),
-              kind: "changeset_promoted",
-              actor: UNATTRIBUTED_LABEL,
-              detail:
-                "Promoted to live. The promote audit row names the actor when the guard is mounted; without it the trace reports the gap.",
-            },
-          ]
-        : [];
+      const promotion = await promotionStep(orgId, snapshot);
+      const promotionSteps: PreviewTraceStep[] = promotion ? [promotion] : [];
 
       const timeline: PreviewTraceStep[] = [
         {

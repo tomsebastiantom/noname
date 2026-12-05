@@ -1,6 +1,10 @@
 import { createPreviewCommentService, type PreviewCommentStore } from "./comments";
 import { createReviewShareService, type PreviewShareStore } from "./shares";
-import { createPreviewTraceService, type PreviewTraceService } from "./trace";
+import {
+  createPreviewTraceService,
+  type PreviewAuditReader,
+  type PreviewTraceService,
+} from "./trace";
 
 export {
   CHANGESET_NOTE_PAGE,
@@ -53,19 +57,24 @@ export {
   verifyPreviewSession,
   verifyReviewShare,
 } from "./token";
-export { createPreviewTraceService, type PreviewTraceService } from "./trace";
+export {
+  createPreviewTraceService,
+  type PreviewAuditReader,
+  type PreviewTraceService,
+} from "./trace";
 
 /**
  * The promotion guard, built once by the composition root.
  *
  * The promote route needs the decision trace and the audit sink; both are composed from the documents
  * storage and the comment store, so this factory exists to keep `bootstrap.ts` at one import and one line.
- * It is the same service the preview routes build internally (stateless: both instances read the same rows,
- * which is what makes the guard and the editor's trace agree).
+ * `audit` is the *read* side (attributing a promotion in the trace) — pass the evidence service's
+ * `listAudit`; without it a promotion is reported `unattributed`.
  */
 export function createPreviewTrace(deps: {
   documents: PreviewShareStore;
   commentStore: PreviewCommentStore;
+  audit?: PreviewAuditReader;
   now?: () => number;
 }): PreviewTraceService {
   const options = deps.now ? { now: deps.now } : {};
@@ -74,7 +83,10 @@ export function createPreviewTrace(deps: {
     { comments: deps.commentStore, documents: deps.documents },
     options,
   );
-  return createPreviewTraceService({ documents: deps.documents, shares, comments }, options);
+  return createPreviewTraceService(
+    { documents: deps.documents, shares, comments, audit: deps.audit },
+    options,
+  );
 }
 export {
   canonicalAudienceKey,
