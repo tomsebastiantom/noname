@@ -7,17 +7,24 @@ import {
   durationUnits,
   isJsonObject,
   type JsonSchema,
+  publishedOperators,
   readSchema,
   type StepBranch,
   valueToText,
 } from "./json-schema";
 import {
   type AudienceOption,
-  CONDITION_OPERATORS,
-  type ConditionOperator,
+  addSwitchCase,
+  audienceCondition,
+  type ConditionRow,
   conditionFromRows,
   conditionRows,
   type DraftSwitchCase,
+  END_TARGET,
+  setConditionOperator,
+  switchCases,
+  switchCasesToParams,
+  targetOptionsFor,
 } from "./model";
 
 /**
@@ -50,6 +57,8 @@ export interface ParamEditorProps {
   issuePath: string;
   issues: WorkflowValidationIssueDto[];
   label?: string;
+  /** Extra notes keyed by field name, for a constraint the schema cannot state (e.g. a documented runtime gap). */
+  notes?: Record<string, string>;
   /** The parameter name, used only to pick a target control for `next`/`catch`/`goto`/`onTimeout`. */
   fieldName?: string;
   required?: boolean;
@@ -79,7 +88,17 @@ function FieldMessages({
 }
 
 export function ParamEditor(props: ParamEditorProps) {
-  const { schema, value, onChange, context, issuePath, issues, fieldName, depth = 0 } = props;
+  const {
+    schema,
+    value,
+    onChange,
+    context,
+    issuePath,
+    issues,
+    fieldName,
+    notes,
+    depth = 0,
+  } = props;
   const shape = readSchema(schema);
 
   if (depth > MAX_DEPTH) {
@@ -106,6 +125,9 @@ export function ParamEditor(props: ParamEditorProps) {
                   {describeSchema(field.schema)}
                 </span>
               </div>
+              {notes?.[field.name] ? (
+                <p className="mt-0.5 text-xs text-muted-foreground">{notes[field.name]}</p>
+              ) : null}
               <div className="mt-1">
                 <ParamEditor
                   schema={field.schema}
@@ -161,8 +183,9 @@ export function ParamEditor(props: ParamEditorProps) {
     if (itemFields.includes("goto") && itemFields.includes("when")) {
       return (
         <SwitchCasesEditor
-          cases={items.map((entry) => switchCaseFrom(entry))}
-          onChange={(cases) => onChange(casesToParams(cases))}
+          cases={switchCases(items)}
+          onChange={(cases) => onChange(switchCasesToParams(cases))}
+          operators={publishedOperators(schema)}
           stepIds={context.stepIds}
           audiences={context.audiences}
           audienceFacts={context.audienceFacts}
@@ -267,7 +290,7 @@ export function ParamEditor(props: ParamEditorProps) {
 
   if (shape.kind === "string") {
     if (fieldName && TARGET_FIELDS.has(fieldName) && context.stepIds.length > 0) {
-      const targets = ["end", ...context.stepIds];
+      const targets = targetOptionsFor(context.stepIds);
       return (
         <div>
           <select
@@ -543,24 +566,10 @@ function JsonValueEditor({
  * Switch cases
  * ---------------------------------------------------------------------------------------------- */
 
-function switchCaseFrom(entry: unknown): DraftSwitchCase {
-  const object = isJsonObject(entry) ? entry : {};
-  return {
-    when: isJsonObject(object.when) ? object.when : null,
-    goto: typeof object.goto === "string" ? object.goto : "end",
-  };
-}
-
-function casesToParams(cases: DraftSwitchCase[]): unknown[] {
-  return cases.map((entry) => ({
-    ...(entry.when === null ? {} : { when: entry.when }),
-    goto: entry.goto,
-  }));
-}
-
 function SwitchCasesEditor({
   cases,
   onChange,
+  operators,
   stepIds,
   audiences,
   audienceFacts,
@@ -569,13 +578,15 @@ function SwitchCasesEditor({
 }: Readonly<{
   cases: DraftSwitchCase[];
   onChange: (cases: DraftSwitchCase[]) => void;
+  /** The operator names the manifest's switch schema publishes; never a client list. */
+  operators: string[];
   stepIds: string[];
   audiences: AudienceOption[];
   audienceFacts: Array<{ audienceKey: string; fact: string }>;
   issuePath: string;
   issues: WorkflowValidationIssueDto[];
 }>) {
-  const targets = ["end", ...stepIds];
+  const targets = targetOptionsFor(stepIds);
 
   const update = (index: number, next: DraftSwitchCase) =>
     onChange(cases.map((entry, at) => (at === index ? next : entry)));
@@ -588,190 +599,237 @@ function SwitchCasesEditor({
     next.splice(target, 0, moved);
     onChange(next);
   };
+  const setRows = (entry: DraftSwitchCase, rows: ConditionRow[]) =>
+    ({ ...entry, when: conditionFromRows(rows) }) as DraftSwitchCase;
 
   return (
     <div className="space-y-2">
       <p className="text-xs text-muted-foreground">
-        Cases are evaluated in order; the default (no condition) belongs last.
+        Cases are evaluated in order; the default (no condition) belongs last. Values keep the type
+        you choose.
       </p>
-      {cases.map((entry, index) => (
-        <div
-          key={`${entry.goto}:${entry.when === null ? "default" : JSON.stringify(entry.when)}`}
-          className="rounded border border-border p-2"
-        >
-          <div className="mb-1 flex items-center justify-between">
-            <span className="text-xs font-medium">
-              {entry.when === null ? "Default case (no condition)" : `Case ${index + 1}`}
-            </span>
-            <span className="space-x-2 text-xs">
-              <button type="button" className="underline" onClick={() => move(index, -1)}>
-                Up
-              </button>
-              <button type="button" className="underline" onClick={() => move(index, 1)}>
-                Down
-              </button>
-              <button
-                type="button"
-                className="underline"
-                onClick={() => onChange(cases.filter((_, at) => at !== index))}
-              >
-                Remove
-              </button>
-            </span>
-          </div>
-
-          {entry.when === null ? (
-            <p className="text-xs text-muted-foreground">Reached when no earlier case matches.</p>
-          ) : (
-            <div className="space-y-2">
-              {Object.keys(entry.when).length === 0 ? (
-                <p className="text-xs text-destructive">
-                  This case has no condition yet, so it matches everything — fill one in or make it
-                  the default.
-                </p>
-              ) : null}
-              {conditionRows(entry.when).map((row, rowIndex) => (
-                <div
-                  key={`${row.path}:${row.operator}:${row.value}`}
-                  className="flex flex-wrap items-end gap-2"
+      {cases.map((entry, index) => {
+        const rows = entry.when === null ? [] : conditionRows(entry.when);
+        return (
+          <div
+            key={`${entry.goto}:${entry.when === null ? "default" : JSON.stringify(entry.when)}`}
+            className="rounded border border-border p-2"
+          >
+            <div className="mb-1 flex items-center justify-between">
+              <span className="text-xs font-medium">
+                {entry.when === null ? "Default case (no condition)" : `Case ${index + 1}`}
+              </span>
+              <span className="space-x-2 text-xs">
+                <button type="button" className="underline" onClick={() => move(index, -1)}>
+                  Up
+                </button>
+                <button type="button" className="underline" onClick={() => move(index, 1)}>
+                  Down
+                </button>
+                <button
+                  type="button"
+                  className="underline"
+                  onClick={() => onChange(cases.filter((_, at) => at !== index))}
                 >
-                  <label className="text-xs text-muted-foreground">
-                    <span className="block">fact path</span>
-                    <input
-                      className="w-44 rounded border border-border px-2 py-1 text-xs"
-                      value={row.path}
-                      placeholder="repeatBuyer.member"
-                      onChange={(event) => {
-                        const rows = conditionRows(entry.when);
-                        rows[rowIndex] = { ...row, path: event.target.value };
-                        update(index, { ...entry, when: conditionFromRows(rows) });
-                      }}
-                    />
-                  </label>
-                  <label className="text-xs text-muted-foreground">
-                    <span className="block">operator</span>
-                    <select
-                      className="rounded border border-border px-2 py-1 text-xs"
-                      value={row.operator}
-                      onChange={(event) => {
-                        const rows = conditionRows(entry.when);
-                        rows[rowIndex] = {
-                          ...row,
-                          operator: event.target.value as ConditionOperator,
-                        };
-                        update(index, { ...entry, when: conditionFromRows(rows) });
-                      }}
+                  Remove
+                </button>
+              </span>
+            </div>
+
+            {entry.when === null ? (
+              <p className="text-xs text-muted-foreground">Reached when no earlier case matches.</p>
+            ) : (
+              <div className="space-y-2">
+                {Object.keys(entry.when).length === 0 ? (
+                  <p className="text-xs text-destructive">
+                    This case has no condition yet, so it matches everything — fill one in or make
+                    it the default.
+                  </p>
+                ) : null}
+                {rows.map((row, rowIndex) => {
+                  const operatorOptions = [...new Set(["value", ...operators, row.operator])];
+                  return (
+                    <div
+                      key={`${row.path}:${row.operator}:${row.text}`}
+                      className="flex flex-wrap items-end gap-2"
                     >
-                      {CONDITION_OPERATORS.map((operator) => (
-                        <option key={operator} value={operator}>
-                          {operator}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  {row.operator === "exists" ? (
-                    <label className="text-xs text-muted-foreground">
-                      <span className="block">value</span>
-                      <select
-                        className="rounded border border-border px-2 py-1 text-xs"
-                        value={row.value === "false" ? "false" : "true"}
-                        onChange={(event) => {
-                          const rows = conditionRows(entry.when);
-                          rows[rowIndex] = { ...row, value: event.target.value };
-                          update(index, { ...entry, when: conditionFromRows(rows) });
+                      <label className="text-xs text-muted-foreground">
+                        <span className="block">fact path</span>
+                        <input
+                          className="w-44 rounded border border-border px-2 py-1 text-xs"
+                          value={row.path}
+                          placeholder="repeatBuyer.member"
+                          onChange={(event) => {
+                            const next = [...rows];
+                            next[rowIndex] = { ...row, path: event.target.value };
+                            update(index, setRows(entry, next));
+                          }}
+                        />
+                      </label>
+                      <label className="text-xs text-muted-foreground">
+                        <span className="block">operator</span>
+                        <select
+                          className="rounded border border-border px-2 py-1 text-xs"
+                          value={row.operator}
+                          onChange={(event) => {
+                            const next = [...rows];
+                            next[rowIndex] = setConditionOperator(row, event.target.value);
+                            update(index, setRows(entry, next));
+                          }}
+                        >
+                          {operatorOptions.map((operator) => (
+                            <option key={operator} value={operator}>
+                              {operator}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      {row.operator === "exists" ? (
+                        <label className="text-xs text-muted-foreground">
+                          <span className="block">value</span>
+                          <select
+                            className="rounded border border-border px-2 py-1 text-xs"
+                            value={row.text === "false" ? "false" : "true"}
+                            onChange={(event) => {
+                              const next = [...rows];
+                              next[rowIndex] = { ...row, text: event.target.value };
+                              update(index, setRows(entry, next));
+                            }}
+                          >
+                            <option value="true">true</option>
+                            <option value="false">false</option>
+                          </select>
+                        </label>
+                      ) : row.operator === "in" ||
+                        row.operator === "operators" ||
+                        row.operator === "json" ? (
+                        <label className="text-xs text-muted-foreground">
+                          <span className="block">
+                            value (JSON {row.operator === "in" ? "array" : "object"})
+                          </span>
+                          <input
+                            className="w-64 rounded border border-border px-2 py-1 font-mono text-xs"
+                            value={row.text}
+                            onChange={(event) => {
+                              const next = [...rows];
+                              next[rowIndex] = { ...row, text: event.target.value };
+                              update(index, setRows(entry, next));
+                            }}
+                          />
+                        </label>
+                      ) : (
+                        <>
+                          <label className="text-xs text-muted-foreground">
+                            <span className="block">value</span>
+                            <input
+                              className="w-40 rounded border border-border px-2 py-1 text-xs"
+                              value={row.text}
+                              onChange={(event) => {
+                                const next = [...rows];
+                                next[rowIndex] = { ...row, text: event.target.value };
+                                update(index, setRows(entry, next));
+                              }}
+                            />
+                          </label>
+                          <label className="text-xs text-muted-foreground">
+                            <span className="block">type</span>
+                            <select
+                              className="rounded border border-border px-2 py-1 text-xs"
+                              value={row.valueType}
+                              onChange={(event) => {
+                                const next = [...rows];
+                                next[rowIndex] = {
+                                  ...row,
+                                  valueType: event.target.value as ConditionRow["valueType"],
+                                };
+                                update(index, setRows(entry, next));
+                              }}
+                            >
+                              <option value="string">text</option>
+                              <option value="number">number</option>
+                              <option value="boolean">true/false</option>
+                            </select>
+                          </label>
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        className="text-xs underline"
+                        onClick={() => {
+                          update(
+                            index,
+                            setRows(
+                              entry,
+                              rows.filter((_, at) => at !== rowIndex),
+                            ),
+                          );
                         }}
                       >
-                        <option value="true">true</option>
-                        <option value="false">false</option>
-                      </select>
-                    </label>
-                  ) : (
-                    <label className="text-xs text-muted-foreground">
-                      <span className="block">
-                        {row.operator === "in" ? "values (comma separated)" : "value"}
-                      </span>
-                      <input
-                        className="w-40 rounded border border-border px-2 py-1 text-xs"
-                        value={row.value}
-                        onChange={(event) => {
-                          const rows = conditionRows(entry.when);
-                          rows[rowIndex] = { ...row, value: event.target.value };
-                          update(index, { ...entry, when: conditionFromRows(rows) });
-                        }}
-                      />
-                    </label>
-                  )}
+                        Remove
+                      </button>
+                    </div>
+                  );
+                })}
+                <div className="flex flex-wrap items-end gap-2">
                   <button
                     type="button"
                     className="text-xs underline"
-                    onClick={() => {
-                      const rows = conditionRows(entry.when).filter((_, at) => at !== rowIndex);
-                      update(index, { ...entry, when: conditionFromRows(rows) });
-                    }}
+                    onClick={() =>
+                      update(
+                        index,
+                        setRows(entry, [
+                          ...rows,
+                          { path: "", operator: "value", text: "", valueType: "string", raw: "" },
+                        ]),
+                      )
+                    }
                   >
-                    Remove
+                    Add condition
                   </button>
+                  <AudienceShortcut
+                    audiences={audiences}
+                    audienceFacts={audienceFacts}
+                    onAdd={(condition) =>
+                      update(index, {
+                        ...entry,
+                        when: { ...(entry.when ?? {}), ...condition },
+                      })
+                    }
+                  />
                 </div>
-              ))}
-              <div className="flex flex-wrap items-end gap-2">
-                <button
-                  type="button"
-                  className="text-xs underline"
-                  onClick={() =>
-                    update(index, {
-                      ...entry,
-                      when: conditionFromRows([
-                        ...conditionRows(entry.when),
-                        { path: "", operator: "equals", value: "" },
-                      ]),
-                    })
-                  }
-                >
-                  Add condition
-                </button>
-                <AudienceShortcut
-                  audiences={audiences}
-                  audienceFacts={audienceFacts}
-                  onAdd={(condition) =>
-                    update(index, {
-                      ...entry,
-                      when: { ...(entry.when ?? {}), ...condition },
-                    })
-                  }
-                />
               </div>
-            </div>
-          )}
+            )}
 
-          <label className="mt-2 block text-xs font-medium">
-            goto
-            <select
-              className="ml-2 rounded border border-border px-2 py-1 text-xs"
-              value={entry.goto}
-              onChange={(event) => update(index, { ...entry, goto: event.target.value })}
-            >
-              {targets.map((target) => (
-                <option key={target} value={target}>
-                  {target}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-      ))}
+            <label className="mt-2 block text-xs font-medium">
+              goto
+              <select
+                className="ml-2 rounded border border-border px-2 py-1 text-xs"
+                value={entry.goto}
+                onChange={(event) => update(index, { ...entry, goto: event.target.value })}
+              >
+                {targets.map((target) => (
+                  <option key={target} value={target}>
+                    {target}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        );
+      })}
 
       <div className="space-x-3">
         <button
           type="button"
           className="text-xs underline"
-          onClick={() => onChange([...cases, { when: {}, goto: "end" }])}
+          onClick={() => onChange(addSwitchCase(cases, { when: {}, goto: END_TARGET }))}
         >
           Add case
         </button>
         <button
           type="button"
           className="text-xs underline"
-          onClick={() => onChange([...cases, { when: null, goto: "end" }])}
+          onClick={() => onChange([...cases, { when: null, goto: END_TARGET }])}
         >
           Add default case
         </button>
@@ -826,7 +884,7 @@ function AudienceShortcut({
             return;
           }
           setNotice(null);
-          onAdd({ [`${fact.fact}.member`]: true });
+          onAdd(audienceCondition(fact.fact));
         }}
       >
         Add audience test

@@ -2,13 +2,7 @@ import type {
   WorkflowCapabilitiesDto,
   WorkflowValidationIssueDto,
 } from "@noname/contracts/workflows";
-import {
-  coerceScalar,
-  defaultValueFor,
-  isJsonObject,
-  type JsonSchema,
-  readSchema,
-} from "./json-schema";
+import { defaultValueFor, isJsonObject, type JsonSchema } from "./json-schema";
 
 /**
  * The workflow builder's model: every decision an operator's click makes, as a pure function.
@@ -44,6 +38,8 @@ export interface DraftDocument {
 }
 
 /** The smallest document the server's grammar can be asked about; the operator fills it in. */
+export const END_TARGET = "end";
+
 export function emptyDocument(): DraftDocument {
   return { name: "new-flow", trigger: { event: "" }, steps: [] };
 }
@@ -84,16 +80,6 @@ export function documentFromDefinition(document: Record<string, unknown>): Draft
   };
 }
 
-/**
- * The document the builder sends.
- *
- * The body is `{ document }`, exactly what `POST /api/workflows/definitions` reads. One builder, so the body cannot
- * drift from the draft it came from.
- */
-export function documentBody(draft: DraftDocument): { document: Record<string, unknown> } {
-  return { document: serializeDocument(draft) };
-}
-
 export function serializeDocument(draft: DraftDocument): Record<string, unknown> {
   const document: Record<string, unknown> = {
     name: draft.name,
@@ -122,24 +108,19 @@ export function stepParameters(
   return capabilities?.steps.find((step) => step.type === kind)?.parameters;
 }
 
-/** A step kind's `blocks the run` trait, used only to explain a park in the UI. */
-export function stepIsBlocking(
+/**
+ * Whether the validator accepts an explicit `next` on this kind.
+ *
+ * Read from the manifest's published `allowsNext` trait, never from a client list: `switch` routes through its cases,
+ * `foreach` continues to the following step and `end` terminates, so offering them a `next` control would be a click
+ * that can only produce a publish error. An older manifest that does not publish the trait keeps the control (absent is
+ * "not stated", not "forbidden").
+ */
+export function stepAllowsNext(
   capabilities: WorkflowCapabilitiesDto | null,
   kind: string,
 ): boolean {
-  return capabilities?.steps.find((step) => step.type === kind)?.blocking ?? false;
-}
-
-/** The nested kinds a `foreach` may run, read from the schema's own step union. */
-export function nestedStepKinds(schema: JsonSchema | undefined): string[] {
-  const shape = readSchema(schema);
-  if (shape.kind === "stepUnion") return shape.branches.map((branch) => branch.kind);
-  // The caller usually has the `steps` array schema; its items are the union.
-  if (shape.kind === "array") {
-    const item = readSchema(shape.item);
-    return item.kind === "stepUnion" ? item.branches.map((branch) => branch.kind) : [];
-  }
-  return [];
+  return capabilities?.steps.find((step) => step.type === kind)?.allowsNext ?? true;
 }
 
 /** A step's parameters as an object. `switch` stores an array, so callers that read named fields use this. */
@@ -231,12 +212,16 @@ export function setStepKind(
   index: number,
   kind: string,
   schema: JsonSchema | undefined,
+  /** The new kind's published `allowsNext`; a kind that routes itself must not keep a stale explicit target. */
+  allowsNext = true,
 ): DraftDocument {
   const step = draft.steps[index];
   if (!step) return draft;
   const defaults = defaultValueFor(schema) ?? {};
   const params = kind === "switch" ? withDefaultSwitchTargets(defaults) : defaults;
-  return replaceStep(draft, index, { ...step, kind, params });
+  const next: DraftStep = { ...step, kind, params };
+  if (!allowsNext) delete next.next;
+  return replaceStep(draft, index, next);
 }
 
 function replaceStep(draft: DraftDocument, index: number, step: DraftStep): DraftDocument {
@@ -288,9 +273,22 @@ export function setDraftEvent(draft: DraftDocument, event: string): DraftDocumen
   return { ...draft, trigger: { event } };
 }
 
-/** Every target a step may name: the step ids plus the reserved `end`. */
-export function targetOptions(draft: DraftDocument): string[] {
-  return [...draft.steps.map((step) => step.id), "end"];
+/**
+ * Does this document need a `userId` to run?
+ *
+ * A `resolve from audience` reads membership for `input.userId` (or `facts.userId`); without one the step fails before
+ * it can record a fact. The run form derives the requirement from the document it is about to start, rather than asking
+ * for a user on every flow.
+ */
+export function documentNeedsUserId(document: Record<string, unknown>): boolean {
+  const steps = Array.isArray(document.steps) ? document.steps : [];
+  return steps.some(
+    (step) =>
+      isJsonObject(step) &&
+      step.kind === "resolve" &&
+      isJsonObject(step.params) &&
+      step.params.from === "audience",
+  );
 }
 
 /* -------------------------------------------------------------------------------------------------
@@ -321,18 +319,6 @@ export function issuesForStep(
   index: number,
 ): WorkflowValidationIssueDto[] {
   return issues.filter((issue) => issuePoint(issue.path).stepIndex === index);
-}
-
-/** The issue for one parameter path inside a step (used to put a message under the field). */
-export function issuesForField(
-  issues: WorkflowValidationIssueDto[],
-  index: number,
-  field: string,
-): WorkflowValidationIssueDto[] {
-  return issues.filter((issue) => {
-    const point = issuePoint(issue.path);
-    return point.stepIndex === index && point.field.startsWith(field);
-  });
 }
 
 /** The verdict, tagged with the draft revision it judged, so a stale answer can never enable Save. */
@@ -403,121 +389,150 @@ export function resolveStepsForAudience(
 }
 
 /**
- * What a `switch` case's `when` can test for "this person is in the audience".
+ * The switch condition for "this person is in the audience": `<fact>.member === true`.
  *
- * It is a condition over the fact a `resolve` step already recorded — the runner evaluates a switch against
- * `{ ...input, ...facts }`, so the path is `<fact>.member`, not `facts.<fact>.member` (the seed flow's own spelling).
- * That is the runner's shape, not a second audience rule. Without a matching resolve step there is nothing to test, so
- * the picker refuses and says which step to add; inventing a condition would build a branch that can never match.
+ * The runner evaluates a switch against `{ ...input, ...facts }`, so the path is `<fact>.member` — the seed flow's own
+ * spelling — not `facts.<fact>.member`, which parses but can never match. One builder, so the editor and the flow
+ * cannot disagree.
  */
-export function audienceSwitchCondition(
-  draft: DraftDocument,
-  audienceKey: string,
-):
-  | { condition: Record<string, unknown>; fact: string; stepIndex: number }
-  | {
-      condition: null;
-      reason: string;
-    } {
-  const resolves = resolveStepsForAudience(draft, audienceKey);
-  const [first] = resolves;
-  if (!first) {
-    return {
-      condition: null,
-      reason: `No resolve step reads "${audienceKey}" yet. Add a resolve step for that audience first; a switch can only test a fact that exists.`,
-    };
-  }
-  return {
-    condition: { [`${first.fact}.member`]: true },
-    fact: first.fact,
-    stepIndex: first.index,
-  };
+export function audienceCondition(fact: string): Record<string, unknown> {
+  return { [`${fact}.member`]: true };
+}
+
+/** Every target a step may name: the reserved `end` plus the given step ids. */
+export function targetOptionsFor(stepIds: readonly string[]): string[] {
+  return [END_TARGET, ...stepIds];
 }
 
 /* -------------------------------------------------------------------------------------------------
  * Switch conditions
  * ---------------------------------------------------------------------------------------------- */
 
-export type ConditionOperator =
-  | "equals"
-  | "notEquals"
-  | "in"
-  | "exists"
-  | "gt"
-  | "gte"
-  | "lt"
-  | "lte";
-
+/**
+ * How a `when` entry is represented in the editor.
+ *
+ * `value` is the grammar's plain equality (`"path": 3`); every other name is an operator-object key. `operators` and
+ * `json` are fallbacks for shapes the row editor cannot model structurally (a multi-operator object, an unexpected
+ * value): they are shown and written as JSON, exactly, rather than flattened to one operator.
+ */
 export interface ConditionRow {
   path: string;
-  operator: ConditionOperator;
-  /** The text the operator typed. `in` is a comma-separated list; `exists` is true/false. */
-  value: string;
+  operator: string;
+  text: string;
+  valueType: "string" | "number" | "boolean";
+  /** The exact stored value, kept so an untouched row is written back unchanged. */
+  raw: unknown;
 }
 
-export const CONDITION_OPERATORS: readonly ConditionOperator[] = [
-  "equals",
-  "notEquals",
-  "in",
-  "exists",
-  "gt",
-  "gte",
-  "lt",
-  "lte",
-];
+function valueTypeOf(value: unknown): ConditionRow["valueType"] {
+  return typeof value === "number" ? "number" : typeof value === "boolean" ? "boolean" : "string";
+}
 
-/** Read a stored `when` object into rows the operator edits. Unknown shapes are shown as an `equals` of their JSON. */
+function scalarText(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  return JSON.stringify(value) ?? "";
+}
+
+/**
+ * Read a stored `when` object into rows.
+ *
+ * Nothing is re-typed: `valueType` records the stored type, and `raw` keeps the exact value, so editing one row
+ * cannot change another and a numeric-looking string stays a string (the runner compares strictly). A multi-operator
+ * object is one `operators` row written as JSON, never reduced to its first key.
+ */
 export function conditionRows(when: unknown): ConditionRow[] {
   if (!isJsonObject(when)) return [];
-  return Object.entries(when).map(([path, value]) => {
-    if (typeof value === "boolean" && path !== "") {
-      // A boolean operator object (`{exists: true}`) arrives inside the value, not here; a bare boolean is equality.
-      return { path, operator: "equals", value: String(value) };
+  return Object.entries(when).map(([path, raw]) => {
+    if (Array.isArray(raw)) {
+      return { path, operator: "in", text: JSON.stringify(raw), valueType: "string", raw };
     }
-    if (Array.isArray(value)) {
-      return { path, operator: "in", value: value.map((entry) => String(entry)).join(", ") };
-    }
-    if (isJsonObject(value)) {
-      const [operator] = Object.keys(value);
-      if (operator && isConditionOperator(operator)) {
-        const raw = value[operator];
-        if (operator === "in" && Array.isArray(raw)) {
-          return { path, operator, value: raw.map((entry) => String(entry)).join(", ") };
+    if (isJsonObject(raw)) {
+      const operators = Object.keys(raw);
+      if (operators.length === 1) {
+        const [operator] = operators;
+        const value = operator ? raw[operator] : undefined;
+        if (operator === "in") {
+          return {
+            path,
+            operator,
+            text: JSON.stringify(Array.isArray(value) ? value : []),
+            valueType: "string",
+            raw,
+          };
         }
-        return { path, operator, value: raw === undefined ? "" : String(raw) };
+        if (operator === "exists") {
+          return {
+            path,
+            operator,
+            text: value === false ? "false" : "true",
+            valueType: "boolean",
+            raw,
+          };
+        }
+        if (operator) {
+          return { path, operator, text: scalarText(value), valueType: valueTypeOf(value), raw };
+        }
       }
-      return { path, operator: "equals", value: JSON.stringify(value) };
+      return { path, operator: "operators", text: JSON.stringify(raw), valueType: "string", raw };
     }
-    return { path, operator: "equals", value: value === undefined ? "" : String(value) };
+    return { path, operator: "value", text: scalarText(raw), valueType: valueTypeOf(raw), raw };
   });
 }
 
-function isConditionOperator(value: string): value is ConditionOperator {
-  return (CONDITION_OPERATORS as readonly string[]).includes(value);
+function typedValue(row: ConditionRow): unknown {
+  if (row.valueType === "number") {
+    const number = Number(row.text);
+    return row.text.trim() !== "" && Number.isFinite(number) ? number : row.text;
+  }
+  if (row.valueType === "boolean") return row.text.trim() === "true";
+  return row.text;
 }
 
-/** Rows back into the `when` record the runner evaluates. Empty paths are dropped, not emitted as a broken rule. */
+/** Parse a JSON control, falling back to the stored value rather than corrupting it on invalid text. */
+function jsonValue(text: string, fallback: unknown, guard: (value: unknown) => boolean): unknown {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return guard(parsed) ? parsed : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+/** Rows back into the `when` record the runner evaluates. Only the edited text is interpreted; types are explicit. */
 export function conditionFromRows(rows: ConditionRow[]): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const row of rows) {
     const path = row.path.trim();
     if (!path) continue;
-    if (row.operator === "in") {
-      out[path] = row.value
-        .split(",")
-        .map((entry) => coerceScalar(entry.trim()))
-        .filter((entry) => entry !== "");
+    if (row.operator === "value") {
+      out[path] = typedValue(row);
+    } else if (row.operator === "in") {
+      out[path] = jsonValue(row.text, row.raw, Array.isArray);
     } else if (row.operator === "exists") {
-      out[path] = { exists: row.value.trim() !== "false" };
-    } else if (row.operator === "equals") {
-      // A plain value is equality in the grammar; using the operator object for it would still be legal but the
-      // stored document reads less like what it means.
-      out[path] = coerceScalar(row.value);
+      out[path] = { exists: row.text.trim() !== "false" };
+    } else if (row.operator === "operators" || row.operator === "json") {
+      out[path] = jsonValue(row.text, row.raw, isJsonObject);
     } else {
-      out[path] = { [row.operator]: coerceScalar(row.value) };
+      out[path] = { [row.operator]: typedValue(row) };
     }
   }
   return out;
+}
+
+/** Change a row's operator representation, converting its text so the value survives the switch. */
+export function setConditionOperator(row: ConditionRow, operator: string): ConditionRow {
+  if (operator === row.operator) return row;
+  if (operator === "in") {
+    return { ...row, operator, text: JSON.stringify(Array.isArray(row.raw) ? row.raw : []) };
+  }
+  if (operator === "exists") {
+    return { ...row, operator, text: "true", valueType: "boolean" };
+  }
+  if (operator === "operators") {
+    return { ...row, operator, text: JSON.stringify(isJsonObject(row.raw) ? row.raw : {}) };
+  }
+  return { ...row, operator };
 }
 
 /**
@@ -540,22 +555,32 @@ export function switchCases(params: unknown): DraftSwitchCase[] {
     if (!isJsonObject(entry)) continue;
     out.push({
       when: isJsonObject(entry.when) ? structuredClone(entry.when) : null,
-      goto: typeof entry.goto === "string" ? entry.goto : "end",
+      goto: typeof entry.goto === "string" ? entry.goto : END_TARGET,
     });
   }
   return out;
 }
 
-export function setSwitchCases(
-  draft: DraftDocument,
-  index: number,
-  cases: DraftSwitchCase[],
-): DraftDocument {
-  const step = draft.steps[index];
-  if (!step) return draft;
-  const params = cases.map((entry) => ({
+/** The `params` array a switch step stores. One serialiser, so the editor cannot drift from the grammar. */
+export function switchCasesToParams(cases: DraftSwitchCase[]): unknown[] {
+  return cases.map((entry) => ({
     ...(entry.when === null ? {} : { when: entry.when }),
     goto: entry.goto,
   }));
-  return replaceStep(draft, index, { ...step, params });
+}
+
+/**
+ * Insert a case before the trailing default, never after it.
+ *
+ * The validator refuses a default that is not last (`switch_default_not_last`); appending a new conditional case after
+ * the default would be a click that produces a publish error. A new *default* case still goes last by definition.
+ */
+export function addSwitchCase(cases: DraftSwitchCase[], entry: DraftSwitchCase): DraftSwitchCase[] {
+  if (entry.when === null) {
+    // At most one default; a second is refused by the validator (`multiple_switch_defaults`).
+    return cases.some((candidate) => candidate.when === null) ? cases : [...cases, entry];
+  }
+  const defaultIndex = cases.findIndex((candidate) => candidate.when === null);
+  if (defaultIndex < 0) return [...cases, entry];
+  return [...cases.slice(0, defaultIndex), entry, ...cases.slice(defaultIndex)];
 }

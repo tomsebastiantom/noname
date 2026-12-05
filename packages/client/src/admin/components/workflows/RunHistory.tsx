@@ -1,8 +1,9 @@
-import type {
-  WorkflowDefinitionDto,
-  WorkflowRunDto,
-  WorkflowRunsDto,
-  WorkflowRunViewDto,
+import {
+  WORKFLOW_RUN_STATUSES,
+  type WorkflowDefinitionDto,
+  type WorkflowRunDto,
+  type WorkflowRunsDto,
+  type WorkflowRunViewDto,
 } from "@noname/contracts/workflows";
 import { useCallback, useEffect, useState } from "react";
 import { formatApiError } from "../../../lib/api";
@@ -16,6 +17,7 @@ import {
   skippedSends,
   stepFactRows,
   stepStateLabel,
+  stepTableCaption,
 } from "./runs";
 import {
   cancelWorkflowRun,
@@ -60,6 +62,8 @@ function RunStatus({ run }: Readonly<{ run: WorkflowRunDto }>) {
   );
 }
 
+const PAGE_SIZE = 50;
+
 export function RunHistory({ definitions, openRunId }: Readonly<RunHistoryProps>) {
   const [runs, setRuns] = useState<WorkflowRunsDto | null>(null);
   const [missing, setMissing] = useState(false);
@@ -69,6 +73,7 @@ export function RunHistory({ definitions, openRunId }: Readonly<RunHistoryProps>
   const [nameFilter, setNameFilter] = useState("");
   const [status, setStatus] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
+  const [page, setPage] = useState(0);
   const [runIdInput, setRunIdInput] = useState("");
 
   const [detail, setDetail] = useState<WorkflowRunViewDto | null>(null);
@@ -84,7 +89,8 @@ export function RunHistory({ definitions, openRunId }: Readonly<RunHistoryProps>
       const result = await loadWorkflowRuns({
         ...(nameFilter.trim() ? { name: nameFilter.trim() } : {}),
         ...(statusFilter ? { status: statusFilter } : {}),
-        limit: 50,
+        limit: PAGE_SIZE,
+        offset: page * PAGE_SIZE,
       });
       setRuns(result);
     } catch (cause) {
@@ -98,7 +104,7 @@ export function RunHistory({ definitions, openRunId }: Readonly<RunHistoryProps>
     } finally {
       setLoading(false);
     }
-  }, [nameFilter, statusFilter]);
+  }, [nameFilter, statusFilter, page]);
 
   const openRun = useCallback(async (id: string) => {
     const trimmed = id.trim();
@@ -157,6 +163,7 @@ export function RunHistory({ definitions, openRunId }: Readonly<RunHistoryProps>
           event.preventDefault();
           setNameFilter(name);
           setStatusFilter(status);
+          setPage(0);
         }}
       >
         <label className="text-sm">
@@ -176,7 +183,7 @@ export function RunHistory({ definitions, openRunId }: Readonly<RunHistoryProps>
             onChange={(event) => setStatus(event.target.value)}
           >
             <option value="">Any</option>
-            {["pending", "running", "waiting", "done", "failed", "cancelled"].map((option) => (
+            {WORKFLOW_RUN_STATUSES.map((option) => (
               <option key={option} value={option}>
                 {option}
               </option>
@@ -225,9 +232,28 @@ export function RunHistory({ definitions, openRunId }: Readonly<RunHistoryProps>
         </div>
       ) : null}
       {!missing && runs ? (
-        <p className="text-xs text-muted-foreground">
-          Showing {runs.runs.length} of {runs.total} run(s).
-        </p>
+        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <span>
+            Showing {page * PAGE_SIZE + (runs.runs.length > 0 ? 1 : 0)}–
+            {page * PAGE_SIZE + runs.runs.length} of {runs.total} run(s).
+          </span>
+          <button
+            type="button"
+            className="underline disabled:opacity-40"
+            disabled={page === 0}
+            onClick={() => setPage((current) => Math.max(0, current - 1))}
+          >
+            Previous
+          </button>
+          <button
+            type="button"
+            className="underline disabled:opacity-40"
+            disabled={(page + 1) * PAGE_SIZE >= runs.total}
+            onClick={() => setPage((current) => current + 1)}
+          >
+            Next
+          </button>
+        </div>
       ) : null}
       {!missing && runs && runs.runs.length === 0 ? (
         <p className="text-sm text-muted-foreground">No runs yet.</p>
@@ -372,8 +398,7 @@ export function RunHistory({ definitions, openRunId }: Readonly<RunHistoryProps>
           <section>
             <h4 className="text-sm font-semibold">Steps and facts</h4>
             <p className="text-xs text-muted-foreground">
-              One row per step of the pinned definition v{detail.run.version}. A wait records no
-              fact; "not reached" means exactly that.
+              {stepTableCaption(selectedDefinition, detail.run)}
             </p>
             <table className="w-full text-xs">
               <thead>

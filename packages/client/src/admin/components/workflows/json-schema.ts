@@ -217,6 +217,42 @@ export function valueToText(value: unknown): string {
   return String(value);
 }
 
+/**
+ * The operator names the grammar publishes for a switch condition.
+ *
+ * Found structurally: the operator object is the only schema node whose properties include `exists` (in the switch's
+ * `when.additionalProperties` union). The editor offers these, so adding an operator server-side appears in the
+ * builder without a client list to keep in step.
+ */
+export function publishedOperators(schema: JsonSchema | undefined): string[] {
+  const found = new Set<string>();
+  const walk = (node: unknown): void => {
+    if (Array.isArray(node)) {
+      for (const entry of node) walk(entry);
+      return;
+    }
+    if (!isJsonObject(node)) return;
+    const properties = isJsonObject(node.properties) ? node.properties : null;
+    if (properties && Object.hasOwn(properties, "exists")) {
+      for (const key of Object.keys(properties)) found.add(key);
+    }
+    for (const value of Object.values(node)) walk(value);
+  };
+  walk(schema);
+  return [...found];
+}
+
+/** The numeric bounds a schema states, when it states them (a modifier's `attempts` does). */
+export function numberBounds(schema: JsonSchema | undefined): {
+  min: number | null;
+  max: number | null;
+} {
+  return {
+    min: typeof schema?.minimum === "number" ? schema.minimum : null,
+    max: typeof schema?.maximum === "number" ? schema.maximum : null,
+  };
+}
+
 /** A short human label for a schema node, used as the control's hint. */
 export function describeSchema(schema: JsonSchema | undefined): string {
   const shape = readSchema(schema);

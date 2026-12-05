@@ -210,6 +210,12 @@ export const workflowCapabilityStepSchema = z.object({
   summary: z.string(),
   /** Parks the run; the inline driver forbids it. */
   blocking: z.boolean(),
+  /**
+   * Whether the validator accepts an explicit `next` on this kind (false for `switch`, `foreach`, `end`). Optional so
+   * a client can talk to a server that predates the trait; absent means "not stated", and the builder keeps the control
+   * rather than hiding a legal one.
+   */
+  allowsNext: z.boolean().optional(),
   parameters: jsonObjectSchema,
 });
 

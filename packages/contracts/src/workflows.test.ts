@@ -138,6 +138,7 @@ describe("workflow wire contract", () => {
           type: "send",
           summary: "Perform a comms send through notify().",
           blocking: false,
+          allowsNext: true,
           parameters: {
             type: "object",
             properties: { trigger: { type: "string" } },
@@ -148,6 +149,7 @@ describe("workflow wire contract", () => {
           type: "wait",
           summary: "Let time pass.",
           blocking: true,
+          allowsNext: false,
           parameters: { anyOf: [{ type: "object" }, { type: "object" }] },
         },
       ],
@@ -160,6 +162,7 @@ describe("workflow wire contract", () => {
     });
     expect(parsed.steps.map((step) => step.type)).toEqual(["send", "wait"]);
     expect(parsed.steps[1]?.blocking).toBe(true);
+    expect(parsed.steps.map((step) => step.allowsNext)).toEqual([true, false]);
   });
 
   it("parses an invalid verdict (the gate answers 200 with issues)", () => {

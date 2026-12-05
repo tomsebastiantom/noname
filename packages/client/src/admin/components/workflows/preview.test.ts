@@ -60,6 +60,30 @@ describe("send template preview", () => {
     expect(previewSend({ id: "pause", kind: "wait", params: { days: 2 } }, SAMPLE)).toBeNull();
   });
 
+  it("previews a send nested in a foreach, labelled with both steps", () => {
+    const previews = previewSends(
+      [
+        {
+          id: "each",
+          kind: "foreach",
+          params: {
+            over: "facts.people",
+            steps: [
+              {
+                id: "notify",
+                kind: "send",
+                params: { trigger: "welcome", to: "facts.item.email" },
+              },
+            ],
+          },
+        },
+      ],
+      SAMPLE,
+    );
+    expect(previews.map((preview) => preview.stepId)).toEqual(["each/notify"]);
+    expect(previews[0]?.to.resolved).toBe("friend@example.com");
+  });
+
   it("previews every send in a draft, in order", () => {
     const previews = previewSends(
       [

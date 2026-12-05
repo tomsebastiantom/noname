@@ -4,6 +4,8 @@ import {
   defaultValueFor,
   describeSchema,
   durationUnits,
+  numberBounds,
+  publishedOperators,
   readSchema,
   valueToText,
 } from "./json-schema";
@@ -203,6 +205,18 @@ describe("capability JSON Schema reader", () => {
       kind: "send",
       params: { trigger: "" },
     });
+  });
+
+  it("reads the operator names the switch schema publishes", () => {
+    expect(publishedOperators(SWITCH)).toEqual(["equals", "exists", "gte"]);
+    expect(publishedOperators(SEND)).toEqual([]);
+    expect(publishedOperators(undefined)).toEqual([]);
+  });
+
+  it("reads numeric bounds a modifier publishes", () => {
+    expect(numberBounds({ type: "integer", minimum: 1, maximum: 5 })).toEqual({ min: 1, max: 5 });
+    expect(numberBounds({ type: "integer" })).toEqual({ min: null, max: null });
+    expect(numberBounds(undefined)).toEqual({ min: null, max: null });
   });
 
   it("coerces only unambiguous scalars (a postcode stays text)", () => {

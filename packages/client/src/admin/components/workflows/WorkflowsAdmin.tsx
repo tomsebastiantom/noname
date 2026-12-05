@@ -6,6 +6,7 @@ import {
   type DraftDocument,
   type DraftVerdict,
   documentFromDefinition,
+  documentNeedsUserId,
   emptyDocument,
   serializeDocument,
   verdictFor,
@@ -192,6 +193,23 @@ export function WorkflowsAdmin({ props }: Readonly<{ props: WorkflowsAdminProps 
 
   const selectedDefinition =
     definitions?.find((definition) => definition.id === selectedDefinitionId) ?? null;
+  // Derived from the document itself: only a flow that resolves an audience needs input.userId.
+  const selectedNeedsUserId = selectedDefinition
+    ? documentNeedsUserId(selectedDefinition.document)
+    : false;
+  // `POST /runs` starts the latest published version by name, so name the version the button will actually run.
+  const latestPublished = selectedDefinition
+    ? ((definitions ?? [])
+        .filter(
+          (definition) =>
+            definition.name === selectedDefinition.name && definition.status === "published",
+        )
+        .sort((left, right) => right.version - left.version)[0] ?? null)
+    : null;
+  const runsOlderVersion =
+    selectedDefinition !== null &&
+    latestPublished !== null &&
+    latestPublished.id !== selectedDefinition.id;
 
   const startRun = async () => {
     if (!selectedDefinition || !runTo.trim()) return;
@@ -203,6 +221,7 @@ export function WorkflowsAdmin({ props }: Readonly<{ props: WorkflowsAdminProps 
       });
       setNotice(`Started run ${view.run.id} (${view.run.status}).`);
       setRunToOpen(view.run.id);
+      setTab("runs");
       if (view.run.status === "failed") {
         setNotice(`Run ${view.run.id} failed: ${view.run.error ?? "no error recorded"}`);
       }
@@ -436,7 +455,11 @@ export function WorkflowsAdmin({ props }: Readonly<{ props: WorkflowsAdminProps 
                   />
                 </label>
                 <label className="text-xs">
-                  <span className="block text-muted-foreground">userId (optional)</span>
+                  <span className="block text-muted-foreground">
+                    {selectedNeedsUserId
+                      ? "userId (required: this flow resolves an audience)"
+                      : "userId (optional)"}
+                  </span>
                   <input
                     className="rounded border border-border px-2 py-1 text-sm"
                     value={runUser}
@@ -446,14 +469,29 @@ export function WorkflowsAdmin({ props }: Readonly<{ props: WorkflowsAdminProps 
                 <button
                   type="button"
                   className="rounded border border-border px-3 py-1 text-sm"
-                  disabled={selectedDefinition.status !== "published" || !runTo.trim()}
+                  disabled={
+                    selectedDefinition.status !== "published" ||
+                    !runTo.trim() ||
+                    (selectedNeedsUserId && !runUser.trim())
+                  }
                   onClick={() => void startRun()}
                 >
-                  Start a run
+                  {runsOlderVersion
+                    ? `Start latest published (v${latestPublished?.version})`
+                    : "Start a run"}
                 </button>
                 {selectedDefinition.status !== "published" ? (
                   <span className="text-xs text-muted-foreground">
                     Only a published version can be started.
+                  </span>
+                ) : selectedNeedsUserId && !runUser.trim() ? (
+                  <span className="text-xs text-muted-foreground">
+                    This flow resolves an audience for input.userId; without it that step fails.
+                  </span>
+                ) : runsOlderVersion ? (
+                  <span className="text-xs text-muted-foreground">
+                    This row is not the latest published version; the run starts v
+                    {latestPublished?.version}.
                   </span>
                 ) : null}
               </div>

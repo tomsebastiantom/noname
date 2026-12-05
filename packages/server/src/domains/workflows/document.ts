@@ -259,13 +259,29 @@ function defineStep<
   const K extends string,
   const P extends z.ZodType,
   const B extends z.ZodRawShape,
->(kind: K, parameters: P, base: B, traits: { summary: string; blocking: boolean }) {
+>(
+  kind: K,
+  parameters: P,
+  base: B,
+  traits: {
+    summary: string;
+    blocking: boolean;
+    allowsNext: boolean;
+  },
+) {
   return {
     kind,
     parameters,
     summary: traits.summary,
     /** Parks the run; the inline driver forbids it (RFC-002 §7 acceptance 7). */
     blocking: traits.blocking,
+    /**
+     * Whether the validator accepts an explicit `next` on this kind. Three kinds route themselves/terminate
+     * (`switch` through its cases, `foreach` to the following step, `end` not at all), so offering a `next`
+     * control for them is a click that can only produce a publish error. Published so a client hides it from a
+     * trait, not from a second list.
+     */
+    allowsNext: traits.allowsNext,
     schema: z.strictObject({ ...base, kind: z.literal(kind), params: parameters }),
   };
 }
@@ -279,7 +295,7 @@ function defineStep<
 function defineForeachStep<const K extends string, const P extends z.ZodType>(
   kind: K,
   parameters: P,
-  traits: { summary: string; blocking: boolean },
+  traits: { summary: string; blocking: boolean; allowsNext: boolean },
 ) {
   return {
     ...defineStep(kind, parameters, stepBase, traits),
@@ -296,15 +312,18 @@ const FOREACH_STEP_VARIANTS = [
     summary:
       "Perform a comms send through notify(); the whole gate applies (consent, suppression, quiet hours, cap).",
     blocking: false,
+    allowsNext: true,
   }),
   defineForeachStep("resolve", resolveParameters, {
     summary: "Fetch one fact into facts (audience membership, cart, order, contact).",
     blocking: false,
+    allowsNext: true,
   }),
   defineForeachStep("transform", transformParameters, {
     summary:
       "Evaluate a pure JSONata expression over facts and input; the result becomes a fact. A mapping, not a program.",
     blocking: false,
+    allowsNext: true,
   }),
   // The same `wait` kind as the top-level step, declared here so it is part of the nestable tier. It is one definition,
   // not a second one: `defineForeachStep` derives both the top-level schema (used by `STEP_VARIANTS` below) and the
@@ -312,6 +331,7 @@ const FOREACH_STEP_VARIANTS = [
   defineForeachStep("wait", waitParameters, {
     summary: "Let time pass. Nothing may arrive; the run parks until the deadline.",
     blocking: true,
+    allowsNext: true,
   }),
 ] as const;
 
@@ -332,29 +352,35 @@ const STEP_VARIANTS = [
     summary:
       "Let time pass until an external event arrives, or until the timeout — the timeout is itself a branch.",
     blocking: true,
+    allowsNext: true,
   }),
   defineStep("switch", switchParameters, stepBase, {
     summary: "Branch on facts. Pure and recorded: the run shows the facts it decided on.",
     blocking: false,
+    allowsNext: false,
   }),
   defineStep("foreach", foreachParameters, stepBase, {
     summary:
       "Run a short linear sequence once per item in a bounded list. One step; the item is bound in facts. A nested wait parks the run with a per-item cursor.",
     blocking: false,
+    allowsNext: false,
   }),
   defineStep("workflow", workflowParameters, stepBase, {
     summary:
       "Call another published workflow; its version is pinned onto a child run. v1 requires a callee that does not wait.",
     blocking: false,
+    allowsNext: true,
   }),
   defineStep("export", exportParameters, stepBase, {
     summary:
       "Create a report export (dataset + declared filters) and put its id, link and row count into facts for a later send.",
     blocking: false,
+    allowsNext: true,
   }),
   defineStep("end", endParameters, stepBase, {
     summary: "Terminate the run, optionally recording why.",
     blocking: false,
+    allowsNext: false,
   }),
 ];
 
@@ -370,6 +396,8 @@ export interface WorkflowStepVariant {
   summary: string;
   /** Parks the run; the inline driver forbids it. Required, so a new kind cannot silently default to non-blocking. */
   blocking: boolean;
+  /** Whether the validator accepts an explicit `next` (false for `switch`, `foreach`, `end`). */
+  allowsNext: boolean;
 }
 
 /** The one step list: everything that names a step kind derives from this. */

@@ -102,11 +102,30 @@ export function previewSend(step: DraftStep, sample: PreviewSample): SendPreview
   };
 }
 
-/** Every send preview in a draft, in step order. */
-export function previewSends(steps: DraftStep[], sample: PreviewSample): SendPreview[] {
+/**
+ * Every send preview in a draft, in step order, including the sends nested in a `foreach`.
+ *
+ * A nested send is still a send: it runs once per item and its `to` usually reads the bound item
+ * (`facts.item.email`), so the same sample previews it. Its label names both steps (`each/notify`) because the nested
+ * id is only unique inside its loop.
+ */
+export function previewSends(
+  steps: DraftStep[],
+  sample: PreviewSample,
+  prefix = "",
+): SendPreview[] {
   return steps.flatMap((step) => {
+    const label = prefix ? `${prefix}/${step.id}` : step.id;
     const preview = previewSend(step, sample);
-    return preview ? [preview] : [];
+    const out: SendPreview[] = preview ? [{ ...preview, stepId: label }] : [];
+    if (step.kind === "foreach") {
+      const raw = stepParamsObject(step).steps;
+      const nested = Array.isArray(raw)
+        ? raw.filter(isJsonObject).map((entry) => entry as unknown as DraftStep)
+        : [];
+      out.push(...previewSends(nested, sample, label));
+    }
+    return out;
   });
 }
 

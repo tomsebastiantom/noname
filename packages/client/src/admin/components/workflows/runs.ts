@@ -23,9 +23,24 @@ import type {
 export interface StepFactRow {
   stepId: string;
   kind: string;
-  /** `recorded` — the run holds a fact under the step id. */
-  state: "recorded" | "completed-no-fact" | "parked-here" | "running-here" | "not-reached";
+  /**
+   * What the timeline says happened to this step.
+   *
+   * `recorded` — a fact exists; `completed-no-fact` — it ran and recorded none (a wait, an await resolved, a switch,
+   * an end); `parked-here` — the run is waiting on it right now; `failed` — the step failed (caught or not);
+   * `stopped-here` — a cancel landed on it; `running-here` / `not-reached` — the run is in it or never got there.
+   */
+  state:
+    | "recorded"
+    | "completed-no-fact"
+    | "parked-here"
+    | "running-here"
+    | "failed"
+    | "stopped-here"
+    | "not-reached";
   fact: unknown;
+  /** What the step completed/parked/failed *with* from the timeline (branch, item count, awaited event, error). */
+  detail: string | null;
 }
 
 /** The definition a run was started from, by the id the run pins (version is the fallback). */
@@ -40,6 +55,122 @@ export function definitionForRun(
     ) ??
     null
   );
+}
+
+/**
+ * What a step completed with, from its `step_completed` payload.
+ *
+ * A `switch` records no fact — the branch it took is the answer (`executeSwitch` puts the matched condition, or the
+ * string `default`, in `payload.branch`), and a `foreach` puts its item count in `payload.items`. Without this the
+ * history says "completed — this step records no fact", which is true and useless: the operator asked *why it took a
+ * branch* (RFC-WORKFLOW-001 §8 question 3).
+ */
+export function describeCompletion(payload: Record<string, unknown> | null): string | null {
+  if (!payload) return null;
+  const branch = payload.branch;
+  if (branch === "default") return "default branch";
+  if (branch !== undefined) return `matched ${JSON.stringify(branch)}`;
+  if (typeof payload.items === "number") return `${payload.items} item(s)`;
+  return null;
+}
+
+/**
+ * What a `parked` event says the run is waiting for.
+ *
+ * The four park shapes are deliberately distinct: an `await` names its event, a `foreach` names the item cursor, a
+ * retry names the attempt, and a plain `wait` has only a deadline. A single "parked" would hide which question the
+ * operator can answer.
+ */
+function parkedDetail(payload: Record<string, unknown>): string {
+  const awaited = asObject(payload.await);
+  if (awaited && typeof awaited.event === "string") {
+    const timeout = typeof awaited.timeoutAt === "string" ? ` (timeout ${awaited.timeoutAt})` : "";
+    return `waiting for event "${awaited.event}"${timeout}`;
+  }
+  const loop = asObject(payload.foreach);
+  if (loop && typeof loop.item === "number" && typeof loop.itemCount === "number") {
+    const next =
+      typeof loop.nextNestedStep === "number"
+        ? `, next nested step ${loop.nextNestedStep + 1}`
+        : "";
+    return `loop at item ${loop.item + 1} of ${loop.itemCount}${next}`;
+  }
+  if (typeof payload.retryAttempt === "number") {
+    const delay = typeof payload.delayMs === "number" ? ` (${payload.delayMs} ms)` : "";
+    return `retry attempt ${payload.retryAttempt}${delay}`;
+  }
+  const next = text(payload.nextStepAt);
+  return next ? `waiting until ${next}` : "waiting";
+}
+
+interface StepActivity {
+  outcome: "completed" | "failed" | "parked";
+  detail: string | null;
+}
+
+/**
+ * Per-step outcomes from the run timeline.
+ *
+ * This is where the runner's vocabulary is translated, and it only knows the timeline (not a guessed completion
+ * order): a `wait` never emits `step_completed` — it parks and the run's `currentStep` moves to its successor;
+ * an `await` stays on its step and later emits `timed_out` or `event_received`; an `end` finishes through
+ * `finished`; a failure is `failed` (run) or `step_failed` (caught). Deriving from events is what keeps a
+ * successful run from rendering its wait and end as "not reached", and a failed step from rendering "running here".
+ */
+function activityFromEvents(events: WorkflowRunEventDto[]): Map<string, StepActivity> {
+  const activities = new Map<string, StepActivity>();
+  const ordered = [...events].sort((left, right) => left.seq - right.seq);
+  for (const event of ordered) {
+    const stepId = event.stepId;
+    if (!stepId) continue;
+    switch (event.type) {
+      case "step_completed":
+        activities.set(stepId, {
+          outcome: "completed",
+          detail: describeCompletion(event.payload),
+        });
+        break;
+      case "step_failed": {
+        const error = text(event.payload.error) ?? "error not recorded";
+        const caught = text(event.payload.catch);
+        activities.set(stepId, {
+          outcome: "failed",
+          detail: caught ? `caught to ${caught} — ${error}` : error,
+        });
+        break;
+      }
+      case "parked":
+        activities.set(stepId, { outcome: "parked", detail: parkedDetail(event.payload) });
+        break;
+      case "timed_out":
+        activities.set(stepId, {
+          outcome: "completed",
+          detail: `timed out waiting for "${text(event.payload.event) ?? "the event"}"`,
+        });
+        break;
+      case "event_received":
+        activities.set(stepId, {
+          outcome: "completed",
+          detail: `event "${text(event.payload.event) ?? "received"}" arrived`,
+        });
+        break;
+      case "finished":
+        activities.set(stepId, {
+          outcome: "completed",
+          detail: text(event.payload.reason) ?? "finished",
+        });
+        break;
+      case "failed":
+        activities.set(stepId, {
+          outcome: "failed",
+          detail: text(event.payload.error) ?? "run failed",
+        });
+        break;
+      default:
+        break;
+    }
+  }
+  return activities;
 }
 
 function stepsOfDefinition(definition: WorkflowDefinitionDto | null): Array<{
@@ -59,6 +190,22 @@ function stepsOfDefinition(definition: WorkflowDefinitionDto | null): Array<{
 }
 
 /**
+ * The step table's caption, honest about which half of the record is on screen.
+ *
+ * With the pinned definition in hand the table is one row per declared step (wait/end record no fact). When the
+ * definition row is not in the list the table can only show the facts the run recorded — saying "one row per step of
+ * the pinned definition" there would describe rows that do not exist.
+ */
+export function stepTableCaption(
+  definition: WorkflowDefinitionDto | null,
+  run: WorkflowRunDto,
+): string {
+  return definition
+    ? `One row per step of the pinned definition v${run.version}. A wait records no fact; "not reached" means exactly that.`
+    : `The pinned definition v${run.version} is not in the definitions list, so only the facts the run recorded are shown.`;
+}
+
+/**
  * One row per step of the pinned definition.
  *
  * A run whose definition is no longer in the list still shows every fact it recorded — the facts are the record, and
@@ -69,18 +216,14 @@ export function stepFactRows(
   run: WorkflowRunDto,
   events: WorkflowRunEventDto[] = [],
 ): StepFactRow[] {
-  const completed = new Set(
-    events
-      .filter((event) => event.type === "step_completed" && event.stepId)
-      .map((event) => event.stepId as string),
-  );
+  const activities = activityFromEvents(events);
   const declared = stepsOfDefinition(definition);
   const rows: StepFactRow[] = [];
   const seen = new Set<string>();
 
   for (const step of declared) {
     seen.add(step.id);
-    rows.push(rowFor(step.id, step.kind, run, completed));
+    rows.push(rowFor(step.id, step.kind, run, activities.get(step.id) ?? null));
   }
 
   for (const [stepId, fact] of Object.entries(run.facts)) {
@@ -95,6 +238,7 @@ export function stepFactRows(
           : "unknown",
       state: "recorded",
       fact,
+      detail: activities.get(stepId)?.detail ?? null,
     });
   }
   return rows;
@@ -104,39 +248,58 @@ function rowFor(
   stepId: string,
   kind: string,
   run: WorkflowRunDto,
-  completed: Set<string>,
+  activity: StepActivity | null,
 ): StepFactRow {
+  const detail = activity?.detail ?? null;
   if (Object.hasOwn(run.facts, stepId)) {
-    return { stepId, kind, state: "recorded", fact: run.facts[stepId] };
+    return { stepId, kind, state: "recorded", fact: run.facts[stepId], detail };
   }
-  if (completed.has(stepId)) return { stepId, kind, state: "completed-no-fact", fact: null };
+  if (activity?.outcome === "completed") {
+    return { stepId, kind, state: "completed-no-fact", fact: null, detail };
+  }
+  if (activity?.outcome === "failed") {
+    return { stepId, kind, state: "failed", fact: null, detail };
+  }
+  if (activity?.outcome === "parked") {
+    // A parked event whose step is no longer the current one has since elapsed/resumed: the step is done, not parked.
+    const stillParked = run.status === "waiting" && run.currentStep === stepId;
+    return stillParked
+      ? { stepId, kind, state: "parked-here", fact: null, detail }
+      : { stepId, kind, state: "completed-no-fact", fact: null, detail };
+  }
   if (run.currentStep === stepId) {
-    return {
-      stepId,
-      kind,
-      state: run.status === "waiting" ? "parked-here" : "running-here",
-      fact: null,
-    };
+    const state =
+      run.status === "waiting"
+        ? "parked-here"
+        : run.status === "cancelled"
+          ? "stopped-here"
+          : run.status === "failed"
+            ? "failed"
+            : "running-here";
+    return { stepId, kind, state, fact: null, detail: null };
   }
-  return { stepId, kind, state: "not-reached", fact: null };
+  return { stepId, kind, state: "not-reached", fact: null, detail: null };
 }
 
 /** What a step row's state means, in the operator's words. */
 export function stepStateLabel(row: StepFactRow): string {
   switch (row.state) {
     case "recorded":
-      return "fact recorded";
+      return row.detail ? `fact recorded — ${row.detail}` : "fact recorded";
     case "completed-no-fact":
-      return "completed — this step records no fact";
+      return row.detail ? `completed — ${row.detail}` : "completed — this step records no fact";
     case "parked-here":
-      return "parked here";
+      return row.detail ? `parked here — ${row.detail}` : "parked here";
     case "running-here":
       return "running here";
+    case "failed":
+      return row.detail ? `failed — ${row.detail}` : "failed";
+    case "stopped-here":
+      return "stopped here (run cancelled)";
     case "not-reached":
       return "not reached";
   }
 }
-
 /* -------------------------------------------------------------------------------------------------
  * Why nothing was sent
  * ---------------------------------------------------------------------------------------------- */
@@ -202,20 +365,6 @@ export function skippedSends(view: WorkflowRunViewDto): SkippedSend[] {
     });
   }
   return [...byStep.values()];
-}
-
-/** A one-line answer to "why skipped", for the row that shows a run in the list. */
-export function whySkippedSummary(view: WorkflowRunViewDto): string {
-  const skipped = skippedSends(view);
-  if (skipped.length === 0) return "nothing skipped";
-  return skipped
-    .map(
-      (entry) =>
-        `${entry.stepId}: ${entry.reason}${entry.kind ? ` (${entry.kind})` : ""}${
-          entry.channel ? ` on ${entry.channel}` : ""
-        }`,
-    )
-    .join("; ");
 }
 
 /**
@@ -336,6 +485,10 @@ export function describeRunEvent(event: WorkflowRunEventDto): string {
       return `finished${text(event.payload.reason) ? ` (${text(event.payload.reason)})` : ""}`;
     case "event_received":
       return `event received${step}${text(event.payload.event) ? `: "${text(event.payload.event)}"` : ""}`;
+    case "step_completed": {
+      const detail = describeCompletion(event.payload);
+      return `step completed${step}${detail ? `: ${detail}` : ""}`;
+    }
     case "budget_exhausted":
       return `tick budget exhausted${step}; continuing at ${text(event.payload.continuationAt) ?? "the next sweep"}`;
     default:

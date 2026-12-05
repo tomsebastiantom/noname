@@ -26,6 +26,8 @@ export interface WorkflowStepCapability {
   summary: string;
   /** Parks the run; forbidden on the inline driver. */
   blocking: boolean;
+  /** Whether the validator accepts an explicit `next` on this kind (`false` for switch/foreach/end). */
+  allowsNext: boolean;
   /** JSON Schema (input) for this step's parameters, generated from the validator's schema. */
   parameters: Record<string, unknown>;
 }
@@ -120,6 +122,7 @@ export function workflowCapabilities(): WorkflowCapabilities {
       type: variant.kind,
       summary: variant.summary,
       blocking: variant.blocking,
+      allowsNext: variant.allowsNext,
       parameters: z.toJSONSchema(variant.parameters, {
         io: "input",
       }) as Record<string, unknown>,

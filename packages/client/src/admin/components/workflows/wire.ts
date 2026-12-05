@@ -1,6 +1,5 @@
 import { type AudienceDefinition, audienceRouteTable } from "@noname/contracts";
 import {
-  type WorkflowBacklogDto,
   type WorkflowCapabilitiesDto,
   type WorkflowDefinitionDto,
   type WorkflowDefinitionsDto,
@@ -176,8 +175,4 @@ export function cancelWorkflowRun(id: string): Promise<WorkflowRunViewDto> {
     workflowRouteTable.cancelRun.response,
     { method: "POST" },
   );
-}
-
-export function loadWorkflowBacklog(): Promise<WorkflowBacklogDto> {
-  return apiFetchDataParsed(workflowRouteTable.backlog.path, workflowRouteTable.backlog.response);
 }

@@ -1,5 +1,6 @@
 import type { WorkflowCapabilitiesDto } from "@noname/contracts/workflows";
 import { useState } from "react";
+import { isJsonObject, numberBounds } from "./json-schema";
 import {
   type AudienceOption,
   addStep,
@@ -19,8 +20,11 @@ import {
   setStepParams,
   setStepRetry,
   setStepTarget,
+  stepAllowsNext,
   stepParameters,
   stepParamsObject,
+  targetOptionsFor,
+  verdictIsCurrent,
 } from "./model";
 import { ParamEditor } from "./ParamEditor";
 import { TemplatePreview } from "./TemplatePreview";
@@ -71,6 +75,7 @@ export function WorkflowBuilder({
   const atCap = maxSteps !== null && draft.steps.length >= maxSteps;
   const issues = verdict?.issues ?? [];
   const stepIds = draft.steps.map((step) => step.id);
+  const targetIds = targetOptionsFor(stepIds);
   const audienceFacts = audiences.flatMap((audience) =>
     resolveStepsForAudience(draft, audience.key).map((resolve) => ({
       audienceKey: audience.key,
@@ -79,6 +84,22 @@ export function WorkflowBuilder({
   );
   const ready = canSave(verdict, revision);
   const step = selectedStep === null ? undefined : draft.steps[selectedStep];
+  const allowsNext = step ? stepAllowsNext(capabilities, step.kind) : true;
+  // Retry bounds are the manifest's, not a client constant: the modifier publishes its own schema.
+  const retryModifier = capabilities?.modifiers.find((modifier) => modifier.name === "retry");
+  const retryProperties =
+    retryModifier && isJsonObject(retryModifier.parameters.properties)
+      ? retryModifier.parameters.properties
+      : {};
+  const retryBounds = numberBounds(
+    isJsonObject(retryProperties.attempts) ? retryProperties.attempts : undefined,
+  );
+  // The modifier schema is the primary source; the manifest limit is the fallback when a server omits the bound.
+  const retryMax =
+    retryBounds.max ??
+    (typeof capabilities?.limits.maxStepAttempts === "number"
+      ? capabilities.limits.maxStepAttempts
+      : undefined);
 
   return (
     <section className="space-y-4">
@@ -91,7 +112,7 @@ export function WorkflowBuilder({
           </p>
         </div>
         <span className="text-xs">
-          {validating ? (
+          {validating || (verdict !== null && !verdictIsCurrent(verdict, revision)) ? (
             <span className="text-muted-foreground">Validating…</span>
           ) : verdict === null ? (
             <span className="text-muted-foreground">Not validated yet</span>
@@ -300,6 +321,7 @@ export function WorkflowBuilder({
                           selectedStep ?? 0,
                           kind,
                           stepParameters(capabilities, kind),
+                          stepAllowsNext(capabilities, kind),
                         ),
                       );
                     }}
@@ -321,10 +343,14 @@ export function WorkflowBuilder({
                 context={{ stepIds, audiences, audienceFacts }}
                 issuePath={`steps[${selectedStep}].params`}
                 issues={issues}
+                notes={{
+                  userId:
+                    "Stored but not used for routing in this revision — the runner addresses the subject from the run's input/facts (D-010).",
+                }}
               />
 
               <div className="grid gap-2 sm:grid-cols-3">
-                <label className="text-xs">
+                <label className={allowsNext ? "text-xs" : "hidden"}>
                   <span className="block text-muted-foreground">next (optional)</span>
                   <select
                     className="w-full rounded border border-border px-2 py-1"
@@ -336,7 +362,7 @@ export function WorkflowBuilder({
                     }
                   >
                     <option value="">(following step)</option>
-                    {["end", ...stepIds].map((target) => (
+                    {targetIds.map((target) => (
                       <option key={target} value={target}>
                         {target}
                       </option>
@@ -360,7 +386,7 @@ export function WorkflowBuilder({
                     }
                   >
                     <option value="">(fail the run)</option>
-                    {["end", ...stepIds].map((target) => (
+                    {targetIds.map((target) => (
                       <option key={target} value={target}>
                         {target}
                       </option>
@@ -371,8 +397,8 @@ export function WorkflowBuilder({
                   <span className="block text-muted-foreground">retry attempts (optional)</span>
                   <input
                     type="number"
-                    min={1}
-                    max={5}
+                    min={retryBounds.min ?? undefined}
+                    max={retryMax}
                     className="w-24 rounded border border-border px-2 py-1"
                     value={step.retry?.attempts ?? ""}
                     onChange={(event) =>

@@ -1,28 +1,33 @@
-import type { WorkflowValidationIssueDto } from "@noname/contracts/workflows";
+import type {
+  WorkflowCapabilitiesDto,
+  WorkflowValidationIssueDto,
+} from "@noname/contracts/workflows";
 import { describe, expect, it } from "vitest";
 import {
   addStep,
-  audienceSwitchCondition,
+  addSwitchCase,
+  audienceCondition,
   canSave,
   conditionFromRows,
   conditionRows,
   documentFromDefinition,
   documentIssues,
+  documentNeedsUserId,
   factNameFromAudienceKey,
   issuePoint,
-  issuesForField,
   issuesForStep,
   moveStep,
-  nestedStepKinds,
   removeStep,
   resolveStepsForAudience,
   serializeDocument,
+  setConditionOperator,
   setStepKind,
   setStepRetry,
   setStepTarget,
-  setSwitchCases,
+  stepAllowsNext,
   switchCases,
-  targetOptions,
+  switchCasesToParams,
+  targetOptionsFor,
   verdictFor,
 } from "./model";
 
@@ -213,22 +218,44 @@ describe("the step list", () => {
 
   it("offers every step id plus the reserved end as a target", () => {
     const draft = documentFromDefinition(WELCOME_SERIES);
-    expect(targetOptions(draft)).toContain("end");
-    expect(targetOptions(draft)).toContain("route");
+    const targets = targetOptionsFor(draft.steps.map((step) => step.id));
+    expect(targets).toContain("end");
+    expect(targets).toContain("route");
   });
 
-  it("reads the nested kinds from the manifest's step union, not a local list", () => {
-    const schema = {
-      type: "array",
-      items: {
-        oneOf: [
-          { type: "object", properties: { kind: { type: "string", const: "send" }, params: {} } },
-          { type: "object", properties: { kind: { type: "string", const: "wait" }, params: {} } },
-        ],
+  it("clears an explicit next when the kind routes itself (the validator would refuse it)", () => {
+    const draft = documentFromDefinition(WELCOME_SERIES);
+    const returning = draft.steps.findIndex((step) => step.id === "returning");
+    const next = setStepKind(
+      draft,
+      returning,
+      "switch",
+      {
+        type: "array",
+        minItems: 1,
+        items: { type: "object", properties: { goto: { type: "string" } }, required: ["goto"] },
       },
+      false,
+    );
+    expect(next.steps[returning]?.kind).toBe("switch");
+    expect(next.steps[returning]?.next).toBeUndefined();
+  });
+
+  it("reads allowsNext from the manifest and keeps the control when it is not published", () => {
+    const capabilities: WorkflowCapabilitiesDto = {
+      version: "1",
+      drivers: [],
+      steps: [
+        { type: "send", summary: "", blocking: false, allowsNext: true, parameters: {} },
+        { type: "switch", summary: "", blocking: false, allowsNext: false, parameters: {} },
+      ],
+      modifiers: [],
+      limits: {},
+      notYet: [],
     };
-    expect(nestedStepKinds(schema)).toEqual(["send", "wait"]);
-    expect(nestedStepKinds({ type: "object" })).toEqual([]);
+    expect(stepAllowsNext(capabilities, "switch")).toBe(false);
+    expect(stepAllowsNext(capabilities, "send")).toBe(true);
+    expect(stepAllowsNext(null, "switch")).toBe(true);
   });
 });
 
@@ -252,8 +279,6 @@ describe("server issues map back to their step and field", () => {
     expect(issuesForStep(issues, 0).map((issue) => issue.path)).toEqual([
       "steps[0].params.trigger",
     ]);
-    expect(issuesForField(issues, 0, "params.trigger")).toHaveLength(1);
-    expect(issuesForField(issues, 0, "params.channel")).toHaveLength(0);
     expect(documentIssues(issues).map((issue) => issue.path)).toEqual([""]);
   });
 
@@ -281,75 +306,106 @@ describe("audiences", () => {
   });
 
   it("builds the switch condition over the resolve fact, in the runner's scope", () => {
-    const draft = documentFromDefinition(WELCOME_SERIES);
-    expect(audienceSwitchCondition(draft, "repeat-buyers")).toEqual({
-      condition: { "repeatBuyer.member": true },
-      fact: "repeatBuyer",
-      stepIndex: 2,
-    });
+    expect(audienceCondition("repeatBuyer")).toEqual({ "repeatBuyer.member": true });
   });
 
-  it("refuses with the step to add when no resolve reads the audience", () => {
-    const draft = documentFromDefinition(WELCOME_SERIES);
-    const result = audienceSwitchCondition(draft, "vip");
-    expect(result.condition).toBeNull();
-    if (result.condition !== null) return;
-    expect(result.reason).toMatch(/Add a resolve step/);
+  it("knows when a document needs a userId (an audience resolve reads input.userId)", () => {
+    expect(documentNeedsUserId(WELCOME_SERIES)).toBe(true);
+    expect(documentNeedsUserId({ steps: [{ kind: "send", params: {} }] })).toBe(false);
+    expect(documentNeedsUserId({ steps: [] })).toBe(false);
   });
 });
 
 describe("switch conditions", () => {
-  it("reads a stored condition into rows", () => {
-    expect(
-      conditionRows({
-        "repeatBuyer.member": true,
-        "order.total": { gte: 100 },
-        tags: ["vip", "repeat"],
-        name: "Sam",
-      }),
-    ).toEqual([
-      { path: "repeatBuyer.member", operator: "equals", value: "true" },
-      { path: "order.total", operator: "gte", value: "100" },
-      { path: "tags", operator: "in", value: "vip, repeat" },
-      { path: "name", operator: "equals", value: "Sam" },
+  it("reads a stored condition into typed rows without flattening", () => {
+    const when = {
+      "repeatBuyer.member": true,
+      "order.total": { gte: 100 },
+      tags: ["vip", "a, b"],
+      name: "Sam",
+      age: "123",
+      "device.exists": { exists: false },
+    };
+    expect(conditionRows(when)).toEqual([
+      {
+        path: "repeatBuyer.member",
+        operator: "value",
+        text: "true",
+        valueType: "boolean",
+        raw: true,
+      },
+      { path: "order.total", operator: "gte", text: "100", valueType: "number", raw: { gte: 100 } },
+      {
+        path: "tags",
+        operator: "in",
+        text: '["vip","a, b"]',
+        valueType: "string",
+        raw: ["vip", "a, b"],
+      },
+      { path: "name", operator: "value", text: "Sam", valueType: "string", raw: "Sam" },
+      { path: "age", operator: "value", text: "123", valueType: "string", raw: "123" },
+      {
+        path: "device.exists",
+        operator: "exists",
+        text: "false",
+        valueType: "boolean",
+        raw: { exists: false },
+      },
     ]);
   });
 
-  it("writes rows back to the record the runner evaluates (equality stays a plain value)", () => {
-    expect(
-      conditionFromRows([
-        { path: "repeatBuyer.member", operator: "equals", value: "true" },
-        { path: "order.total", operator: "gte", value: "100" },
-        { path: "tags", operator: "in", value: "vip, 2" },
-        { path: "device.exists", operator: "exists", value: "false" },
-        { path: "  ", operator: "equals", value: "dropped" },
-      ]),
-    ).toEqual({
+  it("round-trips every shape unchanged (multi-operator, numeric-looking string, comma in a list member)", () => {
+    const when = {
+      "order.total": { gte: 100, lte: 200 },
+      age: "123",
+      tags: ["vip", "a, b"],
       "repeatBuyer.member": true,
-      "order.total": { gte: 100 },
-      tags: ["vip", 2],
-      "device.exists": { exists: false },
-    });
+    };
+    expect(conditionFromRows(conditionRows(when))).toEqual(when);
   });
 
-  it("round-trips a case list without losing the default case", () => {
+  it("writes only the edited row; an untouched row keeps its type", () => {
+    const rows = conditionRows({ age: "123", "order.total": { gte: 100 } });
+    rows[1] = { ...rows[1]!, text: "250" };
+    expect(conditionFromRows(rows)).toEqual({ age: "123", "order.total": { gte: 250 } });
+  });
+
+  it("keeps the stored value when JSON text is invalid instead of corrupting it", () => {
+    const [row] = conditionRows({ tags: ["a", "b"] });
+    expect(conditionFromRows([{ ...row!, text: "not json" }])).toEqual({ tags: ["a", "b"] });
+  });
+
+  it("changes an operator without dropping the value", () => {
+    const [row] = conditionRows({ "order.total": { gte: 100 } });
+    expect(conditionFromRows([setConditionOperator(row!, "lte")])).toEqual({
+      "order.total": { lte: 100 },
+    });
+    const [tags] = conditionRows({ tags: ["a", "b"] });
+    expect(conditionFromRows([setConditionOperator(tags!, "in")])).toEqual({ tags: ["a", "b"] });
+  });
+
+  it("keeps the default case distinct and last", () => {
     const draft = documentFromDefinition(WELCOME_SERIES);
     const cases = switchCases(draft.steps[3]?.params);
     expect(cases).toEqual([
       { when: { "repeatBuyer.member": true }, goto: "returning" },
       { when: null, goto: "newcomer" },
     ]);
-    const next = setSwitchCases(draft, 3, [...cases, { when: { vip: true }, goto: "end" }]);
-    expect(switchCases(next.steps[3]?.params)).toEqual([
-      { when: { "repeatBuyer.member": true }, goto: "returning" },
-      { when: null, goto: "newcomer" },
-      { when: { vip: true }, goto: "end" },
+    // A new conditional case goes before the trailing default; appending would fail publish.
+    const next = addSwitchCase(cases, { when: { vip: true }, goto: "end" });
+    expect(next.map((entry) => entry.when)).toEqual([
+      { "repeatBuyer.member": true },
+      { vip: true },
+      null,
     ]);
-    // The default case (no `when`) is serialised as a bare `{ goto }`, which is what the grammar means by default.
-    expect(next.steps[3]?.params).toEqual([
+    const params = switchCasesToParams(next);
+    expect(params).toEqual([
       { when: { "repeatBuyer.member": true }, goto: "returning" },
+      { when: { vip: true }, goto: "end" },
       { goto: "newcomer" },
-      { when: { vip: true }, goto: "end" },
     ]);
+    expect(switchCases(params)).toEqual(next);
+    // A second default is refused, because the validator allows at most one.
+    expect(addSwitchCase(cases, { when: null, goto: "end" })).toEqual(cases);
   });
 });
