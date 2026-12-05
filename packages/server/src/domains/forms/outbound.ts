@@ -3,6 +3,7 @@ import type { EventSubscriber } from "../../kernel/runtime/event-bus";
 import type { NotifyInput } from "../notifications/ports";
 import type { WebhooksService } from "../webhooks/ports";
 import { FORM_SUBMITTED_ACTIVITY_TYPE, FORM_SUBMITTED_ACTIVITY_VERSION } from "./activity";
+import type { FormConsentService } from "./confirm";
 import { FormEvents } from "./events";
 import type { FormsService } from "./ports";
 import type { FormSubmissionsService } from "./submissions.service";
@@ -21,6 +22,8 @@ export function registerFormOutboundRouter(deps: {
   submissions: FormSubmissionsService;
   forms: FormsService;
   notify: (orgId: string, input: NotifyInput) => Promise<unknown>;
+  /** Double opt-in (RFC-FORM-003 §3.5): mints the signed link and records that it was sent. */
+  consent?: FormConsentService;
   webhooks?: Pick<WebhooksService, "deliverOutbound">;
   audiences?: {
     processActivity(activity: {
@@ -77,18 +80,31 @@ export function registerFormOutboundRouter(deps: {
     }
 
     // 2. The respondent's confirmation, when the form asks for one.
-    const trigger = definition?.settings?.confirmationTrigger?.trim();
-    if (trigger && answer.email) {
+    //
+    // Double opt-in (RFC-FORM-003 §3.5) supersedes the plain confirmation trigger: the mail must carry a signed
+    // token or "confirmed" is a label over a column. Without the consent service wired, the plain trigger still
+    // runs — a confirmation mail that arrives is better than none, and the eligibility flag simply stays null.
+    const doubleOptIn = definition?.settings?.doubleOptIn === true;
+    if (doubleOptIn && deps.consent && definition) {
       try {
-        await deps.notify(payload.orgId, {
-          trigger,
-          to: answer.email,
-          locale: typeof row.meta.locale === "string" ? row.meta.locale : undefined,
-          variables: { form_title: definition?.title ?? "", name: String(row.data.name ?? "") },
-          idempotencyKey: `form:${row.id}:confirm`,
-        });
+        await deps.consent.sendConfirmation(payload.orgId, row.id, definition);
       } catch (error) {
-        report("confirmation", error);
+        report("double-opt-in", error);
+      }
+    } else {
+      const trigger = definition?.settings?.confirmationTrigger?.trim();
+      if (trigger && answer.email) {
+        try {
+          await deps.notify(payload.orgId, {
+            trigger,
+            to: answer.email,
+            locale: typeof row.meta.locale === "string" ? row.meta.locale : undefined,
+            variables: { form_title: definition?.title ?? "", name: String(row.data.name ?? "") },
+            idempotencyKey: `form:${row.id}:confirm`,
+          });
+        } catch (error) {
+          report("confirmation", error);
+        }
       }
     }
 

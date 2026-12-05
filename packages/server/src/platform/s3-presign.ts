@@ -44,10 +44,57 @@ export interface PresignS3GetInput {
 }
 
 /**
+ * A presigned **PUT** (RFC-FORM-003 §3.2): the one-shot write a visitor's browser performs against the private
+ * bucket after the server authorized the upload.
+ *
+ * `content-length`, `content-type` and `x-amz-meta-sha256` are **signed**, not merely sent. That is the edge
+ * enforcement of the ticket's byte ceiling and type: a browser cannot send a body of a different length (the
+ * signature covers the header the body produces), cannot upgrade the type after the ticket was minted, and leaves
+ * the declared digest on the object where `finalize` reads it back.
+ */
+export interface PresignS3PutInput {
+  config: R2Config;
+  bucket: string;
+  key: string;
+  contentType: string;
+  contentLength: number;
+  /** Declared sha256 of the body, stored as object metadata. */
+  declaredSha256: string;
+  ttlSeconds: number;
+  now?: Date;
+}
+
+/** Shared signing context, so GET and PUT cannot drift apart. */
+interface PresignBase {
+  config: R2Config;
+  bucket: string;
+  key: string;
+  ttlSeconds: number;
+  now?: Date;
+}
+
+/**
  * AWS SigV4 presign for `GET /bucket/key`. Pure and synchronous, so callers that already project a DTO do
  * not have to become async for a URL.
  */
 export function presignS3Get(input: PresignS3GetInput): PresignedS3Url {
+  return presign(input, "GET", {});
+}
+
+/** AWS SigV4 presign for `PUT /bucket/key` with the upload's size, type and digest signed into it. */
+export function presignS3Put(input: PresignS3PutInput): PresignedS3Url {
+  return presign(input, "PUT", {
+    "content-length": String(input.contentLength),
+    "content-type": input.contentType,
+    "x-amz-meta-sha256": input.declaredSha256,
+  });
+}
+
+function presign(
+  input: PresignBase,
+  method: "GET" | "PUT",
+  extraHeaders: Record<string, string>,
+): PresignedS3Url {
   // Addressing is derived from the *bucket being signed for*: a presigned public-bucket read must carry that
   // bucket in the path/host, or the signature is for a different object than the one requested.
   const addressing = s3Addressing({ ...input.config, bucket: input.bucket });
@@ -61,20 +108,28 @@ export function presignS3Get(input: PresignS3GetInput): PresignedS3Url {
   // The path the client will request: path-style keeps `/bucket/` in the URL, virtual-hosted does not.
   const canonicalUri = `${addressing.basePath}${encodePath(input.key)}`;
 
+  // Every signed header must be sent by the client with exactly this value, `host` included.
+  const headers: Record<string, string> = { host: addressing.host, ...extraHeaders };
+  const headerNames = Object.keys(headers).sort();
+  const canonicalHeaders = headerNames
+    .map((name) => `${name}:${canonicalHeaderValue(headers[name] as string)}\n`)
+    .join("");
+  const signedHeaders = headerNames.join(";");
+
   const query = sortEncodedQuery([
     ["X-Amz-Algorithm", "AWS4-HMAC-SHA256"],
     ["X-Amz-Credential", `${input.config.accessKeyId}/${scope}`],
     ["X-Amz-Date", amzDate],
     ["X-Amz-Expires", String(ttlSeconds)],
-    ["X-Amz-SignedHeaders", "host"],
+    ["X-Amz-SignedHeaders", signedHeaders],
   ]);
 
   const canonicalRequest = [
-    "GET",
+    method,
     canonicalUri,
     query,
-    `host:${addressing.host}\n`,
-    "host",
+    canonicalHeaders,
+    signedHeaders,
     "UNSIGNED-PAYLOAD",
   ].join("\n");
 
@@ -100,6 +155,11 @@ export function presignS3Get(input: PresignS3GetInput): PresignedS3Url {
     bucket: input.bucket,
     key: input.key,
   };
+}
+
+/** SigV4 canonicalizes a header value by trimming and collapsing internal whitespace. */
+function canonicalHeaderValue(value: string): string {
+  return value.trim().replace(/\s+/g, " ");
 }
 
 /**

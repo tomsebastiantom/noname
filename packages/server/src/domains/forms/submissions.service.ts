@@ -1,39 +1,55 @@
 import {
   consentAnswers,
+  DEFAULT_PARTIAL_RETENTION_DAYS,
   evaluateForm,
   type FormDefinition,
   type FormFieldError,
+  type FormFileAnswer,
   labelOf,
   resolveFieldLabel,
   validateFormSubmission,
   visibleAnswers,
 } from "@noname/documents";
-import { DomainError, NotFoundError, ValidationError } from "../../kernel/errors/domain-error";
+import {
+  DomainError,
+  NotFoundError,
+  ServiceUnavailableError,
+  ValidationError,
+} from "../../kernel/errors/domain-error";
 import { noteSwallowed } from "../../platform/swallowed";
 import { csvDocument, csvValue } from "../../platform/utils/csv";
 import { FormLogicError } from "./errors";
+import { type FormPaymentsService, paymentAnswer } from "./payments";
 import type {
+  FormRateCounter,
   FormSubmissionsRepository,
   FormsService,
   SubmissionDTO,
   SubmissionListFilters,
   SubmissionLogic,
+  SubmissionPayment,
   SubmissionStatus,
 } from "./ports";
+import {
+  DUPLICATE_SCAN_LIMIT,
+  DUPLICATE_WINDOW_MS,
+  evaluateSpam,
+  type FormCaptchaVerifier,
+  isDuplicateAddress,
+  MIN_FILL_MS,
+} from "./spam";
+import { verifyCaptureToken } from "./tokens";
+import type { FormUploadsService } from "./uploads";
 
 /**
  * Submissions — the collection half of the form builder.
  *
  * `render` hands the browser the published definition (the client renders from it, and validates with the same
- * contract this service enforces). `submit` is the one choke point: rate limit → spam signals → resolve the pinned
- * form revision → validate → insert idempotently. Every later feature (partial capture, imports, payments) writes
+ * contract this service enforces). `submit` is the one choke point: rate limit → spam stack → resolve the pinned
+ * form revision → validate → finalize any upload references → write the row (completing a partial in place) →
+ * create a checkout when the form carries a price. Every later feature (imports, payments, partials) writes
  * through this path.
  */
-
-/** Fixed-window counter, structurally the notifications admission counter. Fail-open on infrastructure errors. */
-export interface FormRateCounter {
-  increment(key: string, ttlMs: number): Promise<number>;
-}
 
 export interface FormRateLimits {
   /** Submissions per tenant per window. Protects Postgres and the event bus from one tenant. */
@@ -52,29 +68,54 @@ export const DEFAULT_FORM_RATE_LIMITS: FormRateLimits = {
   addressWindowMs: 60_000,
 };
 
-/** A human needs longer than this to fill a form; faster means a script. */
-export const MIN_FILL_MS = 800;
+/** Re-exported: the timing floor is part of this service's contract and lives with the stack that uses it. */
+export { MIN_FILL_MS };
 
 export const DEFAULT_RETENTION_DAYS = 365;
 
 /** The export cap (RFC-REPORTS-001 §6): above it the export fails rather than dropping a tail. */
 export const EXPORT_ROW_CAP = 10_000;
 
-export interface RenderFormResult {
-  closed: false;
-  form: { formId: string; version: number; definition: FormDefinition; presentation: unknown };
+export interface RenderCaptureSettings {
+  /** Present only when the form opted in: the renderer prints the notice (§5.2 rule 1). */
+  partial: { enabled: boolean; notice: string | null; retentionDays: number };
+  /** Present only when the form turned a captcha on; the site key is public by design. */
+  captcha: { provider: "turnstile" | "recaptcha"; siteKey: string | null } | null;
 }
+
+export type RenderFormResult =
+  | {
+      closed: false;
+      form: {
+        formId: string;
+        version: number;
+        definition: FormDefinition;
+        presentation: unknown;
+      };
+      capture: RenderCaptureSettings;
+    }
+  | { closed: true; message: string | null };
+
 export interface SubmitFormPayload {
   formId: string;
   formVersion: number;
   answers: Record<string, unknown>;
-  control: { honeypot: string; elapsedMs: number; clientKey: string };
+  control: { honeypot: string; elapsedMs: number; clientKey: string; captchaToken?: string };
   meta?: Record<string, unknown>;
+}
+
+export interface SubmitPaymentResult {
+  provider: string | null;
+  checkoutId: string | null;
+  amountMinor: number;
+  currency: string;
+  /** Where the browser goes next. Null when the provider could not be reached; the row still exists. */
+  redirectUrl: string | null;
 }
 
 export interface SubmitFormResult {
   submissionId: string;
-  status: Extract<SubmissionStatus, "submitted" | "spam">;
+  status: Extract<SubmissionStatus, "submitted" | "spam" | "awaiting_payment">;
   /**
    * The authoritative ending and computed values for this submission. The client shows the ending it derived while
    * the visitor typed; the server wins, and returning them is how "if they disagree, the server wins" becomes
@@ -82,6 +123,10 @@ export interface SubmitFormResult {
    */
   ending: string | null;
   computed: Record<string, number>;
+  /** Present only for a form with a payment field (RFC-FORM-003 §3.3). */
+  payment?: SubmitPaymentResult;
+  /** True when the form requires double opt-in: the visitor is not marketing-eligible until they confirm. */
+  confirmationRequired?: boolean;
 }
 
 export interface SubmissionPage {
@@ -98,6 +143,33 @@ export interface SubmissionPage {
   >;
 }
 
+export interface SavePartialInput {
+  formId: string;
+  formVersion: number;
+  answers: Record<string, unknown>;
+  control: { clientKey: string };
+  /** The step the visitor is on, for the resume link and the drop-off report. */
+  step?: number;
+  meta?: Record<string, unknown>;
+}
+
+export interface PartialResult {
+  submissionId: string;
+  status: "partial";
+  lastStep: number | null;
+  savedAt: string;
+}
+
+export interface ResumeResult {
+  formId: string;
+  formVersion: number;
+  submissionId: string;
+  clientKey: string | null;
+  data: Record<string, unknown>;
+  lastStep: number | null;
+  definition: FormDefinition | null;
+}
+
 export interface FormSubmissionsService {
   render(orgId: string, slug: string, locale?: string): Promise<RenderFormResult>;
   submit(
@@ -105,6 +177,13 @@ export interface FormSubmissionsService {
     payload: SubmitFormPayload,
     context: { idempotencyKey: string; ipHash?: string },
   ): Promise<SubmitFormResult>;
+  /**
+   * Partial capture (RFC-FORM-003 §5.2). Off unless the **published revision** turned it on: a tenant decision, not
+   * a platform default, and refused with a validation error rather than silently ignored.
+   */
+  savePartial(orgId: string, input: SavePartialInput): Promise<PartialResult>;
+  /** Cross-session resume: a signed token, the row it names, and the definition to reopen the form with. */
+  resume(orgId: string, token: string): Promise<ResumeResult>;
   list(orgId: string, filters: SubmissionListFilters): Promise<SubmissionPage>;
   get(orgId: string, submissionId: string): Promise<SubmissionDTO | null>;
   softDelete(orgId: string, submissionId: string): Promise<SubmissionDTO | null>;
@@ -124,11 +203,19 @@ export function createFormSubmissionsService(deps: {
   limits?: Partial<FormRateLimits>;
   now?: () => Date;
   retentionDays?: number;
+  partialRetentionDays?: number;
+  /** Finalizes upload references; absent means this composition accepts no file answers. */
+  uploads?: FormUploadsService;
+  /** Creates the checkout for a form with a price; absent means a paid form cannot be submitted. */
+  payments?: FormPaymentsService;
+  /** Captcha verification (server-side); absent means a captcha-toggled form cannot verify and refuses. */
+  captcha?: FormCaptchaVerifier;
 }): FormSubmissionsService {
   const { forms, submissions } = deps;
   const limits = { ...DEFAULT_FORM_RATE_LIMITS, ...deps.limits };
   const now = deps.now ?? (() => new Date());
   const retentionDays = deps.retentionDays ?? DEFAULT_RETENTION_DAYS;
+  const partialRetentionDays = deps.partialRetentionDays ?? DEFAULT_PARTIAL_RETENTION_DAYS;
 
   async function allow(key: string, limit: number, windowMs: number): Promise<boolean> {
     if (!deps.counter) return true;
@@ -165,10 +252,29 @@ export function createFormSubmissionsService(deps: {
       .join("; ");
   }
 
+  /** The closed page (RFC-FORM-003 §5.3). `closeAfter` counts **completed** submissions, never partials. */
+  async function closedMessage(
+    orgId: string,
+    form: { id: string; definition: FormDefinition },
+  ): Promise<string | null> {
+    const limit = form.definition.settings?.closeAfter ?? null;
+    if (limit === null || limit <= 0) return null;
+    const count = await submissions.countSubmitted(orgId, form.id);
+    if (count < limit) return null;
+    return form.definition.settings?.closedMessage ?? "This form is no longer accepting responses.";
+  }
+
   return {
     async render(orgId, slug, locale) {
       const published = await forms.resolvePublished(orgId, slug);
       if (!published) throw new NotFoundError("Form", slug);
+
+      const closed = await closedMessage(orgId, {
+        id: published.form.id,
+        definition: published.definition,
+      });
+      if (closed !== null) return { closed: true, message: closed };
+
       // `published.definition` is the frozen contract of the published revision — the same revision `version` stamps
       // and the same one `submit` validates against, so a draft edit cannot be shown to a respondent and then
       // rejected by the pinned validation. Labels (fields, steps, endings, computed values) are resolved here, once:
@@ -203,6 +309,8 @@ export function createFormSubmissionsService(deps: {
         // The fixtures are authoring material (sample answers), never part of what a stranger's browser receives.
         logicTests: undefined,
       };
+      const captureSettings = published.definition.settings?.partialCapture;
+      const captcha = published.definition.settings?.captcha;
       return {
         closed: false,
         form: {
@@ -210,6 +318,18 @@ export function createFormSubmissionsService(deps: {
           version: published.form.revision,
           definition,
           presentation: definition.presentation ?? null,
+        },
+        capture: {
+          partial: {
+            enabled: captureSettings?.enabled === true,
+            notice: captureSettings?.notice
+              ? resolveFieldLabel(captureSettings.notice, locale)
+              : null,
+            retentionDays: captureSettings?.retentionDays ?? partialRetentionDays,
+          },
+          captcha: captcha
+            ? { provider: captcha.provider, siteKey: captcha.siteKey ?? null }
+            : null,
         },
       };
     },
@@ -233,11 +353,12 @@ export function createFormSubmissionsService(deps: {
       if (!current || current.status === "archived")
         throw new NotFoundError("Form", payload.formId);
 
-      // Spam signals are evaluated after the form exists (so a bogus id cannot probe) and before validation
-      // (a bot should not learn which field it got wrong). A tripped signal stores the row as spam and returns
-      // the same success shape — the operator filters it out; the bot learns nothing.
-      const spamReason = spamSignal(control);
       const definition = await definitionForVersion(orgId, payload.formId, payload.formVersion);
+
+      // The close rule is enforced here as well as in `render`: a browser that was loaded before the limit was
+      // reached must not slip a row in after it (RFC-FORM-003 §5.3).
+      const closed = await closedMessage(orgId, { id: payload.formId, definition });
+      if (closed !== null) throw new ValidationError("submit", closed);
 
       // Transport control keys (`__hp`, `__clientKey`, …) are not answers: they ride along in the browser's form state
       // because that is where the submit action reads it from. Dropping them here is the choke point every writer
@@ -245,7 +366,47 @@ export function createFormSubmissionsService(deps: {
       // on the spam path below.
       const answers = stripControlKeys(payload.answers);
 
-      if (spamReason) {
+      // The stack is evaluated after the form exists (so a bogus id cannot probe) and before validation (a bot
+      // should not learn which field it got wrong). A tripped layer stores the row as spam and returns the same
+      // success shape — the operator filters it out; the bot learns nothing.
+      const captchaSettings = definition.settings?.captcha;
+      if (captchaSettings && !deps.captcha) {
+        // A form that demands a captcha cannot be submitted where none is configured. Accepting the row would be
+        // the exact "checkbox that verifies nothing" the RFC refuses.
+        throw new ValidationError(
+          "submit",
+          "this form requires a captcha and this deployment has no verifier configured",
+        );
+      }
+      const recent = await submissions.recentSubmitted(
+        orgId,
+        payload.formId,
+        new Date(now().getTime() - DUPLICATE_WINDOW_MS),
+        DUPLICATE_SCAN_LIMIT,
+      );
+      const verdict = await evaluateSpam({
+        definition,
+        data: answers,
+        control,
+        heuristicMode: definition.settings?.spamHeuristics ?? "log",
+        ...(captchaSettings && deps.captcha
+          ? {
+              captcha: {
+                token: control.captchaToken,
+                verify: (token: string) =>
+                  deps.captcha!.verify({
+                    orgId,
+                    provider: captchaSettings.provider,
+                    token,
+                    ...(context.ipHash === undefined ? {} : { ipHash: context.ipHash }),
+                  }),
+              },
+            }
+          : {}),
+        now: now(),
+      });
+
+      if (verdict.reason) {
         const row = await submissions.insert({
           orgId,
           formId: payload.formId,
@@ -254,7 +415,8 @@ export function createFormSubmissionsService(deps: {
           data: sanitizeAnswers(answers, definition),
           meta: {
             ...payload.meta,
-            spamReason,
+            spamReason: verdict.reason,
+            ...(verdict.signals.length > 0 ? { spamSignals: verdict.signals } : {}),
             ipHash: context.ipHash,
             idempotencyKey: context.idempotencyKey,
           },
@@ -304,6 +466,82 @@ export function createFormSubmissionsService(deps: {
         throw new ValidationError("answers", errorsToMessage(validation.errors));
       }
 
+      // Duplicate suppression runs **after** validation (RFC-FORM-003 §4): a payload that failed validation must fail
+      // with the field named, and only an otherwise-valid second submission from the same address is stored as spam.
+      // It is still stored and the response is the ordinary success shape — a filter, never a silent drop.
+      if (isDuplicateAddress(definition, validation.data, recent)) {
+        const row = await submissions.insert({
+          orgId,
+          formId: payload.formId,
+          formVersion: payload.formVersion,
+          status: "spam",
+          data: sanitizeAnswers(answers, definition),
+          meta: {
+            ...payload.meta,
+            spamReason: "duplicate",
+            spamSignals: ["duplicate"],
+            ipHash: context.ipHash,
+            idempotencyKey: context.idempotencyKey,
+          },
+          clientKey: control.clientKey,
+          retentionUntil: addDays(now(), 30),
+        });
+        return { submissionId: row.id, status: "spam", ending: null, computed: {} };
+      }
+
+      // Files: the browser sent ticket keys; this is where they become **references**. Nothing is accepted on the
+      // client's word — size, type and single use are re-checked against the object that actually arrived.
+      const data: Record<string, unknown> = { ...validation.data };
+      const fileClaims = Object.fromEntries(
+        Object.entries(data).filter(([key]) => {
+          const field = visibleDefinition.fields.find((candidate) => candidate.key === key);
+          return field?.type === "file";
+        }),
+      );
+      if (Object.keys(fileClaims).length > 0) {
+        if (!deps.uploads) {
+          throw new ValidationError(
+            "answers",
+            "this deployment cannot accept file uploads — the file fields cannot be submitted here",
+          );
+        }
+        const finalized: Record<string, FormFileAnswer> = await deps.uploads.finalize(orgId, {
+          formId: payload.formId,
+          formVersion: payload.formVersion,
+          claims: fileClaims,
+          definition: visibleDefinition,
+        });
+        for (const [key, answer] of Object.entries(finalized)) data[key] = answer;
+      }
+
+      // Money: the price is read from the frozen contract and the checkout is created by the server. The row exists
+      // either way, so the operator can see the abandonment at the payment step (RFC-FORM-003 §3.3).
+      //
+      // The payment fields are detected from the **definition**, not from the wired service: a composition without
+      // `payments` must refuse the submit, because storing a "submitted" row for a form that charges money would be
+      // a free pass through a paid form (and the row would claim a payment state nobody created).
+      const paymentFields = visibleDefinition.fields.filter((field) => field.type === "payment");
+      if (paymentFields.length > 0 && !deps.payments) {
+        throw new ServiceUnavailableError(
+          "this form takes payment and this deployment has no checkout provider configured — the submission was not stored",
+        );
+      }
+      const price = paymentFields.length > 0 ? deps.payments?.priceOf(visibleDefinition) : null;
+      let pendingPayment: SubmissionPayment | null = price
+        ? {
+            provider: null,
+            checkoutId: null,
+            amountMinor: price.amountMinor,
+            currency: price.currency,
+            state: "awaiting_payment",
+            paidAt: null,
+          }
+        : null;
+      if (pendingPayment) {
+        const answer = paymentAnswer(pendingPayment);
+        for (const field of paymentFields) data[field.key] = answer;
+      }
+
       const logic: SubmissionLogic = {
         visible: evaluation.visible,
         computed: evaluation.computed,
@@ -312,27 +550,162 @@ export function createFormSubmissionsService(deps: {
 
       const consents = consentAnswers(visibleDefinition, validation.data);
       const firstConsent = consents[0];
-      const row = await submissions.insert({
+      const status: SubmissionStatus = pendingPayment ? "awaiting_payment" : "submitted";
+      // `complete` rather than `insert`: when this browser saved a partial, **the same row** is finished — the
+      // RFC's rule, and the reason `insert`'s idempotent branch was not reused (it returns the partial unchanged).
+      const row = await submissions.complete({
         orgId,
         formId: payload.formId,
         formVersion: payload.formVersion,
-        status: "submitted",
-        data: validation.data,
+        status,
+        data,
         meta: { ...payload.meta, ipHash: context.ipHash },
         logic,
         consentAt: firstConsent?.at ? new Date(firstConsent.at) : null,
         consentVersion: firstConsent?.version ?? null,
         clientKey: control.clientKey,
         retentionUntil: addDays(now(), retentionDays),
+        submittedAt: now(),
+        payment: pendingPayment,
       });
+
+      let payment: SubmitPaymentResult | undefined;
+      if (pendingPayment && deps.payments) {
+        let redirectUrl: string | null = null;
+        try {
+          const created = await deps.payments.createForSubmission({
+            orgId,
+            formId: payload.formId,
+            formVersion: payload.formVersion,
+            submissionId: row.id,
+            definition: visibleDefinition,
+            idempotencyKey: `form:${row.id}:checkout`,
+            ...(typeof definition.settings?.successRedirect === "string"
+              ? { successUrl: definition.settings.successRedirect }
+              : {}),
+          });
+          if (created) {
+            const attached = await submissions.attachPayment(
+              orgId,
+              row.id,
+              created.payment,
+              "awaiting_payment",
+              paymentDataPatch(
+                paymentFields.map((field) => field.key),
+                created.payment,
+              ),
+            );
+            pendingPayment = attached?.payment ?? created.payment;
+            redirectUrl = created.redirectUrl;
+          }
+        } catch (cause) {
+          // The row keeps the amount and a `failed`-less `awaiting_payment` state plus the recorded cause: the
+          // visitor can retry (same client key, same row, provider idempotency) and the operator sees the stall.
+          noteSwallowed("forms.submissions.checkout", cause);
+        }
+        payment = {
+          provider: pendingPayment.provider,
+          checkoutId: pendingPayment.checkoutId,
+          amountMinor: pendingPayment.amountMinor ?? 0,
+          currency: pendingPayment.currency ?? "",
+          redirectUrl,
+        };
+      }
 
       return {
         submissionId: row.id,
-        status: row.status === "spam" ? "spam" : "submitted",
+        status: (row.status === "spam" ? "spam" : status) as SubmitFormResult["status"],
         // The row is the record: on an idempotent replay (same client key) the stored derivation is returned, not a
         // fresh calculation over a payload that may have drifted.
         ending: row.logic?.ending ?? logic.ending,
         computed: row.logic?.computed ?? logic.computed,
+        ...(payment === undefined ? {} : { payment }),
+        ...(definition.settings?.doubleOptIn === true ? { confirmationRequired: true } : {}),
+      };
+    },
+
+    async savePartial(orgId, input) {
+      const current = await forms.get(orgId, input.formId);
+      if (!current || current.status === "archived") throw new NotFoundError("Form", input.formId);
+      const definition = await definitionForVersion(orgId, input.formId, input.formVersion);
+      if (definition.settings?.partialCapture?.enabled !== true) {
+        // Off by default is a decision, not an accident: a form that did not opt in must not store half-finished
+        // answers, and saying so is better than a silent no-op the client would treat as success.
+        throw new ValidationError("partial", "partial capture is off for this form");
+      }
+      const closed = await closedMessage(orgId, { id: input.formId, definition });
+      if (closed !== null) throw new ValidationError("partial", closed);
+
+      const answers = stripControlKeys(input.answers);
+      // "Type and known keys only" (§5.2 rule 3) means an unknown key is still refused: a partial is not a licence
+      // to write arbitrary JSON beside the answers. `evaluateForm` in preview mode reports no errors by design, so
+      // this check is explicit rather than inherited.
+      const knownFields = new Set(definition.fields.map((field) => field.key));
+      const unknownKeys = Object.keys(answers).filter((key) => !knownFields.has(key));
+      if (unknownKeys.length > 0) {
+        throw new ValidationError(
+          "answers",
+          unknownKeys.map((key) => `${key}: not part of this form`).join("; "),
+        );
+      }
+      // Reduced validation (§5.2 rule 3): `required` is stripped rather than checked, so a half-filled page is never
+      // reported as an invalid submission.
+      const evaluation = evaluateForm({ definition, data: answers, mode: "preview" });
+      const visibleSet = new Set(evaluation.visible);
+      const partialDefinition: FormDefinition = {
+        ...definition,
+        fields: definition.fields
+          .filter((field) => visibleSet.has(field.key))
+          .map((field) => ({ ...field, required: undefined, requiredIf: undefined })),
+      };
+      const validation = validateFormSubmission(
+        partialDefinition,
+        visibleAnswers(answers, evaluation.visible),
+      );
+      if (!validation.valid) {
+        throw new ValidationError("answers", errorsToMessage(validation.errors));
+      }
+      const row = await submissions.savePartial({
+        orgId,
+        formId: input.formId,
+        formVersion: input.formVersion,
+        status: "partial",
+        data: validation.data,
+        meta: {
+          ...input.meta,
+          // The step is presentation state the resume link reopens the form with; it is never a validation input.
+          ...(input.step === undefined ? {} : { lastStep: input.step }),
+          partial: true,
+        },
+        clientKey: input.control.clientKey,
+        retentionUntil: addDays(now(), partialRetentionDays),
+      });
+      const lastStep =
+        typeof row.meta.lastStep === "number" ? row.meta.lastStep : (input.step ?? null);
+      return {
+        submissionId: row.id,
+        status: "partial",
+        lastStep,
+        savedAt: row.createdAt.toISOString(),
+      };
+    },
+
+    async resume(orgId, token) {
+      const payload = verifyCaptureToken(token, "resume", now());
+      if (!payload) throw new ValidationError("token", "this resume link is invalid or expired");
+      if (payload.orgId !== orgId) throw new NotFoundError("Submission", payload.submissionId);
+      const row = await submissions.findById(orgId, payload.submissionId);
+      if (row?.status !== "partial") throw new NotFoundError("Submission", payload.submissionId);
+      const definition = await forms.resolveVersion(orgId, row.formId, row.formVersion);
+      const lastStep = typeof row.meta.lastStep === "number" ? row.meta.lastStep : null;
+      return {
+        formId: row.formId,
+        formVersion: row.formVersion,
+        submissionId: row.id,
+        clientKey: row.clientKey,
+        data: row.data,
+        lastStep,
+        definition: definition?.definition ?? null,
       };
     },
 
@@ -451,6 +824,15 @@ function stripControlKeys(answers: Record<string, unknown>): Record<string, unkn
   return out;
 }
 
+/** The payment reference as stored, one per payment field (a form may carry more than one price line). */
+function paymentDataPatch(
+  fieldKeys: string[],
+  payment: SubmissionPayment,
+): Record<string, unknown> {
+  const answer = paymentAnswer(payment);
+  return Object.fromEntries(fieldKeys.map((key) => [key, answer]));
+}
+
 /**
  * The columns an export needs: the union of the field sets of every version present (in first-appearance order,
  * labelled by the version that introduced the field), plus the union of computed keys. A form with no rows exports
@@ -480,12 +862,6 @@ function exportColumns(
     }
   }
   return { fields, computed };
-}
-
-function spamSignal(control: { honeypot: string; elapsedMs: number }): string | null {
-  if (control.honeypot.trim() !== "") return "honeypot";
-  if (control.elapsedMs >= 0 && control.elapsedMs < MIN_FILL_MS) return "too_fast";
-  return null;
 }
 
 /** Spam rows keep only known field keys, so a hostile payload cannot bloat the table with arbitrary data. */

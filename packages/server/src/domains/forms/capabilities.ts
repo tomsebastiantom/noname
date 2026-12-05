@@ -1,10 +1,13 @@
-import { createHash } from "node:crypto";
 import { PERMISSIONS } from "@noname/auth";
 import { z } from "zod";
 import { ValidationError } from "../../kernel/errors/domain-error";
 import type { CapabilityRegistry } from "../capabilities";
+import { registerFormCaptureCapabilities } from "./capture-capabilities";
+import { hashClientAddress } from "./client-address";
+import type { FormConsentService } from "./confirm";
 import { FormEvents } from "./events";
 import type { FormSubmissionsService } from "./submissions.service";
+import type { FormUploadsService } from "./uploads";
 
 /**
  * The public form capabilities.
@@ -16,7 +19,12 @@ import type { FormSubmissionsService } from "./submissions.service";
  *
  * `forms.submit` is a command: the capability route requires `Idempotency-Key`, and the client sends its semantic
  * `clientKey` as that value, so a re-rendered form cannot create a second row.
+ *
+ * The capture capabilities (upload ticket, partial, resume, confirm, opt-out, signed download) live in
+ * `capture-capabilities.ts` and are registered from here, so composition keeps one call site.
  */
+
+export { hashClientAddress };
 
 const renderInput = z.object({
   slug: z.string().min(1).max(200),
@@ -32,6 +40,8 @@ const submitInput = z.object({
     honeypot: z.string().max(500),
     elapsedMs: z.number().nonnegative().max(86_400_000),
     clientKey: z.string().min(1).max(200),
+    /** The captcha widget's token, when the form turned one on (RFC-FORM-003 §4). */
+    captchaToken: z.string().max(4000).optional(),
   }),
   meta: z
     .object({
@@ -45,18 +55,15 @@ const submitInput = z.object({
     .optional(),
 });
 
-export function hashClientAddress(address: string | undefined, orgId: string): string | undefined {
-  if (!address) return undefined;
-  // Per-org salt: correlation within a tenant is possible, cross-tenant correlation is not, and the raw address is
-  // never stored.
-  return createHash("sha256").update(`${orgId}:${address}`).digest("hex");
-}
-
 export function registerFormCapabilities(
   registry: CapabilityRegistry,
   deps: {
     submissions: FormSubmissionsService;
     emit: (event: string, payload: unknown) => void;
+    /** Capture features (RFC-FORM-003). Absent in a composition that has not wired them; their capabilities then
+     * refuse with a named validation error instead of silently accepting. */
+    uploads?: FormUploadsService;
+    consent?: FormConsentService;
   },
 ): void {
   registry.register("forms.render", {
@@ -103,7 +110,9 @@ export function registerFormCapabilities(
           ipHash: hashClientAddress(context.clientAddress, context.orgId),
         },
       );
-      if (result.status === "submitted") {
+      // A row that exists is the event, including one awaiting payment: the operator's alert and the confirmation
+      // mail are about the respondent, not about the money. The settlement has its own event.
+      if (result.status === "submitted" || result.status === "awaiting_payment") {
         deps.emit(FormEvents.SUBMITTED, {
           orgId: context.orgId,
           formId: payload.formId,
@@ -115,5 +124,12 @@ export function registerFormCapabilities(
       }
       return result;
     },
+  });
+
+  registerFormCaptureCapabilities(registry, {
+    submissions: deps.submissions,
+    ...(deps.uploads === undefined ? {} : { uploads: deps.uploads }),
+    ...(deps.consent === undefined ? {} : { consent: deps.consent }),
+    emit: deps.emit,
   });
 }

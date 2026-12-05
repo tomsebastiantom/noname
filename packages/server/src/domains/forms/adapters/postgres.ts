@@ -1,5 +1,5 @@
 import { submissionLogicSchema } from "@noname/contracts";
-import { and, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import { StorageError } from "../../../kernel/errors/domain-error";
 import {
@@ -10,9 +10,11 @@ import { noteSwallowed } from "../../../platform/swallowed";
 import type {
   FormSubmissionsRepository,
   NewSubmissionInput,
+  PaymentSettlementInput,
   SubmissionDTO,
   SubmissionListFilters,
   SubmissionLogic,
+  SubmissionPayment,
   SubmissionStatus,
 } from "../ports";
 import { formSubmissions } from "../schema";
@@ -23,6 +25,24 @@ const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 200;
 /** Soft-deleted rows are kept this long before the sweep removes them, so a mistaken delete is recoverable. */
 const DELETED_GRACE_MS = 30 * 86_400_000;
+
+function toPayment(row: Row): SubmissionPayment | null {
+  if (
+    row.paymentState === null &&
+    row.paymentCheckoutId === null &&
+    row.paymentAmountMinor === null
+  ) {
+    return null;
+  }
+  return {
+    provider: row.paymentProvider,
+    checkoutId: row.paymentCheckoutId,
+    amountMinor: row.paymentAmountMinor,
+    currency: row.paymentCurrency,
+    state: (row.paymentState as SubmissionPayment["state"]) ?? null,
+    paidAt: row.paidAt,
+  };
+}
 
 function toDTO(row: Row): SubmissionDTO {
   return {
@@ -39,6 +59,10 @@ function toDTO(row: Row): SubmissionDTO {
     clientKey: row.clientKey,
     retentionUntil: row.retentionUntil,
     createdAt: row.createdAt,
+    submittedAt: row.submittedAt,
+    confirmedAt: row.confirmedAt,
+    confirmationSentAt: row.confirmationSentAt,
+    payment: toPayment(row),
     deletedAt: row.deletedAt,
   };
 }
@@ -68,6 +92,10 @@ function readLogic(row: Row): SubmissionLogic | null {
  * The insert is idempotent on `(orgId, formId, clientKey)`: a duplicate returns the existing row instead of throwing,
  * because a retried submit must look like a success to the visitor and must not create a second row. Any other unique
  * violation still throws.
+ *
+ * `complete` and `savePartial` are deliberately **not** `insert`: a partial completing is the same row updated in
+ * place (RFC-FORM-003 §5.2 rule 2), and an idempotent replay of an already-submitted request must return the stored
+ * row untouched rather than re-labelling it `partial`.
  */
 export function createPostgresFormSubmissionsRepository(db: Database): FormSubmissionsRepository {
   async function findByClientKey(
@@ -89,33 +117,115 @@ export function createPostgresFormSubmissionsRepository(db: Database): FormSubmi
     return row ? toDTO(row) : null;
   }
 
+  function paymentColumns(payment: SubmissionPayment | null | undefined) {
+    if (!payment) return {};
+    return {
+      paymentProvider: payment.provider,
+      paymentCheckoutId: payment.checkoutId,
+      paymentAmountMinor: payment.amountMinor,
+      paymentCurrency: payment.currency,
+      paymentState: payment.state,
+      paidAt: payment.paidAt,
+    };
+  }
+
+  async function insert(input: NewSubmissionInput): Promise<SubmissionDTO> {
+    try {
+      const [row] = await db
+        .insert(formSubmissions)
+        .values({
+          orgId: input.orgId,
+          formId: input.formId,
+          formVersion: input.formVersion,
+          status: input.status,
+          data: input.data,
+          meta: input.logic ? { ...(input.meta ?? {}), logic: input.logic } : (input.meta ?? {}),
+          consentAt: input.consentAt ?? null,
+          consentVersion: input.consentVersion ?? null,
+          clientKey: input.clientKey ?? null,
+          retentionUntil: input.retentionUntil ?? null,
+          submittedAt: input.submittedAt ?? null,
+          confirmedAt: input.confirmedAt ?? null,
+          ...paymentColumns(input.payment),
+        })
+        .returning();
+      if (!row) throw new StorageError("Failed to insert form submission");
+      return toDTO(row);
+    } catch (err) {
+      if (input.clientKey && isPostgresUniqueViolation(err)) {
+        const existing = await findByClientKey(input.orgId, input.formId, input.clientKey);
+        if (existing) return existing;
+      }
+      throw translatePostgresError(err, { orgId: input.orgId, formId: input.formId });
+    }
+  }
+
   return {
-    async insert(input: NewSubmissionInput): Promise<SubmissionDTO> {
-      try {
+    insert,
+
+    async savePartial(input: NewSubmissionInput): Promise<SubmissionDTO> {
+      const existing = input.clientKey
+        ? await findByClientKey(input.orgId, input.formId, input.clientKey)
+        : null;
+      // A completed submission is never pulled back to `partial`: a stale tab that saves after the visitor has
+      // submitted must not un-submit the row.
+      if (existing && existing.status !== "partial") return existing;
+      if (existing) {
         const [row] = await db
-          .insert(formSubmissions)
-          .values({
-            orgId: input.orgId,
-            formId: input.formId,
+          .update(formSubmissions)
+          .set({
+            data: input.data,
+            meta: input.logic ? { ...(input.meta ?? {}), logic: input.logic } : (input.meta ?? {}),
             formVersion: input.formVersion,
+            retentionUntil: input.retentionUntil ?? existing.retentionUntil,
+          })
+          .where(
+            and(
+              eq(formSubmissions.orgId, input.orgId),
+              eq(formSubmissions.id, existing.id),
+              eq(formSubmissions.status, "partial"),
+            ),
+          )
+          .returning();
+        return row ? toDTO(row) : existing;
+      }
+      return insert(input);
+    },
+
+    async complete(input: NewSubmissionInput): Promise<SubmissionDTO> {
+      const existing = input.clientKey
+        ? await findByClientKey(input.orgId, input.formId, input.clientKey)
+        : null;
+      // An idempotent replay of a real submit: the stored row is the record, not this payload.
+      if (existing && existing.status !== "partial") return existing;
+      if (existing) {
+        const [row] = await db
+          .update(formSubmissions)
+          .set({
             status: input.status,
             data: input.data,
             meta: input.logic ? { ...(input.meta ?? {}), logic: input.logic } : (input.meta ?? {}),
             consentAt: input.consentAt ?? null,
             consentVersion: input.consentVersion ?? null,
-            clientKey: input.clientKey ?? null,
             retentionUntil: input.retentionUntil ?? null,
+            submittedAt: input.submittedAt ?? new Date(),
+            ...paymentColumns(input.payment),
           })
+          .where(
+            and(
+              eq(formSubmissions.orgId, input.orgId),
+              eq(formSubmissions.id, existing.id),
+              eq(formSubmissions.status, "partial"),
+            ),
+          )
           .returning();
-        if (!row) throw new StorageError("Failed to insert form submission");
-        return toDTO(row);
-      } catch (err) {
-        if (input.clientKey && isPostgresUniqueViolation(err)) {
-          const existing = await findByClientKey(input.orgId, input.formId, input.clientKey);
-          if (existing) return existing;
+        // Lost the race against another completion: that writer's row is the submission.
+        if (!row) {
+          return (await findByClientKey(input.orgId, input.formId, input.clientKey!)) ?? existing;
         }
-        throw translatePostgresError(err, { orgId: input.orgId, formId: input.formId });
+        return toDTO(row);
       }
+      return insert(input);
     },
 
     findByClientKey,
@@ -126,6 +236,17 @@ export function createPostgresFormSubmissionsRepository(db: Database): FormSubmi
         .select()
         .from(formSubmissions)
         .where(and(eq(formSubmissions.orgId, orgId), eq(formSubmissions.id, id)))
+        .limit(1);
+      return row ? toDTO(row) : null;
+    },
+
+    async findByCheckoutId(orgId, checkoutId) {
+      const [row] = await db
+        .select()
+        .from(formSubmissions)
+        .where(
+          and(eq(formSubmissions.orgId, orgId), eq(formSubmissions.paymentCheckoutId, checkoutId)),
+        )
         .limit(1);
       return row ? toDTO(row) : null;
     },
@@ -181,11 +302,93 @@ export function createPostgresFormSubmissionsRepository(db: Database): FormSubmi
           and(
             eq(formSubmissions.orgId, orgId),
             eq(formSubmissions.formId, formId),
-            eq(formSubmissions.status, "submitted"),
+            // A paid form's completed rows are `submitted` and `paid`: counting only the first would let the
+            // response cap drift past its limit by the number of payments.
+            inArray(formSubmissions.status, ["submitted", "paid"]),
             isNull(formSubmissions.deletedAt),
           ),
         );
       return row?.count ?? 0;
+    },
+
+    async recentSubmitted(orgId, formId, since, limit) {
+      const rows = await db
+        .select()
+        .from(formSubmissions)
+        .where(
+          and(
+            eq(formSubmissions.orgId, orgId),
+            eq(formSubmissions.formId, formId),
+            inArray(formSubmissions.status, ["submitted", "paid"]),
+            gte(formSubmissions.createdAt, since),
+            isNull(formSubmissions.deletedAt),
+          ),
+        )
+        .orderBy(desc(formSubmissions.createdAt))
+        .limit(Math.min(Math.max(limit, 1), MAX_LIMIT));
+      return rows.map(toDTO);
+    },
+
+    async attachPayment(orgId, id, payment, status, dataPatch) {
+      const [row] = await db
+        .update(formSubmissions)
+        .set({
+          status,
+          ...paymentColumns(payment),
+          ...(dataPatch && Object.keys(dataPatch).length > 0
+            ? { data: sql`${formSubmissions.data} || ${JSON.stringify(dataPatch)}::jsonb` }
+            : {}),
+        })
+        .where(and(eq(formSubmissions.orgId, orgId), eq(formSubmissions.id, id)))
+        .returning();
+      return row ? toDTO(row) : null;
+    },
+
+    async settlePayment(orgId, id, settlement: PaymentSettlementInput) {
+      const [row] = await db
+        .update(formSubmissions)
+        .set({
+          paymentState: settlement.state,
+          paymentProvider: settlement.provider,
+          paidAt: settlement.paidAt,
+          // A paid row is `paid`; a failed payment leaves the row awaiting, so the operator still sees a row that
+          // exists and did not complete (RFC-FORM-003 §3.3). A refund does not un-submit the submission.
+          status:
+            settlement.state === "paid"
+              ? "paid"
+              : settlement.state === "failed"
+                ? "awaiting_payment"
+                : "paid",
+          ...(settlement.meta === undefined
+            ? {}
+            : { meta: sql`${formSubmissions.meta} || ${JSON.stringify(settlement.meta)}::jsonb` }),
+        })
+        .where(and(eq(formSubmissions.orgId, orgId), eq(formSubmissions.id, id)))
+        .returning();
+      return row ? toDTO(row) : null;
+    },
+
+    async markConfirmed(orgId, id, at) {
+      // Conditional on null: the confirmation is single use even if the link is opened twice concurrently.
+      const [row] = await db
+        .update(formSubmissions)
+        .set({ confirmedAt: at })
+        .where(
+          and(
+            eq(formSubmissions.orgId, orgId),
+            eq(formSubmissions.id, id),
+            isNull(formSubmissions.confirmedAt),
+          ),
+        )
+        .returning();
+      return row ? toDTO(row) : null;
+    },
+
+    async markConfirmationSent(orgId, id, at) {
+      await db
+        .update(formSubmissions)
+        .set({ confirmationSentAt: at })
+        .where(and(eq(formSubmissions.orgId, orgId), eq(formSubmissions.id, id)));
     },
 
     async purgeExpired(now, limit) {

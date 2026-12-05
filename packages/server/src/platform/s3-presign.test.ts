@@ -5,6 +5,7 @@ import {
   DEFAULT_ASSET_URL_TTL_SECONDS,
   MAX_ASSET_URL_TTL_SECONDS,
   presignS3Get,
+  presignS3Put,
   signedUrlTtlSeconds,
 } from "./s3-presign";
 
@@ -18,12 +19,13 @@ const CONFIG: R2Config = {
 /**
  * An **independent** verifier: it rebuilds the canonical request from the URL alone, the way S3 does, and
  * compares the signature. If the presigner encodes, sorts or scopes anything differently from the request a
- * browser would make, this disagrees — which is the failure mode that matters (a signature mismatch on every
+ * browser would make, this disagrees â€” which is the failure mode that matters (a signature mismatch on every
  * download).
  */
 function verifyPresignedUrl(
   url: string,
   now = new Date(),
+  options: { method?: "GET" | "PUT"; headers?: Record<string, string> } = {},
 ): { ok: boolean; reason?: "unsigned" | "expired" | "bad-signature" } {
   const parsed = new URL(url);
   const signature = parsed.searchParams.get("X-Amz-Signature");
@@ -40,12 +42,20 @@ function verifyPresignedUrl(
     .map(([name, value]) => `${force(name)}=${force(value)}`)
     .join("&");
 
+  // The client must send exactly the signed headers; the verifier rebuilds the canonical request from the header
+  // set the presigner said it signed (`X-Amz-SignedHeaders`) plus the values the caller would send.
+  const signedHeaders = (parsed.searchParams.get("X-Amz-SignedHeaders") ?? "host").split(";");
+  const values: Record<string, string> = { host: parsed.host, ...(options.headers ?? {}) };
+  const canonicalHeaders = signedHeaders
+    .map((name) => `${name}:${(values[name] ?? "").trim().replace(/\s+/g, " ")}\n`)
+    .join("");
+
   const canonicalRequest = [
-    "GET",
+    options.method ?? "GET",
     parsed.pathname,
     query,
-    `host:${parsed.host}\n`,
-    "host",
+    canonicalHeaders,
+    signedHeaders.join(";"),
     "UNSIGNED-PAYLOAD",
   ].join("\n");
 
@@ -141,9 +151,9 @@ describe("presignS3Get", () => {
       ttlSeconds: 60,
       now: mintedAt,
     });
-    // Still valid inside the window…
+    // Still valid inside the windowâ€¦
     expect(verifyPresignedUrl(presigned.url, new Date("2026-12-04T11:00:59.000Z")).ok).toBe(true);
-    // …and rejected one second after it, without any revocation call.
+    // â€¦and rejected one second after it, without any revocation call.
     expect(verifyPresignedUrl(presigned.url, new Date("2026-12-04T11:01:01.000Z"))).toEqual({
       ok: false,
       reason: "expired",
@@ -178,5 +188,66 @@ describe("presignS3Get", () => {
       ttlSeconds: 60,
     });
     expect(new URL(presigned.url).pathname).toBe(`/noname-assets-public/${key}`);
+  });
+});
+
+describe("presignS3Put — the upload ticket's one-shot write", () => {
+  const key = "forms/org-1/form-1/cv/ticket-1";
+  const headers = {
+    "content-length": "2048",
+    "content-type": "image/png",
+    "x-amz-meta-sha256": "a".repeat(64),
+  };
+
+  it("signs the size, the type and the declared digest into the URL", () => {
+    const now = new Date("2026-12-05T12:00:00.000Z");
+    const presigned = presignS3Put({
+      config: CONFIG,
+      bucket: CONFIG.bucket,
+      key,
+      contentType: headers["content-type"],
+      contentLength: 2048,
+      declaredSha256: headers["x-amz-meta-sha256"],
+      ttlSeconds: 300,
+      now,
+    });
+    const parsed = new URL(presigned.url);
+    // Every header the browser must send is named as signed, sorted the way SigV4 requires.
+    expect(parsed.searchParams.get("X-Amz-SignedHeaders")).toBe(
+      "content-length;content-type;host;x-amz-meta-sha256",
+    );
+    expect(verifyPresignedUrl(presigned.url, now, { method: "PUT", headers }).ok).toBe(true);
+    expect(presigned.expiresAt).toBe("2026-12-05T12:05:00.000Z");
+  });
+
+  it("is a different signature for a different declared length — a body of another size cannot reuse it", () => {
+    const base = {
+      config: CONFIG,
+      bucket: CONFIG.bucket,
+      key,
+      contentType: headers["content-type"],
+      declaredSha256: headers["x-amz-meta-sha256"],
+      ttlSeconds: 300,
+      now: new Date("2026-12-05T12:00:00.000Z"),
+    };
+    const small = presignS3Put({ ...base, contentLength: 100 });
+    const large = presignS3Put({ ...base, contentLength: 2048 });
+    expect(small.url).not.toBe(large.url);
+    // And the URL signed for 100 bytes fails when the request carries the 2048-byte header.
+    expect(verifyPresignedUrl(small.url, base.now, { method: "PUT", headers }).ok).toBe(false);
+  });
+
+  it("does not verify as a GET: the method is part of the signature", () => {
+    const presigned = presignS3Put({
+      config: CONFIG,
+      bucket: CONFIG.bucket,
+      key,
+      contentType: "image/png",
+      contentLength: 10,
+      declaredSha256: "b".repeat(64),
+      ttlSeconds: 60,
+      now: new Date("2026-12-05T12:00:00.000Z"),
+    });
+    expect(verifyPresignedUrl(presigned.url, new Date("2026-12-05T12:00:01.000Z")).ok).toBe(false);
   });
 });

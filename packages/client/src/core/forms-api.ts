@@ -1,10 +1,21 @@
 import {
+  type ConfirmResultDto,
+  confirmResultSchema,
+  type OptoutResultDto,
+  optoutResultSchema,
+  type PartialResultDto,
+  partialResultSchema,
   type RenderedFormDto,
+  type RenderFormResultDto,
+  type ResumeResultDto,
   renderFormResultSchema,
+  resumeResultSchema,
   type SubmitFormResultDto,
   submitFormResultSchema,
+  type UploadTicketGrantDto,
+  uploadTicketGrantSchema,
 } from "@noname/contracts";
-import type { z } from "zod";
+import { z } from "zod";
 import { apiHeaders } from "../auth/session";
 import { unwrapData } from "../lib/api";
 import { getPublishableKey } from "./publishable-key";
@@ -97,9 +108,12 @@ async function postCapability<T>(
 
 export type RenderedForm = RenderedFormDto;
 
-export type RenderFormResult =
-  | { closed: false; form: RenderedForm }
-  | { closed: true; message: string | null };
+/**
+ * The render result, straight from the contract: the `closed` branch carries the operator's message and the open
+ * branch carries `capture` (partial notice + captcha), so a field added to the wire shape cannot silently stay
+ * unread in the browser.
+ */
+export type RenderFormResult = RenderFormResultDto;
 
 /** Loads the published form a block should render. */
 export async function renderPublicForm(slug: string, locale?: string): Promise<RenderFormResult> {
@@ -114,7 +128,13 @@ export interface SubmitFormInput {
   formId: string;
   formVersion: number;
   answers: Record<string, unknown>;
-  control: { honeypot: string; elapsedMs: number; clientKey: string };
+  control: {
+    honeypot: string;
+    elapsedMs: number;
+    clientKey: string;
+    /** The captcha widget's token, when the form's render said one is required (RFC-FORM-003 §4). */
+    captchaToken?: string;
+  };
   slug?: string;
   /** Attribution: page, locale, referrer, utm. Never answers, never identity. */
   meta?: {
@@ -131,5 +151,97 @@ export type SubmitFormResult = SubmitFormResultDto;
 export async function submitPublicForm(input: SubmitFormInput): Promise<SubmitFormResult> {
   return postCapability<SubmitFormResult>("forms.submit", input, submitFormResultSchema, {
     idempotencyKey: input.control.clientKey,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// CAPTURE (RFC-FORM-003): bytes, abandoned rows, consent.
+// ---------------------------------------------------------------------------
+
+/** The one capture response with no server-side contract of its own: it reports whether a mail was sent, and why not. */
+const resumeRequestResultSchema = z.object({
+  sent: z.boolean(),
+  reason: z.string().optional(),
+});
+
+export interface UploadTicketInput {
+  formId: string;
+  formVersion: number;
+  fieldKey: string;
+  fileName: string;
+  mimeType: string;
+  bytes: number;
+  /** WebCrypto sha256 of the file; signed into the PUT so the object carries the claim. */
+  sha256?: string;
+  clientKey?: string;
+}
+
+/**
+ * Asks for a single-use upload grant. The command needs an idempotency key that differs per file — a retried mint
+ * must not create a second object — so it is the browser's semantic key plus the field and a nonce.
+ */
+export async function requestUploadTicket(input: UploadTicketInput): Promise<UploadTicketGrantDto> {
+  return postCapability<UploadTicketGrantDto>(
+    "forms.upload.ticket",
+    input,
+    uploadTicketGrantSchema,
+    {
+      idempotencyKey: `upload:${input.formId}:${input.fieldKey}:${input.clientKey ?? "anon"}:${input.bytes}`,
+    },
+  );
+}
+
+export interface SavePartialInput {
+  formId: string;
+  formVersion: number;
+  answers: Record<string, unknown>;
+  control: { clientKey: string };
+  step?: number;
+  meta?: { page?: string; locale?: string; sessionId?: string };
+}
+
+/** Saves the half-finished row (only for a form whose render said capture is on). */
+export async function savePartial(input: SavePartialInput): Promise<PartialResultDto> {
+  return postCapability<PartialResultDto>("forms.partial", input, partialResultSchema, {
+    idempotencyKey: `partial:${input.formId}:${input.control.clientKey}:${input.step ?? 0}`,
+  });
+}
+
+/** Reopens a partial from the signed link. */
+export async function resumePartial(token: string): Promise<ResumeResultDto> {
+  return postCapability<ResumeResultDto>("forms.resume", { token }, resumeResultSchema);
+}
+
+/** Asks for a resume link by mail (the only version of cross-device resume that is defensible). */
+export async function requestResumeLink(input: {
+  formId: string;
+  clientKey: string;
+}): Promise<{ sent: boolean; reason?: string }> {
+  return postCapability<{ sent: boolean; reason?: string }>(
+    "forms.resume.request",
+    input,
+    resumeRequestResultSchema,
+    { idempotencyKey: `resume-request:${input.formId}:${input.clientKey}` },
+  );
+}
+
+/** The double-opt-in landing action. */
+export async function confirmSubscription(token: string): Promise<ConfirmResultDto> {
+  return postCapability<ConfirmResultDto>("forms.confirm", { token }, confirmResultSchema, {
+    idempotencyKey: `confirm:${token}`,
+  });
+}
+
+/**
+ * The opt-out landing action. `scope: "all"` withdraws marketing consent **and** writes the channel suppression — a
+ * deliberate "stop all email" from the form. The RFC 8058 header path stays consent-only (COMMS-001 §4.3, corrected
+ * 2026-11-25), so this is the one place both writes happen.
+ */
+export async function optOutFromForm(
+  token: string,
+  scope: "marketing" | "all",
+): Promise<OptoutResultDto> {
+  return postCapability<OptoutResultDto>("forms.optout", { token, scope }, optoutResultSchema, {
+    idempotencyKey: `optout:${token}:${scope}`,
   });
 }
