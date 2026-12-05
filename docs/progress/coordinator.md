@@ -39,9 +39,13 @@
   not built); C2's three seams live (run id, skip-driven withdrawal with the 2+-exports "withdraw nothing +
   undetermined" choice, vertical permissions end to end). Bootstrap handoff: +5 lines and `MAX_LINES` 765→769
   (D-007 absorbs the extraction). **Standards + Spec/DDD review running.**
-- **L5 `forms-capture`** (`lane/L5`): B2 — signed single-use upload → R2 reference, `FieldPayment` via
-  commerce.checkout, partial capture behind a legal flag, spam stack, double opt-in. Migration lane, range
-  0049–0052.
+- **L5 returned** (`6ae3e701`, 194 scoped tests): signed single-use upload (ticket row as the authorization;
+  presign binds size/type/digest; finalize re-reads head+magic and spends once); `FieldPayment` from the frozen
+  revision, `awaiting_payment` before money, mismatch refused; partial capture same-row with retention/resume and a
+  visible notice; spam stack + double opt-in writing both withdrawal and suppression; `closeAfter` enforced.
+  Migration `0049_forms_capture` (tickets + nine nullable submission columns), `0050–0052` reserved. Handoff A–E:
+  mountFormRoutes capture, registerFormCapabilities, settlement subscriber, two ports, catalogue lines.
+  **Standards + Spec/DDD review running.**
 - **L6 returned** (`42c177c1`, 173 scoped tests): preview is now a **view context** in the signed cookie (locale /
   audience / revision + snapshot) with one precedence rule, per-request `tenant:manage`, live dropping the
   snapshot, legacy cookies honoured; share + approval is a durable `review_share` document row, a signed
