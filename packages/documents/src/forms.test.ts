@@ -8,6 +8,7 @@ import {
   fieldChecks,
   identifyingAnswer,
   MAX_FILE_BYTES,
+  MAX_RETENTION_DAYS,
   validateExportPresets,
   validateFormDefinition,
   validateFormSubmission,
@@ -589,6 +590,29 @@ describe("file and payment fields", () => {
       "application/pdf",
     ]);
     expect(DEFAULT_ALLOWED_UPLOAD_MIMES.some((mime) => mime.startsWith("text/"))).toBe(false);
+  });
+});
+
+describe("retention window", () => {
+  // RFC-FORM-003 §5.2 rule 4 / §6: retention is a form setting, bounded where it is authored.
+  const withRetention = (retentionDays: unknown) => ({
+    title: "Retention",
+    fields: [{ key: "email", type: "email" as const, label: "Email" }],
+    settings: { retentionDays },
+  });
+
+  it("accepts a window inside the bounds", () => {
+    expect(validateFormDefinition(withRetention(30))).toEqual({ valid: true });
+    expect(validateFormDefinition(withRetention(MAX_RETENTION_DAYS))).toEqual({ valid: true });
+  });
+
+  it("refuses zero days (a form that purges its own responses) and the century case", () => {
+    for (const days of [0, -5, MAX_RETENTION_DAYS + 1, 1.5, "30"]) {
+      const result = validateFormDefinition(withRetention(days));
+      expect(result.valid, `retentionDays=${String(days)}`).toBe(false);
+      if (result.valid) continue;
+      expect(result.errors.map((error) => error.field)).toContain("settings.retentionDays");
+    }
   });
 });
 

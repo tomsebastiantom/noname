@@ -37,19 +37,30 @@ export {
   type FormDTO,
   type FormRateCounter,
   type FormSnapshot,
+  type FormSubmissionAuditSink,
   type FormSubmissionsRepository,
   type FormsService,
   type NewSubmissionInput,
   type PaymentSettlementInput,
   type PublishedForm,
   type PublishFormResult,
+  type SubmissionBulkAction,
+  type SubmissionBulkOutcome,
   type SubmissionDTO,
   type SubmissionListFilters,
   type SubmissionLogic,
   type SubmissionPayment,
+  type SubmissionRetentionRows,
   type SubmissionStatus,
   type UpdateFormInput,
 } from "./ports";
+export {
+  escapeLikeTerm,
+  likePattern,
+  SEARCH_TERM_MAX,
+  SEARCH_TERMS_MAX,
+  searchTerms,
+} from "./search";
 export { createFormsService } from "./service";
 export {
   FORM_SETTLEMENT_EVENT,
@@ -57,6 +68,8 @@ export {
 } from "./settlement";
 export {
   createFormSubmissionsService,
+  DEFAULT_ARCHIVED_MESSAGE,
+  DEFAULT_CLOSED_MESSAGE,
   DEFAULT_FORM_RATE_LIMITS,
   DEFAULT_RETENTION_DAYS,
   type FormRateLimits,

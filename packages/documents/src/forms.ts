@@ -219,6 +219,12 @@ export interface FormSettings extends FormLogicSettings {
   /** Stop accepting submissions after N (completed) submissions. */
   closeAfter?: number | null;
   closedMessage?: string | null;
+  /**
+   * How long a completed submission is kept, in days (RFC-FORM-003 §5.2 rule 4, §6). Absent means the deployment
+   * default (365). The window is frozen with the revision and stamped onto each row's `retentionUntil` at submit
+   * time, so changing it never shortens a promise already made to a respondent.
+   */
+  retentionDays?: number;
   /** True when the form is used to build a marketing audience — a consent field becomes mandatory. */
   marketing?: boolean;
   /** Partial capture — absent or `enabled:false` means off (RFC-FORM-003 §5.2). */
@@ -490,6 +496,14 @@ export const MAX_FILE_BYTES = 25 * 1024 * 1024;
 export const DEFAULT_MAX_FILES = 25;
 /** Partial retention by default: 30 days vs. 365 for a completed submission (§5.2). */
 export const DEFAULT_PARTIAL_RETENTION_DAYS = 30;
+/**
+ * The longest retention window a form may declare (10 years).
+ *
+ * A bound rather than a suggestion: the purge is `retention_until < now()`, so an out-of-range value is a promise
+ * the storage layer would keep for a decade on a tenant's behalf. Ten years already exceeds every sector rule the
+ * RFC names; a tenant that needs longer needs a written decision, not a text input.
+ */
+export const MAX_RETENTION_DAYS = 3650;
 /** The upload ticket's life. Five minutes is the RFC's ceiling (§3.2 rule 1). */
 export const UPLOAD_TICKET_TTL_SECONDS = 300;
 
@@ -760,6 +774,27 @@ export function validateFormDefinition(input: unknown): FormValidation {
         "successRedirect must be a same-origin path (/thanks), not an absolute or protocol-relative URL",
       ),
     );
+  }
+
+  // The retention window is a data-protection promise, so it is bounded where it is authored rather than trusted
+  // from the wire: a form kept for zero days would purge its own responses, and one kept for a century is a row the
+  // operator can never defend in a review (RFC-FORM-003 §5.2 rule 4).
+  if (isRecord(input.settings) && input.settings.retentionDays !== undefined) {
+    const days = input.settings.retentionDays;
+    if (
+      typeof days !== "number" ||
+      !Number.isInteger(days) ||
+      days < 1 ||
+      days > MAX_RETENTION_DAYS
+    ) {
+      errors.push(
+        err(
+          "settings.retentionDays",
+          "invalid_retention",
+          `retentionDays must be a whole number of days between 1 and ${MAX_RETENTION_DAYS}`,
+        ),
+      );
+    }
   }
 
   return errors.length === 0 ? { valid: true } : { valid: false, errors };

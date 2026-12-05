@@ -19,6 +19,7 @@ import type {
   SubmissionStatus,
 } from "../ports";
 import { formSubmissions } from "../schema";
+import { likePattern, searchTerms } from "../search";
 
 type Row = typeof formSubmissions.$inferSelect;
 
@@ -258,7 +259,22 @@ export function createPostgresFormSubmissionsRepository(db: Database): FormSubmi
       const clauses = [eq(formSubmissions.orgId, orgId), isNull(formSubmissions.deletedAt)];
       if (filters.formId) clauses.push(eq(formSubmissions.formId, filters.formId));
       if (filters.status) clauses.push(eq(formSubmissions.status, filters.status));
+      // The date window: `after` is inclusive (the operator's "from"), `before` exclusive (their "to", and the
+      // keyset cursor — the same predicate, so page two narrows the window instead of forgetting its upper bound).
+      if (filters.after) clauses.push(gte(formSubmissions.createdAt, filters.after));
       if (filters.before) clauses.push(lt(formSubmissions.createdAt, filters.before));
+      // The search is one bounded `LIKE` per term over the **answer values** (`jsonb_each_text`), never over
+      // `data::text`: the keys are in that text, so searching "email" would match every row of a form with an email
+      // field. Terms are ANDed; each is escaped so `%` and `_` are the operator's literal characters.
+      //
+      // This is a sequential probe per row of the form's window (no GIN/trigram index exists yet — an index is a
+      // migration, and this lane owns none). It is bounded by the form, the status/date clauses and the limit, which
+      // is enough for the 10k-row operator the RFC names; the index is the recorded handoff.
+      for (const term of searchTerms(filters.q)) {
+        clauses.push(
+          sql`exists (select 1 from jsonb_each_text(${formSubmissions.data}) as kv(k, v) where kv.v ilike ${likePattern(term)} escape '\\')`,
+        );
+      }
       const limit = Math.min(filters.limit ?? DEFAULT_LIMIT, MAX_LIMIT);
       const rows = await db
         .select()
@@ -344,6 +360,66 @@ export function createPostgresFormSubmissionsRepository(db: Database): FormSubmi
         .where(and(eq(formSubmissions.orgId, orgId), eq(formSubmissions.id, id)))
         .returning();
       return row ? toDTO(row) : null;
+    },
+
+    async markSpam(orgId, id, meta) {
+      // Conditional exactly as the service's per-id rule: only a live, non-paid row can be relabelled. Encoding it
+      // here too means a stale selection (the row was paid by a webhook between the page load and the click) is
+      // refused by the write, not just by the read that decided to attempt it.
+      const [row] = await db
+        .update(formSubmissions)
+        .set({
+          status: "spam",
+          meta: sql`${formSubmissions.meta} || ${JSON.stringify(meta)}::jsonb`,
+        })
+        .where(
+          and(
+            eq(formSubmissions.orgId, orgId),
+            eq(formSubmissions.id, id),
+            isNull(formSubmissions.deletedAt),
+            inArray(formSubmissions.status, ["submitted", "partial", "spam"]),
+          ),
+        )
+        .returning();
+      return row ? toDTO(row) : null;
+    },
+
+    async deleteById(orgId, id) {
+      const deleted = await db
+        .delete(formSubmissions)
+        .where(and(eq(formSubmissions.orgId, orgId), eq(formSubmissions.id, id)))
+        .returning({ id: formSubmissions.id });
+      return deleted.length > 0;
+    },
+
+    async retention(orgId, formId) {
+      const [row] = await db
+        .select({
+          rows: sql<number>`count(*) filter (where ${formSubmissions.deletedAt} is null)::int`,
+          archived: sql<number>`count(*) filter (where ${formSubmissions.deletedAt} is not null)::int`,
+          oldestAt: sql<Date | null>`min(${formSubmissions.createdAt}) filter (where ${formSubmissions.deletedAt} is null)`,
+          nextRetention: sql<Date | null>`min(${formSubmissions.retentionUntil}) filter (where ${formSubmissions.deletedAt} is null and ${formSubmissions.retentionUntil} is not null)`,
+          nextDeleted: sql<Date | null>`min(${formSubmissions.deletedAt}) filter (where ${formSubmissions.deletedAt} is not null)`,
+        })
+        .from(formSubmissions)
+        .where(and(eq(formSubmissions.orgId, orgId), eq(formSubmissions.formId, formId)));
+      // The tombstone grace is the storage rule `purgeExpired`/`listExpired` apply; computing the same instant here
+      // is how the panel's "next purge" agrees with the sweep that will actually run.
+      const tombstonePurge = row?.nextDeleted
+        ? new Date(row.nextDeleted.getTime() + DELETED_GRACE_MS)
+        : null;
+      const candidates = [row?.nextRetention ?? null, tombstonePurge].filter(
+        (value): value is Date => value !== null,
+      );
+      return {
+        rows: row?.rows ?? 0,
+        archived: row?.archived ?? 0,
+        oldestAt: row?.oldestAt ?? null,
+        nextPurgeAt:
+          candidates.length === 0
+            ? null
+            : new Date(Math.min(...candidates.map((value) => value.getTime()))),
+      };
     },
 
     async countSubmitted(orgId, formId) {

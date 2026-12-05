@@ -1,18 +1,25 @@
 import { PERMISSIONS } from "@noname/auth";
 import {
+  BULK_SUBMISSION_MAX,
   formDistributionSchema,
   formExportPresetListSchema,
   formExportPresetSchema,
   formExportStatusSchema,
+  formSubmissionBulkActionSchema,
+  formSubmissionBulkResultSchema,
+  formSubmissionPageSchema,
   formSubmissionStatusSchema,
 } from "@noname/contracts";
-import type {
-  FormComputedValue,
-  FormConditionNode,
-  FormEnding,
-  FormField,
-  FormLogicTestCase,
-  FormStep,
+import {
+  type FormComputedValue,
+  type FormConditionNode,
+  type FormEnding,
+  type FormField,
+  type FormLogicTestCase,
+  type FormStep,
+  // The retention ceiling is the authoring rule, not a second number: the wire schema and `validateFormDefinition`
+  // must refuse the same values, or a draft the API accepts 400s at the first save.
+  MAX_RETENTION_DAYS,
 } from "@noname/documents";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -26,7 +33,7 @@ import { formDistribution } from "../distribution";
 import type { CreateFormInput, FormsService, SubmissionStatus, UpdateFormInput } from "../ports";
 import { qrSvg } from "../qr";
 import type { FormSubmissionsService } from "../submissions.service";
-import { iframeSnippet, popupSnippet } from "./snippets";
+import { embedScriptSnippet, iframeSnippet, popupSnippet } from "./snippets";
 
 const formFieldSchema = z.object({
   key: z
@@ -123,6 +130,8 @@ const formWriteSchema = z.object({
       successRedirect: z.string().max(1000).nullable().optional(),
       closeAfter: z.number().int().min(1).nullable().optional(),
       closedMessage: z.string().max(1000).nullable().optional(),
+      /** Completed-submission retention (§5.2 rule 4, §6). Bounded by the same ceiling the authoring gate enforces. */
+      retentionDays: z.number().int().min(1).max(MAX_RETENTION_DAYS).optional(),
       marketing: z.boolean().optional(),
       /** What a submit does with an answer to a field the server derived as hidden (RFC-FORM-002 Â§3). */
       hiddenFieldPolicy: z.enum(["reject", "drop"]).optional(),
@@ -156,8 +165,18 @@ const formWriteSchema = z.object({
 const submissionQuerySchema = z.object({
   // The contract's own status enum: one vocabulary, so the list filter cannot accept a value the counts do not have.
   status: formSubmissionStatusSchema.optional(),
+  /** Free text over the answer values; each term is ANDed and bounded (see `../search.ts`). */
+  q: z.string().max(600).optional(),
+  /** The operator's date window. `after` is inclusive, `before` exclusive (and the keyset cursor for page two). */
+  after: z.string().datetime().optional(),
   before: z.string().datetime().optional(),
   limit: z.coerce.number().int().min(1).max(200).optional(),
+});
+
+/** The bulk body (RFC-FORM-003 §6): a named action over a bounded selection. */
+const bulkSchema = z.object({
+  action: formSubmissionBulkActionSchema,
+  ids: z.array(z.string().uuid()).min(1).max(BULK_SUBMISSION_MAX),
 });
 
 /**
@@ -314,6 +333,8 @@ export function createFormsRoutes(forms: FormsService, submissions: FormSubmissi
     const query = parseQuery(
       submissionQuerySchema.safeParse({
         status: c.req.query("status") ?? undefined,
+        q: c.req.query("q") ?? undefined,
+        after: c.req.query("after") ?? undefined,
         before: c.req.query("before") ?? undefined,
         limit: c.req.query("limit") ?? undefined,
       }),
@@ -324,10 +345,36 @@ export function createFormsRoutes(forms: FormsService, submissions: FormSubmissi
     const page = await submissions.list(orgId, {
       formId: c.req.param("formId"),
       status: query.status as SubmissionStatus | undefined,
+      ...(query.q === undefined ? {} : { q: query.q }),
+      after: query.after ? new Date(query.after) : undefined,
       before: query.before ? new Date(query.before) : undefined,
       limit: query.limit,
     });
-    return ok(c, page);
+    return ok(c, formSubmissionPageSchema.parse(page));
+  });
+
+  /**
+   * Bulk spam/archive/delete (RFC-FORM-003 §6). **One route**, because the three actions share every guard: the
+   * operator permission, the org, the form in the path, the batch bound and the per-id check. Three routes would be
+   * three chances to forget one.
+   *
+   * The actor travels into the audit row (who marked this spam), and the response is parsed against the contract so
+   * a per-id outcome that lost its reason cannot leave the server.
+   */
+  routes.post("/:formId/submissions/bulk", async (c) => {
+    const auth = await requireHumanPermission(c, PERMISSIONS.CONTENT_DRAFT_WRITE);
+    if (auth instanceof Response) return auth;
+    const orgId = getOrgId(c);
+    if (!orgId) return c.json({ error: "org required" }, 400);
+    const body = parseBody(bulkSchema.safeParse(await c.req.json()), "bulk operations");
+    const result = await submissions.bulk(
+      orgId,
+      c.req.param("formId"),
+      { action: body.action, ids: body.ids },
+      // The guard requires a human, so the actor is always a user with an id: the audit row names a person.
+      { actorType: "user", actorId: auth.userId },
+    );
+    return ok(c, formSubmissionBulkResultSchema.parse(result));
   });
 
   routes.get("/:formId/submissions.csv", async (c) => {
@@ -537,6 +584,9 @@ export function createFormsRoutes(forms: FormsService, submissions: FormSubmissi
           origin: links.origin,
           formId: links.formId,
         }),
+        // The RFC's one-line embed. It points at the tenant's public origin, the same one the links use, so a
+        // preview deployment's snippet cannot accidentally embed production.
+        embedScript: embedScriptSnippet({ origin: links.origin, slug: links.slug }),
       }),
     );
   });

@@ -10,6 +10,7 @@ import {
   type FormCheckoutPort,
   type FormConfirmationNotifier,
   type FormContactPort,
+  type FormSubmissionAuditSink,
   type FormUploadStorage,
   type FormUploadTicketRepository,
   registerFormOutboundRouter,
@@ -42,6 +43,12 @@ export function mountFormRoutes(
     >;
     /** Domain-event publisher (a settlement announces `forms.payment_settled`). */
     emit?: (event: string, payload: unknown) => void;
+    /**
+     * The audit sink bulk operations write one row per changed submission to (RFC-FORM-003 §6). Composition supplies
+     * `evidence.service.audit`; absent, the operations still run and report `audited: 0` — a visible gap rather than
+     * a claim the trail cannot support.
+     */
+    audit?: FormSubmissionAuditSink;
     /** Capture primitives. Each is independent; the service that needs a missing one refuses rather than degrading silently. */
     capture?: {
       uploadTickets?: FormUploadTicketRepository;
@@ -98,6 +105,7 @@ export function mountFormRoutes(
     ...(formUploads ? { uploads: formUploads } : {}),
     payments: formPayments,
     ...(capture?.captcha ? { captcha: capture.captcha } : {}),
+    ...(options.audit ? { audit: options.audit } : {}),
   });
   // The outbound router is registration, not mounting: it belongs here, beside the services it fans out from, so composition has one call site to forget
   // rather than two to keep in step (SRV-C-02).

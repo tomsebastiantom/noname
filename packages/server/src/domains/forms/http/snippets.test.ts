@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { iframeSnippet, jsAttributeString, jsString, popupSnippet } from "./snippets";
+import {
+  embedScriptSnippet,
+  iframeSnippet,
+  jsAttributeString,
+  jsString,
+  popupSnippet,
+} from "./snippets";
 
 /**
  * The share snippets (RFC-FORM-003 §5.1) — the HTML half of distribution, tested for the two things that make an embed
@@ -57,6 +63,25 @@ describe("popupSnippet", () => {
     expect(snippet).toContain(`window.open('${POPUP_URL}', 'noname-form-${FORM_ID}'`);
     expect(snippet).toContain("width=520,height=720");
     expect(snippet).toContain("noopener");
+  });
+});
+
+describe("embedScriptSnippet", () => {
+  it("names the tenant's own origin and the form slug, as the RFC's one-line embed", () => {
+    const snippet = embedScriptSnippet({ origin: ORIGIN, slug: "spring-intake" });
+    expect(snippet).toBe(
+      `<script src="${ORIGIN}/embed.js" data-form="spring-intake" async></script>`,
+    );
+  });
+
+  it("strips a trailing slash and escapes the slug (it is operator input)", () => {
+    const snippet = embedScriptSnippet({
+      origin: `${ORIGIN}/`,
+      slug: 'x" onload="alert(1)',
+    });
+    expect(snippet).toContain(`src="${ORIGIN}/embed.js"`);
+    expect(snippet).not.toContain('" onload="alert(1)"');
+    expect(snippet).toContain("&quot;");
   });
 });
 

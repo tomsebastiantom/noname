@@ -89,10 +89,26 @@ function createApp(overrides: Record<string, unknown> = {}) {
         awaiting_payment: 0,
         paid: 0,
       },
+      retention: {
+        rows: 0,
+        archived: 0,
+        oldestAt: null,
+        nextPurgeAt: null,
+        retentionDays: null,
+      },
       definitions: {},
     })),
     get: vi.fn(async () => null),
     softDelete: vi.fn(async () => ({ id: SUBMISSION_ID, status: "deleted" })),
+    bulk: vi.fn(
+      async (_orgId: string, _formId: string, input: { action: string; ids: string[] }) => ({
+        action: input.action,
+        requested: input.ids.length,
+        changed: input.ids,
+        skipped: [],
+        audited: input.ids.length,
+      }),
+    ),
     exportCsv: vi.fn(async () => ({
       csv: "id,created_at\r\n1,x",
       truncated: false,
@@ -215,6 +231,89 @@ describe("forms admin routes", () => {
       "org-1",
       expect.objectContaining({ formId: FORM_ID, status: "spam", limit: 10 }),
     );
+  });
+
+  it("passes the search term and the date window through to the list query", async () => {
+    const res = await harness.app.request(
+      `/${FORM_ID}/submissions?q=Ada%20Lovelace&after=2026-11-01T00:00:00.000Z&before=2026-12-01T00:00:00.000Z`,
+    );
+    expect(res.status).toBe(200);
+    expect(harness.submissions.list).toHaveBeenCalledWith(
+      "org-1",
+      expect.objectContaining({
+        formId: FORM_ID,
+        q: "Ada Lovelace",
+        after: new Date("2026-11-01T00:00:00.000Z"),
+        before: new Date("2026-12-01T00:00:00.000Z"),
+      }),
+    );
+  });
+
+  it("answers 400 for a malformed date or an unparseable search, not 500", async () => {
+    const badDate = await harness.app.request(`/${FORM_ID}/submissions?after=yesterday`);
+    expect(badDate.status).toBe(400);
+    const tooLong = await harness.app.request(`/${FORM_ID}/submissions?q=${"x".repeat(700)}`);
+    expect(tooLong.status).toBe(400);
+  });
+
+  it("returns the page's retention posture with the rows", async () => {
+    const res = await harness.app.request(`/${FORM_ID}/submissions`);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      data: {
+        retention: { rows: number; nextPurgeAt: string | null; retentionDays: number | null };
+      };
+    };
+    // The panel reads this with the page: a second request would be a second chance for the numbers to disagree.
+    expect(body.data.retention).toEqual({
+      rows: 0,
+      archived: 0,
+      oldestAt: null,
+      nextPurgeAt: null,
+      retentionDays: null,
+    });
+  });
+
+  it("runs a bulk operation through one route, with the actor and the bounded selection", async () => {
+    const res = await harness.app.request(
+      `/${FORM_ID}/submissions/bulk`,
+      json({ action: "spam", ids: [SUBMISSION_ID] }),
+    );
+    expect(res.status).toBe(200);
+    expect(harness.submissions.bulk).toHaveBeenCalledWith(
+      "org-1",
+      FORM_ID,
+      { action: "spam", ids: [SUBMISSION_ID] },
+      { actorType: "user", actorId: "user-1" },
+    );
+    const body = (await res.json()) as { data: { action: string; changed: string[] } };
+    expect(body.data.action).toBe("spam");
+    expect(body.data.changed).toEqual([SUBMISSION_ID]);
+  });
+
+  it("refuses an unknown bulk action, an empty selection and a batch over the ceiling", async () => {
+    const unknown = await harness.app.request(
+      `/${FORM_ID}/submissions/bulk`,
+      json({ action: "purge", ids: [SUBMISSION_ID] }),
+    );
+    expect(unknown.status).toBe(400);
+    const empty = await harness.app.request(
+      `/${FORM_ID}/submissions/bulk`,
+      json({ action: "spam", ids: [] }),
+    );
+    expect(empty.status).toBe(400);
+    const over = await harness.app.request(
+      `/${FORM_ID}/submissions/bulk`,
+      json({
+        action: "delete",
+        ids: Array.from(
+          { length: 101 },
+          (_, index) => `${SUBMISSION_ID.slice(0, -3)}${String(index).padStart(3, "0")}`,
+        ),
+      }),
+    );
+    expect(over.status).toBe(400);
+    expect(harness.submissions.bulk).not.toHaveBeenCalled();
   });
 
   it("soft deletes a submission", async () => {

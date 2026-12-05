@@ -128,6 +128,21 @@ describe("forms service", () => {
     expect(await forms.resolvePublished(ORG, form.id)).toBeNull();
   });
 
+  it("finds a form by slug or id whatever its status — the render's three answers need the row", async () => {
+    const form = await forms.create(ORG, validForm);
+    // A draft resolves by both handles: "exists but not published" is a 409, and a null here would make it a 404.
+    expect((await forms.getBySlugOrId(ORG, form.slug))?.status).toBe("draft");
+    expect((await forms.getBySlugOrId(ORG, form.id))?.id).toBe(form.id);
+    await forms.publish(ORG, form.id);
+    await forms.archive(ORG, form.id);
+    // Archived still resolves (the closed page), while `resolvePublished` correctly refuses to serve it as live.
+    expect((await forms.getBySlugOrId(ORG, form.slug))?.status).toBe("archived");
+    expect(await forms.resolvePublished(ORG, form.id)).toBeNull();
+    // Unknown, and another tenant's id, are both absent.
+    expect(await forms.getBySlugOrId(ORG, "no-such-form")).toBeNull();
+    expect(await forms.getBySlugOrId("org-2", form.id)).toBeNull();
+  });
+
   it("hides archived forms from the list", async () => {
     const a = await forms.create(ORG, validForm);
     const b = await forms.create(ORG, { ...validForm, title: "Second", slug: "second" });

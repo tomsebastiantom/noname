@@ -6,6 +6,7 @@ import type {
   SubmissionDTO,
   SubmissionListFilters,
 } from "./ports";
+import { searchTerms } from "./search";
 
 /**
  * Purpose-built in-memory `FormSubmissionsRepository` for the forms domain tests.
@@ -122,12 +123,28 @@ export function memorySubmissions(): FormSubmissionsRepository & { rows: Submiss
     },
 
     async list(orgId, filters: SubmissionListFilters = {}) {
-      return rows
-        .filter((row) => row.orgId === orgId && row.deletedAt === null)
-        .filter((row) => !filters.formId || row.formId === filters.formId)
-        .filter((row) => !filters.status || row.status === filters.status)
-        .filter((row) => !filters.before || row.createdAt < filters.before)
-        .slice(0, filters.limit ?? 50);
+      return (
+        rows
+          .filter((row) => row.orgId === orgId && row.deletedAt === null)
+          .filter((row) => !filters.formId || row.formId === filters.formId)
+          .filter((row) => !filters.status || row.status === filters.status)
+          .filter((row) => !filters.after || row.createdAt >= filters.after)
+          .filter((row) => !filters.before || row.createdAt < filters.before)
+          // The search mirrors the adapter: every term must appear (case-insensitively) in one of the answer values,
+          // never in a field key.
+          .filter((row) => {
+            const terms = searchTerms(filters.q);
+            if (terms.length === 0) return true;
+            const values = Object.values(row.data).map((value) =>
+              typeof value === "string" ? value.toLowerCase() : JSON.stringify(value).toLowerCase(),
+            );
+            return terms.every((term) =>
+              values.some((value) => value.includes(term.toLowerCase())),
+            );
+          })
+          .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+          .slice(0, filters.limit ?? 50)
+      );
     },
 
     async exportRows(orgId, formId, limit, filters = {}) {
@@ -175,6 +192,54 @@ export function memorySubmissions(): FormSubmissionsRepository & { rows: Submiss
       row.status = "deleted";
       row.deletedAt = new Date();
       return row;
+    },
+
+    async markSpam(orgId, id, meta) {
+      const row = rows.find(
+        (entry) =>
+          entry.orgId === orgId &&
+          entry.id === id &&
+          entry.deletedAt === null &&
+          (entry.status === "submitted" || entry.status === "partial" || entry.status === "spam"),
+      );
+      if (!row) return null;
+      row.status = "spam";
+      row.meta = { ...row.meta, ...meta };
+      return row;
+    },
+
+    async deleteById(orgId, id) {
+      const index = rows.findIndex((entry) => entry.orgId === orgId && entry.id === id);
+      if (index < 0) return false;
+      rows.splice(index, 1);
+      return true;
+    },
+
+    async retention(orgId, formId) {
+      const forForm = rows.filter((row) => row.orgId === orgId && row.formId === formId);
+      const live = forForm.filter((row) => row.deletedAt === null);
+      const tombstones = forForm.filter((row) => row.deletedAt !== null);
+      // The adapter's tombstone grace is 30 days; mirrored here so the service test asserts the same instant the
+      // SQL would produce.
+      const candidates = [
+        ...live.map((row) => row.retentionUntil).filter((value): value is Date => value !== null),
+        ...tombstones
+          .map((row) => row.deletedAt)
+          .filter((value): value is Date => value !== null)
+          .map((value) => new Date(value.getTime() + 30 * 86_400_000)),
+      ];
+      return {
+        rows: live.length,
+        archived: tombstones.length,
+        oldestAt:
+          live.length === 0
+            ? null
+            : new Date(Math.min(...live.map((row) => row.createdAt.getTime()))),
+        nextPurgeAt:
+          candidates.length === 0
+            ? null
+            : new Date(Math.min(...candidates.map((value) => value.getTime()))),
+      };
     },
 
     async countSubmitted(orgId, formId) {

@@ -300,6 +300,12 @@ export const formSettingsSchema = z.object({
   successRedirect: z.string().nullable().optional(),
   closeAfter: z.number().int().nonnegative().nullable().optional(),
   closedMessage: z.string().nullable().optional(),
+  /**
+   * How long a completed submission is kept, in days (RFC-FORM-003 §5.2 rule 4, §6). Absent means the deployment
+   * default (365). Frozen with the revision like every other setting, so a change applies to submissions received
+   * after the next publish — the row's `retentionUntil` is stamped at submit time and never rewritten.
+   */
+  retentionDays: z.number().int().min(1).max(3650).optional(),
   marketing: z.boolean().optional(),
   hiddenFieldPolicy: z.enum(["reject", "drop"]).optional(),
   partialCapture: formPartialCaptureSchema.optional(),
@@ -369,7 +375,17 @@ export const renderFormResultSchema = z.union([
     form: renderedFormSchema,
     capture: renderCaptureSettingsSchema,
   }),
-  z.object({ closed: z.literal(true), message: z.string().nullable() }),
+  z.object({
+    closed: z.literal(true),
+    message: z.string().nullable(),
+    /**
+     * Why the form is closed (RFC-FORM-003 §5.3): `closeAfter` is the response cap/date rule ("no longer accepting
+     * responses"), `archived` is the operator's manual pause — the form still exists, its published revision is
+     * simply closed (410 semantics rather than a 404). A visitor sees the configured message either way; the reason
+     * is what lets a surface (and a walk) tell the two apart.
+     */
+    reason: z.enum(["closeAfter", "archived"]),
+  }),
 ]);
 
 /** The checkout reference a submit returns for a form with a payment field (§3.3). */
@@ -506,11 +522,32 @@ export const formSubmissionCountsSchema = z.object({
   paid: z.number().int().nonnegative(),
 });
 
+/**
+ * A form's retention and storage posture (RFC-FORM-003 §6 "retention + quota panel"), computed with the page.
+ *
+ * It is not a second source of truth: `rows` is the same non-deleted count `total` carries, and `nextPurgeAt` is the
+ * earliest instant the sweep would touch a row of this form — the answered "when does data start going" that an
+ * operator cannot get from a byte figure alone. `retentionDays` is the form's configured window (`settings.
+ * retentionDays`), null when it inherits the deployment default.
+ */
+export const formSubmissionRetentionSchema = z.object({
+  rows: z.number().int().nonnegative(),
+  /** Soft-deleted (archived) rows that still exist for this form, purged after their grace window. */
+  archived: z.number().int().nonnegative(),
+  /** The oldest live row's `created_at`, or null for a form with no rows. */
+  oldestAt: z.string().nullable(),
+  /** The earliest instant the retention sweep could remove one of this form's rows, or null when none is scheduled. */
+  nextPurgeAt: z.string().nullable(),
+  /** `settings.retentionDays` as published, or null when the form inherits the deployment default. */
+  retentionDays: z.number().int().positive().nullable(),
+});
+
 /** Field labels per form revision, keyed `${formId}:${formVersion}` — the contract each row was checked against. */
 export const formSubmissionPageSchema = z.object({
   items: z.array(formSubmissionRowSchema),
   nextBefore: z.string().nullable(),
   counts: formSubmissionCountsSchema,
+  retention: formSubmissionRetentionSchema,
   definitions: z.record(
     z.string(),
     z.object({
@@ -518,6 +555,41 @@ export const formSubmissionPageSchema = z.object({
       fields: z.array(z.object({ key: z.string(), label: z.string(), type: z.string() })),
     }),
   ),
+});
+
+/**
+ * Bulk operations (RFC-FORM-003 §6 "select → mark spam / delete").
+ *
+ * Three actions, three different consequences, so they are named rather than folded into a status field:
+ * - `spam` — the row is junk; it stays, labelled, and never enters an audience or a contact export.
+ * - `archive` — the row is hidden from the working list but kept (with its files) for the retention window.
+ * - `delete` — the row and the objects its answers reference are removed now (the "delete one person's data"
+ *   action of the RFC's acceptance list). Irreversible, which is why the name differs from `archive`.
+ *
+ * The batch is bounded (`BULK_SUBMISSION_MAX`), because an unbounded id list is an unbounded number of writes and
+ * audit rows behind one request.
+ */
+export const BULK_SUBMISSION_MAX = 100;
+
+export const formSubmissionBulkActionSchema = z.enum(["spam", "archive", "delete"]);
+
+export const formSubmissionBulkInputSchema = z.object({
+  action: formSubmissionBulkActionSchema,
+  /** The rows to act on. Every id is authorized against the form in the path, one row at a time. */
+  ids: z.array(z.string().uuid()).min(1).max(BULK_SUBMISSION_MAX),
+});
+
+/**
+ * What a bulk call did, per id. A single `changed: 20` would hide the row that was a paid submission or another
+ * form's row, so every refusal is returned with its reason.
+ */
+export const formSubmissionBulkResultSchema = z.object({
+  action: formSubmissionBulkActionSchema,
+  requested: z.number().int().nonnegative(),
+  changed: z.array(z.string()),
+  skipped: z.array(z.object({ id: z.string(), reason: z.string() })),
+  /** Audit rows written. Lower than `changed.length` only when the audit sink is unwired or refused. */
+  audited: z.number().int().nonnegative(),
 });
 
 /**
@@ -547,6 +619,13 @@ export const formDistributionSchema = z.object({
   iframeSnippet: z.string(),
   /** The popup variant's `window.open` call, with a named window so re-triggers reuse one popup. */
   popupSnippet: z.string(),
+  /**
+   * The RFC's inline embed (`<script src="/embed.js" data-form="slug">`), absolute on the tenant's public origin.
+   * The script injects the same iframe and forwards `noname.form.redirect`, so a site owner pastes one line instead
+   * of hand-assembling an iframe and its listener. Serving `/embed.js` is the edge/static handoff named in the
+   * lane's doc.
+   */
+  embedScript: z.string(),
   /** Absolute `image/svg+xml` URLs that render the QR for each entry point. */
   qr: z.object({
     canonical: z.string(),
@@ -582,6 +661,15 @@ export const formsRouteTable = {
     method: "DELETE",
     path: "/api/forms/submissions/:submissionId",
     response: z.object({}),
+  },
+  /**
+   * One route for the three bulk operations: the selection is the body, the intent is the `action`, and every id is
+   * authorized against the form in the path. A per-action route would be three chances to miss a check.
+   */
+  bulkSubmissions: {
+    method: "POST",
+    path: "/api/forms/:formId/submissions/bulk",
+    response: formSubmissionBulkResultSchema,
   },
   csv: FORM_CSV_ROUTE,
   exportPresets: {
@@ -645,6 +733,10 @@ export type SubmissionLogicDto = z.infer<typeof submissionLogicSchema>;
 export type FormSubmissionRowDto = z.infer<typeof formSubmissionRowSchema>;
 export type FormSubmissionPageDto = z.infer<typeof formSubmissionPageSchema>;
 export type FormSubmissionCountsDto = z.infer<typeof formSubmissionCountsSchema>;
+export type FormSubmissionRetentionDto = z.infer<typeof formSubmissionRetentionSchema>;
+export type FormSubmissionBulkActionDto = z.infer<typeof formSubmissionBulkActionSchema>;
+export type FormSubmissionBulkInputDto = z.infer<typeof formSubmissionBulkInputSchema>;
+export type FormSubmissionBulkResultDto = z.infer<typeof formSubmissionBulkResultSchema>;
 export type FormExportColumnsDto = z.infer<typeof formExportColumnsSchema>;
 export type FormExportStatusDto = z.infer<typeof formExportStatusSchema>;
 export type FormExportPresetDto = z.infer<typeof formExportPresetSchema>;

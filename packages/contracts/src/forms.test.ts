@@ -1,8 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
+  BULK_SUBMISSION_MAX,
   type FormDefinitionDto,
   formDefinitionSchema,
+  formDistributionSchema,
   formFieldSchema,
+  formSettingsSchema,
+  formSubmissionBulkInputSchema,
+  formSubmissionBulkResultSchema,
+  formSubmissionPageSchema,
   renderFormResultSchema,
   submitFormResultSchema,
 } from "./forms";
@@ -164,9 +170,24 @@ describe("the anonymous capability responses", () => {
     ).toBe(true);
   });
 
-  it("accepts a closed form", () => {
+  it("accepts a closed form, with the reason §5.3 distinguishes", () => {
+    expect(
+      renderFormResultSchema.safeParse({
+        closed: true,
+        reason: "archived",
+        message: "Closed",
+      }).success,
+    ).toBe(true);
+    expect(
+      renderFormResultSchema.safeParse({
+        closed: true,
+        reason: "closeAfter",
+        message: null,
+      }).success,
+    ).toBe(true);
+    // A closed result with no reason is the shape that made "archived" indistinguishable from "capped": refused.
     expect(renderFormResultSchema.safeParse({ closed: true, message: "Closed" }).success).toBe(
-      true,
+      false,
     );
   });
 
@@ -175,6 +196,106 @@ describe("the anonymous capability responses", () => {
     // than show a success screen with a client-side guess.
     expect(
       submitFormResultSchema.safeParse({ submissionId: "s1", status: "submitted" }).success,
+    ).toBe(false);
+  });
+});
+
+describe("the submissions ops surface (§6)", () => {
+  it("bounds the retention window where the operator authors it", () => {
+    expect(formSettingsSchema.parse({ retentionDays: 30 }).retentionDays).toBe(30);
+    expect(formSettingsSchema.safeParse({ retentionDays: 0 }).success).toBe(false);
+    expect(formSettingsSchema.safeParse({ retentionDays: 3651 }).success).toBe(false);
+    expect(formSettingsSchema.safeParse({ retentionDays: 1.5 }).success).toBe(false);
+  });
+
+  it("carries the page's retention posture as its own shape", () => {
+    const page = {
+      items: [],
+      nextBefore: null,
+      counts: { total: 0, submitted: 0, partial: 0, spam: 0, awaiting_payment: 0, paid: 0 },
+      retention: {
+        rows: 4,
+        archived: 1,
+        oldestAt: "2026-01-01T00:00:00.000Z",
+        nextPurgeAt: "2026-12-20T00:00:00.000Z",
+        retentionDays: 90,
+      },
+      definitions: {},
+    };
+    expect(formSubmissionPageSchema.safeParse(page).success).toBe(true);
+    // The panel renders these numbers together; a page without them would show zeroes that look like data.
+    expect(formSubmissionPageSchema.safeParse({ ...page, retention: undefined }).success).toBe(
+      false,
+    );
+    expect(
+      formSubmissionPageSchema.safeParse({
+        ...page,
+        retention: { ...page.retention, retentionDays: -1 },
+      }).success,
+    ).toBe(false);
+  });
+
+  it("names three bulk actions and refuses a fourth or an unbounded batch", () => {
+    expect(
+      formSubmissionBulkInputSchema.safeParse({
+        action: "spam",
+        ids: ["11111111-1111-4111-8111-111111111111"],
+      }).success,
+    ).toBe(true);
+    expect(
+      formSubmissionBulkInputSchema.safeParse({
+        action: "purge",
+        ids: ["11111111-1111-4111-8111-111111111111"],
+      }).success,
+    ).toBe(false);
+    expect(
+      formSubmissionBulkInputSchema.safeParse({
+        action: "delete",
+        ids: Array.from(
+          { length: BULK_SUBMISSION_MAX + 1 },
+          (_, index) => `1111111${index}-1111-4111-8111-111111111111`,
+        ),
+      }).success,
+    ).toBe(false);
+  });
+
+  it("requires a per-id reason on a skipped row", () => {
+    const valid = {
+      action: "spam",
+      requested: 2,
+      changed: ["a"],
+      skipped: [{ id: "b", reason: "a paid submission is not spam" }],
+      audited: 1,
+    };
+    expect(formSubmissionBulkResultSchema.safeParse(valid).success).toBe(true);
+    expect(
+      formSubmissionBulkResultSchema.safeParse({
+        ...valid,
+        skipped: [{ id: "b" }],
+      }).success,
+    ).toBe(false);
+  });
+
+  it("ships the RFC's embed script snippet alongside the iframe and popup ones", () => {
+    const distribution = {
+      formId: "f1",
+      slug: "spring-intake",
+      revision: 1,
+      canonical: { url: "https://x.example/f/spring-intake", path: "/f/spring-intake" },
+      embed: { url: "https://x.example/f/spring-intake?mode=embed", path: "/f/s?mode=embed" },
+      popup: { url: "https://x.example/f/spring-intake?mode=popup", path: "/f/s?mode=popup" },
+      iframeSnippet: "<iframe></iframe>",
+      popupSnippet: "<button></button>",
+      embedScript: '<script src="https://x.example/embed.js" data-form="spring-intake"></script>',
+      qr: {
+        canonical: "https://x.example/qr?target=canonical",
+        embed: "https://x.example/qr?target=embed",
+        popup: "https://x.example/qr?target=popup",
+      },
+    };
+    expect(formDistributionSchema.safeParse(distribution).success).toBe(true);
+    expect(
+      formDistributionSchema.safeParse({ ...distribution, embedScript: undefined }).success,
     ).toBe(false);
   });
 });

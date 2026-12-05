@@ -20,6 +20,16 @@ export const ADMIN_STATE = {
     presets: "/admin/forms/presets",
     /** Set when the preset list could not be loaded — a save is still an upsert, but the operator must see the gap. */
     presetsError: "/admin/forms/presetsError",
+    /** The tenant's stored bytes vs. its cap (`forms.upload.usage`) for the retention/quota panel. */
+    usage: "/admin/forms/usage",
+    usageError: "/admin/forms/usageError",
+    /** The last bulk call's per-id outcome, or the refusal that stopped it. */
+    bulkResult: "/admin/forms/bulkResult",
+    bulkLoading: "/admin/forms/bulkLoading",
+    bulkError: "/admin/forms/bulkError",
+    /** Whether the last retention save succeeded (the panel says "publish to apply"). */
+    retentionSaved: "/admin/forms/retentionSaved",
+    retentionError: "/admin/forms/retentionError",
   },
   schedules: {
     list: "/admin/schedules/list",

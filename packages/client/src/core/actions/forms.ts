@@ -28,6 +28,9 @@ const loadPublicForm: CatalogActionHandler = async (params, setState) => {
       setState(FORM_STATE.render, {
         status: "closed",
         message: result.message ?? undefined,
+        // Archived (the operator's manual pause) and capped (the response rule) are both closed pages; the reason
+        // travels so the page can say which one and the walk can prove the archived form is not a 404.
+        closedReason: result.reason,
       } satisfies FormRenderState);
       return;
     }

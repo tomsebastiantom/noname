@@ -1,6 +1,7 @@
+import { FORM_EMBED_SCRIPT_PATH } from "../distribution";
+
 /**
  * The copy-paste snippets for the share panel (RFC-FORM-003 §5.1) — HTML, composed in the HTTP layer.
- *
  * The domain returns **URLs and paths**; markup belongs to the surface that renders it, so a future SDK or a printed
  * page reuses the same links without inheriting an iframe template. Two details are not decoration:
  *
@@ -36,6 +37,22 @@ export function iframeSnippet(input: SnippetInput): string {
 export function popupSnippet(input: SnippetInput): string {
   const name = elementId(input.formId);
   return `<button type="button" onclick="window.open(${jsAttributeString(input.url)}, ${jsAttributeString(name)}, 'width=520,height=720,noopener')">Open form</button>`;
+}
+
+/**
+ * The RFC's one-line embed: `<script src="/embed.js" data-form="slug" async></script>`.
+ *
+ * The script is the **host page's** half of the protocol — it injects the same iframe the snippet above builds and
+ * ships the `noname.form.redirect` receiver, including the source/origin checks — so a site owner pastes one line
+ * instead of hand-editing markup they cannot debug. The origin is the tenant's public origin (the same one every
+ * other link uses), and the slug is escaped for the attribute like any other value: it is operator input.
+ *
+ * `data-target` is deliberately absent here: the script injects next to its own tag by default, which is the
+ * placement that needs no CSS selector and no second decision from the operator.
+ */
+export function embedScriptSnippet(input: { origin: string; slug: string }): string {
+  const src = `${input.origin.replace(/\/+$/, "")}${FORM_EMBED_SCRIPT_PATH}`;
+  return `<script src="${escapeAttribute(src)}" data-form="${escapeAttribute(input.slug)}" async></script>`;
 }
 
 /** HTML-attribute escaping: the URL and origin are ours, but an attribute is not the place to assume that. */

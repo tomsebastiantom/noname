@@ -1,0 +1,231 @@
+import type { FormSubmissionRetentionDto, UploadUsageDto } from "@noname/contracts";
+import { useMemo, useState } from "react";
+import { Button } from "../../../components/ui/button";
+import { Input } from "../../../components/ui/input";
+import { Label } from "../../../components/ui/label";
+
+/**
+ * The retention + quota panel (RFC-FORM-003 §6).
+ *
+ * It answers the two questions an operator asks before a bill or a data-protection review, and nothing else:
+ *
+ * - **storage** — the tenant's stored bytes against the cap (`forms.upload.usage`, B2's capability) with the files
+ *   counted, so "how close are we" is a number rather than a surprise;
+ * - **retention** — how many rows this form holds, the oldest one, the next instant the sweep could remove a row,
+ *   and the window the form declares. The window is editable **where the settings allow**: it is a form setting, so
+ *   changing it saves the draft and applies to responses received after the next publish (the same rule as
+ *   `closeAfter`/`closedMessage`, which are frozen with the revision).
+ *
+ * The partial-capture window is shown read-only here even though it is a setting: it lives in the capture editor
+ * with its consent notice, and a second editable copy on this panel would be two places to change one promise.
+ *
+ * Presentational on purpose (no fetch, no state store) so the node test environment can render it to markup.
+ */
+export interface FormRetentionPanelProps {
+  /** The form's retention summary, as returned with the submissions page. */
+  retention: FormSubmissionRetentionDto | null;
+  /** Tenant storage usage, or null while unavailable (no upload storage configured, or a failed read). */
+  usage: UploadUsageDto | null;
+  /** Why usage is unavailable — rendered verbatim; a silent empty box would look like zero bytes. */
+  usageError?: string | null;
+  /** The form's declared completed-retention days, or null when it inherits the deployment default. */
+  retentionDays: number | null;
+  /** Days the partial-capture window keeps half-finished rows, when capture is on for this form. */
+  partialRetentionDays?: number | null;
+  /** True while a save is in flight (the button is disabled, the copy says so). */
+  saving?: boolean;
+  /** Set after a successful save: the panel must say the change applies at the next publish. */
+  saved?: boolean;
+  error?: string | null;
+  onSave?: (days: number | null) => void;
+}
+
+/** Bytes to a short human figure. Binary units, because that is what the cap is expressed in. */
+export function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return "—";
+  if (bytes < 1024) return `${bytes} B`;
+  const units = ["KB", "MB", "GB", "TB"];
+  let value = bytes / 1024;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  // One decimal below 100 so "1.4 GB" does not lose the difference between 1.4 and 1.9; whole above, so the figure
+  // does not read as false precision.
+  return `${value >= 100 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`;
+}
+
+/** Days between now and an instant, rounded up; negative means overdue (the sweep removes it on its next tick). */
+export function daysUntil(at: string, now: Date = new Date()): number | null {
+  const target = Date.parse(at);
+  if (Number.isNaN(target)) return null;
+  return Math.ceil((target - now.getTime()) / 86_400_000);
+}
+
+/** "in 12 days", "today", "3 days overdue" — the phrase the panel prints for `nextPurgeAt`. */
+export function purgeCountdown(at: string | null, now: Date = new Date()): string | null {
+  if (!at) return null;
+  const days = daysUntil(at, now);
+  if (days === null) return null;
+  if (days > 1) return `in ${days} days`;
+  if (days === 1) return "tomorrow";
+  if (days === 0) return "today";
+  return `${Math.abs(days)} days overdue — the next sweep removes it`;
+}
+
+export function FormRetentionPanel({
+  retention,
+  usage,
+  usageError,
+  retentionDays,
+  partialRetentionDays,
+  saving,
+  saved,
+  error,
+  onSave,
+}: Readonly<FormRetentionPanelProps>) {
+  // The editor's value, seeded from the saved setting. Empty means "inherit the deployment default", which is a real
+  // choice (365 days) and not an error — the copy says so rather than leaving a blank box unexplained.
+  const [draft, setDraft] = useState(retentionDays === null ? "" : String(retentionDays));
+  const savedLabel = useMemo(() => {
+    if (retentionDays === null) return "deployment default";
+    return `${retentionDays} days`;
+  }, [retentionDays]);
+  const usedPercent =
+    usage && usage.capBytes > 0 ? Math.min(100, (usage.usedBytes / usage.capBytes) * 100) : null;
+  const parsed = draft.trim() === "" ? null : Number(draft);
+  const valid = parsed === null || (Number.isInteger(parsed) && parsed >= 1 && parsed <= 3650);
+  const changed = (parsed ?? null) !== retentionDays;
+
+  return (
+    <section className="space-y-3 rounded-md border border-border p-3" data-form-retention>
+      <div>
+        <h3 className="text-sm font-semibold">Retention &amp; storage</h3>
+        <p className="text-xs text-muted-foreground">
+          What this form keeps, for how long, and how close the workspace is to its storage limit.
+        </p>
+      </div>
+
+      <dl className="grid gap-x-6 gap-y-1 text-xs sm:grid-cols-2">
+        <div className="flex justify-between gap-3">
+          <dt className="text-muted-foreground">Stored bytes</dt>
+          <dd className="font-medium" data-storage-used>
+            {usage ? formatBytes(usage.usedBytes) : "—"}
+          </dd>
+        </div>
+        <div className="flex justify-between gap-3">
+          <dt className="text-muted-foreground">Storage cap</dt>
+          <dd className="font-medium">{usage ? formatBytes(usage.capBytes) : "—"}</dd>
+        </div>
+        <div className="flex justify-between gap-3">
+          <dt className="text-muted-foreground">Files</dt>
+          <dd className="font-medium">{usage ? usage.files : "—"}</dd>
+        </div>
+        <div className="flex justify-between gap-3">
+          <dt className="text-muted-foreground">Rows (this form)</dt>
+          <dd className="font-medium">
+            {retention ? retention.rows : "—"}
+            {retention && retention.archived > 0 ? ` (+${retention.archived} archived)` : ""}
+          </dd>
+        </div>
+        <div className="flex justify-between gap-3">
+          <dt className="text-muted-foreground">Oldest response</dt>
+          <dd className="font-medium">
+            {retention?.oldestAt ? new Date(retention.oldestAt).toLocaleDateString() : "—"}
+          </dd>
+        </div>
+        <div className="flex justify-between gap-3">
+          <dt className="text-muted-foreground">Next purge</dt>
+          <dd className="font-medium" data-next-purge>
+            {retention?.nextPurgeAt
+              ? `${new Date(retention.nextPurgeAt).toLocaleDateString()} (${purgeCountdown(
+                  retention.nextPurgeAt,
+                )})`
+              : "nothing scheduled"}
+          </dd>
+        </div>
+        <div className="flex justify-between gap-3">
+          <dt className="text-muted-foreground">Completed retention</dt>
+          <dd className="font-medium" data-retention-days>
+            {savedLabel}
+          </dd>
+        </div>
+        <div className="flex justify-between gap-3">
+          <dt className="text-muted-foreground">Partial retention</dt>
+          <dd className="font-medium">
+            {partialRetentionDays ? `${partialRetentionDays} days` : "not capturing partials"}
+          </dd>
+        </div>
+      </dl>
+
+      {usedPercent !== null ? (
+        <div className="space-y-1">
+          <div className="h-1.5 w-full overflow-hidden rounded bg-muted">
+            <div
+              className="h-full bg-foreground/70"
+              style={{ width: `${usedPercent.toFixed(1)}%` }}
+              data-storage-percent={usedPercent.toFixed(1)}
+            />
+          </div>
+          <p className="text-[11px] text-muted-foreground">
+            {usedPercent.toFixed(1)}% of the cap used. A submission with a file is refused when the
+            cap is reached, so the figure is the operator&apos;s warning, not a report after the
+            fact.
+          </p>
+        </div>
+      ) : null}
+
+      {usageError ? (
+        <p className="text-xs text-muted-foreground" role="note">
+          Storage usage is unavailable: {usageError}
+        </p>
+      ) : null}
+
+      <div className="flex flex-wrap items-end gap-2 border-t border-border pt-2">
+        <div className="space-y-1">
+          <Label htmlFor="form-retention-days">Keep responses for (days)</Label>
+          <Input
+            id="form-retention-days"
+            className="w-28"
+            inputMode="numeric"
+            placeholder="365"
+            value={draft}
+            onChange={(event) => setDraft(event.target.value.replace(/[^0-9]/g, ""))}
+          />
+        </div>
+        <Button
+          variant="outline"
+          disabled={saving === true || !valid || !changed}
+          onClick={() => onSave?.(parsed)}
+        >
+          {saving ? "Saving…" : "Save retention"}
+        </Button>
+        {draft.trim() === "" ? (
+          <p className="text-[11px] text-muted-foreground">
+            Empty means the deployment default (365 days).
+          </p>
+        ) : null}
+        {!valid ? (
+          <p className="text-[11px] text-destructive" role="alert">
+            Enter a whole number of days between 1 and 3650.
+          </p>
+        ) : null}
+      </div>
+      <p className="text-[11px] text-muted-foreground">
+        Retention is frozen with the published revision: a saved change applies to responses
+        received after the next publish, and never shortens a row already stamped with a later date.
+      </p>
+      {saved ? (
+        <p className="text-xs" role="status">
+          Retention saved — publish the form to apply it to new responses.
+        </p>
+      ) : null}
+      {error ? (
+        <p className="text-xs text-destructive" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </section>
+  );
+}

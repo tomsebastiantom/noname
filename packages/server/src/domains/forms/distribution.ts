@@ -28,6 +28,15 @@ export function formQrPath(formId: string, target: "canonical" | "embed" | "popu
   return `/api/forms/${encodeURIComponent(formId)}/distribution/qr.svg?target=${target}`;
 }
 
+/**
+ * The global embed script's path (RFC-FORM-003 §5.1): `<script src="/embed.js" data-form="slug">`.
+ *
+ * Root-level on purpose — it is the one URL a site owner pastes, and it must not depend on the admin API's prefix.
+ * Serving it is the edge/static handoff: the file lives at `packages/client/public/embed.js` (the dev server serves
+ * it), and the production origin needs a route for it (the lane's doc names the exact diff).
+ */
+export const FORM_EMBED_SCRIPT_PATH = "/embed.js";
+
 export interface FormDistributionEntry {
   /** Absolute URL an operator can paste or encode. */
   url: string;
