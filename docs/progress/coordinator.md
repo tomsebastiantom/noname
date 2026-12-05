@@ -78,7 +78,9 @@
   (256 tests): both scripts now call auth (ZITADEL copies gone; only auth + the FCM adapter remain), the guard is
   capability-based with a stale-allowlist failure and a browser-subpath ban (mutation: 7 fail), cache honours
   `expires_in` with a 30 s margin, the dead package surface is pruned, `typecheck:test` disclosed, `noteSwallowed`
-  restored. **Final verification running.**
+  restored. **Final verification blocked round 3:** the guard's own *comment* contains `from "../collab/automerge-spec"`,
+  which the repo's raw-text `test-imports-resolve` guard reads as an import, so the full server suite is red (1 failed);
+  `.cjs`/`.cts` and per-entry stale checks also requested. **Round 3 in flight (comment-only).**
 
 ## Next
 
