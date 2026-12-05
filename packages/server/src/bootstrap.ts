@@ -41,6 +41,7 @@ import { createAssetStorage } from "./domains/documents/assets/binary";
 import { ensureLayoutDefaults } from "./domains/documents/services/layout-defaults";
 import { createEdgeSlugCacheFromEnv } from "./domains/edge/slug-cache";
 import { verifyAuditChains } from "./domains/evidence/chain-verify";
+import type { EvidenceService } from "./domains/evidence/ports";
 import {
   createIntegrationFormCheckout,
   type FormContactPort,
@@ -59,7 +60,8 @@ import { createMcpRoutes, MCP_ENDPOINT_PATH } from "./domains/mcp";
 import { digestVariables } from "./domains/notifications";
 import { createNotificationsStore } from "./domains/notifications/adapters/postgres-store";
 import { createPostgresDeliveryRowSource } from "./domains/notifications/read-delivery-rows";
-import { createPreviewRoutes } from "./domains/preview";
+import { createPreviewRoutes, createPreviewTrace } from "./domains/preview";
+import { createPostgresPreviewStore } from "./domains/preview/adapters/postgres";
 import { createReleaseDomain } from "./domains/release";
 import {
   createPostgresChannelStore,
@@ -247,6 +249,30 @@ export async function createApp(): Promise<Hono> {
   const { store: secretStore, writable: secretStoreWritable } = createSecretStore();
 
   let siteDomains: SiteDomainService | undefined;
+  const previewStore = createPostgresPreviewStore(db);
+  // The evidence domain is mounted after the documents routes, so both audit directions are late-bound,
+  // exactly like `siteDomain` below.
+  let evidenceAudit: EvidenceService | undefined;
+  const previewAudit = {
+    listAudit: async (orgId: string, subjectType: string, subjectId: string) =>
+      evidenceAudit ? evidenceAudit.listAudit(orgId, subjectType, subjectId) : [],
+  };
+  const previewTrace = createPreviewTrace({
+    documents: storage,
+    commentStore: previewStore,
+    audit: previewAudit,
+  });
+  let promoteAudit:
+    | ((input: {
+        orgId: string;
+        action: string;
+        actorType: "user";
+        actorId: string;
+        subjectType: string;
+        subjectId: string;
+        metadata?: Record<string, unknown>;
+      }) => Promise<unknown>)
+    | undefined;
   const docs = mountDocumentRoutes(app, {
     storage,
     assetBinary: createAssetStorage(r2),
@@ -260,6 +286,15 @@ export async function createApp(): Promise<Hono> {
           throw new ServiceUnavailableError("site domain was used before composition wired it");
         }
         return siteDomains.change(input);
+      },
+    },
+    // The review guard: promotion is refused unless the trace has no blocker (or the one ack flag accepts it).
+    preview: {
+      trace: (orgId, snapshotId) => previewTrace.trace(orgId, snapshotId),
+      audit: async (input) => {
+        if (!promoteAudit)
+          throw new Error("promote audit is used before the evidence domain is mounted");
+        await promoteAudit(input);
       },
     },
     onContentPublished: async (orgId, type, id) => {
@@ -375,6 +410,8 @@ export async function createApp(): Promise<Hono> {
     db,
     evidencePermissions: commerceStatic.evidencePermissions,
   });
+  evidenceAudit = evidence.service;
+  promoteAudit = (input) => evidence.service.audit(input);
   const machines = createMachineDomain({
     storage: createPostgresMachineStorage(db),
     tenantSettings: docs.service.tenantSettings,
@@ -551,7 +588,10 @@ export async function createApp(): Promise<Hono> {
 
   // Preview sessions (PREVIEW-IMPLEMENTATION-PLAN P1–P2). Mounted under `/api` so the development proxy
   // forwards them exactly as it forwards every other API call; production serves both from one origin.
-  app.route("/api/preview", createPreviewRoutes({ shareStore: storage }));
+  app.route(
+    "/api/preview",
+    createPreviewRoutes({ shareStore: storage, commentStore: previewStore, audit: previewAudit }),
+  );
 
   const verdictService = createGateVerdictService(evidence.service);
   /**
