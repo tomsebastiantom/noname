@@ -4,7 +4,7 @@ import { renderChannelText } from "../email-template";
 import type { SendEmailResult } from "../ports";
 import { shouldDeliverNotification } from "../preferences";
 import type { ChannelGate } from "./channel-gate";
-import type { DeliveryDeps, DeliveryPlan } from "./types";
+import { type DeliveryDeps, type DeliveryPlan, skippedResult } from "./types";
 
 /**
  * In-app: the delivery row *is* the inbox item, and the live event goes to that person's topic only.
@@ -24,7 +24,11 @@ export async function deliverInApp(
     input.userId ?? null,
   );
   const userId = input.userId;
-  if (!channels.includes("in_app") || !userId || !decision.ok) return null;
+  if (!channels.includes("in_app")) return null;
+  // Selected but nobody to deliver to. The old `null` was indistinguishable from "not selected", so the run recorded
+  // `not_reported` for a real decision; `push` already names `no_device`, so in-app names its own transport fact.
+  if (!userId) return skippedResult("in_app", "no_recipient");
+  if (!decision.ok) return skippedResult("in_app", decision.reason);
   if (
     !shouldDeliverNotification({
       channel: "in_app",
@@ -33,7 +37,7 @@ export async function deliverInApp(
       preferences,
     })
   ) {
-    return null;
+    return skippedResult("in_app", "preference");
   }
 
   const itemId = crypto.randomUUID();

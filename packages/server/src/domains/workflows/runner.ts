@@ -1,7 +1,9 @@
-import type { PermissionKey } from "@noname/auth";
+import type { PermissionName } from "@noname/auth";
 import { DEFAULT_RETRY_POLICY, retryDelayMs } from "@noname/retry";
 import { DomainError } from "../../kernel/errors/domain-error";
 import { noteSwallowed } from "../../platform/swallowed";
+import { skipKind } from "../notifications/skip-reasons";
+import { fingerprintOf } from "./canonical";
 import {
   durationToMs,
   END_TARGET,
@@ -12,9 +14,11 @@ import {
 import { compileTransformExpression } from "./expressions";
 import type {
   AwaitedEvent,
+  ExportExpiryHandler,
   ExportHandler,
   SubWorkflowHandler,
   WorkflowDefinitionRow,
+  WorkflowNotifyChannel,
   WorkflowRunEventType,
   WorkflowRunnerPorts,
   WorkflowRunRow,
@@ -47,6 +51,8 @@ export interface AdvanceDeps {
   subWorkflow?: SubWorkflowHandler;
   /** Set by the service: how an `export` step creates a report and mints its link. */
   export?: ExportHandler;
+  /** Set by the service: how a skipped `send` withdraws the export link it was carrying (REPORTS-001 §8 rule 3). */
+  exportExpiry?: ExportExpiryHandler;
   /**
    * Cooperative cancellation (SRV-EX-04): a timed-out advance must stop calling effects, not merely stop being awaited. Checked at every step boundary, so a
    * cancelled run stops between steps instead of mid-write.
@@ -91,9 +97,129 @@ type StepResult =
       nextStepId: string | null;
       /** `await` keeps `current_step` on itself: the resume must know which step it is completing. */
       holdStep?: boolean;
+      /** A `foreach` that parked inside its body: where to continue (item + nested step). */
+      cursor?: ForeachCursor;
     }
   | { kind: "finish"; reason?: string }
   | { kind: "fail"; error: string };
+
+/**
+ * Where a `foreach` was when it parked (RFC-004 §7, the "per-item cursor" the RFC names).
+ *
+ * It lives in the run's `facts`, under a reserved key that a step id can never collide with (ids match
+ * `^[a-z][a-z0-9_-]*$`), so no schema migration is needed and the cursor is as durable as the run.
+ * `iterationFacts` is the in-progress item's scope: the item binding plus the nested outputs produced before the park,
+ * which is what a resume must see to keep the loop's semantics identical to an uninterrupted run.
+ */
+export interface ForeachCursor {
+  /** Item index being processed. */
+  index: number;
+  /** Index of the next nested step to run inside that item. */
+  next: number;
+  /** Completed items, in order — the value the step's fact becomes. */
+  results: Record<string, unknown>[];
+  /** Facts for the in-progress item (item binding, `index`, nested outputs so far). */
+  iterationFacts: Record<string, unknown>;
+  /** Nested outputs of the in-progress item, merged into its result when the item completes. */
+  collected: Record<string, unknown>;
+  /** How many items the loop saw when it parked — the park event's `itemCount`, and half of the list identity. */
+  total: number;
+  /**
+   * A stable fingerprint of the list the loop is iterating.
+   *
+   * The item index alone cannot tell "the same list, still at item 2" from "a rebuilt list of the same length": a resumed
+   * run could silently skip or repeat work. `canonicalJson` makes the fingerprint independent of object key order, so a
+   * re-serialized input is not a false mismatch.
+   */
+  fingerprint: string;
+}
+
+/** The reserved facts key a `foreach` cursor lives under. A step id can never start with `_`. */
+export const FOREACH_CURSOR_FACT = "__foreachCursor";
+
+/**
+ * Read a `foreach` cursor, telling "never parked" from "parked and the cursor is unreadable".
+ *
+ * Returning `null` for both (the old shape) made an unreadable cursor restart the loop at item 0 — a silent re-run of
+ * effects that may already have happened. The three states are distinct because the runner answers them differently:
+ * absent → start at 0; corrupt → fail the step; ok → verify the list identity and resume.
+ */
+type CursorRead =
+  | { state: "absent" }
+  | { state: "corrupt"; raw: unknown }
+  | { state: "ok"; cursor: ForeachCursor };
+
+function readCursor(facts: Record<string, unknown>, stepId: string): CursorRead {
+  const all = facts[FOREACH_CURSOR_FACT];
+  if (typeof all !== "object" || all === null) return { state: "absent" };
+  const cursor = (all as Record<string, unknown>)[stepId];
+  if (cursor === undefined) return { state: "absent" };
+  if (typeof cursor !== "object" || cursor === null) return { state: "corrupt", raw: cursor };
+  const value = cursor as Partial<ForeachCursor>;
+  if (
+    typeof value.index !== "number" ||
+    typeof value.next !== "number" ||
+    typeof value.total !== "number" ||
+    typeof value.fingerprint !== "string" ||
+    !Array.isArray(value.results) ||
+    typeof value.iterationFacts !== "object" ||
+    value.iterationFacts === null ||
+    typeof value.collected !== "object" ||
+    value.collected === null
+  ) {
+    return { state: "corrupt", raw: cursor };
+  }
+  // A well-typed cursor can still point outside its own list (a hand-edited row, a truncated write, a future format that
+  // reuses this key). The fingerprint check below catches a *changed* list; this catches a nonsensical position in the
+  // same list, which would otherwise resume past the end and look like a completed loop.
+  if (
+    value.total < 0 ||
+    value.index < 0 ||
+    value.index >= value.total ||
+    value.next < 0 ||
+    !Number.isInteger(value.index) ||
+    !Number.isInteger(value.next) ||
+    !Number.isInteger(value.total)
+  ) {
+    return { state: "corrupt", raw: cursor };
+  }
+  return { state: "ok", cursor: value as ForeachCursor };
+}
+
+/** Drop the cursor for `stepId` (the step finished); the whole key goes when it was the last one. */
+function dropCursor(facts: Record<string, unknown>, stepId: string): Record<string, unknown> {
+  const all = facts[FOREACH_CURSOR_FACT];
+  if (typeof all !== "object" || all === null) return facts;
+  const { [stepId]: _removed, ...rest } = all as Record<string, unknown>;
+  if (Object.keys(rest).length === 0) {
+    const { [FOREACH_CURSOR_FACT]: _gone, ...withoutKey } = facts;
+    return withoutKey;
+  }
+  return { ...facts, [FOREACH_CURSOR_FACT]: rest };
+}
+
+/** Persist a cursor for `stepId`, keeping any other foreach's cursor in the same run. */
+function withCursor(
+  facts: Record<string, unknown>,
+  stepId: string,
+  cursor: ForeachCursor,
+): Record<string, unknown> {
+  const all = facts[FOREACH_CURSOR_FACT];
+  const existing = typeof all === "object" && all !== null ? (all as Record<string, unknown>) : {};
+  return { ...facts, [FOREACH_CURSOR_FACT]: { ...existing, [stepId]: cursor } };
+}
+
+/**
+ * The run's facts as anyone outside the runner may see them: reserved bookkeeping is not part of what a run recorded.
+ *
+ * Used for a nested step's scope and for the read view (`GET /runs/:id`), so a cursor can neither leak into an API nor be
+ * mistaken for a fact an operator wrote.
+ */
+export function publicRunFacts(facts: Record<string, unknown>): Record<string, unknown> {
+  if (!(FOREACH_CURSOR_FACT in facts)) return facts;
+  const { [FOREACH_CURSOR_FACT]: _cursor, ...rest } = facts;
+  return rest;
+}
 
 interface StepContext {
   orgId: string;
@@ -102,7 +228,7 @@ interface StepContext {
   /** Steps completed so far — the stable half of the send idempotency key (see executeSend). */
   stepCount: number;
   /** The run actor's permissions, recorded at start so an export step can be authorised after a restart. */
-  actorPermissions: readonly PermissionKey[];
+  actorPermissions: readonly PermissionName[];
   /** Set inside a `foreach`: the item index, so two sends in one loop cannot share an idempotency key. */
   iteration?: string;
   input: Record<string, unknown>;
@@ -112,6 +238,7 @@ interface StepContext {
   followingStepId: string | null;
   subWorkflow?: SubWorkflowHandler;
   export?: ExportHandler;
+  exportExpiry?: ExportExpiryHandler;
 }
 
 export async function advance(
@@ -221,6 +348,7 @@ export async function advance(
       followingStepId: followingStepId(steps, step),
       ...(deps.subWorkflow ? { subWorkflow: deps.subWorkflow } : {}),
       ...(deps.export ? { export: deps.export } : {}),
+      ...(deps.exportExpiry ? { exportExpiry: deps.exportExpiry } : {}),
     };
 
     // A failed step with attempts left parks until `nextStepAt` rather than retrying inside this tick: the due-run sweep already exists for `park`,
@@ -318,10 +446,12 @@ export async function advance(
         ...run,
         status: "waiting",
         // A `wait` completes by elapsing, so the run continues at the following step; an `await`
-        // stays on itself until an event or its deadline resolves the park.
+        // stays on itself until an event or its deadline resolves the park. A `foreach` that parked
+        // inside its body holds its own step and carries the cursor in facts.
         currentStep: result.holdStep ? step.id : result.nextStepId,
         nextStepAt: result.nextStepAt,
         awaitedEvent: result.awaitedEvent,
+        ...(result.cursor ? { facts: withCursor(run.facts, step.id, result.cursor) } : {}),
       };
       await deps.store.appendEvent(waiting.id, {
         type: "parked",
@@ -330,6 +460,16 @@ export async function advance(
           nextStepAt: result.nextStepAt.toISOString(),
           nextStepId: result.nextStepId,
           ...(result.awaitedEvent ? { await: result.awaitedEvent } : {}),
+          // RFC-004 §7: the cursor is the explanation of where a loop stopped, so the timeline says it too.
+          ...(result.cursor
+            ? {
+                foreach: {
+                  item: result.cursor.index,
+                  itemCount: result.cursor.total,
+                  nextNestedStep: result.cursor.next,
+                },
+              }
+            : {}),
         },
       });
       await deps.store.saveRun(waiting);
@@ -339,7 +479,7 @@ export async function advance(
     // `next`: the effect completed, so it may be recorded.
     run = {
       ...run,
-      facts: clearRetryCount(run.facts, step.id, result.facts),
+      facts: dropCursor(clearRetryCount(run.facts, step.id, result.facts), step.id),
       stepCount: run.stepCount + 1,
     };
     if (result.event) {
@@ -558,10 +698,15 @@ const EXECUTORS = {
         step.params.correlationKey,
       );
       if (value === undefined || value === null || value === "") {
-        // Failing is the safe answer: a null key would match every run waiting on this event.
+        // Failing is the safe answer: a null key would match every run waiting on this event. When the missing key is the
+        // delivery id of a **deferred** send, say why: that id does not exist until the scheduled send leaves, so the wait
+        // could only ever time out — a named failure beats a 24-hour park.
+        const deferred = deferredSendHint(context.facts, step.params.correlationKey);
         return Promise.resolve({
           kind: "fail",
-          error: `await: correlationKey "${step.params.correlationKey}" resolved to nothing`,
+          error: `await: correlationKey "${step.params.correlationKey}" resolved to nothing${
+            deferred ? ` — ${deferred}` : ""
+          }`,
         });
       }
       correlationKey = String(value);
@@ -608,6 +753,57 @@ async function executeStep(step: WorkflowStep, context: StepContext): Promise<St
   return executor(step, context);
 }
 
+/**
+ * The grammar's `channel` names and comms' channel names differ in one place: `inbox` is `in_app` in the comms layer.
+ * One table, so a later rename is a compile error at the mapping rather than a send that silently routes by trigger.
+ */
+const COMMS_CHANNEL: Record<
+  NonNullable<StepOf<"send">["params"]["channel"]>,
+  WorkflowNotifyChannel
+> = {
+  email: "email",
+  sms: "sms",
+  push: "push",
+  inbox: "in_app",
+};
+
+/**
+ * Why an `await` on a send's delivery id cannot resolve: the send was **deferred** (quiet hours, `sendAt`), so it is a
+ * `comms_scheduled` row and has no delivery id until it leaves — and therefore no provider callback to await.
+ *
+ * Only names a hint when the path is `facts.<stepId>.<…>` and that step's fact is a deferred send, so an ordinary missing
+ * key keeps the plain message.
+ */
+function deferredSendHint(facts: Record<string, unknown>, path: string): string | null {
+  const match = /^facts\.([a-z][a-z0-9_-]{0,63})\./.exec(path);
+  const stepId = match?.[1];
+  if (!stepId) return null;
+  const fact = facts[stepId];
+  if (typeof fact !== "object" || fact === null) return null;
+  if ((fact as { scheduled?: unknown }).scheduled !== true) return null;
+  return `the send "${stepId}" was deferred into comms_scheduled, so it has no delivery id until it leaves and no callback can match it; await a different key or end the run after the scheduled send`;
+}
+
+/** The export facts a run holds: `{ stepId, exportId }` for every completed `export` step. */ function exportRefsIn(
+  facts: Record<string, unknown>,
+): Array<{ stepId: string; exportId: string }> {
+  const refs: Array<{ stepId: string; exportId: string }> = [];
+  for (const [stepId, value] of Object.entries(facts)) {
+    if (typeof value !== "object" || value === null) continue;
+    const fact = value as { exportId?: unknown; downloadUrl?: unknown };
+    // The whole export fact, not just an `exportId`: a transform may map any object, and withdrawing a file because an
+    // unrelated fact happened to carry that key would be the wrong direction. RFC-004 D18 fixes the four names.
+    if (
+      typeof fact.exportId === "string" &&
+      fact.exportId &&
+      typeof fact.downloadUrl === "string"
+    ) {
+      refs.push({ stepId, exportId: fact.exportId });
+    }
+  }
+  return refs;
+}
+
 async function executeSend(step: StepOf<"send">, context: StepContext): Promise<StepResult> {
   if (!context.ports.notify) {
     return {
@@ -630,6 +826,7 @@ async function executeSend(step: StepOf<"send">, context: StepContext): Promise<
 
   const userId = firstString(context.input.userId, context.facts.userId);
   const variables = toStringVariables(step.params.variables);
+  const channel = step.params.channel ? COMMS_CHANNEL[step.params.channel] : undefined;
   try {
     const result = await context.ports.notify(context.orgId, {
       trigger: step.params.trigger,
@@ -644,20 +841,91 @@ async function executeSend(step: StepOf<"send">, context: StepContext): Promise<
       ...(userId ? { userId } : {}),
       ...(variables ? { variables } : {}),
       ...(step.params.locale ? { locale: step.params.locale } : {}),
+      ...(channel ? { channel } : {}),
     });
 
     if (result.skipped) {
-      // COMMS-005 §3: a gate skip is recorded and the run continues. It is not a failure.
+      // The port's contract requires a reason on every skip; a producer that omits it is broken, and inventing a reason
+      // here would hide that. Fail the step with a message that names the defect (and it is a *step* failure, so `catch`
+      // can route it and the run records where it died).
+      if (!result.reason) {
+        return {
+          kind: "fail",
+          error: "send: the notify port returned a skip without a reason",
+        };
+      }
+      // COMMS-005 §3: a gate skip is recorded and the run continues. It is not a failure. The *reason* is the gate's
+      // own word for it, from the one shared vocabulary — and `kind` says whether the person decided, the address is
+      // unusable, or the deployment could not honour the request.
+      const skip = {
+        skipped: true,
+        reason: result.reason,
+        kind: skipKind(result.reason),
+        ...(result.channel ? { channel: result.channel } : {}),
+      };
+      const expiry = await expireSkippedExport(context);
       return {
         kind: "next",
         next: nextAfter(step, context),
-        facts: { [step.id]: result },
-        event: { type: "send_skipped", payload: { trigger: step.params.trigger, ...result } },
+        facts: { [step.id]: skip },
+        event: {
+          type: "send_skipped",
+          payload: {
+            trigger: step.params.trigger,
+            ...skip,
+            ...(expiry ? { exportExpiry: expiry } : {}),
+          },
+        },
       };
     }
-    return { kind: "next", next: nextAfter(step, context), facts: { [step.id]: result } };
+    return {
+      kind: "next",
+      next: nextAfter(step, context),
+      facts: { [step.id]: { ...result, ...(channel ? { channel } : {}) } },
+    };
   } catch (cause) {
     return { kind: "fail", error: `send: ${messageOf(cause)}` };
+  }
+}
+
+/**
+ * The reports side of a gate skip (REPORTS-001 §8 rule 3): the file the skipped send was carrying must stop being
+ * downloadable. The run can only *name* that file when it produced exactly one export, because `send` variables are
+ * static strings (no interpolation), so with two or more exports the honest answer is "undetermined" and no withdrawal
+ * — omitting the id would withdraw every ready export of the run, including a link that was already delivered
+ * (`reports/export-expiry.ts` says why that is the wrong direction).
+ *
+ * An unwired seam is **recorded**, not silent: a run that produced an export and skipped the send that carried it must not
+ * leave a PII file downloadable with nothing on the timeline saying why nothing happened.
+ */
+async function expireSkippedExport(
+  context: StepContext,
+): Promise<
+  | { expired: number }
+  | { undetermined: string[] }
+  | { skipped: "not-configured" }
+  | { error: string }
+  | null
+> {
+  const exports = exportRefsIn(context.facts);
+  if (exports.length === 0) return null;
+  if (!context.exportExpiry) return { skipped: "not-configured" };
+  if (exports.length > 1) return { undetermined: exports.map((entry) => entry.stepId) };
+  const [only] = exports;
+  if (!only) return null;
+  try {
+    const outcome = await context.exportExpiry({
+      orgId: context.orgId,
+      workflowRunId: context.runId,
+      reason: "send-skipped",
+      exportId: only.exportId,
+    });
+    return { expired: outcome.expired };
+  } catch (cause) {
+    // The skip already happened and the run must continue, but a file that stays downloadable is a data-protection
+    // fact: it goes on the timeline and into the swallowed-error counter rather than disappearing.
+    noteSwallowed("workflows.send.export-expiry", cause);
+    return { error: messageOf(cause) };
   }
 }
 
@@ -695,9 +963,13 @@ async function executeResolve(step: StepOf<"resolve">, context: StepContext): Pr
 }
 
 /**
- * `foreach`: a bounded list, linear nested steps, no parking (the grammar refuses waits inside).
- * The item is bound in facts as `item` (or `as`), `index` is always available, and each item's
- * nested step outputs are collected under the foreach step's fact as an array.
+ * `foreach`: a bounded list, linear nested steps, parking **allowed** (RFC-004 §7 closed the v1 gap).
+ *
+ * The loop runs inside one step, so a nested `wait` cannot park the enclosing step's successor — it parks the run on
+ * the enclosing step and records where the loop was (the per-item cursor in `facts`). A resume re-enters this function
+ * with the cursor and continues at the same item and nested step, which is why an interrupted loop produces exactly the
+ * same facts as an uninterrupted one. The item is bound in facts as `item` (or `as`), `index` is always available, and
+ * each item's nested step outputs are collected under the foreach step's fact as an array.
  */
 async function executeForeach(step: StepOf<"foreach">, context: StepContext): Promise<StepResult> {
   const items = resolvePathValue({ input: context.input, facts: context.facts }, step.params.over);
@@ -713,17 +985,52 @@ async function executeForeach(step: StepOf<"foreach">, context: StepContext): Pr
   }
 
   const binding = step.params.as ?? "item";
-  const results: Record<string, unknown>[] = [];
-
-  for (let index = 0; index < items.length; index += 1) {
-    let iterationFacts: Record<string, unknown> = {
-      ...context.facts,
-      [binding]: items[index],
-      index,
+  const nested = step.params.steps;
+  // A cursor is present only when an earlier advance parked inside this loop. An unreadable one fails rather than
+  // restarting: re-running item 0 would repeat effects that may already have happened.
+  const read = readCursor(context.facts, step.id);
+  if (read.state === "corrupt") {
+    return {
+      kind: "fail",
+      error: `foreach: the saved cursor for "${step.id}" is unreadable (${JSON.stringify(read.raw)}); refusing to restart the loop`,
     };
-    const collected: Record<string, unknown> = {};
+  }
+  const cursor = read.state === "ok" ? read.cursor : null;
+  // The list identity is `total` + fingerprint, not the item index: a rebuilt list of the same length with different
+  // items would otherwise resume into the wrong item, and a shorter one would skip the tail silently.
+  const listFingerprint = fingerprintOf(items);
+  if (cursor && (cursor.total !== items.length || cursor.fingerprint !== listFingerprint)) {
+    return {
+      kind: "fail",
+      error: `foreach: the list changed under the run (${cursor.total} items ${cursor.fingerprint} → ${items.length} items ${listFingerprint})`,
+    };
+  }
+  // The nested-sequence bound the cursor reader cannot check (it does not know the step's shape).
+  if (cursor && cursor.next > nested.length) {
+    return {
+      kind: "fail",
+      error: `foreach: the saved cursor points at nested step ${cursor.next} of ${nested.length}; refusing to skip the rest of the item`,
+    };
+  }
 
-    for (const nestedStep of step.params.steps) {
+  const baseFacts = publicRunFacts(context.facts);
+  const results: Record<string, unknown>[] = cursor ? [...cursor.results] : [];
+  const startIndex = cursor?.index ?? 0;
+
+  for (let index = startIndex; index < items.length; index += 1) {
+    const inProgress = cursor !== null && index === cursor.index;
+    let iterationFacts: Record<string, unknown> = inProgress
+      ? { ...cursor.iterationFacts }
+      : { ...baseFacts, [binding]: items[index], index };
+    const collected: Record<string, unknown> = inProgress ? { ...cursor.collected } : {};
+
+    for (
+      let nestedIndex = inProgress ? cursor.next : 0;
+      nestedIndex < nested.length;
+      nestedIndex += 1
+    ) {
+      const nestedStep = nested[nestedIndex];
+      if (!nestedStep) continue;
       const attempts = nestedStep.retry?.attempts ?? 1;
       const runNested = () =>
         executeStep(nestedStep, {
@@ -742,10 +1049,30 @@ async function executeForeach(step: StepOf<"foreach">, context: StepContext): Pr
       if (outcome.kind === "fail") {
         return { kind: "fail", error: `foreach item ${index}: ${outcome.error}` };
       }
+      if (outcome.kind === "park") {
+        // Park the run on the loop and remember exactly where it stopped. `next` names the nested step to run when the
+        // deadline fires, so the wait itself is never re-executed (the same rule as a top-level `wait`).
+        return {
+          kind: "park",
+          nextStepAt: outcome.nextStepAt,
+          awaitedEvent: null,
+          nextStepId: null,
+          holdStep: true,
+          cursor: {
+            index,
+            next: nestedIndex + 1,
+            results,
+            iterationFacts,
+            collected,
+            total: items.length,
+            fingerprint: listFingerprint,
+          },
+        };
+      }
       if (outcome.kind !== "next") {
         return {
           kind: "fail",
-          error: `foreach item ${index}: a nested step tried to ${outcome.kind}; only linear steps are allowed`,
+          error: `foreach item ${index}: a nested step tried to ${outcome.kind}; the nested tier cannot finish a run`,
         };
       }
       iterationFacts = { ...iterationFacts, ...(outcome.facts ?? {}) };

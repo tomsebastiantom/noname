@@ -110,7 +110,7 @@ export function workflowCapabilities(): WorkflowCapabilities {
       {
         id: "inline",
         summary:
-          "Advances synchronously inside the caller's request and must finish there, so it cannot park.",
+          "Advances synchronously inside the caller's request and must finish there, so it cannot park — neither directly nor through a `wait` nested in a `foreach`.",
         forbids: WORKFLOW_STEP_VARIANTS.filter((variant) => variant.blocking).map(
           (variant) => variant.kind,
         ),

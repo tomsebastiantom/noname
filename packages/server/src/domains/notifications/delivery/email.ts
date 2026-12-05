@@ -2,7 +2,7 @@ import { normalizeEmail } from "../contacts";
 import type { SendEmailResult } from "../ports";
 import { shouldDeliverNotification } from "../preferences";
 import type { ChannelGate } from "./channel-gate";
-import type { DeliveryDeps, DeliveryPlan } from "./types";
+import { type DeliveryDeps, type DeliveryPlan, skippedResult } from "./types";
 
 /**
  * Email through the service's templated path, so marketing compliance and the per-person preference
@@ -20,7 +20,8 @@ export async function deliverEmail(
     await gate.decide("email", input.to),
     contact?.email ?? normalizeEmail(input.to),
   );
-  if (!channels.includes("email") || !decision.ok) return null;
+  if (!channels.includes("email")) return null;
+  if (!decision.ok) return skippedResult("email", decision.reason);
   if (
     !shouldDeliverNotification({
       channel: "email",
@@ -29,7 +30,7 @@ export async function deliverEmail(
       preferences,
     })
   ) {
-    return null;
+    return skippedResult("email", "preference");
   }
 
   return deps.enqueueTemplatedEmail(orgId, {

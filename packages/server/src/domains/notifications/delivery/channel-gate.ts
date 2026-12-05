@@ -2,6 +2,7 @@ import type { CommsGateMode } from "../../../kernel/documents/ports";
 import type { CommsChannel, CommsContact, CommsContactStorage, ConsentPurpose } from "../contacts";
 import type { CommsGate, Deliverability as GateDecision } from "../gate";
 import { overridesInObserve } from "../gate-mode";
+import { contactEventReason } from "../skip-reasons";
 
 /**
  * The gate, as one `notify()` call uses it (RFC-COMMS-001 §4.4/§6.5).
@@ -53,7 +54,9 @@ export function createChannelGate(input: {
     async applyMode(channel, decision, fallbackAddress) {
       if (decision.ok || !contact || !contacts) return decision;
 
-      const reason = `${channel}:${decision.reason}`;
+      // One spelling for the log and the run: the gate's reason is already a `CommsSkipReason` (a `GateReason` is a
+      // subset of it), and `contactEventReason` is the only place the channel prefix is written.
+      const reason = contactEventReason(channel, decision.reason);
       if (overridesInObserve(gateMode, decision.reason) && fallbackAddress) {
         await contacts.recordContactEvent({
           orgId,

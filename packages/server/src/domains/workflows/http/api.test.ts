@@ -3,14 +3,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkflowService } from "../service";
 import { createWorkflowsRoutes } from "./api";
 
-const { requireAuthMock, requirePermissionMock } = vi.hoisted(() => ({
+const { requireAuthMock, requireActorPermissionMock } = vi.hoisted(() => ({
   requireAuthMock: vi.fn(),
-  requirePermissionMock: vi.fn(),
+  requireActorPermissionMock: vi.fn(),
 }));
 
 vi.mock("../../../kernel/auth/http/guards", () => ({
   requireAuthenticatedUser: requireAuthMock,
-  requirePermission: requirePermissionMock,
+  requireActorPermission: requireActorPermissionMock,
 }));
 
 function app(service?: WorkflowService) {
@@ -166,10 +166,12 @@ describe("workflow definitions and runs (P1)", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    requirePermissionMock.mockResolvedValue({
+    requireActorPermissionMock.mockResolvedValue({
+      type: "human",
       userId: "admin-1",
       userToken: "t",
       permissions: [],
+      verticalPermissions: [],
     });
   });
 
@@ -204,8 +206,55 @@ describe("workflow definitions and runs (P1)", () => {
     expect(service.getRun).toHaveBeenCalledWith("org-1", "run-1");
   });
 
+  it("records the actor's vertical permissions on the run (C2)", async () => {
+    // The demo admin holds `commerce:operator` in ZITADEL, which the manifest projects to `commerce:orders_view`. A run
+    // that does not carry it can never export `commerce.orders`, so the route is where the second vocabulary is recorded.
+    requireActorPermissionMock.mockResolvedValue({
+      type: "human",
+      userId: "admin-1",
+      userToken: "t",
+      permissions: ["machines:define"],
+      verticalPermissions: ["commerce:orders_view"],
+    });
+
+    const response = await app(service).request("/api/workflows/runs", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "welcome-series" }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(service.startRun).toHaveBeenCalledWith(
+      "org-1",
+      "admin-1",
+      expect.objectContaining({ name: "welcome-series" }),
+      ["machines:define", "commerce:orders_view"],
+    );
+  });
+
+  it("refuses a non-human actor on a writer route", async () => {
+    // The deprecated helper used to enforce this implicitly; the actor guard returns who the caller is, so the route
+    // states the rule. An agent token never holds `machines:define` today, and a machine principal must not start runs.
+    requireActorPermissionMock.mockResolvedValue({
+      type: "machine",
+      serviceId: "svc-1",
+      orgId: "org-1",
+      permissions: ["machines:define"],
+      verticalPermissions: [],
+    });
+
+    const response = await app(service).request("/api/workflows/runs", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "welcome-series" }),
+    });
+
+    expect(response.status).toBe(403);
+    expect(service.startRun).not.toHaveBeenCalled();
+  });
+
   it("propagates a denied permission without calling the service", async () => {
-    requirePermissionMock.mockResolvedValue(
+    requireActorPermissionMock.mockResolvedValue(
       new Response(JSON.stringify({ error: "Forbidden" }), { status: 403 }),
     );
     const response = await app(service).request("/api/workflows/definitions", {

@@ -192,10 +192,14 @@ export const workflowRetrySchema = z.strictObject({
 });
 
 /**
- * `foreach` in v1 is deliberately narrow: a bounded list, linear nested steps, and **no parking**.
- * A wait inside a loop needs a per-item cursor on the run, which is a different (and much larger)
- * durability design; refusing it at publish is honest, silently rejecting it at run time is not.
- * The nested union is the nestable tier declared below, so the ban is a shape, not a second list.
+ * `foreach` runs a bounded list of linear nested steps.
+ *
+ * **A nested `wait` is allowed** (RFC-004 §7 follow-up, closed here): the runner parks the run on the enclosing loop and
+ * records a per-item cursor — which item, which nested step — in the run's facts, so no schema change is needed. The
+ * other RFC-004 §7 gap (a sub-workflow that parks) is *not* closed by this and stays refused: it needs a
+ * parent-resume-on-child-finish transition, which is a run-state design rather than a cursor.
+ *
+ * The nested union is the nestable tier declared below, so the allowed kinds are a shape, not a second list.
  */
 const foreachParameters = z.strictObject({
   /** Dot path into `{ input, facts }` that must resolve to an array. */
@@ -302,6 +306,13 @@ const FOREACH_STEP_VARIANTS = [
       "Evaluate a pure JSONata expression over facts and input; the result becomes a fact. A mapping, not a program.",
     blocking: false,
   }),
+  // The same `wait` kind as the top-level step, declared here so it is part of the nestable tier. It is one definition,
+  // not a second one: `defineForeachStep` derives both the top-level schema (used by `STEP_VARIANTS` below) and the
+  // nested schema from the same parameters, which is what keeps the two tiers from drifting.
+  defineForeachStep("wait", waitParameters, {
+    summary: "Let time pass. Nothing may arrive; the run parks until the deadline.",
+    blocking: true,
+  }),
 ] as const;
 
 type ForeachStepSchema = (typeof FOREACH_STEP_VARIANTS)[number]["foreachSchema"];
@@ -317,10 +328,6 @@ const nestedStepSchema = z.discriminatedUnion(
 
 const STEP_VARIANTS = [
   ...FOREACH_STEP_VARIANTS,
-  defineStep("wait", waitParameters, stepBase, {
-    summary: "Let time pass. Nothing may arrive; the run parks until the deadline.",
-    blocking: true,
-  }),
   defineStep("await", awaitParameters, stepBase, {
     summary:
       "Let time pass until an external event arrives, or until the timeout — the timeout is itself a branch.",
@@ -332,7 +339,7 @@ const STEP_VARIANTS = [
   }),
   defineStep("foreach", foreachParameters, stepBase, {
     summary:
-      "Run a short linear sequence once per item in a bounded list. One step, no waits inside; the item is bound in facts.",
+      "Run a short linear sequence once per item in a bounded list. One step; the item is bound in facts. A nested wait parks the run with a per-item cursor.",
     blocking: false,
   }),
   defineStep("workflow", workflowParameters, stepBase, {
@@ -858,6 +865,20 @@ export function validateWorkflowDocument(
         code: "inline_driver_cannot_block",
         path: `steps[${index}]`,
         message: "The inline driver cannot run a wait/await step; use the durable driver.",
+      });
+    }
+
+    // A nested wait parks the enclosing loop, so an inline run must refuse it here rather than at execution — the same
+    // acceptance rule as a top-level wait (RFC-002 §7.7). The path names the nested step, not just the loop.
+    if (driver === "inline" && step.kind === "foreach") {
+      step.params.steps.forEach((nested, nestedIndex) => {
+        if (workflowStepVariant(nested.kind).blocking) {
+          issues.push({
+            code: "inline_driver_cannot_block",
+            path: `steps[${index}].params.steps[${nestedIndex}]`,
+            message: `The inline driver cannot run a ${nested.kind} nested in a foreach; use the durable driver.`,
+          });
+        }
       });
     }
 

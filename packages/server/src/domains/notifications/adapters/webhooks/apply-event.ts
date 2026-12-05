@@ -1,4 +1,6 @@
+import { eventBus } from "../../../../kernel/runtime/event-bus";
 import { type DeliveryStatus, nextDeliveryStatus } from "../../delivery-state";
+import { CommsEvents } from "../../events";
 import { suppressionChannelFor, suppressionReasonForEvent } from "../../suppression";
 import type { NotificationsStorage } from "../postgres";
 import type { NormalizedCommsWebhookEvent } from "./types";
@@ -61,6 +63,20 @@ export async function applyCommsWebhookEvent(
       reason,
       provider: normalized.provider,
       providerEventId: normalized.providerEventId,
+    });
+  }
+
+  // A provider retry re-delivers the same event; the row already moved and the callback already announced. The
+  // `duplicate` flag is the sink's answer for exactly that, so only the first application announces.
+  if (!duplicate) {
+    // The callback is a delivery fact every consumer may need (a workflow `await` on a delivery is the first). The bus
+    // is the seam: notifications says what happened, workflows subscribes, and neither imports the other's domain.
+    await eventBus.publish(CommsEvents.DELIVERY_OUTCOME, {
+      orgId: delivery.orgId,
+      deliveryId: delivery.id,
+      event: normalized.eventType,
+      provider: normalized.provider,
+      occurredAt: normalized.occurredAt.toISOString(),
     });
   }
 

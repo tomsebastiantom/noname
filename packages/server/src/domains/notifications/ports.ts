@@ -43,6 +43,7 @@ import type {
   NotificationPreferencesUpdate,
   NotificationTriggerPref,
 } from "./preferences";
+import type { CommsSkipReason } from "./skip-reasons";
 
 export interface SendEmailInput {
   to: string;
@@ -79,6 +80,13 @@ export interface NotifyInput {
   userId?: string;
   locale?: string;
   idempotencyKey?: string;
+  /**
+   * Send on this channel only, overriding the trigger's routing (RFC-COMMS-005 §3 `send.channel`).
+   *
+   * The trigger map decides which channels a message normally uses; a workflow `send` step may name one explicitly, and
+   * silently ignoring it would be the "parameter the runner drops" failure the workflow grammar exists to prevent.
+   */
+  channel?: CommsChannel;
   /** RFC-COMMS-003: send later instead of now. Exactly one of the two. */
   sendAt?: string;
   delayMs?: number;
@@ -89,16 +97,46 @@ export interface NotifyInput {
   digestWindowMs?: number;
 }
 
-export interface SendEmailResult {
-  deliveryId: string;
-  jobId: string;
-  skipped?: boolean;
-  duplicate?: boolean;
-  /** RFC-COMMS-003: the message was queued in `comms_scheduled` rather than sent. */
-  scheduled?: boolean;
-  /** RFC-COMMS-003b: the message was appended to a digest rather than sent. */
-  buffered?: boolean;
-}
+/**
+ * The answer to one send.
+ *
+ * A discriminated union on `skipped`, because a skip **must** carry its reason: the old optional field let a
+ * consumer read `{ skipped: true }` with nothing else, which is how a workflow run recorded "skipped, reason
+ * unknown" (COMMS-005 §5.3). The reason vocabulary is `CommsSkipReason` — one union, shared with the contact log
+ * through `contactEventReason`.
+ *
+ * **A deferred send has no `deliveryId`.** `comms_scheduled`'s row id is not a delivery id: the row is a queued send, and
+ * only when it leaves (the scanner replays `notify`) does a delivery row — and therefore a provider callback — exist. The
+ * old shape returned the scheduled row id as `deliveryId`, so a workflow `await` keyed on it parked on an id no callback
+ * could ever match and only its timeout could resolve it.
+ */
+export type SendEmailResult =
+  | {
+      skipped?: false;
+      scheduled?: false;
+      deliveryId: string;
+      jobId: string;
+      duplicate?: boolean;
+      /** RFC-COMMS-003b: the message was appended to a digest rather than sent. */
+      buffered?: boolean;
+    }
+  | {
+      skipped?: false;
+      /** The message was deferred into `comms_scheduled`; it has no delivery id until it leaves. */
+      scheduled: true;
+      jobId: string;
+      duplicate?: boolean;
+    }
+  | {
+      skipped: true;
+      /** Why nothing was sent — the gate's word, the policy refusal, or the transport fact. */
+      reason: CommsSkipReason;
+      /** The channel whose decision produced the skip; absent only when no channel was selected at all. */
+      channel?: CommsChannel;
+      deliveryId?: string;
+      jobId?: string;
+      duplicate?: boolean;
+    };
 
 export interface CommsDeliveryDTO {
   id: string;

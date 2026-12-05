@@ -1,15 +1,17 @@
-import { PERMISSIONS } from "@noname/auth";
+import { PERMISSIONS, type PermissionName } from "@noname/auth";
 import { describe, expect, it, vi } from "vitest";
 import { DomainError } from "../../kernel/errors/domain-error";
+import type { WorkflowExportDeps } from "./export-handler";
 import { createWorkflowExportHandler } from "./export-handler";
 
 /**
- * SRV-DO-05: the workflow export seam needs **two** gates.
+ * SRV-DO-05 + C2: the workflow export seam needs **two** gates.
  *
- * `WORKFLOW_EXPORT` authorises producing a file; the reports service separately requires the dataset's permission. The seam refuses with a
- * coded 403 when the run actor never held the export permission, so a workflow cannot become a way to extract data its actor could not read.
+ * `WORKFLOW_EXPORT` authorises producing a file; the reports service separately requires the dataset's permission — which for
+ * `commerce.orders` is the vertical key `commerce:orders_view`. The seam refuses with a coded 403 when the run actor never
+ * held the export permission, and it passes the run id so the export row can be found by the gate-skip rule.
  */
-function deps(overrides: Partial<Parameters<typeof createWorkflowExportHandler>[0]> = {}) {
+function deps(overrides: Partial<WorkflowExportDeps> = {}): WorkflowExportDeps {
   return {
     createExport: vi.fn(async () => ({ id: "export-1", rowCount: 12 })),
     downloadLink: vi.fn(async () => ({
@@ -21,7 +23,7 @@ function deps(overrides: Partial<Parameters<typeof createWorkflowExportHandler>[
   };
 }
 
-const request = (actorPermissions: readonly string[]) => ({
+const request = (actorPermissions: readonly PermissionName[]) => ({
   orgId: "org-1",
   dataset: "forms.submissions",
   idempotencyKey: "run-1:export",
@@ -64,7 +66,7 @@ describe("workflow export seam", () => {
     expect(d.downloadLink).not.toHaveBeenCalled();
   });
 
-  it("exports and mints a link when the actor holds both permissions", async () => {
+  it("exports and mints a link, naming the run and both permission vocabularies", async () => {
     const d = deps();
     const handler = createWorkflowExportHandler(d);
     const permissions = [PERMISSIONS.WORKFLOW_EXPORT, PERMISSIONS.CONTENT_DRAFT_WRITE];
@@ -77,13 +79,46 @@ describe("workflow export seam", () => {
       rowCount: 12,
       expiresAt: "2026-12-02T00:00:00.000Z",
     });
-    // Both calls carry the actor's permissions, so the reports service re-checks the dataset gate.
+    // C2: the run id reaches the export row, which is the only link from a file back to its run.
     expect(d.createExport).toHaveBeenCalledWith(
       "org-1",
       "workflow",
-      expect.objectContaining({ dataset: "forms.submissions", idempotencyKey: "run-1:export" }),
-      permissions,
+      expect.objectContaining({
+        dataset: "forms.submissions",
+        idempotencyKey: "run-1:export",
+        workflowRunId: "run-1",
+      }),
+      { permissions, verticalPermissions: [] },
     );
-    expect(d.downloadLink).toHaveBeenCalledWith("org-1", "export-1", permissions);
+    expect(d.downloadLink).toHaveBeenCalledWith("org-1", "export-1", {
+      permissions,
+      verticalPermissions: [],
+    });
+  });
+
+  it("keeps a vertical key out of the kernel list, so `commerce.orders` can pass its own gate", async () => {
+    // The run actor is the demo admin: kernel `machines:read` + the commerce vertical key. A merged list would either
+    // lose the vertical grant (kernel-only check) or let a vertical-shaped string satisfy a kernel check (the reports
+    // side refuses that direction by shape).
+    const d = deps();
+    const handler = createWorkflowExportHandler(d);
+
+    await handler({
+      orgId: "org-1",
+      dataset: "commerce.orders",
+      idempotencyKey: "run-2:export",
+      workflowRunId: "run-2",
+      actorPermissions: [PERMISSIONS.WORKFLOW_EXPORT, "commerce:orders_view"],
+    });
+
+    expect(d.createExport).toHaveBeenCalledWith(
+      "org-1",
+      "workflow",
+      expect.objectContaining({ dataset: "commerce.orders", workflowRunId: "run-2" }),
+      {
+        permissions: [PERMISSIONS.WORKFLOW_EXPORT],
+        verticalPermissions: ["commerce:orders_view"],
+      },
+    );
   });
 });

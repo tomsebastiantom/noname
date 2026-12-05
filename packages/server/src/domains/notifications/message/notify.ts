@@ -16,6 +16,7 @@ import type { NotifyInput, SendEmailResult } from "../ports";
 import { DEFAULT_NOTIFICATION_PREFERENCES } from "../preferences";
 import { applyQuietHours } from "../quiet-hours";
 import type { ScheduledPayload } from "../scheduled";
+import { fatigueReason } from "../skip-reasons";
 import { resolveChannels, resolveTemplateId } from "../template";
 import { purposeForCategory } from "./purpose";
 
@@ -49,6 +50,8 @@ export interface DigestPort {
 }
 
 export type NotifyDeps = {
+  /** The clock, injected so quiet hours and `delayMs` are testable; production omits it. */
+  now?: () => Date;
   storage: NotificationsStorage;
   content: Pick<ContentDocumentService, "findById" | "findByType" | "resolve">;
   tenantSettings?: Pick<TenantSettingsService, "get">;
@@ -72,7 +75,11 @@ export function createNotifyModule(deps: NotifyDeps) {
       const settings = tenantSettings ? await tenantSettings.get(orgId) : null;
       const integrations = settings?.integrations as Record<string, unknown> | undefined;
       const templateId = await resolveTemplateId(tenantSettings, orgId, input.trigger);
-      const channels = resolveChannels(integrations, input.trigger);
+      // An explicit channel overrides the trigger's routing (COMMS-005 §3). It does **not** bypass the gate: the four
+      // channels still ask for a decision, this only changes which one the message is offered to.
+      const channels = input.channel
+        ? [input.channel]
+        : resolveChannels(integrations, input.trigger);
 
       const template = await loadPublishedNotificationEmail(
         content,
@@ -123,20 +130,26 @@ export function createNotifyModule(deps: NotifyDeps) {
         return { deliveryId: buffered.id, jobId: buffered.id, buffered: true };
       }
 
-      // RFC-COMMS-003: schedule instead of sending. Quiet hours defer non-transactional mail to the
-      // next window in the recipient's timezone; transactional mail ignores the window.
-      if ((input.sendAt || input.delayMs) && deps.schedule) {
-        const requested = input.sendAt
-          ? new Date(input.sendAt)
-          : new Date(Date.now() + Math.max(0, input.delayMs ?? 0));
-        if (Number.isNaN(requested.getTime())) {
-          throw new ValidationError("sendAt", "sendAt must be an ISO timestamp");
-        }
-        const deliverAt = applyQuietHours({
-          requestedAt: requested,
-          timezone: contact?.timezone ?? null,
-          transactional: template.category === "transactional",
-        });
+      // RFC-COMMS-003 + COMMS-005 §5.4: quiet hours apply at **send** time to every non-transactional message, not only
+      // when the caller asked for a delay. A workflow `send` is an immediate send, so it is deferred here like any other;
+      // a `wait` step is not a send and is never deferred. A deferred send is a `comms_scheduled` row, not a delivery: it
+      // has **no delivery id until it leaves**, so a run that awaits `facts.<send>.deliveryId` would park on an id no
+      // provider callback can match — the runner refuses that with a named reason instead of waiting for the timeout.
+      const now = deps.now ?? (() => new Date());
+      const explicit = Boolean(input.sendAt || input.delayMs);
+      const requested = input.sendAt
+        ? new Date(input.sendAt)
+        : new Date(now().getTime() + Math.max(0, input.delayMs ?? 0));
+      if (input.sendAt && Number.isNaN(requested.getTime())) {
+        throw new ValidationError("sendAt", "sendAt must be an ISO timestamp");
+      }
+      const deliverAt = applyQuietHours({
+        requestedAt: requested,
+        timezone: contact?.timezone ?? null,
+        transactional: template.category === "transactional",
+      });
+      const defer = explicit || deliverAt.getTime() > requested.getTime();
+      if (defer && deps.schedule) {
         const scheduled = await deps.schedule.schedule({
           orgId,
           deliverAt,
@@ -151,7 +164,20 @@ export function createNotifyModule(deps: NotifyDeps) {
             idempotencyKey: input.idempotencyKey,
           } satisfies ScheduledPayload,
         });
-        return { deliveryId: scheduled.id, jobId: scheduled.id, scheduled: true };
+        // `scheduled.id` is the queue row, and it is deliberately **not** reported as a delivery id (see `SendEmailResult`).
+        return { jobId: scheduled.id, scheduled: true };
+      }
+      if (defer && !explicit) {
+        // The window says "not now" and this deployment has no scheduling seam to defer into. Sending anyway would
+        // break the promise quiet hours make, so the send is refused with the reason that says why — the caller (a
+        // workflow run included) records `quiet_hours`, not a silence.
+        return {
+          deliveryId: "",
+          jobId: "",
+          skipped: true,
+          reason: "quiet_hours",
+          ...(channels[0] ? { channel: channels[0] } : {}),
+        };
       }
       // RFC-COMMS-001 §6.5: `observe` records what enforce would block, then sends anyway.
       const gateMode = readGateMode(settings);
@@ -165,7 +191,8 @@ export function createNotifyModule(deps: NotifyDeps) {
           category: purpose,
         });
         if (!cap.allowed) {
-          const reason = `marketing:fatigued:${cap.count}/${cap.limit}`;
+          // The cap's reason is part of the shared vocabulary, built in one place (`fatigueReason`).
+          const reason = fatigueReason(cap.count, cap.limit);
           if (overridesInObserve(gateMode, "fatigued")) {
             await deps.contacts?.recordContactEvent({
               orgId,
@@ -180,7 +207,14 @@ export function createNotifyModule(deps: NotifyDeps) {
               type: "skipped",
               reason,
             });
-            return { deliveryId: "", jobId: "", skipped: true };
+            // The cap is the gate's decision, so it returns like one: the reason travels with the answer (COMMS-005 §3).
+            return {
+              deliveryId: "",
+              jobId: "",
+              skipped: true,
+              reason,
+              ...(channels[0] ? { channel: channels[0] } : {}),
+            };
           }
         }
       }

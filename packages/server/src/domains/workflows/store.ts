@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { isPermissionKey } from "@noname/auth";
+import { isPermissionKey, type PermissionName } from "@noname/auth";
 import { and, asc, desc, eq, lte, notInArray, sql } from "drizzle-orm";
 import type { Database } from "../../drizzle";
 import { StorageError } from "../../kernel/errors/domain-error";
@@ -381,6 +381,32 @@ function rawRows(result: unknown): Record<string, unknown>[] {
   return Array.isArray(rows) ? (rows as Record<string, unknown>[]) : [];
 }
 
+/**
+ * The shape a vertical declares for its own permission names (`<vertical>:<name>`, RFC-VERTICAL-PERMISSIONS §3).
+ *
+ * Deliberately the same rule the kernel uses to tell the two vocabularies apart, and deliberately **not**
+ * `isKnownPermission`: the registry is populated at boot, so a vertical name recorded by a run would be dropped on a
+ * read that happens before registration (a unit test, a worker that boots a narrower composition) — silently, which is
+ * exactly the bug this replaces (`isPermissionKey` alone dropped `commerce:orders_view` on every read).
+ */
+const VERTICAL_PERMISSION_SHAPE = /^[a-z][a-z0-9_]*:[a-z0-9_]+$/;
+
+/**
+ * Keep every permission name the run recorded, in either vocabulary (C2/SRV-DO-05).
+ *
+ * The old filter kept kernel keys only, so a run that recorded `commerce:orders_view` read back as a run that held
+ * nothing — and `commerce.orders` exports failed closed for the wrong reason. Junk is still dropped; the shape decides,
+ * which is the same rule `reports/ports.ts` documents for its `ExportAuthority`.
+ */
+export function recordedPermissions(values: unknown): PermissionName[] {
+  if (!Array.isArray(values)) return [];
+  return values.filter(
+    (value): value is PermissionName =>
+      typeof value === "string" &&
+      (isPermissionKey(value) || VERTICAL_PERMISSION_SHAPE.test(value)),
+  );
+}
+
 function toDateOrNull(value: unknown): Date | null {
   if (value instanceof Date) return value;
   if (typeof value === "string" && value) return new Date(value);
@@ -404,7 +430,7 @@ function toRunFromRaw(row: Record<string, unknown>): WorkflowRunRow {
     awaitedEvent: (row.awaited_event ?? null) as WorkflowRunRow["awaitedEvent"],
     attempt: Number(row.attempt ?? 0),
     stepCount: Number(row.step_count ?? 0),
-    actorPermissions: ((row.actor_permissions as string[] | null) ?? []).filter(isPermissionKey),
+    actorPermissions: recordedPermissions(row.actor_permissions),
     parentRunId: (row.parent_run_id as string | null) ?? null,
     parentStepId: (row.parent_step_id as string | null) ?? null,
     leaseToken: (row.lease_token as string | null) ?? null,
@@ -445,7 +471,7 @@ function toRun(row: RunRow): WorkflowRunRow {
     awaitedEvent: (row.awaitedEvent ?? null) as WorkflowRunRow["awaitedEvent"],
     attempt: row.attempt,
     stepCount: row.stepCount,
-    actorPermissions: (row.actorPermissions ?? []).filter(isPermissionKey),
+    actorPermissions: recordedPermissions(row.actorPermissions),
     parentRunId: row.parentRunId,
     parentStepId: row.parentStepId,
     leaseToken: row.leaseToken,

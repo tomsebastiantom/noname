@@ -1,8 +1,17 @@
+import type { EventSubscriber } from "../../kernel/runtime/event-bus";
+import { startWorkflowDeliveryCallback } from "./delivery-callback";
+import { enqueueWorkflowAdvance } from "./event-queue";
 import { startWorkflowEventWorker } from "./event-worker";
 import { createWorkflowsRoutes } from "./http/api";
-import type { ExportHandler, WorkflowRunnerPorts, WorkflowRunStore } from "./ports";
+import type {
+  ExportExpiryHandler,
+  ExportHandler,
+  WorkflowRunnerPorts,
+  WorkflowRunStore,
+} from "./ports";
 import { createWorkflowService, type WorkflowService, type WorkflowServiceDeps } from "./service";
 
+export { canonicalJson, fingerprintOf } from "./canonical";
 export type {
   WorkflowCapabilities,
   WorkflowDriverCapability,
@@ -10,6 +19,11 @@ export type {
   WorkflowStepCapability,
 } from "./capabilities";
 export { workflowCapabilities } from "./capabilities";
+export {
+  startWorkflowDeliveryCallback,
+  WORKFLOW_DELIVERY_EVENT_PREFIX,
+  type WorkflowDeliveryCallbackDeps,
+} from "./delivery-callback";
 export type {
   ValidateWorkflowOptions,
   WorkflowDocument,
@@ -34,13 +48,20 @@ export {
   workflowStepSchema,
   workflowStepVariant,
 } from "./document";
+export { createWorkflowExportHandler, workflowExportGrant } from "./export-handler";
 export { createMemoryWorkflowStore } from "./memory-store";
+export { type CommsNotifyFn, createWorkflowNotifyPort } from "./notify-port";
 export type {
   AwaitedEvent,
   CreateDefinitionInput,
   CreateRunInput,
+  ExportExpiryHandler,
+  ExportExpiryInput,
+  ExportExpiryOutcome,
+  ExportHandler,
   WorkflowDefinitionRow,
   WorkflowDefinitionStatus,
+  WorkflowNotifyChannel,
   WorkflowRunEventRow,
   WorkflowRunEventType,
   WorkflowRunnerPorts,
@@ -48,11 +69,11 @@ export type {
   WorkflowRunStatus,
   WorkflowRunStore,
 } from "./ports";
-export type { AdvanceDeps } from "./runner";
-export { advance, matchesCondition } from "./runner";
+export type { AdvanceDeps, ForeachCursor } from "./runner";
+export { advance, FOREACH_CURSOR_FACT, matchesCondition, publicRunFacts } from "./runner";
 export type { StartRunInput, WorkflowOperation, WorkflowRunView, WorkflowService } from "./service";
 export { awaitsEvent, createWorkflowService, WORKFLOW_SWEEP_LIMIT } from "./service";
-export { createWorkflowPostgresStore } from "./store";
+export { createWorkflowPostgresStore, recordedPermissions } from "./store";
 export { createWorkflowsRoutes };
 
 export interface WorkflowsDomainOptions {
@@ -62,6 +83,13 @@ export interface WorkflowsDomainOptions {
   store: WorkflowRunStore;
   /** Injected by composition: how an `export` step creates a report. */
   export?: ExportHandler;
+  /** Injected by composition: how a skipped send withdraws the export it carried (REPORTS-001 §8 rule 3). */
+  exportExpiry?: ExportExpiryHandler;
+  /**
+   * The event bus subscription seam, so a provider delivery callback can resolve an `await` (COMMS-005 §3).
+   * Absent means only the `POST /events` intake exists — said rather than silently missing.
+   */
+  subscribe?: EventSubscriber;
 }
 
 /**
@@ -75,8 +103,17 @@ export function createWorkflowsDomain(options: WorkflowsDomainOptions) {
     ports: options.ports,
     ...(options.now ? { now: options.now } : {}),
     ...(options.export ? { export: options.export } : {}),
+    ...(options.exportExpiry ? { exportExpiry: options.exportExpiry } : {}),
   } satisfies WorkflowServiceDeps);
   // The event worker lives with the service it drives: the route enqueues, this drains (SRV-EX-12).
   const eventWorker = startWorkflowEventWorker(service);
+  // A provider delivery callback is the external fact an `await` may be waiting on; the subscriber translates it into the
+  // event worker's job (the same 202 path the HTTP intake uses), so the webhook never holds an advance.
+  if (options.subscribe) {
+    startWorkflowDeliveryCallback({
+      subscribe: options.subscribe,
+      enqueue: enqueueWorkflowAdvance,
+    });
+  }
   return { store, service, routes: createWorkflowsRoutes(service), eventWorker };
 }

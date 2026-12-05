@@ -417,7 +417,8 @@ describe("workflow document grammar (P0)", () => {
     });
     expect(valid.valid).toBe(true);
 
-    // A nested wait would need a per-item cursor on the run; refused at publish, not at 3am.
+    // A nested wait is accepted on the durable driver (RFC-004 §7's gap, closed): the runner parks the loop with a
+    // per-item cursor, so there is nothing left for publish to refuse.
     const nestedWait = validateWorkflowDocument({
       name: "foreach-wait",
       trigger: { event: "order.paid" },
@@ -427,12 +428,65 @@ describe("workflow document grammar (P0)", () => {
           kind: "foreach",
           params: {
             over: "input.items",
-            steps: [{ id: "pause", kind: "wait", params: { seconds: 1 } }],
+            steps: [
+              {
+                id: "notify",
+                kind: "send",
+                params: { trigger: "item.ready", to: "facts.item.email" },
+              },
+              { id: "pause", kind: "wait", params: { seconds: 1 } },
+            ],
           },
         },
       ],
     });
-    expect(nestedWait.valid).toBe(false);
+    expect(nestedWait.valid).toBe(true);
+
+    // ...but an inline run cannot park, and a nested wait is still a park: refused at publish with the nested path.
+    const inlineNestedWait = validateWorkflowDocument(
+      {
+        name: "foreach-wait-inline",
+        trigger: { event: "order.paid" },
+        steps: [
+          {
+            id: "lines",
+            kind: "foreach",
+            params: {
+              over: "input.items",
+              steps: [{ id: "pause", kind: "wait", params: { seconds: 1 } }],
+            },
+          },
+        ],
+      },
+      { driver: "inline" },
+    );
+    expect(codesOf(inlineNestedWait)).toContain("inline_driver_cannot_block");
+    expect(issuesOf(inlineNestedWait).map((issue) => issue.path)).toContain(
+      "steps[0].params.steps[0]",
+    );
+
+    // The other RFC-004 §7 gap is still refused: `await` inside a loop is not in the nestable tier.
+    const nestedAwait = validateWorkflowDocument({
+      name: "foreach-await",
+      trigger: { event: "order.paid" },
+      steps: [
+        {
+          id: "lines",
+          kind: "foreach",
+          params: {
+            over: "input.items",
+            steps: [
+              {
+                id: "answer",
+                kind: "await",
+                params: { event: "review.submitted", timeout: { days: 1 } },
+              },
+            ],
+          },
+        },
+      ],
+    });
+    expect(nestedAwait.valid).toBe(false);
 
     const duplicateNested = validateWorkflowDocument({
       name: "foreach-dup",

@@ -122,7 +122,11 @@ describe("workflow runner (P1)", () => {
       ],
     };
     const store = createMemoryWorkflowStore();
-    const runner = ports({ notify: vi.fn(async () => ({ skipped: true })) });
+    // The port's contract requires the reason: a skip without one is a producer defect, and the runner now says so
+    // loudly instead of recording `not_reported` (see the case below).
+    const runner = ports({
+      notify: vi.fn(async () => ({ skipped: true, reason: "no_consent", channel: "email" })),
+    });
     const run = await start(store, document, { to: "buyer@example.com" });
 
     const result = await advance(run, definition(document), {
@@ -134,6 +138,32 @@ describe("workflow runner (P1)", () => {
     expect(result.status).toBe("done");
     const events = await store.listEvents(ORG, result.id);
     expect(events.map((event) => event.type)).toContain("send_skipped");
+  });
+
+  it("fails the step when a producer returns a skip with no reason", async () => {
+    const document: WorkflowDocument = {
+      name: "skipped-no-reason",
+      trigger: { event: "order.paid" },
+      steps: [
+        { id: "send", kind: "send", params: { trigger: "review.request" } },
+        { id: "done", kind: "end", params: {} },
+      ],
+    };
+    const store = createMemoryWorkflowStore();
+    // A cast because this is exactly the shape the port's type forbids — proving the runtime answer to a broken producer.
+    const runner = ports({
+      notify: vi.fn(async () => ({ skipped: true }) as never),
+    });
+    const run = await start(store, document, { to: "buyer@example.com" });
+
+    const result = await advance(run, definition(document), {
+      store,
+      ports: runner,
+      now: () => T0,
+    });
+
+    expect(result.status).toBe("failed");
+    expect(result.error).toContain("without a reason");
   });
 
   it("fails explicitly when a send has no recipient, rather than skipping silently", async () => {

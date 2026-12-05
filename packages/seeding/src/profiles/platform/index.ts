@@ -38,6 +38,11 @@ import {
 import { demoSpec } from "./demo-spec";
 import { DEMO_ADMIN_ROLE_KEYS, seedDemoTeamAndScope, subFromAccessToken } from "./demo-users";
 import { seedOrgEditorAccess } from "./keto-tuples";
+import {
+  type SeededWorkflowDefinition,
+  seedWelcomeSeries,
+  WELCOME_SERIES_NAME,
+} from "./workflow-flow";
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(scriptDir, "../../../../..");
@@ -309,6 +314,7 @@ async function runPlatformSeed(context: SeedContext) {
   const pageContentId = await ensureDemoPageEntry();
   await ensurePageRouting(pageContentId);
   await ensureDemoForm();
+  await ensureWorkflowFlow();
 
   const { data: schema } = await api<{ data: { layout: unknown } }>(
     "GET",
@@ -643,6 +649,45 @@ async function ensurePageRouting(pageContentId: string): Promise<void> {
 }
 
 export { runPlatformSeed };
+
+/**
+ * A1's demonstrable flow (RFC-COMMS-005 §2): `send → wait → switch on an audience`, seeded through the same API an
+ * operator uses — create a definition, then publish it. The document and the idempotency rule live in `workflow-flow.ts`
+ * so they can be tested without a server.
+ *
+ * The printed start command names the demo admin's subject: the `resolve` step reads audience memberships for
+ * `input.userId`, and without one the step fails honestly rather than branching on an unknown person.
+ */
+async function ensureWorkflowFlow(): Promise<void> {
+  const outcome = await seedWelcomeSeries({
+    listDefinitions: async () => {
+      const { data } = await api<{ data: { definitions: SeededWorkflowDefinition[] } }>(
+        "GET",
+        "/api/workflows/definitions",
+      );
+      return data.definitions;
+    },
+    createDefinition: async (document) => {
+      const { data } = await api<{ data: { id: string; version: number } }>(
+        "POST",
+        "/api/workflows/definitions",
+        { document },
+      );
+      return data;
+    },
+    publishDefinition: async (id) => {
+      await api("POST", `/api/workflows/definitions/${id}/publish`);
+    },
+    log: (message) => console.log(message),
+  });
+
+  const sub = seedAdminToken ? subFromAccessToken(seedAdminToken) : null;
+  const input = { to: "admin@zitadel.localhost", ...(sub ? { userId: sub } : {}) };
+  console.log(`  Workflow: ${WELCOME_SERIES_NAME} v${outcome.version} (${outcome.action})`);
+  console.log(
+    `  Start:    POST /api/workflows/runs ${JSON.stringify({ name: WELCOME_SERIES_NAME, input })}`,
+  );
+}
 
 /**
  * One published form, so `/admin/forms` is not an empty room and `/f/<slug>` has something to render.

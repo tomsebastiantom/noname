@@ -19,7 +19,10 @@ const SERVER_SRC = path.resolve(__dirname);
  */
 // 22 -> 21 (2026-12-04): the two identical SENT announcements (push and mail) became one publisher inside
 // delivery/transitions.ts. The ratchet bans growth; a decrease with a named cause is a consolidation.
-const PUBLISH_SITES = 21;
+// 21 -> 22 (2026-12-05): the provider delivery callback (`apply-event.ts`) announces the normalized outcome to the
+// workflow `await` intake — one durable row was already written, and this is the only place the callback can reach the
+// engine without notifications importing workflows. The workflows consumer removes a *polling* gap, not a publish site.
+const PUBLISH_SITES = 22;
 
 function files(dir: string, found: string[] = []): string[] {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -43,6 +46,9 @@ const CLASSIFIED: Record<string, "outbox" | "durable-row" | "exclusion"> = {
   "domains/machines/transition-relay.ts": "outbox",
   "domains/notifications/outbound.ts": "durable-row",
   "domains/notifications/delivery/transitions.ts": "durable-row",
+  // The provider callback publishes the normalized delivery outcome (delivered/bounced/failed) after the delivery row and
+  // its event row were written — the workflow `await` intake is the consumer. Durable row first, announcement second.
+  "domains/notifications/adapters/webhooks/apply-event.ts": "durable-row",
   "domains/webhooks/outbound-worker.ts": "durable-row",
   // Infrastructure, not domain publishers: startup announcements, the aggregate-root flush helper the domains call, and the bus transport itself.
   "bootstrap.ts": "durable-row",

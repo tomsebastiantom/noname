@@ -1,11 +1,11 @@
-import { PERMISSIONS, type PermissionKey } from "@noname/auth";
+import { PERMISSIONS, type PermissionName } from "@noname/auth";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
 import { notFound, ok } from "../../../kernel/http/respond";
 import { getOrgId } from "../../../platform/org";
-import { requireAuthenticatedUser, requirePermission } from "../../auth/http/middleware";
+import { requireActorPermission, requireAuthenticatedUser } from "../../auth/http/middleware";
 import { workflowCapabilities } from "../capabilities";
 import { EVENT_NAME_PATTERN, validateWorkflowDocument, WORKFLOW_DRIVERS } from "../document";
 import { enqueueWorkflowAdvance, type WorkflowAdvanceJob } from "../event-queue";
@@ -27,21 +27,34 @@ export function createWorkflowsRoutes(service?: WorkflowService) {
   const routes = new Hono();
 
   const requireReader = async (c: Context) => {
-    const auth = await requirePermission(c, PERMISSIONS.MACHINES_READ);
+    // The actor guard, so a caller holding the read permission in either vocabulary can read a run. No behaviour is
+    // relaxed: `machines:read` is a kernel key, and the guard checks the kernel set for it.
+    const auth = await requireActorPermission(c, PERMISSIONS.MACHINES_READ);
     return auth instanceof Response ? auth : null;
   };
-  /** Writes need the definition permission and an org; the actor id goes into the definition row. */
+  /**
+   * Writes need the definition permission and an org; the actor id goes into the definition row.
+   *
+   * The **actor guard** (not the deprecated kernel-only helper) is what makes C2 work: it resolves the caller's kernel and
+   * vertical permissions, and both are carried onto the run so a later `export` step can be authorised without a request
+   * — including a dataset keyed by a vertical permission (`commerce.orders` → `commerce:orders_view`). Only a human may
+   * start or publish, which the deprecated helper enforced implicitly; it is an explicit check here.
+   */
   const authorizeWriter = async (
     c: Context,
   ): Promise<
-    { orgId: string; userId: string; permissions: readonly PermissionKey[] } | Response
+    { orgId: string; userId: string; permissions: readonly PermissionName[] } | Response
   > => {
-    const auth = await requirePermission(c, PERMISSIONS.MACHINES_DEFINE);
+    const auth = await requireActorPermission(c, PERMISSIONS.MACHINES_DEFINE);
     if (auth instanceof Response) return auth;
+    if (auth.type !== "human") return c.json({ error: "Forbidden" }, 403);
     const orgId = getOrgId(c);
     if (!orgId) return c.json({ error: "org id required" }, 400);
-    // Carried onto the run so a later `export` step can be authorised without a request (SRV-DO-05).
-    return { orgId, userId: auth.userId, permissions: auth.permissions };
+    return {
+      orgId,
+      userId: auth.userId,
+      permissions: [...auth.permissions, ...(auth.verticalPermissions ?? [])],
+    };
   };
   const unavailable = (c: Context) =>
     c.json({ error: "The workflow runner is not configured on this deployment" }, 503);

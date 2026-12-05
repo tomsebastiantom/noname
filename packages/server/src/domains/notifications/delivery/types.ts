@@ -6,6 +6,7 @@ import type { CommsGate } from "../gate";
 import type { queueRenderedPush, queueRenderedSms } from "../outbound";
 import type { NotifyInput, SendEmailResult, SendTemplatedEmailInput } from "../ports";
 import type { NotificationPreferences } from "../preferences";
+import type { CommsSkipReason } from "../skip-reasons";
 
 /** The rendered email; the SMS and push fallbacks reuse its subject and text. */
 export type RenderedEmail = Awaited<ReturnType<typeof renderNotificationEmail>>;
@@ -57,4 +58,16 @@ export interface DeliveryDeps {
   enqueueTemplatedEmail: EnqueueTemplatedEmail;
   enqueueSms: EnqueueSms;
   enqueuePush: EnqueuePush;
+}
+
+/**
+ * A channel that was selected but refused, as a **value** rather than `null`.
+ *
+ * `null` used to mean both "this channel was not asked for" and "this channel was blocked", so `notify()` could only
+ * answer `skipped: true` and the consumer had to go and read the contact-event log to learn why (COMMS-005 §5.3). The
+ * reason comes from the one vocabulary (`CommsSkipReason`), prefixed by the channel on the contact log through
+ * `contactEventReason`.
+ */
+export function skippedResult(channel: CommsChannel, reason: CommsSkipReason): SendEmailResult {
+  return { deliveryId: "", jobId: "", skipped: true, reason, channel };
 }

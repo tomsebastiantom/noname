@@ -325,4 +325,44 @@ describe("workflow service (P1)", () => {
     const resume = await service.resumeRun("org-1", started.value.run.id);
     expect(resume.ok).toBe(false);
   });
+
+  it("does not expose the runner's foreach cursor as a run fact", async () => {
+    // The cursor is engine state stored in the same jsonb as the facts; the read view is what a client or an operator
+    // sees, so reserved keys are stripped there and the stored row keeps them for the resume.
+    const { store, service } = setup();
+    await publish(service, {
+      name: "loop-wait",
+      trigger: { event: "order.paid" },
+      steps: [
+        {
+          id: "people",
+          kind: "foreach",
+          params: {
+            over: "input.people",
+            steps: [
+              {
+                id: "note",
+                kind: "send",
+                params: { trigger: "welcome", to: "facts.item.email" },
+              },
+              { id: "pause", kind: "wait", params: { seconds: 60 } },
+            ],
+          },
+        },
+        { id: "done", kind: "end", params: {} },
+      ],
+    });
+
+    const started = await service.startRun("org-1", "admin-1", {
+      name: "loop-wait",
+      input: { people: [{ email: "a@example.com" }] },
+    });
+    if (!started.ok) throw new Error(started.error);
+
+    expect(started.value.run.status).toBe("waiting");
+    expect(started.value.run.facts).not.toHaveProperty("__foreachCursor");
+    // The stored row still carries it: that is what a resume reads.
+    const stored = await store.getRun("org-1", started.value.run.id);
+    expect(stored?.facts).toHaveProperty("__foreachCursor");
+  });
 });

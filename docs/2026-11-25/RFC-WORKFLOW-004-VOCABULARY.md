@@ -1,4 +1,4 @@
-﻿# RFC — WORKFLOW-004: the vocabulary surface (v1)
+# RFC — WORKFLOW-004: the vocabulary surface (v1)
 
 **Status:** **Implemented — P0 (grammar + manifest + publish gate) and all four v1.1 features (`transform`,
 `retry`/`catch`, `foreach`, sub-workflows).** Execution is RFC-WORKFLOW-002 / P1. The next phase is P3 (first
@@ -205,6 +205,16 @@ forms:
 - **A sub-workflow cannot park.** A parent that must wait on a child needs "resume the parent when the child finishes",
   which is a parent-link query on the child's terminal transition. The child link exists (`parent_run_id`,
   `parent_step_id`), so this is a follow-up on the same data model, not a redesign.
+
+**2026-12-05 — first gap closed (L4).** The per-item cursor exists: `runner.ts` parks the loop with
+`{ index, next, total, fingerprint, results, iterationFacts, collected }` in the run's `facts` (`__foreachCursor`), and a
+resume re-enters the loop at the same item and nested step after checking the list's length and canonical fingerprint
+(a rebuilt list fails rather than resuming into the wrong item), so an interrupted loop produces the same facts. `wait` is
+in the nestable tier; the **inline** driver still refuses it at publish, with the nested path. `await` inside a loop is
+still refused (a correlation key *and* per-item await identity on the run row; not a cursor). The parking sub-workflow
+remains open for the reason above and is recorded as `subworkflow-park`: park representation + parent-resume on the child's
+terminal transition + a lease-safe claim. Design and evidence:
+[L4-A4-FOREACH-WAIT](../2026-12-05/L4-A4-FOREACH-WAIT.md).
 
 `call`, `fork`, schedule/manual triggers, and `switch.expr` stay in `notYet` with their reasons.
 

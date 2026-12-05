@@ -74,7 +74,13 @@ export function createTemplatedEmailModule(deps: TemplatedEmailDeps) {
             preferences,
           })
         ) {
-          return { deliveryId: "", jobId: "", skipped: true };
+          return {
+            deliveryId: "",
+            jobId: "",
+            skipped: true,
+            reason: "preference",
+            channel: "email",
+          };
         }
       }
 

@@ -192,7 +192,13 @@ describe("delivery fan-out", () => {
 
     const result = await createDeliveryModule(deps).deliver(request({ channels: [] }));
 
-    expect(result).toEqual({ deliveryId: "", jobId: "", skipped: true });
+    // No channel was selected at all, so the answer says so (`no_channel`) rather than "skipped, reason unknown".
+    expect(result).toEqual({
+      deliveryId: "",
+      jobId: "",
+      skipped: true,
+      reason: "no_channel",
+    });
     expect(enqueueTemplatedEmail).not.toHaveBeenCalled();
     expect(insertInboxItem).not.toHaveBeenCalled();
     expect(enqueueSms).not.toHaveBeenCalled();

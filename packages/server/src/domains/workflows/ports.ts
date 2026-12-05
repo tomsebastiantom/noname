@@ -1,4 +1,5 @@
-import type { PermissionKey } from "@noname/auth";
+import type { PermissionName } from "@noname/auth";
+import type { CommsSkipReason } from "../notifications/skip-reasons";
 import type { WorkflowDocument, WorkflowDriver } from "./document";
 
 /** RFC-WORKFLOW-002 §2. `waiting` is the only state the scanner looks at. */
@@ -45,8 +46,14 @@ export interface WorkflowRunRow {
   awaitedEvent: AwaitedEvent | null;
   attempt: number;
   stepCount: number;
-  /** Permissions of the actor that started the run; empty when unknown (older runs), which fails export closed. */
-  actorPermissions: readonly PermissionKey[];
+  /**
+   * Every permission name the starting actor held — kernel **and** vertical (C2/SRV-DO-05).
+   *
+   * One list rather than two because the stored column is one jsonb array and the two vocabularies are disjoint by
+   * shape (a kernel key never contains a colon), so the export seam can split it exactly the way `reports/ports.ts`
+   * already documents. An empty list (an older run) fails export closed.
+   */
+  actorPermissions: readonly PermissionName[];
   /** Set when this run was started by a `workflow` step; used for the depth guard. */
   parentRunId: string | null;
   parentStepId: string | null;
@@ -105,8 +112,8 @@ export interface CreateRunInput {
   /** Set when a `workflow` step started this run. */
   parentRunId?: string | null;
   parentStepId?: string | null;
-  /** Permissions the starting actor held; a child run inherits its parent's. */
-  actorPermissions?: readonly PermissionKey[];
+  /** Permissions the starting actor held — kernel and vertical names alike (C2). A child run inherits its parent's. */
+  actorPermissions?: readonly PermissionName[];
 }
 
 export interface WorkflowRunStore {
@@ -176,6 +183,10 @@ export interface WorkflowRunStore {
  * missing port is a recorded failure (`port not configured`), never a silent skip.
  */
 export interface WorkflowRunnerPorts {
+  /**
+   * One send through the comms gate (COMMS-005 §3, §4). The gate's decision is a *value*: `skipped` plus the reason
+   * it refused, so the run can record why nothing was delivered instead of guessing.
+   */
   notify?: (
     orgId: string,
     input: {
@@ -184,12 +195,48 @@ export interface WorkflowRunnerPorts {
       userId?: string;
       variables?: Record<string, string>;
       locale?: string;
+      /** The comms channel to send on; the grammar's `inbox` is comms' `in_app` (the runner maps it). */
+      channel?: WorkflowNotifyChannel;
       idempotencyKey: string;
     },
-  ) => Promise<{ deliveryId?: string; skipped?: boolean; duplicate?: boolean }>;
+  ) => Promise<WorkflowNotifyResult>;
   /** Audience keys the user currently belongs to. */
   audienceMemberships?: (orgId: string, userId: string) => Promise<string[]>;
 }
+
+/**
+ * What a `send` step may learn from `notify()` — the comms answer narrowed to the two shapes a run records.
+ *
+ * The skip arm requires the reason: a workflow cannot hold "skipped, reason unknown", which is what the old
+ * `{ skipped?: boolean; reason?: string }` allowed by construction (COMMS-005 §5.3).
+ */
+export type WorkflowNotifyResult =
+  | {
+      skipped?: false;
+      scheduled?: false;
+      deliveryId?: string;
+      jobId?: string;
+      duplicate?: boolean;
+      buffered?: boolean;
+    }
+  | {
+      skipped?: false;
+      /** Deferred into `comms_scheduled`: **no delivery id exists until it leaves**, so nothing can be awaited on one. */
+      scheduled: true;
+      jobId?: string;
+      duplicate?: boolean;
+    }
+  | {
+      skipped: true;
+      /** The one shared vocabulary (`CommsSkipReason`): the gate's reason, a policy refusal or a transport fact. */
+      reason: CommsSkipReason;
+      channel?: string;
+      deliveryId?: string;
+      jobId?: string;
+    };
+
+/** The channel names **comms** uses (`contacts.ts`); the grammar's `inbox` is `in_app` here. */
+export type WorkflowNotifyChannel = "email" | "sms" | "push" | "in_app";
 
 /** What a `workflow` step asks the service for — the runner never touches the store for this. */
 export interface SubWorkflowRequest {
@@ -221,10 +268,12 @@ export interface ExportRequest {
   idempotencyKey: string;
   workflowRunId: string;
   /**
-   * The run actor's permissions (SRV-DO-05). The handler requires `WORKFLOW_EXPORT` from this list and the reports service additionally
-   * requires the dataset's own permission, so a workflow cannot export data its actor could not read.
+   * The run actor's permissions (SRV-DO-05): kernel **and** vertical names, as recorded at run start. The handler
+   * requires `WORKFLOW_EXPORT` from this list and the reports service additionally requires the dataset's own
+   * permission — including a vertical key such as `commerce:orders_view` — so a workflow cannot export data its actor
+   * could not read.
    */
-  actorPermissions: readonly PermissionKey[];
+  actorPermissions: readonly PermissionName[];
 }
 
 export interface ExportResult {
@@ -235,3 +284,26 @@ export interface ExportResult {
 }
 
 export type ExportHandler = (request: ExportRequest) => Promise<ExportResult>;
+
+/**
+ * The reports withdrawal seam (RFC-REPORTS-001 §8 rule 3), workflows' half of the call site.
+ *
+ * When the gate skips the `send` that was going to carry a download link, the run records the skip and the file must
+ * stop being downloadable; the reports domain owns *what* with `createExportExpiryHandler`, this domain owns *when*.
+ * It is injected like every other effect so the runner never imports reports.
+ */
+export interface ExportExpiryInput {
+  orgId: string;
+  workflowRunId: string;
+  /** Only the gate-skip reason exists here; `run-cancelled` belongs to the cancel path. */
+  reason: "send-skipped";
+  /** The one export the skipped send carried; omitted only when the run cannot name a single one. */
+  exportId?: string;
+}
+
+export interface ExportExpiryOutcome {
+  /** How many exports were withdrawn. `0` is the idempotent second call. */
+  expired: number;
+}
+
+export type ExportExpiryHandler = (request: ExportExpiryInput) => Promise<ExportExpiryOutcome>;

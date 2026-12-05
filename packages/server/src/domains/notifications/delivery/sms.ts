@@ -3,7 +3,7 @@ import { renderChannelText, truncateSms } from "../email-template";
 import type { SendEmailResult } from "../ports";
 import { shouldDeliverNotification } from "../preferences";
 import type { ChannelGate } from "./channel-gate";
-import type { DeliveryDeps, DeliveryPlan } from "./types";
+import { type DeliveryDeps, type DeliveryPlan, skippedResult } from "./types";
 
 /** SMS: one message, truncated at a word boundary; the body falls back to the email text. */
 export async function deliverSms(
@@ -30,7 +30,8 @@ export async function deliverSms(
     await gate.decide("sms", phone),
     contact?.phone ?? normalizePhone(phone),
   );
-  if (!channels.includes("sms") || !decision.ok) return null;
+  if (!channels.includes("sms")) return null;
+  if (!decision.ok) return skippedResult("sms", decision.reason);
   if (
     !shouldDeliverNotification({
       channel: "sms",
@@ -39,7 +40,7 @@ export async function deliverSms(
       preferences,
     })
   ) {
-    return null;
+    return skippedResult("sms", "preference");
   }
 
   const smsKey = input.idempotencyKey ? `${input.idempotencyKey}:sms` : undefined;

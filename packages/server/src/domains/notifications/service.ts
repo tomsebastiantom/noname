@@ -49,6 +49,8 @@ export interface NotificationsServiceDeps {
   listAudienceMembers?: (orgId: string, audienceKey: string, limit: number) => Promise<string[]>;
   /** RFC-COMMS-004 §3 — persistence for broadcasts too large to finish in one request. */
   broadcasts?: BroadcastStore;
+  /** The clock, injected for tests of quiet hours and delays; production omits it. */
+  now?: () => Date;
   enqueueBroadcast?: (id: string) => Promise<void>;
 }
 
@@ -77,6 +79,7 @@ export function createNotificationsService(deps: NotificationsServiceDeps): Noti
 
   const notify = createNotifyModule({
     storage,
+    ...(deps.now ? { now: deps.now } : {}),
     content: deps.content,
     ...(deps.tenantSettings ? { tenantSettings: deps.tenantSettings } : {}),
     ...(deps.contacts ? { contacts: deps.contacts } : {}),

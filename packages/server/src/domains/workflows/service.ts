@@ -1,7 +1,8 @@
-import type { PermissionKey } from "@noname/auth";
+import type { PermissionName } from "@noname/auth";
 import { ConflictError, NotFoundError, ValidationError } from "../../kernel/errors/domain-error";
 import { validateWorkflowDocument, type WorkflowDriver, type WorkflowIssue } from "./document";
 import type {
+  ExportExpiryHandler,
   ExportHandler,
   SubWorkflowRequest,
   SubWorkflowResult,
@@ -11,7 +12,7 @@ import type {
   WorkflowRunRow,
   WorkflowRunStore,
 } from "./ports";
-import { advance } from "./runner";
+import { advance, publicRunFacts } from "./runner";
 
 /**
  * WORKFLOW P1 — the service around `advance()`.
@@ -60,7 +61,7 @@ export interface WorkflowService {
      * The actor's permissions, recorded on the run so a later `export` step can be authorised (SRV-DO-05). Required: a run started
      * without them can never export, so forgetting one is a caller bug rather than a silent default.
      */
-    actorPermissions: readonly PermissionKey[],
+    actorPermissions: readonly PermissionName[],
   ): Promise<WorkflowOperation<WorkflowRunView>>;
   getRun(orgId: string, runId: string): Promise<WorkflowRunView | null>;
   resumeRun(orgId: string, runId: string): Promise<WorkflowOperation<WorkflowRunView>>;
@@ -93,6 +94,8 @@ export interface WorkflowServiceDeps {
   now?: () => Date;
   /** Injected by composition: the reports domain's export + link. Absent means the step refuses. */
   export?: ExportHandler;
+  /** Injected by composition: the reports withdrawal seam a gate skip calls (REPORTS-001 §8 rule 3). */
+  exportExpiry?: ExportExpiryHandler;
 }
 
 /** How long a claim is valid. Longer than a slow tick, short enough that a crashed worker is retried. */
@@ -179,7 +182,12 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
   const now = () => deps.now?.() ?? new Date();
 
   async function runView(orgId: string, run: WorkflowRunRow): Promise<WorkflowRunView> {
-    return { run, events: await deps.store.listEvents(orgId, run.id) };
+    return {
+      // The cursor and any future runner bookkeeping is not part of what the run *recorded*; `GET /runs/:id` shows facts,
+      // not the engine's state. The timeline already explains a park (`parked.foreach`).
+      run: { ...run, facts: publicRunFacts(run.facts) },
+      events: await deps.store.listEvents(orgId, run.id),
+    };
   }
 
   /**
@@ -278,6 +286,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       now,
       subWorkflow: runSubWorkflow,
       ...(deps.export ? { export: deps.export } : {}),
+      ...(deps.exportExpiry ? { exportExpiry: deps.exportExpiry } : {}),
       ...(resume ? { resume } : {}),
       ...(signal ? { signal } : {}),
     });

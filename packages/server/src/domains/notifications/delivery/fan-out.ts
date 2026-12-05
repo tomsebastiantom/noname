@@ -40,13 +40,23 @@ export function createDeliveryModule(deps: DeliveryDeps) {
 }
 
 /**
- * `notify()` has always answered with the last channel that sent, and with `skipped` when none did —
- * a message whose every channel was blocked or unset is a normal outcome, not an error.
+ * `notify()` has always answered with the last channel that sent, and with `skipped` when none did — a message whose
+ * every selected channel was blocked or unset is a normal outcome, not an error.
+ *
+ * When nothing was sent the answer carries the **first** refusal in channel order (email, in-app, SMS, push): that is
+ * the decision an operator reads, and the reason a workflow run records in its facts (COMMS-005 §5.3, §5.6).
  */
 function lastDelivered(results: ReadonlyArray<SendEmailResult | null>): SendEmailResult {
-  for (let index = results.length - 1; index >= 0; index -= 1) {
-    const result = results[index];
-    if (result) return result;
-  }
-  return { deliveryId: "", jobId: "", skipped: true };
+  const delivered = results.filter(
+    (result): result is SendEmailResult => result !== null && result.skipped !== true,
+  );
+  const last = delivered[delivered.length - 1];
+  if (last) return last;
+
+  const refused = results.filter(
+    (result): result is SendEmailResult => result !== null && result.skipped === true,
+  );
+  // Nothing selected at all is a configuration answer, not a silence: the caller asked `notify()` for a message whose
+  // trigger routes no channel and named none itself.
+  return refused[0] ?? { deliveryId: "", jobId: "", skipped: true, reason: "no_channel" };
 }
