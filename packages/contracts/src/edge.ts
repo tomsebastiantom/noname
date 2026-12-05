@@ -82,6 +82,161 @@ export type ExperiencePreview = z.infer<typeof experiencePreviewSchema>;
 export type EdgeSchemaResponse = z.infer<typeof edgeSchemaResponseSchema>;
 
 /**
+ * The signed **view context** (REVIEW-LINK-OPTIONS §11.1): what a page request is resolved *as*.
+ *
+ * It used to be three unrelated request inputs — `?locale=`, `?previewAudience=`, and a snapshot id passed
+ * at mint — so an internal link dropped every axis at once. The cookie is now the context: one signed
+ * envelope carries all of them, the edge reads it, and no URL parameter is required for the page to keep
+ * resolving the same way. `live` is a real value, not "no session": "show me the live page in French, as
+ * the VIP audience" is a question a reviewer asks.
+ */
+export const previewEnvironmentSchema = z.enum(["live", "preview"]);
+export type PreviewEnvironment = z.infer<typeof previewEnvironmentSchema>;
+
+/**
+ * `GET /api/preview/session` — the active view context, or `{ active: false }`.
+ *
+ * The inactive answer carries nothing else on purpose: a stale cookie must not be able to describe a
+ * context the server would not honour.
+ */
+export const previewSessionStateSchema = z.object({
+  active: z.boolean(),
+  orgId: z.string().optional(),
+  environment: previewEnvironmentSchema.optional(),
+  snapshotId: z.string().nullable().optional(),
+  audienceKey: z.string().nullable().optional(),
+  locale: z.string().nullable().optional(),
+  /** The review share this context was derived from (a reviewer's link), or null for an editor preview. */
+  shareId: z.string().nullable().optional(),
+  expiresAt: z.string().optional(),
+});
+export type PreviewSessionState = z.infer<typeof previewSessionStateSchema>;
+
+/**
+ * The body that mints a view context. Every axis is optional and omitted means "unchanged/empty", so the
+ * toolbar can send the whole desired context in one request after any single selector moves.
+ */
+export const previewSessionInputSchema = z.object({
+  environment: previewEnvironmentSchema.optional(),
+  snapshotId: z.string().nullable().optional(),
+  audienceKey: z.string().nullable().optional(),
+  locale: z.string().nullable().optional(),
+});
+
+/** `POST /api/preview/sessions` — minted and activated in one request. */
+export const previewSessionMintedSchema = z.object({
+  active: z.literal(true),
+  expiresAt: z.string(),
+});
+
+/** `POST /api/preview/exit` — the cookie is gone; nothing else is claimed. */
+export const previewSessionExitSchema = z.object({ active: z.literal(false) });
+
+/**
+ * A review share (PREVIEW-IMPLEMENTATION-PLAN P3): a link a reviewer can open without the editor's session.
+ *
+ * `state` is **derived server-side** from the stored record every time it is read (`revoked` and `expired`
+ * outrank the stored decision), because a stored "approved" that outlives its link is exactly the lie this
+ * feature exists to prevent.
+ */
+export const reviewShareStateSchema = z.enum([
+  "pending",
+  "approved",
+  "changes_requested",
+  "revoked",
+  "expired",
+]);
+export type ReviewShareState = z.infer<typeof reviewShareStateSchema>;
+
+export const reviewShareDecisionSchema = z.enum(["approved", "changes_requested"]);
+export type ReviewShareDecision = z.infer<typeof reviewShareDecisionSchema>;
+
+export const reviewShareCreateInputSchema = z.object({
+  /** The changeset the approval binds to. Required: an approval with nothing to bind to is not an approval. */
+  snapshotId: z.string().min(1),
+  audienceKey: z.string().nullable().optional(),
+  locale: z.string().nullable().optional(),
+  /** Storefront path the reviewer opens, e.g. `/`. Never a full URL: the link stays same-origin. */
+  path: z.string().optional(),
+  expiresInDays: z.number().int().min(1).max(90).optional(),
+});
+
+export const reviewShareCreatedSchema = z.object({
+  shareId: z.string(),
+  /**
+   * Server-relative path of the review link. The editor prefixes the origin: the server behind a proxy
+   * cannot know the public host, and a link built from `Host` is a link an attacker can re-point.
+   */
+  path: z.string(),
+  expiresAt: z.string(),
+});
+export type ReviewShareCreated = z.infer<typeof reviewShareCreatedSchema>;
+
+export const reviewShareStatusSchema = z.object({
+  shareId: z.string(),
+  state: reviewShareStateSchema,
+  /** The snapshot changed after the approval: the approval no longer describes what is published to preview. */
+  stale: z.boolean(),
+  expiresAt: z.string(),
+  snapshotId: z.string().nullable(),
+  audienceKey: z.string().nullable(),
+  locale: z.string().nullable(),
+  decision: reviewShareDecisionSchema.nullable(),
+  decidedAt: z.string().nullable(),
+});
+export type ReviewShareStatus = z.infer<typeof reviewShareStatusSchema>;
+
+/** The body of both the JSON approval call and the review page's HTML form. */
+export const reviewShareApprovalInputSchema = z.object({ decision: reviewShareDecisionSchema });
+
+/**
+ * The preview routes as descriptors (CON-03), and the concrete paths the client is allowed to spell.
+ *
+ * `entry` is deliberately not in the table: it answers HTML (a browser navigation), not JSON, and the
+ * reviewer's link is the one URL in this family that must never be fetched by the app.
+ */
+export const previewRouteTable = {
+  session: { method: "GET", path: "/api/preview/session", response: previewSessionStateSchema },
+  sessions: { method: "POST", path: "/api/preview/sessions", response: previewSessionMintedSchema },
+  exit: { method: "POST", path: "/api/preview/exit", response: previewSessionExitSchema },
+  createShare: {
+    method: "POST",
+    path: "/api/preview/shares",
+    response: reviewShareCreatedSchema,
+  },
+  shareStatus: {
+    method: "GET",
+    path: "/api/preview/share/:token/status",
+    response: reviewShareStatusSchema,
+  },
+  shareApproval: {
+    method: "POST",
+    path: "/api/preview/share/:token/approval",
+    response: reviewShareStatusSchema,
+  },
+  shareRevoke: {
+    method: "POST",
+    path: "/api/preview/share/:token/revoke",
+    response: reviewShareStatusSchema,
+  },
+} as const satisfies Record<
+  string,
+  { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; response: z.ZodTypeAny }
+>;
+
+export const previewRoutes = {
+  session: previewRouteTable.session.path,
+  sessions: previewRouteTable.sessions.path,
+  exit: previewRouteTable.exit.path,
+  createShare: previewRouteTable.createShare.path,
+  shareStatus: (token: string) => `/api/preview/share/${encodeURIComponent(token)}/status`,
+  shareApproval: (token: string) => `/api/preview/share/${encodeURIComponent(token)}/approval`,
+  shareRevoke: (token: string) => `/api/preview/share/${encodeURIComponent(token)}/revoke`,
+  /** The reviewer's browser link. Same-origin path; the editor prefixes its own origin. */
+  shareEntry: (token: string) => `/api/preview/share/${encodeURIComponent(token)}`,
+} as const;
+
+/**
  * The same envelope with unknown keys **rejected** (CON-06).
  *
  * Test-only on purpose: the finding's "do not" is explicit — a strict production schema parses real client responses, so

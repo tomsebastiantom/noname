@@ -45,4 +45,17 @@ describe("edge public routes", () => {
       expect(isPublicRoute("POST", `/api/notifications/webhooks/${provider}`)).toBe(true);
     }
   });
+
+  it("allows a review link, its status and its approval without JWT", () => {
+    expect(isPublicRoute("GET", "/api/preview/share/tok.abc")).toBe(true);
+    expect(isPublicRoute("GET", "/api/preview/share/tok.abc/status")).toBe(true);
+    expect(isPublicRoute("POST", "/api/preview/share/tok.abc/approval")).toBe(true);
+    expect(isPublicRoute("GET", "/api/preview/session")).toBe(true);
+  });
+
+  it("still requires JWT to mint a preview session, create a share or revoke one", () => {
+    expect(isPublicRoute("POST", "/api/preview/sessions")).toBe(false);
+    expect(isPublicRoute("POST", "/api/preview/shares")).toBe(false);
+    expect(isPublicRoute("POST", "/api/preview/share/tok.abc/revoke")).toBe(false);
+  });
 });

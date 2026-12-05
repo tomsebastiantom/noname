@@ -335,6 +335,58 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     forwardSessionId: false,
   },
 
+  // --- preview review links: the reviewer has no account by design --------------------------------
+  //
+  // A review link is handed to a client who will not accept an account, so these three are public and
+  // carry their own credential: the signed share token in the URL, verified at the origin against the
+  // row. `orgFrom: "host"` because the link is opened on the tenant's host — the token names the org and
+  // the origin checks they agree with the request's tenant.
+  //
+  // Deliberately **not** here: `POST /api/preview/sessions` and `POST /api/preview/shares` (an editor
+  // must present a JWT — the origin authorizes draft write), and `POST /api/preview/share/:token/revoke`
+  // (editor-only, same reason). Leaving them undeclared means the JWT gate applies, which is the intent.
+  {
+    method: GET,
+    pattern: /^\/api\/preview\/session$/,
+    public: true,
+    // A presented editor token must still validate; an anonymous caller gets `{active:false}`.
+    optionalAuth: true,
+    orgFrom: "host",
+    stripOrg: "none",
+    resolveSlug: false,
+    forwardSessionId: false,
+  },
+  {
+    method: GET,
+    pattern: /^\/api\/preview\/share\/(?<token>[^/]+)$/,
+    public: true,
+    optionalAuth: false,
+    orgFrom: "host",
+    stripOrg: "none",
+    resolveSlug: false,
+    forwardSessionId: false,
+  },
+  {
+    method: GET,
+    pattern: /^\/api\/preview\/share\/(?<token>[^/]+)\/status$/,
+    public: true,
+    optionalAuth: false,
+    orgFrom: "host",
+    stripOrg: "none",
+    resolveSlug: false,
+    forwardSessionId: false,
+  },
+  {
+    method: POST,
+    pattern: /^\/api\/preview\/share\/(?<token>[^/]+)\/approval$/,
+    public: true,
+    optionalAuth: false,
+    orgFrom: "host",
+    stripOrg: "none",
+    resolveSlug: false,
+    forwardSessionId: false,
+  },
+
   // --- operational endpoints --------------------------------------------------------------------
   {
     method: GET,

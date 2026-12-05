@@ -5,30 +5,54 @@ const { requireActorMock } = vi.hoisted(() => ({ requireActorMock: vi.fn() }));
 
 vi.mock("../../../kernel/auth/http/guards", () => ({ requireHumanPermission: requireActorMock }));
 
-import { signPreviewSession } from "../token";
-import { createPreviewRoutes, readPreviewSession } from "./routes";
+import { REVIEW_SHARE_DOCUMENT_TYPE } from "../shares";
+import { createMemoryDocumentStore, previewDocumentRow, snapshotRow } from "../test-helpers";
+import { signPreviewSession, verifyPreviewSession } from "../token";
+import { createPreviewRoutes, type PreviewRouteDeps } from "./routes";
 
-function api() {
+const SNAPSHOT = "7f9ecf82-e3be-4fca-a3e7-4ccae491a530";
+
+function api(deps: PreviewRouteDeps = {}) {
   const app = new Hono();
   app.use("*", async (c, next) => {
     c.set("orgId", "org-1");
+    c.set("userId", "editor-1");
     await next();
   });
-  app.route("/api/preview", createPreviewRoutes());
+  app.route("/api/preview", createPreviewRoutes(deps));
   return app;
+}
+
+function allowActor() {
+  requireActorMock.mockResolvedValue({ type: "human", userId: "editor-1" });
+}
+
+function denyActor() {
+  requireActorMock.mockResolvedValue(new Response("Forbidden", { status: 403 }));
+}
+
+function shareStore() {
+  const store = createMemoryDocumentStore();
+  store.rows.push(previewDocumentRow());
+  store.snapshots.push(snapshotRow());
+  return store;
+}
+
+function shareRow(store: ReturnType<typeof createMemoryDocumentStore>) {
+  return store.rows.find((row) => row.type === REVIEW_SHARE_DOCUMENT_TYPE);
 }
 
 describe("preview session routes", () => {
   beforeEach(() => {
     requireActorMock.mockReset();
-    requireActorMock.mockResolvedValue({ type: "human", userId: "editor-1" });
+    allowActor();
   });
 
   it("mints and activates in one request: the response sets the HttpOnly cookie", async () => {
     const response = await api().request("/api/preview/sessions", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ snapshotId: "snap-1" }),
+      body: JSON.stringify({ snapshotId: SNAPSHOT }),
     });
 
     expect(response.status).toBe(201);
@@ -44,8 +68,66 @@ describe("preview session routes", () => {
     expect(requireActorMock).toHaveBeenCalledWith(expect.anything(), "content:draft_write");
   });
 
+  it("puts the whole view context in the cookie (D1)", async () => {
+    // Fails on 675702f1: the mint body accepted `snapshotId` only, so locale/audience/environment had no
+    // way to reach the signed session and stayed URL parameters.
+    const response = await api().request("/api/preview/sessions", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        environment: "preview",
+        snapshotId: SNAPSHOT,
+        audienceKey: "vip",
+        locale: "fr-fr",
+      }),
+    });
+    expect(response.status).toBe(201);
+    const cookie = response.headers.get("set-cookie") ?? "";
+    const token = /nn_preview=([^;]+)/.exec(cookie)?.[1] ?? "";
+    const { verifyPreviewSession } = await import("../token");
+    expect(verifyPreviewSession(token)).toMatchObject({
+      orgId: "org-1",
+      environment: "preview",
+      snapshotId: SNAPSHOT,
+      audienceKey: "vip",
+      // Canonicalized once, at the boundary.
+      locale: "fr-FR",
+      shareId: null,
+    });
+  });
+
+  it("refuses the audience axis without tenant:manage, server-side", async () => {
+    requireActorMock
+      .mockResolvedValueOnce({ type: "human", userId: "editor-1" })
+      .mockResolvedValueOnce(new Response("Forbidden", { status: 403 }));
+    const response = await api().request("/api/preview/sessions", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ audienceKey: "vip" }),
+    });
+    expect(response.status).toBe(403);
+    expect(response.headers.get("set-cookie")).toBeNull();
+    expect(requireActorMock).toHaveBeenLastCalledWith(expect.anything(), "tenant:manage");
+  });
+
+  it("rejects an invalid locale or snapshot instead of signing a context that cannot resolve", async () => {
+    const badLocale = await api().request("/api/preview/sessions", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ locale: "not a locale" }),
+    });
+    expect(badLocale.status).toBe(400);
+
+    const badSnapshot = await api().request("/api/preview/sessions", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ snapshotId: "snap-1" }),
+    });
+    expect(badSnapshot.status).toBe(400);
+  });
+
   it("propagates a denied mint without setting a cookie", async () => {
-    requireActorMock.mockResolvedValue(new Response("Forbidden", { status: 403 }));
+    denyActor();
     const response = await api().request("/api/preview/sessions", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -57,13 +139,12 @@ describe("preview session routes", () => {
 
   it("hardens the cookie in production: __Host- name, Secure, still no Domain", async () => {
     vi.stubEnv("NODE_ENV", "production");
-    // Production refuses to sign with the development literal, so the mint needs a real secret.
     vi.stubEnv("PREVIEW_SESSION_SECRET", "test-preview-session-secret");
     try {
       const response = await api().request("/api/preview/sessions", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ snapshotId: "snap-1" }),
+        body: JSON.stringify({ snapshotId: SNAPSHOT }),
       });
       const cookie = response.headers.get("set-cookie") ?? "";
       expect(cookie).toContain("__Host-nn_preview=");
@@ -75,8 +156,6 @@ describe("preview session routes", () => {
   });
 
   it("clears the cookie on exit without requiring a session", async () => {
-    // Public on purpose: the storefront toolbar has no bearer header, and clearing a preview cookie
-    // grants nothing and exposes nothing.
     const response = await api().request("/api/preview/exit", { method: "POST" });
     expect(response.status).toBe(200);
     expect(response.headers.get("set-cookie") ?? "").toContain("nn_preview=;");
@@ -89,32 +168,273 @@ describe("preview session routes", () => {
     expect(response.status).toBe(404);
   });
 
-  it("reports the active session and reads it from the cookie", async () => {
-    const { token } = signPreviewSession({ orgId: "org-1", snapshotId: null });
+  it("reports the active view context and reads it from the cookie", async () => {
+    const { token } = signPreviewSession({
+      orgId: "org-1",
+      environment: "live",
+      snapshotId: null,
+      audienceKey: "vip",
+      locale: "de-DE",
+    });
     const response = await api().request("/api/preview/session", {
       headers: { cookie: `nn_preview=${token}` },
     });
 
     expect(response.status).toBe(200);
     const body = (await response.json()) as {
-      data: { active: boolean; orgId?: string; snapshotId?: string | null };
+      data: {
+        active: boolean;
+        orgId?: string;
+        environment?: string;
+        snapshotId?: string | null;
+        audienceKey?: string | null;
+        locale?: string | null;
+      };
     };
-    expect(body.data).toMatchObject({ active: true, orgId: "org-1", snapshotId: null });
+    expect(body.data).toMatchObject({
+      active: true,
+      orgId: "org-1",
+      environment: "live",
+      snapshotId: null,
+      audienceKey: "vip",
+      locale: "de-DE",
+    });
 
     const anonymous = await api().request("/api/preview/session");
     expect(((await anonymous.json()) as { data: { active: boolean } }).data.active).toBe(false);
   });
 
-  it("exposes a cookie reader the edge route can trust", async () => {
-    const { token } = signPreviewSession({ orgId: "org-2", snapshotId: "snap-9" });
+  it("does not describe a session minted for another org (tenant switch)", async () => {
+    const { token } = signPreviewSession({ orgId: "org-2", audienceKey: "vip" });
     const app = new Hono();
-    let seen: unknown = null;
-    app.get("/probe", (c) => {
-      seen = readPreviewSession(c);
-      return c.text("ok");
+    app.use("*", async (c, next) => {
+      c.set("orgId", "org-1");
+      await next();
     });
+    app.route("/api/preview", createPreviewRoutes());
+    const response = await app.request("/api/preview/session", {
+      headers: { cookie: `nn_preview=${token}` },
+    });
+    expect(((await response.json()) as { data: { active: boolean } }).data.active).toBe(false);
+  });
+});
 
-    await app.request("/probe", { headers: { cookie: `nn_preview=${token}` } });
-    expect(seen).toMatchObject({ orgId: "org-2", snapshotId: "snap-9" });
+describe("review share routes (D2)", () => {
+  beforeEach(() => {
+    requireActorMock.mockReset();
+    allowActor();
+  });
+
+  async function createShare(app: Hono, body: Record<string, unknown> = {}) {
+    return app.request("/api/preview/shares", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ snapshotId: SNAPSHOT, audienceKey: "vip", locale: "fr", ...body }),
+    });
+  }
+
+  it("answers 503 with a reason on every share route when no store is mounted", async () => {
+    // Not just create: the entry, status and approval routes would otherwise 404 through the router and look
+    // like a missing link instead of a missing wiring.
+    const app = api();
+    expect((await createShare(app)).status).toBe(503);
+    expect((await app.request("/api/preview/share/tok.abc")).status).toBe(503);
+    expect((await app.request("/api/preview/share/tok.abc/status")).status).toBe(503);
+    expect(
+      (
+        await app.request("/api/preview/share/tok.abc/approval", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ decision: "approved" }),
+        })
+      ).status,
+    ).toBe(503);
+    const body = (await createShare(app).then((response) => response.json())) as {
+      error: string;
+    };
+    expect(body.error).toMatch(/share store/);
+  });
+
+  it("creates a link the reviewer can open without a session", async () => {
+    const app = api({ shareStore: shareStore() });
+    const created = await createShare(app);
+    expect(created.status).toBe(201);
+    const body = (await created.json()) as {
+      data: { shareId: string; path: string; expiresAt: string };
+    };
+    expect(body.data.path).toMatch(/^\/api\/preview\/share\/[^/]+$/);
+    expect(Date.parse(body.data.expiresAt)).toBeGreaterThan(Date.now());
+
+    // The reviewer is anonymous: no cookie, no bearer, no session. The token is the credential.
+    requireActorMock.mockClear();
+    const page = await app.request(body.data.path);
+    expect(page.status).toBe(200);
+    expect(page.headers.get("set-cookie") ?? "").toContain("nn_preview=");
+    expect(page.headers.get("cache-control")).toBe("no-store");
+    expect(page.headers.get("location")).toBeNull();
+    expect(requireActorMock).not.toHaveBeenCalled();
+    const html = await page.text();
+    expect(html).toContain("Approve this version");
+    expect(html).toContain("Request changes");
+    expect(html).toContain("Open the page");
+    expect(html).not.toContain("/login");
+  });
+
+  it("clamps the reviewer's cookie to minutes and marks it as share-derived", async () => {
+    // Revocation cannot be re-checked per request without a store lookup on the render path, so the
+    // reviewer's credential is short-lived instead of an hour — and it says which share it came from.
+    const app = api({ shareStore: shareStore() });
+    const body = (await (await createShare(app)).json()) as { data: { path: string } };
+    const page = await app.request(body.data.path);
+    const cookie = page.headers.get("set-cookie") ?? "";
+    const maxAge = Number(/Max-Age=(\d+)/i.exec(cookie)?.[1] ?? "0");
+    expect(maxAge).toBeGreaterThan(0);
+    expect(maxAge).toBeLessThanOrEqual(600);
+    const token = /nn_preview=([^;]+)/.exec(cookie)?.[1] ?? "";
+    const session = verifyPreviewSession(token);
+    expect(session?.shareId).toBeTruthy();
+    expect(session?.audienceKey).toBe("vip");
+    // Ten minutes, not the hour an editor's preview gets.
+    expect((session?.exp ?? 0) - Date.now()).toBeLessThanOrEqual(10 * 60 * 1000);
+  });
+
+  it("refuses a changeset that does not exist, and one that is no longer open", async () => {
+    const store = shareStore();
+    const app = api({ shareStore: store });
+    const unknown = await createShare(app, {
+      snapshotId: "11111111-1111-4111-8111-111111111111",
+    });
+    expect(unknown.status).toBe(404);
+
+    store.snapshots[0] = snapshotRow({ state: "promoted" });
+    const promoted = await createShare(app);
+    expect(promoted.status).toBe(409);
+    expect(store.rows.filter((row) => row.type === REVIEW_SHARE_DOCUMENT_TYPE)).toHaveLength(0);
+  });
+
+  it("records an approval from the anonymous review page and redirects back", async () => {
+    const store = shareStore();
+    const app = api({ shareStore: store });
+    const body = (await (await createShare(app)).json()) as { data: { path: string } };
+
+    const response = await app.request(`${body.data.path}/approval`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: "decision=approved",
+    });
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe(body.data.path);
+    expect(shareRow(store)?.data).toMatchObject({ decision: "approved" });
+
+    const page = await app.request(body.data.path);
+    expect(await page.text()).toContain("Approved");
+  });
+
+  it("accepts a JSON approval and answers with the derived state", async () => {
+    const app = api({ shareStore: shareStore() });
+    const body = (await (await createShare(app)).json()) as { data: { path: string } };
+    const response = await app.request(`${body.data.path}/approval`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ decision: "changes_requested" }),
+    });
+    expect(response.status).toBe(200);
+    const status = (await response.json()) as { data: { state: string; stale: boolean } };
+    expect(status.data).toMatchObject({ state: "changes_requested", stale: false });
+  });
+
+  it("revokes a link through the authenticated route, and the link 404s afterwards", async () => {
+    const store = shareStore();
+    const app = api({ shareStore: store });
+    const body = (await (await createShare(app)).json()) as { data: { path: string } };
+
+    const revoked = await app.request(`${body.data.path}/revoke`, { method: "POST" });
+    expect(revoked.status).toBe(200);
+    const status = (await revoked.json()) as { data: { state: string } };
+    expect(status.data.state).toBe("revoked");
+    expect(shareRow(store)?.data.revokedAt).toBeTruthy();
+
+    expect((await app.request(body.data.path)).status).toBe(404);
+    expect((await app.request(`${body.data.path}/status`)).status).toBe(404);
+    expect(requireActorMock).toHaveBeenCalledWith(expect.anything(), "content:draft_write");
+  });
+
+  it("does not let one tenant revoke another tenant's link", async () => {
+    const store = shareStore();
+    const app = api({ shareStore: store });
+    const body = (await (await createShare(app)).json()) as { data: { path: string } };
+
+    const otherTenant = new Hono();
+    otherTenant.use("*", async (c, next) => {
+      c.set("orgId", "org-2");
+      c.set("userId", "editor-2");
+      await next();
+    });
+    otherTenant.route("/api/preview", createPreviewRoutes({ shareStore: store }));
+    expect((await otherTenant.request(`${body.data.path}/revoke`, { method: "POST" })).status).toBe(
+      404,
+    );
+  });
+
+  it("404s a revoked link with no-store and without setting a cookie", async () => {
+    const store = shareStore();
+    const app = api({ shareStore: store });
+    const body = (await (await createShare(app)).json()) as { data: { path: string } };
+    const row = shareRow(store);
+    if (!row) throw new Error("share row missing");
+    row.data = { ...row.data, revokedAt: "2026-12-05T12:05:00.000Z" };
+    const revoked = await app.request(body.data.path);
+    expect(revoked.status).toBe(404);
+    expect(revoked.headers.get("cache-control")).toBe("no-store");
+    // A dead link must not hand out a session on its way to the error page.
+    expect(revoked.headers.get("set-cookie")).toBeNull();
+    expect(await revoked.text()).toContain("no longer available");
+  });
+
+  it("410s an expired link", async () => {
+    const store = shareStore();
+    const created = api({ shareStore: store, now: () => Date.parse("2026-12-05T12:00:00Z") });
+    const body = (await (
+      await created.request("/api/preview/shares", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ snapshotId: SNAPSHOT, expiresInDays: 1 }),
+      })
+    ).json()) as { data: { path: string } };
+    const daysLater = api({ shareStore: store, now: () => Date.parse("2026-12-07T12:00:00Z") });
+    const expired = await daysLater.request(body.data.path);
+    expect(expired.status).toBe(410);
+    expect(expired.headers.get("cache-control")).toBe("no-store");
+    expect(await expired.text()).toContain("expired");
+  });
+
+  it("rejects a share without a snapshot: an approval must bind to a changeset", async () => {
+    const app = api({ shareStore: shareStore() });
+    const response = await app.request("/api/preview/shares", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    expect(response.status).toBe(400);
+  });
+
+  it("reports the state on the status route and hides a bad token behind 404", async () => {
+    const app = api({ shareStore: shareStore() });
+    const body = (await (await createShare(app)).json()) as { data: { path: string } };
+    const status = await app.request(`${body.data.path}/status`);
+    expect(status.status).toBe(200);
+    expect(((await status.json()) as { data: { state: string } }).data.state).toBe("pending");
+
+    const missing = await app.request("/api/preview/share/not-a-token/status");
+    expect(missing.status).toBe(404);
+  });
+
+  it("requires an editor to create or revoke a link but never a session to review one", async () => {
+    const app = api({ shareStore: shareStore() });
+    denyActor();
+    expect((await createShare(app)).status).toBe(403);
+    expect(
+      (await app.request("/api/preview/share/tok.abc/revoke", { method: "POST" })).status,
+    ).toBe(403);
   });
 });
