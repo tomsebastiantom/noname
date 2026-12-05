@@ -56,7 +56,10 @@
   longer mislabelled; conditions keep raw value+type (`{gte,lte}`, `"123"`, comma members); one implementation
   (`switchCases`, `audienceCondition`, `targetOptionsFor`), dead helpers deleted; P2 folds include schema-derived
   operators, manifest retry bounds, statuses from the contract, paging, the `userId` requirement and nested previews.
-  **Review-widened:** `document.ts`/`capabilities.ts` now publish `allowsNext`. **Final verification running.**
+  **Review-widened:** `document.ts`/`capabilities.ts` now publish `allowsNext`. **Verification: one P1 left** — a
+  retry-park still renders "fact recorded" (the `{retries}` fact wins over the parked outcome) and the table prints
+  `{retries:n}`; no test covered retry/foreach park, `timed_out` or `event_received`. **Round 3 in flight** (plus
+  second-default, nested resolve `userId`, `END_TARGET` and caught-failure P2s).
 - **L9 round 2** (`aec558eb`, 517 scoped): order is now assertReady → fresh read → write → audit → purge →
   directory; a directory/purge failure records `tenant.slug.change_incomplete` and 503s after the purge/audit; the
   retry re-purges both slugs from the incomplete row; the settings contract's `slug` is optional and only
