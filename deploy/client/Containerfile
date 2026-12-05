@@ -25,6 +25,7 @@ COPY packages/client/package.json packages/client/
 COPY packages/browser-sdk/package.json packages/browser-sdk/
 COPY packages/shared/package.json packages/shared/
 COPY packages/auth/package.json packages/auth/
+COPY packages/collab/package.json packages/collab/
 RUN pnpm install --frozen-lockfile || pnpm install
 
 COPY . .
