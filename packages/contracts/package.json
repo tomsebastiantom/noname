@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./ai": "./src/ai.ts",
     "./edge": "./src/edge.ts",
     "./mcp": "./src/mcp.ts",
     "./workflows": "./src/workflows.ts"

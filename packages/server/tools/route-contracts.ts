@@ -191,6 +191,10 @@ export const CONTRACTED_DOMAINS = [
   // the edge contract. The reviewer's HTML pages are not JSON responders (`c.html`), so they are outside
   // this census by construction.
   "packages/server/src/domains/preview/http",
+  // AI generation (L14, 2026-12-05): the one `generate-form` responder validates its payload against
+  // `aiGenerationRouteTable.generateForm.response`, so the newly mounted surface joins the ratchet
+  // rather than being a domain a later route can regress unnoticed.
+  "packages/server/src/domains/ai-generation/http",
 ] as const;
 
 /** A JSON responder that bypasses the envelope helpers: `c.json({...})` where the argument is not an error body. */

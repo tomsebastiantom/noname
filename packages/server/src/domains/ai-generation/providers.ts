@@ -1,6 +1,16 @@
 import { envOpenAiApiKey, openAiCompatibleBaseUrl, openAiCompatibleModelId } from "./llm-env";
 
 import type { LLMProvider } from "./ports";
+import { AI_GENERATION_TARGET_REGISTRY, type AIGenerationTarget } from "./targets";
+
+/**
+ * The provider's system prompt is `req.systemPrompt` when the call supplies one (the `form` target
+ * does: its instructions depend on the tenant's field allowlist, locales and vertical), and the
+ * target registry's entry otherwise. One lookup, no per-target branch in a provider.
+ */
+function systemPromptFor(req: { systemPrompt?: string; targetType: AIGenerationTarget }): string {
+  return req.systemPrompt ?? AI_GENERATION_TARGET_REGISTRY[req.targetType].systemPrompt;
+}
 
 export function createLLMProvider(): LLMProvider {
   const openaiKey = envOpenAiApiKey();
@@ -35,7 +45,7 @@ function createOpenAIProvider(apiKey: string): LLMProvider {
         body: JSON.stringify({
           model,
           messages: [
-            { role: "system", content: buildSystemPrompt(req.targetType) },
+            { role: "system", content: systemPromptFor(req) },
             { role: "user", content: req.prompt },
           ],
           max_tokens: req.maxTokens ?? 2000,
@@ -68,7 +78,7 @@ function createAnthropicProvider(apiKey: string): LLMProvider {
         body: JSON.stringify({
           model: "claude-sonnet-4-20250514",
           max_tokens: req.maxTokens ?? 2000,
-          system: buildSystemPrompt(req.targetType),
+          system: systemPromptFor(req),
           messages: [{ role: "user", content: `${req.prompt}\n\nRespond with valid JSON only.` }],
         }),
       });
@@ -89,7 +99,7 @@ function createMockProvider(): LLMProvider {
   return {
     async generate(req) {
       return {
-        response: mockResponse(req.targetType, req.prompt),
+        response: AI_GENERATION_TARGET_REGISTRY[req.targetType].devResponse(req.prompt),
         model: "mock",
         tokens: 0,
       };
@@ -97,55 +107,7 @@ function createMockProvider(): LLMProvider {
   };
 }
 
-function buildSystemPrompt(targetType: string): string {
-  const base = "You are a JSON generator for a platform called noname. ";
-
-  switch (targetType) {
-    case "layout":
-      return `${base}Generate json-render layout specs. The response must be valid JSON with a root element and children. Use these component types: container, heading, text, image, button, grid, card. Each element has: type (string), props (object), children (array, optional).`;
-    case "content":
-      return `${base}Generate content entries as JSON objects. Fields depend on content type. Common fields: title (string), body (string), slug (string), image (string), tags (string array).`;
-    case "machine":
-      return `${base}Generate XState machine definitions as JSON. Required fields: id (string), initial (string), states (object). Each state has: on (object mapping event names to { target: stateName }). Use states like: idle, active, pending, completed, failed, cancelled.`;
-    default:
-      return `${base}Respond with valid JSON only.`;
-  }
-}
-
 function extractJson(text: string): string {
   const match = text.match(/\{[\s\S]*\}/);
   return match ? match[0] : "{}";
-}
-
-function mockResponse(targetType: string, prompt: string): unknown {
-  switch (targetType) {
-    case "layout":
-      return {
-        type: "container",
-        props: { style: "flex flex-col gap-4 p-4" },
-        children: [
-          { type: "heading", props: { text: "Generated Layout", level: 1 } },
-          { type: "text", props: { content: prompt.slice(0, 100) } },
-        ],
-      };
-    case "content":
-      return {
-        title: "Generated Content",
-        body: prompt.slice(0, 200),
-        slug: prompt.toLowerCase().replace(/\s+/g, "-").slice(0, 50),
-      };
-    case "machine":
-      return {
-        id: crypto.randomUUID(),
-        name: prompt.split(" ").slice(0, 3).join("_"),
-        initial: "idle",
-        states: {
-          idle: { on: { start: { target: "active" } } },
-          active: { on: { complete: { target: "done" } } },
-          done: { type: "final" },
-        },
-      };
-    default:
-      return { message: prompt.slice(0, 100) };
-  }
 }
