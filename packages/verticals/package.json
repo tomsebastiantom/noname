@@ -6,9 +6,9 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./manifests": "./src/manifests.ts",
     "./commerce": "./src/commerce/index.ts",
     "./commerce/evidence": "./src/commerce/evidence.ts",
-    "./commerce/manifest": "./src/commerce/manifest.ts",
     "./commerce/machines": "./src/commerce/machines/index.ts",
     "./commerce/machine-contract": "./src/commerce/machine-contract.ts"
   },

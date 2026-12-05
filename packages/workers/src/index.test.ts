@@ -1,3 +1,4 @@
+import { isVerticalRole } from "@noname/auth";
 import { beforeAll, describe, expect, it } from "vitest";
 import app from "./app";
 import type { Env } from "./types";
@@ -52,5 +53,23 @@ describe("GET /.well-known/jwks.json", () => {
     } as unknown as Env);
 
     expect(response.status).toBe(404);
+  });
+});
+
+/**
+ * D-001c — the wiring, not just the function.
+ *
+ * Every other test calls `registerEdgeVerticalManifests()` itself, so deleting the call from `app.ts` left
+ * them green while the deployed edge silently stopped asserting vertical role keys (a missing
+ * registration is a silent drop, not an error). This file imports the wrangler entry's module for its own
+ * tests and **never calls the register function**: the only way `commerce:operator` is a known role here
+ * is the module-load call in `app.ts`.
+ */
+describe("edge vertical declarations at module load", () => {
+  it("knows the declared vertical roles without a test registering them", () => {
+    expect(isVerticalRole("commerce:operator")).toBe(true);
+    expect(isVerticalRole("commerce:viewer")).toBe(true);
+    // Undeclared keys stay unassertable.
+    expect(isVerticalRole("commerce:ghost")).toBe(false);
   });
 });

@@ -119,4 +119,40 @@ describe("identity facts for the assertion", () => {
       verticalRoles: [],
     });
   });
+
+  /**
+   * D-001c review: the edge dropped `allowProjectIdFallback` on purpose.
+   *
+   * That flag scans every project-role claim in the token, so a role granted in an unrelated project would
+   * read as this project's — and once vertical keys cross the boundary, that foreign grant would become
+   * assertable to the origin. A Worker has no `NODE_ENV=production` fence to gate it on, so it must not
+   * exist here at all. The old env value is passed deliberately: it must be inert.
+   */
+  it("never reads a role claim from another project, whatever the env says", async () => {
+    // An empty userinfo body: the resolver may fall back to userinfo, and this keeps it offline.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({})),
+    );
+    try {
+      const outcome = await parseToken(
+        request({ Authorization: "Bearer a.b.c" }),
+        { ...env, ZITADEL_ALLOW_PROJECT_ID_FALLBACK: "true" } as unknown as Env,
+        verified({
+          sub: "user-1",
+          [zitadelProjectRolesClaimKey("unrelated-project")]: {
+            "commerce:operator": { orgId: "org-1" },
+          },
+        }),
+      );
+
+      expect(outcome.kind).toBe("ok");
+      if (outcome.kind !== "ok") return;
+      // Not a platform role, so never in `roles`; and no declared-role filter lets a foreign claim through.
+      expect(outcome.context.roles).toEqual([]);
+      expect(outcome.context.verticalRoles).toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

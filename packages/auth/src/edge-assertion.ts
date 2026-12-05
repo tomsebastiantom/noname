@@ -42,7 +42,13 @@ export type EdgeAssertionClaims = {
   /** Absent for an anonymous caller. */
   org: string | null;
   sub: string | null;
-  /** Roles from the *verified* token, never from a request header or body. */
+  /**
+   * Role **keys** from the *verified* token, never from a request header or body: the caller's platform
+   * roles plus the vertical role keys a registered manifest declares (`commerce:operator`, D-001c).
+   * The origin — not the edge — maps them to permissions, so the assertion states who the caller is and
+   * never what they may do. A key no manifest declares grants nothing there, and the edge does not mint
+   * one it cannot name.
+   */
   roles: string[];
   sid: string | null;
   /** Seconds since epoch. */

@@ -107,9 +107,18 @@ export async function parseToken(
       context: await resolveIdentityFromTokenPayload(token, payload, {
         projectId,
         issuer: env.ZITADEL_ISSUER,
-        // Local dev only: survives a stale ZITADEL_PROJECT_ID. Must never be set in
-        // deployed vars — see RoleLookupOptions.allowProjectIdFallback.
-        allowProjectIdFallback: env.ZITADEL_ALLOW_PROJECT_ID_FALLBACK === "true",
+        /**
+         * No `allowProjectIdFallback` here, deliberately (D-001c review).
+         *
+         * That flag scans EVERY `urn:zitadel:iam:org:project:*:roles` claim in the token when the
+         * configured project yields no roles. Role names are not project-scoped, so a role granted in an
+         * unrelated project would read as this project's role — and with the vertical keys now crossing
+         * the boundary, that would make a foreign grant assertable to the origin. The server keeps the
+         * flag behind `allowProjectIdFallbackFromEnv`, which forces it off when `NODE_ENV=production`;
+         * a Worker has no such fence to trust, so it is dropped rather than gated on another variable.
+         * A stale local `ZITADEL_PROJECT_ID` now fails closed (roles dropped, panels projected away) and
+         * the fix is the project id, which `wrangler.toml` / `pnpm init:zitadel` own.
+         */
       }),
     };
   } catch (cause) {

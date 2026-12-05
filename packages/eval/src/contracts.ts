@@ -1,6 +1,6 @@
-import { isKnownPermission, isPlatformRole, registerVerticalManifest } from "@noname/auth";
+import { isKnownPermission, isPlatformRole } from "@noname/auth";
 import { type ActionContract, actionContracts } from "@noname/catalog";
-import { commerceManifest } from "@noname/verticals/commerce";
+import { registerAllVerticalManifests } from "@noname/verticals/manifests";
 
 /**
  * Contract validation for the audience model.
@@ -11,10 +11,12 @@ import { commerceManifest } from "@noname/verticals/commerce";
  *
  * The vocabulary is the same one the server registers at boot (VER-03 item 7): a vertical's permission is a
  * known name because its manifest is registered here, so a contract naming `commerce:orders_view` is valid
- * while a typo or a stale literal stays an "unknown permission" failure.
+ * while a typo or a stale literal stays an "unknown permission" failure. The list is shared
+ * (`@noname/verticals/manifests`), not a third copy, so a vertical missing from the eval's vocabulary is the
+ * same defect as one missing from the origin's or the edge's (D-001c).
  */
 export function validateActionContracts(contracts: Record<string, ActionContract>): void {
-  registerVerticalManifest(commerceManifest);
+  registerAllVerticalManifests();
   const problems: string[] = [];
 
   for (const [action, contract] of Object.entries(contracts)) {

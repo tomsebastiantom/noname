@@ -19,8 +19,8 @@ export interface Env {
   ZITADEL_CLIENT_ID: string;
   ZITADEL_PROJECT_ID?: string;
   ZITADEL_PLATFORM_PROJECT_ID?: string;
-  /** Local dev only. Never set in deployed vars — see RoleLookupOptions. */
-  ZITADEL_ALLOW_PROJECT_ID_FALLBACK?: string;
+  // The edge deliberately has no ZITADEL_ALLOW_PROJECT_ID_FALLBACK: it has no NODE_ENV production fence to
+  // gate it on, so it must never scan every project-role claim. See `parseToken` in auth.ts (D-001c).
   WORKER_SERVER_SECRET: string;
   /** Reported by /health so an incident can name the deployment (WRK-10). */
   EDGE_BUILD_ID?: string;

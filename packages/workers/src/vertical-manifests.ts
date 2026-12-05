@@ -1,5 +1,4 @@
-import { registerVerticalManifest } from "@noname/auth";
-import { commerceManifest } from "@noname/verticals/commerce/manifest";
+import { registerAllVerticalManifests } from "@noname/verticals/manifests";
 
 /**
  * The vertical declarations the edge must know before it can assert a role key (D-001c).
@@ -12,15 +11,15 @@ import { commerceManifest } from "@noname/verticals/commerce/manifest";
  * vertical-permissions.ts`): the origin could project a vertical surface from a key that never
  * arrived.
  *
- * The manifest is imported through its own subpath so the edge bundle carries a *declaration*, not a
- * vertical's capability code. Adding a vertical is one import and one line here, the same shape as the
- * origin's `registerVerticalPermissions`; keeping both lists in code (not env) means a rename is a
- * diff and an unreviewed key cannot be asserted by configuration.
+ * The list lives in `@noname/verticals/manifests` (`registerAllVerticalManifests`), not in this file:
+ * the origin, the eval contract validator and the edge all name a vertical's vocabulary, and three
+ * copies of that list is how the edge's copy went missing. Importing the manifests entrypoint keeps a
+ * *declaration* in the edge bundle rather than a vertical's capability code.
  *
- * Called once at module load from `app.ts`; `registerVerticalManifest` rejects an invalid declaration
- * (and two different manifests claiming one vertical id) at that point, so a broken declaration fails
- * the isolate's start instead of becoming a silent deny.
+ * Called once at module load from `app.ts`; registration rejects an invalid declaration (and two
+ * different manifests claiming one vertical id) at that point, so a broken declaration fails the
+ * isolate's start instead of becoming a silent deny.
  */
 export function registerEdgeVerticalManifests(): void {
-  registerVerticalManifest(commerceManifest);
+  registerAllVerticalManifests();
 }
