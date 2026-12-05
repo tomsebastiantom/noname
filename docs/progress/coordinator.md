@@ -42,8 +42,12 @@
   records the requested channel), seed idempotency broken by jsonb key order, C2 expiry/callback not composed
   (must be worded "live on merge"), quiet hours never applied to a workflow send. **Standards adds:** handoff step 2
   passes the wrong argument (`createExportExpiryHandler(reports.service)`, not `{service}`), `MAX_LINES` is +4 not
-  +5, a missing `exportExpiry` is a silent skip (record `not-configured`), in-app without a recipient should return
-  `no_recipient`, and the evidence/live-walk wording needs correcting. **Round 2 in flight.**
+  `no_recipient`, and the evidence/live-walk wording needs correcting. **Round 2 done `98ba9d73`** (389 scoped
+  tests): `notify-port` forwards the channel (one-line handoff), canonical-JSON seed idempotency, quiet hours on an
+  immediate send (defer to `comms_scheduled` or refuse `quiet_hours`), one `CommsSkipReason` union (a skip cannot
+  exist without a reason), the callback enqueues instead of advancing inline, cursor `total` + fingerprint, reserved
+  facts stripped from the API, and the handoff is 4 edits net −3 (no `MAX_LINES` change). **Final verification
+  running, including the server suite.**
 - **L5 returned** (`6ae3e701`, 194 scoped tests): signed single-use upload (ticket row as the authorization;
   presign binds size/type/digest; finalize re-reads head+magic and spends once); `FieldPayment` from the frozen
   revision, `awaiting_payment` before money, mismatch refused; partial capture same-row with retention/resume and a
