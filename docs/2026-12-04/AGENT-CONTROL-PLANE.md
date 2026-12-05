@@ -1,7 +1,8 @@
 # Agent control plane — one coordinator owns the environment, gates and live proof
 
 **Status:** decided 2026-12-04. **Scope:** how parallel Noname agents share one machine, one stack and one
-browser. **Companions:** [LANE-PLAN](LANE-PLAN.md) · [rfc-lanes.json](rfc-lanes.json) · `.dsh/run-state.json`
+browser. **Companions:** [LANE-PLAN](LANE-PLAN.md) · [rfc-lanes.json](rfc-lanes.json) · `.dsh/run-state.json` ·
+[AGENT-OPERATING-CONTRACT](../AGENT-OPERATING-CONTRACT.md) · [progress ledger](../progress/README.md)
 **Skill:** `noname-issue-loop` §3 (gate parallelism).
 
 ---

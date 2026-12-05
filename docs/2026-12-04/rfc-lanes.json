@@ -6,6 +6,8 @@
   "note": "A concurrent writer was active on main and on packages/client/src/components/rich-text during planning. Re-read HEAD and git status before dispatch; those paths are not lane-owned.",
   "source": "docs/2026-12-04/RFC-BACKLOG-VERIFIED.md",
   "plan": "docs/2026-12-04/LANE-PLAN.md",
+  "operatingContract": "docs/AGENT-OPERATING-CONTRACT.md",
+  "progressDir": "docs/progress/",
   "rules": {
     "integratorOnly": ["main", "register", "generatedDocs", "hotFiles", "packageManifests", "gitPush"],
     "laneNever": ["git push", "merge", "edit main", "write register", "add scripts", "edit hot files"],

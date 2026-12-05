@@ -3,6 +3,8 @@
 **Date:** 2026-12-04 · **Planning base:** `e1dc1d11` (HEAD moved during/after writing; `.dsh/run-state.json` records the
 dispatch base) · **Backlog:** [RFC-BACKLOG-VERIFIED](RFC-BACKLOG-VERIFIED.md)
 **Control plane:** [AGENT-CONTROL-PLANE](AGENT-CONTROL-PLANE.md) · `.dsh/run-state.json` ·
+**Contract:** [AGENT-OPERATING-CONTRACT](../AGENT-OPERATING-CONTRACT.md) ·
+**Progress:** [docs/progress/](../progress/README.md) ·
 **Machine-readable:** [rfc-lanes.json](rfc-lanes.json) · **Loop:** `noname-issue-loop` skill · **Stack:** `noname-dev`, `noname-test`
 
 This is the execution plan for the 28 product workstreams that remain (34 rows including gated and operator-config
@@ -161,6 +163,7 @@ wiring request: <function to mount, file to edit, exact lines — or "none">
 migrations: <range/file, or "none">
 gates: <command → exit code, per gate>
 gate request: <full-suite | live-6/6 | merge — and the walk you expect>
+progress: docs/progress/L<n>.md updated (state, next, decisions, evidence)
 tests that fail on the parent: <names>
 review: <standards verdict / spec verdict / ddd verdict>
 live: <walk result or "not possible: <reason>">
@@ -292,6 +295,9 @@ rule against dressing a shape pin up as behavioural proof.
 
 > Never start a server, the edge, the client, the browser, the full suite or live verification. Return a
 > `GATE REQUEST`; the coordinator runs it. A lane that starts a shared resource has voided its round.
+
+**And keep the ledger.** Copy `docs/progress/TEMPLATE.md` to `docs/progress/L<n>.md` before starting, update it
+before every return, and treat a stale file as a stale handoff ([AGENT-OPERATING-CONTRACT](../AGENT-OPERATING-CONTRACT.md) §2).
 
 **L1 — forms-logic**
 

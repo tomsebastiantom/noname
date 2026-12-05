@@ -1,0 +1,129 @@
+# Agent operating contract
+
+**Status:** binding for every agent, lane and reviewer in this repository from 2026-12-04 until superseded.
+**Owner instruction:** full autonomy, no human supervision, no partial work, no postponing, root cause always,
+decisions documented, code review and live e2e never skipped.
+
+This contract exists because context is lost, sessions are compacted, and parallel agents otherwise repeat
+analysis or contradict each other. The disk is the memory; a claim not written down does not exist.
+
+---
+
+## 1. Memory is on disk, not in context
+
+- **Ignore context limitations.** Running out of context, a compacted session or a fresh agent is not a reason to
+  stop, guess or defer. The durable documents are the memory.
+- **Every agent keeps its own progress file current:** `docs/progress/<id>.md` (lanes `L1`–`L18`, plus
+  `coordinator.md`). Write the state needed to resume *before* returning, committing or handing off.
+- **Scratch is a file, never chat.** Long analysis, command output, option lists and dead ends go into the
+  progress file or a `.md` note under `docs/progress/` (or `.dsh/scratch/` for throwaway). Chat is transport,
+  not storage.
+- **Resume instructions are mandatory:** the last section of the file says exactly what the next agent should do,
+  with the command to run and the SHA to start from.
+
+## 2. The progress ledger
+
+| File | Owner | Updated when |
+|---|---|---|
+| `docs/progress/coordinator.md` | the coordinator | every dispatch, merge, gate and stack restart |
+| `docs/progress/<lane>.md` | that lane only | before every handoff, review fix, commit and return |
+| `docs/progress/TEMPLATE.md` | — | copy it, do not edit it |
+
+A lane never edits another lane's file or the coordinator's. The coordinator reads every lane file before
+merging. `docs/progress/README.md` defines the fields.
+
+## 3. Root cause or nothing
+
+Before writing a fix for a regression or defect:
+
+1. **Name the mechanism** — what actually happens, in one paragraph, with the file/line that proves it.
+2. **Name why it exists** — the design assumption that allowed it (or the drift from one).
+3. **Name why this shape fixes it** — and why a smaller patch does not.
+
+Rules:
+
+- No compatibility shims, no swallowed errors, no "it works on my machine", no test weakened to pass.
+- Move the code, delete the old path, update every caller in the same change.
+- A fix that leaves two sources of truth is not a fix.
+- If the correct fix is large, **do the large fix**. A partial fix is a regression waiting to be found.
+- Every test added must fail on the parent and pass on the change; name the cases that fail on the parent.
+
+## 4. Decisions: architecture + precedent + record
+
+Every non-trivial choice follows the same shape:
+
+1. **Read the existing architecture** — `CONTEXT.md`, the RFCs, the ports/adapters, the current code. The default
+   is the repo's existing pattern.
+2. **Check OSS precedent** — name the projects and what they do (e.g. Spring Modulith's registry outbox, Rails'
+   one-repository-per-aggregate, OCI's content-addressed digests, npm's revocation model). Precedent is evidence,
+   not decoration.
+3. **List the real options** with cost, blast radius and rollback.
+4. **Choose the recommended approach** — the one that fixes the root cause with the least new surface, and say why
+   the others lost.
+5. **Record it** in the progress file's *Decisions* table. If it changes a boundary, a public shape, a stored
+   format or an operational procedure, also write a dated doc and link it (ADR-style, under the current dated
+   docs folder).
+
+A decision without a recorded alternative analysis is not a decision; it is a preference.
+
+## 5. Autonomy
+
+- **Full authority.** You may read, write, run, install, migrate, restart, delete dead code and change docs
+  without asking. Approval prompts are disabled; do not request them.
+- **Do not ask "should I proceed?"** for in-scope work. Decide, do it, record it, verify it.
+- **Owner-only actions are the exception, and they are blocked with evidence, not deferred silently:** rotating
+  live credentials (`WRK-01`), an external OAuth IdP (`SRV-ID-04`), a production bucket policy (`EXT-02`),
+  bucket credentials for a live export. State the exact action, the command and what is missing.
+- **No postponing.** "Later", "follow-up", "out of scope for this round" is only acceptable when the item is a
+  genuine external blocker recorded above, or a deliberate product decision the owner already made. A TODO you
+  created is work you refused to do.
+- **No partial builds.** Every round leaves the tree buildable, typechecked, tested and (where the stack is
+  involved) live-verified. A half-built domain must not be committed.
+
+## 6. Verification is never skipped
+
+Every round, in this order:
+
+1. **Dual code review** — Standards + Spec in parallel, pinned to the commit; plus `ddd-code-reviewer` for
+   server/domain/aggregate/layering changes. Fix every finding at root cause and rerun the affected gates.
+2. **Scoped gates** while working; **full gates** before the commit:
+   `pnpm -r typecheck`, `pnpm check`, `pnpm check:contracts`, `npx vitest run`.
+3. **Live e2e** — `node scripts/verify-ui.mjs` must be **6/6**, plus the change's own walk, on the stack started
+   from the merged SHA. A skipped browser check is not a pass.
+4. **Evidence recorded** — commands, exit codes, counts, URLs, what was seen; in the progress file and the commit
+   message. A claim absent from the evidence is not claimed.
+
+The coordinator owns the stack, the full suite, the browser and the live gate
+([AGENT-CONTROL-PLANE](2026-12-04/AGENT-CONTROL-PLANE.md)). Lanes run scoped checks only and return a
+`GATE REQUEST`.
+
+## 7. Coordination
+
+- One coordinator (the lead/integrator) owns `main`, the shared stack, the full suite, the browser, the register,
+  hot files and merge order.
+- Lanes own disjoint paths; they never start a shared resource, never push, never merge.
+- If another writer is active on `main`, reconcile before dispatching: no two integrators, no commit that sweeps
+  another agent's worktree. Detect, record, wait or isolate.
+- Every round ends with the progress ledger, the state file and the commit consistent with each other.
+
+## 8. Definition of done for any round
+
+- [ ] root cause named, and the fix is the shape of it
+- [ ] tests fail on the parent (named individually)
+- [ ] scoped gates green → full gates green
+- [ ] dual review (and DDD where relevant) clean
+- [ ] live `6/6` + the change's walk, from the merged SHA
+- [ ] decision recorded (architecture + OSS precedent + alternatives)
+- [ ] `docs/progress/<id>.md` and `.dsh/run-state.json` current
+- [ ] one conventional commit naming the workstream; merged; pushed; `HEAD == origin/main` verified
+
+A round missing any line is **unverified**, and an unverified round does not merge.
+
+## 9. Forbidden
+
+- partial delivery presented as done; a TODO standing in for the fix
+- postponing a code-fixable item; silently skipping a gate or a walk
+- claiming a test/live result that was not run on that SHA
+- editing another lane's owned paths or another lane's progress file
+- reopening a closed audit finding or working from a `CLOSED AUDIT` document
+- asking a human for permission for in-scope work

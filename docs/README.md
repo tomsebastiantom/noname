@@ -11,6 +11,7 @@ only changes when a month starts or the orientation below changes.
 - [WHAT-ARE-WE](2026-11-23/WHAT-ARE-WE.md) — what the product is, on one page, so it stops moving.
 - [RFC backlog - current](2026-12-04/RFC-BACKLOG-VERIFIED.md) - **what is actually left**, code-anchored: 28 code workstreams in 8 clubs, plus gated and owner-only items.
 - [Lane plan](2026-12-04/LANE-PLAN.md) - the sequencing: 18 lanes, 6 waves, hot-file ownership, review/live/merge protocol.
+- [Operating contract](AGENT-OPERATING-CONTRACT.md) - the binding rules: disk is the memory, root cause, decisions with OSS precedent, full autonomy, no partial work, review + live e2e never skipped. Progress lives in [docs/progress/](progress/README.md).
 - [Audits are CLOSED](AUDITS-CLOSED.md) - the code-quality audit programme finished (187 FIXED / 1 PARTIAL / 2 SKIPPED / 0 OPEN). Do not work from it.
 - [DECISIONS-AND-SCOPE](2026-11-21/DECISIONS-AND-SCOPE.md) — the standing decisions and their triggers.
 - [PLATFORM-PLAY](2026-11-21/PLATFORM-PLAY.md) — what we sell, to whom, at what price.
@@ -22,7 +23,7 @@ only changes when a month starts or the orientation below changes.
 
 | Month | Entries | Index |
 |---|---|---|
-| 2026-12 | 5 | [README-2026-12.md](README-2026-12.md) |
+| 2026-12 | 6 | [README-2026-12.md](README-2026-12.md) |
 | 2026-11 | 80 | [README-2026-11.md](README-2026-11.md) |
 | 2026-10 | 15 | [README-2026-10.md](README-2026-10.md) |
 | 2026-09 | 8 | [README-2026-09.md](README-2026-09.md) |
