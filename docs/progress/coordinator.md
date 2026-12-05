@@ -52,6 +52,9 @@
   `unverified`/`missing` promotions are allowed with no acknowledgement and must-verify gates are not enforced, `expected`
   samples pass without allowlist evidence, and executor output is never validated (writer can persist evidence the reader
   refuses). **Fix round in flight.** (Lane-name collision with LANE-PLAN is mine to reconcile.)
+  **Standards adds:** `record` appends evidence **before** validating it, so a posted diff naming another release
+  permanently poisons the gate history (500 on every later read/promotion); fix by validating before append and
+  rejecting identity mismatch at the route.
 - **L11 returned** (`d26337ff`, 128 tests, migration 0054): per-section comments as a durable aggregate with derived
   carry-forward/orphaning, reviewer token writes (author derived, no resolve), resolve/reopen under `content:draft_write`;
   a derived decision trace (governing verdict, approve-vs-current fingerprint using the promote guard's own
