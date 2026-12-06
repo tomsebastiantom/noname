@@ -108,6 +108,10 @@ Why it was reverted:
 - Compaction is lossy: it can drop an exact error string, a file path or a rejected approach, and the gates
   cannot detect that — only lane reports and lost decisions can. A ~$20 saving does not justify carrying that
   risk in a workload whose state already lives on disk.
+- **The profile is global.** `cordis.patch.yml` is the desktop profile, so the trigger applies to *every*
+  project on this machine, including work that legitimately holds one huge file and where 250 k may be too
+  aggressive. A global, lossy behaviour change for a ~$20 saving at current rates is not a good trade; a
+  per-project or per-agent policy would be the right shape if this is ever revisited.
 
 **Default behaviour (~800 k trigger, no override) is restored**: `cordis.patch.yml` contains no
 `compaction-basic` row. If a future change wants compaction, the trigger to re-open this is a **list-price
