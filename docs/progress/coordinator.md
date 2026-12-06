@@ -1,9 +1,9 @@
 # Coordinator — progress
 
-**State:** wave-7-building (E4 topology, B3 residuals, session replay)
-**Branch / SHA:** `main` @ `fe77d4a1`
-**Coordinator:** generation 1, round 44
-**Updated:** 2026-12-05T22:05:00-05:00
+**State:** wave-7-closed (L18/L19/L21 merged; verify 0, build 0, regression 6/6) — verification walks remain
+**Branch / SHA:** `main` @ `1088abb9`; tags through `l19-merged`
+**Coordinator:** generation 1, round 45 (stopping per owner; see Resume here)
+**Updated:** 2026-12-06T00:50:00-05:00
 **Updated:** 2026-12-05T21:10:00-05:00
 
 ## Done
@@ -47,23 +47,13 @@
 
 ## In flight
 
-- **L18 merged** (`dd0d299b`, tag `l18-merged`): E4 — 31-policy default-deny tree (54 required edges incl. 9 internet),
-  HPA/PDB, limits, nightly Postgres backup + restore runbook, s3 mirror + decision, `s3-data` PVC, prod overlay with R2
-  pinning, and `scripts/check-deploy.mjs` (50 tests; parent 105) wired into `pnpm verify`. Gate on main: validator 0,
-  contracts 0, typecheck 0, biome 0, build 0, regression **6/6**. **E4 BUILT (static)**; enforcement/apply/restore
-  rehearsal are named operator steps.
-- **L19 forms residuals (B3)** — round 2 `fd49c7c4`, final verification running: published-revision gate (stale tab
-  refused), audit-before-delete on both surfaces, `keylen: 0` refusal, one bounded settings schema shared by PUT/PATCH,
-  census fixed (18/17/17; totals 322/311/208), `search_text` declared in drizzle with `generatedAlwaysAs`, docs on
-  `db:migrate`. Edge manifest entry for the password route is mine at merge.
-- **L21 session replay (I1/I2/I3)** — round 2 `efaf568d`, final verification running: fail-closed retention on an
-  unreadable policy, keepalive removed, gzipped unload beacon with persistence, per-key DeleteObjects errors honoured,
-  `found|missing|unavailable` storage states, client identity dropped at ingest, audit events, per-session paging, chunk
-  route counted, dry-run sizes, local-day dates, catalog declarations.
+Nothing. Wave 7 is closed: **L18** (E4 deploy, tag `l18-merged`), **L19** (B3 residuals, tag `l19-merged`),
+**L21** (replay I1–I3) are merged. Gates on `1088abb9`: `pnpm verify` **0** (contracts + biome + typecheck +
+deploy 50 tests + full vitest), `pnpm -r build` **0**, regression **6/6**. No lane, review or dispatch is running.
 
-**Incident (resolved):** the demo tenant's `slug` was wiped from `tenant_settings` (org 398…) by the concurrent
-writer's slug-wipe experiment, which broke resolve/schema/bootstrap and made regression fail 6/6. Restored the slug to
-`yogastore`; regression is 6/6 again. The edge does not cache resolve failures, so no cache purge was needed.
+**What remains is verification, not code:** `docs/progress/WALKS.md` W1–W14 (W2 partial; W13/W14 replay; W1 collab;
+W4/W5 preview; W6 differential; W7 drafts; W8/W12 purge; W9 capture; W10 share; W11 staging checks), plus the
+operator-only E4 steps and EXT-02. Nothing is started or half-merged.
 
 ## Next
 
