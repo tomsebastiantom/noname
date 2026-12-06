@@ -1,8 +1,9 @@
 # Coordinator — progress
 
-**State:** wave-7-building (E4 topology + B3 residuals)
-**Branch / SHA:** `main` @ `3a9abe5e`; tags `d001c-merged`, `l3-merged`, `l2-merged`, `l1-merged`, `l4-merged`, `l6-merged`, `l5-merged`, `l7-merged`, `l8-merged`, `l9-merged`, `l12-merged`
-**Coordinator:** generation 1, round 41
+**State:** wave-7-building (E4 topology, B3 residuals, session replay)
+**Branch / SHA:** `main` @ `fe77d4a1`
+**Coordinator:** generation 1, round 44
+**Updated:** 2026-12-05T22:05:00-05:00
 **Updated:** 2026-12-05T21:10:00-05:00
 
 ## Done
@@ -46,6 +47,12 @@
 
 ## In flight
 
+- **L21 returned** (`5776874f`, code `82b4be70`, 164 tests): recorder seals on a chunk-start timer with a full snapshot per
+  chunk and a retried outbox (no 60 s prune); UI states `loading/ready/empty/missing/unavailable/error` with counts and
+  player destroy; one S3 port (30900) everywhere; oldest-first keys; identity through ZITADEL with cache-aside and client
+  identity dropped at ingest; visitor grouping/filters/HEAD badge; retention budget 30 d/5 GiB, admin-settable
+  1–3650 d / 50 MiB–1 TiB, "indefinite" refused, enforced on blobs **then** ClickHouse replay rows with whole-session cap
+  eviction. **Standards + Spec/DDD review running.**
 - **L18 returned** (`93e80779`, code `241ab744`): E4 — 24-policy default-deny tree + DNS allow + per-pod edges, HPA
   (api/client/browser) with replicas removed, PDBs, job resources, Postgres nightly backup CronJob + restore runbook,
   ClickHouse no-backup decision, client/browser probes, the two previously-unapplied manifests wired, `s3-data` PVC
