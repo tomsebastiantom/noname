@@ -1,9 +1,9 @@
 # Coordinator — progress
 
-**State:** wave-6-merging (L16 merged; L17 reviewing)
+**State:** wave-6-closed (L16 + L17 merged; verify/build/regression green)
 **Branch / SHA:** `main` @ `3a9abe5e`; tags `d001c-merged`, `l3-merged`, `l2-merged`, `l1-merged`, `l4-merged`, `l6-merged`, `l5-merged`, `l7-merged`, `l8-merged`, `l9-merged`, `l12-merged`
-**Coordinator:** generation 1, round 39
-**Updated:** 2026-12-05T19:10:00-05:00
+**Coordinator:** generation 1, round 40
+**Updated:** 2026-12-05T20:55:00-05:00
 
 ## Done
 
@@ -46,6 +46,7 @@
 
 ## In flight
 
+- **L17 merged** (`30587f3f` + wiring `6636ad73`, tag `l17-merged`): search over answer values, date bounds, bounded bulk with per-row auth (paid refused for spam and delete; archive tombstone vs purge), retention/quota panel over B2 usage, the §5.3 closed page with `closedMessage`/`closeAfter`/`closeAt` and a frozen window, and `embed.js` served at the edge from `_assets/embed.js` (build copies it) with the redirect receiver. Wired the bulk audit sink (real evidence rows, no more `audited: 0`). **B3 BUILT** with named residuals (password gate, tag, force-delete, index, settings PATCH); walks owed. **Wave 6 gate:** verify 0 (4332 tests), build 0, regression 6/6.
 - **L16 merged** (`5fcca34d` + Handoff A `3a9abe5e`, tag `l16-merged`): the Forms-admin AI surface (prompt → diff → Apply via POST/PUT), mock labelled with no Apply, 9 seeds as the 503 fallback, concurrent-save guard, catalogue ratchet closing D-011. **Handoff A landed:** `baseHash` on `PUT /api/forms/:id` (409 `FORM_PATCH_STALE`, digest in the kernel), which the AI apply now sends. **B4 BUILT** (live provider walk owed); D-014 (ordinary saves still last-write-wins) remains open and is recorded.
 - **L16 returned** (`c3872c05`, 65 tests): the AI authoring view inside FormsAdmin — prompt + context, proposal
   diff, Apply (definition via `POST /api/forms`, patch via `PUT`), canonical digest parity with the server's

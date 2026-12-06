@@ -553,6 +553,41 @@ export const adminActionSchemas = {
     params: z.object({ formId: z.string().uuid(), key: z.string().min(1).max(48) }),
     description: "Delete one export preset from a form",
   },
+  /** The bulk bar (RFC-FORM-003 §6): the same three outcomes the route enforces, bounded like the contract. */
+  bulkFormSubmissionsAdmin: {
+    params: z.object({
+      formId: z.string().uuid(),
+      action: z.enum(["spam", "archive", "delete"]),
+      ids: z.array(z.string().uuid()).min(1).max(100).optional(),
+      filter: z
+        .object({
+          status: z.string().max(40).optional(),
+          q: z.string().max(600).optional(),
+          from: z.string().optional(),
+          to: z.string().optional(),
+        })
+        .optional(),
+    }),
+    description: "Apply one bulk action to selected submissions (or the active filter)",
+  },
+  loadFormStorageUsageAdmin: {
+    description: "Load the tenant's stored bytes, cap and file count",
+  },
+  saveFormRetentionAdmin: {
+    params: z.object({
+      formId: z.string().uuid(),
+      days: z.number().int().min(1).max(3650).nullable(),
+      filter: z
+        .object({
+          status: z.string().max(40).optional(),
+          q: z.string().max(600).optional(),
+          from: z.string().optional(),
+          to: z.string().optional(),
+        })
+        .optional(),
+    }),
+    description: "Save one form's retention window (publish to apply it)",
+  },
   /**
    * RFC-FORM-004 A3. The `base` draft is carried as `z.unknown()` on purpose, like the logic sections in the
    * forms write route: its grammar is `generateFormRequestSchema` in `@noname/contracts/ai`, which the

@@ -35,8 +35,9 @@ const BOOTSTRAP = path.resolve(__dirname, "bootstrap.ts");
  *
  * Raised 950 -> 961 on 2026-12-05: B4's AI authoring mount plus its checkout-availability capability probe. Folded
  * into the same extraction debt (D-012); target remains <=861.
+ * Raised 961 -> 965 on 2026-12-05: the bulk-submission audit sink (B3 residual). Same extraction debt.
  */
-const MAX_LINES = 961;
+const MAX_LINES = 965;
 
 /**
  * Measured 2026-12-02. Raised from 752 to 753 once, deliberately: `SRV-C-08` stage 3 makes the composition root build the documents content-scope adapter
