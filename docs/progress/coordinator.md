@@ -60,7 +60,9 @@
   the public password route is mine at merge. **Standards found 3 P1s:** the forced single-row delete writes no audit row;
   a `/*` inside a line comment swallows 8 responders, so the census (and the new ratchet) undercounts forms (true totals
   322/311/208); settings PATCH stores values PUT refuses (email bounds, closeAfter 0, unbounded messages). **Round 2 in
-  flight.**
+  flight.** **Spec adds a P0:** the gate is checked against the client-named revision, so a pre-gate tab submits without a
+  token; plus the settlement audit is written after the irreversible delete, `verifyFormPassword` opens on a `keylen: 0`
+  digest, and the documented `db:push` path never creates `search_text`. B3 stays BUILT (edge + P0 + walks owed).
 - **L21 session replay (H1/H2/H3)** — returned `5776874f`: chunk-start timer + full snapshot per chunk + retried
   outbox; truthful player states; one S3 port; oldest-first keys; ZITADEL identity with cache-aside; visitor grouping;
   retention budget 30 d/5 GiB admin-settable, enforced on blobs then ClickHouse rows. **Dual review running.** **Spec
