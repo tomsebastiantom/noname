@@ -47,35 +47,23 @@
 
 ## In flight
 
-- **L18 deploy (E4)** — round 2 at `9274cf58`: internet egress for api/worker (full six-range exclusion), validator
-  blind spots closed (private ipBlock counts as a grant, ClickHouse tool+destination, worker edges = 13), client made
-  static-only with a rule, RESTORE.md repaired (HPA, password, labels, port-forward), prune fixed with a fixture test,
-  s3-mirror + object-store decision, connection budget, prod overlay, client PDB, s3 pinned. Gate: validator 0 (46
-  tests), parent 101 violations; `deploy/overlays/prod` renders. **Round 3 done `eada11e3`:** the restore reset now feeds
-  `ALTER ROLE` on stdin with `\getenv` (secret out of argv) plus two mechanism-level rules with mutation tests, a
-  line-based fence extractor, required browser internet edges, BOM stripped from 17 files with a `utf8-bom` rule,
-  `node --check` green, client header corrected, aws-cli pinned. Gate: 50/50 tests, parent 105 violations.
-  **Round 4 (text-only):** the verify found 7 claim/doc defects — the BOM rule scans only `deploy/**` (scripts
-  excluded), the ledger says 17 BOMs (measured 8) and "applies to parent" (parent has 0), stale 101 / 37–50 numbers, a
-  stale client `/api` comment, and an overstated PSA line. Behavior verified. E4 → BUILT (static); enforcement/apply/restore rehearsal are operator steps.
-- **L19 forms residuals (B3)** — returned `b9f03eab`: scrypt password gate (frozen with the revision, signed cookie,
-  throttled, nothing leaked in a gated render), bulk tag (0055 text[] + GIN), force-delete with settlement metadata on
-  both surfaces, RFC 7396 settings PATCH with redacted baseHash, and the generated `search_text` + trigram index.
-  Forms responders now 12/12 contract-parsed (deficit 115→103). **Dual review running.** Edge route-manifest entry for
-  the public password route is mine at merge. **Standards found 3 P1s:** the forced single-row delete writes no audit row;
-  a `/*` inside a line comment swallows 8 responders, so the census (and the new ratchet) undercounts forms (true totals
-  322/311/208); settings PATCH stores values PUT refuses (email bounds, closeAfter 0, unbounded messages). **Round 2 in
-  flight.** **Spec adds a P0:** the gate is checked against the client-named revision, so a pre-gate tab submits without a
-  token; plus the settlement audit is written after the irreversible delete, `verifyFormPassword` opens on a `keylen: 0`
-  digest, and the documented `db:push` path never creates `search_text`. B3 stays BUILT (edge + P0 + walks owed).
-- **L21 session replay (H1/H2/H3)** — returned `5776874f`: chunk-start timer + full snapshot per chunk + retried
-  outbox; truthful player states; one S3 port; oldest-first keys; ZITADEL identity with cache-aside; visitor grouping;
-  retention budget 30 d/5 GiB admin-settable, enforced on blobs then ClickHouse rows. **Dual review running.** **Spec
-  found P0 + 4 P1s:** a policy read failure purges on the 30-day default; client `meta.userId` is trusted; the unload
-  beacon loses the last chunk; the purge/policy change is unaudited. **Standards adds:** `keepalive` caps chunks at
-  64 KiB (normal chunks fail); the player retry cannot work; `DeleteObjects` per-key errors are ignored (orphan blobs);
-  a storage outage reads as "missing"; plus unscheduled purge, unbatched 200k purge, dead state and an uncounted chunk
-  route. **Round 2 in flight.**
+- **L18 merged** (`dd0d299b`, tag `l18-merged`): E4 — 31-policy default-deny tree (54 required edges incl. 9 internet),
+  HPA/PDB, limits, nightly Postgres backup + restore runbook, s3 mirror + decision, `s3-data` PVC, prod overlay with R2
+  pinning, and `scripts/check-deploy.mjs` (50 tests; parent 105) wired into `pnpm verify`. Gate on main: validator 0,
+  contracts 0, typecheck 0, biome 0, build 0, regression **6/6**. **E4 BUILT (static)**; enforcement/apply/restore
+  rehearsal are named operator steps.
+- **L19 forms residuals (B3)** — round 2 `fd49c7c4`, final verification running: published-revision gate (stale tab
+  refused), audit-before-delete on both surfaces, `keylen: 0` refusal, one bounded settings schema shared by PUT/PATCH,
+  census fixed (18/17/17; totals 322/311/208), `search_text` declared in drizzle with `generatedAlwaysAs`, docs on
+  `db:migrate`. Edge manifest entry for the password route is mine at merge.
+- **L21 session replay (I1/I2/I3)** — round 2 `efaf568d`, final verification running: fail-closed retention on an
+  unreadable policy, keepalive removed, gzipped unload beacon with persistence, per-key DeleteObjects errors honoured,
+  `found|missing|unavailable` storage states, client identity dropped at ingest, audit events, per-session paging, chunk
+  route counted, dry-run sizes, local-day dates, catalog declarations.
+
+**Incident (resolved):** the demo tenant's `slug` was wiped from `tenant_settings` (org 398…) by the concurrent
+writer's slug-wipe experiment, which broke resolve/schema/bootstrap and made regression fail 6/6. Restored the slug to
+`yogastore`; regression is 6/6 again. The edge does not cache resolve failures, so no cache purge was needed.
 
 ## Next
 
