@@ -363,7 +363,8 @@ export const formsAdminActions = {
         {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(applied),
+          // The server re-checks this digest at write time, so the read/write gap is the only window left.
+          body: JSON.stringify({ ...applied, baseHash: storedNow }),
         },
       );
       setState(AI.applied, updated);
@@ -372,8 +373,7 @@ export const formsAdminActions = {
       setState(STATE.notice, "appliedProposal");
       await loadForms(setState);
     } catch (cause) {
-      // A 409 here is the future server-side stale refusal (the forms route does not accept `baseHash`
-      // yet — see Handoff A); it is surfaced with its code like any other named failure.
+      // A 409 is the server-side stale refusal (the update route compares `baseHash` at write time).
       setState(AI.error, aiErrorFrom(cause));
     } finally {
       setState(AI.loading, false);

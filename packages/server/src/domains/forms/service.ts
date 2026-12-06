@@ -18,6 +18,7 @@ import {
   NotFoundError,
   ValidationError,
 } from "../../kernel/errors/domain-error";
+import { formDefinitionDigest } from "../../kernel/forms-digest";
 import { noteSwallowed } from "../../platform/swallowed";
 import { slugify } from "../../platform/utils/slugify";
 import type { FormCheckoutPort } from "./payments";
@@ -229,9 +230,19 @@ export function createFormsService(deps: {
       return toDTO(row);
     },
 
-    async update(orgId, formId, patch) {
+    async update(orgId, formId, patch, expectedBaseHash) {
       const row = required(await loadForm(orgId, formId), formId);
       const current = definitionOf(row);
+      // A save that names the draft it was derived from must not overwrite a concurrent one. The client
+      // sends the digest of the row it read immediately before writing; the comparison is against the
+      // stored row at write time, so the lost-update window is the read/write gap only (D-014).
+      if (expectedBaseHash && formDefinitionDigest(current) !== expectedBaseHash) {
+        throw new DomainError(
+          "This form was saved elsewhere after this draft was read, so saving it would revert those changes — reload it.",
+          "FORM_PATCH_STALE",
+          409,
+        );
+      }
       const next: CreateFormInput = {
         title: patch.title ?? current.title,
         description: patch.description !== undefined ? patch.description : current.description,

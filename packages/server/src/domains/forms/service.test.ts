@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { ConflictError, NotFoundError, ValidationError } from "../../kernel/errors/domain-error";
+import { formDefinitionDigest } from "../../kernel/forms-digest";
 import type { CreateFormInput } from "./ports";
 import { createFormsService } from "./service";
 import { memoryStorage } from "./test-storage";
@@ -188,5 +189,29 @@ describe("the captcha publish gate", () => {
     });
     const published = await forms.publish(ORG, created.id);
     expect(published.revision).toBe(1);
+  });
+});
+
+describe("forms service — baseHash on update", () => {
+  it("refuses a save whose baseHash no longer matches the stored draft", async () => {
+    const storage = memoryStorage();
+    const forms = createFormsService({ storage });
+    const form = await forms.create(ORG, validForm);
+    await expect(
+      forms.update(ORG, form.id, { title: "Concurrent rename" }, "0".repeat(64)),
+    ).rejects.toMatchObject({ code: "FORM_PATCH_STALE", httpStatus: 409 });
+  });
+
+  it("accepts the save that names the current draft", async () => {
+    const storage = memoryStorage();
+    const forms = createFormsService({ storage });
+    const form = await forms.create(ORG, validForm);
+    const updated = await forms.update(
+      ORG,
+      form.id,
+      { title: "Renamed with its own digest" },
+      formDefinitionDigest(form.definition),
+    );
+    expect(updated.definition.title).toBe("Renamed with its own digest");
   });
 });

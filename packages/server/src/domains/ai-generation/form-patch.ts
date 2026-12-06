@@ -1,7 +1,7 @@
-import { createHash } from "node:crypto";
 import type { FormAdminFieldDto, FormDefinitionDto } from "@noname/contracts";
 import type { FormPatchDto, FormPatchOperationDto } from "@noname/contracts/ai";
 import { DomainError } from "../../kernel/errors/domain-error";
+import { formDefinitionDigest, stableKey } from "../../kernel/forms-digest";
 
 /**
  * Field-level regeneration (RFC-FORM-004 §3): the diff the operator applies, and the applier.
@@ -48,19 +48,7 @@ export class FormPatchError extends DomainError {
  * premise of a patch.
  */
 export function formPatchBaseHash(definition: FormDefinitionDto): string {
-  return createHash("sha256").update(stableKey(definition)).digest("hex");
-}
-
-/** A stable serialization: two locale maps with the same entries in a different order are equal. */
-function stableKey(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(stableKey).join(",")}]`;
-  if (value !== null && typeof value === "object") {
-    const entries = Object.entries(value as Record<string, unknown>)
-      .filter(([, entry]) => entry !== undefined)
-      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-    return `{${entries.map(([key, entry]) => `${JSON.stringify(key)}:${stableKey(entry)}`).join(",")}}`;
-  }
-  return JSON.stringify(value) ?? "null";
+  return formDefinitionDigest(definition);
 }
 
 function requireIndex(fields: FormAdminFieldDto[], key: string, op: string): number {

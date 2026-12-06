@@ -85,7 +85,12 @@ export interface FormsService {
   list(orgId: string): Promise<FormDTO[]>;
   get(orgId: string, formId: string): Promise<FormDTO | null>;
   create(orgId: string, input: CreateFormInput): Promise<FormDTO>;
-  update(orgId: string, formId: string, patch: UpdateFormInput): Promise<FormDTO>;
+  update(
+    orgId: string,
+    formId: string,
+    patch: UpdateFormInput,
+    expectedBaseHash?: string,
+  ): Promise<FormDTO>;
   /** Validates, freezes a new revision, and makes it the published version. Idempotent per revision. */
   publish(orgId: string, formId: string): Promise<PublishFormResult>;
   archive(orgId: string, formId: string): Promise<FormDTO>;

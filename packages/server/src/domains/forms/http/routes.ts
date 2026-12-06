@@ -177,6 +177,14 @@ const exportQuerySchema = z.object({
 
 const qrTargetSchema = z.enum(["canonical", "embed", "popup"]);
 
+const formUpdateSchema = formWriteSchema.partial().extend({
+  /** Digest of the draft this save was derived from; a mismatch is a concurrent edit (409 FORM_PATCH_STALE). */
+  baseHash: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/)
+    .optional(),
+});
+
 type FormWriteBody = z.infer<typeof formWriteSchema>;
 
 /**
@@ -286,10 +294,11 @@ export function createFormsRoutes(forms: FormsService, submissions: FormSubmissi
   routes.put("/:formId", async (c) => {
     const auth = await requireHumanPermission(c, PERMISSIONS.CONTENT_DRAFT_WRITE);
     if (auth instanceof Response) return auth;
-    const body = parseBody(formWriteSchema.partial().safeParse(await c.req.json()), "form");
+    const body = parseBody(formUpdateSchema.safeParse(await c.req.json()), "form");
     const orgId = getOrgId(c);
     if (!orgId) return c.json({ error: "org required" }, 400);
-    return ok(c, await forms.update(orgId, c.req.param("formId"), toFormPatch(body)));
+    const { baseHash, ...rest } = body;
+    return ok(c, await forms.update(orgId, c.req.param("formId"), toFormPatch(rest), baseHash));
   });
 
   routes.post("/:formId/publish", async (c) => {
