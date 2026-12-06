@@ -46,8 +46,11 @@
 
 ## In flight
 
-- **L18 `deploy-topology`** (`lane/L18`): E4 — default-deny NetworkPolicy with explicit allows, HPA/PDB, resource
-  requests/limits, Postgres backup CronJob, probes, kustomize wiring and a non-tautological manifest validator.
+- **L18 returned** (`93e80779`, code `241ab744`): E4 — 24-policy default-deny tree + DNS allow + per-pod edges, HPA
+  (api/client/browser) with replicas removed, PDBs, job resources, Postgres nightly backup CronJob + restore runbook,
+  ClickHouse no-backup decision, client/browser probes, the two previously-unapplied manifests wired, `s3-data` PVC
+  for replay durability, and `check-deploy.mjs` (30 tests; parent = 80 violations). Kustomize renders and dry-runs pass.
+  **Standards + Spec/ops review running.**
 - **L19 `b3-residuals`** (`lane/L19`): the five named B3 residuals — password gate (hashed + signed cookie), bulk
   tag (migration), force-delete with settlement metadata, settings PATCH, and the search-text generated column +
   GIN trigram index.
