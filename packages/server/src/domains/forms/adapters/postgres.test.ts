@@ -1,5 +1,7 @@
+import { PgDialect } from "drizzle-orm/pg-core";
 import { describe, expect, it } from "vitest";
 import { ConflictError } from "../../../kernel/errors/domain-error";
+import type { SubmissionListFilters } from "../ports";
 import { createPostgresFormSubmissionsRepository } from "./postgres";
 
 /** A row read chain: `select().from().where().limit()`. */
@@ -102,5 +104,73 @@ describe("createPostgresFormSubmissionsRepository", () => {
         data: {},
       } as never),
     ).rejects.toBe(driverError);
+  });
+});
+
+/**
+ * The list's filter is applied **in SQL**, not to a page after the read (RFC-FORM-003 §6).
+ *
+ * Drizzle's own dialect renders the clause the adapter built, so this asserts the SQL text and its bound parameters
+ * without a Postgres instance: a search that matched keys, an unescaped `%`, or a date clause that never reached the
+ * query would each change one of these assertions.
+ */
+function listClause(filters: SubmissionListFilters): { sql: string; params: unknown[] } {
+  let captured: unknown;
+  const db = {
+    select: () => ({
+      from: () => ({
+        where: (clause: unknown) => {
+          captured = clause;
+          return { orderBy: () => ({ limit: () => Promise.resolve([]) }) };
+        },
+      }),
+    }),
+  };
+  const repo = createPostgresFormSubmissionsRepository(db as never);
+  void repo.list("org-1", filters);
+  if (captured === undefined) throw new Error("the adapter built no where clause");
+  return new PgDialect().sqlToQuery(captured as never);
+}
+
+describe("the submissions list's SQL filter", () => {
+  it("searches the answer values, one bounded LIKE per term", () => {
+    const { sql, params } = listClause({ formId: "f1", q: "Ada Lovelace" });
+    // Values, not `data::text`: the keys are in that text, so searching "email" would match every row.
+    expect(sql).toContain("jsonb_each_text");
+    expect(sql).toContain("ilike");
+    expect(sql.match(/jsonb_each_text/g)).toHaveLength(2);
+    expect(params).toContain("%Ada%");
+    expect(params).toContain("%Lovelace%");
+  });
+
+  it("escapes LIKE wildcards, so an operator's literal is literal", () => {
+    const { params } = listClause({ formId: "f1", q: "50%_off" });
+    expect(params).toContain("%50\\%\\_off%");
+    expect(params).not.toContain("%50%_off%");
+  });
+
+  it("bounds the number of terms, so a pasted paragraph cannot become an unbounded AND chain", () => {
+    const { sql } = listClause({ formId: "f1", q: "a b c d e f g h" });
+    expect(sql.match(/jsonb_each_text/g)).toHaveLength(5);
+  });
+
+  it("puts the date window in the WHERE clause, half-open at the top", () => {
+    const after = new Date("2026-11-01T00:00:00.000Z");
+    const before = new Date("2026-12-01T00:00:00.000Z");
+    const { sql, params } = listClause({ formId: "f1", after, before });
+    expect(sql).toContain('"created_at" >=');
+    expect(sql).toContain('"created_at" <');
+    // The dialect may hand the driver a Date or its ISO text; either way the instant must be in the query.
+    const stamps = params.map((value) =>
+      value instanceof Date ? value.toISOString() : String(value),
+    );
+    expect(stamps).toContain(after.toISOString());
+    expect(stamps).toContain(before.toISOString());
+  });
+
+  it("adds no search clause for an empty query (not a LIKE '%%' that scans the form)", () => {
+    const { sql } = listClause({ formId: "f1", q: "   " });
+    expect(sql).not.toContain("jsonb_each_text");
+    expect(sql).not.toContain("ilike");
   });
 });

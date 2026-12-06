@@ -11,12 +11,21 @@ import type {
   FormAiError,
   FormDistribution,
   FormExportPreset,
+  FormSubmissionBulkAction,
+  FormSubmissionBulkResult,
   FormSubmissionPage,
   FormSubmissionRow,
+  UploadUsage,
 } from "../../../core/actions/forms-admin";
 import { formPatchDigest } from "../../../core/actions/forms-ai-model";
 import { ADMIN_STATE } from "../../../core/admin-state";
+import {
+  closeAfterFromInput,
+  closeAtFromLocal,
+  localFromCloseAt,
+} from "../../../core/components/forms/close-settings";
 import { presetSummary } from "../../../core/components/forms/export-preset-model";
+import { FormRetentionPanel } from "../../../core/components/forms/FormRetentionPanel";
 import { FormSharePanel } from "../../../core/components/forms/FormSharePanel";
 import { LogicEditor } from "../../../core/components/forms/logic-editor";
 import {
@@ -31,6 +40,13 @@ import {
   saveBody,
   type TransitionResult,
 } from "../../../core/components/forms/logic-model";
+import { SubmissionBulkBar } from "../../../core/components/forms/SubmissionBulkBar";
+import {
+  dateRangeProblem,
+  type SubmissionListFilter,
+  selectAllOnPage,
+  toggleSelected,
+} from "../../../core/components/forms/submission-filter";
 import { useMountAction } from "../../../core/components/MountAction";
 import type { ComponentCtx } from "../../../core/components/types";
 import { FormAiAuthoring, type FormAiLabels } from "./FormAiAuthoring";
@@ -120,6 +136,15 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
   const aiApplied = useStateValue<FormAdminRow | null>(ADMIN_STATE.forms.ai.applied) ?? null;
   /** The stored draft's digest at generation time: the apply-time concurrency re-read compares to it. */
   const aiBaseline = useStateValue<string | null>(ADMIN_STATE.forms.ai.baseline) ?? null;
+  const usage = useStateValue<UploadUsage | null>(ADMIN_STATE.forms.usage) ?? null;
+  const usageError = useStateValue<string | null>(ADMIN_STATE.forms.usageError);
+  const bulkResult =
+    useStateValue<FormSubmissionBulkResult | null>(ADMIN_STATE.forms.bulkResult) ?? null;
+  const bulkLoading = useStateValue<boolean>(ADMIN_STATE.forms.bulkLoading) ?? false;
+  const bulkError = useStateValue<string | null>(ADMIN_STATE.forms.bulkError);
+  const retentionSaved = useStateValue<boolean>(ADMIN_STATE.forms.retentionSaved) ?? false;
+  const retentionError = useStateValue<string | null>(ADMIN_STATE.forms.retentionError);
+  const retentionLoading = useStateValue<boolean>(ADMIN_STATE.forms.retentionLoading) ?? false;
 
   const [view, setView] = useState<View>("list");
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -128,6 +153,12 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
   const [activeForm, setActiveForm] = useState<FormAdminRow | null>(null);
   const [newTitle, setNewTitle] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
+  /** The list's search term and date window (§6). Applied on submit, not per keystroke: one query per intent. */
+  const [search, setSearch] = useState("");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
+  /** The bulk selection. Reset whenever the filter changes, so a hidden row is never acted on unseen. */
+  const [selected, setSelected] = useState<string[]>([]);
   const [expanded, setExpanded] = useState<string | null>(null);
   /** The draft no longer matches the proposal's `baseHash`; Apply is not offered (see the effect below). */
   const [aiStale, setAiStale] = useState(false);
@@ -198,10 +229,35 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
     setActiveForm(form);
     setExpanded(null);
     setStatusFilter("");
+    setSearch("");
+    setFromDate("");
+    setToDate("");
+    setSelected([]);
     setView("submissions");
     run("loadFormSubmissionsAdmin", { formId: form.id });
     // The picker's options; a failed load leaves the panel on the plain export rather than blocking it.
     run("loadFormExportPresetsAdmin", { formId: form.id });
+    // The retention panel's storage half; a deployment without upload storage answers with a named refusal.
+    run("loadFormStorageUsageAdmin", {});
+  }
+
+  /** The filter the submissions view is showing — one object, so a reload cannot lose half of it. */
+  function currentFilter(overrides: Partial<SubmissionListFilter> = {}): SubmissionListFilter {
+    return {
+      ...(statusFilter ? { status: statusFilter } : {}),
+      ...(search.trim() ? { q: search.trim() } : {}),
+      ...(fromDate ? { from: fromDate } : {}),
+      ...(toDate ? { to: toDate } : {}),
+      ...overrides,
+    };
+  }
+
+  function reloadSubmissions(filter: SubmissionListFilter, formId = activeForm?.id): void {
+    if (!formId) return;
+    // A filter change invalidates the selection: acting on rows the operator can no longer see is exactly the
+    // mistake a bulk surface must not permit.
+    setSelected([]);
+    run("loadFormSubmissionsAdmin", { formId, ...filter });
   }
 
   function openShare(form: FormAdminRow) {
@@ -442,19 +498,73 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
           presetsError={presetsError ?? null}
           loading={submissionsLoading}
           error={submissionsError ?? null}
+          usage={usage}
+          usageError={usageError ?? null}
+          bulkResult={bulkResult}
+          bulkLoading={bulkLoading}
+          bulkError={bulkError ?? null}
+          retentionSaved={retentionSaved}
+          retentionError={retentionError ?? null}
+          retentionLoading={retentionLoading}
           status={statusFilter}
+          search={search}
+          fromDate={fromDate}
+          toDate={toDate}
+          selected={selected}
           expanded={expanded}
           onStatus={(status) => {
             setStatusFilter(status);
             setExpanded(null);
-            run("loadFormSubmissionsAdmin", {
-              formId: activeForm.id,
-              ...(status ? { status } : {}),
-            });
+            reloadSubmissions(currentFilter({ status }));
           }}
+          onSearch={setSearch}
+          onFromDate={setFromDate}
+          onToDate={setToDate}
+          onApplyFilter={() => reloadSubmissions(currentFilter())}
+          onClearFilter={() => {
+            setSearch("");
+            setFromDate("");
+            setToDate("");
+            setStatusFilter("");
+            reloadSubmissions({});
+          }}
+          onToggleSelected={(id, next) =>
+            setSelected((current) => toggleSelected(current, id, next))
+          }
+          onSelectAll={(ids) => setSelected(selectAllOnPage(ids))}
+          onClearSelection={() => setSelected([])}
+          onBulk={async (action) => {
+            if (!activeForm || selected.length === 0) return;
+            // The selection is cleared *after* the call resolves, not when it is issued: clearing first threw the
+            // ids away on a network failure, leaving the operator to re-select rows that had not changed.
+            await execute({
+              action: "bulkFormSubmissionsAdmin",
+              params: {
+                formId: activeForm.id,
+                action,
+                ids: selected,
+                filter: currentFilter(),
+              },
+            });
+            setSelected([]);
+          }}
+          onSaveRetention={(days) =>
+            run("saveFormRetentionAdmin", {
+              formId: activeForm.id,
+              days,
+              filter: currentFilter(),
+            })
+          }
           onExpand={(id) => setExpanded((current) => (current === id ? null : id))}
-          onDelete={(id) =>
-            run("deleteFormSubmissionAdmin", { formId: activeForm.id, submissionId: id })
+          onArchive={(id) =>
+            // One row is a batch of one: the same guarded action, the same per-id outcome, the same audit row — and
+            // the same meaning as the bulk button ("Archive", not "Delete": the bytes stay).
+            run("bulkFormSubmissionsAdmin", {
+              formId: activeForm.id,
+              action: "archive",
+              ids: [id],
+              filter: currentFilter(),
+            })
           }
           onExport={(preset) =>
             run("exportFormSubmissionsAdmin", {
@@ -717,6 +827,12 @@ function EditorView({
       : "";
   const successMessage =
     typeof draft.settings.successMessage === "string" ? draft.settings.successMessage : "";
+  /** §5.3's close controls. `closedMessage` is a plain string, `closeAfter` a whole number, `closeAt` local time. */
+  const closedMessage =
+    typeof draft.settings.closedMessage === "string" ? draft.settings.closedMessage : "";
+  const closeAfter =
+    typeof draft.settings.closeAfter === "number" ? String(draft.settings.closeAfter) : "";
+  const closeAt = typeof draft.settings.closeAt === "string" ? draft.settings.closeAt : "";
 
   return (
     <div className="space-y-5">
@@ -784,6 +900,62 @@ function EditorView({
               })
             }
           />
+        </div>
+
+        {/* §5.3's close conditions, where they are authored. The three controls are what make "the configured
+            closed message" configurable: the page they produce is the same for the cap and the date. */}
+        <div className="space-y-2 md:col-span-2">
+          <Label htmlFor="form-closed-message">Closed message</Label>
+          <Input
+            id="form-closed-message"
+            value={closedMessage}
+            placeholder="Leave empty for the default closed page"
+            onChange={(event) =>
+              onDraft({
+                ...draft,
+                settings: { ...draft.settings, closedMessage: event.target.value || null },
+              })
+            }
+          />
+          <p className="text-[11px] text-muted-foreground">
+            Shown instead of the form once it is closed by the date or the response cap.
+          </p>
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="form-close-after">Close after N responses</Label>
+          <Input
+            id="form-close-after"
+            className="w-32"
+            inputMode="numeric"
+            placeholder="no cap"
+            value={closeAfter}
+            onChange={(event) =>
+              onDraft({
+                ...draft,
+                settings: {
+                  ...draft.settings,
+                  closeAfter: closeAfterFromInput(event.target.value.replace(/[^0-9]/g, "")),
+                },
+              })
+            }
+          />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="form-close-at">Close at</Label>
+          <Input
+            id="form-close-at"
+            type="datetime-local"
+            value={localFromCloseAt(closeAt)}
+            onChange={(event) =>
+              onDraft({
+                ...draft,
+                settings: { ...draft.settings, closeAt: closeAtFromLocal(event.target.value) },
+              })
+            }
+          />
+          <p className="text-[11px] text-muted-foreground">
+            The operator&apos;s local time. Publishing freezes it with the revision.
+          </p>
         </div>
       </div>
 
@@ -976,11 +1148,33 @@ function SubmissionsView({
   presetsError,
   loading,
   error,
+  usage,
+  usageError,
+  bulkResult,
+  bulkLoading,
+  bulkError,
+  retentionSaved,
+  retentionError,
+  retentionLoading,
   status,
+  search,
+  fromDate,
+  toDate,
+  selected,
   expanded,
   onStatus,
+  onSearch,
+  onFromDate,
+  onToDate,
+  onApplyFilter,
+  onClearFilter,
+  onToggleSelected,
+  onSelectAll,
+  onClearSelection,
+  onBulk,
+  onSaveRetention,
   onExpand,
-  onDelete,
+  onArchive,
   onExport,
   onSavePreset,
   onDeletePreset,
@@ -993,11 +1187,36 @@ function SubmissionsView({
   presetsError: string | null;
   loading: boolean;
   error: string | null;
+  usage: UploadUsage | null;
+  usageError: string | null;
+  bulkResult: FormSubmissionBulkResult | null;
+  bulkLoading: boolean;
+  bulkError: string | null;
+  retentionSaved: boolean;
+  retentionError: string | null;
+  /** True while a retention save is in flight: the panel disables its button so one click is one write. */
+  retentionLoading: boolean;
   status: string;
+  search: string;
+  fromDate: string;
+  toDate: string;
+  selected: string[];
   expanded: string | null;
   onStatus: (status: string) => void;
+  onSearch: (value: string) => void;
+  onFromDate: (value: string) => void;
+  onToDate: (value: string) => void;
+  /** Applies the search box and the date window as one request (one intent, one query). */
+  onApplyFilter: () => void;
+  /** Clears every filter, including the status badge — the "back to everything" affordance. */
+  onClearFilter: () => void;
+  onToggleSelected: (id: string, next: boolean) => void;
+  onSelectAll: (ids: string[]) => void;
+  onClearSelection: () => void;
+  onBulk: (action: FormSubmissionBulkAction) => void;
+  onSaveRetention: (days: number | null) => void;
   onExpand: (id: string) => void;
-  onDelete: (id: string) => void;
+  onArchive: (id: string) => void;
   onExport: (preset?: string) => void;
   onSavePreset: (preset: {
     name: string;
@@ -1012,6 +1231,7 @@ function SubmissionsView({
 }) {
   const items = page?.items ?? [];
   const counts = page?.counts ?? null;
+  const retention = page?.retention ?? null;
   const [preset, setPreset] = useState("");
   const [presetName, setPresetName] = useState("");
   const [presetColumns, setPresetColumns] = useState<"all" | "contact">("all");
@@ -1020,6 +1240,11 @@ function SubmissionsView({
   const [presetTo, setPresetTo] = useState("");
   const [presetDays, setPresetDays] = useState("");
   const selectedPreset = presets.find((entry) => entry.key === preset) ?? null;
+  // The range rule is refused in the panel rather than sent as a query that returns nothing: an empty table must
+  // never be the answer to "did I break the filter".
+  const rangeProblem = dateRangeProblem(fromDate, toDate);
+  const pageIds = items.map((row) => row.id);
+  const allOnPageSelected = pageIds.length > 0 && pageIds.every((id) => selected.includes(id));
   // Label each row with the revision it was validated against; fall back to the current definition only when the
   // snapshot could not be resolved (e.g. a row from outside this form's history).
   const labelsFor = (row: FormSubmissionRow): Map<string, string> => {
@@ -1107,6 +1332,62 @@ function SubmissionsView({
         </p>
       ) : null}
 
+      {/* Search + date window (RFC-FORM-003 §6). One form, one submit: the operator states an intent and the list
+          answers it, instead of firing a request per keystroke against a table that may hold 10k rows. */}
+      <form
+        className="flex flex-wrap items-end gap-2 rounded-md border border-border p-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (rangeProblem) return;
+          onApplyFilter();
+        }}
+        data-submission-filter
+      >
+        <div className="space-y-1">
+          <Label htmlFor="submission-search">Search answers</Label>
+          <Input
+            id="submission-search"
+            className="w-56"
+            value={search}
+            placeholder="name, email, any answer"
+            onChange={(event) => onSearch(event.target.value)}
+          />
+        </div>
+        <div className="space-y-1">
+          <Label htmlFor="submission-from">From</Label>
+          <Input
+            id="submission-from"
+            type="date"
+            value={fromDate}
+            onChange={(event) => onFromDate(event.target.value)}
+          />
+        </div>
+        <div className="space-y-1">
+          <Label htmlFor="submission-to">To</Label>
+          <Input
+            id="submission-to"
+            type="date"
+            value={toDate}
+            onChange={(event) => onToDate(event.target.value)}
+          />
+        </div>
+        <Button type="submit" variant="outline" disabled={rangeProblem !== null}>
+          Apply
+        </Button>
+        <Button type="button" variant="ghost" onClick={onClearFilter}>
+          Clear
+        </Button>
+        {rangeProblem ? (
+          <p className="basis-full text-xs text-destructive" role="alert">
+            {rangeProblem}
+          </p>
+        ) : null}
+        <p className="basis-full text-[11px] text-muted-foreground">
+          Search matches the answers (every word must appear), not field names or ids. Dates are
+          inclusive whole days in UTC.
+        </p>
+      </form>
+
       {counts ? (
         <div className="flex flex-wrap gap-2 text-xs" data-submission-counts>
           {(
@@ -1132,6 +1413,31 @@ function SubmissionsView({
           <span className="px-1 py-0.5 text-muted-foreground">total {counts.total}</span>
         </div>
       ) : null}
+
+      <FormRetentionPanel
+        retention={retention}
+        usage={usage}
+        usageError={usageError}
+        retentionDays={retention?.retentionDays ?? null}
+        partialRetentionDays={
+          typeof form.definition.settings?.partialCapture?.retentionDays === "number"
+            ? form.definition.settings.partialCapture.retentionDays
+            : null
+        }
+        saving={retentionLoading}
+        saved={retentionSaved}
+        error={retentionError}
+        onSave={onSaveRetention}
+      />
+
+      <SubmissionBulkBar
+        selectedCount={selected.length}
+        busy={bulkLoading}
+        result={bulkResult}
+        error={bulkError}
+        onAction={onBulk}
+        onClear={onClearSelection}
+      />
 
       <form
         className="flex flex-wrap items-end gap-2 rounded-md border border-border p-2"
@@ -1257,6 +1563,16 @@ function SubmissionsView({
           <table className="w-full text-sm">
             <thead className="bg-muted/50 text-left">
               <tr>
+                <th className="w-10 px-3 py-2 font-medium">
+                  <input
+                    type="checkbox"
+                    aria-label="Select every submission on this page"
+                    checked={allOnPageSelected}
+                    onChange={(event) =>
+                      event.target.checked ? onSelectAll(pageIds) : onClearSelection()
+                    }
+                  />
+                </th>
                 <th className="px-3 py-2 font-medium">{props.receivedLabel}</th>
                 <th className="px-3 py-2 font-medium">{props.statusLabel}</th>
                 <th className="px-3 py-2 font-medium" />
@@ -1265,6 +1581,14 @@ function SubmissionsView({
             <tbody>
               {items.map((row) => (
                 <tr key={row.id} className="border-t border-border align-top">
+                  <td className="px-3 py-2">
+                    <input
+                      type="checkbox"
+                      aria-label={`Select the submission received ${new Date(row.createdAt).toLocaleString()}`}
+                      checked={selected.includes(row.id)}
+                      onChange={(event) => onToggleSelected(row.id, event.target.checked)}
+                    />
+                  </td>
                   <td className="px-3 py-2">
                     <button
                       type="button"
@@ -1299,8 +1623,8 @@ function SubmissionsView({
                     <span className="rounded bg-muted px-1.5 py-0.5 text-xs">{row.status}</span>
                   </td>
                   <td className="px-3 py-2 text-right">
-                    <Button size="sm" variant="ghost" onClick={() => onDelete(row.id)}>
-                      {props.deleteLabel}
+                    <Button size="sm" variant="ghost" onClick={() => onArchive(row.id)}>
+                      Archive
                     </Button>
                   </td>
                 </tr>

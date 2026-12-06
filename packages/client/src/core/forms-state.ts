@@ -32,6 +32,12 @@ export interface FormRenderState {
    */
   capture?: RenderCaptureSettingsDto;
   message?: string;
+  /**
+   * Why a closed form is closed (RFC-FORM-003 §5.3): the response cap (`closeAfter`) or the operator's manual pause
+   * (`archived`). Both show the configured message; the reason is what the surface labels and what a walk asserts,
+   * so "archived" can never be mistaken for a form that vanished.
+   */
+  closedReason?: "closeAfter" | "archived";
 }
 
 export interface FormSubmitState {

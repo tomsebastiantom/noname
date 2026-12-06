@@ -403,6 +403,17 @@ export function createFormsService(deps: {
       return loadVersion(orgId, formId, revision);
     },
 
+    /**
+     * The row by id or slug **whatever its status**. The public render needs the status to answer §5.3's three
+     * cases (closed page / conflict / the live form); `resolvePublished` only answers the third.
+     */
+    async getBySlugOrId(orgId, idOrSlug) {
+      const rows = await listFormRows(orgId);
+      const match =
+        rows.find((row) => row.id === idOrSlug) ?? rows.find((row) => row.data.slug === idOrSlug);
+      return match ? toDTO(match) : null;
+    },
+
     async readExportPresets(orgId, formId) {
       const row = required(await loadForm(orgId, formId), formId);
       return presetsOf(row);

@@ -1,3 +1,4 @@
+import { BULK_SUBMISSION_MAX } from "@noname/contracts";
 import {
   CONTACT_EXPORT_STATUSES,
   CONTACT_FIELD_TYPES,
@@ -31,8 +32,12 @@ import { FormLogicError } from "./errors";
 import { type FormPaymentsService, paymentAnswer } from "./payments";
 import type {
   FormRateCounter,
+  FormSubmissionAuditSink,
   FormSubmissionsRepository,
   FormsService,
+  PublishedForm,
+  SubmissionBulkAction,
+  SubmissionBulkOutcome,
   SubmissionCounts,
   SubmissionDTO,
   SubmissionListFilters,
@@ -40,6 +45,7 @@ import type {
   SubmissionPayment,
   SubmissionStatus,
 } from "./ports";
+import { SEARCH_TERM_MAX, SEARCH_TERMS_MAX, searchTerms } from "./search";
 import {
   DUPLICATE_SCAN_LIMIT,
   DUPLICATE_WINDOW_MS,
@@ -91,6 +97,15 @@ export { MIN_FILL_MS };
 
 export const DEFAULT_RETENTION_DAYS = 365;
 
+/**
+ * The closed page a form with **no** configured `closedMessage` shows (RFC-FORM-003 §5.3).
+ *
+ * Two defaults, not one: "the operator paused this form" and "this form reached its response cap" are different
+ * facts, and a visitor (or a support call) should not have to guess which one they are looking at.
+ */
+export const DEFAULT_CLOSED_MESSAGE = "This form is no longer accepting responses.";
+export const DEFAULT_ARCHIVED_MESSAGE = "This form has been closed.";
+
 /** The export cap (RFC-REPORTS-001 §6): above it the export fails rather than dropping a tail. */
 export const EXPORT_ROW_CAP = 10_000;
 
@@ -112,7 +127,16 @@ export type RenderFormResult =
       };
       capture: RenderCaptureSettings;
     }
-  | { closed: true; message: string | null };
+  | {
+      closed: true;
+      message: string | null;
+      /**
+       * §5.3's two kinds of closed: the cap/date rule (`closeAfter`) and the operator's manual pause (`archived`).
+       * The page is the same shape; naming the reason is what stops "archived" from being answered as a 404 and
+       * lets the surface (and the live walk) tell them apart.
+       */
+      reason: "closeAfter" | "archived";
+    };
 
 export interface SubmitFormPayload {
   formId: string;
@@ -156,6 +180,17 @@ export interface SubmissionPage {
    * not one query per badge: a count that disagrees with the list it filters is worse than no count.
    */
   counts: SubmissionCounts;
+  /**
+   * The form's retention posture (RFC-FORM-003 §6): live/archived rows, the oldest live row, when the sweep starts,
+   * and the window the form declared. It travels with the page because the panel that shows it is the page.
+   */
+  retention: {
+    rows: number;
+    archived: number;
+    oldestAt: string | null;
+    nextPurgeAt: string | null;
+    retentionDays: number | null;
+  };
   /**
    * Field labels per form revision, for the submissions on this page, keyed `${formId}:${formVersion}`. A submission
    * is labelled with the definition it was validated against, so renaming a field later does not relabel old answers.
@@ -236,7 +271,23 @@ export interface FormSubmissionsService {
   resume(orgId: string, token: string): Promise<ResumeResult>;
   list(orgId: string, filters: SubmissionListFilters): Promise<SubmissionPage>;
   get(orgId: string, submissionId: string): Promise<SubmissionDTO | null>;
-  softDelete(orgId: string, submissionId: string): Promise<SubmissionDTO | null>;
+  /**
+   * The permanent delete (RFC-FORM-003 §6): the row **and** the objects its answers reference, gone now. Distinct from
+   * `archive`, which is the tombstone that keeps its bytes until the retention window closes — "delete" means delete,
+   * and that is what the single-row `DELETE` and the bulk `delete` action both run.
+   */
+  remove(orgId: string, submissionId: string): Promise<SubmissionDTO | null>;
+  /**
+   * Bulk spam/archive/delete over an explicit selection (RFC-FORM-003 §6). One route, **per-id authorization**
+   * (each row must belong to this org *and* the form in the path), a bounded batch, and one audit row per changed
+   * submission. Returns per-id outcomes so a partial batch is never silent.
+   */
+  bulk(
+    orgId: string,
+    formId: string,
+    input: { action: SubmissionBulkAction; ids: string[] },
+    actor: { actorType: "user" | "service"; actorId?: string },
+  ): Promise<SubmissionBulkOutcome>;
   /** Per-status counts for one form, for the admin's filter badges. */
   counts(orgId: string, formId?: string): Promise<SubmissionCounts>;
   /** CSV with the field labels of the submission's own form revision as headers, filtered by an export preset. */
@@ -258,6 +309,12 @@ export function createFormSubmissionsService(deps: {
   payments?: FormPaymentsService;
   /** Captcha verification (server-side); absent means a captcha-toggled form cannot verify and refuses. */
   captcha?: FormCaptchaVerifier;
+  /**
+   * Where a bulk operation records **one audit row per changed submission**. Absent means the operation still
+   * happens and the outcome reports `audited: 0` — an unwired sink is visible in the response, never a silent "the
+   * trail says we did it" (the composition supplies `evidence.service.audit`).
+   */
+  audit?: FormSubmissionAuditSink;
 }): FormSubmissionsService {
   const { forms, submissions } = deps;
   const limits = { ...DEFAULT_FORM_RATE_LIMITS, ...deps.limits };
@@ -300,7 +357,6 @@ export function createFormSubmissionsService(deps: {
       .join("; ");
   }
 
-  /** The closed page (RFC-FORM-003 §5.3). `closeAfter` counts **completed** submissions, never partials. */
   /**
    * The answer a spam verdict sends.
    *
@@ -336,27 +392,144 @@ export function createFormSubmissionsService(deps: {
     };
   }
 
-  async function closedMessage(
+  /**
+   * The closed page (RFC-FORM-003 §5.3), one rule for the two operator-facing conditions:
+   *
+   * - **the date/time window** (`closeAt`): once the instant passes, the form is closed. No query is needed; the
+   *   check is a comparison against the clock, which is why it is first.
+   * - **the response cap** (`closeAfter`): counts **completed** submissions, never partials.
+   *
+   * Both answer with the operator's `closedMessage` and the same reason, because §5.3 gives them the same behaviour
+   * ("closed page with a custom message"). `archived` is a different answer (the manual pause) and is not here.
+   */
+  async function closedPage(
     orgId: string,
     form: { id: string; definition: FormDefinition },
-  ): Promise<string | null> {
-    const limit = form.definition.settings?.closeAfter ?? null;
+  ): Promise<Extract<RenderFormResult, { closed: true }> | null> {
+    const settings = form.definition.settings;
+    const closeAt = settings?.closeAt ?? null;
+    if (closeAt !== null) {
+      const at = Date.parse(closeAt);
+      // A stored value the authoring gate would have refused is ignored rather than treated as "closed now": one bad
+      // row must not take a form offline silently.
+      if (!Number.isNaN(at) && now().getTime() >= at) {
+        return {
+          closed: true,
+          reason: "closeAfter",
+          message: settings?.closedMessage ?? DEFAULT_CLOSED_MESSAGE,
+        };
+      }
+    }
+    const limit = settings?.closeAfter ?? null;
     if (limit === null || limit <= 0) return null;
     const count = await submissions.countSubmitted(orgId, form.id);
     if (count < limit) return null;
-    return form.definition.settings?.closedMessage ?? "This form is no longer accepting responses.";
+    return {
+      closed: true,
+      reason: "closeAfter",
+      message: settings?.closedMessage ?? DEFAULT_CLOSED_MESSAGE,
+    };
+  }
+
+  /**
+   * The manual pause (RFC-FORM-003 §5.3): an archived form still exists and keeps its submissions, so its public
+   * URL must render the operator's closed page — the "410-style" answer, not a 404 that reads as "there was never a
+   * form here". The message comes from the **published revision** when one exists (the frozen contract the visitor
+   * would have seen), else from the live row (a form archived before it was ever published).
+   */
+  async function archivedPage(
+    orgId: string,
+    form: { id: string; revision: number; definition: FormDefinition },
+  ): Promise<Extract<RenderFormResult, { closed: true }>> {
+    let settings = form.definition.settings;
+    if (form.revision >= 1) {
+      const frozen = await forms.resolveVersion(orgId, form.id, form.revision);
+      // A missing snapshot is not an error here: the form is closed either way, and falling back to the live row's
+      // message is better than a 404 for a form the operator deliberately paused.
+      if (frozen) settings = frozen.definition.settings ?? settings;
+    }
+    return {
+      closed: true,
+      reason: "archived",
+      message: settings?.closedMessage ?? DEFAULT_ARCHIVED_MESSAGE,
+    };
+  }
+
+  /**
+   * The public entry point's resolution, in the order the three answers matter.
+   *
+   * It used to be one call to `resolvePublished`, which only knows about `published` rows — so an archived form was
+   * indistinguishable from a slug that never existed, and a never-published draft was a 404 instead of a conflict.
+   * §5.3 names both outcomes, so the status of the row decides which answer the visitor gets, and only a row that
+   * does not exist at all is a 404.
+   *
+   * **One read of the tenant's forms.** Resolving the row and then asking `resolvePublished` for the same form listed
+   * the tenant's forms twice on every public page view; the frozen revision is fetched here directly from the row we
+   * already have, which is the same pair `resolvePublished` returns.
+   */
+  async function resolveEntry(
+    orgId: string,
+    slug: string,
+  ): Promise<
+    | { kind: "closed"; page: Extract<RenderFormResult, { closed: true }> }
+    | { kind: "open"; published: PublishedForm }
+  > {
+    const row = await forms.getBySlugOrId(orgId, slug);
+    if (!row) throw new NotFoundError("Form", slug);
+    if (row.status === "archived") {
+      return { kind: "closed", page: await archivedPage(orgId, row) };
+    }
+    if (row.status !== "published") {
+      // A draft has no published revision to serve: the visitor's link points at a form that was never live. That is
+      // a conflict ("this resource exists but is not in a state to answer") rather than a missing URL, and saying so
+      // is what tells an operator who shared the link too early apart from a typo'd slug.
+      throw new DomainError(
+        `form '${slug}' has not been published — the link points at a draft`,
+        "FORM_NOT_PUBLISHED",
+        409,
+        { formId: row.id, status: row.status },
+      );
+    }
+    const snapshot =
+      row.revision >= 1 ? await forms.resolveVersion(orgId, row.id, row.revision) : null;
+    if (!snapshot) {
+      // A published row with no frozen revision cannot be served honestly: the visitor's answers could not be
+      // validated against the same contract they saw (the same refusal `resolvePublished` makes).
+      throw new DomainError(
+        `form ${row.id} is published at revision ${row.revision} but that revision has no frozen contract — publish it again`,
+        "FORM_VERSION_UNRESOLVED",
+        409,
+        { formId: row.id, revision: row.revision },
+      );
+    }
+    return { kind: "open", published: { form: row, definition: snapshot.definition } };
+  }
+
+  /**
+   * Deletes one submission for good: its objects first, then the row.
+   *
+   * Order is the rule, and it is the same one the retention sweep follows: a row removed before its bytes are
+   * unreachable leaves an orphan nobody can name. The tombstone goes in first (a concurrent read stops listing the
+   * row), the objects are deleted, and only then is the row removed — so a failure halfway leaves a tombstone the
+   * sweep will finish, never a live row whose files are already gone.
+   */
+  async function removeSubmission(orgId: string, row: SubmissionDTO): Promise<boolean> {
+    await submissions.softDelete(orgId, row.id);
+    if (deps.uploads) await deps.uploads.purgeForSubmission(orgId, row.data);
+    return submissions.deleteById(orgId, row.id);
   }
 
   return {
     async render(orgId, slug, locale) {
-      const published = await forms.resolvePublished(orgId, slug);
-      if (!published) throw new NotFoundError("Form", slug);
+      const entry = await resolveEntry(orgId, slug);
+      if (entry.kind === "closed") return entry.page;
+      const { published } = entry;
 
-      const closed = await closedMessage(orgId, {
+      const closed = await closedPage(orgId, {
         id: published.form.id,
         definition: published.definition,
       });
-      if (closed !== null) return { closed: true, message: closed };
+      if (closed !== null) return closed;
 
       // `published.definition` is the frozen contract of the published revision — the same revision `version` stamps
       // and the same one `submit` validates against, so a draft edit cannot be shown to a respondent and then
@@ -433,15 +606,26 @@ export function createFormSubmissionsService(deps: {
       }
 
       const current = await forms.get(orgId, payload.formId);
-      if (!current || current.status === "archived")
-        throw new NotFoundError("Form", payload.formId);
+      if (!current) throw new NotFoundError("Form", payload.formId);
+      // §5.3's manual pause: the form exists and its rows are preserved, so a submit lands on "gone" (410) rather
+      // than "this id never existed" (404), which is the answer that made an archived form look deleted.
+      if (current.status === "archived") {
+        throw new DomainError(
+          "this form has been archived — it is not accepting submissions",
+          "FORM_ARCHIVED",
+          410,
+          { formId: payload.formId },
+        );
+      }
 
       const definition = await definitionForVersion(orgId, payload.formId, payload.formVersion);
 
       // The close rule is enforced here as well as in `render`: a browser that was loaded before the limit was
       // reached must not slip a row in after it (RFC-FORM-003 §5.3).
-      const closed = await closedMessage(orgId, { id: payload.formId, definition });
-      if (closed !== null) throw new ValidationError("submit", closed);
+      const closed = await closedPage(orgId, { id: payload.formId, definition });
+      if (closed !== null) {
+        throw new ValidationError("submit", closed.message ?? DEFAULT_CLOSED_MESSAGE);
+      }
 
       // Transport control keys (`__hp`, `__clientKey`, …) are not answers: they ride along in the browser's form state
       // because that is where the submit action reads it from. Dropping them here is the choke point every writer
@@ -653,7 +837,10 @@ export function createFormSubmissionsService(deps: {
         consentAt: firstConsent?.at ? new Date(firstConsent.at) : null,
         consentVersion: firstConsent?.version ?? null,
         clientKey: control.clientKey,
-        retentionUntil: addDays(now(), retentionDays),
+        // The form's own window when it declared one (RFC-FORM-003 §5.2 rule 4, §6): the setting is part of the
+        // frozen revision the row was validated against, so a later change cannot shorten a promise already made.
+        // It is stamped here, once — the purge reads the column, never the current definition.
+        retentionUntil: addDays(now(), definition.settings?.retentionDays ?? retentionDays),
         submittedAt: now(),
         payment: pendingPayment,
       });
@@ -731,15 +918,26 @@ export function createFormSubmissionsService(deps: {
 
     async savePartial(orgId, input) {
       const current = await forms.get(orgId, input.formId);
-      if (!current || current.status === "archived") throw new NotFoundError("Form", input.formId);
+      if (!current) throw new NotFoundError("Form", input.formId);
+      // Same pause rule as `submit`: a half-finished save is a write, and an archived form accepts none.
+      if (current.status === "archived") {
+        throw new DomainError(
+          "this form has been archived — it is not accepting submissions",
+          "FORM_ARCHIVED",
+          410,
+          { formId: input.formId },
+        );
+      }
       const definition = await definitionForVersion(orgId, input.formId, input.formVersion);
       if (definition.settings?.partialCapture?.enabled !== true) {
         // Off by default is a decision, not an accident: a form that did not opt in must not store half-finished
         // answers, and saying so is better than a silent no-op the client would treat as success.
         throw new ValidationError("partial", "partial capture is off for this form");
       }
-      const closed = await closedMessage(orgId, { id: input.formId, definition });
-      if (closed !== null) throw new ValidationError("partial", closed);
+      const closed = await closedPage(orgId, { id: input.formId, definition });
+      if (closed !== null) {
+        throw new ValidationError("partial", closed.message ?? DEFAULT_CLOSED_MESSAGE);
+      }
 
       // A partial is a write on a public path, so it gets the same two guards as a submit: a bucket per browser
       // session (a save-per-keystroke client must not become a write amplifier) and a byte ceiling (a partial is a
@@ -838,7 +1036,13 @@ export function createFormSubmissionsService(deps: {
 
     async list(orgId, filters) {
       const limit = Math.min(filters.limit ?? 50, 200);
-      const rows = await submissions.list(orgId, { ...filters, limit: limit + 1 });
+      // Search and the date window are part of the query, not a post-filter of the page: filtering after the read
+      // returns a page that is short for a reason nobody can see, and a "no results" that is false.
+      const rows = await submissions.list(orgId, {
+        ...filters,
+        ...(filters.q === undefined ? {} : { q: normalizeSearch(filters.q) }),
+        limit: limit + 1,
+      });
       const page = rows.slice(0, limit);
 
       // Resolve the definition each page row was validated against. One lookup per (form, revision), not per row.
@@ -863,6 +1067,16 @@ export function createFormSubmissionsService(deps: {
         };
       }
 
+      // The retention figure and the row counts are for the **form**, never the filtered page: "40 partials exist"
+      // and "this filter matched 3" are different questions, and the panel exists to answer the first.
+      const retention = filters.formId
+        ? await submissions.retention(orgId, filters.formId)
+        : { rows: 0, archived: 0, oldestAt: null, nextPurgeAt: null };
+      // The declared window is read from the current row (the same place the editor writes it). It is a per-form
+      // setting, not a per-submission fact, so the panel shows the value that would apply to the next publish.
+      const form = filters.formId ? await forms.get(orgId, filters.formId) : null;
+      const declaredDays = form?.definition.settings?.retentionDays;
+
       return {
         items: page,
         nextBefore:
@@ -870,6 +1084,13 @@ export function createFormSubmissionsService(deps: {
         // Counts are always for the whole form, never for the filtered page: a badge that counted "this page" would
         // read 50 no matter how many rows exist, which is the number the operator is trying to see past.
         counts: await submissions.countByStatus(orgId, filters.formId),
+        retention: {
+          rows: retention.rows,
+          archived: retention.archived,
+          oldestAt: retention.oldestAt?.toISOString() ?? null,
+          nextPurgeAt: retention.nextPurgeAt?.toISOString() ?? null,
+          retentionDays: typeof declaredDays === "number" ? declaredDays : null,
+        },
         definitions,
       };
     },
@@ -878,14 +1099,112 @@ export function createFormSubmissionsService(deps: {
 
     counts: (orgId, formId) => submissions.countByStatus(orgId, formId),
 
-    async softDelete(orgId, submissionId) {
-      const deleted = await submissions.softDelete(orgId, submissionId);
-      // The row is a tombstone from here on; its files are personal data with no row left to own them, so they go
-      // with the delete (a mistaken delete can be re-uploaded, a leaked file cannot be un-leaked).
-      if (deleted && deps.uploads) {
-        await deps.uploads.purgeForSubmission(orgId, deleted.data);
+    async bulk(orgId, formId, input, actor) {
+      // Bounded here as well as at the route: the ceiling is a property of the operation, not of one caller.
+      if (input.ids.length > BULK_SUBMISSION_MAX) {
+        throw new ValidationError(
+          "ids",
+          `a bulk operation may act on at most ${BULK_SUBMISSION_MAX} submissions — narrow the selection`,
+        );
       }
-      return deleted;
+      // A duplicate id in the selection is one row and one audit row, not two: the batch is a set.
+      const ids = [...new Set(input.ids)];
+      const changed: string[] = [];
+      const skipped: { id: string; reason: string }[] = [];
+      let audited = 0;
+
+      // **One read for the whole selection.** Per-id authorization is a decision about each row, not a query per row:
+      // a 100-id batch was a hundred `findById`s. The adapter applies the tenant clause; the form check below is the
+      // second half of the authorization.
+      const byId = new Map((await submissions.findByIds(orgId, ids)).map((row) => [row.id, row]));
+
+      for (const id of ids) {
+        const row = byId.get(id);
+        if (!row) {
+          skipped.push({ id, reason: "not found in this workspace" });
+          continue;
+        }
+        if (row.formId !== formId) {
+          skipped.push({ id, reason: "belongs to another form" });
+          continue;
+        }
+
+        const refusal = bulkRefusal(input.action, row);
+        if (refusal !== null) {
+          skipped.push({ id, reason: refusal });
+          continue;
+        }
+        // Captured before the write: the row object is the one the repository mutates in place (and the SQL update
+        // swaps the stored status), so reading it afterwards would audit the *new* state as if it were the old one.
+        const previousStatus = row.status;
+
+        // Each id is isolated: a purge or a storage failure halfway through a batch must not turn the accumulated
+        // outcome into a bare 500 that hides the ids that *did* change. The failure is reported against its id.
+        try {
+          if (input.action === "spam") {
+            const updated = await submissions.markSpam(orgId, id, {
+              spamReason: "operator",
+              spamMarkedAt: now().toISOString(),
+              ...(actor.actorId === undefined ? {} : { spamMarkedBy: actor.actorId }),
+            });
+            if (!updated) {
+              skipped.push({ id, reason: "changed since the page was loaded" });
+              continue;
+            }
+          } else if (input.action === "archive") {
+            const archived = await submissions.softDelete(orgId, id);
+            if (!archived) {
+              skipped.push({ id, reason: "changed since the page was loaded" });
+              continue;
+            }
+          } else if (!(await removeSubmission(orgId, row))) {
+            skipped.push({ id, reason: "changed since the page was loaded" });
+            continue;
+          }
+        } catch (cause) {
+          // A write that threw may still have changed the row (the purge runs before the delete): the message is
+          // reported against the id so the operator can look, and the batch keeps going.
+          noteSwallowed("forms.submissions.bulk", cause);
+          skipped.push({
+            id,
+            reason: cause instanceof Error ? `failed: ${cause.message}` : "failed",
+          });
+          continue;
+        }
+
+        changed.push(id);
+        // One audit row per changed submission, whatever the batch size: the trail answers "who marked this row
+        // spam" per row, not "somebody ran a bulk call". A failure here is recorded and does not roll back the
+        // write — the row is already in its new state, and `audited` reports the gap.
+        if (deps.audit) {
+          try {
+            await deps.audit({
+              orgId,
+              action: `forms.submission.${input.action}`,
+              actorType: actor.actorType,
+              ...(actor.actorId === undefined ? {} : { actorId: actor.actorId }),
+              subjectType: "form_submission",
+              subjectId: id,
+              metadata: {
+                formId,
+                from: previousStatus,
+                ...(input.action === "delete" ? { permanent: true } : {}),
+              },
+            });
+            audited += 1;
+          } catch (cause) {
+            noteSwallowed("forms.submissions.bulk-audit", cause);
+          }
+        }
+      }
+
+      return { action: input.action, requested: ids.length, changed, skipped, audited };
+    },
+
+    async remove(orgId, submissionId) {
+      const row = await submissions.findById(orgId, submissionId);
+      if (!row) return null;
+      return (await removeSubmission(orgId, row)) ? row : null;
     },
 
     async exportCsv(orgId, formId, options = {}) {
@@ -1098,6 +1417,57 @@ function resolveExportWindow(
     };
   }
   return { ...(from === undefined ? {} : { from }), ...(to === undefined ? {} : { to }) };
+}
+
+/**
+ * Why a bulk action refuses one row, or null when it may act.
+ *
+ * The rules are per action and by name, because each is a different reason an operator should see:
+ * - `spam`: a paid (or awaiting-payment) submission is **money**, not junk — relabelling it spam would remove a
+ *   settled row from the revenue view and from the "responses" export. A deleted row is already gone from the list.
+ * - `archive`: a deleted row is already archived (idempotent, not an error worth an audit row).
+ * - `delete`: the same money rule — a paid row carries a settlement reference a refund or an audit may need, so it is
+ *   archived rather than erased from a checkbox. Removing the payment record is the settlement path's decision.
+ *   A tombstone *is* deletable: that is how an operator removes a row they archived earlier.
+ */
+function bulkRefusal(action: SubmissionBulkAction, row: SubmissionDTO): string | null {
+  if (action === "delete") {
+    if (row.status === "paid" || row.status === "awaiting_payment") {
+      return "a paid submission is money — archive it instead";
+    }
+    return null;
+  }
+  if (row.status === "deleted") {
+    return action === "spam" ? "already deleted" : "already archived";
+  }
+  if (action === "spam" && (row.status === "paid" || row.status === "awaiting_payment")) {
+    return "a paid submission is not spam";
+  }
+  if (action === "spam" && row.status === "spam") return "already marked spam";
+  return null;
+}
+
+/**
+ * The list query's search, refused by name when it is too large to be a search rather than a scan.
+ *
+ * Both checks run over **every** split term, before anything is dropped: a term past the fifth used to disappear
+ * silently, and because the terms are ANDed that made the query return *more* rows than the operator asked for — a
+ * search that answers a different question is worse than one that refuses. A long term is refused for the same
+ * reason the pattern is bounded.
+ */
+function normalizeSearch(query: string): string {
+  const terms = searchTerms(query);
+  if (terms.length > SEARCH_TERMS_MAX) {
+    throw new ValidationError(
+      "q",
+      `a search may use at most ${SEARCH_TERMS_MAX} words — narrow it (each word must appear in an answer)`,
+    );
+  }
+  const tooLong = terms.find((term) => term.length > SEARCH_TERM_MAX);
+  if (tooLong !== undefined) {
+    throw new ValidationError("q", `each search term may be at most ${SEARCH_TERM_MAX} characters`);
+  }
+  return terms.join(" ");
 }
 
 /** Spam rows keep only known field keys, so a hostile payload cannot bloat the table with arbitrary data. */

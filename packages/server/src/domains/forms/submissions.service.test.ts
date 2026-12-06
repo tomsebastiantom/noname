@@ -335,13 +335,16 @@ describe("form submissions service", () => {
     expect(overCap.rowCount).toBe(1);
   });
 
-  it("soft deletes and hides from the list", async () => {
+  it("deletes permanently and hides from the list", async () => {
     const created = await service.submit(
       ORG,
       { formId, formVersion: publishedVersion, answers, control: control({ clientKey: "del-1" }) },
       { idempotencyKey: "del-1" },
     );
-    await service.softDelete(ORG, created.submissionId);
+    // `remove` is the delete: the row is gone, not a tombstone (that is what archive is).
+    const removed = await service.remove(ORG, created.submissionId);
+    expect(removed?.id).toBe(created.submissionId);
+    expect(await service.get(ORG, created.submissionId)).toBeNull();
     const page = await service.list(ORG, { formId });
     expect(page.items).toHaveLength(0);
   });

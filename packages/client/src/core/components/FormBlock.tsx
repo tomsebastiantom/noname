@@ -307,7 +307,14 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
     );
   }
   if (render?.status === "closed") {
-    return <p className="text-sm text-muted-foreground">{render.message ?? props.closedMessage}</p>;
+    // §5.3's closed page: the operator's own message (the server sends it) — an archived form is this page, not a
+    // 404. The reason attribute is present only when the server named one: a surface must not invent "closeAfter"
+    // for a reason it never received.
+    return (
+      <p className="text-sm text-muted-foreground" data-close-reason={render.closedReason}>
+        {render.message ?? props.closedMessage}
+      </p>
+    );
   }
   if (!definition) {
     return <p className="text-sm text-muted-foreground">{props.loadingLabel}</p>;

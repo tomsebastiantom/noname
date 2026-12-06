@@ -213,7 +213,11 @@ describe("close conditions — the contract branch that used to be a lie", () =>
     );
 
     const after = await submissions.render(ORG, "workshop");
-    expect(after).toEqual({ closed: true, message: "The workshop is full." });
+    expect(after).toEqual({
+      closed: true,
+      reason: "closeAfter",
+      message: "The workshop is full.",
+    });
     await expect(
       submissions.submit(
         ORG,

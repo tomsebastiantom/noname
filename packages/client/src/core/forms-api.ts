@@ -15,7 +15,9 @@ import {
   type SubmitFormResultDto,
   submitFormResultSchema,
   type UploadTicketGrantDto,
+  type UploadUsageDto,
   uploadTicketGrantSchema,
+  uploadUsageSchema,
 } from "@noname/contracts";
 import type { z } from "zod";
 import { apiHeaders } from "../auth/session";
@@ -242,4 +244,15 @@ export async function optOutFromForm(
   return postCapability<OptoutResultDto>("forms.optout", { token, scope }, optoutResultSchema, {
     idempotencyKey: `optout:${token}:${scope}`,
   });
+}
+
+/**
+ * The tenant's stored bytes against the cap — the admin retention/quota panel's storage half (RFC-FORM-003 §6).
+ *
+ * It goes through `postCapability` like every other capability (: the literal lives in one function, so the client's
+ * `/api/` path-literal ratchet does not grow for a second call site). A deployment without upload storage refuses
+ * with a validation error, which the panel renders as "usage unavailable" rather than a zero.
+ */
+export async function fetchUploadUsage(): Promise<UploadUsageDto> {
+  return postCapability<UploadUsageDto>("forms.upload.usage", {}, uploadUsageSchema);
 }

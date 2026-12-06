@@ -81,12 +81,15 @@ export function FormSharePanel({
 
       <div className="space-y-2">
         <p className="text-xs font-medium">Paste this where the form should appear</p>
+        <Snippet label="Embed script" value={distribution.embedScript} />
         <Snippet label="Inline embed" value={distribution.iframeSnippet} />
         <Snippet label="Popup trigger" value={distribution.popupSnippet} />
         <p className="text-xs text-muted-foreground">
           The embed runs inside your page as an iframe. A success redirect is posted to the host
           page (<code>noname.form.redirect</code>) so the visitor stays on your site; a payment
-          opens in a tab, because checkout pages refuse to be framed.
+          opens in a tab, because checkout pages refuse to be framed. The embed script is the same
+          iframe plus its listener in one line — add <code>data-target="#slot"</code> to place it in
+          an element, or <code>data-trigger="popup"</code> to bind the global popup instead.
         </p>
       </div>
     </div>

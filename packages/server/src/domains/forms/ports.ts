@@ -96,6 +96,15 @@ export interface FormsService {
   archive(orgId: string, formId: string): Promise<FormDTO>;
   /** The published form by id (uuid) or slug, with its pinned definition. */
   resolvePublished(orgId: string, idOrSlug: string): Promise<PublishedForm | null>;
+  /**
+   * The form row by id **or slug, whatever its status** — draft and archived included.
+   *
+   * `resolvePublished` answers "can this be served as a live form", which is the wrong question for the public
+   * render: an archived form must render the operator's closed page (RFC-FORM-003 §5.3) rather than a 404, and a
+   * never-published one must answer 409 rather than "not found". The status is the caller's decision, so the row has
+   * to reach the caller.
+   */
+  getBySlugOrId(orgId: string, idOrSlug: string): Promise<FormDTO | null>;
   /** The frozen contract for a submission's `form_version`. */
   resolveVersion(orgId: string, formId: string, revision: number): Promise<FormSnapshot | null>;
   /**
@@ -220,9 +229,66 @@ export interface PaymentSettlementInput {
 export interface SubmissionListFilters {
   formId?: string;
   status?: SubmissionStatus;
-  /** Keyset pagination: return rows created strictly before this instant. */
+  /**
+   * Free-text search over the **answer values** (RFC-FORM-003 §6 "filter + search"). Applied in SQL as one bounded
+   * `LIKE` per term against `jsonb_each_text(data)`: answering fields, not field keys or ids, so searching `email`
+   * does not match every row that happens to have an `email` column. Empty or whitespace-only means no filter.
+   */
+  q?: string;
+  /** Inclusive lower bound on `created_at` — the operator's "from" date. */
+  after?: Date;
+  /**
+   * Exclusive upper bound on `created_at`. It is simultaneously the date filter's "to" bound and the keyset cursor
+   * (`nextBefore`), because those are the same predicate: "older than this instant". A page request therefore never
+   * needs to remember the original upper bound it started from.
+   */
   before?: Date;
   limit?: number;
+}
+
+/**
+ * A form's retention posture (RFC-FORM-003 §6 "retention + quota panel").
+ *
+ * `nextPurgeAt` is computed in the adapter because the tombstone grace (how long a soft-deleted row survives before
+ * the sweep may remove it) is a storage rule: a service that re-derived it would be a second copy of the constant.
+ */
+export interface SubmissionRetentionRows {
+  rows: number;
+  /** Soft-deleted rows still present for this form, inside their grace window. */
+  archived: number;
+  oldestAt: Date | null;
+  /** The earliest instant the sweep could remove one of this form's rows. */
+  nextPurgeAt: Date | null;
+}
+
+/**
+ * The audit sink a bulk operation writes **one row per changed submission** to.
+ *
+ * Structural on purpose (orgId/action/actor/subject/metadata): the evidence chain's `audit()` satisfies it, and this
+ * domain does not import another domain's service type to say so — the same seam `capabilities/audit.ts` uses.
+ */
+export type FormSubmissionAuditSink = (input: {
+  orgId: string;
+  action: string;
+  actorType: "user" | "service";
+  actorId?: string;
+  subjectType: string;
+  subjectId: string;
+  reason?: string;
+  metadata?: Record<string, unknown>;
+}) => Promise<unknown>;
+
+/** The three bulk operations (RFC-FORM-003 §6). They differ in what happens to the row, so they are named. */
+export type SubmissionBulkAction = "spam" | "archive" | "delete";
+
+/** Per-id outcome: a refusal names why, because a bulk call that reports only a count hides the paid row it broke. */
+export interface SubmissionBulkOutcome {
+  action: SubmissionBulkAction;
+  requested: number;
+  changed: string[];
+  skipped: { id: string; reason: string }[];
+  /** Audit rows written; lower than `changed.length` only when no sink is wired or the sink failed (recorded). */
+  audited: number;
 }
 
 /**
@@ -276,6 +342,12 @@ export interface FormSubmissionsRepository {
   complete(input: NewSubmissionInput): Promise<SubmissionDTO>;
   findByClientKey(orgId: string, formId: string, clientKey: string): Promise<SubmissionDTO | null>;
   findById(orgId: string, id: string): Promise<SubmissionDTO | null>;
+  /**
+   * The rows a bulk selection names, in **one** read (`id = ANY(…)` scoped by org). The per-id authorization still
+   * happens on each returned row (tenant already applied by the query, form checked in the service); this exists so a
+   * 100-id batch is one read rather than a hundred.
+   */
+  findByIds(orgId: string, ids: string[]): Promise<SubmissionDTO[]>;
   /** The settlement subscriber's lookup: a provider reference is unique per tenant. */
   findByCheckoutId(orgId: string, checkoutId: string): Promise<SubmissionDTO | null>;
   list(orgId: string, filters?: SubmissionListFilters): Promise<SubmissionDTO[]>;
@@ -294,8 +366,24 @@ export interface FormSubmissionsRepository {
   ): Promise<SubmissionDTO[]>;
   /** One grouped read for the admin's per-status counts; never N queries. `formId` omitted counts the whole org. */
   countByStatus(orgId: string, formId?: string): Promise<SubmissionCounts>;
+  /**
+   * The retention panel's one read (RFC-FORM-003 §6): live rows, archived tombstones, the oldest live row and the two
+   * scheduling minima. One aggregate over `(org_id, form_id)` — the same index the list uses — not a per-row loop.
+   */
+  retention(orgId: string, formId: string): Promise<SubmissionRetentionRows>;
+  /**
+   * Marks an existing row spam (the operator's bulk "mark spam"). **Conditional in the adapter**: it refuses to
+   * relabel a settled/paid row, so a mistaken selection cannot turn money into junk. Returns null when nothing
+   * matched (another writer moved the row).
+   */
+  markSpam(orgId: string, id: string, meta: Record<string, unknown>): Promise<SubmissionDTO | null>;
   /** Soft delete; the row stays for the retention sweep and for audit. */
   softDelete(orgId: string, id: string): Promise<SubmissionDTO | null>;
+  /**
+   * Removes the row entirely (the operator's "delete permanently"). Callers delete the objects the answers reference
+   * **first** — a row deleted before its bytes are unreachable is a leaked file.
+   */
+  deleteById(orgId: string, id: string): Promise<boolean>;
   countSubmitted(orgId: string, formId: string): Promise<number>;
   /**
    * Duplicate suppression's read (RFC-FORM-003 §4): completed rows for one form since an instant, newest first.

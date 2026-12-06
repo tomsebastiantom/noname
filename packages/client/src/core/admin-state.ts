@@ -36,6 +36,18 @@ export const ADMIN_STATE = {
       applied: "/admin/forms/ai/applied",
       baseline: "/admin/forms/ai/baseline",
     },
+    /** The tenant's stored bytes vs. its cap (`forms.upload.usage`) for the retention/quota panel. */
+    usage: "/admin/forms/usage",
+    usageError: "/admin/forms/usageError",
+    /** The last bulk call's per-id outcome, or the refusal that stopped it. */
+    bulkResult: "/admin/forms/bulkResult",
+    bulkLoading: "/admin/forms/bulkLoading",
+    bulkError: "/admin/forms/bulkError",
+    /** Whether the last retention save succeeded (the panel says "publish to apply"). */
+    retentionSaved: "/admin/forms/retentionSaved",
+    retentionError: "/admin/forms/retentionError",
+    /** True while the retention save is in flight, so the panel cannot issue two whole-settings writes. */
+    retentionLoading: "/admin/forms/retentionLoading",
   },
   schedules: {
     list: "/admin/schedules/list",

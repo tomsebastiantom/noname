@@ -127,6 +127,7 @@ export {
   identifyingAnswer,
   MAX_EXPORT_PRESETS,
   MAX_FILE_BYTES,
+  MAX_RETENTION_DAYS,
   UPLOAD_TICKET_TTL_SECONDS,
   validateExportPresets,
   validateFormDefinition,
