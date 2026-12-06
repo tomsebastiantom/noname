@@ -141,9 +141,10 @@
    D5 S4/S5; E3 progressive delivery V4. Each becomes a lane or a walked item — none stays "PARTIAL" unnamed.
 2. **Owed walks:** collab two-tab, forms search/bulk/retention/close/embed, AI generate/apply (with a provider), L10
    differential, D2 approval, B2 bucket upload/settlement, L9 host purge. MCP allowed call is already done.
-3. **Suspended by owner decision (out of the plan, docs kept):** E5 eval container layer, E6 release verifier,
+3. **Session replay (new, findings-driven):** H1/H2/H3 in `SESSION-REPLAY-PLAYBACK-FINDINGS.md` — playback (recorder flush + UI states + port), usability (identity/grouping/filters), optional retention. L18 owns the s3 PVC; a replay lane owns the rest; W13/W14 are its walks. No work had started on it.
+4. **Suspended by owner decision (out of the plan, docs kept):** E5 eval container layer, E6 release verifier,
    E7 pack trust model, G4 marketplace — resume only on the named business decision.
-4. **D-007 / D-009 / D-012** composition extractions (bootstrap back to ≤861).
+5. **D-007 / D-009 / D-012** composition extractions (bootstrap back to ≤861).
 
 ## Decisions
 
