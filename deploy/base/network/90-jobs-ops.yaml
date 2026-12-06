@@ -104,3 +104,47 @@ spec:
         - podSelector: { matchLabels: { app: s3 } }
       ports:
         - { protocol: TCP, port: 9000 }
+    # The destination is *configuration*: base points at the in-cluster store (`s3:9000`), a real environment points
+    # `S3_ENDPOINT` at R2 and needs the internet rule. Both are present so the same manifest works in both, and the
+    # except list keeps the rule from becoming a path back into the cluster.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 127.0.0.0/8
+              - 169.254.0.0/16
+              - 100.64.0.0/10
+      ports:
+        - { protocol: TCP, port: 443 }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: netpol-job-s3-mirror
+  namespace: noname
+  labels:
+    app.kubernetes.io/part-of: noname
+spec:
+  podSelector:
+    matchLabels: { app: s3-mirror }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector: { matchLabels: { app: s3 } }
+      ports:
+        - { protocol: TCP, port: 9000 }
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 127.0.0.0/8
+              - 169.254.0.0/16
+              - 100.64.0.0/10
+      ports:
+        - { protocol: TCP, port: 443 }

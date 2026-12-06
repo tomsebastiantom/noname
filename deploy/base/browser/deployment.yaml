@@ -41,16 +41,19 @@ spec:
             - { name: NODE_OPTIONS, value: "--max-old-space-size=1024" }
           volumeMounts:
             - { name: shm, mountPath: /dev/shm }
-          # Probes are TCP on the CDP port, not HTTP. The pool speaks the Playwright driver protocol over a
-          # WebSocket on 3000 (deploy/browser/Containerfile) and ships no HTTP health endpoint; the RFC's
-          # `/pressure` endpoint (RFC-DEPLOYMENT-TOPOLOGY §5, item 5) is not implemented in the image yet, and a
-          # probe against a route that does not exist would restart healthy pods forever. TCP is the honest
-          # readiness signal today: it proves the WS listener accepts connections, which is what the eval worker
-          # needs. When `/pressure` lands, readiness moves to it and the pool can be drained on load rather than
-          # killed at random.
-          #
-          # The startup probe exists because Chromium boots slowly under a 250m CPU request: without it the
-          # liveness probe starts counting before the process is listening, and a cold start reads as a crash.
+          # Probes are TCP on the CDP port, not HTTP, and there is **no liveness probe**. Both choices are about what
+          # a probe can actually detect here:
+          #   - The pool speaks the Playwright driver protocol over a WebSocket on 3000 (deploy/browser/Containerfile)
+          #     and ships no HTTP health endpoint; the RFC's `/pressure` endpoint (RFC-DEPLOYMENT-TOPOLOGY §5, item 5)
+          #     is not implemented in the image, and a probe against a route that does not exist restarts healthy pods
+          #     forever. TCP readiness is the honest signal: the WS listener accepts connections, which is what the
+          #     eval worker needs.
+          #   - A TCP liveness probe is *not* a liveness signal. A Chromium that has deadlocked still holds the
+          #     listening socket, so the probe passes while the pod is useless; and a restart is the worst response to
+          #     a busy browser (it kills in-flight evals). Restarting is left to the startup probe (cannot boot) and to
+          #     the operator; the eval worker's own per-run timeout is what recovers a wedged page.
+          # The startup probe is generous because Chromium boots slowly under a 250m CPU request: without it a cold
+          # start reads as a crash.
           startupProbe:
             tcpSocket: { port: cdp }
             periodSeconds: 2
@@ -59,10 +62,6 @@ spec:
             tcpSocket: { port: cdp }
             periodSeconds: 5
             failureThreshold: 6
-          livenessProbe:
-            tcpSocket: { port: cdp }
-            periodSeconds: 15
-            failureThreshold: 4
           resources:
             requests: { cpu: 250m, memory: 512Mi }
             limits: { cpu: "2", memory: 2Gi }

@@ -63,6 +63,27 @@ spec:
       containers:
         - name: postgres
           image: docker.io/library/postgres:16-alpine
+          # ── connection budget ────────────────────────────────────────────────────────────────────────────
+          # The server default is 100, and this platform's consumers add up past it once the API autoscales.
+          # The pool is per process and fixed in code (packages/server/src/drizzle.ts: `postgres(url, { max: 10 })`),
+          # so the arithmetic is:
+          #
+          #   api        6 replicas × 10  = 60      (HPA max, deploy/base/autoscaling.yaml)
+          #   worker     1 × 10           = 10      (not autoscaled)
+          #   zitadel    ~25              = 25      (its own pool; the largest non-app consumer)
+          #   keto       ~10              = 10      (assumption: default pgx pool size)
+          #   nango      ~10              = 10
+          #   jobs       migrate/retention/backup = 5   (one connection each; the dump opens two)
+          #   ------------------------------------------------------------------
+          #   total                       120  → 200 leaves ~80 headroom for ad-hoc psql and for the host-side
+          #                                        `pnpm dev` process (10) that local development adds.
+          #
+          # `scripts/check-deploy.mjs` recomputes this from the manifests and the pool size in the source, so
+          # raising api's maxReplicas without raising this number fails the deploy gate instead of producing
+          # "sorry, too many clients already" under load — a failure that looks like an API outage.
+          #
+          # The entrypoint prepends `postgres` to arguments starting with `-`, so this is `postgres -c ...`.
+          args: ["-c", "max_connections=200"]
           ports:
             - { name: postgres, containerPort: 5432 }
           env:

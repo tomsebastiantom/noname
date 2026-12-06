@@ -5,11 +5,15 @@ decision: no-scheduled-clickhouse-backup
 status: accepted
 date: 2026-12-05
 owner: deploy-topology (E4)
+backup-tool: clickhouse-backup (Altinity, MPL-2.0) — named for the day this decision reopens; not installed
+verified-restore: none — no restore has ever been executed, which is the main reason there is no Job yet
 review-trigger: analytics-used-for-billing-compliance-or-audit, or a ClickHouse table becomes a source of truth
 ```
 
 `scripts/check-deploy.mjs` requires this file — with those fields — whenever no `CronJob` backs ClickHouse up, so the
-absence is a recorded decision rather than an omission. Deleting this file fails the deploy gate.
+absence is a recorded decision rather than an omission. It also rejects a `clickhouse-backup` CronJob that does not
+name a real tool and a destination, because an object's *name* is not evidence that it backs anything up. Deleting this
+file fails the deploy gate.
 
 ## What the data actually is
 
@@ -47,14 +51,18 @@ line, no document, no identity depends on a ClickHouse row.
 
 ## What would reopen this
 
-- Analytics becomes billable, audited, or contractual (the trigger above), **or**
-- A ClickHouse table becomes a source of truth for a tenant-visible surface rather than a derived read model, **or**
-- The retention measurement (`retention-check`) shows the analytics tables crossing the size where a rebuild from
-  Postgres is no longer cheap.
+The two triggers below are both things a person can observe without new instrumentation:
 
-When that happens, the implementation is: `clickhouse-backup` as a CronJob with its own restricted S3 credentials for
-the `clickhouse/` prefix, a `RETENTION_DAYS` prune mirroring the Postgres Job's, a `RESTORE.md` section, and a
-staging restore rehearsal recorded as evidence. The manifest change is small; the rehearsal is the work.
+- Analytics becomes billable, audited, or contractual (the trigger above), **or**
+- A ClickHouse table becomes a source of truth for a tenant-visible surface rather than a derived read model.
+
+(An earlier draft also listed "the store crosses a size where a rebuild is expensive". That trigger was removed: the
+only size probe in the tree measures Postgres (`retention-check`), so nothing observes a ClickHouse size — a trigger
+no observer can see is prose, not a control.)
+
+When either happens, the implementation is: `clickhouse-backup` as a CronJob with its own restricted S3 credentials for
+the `clickhouse/` prefix, a `RETENTION_DAYS` prune mirroring the Postgres and object-store Jobs, a `RESTORE.md`
+section, and a staging restore rehearsal recorded as evidence. The manifest change is small; the rehearsal is the work.
 
 ## What is covered in the meantime
 

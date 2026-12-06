@@ -1,9 +1,9 @@
 # Client image — the browser bundle, served by nginx.
 #
-# The client is a static SPA (rspack). Its `/api` calls go to the **edge** worker, which proxies the API;
-# the dev server does exactly that with `context: ["/api"] → http://localhost:8787`, so nginx reproduces the
-# same rule here. `changeOrigin: false` in the dev config matters: the browser's Host header must survive,
-# because the edge resolves the org from the hostname.
+# The client is a static SPA (rspack). Its `/api` calls are the *edge's* job in production (worker → ingress → api)
+# and the rspack dev server's job locally (`context: ["/api"] → http://localhost:8787`, `changeOrigin: false` so the
+# Host header survives for tenant resolution). The cluster image therefore serves files and nothing else — see the
+# header of `deploy/client/nginx.conf` for the outage that a hard-coded `edge:8787` upstream caused here.
 #
 # Two stages: build with the full toolchain, ship only static files on nginx.
 FROM node:24-bookworm-slim AS build

@@ -1,4 +1,4 @@
-# `deploy/` — the production contract
+﻿# `deploy/` — the production contract
 
 The manifests are the source of truth for production; `docker-compose.yml` is the developer and OSS path
 ([RFC-DEPLOYMENT-TOPOLOGY](../docs/2026-10-24/RFC-DEPLOYMENT-TOPOLOGY.md) §2). Read this file to answer: *what runs,
@@ -20,10 +20,12 @@ deploy/
                             identity + seed are deliberate acts, applied by hand (see the kustomization comment)
     network/                the policy tree — deny first, then one policy per workload per direction
     autoscaling.yaml        HPA for api, client, browser
-    disruption.yaml         PDB for api, browser
-    backup/                 the Postgres dump CronJob, its restore runbook, the ClickHouse decision
+    disruption.yaml         PDB for api, client, browser
+    backup/                 Postgres dump + object-store mirror CronJobs, the restore runbook,
+                            and the two recorded decisions (ClickHouse, object store)
   overlays/local/           this laptop: local-path storage, NodePorts, Traefik ingress, dev credentials
-  app/ client/ browser/     Containerfiles (one image per service)
+  overlays/prod/            the production contract: R2 endpoint pin, no loopback sidecars, fsGroup
+  app/ client/ browser/     Containerfiles (one image per service); client/nginx.conf is static-file only
 ```
 
 | Object | Purpose | Where |
@@ -32,8 +34,9 @@ deploy/
 | `NetworkPolicy/default-deny-all` | Drops every packet in both directions; every allow below is a named exception | `network/00-default-deny.yaml` |
 | `NetworkPolicy/netpol-*` | One per workload/pod set, per direction: who may reach it, what it may reach | `network/20…90` |
 | `HorizontalPodAutoscaler/{api,client,browser}` | CPU-based replica count (see §3) | `autoscaling.yaml` |
-| `PodDisruptionBudget/{api,browser}` | How many pods a *voluntary* disruption may take | `disruption.yaml` |
+| `PodDisruptionBudget/{api,client,browser}` | How many pods a *voluntary* disruption may take | `disruption.yaml` |
 | `CronJob/postgres-backup` | Nightly `pg_dump` of every database + the roles, into object storage, 14-day retention | `backup/postgres-backup.yaml` |
+| `CronJob/s3-mirror` | Nightly copy of the asset/replay buckets into the backup bucket, same 14-day window | `backup/s3-mirror.yaml` |
 | `CronJob/retention-check` | Weekly measurement that fails when a table crosses the retention trigger | `jobs/retention-check.yaml` |
 | `PersistentVolumeClaim/s3-data` | Where s3rver actually stores objects (`/tmp/s3rver`), so a restart stops deleting replays | `infra/s3.yaml` |
 
@@ -60,7 +63,18 @@ closed, and `scripts/check-deploy.mjs` asserts both sides for every required edg
 | zitadel, keto, nango | postgres | 5432 | their own databases |
 | nango | dragonfly, internet:443 | 6379, 443 | queue state; third-party OAuth providers (private ranges excluded) |
 | each Job | only its dependency | — | migrate→postgres, clickhouse-migrate→clickhouse, keto-migrate→postgres, s3-init→s3, retention-check→postgres, seed→api+zitadel, identity→zitadel, postgres-backup→postgres+s3 |
-| browser | internet 80/443 **minus** 10/8, 172.16/12, 192.168/16, 127/8, 169.254/16, 100.64/10 | 80,443 | tenant pages and CDNs only — the network-layer form of `S1.no_internal_egress` |
+| api, worker | **internet on 443/80, minus** 10/8, 172.16/12, 192.168/16, 127/8, 169.254/16, 100.64/10 | 443, 80 | R2 assets, email (Brevo/Postmark/Resend), customer webhooks, AI providers, the edge's slug cache |
+| browser | same exclusion list | 80, 443 | tenant pages and CDNs only — the network-layer form of `S1.no_internal_egress` |
+| nango, `postgres-backup`, `s3-mirror` | same exclusion list | 443 | OAuth providers; the backup/mirror destination (R2 in production) |
+
+**The API is an intentional egress point**, and the internet rules say so: without them the platform is a static file
+server with a login page — R2 uploads, transactional email, webhooks and AI calls all leave the cluster. What keeps
+that from being a hole is the `except` list, identical on every one of those rules: pod and service CIDRs are inside
+`10/8`, VPC ranges inside `10/8`/`172.16/12`, the metadata endpoint is `169.254/16` — so an internet rule cannot be
+used to reach anything inside the cluster or the cloud account. A compromised API can reach the open internet and no
+more; Postgres, Vault and the credential endpoint stay behind the explicit `podSelector` rules. The validator requires
+all six exclusions on every `0.0.0.0/0` rule and treats a *private* `ipBlock` on the browser as a forbidden edge,
+because `ipBlock: 10.43.0.0/16` would re-open everything without naming a Service.
 
 Explicitly **not** granted, and asserted as such: browser → postgres/api/s3/vault/keto/zitadel/clickhouse/redis,
 client → api, and the ingress controller → postgres/s3/vault. Removing one of those assertions is how a
@@ -83,11 +97,15 @@ replication project, not autoscaling) and worker (its signal is queue depth; a C
 classic "scales on busy, not on behind"). The worker's target is a KEDA `ScaledObject`, and **whoever adds it must
 delete the corresponding HPA first** — two controllers writing one Deployment's `spec.replicas` fight.
 
-PDBs use `maxUnavailable: 1`, not `minAvailable: 1`: with the HPA floor of 2 it keeps one pod serving, and it does not
-make `kubectl drain` hang on a single-replica laptop cluster (`minAvailable: 1` there allows zero disruptions).
+PDBs use `maxUnavailable: 1`, not `minAvailable: 1`: with a floor of 2 it keeps one pod serving, and it does not make
+`kubectl drain` hang on a single-replica laptop cluster (`minAvailable: 1` there allows zero disruptions). What a PDB
+cannot do is promise a serving pod at a floor of 1 — so the browser's budget stops a drain from taking the whole pool
+at once and nothing more (its floor is 1 by design, the warm CDP endpoint). api, client and browser have budgets;
+`worker` and the single-writer data services do not, because a budget there would be prose.
 
-Replica counts live in the HPA only. A Deployment that also declares `spec.replicas` is rejected by the validator:
-two owners for one field means the value flickers on every apply.
+Replica counts live in the HPA for every workload an HPA owns. A Deployment **whose replicas an HPA owns** must not
+also declare `spec.replicas` — two owners for one field means the value flickers on every apply, and the validator
+rejects it. `worker` declares `replicas: 1` legitimately: it has no HPA (its target is KEDA, see above).
 
 Prerequisite: `metrics-server`. Without it every HPA reports `<unknown>` and nothing scales — a cluster fact, not a
 manifest bug.
@@ -97,8 +115,10 @@ manifest bug.
 `CronJob/postgres-backup` (02:15 UTC, `concurrencyPolicy: Forbid`) writes one timestamp prefix per run:
 
 ```
-s3://<BACKUP_BUCKET>/<BACKUP_PREFIX>/<YYYYMMDDTHHMMSSZ>/{globals.sql, <db>.dump, DATABASES, STAMP}
+s3://<BACKUP_BUCKET>/<BACKUP_PREFIX>/<YYYYMMDDTHHMMSSZ>/{globals.sql, <db>.dump, DATABASES}
 ```
+
+The timestamp prefix is the identifier; there is no separate marker object.
 
 `globals.sql` is `pg_dumpall --globals-only --no-role-passwords` (roles without credentials — a dump travels further
 than a secret should); each `<db>.dump` is `pg_dump -Fc`, enumerated from `pg_database` so a new database is covered
@@ -108,28 +128,44 @@ lifecycle policy is an owner action (EXT-02), and retention in a console setting
 Restore: [`base/backup/RESTORE.md`](base/backup/RESTORE.md). **A backup nobody has restored is a hypothesis** — the
 first restore into a scratch database is part of accepting this Job.
 
+`CronJob/s3-mirror` (02:45 UTC) copies the asset and replay buckets into
+`s3://<BACKUP_BUCKET>/objects/<stamp>/<bucket>/`, same window. Assets and replay chunks are the one class of data that
+cannot be re-derived from any row, so this is the difference between "a row points at a missing object" and a
+recoverable incident — **and it is bounded**: source and mirror live on the same object store, so it protects against a
+deleted bucket or prefix, not a lost volume. Production durability is R2 versioning plus replication, an owner action
+(EXT-02) named in [`base/backup/DECISION-OBJECT-STORE.md`](base/backup/DECISION-OBJECT-STORE.md).
+
 ClickHouse is deliberately **not** backed up, with the decision, the alternatives and the trigger that reopens it
 recorded in [`base/backup/DECISION-CLICKHOUSE.md`](base/backup/DECISION-CLICKHOUSE.md). The validator fails if neither
-the decision nor a backup exists.
+the decision nor a backup exists, and it rejects a `clickhouse-backup` CronJob that does not invoke a real tool and
+name a destination — the object's name is not evidence.
 
 Not covered by the dump (recorded in RESTORE.md "What this does not restore"): the `zitadel-keys` PVC (the machine key
-identity needs), the object store (in-cluster: the `s3-data` PVC; production: the real bucket), and point-in-time state
-(the recovery point is the last dump).
+identity needs), the object store (mirror-assisted, see above; the volume itself is not), and point-in-time state (the
+recovery point is the last dump). **Backup failures are unmonitored**: there is no Prometheus rule or alerting in this
+tree, so a failed Job is visible only to someone who runs `kubectl get jobs` (`failedJobsHistoryLimit: 5` keeps the
+evidence). Wiring an alert is part of the observability work, not of this contract.
 
 ## 5. Checks
 
 ```bash
 node scripts/check-deploy.mjs               # exit 1 on any violation, prints rule: file: message
 node scripts/check-deploy.mjs --report      # print the derived edges + counts
-node --test scripts/check-deploy.test.mjs   # 30 cases: every rule is shown failing
+node --test scripts/check-deploy.test.mjs   # 46 cases; the main rules are each shown failing
 ```
 
 The validator parses the manifests with a strict YAML-subset reader (it refuses constructs it does not implement
 rather than guessing), derives the topology, and fails on: a missing/empty `podSelector`; a namespace-wide allow
-(empty peer, `namespaceSelector` without `podSelector`, `0.0.0.0/0` with no `except`, rules on an empty
-`podSelector`); a rule with no ports; a missing or double-owned policy; a missing/forbidden edge; a missing HPA/PDB or
-one that would block every drain; a container without requests/limits; a missing probe; a missing backup or
-ClickHouse decision; `s3` without its PVC; and a manifest that no kustomization applies.
+(empty peer, `namespaceSelector` without `podSelector`, `0.0.0.0/0` with an incomplete `except`, rules on an empty
+`podSelector`); a rule with no ports; a missing or double-owned policy; a missing/forbidden edge **including an
+`ipBlock` that admits a private address and an internet rule missing any of the six exclusions**; a missing HPA/PDB or
+one that would block every drain; a container without requests/limits; a missing or dishonest probe; a
+missing/undocumented backup; a prune that scrapes `aws s3 ls` or has no self-check; an nginx `proxy_pass` to a Service
+that does not exist; a Postgres connection budget that does not add up; `s3` without its PVC, its digest or its
+security context; a production overlay that lost the R2 pin; and a manifest that no kustomization applies.
+
+The test cases that are *not* shown failing are the ones whose failure mode is a cluster behaviour (whether a CNI
+enforces, whether a drain proceeds); those are in §7 instead of pretending to be unit-tested.
 
 ## 6. Operator procedure
 
@@ -148,13 +184,25 @@ node --test scripts/check-deploy.test.mjs
 kubectl kustomize deploy/overlays/local > /dev/null          # renders
 kubectl apply --dry-run=client --validate=false -k deploy/base   # parses as API objects
 
-# 2. One-time: Job pod templates changed (resources were added), and a Job template is immutable.
-#    These Jobs are idempotent by construction (migrate: drizzle-kit migrate; s3-init: checks before creating),
-#    so deleting them is safe and they are recreated by the apply below.
+# 2. One-time on an existing cluster: Job pod templates changed (resources were added), and a Job template is
+#    immutable. These Jobs are idempotent by construction (migrate: drizzle-kit migrate; s3-init: checks before
+#    creating), so deleting them is safe and they are recreated by the apply below.
 kubectl -n noname delete job keto-migrate s3-init --ignore-not-found
 
-# 3. Apply (local). For another environment use its overlay; never apply base/ directly to this cluster —
-#    its PVCs deliberately omit storageClassName, which a bound PVC cannot have removed.
+# 2b. One-time on a cluster where `s3` already exists: the first rollout of the PVC *discards* the pod's writable
+#     layer, which is where every object lives today (uploads, catalogue bundles, replay chunks). Export it first.
+#     Skipping this is a deliberate loss of those objects — see deploy/base/infra/s3.yaml's header.
+POD=$(kubectl -n noname get pod -l app=s3 -o jsonpath='{.items[0].metadata.name}')
+mkdir -p ./s3-export-before-pvc
+kubectl -n noname exec "$POD" -- tar -cf - -C /tmp/s3rver . | tar -xf - -C ./s3-export-before-pvc/
+ls -R ./s3-export-before-pvc | head
+
+# 3. Apply. Autoscalers first: `kubectl apply` sorts unknown kinds (HPAs) *after* Deployments, so a single apply
+#    creates the Deployments at the default replica count and lets the HPA pull them up afterwards. Applying the
+#    autoscalers first removes that transient on a fresh cluster (an HPA may exist before its target).
+#    For another environment use its overlay; never apply base/ directly to this cluster — its PVCs deliberately
+#    omit storageClassName, which a bound PVC cannot have removed.
+kubectl apply -f deploy/base/autoscaling.yaml
 kubectl apply -k deploy/overlays/local
 
 # 4. Confirm the objects exist and the autoscalers can measure
@@ -196,10 +244,15 @@ the HPA first (`kubectl -n noname delete hpa api`), scale to 0, and re-apply whe
 
 - The Postgres backup is **logical and nightly**: the recovery point is the last successful dump, not a WAL position.
   `pgBackRest`/WAL archiving closes that gap and is the next step, not a hidden assumption.
-- `zitadel-keys` (the machine key) and the object store are outside the dump; RESTORE.md says what that costs.
-- The client image proxies `/api` to `http://edge:8787`, and there is no `edge` Service in the cluster (the edge is a
-  Cloudflare Worker). The in-cluster client therefore serves static assets only; API traffic in production goes
-  browser → edge → ingress → api. Recorded as an out-of-scope finding for the edge/client owner, not fixed here.
+- `zitadel-keys` (the machine key) is outside the dump; the object store has a mirror but not a second location.
+  RESTORE.md and `DECISION-OBJECT-STORE.md` say what each costs.
+- **The client image is static files only.** It used to proxy `/api` to `http://edge:8787`, a Service that does not
+  exist (the edge is a Cloudflare Worker), so nginx exited at config load and the container crash-looped — the probes
+  and the HPA were moot. `/api` is routed by the edge and then the ingress; the nginx rule in the validator keeps a
+  hard-coded upstream from coming back.
+- The `localhost-proxy` socat sidecar in api/worker is a laptop workaround for `ZITADEL_ISSUER=http://localhost:8080`;
+  `overlays/prod` deletes it. Base keeps it because identity is re-issued per environment, and the sidecar is also why
+  the worker can reach Zitadel (its `init:zitadel`-adjacent paths).
 - Blue/green (RFC §5b) is not expressed in these manifests; it needs two stacks and a selector Service.
 - No `ResourceQuota`/`LimitRange`: a quota is a capacity number per environment, and a fake one in base would block the
   first environment that needs more. Per-container requests/limits are enforced by the validator instead.

@@ -7,9 +7,10 @@
  * `kubectl port-forward` started from a shell dies with that shell, which made the stack look broken
  * at random. One mechanism, owned by the app that owns the cluster.
  *
- *   node scripts/rancher.mjs up       apply infra overlay, scale app deployments to 0, run migrations
- *   node scripts/rancher.mjs status   cluster + reachability, read-only
- *   node scripts/rancher.mjs env      rewrite .env to the fixed local ports
+ *   node scripts/rancher.mjs up         apply infra overlay, park autoscalers, scale app deployments to 0, migrate
+ *   node scripts/rancher.mjs status     cluster + reachability, read-only
+ *   node scripts/rancher.mjs autoscale  re-apply the autoscalers `up` parked (app deployments return to their floors)
+ *   node scripts/rancher.mjs env        rewrite .env to the fixed local ports
  *
  * The expected Port Forwarding rows (Rancher Desktop → Port Forwarding):
  *
@@ -156,6 +157,9 @@ function httpRequest(url, options, callback) {
 async function status() {
   console.log(run("kubectl", ["get", "nodes"]));
   console.log(run("kubectl", ["-n", NS, "get", "deploy"]));
+  // Autoscalers are listed because their presence explains the pod counts: when they are present, `up` has not
+  // parked them and any api/client/browser replica you scaled to 0 comes back.
+  console.log(run("kubectl", ["-n", NS, "get", "hpa"]));
   let missing = 0;
   for (const service of SERVICES) {
     const label = service.env ?? "s3 (packages/server/.env)";
@@ -193,6 +197,13 @@ async function status() {
 function up() {
   run("kubectl", ["get", "nodes"]);
   run("kubectl", ["apply", "-k", "deploy/overlays/local"]);
+  // Park the autoscalers *before* scaling to 0.
+  //
+  // `spec.replicas` belongs to the HPA now (deploy/base/autoscaling.yaml): a bare `kubectl scale` is undone by the
+  // next reconcile, which on this VM means an api replica, a client replica and a browser pod with a 2 GiB tmpfs
+  // Chromium coming back on a laptop that runs the app on the host. Deleting the HPA objects is the documented way
+  // to park a workload (deploy/README.md §3); `node scripts/rancher.mjs autoscale` re-applies them.
+  run("kubectl", ["-n", NS, "delete", "hpa", "--all", "--ignore-not-found"]);
   run("kubectl", [
     "-n",
     NS,
@@ -216,16 +227,31 @@ function up() {
   status();
 }
 
+/**
+ * Re-apply the autoscalers that `up` parked.
+ *
+ * The overlay is what carries the local floors (api/client min 1, browser max 2), so applying base's
+ * `autoscaling.yaml` alone would bring production numbers to a laptop. Deployments keep their current scale: they
+ * carry no `spec.replicas`, so `apply` leaves the HPA's value alone and the HPA pulls them up to the local floor.
+ */
+function autoscale() {
+  run("kubectl", ["apply", "-k", "deploy/overlays/local"]);
+  console.log(
+    "autoscalers applied: api/client/browser will return to their local floors (1/1/1). To park them again, delete the HPAs first (node scripts/rancher.mjs up does it).",
+  );
+}
+
 const command = process.argv[2] ?? "status";
 try {
   if (command === "up") up();
   else if (command === "status") status();
+  else if (command === "autoscale") autoscale();
   else if (command === "forwards") ensureRancherForwards();
   else if (command === "env") {
     for (const service of SERVICES) if (service.env) upsertEnv(service.env, service.url);
     console.log("env rewritten to the fixed local ports");
   } else {
-    console.error(`unknown command ${command} (up | status | env | forwards)`);
+    console.error(`unknown command ${command} (up | status | autoscale | env | forwards)`);
     process.exit(2);
   }
 } catch (error) {

@@ -12,6 +12,18 @@
 # rows, and the admin listed recordings whose chunks could never be fetched again. A `Recreate` strategy is part
 # of the same fix: two s3rver processes on one directory is corruption, so the old pod must be gone before the
 # new one mounts the volume (same reasoning as postgres/dragonfly/clickhouse).
+#
+# ⚠ FIRST ROLLOUT OF THIS CHANGE DESTROYS THE CURRENT OBJECTS — the old pod's writable layer is thrown away when
+# it is replaced by a pod that mounts the (empty) PVC. There is no migration inside the image and no server-side
+# copy out of a container layer. Export first, once:
+#
+#   POD=$(kubectl -n noname get pod -l app=s3 -o jsonpath='{.items[0].metadata.name}')
+#   kubectl -n noname exec "$POD" -- tar -cf - -C /tmp/s3rver . | tar -xf - -C ./s3-export-before-pvc/
+#   ls -R ./s3-export-before-pvc | head            # confirm the buckets are there before applying
+#
+# and if the export is impossible, accept the loss explicitly: the objects are re-uploadable assets and replay
+# chunks that were already being destroyed on every restart. What is *not* acceptable is discovering it later.
+
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -54,11 +66,17 @@ spec:
         # Same image as the server on purpose: it is already pulled for this pod, so the init container adds no
         # new image to the supply chain and no new pull to fail.
         - name: fix-permissions
-          image: ghcr.io/clockwisesoftware/s3rver:latest
+          image: ghcr.io/clockwisesoftware/s3rver@sha256:51774e8e3bd4ebd04646f5ddfb6937c348ec3a5ae3af25e3fe0756c905dcca96
+          # The one documented root container in the tree: chown needs CAP_CHOWN, which cannot be granted to a
+          # non-root uid, and the alternative (fsGroup) is not applied by local-path. See the header for why this
+          # exists at all. Every other container in this file runs non-root with all capabilities dropped.
           securityContext:
             runAsUser: 0
             allowPrivilegeEscalation: false
-          command: ["chown", "-R", "1000:1000", "/data"]
+          # Non-recursive on purpose: only the volume's root directory is root-owned. Everything below it was created
+          # by uid 1000 (the server runs as that user), so `chown -R` would walk a 10 GiB object tree on every pod
+          # start for no reason — and on a large store that is a startup cost that looks like a slow disk.
+          command: ["chown", "1000:1000", "/data"]
           resources:
             requests: { cpu: 10m, memory: 16Mi }
             limits: { memory: 64Mi }
@@ -66,7 +84,18 @@ spec:
             - { name: data, mountPath: /data }
       containers:
         - name: s3
-          image: ghcr.io/clockwisesoftware/s3rver:latest
+          # Pinned by digest, not latest: the store's image is not something that should change under a restart, and
+          # a digest is the only pin that cannot be re-tagged. Bump it deliberately, with the digest in the commit.
+          image: ghcr.io/clockwisesoftware/s3rver@sha256:51774e8e3bd4ebd04646f5ddfb6937c348ec3a5ae3af25e3fe0756c905dcca96
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            allowPrivilegeEscalation: false
+            capabilities:
+              # s3rver serves files from a directory; it needs no capability at all.
+              drop: [ALL]
+            seccompProfile:
+              type: RuntimeDefault
           ports:
             - { name: http, containerPort: 9000 }
           env:

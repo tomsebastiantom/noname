@@ -1,4 +1,4 @@
-# Postgres backup — the platform's only source of truth gets a nightly logical dump into object storage.
+﻿# Postgres backup — the platform's only source of truth gets a nightly logical dump into object storage.
 #
 # Why a logical dump (pg_dump) and not a volume snapshot: the storage class is an environment concern (base must
 # not pin a provisioner, so the PVC has no class), and `VolumeSnapshot` support is exactly the kind of thing a
@@ -113,7 +113,7 @@ spec:
                 - |
                   set -eu
                   stamp="$(cat /backup/STAMP)"
-                  prefix="s3://${BACKUP_BUCKET}/${BACKUP_PREFIX}/${stamp}"
+                  destination="s3://${BACKUP_BUCKET}/${BACKUP_PREFIX}/${stamp}"
 
                   # aws-cli switches to multipart above 8 MiB, and s3rver (the local S3 emulator) does not
                   # implement multipart reliably. Raising the threshold to the single-PUT ceiling is five
@@ -124,32 +124,45 @@ spec:
                   export AWS_CONFIG_FILE=/tmp/aws-config
 
                   for file in /backup/globals.sql /backup/*.dump; do
-                    aws --endpoint-url "$S3_ENDPOINT" s3 cp "$file" "${prefix}/$(basename "$file")" \
+                    aws --endpoint-url "$S3_ENDPOINT" s3 cp "$file" "${destination}/$(basename "$file")" \
                       --only-show-errors
                   done
                   # The database list rides along with the dump: a restore needs to know what the archive should
                   # contain, and the list is what the Job enumerated at dump time.
-                  aws --endpoint-url "$S3_ENDPOINT" s3 cp /backup/DATABASES "${prefix}/DATABASES" \
+                  aws --endpoint-url "$S3_ENDPOINT" s3 cp /backup/DATABASES "${destination}/DATABASES" \
                     --only-show-errors
 
-                  # Retention: prune whole timestamp prefixes older than RETENTION_DAYS. Prefix names are
-                  # YYYYMMDDT...Z, so a lexical comparison of the date part is a date comparison.
+                  # Retention: prune whole timestamp prefixes older than RETENTION_DAYS.
+                  #
+                  # The listing comes from `s3api list-objects-v2 --query`, not from `aws s3 ls`. `s3 ls` prints a
+                  # human table (`PRE <stamp>/` is *two* fields, with the padding in front), so a
+                  # `read -r _ _ name` loop assigns an empty name, the `*/` case never matches, and the prune is a
+                  # silent no-op that looks like it ran. Asking the API for `CommonPrefixes[].Prefix` removes the
+                  # parser entirely rather than adding a test for it.
                   cutoff="$(date -u -d "-${RETENTION_DAYS} days" +%Y%m%d)"
-                  aws --endpoint-url "$S3_ENDPOINT" s3 ls "s3://${BACKUP_BUCKET}/${BACKUP_PREFIX}/" \
-                    | while read -r _ _ name; do
-                        case "$name" in
-                          */)
-                            day="${name%%T*}"
-                            if [ "$day" -lt "$cutoff" ]; then
-                              echo "pruning ${name} (older than ${RETENTION_DAYS} days)"
-                              aws --endpoint-url "$S3_ENDPOINT" s3 rm --recursive \
-                                "s3://${BACKUP_BUCKET}/${BACKUP_PREFIX}/${name}" --only-show-errors
-                            fi
-                            ;;
-                        esac
-                      done
+                  expired=0
+                  pruned=0
+                  for prefix in $(aws --endpoint-url "$S3_ENDPOINT" s3api list-objects-v2 \
+                      --bucket "$BACKUP_BUCKET" --prefix "${BACKUP_PREFIX}/" --delimiter / \
+                      --query "CommonPrefixes[].Prefix" --output text); do
+                    day="$(basename "$prefix")"
+                    day="${day%%T*}"
+                    [ "$day" -lt "$cutoff" ] || continue
+                    expired=$((expired + 1))
+                    echo "pruning ${prefix} (older than ${RETENTION_DAYS} days)"
+                    aws --endpoint-url "$S3_ENDPOINT" s3 rm --recursive \
+                      "s3://${BACKUP_BUCKET}/${prefix}" --only-show-errors
+                    pruned=$((pruned + 1))
+                  done
+                  echo "prune: ${pruned}/${expired} expired prefixes removed"
+                  # A prune that selected work and removed none of it is a silent failure, and a silent failure here
+                  # fills the bucket until the next backup cannot write. Fail the Job so the history says so.
+                  if [ "$pruned" -ne "$expired" ]; then
+                    echo "prune removed ${pruned} of ${expired} expired prefixes" >&2
+                    exit 1
+                  fi
 
-                  echo "backup complete: ${prefix}"
+                  echo "backup complete: ${destination}"
               env:
                 - name: AWS_ACCESS_KEY_ID
                   valueFrom:

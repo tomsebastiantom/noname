@@ -2,15 +2,18 @@
 #
 # The shape is `maxUnavailable: 1` rather than `minAvailable: 1`, and that is a deliberate choice with a failure
 # mode behind it:
-#   - with the production floors in deploy/base/autoscaling.yaml (api min 2, browser min 1) it keeps at least one
-#     pod serving;
 #   - `minAvailable: 1` on a single-replica workload makes `kubectl drain` wait forever — the "my node will not
 #     drain" incident — and this namespace is also deployed on one-node clusters where the floor is 1.
-# Upstream Kubernetes treats both forms as valid; this one degrades with the replica count instead of asserting a
-# floor the cluster may not have.
+#   - `maxUnavailable: 1` degrades with the replica count instead of asserting a floor the cluster may not have.
+# Upstream Kubernetes treats both forms as valid.
+#
+# ⚠ What a PDB does NOT promise: with a replica floor of 1 it permits one disruption, which is *zero* serving pods.
+# So the budget is only a real availability guarantee for a workload whose floor is >= 2 (api, client in production).
+# For browser (floor 1 by design — the warm CDP endpoint) the PDB's job is different and worth stating plainly: it
+# stops a drain from evicting the whole pool at once, and it cannot promise a serving pod at floor 1. That is the
+# honest limit of a 1-replica workload, not something a budget can fix.
 #
 # A PDB is not a health check and does not affect *involuntary* disruption (a node dying takes the pod regardless).
-# It only tells the eviction API how many pods may be gone at once, which is exactly the question a drain asks.
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
@@ -23,9 +26,24 @@ spec:
   selector:
     matchLabels: { app: api }
 ---
-# Browser: the pool is memory-heavy and its pods take ~30s to become useful again (Chromium boot + warm page), so
-# one at a time is the only drain cadence that does not silently fail an in-flight eval tier-2 run for a whole
-# batch.
+# Client is a static file server with a production floor of 2 (deploy/base/autoscaling.yaml), so `maxUnavailable: 1`
+# keeps one serving through a drain. It is also the cheapest possible budget: without it a drain can take both
+# replicas of the public SPA in one eviction pass.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: client
+  namespace: noname
+  labels:
+    app.kubernetes.io/part-of: noname
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels: { app: client }
+---
+# Browser: the pool is memory-heavy and its pods take ~30s to become useful again (Chromium boot + warm page), so one
+# at a time is the drain cadence that does not fail several in-flight eval tier-2 runs at once. See the header for why
+# this budget cannot promise a serving pod at the floor of 1.
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:

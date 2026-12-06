@@ -40,6 +40,54 @@ spec:
       ports:
         - { protocol: TCP, port: 80 }
 ---
+# Two doors that only matter when an enforcing CNI is switched on locally, and that are cheap to state now:
+#   - api: an operator who adds an Ingress route for the API (or for the edge's origin) on this cluster needs it;
+#     without this, turning on Calico makes `/api` through Traefik time out with no policy error anywhere.
+#   - zitadel: the login UI is browser traffic. Locally it is reached by port-forward (the issuer name is baked into
+#     every token — LOCAL-RANCHER-ENV §3), but a port-forward is not a pod, so the rule is unreachable today and is
+#     exactly what a future ingress route needs.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: netpol-local-traefik-api
+  namespace: noname
+  labels:
+    app.kubernetes.io/part-of: noname
+    noname.io/purpose: local-ingress
+spec:
+  podSelector:
+    matchLabels: { app: api }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: kube-system }
+          podSelector:
+            matchLabels: { app.kubernetes.io/name: traefik }
+      ports:
+        - { protocol: TCP, port: 3000 }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: netpol-local-traefik-zitadel
+  namespace: noname
+  labels:
+    app.kubernetes.io/part-of: noname
+    noname.io/purpose: local-ingress
+spec:
+  podSelector:
+    matchLabels: { app: zitadel }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: kube-system }
+          podSelector:
+            matchLabels: { app.kubernetes.io/name: traefik }
+      ports:
+        - { protocol: TCP, port: 8080 }
+---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

@@ -78,7 +78,7 @@ test("the committed tree is valid", () => {
   const result = validate(TREE);
   assert.deepEqual(result.errors, [], textOf(result));
   assert.ok(result.stats.networkPolicies >= 20, "the policy tree is present");
-  assert.equal(result.stats.requiredEdges, 37);
+  assert.equal(result.stats.requiredEdges, 50);
   assert.ok(result.edges.includes("api -> postgres:5432"));
   assert.ok(result.edges.includes("ingress-controller -> client:80"));
 });
@@ -128,7 +128,7 @@ test("fails when ClickHouse has no backup and no recorded decision", () => {
   mustFail(result, "clickhouse-backup-undecided");
 });
 
-test("a ClickHouse backup CronJob makes the decision document unnecessary", () => {
+test("a ClickHouse backup CronJob running a real tool and destination satisfies the gate", () => {
   const result = mutate((files) => {
     files.delete("deploy/base/backup/DECISION-CLICKHOUSE.md");
     files.set(
@@ -148,6 +148,8 @@ test("a ClickHouse backup CronJob makes the decision document unnecessary", () =
         "          containers:",
         "            - name: backup",
         "              image: altinity/clickhouse-backup:2.5.0",
+        '              command: ["/bin/sh", "-c"]',
+        '              args: ["clickhouse-backup create_remote --remote-path s3://noname-backups/clickhouse"]',
         "              resources:",
         "                requests: { cpu: 50m, memory: 128Mi }",
         "                limits: { memory: 256Mi }",
@@ -448,6 +450,247 @@ test("refuses to guess at YAML it does not implement (anchors)", () => {
   );
   mustFail(result, "manifest-parse");
   assert.match(textOf(result), /anchors, aliases, tags and complex keys are not supported/);
+});
+
+// ── round 2: egress, object store, client image, budget ────────────────────────────────────────────────────
+
+test("fails when the API loses its internet egress (R2, email, webhooks, AI providers)", () => {
+  const result = mutate((files) => {
+    const file = "deploy/base/network/31-api-egress.yaml";
+    const content = files.get(file);
+    const start = content.indexOf("    # ── the open internet");
+    assert.ok(start > 0, "the internet rule must exist to be removed");
+    files.set(file, content.slice(0, start));
+  });
+  mustFail(result, "edge-missing");
+  assert.match(textOf(result), /api -> internet:443 is not granted/);
+  assert.match(textOf(result), /ipBlock 0\.0\.0\.0\/0 except 10\.0\.0\.0\/8/);
+});
+
+test("fails when the internet rule stops excluding the metadata endpoint (the confused-deputy guard)", () => {
+  const result = replaceIn(
+    "deploy/base/network/31-api-egress.yaml",
+    "              - 169.254.0.0/16\n",
+    "",
+  );
+  mustFail(result, "ipblock-except");
+  mustFail(result, "edge-missing");
+  assert.match(textOf(result), /must exclude 169\.254\.0\.0\/16/);
+});
+
+test("fails when the object store has neither a mirror nor a decision", () => {
+  const result = mutate((files) => {
+    files.delete("deploy/base/backup/s3-mirror.yaml");
+    files.set(
+      "deploy/base/kustomization.yaml",
+      files
+        .get("deploy/base/kustomization.yaml")
+        .replace("  - backup/s3-mirror.yaml\n", "")
+        .replace(
+          '  # Assets and replay chunks are not re-derivable either: the mirror is the difference between "a row points at a\n  # missing object" and a recoverable incident (DECISION-OBJECT-STORE.md states what it does not protect).\n',
+          "",
+        ),
+    );
+    files.delete("deploy/base/backup/DECISION-OBJECT-STORE.md");
+  });
+  mustFail(result, "object-store-undecided");
+});
+
+test("fails when the mirror's prune would silently no-op (the round-1 `s3 ls` bug)", () => {
+  // The exact shape of the bug: parsing the human table (`PRE <stamp>/`, two fields) with `read -r _ _ name` yields an
+  // empty name, the `*/` case never matches, and the prune looks like it ran. This fixture is the old script.
+  const result = mutate((files) => {
+    const file = "deploy/base/backup/postgres-backup.yaml";
+    const content = files.get(file);
+    const start = content.indexOf(
+      '                  for prefix in $(aws --endpoint-url "$S3_ENDPOINT" s3api list-objects-v2',
+    );
+    assert.ok(start > 0, "the s3api prune must exist to be replaced");
+    const end = content.indexOf("                  done", start) + "                  done".length;
+    const broken = [
+      '                  aws --endpoint-url "$S3_ENDPOINT" s3 ls "s3://$BACKUP_BUCKET/$BACKUP_PREFIX/" \\',
+      "                    | while read -r _ _ name; do",
+      '                        case "$name" in',
+      '                          */) echo "prune $name" ;;',
+      "                        esac",
+      "                      done",
+    ].join("\n");
+    files.set(file, content.slice(0, start) + broken + content.slice(end));
+  });
+  mustFail(result, "backup-prune-parsing");
+  assert.match(textOf(result), /use `s3api list-objects-v2 --query 'CommonPrefixes\[\]\.Prefix'`/);
+});
+
+test("fails when the restore runbook forgets to park the HPA", () => {
+  const result = mutate((files) => {
+    const file = "deploy/base/backup/RESTORE.md";
+    const content = files.get(file);
+    files.set(
+      file,
+      content.replace(/delete hpa api --ignore-not-found/g, "scale deploy/api --replicas=0"),
+    );
+  });
+  mustFail(result, "restore-runbook");
+  assert.match(textOf(result), /park the HPA/);
+});
+
+test("fails when the restore runbook skips the cold-cluster role password", () => {
+  const result = mutate((files) => {
+    const file = "deploy/base/backup/RESTORE.md";
+    const content = files.get(file);
+    files.set(file, content.replace(/ALTER ROLE/g, "ALTER SYSTEM"));
+  });
+  mustFail(result, "restore-runbook");
+  assert.match(textOf(result), /role password/);
+});
+
+test("fails when the client image proxies to a Service that does not exist", () => {
+  const result = mutate((files) => {
+    const file = "deploy/client/nginx.conf";
+    const content = files.get(file);
+    files.set(
+      file,
+      `${content.trimEnd()}\n\n    location /api/ {\n        proxy_pass http://edge:8787;\n    }\n`,
+    );
+  });
+  mustFail(result, "nginx-upstream");
+  assert.match(textOf(result), /http:\/\/edge, which is not a Service/);
+});
+
+test("fails when the browser regains a TCP liveness probe", () => {
+  const result = mutate((files) => {
+    const file = "deploy/base/browser/deployment.yaml";
+    const content = files.get(file);
+    files.set(
+      file,
+      content.replace(
+        "          readinessProbe:\n            tcpSocket: { port: cdp }",
+        "          livenessProbe:\n            tcpSocket: { port: cdp }\n            periodSeconds: 15\n          readinessProbe:\n            tcpSocket: { port: cdp }",
+      ),
+    );
+  });
+  mustFail(result, "probe-browser-liveness");
+});
+
+test("fails when the api HPA ceiling exceeds the Postgres connection budget", () => {
+  const result = mutate((files) => {
+    const file = "deploy/base/autoscaling.yaml";
+    const chunks = files.get(file).split("\n---\n");
+    const apiIndex = chunks.findIndex(
+      (chunk) => chunk.includes("kind: HorizontalPodAutoscaler") && chunk.includes("name: api"),
+    );
+    assert.ok(apiIndex >= 0, "the api HPA must exist");
+    chunks[apiIndex] = chunks[apiIndex].replace(/maxReplicas:\s*\d+/, "maxReplicas: 40");
+    files.set(file, chunks.join("\n---\n"));
+  });
+  mustFail(result, "db-connection-budget");
+  assert.match(textOf(result), /raise max_connections/);
+});
+
+test("fails when the s3 image is a floating tag instead of a digest", () => {
+  const result = replaceIn(
+    "deploy/base/infra/s3.yaml",
+    "          image: ghcr.io/clockwisesoftware/s3rver@sha256:51774e8e3bd4ebd04646f5ddfb6937c348ec3a5ae3af25e3fe0756c905dcca96\n          securityContext:\n            runAsNonRoot: true",
+    "          image: ghcr.io/clockwisesoftware/s3rver:latest\n          securityContext:\n            runAsNonRoot: true",
+  );
+  mustFail(result, "s3-hardening");
+});
+
+test("fails when client has no disruption budget", () => {
+  const result = withoutDocument(
+    "deploy/base/disruption.yaml",
+    (chunk) => chunk.includes("kind: PodDisruptionBudget") && chunk.includes("name: client"),
+  );
+  mustFail(result, "missing-pdb");
+});
+
+test("fails when the production overlay stops pinning the R2 endpoint", () => {
+  const result = mutate((files) => {
+    const file = "deploy/overlays/prod/kustomization.yaml";
+    files.set(
+      file,
+      files
+        .get(file)
+        .replace(/https:\/\/R2_ACCOUNT_ID\.r2\.cloudflarestorage\.com/g, "http://s3:9000"),
+    );
+  });
+  mustFail(result, "prod-overlay");
+  assert.match(textOf(result), /does not pin the object-store endpoint to an R2 host/);
+});
+
+// ── standards review round 2: blind spots ───────────────────────────────────────────────────────────────────
+
+test("every excluded range is required, not just the two obvious ones", () => {
+  for (const range of ["172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8", "100.64.0.0/10"]) {
+    const result = replaceIn(
+      "deploy/base/network/40-browser.yaml",
+      `              - ${range}\n`,
+      "",
+    );
+    mustFail(result, "ipblock-except");
+    assert.match(textOf(result), new RegExp(`must exclude ${range.replace(/[.:/]/g, "\\$&")}`));
+  }
+});
+
+test("fails when the browser is given an ipBlock to the cluster network", () => {
+  // The hole a podSelector-only check cannot see: `ipBlock: 10.43.0.0/16` reaches the service network without
+  // naming a single Service, so it grants Postgres (and everything else) to tenant-controlled content.
+  const result = mutate((files) => {
+    const file = "deploy/base/network/40-browser.yaml";
+    const content = files.get(file);
+    files.set(
+      file,
+      `${content.trimEnd()}\n    - to:\n        - ipBlock:\n            cidr: 10.43.0.0/16\n      ports:\n        - { protocol: TCP, port: 5432 }\n`,
+    );
+  });
+  mustFail(result, "edge-forbidden");
+  assert.match(
+    textOf(result),
+    /ipBlock that admits private\/cluster addresses \(10\.43\.0\.0\/16\)/,
+  );
+  assert.match(textOf(result), /browser's egress has an ipBlock/);
+});
+
+test("fails when the browser is given a narrow public ipBlock instead of the internet", () => {
+  const result = mutate((files) => {
+    const file = "deploy/base/network/40-browser.yaml";
+    const content = files.get(file);
+    files.set(
+      file,
+      `${content.trimEnd()}\n    - to:\n        - ipBlock:\n            cidr: 203.0.113.0/24\n      ports:\n        - { protocol: TCP, port: 443 }\n`,
+    );
+  });
+  mustFail(result, "browser-egress-ipblock");
+});
+
+test("fails when a ClickHouse backup CronJob does not back anything up", () => {
+  const result = mutate((files) => {
+    files.delete("deploy/base/backup/DECISION-CLICKHOUSE.md");
+    files.set(
+      "deploy/base/backup/clickhouse-backup.yaml",
+      [
+        "apiVersion: batch/v1",
+        "kind: CronJob",
+        "metadata:",
+        "  name: clickhouse-backup",
+        "  namespace: noname",
+        "spec:",
+        '  schedule: "0 3 * * *"',
+        "  jobTemplate:",
+        "    spec:",
+        "      template:",
+        "        spec:",
+        "          containers:",
+        "            - name: backup",
+        "              image: docker.io/library/busybox:1.36",
+        '              command: ["true"]',
+        "              resources:",
+        "                requests: { cpu: 10m, memory: 16Mi }",
+        "                limits: { memory: 32Mi }",
+      ].join("\n"),
+    );
+  });
+  mustFail(result, "clickhouse-backup-method");
 });
 
 // ── parser behaviour the rules depend on ────────────────────────────────────────────────────────────────────

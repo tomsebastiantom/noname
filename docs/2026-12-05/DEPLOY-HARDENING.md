@@ -1,4 +1,4 @@
-# Deployment hardening — default-deny network, autoscaling, disruption budgets, backups
+﻿# Deployment hardening — default-deny network, autoscaling, disruption budgets, backups
 
 > **Status:** **Accepted** (lane L18 / E4)
 > **Date:** 2026-12-05 (America/New_York)
@@ -62,9 +62,32 @@ HPAs: `api` 2–6, `client` 2–4, `browser` 1–6, CPU at 70 % utilization. Not
 queue-depth scaling; a CPU HPA on a polling consumer scales on *busy*, not on *behind*). The replica count is owned by
 the HPA alone — a Deployment that also declares `spec.replicas` is a second owner and is rejected by the validator.
 
-PDBs: **`maxUnavailable: 1`**, not `minAvailable: 1`. With the production floor of 2 it keeps one pod serving; on a
-single-replica laptop cluster `minAvailable: 1` allows *zero* disruptions, which is the "my node will not drain"
-incident. Upstream treats both forms as valid; this one degrades with the replica count.
+PDBs: **`maxUnavailable: 1`**, not `minAvailable: 1`. With a floor of 2 it keeps one pod serving; on a single-replica
+laptop cluster `minAvailable: 1` allows *zero* disruptions, which is the "my node will not drain" incident. Upstream
+treats both forms as valid; this one degrades with the replica count. A budget at a floor of 1 — the browser — cannot
+promise a serving pod; it only stops a drain from taking the whole pool at once, and the manifest says so instead of
+implying otherwise. api, client and browser carry budgets; the worker and the single-writer data services do not.
+
+Replica counts are owned by the HPA for every workload an HPA targets, and a Deployment **that an HPA targets** must
+not also declare `spec.replicas` (the validator rejects it). The worker keeps `replicas: 1` legitimately: it has no
+HPA, because its signal is queue depth.
+
+### D3b — The API is an intentional egress point, bounded by the `except` list
+
+The first version of the policy tree denied api/worker the internet, which would have broken R2 assets, transactional
+email, customer webhooks, AI providers and the edge's slug cache — i.e. every reason the API exists. The fix is not to
+open 0.0.0.0/0 and hope: it is the same `0.0.0.0/0` **except** private/link-local shape the browser and Nango use.
+
+| Option | Why not |
+|---|---|
+| Deny the API the internet | The platform becomes a static file server with a login page; the "security" is an outage. |
+| Open `0.0.0.0/0` with no exclusions | A compromised API gets a second, unpoliced path to Postgres/Vault/metadata by IP; the confused-deputy pivot the podSelector rules exist to prevent. |
+| Pin each provider's CIDRs | Email and AI providers have no stable published ranges; the pin that is real is the *host* in the environment's own config. |
+| **`0.0.0.0/0` except 10/8, 172.16/12, 192.168/16, 127/8, 169.254/16, 100.64/10, on 443/80** | **Chosen.** Pod CIDRs (10.42/16) and service CIDRs (10.43/16) are inside 10/8, VPC ranges inside 10/8 or 172.16/12, the metadata endpoint is 169.254/16 — so the internet rule cannot reach anything inside the account. The validator requires all six exclusions on every such rule and treats a *private* `ipBlock` on the browser as a forbidden edge. |
+
+The R2 **host** is pinned in `deploy/overlays/prod/kustomization.yaml` (`S3_ENDPOINT` for the backup and mirror Jobs),
+because a NetworkPolicy cannot express a hostname — the host is an environment value, and pinning the suffix to
+`*.r2.cloudflarestorage.com` is what stops a copy-pasted S3 URL from silently taking the backups.
 
 **Precedent.** Kubernetes HPA guidance (utilization targets require `requests`), the well-documented anti-pattern of
 CPU-scaling queue consumers (KEDA exists for exactly this), and the PDB guidance that a budget must be satisfiable by
@@ -92,12 +115,34 @@ anything, and this lane has no cluster to rehearse in. An unrun backup is a fals
 with a trigger is the honest artefact ([`deploy/base/backup/DECISION-CLICKHOUSE.md`](../../deploy/base/backup/DECISION-CLICKHOUSE.md)).
 The validator fails if neither the backup nor the decision exists.
 
+### D5b — The object store gets a mirror, and the mirror's limits are written down
+
+Assets and replay chunks are the one class of data that cannot be re-derived from any row (`DECISION-OBJECT-STORE.md`).
+Round 1 left them with no backup at all: an accidental delete was permanent, which is the same failure the replay
+investigation recorded from the other side. Options: rely on R2's own redundancy (durability is not backup — an
+overwrite or delete is replicated instantly), `rclone` to a second provider (needs a second credential and a restore
+rehearsal; the right end state, not this lane's to create), a `VolumeSnapshot` (provisioner-dependent, crash-consistent),
+or **a nightly `s3 sync` into the backup bucket with the same 14-day window** — chosen, with its limits stated in the
+CronJob's header and the decision file: source and mirror share one object store, so it recovers a deleted bucket or
+prefix and not a lost volume. Production durability is bucket versioning plus replication, an owner action (EXT-02).
+
 ### D6 — Persist what the replay investigation found ephemeral
 
 `Deployment/s3` now mounts `PVC/s3-data` at the image's own `/tmp/s3rver` and uses `strategy: Recreate` (two s3rver
 processes on one ReadWriteOnce directory corrupt it). The image runs as uid 1000, and a fresh volume is `root:root`, so
 an init container chowns it once: `fsGroup` is not applied on local-path (hostPath bind mounts), so the chown is the
 portable form. Root for that one init container is the price of a durable store on every provisioner.
+
+The image is pinned **by digest** in both the server and the init container (a floating `latest` on the durable path is
+a restart that can change behaviour), the server container runs non-root with `capabilities.drop: [ALL]` and
+`seccompProfile: RuntimeDefault`, and the one root container in the tree — the `chown` init container local-path forces
+— is a documented exception that `deploy/overlays/prod` replaces with `fsGroup: 1000` so a real environment can enforce
+`restricted` Pod Security Admission. The chown is non-recursive: only the volume root is root-owned, so `chown -R` would
+walk a 10 GiB object tree on every start for nothing.
+
+The first rollout of the volume **discards the current objects** (they live in the old pod's writable layer), which is
+why `s3.yaml`'s header and `deploy/README.md` §6 step 2b carry a copy-out command and an explicit "accept the loss"
+alternative. Discovering that after the fact is the only unacceptable outcome.
 
 ### D7 — Drift fixed in the same change (they were found by the new validator)
 
@@ -109,14 +154,19 @@ portable form. Root for that one init container is the price of a durable store 
 
 ## 3. What changed
 
-`deploy/base/network/` (24 policies: deny-all, DNS, then per workload/job — 11 new files) · `deploy/base/autoscaling.yaml`
-(3 HPAs) · `deploy/base/disruption.yaml` (2 PDBs) · `deploy/base/backup/` (CronJob + `RESTORE.md` + ClickHouse
-decision) · `deploy/base/infra/s3.yaml` (PVC, volume, init container, Recreate, backups bucket in the init list) ·
-`deploy/base/infra/dragonfly.yaml` (cache memory request) · `deploy/base/app/{api,client}.yaml` (replicas ownership,
-client probes, Job resources) · `deploy/base/browser/deployment.yaml` (startup probe, replicas ownership) ·
-`deploy/base/jobs/*` (resources, CronJob label) · `deploy/base/kustomization.yaml` (wiring) ·
-`deploy/overlays/local/{kustomization,network}.yaml` (Traefik edges, HPA floors, k3s API egress) ·
-`deploy/README.md` (the operator document) · `scripts/check-deploy.mjs` + `.test.mjs` (the validator and its 30 cases).
+`deploy/base/network/` (25 policies in base: deny-all, DNS, then per workload/job — 11 files) · `deploy/base/autoscaling.yaml`
+(3 HPAs) · `deploy/base/disruption.yaml` (3 PDBs: api, client, browser) · `deploy/base/backup/` (`postgres-backup` +
+`s3-mirror` CronJobs, `RESTORE.md`, the ClickHouse and object-store decisions) · `deploy/base/infra/postgres.yaml`
+(`max_connections` with the budget arithmetic) · `deploy/base/infra/s3.yaml` (PVC, volume, digest pin, security
+context, non-recursive chown, Recreate, backups bucket, export-before-rollout note) · `deploy/base/infra/dragonfly.yaml`
+(cache memory request) · `deploy/base/app/{api,client}.yaml` (replicas ownership, client probes, Job resources) ·
+`deploy/base/browser/deployment.yaml` (startup probe, no TCP liveness, replicas ownership) · `deploy/base/jobs/*`
+(resources, CronJob label) · `deploy/base/kustomization.yaml` (wiring) ·
+`deploy/overlays/local/{kustomization,network}.yaml` (Traefik edges incl. api/zitadel, HPA floors, k3s API egress) ·
+`deploy/overlays/prod/kustomization.yaml` (R2 endpoint pin, no loopback sidecars, fsGroup) · `deploy/client/nginx.conf`
+and `Containerfile` (static-only: the `edge:8787` upstream that crash-looped the client) · `deploy/README.md` (the
+operator document) · `scripts/check-deploy.mjs` + `.test.mjs` (the validator and its 46 cases) · `scripts/rancher.mjs`
+and `LOCAL-RANCHER-ENV.md` (park the autoscalers before scaling to 0).
 
 ## 4. Rollback
 
@@ -148,3 +198,21 @@ Every object is additive and namespaced, so rollback is per-concern and ordered:
   acceptance test. Stated as a limit, not as a done item.
 - HPA behaviour under real load, PDB behaviour under a real drain, and multi-node scheduling all need a production-class
   cluster (RFC §8 steps 7–10).
+
+### 5b. Corrections after review (round 2)
+
+The first revision of this document and of `deploy/README.md` overstated things, and review caught them:
+
+| Claim then | Reality | Now |
+|---|---|---|
+| "The client serves static assets only; `/api` goes through the edge" | The image proxied `/api` to `http://edge:8787`, a Service that does not exist, so nginx exited at config load and the container crash-looped — the probes and the HPA were moot | `nginx.conf` is static-only; the validator fails a `proxy_pass` to a non-Service |
+| "A Deployment that also declares `spec.replicas` is rejected" | `worker` declares `replicas: 1` and is correct — it has no HPA | The rule is about HPA-owned Deployments, and the wording says so |
+| "Every rule is shown failing" (30 tests) | The suite shows the *main* rules failing; cluster-behaviour claims are not unit-testable | 46 cases, and the doc says which claims live in §7 instead |
+| "Restore runbook, verified paths and commands" | The runbook was derived from the Job's shape; no restore has been executed | RESTORE.md says so at the top, and its helper pods are labelled (they were unreachable under default-deny), it uses `kubectl port-forward` rather than a NodePort, it parks the HPA before scaling, and it resets the role password after a cold-cluster restore |
+| An `s3` PVC "fixes" durability | The first rollout deletes the objects in the old pod's writable layer | The export step is in `s3.yaml`'s header and README §6 step 2b, with "accept the loss" as the stated alternative |
+
+Two validator blind spots were also closed: the `except` list is now required in full on every internet rule (deleting
+`192.168/16`, `172.16/12`, `127/8` or `100.64/10` used to leave the gate green), and an `ipBlock` that admits a private
+address counts as a grant of *every* cluster workload — `ipBlock: 10.43.0.0/16` on the browser previously passed a
+podSelector-only forbidden-edge check. Both have tests. The ClickHouse decision check no longer accepts a CronJob by
+name alone: it must invoke a real tool and name a destination.

@@ -382,6 +382,21 @@ const UNAPPLIED_BY_DESIGN = new Set([
 
 const PROPAGATION = ["Ingress", "Egress"];
 
+/**
+ * Private and link-local ranges every internet egress rule must exclude. Kept as one list because three workloads
+ * (api/worker, browser, Nango) and two Jobs write the same rule; the validator compares each against this list so the
+ * exclusions cannot drift or shrink without a failing gate. `10/8` covers the pod CIDR (10.42/16) and the service
+ * CIDR (10.43/16) as well as VPC ranges; `169.254/16` is the cloud metadata endpoint.
+ */
+export const REQUIRED_EXCEPT = [
+  "10.0.0.0/8",
+  "172.16.0.0/12",
+  "192.168.0.0/16",
+  "127.0.0.0/8",
+  "169.254.0.0/16",
+  "100.64.0.0/10",
+];
+
 export const REQUIRED_EDGES = [
   // The public doors. `ingress-controller` is a peer, not a workload: the controller lives outside this namespace.
   ["ingress-controller", "client", 80],
@@ -408,10 +423,21 @@ export const REQUIRED_EDGES = [
   ["api", "nango", 3003],
   ["api", "jaeger", 4318],
   ["api", "browser", 3000],
+  // The worker runs the same image with RUN_WORKERS=true, so it has the *same* dependency set — enumerated edge by edge
+  // rather than assumed, because a policy grants by pod set: if this list stops at five edges, the other seven are
+  // still granted (`app in (api, worker)`) and nothing checks them. Granted must equal asserted.
   ["worker", "postgres", 5432],
   ["worker", "dragonfly", 6379],
+  ["worker", "dragonfly-cache", 6379],
   ["worker", "clickhouse", 9000],
+  ["worker", "clickhouse", 8123],
   ["worker", "s3", 9000],
+  ["worker", "zitadel", 8080],
+  ["worker", "keto", 4466],
+  ["worker", "keto", 4467],
+  ["worker", "vault", 8200],
+  ["worker", "nango", 3003],
+  ["worker", "jaeger", 4318],
   ["worker", "browser", 3000],
 
   // Identity, permissions and integrations reach Postgres for their own databases.
@@ -431,6 +457,17 @@ export const REQUIRED_EDGES = [
   ["job:identity", "zitadel", 8080],
   ["job:postgres-backup", "postgres", 5432],
   ["job:postgres-backup", "s3", 9000],
+
+  // The open internet. Not a pod target: it is the ipBlock rule (with REQUIRED_EXCEPT) that lets these workloads do
+  // their job at all — the API calls R2/email/webhooks/AI providers, the browser renders tenant pages, and the two
+  // backup Jobs write to whatever object store the environment names (in-cluster s3rver locally, R2 in production).
+  // Treating "internet" as a first-class edge means removing one of these rules is a failing gate, not a silent
+  // outage discovered when the first email fails to send.
+  ["api", "internet", 443],
+  ["worker", "internet", 443],
+  ["nango", "internet", 443],
+  ["job:postgres-backup", "internet", 443],
+  ["job:s3-mirror", "internet", 443],
 ];
 
 /**
@@ -456,7 +493,7 @@ export const FORBIDDEN_EDGES = [
 ];
 
 const REQUIRED_HPAS = ["api", "client", "browser"];
-const REQUIRED_PDBS = ["api", "browser"];
+const REQUIRED_PDBS = ["api", "browser", "client"];
 
 const DNS_POLICY = "allow-dns-egress";
 const DENY_POLICY = "default-deny-all";
@@ -548,6 +585,65 @@ function ruleGrantsPort(rule, port) {
   if (!isObject(rule)) return false;
   if (!Array.isArray(rule.ports) || rule.ports.length === 0) return true; // no ports = every port
   return rulePorts(rule).includes(Number(port));
+}
+
+// ── ipBlock arithmetic ────────────────────────────────────────────────────────────────────────────────────────
+// An ipBlock is the one peer kind that can silently re-open an edge the podSelector rules closed: a rule
+// `ipBlock: {cidr: 10.43.0.0/16}` on the browser reaches the service network without naming a single Service, and a
+// podSelector-only forbidden-edge check cannot see it. These helpers answer the only question that matters: does
+// this ipBlock admit an address inside the cluster, the VPC or the metadata endpoint?
+
+function ipv4ToInt(address) {
+  const parts = String(address).split(".");
+  if (parts.length !== 4) return null;
+  let value = 0;
+  for (const part of parts) {
+    if (!/^\d{1,3}$/.test(part)) return null;
+    const octet = Number(part);
+    if (octet > 255) return null;
+    value = ((value << 8) | octet) >>> 0;
+  }
+  return value;
+}
+
+function cidrRange(cidr) {
+  if (typeof cidr !== "string" || !cidr.includes("/")) return null;
+  const [base, bitsRaw] = cidr.split("/");
+  const bits = Number(bitsRaw);
+  const start = ipv4ToInt(base);
+  if (start === null || !Number.isInteger(bits) || bits < 0 || bits > 32) return null;
+  const mask = bits === 0 ? 0 : (0xffffffff << (32 - bits)) >>> 0;
+  const network = (start & mask) >>> 0;
+  const end = bits === 0 ? 0xffffffff : (network + 2 ** (32 - bits) - 1) >>> 0;
+  return [network, end];
+}
+
+/** Ranges that must never be reachable by an "internet" rule; the validator's REQUIRED_EXCEPT, as numbers. */
+const PRIVATE_RANGES = REQUIRED_EXCEPT.map(cidrRange).filter(Boolean);
+
+/** Is every address in [start, end] covered by one of the except ranges? */
+function intervalCovered(start, end, exceptRanges) {
+  let cursor = start;
+  while (cursor <= end) {
+    const covering = exceptRanges.find(([from, to]) => from <= cursor && cursor <= to);
+    if (!covering) return false;
+    cursor = covering[1] + 1;
+  }
+  return true;
+}
+
+/** Does this ipBlock admit any address inside the cluster/VPC/metadata ranges? */
+function ipBlockAdmitsPrivate(peer) {
+  const range = cidrRange(peer?.ipBlock?.cidr);
+  if (!range) return false;
+  const exceptRanges = asArray(peer.ipBlock.except).map(cidrRange).filter(Boolean);
+  for (const [privateStart, privateEnd] of PRIVATE_RANGES) {
+    const overlapStart = Math.max(range[0], privateStart);
+    const overlapEnd = Math.min(range[1], privateEnd);
+    if (overlapStart > overlapEnd) continue;
+    if (!intervalCovered(overlapStart, overlapEnd, exceptRanges)) return true;
+  }
+  return false;
 }
 
 /**
@@ -824,11 +920,14 @@ export function validate(files) {
                   `${where}: ipBlock ${cidr} without except allows every address`,
                 );
               } else {
-                for (const required of ["10.0.0.0/8", "169.254.0.0/16"]) {
+                // The exclusion list is the security property of the internet rules (the API is an
+                // intentional egress point; the except list is what keeps it from becoming a path back inside).
+                // Every range is required, so a rule cannot be "helpfully" shortened to 10/8 and 169.254/16.
+                for (const required of REQUIRED_EXCEPT) {
                   if (!except.includes(required)) {
                     err(
                       "ipblock-except",
-                      `${where}: ipBlock ${cidr} must exclude ${required} (cluster/VPC range and the cloud metadata endpoint)`,
+                      `${where}: ipBlock ${cidr} must exclude ${required} — the full private/link-local list (${REQUIRED_EXCEPT.join(", ")}) is what keeps an internet rule from reaching the cluster or the metadata endpoint`,
                     );
                   }
                 }
@@ -924,8 +1023,46 @@ export function validate(files) {
     return false;
   };
 
+  /**
+   * Is there an egress rule from `source` to the open internet on `port`, with every private range excluded?
+   * "Internet" is a destination no podSelector can name, so this is the one edge kind checked at the ipBlock level.
+   */
+  const internetGrant = (source, port) => {
+    for (const policy of targetPolicies(source, "Egress")) {
+      for (const rule of policy.egress) {
+        if (!ruleGrantsPort(rule, port)) continue;
+        for (const peer of rulePeers(rule, "Egress")) {
+          const cidr = peer?.ipBlock?.cidr;
+          if (cidr !== "0.0.0.0/0") continue;
+          const except = asArray(peer.ipBlock.except).map(String);
+          if (REQUIRED_EXCEPT.every((range) => except.includes(range))) return true;
+        }
+      }
+    }
+    return false;
+  };
+
   const reportedEdges = [];
   for (const [sourceKey, targetKey, port] of REQUIRED_EDGES) {
+    if (targetKey === "internet") {
+      const source = workloadByKey.get(sourceKey);
+      if (!source) {
+        err(
+          "edge-source-missing",
+          `required edge ${sourceKey} -> internet:${port}: no workload "${sourceKey}" — has it been renamed?`,
+        );
+        continue;
+      }
+      if (!internetGrant(source, port)) {
+        err(
+          "edge-missing",
+          `required edge ${sourceKey} -> internet:${port} is not granted: ${sourceKey} needs an egress ipBlock 0.0.0.0/0 except ${REQUIRED_EXCEPT.join(", ")} on port ${port}`,
+        );
+        continue;
+      }
+      reportedEdges.push(`${sourceKey} -> internet:${port}`);
+      continue;
+    }
     const target = workloadByKey.get(targetKey);
     if (!target) {
       err(
@@ -1001,6 +1138,32 @@ export function validate(files) {
           `${sourceKey}'s egress grants ${targetKey} — this edge must be denied`,
         );
       }
+      // An ipBlock that admits a private address is an allow to *every* cluster workload: it re-opens this forbidden
+      // edge without naming a single Service, which is exactly what a podSelector-only check cannot see.
+      const privateBlocks = targetPolicies(source, "Egress")
+        .flatMap((policy) => policy.egress)
+        .flatMap((rule) => rulePeers(rule, "Egress"))
+        .filter((peer) => isObject(peer?.ipBlock) && ipBlockAdmitsPrivate(peer));
+      if (privateBlocks.length > 0) {
+        err(
+          "edge-forbidden",
+          `${sourceKey}'s egress has an ipBlock that admits private/cluster addresses (${privateBlocks
+            .map((peer) => peer.ipBlock.cidr)
+            .join(", ")}) — that grants every cluster workload, including ${targetKey}`,
+        );
+      }
+    }
+    const ingressPrivateBlocks = targetPolicies(target, "Ingress")
+      .flatMap((policy) => policy.ingress)
+      .flatMap((rule) => rulePeers(rule, "Ingress"))
+      .filter((peer) => isObject(peer?.ipBlock) && ipBlockAdmitsPrivate(peer));
+    if (ingressPrivateBlocks.length > 0) {
+      err(
+        "edge-forbidden",
+        `${targetKey}'s ingress has an ipBlock that admits private/cluster addresses (${ingressPrivateBlocks
+          .map((peer) => peer.ipBlock.cidr)
+          .join(", ")}) — any pod, including ${sourceKey}, could reach it`,
+      );
     }
   }
 
@@ -1198,7 +1361,7 @@ export function validate(files) {
     const container = asArray(browserDeployment.data.spec?.template?.spec?.containers).find(
       (entry) => entry.name === "chromium",
     );
-    for (const probe of ["startupProbe", "readinessProbe", "livenessProbe"]) {
+    for (const probe of ["startupProbe", "readinessProbe"]) {
       const value = container?.[probe];
       const hasTarget =
         isObject(value?.tcpSocket) || isObject(value?.httpGet) || isObject(value?.exec);
@@ -1208,6 +1371,15 @@ export function validate(files) {
           `Deployment/browser: ${probe} is missing (a slow Chromium boot must not be read as a crash)`,
         );
       }
+    }
+    // A TCP liveness probe cannot detect a wedged Chromium (the listening socket survives a deadlocked renderer), and
+    // restarting is the worst response to a busy one — it kills in-flight evals. If a real check appears later
+    // (/pressure returning a healthy code), this rule should be relaxed deliberately, with that check in hand.
+    if (isObject(container?.livenessProbe)) {
+      err(
+        "probe-browser-liveness",
+        "Deployment/browser: remove the livenessProbe — TCP on CDP passes for a hung browser, and a restart kills in-flight evals; recovery belongs to the eval worker's per-run timeout",
+      );
     }
   }
 
@@ -1249,6 +1421,87 @@ export function validate(files) {
         "s3-persistence",
         "Deployment/s3 must use strategy Recreate: two s3rver processes on one ReadWriteOnce directory corrupt it",
       );
+    }
+    // Hardening: a digest, not a floating tag — the store's image must not change under a restart — and a
+    // non-root/no-capability container, so the namespace can eventually enforce `restricted` (the one root
+    // initContainer that local-path forces is a documented exception, removed by deploy/overlays/prod).
+    if (typeof container?.image !== "string" || !container.image.includes("@sha256:")) {
+      err(
+        "s3-hardening",
+        `Deployment/s3: the store's image must be pinned by digest (found ${JSON.stringify(container?.image)})`,
+      );
+    }
+    const context = container?.securityContext ?? {};
+    const dropped = asArray(context.capabilities?.drop).map(String);
+    if (context.runAsNonRoot !== true || !dropped.includes("ALL")) {
+      err(
+        "s3-hardening",
+        "Deployment/s3: the s3rver container needs runAsNonRoot: true and capabilities.drop: [ALL] — it serves files and needs no privilege",
+      );
+    }
+  }
+
+  // ── Postgres connection budget ───────────────────────────────────────────────────────────────────────────
+  // The pool size lives in code (packages/server/src/drizzle.ts: `postgres(url, { max: 10 })`) and the replica
+  // ceiling in the HPA, while the server's limit is a manifest argument. Three places, one budget: when they
+  // disagree the symptom is `sorry, too many clients already` under load, which looks like an API outage rather
+  // than a sizing mistake. This rule recomputes the arithmetic from all three.
+  const RESERVED_CONNECTIONS = 45; // zitadel ~25 + keto ~10 + nango ~10 (their own pools; see postgres.yaml)
+  const JOB_CONNECTIONS = 5; // migrate/retention/backup — one each, the dump opens two
+  const poolSource = files.get("packages/server/src/drizzle.ts");
+  const poolMatch = poolSource?.match(/postgres\([^)]*max:\s*(\d+)/);
+  const poolMax = poolMatch ? Number(poolMatch[1]) : 10;
+  const postgresDeployment = deployment("postgres");
+  const postgresArgs = asArray(postgresDeployment?.data?.spec?.template?.spec?.containers).flatMap(
+    (container) => asArray(container.args),
+  );
+  const maxConnections = Number(
+    String(postgresArgs.find((argument) => String(argument).includes("max_connections=")) ?? "")
+      .split("max_connections=")[1]
+      ?.replace(/[^0-9].*$/, ""),
+  );
+  if (!Number.isFinite(maxConnections) || maxConnections <= 0) {
+    err(
+      "db-connection-budget",
+      "Deployment/postgres does not set `-c max_connections`: the server default (100) is below what the autoscaled API alone can open, and the failure only appears under load",
+    );
+  } else {
+    const apiHpa = find("HorizontalPodAutoscaler", "api");
+    const apiMax = Number(apiHpa?.data?.spec?.maxReplicas ?? 1);
+    const workerReplicas = Number(deployment("worker")?.data?.spec?.replicas ?? 1);
+    const worstCase =
+      apiMax * poolMax + workerReplicas * poolMax + RESERVED_CONNECTIONS + JOB_CONNECTIONS;
+    if (worstCase > maxConnections) {
+      err(
+        "db-connection-budget",
+        `Postgres allows ${maxConnections} connections but the worst case is ${worstCase} ` +
+          `(api ${apiMax}×${poolMax} + worker ${workerReplicas}×${poolMax} + ${RESERVED_CONNECTIONS} reserved + ${JOB_CONNECTIONS} jobs) ` +
+          "— raise max_connections in deploy/base/infra/postgres.yaml (and its budget comment) or lower the api HPA ceiling",
+      );
+    }
+  }
+
+  // ── the client image ────────────────────────────────────────────────────────────────────────────────────
+  // nginx resolves upstream hostnames when it loads its config, so a `proxy_pass` to a Service that does not exist
+  // is not a fallback — the container exits and every probe fails. That happened here: the client crashlooped on
+  // `http://edge:8787` (the edge is a Cloudflare Worker, not an in-cluster Service), so the `/` readiness and
+  // liveness probes and the HPA were all moot. Routing `/api` belongs to the edge and the ingress.
+  const nginx = files.get("deploy/client/nginx.conf");
+  if (nginx) {
+    // Comments describe the failure; only live directives are checked.
+    const directives = nginx
+      .split(/\r?\n/)
+      .filter((line) => !line.trim().startsWith("#"))
+      .join("\n");
+    for (const match of directives.matchAll(/proxy_pass\s+https?:\/\/([A-Za-z0-9._-]+)/g)) {
+      const host = match[1];
+      if (host.includes(".") || host === "localhost") continue;
+      if (!find("Service", host)) {
+        err(
+          "nginx-upstream",
+          `deploy/client/nginx.conf proxies to http://${host}, which is not a Service in this tree — nginx exits at config load and the client never becomes Ready; route the path at the edge or the ingress instead`,
+        );
+      }
     }
   }
 
@@ -1310,6 +1563,39 @@ export function validate(files) {
         "CronJob/postgres-backup: the prune step does not use RETENTION_DAYS",
       );
     }
+    // Retention must not scrape a human-formatted CLI table. `aws s3 ls` prints `PRE <stamp>/` with leading
+    // padding, so a `read -r _ _ name` loop yields an empty name, the `*/` case never matches, and the prune is a
+    // silent no-op that looks like it ran (this exact bug shipped in round 1). The fix is to ask the API for the
+    // field (`list-objects-v2 --query`), and the rule keeps it that way instead of testing a parser that should not
+    // exist. `s3 ls` for existence checks is fine — its exit status is not a table.
+    // Shell line continuations are joined first: `s3 ls ... \` + newline + `| while read` is one pipeline, and a
+    // line-oriented regex would miss exactly the shape that shipped in round 1.
+    const flatScript = script.replace(/\\\r?\n\s*/g, " ");
+    const scrapePatterns = [
+      /s3\s+ls[^|]*\|\s*(?:while|read|xargs|awk|grep|sed|tail|head)/,
+      /for\s+\w+\s+in\s+\$\([^)]*s3\s+ls/,
+    ];
+    for (const pattern of scrapePatterns) {
+      if (pattern.test(flatScript)) {
+        err(
+          "backup-prune-parsing",
+          "CronJob/postgres-backup: the prune parses `aws s3 ls` output — use `s3api list-objects-v2 --query 'CommonPrefixes[].Prefix'`, which returns the field instead of a padded table",
+        );
+        break;
+      }
+    }
+    if (script.includes("prune") && !script.includes("list-objects-v2")) {
+      err(
+        "backup-prune-listing",
+        "CronJob/postgres-backup: the prune does not enumerate prefixes with `list-objects-v2` — a prune with no listing cannot remove anything",
+      );
+    }
+    if (!/pruned[^\n]*expired|expired[^\n]*pruned/.test(script)) {
+      err(
+        "backup-prune-selfcheck",
+        "CronJob/postgres-backup: the prune has no self-check (compare the number selected with the number removed and fail when they differ) — a silent no-op fills the bucket until the backup cannot write",
+      );
+    }
     const restore = files.get("deploy/base/backup/RESTORE.md");
     if (!restore) {
       err(
@@ -1322,11 +1608,66 @@ export function validate(files) {
           err("restore-note", `deploy/base/backup/RESTORE.md does not mention ${required}`);
         }
       }
+      // A restore runbook that cannot actually restore is the failure mode this lane exists to prevent:
+      //   - the autoscaler owns spec.replicas now, so "scale to 0" alone is reverted mid-restore;
+      //   - the dump has no role passwords (`--no-role-passwords`), so a cold cluster needs ALTER ROLE from the Secret.
+      for (const [required, why] of [
+        ["delete hpa", "park the HPA before scaling the writers to 0 (the HPA owns spec.replicas)"],
+        [
+          "ALTER ROLE",
+          "reset the role password after a cold-cluster restore (the dump has no passwords)",
+        ],
+        ["globals", "load the role/global dump first"],
+        ["s3-mirror", "say how the object store is restored alongside the database"],
+      ]) {
+        if (!restore.includes(required)) {
+          err(
+            "restore-runbook",
+            `deploy/base/backup/RESTORE.md does not cover ${why} (no "${required}")`,
+          );
+        }
+      }
     }
   }
+  // A browser ipBlock must be the documented "internet minus private" form and nothing else. A narrow public CIDR
+  // would satisfy "there is an ipBlock" while granting a single host, and a private CIDR is the SSRF property
+  // failing — both are worth naming here rather than leaving to inference.
+  const browserWorkload = workloadByKey.get("browser");
+  if (browserWorkload) {
+    for (const policy of targetPolicies(browserWorkload, "Egress")) {
+      for (const rule of policy.egress) {
+        for (const peer of rulePeers(rule, "Egress")) {
+          if (!isObject(peer?.ipBlock)) continue;
+          if (peer.ipBlock.cidr !== "0.0.0.0/0") {
+            err(
+              "browser-egress-ipblock",
+              `${policy.file}: NetworkPolicy/${policy.name} gives the browser ipBlock ${peer.ipBlock.cidr} — the browser reaches the public internet and nothing else; a narrower block belongs in a review, not in this rule`,
+            );
+          }
+        }
+      }
+    }
+  }
+
+  // A ClickHouse backup is either real or absent. Matching the object's *name* was the round-1 gap: a CronJob called
+  // `clickhouse-backup` running `true` satisfied the gate while backing nothing up.
   const clickhouseBackup = docs.find(
     (doc) => doc.kind === "CronJob" && /clickhouse/i.test(doc.name) && /backup/i.test(doc.name),
   );
+  if (clickhouseBackup) {
+    const script = containersOf(clickhouseBackup.data)
+      .map((container) => [...asArray(container.command), ...asArray(container.args)].join("\n"))
+      .join("\n");
+    const realTool =
+      /clickhouse-backup|clickhouse-client[^\n]*BACKUP|BACKUP\s+(?:TABLE|DATABASE)/i.test(script);
+    const destination = /s3:\/\/|Disk\(|--remote-path|S3_BUCKET/i.test(script);
+    if (!realTool || !destination) {
+      err(
+        "clickhouse-backup-method",
+        `CronJob/${clickhouseBackup.name} does not actually back ClickHouse up: it must invoke a real tool (clickhouse-backup or clickhouse-client ... BACKUP TABLE/DATABASE) and name a destination (s3:// or Disk(...))`,
+      );
+    }
+  }
   if (!clickhouseBackup) {
     const decision = files.get("deploy/base/backup/DECISION-CLICKHOUSE.md");
     if (!decision) {
@@ -1339,6 +1680,8 @@ export function validate(files) {
         "decision: no-scheduled-clickhouse-backup",
         "status: accepted",
         "review-trigger:",
+        "backup-tool:",
+        "verified-restore:",
       ]) {
         if (!decision.includes(required)) {
           err(
@@ -1347,6 +1690,72 @@ export function validate(files) {
           );
         }
       }
+    }
+  }
+
+  // ── the object store ─────────────────────────────────────────────────────────────────────────────────────
+  // Assets and replay chunks are not re-derivable from any database row, so "R2 is durable" is not a backup: an
+  // accidental delete is replicated at R2's own redundancy level. Either a mirror Job exists, or the gap is a
+  // recorded decision with a trigger — the ClickHouse precedent, applied to data that actually cannot be rebuilt.
+  const mirror = find("CronJob", "s3-mirror");
+  if (!mirror) {
+    const decision = files.get("deploy/base/backup/DECISION-OBJECT-STORE.md");
+    if (!decision) {
+      err(
+        "object-store-undecided",
+        "no CronJob/s3-mirror and no deploy/base/backup/DECISION-OBJECT-STORE.md — the object store has no backup and no recorded reason",
+      );
+    } else {
+      for (const required of ["decision:", "status: accepted", "review-trigger:"]) {
+        if (!decision.includes(required)) {
+          err(
+            "object-store-decision",
+            `DECISION-OBJECT-STORE.md is missing the ${JSON.stringify(required)} marker`,
+          );
+        }
+      }
+      if (!/versioning|replication/i.test(decision)) {
+        err(
+          "object-store-decision",
+          "DECISION-OBJECT-STORE.md does not name the bucket-level durability control (versioning/replication) that replaces the mirror",
+        );
+      }
+    }
+  } else {
+    const script = containersOf(mirror.data)
+      .map((container) => [...asArray(container.command), ...asArray(container.args)].join("\n"))
+      .join("\n");
+    if (!/s3\s+sync|cp\s+--recursive/.test(script)) {
+      err(
+        "object-store-mirror",
+        "CronJob/s3-mirror: the Job does not copy objects (`s3 sync` or `cp --recursive`)",
+      );
+    }
+    if (!script.includes("list-objects-v2")) {
+      err(
+        "object-store-mirror",
+        "CronJob/s3-mirror: the mirror's prune does not enumerate prefixes with `list-objects-v2`",
+      );
+    }
+    if (!/pruned[^\n]*expired|expired[^\n]*pruned/.test(script)) {
+      err(
+        "object-store-mirror",
+        "CronJob/s3-mirror: the prune has no selected-vs-removed self-check",
+      );
+    }
+    if (!script.includes("RETENTION_DAYS")) {
+      err("object-store-mirror", "CronJob/s3-mirror: retention is not driven by RETENTION_DAYS");
+    }
+    const env = containersOf(mirror.data).flatMap((container) => asArray(container.env));
+    if (
+      !env.some(
+        (entry) => entry?.name === "MIRROR_BUCKETS" && String(entry.value ?? "").trim() !== "",
+      )
+    ) {
+      err(
+        "object-store-mirror",
+        "CronJob/s3-mirror: MIRROR_BUCKETS is empty — the mirror has nothing to copy",
+      );
     }
   }
 
@@ -1393,6 +1802,45 @@ export function validate(files) {
     }
   }
 
+  // ── the production overlay ──────────────────────────────────────────────────────────────────────────────
+  // It carries three facts that must not be lost: the local-only loopback sidecars are gone, the object-store
+  // endpoint is pinned to R2's host (a copy-pasted S3 URL from another provider would silently take the backups),
+  // and the root chown init container is replaced by fsGroup so the namespace can enforce `restricted`.
+  const prodOverlay = files.get("deploy/overlays/prod/kustomization.yaml");
+  if (!prodOverlay) {
+    err(
+      "prod-overlay",
+      "deploy/overlays/prod/kustomization.yaml is missing — the production contract (R2 endpoint pin, no localhost sidecars, restricted-clean storage) has nowhere to live",
+    );
+  } else {
+    // Only live directives count: the file's header explains each decision and would otherwise satisfy its own check.
+    const prodDirectives = prodOverlay
+      .split(/\r?\n/)
+      .filter((line) => !line.trim().startsWith("#"))
+      .join("\n");
+    if (!prodDirectives.includes("../../base")) {
+      err("prod-overlay", "deploy/overlays/prod must build on ../../base rather than restating it");
+    }
+    if (!/value:\s*https:\/\/[A-Za-z0-9._-]*\.r2\.cloudflarestorage\.com/.test(prodDirectives)) {
+      err(
+        "prod-overlay",
+        "deploy/overlays/prod does not pin the object-store endpoint to an R2 host — production storage must be a named host, not whatever the environment exports (a copy-pasted S3 URL would silently take the backups)",
+      );
+    }
+    if (!/name:\s*localhost-proxy[\s\S]*?\$patch:\s*delete/.test(prodDirectives)) {
+      err(
+        "prod-overlay",
+        "deploy/overlays/prod does not delete the `localhost-proxy` sidecar — the loopback identity proxy is a laptop workaround and must not run in a real environment",
+      );
+    }
+    if (!/fsGroup:\s*1000/.test(prodDirectives)) {
+      err(
+        "prod-overlay",
+        "deploy/overlays/prod does not set fsGroup: 1000 — the root chown init container that local-path forces has to be replaced for the namespace to enforce `restricted`",
+      );
+    }
+  }
+
   const stats = {
     manifests: [...files.keys()].filter((file) => /\.ya?ml$/.test(file)).length,
     networkPolicies: policies.length,
@@ -1427,7 +1875,10 @@ export function loadTree(root = process.cwd()) {
     for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) walk(full);
-      else if (/\.(ya?ml|md)$/.test(entry.name) && full.includes(`${path.sep}deploy${path.sep}`)) {
+      else if (
+        /\.(ya?ml|md|conf)$/.test(entry.name) &&
+        full.includes(`${path.sep}deploy${path.sep}`)
+      ) {
         files.set(
           path.relative(root, full).split(path.sep).join("/"),
           fs.readFileSync(full, "utf8"),
@@ -1436,6 +1887,12 @@ export function loadTree(root = process.cwd()) {
     }
   };
   walk(path.join(root, "deploy"));
+  // The Postgres pool size is not a manifest value, so the connection-budget rule reads the one file that owns it.
+  // Optional: a checkout without the server package (a docs-only worktree) still validates the manifests.
+  const poolSource = path.join(root, "packages", "server", "src", "drizzle.ts");
+  if (fs.existsSync(poolSource)) {
+    files.set("packages/server/src/drizzle.ts", fs.readFileSync(poolSource, "utf8"));
+  }
   return files;
 }
 

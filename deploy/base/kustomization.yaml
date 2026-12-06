@@ -74,3 +74,6 @@ resources:
 
   # The only data that cannot be rebuilt from code. See backup/RESTORE.md and backup/DECISION-CLICKHOUSE.md.
   - backup/postgres-backup.yaml
+  # Assets and replay chunks are not re-derivable either: the mirror is the difference between "a row points at a
+  # missing object" and a recoverable incident (DECISION-OBJECT-STORE.md states what it does not protect).
+  - backup/s3-mirror.yaml

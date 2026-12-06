@@ -7,6 +7,19 @@
 # Every hop the processes actually make at runtime is here and nothing else is reachable. If a new dependency
 # appears, the policy has to be edited in the same change — which is the point: "what can this pod reach?" is a
 # question the manifest answers, not a question that needs a packet capture.
+#
+# ⚠ The API is an **intentional egress point** and the last rule says so. It calls Cloudflare R2 (assets and the
+# tenant bundle), transactional email (Brevo/Postmark/Resend), customer webhooks, AI providers, and the Cloudflare
+# slug cache — none of which can be named as a podSelector, and none of which have a stable CIDR we can pin in base
+# (the environment overlay pins the R2 host in its env contract). Denying the internet here does not make the
+# platform more secure; it makes it a static file server with a login page.
+#
+# What keeps that from being a hole is the `except` list: it is the same private-range exclusion the browser and
+# Nango use, so **the internet rule cannot be used to reach anything inside this cluster or its VPC** (pod CIDRs
+# 10.42/16 and the service CIDR 10.43/16 are inside 10/8; VPC ranges are inside 10/8 and 172.16/12; the metadata
+# endpoint is 169.254/16). A compromised API can therefore reach the open internet and no more than that — the
+# confused-deputy pivot into Postgres, Vault or the cloud credential endpoint stays closed, and those services are
+# reachable only through the explicit `podSelector` rules above.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -81,3 +94,21 @@ spec:
         - podSelector: { matchLabels: { app: browser } }
       ports:
         - { protocol: TCP, port: 3000 }
+
+    # ── the open internet (see the header) ────────────────────────────────────────────────────────
+    # R2, email, webhooks, AI providers, the edge's slug cache. 80/443 only, and every private/link-local range
+    # excluded so this rule cannot become a second path to the cluster's own services. Keep this list identical
+    # to the browser's and Nango's: `scripts/check-deploy.mjs` fails if the except list drifts or shrinks.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 127.0.0.0/8
+              - 169.254.0.0/16
+              - 100.64.0.0/10
+      ports:
+        - { protocol: TCP, port: 443 }
+        - { protocol: TCP, port: 80 }
