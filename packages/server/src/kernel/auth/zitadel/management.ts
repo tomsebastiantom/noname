@@ -278,3 +278,24 @@ export async function v2Request<T>(
 
   return parsed as T;
 }
+
+/**
+ * `v2Request` where a 404 is an answer, not a failure.
+ *
+ * Reads that describe an optional entity (a user id recorded in an analytics event) must distinguish "this ZITADEL user no
+ * longer exists" — `null` — from "ZITADEL is having a bad time" — a throw. Flattening both into `null` turned an outage into a
+ * cached "no such user", which is exactly the wrong long-lived answer.
+ */
+export async function v2RequestAllowingNotFound<T>(
+  orgId: string,
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<T | null> {
+  try {
+    return await v2Request<T>(orgId, method, path, body);
+  } catch (cause) {
+    if (cause instanceof ServiceUnavailableError && /→ 404\b/.test(cause.message)) return null;
+    throw cause;
+  }
+}

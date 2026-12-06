@@ -2,22 +2,26 @@
 /**
  * Rancher Desktop local stack helper.
  *
- * Ports are NOT owned by this script. Rancher Desktop's **Port Forwarding** page owns them
- * (`noname` services, fixed local ports) and re-creates them on every start. That is deliberate: a
- * `kubectl port-forward` started from a shell dies with that shell, which made the stack look broken
- * at random. One mechanism, owned by the app that owns the cluster.
+ * Ports are NOT owned by this script. The cluster owns them: seven services are **NodePorts**
+ * (`deploy/overlays/local/nodeports.yaml`, re-created by the Rancher guest agent on every start) and ZITADEL is the one
+ * `rdctl` port-forward (its `EXTERNALPORT` is baked into every token's `iss`, so it cannot move).
  *
  *   node scripts/rancher.mjs up         apply infra overlay, park autoscalers, scale app deployments to 0, migrate
  *   node scripts/rancher.mjs status     cluster + reachability, read-only
  *   node scripts/rancher.mjs autoscale  re-apply the autoscalers `up` parked (app deployments return to their floors)
  *   node scripts/rancher.mjs env        rewrite .env to the fixed local ports
  *
- * The expected Port Forwarding rows (Rancher Desktop → Port Forwarding):
+ * The local ports, exactly as `SERVICES` below probes them (NodePorts unless noted):
  *
- *   noname/postgres    postgres -> 25432      noname/keto      read  -> 14466
- *   noname/dragonfly   redis    -> 16379      noname/keto      write -> 14467
- *   noname/clickhouse  http     -> 18123      noname/s3        http  -> 19000
- *   noname/vault       http     -> 18200      noname/zitadel   http  -> 8080
+ *   postgres  -> 30432      keto read  -> 30466
+ *   dragonfly -> 30379      keto write -> 30467
+ *   clickhouse-> 30123      zitadel    -> 8080   (rdctl port-forward, not a NodePort)
+ *   vault     -> 30200      s3         -> 30900
+ *
+ * **s3 is 30900 and only 30900.** `svc/s3` is NodePort 9000:30900 (`deploy/overlays/local/kustomization.yaml`) and that port is
+ * the single contract for `R2_ENDPOINT`: `packages/server/.env.example`, the status probe below, and the API's boot log all name
+ * it. The old compose-era `19000` row is gone; a value pointing there made every replay chunk read return `null` while the
+ * session list (ClickHouse) still looked healthy.
  *
  * Browser UIs do not need a row: they go through Traefik on host port 80
  * (deploy/overlays/local/ingress.yaml) at http://jaeger.localhost and http://nango.localhost.
@@ -34,6 +38,12 @@ const NS = "noname";
 const ENV = join(ROOT, ".env");
 const RDCTL = process.env.RDCTL_PATH ?? "rdctl";
 
+/**
+ * The one S3 port contract. Named once so the probe, `env` and any future check cannot drift apart again.
+ */
+export const S3_LOCAL_PORT = 30900;
+export const S3_ENDPOINT = `http://127.0.0.1:${S3_LOCAL_PORT}`;
+
 const SERVICES = [
   { local: 30432, env: "DATABASE_URL", url: "postgres://noname:noname_dev@127.0.0.1:30432/app" },
   { local: 30379, env: "REDIS_URL", url: "redis://127.0.0.1:30379" },
@@ -41,7 +51,14 @@ const SERVICES = [
   { local: 30200, env: "VAULT_ADDR", url: "http://127.0.0.1:30200" },
   { local: 30466, env: "KETO_READ_URL", url: "http://127.0.0.1:30466" },
   { local: 30467, env: "KETO_WRITE_URL", url: "http://127.0.0.1:30467" },
-  { local: 30900, env: null, url: "http://127.0.0.1:30900" },
+  // `env: null` on purpose: R2_* are server-scoped (packages/server/.env). Writing R2_ENDPOINT into the root .env would let a
+  // stale root value shadow the server one — dotenv loads the root first and never overrides — which is how replay once broke.
+  {
+    local: S3_LOCAL_PORT,
+    env: null,
+    url: S3_ENDPOINT,
+    label: "s3 (R2_ENDPOINT in packages/server/.env)",
+  },
   { local: 8080, env: "ZITADEL_ISSUER", url: "http://localhost:8080" },
 ];
 
@@ -162,7 +179,7 @@ async function status() {
   console.log(run("kubectl", ["-n", NS, "get", "hpa"]));
   let missing = 0;
   for (const service of SERVICES) {
-    const label = service.env ?? "s3 (packages/server/.env)";
+    const label = service.label ?? service.env ?? String(service.local);
     if (!listening(service.local)) {
       missing += 1;
       console.log(`${service.local}\t${label}\tDOWN (no listener)`);
@@ -183,12 +200,18 @@ async function status() {
       missing += 1;
       console.log(`${service.local}\t${label}\tDOWN (HTTP ${probe.status})`);
     } else {
-      console.log(`${service.local}\t${label}\treachable (HTTP ${probe.status})`);
+      // The s3 line is the replay chunk path: when it is down every `getChunk` returns null and the admin lists sessions whose
+      // bytes no longer exist, so the reachability check says what that costs instead of reporting a bare port.
+      const hint =
+        service.local === S3_LOCAL_PORT
+          ? ` (replay chunks: R2_ENDPOINT must equal ${S3_ENDPOINT})`
+          : "";
+      console.log(`${service.local}\t${label}\treachable (HTTP ${probe.status})${hint}`);
     }
   }
   if (missing > 0) {
     console.log(
-      `\n${missing} service(s) down - check Rancher Desktop Port Forwarding rows and that the pods are Ready.`,
+      `\n${missing} service(s) down - check the NodePorts in deploy/overlays/local/nodeports.yaml and that the pods are Ready.`,
     );
     process.exitCode = 1;
   }
@@ -216,13 +239,18 @@ function up() {
     "--replicas=0",
   ]);
   run("kubectl", ["-n", NS, "delete", "job", "migrate", "--ignore-not-found"]);
-  if (!listening(25432)) {
+  const database = SERVICES.find((service) => service.env === "DATABASE_URL");
+  const databasePort = database?.local ?? 30432;
+  if (!listening(databasePort)) {
     throw new Error(
-      "postgres is not reachable on 127.0.0.1:25432 — add the Port Forwarding rows in Rancher Desktop first",
+      `postgres is not reachable on 127.0.0.1:${databasePort} — apply the local overlay so the NodePort exists`,
     );
   }
   run("pnpm", ["--filter", "@noname/server", "db:migrate"], {
-    env: { ...process.env, DATABASE_URL: "postgres://noname:noname_dev@127.0.0.1:25432/app" },
+    env: {
+      ...process.env,
+      DATABASE_URL: `postgres://noname:noname_dev@127.0.0.1:${databasePort}/app`,
+    },
   });
   status();
 }

@@ -1,8 +1,21 @@
 import type { AnalyticsService, AudiencePerformanceLookup } from "../../ports";
+import type { ReplayIdentityResolver } from "../../replay-identity";
+import type { ReplayRetentionStore } from "../../replay-retention-store";
 import type { ReplayBlobStorage } from "../../replay-storage";
 
 export interface AnalyticsRouteDeps {
   service: AnalyticsService;
   replayStorage: ReplayBlobStorage | null;
   getAudiencePerformance: AudiencePerformanceLookup;
+  /**
+   * Replay's identity + retention collaborators.
+   *
+   * Optional so the non-replay route tests do not have to build an object store and a ZITADEL directory to exercise a query
+   * route; the composition root (`http/api.ts`) always supplies them, so the mounted routes never run on the defaults.
+   */
+  replay?: {
+    retention: ReplayRetentionStore;
+    identity: ReplayIdentityResolver;
+    now?: () => Date;
+  };
 }

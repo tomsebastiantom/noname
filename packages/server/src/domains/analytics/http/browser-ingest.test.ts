@@ -2,7 +2,12 @@ import { gzipSync } from "node:zlib";
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import { orgMiddleware } from "../../../platform/org";
-import { enrichEventMeta, parseErrorIngest, parseTrackIngest } from "../browser-ingest";
+import {
+  enrichEventMeta,
+  parseErrorIngest,
+  parseTrackIngest,
+  sanitizeFrontendEvent,
+} from "../browser-ingest";
 import type { AnalyticsService } from "../ports";
 import type { ReplayBlobStorage } from "../replay-storage";
 import { createAnalyticsRoutes } from "./api";
@@ -18,6 +23,24 @@ function testApp(service: AnalyticsService, replayStorage: ReplayBlobStorage | n
 }
 
 describe("parseTrackIngest", () => {
+  it("drops a browser-supplied email/name/userId, nested or not, before the event is stored", () => {
+    // Identity for replay is resolved server-side from the verified actor. Storing a client "identity" would be PII with no
+    // reader and a label the session could choose for itself.
+    const sanitized = sanitizeFrontendEvent({
+      eventType: "page_view",
+      sessionId: "s1",
+      meta: {
+        userId: "u1",
+        user: { id: "u1", email: "attacker@example.com", name: "Attacker" },
+        userEmail: "attacker@example.com",
+        userName: "Attacker",
+        nested: { userEmail: "inner@example.com", userId: "inner", path: "/" },
+      },
+    });
+
+    expect(sanitized.meta).toEqual({ nested: { path: "/" } });
+  });
+
   it("accepts batch array", () => {
     const events = [{ eventType: "page_view", sessionId: "s1" }];
     expect(parseTrackIngest(events)).toEqual({ events });
@@ -48,20 +71,19 @@ describe("enrichEventMeta", () => {
     });
   });
 
-  it("keeps SDK meta userId when no header", () => {
-    expect(enrichEventMeta("", { userId: "user-beacon", url: "/" })).toEqual({
-      userId: "user-beacon",
-      url: "/",
-    });
-  });
-
-  it("extracts userId from error report user object", () => {
+  it("drops a browser-supplied userId/user as well as email/name, so a session cannot label itself", () => {
+    // The replay console stitches identity from `meta.userId`. Leaving the client's value would let an anonymous tab adopt any
+    // ZITADEL user and have the console render that person's name and email.
+    expect(enrichEventMeta("", { userId: "user-beacon", url: "/" })).toEqual({ url: "/" });
     expect(
       enrichEventMeta("", { message: "boom", user: { id: "user-1", email: "a@b.c" } }),
-    ).toEqual({
-      message: "boom",
-      user: { id: "user-1", email: "a@b.c" },
-      userId: "user-1",
+    ).toEqual({ message: "boom" });
+  });
+
+  it("stamps the verified header actor, overriding anything the browser sent", () => {
+    expect(enrichEventMeta("user-verified", { userId: "user-beacon", url: "/" })).toEqual({
+      userId: "user-verified",
+      url: "/",
     });
   });
 });

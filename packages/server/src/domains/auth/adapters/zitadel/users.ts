@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { getManagementToken, v2Request } from "../../../../kernel/auth/zitadel/management";
+import { findZitadelUserIdByEmail } from "../../../../kernel/auth/zitadel/users";
 import {
   ConflictError,
   ServiceUnavailableError,
@@ -27,23 +28,8 @@ export interface OrgUserSummary {
 }
 
 export async function findUserIdByEmail(orgId: string, email: string): Promise<string | null> {
-  const normalized = email.trim().toLowerCase();
-  if (!normalized) return null;
-
-  const body = await v2Request<ListUsersResponse>(orgId, "POST", "/users", {
-    queries: [
-      {
-        emailQuery: {
-          emailAddress: normalized,
-          method: "TEXT_QUERY_METHOD_EQUALS",
-        },
-      },
-    ],
-    limit: 1,
-  });
-
-  const userId = body.result?.[0]?.userId?.trim();
-  return userId || null;
+  // One implementation, in the kernel, because analytics resolves an email→id filter through the same v2 query.
+  return findZitadelUserIdByEmail(orgId, email);
 }
 
 export function passwordResetUrlTemplate(storeSlug: string): string {

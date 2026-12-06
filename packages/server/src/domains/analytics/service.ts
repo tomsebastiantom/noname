@@ -3,7 +3,16 @@ import { injectTraceCarrier } from "../../kernel/runtime/bullmq-trace";
 import type { AnalyticsEventDTO, AnalyticsService, AnalyticsStorage } from "./ports";
 import { type AnalyticsJobData, analyticsIngestBatchSize, chunkAnalyticsEvents } from "./queue";
 
-const AUDIT_EVENTS = new Set(["machine.transition", "task.failed"]);
+/**
+ * Events that must be durable before the call returns: state changes whose loss would make the audit trail a lie.
+ * Everything else may ride the ingest queue.
+ */
+const AUDIT_EVENTS = new Set([
+  "machine.transition",
+  "task.failed",
+  "session_replay.retention.updated",
+  "session_replay.retention.applied",
+]);
 
 function stringDimension(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value.trim() : null;
@@ -123,8 +132,24 @@ export function createAnalyticsService(
       return storage.listReplaySessionIdsForUser(orgId, filter);
     },
 
+    async listReplaySessionIds(orgId, options) {
+      return storage.listReplaySessionIds(orgId, options);
+    },
+
     async loadReplaySessionIdentities(orgId, sessionIds) {
       return storage.loadReplaySessionIdentities(orgId, sessionIds);
+    },
+
+    async listReplayChunkRows(orgId) {
+      return storage.listReplayChunkRows(orgId);
+    },
+
+    async deleteReplayChunkEvents(orgId, eventIds) {
+      return storage.deleteReplayChunkEvents(orgId, eventIds);
+    },
+
+    async listReplayOrgIds() {
+      return storage.listReplayOrgIds();
     },
   };
 }

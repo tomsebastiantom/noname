@@ -41,35 +41,42 @@ Chromium. Deleting the HPA objects is the documented way to park a workload (dep
 `pnpm rancher up` does both automatically; `pnpm rancher autoscale` re-applies the autoscalers when you want the
 in-cluster shape back (api/client return to their local floor of 1, browser to 1).
 
-## 3. Ports — owned by Rancher Desktop, not by a script
+## 3. Ports — owned by the cluster, not by a script
 
-Port forwards live in **Rancher Desktop → Port Forwarding**, using the fixed local ports below. Rancher
-persists them and re-creates them on every start.
+The infra overlay (`deploy/overlays/local`) makes seven services **NodePorts**; the Rancher guest agent forwards those to the
+host and re-creates them on every restart. ZITADEL is the one exception: `svc/zitadel` is ClusterIP, so `pnpm rancher forwards`
+creates an `rdctl` port-forward for it.
 
 ```powershell
 pnpm rancher up        # apply infra overlay, park autoscalers, scale app deployments to 0, migrate
 pnpm rancher env       # rewrite .env to the fixed local ports
-pnpm rancher status    # cluster + reachability; exits 1 if a forward is missing
+pnpm rancher status    # cluster + reachability; exits 1 if a NodePort is unreachable
 ```
 
-| Service | Port name | Set Local Port to | Cluster |
+| Service | Port name | Local port | Cluster |
 |---|---|---|---|
-| postgres | `postgres` | **25432** | svc/postgres:5432 |
-| dragonfly | `redis` | **16379** | svc/dragonfly:6379 |
-| clickhouse | `http` | **18123** | svc/clickhouse:8123 |
-| vault | `http` | **18200** | svc/vault:8200 |
-| keto | `read` | **14466** | svc/keto:4466 |
-| keto | `write` | **14467** | svc/keto:4467 |
-| s3 | `http` | **19000** | svc/s3:9000 |
-| zitadel | `http` | **8080** | svc/zitadel:8080 |
+| postgres | `postgres` | **30432** | svc/postgres:5432 (NodePort) |
+| dragonfly | `redis` | **30379** | svc/dragonfly:6379 (NodePort) |
+| clickhouse | `http` | **30123** | svc/clickhouse:8123 (NodePort) |
+| vault | `http` | **30200** | svc/vault:8200 (NodePort) |
+| keto | `read` | **30466** | svc/keto:4466 (NodePort) |
+| keto | `write` | **30467** | svc/keto:4467 (NodePort) |
+| s3 | `http` | **30900** | svc/s3:9000 (NodePort) |
+| zitadel | `http` | **8080** | svc/zitadel:8080 (`rdctl` forward) |
+
+> **s3 is 30900 and only 30900** (2026-12-05): the earlier `19000` row here was the removed compose-era port. It was the
+> configured `R2_ENDPOINT` while the probe and the NodePort said 30900, so every replay chunk read failed while the ClickHouse
+> session list still rendered. `R2_ENDPOINT` in `packages/server/.env` must be `http://127.0.0.1:30900`, and
+> `pnpm rancher status` reports s3 reachability (plus that hint) on one line.
 
 Do **not** forward `keto metrics`, `clickhouse native`, `nango`, `jaeger`, `api`, `client` or `browser`:
 Jaeger and Nango are served by Traefik, ClickHouse is used over HTTP, and the three app deployments run on the
 host at 0 replicas.
 
-> **Why not a script.** `kubectl port-forward` started from a shell dies with that shell — from an agent or a
+> **Why the ports are not script-owned.** `kubectl port-forward` started from a shell dies with that shell — from an agent or a
 > closed terminal the stack then looks broken at random. A scheduled task fixed it but created a second
-> mechanism for the same job. Rancher owns the cluster, so Rancher owns the forwards.
+> mechanism for the same job. The cluster owns the cluster, so the overlay (NodePorts) and `pnpm rancher forwards` (the one
+> ClusterIP that cannot move) own the host ports.
 
 Browser UIs do **not** need a forward — they go through Traefik on host port 80
 (`deploy/overlays/local/ingress.yaml`):

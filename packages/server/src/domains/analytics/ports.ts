@@ -60,10 +60,27 @@ export interface ReplayUserFilter {
   userEmail?: string;
 }
 
+/**
+ * The identity facts a replay session has, read from ClickHouse.
+ *
+ * There is no `userEmail` here on purpose: the only email the events could carry is one the browser sent, and this lane's rule is
+ * that a human name/email is resolved server-side (`replay-identity.ts`). Keeping the column here would be a second, untrusted
+ * source for the same fact.
+ */
 export interface ReplaySessionIdentity {
   userId: string | null;
-  userEmail: string | null;
   identifiedMidSession: boolean;
+}
+
+/** One stored replay chunk, as the retention sweep sees it. */
+export interface ReplayChunkRow {
+  eventId: string;
+  sessionId: string;
+  timestamp: Date;
+  /** The blob address, when the ingest recorded one (a chunk without it cannot be played). */
+  storageKey: string | null;
+  /** Stored bytes; `null` when the size was not recorded (chunks written before sizes existed). */
+  bytes: number | null;
 }
 
 export type AnalyticsGroupBy =
@@ -107,10 +124,21 @@ export interface AnalyticsStorage {
   segmentEvents(filters: SegmentEventsInput): Promise<SegmentEventsResult>;
   /** Sessions where any event (or user_identified) carries the user — O1 stitch at read time. */
   listReplaySessionIdsForUser(orgId: string, filter: ReplayUserFilter): Promise<string[]>;
+  /** The org's replay sessions, most recently active first — the list's page selection, before any chunk rows are read. */
+  listReplaySessionIds(
+    orgId: string,
+    options: { limit: number; from?: Date; to?: Date },
+  ): Promise<string[]>;
   loadReplaySessionIdentities(
     orgId: string,
     sessionIds: string[],
   ): Promise<Record<string, ReplaySessionIdentity>>;
+  /** Every stored replay chunk row for an org, oldest first — the retention sweep's input. */
+  listReplayChunkRows(orgId: string): Promise<ReplayChunkRow[]>;
+  /** Delete replay chunk rows by event id; returns how many were requested. Session-replay events only, never analytics. */
+  deleteReplayChunkEvents(orgId: string, eventIds: string[]): Promise<number>;
+  /** Orgs that have at least one replay chunk — the sweep's work list. */
+  listReplayOrgIds(): Promise<string[]>;
 }
 
 export interface SegmentEventsInput {
@@ -133,10 +161,17 @@ export interface AnalyticsService {
   conversionRates(filters: ConversionFilters): Promise<ConversionResult[]>;
   segmentEvents(filters: SegmentEventsInput): Promise<SegmentEventsResult>;
   listReplaySessionIdsForUser(orgId: string, filter: ReplayUserFilter): Promise<string[]>;
+  listReplaySessionIds(
+    orgId: string,
+    options: { limit: number; from?: Date; to?: Date },
+  ): Promise<string[]>;
   loadReplaySessionIdentities(
     orgId: string,
     sessionIds: string[],
   ): Promise<Record<string, ReplaySessionIdentity>>;
+  listReplayChunkRows(orgId: string): Promise<ReplayChunkRow[]>;
+  deleteReplayChunkEvents(orgId: string, eventIds: string[]): Promise<number>;
+  listReplayOrgIds(): Promise<string[]>;
 }
 
 import type {
