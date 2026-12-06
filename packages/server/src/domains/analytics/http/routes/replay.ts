@@ -5,6 +5,7 @@ import { parseLimitOffset } from "../../../../kernel/http/pagination";
 import { parseWire } from "../../../../kernel/http/parsed-response";
 import { notFound, ok } from "../../../../kernel/http/respond";
 import { getUserId } from "../../../../platform/org";
+import { noteSwallowed } from "../../../../platform/swallowed";
 import { requirePermission } from "../../../auth/http/middleware";
 import { createZitadelReplayUserDirectory } from "../../adapters/zitadel-user-directory";
 import { createReplayIdentityResolver } from "../../replay-identity";
@@ -184,7 +185,9 @@ export function registerAnalyticsReplayRoutes(routes: Hono, deps: AnalyticsRoute
     let body: unknown;
     try {
       body = await c.req.json();
-    } catch {
+    } catch (cause) {
+      // A malformed body is the caller's mistake, but it is still a signal worth recording before answering 400.
+      noteSwallowed("analytics.replay-retention-body", cause);
       return c.json({ error: "malformed JSON body", code: "VALIDATION_ERROR" }, 400);
     }
     const before = await retentionStore.get(orgId);

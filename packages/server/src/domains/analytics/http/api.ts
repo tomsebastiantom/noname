@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { noteSwallowed } from "../../../platform/swallowed";
 import { createZitadelReplayUserDirectory } from "../adapters/zitadel-user-directory";
 import type { AnalyticsService } from "../ports";
 import { createReplayIdentityResolver, type ReplayIdentityResolver } from "../replay-identity";
@@ -53,7 +54,10 @@ export function createAnalyticsRoutes(
           );
         }
       })
-      .catch(() => undefined);
+      .catch((cause) => {
+        // Diagnostics must not break boot, but a failed probe is still signal — put it on the swallowed-event record.
+        noteSwallowed("analytics.replay-storage-probe", cause);
+      });
   } else {
     console.warn(
       "[analytics] replay storage is not configured (R2_BUCKET / R2_ENDPOINT): session replay chunks cannot be stored or played.",

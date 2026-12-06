@@ -1,7 +1,6 @@
 {
   "packages/client/src/auth/config.ts": 1,
-  "packages/client/src/core/forms-api.ts": 1,
+  "packages/client/src/core/forms-api.ts": 2,
   "packages/client/src/data/login-branding.ts": 1,
-  "packages/client/src/data/session-replay.ts": 1,
   "packages/client/src/lib/api.ts": 6
 }
