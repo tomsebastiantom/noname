@@ -127,6 +127,19 @@ export function createStorefrontRoutes() {
     const url = new URL(c.req.url);
     const pathname = url.pathname;
 
+    // The embed script is served from the site origin (RFC-FORM-003 §5.1) so a tenant pastes one same-origin tag.
+    if (pathname === "/embed.js") {
+      const object = await c.env.R2.get("_assets/embed.js");
+      if (!object) return c.notFound();
+      return new Response(object.body, {
+        headers: {
+          "Content-Type": "text/javascript; charset=utf-8",
+          "Cache-Control": "public, max-age=300",
+          "X-Content-Type-Options": "nosniff",
+        },
+      });
+    }
+
     if (
       pathname.startsWith("/_assets/") ||
       pathname.startsWith("/api/") ||

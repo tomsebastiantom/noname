@@ -774,6 +774,11 @@ export async function createApp(): Promise<Hono> {
       notifier: { notify: (orgId, input) => notifications.service.notify(orgId, input) },
       captchaAvailable: Boolean(process.env.TURNSTILE_SECRET || process.env.RECAPTCHA_SECRET),
     },
+    // The bulk ops' per-submission audit rows (RFC-FORM-003 §6). Optional in the domain: absent, the response
+    // reports `audited: 0` rather than claiming a trail it does not have.
+    audit: async (input) => {
+      await evidence.service.audit(input);
+    },
   });
 
   // The one place a paid form learns the money arrived: the commerce settlement event, not a poll.

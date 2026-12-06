@@ -8,7 +8,7 @@
  *   DEPLOY_R2_LOCAL=1 pnpm deploy:client-r2   # wrangler dev bucket
  */
 import { spawnSync } from "node:child_process";
-import { readdirSync, statSync } from "node:fs";
+import { copyFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -67,6 +67,10 @@ if (!statSync(distDir).isDirectory()) {
   console.error(`Missing dist at ${distDir}`);
   process.exit(1);
 }
+
+// The embed script is not part of the bundle graph (tenants paste a tag, not an import), so copy it into the
+// upload set before the walk: the edge serves it at /embed.js from `_assets/embed.js` (RFC-FORM-003 §5.1).
+copyFileSync(join(repoRoot, "packages/client/public/embed.js"), join(distDir, "embed.js"));
 
 const files = walkFiles(distDir);
 if (files.length === 0) {
