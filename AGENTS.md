@@ -5,8 +5,8 @@ binding: full autonomy, root-cause fixes, decisions recorded, review and live ve
 
 ## Your state lives on disk
 
-- Your progress file is `docs/progress/<lane>.md` (copy `docs/progress/TEMPLATE.md`). Never edit another lane's
-  file or the coordinator's.
+- Your progress file is `docs/progress/<lane>.md` (copy `docs/progress/TEMPLATE.md`); if you are the
+  coordinator it is `docs/progress/coordinator.md`. Never edit a progress file that is not yours.
 - Before returning, committing or handing off, write the current state and end with a **Resume** section: the
   next action, the command to run, the SHA to start from.
 - Scratch analysis, command output, option lists and dead ends go in the progress file or `.dsh/scratch/`.
@@ -19,7 +19,7 @@ binding: full autonomy, root-cause fixes, decisions recorded, review and live ve
 - Do not paste large files or command dumps into a prompt. Pass a path and let the reader open it — the same
   document pasted into ninety-five children is ninety-five uncached copies.
 - This profile keeps the **default** compaction trigger (~800 k on a 1 M window). A 250 k trial was measured and
-  reverted: at the current rates it saved roughly $20 and risked losing detail the ledger does not hold. The
+  reverted: at the current promo rates it saved roughly $20 and risked losing detail the ledger does not hold. The
   measured analysis is in [docs/2026-12-05/MODEL-CONTEXT-AND-CACHE.md](docs/2026-12-05/MODEL-CONTEXT-AND-CACHE.md);
   the rules below are the durable part.
 - Fan-out: `subagent_fork` when the child needs this conversation's reasoning, `subagent` when it needs a task
