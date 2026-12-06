@@ -55,7 +55,9 @@
   `ALTER ROLE` on stdin with `\getenv` (secret out of argv) plus two mechanism-level rules with mutation tests, a
   line-based fence extractor, required browser internet edges, BOM stripped from 17 files with a `utf8-bom` rule,
   `node --check` green, client header corrected, aws-cli pinned. Gate: 50/50 tests, parent 105 violations.
-  **Final verification running.** E4 → BUILT (static); enforcement/apply/restore rehearsal are operator steps.
+  **Round 4 (text-only):** the verify found 7 claim/doc defects — the BOM rule scans only `deploy/**` (scripts
+  excluded), the ledger says 17 BOMs (measured 8) and "applies to parent" (parent has 0), stale 101 / 37–50 numbers, a
+  stale client `/api` comment, and an overstated PSA line. Behavior verified. E4 → BUILT (static); enforcement/apply/restore rehearsal are operator steps.
 - **L19 forms residuals (B3)** — returned `b9f03eab`: scrypt password gate (frozen with the revision, signed cookie,
   throttled, nothing leaked in a gated render), bulk tag (0055 text[] + GIN), force-delete with settlement metadata on
   both surfaces, RFC 7396 settings PATCH with redacted baseHash, and the generated `search_text` + trigram index.
