@@ -456,6 +456,7 @@ describe("forms admin routes", () => {
     // The same guard as the bulk delete: the settlement decision defaults to off on both surfaces.
     expect(harness.submissions.remove).toHaveBeenCalledWith("org-1", SUBMISSION_ID, {
       force: false,
+      actor: { actorType: "user", actorId: "user-1" },
     });
     expect(harness.submissions.bulk).not.toHaveBeenCalled();
   });
@@ -848,7 +849,10 @@ describe("the password gate route", () => {
     expect(res.status).toBe(200);
     expect(gated.resumeAccess).toHaveBeenCalledWith("org-1", "spring-intake", "payload.signature");
     // Re-minted and re-set, so the browser's copy keeps the full window.
-    expect(res.headers.get("set-cookie")).toContain("Max-Age=1800");
+    // Re-declared with the deadline the token already had (`expiresAt` is 30 minutes out in the fixture), so the
+    // window stays absolute: the resume never extends it.
+    expect(res.headers.get("set-cookie")).toContain("Max-Age=");
+    expect(res.headers.get("set-cookie")).not.toContain("Max-Age=1801");
   });
 
   it("answers 401 when the cookie's token is dead", async () => {
@@ -1027,6 +1031,7 @@ describe("the submissions ops surface after L19", () => {
     expect(plain.status).toBe(200);
     expect(harness.submissions.remove).toHaveBeenLastCalledWith("org-1", SUBMISSION_ID, {
       force: false,
+      actor: { actorType: "user", actorId: "user-1" },
     });
 
     const forced = await harness.app.request(`/submissions/${SUBMISSION_ID}?force=true`, {
@@ -1035,6 +1040,7 @@ describe("the submissions ops surface after L19", () => {
     expect(forced.status).toBe(200);
     expect(harness.submissions.remove).toHaveBeenLastCalledWith("org-1", SUBMISSION_ID, {
       force: true,
+      actor: { actorType: "user", actorId: "user-1" },
     });
   });
 

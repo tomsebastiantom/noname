@@ -116,7 +116,14 @@ export function mountFormRoutes(
     consent: formConsent,
   });
 
-  app.route("/api/forms", createFormsRoutes(formsService, formSubmissions));
+  app.route(
+    "/api/forms",
+    // The same sink the bulk actions use: a credential change (password set or cleared) is an event the evidence chain
+    // must hold, and it is the one settings write that deserves one.
+    createFormsRoutes(formsService, formSubmissions, {
+      ...(options.audit ? { audit: options.audit } : {}),
+    }),
+  );
   return {
     formsService,
     formSubmissions,

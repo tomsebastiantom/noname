@@ -4,7 +4,7 @@
 
 1. [ ] `podman compose up -d` — all 8 services healthy
 2. [ ] `pnpm init:zitadel` — writes `.env` + `zitadel_keys/`
-3. [ ] `pnpm --filter @noname/server db:push` — schema pushed
+3. [ ] `pnpm --filter @noname/server db:migrate` — schema applied from migrations (push cannot create the generated search column)
 4. [ ] `pnpm dev` — server binds `:3000`
 5. [ ] `pnpm --filter @noname/workers dev` — edge binds `:8787`
 6. [ ] `pnpm --filter @noname/client dev` — client binds `:5173`

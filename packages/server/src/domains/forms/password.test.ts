@@ -4,6 +4,7 @@ import {
   FORM_ACCESS_COOKIE_PREFIX,
   formAccessCookie,
   formAccessCookieName,
+  formAccessFingerprint,
   formAccessSatisfied,
   hashFormPassword,
   readCookie,
@@ -25,6 +26,7 @@ import { signFormAccessToken, verifyFormAccessToken } from "./tokens";
  */
 
 const ORG = "org-1";
+const FP = "fingerprint-1";
 const FORM = "form-1";
 
 describe("hashing a form password", () => {
@@ -52,7 +54,7 @@ describe("hashing a form password", () => {
     expect(verifyFormPassword(second, "same password twice")).toBe(true);
   });
 
-  it("accepts the right password and refuses a wrong one, in constant time", () => {
+  it("accepts the right password and refuses a wrong one, including prefixes and case variants", () => {
     const secret = hashFormPassword("open sesame");
     expect(verifyFormPassword(secret, "open sesame")).toBe(true);
     expect(verifyFormPassword(secret, "open sesamf")).toBe(false);
@@ -83,21 +85,29 @@ describe("hashing a form password", () => {
 
 describe("the access token", () => {
   it("opens the form it was minted for, and nothing else", () => {
-    const { token } = signFormAccessToken({ orgId: ORG, formId: FORM });
-    expect(verifyFormAccessToken(token, { orgId: ORG, formId: FORM })).toBe(true);
+    const { token } = signFormAccessToken({ orgId: ORG, formId: FORM, fingerprint: FP });
+    expect(verifyFormAccessToken(token, { orgId: ORG, formId: FORM, fingerprint: FP })).toBe(true);
     // Another form in the same tenant, and the same form id in another tenant: both refused.
-    expect(verifyFormAccessToken(token, { orgId: ORG, formId: "form-2" })).toBe(false);
-    expect(verifyFormAccessToken(token, { orgId: "org-2", formId: FORM })).toBe(false);
+    expect(verifyFormAccessToken(token, { orgId: ORG, formId: "form-2", fingerprint: FP })).toBe(
+      false,
+    );
+    expect(verifyFormAccessToken(token, { orgId: "org-2", formId: FORM, fingerprint: FP })).toBe(
+      false,
+    );
   });
 
   it("expires, because a forwarded link must not stay open", () => {
     const now = new Date("2026-12-06T10:00:00.000Z");
-    const { token, expiresAt } = signFormAccessToken({ orgId: ORG, formId: FORM }, { now });
+    const { token, expiresAt } = signFormAccessToken(
+      { orgId: ORG, formId: FORM, fingerprint: FP },
+      { now },
+    );
     expect(expiresAt.toISOString()).toBe("2026-12-06T10:30:00.000Z");
     expect(
       verifyFormAccessToken(token, {
         orgId: ORG,
         formId: FORM,
+        fingerprint: FP,
         now: new Date("2026-12-06T10:29:59.000Z"),
       }),
     ).toBe(true);
@@ -105,24 +115,61 @@ describe("the access token", () => {
       verifyFormAccessToken(token, {
         orgId: ORG,
         formId: FORM,
+        fingerprint: FP,
         now: new Date("2026-12-06T10:30:00.000Z"),
       }),
     ).toBe(false);
   });
 
+  it("stops opening the form when the stored digest changes, so rotation means something", () => {
+    // The token names the digest it was minted for (`fp`): an operator who rotates the password because a link leaked
+    // takes effect immediately, instead of leaving the leaked cookie valid for the rest of its TTL.
+    const { token } = signFormAccessToken({ orgId: ORG, formId: FORM, fingerprint: "old-digest" });
+    expect(
+      verifyFormAccessToken(token, {
+        orgId: ORG,
+        formId: FORM,
+        fingerprint: "new-digest",
+      }),
+    ).toBe(false);
+  });
+
+  it("re-issues without extending when given the existing deadline", () => {
+    // The resume path passes the token's own `exp`, so the window stays absolute from the password: a leaked cookie
+    // cannot be kept alive by polling the resume endpoint.
+    const deadline = new Date("2026-12-06T10:30:00.000Z");
+    const reissued = signFormAccessToken(
+      { orgId: ORG, formId: FORM, fingerprint: FP },
+      { now: new Date("2026-12-06T10:20:00.000Z"), expiresAt: deadline },
+    );
+    expect(reissued.expiresAt.toISOString()).toBe(deadline.toISOString());
+  });
+
   it("refuses a tampered or malformed token instead of throwing", () => {
-    const { token } = signFormAccessToken({ orgId: ORG, formId: FORM });
+    const { token } = signFormAccessToken({ orgId: ORG, formId: FORM, fingerprint: FP });
     const [payload, signature] = token.split(".") as [string, string];
-    expect(verifyFormAccessToken(`${payload}x.${signature}`, { orgId: ORG, formId: FORM })).toBe(
-      false,
-    );
-    expect(verifyFormAccessToken(`${payload}.${signature}x`, { orgId: ORG, formId: FORM })).toBe(
-      false,
-    );
-    expect(verifyFormAccessToken("", { orgId: ORG, formId: FORM })).toBe(false);
-    expect(verifyFormAccessToken("not-a-token", { orgId: ORG, formId: FORM })).toBe(false);
+    expect(
+      verifyFormAccessToken(`${payload}x.${signature}`, {
+        orgId: ORG,
+        formId: FORM,
+        fingerprint: FP,
+      }),
+    ).toBe(false);
+    expect(
+      verifyFormAccessToken(`${payload}.${signature}x`, {
+        orgId: ORG,
+        formId: FORM,
+        fingerprint: FP,
+      }),
+    ).toBe(false);
+    expect(verifyFormAccessToken("", { orgId: ORG, formId: FORM, fingerprint: FP })).toBe(false);
+    expect(
+      verifyFormAccessToken("not-a-token", { orgId: ORG, formId: FORM, fingerprint: FP }),
+    ).toBe(false);
     // A capture token (another claim kind) signed with the same secret must not pass as an access token.
-    expect(verifyFormAccessToken("eyJrIjoxfQ.abc", { orgId: ORG, formId: FORM })).toBe(false);
+    expect(
+      verifyFormAccessToken("eyJrIjoxfQ.abc", { orgId: ORG, formId: FORM, fingerprint: FP }),
+    ).toBe(false);
   });
 });
 
@@ -135,8 +182,32 @@ describe("the gate's decision", () => {
     const secret = hashFormPassword("a password");
     expect(formAccessSatisfied(secret, undefined, { orgId: ORG, formId: FORM })).toBe(false);
     expect(formAccessSatisfied(secret, "garbage", { orgId: ORG, formId: FORM })).toBe(false);
-    const { token } = signFormAccessToken({ orgId: ORG, formId: FORM });
+    const { token } = signFormAccessToken({
+      orgId: ORG,
+      formId: FORM,
+      fingerprint: formAccessFingerprint(secret),
+    });
     expect(formAccessSatisfied(secret, token, { orgId: ORG, formId: FORM })).toBe(true);
+    // A token minted for a *different* digest (the password was rotated after it was issued) does not open it.
+    const rotated = hashFormPassword("a new password");
+    expect(formAccessSatisfied(rotated, token, { orgId: ORG, formId: FORM })).toBe(false);
+  });
+
+  it("closes a gate whose stored secret cannot be verified, instead of hashing garbage", () => {
+    // `keylen: 0` derives a zero-length buffer, and `timingSafeEqual` on two empty buffers is true for *any* candidate:
+    // a hand-edited row must not become a gate that opens for everything. The shape guard runs before the derivation.
+    const zeroLength = {
+      algorithm: "scrypt" as const,
+      salt: Buffer.from("0123456789abcdef").toString("base64"),
+      hash: "",
+      n: 16_384,
+      r: 8,
+      p: 1,
+      keylen: 0,
+    };
+    expect(verifyFormPassword(zeroLength, "anything")).toBe(false);
+    const { token } = signFormAccessToken({ orgId: ORG, formId: FORM, fingerprint: "x" });
+    expect(formAccessSatisfied(zeroLength, token, { orgId: ORG, formId: FORM })).toBe(false);
   });
 });
 

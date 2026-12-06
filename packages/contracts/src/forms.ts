@@ -349,23 +349,76 @@ export const formSettingsSchema = z.object({
 });
 
 /**
+ * The settings **write** shape — the bounds the definition `PUT` has always enforced, named once.
+ *
+ * It exists because there are now two write paths (`PUT /api/forms/:id` with a whole definition, and
+ * `PATCH /api/forms/:id/settings` with one key) and they must refuse the same values. They did not: the patch was
+ * derived from `formSettingsSchema` — the **read** shape — whose bounds are deliberately loose, so a patch could store
+ * `notifyEmails: ["nope"]`, `closeAfter: 0` or a 50 KB `closedMessage` that the editor's save refused. A write path
+ * weaker than another write path on the same field is a validation hole with a route in front of it.
+ *
+ * The read shape stays loose on purpose: it parses rows written by older, looser versions, and a stored
+ * out-of-bounds value is a data problem the list must still be able to show — a strict read would 500 the admin.
+ *
+ * `formSettingsPatchSchema` is derived from **this** shape, so a future setting cannot be bounded on one path only;
+ * `forms.test.ts` proves the parity value by value, and every key must have a sample there (a new setting with no
+ * sample fails the coverage assertion).
+ */
+export const formSettingsInputSchema = z.object({
+  notifyEmails: z.array(z.string().email()).max(10).optional(),
+  confirmationTrigger: z.string().max(100).nullable().optional(),
+  successMessage: z.string().max(1000).nullable().optional(),
+  successRedirect: z.string().max(1000).nullable().optional(),
+  closeAfter: z.number().int().min(1).nullable().optional(),
+  closedMessage: z.string().max(1000).nullable().optional(),
+  /** The date/time close condition (§5.3), an ISO instant. Omitted/null means "no date close". */
+  closeAt: z.string().datetime().nullable().optional(),
+  /** Completed-submission retention (§5.2 rule 4, §6), bounded by the same ceiling the authoring gate enforces. */
+  retentionDays: z.number().int().min(1).max(RETENTION_DAYS_MAX).optional(),
+  marketing: z.boolean().optional(),
+  /** What a submit does with an answer to a field the server derived as hidden (RFC-FORM-002 §3). */
+  hiddenFieldPolicy: z.enum(["reject", "drop"]).optional(),
+  /** Partial capture (RFC-FORM-003 §5.2): absent or `enabled:false` means off. */
+  partialCapture: z
+    .object({
+      enabled: z.boolean(),
+      notice: z.string().max(500).optional(),
+      retentionDays: z.number().int().positive().optional(),
+    })
+    .optional(),
+  captcha: z
+    .object({
+      provider: z.enum(["turnstile", "recaptcha"]),
+      siteKey: z.string().optional(),
+    })
+    .optional(),
+  spamHeuristics: z.enum(["log", "enforce"]).optional(),
+  doubleOptIn: z.boolean().optional(),
+  resumeTtlDays: z.number().int().positive().optional(),
+});
+
+/**
  * The settings `PATCH` body (RFC-FORM-003 §5.3, §6).
  *
  * One key per setting, all optional, each **nullable**, because the route merges only what it is given (RFC 7396
  * JSON Merge Patch semantics: a `null` removes the key, an absent key is untouched). That is the shape that fixes the
  * residual L17 recorded — the retention save sent the whole settings map back and could revert a concurrent edit.
  *
+ * Derived from `formSettingsInputSchema`, not from the read shape: a patch must be exactly as strict as the editor's
+ * save, or the one-key route becomes the way around the editor's validation.
+ *
  * `passwordProtected` is deliberately excluded: it is a read projection, not a setting. `password` is the gate's only
  * write and takes the **plaintext**, which the route hashes before it reaches storage; `null` removes the gate.
  *
- * The shape is derived from `formSettingsSchema` rather than typed again, and `forms.test.ts` asserts every setting
- * key is patchable — so a setting added later cannot be silently un-settable.
+ * Derived again rather than typed, and `forms.test.ts` asserts every write key is patchable — so a setting added later
+ * cannot be silently un-settable, nor bounded on one path only.
  */
 export const formSettingsPatchSchema = z.strictObject({
   ...Object.fromEntries(
-    Object.entries(formSettingsSchema.shape)
-      .filter(([key]) => key !== "passwordProtected")
-      .map(([key, schema]) => [key, (schema as z.ZodType).nullable().optional()]),
+    Object.entries(formSettingsInputSchema.shape).map(([key, schema]) => [
+      key,
+      (schema as z.ZodType).nullable().optional(),
+    ]),
   ),
   password: z
     .string()

@@ -306,3 +306,72 @@ describe("the gate is frozen with the published revision", () => {
     expect(afterPublish.accessToken).toBeTruthy();
   });
 });
+
+/**
+ * The **form** is gated, not one revision of it (RFC-FORM-003 §5.3).
+ *
+ * This is the bypass a per-revision check leaves open: publish a gated revision, keep a tab that loaded the version
+ * before it, and send that version's number. `definitionForVersion` would hand back a contract whose settings have no
+ * `password`, and the row would be written. The gate is therefore read from **both** the pinned revision and the one
+ * published now, and either one is enough to require a token.
+ */
+describe("a stale tab cannot outlive the gate", () => {
+  it("refuses a submit pinned to the pre-gate revision once a gated revision is published", async () => {
+    const storage = memoryStorage();
+    const forms = createFormsService({ storage });
+    const created = await forms.create(ORG, {
+      title: "Intake",
+      fields,
+      // Capture on, so the partial case reaches the gate rather than being refused for its own reason first.
+      settings: { partialCapture: { enabled: true } },
+    });
+    // r1: published without a gate — the revision a tab has open.
+    const r1 = await forms.publish(ORG, created.id);
+    // The operator adds the password and publishes r2.
+    await forms.patchSettings(ORG, created.id, { password: "open sesame" });
+    const r2 = await forms.publish(ORG, created.id);
+    const submissions = createFormSubmissionsService({ forms, submissions: memorySubmissions() });
+
+    // The stale tab still says "revision 1", which is genuinely ungated.
+    await expect(
+      submissions.submit(
+        ORG,
+        {
+          formId: created.id,
+          formVersion: r1.revision,
+          answers: { email: "ada@example.com" },
+          control: control("stale"),
+        },
+        { idempotencyKey: "stale" },
+      ),
+    ).rejects.toMatchObject({ code: "FORM_PASSWORD_REQUIRED", httpStatus: 403 });
+
+    // …and a partial save from the same tab is refused for the same reason.
+    await expect(
+      submissions.savePartial(ORG, {
+        formId: created.id,
+        formVersion: r1.revision,
+        answers: { email: "ada@example.com" },
+        control: { clientKey: "stale-partial" },
+      }),
+    ).rejects.toMatchObject({ code: "FORM_PASSWORD_REQUIRED" });
+
+    // With the token, the stale revision submits — the answers are still validated against the contract that tab saw.
+    const token = (await submissions.unlockWithPassword(ORG, created.slug, "open sesame"))
+      .accessToken;
+    const accepted = await submissions.submit(
+      ORG,
+      {
+        formId: created.id,
+        formVersion: r1.revision,
+        answers: { email: "ada@example.com" },
+        control: control("stale-ok"),
+        access: token,
+      },
+      { idempotencyKey: "stale-ok" },
+    );
+    expect(accepted.status).toBe("submitted");
+    expect(accepted.submissionId).toBeTruthy();
+    expect(r2.revision).toBeGreaterThan(r1.revision);
+  });
+});

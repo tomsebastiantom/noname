@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
 import { Label } from "../../../components/ui/label";
+import { passwordAttempt, passwordTooShort } from "./password-model";
 
 /**
  * The password gate (RFC-FORM-003 §5.3 "a gate before the form renders; the password is a tenant secret, not in the
@@ -41,14 +42,18 @@ export function FormPasswordGate({
   // The bound the wire enforces, shown before the request: a 400 that says "too short" after a round trip is a form
   // that could have said so. The **maximum** is not a user-facing rule — nobody types 200 characters — so it is not
   // advertised.
-  const tooShort = password.length > 0 && password.length < FORM_PASSWORD_MIN_LENGTH;
+  const tooShort = passwordTooShort(password);
   return (
     <form
       className="space-y-3"
       data-form-password
       onSubmit={(event) => {
         event.preventDefault();
-        if (pending || password.length === 0) return;
+        // The attempt is cleared before it is sent: a refused password must not sit in the input (a screenshot, a
+        // shared screen), and this rule is the one `password-model` tests — the component stays presentational.
+        const attempt = passwordAttempt(password, pending === true);
+        if (!attempt.submit) return;
+        setPassword(attempt.nextValue);
         onSubmit(password);
       }}
     >

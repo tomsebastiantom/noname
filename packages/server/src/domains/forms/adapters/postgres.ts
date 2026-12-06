@@ -415,9 +415,14 @@ export function createPostgresFormSubmissionsRepository(db: Database): FormSubmi
       // Atomic on purpose: the array is recomputed **in the database** from the stored value, so two operators
       // tagging the same row from two tabs both keep their label (a read-modify-write would lose one). `add` unions
       // and sorts, so the stored array is canonical; `remove` subtracts and preserves the stored order.
+      //
+      // `COLLATE "C"` is not a detail: the JS side sorts with `Array.prototype.sort` (byte order), and a database
+      // ordering under, say, `en_US.UTF-8` ignores punctuation at the primary level — so `-` and `.` would move and the
+      // same set of labels would come back in two different orders depending on which path wrote it. Byte order is the
+      // one both sides can agree on, and canonical tags are ASCII by construction.
       const next =
         mode === "add"
-          ? sql`array(select distinct t from unnest(${formSubmissions.tags} || ${tags}::text[]) as t order by t)`
+          ? sql`array(select distinct t from unnest(${formSubmissions.tags} || ${tags}::text[]) as t order by t collate "C")`
           : sql`array(select t from unnest(${formSubmissions.tags}) as t where t <> all(${tags}::text[]))`;
       const [row] = await db
         .update(formSubmissions)

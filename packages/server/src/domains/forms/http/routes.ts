@@ -8,6 +8,7 @@ import {
   formExportStatusSchema,
   formPasswordUnlockInputSchema,
   formPasswordUnlockResultSchema,
+  formSettingsInputSchema,
   formSettingsPatchInputSchema,
   formSubmissionBulkInputSchema,
   formSubmissionBulkResultSchema,
@@ -15,16 +16,13 @@ import {
   formSubmissionRowSchema,
   formSubmissionStatusSchema,
 } from "@noname/contracts";
-import {
-  type FormComputedValue,
-  type FormConditionNode,
-  type FormEnding,
-  type FormField,
-  type FormLogicTestCase,
-  type FormStep,
-  // The retention ceiling is the authoring rule, not a second number: the wire schema and `validateFormDefinition`
-  // must refuse the same values, or a draft the API accepts 400s at the first save.
-  MAX_RETENTION_DAYS,
+import type {
+  FormComputedValue,
+  FormConditionNode,
+  FormEnding,
+  FormField,
+  FormLogicTestCase,
+  FormStep,
 } from "@noname/documents";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -33,6 +31,7 @@ import { created, error, notFound, ok } from "../../../kernel/http/respond";
 import { publicOrigin } from "../../../platform/http/request-origin";
 import { getOrgId } from "../../../platform/org";
 import { parseBody, parseQuery } from "../../../platform/parse-body";
+import { noteSwallowed } from "../../../platform/swallowed";
 import { requireHumanPermission } from "../../auth/http/middleware";
 import { hashClientAddress } from "../client-address";
 import { formDistribution } from "../distribution";
@@ -40,6 +39,7 @@ import { formAccessCookie, formAccessCookieName, readCookie } from "../password"
 import type {
   CreateFormInput,
   FormDTO,
+  FormSubmissionAuditSink,
   FormsService,
   SubmissionDTO,
   SubmissionStatus,
@@ -140,40 +140,12 @@ const formWriteSchema = z.object({
   endings: z.array(z.unknown()).max(20).optional(),
   computed: z.array(z.unknown()).max(20).optional(),
   logicTests: z.array(z.unknown()).max(25).optional(),
-  settings: z
-    .object({
-      notifyEmails: z.array(z.string().email()).max(10).optional(),
-      confirmationTrigger: z.string().max(100).nullable().optional(),
-      successMessage: z.string().max(1000).nullable().optional(),
-      successRedirect: z.string().max(1000).nullable().optional(),
-      closeAfter: z.number().int().min(1).nullable().optional(),
-      closedMessage: z.string().max(1000).nullable().optional(),
-      /** The date/time close condition (§5.3), an ISO instant. Omitted/null means "no date close". */
-      closeAt: z.string().datetime().nullable().optional(),
-      /** Completed-submission retention (§5.2 rule 4, §6). Bounded by the same ceiling the authoring gate enforces. */
-      retentionDays: z.number().int().min(1).max(MAX_RETENTION_DAYS).optional(),
-      marketing: z.boolean().optional(),
-      /** What a submit does with an answer to a field the server derived as hidden (RFC-FORM-002 Â§3). */
-      hiddenFieldPolicy: z.enum(["reject", "drop"]).optional(),
-      /** Partial capture (RFC-FORM-003 Â§5.2): absent or `enabled:false` means off. */
-      partialCapture: z
-        .object({
-          enabled: z.boolean(),
-          notice: z.string().max(500).optional(),
-          retentionDays: z.number().int().positive().optional(),
-        })
-        .optional(),
-      captcha: z
-        .object({
-          provider: z.enum(["turnstile", "recaptcha"]),
-          siteKey: z.string().optional(),
-        })
-        .optional(),
-      spamHeuristics: z.enum(["log", "enforce"]).optional(),
-      doubleOptIn: z.boolean().optional(),
-      resumeTtlDays: z.number().int().positive().optional(),
-    })
-    .optional(),
+  /**
+   * The settings half comes from the **contract** (`formSettingsInputSchema`), not a local copy: `PATCH` merges into
+   * the same shape, and two declarations of "what a setting may be" is how a one-key save ends up weaker than the
+   * editor's save. The bounds are the ones this route has always enforced.
+   */
+  settings: formSettingsInputSchema.optional(),
   slug: z
     .string()
     .min(1)
@@ -319,6 +291,24 @@ function submissionRowWire(row: SubmissionDTO): Record<string, unknown> {
 }
 
 /**
+ * Parse a body and, on failure, refuse with **the field and the rule**.
+ *
+ * `parseBody` answers a stable `Validation failed for body: Invalid form settings`, which is the right shape for a
+ * whole-form save (the editor validates before it posts) and the wrong one for the one-key settings route: the panel
+ * renders the operator's own value, and "invalid body" does not say that `password` is five characters short or that
+ * `closeAfter` must be at least 1. Same status, same code, a message that names the key.
+ */
+function namedBody<T>(
+  result: { success: true; data: T } | { success: false; error: z.ZodError },
+  label: string,
+): T {
+  if (result.success) return result.data;
+  const issue = result.error.issues[0];
+  const path = issue?.path.join(".") || label;
+  throw new ValidationError(path, issue?.message ?? `Invalid ${label}`);
+}
+
+/**
  * A form DTO projected onto the wire shape (CON-01).
  *
  * Same rule, and the same bug behind it, as `submissionRowWire`: the domain row carries a `Date` (`updatedAt`) and the
@@ -352,8 +342,14 @@ function submissionPageWire(page: SubmissionPage): Record<string, unknown> {
  * Form CRUD goes through the forms service (not the generic content API) because publishing has a gate and freezes a
  * revision — the operator's "Publish" must mean the same thing in the admin, in the API and at submit time.
  */
-export function createFormsRoutes(forms: FormsService, submissions: FormSubmissionsService): Hono {
+export function createFormsRoutes(
+  forms: FormsService,
+  submissions: FormSubmissionsService,
+  /** The evidence sink for a credential change (set/cleared). Absent, the save still happens and nothing claims a row. */
+  options: { audit?: FormSubmissionAuditSink } = {},
+): Hono {
   const routes = new Hono();
+  const audit = options.audit;
 
   // --- The public password gate (RFC-FORM-003 §5.3) -------------------------------------------------
   //
@@ -362,7 +358,7 @@ export function createFormsRoutes(forms: FormsService, submissions: FormSubmissi
   // password is the credential, and the route's job is to trade it for a short-lived signed token while setting the
   // cookie that lets a reload resume the session.
   //
-  // Handoff: the edge admits `POST /api/capabilities/*` without a JWT and nothing else, so this path needs an entry in
+  // Handoff: the edge admits `POST /api/capabilities/…` without a JWT and nothing else, so this path needs an entry in
   // `packages/workers/src/routes/route-manifest.ts` (public, `orgFrom: "host"`) before it is reachable in production.
   // It works locally because the dev server proxies `/api` to the origin.
   routes.post("/public/:slug/password", async (c) => {
@@ -373,21 +369,38 @@ export function createFormsRoutes(forms: FormsService, submissions: FormSubmissi
     const raw = (await c.req.json().catch(() => ({}))) as unknown;
     const body = parseBody(formPasswordUnlockInputSchema.safeParse(raw), "password unlock");
     const slug = c.req.param("slug");
+    // The slug in the path becomes a **cookie name**, so it is validated before it is interpolated into a header: a
+    // slug is `[a-z0-9-]` by construction (create/update enforce the pattern), so anything else cannot be a form and
+    // is answered as one that does not exist rather than reflected into `Set-Cookie`.
+    if (!/^[a-z0-9][a-z0-9-]{0,80}$/.test(slug)) return notFound(c);
     const cookieName = formAccessCookieName(slug);
     const ipHash = hashClientAddress(c.req.header("x-client-address")?.trim() || undefined, orgId);
+    // `Secure` follows the origin the page was served from, not the deployment's mood: a preview deployment behind
+    // https must not hand the token to a plain-http hop.
+    const secure = new URL(publicOrigin(c)).protocol === "https:";
+    // Two answers that carry a credential are never cached by a shared cache.
+    c.header("Cache-Control", "no-store");
 
     if (body.password !== undefined) {
       const grant = await submissions.unlockWithPassword(orgId, slug, body.password, { ipHash });
-      c.header("Set-Cookie", formAccessCookie({ slug, token: grant.accessToken }));
+      c.header("Set-Cookie", formAccessCookie({ slug, token: grant.accessToken, secure }));
       return ok(c, formPasswordUnlockResultSchema.parse({ unlocked: true, ...grant }));
     }
 
     const carried = readCookie(c.req.header("cookie"), cookieName);
     if (carried) {
+      // Re-declared with the deadline the token already had: the window is absolute from the password, so a leaked
+      // cookie cannot be refreshed forever by calling this endpoint (see `resumeAccess`).
       const grant = await submissions.resumeAccess(orgId, slug, carried);
       if (grant) {
-        // Re-minted, so the browser's cookie keeps the full window rather than draining from the old one.
-        c.header("Set-Cookie", formAccessCookie({ slug, token: grant.accessToken }));
+        const remaining = Math.max(
+          0,
+          Math.floor((Date.parse(grant.expiresAt) - Date.now()) / 1000),
+        );
+        c.header(
+          "Set-Cookie",
+          formAccessCookie({ slug, token: grant.accessToken, maxAgeSeconds: remaining, secure }),
+        );
         return ok(c, formPasswordUnlockResultSchema.parse({ unlocked: true, ...grant }));
       }
     }
@@ -440,6 +453,9 @@ export function createFormsRoutes(forms: FormsService, submissions: FormSubmissi
     );
     const removed = await submissions.remove(orgId, c.req.param("submissionId"), {
       force: force.force === "true",
+      // The same evidence the bulk action writes: the trail names the person who asked for the delete, and — for a
+      // settled row — the amount, the currency and the force flag, written *before* the row goes.
+      actor: { actorType: "user", actorId: auth.userId },
     });
     return removed ? ok(c, formSubmissionRowSchema.parse(submissionRowWire(removed))) : notFound(c);
   });
@@ -478,14 +494,35 @@ export function createFormsRoutes(forms: FormsService, submissions: FormSubmissi
   routes.patch("/:formId/settings", async (c) => {
     const auth = await requireHumanPermission(c, PERMISSIONS.CONTENT_DRAFT_WRITE);
     if (auth instanceof Response) return auth;
-    const body = parseBody(
+    // The refusal names the key and the bound (`password: must be at least 8 characters`), not a bare "invalid body":
+    // a one-key route is used by controls that show the operator's own value, and "invalid body" is unactionable.
+    const body = namedBody(
       formSettingsPatchInputSchema.safeParse(await c.req.json()),
       "form settings",
     );
     const orgId = getOrgId(c);
     if (!orgId) return c.json({ error: "org required" }, 400);
     const { baseHash, ...patch } = body;
-    const updated = await forms.patchSettings(orgId, c.req.param("formId"), patch, baseHash);
+    const formId = c.req.param("formId");
+    const updated = await forms.patchSettings(orgId, formId, patch, baseHash);
+    // A credential change is an event: who set or cleared the gate, on which form, and when. Never the value, and
+    // never the hash — the audit row records the intent, not the secret.
+    if (audit && (patch.password !== undefined || patch.password === null)) {
+      const cleared = patch.password === null;
+      try {
+        await audit({
+          orgId,
+          action: cleared ? "forms.form.password_cleared" : "forms.form.password_set",
+          actorType: "user",
+          actorId: auth.userId,
+          subjectType: "form",
+          subjectId: formId,
+          metadata: { formId },
+        });
+      } catch (cause) {
+        noteSwallowed("forms.routes.password-audit", cause);
+      }
+    }
     return ok(c, formAdminRowSchema.parse(formRowWire(updated)));
   });
 

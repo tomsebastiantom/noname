@@ -24,7 +24,7 @@ Infra here is **Rancher Desktop (moby)**, not a podman machine: ports are forwar
 - Check infra first (health ports above). If it answers, **skip the infra reset and init** and go straight to
   "Third step" — start the app processes.
 - If infra is genuinely down, ask the user to start Rancher Desktop. Do not claim a restart you did not do.
-- `pnpm --filter @noname/server db:push` still applies schema changes and needs only Postgres.
+- `pnpm --filter @noname/server db:migrate` is the schema path (needs only Postgres). `db:push` is **not** equivalent: the submissions search column is generated from a SQL function, which push cannot create, and push on a migrated DB drops it.
 - **Never rewrite files with PowerShell `Set-Content -Encoding utf8` here.** Windows PowerShell writes a UTF-8 **BOM**
   and reads UTF-8 as ANSI, so one round-trip both adds a BOM and turns `—` into `â€”`. rspack then refuses to parse
   `packages/client/package.json` ("JSON parse error: expected value at line 1 column 1") and the storefront renders
@@ -44,7 +44,7 @@ Wait until all healthy (`podman compose ps`). ZITADEL takes ~30s.
 
 ```bash
 pnpm init:zitadel              # creates .env ZITADEL_* values + zitadel_keys
-pnpm --filter @noname/server db:push
+pnpm --filter @noname/server db:migrate   # schema from migrations (see the note above on db:push)
 ```
 
 ## Third step: start all three app processes

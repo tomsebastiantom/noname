@@ -21,6 +21,11 @@ import type { CatalogActionHandler } from "./types";
  * whether the browser's cookie already unlocks it (the unlock route's cookie-only branch) and re-renders with the
  * token when it does. That is what makes a reload inside the TTL quiet — and it is why the client keeps no copy of the
  * token of its own: the cookie is the durable one, the action's state the working one.
+ *
+ * **Only "not unlocked" is treated as "no cookie".** A 401 with `FORM_PASSWORD_REQUIRED` means exactly that, and the
+ * gate page is the answer. Anything else (a 5xx, a network failure, a contract violation) is a real fault: swallowing
+ * it would show a password box to a visitor whose unlock endpoint is broken, and hide the fault from the operator. It
+ * propagates, and `loadPublicForm`'s catch turns it into the render's error state.
  */
 async function resumeAccess(slug: string, setState: SetFormState): Promise<string | undefined> {
   try {
@@ -30,10 +35,11 @@ async function resumeAccess(slug: string, setState: SetFormState): Promise<strin
       expiresAt: grant.expiresAt,
     } satisfies FormAccessState);
     return grant.accessToken;
-  } catch {
-    // No cookie, or an expired one: the visitor gets the password form. Not an error to show — the gate page is the
-    // answer, and a "could not resume" banner above a password box reads as a fault.
-    return undefined;
+  } catch (err) {
+    if (err instanceof FormSubmissionError && err.code === "FORM_PASSWORD_REQUIRED") {
+      return undefined;
+    }
+    throw err;
   }
 }
 

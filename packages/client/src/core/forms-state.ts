@@ -15,9 +15,9 @@ export const FORM_STATE = {
   /**
    * The password gate's session (RFC-FORM-003 §5.3): the token the unlock route returned and why it is needed.
    *
-   * It lives in component state (and, in the browser, in a `sessionStorage` entry the form block reads at mount), not
-   * in a cookie readable by script — the origin's cookie is HttpOnly, and this token is the value the capability calls
-   * carry because the capability transport exposes no cookie jar to its handlers.
+   * It lives in component state only. There is no `sessionStorage` copy (an earlier comment claimed one): the origin's
+   * cookie is the durable carrier, and a reload asks the unlock route's cookie-only branch to re-declare it — so the
+   * token exists for exactly as long as the page does, and nothing script-readable outlives it.
    */
   access: "/formAccess",
 } as const;

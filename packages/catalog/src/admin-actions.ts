@@ -1,4 +1,12 @@
-import { commsProviderSchema, formDefinitionSchema } from "@noname/contracts";
+import {
+  BULK_SUBMISSION_MAX,
+  commsProviderSchema,
+  FORM_PASSWORD_MAX_LENGTH,
+  FORM_PASSWORD_MIN_LENGTH,
+  formDefinitionSchema,
+  SUBMISSION_TAG_MAX_LENGTH,
+  SUBMISSION_TAGS_MAX,
+} from "@noname/contracts";
 import {
   formGenerationContextSchema,
   formPatchSchema,
@@ -561,22 +569,54 @@ export const adminActionSchemas = {
    * a spec author reads.
    */
   bulkFormSubmissionsAdmin: {
-    params: z.object({
-      formId: z.string().uuid(),
-      action: z.enum(["spam", "archive", "delete", "tag", "untag"]),
-      ids: z.array(z.string().uuid()).min(1).max(100).optional(),
-      tags: z.array(z.string().min(1).max(40)).min(1).max(10).optional(),
-      force: z.boolean().optional(),
-      filter: z
-        .object({
-          status: z.string().max(40).optional(),
-          q: z.string().max(600).optional(),
-          tag: z.string().max(40).optional(),
-          from: z.string().optional(),
-          to: z.string().optional(),
-        })
-        .optional(),
-    }),
+    params: z
+      .object({
+        formId: z.string().uuid(),
+        action: z.enum(["spam", "archive", "delete", "tag", "untag"]),
+        ids: z.array(z.string().uuid()).min(1).max(BULK_SUBMISSION_MAX).optional(),
+        tags: z
+          .array(z.string().min(1).max(SUBMISSION_TAG_MAX_LENGTH))
+          .min(1)
+          .max(SUBMISSION_TAGS_MAX)
+          .optional(),
+        force: z.boolean().optional(),
+        filter: z
+          .object({
+            status: z.string().max(40).optional(),
+            q: z.string().max(600).optional(),
+            tag: z.string().max(SUBMISSION_TAG_MAX_LENGTH).optional(),
+            from: z.string().optional(),
+            to: z.string().optional(),
+          })
+          .optional(),
+      })
+      // The refinement the route runs (`formSubmissionBulkInputSchema`), not just a comment claiming it: a tag on a
+      // lifecycle action, or a force on anything but a delete, is refused here too. The bounds come from the contract,
+      // so the catalogue cannot advertise a limit the route does not have.
+      .superRefine((input, context) => {
+        const tagging = input.action === "tag" || input.action === "untag";
+        if (tagging && (input.tags === undefined || input.tags.length === 0)) {
+          context.addIssue({
+            code: "custom",
+            path: ["tags"],
+            message: `'${input.action}' needs at least one tag`,
+          });
+        }
+        if (!tagging && input.tags !== undefined) {
+          context.addIssue({
+            code: "custom",
+            path: ["tags"],
+            message: "tags only apply to 'tag' and 'untag'",
+          });
+        }
+        if (input.force === true && input.action !== "delete") {
+          context.addIssue({
+            code: "custom",
+            path: ["force"],
+            message: "force only applies to 'delete'",
+          });
+        }
+      }),
     description: "Apply one bulk action to selected submissions (or the active filter)",
   },
   loadFormStorageUsageAdmin: {
@@ -605,7 +645,7 @@ export const adminActionSchemas = {
   saveFormPasswordAdmin: {
     params: z.object({
       formId: z.string().uuid(),
-      password: z.string().min(8).max(200).nullable(),
+      password: z.string().min(FORM_PASSWORD_MIN_LENGTH).max(FORM_PASSWORD_MAX_LENGTH).nullable(),
     }),
     description: "Set or clear a form's password gate (hashed server-side; null removes it)",
   },

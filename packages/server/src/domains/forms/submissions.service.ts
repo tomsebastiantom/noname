@@ -33,7 +33,12 @@ import {
 import { noteSwallowed } from "../../platform/swallowed";
 import { csvDocument, csvValue } from "../../platform/utils/csv";
 import { FormLogicError } from "./errors";
-import { formAccessSatisfied, verifyFormPassword } from "./password";
+import {
+  formAccessClaims,
+  formAccessFingerprint,
+  formAccessSatisfied,
+  verifyFormPassword,
+} from "./password";
 import { type FormPaymentsService, paymentAnswer } from "./payments";
 import type {
   BulkRefusalOptions,
@@ -132,6 +137,11 @@ export const DEFAULT_ARCHIVED_MESSAGE = "This form has been closed.";
  */
 export const DEFAULT_PASSWORD_MESSAGE =
   "This form is password-protected. Enter the password to continue.";
+
+/** The stored gate's type, named once so the three helpers that carry it agree. */
+export type FormPasswordGateSecret = NonNullable<
+  NonNullable<FormDefinition["settings"]>["password"]
+>;
 
 /** The export cap (RFC-REPORTS-001 §6): above it the export fails rather than dropping a tail. */
 export const EXPORT_ROW_CAP = 10_000;
@@ -342,7 +352,14 @@ export interface FormSubmissionsService {
   remove(
     orgId: string,
     submissionId: string,
-    options?: { force?: boolean },
+    options?: {
+      force?: boolean;
+      /**
+       * Who deleted it. The trail names a person, exactly as the bulk action's per-row rows do — a delete that cannot
+       * say who asked for it is not evidence.
+       */
+      actor?: { actorType: "user" | "service"; actorId?: string };
+    },
   ): Promise<SubmissionDTO | null>;
   /**
    * Bulk spam/archive/delete/tag/untag over an explicit selection (RFC-FORM-003 §6). One route, **per-id
@@ -460,19 +477,50 @@ export function createFormSubmissionsService(deps: {
   }
 
   /**
+   * Is this form gated **now**?
+   *
+   * The password is a close condition of the *form* (RFC-FORM-003 §5.3), not a property of one frozen revision — so a
+   * tab that was opened at the pre-gate revision `r1` and submits after `r2` published the gate must still prove the
+   * password. Checking only the client-named revision was a **bypass**: publish a gated `r2`, keep a tab at `r1`, send
+   * `formVersion: 1`, and `definitionForVersion` hands back a contract with no `password` in its settings.
+   *
+   * The live row's `revision` is the published revision (`publish` writes it before flipping the status), so the gate
+   * is read from that snapshot — never from the live draft, which may carry a password the operator has not published
+   * and would otherwise gate a form the operator has not gated. A form that has never been published has no public
+   * submit path anyway (the render answers 409), so there is nothing to gate.
+   *
+   * One extra document read per write, on the authenticated-free path: it is the same read `render` already does, and
+   * a bypass is not a cost to trade against a lookup.
+   */
+  async function publishedGate(
+    orgId: string,
+    form: { id: string; revision: number },
+  ): Promise<FormPasswordGateSecret | undefined> {
+    if (form.revision < 1) return undefined;
+    const snapshot = await forms.resolveVersion(orgId, form.id, form.revision);
+    return snapshot?.definition.settings?.password;
+  }
+
+  /**
    * Does this request pass the form's password gate (RFC-FORM-003 §5.3)?
    *
-   * `true` when the form is ungated, or when the token is a valid claim for **this org and this form**. A stored
-   * secret that cannot be verified answers "no": presence of the setting is the gate, and verification is the only
-   * thing that opens it — so a corrupted row locks the form rather than publishing it.
+   * `true` when neither the revision the answers were validated against nor the **current published revision** is
+   * gated, or when the token is a valid claim for this org and this form. Either gate is enough to require the token:
+   * a stale tab must not be a way around a password the operator has since published.
+   *
+   * A stored secret that cannot be verified answers "no" (the verifier is fail-closed): presence of the setting is the
+   * gate, and verification is the only thing that opens it — so a corrupted row locks the form rather than publishing
+   * it.
    */
   function accessAllowed(
     definition: FormDefinition,
+    published: FormPasswordGateSecret | undefined,
     token: string | undefined,
     orgId: string,
     formId: string,
   ): boolean {
-    return formAccessSatisfied(definition.settings?.password, token, { orgId, formId, now: now() });
+    const gate = definition.settings?.password ?? published;
+    return formAccessSatisfied(gate, token, { orgId, formId, now: now() });
   }
 
   /**
@@ -492,7 +540,7 @@ export function createFormSubmissionsService(deps: {
   async function gatedForm(
     orgId: string,
     slug: string,
-  ): Promise<{ formId: string; secret: NonNullable<FormDefinition["settings"]>["password"] }> {
+  ): Promise<{ formId: string; secret: FormPasswordGateSecret }> {
     const row = await forms.getBySlugOrId(orgId, slug);
     if (!row) throw new NotFoundError("Form", slug);
     const snapshot =
@@ -647,8 +695,17 @@ export function createFormSubmissionsService(deps: {
 
       // §5.3's password gate, after the close conditions and before the definition leaves the server: a closed form
       // reveals nothing, so asking for a password to read "the workshop is full" would be theatre — while a gate that
-      // shipped `fields` in the payload would not be a gate at all.
-      if (!accessAllowed(published.definition, accessToken, orgId, published.form.id)) {
+      // shipped `fields` in the payload would not be a gate at all. `published.definition` *is* the published
+      // revision's contract here, so one gate read covers both halves of the check.
+      if (
+        !accessAllowed(
+          published.definition,
+          published.definition.settings?.password,
+          accessToken,
+          orgId,
+          published.form.id,
+        )
+      ) {
         return passwordPage();
       }
 
@@ -753,7 +810,11 @@ export function createFormSubmissionsService(deps: {
       // §5.3's password gate, before any write. A gated form is not "missing" — 403 with its own code, so the client
       // shows the password box rather than "this form does not exist", and a stale tab that skipped the gate is
       // refused instead of writing a row.
-      if (!accessAllowed(definition, payload.access, orgId, payload.formId)) {
+      //
+      // The gate is read from **both** revisions: the one these answers were validated against and the one published
+      // now. A tab loaded before the gate was published must not be the way around it (see `publishedGate`).
+      const gate = await publishedGate(orgId, { id: payload.formId, revision: current.revision });
+      if (!accessAllowed(definition, gate, payload.access, orgId, payload.formId)) {
         throw new DomainError(DEFAULT_PASSWORD_MESSAGE, "FORM_PASSWORD_REQUIRED", 403, {
           formId: payload.formId,
         });
@@ -1071,8 +1132,10 @@ export function createFormSubmissionsService(deps: {
         throw new ValidationError("partial", closed.message ?? DEFAULT_CLOSED_MESSAGE);
       }
       // The gate covers the partial write too: an unlocked browser is the only one that may store half-finished
-      // answers, because a partial *is* the respondent's data (§5.3, §5.2 rule 1).
-      if (!accessAllowed(definition, input.access, orgId, input.formId)) {
+      // answers, because a partial *is* the respondent's data (§5.3, §5.2 rule 1) — and it is read from the same two
+      // revisions as `submit`, so an old tab cannot store partials for a form that has since been gated.
+      const gate = await publishedGate(orgId, { id: input.formId, revision: current.revision });
+      if (!accessAllowed(definition, gate, input.access, orgId, input.formId)) {
         throw new DomainError(DEFAULT_PASSWORD_MESSAGE, "FORM_PASSWORD_REQUIRED", 403, {
           formId: input.formId,
         });
@@ -1180,9 +1243,16 @@ export function createFormSubmissionsService(deps: {
       const { formId, secret } = await gatedForm(orgId, slug);
       // Online guessing is the attack a scrypt digest does not stop: bound attempts per form per address, in the same
       // fixed-window counter the submit path uses. A refusal is a 429 with its own code, never a silent 403 loop.
+      //
+      // The address is unknown behind a proxy that does not stamp one: a **shared** ten-guess bucket would let one
+      // stranger lock the form for every visitor, so that bucket is twenty times looser — still a bound, not a
+      // lockout. Where the edge stamps `x-client-address` (production) the tighter per-address bucket applies.
+      const addressed = context.ipHash !== undefined;
       const allowed = await allow(
-        `forms:pw:${orgId}:${formId}:${context.ipHash ?? "anon"}`,
-        limits.passwordPerWindow,
+        addressed
+          ? `forms:pw:${orgId}:${formId}:${context.ipHash}`
+          : `forms:pw:${orgId}:${formId}:shared`,
+        addressed ? limits.passwordPerWindow : limits.passwordPerWindow * 20,
         limits.passwordWindowMs,
       );
       if (!allowed) {
@@ -1199,7 +1269,10 @@ export function createFormSubmissionsService(deps: {
           formId,
         });
       }
-      const minted = signFormAccessToken({ orgId, formId }, { now: now() });
+      const minted = signFormAccessToken(
+        { orgId, formId, fingerprint: formAccessFingerprint(secret) },
+        { now: now() },
+      );
       return { accessToken: minted.token, expiresAt: minted.expiresAt.toISOString() };
     },
 
@@ -1209,19 +1282,17 @@ export function createFormSubmissionsService(deps: {
       const snapshot =
         row.revision >= 1 ? await forms.resolveVersion(orgId, row.id, row.revision) : null;
       const definition = snapshot?.definition ?? row.definition;
-      if (!definition.settings?.password) return null;
-      if (
-        !formAccessSatisfied(definition.settings.password, token, {
-          orgId,
-          formId: row.id,
-          now: now(),
-        })
-      ) {
-        return null;
-      }
-      // Re-mint rather than echo: the browser's copy keeps the full window, and a token near its expiry cannot be
-      // stretched by replaying it.
-      const minted = signFormAccessToken({ orgId, formId: row.id }, { now: now() });
+      const secret = definition.settings?.password;
+      if (!secret) return null;
+      const claims = formAccessClaims(secret, token, { orgId, formId: row.id, now: now() });
+      if (!claims) return null;
+      // Re-declare, **never extend**. The cookie is re-issued with the deadline the token already carried, so the
+      // window stays absolute from the moment the password was given: a leaked cookie cannot be kept alive by polling
+      // this endpoint. (`signFormAccessToken` with `expiresAt` re-signs the same instant rather than a fresh TTL.)
+      const minted = signFormAccessToken(
+        { orgId, formId: row.id, fingerprint: formAccessFingerprint(secret) },
+        { now: now(), expiresAt: new Date(claims.exp * 1000) },
+      );
       return { accessToken: minted.token, expiresAt: minted.expiresAt.toISOString() };
     },
 
@@ -1335,6 +1406,55 @@ export function createFormSubmissionsService(deps: {
         // Captured before the write: the row object is the one the repository mutates in place (and the SQL update
         // swaps the stored status), so reading it afterwards would audit the *new* state as if it were the old one.
         const previousStatus = row.status;
+        const auditInput = (metadata: Record<string, unknown>) => ({
+          orgId,
+          action: `forms.submission.${input.action}`,
+          actorType: actor.actorType,
+          ...(actor.actorId === undefined ? {} : { actorId: actor.actorId }),
+          subjectType: "form_submission",
+          subjectId: id,
+          metadata,
+        });
+
+        // **A delete is audited before it is performed.** The row and its files are the only other place the money
+        // evidence exists, so an audit written afterwards can be lost by exactly the failure it is meant to describe
+        // (a crash or a sink outage between the delete and the write). Ordering is the guarantee: the trail holds the
+        // intent first, and a sink that refuses means nothing was removed.
+        if (input.action === "delete") {
+          const metadata = {
+            formId,
+            from: previousStatus,
+            permanent: true,
+            force: refusalOptions.force,
+            ...(row.payment === null
+              ? {}
+              : { amountMinor: row.payment.amountMinor, currency: row.payment.currency }),
+          };
+          if (!deps.audit) {
+            // A forced delete erases a settlement record; with nowhere to record it, the operation must not happen.
+            // An ordinary delete keeps working, exactly as before, and the response's `audited: 0` says so.
+            if (refusalOptions.force) {
+              skipped.push({
+                id,
+                reason:
+                  "a forced delete needs an audit sink — the settlement record cannot be written, so nothing was removed",
+              });
+              continue;
+            }
+          } else {
+            try {
+              await deps.audit(auditInput(metadata));
+              audited += 1;
+            } catch (cause) {
+              noteSwallowed("forms.submissions.bulk-audit", cause);
+              skipped.push({
+                id,
+                reason: "the audit trail refused the delete — nothing was removed",
+              });
+              continue;
+            }
+          }
+        }
 
         // Each id is isolated: a purge or a storage failure halfway through a batch must not turn the accumulated
         // outcome into a bare 500 that hides the ids that *did* change. The failure is reported against its id.
@@ -1390,45 +1510,24 @@ export function createFormSubmissionsService(deps: {
           continue;
         }
 
-        changed.push(id);
-        // One audit row per changed submission, whatever the batch size: the trail answers "who marked this row
-        // spam" per row, not "somebody ran a bulk call". A failure here is recorded and does not roll back the
-        // write — the row is already in its new state, and `audited` reports the gap.
-        if (deps.audit) {
-          try {
-            await deps.audit({
-              orgId,
-              action: `forms.submission.${input.action}`,
-              actorType: actor.actorType,
-              ...(actor.actorId === undefined ? {} : { actorId: actor.actorId }),
-              subjectType: "form_submission",
-              subjectId: id,
-              metadata: {
-                formId,
-                from: previousStatus,
-                ...(tagging ? { tags } : {}),
-                // A delete's trail has to be usable months later: what it was, whether money was attached, and
-                // whether the operator forced the settlement guard. The amount and the currency travel with the row
-                // because the row is about to be gone — this is the only record that it was paid, and how much.
-                ...(input.action === "delete"
-                  ? {
-                      permanent: true,
-                      force: refusalOptions.force,
-                      ...(row.payment === null
-                        ? {}
-                        : {
-                            amountMinor: row.payment.amountMinor,
-                            currency: row.payment.currency,
-                          }),
-                    }
-                  : {}),
-              },
-            });
-            audited += 1;
-          } catch (cause) {
-            noteSwallowed("forms.submissions.bulk-audit", cause);
+        // A reversal that is not a delete is audited after it succeeded (the row still exists, so a lost trail row
+        // describes a state the operator can see). One audit row per changed submission, whatever the batch size: the
+        // trail answers "who marked this row spam" per row, not "somebody ran a bulk call".
+        if (input.action !== "delete") {
+          changed.push(id);
+          if (deps.audit) {
+            try {
+              await deps.audit(
+                auditInput({ formId, from: previousStatus, ...(tagging ? { tags } : {}) }),
+              );
+              audited += 1;
+            } catch (cause) {
+              noteSwallowed("forms.submissions.bulk-audit", cause);
+            }
           }
+          continue;
         }
+        changed.push(id);
       }
 
       return { action: input.action, requested: ids.length, changed, skipped, audited };
@@ -1439,7 +1538,8 @@ export function createFormSubmissionsService(deps: {
       if (!row) return null;
       // The same money rule as the bulk action, on the single-row route: one word, one operation, one guard. A forced
       // delete is allowed — and named in the refusal so the caller knows the escape hatch exists.
-      const refusal = bulkRefusal("delete", row, { force: options.force === true });
+      const force = options.force === true;
+      const refusal = bulkRefusal("delete", row, { force });
       if (refusal !== null) {
         throw new DomainError(refusal, "FORM_SETTLEMENT_REQUIRED", 409, {
           submissionId,
@@ -1449,6 +1549,51 @@ export function createFormSubmissionsService(deps: {
             : { amountMinor: row.payment.amountMinor, currency: row.payment.currency }),
           forceable: true,
         });
+      }
+      if (!row.formId) return null;
+      // The single-row delete is the same operation as the bulk one, so it writes the same evidence — **before** the
+      // row and its files go, and with the actor. Without a sink the row is still deleted (the caller's response says
+      // `audited` nothing, since this route's answer is the row); with a forced delete and no sink it is refused:
+      // erasing a settlement record with nowhere to record it is the defect the forced flag exists to prevent.
+      {
+        const actor = options.actor;
+        if (!deps.audit && force) {
+          throw new DomainError(
+            "a forced delete needs an audit sink — the settlement record cannot be written, so nothing was removed",
+            "FORM_SETTLEMENT_REQUIRED",
+            409,
+            { submissionId, forceable: false },
+          );
+        }
+        if (deps.audit) {
+          try {
+            await deps.audit({
+              orgId,
+              action: "forms.submission.delete",
+              actorType: actor?.actorType ?? "user",
+              ...(actor?.actorId === undefined ? {} : { actorId: actor.actorId }),
+              subjectType: "form_submission",
+              subjectId: submissionId,
+              metadata: {
+                formId: row.formId,
+                from: row.status,
+                permanent: true,
+                force,
+                ...(row.payment === null
+                  ? {}
+                  : { amountMinor: row.payment.amountMinor, currency: row.payment.currency }),
+              },
+            });
+          } catch (cause) {
+            noteSwallowed("forms.submissions.remove-audit", cause);
+            throw new DomainError(
+              "the audit trail refused the delete — nothing was removed",
+              "FORM_SETTLEMENT_REQUIRED",
+              409,
+              { submissionId },
+            );
+          }
+        }
       }
       return (await removeSubmission(orgId, row)) ? row : null;
     },
@@ -1666,16 +1811,26 @@ function resolveExportWindow(
 }
 
 /**
+ * Is this row money? A settled (`paid`) or in-flight (`awaiting_payment`) status **or a payment reference** — the
+ * reference is the stronger test: a row whose status a later writer moved (a refund keeps `paid`, an operator relabel
+ * cannot) still carries the amount and the currency a refund or an audit may need, and erasing it is the same act.
+ */
+function isSettledRow(row: SubmissionDTO): boolean {
+  return row.status === "paid" || row.status === "awaiting_payment" || row.payment !== null;
+}
+
+/**
  * Why a bulk action refuses one row, or null when it may act.
  *
  * The rules are per action and by name, because each is a different reason an operator should see:
  * - `spam`: a paid (or awaiting-payment) submission is **money**, not junk — relabelling it spam would remove a
  *   settled row from the revenue view and from the "responses" export. A deleted row is already gone from the list.
  * - `archive`: a deleted row is already archived (idempotent, not an error worth an audit row).
- * - `delete`: the same money rule, **unless the operator forced it**. A paid row carries a settlement reference a
- *   refund or an audit may need, so removing it is a settlement decision: `force: true` states it, and the audit
- *   metadata then records the amount, the currency and the flag (the shape the commerce owner asked for). A tombstone
- *   *is* deletable: that is how an operator removes a row they archived earlier.
+ * - `delete`: the same money rule, **unless the operator forced it**. A settled row carries a settlement reference a
+ *   refund or an audit may need, so removing it is a settlement decision: `force: true` states it (the message names
+ *   it, so an operator who needs to delete does not conclude the platform cannot), and the audit metadata then records
+ *   the amount, the currency and the flag. A tombstone *is* deletable: that is how an operator removes a row they
+ *   archived earlier.
  * - `tag`/`untag`: labels, so money is irrelevant — a paid row can carry "follow-up". A tombstone is hidden from the
  *   list, so labelling it would be a write nobody can see; it is refused with the same "already archived" wording.
  */
@@ -1685,15 +1840,15 @@ function bulkRefusal(
   options: BulkRefusalOptions,
 ): string | null {
   if (action === "delete") {
-    if (!options.force && (row.status === "paid" || row.status === "awaiting_payment")) {
-      return "a paid submission is money — archive it instead";
+    if (!options.force && isSettledRow(row)) {
+      return "a settled or awaiting-payment submission is money — archive it instead, or force the delete to record the settlement";
     }
     return null;
   }
   if (row.status === "deleted") {
     return action === "spam" ? "already deleted" : "already archived";
   }
-  if (action === "spam" && (row.status === "paid" || row.status === "awaiting_payment")) {
+  if (action === "spam" && isSettledRow(row)) {
     return "a paid submission is not spam";
   }
   if (action === "spam" && row.status === "spam") return "already marked spam";

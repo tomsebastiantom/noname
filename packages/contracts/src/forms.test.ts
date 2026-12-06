@@ -9,6 +9,7 @@ import {
   formFieldSchema,
   formPasswordUnlockInputSchema,
   formPasswordUnlockResultSchema,
+  formSettingsInputSchema,
   formSettingsPatchInputSchema,
   formSettingsPatchSchema,
   formSettingsSchema,
@@ -247,7 +248,7 @@ describe("the submissions ops surface (§6)", () => {
     ).toBe(false);
   });
 
-  it("names three bulk actions and refuses a fourth or an unbounded batch", () => {
+  it("names the five bulk actions and refuses an unknown one or an unbounded batch", () => {
     expect(
       formSubmissionBulkInputSchema.safeParse({
         action: "spam",
@@ -314,16 +315,70 @@ describe("the submissions ops surface (§6)", () => {
 
 describe("the settings patch (§5.3, §6)", () => {
   it("accepts every setting key as a patch, so a later setting cannot be silently un-settable", () => {
-    const settingsShape = formSettingsSchema.shape as Record<string, unknown>;
+    const settingsShape = formSettingsInputSchema.shape as Record<string, unknown>;
     const patchShape = formSettingsPatchSchema.shape as Record<string, unknown>;
     for (const key of Object.keys(settingsShape)) {
-      // `passwordProtected` is a read projection, not a setting; everything else must be mergeable.
-      if (key === "passwordProtected") continue;
       expect(patchShape).toHaveProperty(key);
     }
     // …and the gate's write-only key exists only here.
     expect(patchShape).toHaveProperty("password");
     expect(settingsShape).not.toHaveProperty("password");
+    // `passwordProtected` is a read projection: neither write shape accepts it.
+    expect(patchShape).not.toHaveProperty("passwordProtected");
+    expect(settingsShape).not.toHaveProperty("passwordProtected");
+  });
+
+  /**
+   * **The parity rule.** `PATCH` must be exactly as strict as the editor's save: whatever the definition write refuses,
+   * the one-key patch refuses too. It was not (the patch was derived from the read shape, whose bounds are loose by
+   * design), so a one-key save could store `notifyEmails: ["nope"]` or a 50 KB `closedMessage` the editor rejected.
+   *
+   * The table below must cover **every** write key — the coverage assertion at the end makes a new setting without a
+   * sample a failure, so the parity cannot silently stop covering it.
+   */
+  it("refuses exactly what the definition write refuses, key by key", () => {
+    const bad: Record<string, unknown[]> = {
+      notifyEmails: [["not-an-email"], Array.from({ length: 11 }, (_, index) => `a${index}@b.co`)],
+      confirmationTrigger: ["x".repeat(101)],
+      successMessage: ["x".repeat(1001)],
+      successRedirect: ["x".repeat(1001)],
+      closeAfter: [0, -1, 1.5],
+      closedMessage: ["x".repeat(1001)],
+      closeAt: ["next tuesday"],
+      retentionDays: [0, 3651, 1.5],
+      marketing: ["yes"],
+      hiddenFieldPolicy: ["ignore"],
+      partialCapture: [{ enabled: "yes" }, { enabled: true, notice: "x".repeat(501) }],
+      captcha: [{ provider: "hcaptcha" }],
+      spamHeuristics: ["block"],
+      doubleOptIn: ["yes"],
+      resumeTtlDays: [0, 1.5],
+    };
+    expect(Object.keys(bad).sort()).toEqual(Object.keys(formSettingsInputSchema.shape).sort());
+    for (const [key, values] of Object.entries(bad)) {
+      for (const value of values) {
+        const keyed = { [key]: value };
+        expect(
+          formSettingsInputSchema.safeParse(keyed).success,
+          `the definition write should refuse ${key}=${JSON.stringify(value)}`,
+        ).toBe(false);
+        expect(
+          formSettingsPatchSchema.safeParse(keyed).success,
+          `the patch should refuse ${key}=${JSON.stringify(value)}`,
+        ).toBe(false);
+      }
+    }
+    // …and the values the editor accepts, the patch accepts.
+    for (const keyed of [
+      { notifyEmails: ["ops@example.com"] },
+      { closeAfter: 40 },
+      { closedMessage: "Full." },
+      { partialCapture: { enabled: true, notice: "Saved as you go." } },
+      { retentionDays: 30 },
+    ]) {
+      expect(formSettingsInputSchema.safeParse(keyed).success, JSON.stringify(keyed)).toBe(true);
+      expect(formSettingsPatchSchema.safeParse(keyed).success, JSON.stringify(keyed)).toBe(true);
+    }
   });
 
   it("merges one key at a time and takes a null as a removal (RFC 7396)", () => {
@@ -335,6 +390,24 @@ describe("the settings patch (§5.3, §6)", () => {
     expect(formSettingsPatchSchema.safeParse({ retentionDay: 30 }).success).toBe(false);
     // The projection is not writable.
     expect(formSettingsPatchSchema.safeParse({ passwordProtected: true }).success).toBe(false);
+  });
+
+  /**
+   * RFC 7396's merge is **one level deep**, and that is the behaviour pinned here: a supplied object **replaces** the
+   * stored one, and a nested `null` does not delete a member — it deletes the key whose value is the object. The
+   * alternative (a recursive merge) cannot express "remove the notice from `partialCapture` while keeping the toggle",
+   * invents a semantics no client expects, and would make the panel's "send the object I have" save silently merge with
+   * a stale copy. Stated as a test because it is the shape an operator will one day ask about.
+   */
+  it("replaces a nested object instead of merging into it", () => {
+    const patched = formSettingsPatchSchema.parse({
+      partialCapture: { enabled: true, retentionDays: 14 },
+    });
+    expect(patched).toEqual({ partialCapture: { enabled: true, retentionDays: 14 } });
+    // Removing the nested object is a key-level null, not a nested one.
+    expect(formSettingsPatchSchema.parse({ partialCapture: null })).toEqual({
+      partialCapture: null,
+    });
   });
 
   it("bounds the password it accepts, and takes null to remove the gate", () => {

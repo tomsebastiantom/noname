@@ -3,8 +3,10 @@
 **Date:** 2026-12-06 · **Lane:** L19 `b3-residuals` · **Base:** `cbdb791a` · **Branch:** `lane/L19` ·
 **Workstream:** B3 (RFC-FORM-003b distribution & ops) — the five residuals
 [L17 §8](../2026-12-05/L17-FORMS-OPS-RESIDUAL.md) named with owners.
-**Status:** **DELIVERED** — all five shipped, scoped gates green, parent-failing tests named in §5, wiring request in §6,
-the live walk scripted in §7.
+**Status:** **DELIVERED (round 2)** — all five shipped, scoped gates green, parent-failing tests named in §5, wiring
+request in §6, live walk scripted in §7. Round 1's standards review found three P1s and the spec/DDD review found a
+**P0** (a gate bypass: the gate was evaluated against the client-named revision). §1.6–§1.8 name those mechanisms,
+§2 D17–D23 record the fixes, and §5 quotes only numbers a saved log backs.
 **Contract:** [AGENT-OPERATING-CONTRACT](../AGENT-OPERATING-CONTRACT.md) · **Plan:** [LANE-PLAN](../2026-12-04/LANE-PLAN.md) ·
 **RFC:** [RFC-FORM-003](../2026-11-23/RFC-FORM-003-FIELDS-CAPTURE-OPS.md) §5.3, §6 · **Backlog:** B3
 
@@ -32,10 +34,11 @@ domain, not with a form's field settings") and shipped the three policy conditio
 **Why this shape fixes it.** The secret is stored as a **scrypt digest** in the form settings (algorithm, salt, cost
 parameters and derived key — `FormPasswordSecret`), never as text, and it is **frozen with the published revision** like
 every other setting, so a draft edit is not a way to change what a visitor is asked for. A correct password buys a
-short-lived (30 min) HMAC-signed token scoped to one org and one form; `render`/`submit`/`savePartial` verify the claim
-and never the password, so the plaintext crosses the wire once and the token is what a forwarded link cannot forge. The
-lock is **checked before the definition leaves the server**: a gated render answers `closed: true, reason: "password"`
-with no field, no title and no setting in the payload, so a stranger learns only that a password is required.
+short-lived (30 min) HMAC-signed token scoped to one org, one form **and one stored digest**; `render`/`submit`/
+`savePartial` verify the claim and never the password, so the plaintext crosses the wire once and the token is what a
+forwarded link cannot forge. The lock is **checked before the definition leaves the server**: a gated render answers
+`closed: true, reason: "password"` with no field, no title and no setting in the payload, so a stranger learns only that
+a password is required.
 
 ### 1.2 A submission had no label, so an operator's only grouping was a filter
 
@@ -107,7 +110,58 @@ does not reference is never read, which is why indexing `data::text` would have 
 The values-not-keys semantics are preserved by construction (`value` is aggregated; `key` is only the ordering), and
 `search-index.test.ts` pins the pair so a later edit cannot index one thing and read another.
 
----
+### 1.6 The gate was evaluated per revision, so a stale tab was a way around it
+
+**Mechanism.** `submit` resolved the contract from the **client-named** `formVersion` (`definitionForVersion`) and then
+read the gate from *that* revision's `settings.password`. Publish a gated `r2`, keep a tab that loaded `r1` (ungated),
+and the tab sends `formVersion: 1`: the pinned contract has no password, `accessAllowed` is true, and the row is
+written. The same held for `savePartial`. This was a **bypass**, not a preference, and it made walk step 3's assertion
+false: the tab that skipped the gate was not the tab that was refused.
+
+**Why it existed.** The password was implemented beside the other §5.3 *close conditions* (`closeAt`, `closeAfter`),
+which are checked against live facts (the clock, the row count) but are **frozen into the revision** the respondent
+sees. Reading a credential from the same place as a frozen display setting conflated two different things: what the
+visitor was shown, and what the form requires *now*.
+
+**Why this shape fixes it.** The gate is a property of the **form**: `submit`/`savePartial` read the secret from both
+the pinned revision *and* the current published revision (`publishedGate`), and **either one** requiring a token is
+enough. The current revision is read from the snapshot, never the live draft, so an unpublished password cannot gate a
+form the operator has not published. `render` is unchanged by this (it already serves the current published revision),
+and the token is revision-agnostic — it names the org, the form and the digest, not a version — so unlocking at `r2`
+legitimately accepts answers validated against `r1`.
+
+### 1.7 The settlement's evidence was written after the thing it describes
+
+**Mechanism.** Round 1 wrote the bulk delete's audit row **after** `removeSubmission` had removed the row and its files,
+and swallowed a sink failure with `noteSwallowed`. The amount and the currency exist nowhere else once the row is gone,
+so a crash or a sink outage between the two steps destroyed exactly the evidence the forced delete exists to preserve.
+
+**Why it existed.** Every other bulk action is reversible (spam, archive and the labels all leave a row that can be
+described after the write), and the audit was written in one place for all of them — a shape that is correct for a state
+change and wrong for a destructive one.
+
+**Why this shape fixes it.** A **delete is audited before it is performed**: the intent row goes in first, and a sink
+that refuses means nothing is removed (`skipped` with a named reason; a forced delete with **no sink wired at all** is
+refused outright, because erasing a settlement record with nowhere to record it is the defect the flag exists to
+prevent). The single-row `DELETE` had the same defect *and* no audit row at all: it now takes the actor from the route
+and writes the same metadata, in the same order. The reversible actions keep the after-write audit, where the row is
+still there to describe.
+
+### 1.8 The census could be blinded by a comment, so the ratchet protected half a file
+
+**Mechanism.** `route-contracts.ts` stripped block comments **before** line comments. A `/*` inside a line comment — in
+this lane's case a doc sentence quoting `POST /api/capabilities/*` — therefore opened a block that ran to the next `*/`
+and deleted every route and responder in between. `domains/forms/http/routes.ts` was counted as 11 routes / 9
+responders / 9 parsed instead of 18/17/17, so eight responders were invisible and `CONTRACTED_DOMAINS` was protecting
+nine of seventeen.
+
+**Why it existed.** The stripper's order read as cosmetic; it is not, because the two comment forms nest asymmetrically
+(a line comment can hide an opener, and a block comment can hide a closer). The census is deliberately lexical (no
+parser is installable in this checkout), so the text pass *is* the analysis.
+
+**Why this shape fixes it.** Line comments are stripped first (a line comment cannot hide a `*/`), the offending comment
+spells the path with an ellipsis, and the snapshot is regenerated with the corrected numbers. `route-census.test.ts`
+pins this file's counts at 18/17/17, so the same blindness cannot reappear silently.
 
 ## 2. Decisions
 
@@ -126,6 +180,13 @@ The values-not-keys semantics are preserved by construction (`value` is aggregat
 | D11 | Whether a closed/archived form asks for the password | (a) gate first, then the close condition; (b) close conditions first, then the gate. OSS: GitHub serves 404 before auth for a private repo it does not want to confirm; most admin gates authenticate before revealing whether a resource exists. | **(b)** | A closed form reveals nothing, so asking for a password to read "the workshop is full" is theatre — and it costs a visitor the effort of a secret for no content. The archived/capped page is public information about a *closed* thing; the gate protects the *open* thing. Recorded because it is a conscious choice, not an oversight. | Swap the order; the gate page's message stops the leak of the operator's closed message. |
 | D12 | How the gate's attempts are throttled | (a) not at all (the hash is the defence); (b) per process memory; (c) the existing fixed-window counter, per form per address. OSS: Keycloak has a per-user brute-force lockout; OWASP's guidance is an account/IP rate limit on any online verifier. | **(c)** | A digest only makes an **offline** attack expensive; it does nothing about a public route. (b) is per replica and resets on deploy. (c) is the counter the submit and partial paths already use, so one composition passes it once, and the bucket is per form per address so one visitor's mistakes do not lock the form for everyone. | Raise the limit; the bucket key is unchanged. |
 | D13 | What the search index is | (a) index `data::text`, keep the predicate; (b) `to_tsvector` + `@@` full text; (c) a STORED generated column over the same values + GIN trigram, and read it. OSS: Postgres' documented path for substring search is `pg_trgm` with a GIN index; `tsvector` is the documented path for *word* search (stemmed, language-configured). | **(c)** | (a) is never read (the planner cannot use an index on an expression the predicate does not reference) — the mistake the L17 handoff §5.3 named and rejected. (b) changes semantics: "ada" would stop finding "adagio", which is a product change, and needs a language per tenant. (c) keeps the substring behaviour exactly and is the index that behaviour can use. | Drop the column and index; the predicate reverts with them (one adapter line). |
+| D17 | Which revision's gate a write is checked against | (a) the revision the client names (round 1 — a bypass); (b) only the current published revision; (c) **both**, either gating the request. OSS: Keycloak gates the realm/client *resource*, not the session's copy of it; HTTP `If-Match` shows why a version alone is not an authorization. | **(c)** | (a) is the P0: a tab loaded before the gate submits without it. (b) would keep refusing in-flight respondents after the operator *removed* the gate, and would judge answers by a gate they were never shown. (c) closes the bypass and keeps "answers are judged by the contract they saw" — the token is revision-agnostic. | Check only the pinned revision; the bypass returns. |
+| D18 | When a delete's audit row is written | (a) after the delete, as every other bulk action does; (b) before it, and refuse the delete if the sink refuses. OSS: write-ahead logging, Stripe's event-first model — the intent is durable before the effect. | **(b)** | The row and its files are the only other place a settlement's amount and currency exist, so an after-the-fact write can be lost by exactly the failure it describes. Reversible actions stay after-write (their row still exists). A **forced** delete with no sink wired is refused outright. | Write after the delete; the trail is best-effort again. |
+| D19 | How a re-declared session behaves | (a) re-mint with a fresh 30 minutes (round 1 — a leaked token could be kept alive forever); (b) re-issue the **same deadline**; (c) no cookie at all. OSS: OAuth refresh-token rotation caps the absolute lifetime (`refresh_token_expires_in`); a pure sliding window is the known anti-pattern. | **(b)** | The window must be absolute from the moment the password was given: (a) turns a leaked cookie into a permanent session with one request every 29 minutes. `signFormAccessToken` accepts an explicit `expiresAt`, and the route's `Max-Age` is the remaining time. Refresh is still unthrottled *by design*: it verifies an HMAC, it does not compare a password, so there is no guess to bound. | Re-mint with the full TTL; the exposure returns. |
+| D20 | What the access token is bound to | (a) org + form (round 1 — a rotated password left old cookies valid for their whole TTL); (b) org + form + a **fingerprint of the stored digest**. OSS: session revocation on password change is table stakes (Keycloak "revoke sessions", Rails `reset_session`). | **(b)** | Rotating the password because a link leaked must take effect immediately, not in thirty minutes. The fingerprint is a hash of the hash (reveals nothing), rides inside the HMAC-signed payload, and also stops a token minted over a hand-edited row from opening it. | Drop the claim; rotation needs a deploy-level session purge. |
+| D21 | How the dev database gets the schema | (a) `db:push` (what the README and the `noname-dev` skill said); (b) `db:migrate`; (c) both. OSS: drizzle's guidance is migrations for anything a generated column, function or trigger touches; `push` is a prototyping tool. | **(b)**, with the column declared in the ORM | (a) cannot express a generated column over a SQL function: it created no `search_text` (a `?q=` that 500s) and on a migrated database it would **drop** it. Declaring the column in drizzle (`generatedAlwaysAs`) stops push from dropping it and makes a push on a function-less database fail loudly at DDL time; the documented path is `db:migrate` (README + skill; `docs/2026-10-24/DATABASE-MIGRATIONS.md` already said so). | Revert the README line; push breaks search silently again. |
+| D22 | Whether tags supersede RFC §12 Q4 | (a) "Q4 asked a different question" (round 1's wording — wrong: Q4 recommends **deferring** tags); (b) record a deliberate **supersession** by the B3 owner. | **(b)** | §12 Q4 recommends deferring ("`ending` + status + filters cover v1"); this lane is the ops round it was deferred to, and §6 lists "add tag" as a bulk operation — the two sections disagree, and the operator's workload decides. Recorded as a supersession of Q4's recommendation, with the scope it implies (a submission label, not a contact attribute). | Revert the column; the API keeps the enum and 400s on it. |
+| D23 | What a settings patch merge means for a nested object | (a) recursive merge; (b) RFC 7396's one-level merge (a supplied object replaces). OSS: RFC 7396 §1 states the merge is not recursive, with `null` as the only deletion operator. | **(b)** | (a) cannot express "remove the notice, keep the toggle", and would make a panel's "send the object I have" save silently merge with a stale copy. The consequence is named rather than discovered: a nested `null` deletes the **key**, not a member (`partialCapture: null` removes the object). Pinned by a test. | Deep-merge; clients would need a per-member delete syntax the RFC does not define. |
 
 ---
 
@@ -210,6 +271,36 @@ The values-not-keys semantics are preserved by construction (`value` is aggregat
 - `packages/catalog/src/admin-actions.ts` — `saveFormPasswordAdmin` declared, and `bulkFormSubmissionsAdmin` widened to
   the five actions with `tags`/`force` (the catalogue ratchet test requires it; see §6.3).
 
+### 3.5 Round 2 — what the reviews changed
+
+- **P0, the gate is the form's** (`submissions.service.ts`): `publishedGate` reads the gate from the current published
+  revision and `accessAllowed` requires a token when **either** the pinned or the published revision is gated; one extra
+  document read on the submit/partial path. Tests: "a stale tab cannot outlive the gate" (submit and partial, plus the
+  token-accepted case).
+- **P1, the audit is written before the delete** (`bulk` and `remove`): a sink failure refuses the row
+  (`skipped: "the audit trail refused the delete — nothing was removed"`), a forced delete with no sink is refused
+  outright, and the reversible actions keep their after-write audit. The single-row `remove` now takes
+  `actor` and writes the same metadata the bulk action does. Tests: "audit before delete" (3) + the route case.
+- **P1, `verifyFormPassword` calls the shape guard** (`isFormPasswordSecret`, exported from `@noname/documents`): the
+  `keylen: 0` digest that made `timingSafeEqual` compare two empty buffers — true for any candidate — is refused before
+  the derivation. Tests: "closes a gate whose stored secret cannot be verified".
+- **P1, the dev schema path** is `db:migrate` (README, `skills/noname-dev`, D21) and `search_text` is declared in
+  `domains/forms/schema.ts` with `generatedAlwaysAs`, its 0055 snapshot patched to match (`drizzle-kit generate` reports
+  "No schema changes").
+- **P1, the settings patch is as strict as the definition save**: `formSettingsInputSchema` (one write shape, the bounds
+  the `PUT` always had) is used by both routes, and the patch derives from it. The parity test refuses every bad value
+  per key and fails if a write key has no sample.
+- **P2s folded in**: the refusal names `force` and says "settled or awaiting payment"; the money guard tests the payment
+  **reference** rather than only the status; the resume endpoint re-issues without extending (D19) and refresh is
+  unthrottled by design; the token is bound to the digest fingerprint (D20); the anonymous throttle bucket is 20× looser
+  so one stranger cannot lock a form; the cookie name is sanitised and the route refuses a non-slug before interpolating
+  it, `Secure` follows the request origin, and the unlock response is `no-store`; a credential change writes an audit row
+  (never the value); settings refusals name the key and the rule (`namedBody`); the tag sort is `COLLATE "C"` so JS and
+  SQL agree; the catalogue uses the contract's constants and runs the same refinement; the gate clears a sent attempt
+  (`password-model`); the client resume only treats `FORM_PASSWORD_REQUIRED` as "no cookie"; `forms-state.ts`'s false
+  `sessionStorage` claim is gone; the census is fixed and pinned (§1.8); the migration's comment bytes are clean UTF-8;
+  two misleading test names are corrected; and the evidence arithmetic is corrected in §5.
+
 ---
 
 ## 4. The product decision: force-delete with settlement
@@ -237,32 +328,42 @@ deliverable).
 
 Verified the way L17 did it: the lane's **source** files were replaced with the base bytes (`git show cbdb791a:<path>`,
 `git hash-object`-verified) and the lane's new modules removed, the tests were run against that tree, and the tree was
-restored (verified: `git status` identical, 764 scoped tests green afterwards). Two runs were made. The saved log
-(`.dsh/scratch/l19-base-failures.txt`) covers the six-file run: **40 failed / 65 passed across 6 files**. The same
-base tree was also run with `http/routes.test.ts` included — **15 of its 52 cases failed** (the run reported 55 failed
-across 7 files), and the three files whose module does not exist on base fail to load. Per file:
+restored (verified: `git status` identical, and the scoped suite green afterwards). Two runs were made, and **the
+numbers below quote the saved log exactly**; round 1's hand-off mixed the two runs' counts (it paired the six-file run's
+failures with the seven-file run's passes), which is corrected here:
+
+- **Six files, saved log** (`.dsh/scratch/l19-base-failures.txt`): **40 failed / 28 passed (68)**.
+- **Same base tree with `http/routes.test.ts` added**: 55 failed / 65 passed (120) — of which the routes file is
+  **15 of 52**.
+- Three further files cannot even load on base, because the module under test does not exist
+  (`password.test.ts`, `FormPasswordGate.test.tsx`, `bulk-tags-model.test.ts`, plus `password-model.test.ts`).
+- *(A separate reviewer re-run reports 42/57; the difference is the file set, not the tree. The log is the record.)*
+
+Per file:
 
 | Test file | Failing cases (count) | Why it fails on the parent |
 |---|---|---|
-| `submissions.password.test.ts` | 12 of 13 | there is no gate: `render` serves the definition, `submit`/`savePartial` write without a token, `unlockWithPassword`/`resumeAccess` do not exist, and `settings.password` is not a setting |
+| `submissions.password.test.ts` | 12 of 13 (round 1) | there is no gate: `render` serves the definition, `submit`/`savePartial` write without a token, `unlockWithPassword`/`resumeAccess` do not exist, and `settings.password` is not a setting. Round 2's "a stale tab cannot outlive the gate" also fails on base *and* on round 1 (the P0). |
 | `password.test.ts` | whole file (cannot load) | `password.ts` does not exist |
 | `submissions.tags.test.ts` | 10 of 10 | `form_submissions` has no `tags` column, `bulk` has no tag/untag action, the repository has no `tag()`, and the list has no `tag` filter |
 | `settings-patch.test.ts` | 9 of 9 | there is no `patchSettings`: a one-key save is a whole-map `PUT`, so the merge, the `null` deletion, the stale-digest refusal and the password write all fail |
-| `submissions.bulk.test.ts` (forced deletion block) | 3 of 4 | `delete` refuses a paid row with no escape hatch, and `remove()` has no money guard at all (the fourth case — the unpaid forced=false metadata — passes vacuously on base because base writes no such metadata… see note) |
+| `submissions.bulk.test.ts` (forced deletion + audit-before-delete) | 3 of 4 on base | `delete` refuses a paid row with no escape hatch, and `remove()` has no money guard at all. Round 2 adds "audit before delete" (3) and the single-row audit case, which fail on base *and* on round 1. |
 | `search-index.test.ts` | 5 of 5 | the migration does not exist, and the adapter still builds `jsonb_each_text` per term |
 | `adapters/postgres.test.ts` | 3 of 6 | the SQL assertion names `search_text` (base builds `jsonb_each_text`), and the tag filter is new |
 | `http/routes.test.ts` | 15 of 52 | no password route, no settings PATCH, no `?force`, no `?tag`, no tags on the row wire, and the form-row projection (`updatedAt`) that base would 500 |
-| `contracts/src/forms.test.ts` | 12 of 25 | no patch schema, no tag schema/`normalizeSubmissionTag`, no unlock schemas, no `password` reason, no `tags` on the row, no route descriptors |
+| `contracts/src/forms.test.ts` | 12 of 25 (round 1) | no patch schema, no tag schema/`normalizeSubmissionTag`, no unlock schemas, no `password` reason, no `tags` on the row, no route descriptors. Round 2's parity/coverage test fails on base for the same reason. |
 | `documents/src/forms.test.ts` | 3 of 4 | `isFormPasswordSecret` does not exist and a plaintext `settings.password` is not refused |
 | `client/…/FormPasswordGate.test.tsx` | whole file (cannot load) | the component does not exist |
+| `client/…/password-model.test.ts` | whole file (cannot load) | the module does not exist |
 | `client/…/bulk-tags-model.test.ts` | whole file (cannot load) | the module does not exist |
 | `client/core/forms-api.test.ts` | 3 of 9 | `unlockFormPassword` does not exist |
 | `client/…/SubmissionBulkBar.test.tsx` | 3 of 8 | the bar has no tag controls and no forced-delete decision |
+| `server/…/http/route-census.test.ts` | whole file (fails on base) | the census of this file was 10/9/0 at base, and the assertion pins 18/17/17 |
 
 **The cases that pass on both are named too** (they pin behaviour that already worked, and are not claimed as evidence):
-the ungated render in `submissions.password.test.ts`; `archive`/`delete` of an unpaid row; the escalation/escaping
-cases in the adapter that the predicate change does not touch; the two contract cases that post-date neither; and the
-`SubmissionBulkBar` cases that assert the pre-existing three actions and the per-id outcome rendering.
+the ungated render in `submissions.password.test.ts`; `archive`/`delete` of an unpaid row; the escaping/term-bound cases
+in the adapter that the predicate change does not touch; the contract cases that post-date neither; and the
+`SubmissionBulkBar` cases that assert the pre-existing actions and the per-id outcome rendering.
 
 ---
 
@@ -307,13 +408,23 @@ change, which is why there is no GATE REQUEST for a mount.
 
 ### 6.3 Ownership note (paths outside the literal lane list)
 
-- `packages/catalog/src/admin-actions.ts` — **one declaration added** (`saveFormPasswordAdmin`) and
-  `bulkFormSubmissionsAdmin` widened to the five actions. The catalogue ratchet test
-  (`packages/client/src/core/actions/admin-action-schemas.test.ts`, owned by this lane's surface) fails without it, and
-  the catalogue is the vocabulary a spec author reads. Same class of note L17 made for `packages/documents/src/index.ts`.
-- `packages/server/tools/route-contracts.ts` + `route-contracts.snapshot.json` — `packages/server/src/domains/forms/http`
-  added to `CONTRACTED_DOMAINS` (the file is now 12/12 parsed) and the snapshot regenerated with
-  `node scripts/route-contracts.mts --write`. The ratchet test requires both when a domain becomes fully contracted.
+- `packages/catalog/src/admin-actions.ts` — `saveFormPasswordAdmin` declared, `bulkFormSubmissionsAdmin` widened to the
+  five actions **with the contract's refinement** (the catalogue's own claim is now true), and its bounds imported from
+  `@noname/contracts` instead of literals. The catalogue ratchet test
+  (`packages/client/src/core/actions/admin-action-schemas.test.ts`, owned by this lane's surface) fails without the
+  declaration, and the catalogue is the vocabulary a spec author reads.
+- `packages/documents/src/index.ts` — the barrel exports `isFormPasswordSecret`, `FormPasswordSecret` and
+  `PASSWORD_SECRET_BOUNDS`. The verifier must run the same shape guard the storage gate runs (the `keylen: 0` hole,
+  §1.7-adjacent P1), and the server may only import `@noname/documents`. One line each; same class of note L17 made for
+  `MAX_RETENTION_DAYS`.
+- `packages/server/tools/route-contracts.ts` + `route-contracts.snapshot.json` — the stripper order fixed (§1.8),
+  `packages/server/src/domains/forms/http` added to `CONTRACTED_DOMAINS`, and the snapshot regenerated with
+  `node scripts/route-contracts.mts --write`. **The snapshot is a whole-tree artefact: regenerating it also advances
+  entries for other lanes' files (≈20 of them) that had drifted since the last write. Only the `forms/http` entry is this
+  lane's change**; the rest is the census catching up, and it is listed here so the diff is not misread as this lane
+  touching those routes.
+- `README.md` and `skills/noname-dev/{SKILL,reference}.md` — the documented dev-schema command is now `db:migrate`
+  (D21). Without it, a fresh database created by `db:push` has no `search_text` and `?q=` 500s.
 - No `bootstrap.ts`, no contracts barrel, no `deploy/**`, no `workers/**` (only the §6.1 request), no AI, no preview, no
   release, no workflows.
 
@@ -331,24 +442,32 @@ Run against the merged build, on the tenant origin. Steps 1–4 need a published
    form, not the "no longer accepting responses" sentence), with no field, title or description in the page source.
    Submit a wrong password → "that password is not correct" appears and the box stays empty; the response is 403 with
    `FORM_PASSWORD_INVALID`. Repeat it eleven times fast → the eleventh is 429 `FORM_PASSWORD_THROTTLED`.
-3. **Unlock.** Enter `open sesame` → the form renders. Reload the page → it renders **without** re-asking (the HttpOnly
-   cookie was re-declared by the resume call). Clear the cookie and reload → the gate is back. Submit a response → the
-   row appears in the admin with the answers. In a second private window without unlocking, open the form and try to
-   submit (the tab was loaded before the gate was published, if you kept one) → 403 `FORM_PASSWORD_REQUIRED`, and no
-   row is created.
-4. **Freeze.** In the admin, change the password to something else and **do not publish**: `/f/<slug>` still opens with
-   the *old* password and refuses the new one. Publish → the new one works, the old one is refused.
+3. **Unlock, and the stale tab (the P0's walk).** Enter `open sesame` → the form renders. Reload the page → it renders
+   **without** re-asking (the HttpOnly cookie was re-declared by the resume call, with the *same* deadline: the
+   `Set-Cookie` `Max-Age` counts down on each reload rather than restarting at 1800). Clear the cookie and reload → the
+   gate is back. Submit a response → the row appears in the admin with the answers.
+   **The bypass assertion:** before publishing the gate, open the form in a second window and keep that tab (it holds
+   revision `r1`). Publish the gate (`r2`), then in the *kept* tab submit the answers → **403 `FORM_PASSWORD_REQUIRED`
+   and no row**, even though `r1` was ungated; unlock in that tab and submit again → accepted against `r1`'s field
+   contract. A partial save from the same stale tab is refused the same way.
+4. **Freeze, and rotation.** In the admin, change the password to something else and **do not publish**: `/f/<slug>`
+   still opens with the *old* password and refuses the new one. Publish → the new one works, the old one is refused —
+   **in the same browser session that was already unlocked**, because the token is bound to the stored digest (the
+   fingerprint claim): the previously unlocked tab is asked for the new password.
 5. **Tag.** Admin → the form → *Submissions* → select two rows → type `vip, follow-up` in **Tag selection** → **Tag**:
    the bar reads "2 tagged", both rows show the chips, and the audit chain has one row per submission with
    `tags: ["follow-up","vip"]`. Type `VIP` → **Tag** again: still one `vip` chip (canonical). **Untag** `follow-up` →
    the chip goes, `vip` stays. Click the `vip` chip on a row → the list filters to the labelled rows and the "Tag" box
    fills with `vip`; **Clear** returns to everything. Select two rows, remove one row's label first, then **Untag**
    the same label on both → no skipped rows (idempotent).
-6. **Force-delete.** Select an **unpaid** row → **Delete permanently** → confirm → gone (no force needed). Select a
-   **paid** row → **Delete permanently** → it is skipped with "a paid submission is money — archive it instead" and
-   stays. Tick **include paid responses** → **Delete permanently** → the confirm says the amount and currency will be
-   recorded → accept → the row is gone, and the audit chain shows `forms.submission.delete` with
-   `amountMinor`/`currency`/`force: true`. The row's per-row **Archive** button still only archives.
+6. **Force-delete, and the evidence written first.** Select an **unpaid** row → **Delete permanently** → confirm → gone
+   (no force needed). Select a **paid** row → **Delete permanently** → it is skipped with "a settled or awaiting-payment
+   submission is money — archive it instead, or force the delete to record the settlement" and stays. Tick **include
+   paid responses** → **Delete permanently** → the confirm says the amount and currency will be recorded → accept → the
+   row is gone, and the audit chain shows `forms.submission.delete` with `amountMinor`/`currency`/`force: true` **whose
+   timestamp precedes the row's disappearance** — that ordering is the guarantee, not the existence of the row. Delete
+   one paid row through `DELETE …?force=true` instead of the bar → the same audit row, naming you as the actor. The
+   row's per-row **Archive** button still only archives.
 7. **Settings PATCH.** *Submissions* → the retention panel → set 30 → **Save retention** → the copy says "publish the
    form to apply it"; publish → the panel shows `30 days`. In a second tab, change the **closed message** and save it;
    back in the first tab, save the retention window again → **no** revert of the closed message (the panel writes one
@@ -359,6 +478,10 @@ Run against the merged build, on the tenant origin. Steps 1–4 need a published
    `EXPLAIN (ANALYZE) SELECT … WHERE org_id = … AND form_id = … AND search_text ILIKE '%ada%'` shows a
    `Bitmap Index Scan on form_submissions_search_text_trgm` rather than a seq scan (small tables may still choose a
    scan; that is the planner, not the predicate — the assertion is that the predicate *can* use it).
+
+   **This is the one claim in §1.5 the lane could not measure**: no Postgres was reachable, so "the index is the index
+   the predicate uses" is argued from the plan shape (an expression the predicate names) and pinned structurally by
+   `search-index.test.ts` — the executed plan is owed to this walk step, not proven by a test.
 
 Steps 1–4 are the RFC §5.3 acceptance; 5–8 are §6's. If step 6.1 (the edge manifest) has not landed, run 1–4 on the
 dev origin (`http://<tenant>.localhost:<port>/f/<slug>`), where the client dev server proxies `/api`; the capability
@@ -373,22 +496,33 @@ calls are unaffected either way.
 - **The edge does not admit the unlock route yet** (§6.1). The gate is fail-closed while that is true: rendered gated
   forms cannot be unlocked in production, and *no* gated form can be submitted without a token, so the failure mode is
   "cannot open", never "opened without the password".
-- **`search_text` is not in `domains/forms/schema.ts`**, because drizzle cannot express a generated column over a SQL
-  function. A `db:push` (never run in CI) would drop it; `db:generate` does not see it, which is why the index is pinned
-  by the migration test rather than by the ORM's snapshot. The GIN trigram index is a **non-concurrent** build inside
-  the migration transaction — correct for a table this size, and the place to move it if the table is ever large is
-  `scripts/pg-guardrails.mjs` (whose header already documents why CONCURRENTLY cannot live in a drizzle migration).
+- **`search_text` is declared in `domains/forms/schema.ts`** with `generatedAlwaysAs`, and `0055`'s snapshot carries
+  it, so `db:generate` reports no diff and `db:push` will not drop the column. **`db:push` cannot create it either**: a
+  generated column over a SQL function needs the function, and push does not create functions — on a fresh database the
+  DDL fails loudly. That is why the documented path is `db:migrate` (README, `skills/noname-dev`, D21); the older
+  `db:push` recipe in the README is what this round corrected, and `docs/2026-10-24/DATABASE-MIGRATIONS.md` already
+  called migrate "the only correct path" for a fresh environment. The GIN trigram index is a **non-concurrent** build
+  inside the migration transaction — correct for a table this size, and the place to move it if the table is ever large
+  is `scripts/pg-guardrails.mjs` (whose header documents why CONCURRENTLY cannot live in a drizzle migration).
+- **The index's use is argued, not measured.** No Postgres was reachable in this worktree, so the claim in §1.5 is
+  structural (the predicate names the indexed expression) and pinned by a test that reads the migration and the
+  adapter's SQL; the executed `EXPLAIN` is walk step 8's, not a lane result.
 - **A renamed slug orphans its access cookie** (the cookie is named per slug, and the token's claim is per form id).
-  Harmless: the stale cookie expires in 30 minutes and the token cannot open another form. Recorded rather than fixed
-  because tying the cookie to the form id would need the route to resolve the row before it can read the cookie.
+  Harmless: the stale cookie expires with the absolute window and the token cannot open another form. Recorded rather
+  than fixed because tying the cookie to the form id would need the route to resolve the row before it can read the
+  cookie. The slug is validated before it is interpolated into the cookie name, so the name cannot carry header syntax.
 - **The password has one algorithm** (`scrypt`). The stored shape carries the algorithm so a second one is additive,
   but nothing verifies argon2 today.
 - **The bulk tag cap is per row and per call, and the row cap is checked in the service**, not in SQL: two operators
   tagging the same row to eleven labels concurrently could exceed it by one. The array is atomic per write, so no label
   is lost; only the bound can be exceeded in that race.
-- **`baseHash` on the settings patch is optional.** A caller that does not hold a definition (a script) gets a
-  last-writer-wins merge on the one key it sends — which is the intended shape (one key, no map), but it is not a
-  lost-update guard for the whole definition.
+- **`baseHash` on the settings patch is optional**, and it is a digest of the **read projection** — which excludes the
+  password. A concurrent password rotation therefore does not make a settings patch stale: the two writes touch
+  different values, and the rotation has its own route. Stated because "the hash guards the definition" is true and
+  "the hash guards every setting" is not.
+- **`passwordProtected` on the admin row is the draft's flag, not the published one.** The editor's control edits the
+  draft; publishing is what a visitor meets, and the control says so. A surface that wants "is the *published* form
+  gated" would need a second projection, which nothing yet asks for.
 - **The gate is not a substitute for authentication.** It protects a public link, not a person: everyone who knows the
   password sees the same form, and the submission's `ipHash` is the only per-visitor record.
 - **`pnpm check:surface` is red in this worktree and was red before this lane** (15 ports files over the 120-line budget
@@ -405,8 +539,10 @@ calls are unaffected either way.
 | Residual | Why it is not here | Owner | Target |
 |---|---|---|---|
 | The edge manifest entry for the unlock route (§6.1) | `packages/workers/**` is excluded from every lane by the plan | integrator (edge) | with this merge |
-| `CapabilityContext.cookies`, so the token stops travelling in the body (D9) | a shared-transport change in `packages/verticals` + `domains/capabilities`, both outside this lane | contracts/platform | next capabilities round |
+| `CapabilityContext.cookies`, so the token stops travelling in the body (D9) | a shared-transport change in `packages/verticals` + `domains/capabilities`, both outside this lane. Accepted by the reviewer as documented | contracts/platform | next capabilities round |
 | A second password algorithm (argon2id) | additive by design (`algorithm` is stored); no tenant has asked | forms + security | when a deployment needs it |
+| A published-vs-draft `passwordProtected` projection | the editor edits the draft and says so; nothing consumes "is the published form gated" yet | forms ops | if a surface asks |
+| Per-member deletion inside a nested setting | RFC 7396 has no syntax for it (D23); a client that needs it would send the whole object | forms + contracts | if an operator asks |
 | Tag management (rename a label across rows, a label vocabulary) | a tag has no identity beyond its name; GitHub-style label objects are a product decision | forms ops | if operators ask |
 | Keyset tie-break / slug history | pre-existing, named in L17 §7; untouched by this round | forms ops | next forms wave |
-| `search_text` in the drizzle schema | not expressible; `db:push` is not a CI path | integrator (schema) | if push becomes supported |
+| The executed `EXPLAIN` for the search predicate | no Postgres in this worktree; §7 step 8 is where it is owed | integrator (walk) | with the live walk |

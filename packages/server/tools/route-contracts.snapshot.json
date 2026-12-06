@@ -195,9 +195,9 @@
     "parsed": 1
   },
   "packages/server/src/domains/forms/http/routes.ts": {
-    "routes": 11,
-    "responders": 9,
-    "parsed": 9
+    "routes": 18,
+    "responders": 17,
+    "parsed": 17
   },
   "packages/server/src/domains/integrations/http/routes/comms.ts": {
     "routes": 2,

@@ -80,6 +80,17 @@ export const formSubmissions = pgTable(
      * become two labels; the array is kept sorted so a row's labels compare equal regardless of insertion order.
      */
     tags: text("tags").array().$type<string[]>().notNull().default(sql`'{}'::text[]`),
+    /**
+     * The submissions search's generated column (migration `0055`; RFC-FORM-003 §6).
+     *
+     * `string_agg(value, ' ' ORDER BY key)` over `jsonb_each_text(data)` — the **values**, never the keys, which is
+     * the whole point of the search (`?q=email` must not match every row of a form with an email question). Declared
+     * here even though the application never writes it, for one operational reason: `db:push` is a documented dev
+     * command, and a column the ORM does not know about is a column `push` drops. A generated column cannot contain a
+     * subquery, so the aggregation lives in the SQL function the migration creates; `push` on a database that lacks
+     * that function fails loudly at DDL time rather than leaving a search that 500s.
+     */
+    searchText: text("search_text").generatedAlwaysAs(sql`form_submissions_search_text(data)`),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     deletedAt: timestamp("deleted_at"),
   },

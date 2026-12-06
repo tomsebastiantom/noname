@@ -72,10 +72,7 @@ function splitArguments(text: string): string[] {
 }
 
 export function censusFile(file: string): FileCensus | null {
-  const source = fs
-    .readFileSync(file, "utf8")
-    .replace(/\/\*[\s\S]*?\*\//g, "")
-    .replace(/^\s*\/\/.*$/gm, "");
+  const source = stripComments(fs.readFileSync(file, "utf8"));
 
   const routes = [...source.matchAll(REGISTRATION)].length;
   if (routes === 0) return null;
@@ -94,6 +91,23 @@ export function censusFile(file: string): FileCensus | null {
   }
 
   return { routes, responders, parsed };
+}
+
+/**
+ * Remove comments, **line comments first**.
+ *
+ * The order is load-bearing, not cosmetic: stripping block comments over the raw source lets a block-comment opener
+ * that appears *inside* a line comment (a doc sentence quoting a public path ending in an asterisk, say) start a block
+ * that runs to the next block-comment closer — silently swallowing every route and responder in between. That is
+ * exactly what happened to `domains/forms/http/routes.ts`, whose census read 11/9/9 instead of 18/17/17 and left 8
+ * responders uncounted, so a "fully contracted" ratchet was protecting half the file. A line comment cannot hide a
+ * closer, so removing line comments first makes the block pass exact.
+ *
+ * The lesson is recorded here rather than in a commit message because the next asterisk-slash in a comment is one
+ * paste away — this very paragraph had to be rewritten to avoid one.
+ */
+export function stripComments(source: string): string {
+  return source.replace(/^\s*\/\/.*$/gm, "").replace(/\/\*[\s\S]*?\*\//g, "");
 }
 
 export function census(roots: readonly string[] = ROUTE_CONTRACT_ROOTS): Census {

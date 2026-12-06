@@ -59,33 +59,45 @@ function signature(payloadPart: string): string {
  * The form access token (RFC-FORM-003 §5.3).
  *
  * The password gate's proof of a correct password: short-lived, signed with the same secret as the capture links, and
- * scoped to **one org and one form** — a token for the spring intake must not open the autumn one, and a token minted
- * on tenant A must not open tenant B even if the form ids happened to collide.
+ * scoped to **one org, one form and one stored digest** — a token for the spring intake must not open the autumn one,
+ * a token minted on tenant A must not open tenant B even if the form ids happened to collide, and a token minted
+ * before the operator rotated the password must stop opening the form (the `fp` claim, see `formAccessFingerprint`).
  *
  * Same scheme as the links above on purpose: one HMAC rule, one expiry rule, one verifier. What differs is the shape
- * (no submission, no single use) and the TTL, which is minutes rather than days because this token opens a page while
- * a confirmation link has to survive an inbox.
+ * (no submission, no single use), the extra scope claim, and the TTL, which is minutes rather than days because this
+ * token opens a page while a confirmation link has to survive an inbox.
  */
 export interface FormAccessClaims {
   kind: "form-access";
   orgId: string;
   formId: string;
-  /** Unix seconds. */
+  /** Fingerprint of the stored digest this token was minted for: rotation invalidates it. */
+  fp: string;
+  /** Unix seconds. Absolute: a re-declared session never extends it. */
   exp: number;
 }
 
 export const FORM_ACCESS_TTL_SECONDS = 30 * 60;
 
+/**
+ * Mint an access token.
+ *
+ * `expiresAt` may be supplied to **re-issue without extending**: the resume path passes the deadline the existing
+ * token already had, so a leaked cookie cannot be refreshed forever (an absolute window, not a sliding one).
+ */
 export function signFormAccessToken(
-  input: { orgId: string; formId: string },
-  options: { ttlSeconds?: number; now?: Date } = {},
+  input: { orgId: string; formId: string; fingerprint: string },
+  options: { ttlSeconds?: number; now?: Date; expiresAt?: Date } = {},
 ): { token: string; expiresAt: Date } {
   const now = options.now ?? new Date();
-  const exp = Math.floor(now.getTime() / 1000) + (options.ttlSeconds ?? FORM_ACCESS_TTL_SECONDS);
+  const exp = options.expiresAt
+    ? Math.floor(options.expiresAt.getTime() / 1000)
+    : Math.floor(now.getTime() / 1000) + (options.ttlSeconds ?? FORM_ACCESS_TTL_SECONDS);
   const payload: FormAccessClaims = {
     kind: "form-access",
     orgId: input.orgId,
     formId: input.formId,
+    fp: input.fingerprint,
     exp,
   };
   const payloadPart = Buffer.from(JSON.stringify(payload)).toString("base64url");
@@ -96,40 +108,54 @@ export function signFormAccessToken(
 }
 
 /**
- * Does this token open **this** form? False for a tampered, malformed, expired or wrong-scope token, exactly like
- * `verifyCaptureToken` — the input is a cookie a stranger can edit, so it never throws.
+ * The claims of a token that opens **this** form, or null.
+ *
+ * A tampered, malformed, expired, wrong-scope or wrong-fingerprint token is null, exactly like `verifyCaptureToken` —
+ * the input is a cookie a stranger can edit, so it never throws. The returned `exp` is what the resume path re-issues
+ * with, so the window stays absolute.
  */
-export function verifyFormAccessToken(
+export function readFormAccessClaims(
   token: string,
-  scope: { orgId: string; formId: string; now?: Date },
-): boolean {
+  scope: { orgId: string; formId: string; fingerprint: string; now?: Date },
+): { exp: number } | null {
   const parts = token.split(".");
-  if (parts.length !== 2) return false;
+  if (parts.length !== 2) return null;
   const [payloadPart, provided] = parts as [string, string];
   const expected = signature(payloadPart);
   const providedBuf = Buffer.from(provided);
   const expectedBuf = Buffer.from(expected);
-  if (providedBuf.length !== expectedBuf.length) return false;
-  if (!timingSafeEqual(providedBuf, expectedBuf)) return false;
+  if (providedBuf.length !== expectedBuf.length) return null;
+  if (!timingSafeEqual(providedBuf, expectedBuf)) return null;
   let payload: unknown;
   try {
     payload = JSON.parse(Buffer.from(payloadPart, "base64url").toString("utf8"));
   } catch (cause) {
     noteSwallowed("forms.tokens.access-payload", cause);
-    return false;
+    return null;
   }
-  if (typeof payload !== "object" || payload === null) return false;
+  if (typeof payload !== "object" || payload === null) return null;
   const record = payload as Record<string, unknown>;
   if (
     record.kind !== "form-access" ||
     typeof record.orgId !== "string" ||
     typeof record.formId !== "string" ||
+    typeof record.fp !== "string" ||
     typeof record.exp !== "number"
   ) {
-    return false;
+    return null;
   }
-  if (record.orgId !== scope.orgId || record.formId !== scope.formId) return false;
-  return record.exp * 1000 > (scope.now?.getTime() ?? Date.now());
+  if (record.orgId !== scope.orgId || record.formId !== scope.formId) return null;
+  if (record.fp !== scope.fingerprint) return null;
+  if (record.exp * 1000 <= (scope.now?.getTime() ?? Date.now())) return null;
+  return { exp: record.exp };
+}
+
+/** Does this token open this form? The boolean face of {@link readFormAccessClaims}. */
+export function verifyFormAccessToken(
+  token: string,
+  scope: { orgId: string; formId: string; fingerprint: string; now?: Date },
+): boolean {
+  return readFormAccessClaims(token, scope) !== null;
 }
 
 export function signCaptureToken(

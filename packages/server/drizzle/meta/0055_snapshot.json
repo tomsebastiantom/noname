@@ -8567,6 +8567,16 @@
           "primaryKey": false,
           "notNull": false
         },
+        "search_text": {
+          "name": "search_text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "generated": {
+            "as": "form_submissions_search_text(data)",
+            "type": "stored"
+          }
+        },
         "tags": {
           "name": "tags",
           "type": "text[]",

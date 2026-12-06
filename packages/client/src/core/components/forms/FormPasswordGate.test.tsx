@@ -48,7 +48,7 @@ describe("FormPasswordGate", () => {
     expect(html).toContain('role="alert"');
   });
 
-  it("never renders an attempt back: a refusal shows its reason and the field stays empty", () => {
+  it("shows a refusal in the alert role and keeps the field empty on first render", () => {
     const html = renderToStaticMarkup(
       <FormPasswordGate message={null} error="that password is not correct" onSubmit={vi.fn()} />,
     );

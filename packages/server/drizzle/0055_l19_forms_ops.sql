@@ -1,14 +1,14 @@
 ALTER TABLE "form_submissions" ADD COLUMN "tags" text[] DEFAULT '{}'::text[] NOT NULL;--> statement-breakpoint
 CREATE INDEX "form_submissions_tags" ON "form_submissions" USING gin ("tags");--> statement-breakpoint
--- The submissions search index (RFC-FORM-003 §6; the ordered pair the L17 handoff §5.3 named, now that a schema round
+-- The submissions search index (RFC-FORM-003 section 6; the ordered pair the L17 handoff section 5.3 named, now that a schema round
 -- may write it).
 --
 -- The predicate matches **answer values**, not the row's JSON text: `jsonb_each_text(data)` yields values only, so
 -- searching "email" cannot match every row of a form that has an email question. A trigram index over `data::text`
--- would therefore never be read — the planner cannot use an index on an expression the predicate does not reference.
+-- would therefore never be read: the planner cannot use an index on an expression the predicate does not reference.
 -- So the column and the predicate change together: a STORED generated column over the same values the old clause
 -- extracted per row, a GIN trigram index over it, and `adapters/postgres.ts` now reads `search_text ILIKE <pattern>`.
--- `string_agg(… ORDER BY key)` because a generated column's expression must be immutable and deterministic.
+-- `string_agg(value, ' ' ORDER BY key)` because a generated column's expression must be immutable and deterministic.
 --
 -- `search_text` is deliberately not declared in `domains/forms/schema.ts`: it is a generated column over a SQL
 -- function, which drizzle cannot express, and the application never writes it. Its one reader is the search clause,
