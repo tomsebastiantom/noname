@@ -47,111 +47,20 @@
 
 ## In flight
 
-- **L21 returned** (`5776874f`, code `82b4be70`, 164 tests): recorder seals on a chunk-start timer with a full snapshot per
-  chunk and a retried outbox (no 60 s prune); UI states `loading/ready/empty/missing/unavailable/error` with counts and
-  player destroy; one S3 port (30900) everywhere; oldest-first keys; identity through ZITADEL with cache-aside and client
-  identity dropped at ingest; visitor grouping/filters/HEAD badge; retention budget 30 d/5 GiB, admin-settable
-  1–3650 d / 50 MiB–1 TiB, "indefinite" refused, enforced on blobs **then** ClickHouse replay rows with whole-session cap
-  eviction. **Standards + Spec/DDD review running.**
-- **L18 returned** (`93e80779`, code `241ab744`): E4 — 24-policy default-deny tree + DNS allow + per-pod edges, HPA
-  (api/client/browser) with replicas removed, PDBs, job resources, Postgres nightly backup CronJob + restore runbook,
-  ClickHouse no-backup decision, client/browser probes, the two previously-unapplied manifests wired, `s3-data` PVC
-  for replay durability, and `check-deploy.mjs` (30 tests; parent = 80 violations). Kustomize renders and dry-runs pass.
-  **Spec/ops found 1 P0 + 8 P1s:** api/worker are denied the internet (R2/email/webhooks/AI break in prod); the client
-  nginx proxies to a nonexistent `edge` Service so it cannot start; the restore runbook can't stop HPA-managed writers;
-  the first s3 rollout destroys the current objects; the retention prune is a silent no-op (`aws s3 ls PRE` parsing);
-  the object store has no backup; cold restore can't authenticate; removing `replicas` breaks `pnpm rancher up`
-  (browser min 1 on a 3.9 GiB laptop); no connection budget. **Round 2 in flight; E4 → BUILT (static) only.**
-  **Standards adds:** the validator misses five of the six browser `except` ranges and any `ipBlock` allow toward a
-  private range; worker's asserted edges (5) are narrower than its granted set (10); the ClickHouse decision is a name
-  test; several docs overclaim (replicas rule, "every rule" tested, "verified" commands); RESTORE.md's pods have no
-  egress policy and its NodePort/HPA/password steps fail; s3 image must be pinned and its chown made non-recursive;
-  add a client PDB. **Integrator owns** the root `check:deploy` / `test:deploy` scripts and their `verify` wiring.
-- **L19 `b3-residuals`** (`lane/L19`): the five named B3 residuals — password gate (hashed + signed cookie), bulk
-  tag (migration), force-delete with settlement metadata, settings PATCH, and the search-text generated column +
-  GIN trigram index.
-- **L17 merged** (`30587f3f` + wiring `6636ad73`, tag `l17-merged`): search over answer values, date bounds, bounded bulk with per-row auth (paid refused for spam and delete; archive tombstone vs purge), retention/quota panel over B2 usage, the §5.3 closed page with `closedMessage`/`closeAfter`/`closeAt` and a frozen window, and `embed.js` served at the edge from `_assets/embed.js` (build copies it) with the redirect receiver. Wired the bulk audit sink (real evidence rows, no more `audited: 0`). **B3 BUILT** with named residuals (password gate, tag, force-delete, index, settings PATCH); walks owed. **Wave 6 gate:** verify 0 (4332 tests), build 0, regression 6/6.
-- **L16 merged** (`5fcca34d` + Handoff A `3a9abe5e`, tag `l16-merged`): the Forms-admin AI surface (prompt → diff → Apply via POST/PUT), mock labelled with no Apply, 9 seeds as the 503 fallback, concurrent-save guard, catalogue ratchet closing D-011. **Handoff A landed:** `baseHash` on `PUT /api/forms/:id` (409 `FORM_PATCH_STALE`, digest in the kernel), which the AI apply now sends. **B4 BUILT** (live provider walk owed); D-014 (ordinary saves still last-write-wins) remains open and is recorded.
-- **L16 returned** (`c3872c05`, 65 tests): the AI authoring view inside FormsAdmin — prompt + context, proposal
-  diff, Apply (definition via `POST /api/forms`, patch via `PUT`), canonical digest parity with the server's
-  `formPatchBaseHash`, stale hidden/re-checked, mock banner with no Apply, 503 degrades to 3 templates, named codes
-  printed. Handoffs: server-side `baseHash` on update (client-only stale binding today), action names in the catalogue,
-  tenant templates. **Standards + Spec/DDD review running.** **Spec found 4 P1s:** regenerate-mode templates create a
-  second form; the stale binding is client-only and the PUT reverts a concurrent save (settings included); A4 ships 3
-  seeds vs the RFC's 8–12; entering the AI view from the list shows a false "form no longer available". **Round 2 in
-  flight; B4 stays PARTIAL until server-side `baseHash` (Handoff A).** **Standards adds:** no in-flight guard on Apply
-  (double-click duplicates the write); `applicable` ignores the base for patch proposals; the request-normalization
-  digest round-trip is unpinned; the ledger says +5 contract tests (it is +4); a tautological seed assertion; missing
-  `update`/rename-exists/reorder-unknown applier cases; a catalogue completeness guard; and the lost-update window should
-  be a forms-domain discovery row. **Round 2 done `a4811c17`** (86 AI tests): templates create-only, the apply path
-  re-reads the stored row and refuses a concurrent save (baseline at generation), 9 seeds (RFC band 8–12), the false
-  not-found fixed, apply guarded, digest round-trip pinned, a server-produced applier fixture, labels bag, and the
-  catalogue completeness ratchet — **D-011 CLOSED**. New **D-014** (the ordinary `PUT` has no revision guard, P1,
-  pre-existing) is Handoff A's wider form; I will land `baseHash` on update in the merge round rather than postpone it.
-  **Final verification running.**
-- **L17 returned** (`4c39ae14`, code `27dc9848`; 251+294 tests): search over answer values with escaped terms, date
-  bounds, per-row authorized bulk (paid unspammable, idempotent, honest `audited`), a retention panel over B2's real
-  usage with a revision-frozen window, the three-answer close page (archived `closed`/draft 409/unknown 404, 410 on
-  submit), and `embed.js` with a redirect receiver. Handoffs: audit sink, `/embed.js` serving + R2 copy, search index.
-  **Spec found 2 P1s:** the submissions list 500s on any row (Date vs ISO contract parse); §5.3's operator half
-  (`closedMessage`/`closeAfter` UI, `closeAt`, password) is missing while claimed shipped. **Round 2 in flight; B3
-  stays PARTIAL.** **Standards adds:** the `/embed.js` handoff uses a nonexistent `env` (the handler has `c.env`) and
-  omits the build copy; search drops terms past the fifth before the length check; two full form scans per public
-  render; an invalid `data-target` throws out of the embed; auto/exit triggers untested; the retention `saving` prop is
-  never supplied; single-row delete purges files that bulk archive keeps; a mid-batch purge failure is a plain 500;
-  delete has no money guard; the ratchet row is 319/195/112 → 320/197/111. **Round 2 done `bc8b4059`** (263 forms
-  tests): list wire projection (ISO dates), the §5.3 editor + `closeAt` enforcement with a frozen window, archive/delete
-  unified (paid refused for both), per-id purge failures become `skipped`, the index handoff rewritten as a generated
-  column + GIN trigram, one retention bound, a re-read retention save, a named 400 past five terms, `findByIds`, and
-  tested auto/exit triggers. Password gate, bulk tag, force-delete, index and settings PATCH are named residuals.
-  **Final verification running.**
-- **L13 merged** (`bfc04791` + edge `50b871dc`, tag `l13-merged`): `/f?mode=embed|popup` over one published revision, public-origin share/QR URLs, a shipped iframe listener with frame-based success navigation, one-key preset upserts/deletes, `partial` counts/filters, `parseQuery` 400s, a 271-byte v10 QR test. Edge: `serveIndexHtml(env, pathname)` + `frame-ancestors 'self'` for `/f`, `'none'` elsewhere — **live: `/f/contact` allows `'self'`, `/admin` denies**. **B3 PARTIAL** (bulk/retention/search/§5.3/embed.js open). Full server suite 2569 passed; regression 6/6.
-- **L14 merged** (`b00617bd` + mount `1e9663b3`, tag `l14-merged`): `generateForm` as the fourth target, publish-validator parity, settings/fixtures stripped and preserved on regeneration, one retry scoped by `ContentParseError`, `baseHash`/409, provider 503, injection, `mode`, semantic patches; `/api/ai` mounted with a server-side checkout probe. **Full server suite 2590 passed**; build 0; regression 6/6. **B4 PARTIAL** (A3/A4 open); generate-form walk owed.
-- **L15 merged** (`42694d8b` + containers `a3d228df`, tag `l15-merged`): one `@noname/collab` protocol (both copies deleted; acyclic edges), one `@noname/auth/service-account` token helper (scripts/eval/kernel/management copies gone; capability guard 12/12 with mutation proof), dead surface pruned, cache honours `expires_in`, `noteSwallowed` restored. **Full server suite 2535 passed**; `pnpm -r build` 0 (the package bundles and emits); regression 6/6; container manifests copy `packages/collab`. **Two-tab collab walk owed.**
-- **L13 returned** (`23a6201a`, 313 tests): `/f/<slug>` with `?mode=embed|popup` over the same published revision;
-  distribution API with absolute URLs + escaped snippets + a locked-down QR SVG (local encoder, no dependency); export
-  presets stored on the form document and applied in the query before the cap; `partial` with grouped counts, filters and
-  admin badges. No wiring; the only blocker is the path-scoped `frame-ancestors` edge diff (handoff). **Standards +
-  Spec/DDD review running.** **Spec found 4 P1s:** share URLs/QR/snippets use the API origin instead of the public
-  `x-forwarded-host` origin; `?columns=contact&statuses=,` leaks partial/spam rows into a contacts export; the embed
-  redirect has no listener and popup loses it (`targetOrigin:"*"` leaks the URL); and B3 is over-claimed (ops residue,
-  `embed.js`, popup trigger missing). **Round 2 in flight; B3 → PARTIAL.** **Round 2 done `513bbeba`** (365 scoped):
-  shared `requestOrigin` for all links/QR, three-layer contacts-bypass fix, a shipped iframe listener with frame-based
-  success navigation (top-level → assign), one-key preset upserts/deletes with a visible load error, `parseQuery` 400s,
-  contract enums/range refine, 271-byte v10 QR test, archived 410, and a B3 PARTIAL register with the exact edge request.
-  **Final verification running.**
-- **L14 returned** (`7450869d`, 52 tests): `generateForm` as the fourth AI target through one registry/dispatcher,
-  validated by the **same** publish validator pair + the contract schema as a gate; one bounded retry, semantic
-  field-level patch for regeneration, injection/unvalidatable/provider errors as named 422/503, and the result is a
-  `draft` proposal with no id/slug/write. Mount handoff: +2 lines, +1 mount (ratchet 951/16). **Spec found 2 P1s:**
-  model-chosen `settings`/`presentation` pass the gate (payment/captcha availability unchecked, so "accepted ⇒
-  publishable" is false), and provider HTTP failures become 422 after two calls instead of 503. P2s: patch base hash,
-  ratchet is 952, injection false positives, mock fallback with no degradation signal, bare `FormPatchError` 500.
-  **Round 2 in flight; B4 will be recorded PARTIAL (A1/A2 built; A3/A4 open).** **Verification blocked round 3:** the
-  `SyntaxError` catch retries storage/programmer failures too (a storage `SyntaxError` makes a second paid call and
-  returns 422); needs a `ContentParseError` scoped to the two content parses + a regression test. **Standards adds:** the injection
-  detector misses "Ignore instructions…" (needs an optional-qualifier pattern while keeping the benign email case);
-  `checkoutAvailable` is trusted from the request; the regeneration candidate is not schema-parsed; `FormPatchError` is a
-  bare `Error` with unclamped indexes/silent unknown ops; broad catches misclassify storage/evaluator failures; mock mode
-  needs an explicit signal; one route test is tautological; evidence count is "15 failed / 1 passed" and the ratchet is
-  952 unless the import merges.
-- **L15 returned** (`78579ff1`, code `ab543cf5`, 248 tests): one automerge layout protocol in a new
-  `@noname/collab` package (both copies deleted; client → collab ← server; dependency-free `spec-equal` subpath),
-  one ZITADEL service-account token implementation in `@noname/auth/service-account` (three copies deleted; node-only
-  subpath excluded from the browser build), and a mutation-checked guard that fails on a second definition/module/copy
-  import/barrel re-export. **Spec found 2 P1s:** the token seam still has three live ZITADEL exchanges in `scripts/init`
-  (the guard cannot match their unexported/inline shape), and the guard is name-based, so it cannot prove one owner.
-  **Round 2 in flight** (call auth from the scripts, capability-based allowlist guard, cache/doc corrections, prune the
-  dead package surface). **Standards adds:** the guard needs optionally-exported names + a content anchor; `collab`
-  tsconfig must set `types: []`; the guard must forbid client/workers imports of the token subpath; restore the
-  `noteSwallowed` signal for the moved body-decode catch; anchor the guard on `import.meta.dirname`; rename the reset
-  helper `…ForTests`; and note the container-manifest `COPY packages/collab` handoff. **Round 2 done `a7b8b1b3`**
-  (256 tests): both scripts now call auth (ZITADEL copies gone; only auth + the FCM adapter remain), the guard is
-  capability-based with a stale-allowlist failure and a browser-subpath ban (mutation: 7 fail), cache honours
-  `expires_in` with a 30 s margin, the dead package surface is pruned, `typecheck:test` disclosed, `noteSwallowed`
-  restored. **Final verification blocked round 3:** the guard's own *comment* contains `from "../collab/automerge-spec"`,
-  which the repo's raw-text `test-imports-resolve` guard reads as an import, so the full server suite is red (1 failed);
-  `.cjs`/`.cts` and per-entry stale checks also requested. **Round 3 in flight (comment-only).**
+- **L18 deploy (E4)** — round 2 at `9274cf58`: internet egress for api/worker (full six-range exclusion), validator
+  blind spots closed (private ipBlock counts as a grant, ClickHouse tool+destination, worker edges = 13), client made
+  static-only with a rule, RESTORE.md repaired (HPA, password, labels, port-forward), prune fixed with a fixture test,
+  s3-mirror + object-store decision, connection budget, prod overlay, client PDB, s3 pinned. Gate: validator 0 (46
+  tests), parent 101 violations; `deploy/overlays/prod` renders. **Final verification running.** E4 → BUILT (static);
+  enforcement/apply/restore rehearsal are operator steps.
+- **L19 forms residuals (B3)** — returned `b9f03eab`: scrypt password gate (frozen with the revision, signed cookie,
+  throttled, nothing leaked in a gated render), bulk tag (0055 text[] + GIN), force-delete with settlement metadata on
+  both surfaces, RFC 7396 settings PATCH with redacted baseHash, and the generated `search_text` + trigram index.
+  Forms responders now 12/12 contract-parsed (deficit 115→103). **Dual review running.** Edge route-manifest entry for
+  the public password route is mine at merge.
+- **L21 session replay (H1/H2/H3)** — returned `5776874f`: chunk-start timer + full snapshot per chunk + retried
+  outbox; truthful player states; one S3 port; oldest-first keys; ZITADEL identity with cache-aside; visitor grouping;
+  retention budget 30 d/5 GiB admin-settable, enforced on blobs then ClickHouse rows. **Dual review running.**
 
 ## Next
 
