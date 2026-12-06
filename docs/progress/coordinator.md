@@ -57,7 +57,10 @@
   throttled, nothing leaked in a gated render), bulk tag (0055 text[] + GIN), force-delete with settlement metadata on
   both surfaces, RFC 7396 settings PATCH with redacted baseHash, and the generated `search_text` + trigram index.
   Forms responders now 12/12 contract-parsed (deficit 115→103). **Dual review running.** Edge route-manifest entry for
-  the public password route is mine at merge.
+  the public password route is mine at merge. **Standards found 3 P1s:** the forced single-row delete writes no audit row;
+  a `/*` inside a line comment swallows 8 responders, so the census (and the new ratchet) undercounts forms (true totals
+  322/311/208); settings PATCH stores values PUT refuses (email bounds, closeAfter 0, unbounded messages). **Round 2 in
+  flight.**
 - **L21 session replay (H1/H2/H3)** — returned `5776874f`: chunk-start timer + full snapshot per chunk + retried
   outbox; truthful player states; one S3 port; oldest-first keys; ZITADEL identity with cache-aside; visitor grouping;
   retention budget 30 d/5 GiB admin-settable, enforced on blobs then ClickHouse rows. **Dual review running.** **Spec
