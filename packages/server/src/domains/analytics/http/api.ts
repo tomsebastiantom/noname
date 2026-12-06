@@ -1,19 +1,64 @@
 import { Hono } from "hono";
+import { createZitadelReplayUserDirectory } from "../adapters/zitadel-user-directory";
 import type { AnalyticsService } from "../ports";
+import { createReplayIdentityResolver, type ReplayIdentityResolver } from "../replay-identity";
+import { createReplayRetentionStore, type ReplayRetentionStore } from "../replay-retention-store";
 import type { ReplayBlobStorage } from "../replay-storage";
+import { describeReplayStorage, replayStorageUnavailableMessage } from "../replay-storage";
 import type { AnalyticsRouteDeps } from "./routes/deps";
 import { registerAnalyticsIngestRoutes } from "./routes/ingest";
 import { registerAnalyticsQueryRoutes } from "./routes/query";
 import { registerAnalyticsReplayRoutes } from "./routes/replay";
 import { registerAnalyticsTracesRoutes } from "./routes/traces";
 
+export interface AnalyticsReplayCollaborators {
+  retention?: ReplayRetentionStore;
+  identity?: ReplayIdentityResolver;
+  now?: () => Date;
+}
+
 export function createAnalyticsRoutes(
   service: AnalyticsService,
   replayStorage: ReplayBlobStorage | null,
   getAudiencePerformance: AnalyticsRouteDeps["getAudiencePerformance"],
+  replay: AnalyticsReplayCollaborators = {},
 ) {
   const routes = new Hono();
-  const deps: AnalyticsRouteDeps = { service, replayStorage, getAudiencePerformance };
+  const deps: AnalyticsRouteDeps = {
+    service,
+    replayStorage,
+    getAudiencePerformance,
+    replay: {
+      retention: replay.retention ?? createReplayRetentionStore(replayStorage),
+      identity: replay.identity ?? createReplayIdentityResolver(createZitadelReplayUserDirectory()),
+      now: replay.now,
+    },
+  };
+
+  /**
+   * The boot message, from the composition root rather than `bootstrap.ts` (which this lane does not own).
+   *
+   * One port, named once: the same `R2_ENDPOINT` the S3 port contract fixes. It is a warning, not a refusal — analytics is a
+   * sink and must never gate boot — but a silent object store is what made every replay chunk read return `null` and every
+   * player render nothing, with no line saying why.
+   */
+  if (replayStorage) {
+    // `probe` is optional diagnostics: an adapter that cannot probe simply has nothing to report, and must not break the routes.
+    void replayStorage
+      .probe?.()
+      .then((reachable) => {
+        if (!reachable) {
+          console.warn(
+            `[analytics] ${replayStorageUnavailableMessage(describeReplayStorage(replayStorage).endpoint)}`,
+          );
+        }
+      })
+      .catch(() => undefined);
+  } else {
+    console.warn(
+      "[analytics] replay storage is not configured (R2_BUCKET / R2_ENDPOINT): session replay chunks cannot be stored or played.",
+    );
+  }
 
   registerAnalyticsIngestRoutes(routes, deps);
   registerAnalyticsQueryRoutes(routes, deps);

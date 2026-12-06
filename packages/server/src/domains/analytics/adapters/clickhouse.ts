@@ -166,6 +166,9 @@ function sessionIdForRow(value: string | null | undefined): string {
 
 const NIL_SESSION_ID = "00000000-0000-0000-0000-000000000000";
 
+/** A sweep reads one org's replay rows in one pass; the cap keeps a pathological org from OOM-ing the API. */
+const REPLAY_ROW_SCAN_LIMIT = 200_000;
+
 function userMatchConditions(filter: ReplayUserFilter): {
   sql: string;
   params: Record<string, string>;
@@ -502,7 +505,6 @@ export function createClickHouseAnalyticsStorage(): AnalyticsStorage {
           SELECT
             session_id AS sessionId,
             nullIf(anyIf(JSONExtractString(meta, 'userId'), JSONExtractString(meta, 'userId') != ''), '') AS userId,
-            nullIf(anyIf(JSONExtractString(meta, 'userEmail'), JSONExtractString(meta, 'userEmail') != ''), '') AS userEmail,
             max(event_type = 'user_identified') AS identifiedMidSession
           FROM analytics_events
           WHERE org_id = {orgId:String}
@@ -515,7 +517,6 @@ export function createClickHouseAnalyticsStorage(): AnalyticsStorage {
       const rows = await rs.json<{
         sessionId: string;
         userId: string | null;
-        userEmail: string | null;
         identifiedMidSession: number | boolean;
       }>();
 
@@ -523,11 +524,92 @@ export function createClickHouseAnalyticsStorage(): AnalyticsStorage {
       for (const row of rows) {
         out[String(row.sessionId)] = {
           userId: row.userId ?? null,
-          userEmail: row.userEmail ?? null,
           identifiedMidSession: Boolean(row.identifiedMidSession),
         };
       }
       return out;
+    },
+
+    /**
+     * The retention sweep's read. `bytes` is `null` when the row predates size recording — the sweep resolves those sizes from
+     * the blob store instead of guessing, because a guessed size evicts the wrong sessions.
+     *
+     * `LIMIT` is a safety valve, not pagination: one org's replay rows are bounded by its retention window, and a sweep that
+     * silently truncated at a page boundary would never converge.
+     */
+    async listReplayChunkRows(orgId) {
+      const rs = await state.client!.query({
+        query: `
+          SELECT
+            toString(event_id) AS eventId,
+            toString(session_id) AS sessionId,
+            timestamp AS timestamp,
+            nullIf(JSONExtractString(meta, 'storageKey'), '') AS storageKey,
+            nullIf(JSONExtractString(meta, 'bytes'), '') AS bytes
+          FROM analytics_events
+          WHERE org_id = {orgId:String}
+            AND event_type = 'session_replay.chunk'
+          ORDER BY timestamp ASC
+          LIMIT {limit:UInt32}
+        `,
+        format: "JSONEachRow",
+        query_params: { orgId, limit: REPLAY_ROW_SCAN_LIMIT },
+      });
+      const rows = await rs.json<{
+        eventId: string;
+        sessionId: string;
+        timestamp: string;
+        storageKey: string | null;
+        bytes: string | number | null;
+      }>();
+      return rows.map((row) => {
+        const bytes =
+          row.bytes === null || row.bytes === undefined ? Number.NaN : Number(row.bytes);
+        return {
+          eventId: String(row.eventId),
+          sessionId: String(row.sessionId),
+          timestamp: new Date(String(row.timestamp)),
+          storageKey: row.storageKey ?? null,
+          bytes: Number.isFinite(bytes) && bytes >= 0 ? bytes : null,
+        };
+      });
+    },
+
+    /**
+     * Delete replay chunk rows by event id.
+     *
+     * The predicate names the event type as well as the ids: retention must never be able to delete an ordinary analytics event
+     * even if an id were somehow duplicated across types. `mutations_sync = 2` waits for completion, so a sweep that reports
+     * "removed" has actually removed — an async mutation's row count is written before the data is gone.
+     */
+    async deleteReplayChunkEvents(orgId, eventIds) {
+      if (eventIds.length === 0) return 0;
+      await state.client!.command({
+        query: `
+          ALTER TABLE analytics_events
+          DELETE WHERE org_id = {orgId:String}
+            AND event_type = 'session_replay.chunk'
+            AND event_id IN {eventIds:Array(UUID)}
+        `,
+        query_params: { orgId, eventIds },
+        clickhouse_settings: { mutations_sync: "2" },
+      });
+      return eventIds.length;
+    },
+
+    async listReplayOrgIds() {
+      const rs = await state.client!.query({
+        query: `
+          SELECT DISTINCT org_id AS orgId
+          FROM analytics_events
+          WHERE event_type = 'session_replay.chunk'
+          LIMIT {limit:UInt32}
+        `,
+        format: "JSONEachRow",
+        query_params: { limit: REPLAY_ROW_SCAN_LIMIT },
+      });
+      const rows = await rs.json<{ orgId: string }>();
+      return rows.map((row) => String(row.orgId));
     },
   };
 }

@@ -83,6 +83,7 @@ export const ADMIN_STATE = {
     treeError: "/admin/routing/tree/error",
   },
   replay: {
+    /** One row per visitor (`u:<userId>` / `s:<sessionId>`); sessions hang off the row. */
     sessions: "/admin/replay/sessions",
     loading: "/admin/replay/loading",
     error: "/admin/replay/error",
@@ -91,6 +92,23 @@ export const ADMIN_STATE = {
     chunkLoading: "/admin/replay/chunkLoading",
     playerEvents: "/admin/replay/playerEvents",
     playerLoading: "/admin/replay/playerLoading",
+    /** The player's explicit outcome — loading/ready/empty/missing/unavailable/error — never "no events, so nothing". */
+    playback: "/admin/replay/playback",
+    /** The tenant's retention policy as last read or saved, plus its usage. */
+    retention: "/admin/replay/retention",
+    retentionLoading: "/admin/replay/retentionLoading",
+    retentionSaving: "/admin/replay/retentionSaving",
+    retentionError: "/admin/replay/retentionError",
+    retentionSaved: "/admin/replay/retentionSaved",
+    /** The last apply run's result (what the purge actually removed). */
+    retentionApplied: "/admin/replay/retentionApplied",
+    /** Per-storage-key blob existence, filled only by an explicit per-row check. */
+    blobProbes: "/admin/replay/blobProbes",
+    /** The filters the table was last loaded with, so a save can reload the same view. */
+    filters: "/admin/replay/filters",
+    /** Which visitor row is expanded, and the storage backend descriptor the server reported. */
+    expandedVisitor: "/admin/replay/expandedVisitor",
+    storage: "/admin/replay/storage",
   },
   flags: {
     flags: "/admin/flags/rows",

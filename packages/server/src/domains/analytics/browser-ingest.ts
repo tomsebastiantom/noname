@@ -16,9 +16,17 @@ const RESERVED_ATTRIBUTION_KEYS = new Set([
   "context_hash",
 ]);
 
+/**
+ * Human identity is resolved server-side from the verified `userId` (ZITADEL), so a browser-supplied email/name is dropped at
+ * ingest rather than stored: it is unverified, it is PII with no reader, and displaying it would let a session label itself.
+ * The record of who a user is lives in the directory (`replay-identity.ts`), not in an event.
+ */
+const CLIENT_SUPPLIED_IDENTITY_KEYS = new Set(["useremail", "username"]);
+
 function isReservedAttributionKey(key: string): boolean {
   const normalized = key.replaceAll("_", "").toLowerCase();
   return (
+    CLIENT_SUPPLIED_IDENTITY_KEYS.has(normalized) ||
     RESERVED_ATTRIBUTION_KEYS.has(normalized) ||
     normalized.startsWith("audience") ||
     normalized.startsWith("rule") ||

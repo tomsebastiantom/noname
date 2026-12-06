@@ -2,7 +2,12 @@ import { gzipSync } from "node:zlib";
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import { orgMiddleware } from "../../../platform/org";
-import { enrichEventMeta, parseErrorIngest, parseTrackIngest } from "../browser-ingest";
+import {
+  enrichEventMeta,
+  parseErrorIngest,
+  parseTrackIngest,
+  sanitizeFrontendEvent,
+} from "../browser-ingest";
 import type { AnalyticsService } from "../ports";
 import type { ReplayBlobStorage } from "../replay-storage";
 import { createAnalyticsRoutes } from "./api";
@@ -18,6 +23,23 @@ function testApp(service: AnalyticsService, replayStorage: ReplayBlobStorage | n
 }
 
 describe("parseTrackIngest", () => {
+  it("drops a browser-supplied email/name, nested or not, before the event is stored", () => {
+    // Identity for replay is resolved server-side from the verified userId (ZITADEL). Storing a client "email" would be PII
+    // with no reader and a label the session could choose for itself.
+    const sanitized = sanitizeFrontendEvent({
+      eventType: "page_view",
+      sessionId: "s1",
+      meta: {
+        userId: "u1",
+        userEmail: "attacker@example.com",
+        userName: "Attacker",
+        nested: { userEmail: "inner@example.com", path: "/" },
+      },
+    });
+
+    expect(sanitized.meta).toEqual({ userId: "u1", nested: { path: "/" } });
+  });
+
   it("accepts batch array", () => {
     const events = [{ eventType: "page_view", sessionId: "s1" }];
     expect(parseTrackIngest(events)).toEqual({ events });

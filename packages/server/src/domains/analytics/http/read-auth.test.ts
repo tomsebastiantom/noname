@@ -33,7 +33,29 @@ function testApp(
   app.use("*", orgMiddleware);
   app.route(
     "/api/analytics",
-    createAnalyticsRoutes(service, replayStorage, getAudiencePerformance),
+    createAnalyticsRoutes(service, replayStorage, getAudiencePerformance, {
+      // These tests are about authorization, so identity and retention are constants: a directory lookup here would reach
+      // ZITADEL for no reason and make the test depend on the IdP being down quickly.
+      identity: {
+        resolve: async () => null,
+        resolveMany: async () => ({}),
+        findIdByEmail: async () => null,
+      },
+      retention: {
+        get: async () => ({
+          retentionDays: 30,
+          maxBytes: 5 * 1024 ** 3,
+          source: "default",
+          updatedAt: null,
+        }),
+        put: async (_orgId, update) => ({
+          retentionDays: (update as { retentionDays?: number }).retentionDays ?? 30,
+          maxBytes: 5 * 1024 ** 3,
+          source: "tenant",
+          updatedAt: new Date().toISOString(),
+        }),
+      },
+    }),
   );
   return app;
 }
@@ -193,12 +215,11 @@ describe("analytics read auth", () => {
     expect(audiencePerformance).not.toHaveBeenCalled();
   });
 
-  it("GET /replay/sessions groups chunk events for admin", async () => {
+  it("GET /replay/sessions groups chunk events into a visitor row for admin", async () => {
     const query = vi.fn(async () => [sampleEvent]);
     const loadReplaySessionIdentities = vi.fn(async () => ({
       "sess-1": {
         userId: "user-1",
-        userEmail: "editor@zitadel.localhost",
         identifiedMidSession: true,
       },
     }));
@@ -210,21 +231,25 @@ describe("analytics read auth", () => {
       },
     });
     expect(res.status).toBe(200);
+    // The table is one row per visitor now (a person, or an anonymous session), with the sessions nested.
     const body = (await res.json()) as {
       data: {
-        sessions: Array<{
-          sessionId: string;
+        visitors: Array<{
+          visitorKey: string;
+          sessionCount: number;
           chunkCount: number;
           userId: string | null;
-          identifiedMidSession: boolean;
+          sessions: Array<{ sessionId: string; identifiedMidSession: boolean }>;
         }>;
       };
     };
-    expect(body.data.sessions).toHaveLength(1);
-    expect(body.data.sessions[0]?.sessionId).toBe("sess-1");
-    expect(body.data.sessions[0]?.chunkCount).toBe(1);
-    expect(body.data.sessions[0]?.userId).toBe("user-1");
-    expect(body.data.sessions[0]?.identifiedMidSession).toBe(true);
+    expect(body.data.visitors).toHaveLength(1);
+    expect(body.data.visitors[0]?.visitorKey).toBe("u:user-1");
+    expect(body.data.visitors[0]?.sessionCount).toBe(1);
+    expect(body.data.visitors[0]?.chunkCount).toBe(1);
+    expect(body.data.visitors[0]?.userId).toBe("user-1");
+    expect(body.data.visitors[0]?.sessions[0]?.sessionId).toBe("sess-1");
+    expect(body.data.visitors[0]?.sessions[0]?.identifiedMidSession).toBe(true);
   });
 
   it("GET /replay/sessions filters by userId via query-time stitch", async () => {

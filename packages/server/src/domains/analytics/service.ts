@@ -126,5 +126,17 @@ export function createAnalyticsService(
     async loadReplaySessionIdentities(orgId, sessionIds) {
       return storage.loadReplaySessionIdentities(orgId, sessionIds);
     },
+
+    async listReplayChunkRows(orgId) {
+      return storage.listReplayChunkRows(orgId);
+    },
+
+    async deleteReplayChunkEvents(orgId, eventIds) {
+      return storage.deleteReplayChunkEvents(orgId, eventIds);
+    },
+
+    async listReplayOrgIds() {
+      return storage.listReplayOrgIds();
+    },
   };
 }

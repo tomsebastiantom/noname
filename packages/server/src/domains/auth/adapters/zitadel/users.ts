@@ -1,6 +1,11 @@
 import { randomBytes } from "node:crypto";
 import { getManagementToken, v2Request } from "../../../../kernel/auth/zitadel/management";
 import {
+  findZitadelUserById,
+  findZitadelUserIdByEmail,
+  type ZitadelUserIdentity,
+} from "../../../../kernel/auth/zitadel/users";
+import {
   ConflictError,
   ServiceUnavailableError,
   ValidationError,
@@ -27,23 +32,21 @@ export interface OrgUserSummary {
 }
 
 export async function findUserIdByEmail(orgId: string, email: string): Promise<string | null> {
-  const normalized = email.trim().toLowerCase();
-  if (!normalized) return null;
+  // One implementation, in the kernel, because analytics resolves an email→id filter through the same v2 query.
+  return findZitadelUserIdByEmail(orgId, email);
+}
 
-  const body = await v2Request<ListUsersResponse>(orgId, "POST", "/users", {
-    queries: [
-      {
-        emailQuery: {
-          emailAddress: normalized,
-          method: "TEXT_QUERY_METHOD_EQUALS",
-        },
-      },
-    ],
-    limit: 1,
-  });
-
-  const userId = body.result?.[0]?.userId?.trim();
-  return userId || null;
+/**
+ * The by-id read the replay list needs (identity is the server's, never an event's `meta.userEmail`).
+ *
+ * The implementation is in the kernel because analytics needs the same call and a domain may not import another domain's
+ * adapter; this name keeps the adapter surface complete for auth callers.
+ */
+export async function findUserById(
+  orgId: string,
+  userId: string,
+): Promise<ZitadelUserIdentity | null> {
+  return findZitadelUserById(orgId, userId);
 }
 
 export function passwordResetUrlTemplate(storeSlug: string): string {

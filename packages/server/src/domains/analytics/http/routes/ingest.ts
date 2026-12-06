@@ -97,6 +97,8 @@ export function registerAnalyticsIngestRoutes(routes: Hono, deps: AnalyticsRoute
       contentType?.includes("application/x-gzip") === true ||
       isGzipBuffer(raw);
     let storageKey: string | null = null;
+    /** Stored (possibly compressed) bytes — the retention cap sums this, so it is measured, never estimated. */
+    let storedBytes: number | null = null;
 
     if (replayStorage && events.length > 0) {
       const chunkId = `${timestamp}-${crypto.randomUUID().slice(0, 8)}`;
@@ -105,6 +107,7 @@ export function registerAnalyticsIngestRoutes(routes: Hono, deps: AnalyticsRoute
         ? gzipSync(Buffer.from(eventsJson, "utf8"))
         : Buffer.from(eventsJson, "utf8");
       storageKey = await replayStorage.putChunk(orgId, sessionId, chunkId, storeBody, gzipStored);
+      storedBytes = storeBody.byteLength;
     }
 
     await service.track(orgId, {
@@ -114,6 +117,8 @@ export function registerAnalyticsIngestRoutes(routes: Hono, deps: AnalyticsRoute
         eventCount: events.length,
         timestamp,
         storageKey,
+        // Omitted rather than null when nothing was stored: an absent size is "unknown", and a JSON null would read as 0.
+        ...(storedBytes === null ? {} : { bytes: storedBytes }),
         compressed: gzipStored,
       }),
     });
