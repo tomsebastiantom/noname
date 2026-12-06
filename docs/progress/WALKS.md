@@ -24,7 +24,7 @@ result, and the date. A failed walk reopens the row as a fix task, not a new pos
 | W12 | L9 domain purge | host-level purge observed uncached (W8 overlap) | edge | **owed** |
 
 | W13 | H1 replay playback | restart s3, then play a session recorded before the restart (200 + playable); an empty and a missing chunk each show a stated reason, never a blank card; recorder produces ≥3 full-snapshot chunks over 90 s | client + API + s3 + ClickHouse | **owed** |
-| W14 | H2 replay usability | one visitor row expands to its sessions, name/email shown from Zitadel, date filter + missing badge, timeline order | client + API + ClickHouse + ZITADEL | **owed** |
+| W14 | H2 replay usability + H3 budget | one visitor row expands to its sessions, name/email shown from Zitadel, date filter + missing badge, timeline order; raise the replay budget and see it honoured, then expiry removes rows and blobs | client + API + ClickHouse + ZITADEL | **owed** |
 
 Already closed: MCP allowed `tools/call` (200 with a bearer), MCP denial (401 `-32001`), distribution
 API/QR/CSP, AI injection/503 degrade.

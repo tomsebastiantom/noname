@@ -144,7 +144,7 @@ Size is the RFC's own estimate, not a fresh one.
 |---|---|---|
 | H1 | `EXT-02` production bucket policy + `pnpm --filter @noname/server check:private-bucket` | the dev stack (s3rver) cannot validate signatures or policy |
 | H2 | R2 live export verification (C3) | needs bucket credentials |
-| H3 | `SRV-ID-04` external OAuth click | needs a real external IdP app |
+| H3 | Session replay — retention budget | **NOT STARTED** | owner decision: a **default replay budget (30 days + a storage cap)**, admin-settable/increasable, enforced on both ClickHouse replay rows and S3 chunks (expiry deletes both; over-cap evicts oldest sessions); synthetic fixture **not needed** | admin raises the limit → it is honoured; expiry removes rows+blobs together; over-cap evicts oldest; over-max refused | 1–2 d |
 | H4 | `WRK-01` credential rotation | owner must rotate before literals are rewritten |
 
 **Counts:** 34 numbered rows — **28 code workstreams** (A1–A5, B1–B4, C1–C2, D1–D6, E1–E5, F1–F3,
