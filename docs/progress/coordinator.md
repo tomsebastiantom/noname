@@ -51,8 +51,11 @@
   blind spots closed (private ipBlock counts as a grant, ClickHouse tool+destination, worker edges = 13), client made
   static-only with a rule, RESTORE.md repaired (HPA, password, labels, port-forward), prune fixed with a fixture test,
   s3-mirror + object-store decision, connection budget, prod overlay, client PDB, s3 pinned. Gate: validator 0 (46
-  tests), parent 101 violations; `deploy/overlays/prod` renders. **Verification blocked round 3:** the RESTORE password reset uses psql -c with :'pw', which psql does not interpolate — it must come on stdin, plus a rule/test; also add a required browser internet edge, fix the client.yaml comment, strip the BOM. E4 → BUILT (static);
-  enforcement/apply/restore rehearsal are operator steps.
+  tests), parent 101 violations; `deploy/overlays/prod` renders. **Round 3 done `eada11e3`:** the restore reset now feeds
+  `ALTER ROLE` on stdin with `\getenv` (secret out of argv) plus two mechanism-level rules with mutation tests, a
+  line-based fence extractor, required browser internet edges, BOM stripped from 17 files with a `utf8-bom` rule,
+  `node --check` green, client header corrected, aws-cli pinned. Gate: 50/50 tests, parent 105 violations.
+  **Final verification running.** E4 → BUILT (static); enforcement/apply/restore rehearsal are operator steps.
 - **L19 forms residuals (B3)** — returned `b9f03eab`: scrypt password gate (frozen with the revision, signed cookie,
   throttled, nothing leaked in a gated render), bulk tag (0055 text[] + GIN), force-delete with settlement metadata on
   both surfaces, RFC 7396 settings PATCH with redacted baseHash, and the generated `search_text` + trigram index.
