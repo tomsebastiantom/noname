@@ -60,7 +60,12 @@
   the public password route is mine at merge.
 - **L21 session replay (H1/H2/H3)** — returned `5776874f`: chunk-start timer + full snapshot per chunk + retried
   outbox; truthful player states; one S3 port; oldest-first keys; ZITADEL identity with cache-aside; visitor grouping;
-  retention budget 30 d/5 GiB admin-settable, enforced on blobs then ClickHouse rows. **Dual review running.**
+  retention budget 30 d/5 GiB admin-settable, enforced on blobs then ClickHouse rows. **Dual review running.** **Spec
+  found P0 + 4 P1s:** a policy read failure purges on the 30-day default; client `meta.userId` is trusted; the unload
+  beacon loses the last chunk; the purge/policy change is unaudited. **Standards adds:** `keepalive` caps chunks at
+  64 KiB (normal chunks fail); the player retry cannot work; `DeleteObjects` per-key errors are ignored (orphan blobs);
+  a storage outage reads as "missing"; plus unscheduled purge, unbatched 200k purge, dead state and an uncounted chunk
+  route. **Round 2 in flight.**
 
 ## Next
 
