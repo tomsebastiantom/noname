@@ -164,8 +164,9 @@ missing/undocumented backup; a prune that scrapes `aws s3 ls` or has no self-che
 that does not exist; a Postgres connection budget that does not add up; `s3` without its PVC, its digest or its
 security context; a production overlay that lost the R2 pin; a restore runbook whose role-password step uses
 `psql -c` with a psql variable (it cannot interpolate — the step that only runs when everything is already broken);
-a UTF-8 BOM on any manifest or script (`node --check` rejects one before `#!`, and a YAML comment after one stops
-being a comment); and a manifest that no kustomization applies.
+a UTF-8 BOM on any `deploy/` manifest or on a script this lane owns (`scripts/*.mjs`, which the scan includes because
+the rule exists for `node --check` rejecting a BOM before `#!`, and because a YAML comment after a BOM stops being a
+comment); and a manifest that no kustomization applies.
 
 The test cases that are *not* shown failing are the ones whose failure mode is a cluster behaviour (whether a CNI
 enforces, whether a drain proceeds); those are in §7 instead of pretending to be unit-tested.

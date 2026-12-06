@@ -653,10 +653,17 @@ function ipBlockAdmitsPrivate(peer) {
 /**
  * Fenced code blocks, paired line by line.
  *
- * A character-level /```([\s\S]*?)```/ scan mis-pairs as soon as a document quotes a short inline span such as
- * "``:'pw'``" in prose: the two-backtick run is consumed as a fence and every later block is offset, so a rule that
- * reads commands silently inspects prose instead. CommonMark's rule is simpler and exact: a fenced block opens and
- * closes on a line that is nothing but three or more backticks (plus an info string on the opening line).
+ * Round 3 introduced this after discovering that a rule reading commands has to know where commands are: the first
+ * version of the restore rules matched prose as well, and RESTORE.md deliberately quotes the broken `psql -c` form in
+ * its explanation. A character-level /```([\s\S]*?)```/ scan would have been wrong for the same reason — a document
+ * that quotes an inline span like "``:'pw'``" would pair the two-backtick run as a fence and offset every later block.
+ * CommonMark's rule is exact: a fenced block opens and closes on a line that is nothing but three or more backticks,
+ * with an optional info string on the *opening* line only (hence the `[A-Za-z0-9_-]*` class, which accepts `bash` and
+ * `yaml` but not a closing line that carries trailing prose).
+ *
+ * Scope: this returns the fences of the one document it is given. Rule 2 below (`restore-password-stdin`) therefore
+ * reasons about RESTORE.md's own commands, not about every shell snippet in the repository — a command block in
+ * another document cannot satisfy it, which is what keeps the rule about *this* runbook.
  */
 function fencedBlocks(text) {
   const blocks = [];
@@ -1953,6 +1960,21 @@ export function loadTree(root = process.cwd()) {
     }
   };
   walk(path.join(root, "deploy"));
+  // The BOM rule's cited failure was a *script*: `node --check` rejects a BOM before `#!`, and the two check-deploy
+  // files began with one while passing every other gate. A deploy-only scan would leave that regression uncovered, so
+  // the scan includes the scripts this lane owns. (`docs/**` is deliberately not scanned: this validator's subject is
+  // the deployment tree, and a BOM in someone else's prose is not a deploy failure.)
+  const scriptsDir = path.join(root, "scripts");
+  if (fs.existsSync(scriptsDir)) {
+    for (const entry of fs.readdirSync(scriptsDir, { withFileTypes: true })) {
+      if (entry.isFile() && entry.name.endsWith(".mjs")) {
+        files.set(
+          `scripts/${entry.name}`,
+          fs.readFileSync(path.join(scriptsDir, entry.name), "utf8"),
+        );
+      }
+    }
+  }
   // The Postgres pool size is not a manifest value, so the connection-budget rule reads the one file that owns it.
   // Optional: a checkout without the server package (a docs-only worktree) still validates the manifests.
   const poolSource = path.join(root, "packages", "server", "src", "drizzle.ts");

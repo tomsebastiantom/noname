@@ -3,9 +3,10 @@
 # Ingress: the ingress controller, and nothing else. The client is the only workload whose job is to be
 # reachable from outside the cluster, so it gets exactly one door.
 #
-# Egress: none beyond DNS. It serves files from its own root; its `/api` proxy points at the edge Worker, which
-# is *not* in this cluster (docs/2026-10-31/EDGE.md) — so there is no in-cluster hop to allow, and pretending
-# otherwise would grant reach to a Service that does not exist.
+# Egress: none beyond DNS. The image serves files from its own root and proxies nothing: `/api` is routed by the edge
+# Worker and then the ingress (browser → edge → ingress → api), and the container used to name an `edge:8787` Service
+# that does not exist — which made nginx exit at config load (deploy/client/nginx.conf). There is therefore no
+# in-cluster hop to allow here, and granting one would be permission for a connection nobody makes.
 #
 # policyTypes is Ingress only: egress stays denied by `default-deny-all`, and an empty `egress: []` here would
 # be a second, redundant statement of the same thing.

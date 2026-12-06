@@ -136,8 +136,10 @@ portable form. Root for that one init container is the price of a durable store 
 The image is pinned **by digest** in both the server and the init container (a floating `latest` on the durable path is
 a restart that can change behaviour), the server container runs non-root with `capabilities.drop: [ALL]` and
 `seccompProfile: RuntimeDefault`, and the one root container in the tree — the `chown` init container local-path forces
-— is a documented exception that `deploy/overlays/prod` replaces with `fsGroup: 1000` so a real environment can enforce
-`restricted` Pod Security Admission. The chown is non-recursive: only the volume root is root-owned, so `chown -R` would
+— is a documented exception that `deploy/overlays/prod` replaces with `fsGroup: 1000`. That removes the **one** blocker
+`restricted` Pod Security Admission would otherwise reject in this Deployment (a container running as uid 0); it is not
+PSA compliance, because the other `restricted` fields (read-only root filesystem, `runAsNonRoot` on every container, a
+pod-level seccomp profile, dropped capabilities everywhere) are per-workload hardening that base does not model. The chown is non-recursive: only the volume root is root-owned, so `chown -R` would
 walk a 10 GiB object tree on every start for nothing.
 
 The first rollout of the volume **discards the current objects** (they live in the old pod's writable layer), which is

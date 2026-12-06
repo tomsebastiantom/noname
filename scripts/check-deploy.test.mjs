@@ -737,7 +737,16 @@ test("fails when the role-password step has no stdin form (secret in argv or no 
   assert.match(textOf(result), /without a stdin form/);
 });
 
-test("fails on a UTF-8 BOM (node --check rejects it and YAML stops treating `#` as a comment)", () => {
+test("fails on a UTF-8 BOM in a manifest or in a script this lane owns", () => {
+  // The cited failure was a script (`node --check` rejects a BOM before `#!`), so the scan must cover `scripts/*.mjs`,
+  // not just the manifests — that coverage is the reason this rule exists at all.
+  const scriptResult = mutate((files) => {
+    const file = "scripts/rancher.mjs";
+    assert.ok(files.has(file), "loadTree must scan the lane's scripts");
+    files.set(file, `\uFEFF${files.get(file)}`);
+  });
+  mustFail(scriptResult, "utf8-bom");
+  assert.match(textOf(scriptResult), /scripts\/rancher\.mjs starts with a UTF-8 BOM/);
   const result = mutate((files) => {
     const file = "deploy/base/network/00-default-deny.yaml";
     files.set(file, `\uFEFF${files.get(file)}`);
