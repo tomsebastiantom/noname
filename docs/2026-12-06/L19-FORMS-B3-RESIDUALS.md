@@ -237,9 +237,10 @@ deliverable).
 
 Verified the way L17 did it: the lane's **source** files were replaced with the base bytes (`git show cbdb791a:<path>`,
 `git hash-object`-verified) and the lane's new modules removed, the tests were run against that tree, and the tree was
-restored (verified: `git status` identical, 746 tests green afterwards). **55 tests failed across 7 files**, plus 3
-files that cannot load because the module under test does not exist on base. Full log:
-`.dsh/scratch/l19-base-failures.txt` (also quoted below).
+restored (verified: `git status` identical, 764 scoped tests green afterwards). Two runs were made. The saved log
+(`.dsh/scratch/l19-base-failures.txt`) covers the six-file run: **40 failed / 65 passed across 6 files**. The same
+base tree was also run with `http/routes.test.ts` included — **15 of its 52 cases failed** (the run reported 55 failed
+across 7 files), and the three files whose module does not exist on base fail to load. Per file:
 
 | Test file | Failing cases (count) | Why it fails on the parent |
 |---|---|---|
