@@ -1,0 +1,36 @@
+# Live-walk ledger
+
+Every row that is code-complete but not yet exercised end-to-end is listed here. A row only becomes
+**VERIFIED** when its walk has been run from the merged `main` SHA, with the evidence recorded in this
+table. No row may stay "BUILT (walk owed)" without an entry here, and no entry may be closed on a
+`verify-ui` 6/6 alone — the walk must exercise the change itself.
+
+Closure rule (contract §6.3): run from the merged SHA, record what was clicked/called, the exact
+result, and the date. A failed walk reopens the row as a fix task, not a new postponement.
+
+| # | Row | What the walk proves | Environment need | Status / evidence |
+|---|---|---|---|---|
+| W1 | D6 / L15 | two editor tabs: reorder in A appears in B; cross-column move appears once, no duplicate, no console error | client + API + edge | **owed** |
+| W2 | B3 (L17) | search an answer word filters; date range; bulk spam/archive/delete with paid refused; retention save → publish → new submission stamped; archived form shows the closed page (not 404); `/embed.js` injected on a host page and success redirect reaches the host | client + API + edge | **owed** |
+| W3 | B4 (L16) | describe → sample (mock) with no Apply → template apply opens the editor → publish → submit; injection 422; stale digest refuses | client + API (provider optional; mock path is enough for the surface) | injection + 503 degrade + stale **proven via API**; UI apply **owed** |
+| W4 | D3 comments | create a section comment → republish (carry-forward) → delete the section (orphan) → resolve | client + API + DB | **owed** |
+| W5 | D4 trace / promote | promote → stale approval → acknowledge → attributed promotion; closed/truncated always 409 | client + API + evidence | **owed** |
+| W6 | E2 differential | platform two-release differential: changed gates only, four shapes, fail-closed promotion | platform releases + API | **owed** |
+| W7 | F1 drafts | park a draft → approve → apply (worker + queue) | Redis + workers | **owed** (Redis resets blocked earlier) |
+| W8 | G1 host purge | rename domain → tenant and platform caches drop within TTL; old host 404s uncached | edge + DNS-free host mapping | **owed** |
+| W9 | B2 capture | bucket upload (ticket → presigned PUT → magic-byte check), settlement webhook, confirmation mail captured | S3 in cluster + API | **owed** |
+| W10 | D2 share | create share → open reviewer page → approve → stale → revoke | API + edge | **owed** |
+| W11 | D5 S4/S5 | run `preview-staging-checks.mjs` against the live stack; observe the S5 trigger | stack | **owed** |
+| W12 | L9 domain purge | host-level purge observed uncached (W8 overlap) | edge | **owed** |
+
+Already closed: MCP allowed `tools/call` (200 with a bearer), MCP denial (401 `-32001`), distribution
+API/QR/CSP, AI injection/503 degrade.
+
+## Order
+
+1. W2/W3 (forms + AI surfaces) immediately — both were just merged and their UI is hot.
+2. W1 (collab), W4/W5 (preview), W9/W10 (capture/share) next.
+3. W6 (differential), W7 (drafts), W8/W12 (purge) last — they need queue/platform setup.
+
+Total estimate: ~3–4 working days of walks, parallel with the remaining build items (A4, D2 code,
+D5 script run, E3).
