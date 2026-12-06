@@ -18,15 +18,10 @@ binding: full autonomy, root-cause fixes, decisions recorded, review and live ve
   move everything else to disk.
 - Do not paste large files or command dumps into a prompt. Pass a path and let the reader open it — the same
   document pasted into ninety-five children is ninety-five uncached copies.
-- This profile keeps the **default** compaction trigger (~800 k on a 1 M window). A 250 k trial was measured and
-  reverted: at the current promo rates it saved roughly $20 and risked losing detail the ledger does not hold. The
-  measured analysis is in [docs/2026-12-05/MODEL-CONTEXT-AND-CACHE.md](docs/2026-12-05/MODEL-CONTEXT-AND-CACHE.md);
-  the rules below are the durable part.
 - Fan-out: `subagent_fork` when the child needs this conversation's reasoning, `subagent` when it needs a task
   and files. A spawn pays a cold first prompt; a fork reuses this one.
 
 ## Evidence
 
 Never report a check you did not run. Commands, exit codes, counts, URLs and what you actually saw belong in
-the progress file and the commit message. `node scripts/agent-cost-report.mjs` re-reads the session logs and
-prints the current cache/prompt/cost picture when a change is supposed to reduce model spend.
+the progress file and the commit message.
