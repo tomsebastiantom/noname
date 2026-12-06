@@ -64,8 +64,13 @@
   catalogue completeness ratchet — **D-011 CLOSED**. New **D-014** (the ordinary `PUT` has no revision guard, P1,
   pre-existing) is Handoff A's wider form; I will land `baseHash` on update in the merge round rather than postpone it.
   **Final verification running.**
-- **L17 `forms-ops-residual`** (`lane/L17`): the B3 residual — submissions search/date filter, bounded bulk actions,
-  retention/quota panel, §5.3 closed page (archived vs draft), and the `embed.js` global trigger.
+- **L17 returned** (`4c39ae14`, code `27dc9848`; 251+294 tests): search over answer values with escaped terms, date
+  bounds, per-row authorized bulk (paid unspammable, idempotent, honest `audited`), a retention panel over B2's real
+  usage with a revision-frozen window, the three-answer close page (archived `closed`/draft 409/unknown 404, 410 on
+  submit), and `embed.js` with a redirect receiver. Handoffs: audit sink, `/embed.js` serving + R2 copy, search index.
+  **Spec found 2 P1s:** the submissions list 500s on any row (Date vs ISO contract parse); §5.3's operator half
+  (`closedMessage`/`closeAfter` UI, `closeAt`, password) is missing while claimed shipped. **Round 2 in flight; B3
+  stays PARTIAL.**
 - **L13 merged** (`bfc04791` + edge `50b871dc`, tag `l13-merged`): `/f?mode=embed|popup` over one published revision, public-origin share/QR URLs, a shipped iframe listener with frame-based success navigation, one-key preset upserts/deletes, `partial` counts/filters, `parseQuery` 400s, a 271-byte v10 QR test. Edge: `serveIndexHtml(env, pathname)` + `frame-ancestors 'self'` for `/f`, `'none'` elsewhere — **live: `/f/contact` allows `'self'`, `/admin` denies**. **B3 PARTIAL** (bulk/retention/search/§5.3/embed.js open). Full server suite 2569 passed; regression 6/6.
 - **L14 merged** (`b00617bd` + mount `1e9663b3`, tag `l14-merged`): `generateForm` as the fourth target, publish-validator parity, settings/fixtures stripped and preserved on regeneration, one retry scoped by `ContentParseError`, `baseHash`/409, provider 503, injection, `mode`, semantic patches; `/api/ai` mounted with a server-side checkout probe. **Full server suite 2590 passed**; build 0; regression 6/6. **B4 PARTIAL** (A3/A4 open); generate-form walk owed.
 - **L15 merged** (`42694d8b` + containers `a3d228df`, tag `l15-merged`): one `@noname/collab` protocol (both copies deleted; acyclic edges), one `@noname/auth/service-account` token helper (scripts/eval/kernel/management copies gone; capability guard 12/12 with mutation proof), dead surface pruned, cache honours `expires_in`, `noteSwallowed` restored. **Full server suite 2535 passed**; `pnpm -r build` 0 (the package bundles and emits); regression 6/6; container manifests copy `packages/collab`. **Two-tab collab walk owed.**
