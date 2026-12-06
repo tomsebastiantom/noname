@@ -10,9 +10,10 @@ CREATE INDEX "form_submissions_tags" ON "form_submissions" USING gin ("tags");--
 -- extracted per row, a GIN trigram index over it, and `adapters/postgres.ts` now reads `search_text ILIKE <pattern>`.
 -- `string_agg(value, ' ' ORDER BY key)` because a generated column's expression must be immutable and deterministic.
 --
--- `search_text` is deliberately not declared in `domains/forms/schema.ts`: it is a generated column over a SQL
--- function, which drizzle cannot express, and the application never writes it. Its one reader is the search clause,
--- and `search-index.test.ts` pins the pair so a future edit cannot index one thing and read another.
+-- `search_text` IS declared in `domains/forms/schema.ts` with `generatedAlwaysAs(sql\`form_submissions_search_text(data)\`)`,
+-- so `drizzle-kit generate` reports no drift and the documented `db:migrate` path creates it; the function itself lives
+-- in this migration. Its one reader is the search clause, and `search-index.test.ts` pins the pair so a future edit
+-- cannot index one thing and read another.
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
 --> statement-breakpoint
 CREATE FUNCTION form_submissions_search_text(data jsonb) RETURNS text

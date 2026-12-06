@@ -270,6 +270,19 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     resolveSlug: false,
     forwardSessionId: false,
   },
+  // The form password gate (RFC-FORM-003 §5.3): a visitor has no account and the password is the credential. The
+  // origin verifies it, rate-limits per form per address and answers a short-lived signed token; the edge only
+  // admits the path and forwards the tenant.
+  {
+    method: POST,
+    pattern: /^\/api\/forms\/public\/[^/]+\/password$/,
+    public: true,
+    optionalAuth: false,
+    orgFrom: "host",
+    stripOrg: "none",
+    resolveSlug: false,
+    forwardSessionId: false,
+  },
   {
     method: POST,
     pattern: /^\/api\/integrations\/nango\/webhook$/,

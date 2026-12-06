@@ -82,16 +82,11 @@ export function hashFormPassword(password: string): FormPasswordSecret {
  * Does `candidate` match the stored digest?
  *
  * False for an unsupported algorithm, a malformed digest and a mismatched length — a gate that cannot be checked is
- * closed. `timingSafeEqual` compares the derived keys, so a wrong password costs the same as a right one (the caller
- * still rate-limits: constant time does not stop an online dictionary).
- */
-/**
- * Is this value the **hashed** secret the API writes?
- *
- * The guard is `@noname/documents`' (the same one the storage gate uses), re-checked here because verification is a
- * security boundary in its own right: a `keylen: 0` digest derives a zero-length buffer, and comparing two empty
- * buffers with `timingSafeEqual` returns true for **any** candidate — a row edited by hand would then open the form.
- * One rule, called from both places, rather than a second interpretation of the shape.
+ * closed. The shape guard is `@noname/documents`' (the same one the storage gate uses), re-checked here because
+ * verification is a security boundary in its own right: a `keylen: 0` digest derives a zero-length buffer, and
+ * comparing two empty buffers with `timingSafeEqual` returns true for **any** candidate. `timingSafeEqual` compares
+ * the derived keys, so a wrong password costs the same as a right one (the caller still rate-limits: constant time
+ * does not stop an online dictionary).
  */
 export function verifyFormPassword(secret: unknown, candidate: string): boolean {
   // Fail closed on anything the shape guard does not recognise: an unsupported algorithm, a bad salt or digest, a

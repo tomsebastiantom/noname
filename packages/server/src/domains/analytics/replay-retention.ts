@@ -399,8 +399,8 @@ export interface ReplayRetentionPreview extends ReplayRetentionPlan {
 }
 
 /**
- * Resolve sizes and plan, without deleting. Used by `--dry-run` and by the apply route's preview so an operator can see
- * evictions that only appear once blob sizes are measured.
+ * Resolve sizes and plan, without deleting. Used by the CLI's `--dry-run` (the apply route runs the real plan, which
+ * resolves sizes itself), so an operator can see evictions that only appear once blob sizes are measured.
  */
 export async function previewReplayRetention(
   deps: Omit<ReplayRetentionDeps, "deleteBlobs" | "deleteRows">,

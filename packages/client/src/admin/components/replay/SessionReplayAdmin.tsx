@@ -203,6 +203,10 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
     | string
     | null
     | undefined;
+  // The player's retry for parent-owned states re-runs the same action the Play button uses.
+  const selectedSession = visitors
+    .flatMap((visitor) => visitor.sessions ?? [])
+    .find((session) => session.sessionId === selectedSessionId);
   const chunkPreview = useStateValue(ADMIN_STATE.replay.chunkPreview) as
     | ReplayChunkLoad
     | null
@@ -659,7 +663,11 @@ export function SessionReplayAdmin({ props }: ComponentCtx<SessionReplayLabels>)
             />
           ) : null}
           {playback ? (
-            <ReplayPlayer state={playback} labels={playerLabels} />
+            <ReplayPlayer
+              state={playback}
+              labels={playerLabels}
+              onRetry={selectedSession ? () => playSession(selectedSession) : undefined}
+            />
           ) : (
             // Loading a single chunk sets `selectedSessionId` but no playback; showing "Loading replay…" for that left the card
             // stuck on a spinner that never resolved.

@@ -72,9 +72,12 @@ function StateNote({
 export function ReplayPlayer({
   state,
   labels = DEFAULT_REPLAY_PLAYER_LABELS,
+  onRetry,
 }: {
   state: ReplayPlaybackState;
   labels?: ReplayPlayerLabels;
+  /** Parent-owned refetch for `unavailable`/`error`; without it those states carry no dead button. */
+  onRetry?: () => void;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<Player | null>(null);
@@ -180,7 +183,7 @@ export function ReplayPlayer({
         tone="destructive"
         title={labels.unavailable}
         detail={state.message}
-        action={retryAction}
+        action={onRetry ? { label: labels.retry, onClick: onRetry } : undefined}
       />
     );
   }
@@ -191,7 +194,7 @@ export function ReplayPlayer({
         tone="destructive"
         title={labels.error}
         detail={state.message}
-        action={retryAction}
+        action={onRetry ? { label: labels.retry, onClick: onRetry } : undefined}
       />
     );
   }
