@@ -50,7 +50,11 @@
   (api/client/browser) with replicas removed, PDBs, job resources, Postgres nightly backup CronJob + restore runbook,
   ClickHouse no-backup decision, client/browser probes, the two previously-unapplied manifests wired, `s3-data` PVC
   for replay durability, and `check-deploy.mjs` (30 tests; parent = 80 violations). Kustomize renders and dry-runs pass.
-  **Standards + Spec/ops review running.**
+  **Spec/ops found 1 P0 + 8 P1s:** api/worker are denied the internet (R2/email/webhooks/AI break in prod); the client
+  nginx proxies to a nonexistent `edge` Service so it cannot start; the restore runbook can't stop HPA-managed writers;
+  the first s3 rollout destroys the current objects; the retention prune is a silent no-op (`aws s3 ls PRE` parsing);
+  the object store has no backup; cold restore can't authenticate; removing `replicas` breaks `pnpm rancher up`
+  (browser min 1 on a 3.9 GiB laptop); no connection budget. **Round 2 in flight; E4 → BUILT (static) only.**
 - **L19 `b3-residuals`** (`lane/L19`): the five named B3 residuals — password gate (hashed + signed cookie), bulk
   tag (migration), force-delete with settlement metadata, settings PATCH, and the search-text generated column +
   GIN trigram index.
