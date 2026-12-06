@@ -110,13 +110,13 @@ Size is the RFC's own estimate, not a fresh one.
 
 | ID | Document | State | Evidence | What is actually left | Size |
 |---|---|---|---|---|---|
-| E1 | RFC-RELEASE-GATE change detection | **not started** | `grep -r "changeDetection\|skipKeys" packages/server` = 0 | detect changed gates, skip unchanged keys, record the skip | 2–3 d |
+| E1 | RFC-RELEASE-GATE change detection | **BUILT (via E2)** | change detection + skip keys are live in E2 (domains/release/differential.ts) | detect changed gates, skip unchanged keys, record the skip | 2–3 d |
 | E2 | Release-gate differential protocol | **BUILT (live walk owed)** | four result shapes + fail-closed verdict; changed-gate detection with E1 skip keys; `POST/GET /api/releases/:id/differential` (executor only for unskipped gates; posted envelope suppresses execution); evidence in the existing gate row; promotion refuses on block, requires an ack of the newest unverified, must-verify families, allowlist/expiry/24-sample rules, exhausted-window fail-closed; validate-before-append. Merged `ae43f822` | the platform two-release differential walk | 0.5 d walk |
 | E3 | RFC-PROGRESSIVE-DELIVERY V4 | **PARTIAL — V1/V2** | pinning, channels, pointer/rollback exist; no KEDA/warm pool | versioned bundles + pointer; warm pool | 1–2 wk |
 | E4 | RFC-DEPLOYMENT-TOPOLOGY | **PARTIAL** | Containerfiles now exist (`deploy/app`, `deploy/client`, `deploy/browser`); `grep` finds **no** NetworkPolicy/HPA in `deploy/` | NetworkPolicy, HPA, hardening notes | 2–4 d |
-| E5 | RFC-EVAL-SERVICE container layer | **PARTIAL** | browser pool Deployment + check catalogue + cache + gate wiring exist; no autoscaling; §5.2 model-judged reviews absent | scaling/KEDA layer, model-judged review path | 1–2 wk |
-| E6 | RFC-RELEASE-RECORD-VERIFIER + integrity P5 | **SPEC-ONLY**, deferred | — | independent verifier | ~1 wk |
-| E7 | RFC-PACK-001 trust model | **GATED** | decision recorded; G1 not started | G1 spec/runtime SDK (~6–8 wk for G2 packs; G3 public code) | gated |
+| E5 | RFC-EVAL-SERVICE container layer | **SUSPENDED (owner decision 2026-12-05)** — evals is not a commercial surface today; resume only if evals is sold (autoscaling + model-judged reviews) | browser pool Deployment + check catalogue + cache + gate wiring exist; no autoscaling; §5.2 model-judged reviews absent | scaling/KEDA layer, model-judged review path | 1–2 wk |
+| E6 | RFC-RELEASE-RECORD-VERIFIER + integrity P5 | **SUSPENDED (owner decision 2026-12-05)** — enterprise/compliance only; resume when an auditor or enterprise buyer requires an independent release verifier | — | independent verifier | ~1 wk |
+| E7 | RFC-PACK-001 trust model | **SUSPENDED (owner decision 2026-12-05)** — packs/marketplace is not the current business; resume together with G4 and a signing/trust decision | decision recorded; G1 not started | G1 spec/runtime SDK (~6–8 wk for G2 packs; G3 public code) | gated |
 
 ### F — Agentic operating layer
 
@@ -134,7 +134,9 @@ Size is the RFC's own estimate, not a fresh one.
 | G1 | Domain/site admin surface | **BUILT (live partial)** | one slug writer (assertReady → fresh read → write → audit → purge → directory), tenant + platform routes, edge purge of both keys with a body-bound service identity, admin panel + platform override. Live: GET/PUT rename 200, revert 200 | the host-level stop after rename is bounded by the edge cache (≤330 s) and not yet observed uncached | 0.5 d walk |
 | G2 | Boot-call consolidation | **not started** | client still makes three boot requests (tenant resolve, bootstrap, edge schema); `use-app-page-loader.ts` consumes bootstrap separately | absorb resolve + edge schema into `GET /bootstrap` | 2–3 d |
 | G3 | Self-serve signup | **not started** | no signup route; provisioning is operator-driven | signup → provisioning flow → first tenant | 1–2 wk |
-| G4 | Marketplace | **not scheduled** | removed 2026-11-28 because nothing wrote it | install record + artifact pin in a release `config` artifact | ~1 wk |
+| G4 | Marketplace | **SUSPENDED (owner decision 2026-12-05)** — depends on E7's signing/trust model and a marketplace business; not in the active plan | removed 2026-11-28 because nothing wrote it | install record + artifact pin in a release `config` artifact | ~1 wk |
+
+**Suspended (parked) — not in the active plan, documents retained:** E5 (eval container layer), E6 (release-record verifier), E7 (pack trust model), G4 (marketplace). Each resumes only on the owner's business decision named in its row; nothing else depends on them.
 
 ### H — Ops / human-only (not lane work)
 

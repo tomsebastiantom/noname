@@ -136,16 +136,18 @@
 
 ## Next
 
-0. **Wave 5 gate green:** `pnpm verify` 0, `pnpm -r build` 0, regression 6/6. Owed walks: two-tab collab, distribution Share/QR/iframe, AI generate-form draft.
-
-1. Collect the three Wave 5 handoffs; verify each ledger; dual review (Standards + Spec, DDD for L14) pinned to the SHA.
-2. Re-review fixes; merge sequentially with per-merge gates, regression 6/6 and each lane's live walk.
-3. Wave 6: G2 boot consolidation (integrator, hot files), E3/E4/E5 partials, E6/E7 gated decisions.
-4. Owed walks from earlier waves: L10 differential, L11 comments/promote, MCP allowed call, F1 draft apply, L9 host
-   purge, B2 upload/settlement, D2 approve, D5 S4.
-5. **D-007 / D-009 / D-012** composition extractions (bootstrap back to ≤861).
+0. **Wave 7 in flight:** L18 (E4 deployment topology) and L19 (the five B3 residuals) → verify → dual review → merge.
+1. **Close every partial explicitly (no silent partials):** E4 via L18; A4 parking sub-workflow; D2 full share→approve walk;
+   D5 S4/S5; E3 progressive delivery V4. Each becomes a lane or a walked item — none stays "PARTIAL" unnamed.
+2. **Owed walks:** collab two-tab, forms search/bulk/retention/close/embed, AI generate/apply (with a provider), L10
+   differential, D2 approval, B2 bucket upload/settlement, L9 host purge. MCP allowed call is already done.
+3. **Suspended by owner decision (out of the plan, docs kept):** E5 eval container layer, E6 release verifier,
+   E7 pack trust model, G4 marketplace — resume only on the named business decision.
+4. **D-007 / D-009 / D-012** composition extractions (bootstrap back to ≤861).
 
 ## Decisions
+
+- **2026-12-05 — park E5/E6/E7/G4.** The owner marked the eval container layer, the release verifier, the pack trust model and the marketplace **suspended**: they are recorded with resume conditions, removed from every active list, and no lane will be dispatched for them until that decision changes. E1's stale row was corrected to BUILT via E2.
 
 - No lane merges on a red regression; a green wave gate closes a wave.
 - Dual review (Standards + Spec, DDD for domain changes); author fixes own findings; re-review pinned to the new SHA.
