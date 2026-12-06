@@ -7,8 +7,10 @@ import {
   type FormDefinition,
   fieldChecks,
   identifyingAnswer,
+  isFormPasswordSecret,
   MAX_FILE_BYTES,
   MAX_RETENTION_DAYS,
+  PASSWORD_SECRET_BOUNDS,
   validateExportPresets,
   validateFormDefinition,
   validateFormSubmission,
@@ -747,5 +749,57 @@ describe("validateExportPresets", () => {
     expect(result.valid).toBe(false);
     if (result.valid) return;
     expect(result.errors[0]?.code).toBe("too_many");
+  });
+});
+
+describe("the password gate's stored secret", () => {
+  /** A hash as the server writes one: scrypt, a random salt, the parameters beside the digest. */
+  const stored = {
+    algorithm: "scrypt" as const,
+    salt: "q83vEjRWeJA=",
+    hash: "5h1Z8m0n2p4q6r8s0t2u4v6w8x0y2z4a6b8c0d2e4f6=",
+    n: 16_384,
+    r: 8,
+    p: 1,
+    keylen: 32,
+  };
+
+  it("accepts the hashed shape the write path stores", () => {
+    expect(isFormPasswordSecret(stored)).toBe(true);
+    const result = validateFormDefinition({ ...baseForm, settings: { password: stored } });
+    expect(result.valid).toBe(true);
+  });
+
+  it("refuses a plaintext password in a form document", () => {
+    // The whole reason the type exists: a password in a document is read by every admin screen, round-tripped by the
+    // editor and frozen into a snapshot. The storage gate refuses it where it is authored.
+    const result = validateFormDefinition({ ...baseForm, settings: { password: "hunter2" } });
+    expect(result.valid).toBe(false);
+    if (result.valid) return;
+    expect(result.errors.map((error) => error.code)).toContain("invalid_password_secret");
+    expect(result.errors[0]?.field).toBe("settings.password");
+    // The message never echoes the value: it is the credential.
+    expect(JSON.stringify(result.errors)).not.toContain("hunter2");
+  });
+
+  it("refuses a malformed digest: an unsupported algorithm, a bad salt, a non-power-of-two cost", () => {
+    expect(isFormPasswordSecret({ ...stored, algorithm: "argon2id" })).toBe(false);
+    expect(isFormPasswordSecret({ ...stored, salt: "not base64!" })).toBe(false);
+    expect(isFormPasswordSecret({ ...stored, hash: "" })).toBe(false);
+    // scrypt's N is a table size; 15000 is not a power of two and the runtime would refuse it, not honour it.
+    expect(isFormPasswordSecret({ ...stored, n: 15_000 })).toBe(false);
+    expect(isFormPasswordSecret({ ...stored, n: PASSWORD_SECRET_BOUNDS.maxN + 1 })).toBe(false);
+    expect(isFormPasswordSecret({ ...stored, keylen: 8 })).toBe(false);
+    expect(isFormPasswordSecret({ ...stored, r: 0 })).toBe(false);
+    expect(isFormPasswordSecret(null)).toBe(false);
+    expect(isFormPasswordSecret([stored])).toBe(false);
+  });
+
+  it("lets a form carry other settings beside the gate", () => {
+    const result = validateFormDefinition({
+      ...baseForm,
+      settings: { password: stored, closedMessage: "Members only.", retentionDays: 30 },
+    });
+    expect(result.valid).toBe(true);
   });
 });

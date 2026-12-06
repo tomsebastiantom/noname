@@ -21,6 +21,7 @@ import {
 import { formDefinitionDigest } from "../../kernel/forms-digest";
 import { noteSwallowed } from "../../platform/swallowed";
 import { slugify } from "../../platform/utils/slugify";
+import { hashFormPassword } from "./password";
 import type { FormCheckoutPort } from "./payments";
 import {
   type CreateFormInput,
@@ -34,6 +35,9 @@ import {
 } from "./ports";
 
 const EMPTY_DEFINITION: FormDefinition = { title: "", fields: [] };
+
+/** The stored credential's type, named once for the two helpers below. */
+type FormPasswordSecret = NonNullable<NonNullable<FormDefinition["settings"]>["password"]>;
 
 function listOf<T>(value: unknown): T[] | undefined {
   return Array.isArray(value) ? (value as T[]) : undefined;
@@ -73,10 +77,46 @@ function toDTO(row: DocumentDTO): FormDTO {
     slug: typeof row.data.slug === "string" ? row.data.slug : "",
     status: row.status,
     revision: revisionOf(row),
-    definition: definitionOf(row),
+    definition: redactDefinition(definitionOf(row)),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
+}
+
+/**
+ * The definition as a **reader** may see it.
+ *
+ * One rule, applied at every boundary where a definition leaves the server (the admin DTO, the public render, a
+ * resumed partial): the password gate's stored value is a scrypt hash, and a hash in an admin payload is a credential
+ * an attacker can grind offline. Reads get `passwordProtected: true` instead, which is the only fact a surface needs.
+ *
+ * The projection is also the digest's input (`formDefinitionDigest(redactDefinition(…))`), so a client holding a
+ * redacted row computes the same `baseHash` the server compares — otherwise a protected form's save would always be
+ * "stale".
+ */
+export function redactDefinition(definition: FormDefinition): FormDefinition {
+  const settings = definition.settings;
+  if (!settings || settings.password === undefined) return definition;
+  const { password: _password, ...rest } = settings;
+  return { ...definition, settings: { ...rest, passwordProtected: true } };
+}
+
+/**
+ * Put the **stored** credential back onto a settings object built from a client payload.
+ *
+ * A whole-definition save (`PUT /api/forms/:id`) comes from the editor, which never received the hash and may echo
+ * the read projection back. Writing that payload as-is would silently remove the gate — so the stored secret wins,
+ * and both the secret and the projection are stripped from whatever the client sent first. Changing the password is
+ * `PATCH /api/forms/:id/settings`'s job (the one route that accepts a plaintext to hash), so an editor save can
+ * neither set a gate nor open one.
+ */
+function withStoredPassword(
+  settings: FormDefinition["settings"],
+  stored: FormPasswordSecret | undefined,
+): FormDefinition["settings"] {
+  if (!settings) return settings;
+  const { password: _supplied, passwordProtected: _projection, ...rest } = settings;
+  return stored === undefined ? rest : { ...rest, password: stored };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -236,7 +276,13 @@ export function createFormsService(deps: {
       // A save that names the draft it was derived from must not overwrite a concurrent one. The client
       // sends the digest of the row it read immediately before writing; the comparison is against the
       // stored row at write time, so the lost-update window is the read/write gap only (D-014).
-      if (expectedBaseHash && formDefinitionDigest(current) !== expectedBaseHash) {
+      //
+      // The digest is taken over the **redacted** definition because that is what the client read: the password
+      // hash never reaches the browser, so hashing the raw row would make every save of a protected form "stale".
+      if (
+        expectedBaseHash &&
+        formDefinitionDigest(redactDefinition(current)) !== expectedBaseHash
+      ) {
         throw new DomainError(
           "This form was saved elsewhere after this draft was read, so saving it would revert those changes — reload it.",
           "FORM_PATCH_STALE",
@@ -248,7 +294,12 @@ export function createFormsService(deps: {
         description: patch.description !== undefined ? patch.description : current.description,
         fields: patch.fields ?? current.fields,
         presentation: patch.presentation !== undefined ? patch.presentation : current.presentation,
-        settings: patch.settings !== undefined ? patch.settings : current.settings,
+        // The gate's credential is not part of the document a save writes: it is re-attached from storage, so an
+        // editor round-trip can neither drop it nor replace it with the read projection (see `withStoredPassword`).
+        settings: withStoredPassword(
+          patch.settings !== undefined ? patch.settings : current.settings,
+          current.settings?.password,
+        ),
         steps: patch.steps !== undefined ? patch.steps : current.steps,
         endings: patch.endings !== undefined ? patch.endings : current.endings,
         computed: patch.computed !== undefined ? patch.computed : current.computed,
@@ -281,6 +332,71 @@ export function createFormsService(deps: {
         orgId,
         formId,
         buildData(next, slug, revisionOf(row), presetsOf(row)),
+      );
+      return toDTO(updated);
+    },
+
+    /**
+     * Merge a settings patch (RFC-FORM-003 §5.3, §6).
+     *
+     * RFC 7396's JSON Merge Patch rule, one level deep: a supplied key is written, an explicit `null` removes it, an
+     * absent key is untouched. That is the whole point — the retention panel (and the password control) now save the
+     * one setting they own instead of sending the map back, so a stale copy cannot revert a setting another tab saved
+     * (the residual L17 recorded as D13 and could only work around).
+     *
+     * `password` is the gate's only write and takes the **plaintext**, hashed here; `passwordProtected` is a read
+     * projection and is ignored. Everything is then validated by the same authoring gate a whole save uses, so a
+     * merged value the editor would refuse is refused here too, naming the key.
+     */
+    async patchSettings(orgId, formId, patch, expectedBaseHash) {
+      const row = required(await loadForm(orgId, formId), formId);
+      const current = definitionOf(row);
+      if (
+        expectedBaseHash &&
+        formDefinitionDigest(redactDefinition(current)) !== expectedBaseHash
+      ) {
+        throw new DomainError(
+          "This form changed after the settings were read, so saving them would revert that change — reload it.",
+          "FORM_PATCH_STALE",
+          409,
+        );
+      }
+
+      const merged: Record<string, unknown> = { ...(current.settings ?? {}) };
+      for (const [key, value] of Object.entries(patch)) {
+        // A read projection is not a setting: accepting it would let a client assert the gate's state.
+        if (key === "passwordProtected") continue;
+        if (key === "password") {
+          if (value === null || value === undefined) {
+            delete merged.password;
+          } else if (typeof value === "string") {
+            // The one place a plaintext password exists on this server: hashed immediately, never stored or echoed.
+            merged.password = hashFormPassword(value);
+          } else {
+            throwValidation([
+              {
+                field: "settings.password",
+                code: "invalid_password",
+                message: "password must be a string, or null to remove the gate",
+              },
+            ]);
+          }
+          continue;
+        }
+        if (value === null) delete merged[key];
+        else merged[key] = value;
+      }
+
+      const settings = merged as FormDefinition["settings"];
+      const next: FormDefinition = { ...current, settings };
+      const validation = validateFormDefinition(next);
+      if (!validation.valid) throwValidation(validation.errors);
+
+      const slug = typeof row.data.slug === "string" ? row.data.slug : slugify(current.title);
+      const updated = await storage.updateDocument(
+        orgId,
+        formId,
+        buildData({ ...next, slug }, slug, revisionOf(row), presetsOf(row)),
       );
       return toDTO(updated);
     },
@@ -396,7 +512,7 @@ export function createFormsService(deps: {
           { formId: match.id, revision },
         );
       }
-      return { form: toDTO(match), definition: snapshot.definition };
+      return { form: toDTO(match), definition: redactDefinition(snapshot.definition) };
     },
 
     async resolveVersion(orgId, formId, revision): Promise<FormSnapshot | null> {

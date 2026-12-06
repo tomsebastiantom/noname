@@ -30,6 +30,12 @@ const renderInput = z.object({
   slug: z.string().min(1).max(200),
   /** Preferred label locale; the render resolves labels once, before the browser sees them. */
   locale: z.string().max(35).optional(),
+  /**
+   * The password gate's access token (RFC-FORM-003 §5.3). The capability transport deliberately exposes no cookie jar
+   * (`CapabilityContext` is org/actor/request/idempotency/address), so the token the unlock route both sets as a
+   * cookie and returns travels here; the server verifies the claim, never the cookie name.
+   */
+  accessToken: z.string().max(4000).optional(),
 });
 
 const submitInput = z.object({
@@ -53,6 +59,8 @@ const submitInput = z.object({
       userAgent: z.string().max(500).optional(),
     })
     .optional(),
+  /** The password gate's access token (§5.3); a gated form refuses the submit without it. */
+  accessToken: z.string().max(4000).optional(),
 });
 
 export function registerFormCapabilities(
@@ -73,7 +81,12 @@ export function registerFormCapabilities(
     handler: async (input, context) => {
       const parsed = renderInput.safeParse(input);
       if (!parsed.success) throw new ValidationError("slug", "a form slug is required");
-      return deps.submissions.render(context.orgId, parsed.data.slug, parsed.data.locale);
+      return deps.submissions.render(
+        context.orgId,
+        parsed.data.slug,
+        parsed.data.locale,
+        parsed.data.accessToken,
+      );
     },
   });
 
@@ -98,6 +111,7 @@ export function registerFormCapabilities(
           formVersion: payload.formVersion,
           answers: payload.answers,
           control: payload.control,
+          ...(payload.accessToken === undefined ? {} : { access: payload.accessToken }),
           meta: {
             ...payload.meta,
             userAgentHash: payload.meta?.userAgent

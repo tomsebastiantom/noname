@@ -12,6 +12,14 @@ export const FORM_STATE = {
   answers: "/form",
   render: "/formRender",
   status: "/formStatus",
+  /**
+   * The password gate's session (RFC-FORM-003 §5.3): the token the unlock route returned and why it is needed.
+   *
+   * It lives in component state (and, in the browser, in a `sessionStorage` entry the form block reads at mount), not
+   * in a cookie readable by script — the origin's cookie is HttpOnly, and this token is the value the capability calls
+   * carry because the capability transport exposes no cookie jar to its handlers.
+   */
+  access: "/formAccess",
 } as const;
 
 export const FORM_CONTROL_KEYS = {
@@ -33,11 +41,25 @@ export interface FormRenderState {
   capture?: RenderCaptureSettingsDto;
   message?: string;
   /**
-   * Why a closed form is closed (RFC-FORM-003 §5.3): the response cap (`closeAfter`) or the operator's manual pause
-   * (`archived`). Both show the configured message; the reason is what the surface labels and what a walk asserts,
-   * so "archived" can never be mistaken for a form that vanished.
+   * Why a closed form is closed (RFC-FORM-003 §5.3): the response cap (`closeAfter`), the operator's manual pause
+   * (`archived`), or the password gate (`password` — the form is live, but its contract is not served until the
+   * visitor proves the password). All three show a page instead of the form; the reason is what the surface labels,
+   * what decides whether to render a password box, and what a walk asserts, so "archived" can never be mistaken for a
+   * form that vanished.
    */
-  closedReason?: "closeAfter" | "archived";
+  closedReason?: "closeAfter" | "archived" | "password";
+}
+
+/** The password gate's session, as the block holds it. */
+export interface FormAccessState {
+  /** The signed token the capability calls carry. Absent until the visitor (or their cookie) unlocks the form. */
+  token?: string;
+  /** ISO instant the token stops working; the surface re-asks rather than sending a dead token. */
+  expiresAt?: string;
+  /** Set when an attempt failed, so the password form can say why without guessing. */
+  error?: string;
+  /** True while an unlock call is in flight: the button disables, so one click is one attempt. */
+  pending?: boolean;
 }
 
 export interface FormSubmitState {

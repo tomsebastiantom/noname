@@ -1,6 +1,10 @@
 import {
   type ConfirmResultDto,
   confirmResultSchema,
+  type FormPasswordUnlockResultDto,
+  formPasswordUnlockResultSchema,
+  formsPath,
+  formsRouteTable,
   type OptoutResultDto,
   optoutResultSchema,
   type PartialResultDto,
@@ -120,12 +124,67 @@ export type RenderedForm = RenderedFormDto;
 export type RenderFormResult = RenderFormResultDto;
 
 /** Loads the published form a block should render. */
-export async function renderPublicForm(slug: string, locale?: string): Promise<RenderFormResult> {
+export async function renderPublicForm(
+  slug: string,
+  locale?: string,
+  /** The password gate's access token (§5.3). A gated form answers the gate page without it. */
+  accessToken?: string,
+): Promise<RenderFormResult> {
   return postCapability<RenderFormResult>(
     "forms.render",
-    { slug, ...(locale ? { locale } : {}) },
+    {
+      slug,
+      ...(locale ? { locale } : {}),
+      ...(accessToken ? { accessToken } : {}),
+    },
     renderFormResultSchema,
   );
+}
+
+/**
+ * The password gate (RFC-FORM-003 §5.3).
+ *
+ * Two calls, one route: with a password it trades the secret for a short-lived signed token (and the server sets the
+ * matching HttpOnly cookie); with nothing it asks the origin to re-declare the cookie's session, so a reload inside
+ * the TTL does not prompt again. The token travels to the capability calls because `CapabilityContext` exposes no
+ * cookie jar — the cookie is the browser's copy, and the domain hands it back rather than re-deriving it.
+ *
+ * Not through `postCapability`: this is a route (it must set a cookie), not a capability. The path comes from the
+ * contract's route table, so the client still spells no `/api/` literal of its own.
+ */
+export async function unlockFormPassword(
+  slug: string,
+  password?: string,
+): Promise<FormPasswordUnlockResultDto> {
+  const res = await fetch(formsPath(formsRouteTable.unlockPassword, { slug }), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    // Same-origin by default, which is what carries the cookie both ways.
+    credentials: "same-origin",
+    body: JSON.stringify(password === undefined ? {} : { password }),
+  });
+  if (!res.ok) {
+    let message = `HTTP ${res.status}`;
+    let code: string | null = null;
+    try {
+      const body = (await res.json()) as {
+        error?: string;
+        code?: string;
+        details?: { message?: string };
+      };
+      message = body.details?.message ?? body.error ?? message;
+      code = body.code ?? null;
+    } catch {
+      // Non-JSON body — keep the status message.
+    }
+    throw new FormSubmissionError(message, code);
+  }
+  const body = (await res.json()) as { data?: unknown };
+  const parsed = formPasswordUnlockResultSchema.safeParse(unwrapData<unknown>(body));
+  if (!parsed.success) {
+    throw new FormSubmissionError("the unlock response did not match its contract", "CONTRACT");
+  }
+  return parsed.data;
 }
 
 export interface SubmitFormInput {
@@ -140,6 +199,8 @@ export interface SubmitFormInput {
     captchaToken?: string;
   };
   slug?: string;
+  /** The password gate's access token (§5.3); a gated form refuses the submit without it. */
+  accessToken?: string;
   /** Attribution: page, locale, referrer, utm. Never answers, never identity. */
   meta?: {
     page?: string;
@@ -198,6 +259,8 @@ export interface SavePartialInput {
   control: { clientKey: string };
   step?: number;
   meta?: { page?: string; locale?: string; sessionId?: string };
+  /** The password gate's access token (§5.3); a gated form accepts no partial without it. */
+  accessToken?: string;
 }
 
 /** Saves the half-finished row (only for a form whose render said capture is on). */

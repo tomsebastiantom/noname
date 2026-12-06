@@ -553,16 +553,25 @@ export const adminActionSchemas = {
     params: z.object({ formId: z.string().uuid(), key: z.string().min(1).max(48) }),
     description: "Delete one export preset from a form",
   },
-  /** The bulk bar (RFC-FORM-003 §6): the same three outcomes the route enforces, bounded like the contract. */
+  /**
+   * The bulk bar's labels and settlement decision (L19, RFC-FORM-003 §6).
+   *
+   * The five actions the route accepts, with `tags` required by the two that apply labels and `force` reserved for a
+   * delete — the same refinement `formSubmissionBulkInputSchema` runs, kept in step here because the catalogue is what
+   * a spec author reads.
+   */
   bulkFormSubmissionsAdmin: {
     params: z.object({
       formId: z.string().uuid(),
-      action: z.enum(["spam", "archive", "delete"]),
+      action: z.enum(["spam", "archive", "delete", "tag", "untag"]),
       ids: z.array(z.string().uuid()).min(1).max(100).optional(),
+      tags: z.array(z.string().min(1).max(40)).min(1).max(10).optional(),
+      force: z.boolean().optional(),
       filter: z
         .object({
           status: z.string().max(40).optional(),
           q: z.string().max(600).optional(),
+          tag: z.string().max(40).optional(),
           from: z.string().optional(),
           to: z.string().optional(),
         })
@@ -581,12 +590,24 @@ export const adminActionSchemas = {
         .object({
           status: z.string().max(40).optional(),
           q: z.string().max(600).optional(),
+          tag: z.string().max(40).optional(),
           from: z.string().optional(),
           to: z.string().optional(),
         })
         .optional(),
     }),
     description: "Save one form's retention window (publish to apply it)",
+  },
+  /**
+   * The password gate (L19, RFC-FORM-003 §5.3). The plaintext crosses once, over an authenticated admin request, and
+   * the server hashes it; `null` removes the gate. Nothing on this path ever returns the stored hash.
+   */
+  saveFormPasswordAdmin: {
+    params: z.object({
+      formId: z.string().uuid(),
+      password: z.string().min(8).max(200).nullable(),
+    }),
+    description: "Set or clear a form's password gate (hashed server-side; null removes it)",
   },
   /**
    * RFC-FORM-004 A3. The `base` draft is carried as `z.unknown()` on purpose, like the logic sections in the

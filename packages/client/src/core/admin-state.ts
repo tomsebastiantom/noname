@@ -48,6 +48,13 @@ export const ADMIN_STATE = {
     retentionError: "/admin/forms/retentionError",
     /** True while the retention save is in flight, so the panel cannot issue two whole-settings writes. */
     retentionLoading: "/admin/forms/retentionLoading",
+    /**
+     * The password gate (RFC-FORM-003 §5.3): whether the last save succeeded, its refusal, and whether one is in
+     * flight (one click, one write — the control is a credential, not a preference).
+     */
+    passwordSaved: "/admin/forms/passwordSaved",
+    passwordError: "/admin/forms/passwordError",
+    passwordLoading: "/admin/forms/passwordLoading",
   },
   schedules: {
     list: "/admin/schedules/list",

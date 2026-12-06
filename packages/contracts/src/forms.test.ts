@@ -1,15 +1,27 @@
 import { describe, expect, it } from "vitest";
 import {
   BULK_SUBMISSION_MAX,
+  FORM_PASSWORD_MAX_LENGTH,
+  FORM_PASSWORD_MIN_LENGTH,
   type FormDefinitionDto,
   formDefinitionSchema,
   formDistributionSchema,
   formFieldSchema,
+  formPasswordUnlockInputSchema,
+  formPasswordUnlockResultSchema,
+  formSettingsPatchInputSchema,
+  formSettingsPatchSchema,
   formSettingsSchema,
   formSubmissionBulkInputSchema,
   formSubmissionBulkResultSchema,
   formSubmissionPageSchema,
+  formSubmissionRowSchema,
+  formsPath,
+  formsRouteTable,
+  normalizeSubmissionTag,
   renderFormResultSchema,
+  SUBMISSION_TAG_MAX_LENGTH,
+  SUBMISSION_TAGS_MAX,
   submitFormResultSchema,
 } from "./forms";
 
@@ -297,5 +309,180 @@ describe("the submissions ops surface (§6)", () => {
     expect(
       formDistributionSchema.safeParse({ ...distribution, embedScript: undefined }).success,
     ).toBe(false);
+  });
+});
+
+describe("the settings patch (§5.3, §6)", () => {
+  it("accepts every setting key as a patch, so a later setting cannot be silently un-settable", () => {
+    const settingsShape = formSettingsSchema.shape as Record<string, unknown>;
+    const patchShape = formSettingsPatchSchema.shape as Record<string, unknown>;
+    for (const key of Object.keys(settingsShape)) {
+      // `passwordProtected` is a read projection, not a setting; everything else must be mergeable.
+      if (key === "passwordProtected") continue;
+      expect(patchShape).toHaveProperty(key);
+    }
+    // …and the gate's write-only key exists only here.
+    expect(patchShape).toHaveProperty("password");
+    expect(settingsShape).not.toHaveProperty("password");
+  });
+
+  it("merges one key at a time and takes a null as a removal (RFC 7396)", () => {
+    const one = formSettingsPatchSchema.parse({ retentionDays: 30 });
+    expect(one).toEqual({ retentionDays: 30 });
+    // A null is how JSON Merge Patch deletes a key: it is a value, not a mistake.
+    expect(formSettingsPatchSchema.parse({ closedMessage: null })).toEqual({ closedMessage: null });
+    // An unknown key is refused rather than stripped: a typo that "saved" nothing is worse than a 400.
+    expect(formSettingsPatchSchema.safeParse({ retentionDay: 30 }).success).toBe(false);
+    // The projection is not writable.
+    expect(formSettingsPatchSchema.safeParse({ passwordProtected: true }).success).toBe(false);
+  });
+
+  it("bounds the password it accepts, and takes null to remove the gate", () => {
+    expect(formSettingsPatchSchema.safeParse({ password: "open sesame" }).success).toBe(true);
+    expect(formSettingsPatchSchema.safeParse({ password: null }).success).toBe(true);
+    expect(
+      formSettingsPatchSchema.safeParse({ password: "x".repeat(FORM_PASSWORD_MIN_LENGTH - 1) })
+        .success,
+    ).toBe(false);
+    expect(
+      formSettingsPatchSchema.safeParse({ password: "x".repeat(FORM_PASSWORD_MAX_LENGTH + 1) })
+        .success,
+    ).toBe(false);
+  });
+
+  it("carries `baseHash` beside the patch, in the same body", () => {
+    const body = formSettingsPatchInputSchema.parse({
+      retentionDays: null,
+      baseHash: "a".repeat(64),
+    });
+    expect(body.baseHash).toBe("a".repeat(64));
+    expect(formSettingsPatchInputSchema.safeParse({ baseHash: "not-a-digest" }).success).toBe(
+      false,
+    );
+  });
+});
+
+describe("submission labels (§6)", () => {
+  it("requires at least one tag on tag/untag, and refuses tags on the lifecycle actions", () => {
+    const id = "11111111-1111-4111-8111-111111111111";
+    expect(formSubmissionBulkInputSchema.safeParse({ action: "tag", ids: [id] }).success).toBe(
+      false,
+    );
+    expect(
+      formSubmissionBulkInputSchema.safeParse({ action: "tag", ids: [id], tags: ["vip"] }).success,
+    ).toBe(true);
+    expect(
+      formSubmissionBulkInputSchema.safeParse({ action: "untag", ids: [id], tags: ["vip"] })
+        .success,
+    ).toBe(true);
+    // A tag on a delete is the shape that deletes rows while the operator believes they are labelling them.
+    expect(
+      formSubmissionBulkInputSchema.safeParse({ action: "delete", ids: [id], tags: ["vip"] })
+        .success,
+    ).toBe(false);
+    expect(
+      formSubmissionBulkInputSchema.safeParse({ action: "spam", ids: [id], tags: ["vip"] }).success,
+    ).toBe(false);
+  });
+
+  it("bounds a tag's length and charset, and how many one call may apply", () => {
+    const id = "11111111-1111-4111-8111-111111111111";
+    const withTags = (tags: string[]) =>
+      formSubmissionBulkInputSchema.safeParse({ action: "tag", ids: [id], tags }).success;
+    expect(withTags(["vip"])).toBe(true);
+    expect(withTags(["q4-2026", "follow-up", "vip.customer"])).toBe(true);
+    // Not a canonical tag: the server normalizes what the operator types, but the wire carries canonical labels.
+    expect(withTags(["VIP"])).toBe(false);
+    expect(withTags(["q4/2026"])).toBe(false);
+    expect(withTags(["-leading-hyphen"])).toBe(false);
+    expect(withTags(["x".repeat(SUBMISSION_TAG_MAX_LENGTH + 1)])).toBe(false);
+    expect(
+      withTags(Array.from({ length: SUBMISSION_TAGS_MAX + 1 }, (_, index) => `t${index}`)),
+    ).toBe(false);
+  });
+
+  it("normalises an operator's tag to one canonical label", () => {
+    expect(normalizeSubmissionTag("  VIP  ")).toBe("vip");
+    expect(normalizeSubmissionTag("#follow up")).toBe("follow-up");
+    expect(normalizeSubmissionTag("q4 2026")).toBe("q4-2026");
+    // Impossible values are null, never a silent mangle into a different label.
+    expect(normalizeSubmissionTag("q4/2026")).toBeNull();
+    expect(normalizeSubmissionTag("   ")).toBeNull();
+    expect(normalizeSubmissionTag("x".repeat(SUBMISSION_TAG_MAX_LENGTH + 1))).toBeNull();
+  });
+
+  it("refuses force on anything but a delete", () => {
+    const id = "11111111-1111-4111-8111-111111111111";
+    expect(
+      formSubmissionBulkInputSchema.safeParse({ action: "delete", ids: [id], force: true }).success,
+    ).toBe(true);
+    expect(
+      formSubmissionBulkInputSchema.safeParse({ action: "archive", ids: [id], force: true })
+        .success,
+    ).toBe(false);
+    expect(
+      formSubmissionBulkInputSchema.safeParse({
+        action: "tag",
+        ids: [id],
+        tags: ["vip"],
+        force: true,
+      }).success,
+    ).toBe(false);
+  });
+
+  it("requires the row's tags on the wire (an untagged row is `[]`)", () => {
+    const row = {
+      id: "s1",
+      formId: "f1",
+      formVersion: 1,
+      status: "submitted",
+      createdAt: "2026-12-06T10:00:00.000Z",
+      data: {},
+      consentVersion: null,
+      clientKey: null,
+      tags: [],
+    };
+    expect(formSubmissionRowSchema.safeParse(row).success).toBe(true);
+    expect(formSubmissionRowSchema.safeParse({ ...row, tags: ["vip"] }).success).toBe(true);
+    expect(formSubmissionRowSchema.safeParse({ ...row, tags: undefined }).success).toBe(false);
+    expect(formSubmissionRowSchema.safeParse({ ...row, tags: ["VIP"] }).success).toBe(false);
+  });
+});
+
+describe("the password gate's wire shapes (§5.3)", () => {
+  it("answers a gate page as a closed result with its own reason", () => {
+    const gated = { closed: true, message: "This form is password-protected.", reason: "password" };
+    expect(renderFormResultSchema.safeParse(gated).success).toBe(true);
+    // The reason is what tells the client to render a password form rather than a sentence.
+    expect(renderFormResultSchema.safeParse({ ...gated, reason: "locked" }).success).toBe(false);
+  });
+
+  it("takes an optional password and answers the token that opens the form", () => {
+    expect(formPasswordUnlockInputSchema.safeParse({}).success).toBe(true);
+    expect(formPasswordUnlockInputSchema.safeParse({ password: "open sesame" }).success).toBe(true);
+    expect(
+      formPasswordUnlockInputSchema.safeParse({
+        password: "x".repeat(FORM_PASSWORD_MAX_LENGTH + 1),
+      }).success,
+    ).toBe(false);
+    expect(
+      formPasswordUnlockResultSchema.safeParse({
+        unlocked: true,
+        accessToken: "payload.signature",
+        expiresAt: "2026-12-06T10:30:00.000Z",
+      }).success,
+    ).toBe(true);
+    // The result is never a bare `true`: the client needs the token to call the capability.
+    expect(formPasswordUnlockResultSchema.safeParse({ unlocked: true }).success).toBe(false);
+  });
+
+  it("declares the two new routes in the table, so the client spells no path of its own", () => {
+    expect(formsRouteTable.patchSettings).toMatchObject({ method: "PATCH" });
+    expect(formsRouteTable.patchSettings.path).toBe("/api/forms/:formId/settings");
+    expect(formsRouteTable.unlockPassword).toMatchObject({ method: "POST" });
+    expect(formsRouteTable.unlockPassword.path).toBe("/api/forms/public/:slug/password");
+    expect(formsPath(formsRouteTable.unlockPassword, { slug: "spring intake" })).toBe(
+      "/api/forms/public/spring%20intake/password",
+    );
   });
 });

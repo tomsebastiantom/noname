@@ -1,4 +1,8 @@
-import { BULK_SUBMISSION_MAX } from "@noname/contracts";
+import {
+  BULK_SUBMISSION_MAX,
+  normalizeSubmissionTag,
+  SUBMISSION_TAGS_MAX,
+} from "@noname/contracts";
 import {
   CONTACT_EXPORT_STATUSES,
   CONTACT_FIELD_TYPES,
@@ -29,14 +33,17 @@ import {
 import { noteSwallowed } from "../../platform/swallowed";
 import { csvDocument, csvValue } from "../../platform/utils/csv";
 import { FormLogicError } from "./errors";
+import { formAccessSatisfied, verifyFormPassword } from "./password";
 import { type FormPaymentsService, paymentAnswer } from "./payments";
 import type {
+  BulkRefusalOptions,
   FormRateCounter,
   FormSubmissionAuditSink,
   FormSubmissionsRepository,
   FormsService,
   PublishedForm,
   SubmissionBulkAction,
+  SubmissionBulkInput,
   SubmissionBulkOutcome,
   SubmissionCounts,
   SubmissionDTO,
@@ -46,6 +53,7 @@ import type {
   SubmissionStatus,
 } from "./ports";
 import { SEARCH_TERM_MAX, SEARCH_TERMS_MAX, searchTerms } from "./search";
+import { redactDefinition } from "./service";
 import {
   DUPLICATE_SCAN_LIMIT,
   DUPLICATE_WINDOW_MS,
@@ -54,7 +62,8 @@ import {
   isDuplicateAddress,
   MIN_FILL_MS,
 } from "./spam";
-import { verifyCaptureToken } from "./tokens";
+import { requireTags, tagsOverflow } from "./tags";
+import { signFormAccessToken, verifyCaptureToken } from "./tokens";
 import type { FormUploadsService } from "./uploads";
 
 /**
@@ -78,6 +87,14 @@ export interface FormRateLimits {
   /** Partial saves per browser session per window — a save-per-keystroke client must not become a write amplifier. */
   partialPerWindow: number;
   partialWindowMs: number;
+  /**
+   * Password attempts per form per address per window (RFC-FORM-003 §5.3).
+   *
+   * A scrypt digest makes an *offline* attack expensive; it does nothing about an online guess against a public
+   * route. Ten attempts per five minutes is generous for a human who mistyped and useless for a dictionary.
+   */
+  passwordPerWindow: number;
+  passwordWindowMs: number;
 }
 
 export const DEFAULT_FORM_RATE_LIMITS: FormRateLimits = {
@@ -87,6 +104,8 @@ export const DEFAULT_FORM_RATE_LIMITS: FormRateLimits = {
   addressWindowMs: 60_000,
   partialPerWindow: 40,
   partialWindowMs: 60_000,
+  passwordPerWindow: 10,
+  passwordWindowMs: 5 * 60_000,
 };
 
 /** A partial is a handful of answers: 64 KB is generous for text and cannot become a document store. */
@@ -105,6 +124,14 @@ export const DEFAULT_RETENTION_DAYS = 365;
  */
 export const DEFAULT_CLOSED_MESSAGE = "This form is no longer accepting responses.";
 export const DEFAULT_ARCHIVED_MESSAGE = "This form has been closed.";
+/**
+ * What a gated form's page says before the password is given (RFC-FORM-003 §5.3).
+ *
+ * Deliberately says nothing about the form: a gated link may be forwarded, and the point of the gate is that a
+ * stranger holding it learns only that a password is required.
+ */
+export const DEFAULT_PASSWORD_MESSAGE =
+  "This form is password-protected. Enter the password to continue.";
 
 /** The export cap (RFC-REPORTS-001 §6): above it the export fails rather than dropping a tail. */
 export const EXPORT_ROW_CAP = 10_000;
@@ -131,12 +158,19 @@ export type RenderFormResult =
       closed: true;
       message: string | null;
       /**
-       * §5.3's two kinds of closed: the cap/date rule (`closeAfter`) and the operator's manual pause (`archived`).
-       * The page is the same shape; naming the reason is what stops "archived" from being answered as a 404 and
-       * lets the surface (and the live walk) tell them apart.
+       * §5.3's three answers that are not "here is the form": the cap/date rule (`closeAfter`), the operator's manual
+       * pause (`archived`) and the password gate (`password`). The page is the same shape and the visitor sees the
+       * operator's message either way; naming the reason is what stops "archived" from being answered as a 404, lets
+       * the surface render a password form instead of a sentence, and lets the walk tell them apart.
        */
-      reason: "closeAfter" | "archived";
+      reason: "closeAfter" | "archived" | "password";
     };
+
+/** One successful unlock: the token the capability calls carry, and when it stops working. */
+export interface FormAccessGrant {
+  accessToken: string;
+  expiresAt: string;
+}
 
 export interface SubmitFormPayload {
   formId: string;
@@ -144,6 +178,8 @@ export interface SubmitFormPayload {
   answers: Record<string, unknown>;
   control: { honeypot: string; elapsedMs: number; clientKey: string; captchaToken?: string };
   meta?: Record<string, unknown>;
+  /** The password gate's access token (§5.3). Absent for an ungated form, refused when the form is gated. */
+  access?: string;
 }
 
 export interface SubmitPaymentResult {
@@ -236,6 +272,8 @@ export interface SavePartialInput {
   /** The step the visitor is on, for the resume link and the drop-off report. */
   step?: number;
   meta?: Record<string, unknown>;
+  /** The password gate's access token (§5.3): a gated form accepts no half-finished write without it either. */
+  access?: string;
 }
 
 export interface PartialResult {
@@ -256,7 +294,28 @@ export interface ResumeResult {
 }
 
 export interface FormSubmissionsService {
-  render(orgId: string, slug: string, locale?: string): Promise<RenderFormResult>;
+  /**
+   * The public render. `accessToken` is the password gate's proof (§5.3): a gated form without one answers the gate
+   * page and **never** the definition, its fields or its settings.
+   */
+  render(
+    orgId: string,
+    slug: string,
+    locale?: string,
+    accessToken?: string,
+  ): Promise<RenderFormResult>;
+  /** Exchanges the password for a short-lived signed access token. Throttled per form per address. */
+  unlockWithPassword(
+    orgId: string,
+    slug: string,
+    password: string,
+    context?: { ipHash?: string },
+  ): Promise<FormAccessGrant>;
+  /**
+   * Re-declares an existing access token (the browser's cookie) so a reload inside the TTL does not re-prompt.
+   * Returns null when the token is not valid for this form — the caller then asks for the password.
+   */
+  resumeAccess(orgId: string, slug: string, token: string): Promise<FormAccessGrant | null>;
   submit(
     orgId: string,
     payload: SubmitFormPayload,
@@ -275,17 +334,25 @@ export interface FormSubmissionsService {
    * The permanent delete (RFC-FORM-003 §6): the row **and** the objects its answers reference, gone now. Distinct from
    * `archive`, which is the tombstone that keeps its bytes until the retention window closes — "delete" means delete,
    * and that is what the single-row `DELETE` and the bulk `delete` action both run.
+   *
+   * A paid or awaiting-payment row is **settled money** and is refused unless `force` (the single-row `?force=true`,
+   * the bulk `force: true`): removing it is a settlement decision, and the forced call records the amount and the
+   * currency in the audit trail.
    */
-  remove(orgId: string, submissionId: string): Promise<SubmissionDTO | null>;
+  remove(
+    orgId: string,
+    submissionId: string,
+    options?: { force?: boolean },
+  ): Promise<SubmissionDTO | null>;
   /**
-   * Bulk spam/archive/delete over an explicit selection (RFC-FORM-003 §6). One route, **per-id authorization**
-   * (each row must belong to this org *and* the form in the path), a bounded batch, and one audit row per changed
-   * submission. Returns per-id outcomes so a partial batch is never silent.
+   * Bulk spam/archive/delete/tag/untag over an explicit selection (RFC-FORM-003 §6). One route, **per-id
+   * authorization** (each row must belong to this org *and* the form in the path), a bounded batch, and one audit row
+   * per changed submission. Returns per-id outcomes so a partial batch is never silent.
    */
   bulk(
     orgId: string,
     formId: string,
-    input: { action: SubmissionBulkAction; ids: string[] },
+    input: SubmissionBulkInput,
     actor: { actorType: "user" | "service"; actorId?: string },
   ): Promise<SubmissionBulkOutcome>;
   /** Per-status counts for one form, for the admin's filter badges. */
@@ -390,6 +457,53 @@ export function createFormSubmissionsService(deps: {
           }
         : {}),
     };
+  }
+
+  /**
+   * Does this request pass the form's password gate (RFC-FORM-003 §5.3)?
+   *
+   * `true` when the form is ungated, or when the token is a valid claim for **this org and this form**. A stored
+   * secret that cannot be verified answers "no": presence of the setting is the gate, and verification is the only
+   * thing that opens it — so a corrupted row locks the form rather than publishing it.
+   */
+  function accessAllowed(
+    definition: FormDefinition,
+    token: string | undefined,
+    orgId: string,
+    formId: string,
+  ): boolean {
+    return formAccessSatisfied(definition.settings?.password, token, { orgId, formId, now: now() });
+  }
+
+  /**
+   * The gate's page: the closed shape with `reason: "password"`, so the client renders a password form where the
+   * definition would have been. It carries no title, no field and no setting — a stranger holding a forwarded link
+   * learns only that a password is required.
+   */
+  function passwordPage(): Extract<RenderFormResult, { closed: true }> {
+    return { closed: true, reason: "password", message: DEFAULT_PASSWORD_MESSAGE };
+  }
+
+  /**
+   * Resolve the form a password attempt names, with the revision a visitor would actually be served: the frozen
+   * snapshot's settings decide the gate, exactly as they decide the closed page. The live row is the fallback for a
+   * form that has no published revision yet (the gate would then be unreachable anyway — a draft is 409).
+   */
+  async function gatedForm(
+    orgId: string,
+    slug: string,
+  ): Promise<{ formId: string; secret: NonNullable<FormDefinition["settings"]>["password"] }> {
+    const row = await forms.getBySlugOrId(orgId, slug);
+    if (!row) throw new NotFoundError("Form", slug);
+    const snapshot =
+      row.revision >= 1 ? await forms.resolveVersion(orgId, row.id, row.revision) : null;
+    const definition = snapshot?.definition ?? row.definition;
+    const secret = definition.settings?.password;
+    if (!secret) {
+      // Not "forbidden": the form is open, and telling the caller beats a client that shows a password box forever.
+      throw new ValidationError("password", "this form is not password-protected");
+    }
+    return { formId: row.id, secret };
   }
 
   /**
@@ -520,7 +634,7 @@ export function createFormSubmissionsService(deps: {
   }
 
   return {
-    async render(orgId, slug, locale) {
+    async render(orgId, slug, locale, accessToken) {
       const entry = await resolveEntry(orgId, slug);
       if (entry.kind === "closed") return entry.page;
       const { published } = entry;
@@ -530,6 +644,13 @@ export function createFormSubmissionsService(deps: {
         definition: published.definition,
       });
       if (closed !== null) return closed;
+
+      // §5.3's password gate, after the close conditions and before the definition leaves the server: a closed form
+      // reveals nothing, so asking for a password to read "the workshop is full" would be theatre — while a gate that
+      // shipped `fields` in the payload would not be a gate at all.
+      if (!accessAllowed(published.definition, accessToken, orgId, published.form.id)) {
+        return passwordPage();
+      }
 
       // `published.definition` is the frozen contract of the published revision — the same revision `version` stamps
       // and the same one `submit` validates against, so a draft edit cannot be shown to a respondent and then
@@ -572,7 +693,9 @@ export function createFormSubmissionsService(deps: {
         form: {
           formId: published.form.id,
           version: published.form.revision,
-          definition,
+          // The gate's hash must not ride along with the fields it protects: the projection is applied at the same
+          // boundary as the admin DTO (one rule, `redactDefinition`), so no surface can ship the credential.
+          definition: redactDefinition(definition),
           presentation: definition.presentation ?? null,
         },
         capture: {
@@ -625,6 +748,15 @@ export function createFormSubmissionsService(deps: {
       const closed = await closedPage(orgId, { id: payload.formId, definition });
       if (closed !== null) {
         throw new ValidationError("submit", closed.message ?? DEFAULT_CLOSED_MESSAGE);
+      }
+
+      // §5.3's password gate, before any write. A gated form is not "missing" — 403 with its own code, so the client
+      // shows the password box rather than "this form does not exist", and a stale tab that skipped the gate is
+      // refused instead of writing a row.
+      if (!accessAllowed(definition, payload.access, orgId, payload.formId)) {
+        throw new DomainError(DEFAULT_PASSWORD_MESSAGE, "FORM_PASSWORD_REQUIRED", 403, {
+          formId: payload.formId,
+        });
       }
 
       // Transport control keys (`__hp`, `__clientKey`, …) are not answers: they ride along in the browser's form state
@@ -938,6 +1070,13 @@ export function createFormSubmissionsService(deps: {
       if (closed !== null) {
         throw new ValidationError("partial", closed.message ?? DEFAULT_CLOSED_MESSAGE);
       }
+      // The gate covers the partial write too: an unlocked browser is the only one that may store half-finished
+      // answers, because a partial *is* the respondent's data (§5.3, §5.2 rule 1).
+      if (!accessAllowed(definition, input.access, orgId, input.formId)) {
+        throw new DomainError(DEFAULT_PASSWORD_MESSAGE, "FORM_PASSWORD_REQUIRED", 403, {
+          formId: input.formId,
+        });
+      }
 
       // A partial is a write on a public path, so it gets the same two guards as a submit: a bucket per browser
       // session (a save-per-keystroke client must not become a write amplifier) and a byte ceiling (a partial is a
@@ -1030,16 +1169,70 @@ export function createFormSubmissionsService(deps: {
         clientKey: row.clientKey,
         data: row.data,
         lastStep,
-        definition: definition?.definition ?? null,
+        // The resume link is itself the credential (§5.2 rule 6: it is emailed to the visitor, single-purpose and
+        // signed), so it reopens the form without the gate's token — but it is still a *read*, so the password hash is
+        // projected out here exactly as it is for the admin and the public render.
+        definition: definition ? redactDefinition(definition.definition) : null,
       };
+    },
+
+    async unlockWithPassword(orgId, slug, password, context = {}) {
+      const { formId, secret } = await gatedForm(orgId, slug);
+      // Online guessing is the attack a scrypt digest does not stop: bound attempts per form per address, in the same
+      // fixed-window counter the submit path uses. A refusal is a 429 with its own code, never a silent 403 loop.
+      const allowed = await allow(
+        `forms:pw:${orgId}:${formId}:${context.ipHash ?? "anon"}`,
+        limits.passwordPerWindow,
+        limits.passwordWindowMs,
+      );
+      if (!allowed) {
+        throw new DomainError(
+          "too many password attempts — try again in a few minutes",
+          "FORM_PASSWORD_THROTTLED",
+          429,
+        );
+      }
+      if (!verifyFormPassword(secret, password)) {
+        // One sentence, identical for a wrong password and an unverifiable row: the caller learns "not this", and the
+        // submitted value is not echoed anywhere (no log line, no error detail, no audit metadata).
+        throw new DomainError("that password is not correct", "FORM_PASSWORD_INVALID", 403, {
+          formId,
+        });
+      }
+      const minted = signFormAccessToken({ orgId, formId }, { now: now() });
+      return { accessToken: minted.token, expiresAt: minted.expiresAt.toISOString() };
+    },
+
+    async resumeAccess(orgId, slug, token) {
+      const row = await forms.getBySlugOrId(orgId, slug);
+      if (!row) throw new NotFoundError("Form", slug);
+      const snapshot =
+        row.revision >= 1 ? await forms.resolveVersion(orgId, row.id, row.revision) : null;
+      const definition = snapshot?.definition ?? row.definition;
+      if (!definition.settings?.password) return null;
+      if (
+        !formAccessSatisfied(definition.settings.password, token, {
+          orgId,
+          formId: row.id,
+          now: now(),
+        })
+      ) {
+        return null;
+      }
+      // Re-mint rather than echo: the browser's copy keeps the full window, and a token near its expiry cannot be
+      // stretched by replaying it.
+      const minted = signFormAccessToken({ orgId, formId: row.id }, { now: now() });
+      return { accessToken: minted.token, expiresAt: minted.expiresAt.toISOString() };
     },
 
     async list(orgId, filters) {
       const limit = Math.min(filters.limit ?? 50, 200);
-      // Search and the date window are part of the query, not a post-filter of the page: filtering after the read
-      // returns a page that is short for a reason nobody can see, and a "no results" that is false.
+      // Search, the date window and the label are part of the query, not a post-filter of the page: filtering after
+      // the read returns a page that is short for a reason nobody can see, and a "no results" that is false.
+      const tag = filters.tag === undefined ? undefined : requireListTag(filters.tag);
       const rows = await submissions.list(orgId, {
         ...filters,
+        ...(tag === undefined ? {} : { tag }),
         ...(filters.q === undefined ? {} : { q: normalizeSearch(filters.q) }),
         limit: limit + 1,
       });
@@ -1107,6 +1300,11 @@ export function createFormSubmissionsService(deps: {
           `a bulk operation may act on at most ${BULK_SUBMISSION_MAX} submissions — narrow the selection`,
         );
       }
+      // The labels a tag operation applies, canonicalised once for the whole batch: the same value reaches the SQL and
+      // the audit row, and an impossible tag is refused before the first write rather than mid-batch.
+      const tagging = input.action === "tag" || input.action === "untag";
+      const tags = tagging ? requireTags(input.tags ?? []) : [];
+      const refusalOptions: BulkRefusalOptions = { force: input.force === true };
       // A duplicate id in the selection is one row and one audit row, not two: the batch is a set.
       const ids = [...new Set(input.ids)];
       const changed: string[] = [];
@@ -1129,7 +1327,7 @@ export function createFormSubmissionsService(deps: {
           continue;
         }
 
-        const refusal = bulkRefusal(input.action, row);
+        const refusal = bulkRefusal(input.action, row, refusalOptions);
         if (refusal !== null) {
           skipped.push({ id, reason: refusal });
           continue;
@@ -1154,6 +1352,26 @@ export function createFormSubmissionsService(deps: {
           } else if (input.action === "archive") {
             const archived = await submissions.softDelete(orgId, id);
             if (!archived) {
+              skipped.push({ id, reason: "changed since the page was loaded" });
+              continue;
+            }
+          } else if (tagging) {
+            // The per-row bound is checked before the write: a row already carrying ten labels must refuse the
+            // eleventh with a reason, not silently store eleven (the array is rendered next to every submission).
+            if (input.action === "tag" && tagsOverflow(row.tags, tags)) {
+              skipped.push({
+                id,
+                reason: `a submission may carry at most ${SUBMISSION_TAGS_MAX} tags`,
+              });
+              continue;
+            }
+            const relabelled = await submissions.tag(
+              orgId,
+              id,
+              tags,
+              input.action === "tag" ? "add" : "remove",
+            );
+            if (!relabelled) {
               skipped.push({ id, reason: "changed since the page was loaded" });
               continue;
             }
@@ -1188,7 +1406,22 @@ export function createFormSubmissionsService(deps: {
               metadata: {
                 formId,
                 from: previousStatus,
-                ...(input.action === "delete" ? { permanent: true } : {}),
+                ...(tagging ? { tags } : {}),
+                // A delete's trail has to be usable months later: what it was, whether money was attached, and
+                // whether the operator forced the settlement guard. The amount and the currency travel with the row
+                // because the row is about to be gone — this is the only record that it was paid, and how much.
+                ...(input.action === "delete"
+                  ? {
+                      permanent: true,
+                      force: refusalOptions.force,
+                      ...(row.payment === null
+                        ? {}
+                        : {
+                            amountMinor: row.payment.amountMinor,
+                            currency: row.payment.currency,
+                          }),
+                    }
+                  : {}),
               },
             });
             audited += 1;
@@ -1201,9 +1434,22 @@ export function createFormSubmissionsService(deps: {
       return { action: input.action, requested: ids.length, changed, skipped, audited };
     },
 
-    async remove(orgId, submissionId) {
+    async remove(orgId, submissionId, options = {}) {
       const row = await submissions.findById(orgId, submissionId);
       if (!row) return null;
+      // The same money rule as the bulk action, on the single-row route: one word, one operation, one guard. A forced
+      // delete is allowed — and named in the refusal so the caller knows the escape hatch exists.
+      const refusal = bulkRefusal("delete", row, { force: options.force === true });
+      if (refusal !== null) {
+        throw new DomainError(refusal, "FORM_SETTLEMENT_REQUIRED", 409, {
+          submissionId,
+          status: row.status,
+          ...(row.payment === null
+            ? {}
+            : { amountMinor: row.payment.amountMinor, currency: row.payment.currency }),
+          forceable: true,
+        });
+      }
       return (await removeSubmission(orgId, row)) ? row : null;
     },
 
@@ -1426,13 +1672,20 @@ function resolveExportWindow(
  * - `spam`: a paid (or awaiting-payment) submission is **money**, not junk — relabelling it spam would remove a
  *   settled row from the revenue view and from the "responses" export. A deleted row is already gone from the list.
  * - `archive`: a deleted row is already archived (idempotent, not an error worth an audit row).
- * - `delete`: the same money rule — a paid row carries a settlement reference a refund or an audit may need, so it is
- *   archived rather than erased from a checkbox. Removing the payment record is the settlement path's decision.
- *   A tombstone *is* deletable: that is how an operator removes a row they archived earlier.
+ * - `delete`: the same money rule, **unless the operator forced it**. A paid row carries a settlement reference a
+ *   refund or an audit may need, so removing it is a settlement decision: `force: true` states it, and the audit
+ *   metadata then records the amount, the currency and the flag (the shape the commerce owner asked for). A tombstone
+ *   *is* deletable: that is how an operator removes a row they archived earlier.
+ * - `tag`/`untag`: labels, so money is irrelevant — a paid row can carry "follow-up". A tombstone is hidden from the
+ *   list, so labelling it would be a write nobody can see; it is refused with the same "already archived" wording.
  */
-function bulkRefusal(action: SubmissionBulkAction, row: SubmissionDTO): string | null {
+function bulkRefusal(
+  action: SubmissionBulkAction,
+  row: SubmissionDTO,
+  options: BulkRefusalOptions,
+): string | null {
   if (action === "delete") {
-    if (row.status === "paid" || row.status === "awaiting_payment") {
+    if (!options.force && (row.status === "paid" || row.status === "awaiting_payment")) {
       return "a paid submission is money — archive it instead";
     }
     return null;
@@ -1445,6 +1698,23 @@ function bulkRefusal(action: SubmissionBulkAction, row: SubmissionDTO): string |
   }
   if (action === "spam" && row.status === "spam") return "already marked spam";
   return null;
+}
+
+/**
+ * Canonicalise the list's `?tag=` filter, or refuse it by name.
+ *
+ * A filter the query cannot express ("q4/2026") must be a 400 rather than an empty page: "no rows" is an answer an
+ * operator acts on, and answering it for a malformed label is a lie about the data.
+ */
+function requireListTag(value: string): string {
+  const normalized = normalizeSubmissionTag(value);
+  if (normalized === null) {
+    throw new ValidationError(
+      "tag",
+      "a tag filter is lowercase letters, digits and . _ - (whitespace becomes -), at most 40 characters",
+    );
+  }
+  return normalized;
 }
 
 /**

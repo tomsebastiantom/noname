@@ -196,6 +196,12 @@ export const CONTRACTED_DOMAINS = [
   // the composition root at integration; listing it now means a later route in this directory cannot
   // regress unnoticed, whether or not the mount has landed.
   "packages/server/src/domains/ai-generation/http",
+  // Forms (L19, 2026-12-06): every JSON responder validates — the form list/row/list rows/write/archive/publish
+  // (formAdminRow(s)Schema), the submissions page, row, bulk outcome, CSV presets, distribution, the settings PATCH
+  // and the public password unlock. The two non-JSON answers (the CSV download and the QR SVG) have no `ok`/`created`
+  // responder, so they are outside this census by construction; the payment-settlement subscriber is registered in
+  // the domain, not as an HTTP route.
+  "packages/server/src/domains/forms/http",
 ] as const;
 
 /** A JSON responder that bypasses the envelope helpers: `c.json({...})` where the argument is not an error body. */

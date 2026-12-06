@@ -209,6 +209,77 @@ export interface FormCaptchaSettings {
   siteKey?: string;
 }
 
+/**
+ * The password gate's stored secret (RFC-FORM-003 §5.3 "the password is a tenant secret, not in the layout").
+ *
+ * **A hash, never a password.** A form document is read by every admin screen, round-tripped by the editor and frozen
+ * into a published snapshot; plaintext in any of those is a credential leak with a long tail. The write path hashes
+ * the operator's input with scrypt (`node:crypto`) and this is what it stores: the algorithm, its parameters, a random
+ * salt and the derived key, all base64. Nothing here can be reversed, and the parameters travel with the digest so a
+ * deployment that raises the cost can still verify an older row.
+ *
+ * Deliberately not a `LocalizedText` or a display setting: it is a credential, so it is write-only on the wire
+ * (`formSettingsPatchSchema.password`) and reads expose `passwordProtected: true` instead.
+ */
+export interface FormPasswordSecret {
+  /** Only `scrypt` today. A new algorithm is a new string, and the verifier picks by this field. */
+  algorithm: "scrypt";
+  /** Base64 random salt, per form. Two forms with the same password must not share a digest. */
+  salt: string;
+  /** Base64 derived key (`keylen` bytes). */
+  hash: string;
+  /** scrypt cost: CPU/memory factor. A power of two. */
+  n: number;
+  /** scrypt block size. */
+  r: number;
+  /** scrypt parallelisation. */
+  p: number;
+  /** Derived-key length in bytes. */
+  keylen: number;
+}
+
+/** The scrypt parameters a stored secret must declare; the server's hasher writes these exact values. */
+export const PASSWORD_SECRET_BOUNDS = {
+  minN: 1024,
+  maxN: 1_048_576,
+  minR: 1,
+  maxR: 32,
+  minP: 1,
+  maxP: 16,
+  minKeylen: 16,
+  maxKeylen: 64,
+} as const;
+
+/** Base64 (standard, padded) without importing `Buffer`: this module runs in the browser bundle too. */
+const BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
+
+/**
+ * Is this value the **hashed** secret the API writes?
+ *
+ * Exported through `validateFormDefinition` rather than as a separate helper so the storage gate and the authoring
+ * gate are one rule: a draft that carries `settings.password: "hunter2"` is refused where it is saved, not at the
+ * first visitor. A plaintext string is refused by name, which is the whole point of the type.
+ */
+export function isFormPasswordSecret(value: unknown): value is FormPasswordSecret {
+  if (!isRecord(value)) return false;
+  if (value.algorithm !== "scrypt") return false;
+  if (typeof value.salt !== "string" || !BASE64_RE.test(value.salt)) return false;
+  if (typeof value.hash !== "string" || !BASE64_RE.test(value.hash)) return false;
+  const { minN, maxN, minR, maxR, minP, maxP, minKeylen, maxKeylen } = PASSWORD_SECRET_BOUNDS;
+  const integer = (candidate: unknown, min: number, max: number): boolean =>
+    typeof candidate === "number" &&
+    Number.isInteger(candidate) &&
+    candidate >= min &&
+    candidate <= max;
+  const n = value.n;
+  if (typeof n !== "number" || !integer(n, minN, maxN)) return false;
+  // A power of two: scrypt's N is a table size, and a non-power-of-two is refused by the runtime rather than honoured.
+  if ((n & (n - 1)) !== 0) return false;
+  if (!integer(value.r, minR, maxR)) return false;
+  if (!integer(value.p, minP, maxP)) return false;
+  return integer(value.keylen, minKeylen, maxKeylen);
+}
+
 export interface FormSettings extends FormLogicSettings {
   /** Addresses that get the "you have a lead" notification. */
   notifyEmails?: string[];
@@ -249,6 +320,23 @@ export interface FormSettings extends FormLogicSettings {
   doubleOptIn?: boolean;
   /** Resume-link lifetime for partials, days. Default 7. */
   resumeTtlDays?: number;
+  /**
+   * Whether the form carries a password gate (RFC-FORM-003 §5.3). **A read projection, never stored**: the stored
+   * credential is `password` (a hash), the API redacts it on every read, and this flag is what the admin and the
+   * client see instead. A write path that accepts a whole definition strips it and re-attaches the stored hash, so a
+   * draft save can neither set nor clear the gate.
+   */
+  passwordProtected?: boolean;
+  /**
+   * The password gate (RFC-FORM-003 §5.3): when present, the public page asks for the password before it renders the
+   * form, and `render`/`submit`/`partial` refuse without a short-lived signed access token. **A hash** (see
+   * `FormPasswordSecret`), never the password itself, and it is frozen with the published revision like every other
+   * setting — so changing it is a publish, not a live edit.
+   *
+   * The admin never reads it back: the wire exposes `passwordProtected: true`, and the only write is
+   * `PATCH /api/forms/:id/settings` with a plaintext that the server hashes before storage.
+   */
+  password?: FormPasswordSecret;
 }
 
 // ---------------------------------------------------------------------------
@@ -814,6 +902,21 @@ export function validateFormDefinition(input: unknown): FormValidation {
           "settings.retentionDays",
           "invalid_retention",
           `retentionDays must be a whole number of days between 1 and ${MAX_RETENTION_DAYS}`,
+        ),
+      );
+    }
+  }
+
+  // The password gate stores a **hash**, never a password: the form document is read by every admin screen, round
+  // tripped by the editor and frozen into a published snapshot. A plaintext password reaching this point is a
+  // credential in a document, so it is refused where it is authored (RFC-FORM-003 §5.3).
+  if (isRecord(input.settings) && input.settings.password !== undefined) {
+    if (!isFormPasswordSecret(input.settings.password)) {
+      errors.push(
+        err(
+          "settings.password",
+          "invalid_password_secret",
+          "settings.password must be the scrypt hash this API writes (algorithm, salt, hash, n, r, p, keylen) — a plaintext password is never stored",
         ),
       );
     }

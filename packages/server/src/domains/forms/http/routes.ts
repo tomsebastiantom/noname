@@ -1,12 +1,18 @@
 import { PERMISSIONS } from "@noname/auth";
 import {
+  formAdminRowSchema,
+  formAdminRowsSchema,
   formDistributionSchema,
   formExportPresetListSchema,
   formExportPresetSchema,
   formExportStatusSchema,
+  formPasswordUnlockInputSchema,
+  formPasswordUnlockResultSchema,
+  formSettingsPatchInputSchema,
   formSubmissionBulkInputSchema,
   formSubmissionBulkResultSchema,
   formSubmissionPageSchema,
+  formSubmissionRowSchema,
   formSubmissionStatusSchema,
 } from "@noname/contracts";
 import {
@@ -23,21 +29,28 @@ import {
 import { Hono } from "hono";
 import { z } from "zod";
 import { ValidationError } from "../../../kernel/errors/domain-error";
-import { created, notFound, ok } from "../../../kernel/http/respond";
+import { created, error, notFound, ok } from "../../../kernel/http/respond";
 import { publicOrigin } from "../../../platform/http/request-origin";
 import { getOrgId } from "../../../platform/org";
 import { parseBody, parseQuery } from "../../../platform/parse-body";
 import { requireHumanPermission } from "../../auth/http/middleware";
+import { hashClientAddress } from "../client-address";
 import { formDistribution } from "../distribution";
+import { formAccessCookie, formAccessCookieName, readCookie } from "../password";
 import type {
   CreateFormInput,
+  FormDTO,
   FormsService,
   SubmissionDTO,
   SubmissionStatus,
   UpdateFormInput,
 } from "../ports";
 import { qrSvg } from "../qr";
-import type { FormSubmissionsService, SubmissionPage } from "../submissions.service";
+import {
+  DEFAULT_PASSWORD_MESSAGE,
+  type FormSubmissionsService,
+  type SubmissionPage,
+} from "../submissions.service";
 import { embedScriptSnippet, iframeSnippet, popupSnippet } from "./snippets";
 
 const formFieldSchema = z.object({
@@ -177,6 +190,8 @@ const submissionQuerySchema = z.object({
   /** The operator's date window. `after` is inclusive, `before` exclusive (and the keyset cursor for page two). */
   after: z.string().datetime().optional(),
   before: z.string().datetime().optional(),
+  /** One label (RFC-FORM-003 §6). Canonicalised by the service, refused by name when it cannot be a tag. */
+  tag: z.string().max(40).optional(),
   limit: z.coerce.number().int().min(1).max(200).optional(),
 });
 
@@ -297,8 +312,33 @@ function submissionRowWire(row: SubmissionDTO): Record<string, unknown> {
     consentVersion: row.consentVersion,
     clientKey: row.clientKey,
     logic: row.logic,
+    // Always present, never null: an untagged row is `[]`, so a client can map over it without a guard.
+    tags: row.tags,
     payment,
   };
+}
+
+/**
+ * A form DTO projected onto the wire shape (CON-01).
+ *
+ * Same rule, and the same bug behind it, as `submissionRowWire`: the domain row carries a `Date` (`updatedAt`) and the
+ * contract carries an ISO string, so parsing the DTO directly would 500 every form response. The projection is
+ * explicit and the response is parsed, which is what makes "every route in this file validates its payload" true
+ * rather than aspirational.
+ */
+function formRowWire(row: FormDTO): Record<string, unknown> {
+  return {
+    id: row.id,
+    slug: row.slug,
+    status: row.status,
+    revision: row.revision,
+    definition: row.definition,
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+function formRowsWire(rows: FormDTO[]): Record<string, unknown>[] {
+  return rows.map(formRowWire);
 }
 
 /** The page as the wire carries it: the same rows through `submissionRowWire`, the summary fields already wire-shaped. */
@@ -315,12 +355,52 @@ function submissionPageWire(page: SubmissionPage): Record<string, unknown> {
 export function createFormsRoutes(forms: FormsService, submissions: FormSubmissionsService): Hono {
   const routes = new Hono();
 
+  // --- The public password gate (RFC-FORM-003 §5.3) -------------------------------------------------
+  //
+  // Registered first and under a **static** first segment (`public`), so no admin pattern can shadow it and this
+  // pattern can never be read as a form id. It is the one public route in this file: a visitor has no account, the
+  // password is the credential, and the route's job is to trade it for a short-lived signed token while setting the
+  // cookie that lets a reload resume the session.
+  //
+  // Handoff: the edge admits `POST /api/capabilities/*` without a JWT and nothing else, so this path needs an entry in
+  // `packages/workers/src/routes/route-manifest.ts` (public, `orgFrom: "host"`) before it is reachable in production.
+  // It works locally because the dev server proxies `/api` to the origin.
+  routes.post("/public/:slug/password", async (c) => {
+    const orgId = getOrgId(c);
+    if (!orgId) return c.json({ error: "org required" }, 400);
+    // An absent body means "resume from the cookie": the client sends `{}` for that, and a bare POST should behave the
+    // same rather than 400 as malformed JSON.
+    const raw = (await c.req.json().catch(() => ({}))) as unknown;
+    const body = parseBody(formPasswordUnlockInputSchema.safeParse(raw), "password unlock");
+    const slug = c.req.param("slug");
+    const cookieName = formAccessCookieName(slug);
+    const ipHash = hashClientAddress(c.req.header("x-client-address")?.trim() || undefined, orgId);
+
+    if (body.password !== undefined) {
+      const grant = await submissions.unlockWithPassword(orgId, slug, body.password, { ipHash });
+      c.header("Set-Cookie", formAccessCookie({ slug, token: grant.accessToken }));
+      return ok(c, formPasswordUnlockResultSchema.parse({ unlocked: true, ...grant }));
+    }
+
+    const carried = readCookie(c.req.header("cookie"), cookieName);
+    if (carried) {
+      const grant = await submissions.resumeAccess(orgId, slug, carried);
+      if (grant) {
+        // Re-minted, so the browser's cookie keeps the full window rather than draining from the old one.
+        c.header("Set-Cookie", formAccessCookie({ slug, token: grant.accessToken }));
+        return ok(c, formPasswordUnlockResultSchema.parse({ unlocked: true, ...grant }));
+      }
+    }
+    // The same sentence the render's gate page carries: "not unlocked" is not a hint about whether a password exists.
+    return error(c, DEFAULT_PASSWORD_MESSAGE, 401, "FORM_PASSWORD_REQUIRED");
+  });
+
   routes.get("/", async (c) => {
     const auth = await requireHumanPermission(c, PERMISSIONS.CONTENT_DRAFT_WRITE);
     if (auth instanceof Response) return auth;
     const orgId = getOrgId(c);
     if (!orgId) return c.json({ error: "org required" }, 400);
-    return ok(c, await forms.list(orgId));
+    return ok(c, formAdminRowsSchema.parse(formRowsWire(await forms.list(orgId))));
   });
 
   routes.post("/", async (c) => {
@@ -329,7 +409,10 @@ export function createFormsRoutes(forms: FormsService, submissions: FormSubmissi
     const body = parseBody(formWriteSchema.safeParse(await c.req.json()), "form");
     const orgId = getOrgId(c);
     if (!orgId) return c.json({ error: "org required" }, 400);
-    return created(c, await forms.create(orgId, toFormInput(body)));
+    return created(
+      c,
+      formAdminRowSchema.parse(formRowWire(await forms.create(orgId, toFormInput(body)))),
+    );
   });
 
   routes.get("/submissions/:submissionId", async (c) => {
@@ -338,7 +421,7 @@ export function createFormsRoutes(forms: FormsService, submissions: FormSubmissi
     const orgId = getOrgId(c);
     if (!orgId) return c.json({ error: "org required" }, 400);
     const found = await submissions.get(orgId, c.req.param("submissionId"));
-    return found ? ok(c, found) : notFound(c);
+    return found ? ok(c, formSubmissionRowSchema.parse(submissionRowWire(found))) : notFound(c);
   });
 
   routes.delete("/submissions/:submissionId", async (c) => {
@@ -347,9 +430,18 @@ export function createFormsRoutes(forms: FormsService, submissions: FormSubmissi
     const orgId = getOrgId(c);
     if (!orgId) return c.json({ error: "org required" }, 400);
     // `DELETE` means delete: the row and its objects, gone now. It is the same operation as the bulk `delete`
-    // action, so the two cannot drift into "one tombstones and one purges" under the same word.
-    const removed = await submissions.remove(orgId, c.req.param("submissionId"));
-    return removed ? ok(c, submissionRowWire(removed)) : notFound(c);
+    // action, so the two cannot drift into "one tombstones and one purges" under the same word — including the
+    // settlement guard: a paid row needs `?force=true`, which records the amount and currency in the audit trail.
+    const force = parseQuery(
+      z.object({ force: z.enum(["true", "false"]).optional() }).safeParse({
+        force: c.req.query("force") ?? undefined,
+      }),
+      "delete options",
+    );
+    const removed = await submissions.remove(orgId, c.req.param("submissionId"), {
+      force: force.force === "true",
+    });
+    return removed ? ok(c, formSubmissionRowSchema.parse(submissionRowWire(removed))) : notFound(c);
   });
 
   routes.get("/:formId", async (c) => {
@@ -358,7 +450,7 @@ export function createFormsRoutes(forms: FormsService, submissions: FormSubmissi
     const orgId = getOrgId(c);
     if (!orgId) return c.json({ error: "org required" }, 400);
     const found = await forms.get(orgId, c.req.param("formId"));
-    return found ? ok(c, found) : notFound(c);
+    return found ? ok(c, formAdminRowSchema.parse(formRowWire(found))) : notFound(c);
   });
 
   routes.put("/:formId", async (c) => {
@@ -368,7 +460,33 @@ export function createFormsRoutes(forms: FormsService, submissions: FormSubmissi
     const orgId = getOrgId(c);
     if (!orgId) return c.json({ error: "org required" }, 400);
     const { baseHash, ...rest } = body;
-    return ok(c, await forms.update(orgId, c.req.param("formId"), toFormPatch(rest), baseHash));
+    const updated = await forms.update(orgId, c.req.param("formId"), toFormPatch(rest), baseHash);
+    return ok(c, formAdminRowSchema.parse(formRowWire(updated)));
+  });
+
+  /**
+   * Merge a settings patch (RFC-FORM-003 §5.3, §6).
+   *
+   * Only the keys in the body are written; `null` removes one. That is what makes a one-setting save (retention, the
+   * closed message, the password) unable to revert a setting another tab saved — the residual L17 recorded as D13 and
+   * could only work around by re-reading first. `baseHash` is the digest of the definition the client holds, so a
+   * concurrent definition save is still refused with `FORM_PATCH_STALE` (409).
+   *
+   * The password is the one write-only value here: the body carries the plaintext, `patchSettings` hashes it, and the
+   * response (like every read) carries `passwordProtected` instead.
+   */
+  routes.patch("/:formId/settings", async (c) => {
+    const auth = await requireHumanPermission(c, PERMISSIONS.CONTENT_DRAFT_WRITE);
+    if (auth instanceof Response) return auth;
+    const body = parseBody(
+      formSettingsPatchInputSchema.safeParse(await c.req.json()),
+      "form settings",
+    );
+    const orgId = getOrgId(c);
+    if (!orgId) return c.json({ error: "org required" }, 400);
+    const { baseHash, ...patch } = body;
+    const updated = await forms.patchSettings(orgId, c.req.param("formId"), patch, baseHash);
+    return ok(c, formAdminRowSchema.parse(formRowWire(updated)));
   });
 
   routes.post("/:formId/publish", async (c) => {
@@ -376,7 +494,8 @@ export function createFormsRoutes(forms: FormsService, submissions: FormSubmissi
     if (auth instanceof Response) return auth;
     const orgId = getOrgId(c);
     if (!orgId) return c.json({ error: "org required" }, 400);
-    return ok(c, await forms.publish(orgId, c.req.param("formId")));
+    const published = await forms.publish(orgId, c.req.param("formId"));
+    return ok(c, formAdminRowSchema.parse(formRowWire(published.form)));
   });
 
   routes.post("/:formId/archive", async (c) => {
@@ -384,7 +503,10 @@ export function createFormsRoutes(forms: FormsService, submissions: FormSubmissi
     if (auth instanceof Response) return auth;
     const orgId = getOrgId(c);
     if (!orgId) return c.json({ error: "org required" }, 400);
-    return ok(c, await forms.archive(orgId, c.req.param("formId")));
+    return ok(
+      c,
+      formAdminRowSchema.parse(formRowWire(await forms.archive(orgId, c.req.param("formId")))),
+    );
   });
 
   routes.get("/:formId/submissions", async (c) => {
@@ -396,6 +518,7 @@ export function createFormsRoutes(forms: FormsService, submissions: FormSubmissi
         q: c.req.query("q") ?? undefined,
         after: c.req.query("after") ?? undefined,
         before: c.req.query("before") ?? undefined,
+        tag: c.req.query("tag") ?? undefined,
         limit: c.req.query("limit") ?? undefined,
       }),
       "submissions query",
@@ -406,6 +529,7 @@ export function createFormsRoutes(forms: FormsService, submissions: FormSubmissi
       formId: c.req.param("formId"),
       status: query.status as SubmissionStatus | undefined,
       ...(query.q === undefined ? {} : { q: query.q }),
+      ...(query.tag === undefined ? {} : { tag: query.tag }),
       after: query.after ? new Date(query.after) : undefined,
       before: query.before ? new Date(query.before) : undefined,
       limit: query.limit,
@@ -430,7 +554,12 @@ export function createFormsRoutes(forms: FormsService, submissions: FormSubmissi
     const result = await submissions.bulk(
       orgId,
       c.req.param("formId"),
-      { action: body.action, ids: body.ids },
+      {
+        action: body.action,
+        ids: body.ids,
+        ...(body.tags === undefined ? {} : { tags: body.tags }),
+        ...(body.force === undefined ? {} : { force: body.force }),
+      },
       // The guard requires a human, so the actor is always a user with an id: the audit row names a person.
       { actorType: "user", actorId: auth.userId },
     );

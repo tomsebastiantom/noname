@@ -1,15 +1,46 @@
 import { formatApiError } from "../../lib/api";
-import { FormSubmissionError, renderPublicForm, submitPublicForm } from "../forms-api";
+import {
+  FormSubmissionError,
+  renderPublicForm,
+  submitPublicForm,
+  unlockFormPassword,
+} from "../forms-api";
 import {
   FORM_CONTROL_KEYS,
   FORM_STATE,
+  type FormAccessState,
   type FormRenderState,
   type FormSubmitState,
 } from "../forms-state";
 import type { CatalogActionHandler } from "./types";
 
+/**
+ * The password gate's session at mount (RFC-FORM-003 §5.3).
+ *
+ * `loadPublicForm` is the only caller: a gated form's render answers the gate page, so the action asks the origin
+ * whether the browser's cookie already unlocks it (the unlock route's cookie-only branch) and re-renders with the
+ * token when it does. That is what makes a reload inside the TTL quiet — and it is why the client keeps no copy of the
+ * token of its own: the cookie is the durable one, the action's state the working one.
+ */
+async function resumeAccess(slug: string, setState: SetFormState): Promise<string | undefined> {
+  try {
+    const grant = await unlockFormPassword(slug);
+    setState(FORM_STATE.access, {
+      token: grant.accessToken,
+      expiresAt: grant.expiresAt,
+    } satisfies FormAccessState);
+    return grant.accessToken;
+  } catch {
+    // No cookie, or an expired one: the visitor gets the password form. Not an error to show — the gate page is the
+    // answer, and a "could not resume" banner above a password box reads as a fault.
+    return undefined;
+  }
+}
+
+type SetFormState = (path: string, value: unknown) => void;
+
 /** Load a published form definition for `FormBlock` (anonymous, publishable key). */
-const loadPublicForm: CatalogActionHandler = async (params, setState) => {
+const loadPublicForm: CatalogActionHandler = async (params, setState, state) => {
   const slug =
     typeof params === "object" && params !== null && "slug" in params ? params.slug : null;
   if (typeof slug !== "string" || slug.length === 0) {
@@ -19,17 +50,31 @@ const loadPublicForm: CatalogActionHandler = async (params, setState) => {
     } satisfies FormRenderState);
     return;
   }
+  // A caller may hand the token explicitly (the gate's unlock, immediately after it succeeds); otherwise the working
+  // copy is whatever this session already holds.
+  const explicit =
+    typeof params === "object" && params !== null && "accessToken" in params
+      ? params.accessToken
+      : undefined;
+  const access = (state.formAccess ?? {}) as FormAccessState;
+  let token = typeof explicit === "string" ? explicit : access.token;
 
   setState(FORM_STATE.render, { status: "loading" } satisfies FormRenderState);
   try {
     // Labels are localized server-side; the browser only says which locale it wants.
-    const result = await renderPublicForm(slug, pageLocale());
+    let result = await renderPublicForm(slug, pageLocale(), token);
+    if (result.closed && result.reason === "password") {
+      // Either no token yet, or one that has expired: one silent attempt against the cookie, then the gate page.
+      token = await resumeAccess(slug, setState);
+      if (token) result = await renderPublicForm(slug, pageLocale(), token);
+    }
     if (result.closed) {
       setState(FORM_STATE.render, {
         status: "closed",
         message: result.message ?? undefined,
-        // Archived (the operator's manual pause) and capped (the response rule) are both closed pages; the reason
-        // travels so the page can say which one and the walk can prove the archived form is not a 404.
+        // Archived (the operator's manual pause), capped (the response rule) and password-gated forms are all pages
+        // instead of a form; the reason travels so the surface can say which one — and so a gated page renders a
+        // password form rather than the operator's "no longer accepting responses" sentence.
         closedReason: result.reason,
       } satisfies FormRenderState);
       return;
@@ -55,6 +100,39 @@ const loadPublicForm: CatalogActionHandler = async (params, setState) => {
 };
 
 /**
+ * Trade the password for an access token (RFC-FORM-003 §5.3).
+ *
+ * The success path writes the token into `/formAccess`; the gate component re-runs `loadPublicForm` with it as soon as
+ * it sees one, so there is no second call site for "what happens after unlocking". A failure writes the reason the
+ * origin gave — "that password is not correct" or "too many attempts" — never the value that was typed.
+ */
+const unlockForm: CatalogActionHandler = async (params, setState) => {
+  const slug =
+    typeof params === "object" && params !== null && "slug" in params ? params.slug : null;
+  const password =
+    typeof params === "object" && params !== null && "password" in params ? params.password : null;
+  if (typeof slug !== "string" || slug.length === 0) return;
+  if (typeof password !== "string" || password.length === 0) {
+    setState(FORM_STATE.access, {
+      error: "Enter the password to continue.",
+    } satisfies FormAccessState);
+    return;
+  }
+  setState(FORM_STATE.access, { pending: true } satisfies FormAccessState);
+  try {
+    const grant = await unlockFormPassword(slug, password);
+    setState(FORM_STATE.access, {
+      token: grant.accessToken,
+      expiresAt: grant.expiresAt,
+    } satisfies FormAccessState);
+  } catch (err) {
+    setState(FORM_STATE.access, {
+      error: formatApiError(err),
+    } satisfies FormAccessState);
+  }
+};
+
+/**
  * Submit the answers bound at `/form`.
  *
  * Answers are read from state (not from params) so the handler can never accept a different set than the one the
@@ -76,6 +154,8 @@ const submitForm: CatalogActionHandler = async (params, setState, state) => {
     typeof answers[FORM_CONTROL_KEYS.captcha] === "string"
       ? (answers[FORM_CONTROL_KEYS.captcha] as string)
       : undefined;
+  // The gate's token is not an answer and not a control key: it rides in the action's own state (§5.3).
+  const accessToken = ((state.formAccess ?? {}) as FormAccessState).token;
 
   if (!formId || typeof formVersion !== "number" || !control) {
     setState(FORM_STATE.status, {
@@ -97,6 +177,7 @@ const submitForm: CatalogActionHandler = async (params, setState, state) => {
         clientKey,
         ...(captchaToken === undefined ? {} : { captchaToken }),
       },
+      ...(accessToken === undefined ? {} : { accessToken }),
       meta: submissionMeta(),
     });
     // The server's ending and computed values are authoritative: the renderer shows these, not its own preview
@@ -112,10 +193,13 @@ const submitForm: CatalogActionHandler = async (params, setState, state) => {
   } catch (err) {
     // A stale branch is recoverable by reloading, and the visitor cannot fix it field by field.
     const staleBranch = err instanceof FormSubmissionError && err.code === "HIDDEN_FIELD_ANSWERED";
+    // A gate that expired while the visitor was typing: the reload path re-asks for the password, which is the only
+    // way forward, so the message says so rather than "submit failed".
+    const gateExpired = err instanceof FormSubmissionError && err.code === "FORM_PASSWORD_REQUIRED";
     setState(FORM_STATE.status, {
       status: "error",
       message: formatApiError(err),
-      reloadRequired: staleBranch,
+      reloadRequired: staleBranch || gateExpired,
     } satisfies FormSubmitState);
   }
 };
@@ -153,4 +237,4 @@ function submissionMeta(): {
   };
 }
 
-export const formsActions = { loadPublicForm, submitForm };
+export const formsActions = { loadPublicForm, submitForm, unlockForm };
