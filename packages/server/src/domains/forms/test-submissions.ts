@@ -34,6 +34,7 @@ export function memorySubmissions(): FormSubmissionsRepository & { rows: Submiss
       consentVersion: input.consentVersion ?? null,
       clientKey: input.clientKey ?? null,
       retentionUntil: input.retentionUntil ?? null,
+      tags: [...(input.tags ?? [])].sort(),
       createdAt: new Date(),
       submittedAt: input.submittedAt ?? null,
       confirmedAt: input.confirmedAt ?? null,
@@ -135,6 +136,8 @@ export function memorySubmissions(): FormSubmissionsRepository & { rows: Submiss
           .filter((row) => !filters.status || row.status === filters.status)
           .filter((row) => !filters.after || row.createdAt >= filters.after)
           .filter((row) => !filters.before || row.createdAt < filters.before)
+          // The label filter mirrors the adapter's `tags @> ARRAY[tag]`.
+          .filter((row) => !filters.tag || row.tags.includes(filters.tag))
           // The search mirrors the adapter: every term must appear (case-insensitively) in one of the answer values,
           // never in a field key.
           .filter((row) => {
@@ -218,6 +221,17 @@ export function memorySubmissions(): FormSubmissionsRepository & { rows: Submiss
       if (index < 0) return false;
       rows.splice(index, 1);
       return true;
+    },
+
+    async tag(orgId, id, tags, mode) {
+      const row = rows.find((entry) => entry.orgId === orgId && entry.id === id);
+      if (!row) return null;
+      // Mirrors the SQL: `add` unions and sorts, `remove` subtracts and keeps the stored order.
+      row.tags =
+        mode === "add"
+          ? [...new Set([...row.tags, ...tags])].sort()
+          : row.tags.filter((tag) => !tags.includes(tag));
+      return row;
     },
 
     async retention(orgId, formId) {

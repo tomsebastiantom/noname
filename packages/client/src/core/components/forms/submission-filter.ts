@@ -17,6 +17,8 @@ export interface SubmissionListFilter {
   status?: string;
   /** Free text; whitespace-only is ignored. */
   q?: string;
+  /** One label (RFC-FORM-003 §6): the rows carrying it. Canonicalised by the server, which refuses a non-tag by name. */
+  tag?: string;
   /** Inclusive `YYYY-MM-DD` day the operator picked as "from". */
   from?: string;
   /** Inclusive `YYYY-MM-DD` day the operator picked as "to". */
@@ -70,6 +72,10 @@ export function submissionListQuery(filter: SubmissionListFilter): string {
   if (filter.status) params.set("status", filter.status);
   const q = filter.q?.trim();
   if (q) params.set("q", q);
+  // The same rule for a label: a cleared box is not a filter, and a value the server cannot read as a tag is refused
+  // by the panel (the bar's own parser) before it gets here.
+  const tag = filter.tag?.trim();
+  if (tag) params.set("tag", tag);
   const after = dayStartIso(filter.from);
   if (after) params.set("after", after);
   // `before` is one key with two sources: the operator's "to" day and the keyset cursor of a previous page. They are

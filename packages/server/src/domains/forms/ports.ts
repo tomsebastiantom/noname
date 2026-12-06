@@ -91,6 +91,23 @@ export interface FormsService {
     patch: UpdateFormInput,
     expectedBaseHash?: string,
   ): Promise<FormDTO>;
+  /**
+   * Merge a **settings** patch (RFC-FORM-003 §5.3, §6): only the keys in `patch` are written, an explicit `null`
+   * removes one, and everything else keeps its stored value.
+   *
+   * Distinct from `update` because the intents differ: `update` ships a whole draft from the editor (and carries the
+   * password hash forward untouched), while this is a one-key save from a panel — the shape that stops a stale copy
+   * of the settings map from reverting a setting another tab saved (the residual L17 recorded as D13).
+   *
+   * `expectedBaseHash` is the digest of the definition the client read; a mismatch is `FORM_PATCH_STALE` (409),
+   * compared at write time exactly like `update`'s.
+   */
+  patchSettings(
+    orgId: string,
+    formId: string,
+    patch: Record<string, unknown>,
+    expectedBaseHash?: string,
+  ): Promise<FormDTO>;
   /** Validates, freezes a new revision, and makes it the published version. Idempotent per revision. */
   publish(orgId: string, formId: string): Promise<PublishFormResult>;
   archive(orgId: string, formId: string): Promise<FormDTO>;
@@ -184,6 +201,12 @@ export interface SubmissionDTO {
   consentVersion: string | null;
   clientKey: string | null;
   retentionUntil: Date | null;
+  /**
+   * Operator labels on this row (RFC-FORM-003 §6 "add tag"). Canonical lowercase, deduplicated and sorted by
+   * `normalizeTags`, so two rows tagged in a different order still compare equal. A label is not a lifecycle change:
+   * a paid or archived row carries one and never moves between the counts.
+   */
+  tags: string[];
   createdAt: Date;
   /** When the row became a completed submission. Equals `createdAt` on the ordinary path; later than it when a partial completed. */
   submittedAt: Date | null;
@@ -214,6 +237,8 @@ export interface NewSubmissionInput {
   submittedAt?: Date | null;
   confirmedAt?: Date | null;
   payment?: SubmissionPayment | null;
+  /** Labels to write with the row; canonicalised by the service. Absent means none. */
+  tags?: string[];
 }
 
 /** What a settlement writes: the state and the instant, never an amount from the caller (it is compared first). */
@@ -243,6 +268,11 @@ export interface SubmissionListFilters {
    * needs to remember the original upper bound it started from.
    */
   before?: Date;
+  /**
+   * One tag to filter by (RFC-FORM-003 §6). `tags @> ARRAY[tag]`, which the GIN index serves: "the rows labelled
+   * follow-up", not a text search over the label list. Canonical form is applied by the service.
+   */
+  tag?: string;
   limit?: number;
 }
 
@@ -278,8 +308,29 @@ export type FormSubmissionAuditSink = (input: {
   metadata?: Record<string, unknown>;
 }) => Promise<unknown>;
 
-/** The three bulk operations (RFC-FORM-003 §6). They differ in what happens to the row, so they are named. */
-export type SubmissionBulkAction = "spam" | "archive" | "delete";
+/**
+ * The five bulk operations (RFC-FORM-003 §6). They differ in what happens to the row, so they are named:
+ * `spam`/`archive`/`delete` are lifecycle, `tag`/`untag` are labels and move no row between the counts.
+ */
+export type SubmissionBulkAction = "spam" | "archive" | "delete" | "tag" | "untag";
+
+/**
+ * Why an action refuses one row, or null when it may act.
+ *
+ * `force` is the settlement decision (L19): a `delete` of a paid or awaiting-payment row is refused unless the
+ * operator states it, because the row carries an amount and a currency a refund or an audit may need.
+ */
+export interface BulkRefusalOptions {
+  force: boolean;
+}
+
+/** What a bulk call asks for. `tags` is required by `tag`/`untag` and refused by the other three (contract-enforced). */
+export interface SubmissionBulkInput {
+  action: SubmissionBulkAction;
+  ids: string[];
+  tags?: string[];
+  force?: boolean;
+}
 
 /** Per-id outcome: a refusal names why, because a bulk call that reports only a count hides the paid row it broke. */
 export interface SubmissionBulkOutcome {
@@ -379,6 +430,19 @@ export interface FormSubmissionsRepository {
   markSpam(orgId: string, id: string, meta: Record<string, unknown>): Promise<SubmissionDTO | null>;
   /** Soft delete; the row stays for the retention sweep and for audit. */
   softDelete(orgId: string, id: string): Promise<SubmissionDTO | null>;
+  /**
+   * Adds or removes labels on one row **atomically** (RFC-FORM-003 §6 "add tag").
+   *
+   * Atomic in SQL rather than read-modify-write: two operators tagging the same row from two tabs must both keep
+   * their label. `add` unions and sorts, `remove` subtracts and keeps the stored order; both are scoped by org and
+   * return the stored row, so the response (and the audit row) describe what is actually there.
+   */
+  tag(
+    orgId: string,
+    id: string,
+    tags: string[],
+    mode: "add" | "remove",
+  ): Promise<SubmissionDTO | null>;
   /**
    * Removes the row entirely (the operator's "delete permanently"). Callers delete the objects the answers reference
    * **first** — a row deleted before its bytes are unreachable is a leaked file.

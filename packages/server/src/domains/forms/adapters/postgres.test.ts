@@ -133,12 +133,14 @@ function listClause(filters: SubmissionListFilters): { sql: string; params: unkn
 }
 
 describe("the submissions list's SQL filter", () => {
-  it("searches the answer values, one bounded LIKE per term", () => {
+  it("searches the answer values through the generated `search_text` column, one bounded LIKE per term", () => {
     const { sql, params } = listClause({ formId: "f1", q: "Ada Lovelace" });
-    // Values, not `data::text`: the keys are in that text, so searching "email" would match every row.
-    expect(sql).toContain("jsonb_each_text");
-    expect(sql).toContain("ilike");
-    expect(sql.match(/jsonb_each_text/g)).toHaveLength(2);
+    // The predicate reads the column the trigram index covers. `jsonb_each_text` moved into the column's definition
+    // (migration 0055), where it computes the *values* — so "email" still cannot match every row of a form with an
+    // email question, and the index can actually be used.
+    expect(sql).toContain("search_text ilike");
+    expect(sql).not.toContain("jsonb_each_text");
+    expect(sql.match(/search_text ilike/g)).toHaveLength(2);
     expect(params).toContain("%Ada%");
     expect(params).toContain("%Lovelace%");
   });
@@ -151,7 +153,13 @@ describe("the submissions list's SQL filter", () => {
 
   it("bounds the number of terms, so a pasted paragraph cannot become an unbounded AND chain", () => {
     const { sql } = listClause({ formId: "f1", q: "a b c d e f g h" });
-    expect(sql.match(/jsonb_each_text/g)).toHaveLength(5);
+    expect(sql.match(/search_text ilike/g)).toHaveLength(5);
+  });
+
+  it("filters by one label with the containment the GIN index serves", () => {
+    const { sql, params } = listClause({ formId: "f1", tag: "vip" });
+    expect(sql).toContain("@>");
+    expect(params).toContain("vip");
   });
 
   it("puts the date window in the WHERE clause, half-open at the top", () => {
@@ -170,7 +178,7 @@ describe("the submissions list's SQL filter", () => {
 
   it("adds no search clause for an empty query (not a LIKE '%%' that scans the form)", () => {
     const { sql } = listClause({ formId: "f1", q: "   " });
-    expect(sql).not.toContain("jsonb_each_text");
+    expect(sql).not.toContain("search_text");
     expect(sql).not.toContain("ilike");
   });
 });

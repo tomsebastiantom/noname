@@ -243,7 +243,11 @@ describe("bulk submissions", () => {
     // The same money rule as "mark spam": a paid row carries a settlement reference a refund or an audit may need.
     expect(result.changed).toEqual([]);
     expect(result.skipped).toEqual([
-      { id, reason: "a paid submission is money — archive it instead" },
+      {
+        id,
+        reason:
+          "a settled or awaiting-payment submission is money — archive it instead, or force the delete to record the settlement",
+      },
     ]);
     expect(harness.repo.rows.map((entry) => entry.id)).toContain(id);
   });
@@ -345,6 +349,249 @@ describe("bulk submissions", () => {
 
     expect(result.changed).toEqual([id]);
     // `audited: 0` is the honest report: the trail does not have this row, and the response says so.
+    expect(result.audited).toBe(0);
+  });
+});
+
+/**
+ * Forced deletion of a settled row (RFC-FORM-003 §6; the settlement decision the L17 residual named).
+ *
+ * The rule has two halves and both matter: a paid row is refused **by default**, because erasing a settlement
+ * reference from a checkbox is how a refund becomes impossible to justify — and the operator may still do it, by
+ * saying so, because a data-deletion request does not stop being lawful when the row was paid. What makes the escape
+ * hatch acceptable is the trail: the forced delete records the amount, the currency and the flag, because the row —
+ * the only other place those lived — is about to be gone.
+ */
+describe("forced deletion of a settled submission", () => {
+  /** A row with a real settlement on it: a status alone would not prove the amount is carried. */
+  function settle(harness: Awaited<ReturnType<typeof setup>>, id: string): void {
+    const row = harness.repo.rows.find((entry) => entry.id === id);
+    if (!row) throw new Error("row missing");
+    row.status = "paid";
+    row.payment = {
+      provider: "stripe",
+      checkoutId: `ch_${id}`,
+      amountMinor: 12_500,
+      currency: "USD",
+      state: "paid",
+      paidAt: new Date(),
+      redirectUrl: null,
+    };
+  }
+
+  it("refuses a paid row without force, and says to archive it instead", async () => {
+    const harness = await setup();
+    const id = await submitOne(harness, "force-refused");
+    settle(harness, id);
+
+    const result = await harness.submissions.bulk(
+      ORG,
+      harness.formId,
+      { action: "delete", ids: [id] },
+      { actorType: "user" },
+    );
+
+    expect(result.changed).toEqual([]);
+    expect(result.skipped).toEqual([
+      {
+        id,
+        reason:
+          "a settled or awaiting-payment submission is money — archive it instead, or force the delete to record the settlement",
+      },
+    ]);
+    expect(harness.repo.rows.map((row) => row.id)).toContain(id);
+    expect(harness.audit).not.toHaveBeenCalled();
+  });
+
+  it("deletes it when the operator forces it, and the audit row carries the settlement", async () => {
+    const harness = await setup();
+    const id = await submitOne(harness, "force-paid");
+    settle(harness, id);
+
+    const result = await harness.submissions.bulk(
+      ORG,
+      harness.formId,
+      { action: "delete", ids: [id], force: true },
+      { actorType: "user", actorId: "user-3" },
+    );
+
+    expect(result.changed).toEqual([id]);
+    // The row and its references are gone…
+    expect(harness.repo.rows.map((row) => row.id)).not.toContain(id);
+    // …and the trail is the only place the money now exists: amount, currency and the flag that explains why a
+    // settled row was deleted at all.
+    expect(harness.audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "forms.submission.delete",
+        actorId: "user-3",
+        subjectId: id,
+        metadata: expect.objectContaining({
+          formId: harness.formId,
+          from: "paid",
+          permanent: true,
+          force: true,
+          amountMinor: 12_500,
+          currency: "USD",
+        }),
+      }),
+    );
+  });
+
+  it("records the flag as false for an unpaid row, so the trail distinguishes the two", async () => {
+    const harness = await setup();
+    const id = await submitOne(harness, "force-unpaid");
+
+    await harness.submissions.bulk(
+      ORG,
+      harness.formId,
+      { action: "delete", ids: [id] },
+      { actorType: "user" },
+    );
+
+    const [entry] = (harness.audit.mock.calls[0] ?? []) as [{ metadata?: Record<string, unknown> }];
+    expect(entry?.metadata).toMatchObject({ permanent: true, force: false });
+    // No amount invents itself for a row that never had one.
+    expect(entry?.metadata).not.toHaveProperty("amountMinor");
+  });
+
+  it("applies the same guard to the single-row delete, with a 409 that names the amount", async () => {
+    const harness = await setup();
+    const id = await submitOne(harness, "row-delete");
+    settle(harness, id);
+
+    await expect(harness.submissions.remove(ORG, id)).rejects.toMatchObject({
+      code: "FORM_SETTLEMENT_REQUIRED",
+      httpStatus: 409,
+      details: expect.objectContaining({ submissionId: id, amountMinor: 12_500, currency: "USD" }),
+    });
+    // Still there: a refused delete deletes nothing.
+    expect(harness.repo.rows.map((row) => row.id)).toContain(id);
+
+    // Forced, it goes — one word, one operation, one guard on both surfaces.
+    const removed = await harness.submissions.remove(ORG, id, { force: true });
+    expect(removed?.id).toBe(id);
+    expect(harness.repo.rows.map((row) => row.id)).not.toContain(id);
+  });
+
+  it("writes the same settlement audit row from the single-row route, naming the actor", async () => {
+    const harness = await setup();
+    const id = await submitOne(harness, "row-forced-audit");
+    settle(harness, id);
+
+    await harness.submissions.remove(ORG, id, {
+      force: true,
+      actor: { actorType: "user", actorId: "user-5" },
+    });
+
+    // The bulk action and the row action must leave the same trail, or "the delete is evidenced" is only true from
+    // one of the two surfaces — which is the half-fix this test exists to prevent.
+    expect(harness.audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "forms.submission.delete",
+        actorType: "user",
+        actorId: "user-5",
+        subjectType: "form_submission",
+        subjectId: id,
+        metadata: expect.objectContaining({
+          formId: harness.formId,
+          from: "paid",
+          permanent: true,
+          force: true,
+          amountMinor: 12_500,
+          currency: "USD",
+        }),
+      }),
+    );
+  });
+});
+
+/**
+ * The trail is written **before** the irreversible step.
+ *
+ * A delete removes the row and its files — the only other place a settlement's amount and currency exist — so an audit
+ * written afterwards can be lost by exactly the failure it describes (a crash or a sink outage between the two). The
+ * ordering is the guarantee: the intent is on record first, and a sink that refuses means nothing was removed.
+ */
+describe("audit before delete", () => {
+  function settle(harness: Awaited<ReturnType<typeof setup>>, id: string): void {
+    const row = harness.repo.rows.find((entry) => entry.id === id);
+    if (!row) throw new Error("row missing");
+    row.status = "paid";
+    row.payment = {
+      provider: "stripe",
+      checkoutId: `ch_${id}`,
+      amountMinor: 4_900,
+      currency: "EUR",
+      state: "paid",
+      paidAt: new Date(),
+      redirectUrl: null,
+    };
+  }
+
+  it("removes nothing when the audit sink refuses the delete", async () => {
+    const harness = await setup();
+    const id = await submitOne(harness, "sink-refuses");
+    settle(harness, id);
+    const audit = vi.fn(async () => {
+      throw new Error("evidence store unavailable");
+    });
+    const submissions = createFormSubmissionsService({
+      forms: harness.forms,
+      submissions: harness.repo,
+      audit,
+    });
+
+    const result = await submissions.bulk(
+      ORG,
+      harness.formId,
+      { action: "delete", ids: [id], force: true },
+      { actorType: "user" },
+    );
+
+    expect(result.changed).toEqual([]);
+    expect(result.skipped[0]?.reason).toContain("audit trail refused the delete");
+    // The row is still there: the trail could not be written, so the irreversible step did not run.
+    expect(harness.repo.rows.map((row) => row.id)).toContain(id);
+  });
+
+  it("refuses a forced delete when no audit sink is wired at all", async () => {
+    const harness = await setup();
+    const id = await submitOne(harness, "no-sink");
+    settle(harness, id);
+    const submissions = createFormSubmissionsService({
+      forms: harness.forms,
+      submissions: harness.repo,
+    });
+
+    const result = await submissions.bulk(
+      ORG,
+      harness.formId,
+      { action: "delete", ids: [id], force: true },
+      { actorType: "user" },
+    );
+
+    expect(result.changed).toEqual([]);
+    expect(result.skipped[0]?.reason).toContain("needs an audit sink");
+    expect(harness.repo.rows.map((row) => row.id)).toContain(id);
+  });
+
+  it("still deletes an unpaid row without a sink, and reports the gap", async () => {
+    const harness = await setup();
+    const id = await submitOne(harness, "plain-no-sink");
+    const submissions = createFormSubmissionsService({
+      forms: harness.forms,
+      submissions: harness.repo,
+    });
+
+    const result = await submissions.bulk(
+      ORG,
+      harness.formId,
+      { action: "delete", ids: [id] },
+      { actorType: "user" },
+    );
+
+    // An ordinary delete was always allowed without a sink; the response's `audited: 0` is the visible gap.
+    expect(result.changed).toEqual([id]);
     expect(result.audited).toBe(0);
   });
 });

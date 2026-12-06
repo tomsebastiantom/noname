@@ -16,6 +16,7 @@ import { Button } from "../../components/ui/button";
 import {
   FORM_CONTROL_KEYS,
   FORM_STATE,
+  type FormAccessState,
   type FormRenderState,
   type FormSubmitState,
 } from "../forms-state";
@@ -28,6 +29,7 @@ import {
   paymentNavigation,
   successNavigation,
 } from "./forms/distribution-model";
+import { FormPasswordGate } from "./forms/FormPasswordGate";
 import {
   CheckboxControl,
   ChoiceGroupControl,
@@ -79,6 +81,7 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
   const render = useStateValue<FormRenderState>(FORM_STATE.render);
   const submit = useStateValue<FormSubmitState>(FORM_STATE.status);
   const answers = useStateValue<Record<string, unknown>>(FORM_STATE.answers) ?? {};
+  const access = useStateValue<FormAccessState>(FORM_STATE.access) ?? {};
   const { execute } = useActions();
   const { set } = useStateStore();
   const [pending, setPending] = useState(false);
@@ -129,6 +132,23 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
     "loadPublicForm",
     useMemo(() => ({ slug }), [slug]),
   );
+
+  /**
+   * Once the gate is unlocked, reload the form with the token — **once per token**.
+   *
+   * The action writes `/formAccess/token` and this effect is the only place that reacts to it, so "what happens after
+   * unlocking" has one implementation. The ref matters: a token the server rejects would leave the render on the gate
+   * page, and re-running the load on every render would be a request loop against the origin.
+   */
+  const unlockedWith = useRef<string | null>(null);
+  useEffect(() => {
+    const token = access.token;
+    if (!token) return;
+    if (render?.status !== "closed" || render.closedReason !== "password") return;
+    if (unlockedWith.current === token) return;
+    unlockedWith.current = token;
+    void execute({ action: "loadPublicForm", params: { slug, accessToken: token } });
+  }, [access.token, render?.status, render?.closedReason, slug, execute]);
 
   const definition = render?.definition;
   const honeypotName = props.honeypotName ?? "__hp";
@@ -307,9 +327,22 @@ export function FormBlock({ props }: ComponentCtx<FormBlockProps>) {
     );
   }
   if (render?.status === "closed") {
-    // §5.3's closed page: the operator's own message (the server sends it) — an archived form is this page, not a
-    // 404. The reason attribute is present only when the server named one: a surface must not invent "closeAfter"
-    // for a reason it never received.
+    // §5.3's closed page. Three reasons share one slot: an archived form (the operator's manual pause), a capped or
+    // dated one, and the **password gate** — which renders a password form instead of the operator's sentence, because
+    // the form is live and the visitor can still get to it. `data-close-reason` is present only when the server named
+    // one: a surface must not invent "closeAfter" for a reason it never received.
+    if (render.closedReason === "password") {
+      return (
+        <FormPasswordGate
+          message={render.message ?? null}
+          error={access.error ?? null}
+          pending={access.pending === true}
+          onSubmit={(password) => {
+            void execute({ action: "unlockForm", params: { slug, password } });
+          }}
+        />
+      );
+    }
     return (
       <p className="text-sm text-muted-foreground" data-close-reason={render.closedReason}>
         {render.message ?? props.closedMessage}

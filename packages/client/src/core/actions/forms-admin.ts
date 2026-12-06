@@ -515,11 +515,13 @@ export const formsAdminActions = {
    * them still sitting there as if nothing happened.
    */
   bulkFormSubmissionsAdmin: (async (params, setState) => {
-    const { formId, action, ids, filter } = params as {
+    const { formId, action, ids, tags, force, filter } = params as {
       formId?: string;
       action?: FormSubmissionBulkActionDto;
       ids?: string[];
-      filter?: { status?: string; q?: string; from?: string; to?: string };
+      tags?: string[];
+      force?: boolean;
+      filter?: { status?: string; q?: string; from?: string; to?: string; tag?: string };
     };
     const id = String(formId ?? "");
     if (!id || !action || !ids || ids.length === 0) return;
@@ -533,7 +535,14 @@ export const formsAdminActions = {
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action, ids }),
+          // Only the fields the action uses: `tags` on a spam call is a 400 by contract, and a body that always
+          // carries them would make the contract's refusal fire on a perfectly good delete.
+          body: JSON.stringify({
+            action,
+            ids,
+            ...(tags && tags.length > 0 ? { tags } : {}),
+            ...(force === true ? { force: true } : {}),
+          }),
         },
       );
       setState(STATE.bulkResult, result);
@@ -562,17 +571,16 @@ export const formsAdminActions = {
   /**
    * Saves the form's completed-retention window (RFC-FORM-003 §5.2 rule 4, §6).
    *
-   * The whole `settings` object is sent, not just the one key: the API replaces the settings map, so a patch would
-   * drop every other setting the form declared. The map is therefore **re-read immediately before the write**, not
-   * taken from the panel's cached copy: another tab (or another operator) may have saved a different setting since
-   * the submissions page was opened, and writing the stale map back would revert it. An empty `days` **removes** the
-   * key, which means "inherit the deployment default".
+   * **One key, on the settings `PATCH`** (the shape L17's residual asked for). The form is re-read first for two
+   * reasons: the `baseHash` must be the digest of the *stored* row (the panel's copy can be minutes old), and a
+   * concurrent save must be refused rather than reverted. An empty `days` sends `null`, which removes the key and
+   * means "inherit the deployment default" (RFC 7396: an explicit null deletes).
    */
   saveFormRetentionAdmin: (async (params, setState) => {
     const { formId, days, filter } = params as {
       formId?: string;
       days?: number | null;
-      filter?: { status?: string; q?: string; from?: string; to?: string };
+      filter?: { status?: string; q?: string; from?: string; to?: string; tag?: string };
     };
     const id = String(formId ?? "");
     if (!id) return;
@@ -584,16 +592,16 @@ export const formsAdminActions = {
         formsPath(formsRouteTable.get, { formId: id }),
         formAdminRowSchema,
       );
-      const next: Record<string, unknown> = { ...(current.definition.settings ?? {}) };
-      if (days === null || days === undefined) delete next.retentionDays;
-      else next.retentionDays = days;
       await apiFetchDataParsed(
-        formsPath(formsRouteTable.update, { formId: id }),
+        formsPath(formsRouteTable.patchSettings, { formId: id }),
         formAdminRowSchema,
         {
-          method: "PUT",
+          method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ settings: next }),
+          body: JSON.stringify({
+            retentionDays: days === null || days === undefined ? null : days,
+            baseHash: await formPatchDigest(current.definition),
+          }),
         },
       );
       setState(STATE.retentionSaved, true);
@@ -608,6 +616,51 @@ export const formsAdminActions = {
       );
     } finally {
       setState(STATE.retentionLoading, false);
+    }
+  }) satisfies CatalogActionHandler,
+
+  /**
+   * Sets or clears the form's password gate (RFC-FORM-003 §5.3).
+   *
+   * The plaintext travels once, over an authenticated admin request, and the server hashes it before storage — no
+   * client code path ever reads a hash back. `password: null` removes the gate. The stored row is re-read for the
+   * `baseHash`, exactly like the retention save, so a definition saved in another tab is refused (409) instead of
+   * reverted. The response is the form row, and the editor re-renders from it: `settings.passwordProtected` is the
+   * only fact the client gets.
+   */
+  saveFormPasswordAdmin: (async (params, setState) => {
+    const { formId, password } = params as { formId?: string; password?: string | null };
+    const id = String(formId ?? "");
+    if (!id) return;
+    setState(STATE.passwordLoading, true);
+    setState(STATE.passwordSaved, false);
+    setState(STATE.passwordError, null);
+    try {
+      const current = await apiFetchDataParsed(
+        formsPath(formsRouteTable.get, { formId: id }),
+        formAdminRowSchema,
+      );
+      await apiFetchDataParsed(
+        formsPath(formsRouteTable.patchSettings, { formId: id }),
+        formAdminRowSchema,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            password: password === undefined || password === null ? null : password,
+            baseHash: await formPatchDigest(current.definition),
+          }),
+        },
+      );
+      setState(STATE.passwordSaved, true);
+      await loadForms(setState);
+    } catch (cause) {
+      setState(
+        STATE.passwordError,
+        cause instanceof Error ? cause.message : "Could not save the password",
+      );
+    } finally {
+      setState(STATE.passwordLoading, false);
     }
   }) satisfies CatalogActionHandler,
 

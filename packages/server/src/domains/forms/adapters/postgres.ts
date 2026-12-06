@@ -85,6 +85,8 @@ function toDTO(row: Row): SubmissionDTO {
     consentVersion: row.consentVersion,
     clientKey: row.clientKey,
     retentionUntil: row.retentionUntil,
+    // A row written before the column existed reads `[]` from the DEFAULT; the cast is the driver's array type.
+    tags: row.tags ?? [],
     createdAt: row.createdAt,
     submittedAt: row.submittedAt,
     confirmedAt: row.confirmedAt,
@@ -174,6 +176,7 @@ export function createPostgresFormSubmissionsRepository(db: Database): FormSubmi
           retentionUntil: input.retentionUntil ?? null,
           submittedAt: input.submittedAt ?? null,
           confirmedAt: input.confirmedAt ?? null,
+          ...(input.tags === undefined ? {} : { tags: input.tags }),
           ...paymentColumns(input.payment),
         })
         .returning();
@@ -298,20 +301,21 @@ export function createPostgresFormSubmissionsRepository(db: Database): FormSubmi
       // keyset cursor — the same predicate, so page two narrows the window instead of forgetting its upper bound).
       if (filters.after) clauses.push(gte(formSubmissions.createdAt, filters.after));
       if (filters.before) clauses.push(lt(formSubmissions.createdAt, filters.before));
-      // The search is one bounded `LIKE` per term over the **answer values** (`jsonb_each_text`), never over
-      // `data::text`: the keys are in that text, so searching "email" would match every row of a form with an email
-      // field. Terms are ANDed; each is escaped so `%` and `_` are the operator's literal characters.
+      // The search is one bounded `LIKE` per term over the **answer values**, through the generated `search_text`
+      // column (`0055_l19_forms_ops.sql`): that column is `string_agg` over `jsonb_each_text(data)`, so the values —
+      // never the keys — are what matches, and the GIN trigram index over it is what the planner can actually read.
       //
-      // This is a sequential probe per row of the form's window (no GIN/trigram index exists yet — an index is a
-      // migration, and this lane owns none). It is bounded by the form, the status/date clauses and the limit, which
-      // is enough for the 10k-row operator the RFC names; the index is the recorded handoff.
+      // Indexing `data::text` and keeping the old clause would have bought nothing: an index on an expression the
+      // predicate does not reference is never used (the L17 handoff §5.3 recorded the pair for this reason). Terms
+      // are ANDed; each is escaped so `%` and `_` are the operator's literal characters.
+      //
       // The service refuses a query with more than `SEARCH_TERMS_MAX` terms (a named 400, because a silently dropped
       // term would return *more* rows under AND); the slice here is the adapter's own bound, not a second rule.
       for (const term of searchTerms(filters.q).slice(0, SEARCH_TERMS_MAX)) {
-        clauses.push(
-          sql`exists (select 1 from jsonb_each_text(${formSubmissions.data}) as kv(k, v) where kv.v ilike ${likePattern(term)} escape '\\')`,
-        );
+        clauses.push(sql`search_text ilike ${likePattern(term)} escape '\\'`);
       }
+      // One label, matched by the array containment the GIN index serves — not a text search over the label list.
+      if (filters.tag) clauses.push(sql`${formSubmissions.tags} @> array[${filters.tag}]::text[]`);
       const limit = Math.min(filters.limit ?? DEFAULT_LIMIT, MAX_LIMIT);
       const rows = await db
         .select()
@@ -417,6 +421,37 @@ export function createPostgresFormSubmissionsRepository(db: Database): FormSubmi
             inArray(formSubmissions.status, ["submitted", "partial", "spam"]),
           ),
         )
+        .returning();
+      return row ? toDTO(row) : null;
+    },
+
+    async tag(orgId, id, tags, mode) {
+      // An empty list is not a write: answer with the row as it stands (a `tag: []` cannot arrive from the contract,
+      // but the repository does not depend on its caller for that).
+      if (tags.length === 0) {
+        const [current] = await db
+          .select()
+          .from(formSubmissions)
+          .where(and(eq(formSubmissions.orgId, orgId), eq(formSubmissions.id, id)))
+          .limit(1);
+        return current ? toDTO(current) : null;
+      }
+      // Atomic on purpose: the array is recomputed **in the database** from the stored value, so two operators
+      // tagging the same row from two tabs both keep their label (a read-modify-write would lose one). `add` unions
+      // and sorts, so the stored array is canonical; `remove` subtracts and preserves the stored order.
+      //
+      // `COLLATE "C"` is not a detail: the JS side sorts with `Array.prototype.sort` (byte order), and a database
+      // ordering under, say, `en_US.UTF-8` ignores punctuation at the primary level — so `-` and `.` would move and the
+      // same set of labels would come back in two different orders depending on which path wrote it. Byte order is the
+      // one both sides can agree on, and canonical tags are ASCII by construction.
+      const next =
+        mode === "add"
+          ? sql`array(select distinct t from unnest(${formSubmissions.tags} || ${tags}::text[]) as t order by t collate "C")`
+          : sql`array(select t from unnest(${formSubmissions.tags}) as t where t <> all(${tags}::text[]))`;
+      const [row] = await db
+        .update(formSubmissions)
+        .set({ tags: next })
+        .where(and(eq(formSubmissions.orgId, orgId), eq(formSubmissions.id, id)))
         .returning();
       return row ? toDTO(row) : null;
     },

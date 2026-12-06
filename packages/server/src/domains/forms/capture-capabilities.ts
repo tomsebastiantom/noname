@@ -45,6 +45,8 @@ const partialInput = z.object({
       sessionId: z.string().max(200).optional(),
     })
     .optional(),
+  /** The password gate's access token (RFC-FORM-003 §5.3): a gated form accepts no partial without it. */
+  accessToken: z.string().max(4000).optional(),
 });
 
 const resumeQuery = z.object({ token: z.string().min(10).max(4000) });
@@ -116,7 +118,11 @@ export function registerFormCaptureCapabilities(
     permission: PERMISSIONS.STOREFRONT_VIEW,
     handler: async (input, context) => {
       const parsed = parseInput(partialInput.safeParse(input), "partial");
-      return deps.submissions.savePartial(context.orgId, parsed);
+      const { accessToken, ...partial } = parsed;
+      return deps.submissions.savePartial(context.orgId, {
+        ...partial,
+        ...(accessToken === undefined ? {} : { access: accessToken }),
+      });
     },
   });
 

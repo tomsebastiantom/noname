@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FormSubmissionError, submitPublicForm } from "./forms-api";
+import { FormSubmissionError, submitPublicForm, unlockFormPassword } from "./forms-api";
 import { clearPublishableKey, setPublishableKey } from "./publishable-key";
 
 /**
@@ -153,5 +153,74 @@ describe("anonymous capability calls", () => {
 
     await expect(submitPublicForm(input)).rejects.toThrow("Authentication required");
     expect(calls).toBe(1);
+  });
+});
+
+/**
+ * The password gate's call (RFC-FORM-003 §5.3).
+ *
+ * It is a **route**, not a capability (a capability handler cannot set a cookie), so it is the one call this module
+ * makes to a path of its own — and the path comes from the contract's route table, which is why the client still
+ * spells no `/api/` literal. The error mapping is the same as the capabilities': the server's code and sentence, not a
+ * paraphrase, because "wrong password" and "too many attempts" need different UI.
+ */
+describe("the password gate call", () => {
+  it("posts to the route table's path, sends only the password, and parses the result", async () => {
+    const seen: { url: string; body: unknown; credentials?: RequestCredentials }[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (resource, init) => {
+      seen.push({
+        url: String(resource),
+        body: JSON.parse(String(init?.body ?? "{}")),
+        credentials: init?.credentials,
+      });
+      return json({
+        data: {
+          unlocked: true,
+          accessToken: "payload.signature",
+          expiresAt: "2026-12-06T10:30:00.000Z",
+        },
+      });
+    });
+
+    const grant = await unlockFormPassword("spring intake", "open sesame");
+    expect(grant.accessToken).toBe("payload.signature");
+    expect(seen[0]?.url).toBe("/api/forms/public/spring%20intake/password");
+    expect(seen[0]?.body).toEqual({ password: "open sesame" });
+    // Same-origin is what carries the HttpOnly cookie the route sets; without it the resume path never works.
+    expect(seen[0]?.credentials).toBe("same-origin");
+  });
+
+  it("sends an empty body for the cookie-only resume, so a reload does not re-prompt", async () => {
+    let body: unknown;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_resource, init) => {
+      body = JSON.parse(String(init?.body ?? "{}"));
+      return json({
+        data: { unlocked: true, accessToken: "a.b", expiresAt: "2026-12-06T10:30:00.000Z" },
+      });
+    });
+
+    await unlockFormPassword("spring-intake");
+    expect(body).toEqual({});
+  });
+
+  it("keeps the server's code and refuses to guess when the body is not the contract", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      json({ error: "that password is not correct", code: "FORM_PASSWORD_INVALID" }, 403),
+    );
+    const refusal = await unlockFormPassword("spring-intake", "nope").catch(
+      (cause: unknown) => cause,
+    );
+    expect(refusal).toBeInstanceOf(FormSubmissionError);
+    expect((refusal as FormSubmissionError).code).toBe("FORM_PASSWORD_INVALID");
+    expect((refusal as FormSubmissionError).message).toBe("that password is not correct");
+
+    // A 200 whose payload lost the token is a contract failure, not a silent "unlocked with nothing".
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      json({ data: { unlocked: true } }),
+    );
+    const broken = await unlockFormPassword("spring-intake", "open sesame").catch(
+      (cause: unknown) => cause,
+    );
+    expect((broken as FormSubmissionError).code).toBe("CONTRACT");
   });
 });

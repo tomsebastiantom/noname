@@ -294,6 +294,16 @@ export const formCaptchaSchema = z.object({
 });
 
 /**
+ * The password gate's wire bounds (RFC-FORM-003 §5.3).
+ *
+ * The **minimum** is the only rule the request schema enforces: a shorter secret is refused at the route with the
+ * bound named, and the client shows the same number, so the operator is never told "too short" by a 400 that does not
+ * say how short. The stored value is a scrypt hash (`@noname/documents`' `FormPasswordSecret`), never this string.
+ */
+export const FORM_PASSWORD_MIN_LENGTH = 8;
+export const FORM_PASSWORD_MAX_LENGTH = 200;
+
+/**
  * The retention window's wire bound: 1…3650 days.
  *
  * The number is the *domain* bound (`@noname/documents`' `MAX_RETENTION_DAYS`), which `documents` exports and the
@@ -330,7 +340,147 @@ export const formSettingsSchema = z.object({
   spamHeuristics: z.enum(["log", "enforce"]).optional(),
   doubleOptIn: z.boolean().optional(),
   resumeTtlDays: z.number().int().positive().optional(),
+  /**
+   * Whether the form carries a password gate (RFC-FORM-003 §5.3). **A derived flag, not the credential**: the stored
+   * value is a scrypt hash, the admin never reads it back, and this is the only thing the client needs in order to
+   * show "password protected" and offer to clear it. `PATCH /api/forms/:id/settings` with `password` writes it.
+   */
+  passwordProtected: z.boolean().optional(),
 });
+
+/**
+ * The settings **write** shape — the bounds the definition `PUT` has always enforced, named once.
+ *
+ * It exists because there are now two write paths (`PUT /api/forms/:id` with a whole definition, and
+ * `PATCH /api/forms/:id/settings` with one key) and they must refuse the same values. They did not: the patch was
+ * derived from `formSettingsSchema` — the **read** shape — whose bounds are deliberately loose, so a patch could store
+ * `notifyEmails: ["nope"]`, `closeAfter: 0` or a 50 KB `closedMessage` that the editor's save refused. A write path
+ * weaker than another write path on the same field is a validation hole with a route in front of it.
+ *
+ * The read shape stays loose on purpose: it parses rows written by older, looser versions, and a stored
+ * out-of-bounds value is a data problem the list must still be able to show — a strict read would 500 the admin.
+ *
+ * `formSettingsPatchSchema` is derived from **this** shape, so a future setting cannot be bounded on one path only;
+ * `forms.test.ts` proves the parity value by value, and every key must have a sample there (a new setting with no
+ * sample fails the coverage assertion).
+ */
+export const formSettingsInputSchema = z.object({
+  notifyEmails: z.array(z.string().email()).max(10).optional(),
+  confirmationTrigger: z.string().max(100).nullable().optional(),
+  successMessage: z.string().max(1000).nullable().optional(),
+  successRedirect: z.string().max(1000).nullable().optional(),
+  closeAfter: z.number().int().min(1).nullable().optional(),
+  closedMessage: z.string().max(1000).nullable().optional(),
+  /** The date/time close condition (§5.3), an ISO instant. Omitted/null means "no date close". */
+  closeAt: z.string().datetime().nullable().optional(),
+  /** Completed-submission retention (§5.2 rule 4, §6), bounded by the same ceiling the authoring gate enforces. */
+  retentionDays: z.number().int().min(1).max(RETENTION_DAYS_MAX).optional(),
+  marketing: z.boolean().optional(),
+  /** What a submit does with an answer to a field the server derived as hidden (RFC-FORM-002 §3). */
+  hiddenFieldPolicy: z.enum(["reject", "drop"]).optional(),
+  /** Partial capture (RFC-FORM-003 §5.2): absent or `enabled:false` means off. */
+  partialCapture: z
+    .object({
+      enabled: z.boolean(),
+      notice: z.string().max(500).optional(),
+      retentionDays: z.number().int().positive().optional(),
+    })
+    .optional(),
+  captcha: z
+    .object({
+      provider: z.enum(["turnstile", "recaptcha"]),
+      siteKey: z.string().optional(),
+    })
+    .optional(),
+  spamHeuristics: z.enum(["log", "enforce"]).optional(),
+  doubleOptIn: z.boolean().optional(),
+  resumeTtlDays: z.number().int().positive().optional(),
+});
+
+/**
+ * The settings `PATCH` body (RFC-FORM-003 §5.3, §6).
+ *
+ * One key per setting, all optional, each **nullable**, because the route merges only what it is given (RFC 7396
+ * JSON Merge Patch semantics: a `null` removes the key, an absent key is untouched). That is the shape that fixes the
+ * residual L17 recorded — the retention save sent the whole settings map back and could revert a concurrent edit.
+ *
+ * Derived from `formSettingsInputSchema`, not from the read shape: a patch must be exactly as strict as the editor's
+ * save, or the one-key route becomes the way around the editor's validation.
+ *
+ * `passwordProtected` is deliberately excluded: it is a read projection, not a setting. `password` is the gate's only
+ * write and takes the **plaintext**, which the route hashes before it reaches storage; `null` removes the gate.
+ *
+ * Derived again rather than typed, and `forms.test.ts` asserts every write key is patchable — so a setting added later
+ * cannot be silently un-settable, nor bounded on one path only.
+ */
+export const formSettingsPatchSchema = z.strictObject({
+  ...Object.fromEntries(
+    Object.entries(formSettingsInputSchema.shape).map(([key, schema]) => [
+      key,
+      (schema as z.ZodType).nullable().optional(),
+    ]),
+  ),
+  password: z
+    .string()
+    .min(FORM_PASSWORD_MIN_LENGTH)
+    .max(FORM_PASSWORD_MAX_LENGTH)
+    .nullable()
+    .optional(),
+});
+
+/** `baseHash` on a settings patch: the digest the client holds, so a save cannot revert a concurrent one. */
+export const formSettingsPatchInputSchema = formSettingsPatchSchema.extend({
+  baseHash: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/)
+    .optional(),
+});
+
+/**
+ * `POST /api/forms/public/:slug/password` — the gate's two jobs in one route.
+ *
+ * With `password` it verifies and mints an access token (and the route sets the short-lived signed cookie); with no
+ * password it re-declares an existing cookie's session, so a reload within the TTL does not re-prompt. One route
+ * because both answers are "is this browser allowed to see this form", and two routes would be two cookie paths.
+ */
+export const formPasswordUnlockInputSchema = z.object({
+  password: z.string().min(1).max(FORM_PASSWORD_MAX_LENGTH).optional(),
+});
+
+export const formPasswordUnlockResultSchema = z.object({
+  unlocked: z.literal(true),
+  /** The signed token the capability calls carry; it expires with the cookie. */
+  accessToken: z.string(),
+  expiresAt: z.string(),
+});
+
+/**
+ * A submission tag (RFC-FORM-003 §6 "add tag", §12 Q4).
+ *
+ * A tag is a **label on a submission**, not an audience attribute: it is operator vocabulary ("vip", "follow-up"),
+ * stored on the row, so it survives the row's own lifecycle and needs no second table. Canonical form is lowercase
+ * with `-` for whitespace; `normalizeSubmissionTag` is the one function that produces it, used by the client for
+ * preview and by the server as the authority.
+ */
+export const SUBMISSION_TAG_MAX_LENGTH = 40;
+/** Tags per row, and per bulk call. Bounded because a tag list is rendered next to every submission. */
+export const SUBMISSION_TAGS_MAX = 10;
+
+export const submissionTagSchema = z
+  .string()
+  .min(1)
+  .max(SUBMISSION_TAG_MAX_LENGTH)
+  .regex(
+    /^[a-z0-9][a-z0-9._-]*$/,
+    "a tag is lowercase letters, digits and . _ - (whitespace becomes -)",
+  );
+
+/** Canonicalise one operator-typed tag. `null` when it cannot be one (empty, or characters a tag cannot carry). */
+export function normalizeSubmissionTag(value: string): string | null {
+  const normalized = value.trim().replace(/^#+/, "").trim().toLowerCase().replace(/\s+/g, "-");
+  if (normalized.length === 0 || normalized.length > SUBMISSION_TAG_MAX_LENGTH) return null;
+  return /^[a-z0-9][a-z0-9._-]*$/.test(normalized) ? normalized : null;
+}
 
 /** The authoring contract. `presentation` is a json-render tree, deliberately untyped here. */
 export const formDefinitionSchema = z.object({
@@ -396,12 +546,20 @@ export const renderFormResultSchema = z.union([
     closed: z.literal(true),
     message: z.string().nullable(),
     /**
-     * Why the form is closed (RFC-FORM-003 §5.3): `closeAfter` is the response cap/date rule ("no longer accepting
-     * responses"), `archived` is the operator's manual pause — the form still exists, its published revision is
-     * simply closed (410 semantics rather than a 404). A visitor sees the configured message either way; the reason
-     * is what lets a surface (and a walk) tell the two apart.
+     * Why the form is not being served (RFC-FORM-003 §5.3):
+     *
+     * - `closeAfter` — the response cap or the close date ("no longer accepting responses");
+     * - `archived` — the operator's manual pause: the form exists, its published revision is simply closed (410
+     *   semantics rather than a 404);
+     * - `password` — the gate: the form is live but its contract is not served until the visitor proves the
+     *   password. The same page slot on purpose (the RFC groups it with the close conditions), but the client renders
+     *   a password form instead of a sentence, and the definition, its fields and its settings never leave the server
+     *   until the access token arrives.
+     *
+     * A visitor sees the configured message either way; the reason is what lets a surface (and a walk) tell them
+     * apart.
      */
-    reason: z.enum(["closeAfter", "archived"]),
+    reason: z.enum(["closeAfter", "archived", "password"]),
   }),
 ]);
 
@@ -519,6 +677,8 @@ export const formSubmissionRowSchema = z.object({
   consentVersion: z.string().nullable(),
   clientKey: z.string().nullable(),
   logic: submissionLogicSchema.nullable().optional(),
+  /** Operator labels on this row (RFC-FORM-003 §6). Canonical lowercase; always present, empty for an untagged row. */
+  tags: z.array(submissionTagSchema),
   /** The settlement reference, never card data (§3.3). */
   payment: formPaymentAnswerSchema.nullable().optional(),
 });
@@ -575,26 +735,66 @@ export const formSubmissionPageSchema = z.object({
 });
 
 /**
- * Bulk operations (RFC-FORM-003 §6 "select → mark spam / delete").
+ * Bulk operations (RFC-FORM-003 §6 "select → mark spam / delete / add tag").
  *
- * Three actions, three different consequences, so they are named rather than folded into a status field:
+ * Five actions, five different consequences, so they are named rather than folded into a status field:
  * - `spam` — the row is junk; it stays, labelled, and never enters an audience or a contact export.
  * - `archive` — the row is hidden from the working list but kept (with its files) for the retention window.
  * - `delete` — the row and the objects its answers reference are removed now (the "delete one person's data"
  *   action of the RFC's acceptance list). Irreversible, which is why the name differs from `archive`.
+ * - `tag` / `untag` — labels, added to or removed from each selected row. A label is not a lifecycle change: a paid
+ *   or archived row can carry one, and tagging never moves a row between the counts.
  *
  * The batch is bounded (`BULK_SUBMISSION_MAX`), because an unbounded id list is an unbounded number of writes and
  * audit rows behind one request.
  */
 export const BULK_SUBMISSION_MAX = 100;
 
-export const formSubmissionBulkActionSchema = z.enum(["spam", "archive", "delete"]);
+export const formSubmissionBulkActionSchema = z.enum(["spam", "archive", "delete", "tag", "untag"]);
 
-export const formSubmissionBulkInputSchema = z.object({
-  action: formSubmissionBulkActionSchema,
-  /** The rows to act on. Every id is authorized against the form in the path, one row at a time. */
-  ids: z.array(z.string().uuid()).min(1).max(BULK_SUBMISSION_MAX),
-});
+export const formSubmissionBulkInputSchema = z
+  .object({
+    action: formSubmissionBulkActionSchema,
+    /** The rows to act on. Every id is authorized against the form in the path, one row at a time. */
+    ids: z.array(z.string().uuid()).min(1).max(BULK_SUBMISSION_MAX),
+    /**
+     * The tags a `tag`/`untag` call applies. Required for those two actions and refused for the other three: an
+     * ignored field is how an operator "tags" a selection and gets nothing (or, worse, deletes one).
+     */
+    tags: z.array(submissionTagSchema).min(1).max(SUBMISSION_TAGS_MAX).optional(),
+    /**
+     * Delete a settled row anyway (RFC-FORM-003 §6, the settlement decision of L19).
+     *
+     * Off by default and never implied by a selection: a paid row carries an amount and a currency a refund or an
+     * audit may need, so removing it is a settlement decision the operator must state. When it is `true` the audit
+     * metadata records the amount, the currency and the flag, which is the condition the commerce owner set.
+     */
+    force: z.boolean().optional(),
+  })
+  .superRefine((input, context) => {
+    const tagging = input.action === "tag" || input.action === "untag";
+    if (tagging && (input.tags === undefined || input.tags.length === 0)) {
+      context.addIssue({
+        code: "custom",
+        path: ["tags"],
+        message: `'${input.action}' needs at least one tag`,
+      });
+    }
+    if (!tagging && input.tags !== undefined) {
+      context.addIssue({
+        code: "custom",
+        path: ["tags"],
+        message: `tags only apply to 'tag' and 'untag', not '${input.action}'`,
+      });
+    }
+    if (input.force === true && input.action !== "delete") {
+      context.addIssue({
+        code: "custom",
+        path: ["force"],
+        message: "force only applies to 'delete'",
+      });
+    }
+  });
 
 /**
  * What a bulk call did, per id. A single `changed: 20` would hide the row that was a paid submission or another
@@ -662,8 +862,27 @@ export const formsRouteTable = {
   create: { method: "POST", path: "/api/forms", response: formAdminRowSchema },
   get: { method: "GET", path: "/api/forms/:formId", response: formAdminRowSchema },
   update: { method: "PUT", path: "/api/forms/:formId", response: formAdminRowSchema },
+  /**
+   * The settings merge (RFC-FORM-003 §5.3, §6): only the supplied keys are written, `null` removes one. Separate from
+   * `PUT` because the whole-definition save is a different intent — an editor shipping a draft — and because a
+   * one-setting save must not be able to revert the others.
+   */
+  patchSettings: {
+    method: "PATCH",
+    path: "/api/forms/:formId/settings",
+    response: formAdminRowSchema,
+  },
   publish: { method: "POST", path: "/api/forms/:formId/publish", response: formAdminRowSchema },
   archive: { method: "POST", path: "/api/forms/:formId/archive", response: formAdminRowSchema },
+  /**
+   * The password gate (RFC-FORM-003 §5.3). Public: a visitor has no account, and the password is the credential. It
+   * sets the short-lived signed cookie and answers the token the capability calls carry.
+   */
+  unlockPassword: {
+    method: "POST",
+    path: "/api/forms/public/:slug/password",
+    response: formPasswordUnlockResultSchema,
+  },
   submissions: {
     method: "GET",
     path: "/api/forms/:formId/submissions",
@@ -677,7 +896,7 @@ export const formsRouteTable = {
   deleteSubmission: {
     method: "DELETE",
     path: "/api/forms/submissions/:submissionId",
-    response: z.object({}),
+    response: formSubmissionRowSchema,
   },
   /**
    * One route for the three bulk operations: the selection is the body, the intent is the `action`, and every id is
@@ -736,6 +955,9 @@ export type FormEndingDto = z.infer<typeof formEndingSchema>;
 export type FormComputedDto = z.infer<typeof formComputedSchema>;
 export type FormLogicTestDto = z.infer<typeof formLogicTestSchema>;
 export type FormSettingsDto = z.infer<typeof formSettingsSchema>;
+export type FormSettingsPatchDto = z.infer<typeof formSettingsPatchSchema>;
+export type FormPasswordUnlockInputDto = z.infer<typeof formPasswordUnlockInputSchema>;
+export type FormPasswordUnlockResultDto = z.infer<typeof formPasswordUnlockResultSchema>;
 export type FormFieldFilePolicyDto = z.infer<typeof formFieldFilePolicySchema>;
 export type FormFieldPriceDto = z.infer<typeof formFieldPriceSchema>;
 export type FormFileReferenceDto = z.infer<typeof formFileReferenceSchema>;

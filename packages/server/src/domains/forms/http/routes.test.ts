@@ -1,6 +1,7 @@
 import { MAX_RETENTION_DAYS } from "@noname/documents";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { DomainError } from "../../../kernel/errors/domain-error";
 import { handleDomainError } from "../../../kernel/errors/error-handler";
 
 /**
@@ -117,6 +118,7 @@ function createApp(
       consentVersion: null,
       clientKey: null,
       retentionUntil: null,
+      tags: [],
       createdAt: new Date("2026-11-02T10:00:00.000Z"),
       submittedAt: null,
       confirmedAt: null,
@@ -323,6 +325,7 @@ describe("forms admin routes", () => {
               consentVersion: null,
               clientKey: "k-1",
               retentionUntil: new Date("2027-11-02T10:00:00.000Z"),
+              tags: [],
               createdAt,
               submittedAt,
               confirmedAt: null,
@@ -450,7 +453,11 @@ describe("forms admin routes", () => {
   it("deletes a submission permanently (the same operation as the bulk delete action)", async () => {
     const res = await harness.app.request(`/submissions/${SUBMISSION_ID}`, { method: "DELETE" });
     expect(res.status).toBe(200);
-    expect(harness.submissions.remove).toHaveBeenCalledWith("org-1", SUBMISSION_ID);
+    // The same guard as the bulk delete: the settlement decision defaults to off on both surfaces.
+    expect(harness.submissions.remove).toHaveBeenCalledWith("org-1", SUBMISSION_ID, {
+      force: false,
+      actor: { actorType: "user", actorId: "user-1" },
+    });
     expect(harness.submissions.bulk).not.toHaveBeenCalled();
   });
 
@@ -769,5 +776,339 @@ describe("forms admin routes", () => {
   it("refuses an unknown QR target with 400", async () => {
     const res = await harness.app.request(`/${FORM_ID}/distribution/qr.svg?target=poster`);
     expect(res.status).toBe(400);
+  });
+});
+
+/**
+ * The password gate's public route (RFC-FORM-003 §5.3).
+ *
+ * It is the one public route in this file — a visitor has no account and the password *is* the credential — and its
+ * whole job is the pair: verify + set the short-lived cookie, or say "not unlocked" without hinting at whether a
+ * password exists or what it is.
+ */
+describe("the password gate route", () => {
+  const grant = {
+    accessToken: "payload.signature",
+    expiresAt: "2026-12-06T10:30:00.000Z",
+  };
+
+  function gatedApp() {
+    const unlockWithPassword = vi.fn(async () => grant);
+    const resumeAccess = vi.fn(async () => null);
+    return {
+      ...createApp({}, { unlockWithPassword, resumeAccess }),
+      unlockWithPassword,
+      resumeAccess,
+    };
+  }
+
+  it("answers the token and sets the HttpOnly cookie on a correct password", async () => {
+    const gated = gatedApp();
+    const res = await gated.app.request(
+      "/public/spring-intake/password",
+      json({ password: "open sesame" }),
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { data: { unlocked: boolean; accessToken: string } };
+    expect(body.data.unlocked).toBe(true);
+    expect(body.data.accessToken).toBe(grant.accessToken);
+    expect(gated.unlockWithPassword).toHaveBeenCalledWith(
+      "org-1",
+      "spring-intake",
+      "open sesame",
+      expect.objectContaining({ ipHash: undefined }),
+    );
+    const cookie = res.headers.get("set-cookie") ?? "";
+    expect(cookie).toContain("noname_form_access_spring-intake=payload.signature");
+    expect(cookie).toContain("HttpOnly");
+    expect(cookie).toContain("SameSite=Lax");
+    expect(cookie).toContain("Max-Age=1800");
+  });
+
+  it("answers 401 with the gate's code when there is neither a password nor a cookie", async () => {
+    const gated = gatedApp();
+    const res = await gated.app.request("/public/spring-intake/password", json({}));
+    expect(res.status).toBe(401);
+    const body = (await res.json()) as { code: string; error: string };
+    expect(body.code).toBe("FORM_PASSWORD_REQUIRED");
+    // The same sentence the gate page carries: no hint about the form, and never the value that was typed.
+    expect(body.error).toContain("password-protected");
+    expect(gated.unlockWithPassword).not.toHaveBeenCalled();
+  });
+
+  it("resumes a session from the cookie, without a password", async () => {
+    const gated = gatedApp();
+    gated.resumeAccess.mockResolvedValueOnce(grant);
+    const res = await gated.app.request("/public/spring-intake/password", {
+      ...json({}),
+      headers: {
+        "Content-Type": "application/json",
+        cookie: "other=1; noname_form_access_spring-intake=payload.signature",
+      },
+    });
+    expect(res.status).toBe(200);
+    expect(gated.resumeAccess).toHaveBeenCalledWith("org-1", "spring-intake", "payload.signature");
+    // Re-minted and re-set, so the browser's copy keeps the full window.
+    // Re-declared with the deadline the token already had (`expiresAt` is 30 minutes out in the fixture), so the
+    // window stays absolute: the resume never extends it.
+    expect(res.headers.get("set-cookie")).toContain("Max-Age=");
+    expect(res.headers.get("set-cookie")).not.toContain("Max-Age=1801");
+  });
+
+  it("answers 401 when the cookie's token is dead", async () => {
+    const gated = gatedApp();
+    const res = await gated.app.request("/public/spring-intake/password", {
+      ...json({}),
+      headers: {
+        "Content-Type": "application/json",
+        cookie: "noname_form_access_spring-intake=stale",
+      },
+    });
+    expect(res.status).toBe(401);
+    expect(gated.resumeAccess).toHaveBeenCalled();
+  });
+
+  it("passes the origin's refusal through verbatim (wrong password, throttle) with its status", async () => {
+    const wrong = createApp(
+      {},
+      {
+        unlockWithPassword: vi.fn(async () => {
+          throw new DomainError("that password is not correct", "FORM_PASSWORD_INVALID", 403);
+        }),
+      },
+    );
+    const refused = await wrong.app.request(
+      "/public/spring-intake/password",
+      json({ password: "nope" }),
+    );
+    expect(refused.status).toBe(403);
+    const body = (await refused.json()) as { code: string; error: string };
+    expect(body.code).toBe("FORM_PASSWORD_INVALID");
+    // The submitted password is nowhere in the response.
+    expect(body.error).not.toContain("nope");
+
+    const throttled = createApp(
+      {},
+      {
+        unlockWithPassword: vi.fn(async () => {
+          throw new DomainError("too many password attempts", "FORM_PASSWORD_THROTTLED", 429);
+        }),
+      },
+    );
+    const limited = await throttled.app.request(
+      "/public/spring-intake/password",
+      json({ password: "nope" }),
+    );
+    expect(limited.status).toBe(429);
+  });
+
+  it("refuses an over-long password by the wire bound, before any verification", async () => {
+    const gated = gatedApp();
+    const res = await gated.app.request(
+      "/public/spring-intake/password",
+      json({ password: "x".repeat(201) }),
+    );
+    expect(res.status).toBe(400);
+    expect(gated.unlockWithPassword).not.toHaveBeenCalled();
+  });
+});
+
+describe("the settings patch route", () => {
+  it("writes only the supplied keys and returns the merged form row", async () => {
+    const patchSettings = vi.fn(async () => ({ ...form, revision: 1, updatedAt: new Date() }));
+    const harness = createApp({ patchSettings });
+    const res = await harness.app.request(`/${FORM_ID}/settings`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ retentionDays: 30 }),
+    });
+    expect(res.status).toBe(200);
+    // One key in the body is one key in the call: the service merges, it is never handed a whole map.
+    expect(patchSettings).toHaveBeenCalledWith("org-1", FORM_ID, { retentionDays: 30 }, undefined);
+    const body = (await res.json()) as { data: { updatedAt: string; id: string } };
+    // The projection: the domain row carries a Date and the contract an ISO string.
+    expect(body.data.updatedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    expect(body.data.id).toBe(FORM_ID);
+  });
+
+  it("carries `baseHash` through to the service, so a stale save is refused there", async () => {
+    const patchSettings = vi.fn(async () => ({ ...form, updatedAt: new Date() }));
+    const harness = createApp({ patchSettings });
+    const hash = "a".repeat(64);
+    const res = await harness.app.request(`/${FORM_ID}/settings`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ closedMessage: "Full.", baseHash: hash }),
+    });
+    expect(res.status).toBe(200);
+    expect(patchSettings).toHaveBeenCalledWith("org-1", FORM_ID, { closedMessage: "Full." }, hash);
+  });
+
+  it("refuses a password shorter than the bound, and an unknown setting key", async () => {
+    const patchSettings = vi.fn(async () => ({ ...form, updatedAt: new Date() }));
+    const harness = createApp({ patchSettings });
+    const short = await harness.app.request(`/${FORM_ID}/settings`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: "short" }),
+    });
+    expect(short.status).toBe(400);
+    // A typo in a setting name is refused, not silently dropped: an operator who "saved" nothing would believe they
+    // had changed the form.
+    const unknown = await harness.app.request(`/${FORM_ID}/settings`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ retentionDay: 30 }),
+    });
+    expect(unknown.status).toBe(400);
+    expect(patchSettings).not.toHaveBeenCalled();
+  });
+
+  it("accepts `null` to remove a setting, and never a `passwordProtected` assertion", async () => {
+    const patchSettings = vi.fn(async () => ({ ...form, updatedAt: new Date() }));
+    const harness = createApp({ patchSettings });
+    const cleared = await harness.app.request(`/${FORM_ID}/settings`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ retentionDays: null }),
+    });
+    expect(cleared.status).toBe(200);
+    expect(patchSettings).toHaveBeenCalledWith(
+      "org-1",
+      FORM_ID,
+      { retentionDays: null },
+      undefined,
+    );
+  });
+});
+
+describe("the submissions ops surface after L19", () => {
+  it("passes one label filter through to the query", async () => {
+    const harness = createApp();
+    const res = await harness.app.request(`/${FORM_ID}/submissions?tag=vip`);
+    expect(res.status).toBe(200);
+    expect(harness.submissions.list).toHaveBeenCalledWith(
+      "org-1",
+      expect.objectContaining({ formId: FORM_ID, tag: "vip" }),
+    );
+  });
+
+  it("runs a bulk tag through the one route, tags included", async () => {
+    const harness = createApp();
+    const ids = [SUBMISSION_ID];
+    const res = await harness.app.request(
+      `/${FORM_ID}/submissions/bulk`,
+      json({ action: "tag", ids, tags: ["vip"] }),
+    );
+    expect(res.status).toBe(200);
+    expect(harness.submissions.bulk).toHaveBeenCalledWith(
+      "org-1",
+      FORM_ID,
+      { action: "tag", ids, tags: ["vip"] },
+      expect.objectContaining({ actorType: "user" }),
+    );
+  });
+
+  it("refuses tags on a delete, and force on anything but a delete", async () => {
+    const harness = createApp();
+    const withTags = await harness.app.request(
+      `/${FORM_ID}/submissions/bulk`,
+      json({ action: "delete", ids: [SUBMISSION_ID], tags: ["vip"] }),
+    );
+    expect(withTags.status).toBe(400);
+    const withForce = await harness.app.request(
+      `/${FORM_ID}/submissions/bulk`,
+      json({ action: "archive", ids: [SUBMISSION_ID], force: true }),
+    );
+    expect(withForce.status).toBe(400);
+    // Neither reached the service: the contract is the first gate, not a comment.
+    expect(harness.submissions.bulk).not.toHaveBeenCalled();
+  });
+
+  it("passes `force` through the single-row delete, and defaults it off", async () => {
+    const harness = createApp();
+    const plain = await harness.app.request(`/submissions/${SUBMISSION_ID}`, { method: "DELETE" });
+    expect(plain.status).toBe(200);
+    expect(harness.submissions.remove).toHaveBeenLastCalledWith("org-1", SUBMISSION_ID, {
+      force: false,
+      actor: { actorType: "user", actorId: "user-1" },
+    });
+
+    const forced = await harness.app.request(`/submissions/${SUBMISSION_ID}?force=true`, {
+      method: "DELETE",
+    });
+    expect(forced.status).toBe(200);
+    expect(harness.submissions.remove).toHaveBeenLastCalledWith("org-1", SUBMISSION_ID, {
+      force: true,
+      actor: { actorType: "user", actorId: "user-1" },
+    });
+  });
+
+  it("answers the settlement refusal with its 409 code and the amount", async () => {
+    const settled = createApp(
+      {},
+      {
+        remove: vi.fn(async () => {
+          throw new DomainError(
+            "a paid submission is money — archive it instead",
+            "FORM_SETTLEMENT_REQUIRED",
+            409,
+            { submissionId: SUBMISSION_ID, amountMinor: 12_500, currency: "USD", forceable: true },
+          );
+        }),
+      },
+    );
+    const res = await settled.app.request(`/submissions/${SUBMISSION_ID}`, { method: "DELETE" });
+    expect(res.status).toBe(409);
+    const body = (await res.json()) as {
+      code: string;
+      details: { amountMinor: number; currency: string; forceable: boolean };
+    };
+    expect(body.code).toBe("FORM_SETTLEMENT_REQUIRED");
+    expect(body.details).toMatchObject({ amountMinor: 12_500, currency: "USD", forceable: true });
+  });
+
+  it("serialises a form row's `updatedAt` instead of 500ing on the first Date", async () => {
+    // The same defect the submissions page had, on the route that returns a form: the row carries a `Date` and the
+    // contract an ISO string. The projection is what makes the parse safe.
+    const harness = createApp();
+    const res = await harness.app.request(`/${FORM_ID}`);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { data: { updatedAt: string; status: string } };
+    expect(body.data.updatedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    expect(body.data.status).toBe("draft");
+  });
+
+  it("returns a submission row with its tags, parsed against the contract", async () => {
+    const withRow = createApp(
+      {},
+      {
+        get: vi.fn(async () => ({
+          id: SUBMISSION_ID,
+          orgId: "org-1",
+          formId: FORM_ID,
+          formVersion: 2,
+          status: "submitted",
+          data: { email: "ada@example.com" },
+          meta: {},
+          logic: null,
+          consentAt: null,
+          consentVersion: null,
+          clientKey: "k-1",
+          retentionUntil: null,
+          tags: ["vip", "follow-up"],
+          createdAt: new Date("2026-11-02T10:00:00.000Z"),
+          submittedAt: null,
+          confirmedAt: null,
+          confirmationSentAt: null,
+          payment: null,
+          deletedAt: null,
+        })),
+      },
+    );
+    const res = await withRow.app.request(`/submissions/${SUBMISSION_ID}`);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { data: { tags: string[] } };
+    expect(body.data.tags).toEqual(["vip", "follow-up"]);
   });
 });

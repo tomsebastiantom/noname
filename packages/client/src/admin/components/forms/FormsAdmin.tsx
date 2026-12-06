@@ -1,4 +1,5 @@
 import { useActions, useStateStore, useStateValue } from "@json-render/react";
+import { FORM_PASSWORD_MIN_LENGTH } from "@noname/contracts";
 import type { GeneratedFormDto } from "@noname/contracts/ai";
 import { labelOf, resolveFieldLabel } from "@noname/documents";
 import { useEffect, useMemo, useState } from "react";
@@ -145,6 +146,9 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
   const retentionSaved = useStateValue<boolean>(ADMIN_STATE.forms.retentionSaved) ?? false;
   const retentionError = useStateValue<string | null>(ADMIN_STATE.forms.retentionError);
   const retentionLoading = useStateValue<boolean>(ADMIN_STATE.forms.retentionLoading) ?? false;
+  const passwordSaved = useStateValue<boolean>(ADMIN_STATE.forms.passwordSaved) ?? false;
+  const passwordError = useStateValue<string | null>(ADMIN_STATE.forms.passwordError);
+  const passwordLoading = useStateValue<boolean>(ADMIN_STATE.forms.passwordLoading) ?? false;
 
   const [view, setView] = useState<View>("list");
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -157,6 +161,8 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
   const [search, setSearch] = useState("");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
+  /** One label filter (§6), applied with the rest of the window. */
+  const [tagFilter, setTagFilter] = useState("");
   /** The bulk selection. Reset whenever the filter changes, so a hidden row is never acted on unseen. */
   const [selected, setSelected] = useState<string[]>([]);
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -232,6 +238,7 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
     setSearch("");
     setFromDate("");
     setToDate("");
+    setTagFilter("");
     setSelected([]);
     setView("submissions");
     run("loadFormSubmissionsAdmin", { formId: form.id });
@@ -246,6 +253,7 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
     return {
       ...(statusFilter ? { status: statusFilter } : {}),
       ...(search.trim() ? { q: search.trim() } : {}),
+      ...(tagFilter.trim() ? { tag: tagFilter.trim() } : {}),
       ...(fromDate ? { from: fromDate } : {}),
       ...(toDate ? { to: toDate } : {}),
       ...overrides,
@@ -460,6 +468,13 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
             setView("ai");
           }}
           canSave={canSave}
+          passwordProtected={activeForm?.definition.settings?.passwordProtected === true}
+          passwordSaved={passwordSaved}
+          passwordError={passwordError ?? null}
+          passwordLoading={passwordLoading}
+          onPassword={(password) =>
+            run("saveFormPasswordAdmin", { formId: activeForm?.id, password })
+          }
         />
       ) : null}
 
@@ -510,6 +525,7 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
           search={search}
           fromDate={fromDate}
           toDate={toDate}
+          tagFilter={tagFilter}
           selected={selected}
           expanded={expanded}
           onStatus={(status) => {
@@ -520,11 +536,14 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
           onSearch={setSearch}
           onFromDate={setFromDate}
           onToDate={setToDate}
+          onTagFilter={setTagFilter}
+          reloadWithTag={(tag) => reloadSubmissions(currentFilter({ tag }))}
           onApplyFilter={() => reloadSubmissions(currentFilter())}
           onClearFilter={() => {
             setSearch("");
             setFromDate("");
             setToDate("");
+            setTagFilter("");
             setStatusFilter("");
             reloadSubmissions({});
           }}
@@ -543,6 +562,36 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
                 formId: activeForm.id,
                 action,
                 ids: selected,
+                filter: currentFilter(),
+              },
+            });
+            setSelected([]);
+          }}
+          onTag={async (input) => {
+            if (!activeForm || selected.length === 0) return;
+            await execute({
+              action: "bulkFormSubmissionsAdmin",
+              params: {
+                formId: activeForm.id,
+                action: input.action,
+                ids: selected,
+                tags: input.tags,
+                filter: currentFilter(),
+              },
+            });
+            // Labels do not remove a row from the list, so the selection is kept: an operator tagging 12 rows often
+            // tags them twice ("vip", then "follow-up") and clearing would make the second click impossible.
+          }}
+          onForceDelete={async () => {
+            if (!activeForm || selected.length === 0) return;
+            await execute({
+              action: "bulkFormSubmissionsAdmin",
+              params: {
+                formId: activeForm.id,
+                action: "delete",
+                ids: selected,
+                // The settlement decision, stated: the server records the amount and the currency per row.
+                force: true,
                 filter: currentFilter(),
               },
             });
@@ -797,6 +846,11 @@ function EditorView({
   onRegenerate,
   canSave,
   problems,
+  passwordProtected,
+  passwordSaved,
+  passwordError,
+  passwordLoading,
+  onPassword,
 }: {
   props: FormsAdminProps;
   /** Tenant locales; the first is the default the primary label input edits. */
@@ -816,6 +870,13 @@ function EditorView({
   canSave: boolean;
   /** The validator's messages, shown next to Save so a refused draft is never silent. */
   problems: string[];
+  /** Whether the **stored** form carries a password gate (the read projection, never the hash). */
+  passwordProtected: boolean;
+  passwordSaved: boolean;
+  passwordError: string | null;
+  passwordLoading: boolean;
+  /** Set (`string`) or clear (`null`) the gate. A separate save: a credential is not part of the draft. */
+  onPassword: (password: string | null) => void;
 }) {
   const defaultLocale = locales[0] ?? "en";
   const notifyEmails = Array.isArray(draft.settings.notifyEmails)
@@ -957,6 +1018,17 @@ function EditorView({
             The operator&apos;s local time. Publishing freezes it with the revision.
           </p>
         </div>
+
+        {/* §5.3's password gate. It is NOT part of the draft: a credential is saved by its own request, into its own
+            field, and the read projection is the only thing that comes back. Setting one needs a publish before a
+            visitor sees it, because the gate is frozen with the revision like every other setting. */}
+        <PasswordGateControl
+          protectedNow={passwordProtected}
+          saved={passwordSaved}
+          error={passwordError}
+          loading={passwordLoading}
+          onSave={onPassword}
+        />
       </div>
 
       <div className="space-y-3">
@@ -1160,18 +1232,22 @@ function SubmissionsView({
   search,
   fromDate,
   toDate,
+  tagFilter,
   selected,
   expanded,
   onStatus,
   onSearch,
   onFromDate,
   onToDate,
+  onTagFilter,
   onApplyFilter,
   onClearFilter,
   onToggleSelected,
   onSelectAll,
   onClearSelection,
   onBulk,
+  onTag,
+  onForceDelete,
   onSaveRetention,
   onExpand,
   onArchive,
@@ -1179,6 +1255,7 @@ function SubmissionsView({
   onSavePreset,
   onDeletePreset,
   onRetryPresets,
+  reloadWithTag,
 }: {
   props: FormsAdminProps;
   form: FormAdminRow;
@@ -1200,13 +1277,16 @@ function SubmissionsView({
   search: string;
   fromDate: string;
   toDate: string;
+  /** One label filter (§6), beside the search and the date window. */
+  tagFilter: string;
   selected: string[];
   expanded: string | null;
   onStatus: (status: string) => void;
   onSearch: (value: string) => void;
   onFromDate: (value: string) => void;
   onToDate: (value: string) => void;
-  /** Applies the search box and the date window as one request (one intent, one query). */
+  onTagFilter: (value: string) => void;
+  /** Applies the search box, the label and the date window as one request (one intent, one query). */
   onApplyFilter: () => void;
   /** Clears every filter, including the status badge — the "back to everything" affordance. */
   onClearFilter: () => void;
@@ -1214,7 +1294,13 @@ function SubmissionsView({
   onSelectAll: (ids: string[]) => void;
   onClearSelection: () => void;
   onBulk: (action: FormSubmissionBulkAction) => void;
+  /** Apply labels to the selection (RFC-FORM-003 §6); the panel passes the bar's parsed tags through. */
+  onTag: (input: { action: "tag" | "untag"; tags: string[] }) => void;
+  /** Delete the selection including settled rows, recording the settlement in the trail. */
+  onForceDelete: () => void;
   onSaveRetention: (days: number | null) => void;
+  /** Filters the list by one label; the chip in the table and the box in the filter row share this. */
+  reloadWithTag: (tag: string) => void;
   onExpand: (id: string) => void;
   onArchive: (id: string) => void;
   onExport: (preset?: string) => void;
@@ -1371,6 +1457,16 @@ function SubmissionsView({
             onChange={(event) => onToDate(event.target.value)}
           />
         </div>
+        <div className="space-y-1">
+          <Label htmlFor="submission-tag">Tag</Label>
+          <Input
+            id="submission-tag"
+            className="w-40"
+            value={tagFilter}
+            placeholder="vip"
+            onChange={(event) => onTagFilter(event.target.value)}
+          />
+        </div>
         <Button type="submit" variant="outline" disabled={rangeProblem !== null}>
           Apply
         </Button>
@@ -1436,6 +1532,8 @@ function SubmissionsView({
         result={bulkResult}
         error={bulkError}
         onAction={onBulk}
+        onTag={onTag}
+        onForceDelete={onForceDelete}
         onClear={onClearSelection}
       />
 
@@ -1575,6 +1673,7 @@ function SubmissionsView({
                 </th>
                 <th className="px-3 py-2 font-medium">{props.receivedLabel}</th>
                 <th className="px-3 py-2 font-medium">{props.statusLabel}</th>
+                <th className="px-3 py-2 font-medium">Tags</th>
                 <th className="px-3 py-2 font-medium" />
               </tr>
             </thead>
@@ -1622,6 +1721,30 @@ function SubmissionsView({
                   <td className="px-3 py-2">
                     <span className="rounded bg-muted px-1.5 py-0.5 text-xs">{row.status}</span>
                   </td>
+                  <td className="px-3 py-2">
+                    {/* The row's labels (RFC-FORM-003 §6): a chip each, and "—" so an untagged row does not read as a
+                        rendering gap. Clicking one filters the list by it, which is what makes labels navigable. */}
+                    {row.tags.length === 0 ? (
+                      <span className="text-xs text-muted-foreground">—</span>
+                    ) : (
+                      <span className="flex flex-wrap gap-1">
+                        {row.tags.map((tag) => (
+                          <button
+                            key={tag}
+                            type="button"
+                            className="rounded border border-border px-1.5 py-0.5 text-[11px] hover:bg-muted"
+                            data-submission-tag={tag}
+                            onClick={() => {
+                              onTagFilter(tag);
+                              reloadWithTag(tag);
+                            }}
+                          >
+                            {tag}
+                          </button>
+                        ))}
+                      </span>
+                    )}
+                  </td>
                   <td className="px-3 py-2 text-right">
                     <Button size="sm" variant="ghost" onClick={() => onArchive(row.id)}>
                       Archive
@@ -1632,6 +1755,82 @@ function SubmissionsView({
             </tbody>
           </table>
         </div>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * The password gate's control (RFC-FORM-003 §5.3).
+ *
+ * A separate save from the draft, on purpose: a credential is not a field of the document the editor posts, and the
+ * one thing the client ever learns back is `passwordProtected`. "Remove password" is its own button because removing a
+ * gate is a different intent from "save an empty string", which the wire refuses.
+ */
+function PasswordGateControl({
+  protectedNow,
+  saved,
+  error,
+  loading,
+  onSave,
+}: {
+  protectedNow: boolean;
+  saved: boolean;
+  error: string | null;
+  loading: boolean;
+  onSave: (password: string | null) => void;
+}) {
+  const [password, setPassword] = useState("");
+  const tooShort = password.length > 0 && password.length < FORM_PASSWORD_MIN_LENGTH;
+  return (
+    <div className="space-y-2 rounded-md border border-border p-3 md:col-span-2" data-password-gate>
+      <Label htmlFor="form-password-gate">Password gate</Label>
+      <p className="text-[11px] text-muted-foreground">
+        {protectedNow
+          ? "This form asks for a password before it renders. The password is stored hashed and is never shown again; publishing applies a change."
+          : "No password: anyone with the link can open the form."}
+      </p>
+      <div className="flex flex-wrap items-end gap-2">
+        <Input
+          id="form-password-gate"
+          type="password"
+          autoComplete="new-password"
+          className="w-64"
+          placeholder={protectedNow ? "a new password replaces it" : "at least 8 characters"}
+          value={password}
+          onChange={(event) => setPassword(event.target.value)}
+        />
+        <Button
+          type="button"
+          variant="outline"
+          disabled={loading || password.length === 0}
+          onClick={() => {
+            onSave(password);
+            setPassword("");
+          }}
+        >
+          Save password
+        </Button>
+        {protectedNow ? (
+          <Button type="button" variant="ghost" disabled={loading} onClick={() => onSave(null)}>
+            Remove password
+          </Button>
+        ) : null}
+      </div>
+      {tooShort ? (
+        <p className="text-[11px] text-destructive" role="alert">
+          At least {FORM_PASSWORD_MIN_LENGTH} characters.
+        </p>
+      ) : null}
+      {saved ? (
+        <p className="text-[11px] text-muted-foreground" role="status">
+          Password saved — publish the form so visitors see the gate.
+        </p>
+      ) : null}
+      {error ? (
+        <p className="text-[11px] text-destructive" role="alert">
+          {error}
+        </p>
       ) : null}
     </div>
   );

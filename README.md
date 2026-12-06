@@ -33,8 +33,10 @@ podman compose ps
 # 4. ZITADEL OIDC app + demo org id in .env + client oidc.json
 pnpm init:zitadel
 
-# 5. Push DB schema (fresh DB only — use compose down -v to reset)
-pnpm --filter @noname/server db:push
+# 5. Apply DB schema from the migrations (fresh DB only — use compose down -v to reset).
+#    db:migrate, not db:push: the submissions search column is generated from a SQL function, which
+#    push cannot create (and would drop).
+pnpm --filter @noname/server db:migrate
 
 # 6. Seed demo layout (requires the API running — start it per "Dev setup" below, then re-run this)
 pnpm seed:demo
@@ -73,7 +75,7 @@ podman compose down -v && podman compose up -d
 curl -sf http://localhost:8080/.well-known/openid-configuration >/dev/null
 
 pnpm init:zitadel          # auto-refreshes stale machine key from compose volume
-pnpm --filter @noname/server db:push
+pnpm --filter @noname/server db:migrate   # schema from migrations (see step 5)
 pnpm dev                   # terminal 1 — restart so API loads new .env
 pnpm seed:demo             # terminal 1 still running, or re-run after API up
 ```
@@ -148,7 +150,8 @@ pnpm dev                          # start dev server (tsx watch)
 pnpm --filter @noname/server dev  # same, explicit
 
 # Database
-pnpm --filter @noname/server db:push     # push schema to DB
+pnpm --filter @noname/server db:migrate  # apply migrations (the supported path; db:push cannot express the
+                                         # generated search column and drops it on a migrated DB)
 pnpm --filter @noname/server db:generate # generate migrations
 ```
 
