@@ -70,7 +70,11 @@
   submit), and `embed.js` with a redirect receiver. Handoffs: audit sink, `/embed.js` serving + R2 copy, search index.
   **Spec found 2 P1s:** the submissions list 500s on any row (Date vs ISO contract parse); §5.3's operator half
   (`closedMessage`/`closeAfter` UI, `closeAt`, password) is missing while claimed shipped. **Round 2 in flight; B3
-  stays PARTIAL.**
+  stays PARTIAL.** **Standards adds:** the `/embed.js` handoff uses a nonexistent `env` (the handler has `c.env`) and
+  omits the build copy; search drops terms past the fifth before the length check; two full form scans per public
+  render; an invalid `data-target` throws out of the embed; auto/exit triggers untested; the retention `saving` prop is
+  never supplied; single-row delete purges files that bulk archive keeps; a mid-batch purge failure is a plain 500;
+  delete has no money guard; the ratchet row is 319/195/112 → 320/197/111.
 - **L13 merged** (`bfc04791` + edge `50b871dc`, tag `l13-merged`): `/f?mode=embed|popup` over one published revision, public-origin share/QR URLs, a shipped iframe listener with frame-based success navigation, one-key preset upserts/deletes, `partial` counts/filters, `parseQuery` 400s, a 271-byte v10 QR test. Edge: `serveIndexHtml(env, pathname)` + `frame-ancestors 'self'` for `/f`, `'none'` elsewhere — **live: `/f/contact` allows `'self'`, `/admin` denies**. **B3 PARTIAL** (bulk/retention/search/§5.3/embed.js open). Full server suite 2569 passed; regression 6/6.
 - **L14 merged** (`b00617bd` + mount `1e9663b3`, tag `l14-merged`): `generateForm` as the fourth target, publish-validator parity, settings/fixtures stripped and preserved on regeneration, one retry scoped by `ContentParseError`, `baseHash`/409, provider 503, injection, `mode`, semantic patches; `/api/ai` mounted with a server-side checkout probe. **Full server suite 2590 passed**; build 0; regression 6/6. **B4 PARTIAL** (A3/A4 open); generate-form walk owed.
 - **L15 merged** (`42694d8b` + containers `a3d228df`, tag `l15-merged`): one `@noname/collab` protocol (both copies deleted; acyclic edges), one `@noname/auth/service-account` token helper (scripts/eval/kernel/management copies gone; capability guard 12/12 with mutation proof), dead surface pruned, cache honours `expires_in`, `noteSwallowed` restored. **Full server suite 2535 passed**; `pnpm -r build` 0 (the package bundles and emits); regression 6/6; container manifests copy `packages/collab`. **Two-tab collab walk owed.**
